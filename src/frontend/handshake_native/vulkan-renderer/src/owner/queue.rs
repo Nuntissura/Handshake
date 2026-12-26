@@ -172,6 +172,22 @@ impl OwnerShared {
         result
     }
 
+    #[cfg(feature = "fault-seam")]
+    pub(super) fn try_loss(&self, client: &LedgerClient, claim: &Claim, deadline: std::time::Instant) -> Result<(), SubmitRefusal> {
+        let work = self.record(client, claim, None, |_| Ok(()))?;
+        let generation = Arc::clone(work.generation());
+        let _quiet = Quiet::begin(&self.outbox);
+        let Some((lane, exclusive)) = generation.settled_lane() else {
+            return Ok(());
+        };
+        let live = self.submitting_on(client, claim, &work)?;
+        let submission = client.begin_submission(claim).map_err(SubmitRefusal::NotAuthorized)?;
+        let result = work.for_loss(deadline).submit(&lane, submission.sequence(), SubmitSync::default());
+        drop(exclusive);
+        drop(lane);
+        result.map_err(|fault| self.submit_failed(client, claim, &live, &submission, fault))
+    }
+
     fn submit_work<F>(
         &self,
         client: &LedgerClient,

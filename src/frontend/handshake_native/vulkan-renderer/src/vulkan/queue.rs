@@ -173,6 +173,8 @@ pub(super) fn create_fence(device: &ash::Device) -> Result<vk::Fence, vk::Result
 /// destroys its objects.
 pub(crate) struct RecordedWork {
     generation: Arc<VulkanGeneration>,
+    #[cfg(feature = "fault-seam")]
+    loss_deadline: Option<std::time::Instant>,
     /// `None` once the queue took the work.
     objects: Option<WorkObjects>,
     commands: vk::CommandBuffer,
@@ -191,6 +193,8 @@ impl RecordedWork {
         // From here on every early return drops `work`, which destroys what there is and ends the recording.
         let mut work = Self {
             generation,
+            #[cfg(feature = "fault-seam")]
+            loss_deadline: None,
             objects: Some(WorkObjects {
                 pool,
                 fence: vk::Fence::null(),
@@ -232,6 +236,12 @@ impl RecordedWork {
     /// Whether this work was recorded on `generation`.
     pub(crate) fn is_on(&self, generation: &Arc<VulkanGeneration>) -> bool {
         Arc::ptr_eq(&self.generation, generation)
+    }
+
+    #[cfg(feature = "fault-seam")]
+    pub(crate) fn for_loss(mut self, deadline: std::time::Instant) -> Self {
+        self.loss_deadline = Some(deadline);
+        self
     }
 
     /// End recording and submit as `value`, which must be above every value given before on this generation. The
@@ -308,6 +318,14 @@ impl RecordedWork {
             .command_buffers(&buffers)
             .signal_semaphores(sync.signals)
             .push_next(&mut timeline);
+        #[cfg(feature = "fault-seam")]
+        if let Some(deadline) = self.loss_deadline {
+            return Err(if self.generation.faults.withhold(deadline) {
+                vk::Result::ERROR_DEVICE_LOST
+            } else {
+                vk::Result::NOT_READY
+            });
+        }
         match self.generation.faults.answer(Call::Submit) {
             Some(result) => Err(result),
             // SAFETY: the buffer is executable, primary, of the queue's family and never submitted before; the fence
@@ -337,6 +355,22 @@ impl Drop for RecordedWork {
 impl VulkanGeneration {
     pub(super) fn lock_state(&self) -> MutexGuard<'_, QueueState> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Retain both exclusions until the owner records the withheld submission and loss.
+    /// No fence is polled under the state mutex: ordinary advance must have removed
+    /// every previous submission. The sole recording is the designated empty one.
+    #[cfg(feature = "fault-seam")]
+    pub(crate) fn settled_lane(&self) -> Option<(LaneGuard<'_>, std::sync::RwLockWriteGuard<'_, ()>)> {
+        let lane = LaneGuard { guard: self.lane.try_lock().ok()? };
+        let exclusive = self.exclude_wsi()?;
+        let state = self.state.try_lock().ok()?;
+        if state.sealed || !state.empty() || state.recording != 1 {
+            return None;
+        }
+        let observed = state.observed;
+        drop(state);
+        self.presentation_settled(observed).then_some((lane, exclusive))
     }
 
     /// The lane: waits only for another submission or present of this generation.
@@ -526,9 +560,10 @@ impl VulkanGeneration {
     }
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "fault-seam"))]
 impl VulkanGeneration {
     /// Wait until the real device ended everything up to `value`, whatever is injected, without telling the owner.
+    #[cfg(test)]
     pub(crate) fn wait_really(&self, value: u64) {
         assert!(
             self.really_ended(value),
@@ -547,10 +582,12 @@ impl VulkanGeneration {
                 .iter()
                 .take(given)
                 .filter(|work| work.value <= value)
-                // SAFETY: as in `is_signalled`.
-                .all(
-                    |work| unsafe { self.device.get_fence_status(work.objects.fence) } == Ok(true),
-                );
+                .all(|work| {
+                    // A device that is really lost runs nothing any more.
+                    // SAFETY: as in `is_signalled`.
+                    let status = unsafe { self.device.get_fence_status(work.objects.fence) };
+                    matches!(status, Ok(true) | Err(vk::Result::ERROR_DEVICE_LOST))
+                });
             drop(state);
             if ended || !backoff.pause() {
                 return ended;

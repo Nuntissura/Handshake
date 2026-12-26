@@ -123,6 +123,8 @@ pub(super) fn create_instance(
     // was offered by the loader; no layer is requested.
     let instance = unsafe { entry.create_instance(&create, None) }
         .map_err(|result| startup_error(result, Unavailable::InstanceRefused))?;
+    #[cfg(feature = "fault-seam")]
+    fault::INSTANCES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     Ok((instance, features))
 }
 
@@ -280,6 +282,8 @@ pub(super) fn open_device(
     // C string the device offers; every feature was reported as supported; all referenced arrays outlive the call.
     let device = unsafe { instance.create_device(chosen.physical, &create, None) }
         .map_err(|result| startup_error(result, Unavailable::DeviceCreationRefused))?;
+    #[cfg(feature = "fault-seam")]
+    fault::DEVICES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let device = fault::table(instance, device);
     // SAFETY: one queue of `family` was requested above, so index 0 exists.
     let queue = unsafe { device.get_device_queue(family, 0) };

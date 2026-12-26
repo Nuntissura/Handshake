@@ -141,6 +141,9 @@ mod resource;
 pub mod select;
 mod vulkan;
 
+#[cfg(feature = "fault-seam")]
+pub use vulkan::fault::{created, loss_requested, lose_next_submissions};
+
 pub use crate::device::{
     DeviceHandles, DeviceIdentity, DeviceLease, HeapSample, MemoryBudgetSource, MemoryPlacement,
     MemorySnapshot, Recording,

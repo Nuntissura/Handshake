@@ -128,6 +128,15 @@ impl GpuClient {
         self.owner.submit(&self.ledger, claim, record)
     }
 
+    /// Try a diagnostic empty submission. Ok means settlement is still pending.
+    /// Only the ordinary typed device-loss refusal establishes a loss.
+    #[cfg(feature = "fault-seam")]
+    pub fn try_loss(&self, claim: &Claim, deadline: std::time::Instant) -> Result<(), SubmitRefusal> {
+        let result = self.owner.try_loss(&self.ledger, claim, deadline);
+        self.owner.reap();
+        result
+    }
+
     /// Make a render-attachment image for `claim`: created, placed and owned by the owner, charged to the claim inside
     /// its reservation, in the `UNDEFINED` layout. Dropping it releases it (see [`OwnerImage`]).
     pub fn create_image(

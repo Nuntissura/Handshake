@@ -232,12 +232,30 @@ struct Unknown {
 /// The surfaces of one generation.
 #[derive(Default)]
 pub(crate) struct Surfaces {
+    #[cfg(feature = "fault-seam")]
+    admission: std::sync::RwLock<()>,
     slots: Mutex<BTreeMap<u64, Arc<SurfaceSlot>>>,
     next_swapchain: AtomicU64,
     /// Swapchains that exist, and the estimated bytes of their images: reported beside the measured memory.
     swapchains: AtomicU64,
     image_bytes: AtomicU64,
     unknown: Mutex<Unknown>,
+}
+
+#[cfg(feature = "fault-seam")]
+impl VulkanGeneration {
+    // A racing admission either holds a reader through WSI, or sees the sealed generation.
+    pub(crate) fn enter_wsi(&self) -> Result<std::sync::RwLockReadGuard<'_, ()>, PresentFault> {
+        let permit = self.surfaces.admission.try_read();
+        if self.is_lost() {
+            return Err(PresentFault::Device(QueueFault::Lost));
+        }
+        permit.map_err(|_| refused(PresentRefusal::NotReady))
+    }
+
+    pub(super) fn exclude_wsi(&self) -> Option<std::sync::RwLockWriteGuard<'_, ()>> {
+        self.surfaces.admission.try_write().ok()
+    }
 }
 
 impl Surfaces {

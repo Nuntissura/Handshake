@@ -270,7 +270,7 @@ impl VulkanGeneration {
         if self.end != End::Not {
             return;
         }
-        #[cfg(test)]
+        #[cfg(any(test, feature = "fault-seam"))]
         self.let_it_end();
         self.end = End::Destroyed;
         let objects = self.take_objects();

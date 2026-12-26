@@ -1,5 +1,6 @@
-//! The fault seam of this crate's own unit tests. It exists in unit-test builds only. In every other build it answers
-//! nothing, holds nothing and replaces nothing, and no Vulkan type of it leaves the crate in either.
+//! The fault seam of this crate's own unit tests. It exists in unit-test builds, and its injected loss also with the
+//! feature `fault-seam`, for the shell gate ([`lose_next_submissions`]). In every other build it answers nothing, holds
+//! nothing and replaces nothing, and no Vulkan type of it leaves the crate in either.
 //!
 //! What it does in unit tests:
 //! - It gives single answers of the driver in its place. An injected loss is lost for every call from there on.
@@ -12,7 +13,7 @@
 
 #[cfg(not(test))]
 use crate::outcome::Unavailable;
-#[cfg(not(test))]
+#[cfg(not(any(test, feature = "fault-seam")))]
 use ash::vk;
 
 /// The device calls whose answer a unit test may replace.
@@ -25,13 +26,13 @@ pub(crate) enum Call {
     Sentinel,
 }
 
-#[cfg(not(test))]
+#[cfg(not(any(test, feature = "fault-seam")))]
 #[derive(Default)]
 pub(crate) struct Faults {
     _none: (),
 }
 
-#[cfg(not(test))]
+#[cfg(not(any(test, feature = "fault-seam")))]
 impl Faults {
     pub(super) const fn answer(&self, _call: Call) -> Option<vk::Result> {
         None
@@ -72,9 +73,26 @@ pub(super) use deaf::table;
 #[cfg(test)]
 pub(crate) use deaf::waits;
 #[cfg(test)]
-pub(crate) use injected::{AfterLoss, Faults};
+pub(crate) use injected::AfterLoss;
+#[cfg(any(test, feature = "fault-seam"))]
+pub(crate) use injected::Faults;
+#[cfg(feature = "fault-seam")]
+pub use injected::{loss_requested, lose_next_submissions};
 
-#[cfg(test)]
+#[cfg(feature = "fault-seam")]
+pub(super) static INSTANCES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+#[cfg(feature = "fault-seam")]
+pub(super) static DEVICES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+/// The Vulkan instances and devices this crate made in this process.
+#[cfg(feature = "fault-seam")]
+pub fn created() -> (u32, u32) {
+    let count = |of: &std::sync::atomic::AtomicU32| of.load(std::sync::atomic::Ordering::Relaxed);
+    (count(&INSTANCES), count(&DEVICES))
+}
+
+#[cfg(any(test, feature = "fault-seam"))]
+#[cfg_attr(not(test), allow(dead_code))]
 mod injected {
     use super::Call;
     use ash::vk;
@@ -140,6 +158,28 @@ mod injected {
         }
     }
 
+    #[cfg(feature = "fault-seam")]
+    static LOSSES: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+
+    /// Request one loss per generation, at a designated empty submission after proof of settlement.
+    /// A frame used to obtain that proof never spends a request.
+    #[cfg(feature = "fault-seam")]
+    pub fn lose_next_submissions(count: u32) {
+        LOSSES.store(count, Ordering::SeqCst);
+    }
+
+    /// The shell still needs to settle this generation before requesting a withheld submit.
+    #[cfg(feature = "fault-seam")]
+    pub fn loss_requested() -> bool {
+        LOSSES.load(Ordering::SeqCst) != 0
+    }
+
+    /// Whether this submission is one of those; uses it up.
+    #[cfg(feature = "fault-seam")]
+    fn due() -> bool {
+        LOSSES.fetch_update(Ordering::SeqCst, Ordering::SeqCst, |left| left.checked_sub(1)).is_ok()
+    }
+
     #[derive(Default)]
     pub(crate) struct Faults {
         plan: Mutex<Plan>,
@@ -171,6 +211,18 @@ mod injected {
         /// Ranges of mapped memory invalidated on this generation.
         pub(crate) fn invalidations(&self) -> u64 {
             self.invalidations.load(Ordering::SeqCst)
+        }
+
+        #[cfg(feature = "fault-seam")]
+        pub(crate) fn withhold(&self, deadline: std::time::Instant) -> bool {
+            let mut plan = self.lock();
+            if plan.lost || plan.lose_at.is_some() || plan.refuse_submit.is_some()
+                || std::time::Instant::now() >= deadline || !due() {
+                return false;
+            }
+            plan.lost = true;
+            plan.withheld = true;
+            true
         }
 
         pub(crate) fn answer(&self, call: Call) -> Option<vk::Result> {

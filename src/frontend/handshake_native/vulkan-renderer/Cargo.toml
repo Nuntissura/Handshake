@@ -23,6 +23,10 @@ description = "Handshake central GPU owner: one private direct-Vulkan generation
 [lib]
 path = "src/lib.rs"
 
+[features]
+# The injected device loss of the unit tests, for the shell gate's loss check (AC213-8). Off in every product build.
+fault-seam = []
+
 [dependencies]
 ash = { version = "=0.38.0", default-features = false, features = ["loaded", "std"] }
 # Device-memory sub-allocation (buddy blocks and dedicated objects) for owner buffers and images (MT-203 slice 2,

@@ -122,6 +122,35 @@ impl SurfaceEntry {
 }
 
 impl VulkanGeneration {
+    /// The lane and WSI writer exclude new operations. Check each slot separately, even
+    /// after release. A fence still on the books needs another ordinary owner poll.
+    #[cfg(feature = "fault-seam")]
+    pub(in crate::vulkan) fn presentation_settled(&self, observed: u64) -> bool {
+        let Ok(unknown) = self.surfaces.unknown.try_lock() else { return false };
+        if !unknown.semaphores.is_empty() || !unknown.fences.is_empty() {
+            return false;
+        }
+        drop(unknown);
+        let Ok(registry) = self.surfaces.slots.try_lock() else { return false };
+        let slots: Vec<_> = registry.values().cloned().collect();
+        drop(registry);
+        for slot in slots {
+            let Ok(entry) = slot.entry.try_lock() else { return false };
+            if !slot.notes.try_lock().is_ok_and(|notes| notes.is_empty()) {
+                return false;
+            }
+            let Some(fns) = &self.presentation else { return false };
+            if !entry.proofs.is_empty() || !entry.waiting.is_empty()
+                || !entry.current.iter().chain(&entry.retired).all(|swapchain| {
+                    may_end(swapchain.standing(), fns.retirement(), observed, entry.proven_present)
+                })
+            {
+                return false;
+            }
+        }
+        true
+    }
+
     /// The client let go of surface `key`: its swapchains and the surface end once their work and presents did.
     pub(crate) fn release_surface(&self, key: u64) {
         if let Some(slot) = self.surfaces.slot(key) {

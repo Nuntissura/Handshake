@@ -37,6 +37,14 @@ impl OwnerShared {
         let live = self
             .resource_device(client, claim)
             .map_err(|refusal| self.resource_refused(client, claim, None, refusal))?;
+        #[cfg(feature = "fault-seam")]
+        let _admission = live.vulkan.enter_wsi().map_err(|fault| {
+            let refusal = match fault {
+                PresentFault::Device(fault) => ResourceRefusal::Device(fault_of(fault, live.number)),
+                PresentFault::Refused(_) => ResourceRefusal::NotAuthorized(AuthorizeRefusal::DeviceUnavailable),
+            };
+            self.resource_refused(client, claim, Some(&live), refusal)
+        })?;
         let made = live.vulkan.make_surface(target).map_err(|fault| {
             let refusal = match fault {
                 SurfaceFault::NotEnabled => ResourceRefusal::PresentationNotEnabled,
@@ -122,6 +130,9 @@ impl OwnerShared {
         let live = self.surface_device(origin).map_err(|refusal| {
             self.present_refused(origin, None, PresentFault::Refused(refusal))
         })?;
+        #[cfg(feature = "fault-seam")]
+        let _admission = live.vulkan.enter_wsi()
+            .map_err(|fault| self.present_refused(origin, Some(&live), fault))?;
         let configured = live.vulkan.configure(origin.key, request);
         let status =
             configured.map_err(|fault| self.present_refused(origin, Some(&live), fault))?;
@@ -142,6 +153,9 @@ impl OwnerShared {
 
     pub(crate) fn suspend_surface(&self, origin: &SurfaceOrigin) -> Result<(), PresentRefusal> {
         let live = self.surface_device(origin)?;
+        #[cfg(feature = "fault-seam")]
+        let _admission = live.vulkan.enter_wsi()
+            .map_err(|fault| self.present_refused(origin, Some(&live), fault))?;
         live.vulkan
             .suspend(origin.key)
             .map_err(|fault| self.present_refused(origin, Some(&live), fault))?;
