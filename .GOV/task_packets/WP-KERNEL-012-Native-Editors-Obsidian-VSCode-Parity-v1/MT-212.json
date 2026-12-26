@@ -38445,6 +38445,11 @@
     "chat": "First /root/backend only. Lead reports IV reviewed MT-212/operator-chat-pending-81830a7c3.patch SHA256 01debcf8c6a94aa8342e58b97672970b75dd5b271a2f18c3dc47f14a6dd02da1. Apply only src/frontend/handshake_native/src/operator_chat_pane.rs 3e6de308f62f7036e0b7693ce9679893a18cd5d9 to 5d08daab80fa0dc10156322a1d4857b54bb06e77 under #/host_lead_20261226_operator_chat_pending_draft behavior limits. Retain all delayed selection, launch, permission, scope and real runtime proof.",
     "layout": "Then release only the four MT217 paths including shared manifest and composition lock to /root/tooling under MT-217.json#/host_lead_20261226_layout_and_chat_serial_release. Share the later compiler check. No other changes or verdict."
   },
+  "host_lead_20261226_login_layout_draft_r2": {
+    "authority": "Lead renews #/host_lead_20261226_login_layout_draft under 298844dd4 only for /root/storage. Preserve held R1 SHA256 5a3b86cd504a42557a91d5c2834c4e947be4a89a211d0b0c5e4a9a1dda9afdad. Exclusively create only unpublished unapplied MT-212/login-layout-cac56b564-r2.patch within WP artifacts, verified absent. Same base, original three preimages and all guards.",
+    "corrections": "Restore exact project tab visibility and selection. Deduplicate instructions with all IDs preserved. Allow vertical scrolling for constrained popup and full width errors. Only additional path src/frontend/handshake_native/src/manual_content_editors.rs 33a897d8c405441492af75f1a5c140c3cac39c03 for stale signed-out placement instructions at 420, 522 and 1059 only. Independent review before separate release. No tests, builds, checkout edits, application or verdict.",
+    "projection": "Separate IV source-only clearance under MT-121.json#/host_lead_20261226_argus_fonts_draft_review grants no projection changes here."
+  },
   "host_lead_20261226_login_layout_draft": {
     "authority": "Host lead under packet.json#/operator_delegation_20261221 and WP012-LEAD-025/033. Existing-host corrective draft only for GUI-WP012-172-SCOPE, GUI-WP012-layout-materials and GUI-WP012-navigation-menus. No checkout release.",
     "writer": "Only /root/storage may exclusively create one unpublished unapplied Handshake_Artifacts/WP-KERNEL-012/MT-212/login-layout-cac56b564.patch, verified absent. Base cac56b564078c5fe711c97c4acb2edf59071db9b.",

@@ -47,6 +47,9 @@
     "precedent": "gov f5e324e9 (MT-157 BLOCKED -> READY_FOR_VALIDATION after its blocker passed)",
     "state_effect": "BLOCKED -> READY_FOR_VALIDATION; next_actor WP_VALIDATOR"
   },
+  "host_lead_20261226_argus_fonts_draft_review": {
+    "review": "IV independent source-only clearance of MT-212/argus-fonts-cac56b564.patch SHA256 8334c34b32852fd627d0005e9a1ebf26706df5beb72bc8519d0276a265ad5da8. Preserve all holds and PC-121-01 through 04. No application, compiler release, runtime inference or verdict."
+  },
   "host_lead_20261226_argus_fonts_draft": {
     "authority": "Host lead under packet.json#/operator_delegation_20261221. PT-121-3 corrective draft only. Separate from login presentation draft. No source lease or verdict change.",
     "scope": "Only /root/backend may exclusively create one unpublished unapplied Handshake_Artifacts/WP-KERNEL-012/MT-212/argus-fonts-cac56b564.patch, verified absent. Base cac56b564078c5fe711c97c4acb2edf59071db9b, only src/frontend/handshake_native/src/app.rs ccb5ee21ddf763decf567365eba698c89be9618a live projection at 13622-13626 before ctx.run at 13668.",
