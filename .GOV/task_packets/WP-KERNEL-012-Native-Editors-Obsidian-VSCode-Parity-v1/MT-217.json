@@ -1027,6 +1027,11 @@
       "src/frontend/handshake_rich_editor/document_state/src/lib.rs": "d807127cfb69edec863c204dbdd3d45a88f55189"
     },
     "inventory_relative_to_wp_artifacts": "MT-217/s1-widget-field-inventory-dcbc0ff83.json",
+    "inventory_result": {
+      "sha256": "1b41c3bc138e888faf8d7befd88b5c71043fe006deb27f6a1dd0eaac5c2a4c51",
+      "bytes": 28776,
+      "readback": "All 16 source blobs and 72 declarations matched. The prior 62 declarations retain type and visibility, with ten added state fields. Writer returned both paths unchanged. Inventory only, no S1, compile, runtime or independent verdict."
+    },
     "scope": "Current 70 state and two widget fields supersede the historical 60 plus two for this source only. Inventory each field, its owner and toolkit type before extraction. Use the existing standalone document_state for toolkit-free S1 document handle, revision, history and draft identity only. Preserve the existing authoritative owner lock, save floor, rollback, mutation fencing, draft recovery, chip behavior and widget compilation.",
     "limits": "No document_owner.rs, manifest, lock, other host, test, asset, KG-03 composition, build or runtime release. Keep one shared composition type with MT-216 S4. Preserve independent proof, all acceptance and existing holds."
   },

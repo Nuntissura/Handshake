@@ -2091,6 +2091,23 @@
     "scope": "MT-216 S3 only",
     "precedent": "MT-216.json#/host_lead_decision_20261217_host_file_release"
   },
+  "host_lead_20261226_s3_release": {
+    "authority": "Host lead under packet.json#/operator_delegation_20261221 and WP012-OPERATOR-ABSENCE-FULL-CONTROL-20261016-003 renews the two MT-212 file handovers of #/host_lead_decision_20261217_s3_file_release for current S3 only. Old preimages have changed. The original holder has ended.",
+    "writer": "/root/tooling",
+    "candidate": "dcbc0ff838cb01720d0bedb532c829bb7ef46569",
+    "window": "MT-172/r52/app-next-1, unchanged preimages and absences. Serialize scoped commits with MT-215, ends at S3 commit.",
+    "preimages": {
+      "src/frontend/handshake_native/src/code_editor/minimap.rs": "24fcb5e3b8228d6929552ec3e98800dbccd4953f",
+      "src/frontend/handshake_native/src/code_editor/diff_editor_panel.rs": "765d2ef577c141c4eb988e541dfd9783ad5ea221",
+      "src/frontend/handshake_code_editor/view_model/src/lib.rs": "d4e001bc81bded5d6c06ed125141c9239fa446d1"
+    },
+    "absent": [
+      "src/frontend/handshake_code_editor/view_model/src/minimap.rs",
+      "src/frontend/handshake_code_editor/view_model/src/diff.rs"
+    ],
+    "scope": "Extract toolkit-free minimap geometry and line data (minimap.rs:131-151), diff row map, sync and hunk layout data (diff_editor_panel.rs:103-202) through existing asset output range adapters. Preserve public APIs, painting, focus, behavior and tests. Retain before/after line counts and parity baseline.",
+    "limits": "No panel.rs, manifests, locks, tests, asset, Cargo or runtime release. Keep shared KG-03 composition, MT-198 gap routing, CE216-STATIC including host, independent parity counts and both host runtime proofs. No status or acceptance change."
+  },
   "hbr_delta_20261221": {
     "assignment_ref": "packet.json#/operator_adoption_20261221/areas",
     "areas": [
