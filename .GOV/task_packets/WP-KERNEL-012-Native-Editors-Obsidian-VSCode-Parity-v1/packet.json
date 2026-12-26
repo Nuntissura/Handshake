@@ -18430,6 +18430,16 @@
     ],
     "application": "Root with specialized teams resolves outstanding and subsequent WP-012 blockers and waivers without additional operator input. Preserve proof, original behaviors, independent verdicts, attribution, protected branches, platform safeguards, later operator directions and total 220 GB SSD ceiling. Record each concrete decision separately. No inferred PASS or blanket re-execution.",
     "decisions_by_host_lead": {
+      "renderer_editor_checks_20261226": {
+        "candidate": "81bf55af406707520c44950c94d54a0beedc3394",
+        "tree": "ab08dbd046286642e0edbd2fcbf26975fe10fa69",
+        "owner": "/root/settings only, root-settings-renderer-host on sole physical D slot, shared WP t only.",
+        "admission": "Conditional on clean frozen candidate, controller evaluation for applicable on_resume, before_dispatch and before_round steps, GP111 fresh resource admission without competing compiler, verified toolchain, guards, available memory and disk caps. Respect inherited limits. Confirm GP535 lock reconciliation, GP581 excludes Core on both selected graphs and GP582 server.rs:1418. Preserve all applicable source, scheduling and capture checks.",
+        "method": "Serial Cargo 1.97.1 x64 MSVC, offline environment, dev/test line-tables-only, incremental off. Retain distinct working directories and effective configurations. Record input hashes, command, identity, numeric exit, hashed logs, before/after counts and postdigests. Continue independent checks after ordinary failures, aggregate failures and rerun only failed or invalidated checks within existing limits. No source changes during proof.",
+        "renderer": "MT-203/root-settings-renderer. MT-203.json#/proof/checks/0 focused S2 static only per slice2_implementation_20261126/implementer_checks and proof/checks/1. From src/frontend/handshake_native/vulkan-renderer with inherited +crt-static, cargo tree --locked --offline and cargo check --locked --offline --tests -j 2 once each. Require no wgpu, egui, eframe or winit and warning-free compile. No new automatic timeout retry.",
+        "shared_host": "MT-217/root-settings-host. CE216-STATIC and RE217-STATIC host compiler portion only per both execution/implementer_compile/gap entries. Product root, no injected crate-local CRT flags. cargo check --locked --manifest-path src/frontend/handshake_native/Cargo.toml --tests -j 4 --keep-going once, 3600s timeout, CX-VERIFY-006 memory bounded. Native lock includes both adopted paths. Reuse unchanged standalone evidence.",
+        "limits": "No tests executed, GPU, external harness, MT-186, runtime, additional launches or verdict. Preserve MT-186 hold and counters. MT-013 inventory changes still require MT-172 affected Core check on stabilized batch under separate release."
+      },
       "standalone_editor_checks_20261226": {
         "result_903bc730e": {
           "candidate": "903bc730e6d098de7648150e73bae5f08c74a4ab",

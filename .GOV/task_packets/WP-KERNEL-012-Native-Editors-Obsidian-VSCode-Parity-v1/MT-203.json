@@ -1553,6 +1553,9 @@
     "proof_ref": "#/proof/checks"
   },
   "host_lead_20261226_fixed_extent": {
+    "closed_at_commit": "81bf55af406707520c44950c94d54a0beedc3394",
+    "tree": "ab08dbd046286642e0edbd2fcbf26975fe10fa69",
+    "readback": "GitHub verified after disjoint MT-217 commit. Only swapchain.rs changed, blob 3b595deb8f83a55430194e9632fc98ffaef64a06. External donor method SHA256 verified. Lead reports independent WPV source review clear. Static check admission separate under packet.json#/operator_delegation_20261221/decisions_by_host_lead/renderer_editor_checks_20261226. No runtime or MT verdict.",
     "authority": "Host lead under packet.json#/operator_delegation_20261221 and #/host_lead_decisions_20261224/renderer_edits_in_the_vulkan_lane. MT-203 ownership only. MT-213 renderer exclusion unchanged.",
     "writer": "/root/tooling",
     "candidate": "0e571c07c009b7103be2a87497dce908b0b4f062",
