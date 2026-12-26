@@ -2774,6 +2774,12 @@
     "note": "Coverage note for this MT's next validation: after S8 phase B the proof-hash list entry src/diagnostics/palmistry_launch.rs (test_backend_down_responsive.rs:1076, MT088_INTEGRATED_PROOF_PATHS) covers only the thin re-export in the egui host, not the launcher logic, which lives in src/frontend/handshake_host_ports/palmistry_launch/src/lib.rs. By Operator decision the file is not edited; the recorded file_sha256 changes. Status unchanged.",
     "record_ref": "packet.json#/operator_decisions_20261127_s8_phase_b/decisions/0"
   },
+  "mt218_navigation_draft_20261226": {
+    "authority": "Under packet.json#/operator_delegation_20261221 and the scoped mt215_scan_20261226 precedent, only the unapplied draft under MT-218.json#/host_lead_20261226_s3_navigation_draft_r2 after separate lead GO. No product or execution grant.",
+    "finding": "At 7c698e2ce src/frontend/handshake_native/tests/test_backend_down_responsive.rs blob a298cd12e0e01230bb907e7af89afaae23d61932, read_frontend_rust_sources:4480-4536 visits Native and host ports only. The proposed navigation extraction would leave the HTTP client audit.",
+    "scope": "Add only ../handshake_app_state/navigation/src/lib.rs to MT088_INTEGRATED_PROOF_PATHS, visit navigation/src and extend the moved-source filter only to that exact file. Preserve distinct keys, fail on missing, unreadable, duplicate, colliding or omitted inputs, and preserve every existing traversal, assertion and coverage requirement.",
+    "proof": "Independent review required. Retain historical results and the complete mandatory test_backend_down_responsive rerun after adoption. No other test edits or verdict."
+  },
   "mt215_scan_20261226": {
     "authority": "Host lead under packet.json#/operator_delegation_20261221 and WP012-OPERATOR-ABSENCE-FULL-CONTROL-20261016-003. Same owner and release gates as MT-215.json#/host_lead_20261226_native_adapter_handover.",
     "finding": "At 81bf55af4, test_backend_down_responsive.rs:2334 uses read_frontend_rust_sources at 4452. The Native src traversal alone drops the moved code from the HTTP client audit even after extending the proof inventory.",
