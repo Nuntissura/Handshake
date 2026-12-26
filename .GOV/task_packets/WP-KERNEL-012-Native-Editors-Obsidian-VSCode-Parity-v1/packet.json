@@ -16559,6 +16559,7 @@
     "supersedes_for_workflow": "WP-KERNEL-012-phase02-successor-handoff-v8.json team model (replaced by the Operator's 2026-11-27 single-orchestrator goal); product scope references in v8 still hold"
   },
   "operator_takeover_decisions_20261128": {
+    "registry_routing_20261226": "registry_publication reviewer and order only superseded by #/operator_vulkan_gui_refactor_20261125/operator_decisions_needed/2/decision_20261226. Historical record preserved. Actual review pending.",
     "recorded_by": "ORCHESTRATOR (Codex)",
     "recorded_on": "2026-11-28",
     "source": "Operator reply following the WP-KERNEL-012 takeover decisions in the current chat",
