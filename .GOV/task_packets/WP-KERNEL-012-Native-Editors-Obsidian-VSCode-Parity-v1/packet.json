@@ -18404,7 +18404,19 @@
     "application": "Root with specialized teams resolves outstanding and subsequent WP-012 blockers and waivers without additional operator input. Preserve proof, original behaviors, independent verdicts, attribution, protected branches, platform safeguards, later operator directions and total 220 GB SSD ceiling. Record each concrete decision separately. No inferred PASS or blanket re-execution.",
     "decisions_by_host_lead": {
       "mt186_current_host_20261226": {
-        "status": "PREPARATION_ONLY_INVOCATION_HELD",
+        "status": "CONDITIONAL_RELEASE_INVOCATION_HELD",
+        "conditional_launch_dcbc0ff83": {
+          "authority": "WP012-OPERATOR-ABSENCE-FULL-CONTROL-20261016-003",
+          "candidate": "dcbc0ff838cb01720d0bedb532c829bb7ef46569",
+          "tree": "044b51ed0da292b4495749804359a592c2657149",
+          "blocker": "The caller cannot observe its own final process exit. The primary needs one separate durable numeric record outside the eleven inner outputs to establish caller closure.",
+          "primary_only": "/root/settings",
+          "inner_outputs_only": "MT-186.json#/swarm_changed_source_compile_admission_20261014/native_caller_preparation_repair_20261014/allowed_execution_outputs_after_separate_release",
+          "additional_output_relative_to_wp_artifacts": "MT-172/r52/app-next-1-check-logs/native-owner-dcbc0ff83.json",
+          "outer": "PowerShell from MT-172/r52/app-next-1 with unchanged outer PATH, GAMEPLAN_ROLE=kernel_builder. Only after release set MT186_APPROVED to the reviewed SHA256 of launch-bindings.json. Invoke discovered verified Python 3.14.0 with -I -B and the absolute first preparation path native-check-owner.py only. Retain the actual Process handle, query native GetProcessTimes once for 100 ns birth as a decimal string, fail closed, verify 32/5/2, WaitForExit and persist the actual numeric exit and errors in the exclusive CreateNew UTF-8 output with durable flush. Missing exit remains unproven.",
+          "scope": "One direct native_argv on the existing WP t after reviewed profile comparison. Product root, default features, no extra flags, dev/test debug line-tables-only, incremental off. GP417 Scheduler context does not apply to this direct method. No claim of interruption survival. GP641 uses native FILETIME directly without duplicate conversion.",
+          "conditions": "Hold until exact affected Core numeric success and postclosure, lint and dependency reconciliation, fresh applicable Gameplan and sole disk slot admission, SAME-IV /root/iv review of current frozen inputs and exact launch lineage, and final lead release. Preserve all original controls, counters, postcapture and same independent validator terminal review. No new attempts, waiver or runtime authority."
+        },
         "authority": [
           "#/operator_delegation_20261221/application",
           "#/operator_adaptive_delivery_delegation_20261014/operator_absence_full_control_20261016",
