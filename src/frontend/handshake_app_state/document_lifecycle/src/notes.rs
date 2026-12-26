@@ -13,7 +13,7 @@ pub struct LoadFailure {
     pub message: String,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct Load {
     pub workspace_id: String,
     pub loading_generation: Option<u64>,
@@ -118,6 +118,12 @@ impl Rejection {
 
 pub enum Event<'a> {
     Workspace(&'a str),
+    /// Invalidate outstanding loads even when the workspace stays the same.
+    Rebind,
+    /// The host has closed the last tab for this exact pane and document.
+    Retire(&'a View),
+    /// Replace the load for an injected delivery without scheduling a GET.
+    InjectQueuedForTest(View),
     /// After clearing the pending reference and capturing any ready draft context.
     Reopen(&'a View),
     /// Drain deliveries in FIFO order before offering the visible views. A snapshot
@@ -158,6 +164,7 @@ pub enum Effect {
     /// Update matching graph navigation, bind the owner and start one authenticated GET.
     Begin { request: Request, more_visible: bool },
     BeginDirect(Request),
+    QueuedForTest(Request),
     /// Fail a matching pending graph open without starting an owner request.
     NoRuntime { view: View, failure: LoadFailure, more_visible: bool },
     /// Submit the original owner token for failure admission or installation.
@@ -188,6 +195,12 @@ pub enum Damage {
 impl Notes {
     pub fn load(&self, view: &View) -> Option<&Load> {
         self.loads.get(view)
+    }
+
+    pub fn failure_for_document(&self, document_id: &str) -> Option<&LoadFailure> {
+        self.loads.iter().find_map(|((_, id), load)| {
+            (id == document_id).then_some(load.failure.as_ref()).flatten()
+        })
     }
 
     pub fn generation(&self) -> u64 {
@@ -237,6 +250,16 @@ impl Notes {
                 self.loads.clear();
                 Effect::WorkspaceChanged
             }
+            Event::Rebind => {
+                self.generation = self.generation.wrapping_add(1);
+                self.loads.clear();
+                Effect::None
+            }
+            Event::Retire(view) => {
+                self.loads.remove(view);
+                Effect::None
+            }
+            Event::InjectQueuedForTest(view) => Effect::QueuedForTest(self.begin(view, false)),
             Event::Reopen(view) => {
                 self.generation = self.generation.wrapping_add(1);
                 self.loads.remove(view);
