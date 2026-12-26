@@ -1553,6 +1553,15 @@
     "proof_ref": "#/proof/checks"
   },
   "host_lead_20261226_extent_check": {
+    "result": {
+      "candidate": "81bf55af406707520c44950c94d54a0beedc3394",
+      "builder_aggregate": "MT-203/root-backend-extent/proof/aggregate.json",
+      "builder_sha256": "e179b2e4916fca7b1e0bc5eacd9a2ed933a2b7c983c06861a520743102012a1e",
+      "build": "Cargo compiled only the isolated renderer, 4.64s exit 0. New binary SHA256 9d47af365a2070b68b65931908163da0ff9bd8c607436cf08988670527ccaffc. Slot released. Observed SSD upper bound 213975677855 bytes, unique post 213947041608. Preserve original evidence and warm dependencies.",
+      "wpv_aggregate": "MT-203/root-wpv-extent/aggregate.json",
+      "wpv_sha256": "8fb57fcc4236750f426d7925243f3fba05cb7aed7a800557785853f69cfe89f5",
+      "scope": "WPV independent supplemental PASS for the two named plan cases only. List exit 0 with 57 tests. Both separate exact runs exited 0 with one passed, none failed or ignored, 56 filtered each. No GPU runtime, whole renderer or MT verdict."
+    },
     "assignment": {
       "authority": "Host lead separation before execution under VPX-001, VPX-004, VPX-008 and VPX-009. No added invocation. Preserve independent review and VPX-011 clean round separately. Modified test export evidence is supplemental only.",
       "builder": "/root/backend only for the existing --no-run, GP and provenance under MT-203/root-backend-extent/proof. No test or list execution. Confirm new executable path, SHA256, timestamp, exact compilation, numeric closure and sole C slot released before handoff.",

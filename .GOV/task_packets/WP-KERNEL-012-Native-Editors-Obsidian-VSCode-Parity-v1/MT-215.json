@@ -3353,6 +3353,18 @@
     "closed_at_commit": "684d94bb231803c344f731e24cf7fa6078d05645",
     "limits": "No native, Palmistry, action_port, mcp_wire, focus_audit, notes_client, backend, assets or other source edits. Preserve MT-212 handovers, host ownership, S5 MT-214 S2 and MT-203 readback prerequisites, HP215-STATIC, HP215-CONFORMANCE, HP215-RUNTIME and independent proof. No acceptance or status change."
   },
+  "host_lead_20261226_binding_tooling": {
+    "authority": "Host lead under packet.json#/operator_delegation_20261221 and WP012-OPERATOR-ABSENCE-FULL-CONTROL-20261016-003. The existing runner has no paired private binding module comparison. Preserve checked-in entrypoint control CX-VAL-007.",
+    "writer": "/root/tooling only until scoped reviewed commit. No validator edits.",
+    "paths_in_this_packet": {
+      "WPV-union-round.sh": "3cb6b475722dd804d2463f0a41c325ca36e21d7c",
+      "WPV-binding-external.toml": "absent"
+    },
+    "scope": "Add only the isolated supplemental MT-215 binding mode and checked-in configuration. Preserve default and every other mode including MT-168 and Candle. No product, dependency pin, exposed API or existing test changes.",
+    "design": "MT-215/binding, one stable verified VPX-011 export-current and immutable candidate identity with no overlay. One separate isolated workspace, two uniquely identified packages with the same handshake_native lib and mcp::binding::tests names. Baseline exact Native binding blob 0b2fba3c761f56925b4dbba3e341ff8ec79670ac, owner exact mcp_wire blob 106f7e631d9586dbf5088efc05ceb2399d218ccd plus LF and exact Native test suffix from line 839 at 81bf55af406707520c44950c94d54a0beedc3394. Verify candidate, all sources, dependencies, effective features, lock and executable identities.",
+    "proof_controls": "Require 11 unique selectors in each package, 22 separately attributable cases under isolated per-process nextest environments, assigned artifact roots, focus audit, timeout and structured outcomes. Continue independent checks and aggregate every failure, missing or extra case. Require independent preflight and staged review. Preserve MT-129, Native integration, relocated source scans, both real hosts, common conformance suite, wire JSON comparison, runtime and all original proof.",
+    "limits": "Tooling authorship only. No export creation, launches, C allocation, slot, deletion, product edits, substitute verdict or acceptance change. Separate admission and independent execution required."
+  },
   "host_lead_20261226_mcp_wire_fix1": {
     "closed_at_commit": "0e571c07c009b7103be2a87497dce908b0b4f062",
     "tree": "8b4a1b748d7725e4934ff7e11b8168b3c5fc01b1",
