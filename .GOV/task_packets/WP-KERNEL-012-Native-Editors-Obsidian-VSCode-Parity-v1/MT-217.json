@@ -1017,6 +1017,17 @@
     "preserved": "MT-212 status, claim history and all other files",
     "semantics": "the order of refusals, the server floor and the save-commit rule equal the replaced host code"
   },
+  "host_lead_20261226_s5a_editors_host_draft": {
+    "authority": "Host lead under packet.json#/operator_delegation_20261221 renews shared writer limits with MT-216 and MT-212 for one exclusive unpublished unapplied draft only. /root/tooling alone may create MT-217/editors-host-56b4dc8c9.patch, verified absent. Base 56b4dc8c917ccf696ecdcc0776bdbfcf3d2c08e0. Require these four src/frontend/handshake_native inputs unchanged after MT216.",
+    "paths": {
+      "src/rich_editor/hs_embeds/mod.rs": "6833fbe4face436dcf32afe7afffb6a0f91cb8ea replace Key with pub(crate) import and Status with private import.",
+      "src/code_editor/editor_view.rs": "3f7d73ffe9acc092d838d7b3542908cceabd605b public CompletionState alias with original item and anchor types.",
+      "src/code_editor/panel.rs": "f7fdf49a8e9252420eede83175be5530c9064d73 private identity import and checked methods for four state guards and eight incoming replacements including linked. Preserve lazy generation, revision, cursor, URI, workspace order and equal generation replacement.",
+      "Cargo.toml": "2c0c3ab3dfad83dacfcdb6f0079eed8137b97f0c only local path dependencies handshake_rich_editor_embed_model and handshake_code_editor_panels_model."
+    },
+    "limits": "Preserve callers, behavior, counters, wire, tests, privacy, public API and assets. No checkout edits, locks, GP, builds, tests or application. Independent MT088 pre/post audit required. Both standalone publications and scoped success, independent review and separate lead release required before application. Preserve KG03, CKC and all proof obligations."
+  },
+  "host_lead_20261226_s5a_embed_model_result": "Lead verified clean GitHub 56b4dc8c917ccf696ecdcc0776bdbfcf3d2c08e0 tree c875d99cac74e84e8ccc350e599eb158c1dca192 four paths +28/-1, zero host lines. IV CLEAR standalone slice only. MT-217/root-tooling-mt217-embed/closure.json SHA256 975e0450d33fb660884982fb38c444390b6e74d9b82dce9ac6dd7b1cea1bffa0, 28/28 hashes verified. Tree and workspace check exit 0 without diagnostics. Sole node handshake_rich_editor_embed_model. Raw ash substring only in Hash derive. No host or MT verdict.",
   "host_lead_20261226_login_and_fonts_conditional": {
     "authority": "Lead under packet.json#/operator_delegation_20261221. Conditional serial release only. Retain all original independent acceptance and runtime obligations.",
     "scope": "MT-212.json#/host_lead_20261226_login_and_fonts_conditional governs timing, exact files, writer and checks. Preserve #/host_lead_20261226_layout_and_chat_serial_release layout-only first release. No other edits in that window.",
