@@ -278,6 +278,8 @@ impl ManualRegistry {
 pub struct ManualPaneState {
     /// The current search-box text (filters the visible topics).
     pub query: String,
+    /// Consumed by the next render after UserManual: Search.
+    pub search_focus_requested: bool,
     /// The currently selected `(section_id, topic_heading)`, if any.
     pub selected: Option<(String, String)>,
 }
@@ -329,6 +331,9 @@ impl<'a> ManualPane<'a> {
                         .hint_text("filter topics by keyword")
                         .desired_width(220.0),
                 );
+                if std::mem::take(&mut self.state.search_focus_requested) {
+                    resp.request_focus();
+                }
                 // The search box is an interactive widget egui already gave a Role::TextInput; attach the
                 // stable author_id AND a stable accessible label (so a no-context model / kittest can find
                 // it by name) WITHOUT overwriting egui's role/actions (the MT-072 emit_interactive pattern,

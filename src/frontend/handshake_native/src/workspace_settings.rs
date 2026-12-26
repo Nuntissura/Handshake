@@ -624,6 +624,12 @@ pub struct WorkspaceSettingsState {
     pub view_mode: SettingsViewMode,
     /// Whether the Swarm Board opens on launch (wired).
     pub swarm_board_default_open: bool,
+    /// Whether the Swarm Lane Diagnostics page opens on launch.
+    pub swarm_lane_diagnostics_default_open: bool,
+    /// Whether the Operator Chat / Launch page opens on launch.
+    pub operator_chat_default_open: bool,
+    /// Whether the app samples its own CPU and memory use once a second.
+    pub resource_sampling_enabled: bool,
     /// Desired model-session cap; `None` leaves the live coordinator cap unchanged.
     /// A persisted choice is not proof of the cap currently in force.
     pub swarm_model_sessions_max_concurrent: Option<usize>,
@@ -917,6 +923,9 @@ impl WorkspaceSettingsState {
                 "view_mode": self.view_mode.as_str(),
                 "reduce_motion": self.reduce_motion,
                 "swarm_board_default_open": self.swarm_board_default_open,
+                "swarm_lane_diagnostics_default_open": self.swarm_lane_diagnostics_default_open,
+                "operator_chat_default_open": self.operator_chat_default_open,
+                "resource_sampling_enabled": self.resource_sampling_enabled,
                 "swarm_model_sessions_max_concurrent": self.swarm_model_sessions_max_concurrent,
                 "calendar_view_tzid": self.calendar_view_tzid,
             },
@@ -946,6 +955,9 @@ pub fn default_workspace_settings_state() -> WorkspaceSettingsState {
             .collect(),
         view_mode: SettingsViewMode::Nsfw,
         swarm_board_default_open: false,
+        swarm_lane_diagnostics_default_open: false,
+        operator_chat_default_open: false,
+        resource_sampling_enabled: true,
         swarm_model_sessions_max_concurrent: None,
         calendar_view_tzid: default_calendar_view_tzid(),
         // MT-072 editor settings default to the built-in editor prefs + Standard syntax palette + no
@@ -1169,6 +1181,18 @@ fn parse_settings_state(
         .and_then(|m| m.get("swarm_board_default_open"))
         .and_then(Value::as_bool)
         .unwrap_or(fallback.swarm_board_default_open);
+    let swarm_lane_diagnostics_default_open = raw_settings
+        .and_then(|m| m.get("swarm_lane_diagnostics_default_open"))
+        .and_then(Value::as_bool)
+        .unwrap_or(fallback.swarm_lane_diagnostics_default_open);
+    let operator_chat_default_open = raw_settings
+        .and_then(|m| m.get("operator_chat_default_open"))
+        .and_then(Value::as_bool)
+        .unwrap_or(fallback.operator_chat_default_open);
+    let resource_sampling_enabled = raw_settings
+        .and_then(|m| m.get("resource_sampling_enabled"))
+        .and_then(Value::as_bool)
+        .unwrap_or(fallback.resource_sampling_enabled);
     let swarm_model_sessions_max_concurrent = raw_settings
         .and_then(|m| m.get("swarm_model_sessions_max_concurrent"))
         .and_then(Value::as_u64)
@@ -1211,6 +1235,9 @@ fn parse_settings_state(
         keybindings,
         view_mode,
         swarm_board_default_open,
+        swarm_lane_diagnostics_default_open,
+        operator_chat_default_open,
+        resource_sampling_enabled,
         swarm_model_sessions_max_concurrent,
         calendar_view_tzid,
         editor_prefs,

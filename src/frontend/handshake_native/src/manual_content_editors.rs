@@ -358,6 +358,7 @@ pub fn editors_manual_section() -> ManualSection {
         ("Terminal Launch", terminal_launch_body()),
         ("Model Session Launch", model_session_launch_body()),
         ("Settings Diagnostics", settings_diagnostics_body()),
+        ("Settings for start pages, models and sampling", settings_start_and_models_body()),
         ("Visual Debugger", visual_debugger_body()),
         (
             "Foreground-Safe Navigation",
@@ -1227,6 +1228,17 @@ line under the buttons says in plain words what is true now, for example 'The jo
 to start.'; the technical text is under \"Details\" (model-session-launch.details) and is the label of \
 model-session-launch.inline-status. A cloud model started from this window will stop, because the window cannot \
 ask for permission; model-session-launch.cloud-note says so before the start."
+        .to_owned()
+}
+
+fn settings_start_and_models_body() -> String {
+    "Open Settings to choose which pages appear when Handshake starts. Under Swarm, select the Swarm Board, \
+Lane Diagnostics or Operator Chat. Handshake saves these choices for each workspace.\n\n\
+Under Diagnostics, turn off Background resource sampling to stop the once-per-second CPU and memory samples. \
+Frame timing and crash recording continue.\n\n\
+The Model Runtime section opens Model Runtime, Operator Chat and Problems. The Problems tab has no content in \
+this version.\n\n\
+Choose UserManual: Search from the command palette to type directly in the manual search field."
         .to_owned()
 }
 

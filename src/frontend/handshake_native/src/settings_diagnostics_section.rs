@@ -51,6 +51,7 @@ pub const DIAGNOSTICS_SEARCH_KEYWORDS: &[&str] = &[
     "memory",
     "gpu",
     "resource",
+    "sampling",
     "events",
     "palmistry",
     "freeze",

@@ -6646,6 +6646,8 @@ pub struct HandshakeApp {
     /// The project whose settings have been loaded into `workspace_settings`. `None` until the first
     /// load; when it differs from `active_project_id` the next frame loads the new project's settings.
     settings_loaded_project_id: Option<String>,
+    /// The first workspace's startup pages wait for layout restoration before opening.
+    launch_pages: Option<(String, Vec<PaneType>)>,
     /// Monotonic identity of the workspace settings binding. Every load delivery carries this value.
     settings_workspace_generation: u64,
     /// Set true when the settings dialog opens so the one-shot settings LOAD fires once on open (not per
@@ -8871,6 +8873,7 @@ impl HandshakeApp {
             workspace_settings: crate::workspace_settings::default_workspace_settings_state(),
             settings_transport,
             settings_loaded_project_id: None,
+            launch_pages: None,
             settings_workspace_generation: 0,
             settings_load_pending: false,
             settings_durable_baselines: HashMap::new(),
@@ -13969,6 +13972,7 @@ impl HandshakeApp {
             // `set_settings_transport`; without one, the dialog shows the seeded defaults + never does I/O.
             settings_transport: None,
             settings_loaded_project_id: None,
+            launch_pages: None,
             settings_workspace_generation: 0,
             settings_load_pending: false,
             settings_durable_baselines: HashMap::new(),
@@ -15264,9 +15268,13 @@ impl HandshakeApp {
         match command_id {
             "usermanual.open" => self.navigate_to_tab("user-manual"),
             "usermanual.search" => {
-                // Open the UserManual tab; a dedicated search-focus flag lands with the UserManual
-                // search surface MT. Opening the tab is the runnable part now.
-                self.navigate_to_tab("user-manual")
+                if !self.navigate_to_tab("user-manual") {
+                    return false;
+                }
+                self.editor_mounts.secondary.manual_state
+                    .lock().unwrap_or_else(|e| e.into_inner())
+                    .search_focus_requested = true;
+                true
             }
             "settings.open" => {
                 self.open_settings();
@@ -24079,6 +24087,8 @@ impl HandshakeApp {
                 | O::ViewModeChanged(_) | O::CalendarTimezoneChanged(_)
                 | O::KeybindingChanged { .. } | O::KeybindingReset { .. }
                 | O::SwarmBoardDefaultOpenChanged(_) | O::SwarmModelSessionsMaxConcurrentChanged(_)
+                | O::SwarmLaneDiagnosticsDefaultOpenChanged(_) | O::OperatorChatDefaultOpenChanged(_)
+                | O::ResourceSamplingEnabledChanged(_)
                 | O::SwarmLimitChanged { .. }
                 | O::ResetLayout
                 | O::EditorPrefsChanged(_) | O::SyntaxPaletteChanged(_)
@@ -24252,6 +24262,21 @@ impl HandshakeApp {
             }
             O::SwarmBoardDefaultOpenChanged(value) => {
                 self.workspace_settings.swarm_board_default_open = value;
+                self.schedule_settings_save();
+                true
+            }
+            O::SwarmLaneDiagnosticsDefaultOpenChanged(value) => {
+                self.workspace_settings.swarm_lane_diagnostics_default_open = value;
+                self.schedule_settings_save();
+                true
+            }
+            O::OperatorChatDefaultOpenChanged(value) => {
+                self.workspace_settings.operator_chat_default_open = value;
+                self.schedule_settings_save();
+                true
+            }
+            O::ResourceSamplingEnabledChanged(value) => {
+                self.workspace_settings.resource_sampling_enabled = value;
                 self.schedule_settings_save();
                 true
             }
@@ -24541,6 +24566,18 @@ impl HandshakeApp {
                                 Some(std::time::Instant::now() + SETTINGS_SAVE_DEBOUNCE);
                         }
                         self.workspace_settings = merged;
+                        if self.launch_pages.is_none() {
+                            let settings = &self.workspace_settings;
+                            let pages = [
+                                (settings.swarm_board_default_open, PaneType::Swarm),
+                                (settings.swarm_lane_diagnostics_default_open, PaneType::SwarmLaneDiagnostics),
+                                (settings.operator_chat_default_open, PaneType::OperatorChatLaunch),
+                            ]
+                            .into_iter()
+                            .filter_map(|(open, page)| open.then_some(page))
+                            .collect();
+                            self.launch_pages = Some((delivery.workspace_id.clone(), pages));
+                        }
                         self.swarm_concurrency_refresh_pending = true;
                         // Back the in-memory flags from the loaded settings (apply theme next frame).
                         self.pending_theme_change =
@@ -39336,6 +39373,23 @@ impl HandshakeApp {
             return;
         }
 
+        if let Some((project, pages)) = &mut self.launch_pages {
+            if !pages.is_empty() && !self.layout_load_ownership.is_in_flight() {
+                let pages = std::mem::take(pages);
+                if project.as_str() == self.active_project_id.as_str() {
+                    for page in pages {
+                        let pane = self.tab_bar_states.iter()
+                            .find(|(_, bar)| bar.tabs.iter().any(|tab| tab.pane_type == page))
+                            .map(|(pane, _)| pane.clone());
+                        match pane {
+                            Some(pane) => self.open_content_on_pane(pane, page, None),
+                            None => self.open_content_on_active_pane(page, None),
+                        };
+                    }
+                }
+            }
+        }
+
         // ── 2. Detect a layout-affecting change + mark dirty ────────────────────────────────────
         // Change detection compares this frame's captured layout blob to last frame's, catching EVERY
         // layout-affecting mutation (split weight / tab order/active/pin / pop-out / active pane)
@@ -44897,7 +44951,9 @@ impl eframe::App for HandshakeApp {
         // the MT-081 ring when a writer is installed). The single-process refresh at a ~1s cadence is
         // cheap enough to run inline on the frame without stuttering (no extra thread — AC-006-4). CPU%
         // needs the interval between two refreshes to be meaningful, which the cadence provides.
-        self.resource_sampler.maybe_sample_live();
+        if self.workspace_settings.resource_sampling_enabled {
+            self.resource_sampler.maybe_sample_live();
+        }
 
         // MT-027: publish the UI tree into the shared MCP snapshot slot so the server's `list_widgets`
         // returns the live tree and `click_widget`/`set_value` resolve against it. That draws the whole

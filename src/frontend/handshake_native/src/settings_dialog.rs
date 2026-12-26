@@ -103,6 +103,15 @@ pub const SWARM_MODEL_SESSIONS_STATUS_AUTHOR_ID: &str =
 pub fn swarm_model_session_option_author_id(value: usize) -> String {
     format!("{SWARM_MODEL_SESSIONS_COMBO_AUTHOR_ID}.option.{value}")
 }
+pub const SWARM_LANE_DIAGNOSTICS_CHECKBOX_AUTHOR_ID: &str =
+    "settings.swarm-lane-diagnostics-default-open";
+pub const SWARM_OPERATOR_CHAT_CHECKBOX_AUTHOR_ID: &str =
+    "settings.swarm-operator-chat-default-open";
+pub const OPEN_MODEL_RUNTIME_AUTHOR_ID: &str = "settings.model-runtime.open";
+pub const OPEN_OPERATOR_CHAT_AUTHOR_ID: &str = "settings.model-runtime.open-operator-chat";
+pub const OPEN_PROBLEMS_AUTHOR_ID: &str = "settings.model-runtime.open-problems";
+pub const RESOURCE_SAMPLING_CHECKBOX_AUTHOR_ID: &str =
+    "settings.diagnostics.resource-sampling-enabled";
 /// Stable author_id for the Reset panes & drawers button.
 pub const RESET_LAYOUT_AUTHOR_ID: &str = "settings.reset-layout";
 /// Stable author_id for the Settings -> Model Session action that opens the real launch dialog.
@@ -687,6 +696,12 @@ pub enum SettingsOutcome {
     KeybindingReset { action_id: String },
     /// The Swarm board default-open checkbox was toggled. WIRED.
     SwarmBoardDefaultOpenChanged(bool),
+    /// Swarm > Open Lane Diagnostics on launch was switched.
+    SwarmLaneDiagnosticsDefaultOpenChanged(bool),
+    /// Swarm > Open Operator Chat on launch was switched.
+    OperatorChatDefaultOpenChanged(bool),
+    /// Diagnostics > Background resource sampling was switched.
+    ResourceSamplingEnabledChanged(bool),
     SwarmModelSessionsMaxConcurrentChanged(usize),
     /// A run limit was set, or with `None` taken away. `key` is one of [`crate::workspace_settings::SWARM_LIMITS`].
     SwarmLimitChanged { key: &'static str, value: Option<u64> },
@@ -846,6 +861,9 @@ impl DialogState {
             keybindings,
             view_mode: live.view_mode,
             swarm_board_default_open: live.swarm_board_default_open,
+            swarm_lane_diagnostics_default_open: live.swarm_lane_diagnostics_default_open,
+            operator_chat_default_open: live.operator_chat_default_open,
+            resource_sampling_enabled: live.resource_sampling_enabled,
             swarm_model_sessions_max_concurrent: live.swarm_model_sessions_max_concurrent,
             calendar_view_tzid: live.calendar_view_tzid.clone(),
             // MT-072: this snapshot is used ONLY for APP-level keybinding conflict detection; the
@@ -1409,7 +1427,7 @@ fn render_feature_settings(ui: &mut egui::Ui, feature: PaneType, state: &mut Eng
         PaneType::Swarm => "Concurrency is in Swarm settings. This native board view is unavailable; the startup option is saved but not applied.",
         PaneType::SwarmLaneDiagnostics => "Run, lane and message filters are in Swarm Lane Diagnostics.",
         PaneType::FlightRecorder => "No dedicated preference. Flight Recorder follows the active workspace and actor.",
-        PaneType::VisualDebugger => "Use Visual Debugger or shared Diagnostics. Diagnostics is read-only.",
+        PaneType::VisualDebugger => "Use Visual Debugger or shared Diagnostics.",
         PaneType::KernelDcc | PaneType::InferenceLab | PaneType::FontManager => "Configuration is unavailable in this native view.",
         _ => "Settings controls are unavailable here.",
     };
@@ -1824,6 +1842,7 @@ fn render_sections(
         &[
             "swarm", "board", "reconcile", "resource", "poll", "model", "sessions",
             "concurrency", "concurrent", "limit", "limits", "memory", "tokens", "cost", "advanced", "microtasks",
+            "lane", "operator", "chat", "launch",
         ],
     );
     if section_visible(selected_section, "swarm") && show_swarm {
@@ -1853,6 +1872,39 @@ fn render_sections(
                         outcome = SettingsOutcome::SwarmBoardDefaultOpenChanged(checked);
                     }
                 });
+                for (title, help, open, author_id) in [
+                    (
+                        "Open Lane Diagnostics on launch",
+                        "Opens the Swarm Lane Diagnostics page when Handshake starts.",
+                        settings.swarm_lane_diagnostics_default_open,
+                        SWARM_LANE_DIAGNOSTICS_CHECKBOX_AUTHOR_ID,
+                    ),
+                    (
+                        "Open Operator Chat on launch",
+                        "Opens the Operator Chat / Launch page when Handshake starts.",
+                        settings.operator_chat_default_open,
+                        SWARM_OPERATOR_CHAT_CHECKBOX_AUTHOR_ID,
+                    ),
+                ] {
+                    ui.horizontal(|ui| {
+                        ui.vertical(|ui| {
+                            ui.label(title);
+                            ui.label(egui::RichText::new(help).small().weak());
+                        });
+                        let mut checked = open;
+                        let cb_label = if checked { "Open" } else { "Closed" };
+                        let cb = ui.checkbox(&mut checked, cb_label);
+                        set_author_id(ui, cb.id, author_id);
+                        if cb.changed() && outcome == SettingsOutcome::None {
+                            crate::mcp::argus::acknowledge_action_effect(ui.ctx(), author_id);
+                            outcome = if author_id == SWARM_OPERATOR_CHAT_CHECKBOX_AUTHOR_ID {
+                                SettingsOutcome::OperatorChatDefaultOpenChanged(checked)
+                            } else {
+                                SettingsOutcome::SwarmLaneDiagnosticsDefaultOpenChanged(checked)
+                            };
+                        }
+                    });
+                }
                 ui.horizontal(|ui| {
                     let swarm = view.swarm_model_sessions;
                     ui.vertical(|ui| {
@@ -2211,15 +2263,7 @@ fn render_sections(
 
     // ── [MT-087 / Diagnostics] In-app Diagnostics panel (§5.8.4 + §10.12.5 three-tier) ─────────────
     //
-    // Operator steer 2026-06-27: the in-app Diagnostics Panel lives HERE in the Options/Settings window
-    // (Settings -> Diagnostics), NOT as a worksurface feature pane (the worksurface is stripped to
-    // notes-only in MT-097). It is a READ-ONLY observability surface: it projects the live
-    // internal_diagnostics state (heartbeat MT-084 / frame-time MT-085 / resource+GPU MT-086 / last-N
-    // events MT-082 / an honest Tier-3 Palmistry empty-state until MT-093) and mutates NO setting, so
-    // unlike the Editor/Syntax sections it returns no outcome the shell applies. Appended LAST (after the
-    // editor sections) and collapsed by default so the EXISTING sections' positions stay byte-stable (a
-    // single-pointer-click test on a lower control is unaffected) — the same length discipline the
-    // MT-072 sections use. A search query auto-expands it.
+    // Only the background sampler is configurable. The diagnostics readout remains read-only.
     let show_diagnostics = setting_matches_query(
         query,
         crate::settings_diagnostics_section::DIAGNOSTICS_SEARCH_KEYWORDS,
@@ -2231,6 +2275,21 @@ fn render_sections(
             .default_open(crate::person_view::section_open(ui.ctx(), "diagnostics", false))
             .open(force_open)
             .show(ui, |ui| {
+                let mut sampling = settings.resource_sampling_enabled;
+                let checkbox = ui.checkbox(&mut sampling, "Background resource sampling");
+                set_author_id(ui, checkbox.id, RESOURCE_SAMPLING_CHECKBOX_AUTHOR_ID);
+                if checkbox.changed() && outcome == SettingsOutcome::None {
+                    crate::mcp::argus::acknowledge_action_effect(ui.ctx(), RESOURCE_SAMPLING_CHECKBOX_AUTHOR_ID);
+                    outcome = SettingsOutcome::ResourceSamplingEnabledChanged(sampling);
+                }
+                ui.label(
+                    egui::RichText::new(
+                        "Records how much processor time and memory Handshake itself uses, once a second. Frame times, events and crash records remain active when sampling is off.",
+                    )
+                    .small()
+                    .weak(),
+                );
+                ui.separator();
                 let diag_view = crate::settings_diagnostics_section::DiagnosticsSettingsView {
                     diagnostics: view.diagnostics,
                     palette: view.palette,
@@ -2248,6 +2307,55 @@ fn render_sections(
             ui,
             diagnostics_header.header_response.id,
             &format!("{SECTION_HEADER_AUTHOR_ID_PREFIX}diagnostics"),
+        );
+    }
+
+    // Shortcuts to the pages where models are run and problems are read. Last, so no section above moves.
+    let show_model_runtime = setting_matches_query(
+        query,
+        &["model runtime", "local model", "registry", "adapter", "embedding", "operator chat", "problems", "crash"],
+    );
+    if section_visible(selected_section, "model-runtime") && show_model_runtime {
+        rendered = true;
+        let runtime_header = egui::CollapsingHeader::new("Model Runtime")
+            .default_open(crate::person_view::section_open(ui.ctx(), "model-runtime", true))
+            .open((!query.is_empty() || selected_section.is_some()).then_some(true))
+            .show(ui, |ui| {
+                for (label, help, author_id, page) in [
+                    (
+                        "Open Model Runtime",
+                        "Local models: what is registered and what is loaded.",
+                        OPEN_MODEL_RUNTIME_AUTHOR_ID,
+                        PaneType::ModelRuntime,
+                    ),
+                    (
+                        "Open Operator Chat",
+                        "Choose the model and the lane before a launch.",
+                        OPEN_OPERATOR_CHAT_AUTHOR_ID,
+                        PaneType::OperatorChatLaunch,
+                    ),
+                    (
+                        "Open Problems",
+                        "The Problems tab has no content in this version.",
+                        OPEN_PROBLEMS_AUTHOR_ID,
+                        PaneType::Problems,
+                    ),
+                ] {
+                    ui.label(egui::RichText::new(help).small().weak());
+                    let button = ui.button(label);
+                    set_author_id(ui, button.id, author_id);
+                    if button.clicked() && outcome == SettingsOutcome::None {
+                        // Settings closes when the page opens.
+                        crate::mcp::argus::acknowledge_action_effect_allow_target_transition(ui.ctx(), author_id);
+                        outcome = SettingsOutcome::OpenModuleFeature(page);
+                    }
+                }
+            });
+        keep_section_choice(ui, "model-runtime", &runtime_header.header_response);
+        set_author_id(
+            ui,
+            runtime_header.header_response.id,
+            &format!("{SECTION_HEADER_AUTHOR_ID_PREFIX}model-runtime"),
         );
     }
 
