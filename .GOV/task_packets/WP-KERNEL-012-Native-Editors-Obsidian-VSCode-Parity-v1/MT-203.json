@@ -1552,6 +1552,32 @@
     "acceptance_ref": "#/closure_unit/acceptance_refs",
     "proof_ref": "#/proof/checks"
   },
+  "host_lead_20261226_loss_settlement_r3_locked": {
+    "authority": "Lead under packet.json#/operator_delegation_20261221. Independent /root/backend HOLD confirmed on #/host_lead_20261226_loss_settlement_r3_assessment_prune. Preserve original loss-settlement-r3 unchanged. MT-214.json#/host_lead_20261226_loss_settlement_r3_locked governs surface. Separate conditional assessment only. After direct lead GO /root/settings alone may export to fresh Handshake_Artifacts/WP-KERNEL-012/MT-203/loss-settlement-r3-locked, verified absent.",
+    "export": "From V/h 222e6d3bd85fd3c464ca61cea4fbadca165c7a14 only tracked src/frontend/handshake_shell, root .cargo/config.toml 4afa8ff51b1311497740450c5eb42153997a3114 and the 14 additional package roots listed below. Preserve current shell Cargo.toml 778f16bf969699a5f707956438dcbef9a85dcc59 and Cargo.lock bdf0bbc35a11e421b10b6dfd119869766c8e398a byte-for-byte. 11 members and 14 extra locked path packages verified. Exclude ui_heartbeat nonmember dev-only palmistry absent from lock. No caches, gate, untracked or unrelated sources.",
+    "additional_roots_under_src": [
+      "frontend/handshake_host_ports/action_port",
+      "frontend/handshake_host_ports/author_ids",
+      "frontend/handshake_host_ports/frame_capture",
+      "frontend/handshake_host_ports/mcp_wire",
+      "frontend/handshake_host_ports/notes_client",
+      "frontend/handshake_host_ports/palmistry_launch",
+      "frontend/handshake_host_ports/semantic_snapshot",
+      "frontend/handshake_host_ports/ui_heartbeat",
+      "frontend/handshake_native/diag_ring",
+      "frontend/handshake_native/vulkan-renderer",
+      "frontend/handshake_internal_diagnostics",
+      "frontend/palmistry_control_protocol",
+      "backend/handshake_runtime_instance",
+      "shared/handshake_account_activation"
+    ],
+    "patch": "Only reviewed R3 SHA256 7397203472ba27e368ed64475612dda83ab2551644a7e62e0e3979ed84178271 nine renderer and three surface changes in export. Verify exact inverse, every export blob and pin independently. Cache presence alone does not establish resolution.",
+    "admission": "Carry all Gameplan, scheduling, D/t, slot, free space, accounting, evidence, timeout and limit controls of #/host_lead_20261226_loss_settlement_r3_assessment at 88a6ec997. Cargo only after Native release and fresh live admission, exclusive root-settings-loss-r3. Separate direct lead GO after independent export clearance for metadata once.",
+    "metadata_once": "cargo +1.97.1-x86_64-pc-windows-msvc metadata --locked --offline --format-version 1 --filter-platform x86_64-pc-windows-msvc --manifest-path src/frontend/handshake_shell/Cargo.toml --features handshake_shell_surface/fault-seam",
+    "guard": "Require all 327 original lock identities, checksums, sources and edges unchanged. No update, replacement or pruning. Require independent metadata and lock clearance and another direct lead GO before the following surface-only pair. Aggregate independent failures, retain every result and hold on drift. No donor or product writes, gate execution, adoption, tests, runtime or verdict transfer.",
+    "tree_once": "cargo +1.97.1-x86_64-pc-windows-msvc tree --locked --offline -e normal --target x86_64-pc-windows-msvc --manifest-path src/frontend/handshake_shell/Cargo.toml -p handshake_shell_surface --features fault-seam",
+    "check_once": "cargo +1.97.1-x86_64-pc-windows-msvc check --locked --offline --manifest-path src/frontend/handshake_shell/Cargo.toml -p handshake_shell_surface --lib --features fault-seam --keep-going -j 4"
+  },
   "host_lead_20261226_loss_settlement_r3_assessment_prune": {
     "scope": "HOLD. MT-203/loss-settlement-r3/metadata-inverse.json SHA256 eded7f74ba7651896295d73f5e08ebad2150ec463e1d41f51433514580953444. Metadata PID 6404 exit 0 only, metadata-exit.json acf109bb55c897a12d40c77ce5e1e20916ca502dde2a3499482f54a402832949. Lead reports D released. No tree or compile. Independent review pending, no further GO.",
     "inverse": "327 to 146 vs projected 147. No new identities or changed retained pins. Missing reachable tracing-attributes 0.1.31. Five removed edges: getrandom 0.3.4 to js-sys and wasm-bindgen, serde to serde_derive, tracing to tracing-attributes and tracing-core to once_cell. Preserve original comparison and hold.",
