@@ -18492,6 +18492,20 @@
         "limits": "Standalone affected checks only. Host --keep-going requires separate authorization after matching adoptions. Preserve MT-186 hold, independent review, parity, conformance, runtime and every original verdict boundary."
       },
       "mt186_current_host_20261226": {
+        "attempt3_conditional_rebind_7c698e2ce": {
+          "status": "PREPARATION_ONLY_EXECUTION_HELD",
+          "authority": "Existing delegation, this decision's authority list, MT-186.json#/delegated_native_stage04_20261014 budget and original seven-argument owner method. Prior dcbc0ff83 disposition remains closed. Preserve every prior control and known-fault record, 13 historical failures, spent resolver budgets and 2 of 3 consumed stage04 checks. No new allowance.",
+          "candidate": "7c698e2cec5d1a9d236c6dbda9314f057352806c",
+          "tree": "e4e889ebe4cdbdedb791f975c218ffd3821083b4",
+          "necessity": "50 changed files since dcbc0ff83 including Native Cargo.lock now 6a52ad8d098c24df494d8e4509716b7c02cd05ae. Earlier caller exit 2 and SAME-IV HOLD. HP215-STATIC includes --keep-going. Neither supplies the original check.",
+          "static_review": "Lead reports SAME-IV repair scope clear only. Verified SHA256 native-check-owner.py 8722c161f79ea825e0ecdfd66cc8d210077b3d37fd21d3ef84830e98091068c2, launch-config.json 8069abde93dd06b86122c23150ee0f3f80122e97f936f00f5febe47812f8c5ea, provisional launch-bindings.json 4e8d8ca989aa89c7fefe3ca4c288bab1ed427d810d79b3436978082102207369. No approval to invoke the provisional binding.",
+          "rebind": "After affected Core success and closure only /root/backend may rebind within attempt3_preparation_only's three files. Preserve all parent evidence. Verify current source and dependencies, locks, lint, configuration, tools, warm target compatibility and authority. Complete controls and freeze kernel HEAD through run and terminal review. Require fresh final binding and independent SAME-IV /root/iv preflight of exact hashes, invocation and complete caller lineage.",
+          "execution_hold": "No execution until exact Core numeric success and postclosure, lint and dependency reconciliation, fresh applicable Gameplan and resources, exclusive D slot root-settings-native-7c698e2ce, final SAME-IV preflight and separate lead GO. Then /root/settings sole Primary for one third and final stage04 check only. No probe, alternate command, runtime, retry or counter reset.",
+          "method": "Inherit conditional_launch_dcbc0ff83 outer and scope controls exactly with the new candidate, nested attempt3 paths and final approved binding digest. Direct pinned Cargo 1.97.1 from product root with native_argv only, default features, -j 4 per CX-VERIFY-006, no extra flags. Warm WP t only, dev/test line-tables-only, incremental off, 32/5/2, free floor 53687091200, stop 175000000000 and cap 180000000000 bytes.",
+          "inner_outputs_only": "Only after separate release, the 11 exact basenames in MT-186.json#/swarm_changed_source_compile_admission_20261014/native_caller_preparation_repair_20261014/allowed_execution_outputs_after_separate_release under MT-174/kb-phase02/mt186-native-original7-filehost01/attempt3 only. Verify absence and create exclusively.",
+          "additional_output_relative_to_wp_artifacts": "MT-172/r52/app-next-1-check-logs/native-owner-7c698e2ce.json",
+          "closure": "Outer path verified absent, recheck and use durable exclusive CreateNew after release only. Retain attempt3 observation, both drains, log integrity, exact identities, numeric exits and all unresolved findings. Mandatory same independent validator terminal review. No automatic promotion."
+        },
         "attempt3_preparation_only": {
           "authority": "Lead under this decision's existing delegation. Only /root/backend as diagnostics writer after separate lead GO. The consumed dcbc0ff83 decision stays closed. Preserve all prior bytes, 13 historical failures and stage 04 count 2 of 3 used. No new allowance.",
           "root_relative_to_wp_artifacts": "MT-174/kb-phase02/mt186-native-original7-filehost01/attempt3",
