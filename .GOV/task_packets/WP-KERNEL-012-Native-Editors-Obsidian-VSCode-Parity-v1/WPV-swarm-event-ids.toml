@@ -1,0 +1,17 @@
+# PT041 owner library only. Unarmed pending separate admission.
+candidate = ""
+owner = ""
+reserve_bytes = 0
+io_reserve_bytes = 0
+jobs = 0
+previous = ""
+previous_sha256 = ""
+
+[source]
+manifest = "3bd786a4bb26b1b4069d35a782b5e3ce24419f2c"
+lib = "832822c9879f7ee3cb81da0cc64d6f23378648e7"
+cases = [
+    "tests::swarm_event_ids_round_trip",
+    "tests::swarm_event_ids_are_canonical_kebab",
+    "tests::swarm_event_ids_include_worktree_and_scheduled_lifecycle",
+]

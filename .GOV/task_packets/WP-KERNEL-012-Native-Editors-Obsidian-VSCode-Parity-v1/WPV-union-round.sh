@@ -32,7 +32,7 @@ MODE="${2:-}"
 # binding-external is supplemental MT-215 evidence only, unarmed by default.
 # candle-external-check reads only the pinned test sources. candle-external
 # uses the normal verified export and a separate, owner-admitted Cargo root.
-[[ -z "$MODE" || "$MODE" = core-only || "$MODE" = mt164-capture || "$MODE" = backend-opt-diag || "$MODE" = targeted || "$MODE" = candle-external || "$MODE" = candle-external-check || "$MODE" = binding-external ]] || { echo "[run-round] FATAL: unknown mode $MODE"; exit 2; }
+[[ -z "$MODE" || "$MODE" = core-only || "$MODE" = mt164-capture || "$MODE" = backend-opt-diag || "$MODE" = targeted || "$MODE" = candle-external || "$MODE" = candle-external-check || "$MODE" = binding-external || "$MODE" = swarm-event-ids ]] || { echo "[run-round] FATAL: unknown mode $MODE"; exit 2; }
 OUT_SUFFIX=""; [[ "$MODE" = targeted ]] && OUT_SUFFIX="-targeted"
 NATIVE_SKIP=0; [[ "$MODE" = core-only || "$MODE" = mt164-capture ]] && NATIVE_SKIP=1
 echo "[run-round] mode=${MODE:-full}"
@@ -48,26 +48,29 @@ from pathlib import Path
 
 packet, sha, mode, action, *args = sys.argv[1:]
 binding = mode == "binding-external"
+leaf = mode == "swarm-event-ids"
+isolated = binding or leaf
 packet = Path(packet).resolve()
 gov = packet.parents[2]
 wp = json.loads((packet / 'packet.json').read_text(encoding='utf-8-sig'))
 repo = (gov / wp['source_control']['worktree_dir']).resolve(strict=True)
 art = Path(os.environ.get('HANDSHAKE_ARTIFACTS_ROOT', gov.parent / 'Handshake_Artifacts')).resolve(strict=True)
 root = art / 'WP-KERNEL-012'
-cut = root / ('MT-215' if binding else 'test-cut')
-lane = cut / ('binding' if binding else 'candle')
+cut = root / ('MT-172' if leaf else 'MT-215' if binding else 'test-cut')
+lane = cut / ('pt041' if leaf else 'binding' if binding else 'candle')
 pilot = lane / ('harness-2' if binding else 'harness')
 core = lane / 'export-current/src/backend/handshake_core'
 profile = root / 'teams/.local/host-profile.yaml'
-config = packet / ('WPV-binding-external.toml' if binding else 'WPV-candle-external.toml')
+config = packet / ('WPV-swarm-event-ids.toml' if leaf else
+                   'WPV-binding-external.toml' if binding else 'WPV-candle-external.toml')
 cfg = tomllib.loads(config.read_text(encoding='utf-8'))
-if not binding:
+if not isolated:
     targets = cfg['targets']
     tests = cut / cfg['source'][:9] / 'src/backend/handshake_core/tests'
 
 def require(ok, message):
     if not ok:
-        sys.exit(('[' + mode + '] ' if binding else '[candle] ') + message)
+        sys.exit(('[' + mode + '] ' if isolated else '[candle] ') + message)
 
 def digest(path):
     with path.open('rb') as f:
@@ -342,20 +345,28 @@ def reconcile(rc, built):
 
 def binding_round():
     # Separate from both the ordinary Native round and the Candle suite.
-    variants = ('baseline', 'owner')
+    crate = 'handshake_swarm_event_ids'
+    variants = ('leaf',) if leaf else ('baseline', 'owner')
     pin = cfg['source']
-    cases = ['mcp::binding::tests::' + name for name in pin['cases']]
+    cases = pin['cases'] if leaf else ['mcp::binding::tests::' + name for name in pin['cases']]
     export = lane / 'export-current'
     native = export / 'src/frontend/handshake_native'
     baseline = native / 'src/mcp/binding.rs'
     wire = export / 'src/frontend/handshake_host_ports/mcp_wire/src/binding.rs'
-    nex = packet / 'WPV-nextest-native.toml'
+    nex = packet / ('WPV-nextest-core.toml' if leaf else 'WPV-nextest-native.toml')
+    owner = export / 'src/backend' / crate
+    if leaf:
+        task = json.loads((packet / 'MT-172.json').read_bytes())
+        mapping = task['proof']['moved_component_unit_selectors_20261015']['moved_unit_owner']
+        require(mapping['manifest'] == 'src/backend/' + crate + '/Cargo.toml'
+                and mapping['target_kind'] == 'lib' and mapping['declared_features'] == []
+                and mapping['selectors'] == cases, 'PT041 owner drift')
     target = Path(os.environ['CARGO_TARGET_DIR']).resolve(strict=True)
     instance = lane / 'logs' / args[0]
     features = 'integration,integration_tests,wgpu_screenshots'
     require(re.fullmatch('[a-f0-9]{32}', instance.name) and instance.resolve() == instance,
             'invalid binding instance')
-    require(os.name == 'nt' and len(set(cases)) == len(cases) == 11 and
+    require(os.name == 'nt' and len(set(cases)) == len(cases) == (3 if leaf else 11) and
             os.environ['HANDSHAKE_PROOF_SOURCE_SHA'] == sha and cfg['candidate'] == sha,
             'binding identity or platform mismatch')
 
@@ -364,6 +375,15 @@ def binding_round():
             json.dump(value, stream, indent=2, sort_keys=True)
 
     def inputs():
+        if leaf:
+            source = {}
+            for rel, blob in (('Cargo.toml', pin['manifest']), ('src/lib.rs', pin['lib'])):
+                path = owner / rel
+                data = path.read_bytes()
+                require(git('rev-parse', sha + ':' + path.relative_to(export).as_posix()).decode().strip() == blob
+                        and data == git('cat-file', 'blob', blob), 'PT041 source drift ' + rel)
+                source[rel] = data
+            return source
         data = []
         for key, path in zip(variants, (baseline, wire)):
             rel = path.relative_to(export).as_posix()
@@ -394,7 +414,9 @@ def binding_round():
 
     def workspace():
         allowed = {'Cargo.lock', 'Cargo.toml'}
-        for key in variants:
+        if leaf:
+            allowed.add('src/lib.rs')
+        for key in (() if leaf else variants):
             allowed.update(key + '/' + rel for rel in ('Cargo.toml','src/lib.rs','src/mcp/mod.rs','src/mcp/binding.rs'))
         dirs = {parent for rel in allowed for parent in (pilot / rel).parents}
         for entry in pilot.rglob('*'):
@@ -413,6 +435,36 @@ def binding_round():
                 require(k in ('CARGO_PROFILE_DEV_DEBUG', 'CARGO_PROFILE_TEST_DEBUG',
                               'CARGO_BUILD_JOBS', 'CARGO_TARGET_DIR'), 'unapproved override ' + k)
 
+    def prepare_leaf(source):
+        for rel, raw in source.items():
+            path = pilot / rel
+            path.parent.mkdir(exist_ok=True)
+            if not path.exists():
+                with path.open('xb') as f:
+                    f.write(raw)
+            require(path.read_bytes() == raw, 'PT041 workspace drift ' + rel)
+        workspace()
+        lock = pilot / 'Cargo.lock'
+        if not lock.exists():
+            graph(pilot, False)
+        result = graph(pilot)
+        save('cargo.json', result)
+        workspace()
+        release = dict(name=crate, version='0.1.0')
+        require(tomllib.loads(lock.read_text()) == dict(version=4, package=[release]), 'PT041 lock drift')
+        package, = result['packages']
+        lib, = package['targets']
+        node, = result['resolve']['nodes']
+        uid = package['id']
+        require(package['name'] == crate and package['version'] == release['version']
+                and Path(package['manifest_path']) == pilot/'Cargo.toml' and not package['source']
+                and not package['features'] and not package['dependencies']
+                and result['workspace_members'] == [uid] and result['resolve']['root'] == node['id'] == uid
+                and not node['deps'] and not node['features']
+                and lib['kind'] == ['lib'] and lib['name'] == crate and lib['test']
+                and Path(lib['src_path']) == pilot/'src/lib.rs', 'PT041 owner graph drift')
+        save('ids.json', {'leaf': uid})
+
     def prepare_pair():
         instance.mkdir()
         pilot.mkdir(exist_ok=True)
@@ -427,6 +479,8 @@ def binding_round():
         version = subprocess.check_output(['rustc','-vV'], text=True).splitlines()
         require('host: x86_64-pc-windows-msvc' in version and 'release: 1.97.1' in version,
                 'wrong binding toolchain')
+        if leaf:
+            return prepare_leaf(source)
         reference = graph(native)
         save('native.json', reference)
         nodes = {n['id']:n for n in reference['resolve']['nodes']}
@@ -522,8 +576,13 @@ def binding_round():
 
     def identity():
         workspace()
-        inputs()
-        files = [baseline, wire, native/'Cargo.toml', native/'Cargo.lock', export/'.cargo/config.toml',
+        original = inputs()
+        if leaf:
+            require(all((pilot/rel).read_bytes() == raw for rel,raw in original.items()),
+                    'PT041 workspace no longer matches export')
+        sources = [owner/'Cargo.toml', owner/'src/lib.rs'] if leaf else [
+            baseline, wire, native/'Cargo.toml', native/'Cargo.lock']
+        files = [*sources, export/'.cargo/config.toml',
                  profile, nex, packet/'WPV-union-round.sh',
                  packet/'WPV-export-refresh.sh', packet/'WPV-export-verify.py', packet/'WPV-export-metadata.py']
         for f in pilot.rglob('*'):
@@ -531,18 +590,19 @@ def binding_round():
             if f.is_file():
                 files.append(f)
         rust = [p for p in files if p.suffix == '.rs']
-        require(len(rust) == 8, 'external Rust root drift')
-        for path in rust:
+        require(len(rust) == (2 if leaf else 8), 'external Rust root drift')
+        for path in ([] if leaf else rust):
             compact = re.sub(r'\s+', '', path.read_text(encoding='utf-8'))
             require(not any(term in compact for term in pin['forbidden']), 'AC215-8 ' + str(path))
-        names = ('cargo','cargo-nextest','rustc','icacls')
+        names = ('cargo','cargo-nextest','rustc','link.exe') if leaf else ('cargo','cargo-nextest','rustc','icacls')
+        metadata = ('ids.json','cargo.json') if leaf else ('ids.json','native.json','cargo.json','closure.json')
         return dict(candidate=sha, tree=git('rev-parse', sha+'^{tree}').decode().strip(),
                     cfg={k:v for k,v in cfg.items() if not k.startswith('previous')},
                     tools={name:digest(Path(shutil.which(name))) for name in names},
                     versions=[subprocess.check_output(cmd, text=True).strip() for cmd in
                               (['cargo','-V'], ['rustc','-vV'], ['cargo','nextest','--version'])],
                     hashes={str(p):digest(p) for p in files},
-                    metadata={f:digest(instance/f) for f in ('ids.json','native.json','cargo.json','closure.json')},
+                    metadata={f:digest(instance/f) for f in metadata},
                     env={k:os.environ.get(k) for k in ('CARGO_HOME','CARGO_NET_OFFLINE','HANDSHAKE_ARTIFACTS_ROOT',
                          'CARGO_PROFILE_DEV_DEBUG','CARGO_PROFILE_TEST_DEBUG',
                          'CARGO_TARGET_DIR','CARGO_BUILD_JOBS','RUSTUP_TOOLCHAIN','CARGO_INCREMENTAL',
@@ -607,7 +667,8 @@ def binding_round():
         require(identity() == start['identity'] and digest(config) == start['config'] and
                 digest(lane/'export-current.identity') == start['export_identity'], 'proof inputs changed')
     def profile_bytes(key):
-        defaults = b''.join(nex.read_bytes().splitlines(keepends=True)[:6])
+        lines = nex.read_bytes().splitlines(keepends=True)
+        defaults = b''.join(lines[:3] + lines[26:28] if leaf else lines[:6])
         store = f'../logs/{instance.name}/{key}/nextest'
         data = defaults + f'\n[store]\ndir = "{store}"\n'.encode()
         expected = {'slow-timeout': {'period': '60s', 'terminate-after': 5},
@@ -637,7 +698,7 @@ def binding_round():
         evidence = {f.name:digest(f) for f in instance.iterdir() if f.is_file()}
         save('complete.json', dict(instance=instance.name, identity=start['identity'],
              results=report, evidence=evidence))
-        print('binding results', instance, 'receipt=' + digest(instance/'complete.json'))
+        print('PT041 results' if leaf else 'binding results', instance, 'receipt=' + digest(instance/'complete.json'))
         for key, result in report.items():
             print(key, 'green', len(result['green']), 'failures', str(result.get('failed', [])[:11])[:1200],
                   'error', str(result.get('error', ''))[:400])
@@ -664,8 +725,8 @@ def binding_round():
             name, = binaries
             item = binaries[name]
             exe = Path(item['binary-path']).resolve(strict=True)
-            require(name == 'wp012-binding-'+key and item['package-id'] == ids[key] and
-                    item['binary-name'] == 'handshake_native' and exe.parent == target/'debug/deps'
+            require(name == (crate if leaf else 'wp012-binding-'+key) and item['package-id'] == ids[key] and
+                    item['binary-name'] == (crate if leaf else 'handshake_native') and exe.parent == target/'debug/deps'
                     and exe.suffix == '.exe', 'unexpected binary')
             locked = json.loads((instance/(key+'.exe.json')).read_bytes())
             require(locked == dict(exe=str(exe), hash=digest(exe)), 'executable changed between producers')
@@ -732,7 +793,7 @@ def binding_round():
             result['error'] = str(e)
     save('outcomes.json', results)
 
-if binding:
+if isolated:
     if action != 'host':
         require(binding_slots() == json.loads(os.environ['BINDING_SLOTS']), 'slot custody changed')
     if action not in ('host', 'capacity'):
@@ -749,7 +810,7 @@ else:
 if action in ('host', 'capacity'):
     owner = admit()
     if action == 'host':
-        if binding:
+        if isolated:
             emit(BINDING_SLOTS=json.dumps(binding_slots(), sort_keys=True))
         emit(HOST_PROFILE=profile.as_posix(), WORKTREE=repo.as_posix(), LANE=lane.as_posix(),
              ARTIFACT_ROOT=art.as_posix(), TARGET=(owner / 'target').as_posix(),
@@ -787,7 +848,7 @@ if action == 'finish':
 PY_CANDLE
 }
 
-if [[ "$MODE" = binding-external ]]; then
+if [[ "$MODE" = binding-external || "$MODE" = swarm-event-ids ]]; then
   installer_root="$(printenv 'ProgramFiles(x86)')"
   [[ -n "$installer_root" ]] || { echo "[binding] missing installer root" >&2; exit 2; }
   vswhere="$(cygpath -u "$installer_root")/Microsoft Visual Studio/Installer/vswhere.exe"
@@ -813,10 +874,10 @@ REMOTE=origin
 if [[ "$MODE" = candle-external-check ]]; then
   candle_config check
   exit 0
-elif [[ "$MODE" = candle-external || "$MODE" = binding-external ]]; then
+elif [[ "$MODE" = candle-external || "$MODE" = binding-external || "$MODE" = swarm-event-ids ]]; then
   SETTINGS="$(candle_config host)"
   eval "$SETTINGS"
-  [[ "$MODE" != binding-external ]] || export BINDING_SLOTS
+  [[ "$MODE" != binding-external && "$MODE" != swarm-event-ids ]] || export BINDING_SLOTS
   EXPORT_ROOT="$LANE"
   REMOTE=github
   ROUND_OUTPUT_SUFFIX=""
@@ -1010,7 +1071,7 @@ PY_COMPILER_PRIORITY
 }
 
 check_target_cap() {
-  if [[ "$MODE" = candle-external || "$MODE" = binding-external ]]; then candle_config capacity; return; fi
+  if [[ "$MODE" = candle-external || "$MODE" = binding-external || "$MODE" = swarm-event-ids ]]; then candle_config capacity; return; fi
   local bytes free_kib
   bytes="$(python - "$ARTIFACT_ROOT/WP-KERNEL-012" <<'PY_CAP'
 import os, stat, sys
@@ -1043,7 +1104,7 @@ PY_CAP
   }
 }
 
-if [[ "$MODE" = candle-external || "$MODE" = binding-external ]]; then
+if [[ "$MODE" = candle-external || "$MODE" = binding-external || "$MODE" = swarm-event-ids ]]; then
   mkdir -p "$LANE"
   [[ ! -e "$LANE/export-current/.git" ]] || { echo "[candle] prior session pointer needs review"; exit 2; }
   [[ "$(git -C "$WORKTREE" branch --show-current)" = feat/WP-KERNEL-012 ]] || exit 2
@@ -1156,7 +1217,7 @@ export CARGO_PROFILE_TEST_DEBUG=line-tables-only
 export CARGO_INCREMENTAL=0
 export HANDSHAKE_PROOF_SOURCE_SHA="$SHA"
 export HANDSHAKE_ARTIFACTS_ROOT="$ARTIFACT_ROOT"
-if [[ "$MODE" = binding-external ]]; then
+if [[ "$MODE" = binding-external || "$MODE" = swarm-event-ids ]]; then
   export CARGO_BUILD_JOBS CARGO_NET_OFFLINE=true TMP="$BUILD_TEMP" TEMP="$BUILD_TEMP" TMPDIR="$BUILD_TEMP"
   export RUSTUP_TOOLCHAIN=1.97.1 AWS_LC_SYS_PREBUILT_NASM="${AWS_LC_SYS_PREBUILT_NASM-1}"
   SETTINGS="$(candle_config prepare "$META_INSTANCE")"
@@ -1167,8 +1228,14 @@ if [[ "$MODE" = binding-external ]]; then
     check_target_cap
     candle_config producer "$META_INSTANCE" "$variant"
     rc=0
-    ( cd "$LANE/harness-2" && compile_cargo cargo nextest list --list-type binaries-only --message-format json \
-        --locked --offline --lib -p "wp012-binding-$variant" \
+    project="$LANE/harness-2"
+    package="wp012-binding-$variant"
+    if [[ "$MODE" = swarm-event-ids ]]; then
+      project="$LANE/harness"
+      package=handshake_swarm_event_ids
+    fi
+    ( cd "$project" && compile_cargo cargo nextest list --list-type binaries-only --message-format json \
+        --locked --offline --lib -p "$package" \
         --config-file "$BINDING_LOG/$variant.toml" ) \
         > "$BINDING_LOG/$variant.json" 2> "$BINDING_LOG/$variant.log" || rc=$?
     if [[ "$rc" = 0 ]]; then
