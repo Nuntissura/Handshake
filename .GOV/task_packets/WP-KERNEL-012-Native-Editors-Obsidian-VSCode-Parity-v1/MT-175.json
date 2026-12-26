@@ -16109,5 +16109,28 @@
     ],
     "open_gap": "Problems has only PlaceholderPaneFactory at app.rs:7382,7396-99. settings_dialog.rs:2448-50 states the tab has no content. The shortcut cannot yet reach the restored destination required by #/host_lead_20261226_ac1_release/problems_route.",
     "next": "Recheck the missing Problems destination on the repaired candidate. R/app-mt175-1 8a79d3666 has the editor Problems factory. Preserve the health Open Problems path in test_context_menu_surfaces_part2.rs:538-566 and the separate Settings diagnostics projection under MT-087. No standalone diagnostics mount. Keep MT-197 placement, MT-199 AC199-10 and runtime proof separate."
+  },
+  "host_lead_20261226_ac1_problems_release": {
+    "authority": "packet.json WP012-OPERATOR-ABSENCE-FULL-CONTROL-20261016-003 and #/operator_delegation_20261221. Host lead decision for #/validation_ac1_20261226/open_gap at 00d72f494.",
+    "blocker": "MT-175 AC1 remains incomplete. The Settings shortcut targets PlaceholderPaneFactory at app.rs:7382,7396-99. The current shell lacks the editor Problems destination.",
+    "writer": "/root/settings",
+    "candidate": "58a09856fa623c4f7c7297447ec9f25f648dd1c9",
+    "window": "Serial in MT-172/r52/app-next-1 only after numeric Core exit, post-check, lead release and verification of unchanged preimages and both absences. Ends at scoped commit.",
+    "preimages": {
+      "src/frontend/handshake_native/src/app.rs": "48e46ab973c6969009c6fb2843664ca25a931283",
+      "src/frontend/handshake_native/src/lib.rs": "115469f05135596405904d200bc7065081f113ce",
+      "src/frontend/handshake_native/src/app/code_explorer_view.rs": "74009b6b00d94a7a833ad142a5070c06d863e38d",
+      "src/frontend/handshake_native/src/editor_pane_factories.rs": "413eac9cb8e3c11e8c326567bd7053989d45ebd5",
+      "src/frontend/handshake_native/src/source_control.rs": "62583c20b83952e3148a091d57ea9effb8253c7f",
+      "src/frontend/handshake_native/src/settings_dialog.rs": "eb3712225e04b1670fca6d3dc07dbe46f464cedf",
+      "src/frontend/handshake_native/src/manual_content_editors.rs": "b686237c9b083bffc14dbc9b7fd171dba0e7a39c"
+    },
+    "source": "MT-172/r52/app-mt175-1 2a4789cbf98abf28bb1376cc87ed4a43ea7a8af6",
+    "absent_restore_production_only": {
+      "src/frontend/handshake_native/src/problems.rs": "63984d3fcc105757667a19940e6fa22e3c666bbf",
+      "src/frontend/handshake_native/src/app/problems_view.rs": "9457798263723845b395d8529765550152df4f43"
+    },
+    "scope": "Restore the existing editor Problems pane only. app.rs mounts it, maintains state, drives updates and status, and connects the shortcut. lib.rs declares the module. Extract show_code_tab in app/code_explorer_view.rs, expose lsp_clients in editor_pane_factories.rs and only same_file_key in source_control.rs. Correct placeholder text only in settings_dialog.rs and manual_content_editors.rs. No test hunks, including problems.rs:122 onward. No shell expansion.",
+    "limits": "Preserve MT-021 health Open Problems path including test_context_menu_surfaces_part2.rs:538-566, MT-087 system diagnostics solely in Settings, model containment and no focus theft. Preserve original AC1 proof and independent recheck, MT-199 AC199-10, MT-197 placement, MT-212 row 75 routing to MT-200/218, MT-213 holds and runtime proof. No verdict or acceptance change."
   }
 }
