@@ -1018,6 +1018,13 @@
     "semantics": "the order of refusals, the server floor and the save-commit rule equal the replaced host code"
   },
   "host_lead_20261226_s2_host_readiness": {
+    "lock_reconciliation": {
+      "authority": "Host lead authorizes only the already-generated stale composition edge and matching package under the four-path handover and S1 precedent after independent inverse verification. No Core edits, resolver retry, new allowance, compiler release or acceptance change.",
+      "first_result": "Native and composition offline resolvers both exited 0. Composition inverse guard exited 1 against the original one-package projection. D slot released. Retain the failure.",
+      "native": "b9683e47eecb8c2adb9d24e91ef42988aee49e2d, 634 to 635. Removing only selection and its handshake-native edge in memory reproduces the exact original graph.",
+      "composition": "eb5a5bd6232351292de77d2eb4e3720d3af5de55, 1043 to 1045. Composition Cargo.toml:25 already binds handshake_core. Core Cargo.toml:298 at 19657384d added minijinja. In addition to selection and its Native edge, the generated composition lock restores only handshake_core to minijinja plus that exact registry package.",
+      "verification": "minijinja 3.1.0 checksum 509eeb2603a84eccabb4d75f6ec8ba23b46bbf441aaeb863d6b83a5887fd51e4 matches the complete Core lock record at blob fb5ec779a2f8058e6bb0c638ef9c9ddb0367a767. Removing the two added nodes and two incoming edges in memory reproduces all 1043 original records exactly. Both inverse comparisons independently verified on 0e571c07c."
+    },
     "initial_hold": "Held through MT-215 targeted retest. No write release at 903bc730e.",
     "handover": {
       "authority": "Host lead under packet.json#/operator_delegation_20261221 and WP012-OPERATOR-ABSENCE-FULL-CONTROL-20261016-003. MT-212 handover for S2 only, including composition lock per #/host_lead_decision_20261217_host_file_release.",
