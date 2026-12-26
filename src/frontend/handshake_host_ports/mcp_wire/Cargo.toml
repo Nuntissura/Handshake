@@ -1,0 +1,31 @@
+# WP-KERNEL-012 MT-215 — the toolkit-free Argus wire port: the MCP transport, sessions, leases, attribution, tools,
+# binding file and window registry, moved out of the egui host and made generic over `WireHost`. The egui host and the
+# Vulkan shell both serve through this one server. No GUI toolkit, window library or GPU API may enter its closure.
+[package]
+name = "mcp_wire"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Toolkit-free Argus MCP wire port shared by the egui host and the Vulkan shell."
+
+[dependencies]
+accesskit = "=0.21.1"
+action_port = { path = "../action_port" }
+frame_capture = { path = "../frame_capture" }
+semantic_snapshot = { path = "../semantic_snapshot" }
+hmac = "0.12"
+rand = "0.9"
+serde = { version = "1", features = ["derive"] }
+serde_json = "=1.0.151"
+sha2 = "0.10"
+tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros", "net", "io-util", "sync", "time", "process"] }
+tracing = "0.1"
+uuid = { version = ">=1.23.3, <=1.24.1", features = ["v4", "v7", "fast-rng", "serde"] }
+zeroize = "1"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_Threading",
+] }
