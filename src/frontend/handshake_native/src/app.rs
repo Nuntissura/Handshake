@@ -24585,72 +24585,71 @@ impl HandshakeApp {
         }
 
         // 2. Drain a delivered settings SAVE result.
-        if let Ok(mut cell) = self.settings_save_cell.try_lock() {
-            if let Some(delivery) = cell.take() {
-                self.settings_io_in_flight
-                    .store(false, std::sync::atomic::Ordering::SeqCst);
-                let refused = matches!(
-                    delivery.result,
-                    Err(crate::workspace_settings::SettingsSaveError::Rejected(_))
-                );
-                let unreached = delivery.result.is_err() && !refused;
-                match delivery.result {
-                    Ok(()) => {
-                        self.settings_retry_snapshots.remove(&delivery.workspace_id);
-                        self.settings_durable_baselines
-                            .insert(delivery.workspace_id.clone(), delivery.saved_state.clone());
-                        self.settings_failures.remove(&delivery.workspace_id);
-                        if self
-                            .settings_unsaved_by_workspace
-                            .get(&delivery.workspace_id)
-                            == Some(&delivery.saved_state)
-                        {
-                            self.settings_unsaved_by_workspace
-                                .remove(&delivery.workspace_id);
-                        } else if !self.settings_save_queue.contains(&delivery.workspace_id) {
-                            self.settings_save_queue
-                                .push_back(delivery.workspace_id.clone());
-                            self.settings_save_due_at =
-                                Some(std::time::Instant::now() + SETTINGS_SAVE_DEBOUNCE);
+        let delivered = self.settings_save_cell.try_lock().ok().and_then(|mut cell| cell.take());
+        if let Some(delivery) = delivered {
+            self.settings_io_in_flight
+                .store(false, std::sync::atomic::Ordering::SeqCst);
+            let refused = matches!(
+                delivery.result,
+                Err(crate::workspace_settings::SettingsSaveError::Rejected(_))
+            );
+            let unreached = delivery.result.is_err() && !refused;
+            match delivery.result {
+                Ok(()) => {
+                    self.settings_retry_snapshots.remove(&delivery.workspace_id);
+                    self.settings_durable_baselines
+                        .insert(delivery.workspace_id.clone(), delivery.saved_state.clone());
+                    self.settings_failures.remove(&delivery.workspace_id);
+                    if self
+                        .settings_unsaved_by_workspace
+                        .get(&delivery.workspace_id)
+                        == Some(&delivery.saved_state)
+                    {
+                        self.settings_unsaved_by_workspace
+                            .remove(&delivery.workspace_id);
+                    } else if !self.settings_save_queue.contains(&delivery.workspace_id) {
+                        self.settings_save_queue
+                            .push_back(delivery.workspace_id.clone());
+                        self.settings_save_due_at =
+                            Some(std::time::Instant::now() + SETTINGS_SAVE_DEBOUNCE);
+                    }
+                }
+                Err(error) => {
+                    let operation = match &error {
+                        crate::workspace_settings::SettingsSaveError::ReloadRequired(_) => {
+                            self.settings_retry_snapshots.remove(&delivery.workspace_id);
+                            crate::settings_dialog::SettingsPersistenceOperation::Load
                         }
-                    }
-                    Err(error) => {
-                        let operation = match &error {
-                            crate::workspace_settings::SettingsSaveError::ReloadRequired(_) => {
-                                self.settings_retry_snapshots.remove(&delivery.workspace_id);
-                                crate::settings_dialog::SettingsPersistenceOperation::Load
-                            }
-                            crate::workspace_settings::SettingsSaveError::Rejected(_) => {
-                                self.settings_retry_snapshots.remove(&delivery.workspace_id);
-                                crate::settings_dialog::SettingsPersistenceOperation::Save
-                            }
-                            crate::workspace_settings::SettingsSaveError::Transport(_) => {
-                                self.settings_retry_snapshots.insert(
-                                    delivery.workspace_id.clone(), delivery.saved_state.clone(),
-                                );
-                                crate::settings_dialog::SettingsPersistenceOperation::Save
-                            }
-                        };
-                        self.settings_failures.insert(
-                            delivery.workspace_id.clone(), (operation, error.to_string()),
-                        );
-                    }
+                        crate::workspace_settings::SettingsSaveError::Rejected(_) => {
+                            self.settings_retry_snapshots.remove(&delivery.workspace_id);
+                            crate::settings_dialog::SettingsPersistenceOperation::Save
+                        }
+                        crate::workspace_settings::SettingsSaveError::Transport(_) => {
+                            self.settings_retry_snapshots.insert(
+                                delivery.workspace_id.clone(), delivery.saved_state.clone(),
+                            );
+                            crate::settings_dialog::SettingsPersistenceOperation::Save
+                        }
+                    };
+                    self.settings_failures.insert(
+                        delivery.workspace_id.clone(), (operation, error.to_string()),
+                    );
                 }
-                if self.settings_loaded_project_id.as_deref()
-                    == Some(delivery.workspace_id.as_str())
-                {
-                    if refused {
-                        self.settings_retry.reset();
-                    } else if unreached {
-                        self.settings_retry.failed();
-                    }
-                    self.settings_went_through();
-                }
-                if !self.settings_save_queue.is_empty() && self.settings_save_due_at.is_none() {
-                    self.settings_save_due_at = Some(std::time::Instant::now());
-                }
-                ctx.request_repaint();
             }
+            if self.settings_loaded_project_id.as_deref()
+                == Some(delivery.workspace_id.as_str())
+            {
+                if refused {
+                    self.settings_retry.reset();
+                } else if unreached {
+                    self.settings_retry.failed();
+                }
+                self.settings_went_through();
+            }
+            if !self.settings_save_queue.is_empty() && self.settings_save_due_at.is_none() {
+                self.settings_save_due_at = Some(std::time::Instant::now());
+            }
+            ctx.request_repaint();
         }
 
         // 2b. Try again by itself what did not go through.
