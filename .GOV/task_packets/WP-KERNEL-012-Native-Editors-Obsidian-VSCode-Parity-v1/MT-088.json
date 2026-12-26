@@ -2774,6 +2774,12 @@
     "note": "Coverage note for this MT's next validation: after S8 phase B the proof-hash list entry src/diagnostics/palmistry_launch.rs (test_backend_down_responsive.rs:1076, MT088_INTEGRATED_PROOF_PATHS) covers only the thin re-export in the egui host, not the launcher logic, which lives in src/frontend/handshake_host_ports/palmistry_launch/src/lib.rs. By Operator decision the file is not edited; the recorded file_sha256 changes. Status unchanged.",
     "record_ref": "packet.json#/operator_decisions_20261127_s8_phase_b/decisions/0"
   },
+  "host_lead_20261226_index_client_draft": {
+    "authority": "Host lead under packet.json#/operator_delegation_20261221. Only /root/backend may create one exclusive unpublished unapplied Handshake_Artifacts/WP-KERNEL-012/MT-212/index-client-2ed3eca7b.patch, verified absent under existing MT-212. No checkout edits.",
+    "finding": "At 2ed3eca7b0645d6c2485da6177bb3b3a9ce264f7 src/frontend/handshake_native/src/app/code_files.rs blob 1574062c8e61066f0b64c71af10057480ef36344:435 creates an additional private client builder beyond the two permitted by tests/test_backend_down_responsive.rs:2358-2400.",
+    "scope": "Only that source. Use headers::shared_http_client() in send and set a request timeout of 45 seconds only on initial indexing POST at line 487 per lead-cited MT167 and MT045 same-route precedent. Preserve SHORT bounds, redirect denial, headers and authorization, processing and stop semantics. No retry. Timeout does not imply backend work stopped.",
+    "limits": "Independent full manual MT088 pre/post audit and separate application release required. Preserve original tests, allowlists, runtime and all validation obligations. No other changes, builds, launches, proof transfer, gate changes or verdict."
+  },
   "mt218_navigation_draft_20261226": {
     "authority": "Under packet.json#/operator_delegation_20261221 and the scoped mt215_scan_20261226 precedent, only the unapplied draft under MT-218.json#/host_lead_20261226_s3_navigation_draft_r2 after separate lead GO. No product or execution grant.",
     "finding": "At 7c698e2ce src/frontend/handshake_native/tests/test_backend_down_responsive.rs blob a298cd12e0e01230bb907e7af89afaae23d61932, read_frontend_rust_sources:4480-4536 visits Native and host ports only. The proposed navigation extraction would leave the HTTP client audit.",
