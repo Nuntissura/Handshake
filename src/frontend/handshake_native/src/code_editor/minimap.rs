@@ -34,6 +34,8 @@
 
 use std::ops::Range;
 
+use handshake_code_editor_view_model::minimap as model;
+
 use super::buffer::TextBuffer;
 use super::highlight::{HighlightScope, HighlightSpan};
 use super::panel::live_scope_color;
@@ -46,11 +48,6 @@ use crate::workspace_settings::SyntaxPaletteMode;
 /// Default minimap panel width in pixels (Monaco's minimap is ~80px). Configurable via
 /// [`Minimap::with_width`].
 pub const DEFAULT_MINIMAP_WIDTH: f32 = 80.0;
-
-/// The tallest a minimap row is drawn.
-const MAX_ROW_HEIGHT: f32 = 3.0;
-/// A line this long or longer fills the width of the minimap.
-const FULL_WIDTH_COLUMNS: usize = 80;
 
 /// The translucent overlay marking the lines currently in the editor viewport (MT impl note). A UI
 /// affordance (like the find-match tint), NOT a syntax token — the one explicit RGBA the contract
@@ -129,24 +126,19 @@ impl Minimap {
     /// taller than the panel, so a 10k-line file in a 300px panel paints ~300 rows, not 10k (MT impl
     /// note 1 / MT step 1). Pure + total: a zero panel height or zero line count yields `1`.
     pub fn compression_ratio(total_lines: usize, panel_height_px: f32) -> usize {
-        let rows = panel_height_px.floor().max(0.0) as usize;
-        if rows == 0 || total_lines == 0 {
-            return 1;
-        }
-        // ceil(total_lines / rows), never below 1.
-        total_lines.div_ceil(rows).max(1)
+        model::compression_ratio(total_lines, panel_height_px)
     }
 
     /// The minimap row index a BUFFER line maps to under `ratio` (`line / ratio`), and the inverse —
     /// the FIRST buffer line a row covers (`row * ratio`). Exposed for the click-to-scroll math + tests.
     pub fn row_for_line(line: usize, ratio: usize) -> usize {
-        line / ratio.max(1)
+        model::row_for_line(line, ratio)
     }
 
     /// The first BUFFER line a minimap `row` covers under `ratio` (`row * ratio`). The click-to-scroll
     /// target. Clamped by the caller to the live line count.
     pub fn line_for_row(row: usize, ratio: usize) -> usize {
-        row.saturating_mul(ratio.max(1))
+        model::line_for_row(row, ratio)
     }
 
     /// Compute the per-minimap-row colors (the dominant highlight scope of the lines each row covers,
@@ -248,14 +240,8 @@ impl Minimap {
             };
         }
 
-        let panel_height = rect.height();
-        let ratio = Self::compression_ratio(total_lines, panel_height);
-        // The number of painted rows the layout wants this frame. The cached `row_colors` may be a
-        // different length if the panel just resized; paint against the cache length (it refreshes next
-        // frame) so the click math + the paint never index out of range.
-        let painted_rows = row_colors.len().max(1);
-        // A short file stays short: rows are never stretched into blocks to fill the column.
-        let row_height = (panel_height / painted_rows as f32).clamp(1.0, MAX_ROW_HEIGHT);
+        let layout = model::MinimapLayout::new(total_lines, rect.height(), row_colors.len());
+        let row_height = layout.row_height;
 
         // Batch every row rect into ONE shape (MT impl note 1: a single draw call, not `painted_rows`).
         // PERF (MT-002 frame budget): RUN-LENGTH-MERGE consecutive rows that share a color into a single
@@ -263,12 +249,8 @@ impl Minimap {
         // all-code stretch collapses to ONE rect), so this cuts the per-frame shape count + tessellation
         // from O(painted_rows) toward O(color-runs) with a pixel-identical result (adjacent same-color
         // rects tessellate to the same fill). Worst case (every row a different color) is unchanged.
-        let mut shapes: Vec<egui::Shape> = Vec::with_capacity(painted_rows + 1);
-        let length = |row: usize| {
-            row_lengths
-                .get(row)
-                .map_or(0, |&length| length.min(FULL_WIDTH_COLUMNS))
-        };
+        let mut shapes: Vec<egui::Shape> = Vec::with_capacity(row_colors.len().max(1) + 1);
+        let length = |row| model::MinimapLayout::columns(row_lengths, row);
         let mut run_start = 0usize;
         while run_start < row_colors.len() {
             let color = row_colors[run_start];
@@ -283,7 +265,7 @@ impl Minimap {
             if columns > 0 {
                 let y0 = rect.top() + run_start as f32 * row_height;
                 let y1 = rect.top() + run_end as f32 * row_height;
-                let width = self.width * columns as f32 / FULL_WIDTH_COLUMNS as f32;
+                let width = model::MinimapLayout::row_width(self.width, columns);
                 let run_rect = egui::Rect::from_min_max(
                     egui::pos2(rect.left(), y0),
                     egui::pos2(rect.left() + width, y1),
@@ -294,13 +276,9 @@ impl Minimap {
         }
 
         // The viewport-indicator rect over the rows the editor viewport currently shows (MT impl note).
-        let vis_start = visible_range.start.min(total_lines);
-        let vis_end = visible_range.end.min(total_lines).max(vis_start);
-        if vis_end > vis_start {
-            let r0 = Self::row_for_line(vis_start, ratio);
-            let r1 = Self::row_for_line(vis_end.saturating_sub(1), ratio) + 1;
-            let y0 = rect.top() + r0 as f32 * row_height;
-            let y1 = (rect.top() + r1 as f32 * row_height).min(rect.bottom());
+        if let Some(rows) = layout.visible_rows(visible_range) {
+            let y0 = rect.top() + rows.start as f32 * row_height;
+            let y1 = (rect.top() + rows.end as f32 * row_height).min(rect.bottom());
             let indicator = egui::Rect::from_min_max(
                 egui::pos2(rect.left(), y0),
                 egui::pos2(rect.right(), y1.max(y0 + 1.0)),
@@ -324,10 +302,7 @@ impl Minimap {
                 None
             }
         }) {
-            let rel_y = (pointer.y - rect.top()).clamp(0.0, panel_height);
-            let row = (rel_y / row_height).floor() as usize;
-            let line = Self::line_for_row(row, ratio).min(total_lines.saturating_sub(1));
-            // 1-based line number for the human-facing tooltip.
+            let line = layout.line_at(pointer.y - rect.top());
             response.clone().on_hover_text(format!("Line {}", line + 1));
 
             // A click or drag on the minimap is a scroll-to request (Monaco behavior).
