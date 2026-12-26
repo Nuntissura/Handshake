@@ -1426,7 +1426,7 @@ not replace Flight Recorder's business ledger and it cannot by itself survive a 
 handshake_core is unavailable, backend work remains off the egui frame thread: the status bar changes to a \
 finite Disconnected/degraded state, the heartbeat and editor input continue, and Settings -> Diagnostics \
 records one BackendUnreachable row on the down edge instead of flooding every frame. The shared native \
-HTTP pool bounds connection setup at 1.5 seconds and a silent accepted request at 10 seconds; these are \
+HTTP pool bounds connection setup at 1.5 seconds and a silent accepted request at 10 seconds by default. These are \
 fixed safety bounds, not operator preferences, so this WP adds no timeout setting. Handshake continues \
 bounded health probes; after the backend responds again the surface reconnects, the degraded state clears, \
 and exactly one BackendRecovered edge is recorded. Operators reach this surface through Operator -> Open \
@@ -1781,9 +1781,14 @@ endings stay, and the tab moves to the new file. A file that is open with unsave
 that belongs to a note is saved with Save. In a popped-out window Ctrl+Shift+S does the same as in the main \
 window, for code and for notes.\n\n\
 Index this folder. code-explorer.index indexes the opened folder for symbols, references and code search; \
-code-explorer.index-status shows how far it is, code-explorer.index-stop stops it. With a server that reports \
-progress, a stopped run keeps the files indexed so far. With an older server only the waiting can be given up: \
-the server may have stopped partway or may still finish. A workspace keeps one code folder; indexing another \
+code-explorer.index-status shows progress or the last result. Connection setup has a 1.5-second limit. Only \
+the initial indexing POST allows 45 seconds for a response. This limit does not cover the entire run. \
+Status, stop and roots requests each keep the 10-second limit. If the initial request times out, the app \
+reports Indexing failed and does not retry the POST. The server may still be indexing. Do not start another \
+run while the outcome is unknown. Stop indexing (code-explorer.index-stop) requests a stop on servers that \
+report progress. A confirmed stop keeps the files indexed so far. With an older server, the button only \
+ends the wait. The server may have stopped partway or may still finish. \
+A workspace keeps one code folder; indexing another \
 one asks first (code-index.dialog, code-index.confirm, code-index.cancel). Only the person starts, stops and \
 confirms. Without an index the symbol list, references and Find in Files say so.\n\n\
 Opening. A code file is opened as text only when it is UTF-8 (with or without a byte order mark), holds no \
