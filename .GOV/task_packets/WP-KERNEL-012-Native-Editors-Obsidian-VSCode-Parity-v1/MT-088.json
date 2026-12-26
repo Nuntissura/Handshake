@@ -2774,6 +2774,7 @@
     "note": "Coverage note for this MT's next validation: after S8 phase B the proof-hash list entry src/diagnostics/palmistry_launch.rs (test_backend_down_responsive.rs:1076, MT088_INTEGRATED_PROOF_PATHS) covers only the thin re-export in the egui host, not the launcher logic, which lives in src/frontend/handshake_host_ports/palmistry_launch/src/lib.rs. By Operator decision the file is not edited; the recorded file_sha256 changes. Status unchanged.",
     "record_ref": "packet.json#/operator_decisions_20261127_s8_phase_b/decisions/0"
   },
+  "host_lead_20261227_index_manual_followup": "Manual gap after e5f78b71a. Separate paired follow-up in pending compiler batch only per MT-212.json#/host_lead_20261227_index_manual_followup. Preserve original MT088 guards, tests and runtime requirements.",
   "host_lead_20261227_index_client_publication": {
     "publication": "Lead verified GitHub e5f78b71a3085af717a500240aea262501b388dc tree 2d886c49e681f2d2d2506e8fd4181748c2c32620 on 08bc9e8ee. Only code_files.rs, exact preimage and postimage per 2774d0546. GP575 800ba1b7a.",
     "audit": "Independent /root/pico_validator actual source audit of 268 Native and 22 port files plus 10 code editor, four rich editor and Palmistry launcher. 26/26 constructors, no raw reqwest::get, six Client::new seams, three builders reduced to the two allowed. Preserve original bounds and all limits including historical MT167 RED. Shared compilation pending. No runtime or verdict."
