@@ -16051,5 +16051,23 @@
       "The verdict holds for df9c4e515. The desktop line 1074f2baf carries the same repairs (lines compared) but was not judged."
     ],
     "next": "MT-175 implementing side restores the four, or the Operator decides to drop one and that decision is recorded per item; then AC1 is judged on those four alone."
+  },
+  "host_lead_20261226_ac1_release": {
+    "authority": "#/source_import_binding/shared_owner, #/validation_ac1_20261224/open_gap and MT-172.json#/host_lead_20261223_lost_behaviour_first_results/owner_named_by_the_contract/MT-175",
+    "writer": "/root/settings",
+    "candidate": "66e26128a378fcfa554348682978b661c6b1d5e0",
+    "window": "One serial writer in R/app-next-1 only after the native check on this candidate returns a numeric exit and the six preimages remain unchanged. Ends at scoped A/B commit.",
+    "preimages": {
+      "src/frontend/handshake_native/src/app.rs": "c5d49e4fb4266ec0a0620250146f79537e10bbdb",
+      "src/frontend/handshake_native/src/settings_dialog.rs": "72e795c49e3f5de2583c5643f5627173969dca8f",
+      "src/frontend/handshake_native/src/workspace_settings.rs": "a275939ba6fd26c905a932c76e06edbb15c57c4d",
+      "src/frontend/handshake_native/src/manual_pane.rs": "198b5b8ce2bb66712872cca7ce2d227b29c7a548",
+      "src/frontend/handshake_native/src/manual_content_editors.rs": "77f12d11b534cb9e926667f29b6deea3be483791",
+      "src/frontend/handshake_native/src/settings_diagnostics_section.rs": "3c17e21bdaa2b6997633c2bf554f373da7599f85"
+    },
+    "source_head": "98efa4d019c4f670186cd3ec1f048ece3adf0dcd",
+    "scope": "A restores usermanual.search focus in app.rs and the actual manual_pane.rs search field mounted via ManualPaneMount (app.rs:8009). B restores resource sampling control and the lane diagnostics and Operator Chat startup settings with Model Runtime, Operator Chat and Problems shortcuts in app.rs, settings_dialog.rs and workspace_settings.rs. Only matching manual text and the sampling keyword in manual_content_editors.rs and settings_diagnostics_section.rs.",
+    "hold": "C, the per-frame swarm action limit, requires a separate release after verification of MT-206 person-only control including swarm_max_actions_per_frame. No backend or MCP release here. R/app-mt175-1 cda4c97b9..2a4789cbf assumes other manual and authorization routes. Preserve current SAVE and note chip changes.",
+    "limits": "No new product tests or shell feature. MT-212 row 75 routes toolkit work to MT-200 and MT-218. Preserve MT-199 and MT-213 holds, AC1 verdict, independent proof and all other gates."
   }
 }
