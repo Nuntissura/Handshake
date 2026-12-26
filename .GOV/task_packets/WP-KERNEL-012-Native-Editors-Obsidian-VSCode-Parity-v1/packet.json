@@ -4173,6 +4173,13 @@
         "result": "CX-VERIFY-007 repeat 1 passed the affected Core compiler check only. Same command, inputs, target and configuration. 949 warning lines, no errors. Clean pre/post, 7947-member emitted manifest matched. First log preserved, no cause attributed. Native requires separate admission and SAME-IV review. No runtime or independent verdict."
       }
     ],
+    "pt039_core_result_7c698e2ce": {
+      "scope": "First affected Core compiler check on the candidate and command bound in pt039_conditional_core_7c698e2ce. No runtime or independent verdict. Prior attempts and counters retained.",
+      "execution": "2026-12-26 06:08:36 to 06:31:41 UTC. Cargo PID 90516 birth 134427389161532579, 32/5/2, exit 0. Settings confirmed D released 06:31:43 UTC.",
+      "inputs": "Clean unchanged 7965 files with pre, emitted and post MT013 SHA256 a20354e825589b0fca43bf5fcf0c21d3a04bdac7c9b801cc1b5f32b1d1c0872a. Settings reconciled 809 warning diagnostics after seed.rs:1628 to 1644 relocation and 140 summary counts with 34 annotation differences.",
+      "evidence": "MT-172/r52/app-next-1-check-logs/check-core-7c698e2ce",
+      "sha256": {"-start.json":"9b2f3e402b0fed76d9dae4ab5c2ba861ac96d7e803742f9e7158805cb4e5ea47",".json":"3569f18b2eb4df186337d266b4bbb06a04461429b495fa74c2620bf50d7dbcca",".log":"8e5f5c176959a46bd7d75bc4e016109dd7db1293d6e5eeaa651115aeba2e9d19"}
+    },
     "pt039_conditional_core_7c698e2ce": {
       "authority": "Lead under #/operator_delegation_20261221 and WP012-OPERATOR-ABSENCE-FULL-CONTROL-20261016-003. Assign /root/settings as sole current KERNEL_BUILDER Primary for this affected implementation check only, following core_release_dcbc0ff83. Preserve historical ownership records and independent review. PT039 grants no execution authority.",
       "candidate": "7c698e2cec5d1a9d236c6dbda9314f057352806c",
