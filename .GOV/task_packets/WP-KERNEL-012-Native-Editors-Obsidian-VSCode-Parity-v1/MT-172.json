@@ -72646,5 +72646,33 @@
         "disposition": "el4/0552, 0553 and 0558 cover core bridges. Independent execution of three moved owning-crate selectors absent in this evidence."
       }
     ]
+  },
+  "wp_validator_pt001_conservation_20261226": {
+    "at": "2026-12-26T03:09:31Z",
+    "reviewer": "WP_VALIDATOR /root/wpv",
+    "scope": "WP012-MT172-PT001. Independent source inspection against #/picotask_plan/items/0, #/source_import_binding/source_paths, #/scope/allowed_paths, #/implementation_record and #/integration_validator_pt_review_20261226/ac1.",
+    "candidate": "dcbc0ff838cb01720d0bedb532c829bb7ef46569",
+    "result": "OPEN. No runtime, individual PT pass, change to parent PASS_V2 or new execution authorization.",
+    "baseline": [
+      "Clean app-next-1 and GitHub heads matched. Checked 297 original blobs and four absences against 98efa4d019c4f670186cd3ec1f048ece3adf0dcd. The 18 semantic_retention_gaps include the four nulls. Reused the IV baseline with verified closeout-drafts/b4-source-paths-bcd095f4.tsv SHA256 3e0676d8538fb14346adb42a0150050e03fadcf6152dfc0458d4082b7b49cf4a. The dated reconciliation, conservation_a, conservation_b and recovery_conservation files are absent at the four named artifact paths. No inference of lost source from those absences.",
+      "Against bcd095f4, 214 unchanged dispositions, model_lane_cloud_support.rs moved unchanged to model_lane_cloud_support/mod.rs blob 23c44b35bfa656fb1f200739a3bb568e9b8c0ce3 and 86 other changes. Twelve additional allocations changed except swarm_outbox. No new change in those allocations or the 18 explicit gap paths since IV 86e4a49c6. Prior unresolved semantic and runtime bindings remain open.",
+      "Since 86e4a49c6 only source indices 13,17,143,145,146 changed. api/operator_chat.rs:511-521 retains exact scope before enforcing operator-only writes. api/workspaces.rs:1256-74,1315-55 denies nonoperator run-limit changes and binds writes to the compared generation. user_manual/mod.rs, registry.rs and seed.rs update version and corresponding control descriptions. No new schema or storage write path in this delta."
+    ],
+    "source_bindings_by_zero_based_index": {
+      "50,213": "PT007. PG retired. storage/surreal.rs:6430-6560 owns shutdown. Real ownership, leases and isolated cleanup remain partial.",
+      "135": "PT008. src/test_harness/model_runtime_selection.rs exists. model_registry_persistence_tests.rs:347,504 and model_runtime_registry_api_tests.rs:1003 cover restart and CAS in source. Default, missing and selected recovery still need existing proof.",
+      "195,197,226": "PT009. knowledge_ingestion_support/mod.rs:49-56 has shutdown and reopen. Preserve embedded Surreal and authenticated CRDT replacement obligations including prior el5/0971c and 0816b gaps. No PG restoration.",
+      "233,239": "PT010. model_lane_promotion_surreal_tests.rs:488,843,947-963 distinguishes durable InputRefMismatch from corrupt settlement rejection without mutation. model_lane_resource_scope_surreal_tests.rs:30,106 owns exact-five isolation. Preserve PRE_ADMISSION_INTEGRITY_REJECTION_NO_PROMOTION_DECISION and prior red cases.",
+      "235,236": "PT011. model_lane_recovery_surreal_tests.rs and model_lane_recovery_scope_api_surreal_tests.rs:310,630 retain recovery and denied-context checks. Original scoped HTTP and replay assertions remain open.",
+      "259,281,283,291": "PT012-015. Keep watcher survival through STOP, authenticated diagnostics and manual cleanup open. swarm_lane_diagnostics_surreal_tests.rs has the projection caller. swarm_outbox_surreal_tests.rs names ordered drain, committed reemit and live retry. user_manual_support/mod.rs uses EmbeddedTestBackend. Reuse shared PT006 and PT036 proof only within its actual coverage.",
+      "46,264,267,272": "Null blobs. PT016 historical keep instruction superseded by #/operator_decisions_20261127_unblock OLLAMA removal and 6c57af621. Default boot still open. PT017 and PT018 retain process_ledger_reclaim_tests.rs and process_ledger_tests.rs including concurrent reclaim and embedded start/stop. PT019 PG executor retired. process_ledger/restart_resume.rs and the two runtime extras remain current owners."
+    },
+    "extra_allowed_paths": "loom_artifact_migration_tests.rs unchanged from bcd095f4. api/mod.rs retains model access and Palmistry composition and adds MCP host shutdown before ledger close. runtime_child.rs and runtime_chaos.rs use test-utils after DuckDB retirement. The latter also changes the accepted recorder failure class.",
+    "protection_gap": {
+      "owners": ["WP012-MT172-PT019", "MT-188", "MT-225"],
+      "reference": "MT-188.json:263-277,366-371 and selector record 691-701. The historical bcd095f4 flight_recorder/duckdb.rs observed the actual failed insertion and attempted restoration.",
+      "finding": "tests/crash_recovery_e2e/runtime_chaos.rs:2029 accepts InjectedWriteFailure. src/flight_recorder/surreal.rs:2164-76 sends an injected error with restore_error None and returns before record_normalized. src/flight_recorder/mod.rs:280-87 accepts that state for ConfirmRestored. This does not demonstrate a real failed write and physical restoration. No production shutdown failure inferred.",
+      "remaining": "Preserve actual selected write failure, correlated original error, restoration and healthy subsequent write under the supported recorder. Preserve real positive and negative shutdown and independent execution. MT-188 selector remains unauthorized here."
+    }
   }
 }
