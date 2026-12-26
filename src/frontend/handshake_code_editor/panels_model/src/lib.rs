@@ -1,0 +1,87 @@
+//! Popup selection and asynchronous request identity for the Handshake code editor.
+
+/// The completion-popup transient state, owned by the panel (the same ownership split the command
+/// palette uses). Present only while a completion is showing.
+#[derive(Debug, Clone)]
+pub struct CompletionState<Item, Anchor> {
+    /// The completion items to show (the popup renders these in order).
+    pub items: Vec<Item>,
+    /// The selected row index (clamped to `items` before use each frame). Arrow keys move it.
+    pub selected_index: usize,
+    /// The cursor pixel position the popup anchors below (top-left of the popup), captured when the
+    /// completion was triggered so the popup floats at the cursor (MT positioning note).
+    pub anchor: Anchor,
+}
+
+impl<Item, Anchor: Default> Default for CompletionState<Item, Anchor> {
+    fn default() -> Self {
+        Self::new(Vec::new(), Anchor::default())
+    }
+}
+
+impl<Item, Anchor> CompletionState<Item, Anchor> {
+    /// Build a state for `items` anchored at `anchor`, with the first item selected.
+    pub fn new(items: Vec<Item>, anchor: Anchor) -> Self {
+        Self {
+            items,
+            selected_index: 0,
+            anchor,
+        }
+    }
+
+    /// Move the selection down one row, wrapping (the ArrowDown binding). No-op on an empty list.
+    pub fn select_next(&mut self) {
+        if self.items.is_empty() {
+            return;
+        }
+        self.selected_index = (self.selected_index + 1) % self.items.len();
+    }
+
+    /// Move the selection up one row, wrapping (the ArrowUp binding). No-op on an empty list.
+    pub fn select_prev(&mut self) {
+        if self.items.is_empty() {
+            return;
+        }
+        let n = self.items.len();
+        self.selected_index = (self.selected_index + n - 1) % n;
+    }
+
+    /// The currently-selected item (the one Enter accepts), or `None` on an empty list.
+    pub fn selected(&self) -> Option<&Item> {
+        self.items
+            .get(self.selected_index.min(self.items.len().saturating_sub(1)))
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CodeIntelligenceRequestIdentity {
+    pub generation: u64,
+    pub buffer_version: u64,
+    pub cursor_byte: usize,
+    pub document_uri: Option<String>,
+    pub workspace_id: String,
+    pub query: String,
+}
+
+impl CodeIntelligenceRequestIdentity {
+    /// Read live panel state only until the first mismatch. The query travels with the result.
+    pub fn is_current(
+        &self,
+        generation: u64,
+        revision: impl FnOnce() -> u64,
+        cursor_byte: impl FnOnce() -> usize,
+        document_uri: impl FnOnce() -> Option<String>,
+        workspace_id: impl FnOnce() -> String,
+    ) -> bool {
+        self.generation == generation
+            && self.buffer_version == revision()
+            && self.cursor_byte == cursor_byte()
+            && self.document_uri == document_uri()
+            && self.workspace_id == workspace_id()
+    }
+
+    /// The incoming delivery can replace a pending result from the same or an older generation.
+    pub fn can_replace(&self, pending: &Self) -> bool {
+        pending.generation <= self.generation
+    }
+}
