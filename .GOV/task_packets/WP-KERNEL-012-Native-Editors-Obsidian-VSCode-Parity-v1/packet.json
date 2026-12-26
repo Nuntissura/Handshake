@@ -18492,6 +18492,14 @@
         "limits": "Standalone affected checks only. Host --keep-going requires separate authorization after matching adoptions. Preserve MT-186 hold, independent review, parity, conformance, runtime and every original verdict boundary."
       },
       "mt186_current_host_20261226": {
+        "attempt3_preparation_only": {
+          "authority": "Lead under this decision's existing delegation. Only /root/backend as diagnostics writer after separate lead GO. The consumed dcbc0ff83 decision stays closed. Preserve all prior bytes, 13 historical failures and stage 04 count 2 of 3 used. No new allowance.",
+          "root_relative_to_wp_artifacts": "MT-174/kb-phase02/mt186-native-original7-filehost01/attempt3",
+          "files_only": ["native-check-owner.py", "launch-config.json", "launch-bindings.json"],
+          "custody": "Nested destination verified absent. Recheck before writing. Retain the parent and all existing evidence unchanged. No launch, probe, allocation, test, source change or additional output.",
+          "method": "SAME-IV confirmed observed-owned and currently attributable scope. Use one indexed parent snapshot with eager retained handles and exact identity, native birth and scheduling for each observed child. Batch parent and lifetime rechecks. Preserve every unresolved observation and error even if the PID later appears. Never count PID alone. Mark unsampled NOT_ASSESSED. Both drains, logs and closure obligations remain.",
+          "hold": "No invocation under this preparation. Require the exact affected Core prerequisite, final clean candidate and dependency rebind, separate independent preflight and same-validator postreview, Primary, renewed applicable Gameplan and resources, and explicit lead release. No change to native_argv, proof or counters."
+        },
         "status": "CONSUMED_SAME_IV_HOLD_NO_RETRY",
         "conditional_launch_dcbc0ff83": {
           "authority": "WP012-OPERATOR-ABSENCE-FULL-CONTROL-20261016-003",
