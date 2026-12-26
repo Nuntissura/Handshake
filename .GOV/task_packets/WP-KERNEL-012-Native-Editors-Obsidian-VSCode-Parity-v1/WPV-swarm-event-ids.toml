@@ -1,9 +1,9 @@
 # PT041 owner library only. Unarmed pending separate admission.
-candidate = ""
-owner = ""
-reserve_bytes = 0
-io_reserve_bytes = 0
-jobs = 0
+candidate = "7c698e2cec5d1a9d236c6dbda9314f057352806c"
+owner = "team-b"
+reserve_bytes = 500000000
+io_reserve_bytes = 2000000000
+jobs = 4
 previous = ""
 previous_sha256 = ""
 
