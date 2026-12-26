@@ -5,51 +5,14 @@
 //! one coordinate system of its choice (y grows downwards) and gets offsets and rectangles back. An
 //! offset is the flat one of [`crate::rich_editor::selection::TextPoint`].
 
-/// A rectangle.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Area {
-    pub left: f32,
-    pub top: f32,
-    pub right: f32,
-    pub bottom: f32,
+pub use handshake_rich_editor_layout_requests::{Area, InlineSpan, LineBox, LineStep, Place};
+
+fn holds_x(area: &Area, x: f32) -> bool {
+    area.left <= x && x <= area.right
 }
 
-impl Area {
-    fn holds_x(&self, x: f32) -> bool {
-        self.left <= x && x <= self.right
-    }
-}
-
-/// One painted line of a text block. `edges` holds the x of the caret before each glyph of the line and
-/// after the last one (so it is never empty); `first` is the index of its first glyph in the block.
-#[derive(Clone, Debug, PartialEq)]
-pub struct LineBox {
-    pub first: usize,
-    pub top: f32,
-    pub bottom: f32,
-    pub edges: Vec<f32>,
-}
-
-impl LineBox {
-    fn last(&self) -> usize {
-        self.first + self.edges.len().saturating_sub(1)
-    }
-}
-
-/// A piece of a block with its number of painted glyphs and of caret offsets. They differ only for an
-/// inline atom, whose label has many glyphs while the document counts it as one.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct InlineSpan {
-    pub glyphs: usize,
-    pub offsets: usize,
-}
-
-/// A caret place inside one text block. The end of a wrapped line and the start of the next line are the
-/// same offset; `next_line` says that the caret is shown at the start of the next line.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Place {
-    pub offset: usize,
-    pub next_line: bool,
+fn last_glyph(line: &LineBox) -> usize {
+    line.first + line.edges.len().saturating_sub(1)
 }
 
 /// One text block as painted.
@@ -85,7 +48,7 @@ impl TextBox {
     pub fn line_ends(&self, place: Place) -> Option<(Place, Place)> {
         let (index, _) = self.locate(place)?;
         let line = &self.lines[index];
-        let mut glyphs = (line.first..=line.last()).filter(|glyph| self.is_place(*glyph));
+        let mut glyphs = (line.first..=last_glyph(line)).filter(|glyph| self.is_place(*glyph));
         let first = glyphs.next()?;
         let last = glyphs.last().unwrap_or(first);
         Some((self.place_of(index, first), self.place_of(index, last)))
@@ -127,7 +90,7 @@ impl TextBox {
         let (from, to) = (self.glyph_of(from), self.glyph_of(to));
         let last_line = self.lines.len().saturating_sub(1);
         let on_line = |(index, line): (usize, &LineBox)| {
-            let (first, last) = (from.max(line.first), to.min(line.last()));
+            let (first, last) = (from.max(line.first), to.min(last_glyph(line)));
             let tail = past_end && index == last_line;
             if first > last || (first == last && !tail) {
                 return None;
@@ -166,7 +129,7 @@ impl TextBox {
     /// The line and glyph index a place is shown at.
     fn locate(&self, place: Place) -> Option<(usize, usize)> {
         let glyph = self.glyph_of(place.offset);
-        let on = |line: &LineBox| line.first <= glyph && glyph <= line.last();
+        let on = |line: &LineBox| line.first <= glyph && glyph <= last_glyph(line);
         let index = if place.next_line {
             self.lines.iter().rposition(on)
         } else {
@@ -177,7 +140,7 @@ impl TextBox {
             // The document can be ahead of the painted page for one frame: show the caret at the end.
             None => {
                 let last = self.lines.len().checked_sub(1)?;
-                Some((last, self.lines[last].last()))
+                Some((last, last_glyph(&self.lines[last])))
             }
         }
     }
@@ -244,14 +207,6 @@ pub fn place_at(
     Some((nearest, load(nearest).place_near(x, y)))
 }
 
-/// Where the caret arrives after one line up or down, and the x it keeps aiming at.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct LineStep {
-    pub area: usize,
-    pub place: Place,
-    pub goal_x: f32,
-}
-
 /// Move the caret one line up or down. `areas` are the painted text blocks, `load` gives the lines of
 /// one of them. The neighbour line is searched under the column the caret started from, so in a table
 /// the caret goes to the cell below or above and not to the cell beside it. On the first line of the
@@ -297,7 +252,7 @@ pub fn step_line(
         .iter()
         .enumerate()
         .filter(|(index, _)| *index != current)
-        .filter_map(|(index, area)| Some((!area.holds_x(goal_x), gap(area)?, index)))
+        .filter_map(|(index, area)| Some((!holds_x(area, goal_x), gap(area)?, index)))
         .min_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
     let Some((_, _, area)) = next else {
         let edge = if down { text.end() } else { Place::default() };
