@@ -2774,6 +2774,10 @@
     "note": "Coverage note for this MT's next validation: after S8 phase B the proof-hash list entry src/diagnostics/palmistry_launch.rs (test_backend_down_responsive.rs:1076, MT088_INTEGRATED_PROOF_PATHS) covers only the thin re-export in the egui host, not the launcher logic, which lives in src/frontend/handshake_host_ports/palmistry_launch/src/lib.rs. By Operator decision the file is not edited; the recorded file_sha256 changes. Status unchanged.",
     "record_ref": "packet.json#/operator_decisions_20261127_s8_phase_b/decisions/0"
   },
+  "host_lead_20261227_index_client_publication": {
+    "publication": "Lead verified GitHub e5f78b71a3085af717a500240aea262501b388dc tree 2d886c49e681f2d2d2506e8fd4181748c2c32620 on 08bc9e8ee. Only code_files.rs, exact preimage and postimage per 2774d0546. GP575 800ba1b7a.",
+    "audit": "Independent /root/pico_validator actual source audit of 268 Native and 22 port files plus 10 code editor, four rich editor and Palmistry launcher. 26/26 constructors, no raw reqwest::get, six Client::new seams, three builders reduced to the two allowed. Preserve original bounds and all limits including historical MT167 RED. Shared compilation pending. No runtime or verdict."
+  },
   "host_lead_20261226_index_client_conditional": {
     "authority": "Host lead under packet.json#/operator_delegation_20261221. Only after clean local and GitHub verification of the six-path editor publication governed by 22e4a3d5b, writer handback and separate direct lead GO. /root/backend sole serial writer through scoped commit.",
     "scope": "Only MT-212/index-client-2ed3eca7b.patch SHA256 9e71e83e1a1c8315770a5603abe2fca55f61758151e1ba518f61d99873d85dcc per 8670cf674. Require unchanged src/frontend/handshake_native/src/app/code_files.rs preimage 1574062c8e61066f0b64c71af10057480ef36344 and exact postimage 2d40cb228a64d2b6eeac1118858106c691f5e40b. Shared client connect timeout 1.5s, request timeout 45s only for initial indexing POST. Preserve SHORT elsewhere, redirect denial, authorization, processing and stop semantics. Timeout leaves remote state unknown. No retry.",
