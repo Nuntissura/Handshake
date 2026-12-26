@@ -4127,6 +4127,14 @@
       "readback": "git ls-remote --heads github refs/heads/feat/WP-KERNEL-012 matched the scoped commit",
       "result": "SAVE lock released before applying delivery. Native compile check passed on 66e26128a. No new MT or PT verdict."
     },
+    "mt215_static_dcbc0ff83": {
+      "candidate": "dcbc0ff838cb01720d0bedb532c829bb7ef46569",
+      "evidence_relative_to_wp_artifacts": "MT-215/root-settings-dcbc0ff83",
+      "aggregate_sha256": "b4e6285e94b24c9499d3956d7c0c850ebd72657a97cfa623320c691277384de6",
+      "public_api_sha256": "a7ea6046c751b6642eed7b51be18c7602835a3acb71864dcf0d84ecc4c605385",
+      "check_log_sha256": "4820576b76daf66b1a82556e7681687b7d2142e13ab17340c4a43d4573172bbe",
+      "result": "HP215-STATIC affected slice only. Three locked normal trees (semantic_snapshot, frame_capture, action_port) exited 0 with no forbidden hits. Nine source files scanned with no API findings. One shared locked workspace check --tests -j 4 exited 0 on t with unchanged inputs. No native adoption, runtime execution, independent verdict or MT closure."
+    },
     "core_release_dcbc0ff83": {
       "candidate": "dcbc0ff838cb01720d0bedb532c829bb7ef46569",
       "tree": "044b51ed0da292b4495749804359a592c2657149",
