@@ -1017,6 +1017,12 @@
     "preserved": "MT-212 status, claim history and all other files",
     "semantics": "the order of refusals, the server floor and the save-commit rule equal the replaced host code"
   },
+  "host_lead_20261226_s4_layout_requests_draft": {
+    "authority": "Lead under packet.json#/operator_delegation_20261221. Only /root/tooling may exclusively create one unpublished unapplied Handshake_Artifacts/WP-KERNEL-012/MT-217/layout-requests-8a0c254f2.patch, verified absent. No checkout writes.",
+    "candidate": "8a0c254f222c7032a6103dde9ab2d619e5872a28",
+    "scope": "Only src/frontend/handshake_rich_editor/Cargo.toml 2ac0486fa2ef09da028cbea3db5a2fc07f704388 membership and new layout_requests/Cargo.toml and layout_requests/src/lib.rs. Dependency-free records only. Copy unchanged declarations, fields and derives from handshake_native/src/rich_editor/layout_requests.rs 02e86128796e0b36b75f8b2437b93e2d39660351: Area 10, LineBox 26, InlineSpan 42, Place 50, LineStep 249.",
+    "limits": "Leave TextBox and all geometry with host pending KG-03 and AC217-5. Its inherent methods require local type ownership (E0116). No orphan extensions, shaping or host edits. Future five reexports and private helpers only under separate release. No locks, tests, launches, adoption or proof transfer. Require separate lead GO before application."
+  },
   "host_lead_20261226_s2_host_readiness": {
     "closed_at_commit": "bc85da794cf5fa33c3d0327c9adf882a450565bf",
     "tree": "e98451bcafac98e29b39fbb8c7482e85252de35f",
