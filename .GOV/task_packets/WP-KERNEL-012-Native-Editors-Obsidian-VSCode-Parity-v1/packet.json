@@ -4112,6 +4112,24 @@
       "readback": "git ls-remote --heads github refs/heads/feat/WP-KERNEL-012 matched the scoped commit",
       "result": "SAVE lock released before applying delivery. Native compile check passed on 66e26128a. No new MT or PT verdict."
     },
+    "core_check_58a09856f": {
+      "candidate": "58a09856fa623c4f7c7297447ec9f25f648dd1c9",
+      "tree": "1082341152397c29a25e3c8d8f349e67aac3ba73",
+      "cwd_relative_to_wp_artifacts": "MT-172/r52/app-next-1",
+      "command": "cargo check --locked --manifest-path src/backend/handshake_core/Cargo.toml --lib --tests --features app-runtime,surreal-test-support,test-utils -j 4",
+      "target_relative_to_wp_artifacts": "t",
+      "debug": 0,
+      "incremental": 0,
+      "offline": true,
+      "cargo_lock_sha256": "18a5bf41b0c080bc5ebe3edea21c114d99947291c43cb648aee1401f0a3ce1a7",
+      "log_relative_to_wp_artifacts": "MT-172/r52/app-next-1-check-logs/check-core-58a09856f.log",
+      "log_sha256": "c6caf1300d38f8af8ac577f862aa3b2390e2b1650d067b09e0c0a798b0760ced",
+      "started_at_utc": "2026-12-26T02:09:24.081578+00:00",
+      "finished_at_utc": "2026-12-26T02:33:47.980120+00:00",
+      "exit": 0,
+      "mt013": "063a19adb37f720aa5a25356118a560018bab555af204af5077a09e62a9d91cd",
+      "result": "Affected Core compiler check only passed with warnings on HDD using Cargo 1.97.1. Cargo reported 21m 28s. Clean before and after with identical 7933-member manifest digest, inputs, tools and refs. No runtime tests, exact7 substitution or independent verdict."
+    },
     "native_check_66e26128a": {
       "candidate": "66e26128a378fcfa554348682978b661c6b1d5e0",
       "tree": "a377995fb12300c1a60cf102820e55cf46955a04",
