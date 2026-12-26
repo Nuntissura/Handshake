@@ -777,7 +777,7 @@ async fn dispatch_with_session<H: WireHost>(
     };
     // AC215-10: every Argus outcome reaches the host's diagnostics as closed codes, never as text.
     if let Some((operation, outcome)) = crate::diagnostics::classify(&request.method, &response) {
-        H::observed(state.safety.windows.as_ref().map(|windows| &windows.divider_witness), operation, outcome);
+        H::observed(state.safety.windows.as_ref().map(|windows| windows.divider_witness.as_ref()), operation, outcome);
     }
     response
 }

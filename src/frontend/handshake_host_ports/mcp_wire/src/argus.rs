@@ -136,12 +136,22 @@ impl<H: WireHost> RegisteredWindow<H> {
 
 /// Admitted window/privacy lifetime, independent from ordinary frame publications.
 #[doc(hidden)]
-#[derive(Clone)]
 pub struct WindowCaptureTicket<H: WireHost> {
     registry: WindowSnapshotRegistry<H>,
     window: RegisteredWindow<H>,
     context_generation: u64,
     account: Option<Arc<H::Account>>,
+}
+
+impl<H: WireHost> Clone for WindowCaptureTicket<H> {
+    fn clone(&self) -> Self {
+        Self {
+            registry: self.registry.clone(),
+            window: self.window.clone(),
+            context_generation: self.context_generation,
+            account: self.account.clone(),
+        }
+    }
 }
 
 #[doc(hidden)]
@@ -227,7 +237,6 @@ fn validate_capture_registration<H: WireHost>(state: &WindowRegistryState<H>, wi
 /// Drawing the UI once more for the model costs a whole frame, so it happens only for a client that
 /// asks or has just acted. One value per app, shared by the server and the frame loop.
 #[doc(hidden)]
-#[derive(Default)]
 pub struct SnapshotDemand<H: WireHost> {
     /// Counts requests; `served` is the newest one that a pass started after its arrival has answered.
     pub requested: std::sync::atomic::AtomicU64,
@@ -239,6 +248,19 @@ pub struct SnapshotDemand<H: WireHost> {
     /// The frame before the current one ended with a pass, so the tree shows what is on screen.
     previous_frame_published: AtomicBool,
     just_acted: AtomicBool,
+}
+
+impl<H: WireHost> Default for SnapshotDemand<H> {
+    fn default() -> Self {
+        Self {
+            requested: Default::default(),
+            served: Default::default(),
+            live_root: Default::default(),
+            passes: Default::default(),
+            previous_frame_published: Default::default(),
+            just_acted: Default::default(),
+        }
+    }
 }
 
 #[doc(hidden)]
@@ -271,7 +293,6 @@ impl<H: WireHost> SnapshotDemand<H> {
     }
 }
 
-#[derive(Clone)]
 pub struct WindowSnapshotRegistry<H: WireHost> {
     inner: Arc<Mutex<WindowRegistryState<H>>>,
     next_revision: Arc<std::sync::atomic::AtomicU64>,
@@ -281,6 +302,18 @@ pub struct WindowSnapshotRegistry<H: WireHost> {
     #[doc(hidden)]
     pub divider_witness: Arc<H::WindowState>,
     demand: Arc<SnapshotDemand<H>>,
+}
+
+impl<H: WireHost> Clone for WindowSnapshotRegistry<H> {
+    fn clone(&self) -> Self {
+        Self {
+            inner: self.inner.clone(),
+            next_revision: self.next_revision.clone(),
+            capture_context: self.capture_context.clone(),
+            divider_witness: self.divider_witness.clone(),
+            demand: self.demand.clone(),
+        }
+    }
 }
 
 #[doc(hidden)]
