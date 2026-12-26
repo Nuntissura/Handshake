@@ -1,35 +1,31 @@
 //! The egui host's MCP server: `mcp_wire::server` bound to egui, plus the divider witness protocol, which reads egui's
 //! own paint callbacks and so stays here as the host's one protocol extension.
 
-// The tests below read these through `use super::*`.
-
-use std::sync::{Arc, Mutex};
-
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::net::TcpListener;
-use tokio::sync::watch;
-
 use mcp_wire::{BoxFuture, ExtensionDispatch, ExtensionReply};
 
-use crate::accessibility::UiTreeSnapshot;
-use crate::mcp::action::ActionChannel;
-use crate::mcp::attribution::ActionLog;
-use crate::mcp::binding::{self, McpBinding};
 use crate::mcp::host::EguiHost;
-use crate::mcp::leases::LeaseRegistry;
-use crate::mcp::screenshot::{capture_handshake_window, ScreenshotError, ScreenshotResult};
 use crate::mcp::session::{McpSession, SwarmSafetyState};
-use crate::mcp::tools::{
-    McpRequest, McpResponse, SessionToken, ERR_INVALID_PARAMS, ERR_RATE_LIMITED,
-};
-
-pub use mcp_wire::server::*;
+use crate::mcp::tools::{McpRequest, McpResponse, ERR_INVALID_PARAMS};
+pub use mcp_wire::server::{MAX_LINE_BYTES, MAX_REQUESTS_PER_SEC};
 
 pub type SwarmMcpServer = mcp_wire::server::SwarmMcpServer<EguiHost>;
 pub type ArgusDurabilityBinding = mcp_wire::server::ArgusDurabilityBinding<EguiHost>;
 pub type SharedArgusDurabilityBinding = mcp_wire::server::SharedArgusDurabilityBinding<EguiHost>;
-pub(crate) type ServerState = mcp_wire::server::ServerState<EguiHost>;
-pub(crate) type PendingDurableReceipt = mcp_wire::server::PendingDurableReceipt<EguiHost>;
+
+#[cfg(test)]
+use crate::mcp::{action::ActionChannel, screenshot::ScreenshotResult, tools::SessionToken};
+#[cfg(test)]
+use mcp_wire::server::{
+    handle_line, serve_connection, workspace_activation_readback_requested, RateLimiter,
+};
+#[cfg(test)]
+use std::sync::{Arc, Mutex};
+#[cfg(test)]
+use tokio::sync::watch;
+#[cfg(test)]
+type ServerState = mcp_wire::server::ServerState<EguiHost>;
+#[cfg(test)]
+type PendingDurableReceipt = mcp_wire::server::PendingDurableReceipt<EguiHost>;
 
 pub(crate) const DIVIDER_WITNESS_METHOD: &str = "argus.divider_witness";
 

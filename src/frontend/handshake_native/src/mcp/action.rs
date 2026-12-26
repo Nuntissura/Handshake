@@ -3,19 +3,33 @@
 //! The queue, the revalidation against the live tree, the receipts and the completion tokens live in `action_port`,
 //! shared with the Vulkan shell. What stays here is egui's own: [`EguiHost`] and the in-frame `SetValue` reader.
 
-// The tests below read these through `use super::*`.
-
-use std::collections::VecDeque;
-use std::time::{Duration, Instant};
-
 use egui::accesskit;
-use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
-
-use crate::accessibility::UiTreeSnapshot;
 
 pub use super::host::EguiHost;
-pub use action_port::*;
+pub use action_port::{
+    build_action_request, clamp_admission_budget, resolve_target, ActionError, ActionOutcome,
+    ActionReceipt, ActionReceiptStatus, ClickCompletionUnavailable, UiAction,
+    DEFAULT_ACTION_CAPACITY, MAX_ACTIONS_PER_BURST, MAX_CLICK_COMPLETION_AUTHOR_BYTES,
+    MAX_CLICK_COMPLETION_SEMANTIC_BYTES, MIN_ACTIONS_PER_BURST, SWARM_ADMISSION_BUDGET_OPTIONS,
+};
+pub(crate) use action_port::{
+    click_completion_unavailable_value, serialize_flexible_observer_click_target,
+    serialize_observer_click_applied, serialize_observer_click_failure, serialize_observer_click_state,
+    serialize_observer_click_target, serialize_persistent_observer_click_target,
+    serialize_same_target_click_completion, serialize_set_value_completion,
+    set_value_completion_author_id, ClickCompletionState,
+};
+
+#[cfg(test)]
+use action_port::{
+    parse_click_completion_token, parse_click_completion_unavailable, parse_set_value_completion,
+    pending_click_completion, set_value_sha256, ACTION_LEASE_TIMEOUT,
+    MAX_CLICK_COMPLETION_CONTEXT_BYTES, MAX_CLICK_COMPLETION_DETAIL_BYTES,
+    MAX_CLICK_COMPLETION_ERROR_BYTES, MAX_CLICK_COMPLETION_TOKEN_BYTES,
+    MAX_SET_VALUE_COMPLETION_TOKEN_BYTES,
+};
+#[cfg(test)]
+use std::time::{Duration, Instant};
 
 /// The action channel of the egui host.
 pub type ActionChannel = action_port::ActionChannel<EguiHost>;

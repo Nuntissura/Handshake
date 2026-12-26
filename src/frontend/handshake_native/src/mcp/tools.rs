@@ -1,15 +1,16 @@
 //! The MCP tools live in `mcp_wire::tools`, shared with the Vulkan shell.
 
-// The tests below read these through `use super::*`.
+pub use mcp_wire::tools::{
+    dispatch_request, McpError, McpRequest, McpResponse, McpToolError, SessionToken,
+    ERR_ACTION_QUEUE_FULL, ERR_INVALID_PARAMS, ERR_LEASE_TIMEOUT, ERR_METHOD_NOT_FOUND,
+    ERR_RATE_LIMITED, ERR_TOOL_FAILED, ERR_UNAUTHORIZED,
+};
 
-use egui::accesskit;
-
-use crate::accessibility::UiTreeSnapshot;
-use crate::mcp::action::{ActionChannel, ActionError, UiAction};
-use crate::mcp::argus::ArgusMethod;
-use crate::mcp::screenshot::{ScreenshotError, ScreenshotResult};
-
-pub use mcp_wire::tools::*;
+#[cfg(test)]
+use crate::mcp::{
+    action::ActionChannel,
+    screenshot::{ScreenshotError, ScreenshotResult},
+};
 
 #[cfg(test)]
 mod tests {

@@ -3,22 +3,29 @@
 //! Method names, the registry, capture tickets and snapshot demand are shared with the Vulkan shell. What stays here is
 //! egui's own: the effect tickets as widgets acknowledge them, and the output plugin that publishes detached viewports.
 
-// The tests below read these through `use super::*`.
-
-use std::sync::{atomic::{AtomicBool, Ordering}, Arc, Weak, Mutex};
-use std::time::{Duration, Instant};
+use std::sync::{atomic::Ordering, Arc};
+use std::time::Instant;
 
 use crate::mcp::host::EguiHost;
-
-pub use mcp_wire::argus::*;
+pub use mcp_wire::argus::{
+    ArgusMethod, ArgusWindowListing, ACTION_RECEIPT_DURABILITY_TIMEOUT, ACTION_RECEIPT_TIMEOUT,
+    ACTION_RECEIPT_TRANSPORT_MARGIN, ACTION_RECEIPT_TRANSPORT_TIMEOUT, ARGUS_CLICK_METHOD,
+    ARGUS_INSPECT_METHOD, ARGUS_LIST_WINDOWS_METHOD, ARGUS_SCREENSHOT_METHOD, ARGUS_SET_VALUE_METHOD,
+    ARGUS_SHOW_CONTEXT_MENU_METHOD, LEGACY_CLICK_METHOD, LEGACY_INSPECT_METHOD,
+    LEGACY_SCREENSHOT_METHOD, LEGACY_SET_VALUE_METHOD, MAIN_WINDOW_ID,
+};
 
 pub type ArgusWindowDescriptor = mcp_wire::argus::ArgusWindowDescriptor<EguiHost>;
 pub type WindowSnapshotRegistry = mcp_wire::argus::WindowSnapshotRegistry<EguiHost>;
 pub(crate) type RegisteredWindow = mcp_wire::argus::RegisteredWindow<EguiHost>;
 pub(crate) type WindowCaptureTicket = mcp_wire::argus::WindowCaptureTicket<EguiHost>;
-pub(crate) type WorkspaceActivationReadbackTicket = mcp_wire::argus::WorkspaceActivationReadbackTicket<EguiHost>;
-pub(crate) type SnapshotDemand = mcp_wire::argus::SnapshotDemand<EguiHost>;
-pub(crate) type ActionEffectTicket = action_port::ActionEffectTicket<EguiHost>;
+
+#[cfg(test)]
+use mcp_wire::argus::{SNAPSHOT_PASSES_PER_SECOND, SNAPSHOT_PASS_SPACING};
+#[cfg(test)]
+use std::{sync::Mutex, time::Duration};
+#[cfg(test)]
+type SnapshotDemand = mcp_wire::argus::SnapshotDemand<EguiHost>;
 
 /// Admit only the actual root raw-input viewport. Unknown/child viewports never acquire a root
 /// reservation or receive an injected event through this bridge.
@@ -29,7 +36,7 @@ pub(crate) fn register_action_effect(
     author_id: &str,
     request: &egui::accesskit::ActionRequest,
     deadline: Instant,
-) -> Option<Arc<ActionEffectTicket>> {
+) -> Option<Arc<action_port::ActionEffectTicket<EguiHost>>> {
     action_port::register_action_effect::<EguiHost>(ctx, viewport, receipt_id, author_id, request, deadline)
 }
 

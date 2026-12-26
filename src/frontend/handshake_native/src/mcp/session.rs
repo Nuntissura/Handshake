@@ -1,26 +1,22 @@
 //! The egui host's MCP sessions: `mcp_wire::session` bound to egui.
 
-// The tests below read these through `use super::*`.
-
-use std::sync::{Arc, Mutex, TryLockError};
-use std::time::Duration;
-
-use crate::accessibility::UiTreeSnapshot;
-use crate::mcp::action::ActionChannel;
-use crate::mcp::argus::ArgusMethod;
-use crate::mcp::attribution::{agent_id_for_token, ActionLog};
 use crate::mcp::host::EguiHost;
-use crate::mcp::leases::{LeaseError, LeaseKind, LeaseRegistry, DEFAULT_LEASE_TIMEOUT};
-use crate::mcp::screenshot::{ScreenshotError, ScreenshotResult};
-use crate::mcp::tools::{dispatch_request, McpError, McpRequest, McpResponse, SessionToken};
-
-#[cfg(test)]
-use crate::mcp::tools::ERR_LEASE_TIMEOUT;
-
-pub use mcp_wire::session::*;
+pub use mcp_wire::session::SNAPSHOT_RESOURCE;
 
 pub type McpSession = mcp_wire::session::McpSession<EguiHost>;
 pub type SwarmSafetyState = mcp_wire::session::SwarmSafetyState<EguiHost>;
+
+#[cfg(test)]
+use crate::mcp::{
+    action::ActionChannel,
+    leases::LeaseKind,
+    screenshot::{ScreenshotError, ScreenshotResult},
+    tools::{McpRequest, SessionToken, ERR_LEASE_TIMEOUT},
+};
+#[cfg(test)]
+use std::sync::{Arc, Mutex};
+#[cfg(test)]
+use std::time::Duration;
 
 #[cfg(test)]
 mod tests {
