@@ -2112,6 +2112,10 @@
     "scope": "Extract toolkit-free minimap geometry and line data (minimap.rs:131-151), diff row map, sync and hunk layout data (diff_editor_panel.rs:103-202) through existing asset output range adapters. Preserve public APIs, painting, focus, behavior and tests. Retain before/after line counts and parity baseline.",
     "limits": "No panel.rs, manifests, locks, tests, asset, Cargo or runtime release. Keep shared KG-03 composition, MT-198 gap routing, CE216-STATIC including host, independent parity counts and both host runtime proofs. No status or acceptance change."
   },
+  "host_lead_20261226_code_format_adapters_draft_r2": {
+    "review": "Lead reports independent source review clear for formatting.rs R2 d83ac8791910a7a46d23a25975dfe6a0b8941cc62ce992d863614cc15d0a89e4. Panel hunk SHA256 35311a52cf9ff6779202ff9db0799fac524f6206ae555bb87a706c6eb640b68a unchanged. No combined clearance.",
+    "limits": "MT-212.json#/host_lead_20261226_code_format_adapters_draft_r2. Adapter R1 held. Preserve both the state R2 panel and the adapter panel portion exactly. No new MT-216 code delta. Independent review before any application."
+  },
   "host_lead_20261226_code_format_adapters_draft": {
     "authority": "MT-212.json#/host_lead_20261226_code_format_adapters_draft. /root/storage serial draft only. After menu portions, code_editor/lsp_client.rs then panel.rs. Preserve item 39 navigation and MT-008 transport.",
     "provider": "Distinguish formatter provider error from valid null or empty edits in document and range formatting. Preserve public LspError and request APIs, LSP wire, other methods, healthy transport, timeout and no-provider guards. No broad LSP changes.",

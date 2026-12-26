@@ -38438,6 +38438,9 @@
     "result": "OPEN. Static review found popup at 6734-6861 lacks reading-column clipping, chip interaction at 5591 uses the union despite per-row paint, and Create at 5670 can spill right. Keyboard path at 4376-4405 uses selected_result and omits click-only alias candidates. No runtime finding.",
     "holds": "Preserve MT-015, MT-057, MT-068 hit testing and stable activation identity, MT-124 PARTIAL_V2 and RED/GREEN obligations, MT-116 403, MT-170 and all original proofs. Retain canonical link/block identity, cancel and denial handling, and KG-03 composition custody. No author, draft, product edit or execution granted."
   },
+  "host_lead_20261226_code_format_adapters_draft_r2": {
+    "authority": "Lead renews #/host_lead_20261226_code_format_adapters_draft solely for /root/storage to exclusively create one unpublished unapplied Handshake_Artifacts/WP-KERNEL-012/MT-216/code-format-adapters-6bab7e4ce-r2.patch, verified absent. Preserve held adapter R1 f7ecbeba693db6020fe42681aa9bba9d7e803c5d1c61665126172adefecacebb. Only app.rs may differ. Same candidate, serial preimages and scopes. See MT-200.json and MT-216.json at #/host_lead_20261226_code_format_adapters_draft_r2. Independent combined review before separate release. No product edits, Gameplan writes, builds or tests."
+  },
   "host_lead_20261226_code_format_adapters_draft": {
     "authority": "Lead under packet.json#/operator_delegation_20261221. Existing egui fix only for GUI-WP012-code-format item 43 matrix 18, MT-050 AC-003/006. Holder 01a1738d-2b8e-7151-9e9e-3972429af70c. After handoff only /root/storage may exclusively create one unpublished unapplied Handshake_Artifacts/WP-KERNEL-012/MT-216/code-format-adapters-6bab7e4ce.patch, verified absent. MT-200.json and MT-216.json at #/host_lead_20261226_code_format_adapters_draft govern their own portions. No source lease.",
     "candidate": "6bab7e4ceacd971cc6dfede4194760a08d50f75f",
