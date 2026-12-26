@@ -2112,6 +2112,9 @@
     "scope": "Extract toolkit-free minimap geometry and line data (minimap.rs:131-151), diff row map, sync and hunk layout data (diff_editor_panel.rs:103-202) through existing asset output range adapters. Preserve public APIs, painting, focus, behavior and tests. Retain before/after line counts and parity baseline.",
     "limits": "No panel.rs, manifests, locks, tests, asset, Cargo or runtime release. Keep shared KG-03 composition, MT-198 gap routing, CE216-STATIC including host, independent parity counts and both host runtime proofs. No status or acceptance change."
   },
+  "host_lead_20261226_code_format_application_publication": {
+    "scope": "Scoped writer handover closed at 8a0c254f222c7032a6103dde9ab2d619e5872a28. See MT-212.json#/host_lead_20261226_code_format_application_publication. Source verification only. No compiler or runtime credit."
+  },
   "host_lead_20261226_code_format_application": {
     "authority": "MT-212.json#/host_lead_20261226_code_format_application. Separate direct lead GO per writer. Exact reviewed state R2 then adapter R2 only, retaining all guards. Postimages reconstructed independently in memory.",
     "state_sha256": "d83ac8791910a7a46d23a25975dfe6a0b8941cc62ce992d863614cc15d0a89e4",

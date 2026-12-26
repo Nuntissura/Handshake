@@ -2,6 +2,9 @@
   "schema_id": "hsk.microtask_contract@1",
   "schema_version": "microtask_contract_v1",
   "contract_authority": "PRIMARY_MACHINE_READABLE",
+  "host_lead_20261226_code_format_application_publication": {
+    "scope": "Scoped writer handover closed at 8a0c254f222c7032a6103dde9ab2d619e5872a28. See MT-212.json#/host_lead_20261226_code_format_application_publication. Source verification only. No compiler or runtime credit."
+  },
   "host_lead_20261226_code_format_application": {
     "authority": "MT-212.json#/host_lead_20261226_code_format_application. /root/storage adapter portion only after direct GO and verified panel handback, exact R2 captured capability scope. Retain MT-213 dependency and all holds.",
     "serial_postimages": [

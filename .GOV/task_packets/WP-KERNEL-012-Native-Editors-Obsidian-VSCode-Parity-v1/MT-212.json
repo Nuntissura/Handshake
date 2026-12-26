@@ -38441,6 +38441,11 @@
     "result": "OPEN. Static review found popup at 6734-6861 lacks reading-column clipping, chip interaction at 5591 uses the union despite per-row paint, and Create at 5670 can spill right. Keyboard path at 4376-4405 uses selected_result and omits click-only alias candidates. No runtime finding.",
     "holds": "Preserve MT-015, MT-057, MT-068 hit testing and stable activation identity, MT-124 PARTIAL_V2 and RED/GREEN obligations, MT-116 403, MT-170 and all original proofs. Retain canonical link/block identity, cancel and denial handling, and KG-03 composition custody. No author, draft, product edit or execution granted."
   },
+  "host_lead_20261226_code_format_application_publication": {
+    "closed_at_commit": "8a0c254f222c7032a6103dde9ab2d619e5872a28",
+    "tree": "bfef049b5cd323742a8d632d15f9773d586c5567",
+    "result": "Lead reports independent WPV verification of applied bytes. Verified GitHub readback on parent 6afd61b0a9eb2b0cb34e1336bea145b240c45c6e, six scoped files only (+378/-215), diff check clean. All six final blobs match #/host_lead_20261226_code_format_application and linked MT-200/216 records. Source only. Compiler evidence pending, no runtime or verdict transfer. All prior holds and proof obligations retained."
+  },
   "host_lead_20261226_code_format_application": {
     "authority": "Lead under packet.json#/operator_delegation_20261221. WPV independent review clear for both R2 drafts including captured capability, source only. Item 43 existing host fix. MT-200.json and MT-216.json at #/host_lead_20261226_code_format_application bind their own portions. Retain all original scope limits, holds and proofs.",
     "candidate": "6afd61b0a9eb2b0cb34e1336bea145b240c45c6e",
