@@ -8066,6 +8066,13 @@
     "decision": "Reject overlapping capture requests on the same live surface and preserve the original result. Schedule a frame before marking a new capture wanted. Keep existing surface-loss handling and public entry points. The existing signed standalone Palmistry shutdown event is already covered by MT-214 S7/P8b.",
     "scope": "Source candidate for the next compatible one-writer GUI window after the mounted MT-212 proof. Check the original preimages before application. The original presented-frame test with two refusal assertions requires a separately admitted runtime. S5 identity, permission binding and two-host parity are still open."
   },
+  "host_lead_20261227_surface_static_bd460cbc1": {
+    "candidate": "bd460cbc19251440754a7d486956740ffa13e7b3",
+    "evidence": "MT-214/root-asset-owner-surface/bd460cbc1",
+    "aggregate_sha256": "56db3fa5d19a5e44e5aadadb721a11bd578ac3f1b8e3c9a7647a21969f0ab3a9",
+    "source_review_sha256": "ef922d4189fc36c5b0fc9a1e9d24d76c8c04845790b317c3e8bbeac5a5d31d77",
+    "scope": "Independent IV CLEAR for SH214-STATIC and supplemental fault-seam compile only. 237/237 unchanged, 14 stream hashes verified, seven exits 0. Normal trees window/surface/input/accessibility/shell 14/21/15/37/93 with no exclusions hit. Workspace 20.80s, two unchanged dependency warnings lease.rs 168 and 170, no shell warning. Feature 2.90s warning-free. No test execution, runtime transfer or whole MT verdict."
+  },
   "host_lead_20261227_surface_static_conditional": {
     "authority": "Host lead under packet.json#/operator_delegation_20261221. Conditional on 305140647, independent review and clean verified three-path local and GitHub surface publication, handback and additional direct lead GO. /root/asset_owner sole Primary. No present launch or edit grant.",
     "controls": "MT-215.json#/host_lead_20261226_native_adapter_static/warning_repair result_7c698e2ce profile. /root/asset_owner sole Primary at product root with Rust/Cargo 1.97.1 x64 MSVC, offline, incremental disabled, dev/test line-tables-only, existing WP t and t/tmp only. Fresh kernel_builder Gameplan on_resume, before_dispatch and before_round including applicable GP111/535/581/582. Exclusive D via teams/slot.sh owner root-asset-owner-surface. No competing jobs or inventory walks. CX-VERIFY-006 memory bounded, 32/5/2, free at least 50 GiB, unique target below 175000000000 bytes, stop at 175000000000 and cap 180000000000. Apply fresh live disk and CPU checks before each launch. CARGO_NET_OFFLINE=true throughout.",
