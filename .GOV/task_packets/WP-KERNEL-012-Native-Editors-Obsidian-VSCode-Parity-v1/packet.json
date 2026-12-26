@@ -18360,6 +18360,21 @@
           "MT-174/kb-phase02/mt186-native-original7-filehost01/launch-bindings.json"
         ],
         "boundary": "Rebind the original caller at those three paths only. No replacement public runner, probe, metadata execution, source edits, lock changes, runtime, cleanup or compiler invocation under this preparation.",
+        "current_host_amendment": {
+          "python_version": "3.14.0",
+          "python_executable_sha256": "467014615a5255aca450ae88100dd2caf887da87657f00e3c2171ec44a685aec",
+          "discovery": "Resolve the current interpreter by discovery and verify version and executable hash. No fixed machine path. The historical Python 3.12 interpreter was absent from the current launcher inventory.",
+          "reconstruction": "Original file contents unavailable. The assigned diagnostics writer may reconstruct only the three named preparation files from the recorded method, direct actual Cargo amendment and pointer capture requirements in MT-186. Bind new hashes. Do not reuse historical code identity, draft review or launcher approval.",
+          "review": "The same independent validator must review the new implementation, identities, configuration, frozen inputs and lineage before any launch, then independently verify terminal evidence after execution. This amendment grants no invocation or acceptance."
+        },
+        "affected_core_implementation_check": {
+          "owner": "/root/settings",
+          "candidate": "58a09856fa623c4f7c7297447ec9f25f648dd1c9",
+          "command_ref": "MT-172.json#/proof/checks/0",
+          "target_relative_to_wp_artifacts": "t",
+          "configuration": "Use the existing warm dev check profile with debug=0 and incremental=0 for this affected Core implementation check only. KB-CARGO-IO-001 defaults proof builds to line-tables-only. Preserve resource and Gameplan gates and isolate incompatible evidence.",
+          "boundary": "No transfer of debug=0 to the exact seven-argument native check. Retain the native root configuration, default features, incremental=0 and dev/test line-tables-only per MT-186. No execution result or independent proof implied."
+        },
         "candidate": "Bind the final clean pushed candidate and tree in MT-172/r52/app-next-1, all actual source, dependencies, root config, locks, tools and kernel authority. Preserve the active Gameplan binding. Freeze affected inputs through postcapture and process closure.",
         "core_predecessor": "Resolve MT-172.json#/proof/checks/0 for the exact affected inputs first. MT-172.json#/integration_validator_pt_review_20261226/ac2 rejects transfer of check-core-5 alone. The MT-173 deletion, MT-206 settings and manual changes and any tracked or nonignored source change affect the MT013 worktree manifest. Preserve MT-206 independent production admission separately.",
         "native_argv": ["check", "--locked", "--manifest-path", "src/frontend/handshake_native/Cargo.toml", "--tests", "-j", "4"],
