@@ -1082,6 +1082,11 @@
     "dependencies": "handshake_rich_editor_selection uses handshake_rich_document_model e75e34ff69ef799c805b8c3f65fbc103953318aa, handshake_text_mechanics cd2acf846766b3af8ab36b2538369c269047ea28 with default features disabled, and unicode-segmentation 1.13 locked at 1.13.3. Preserve existing two lock records and only add the reviewed dependency closure.",
     "limits": "Fresh scoped Gameplan and sole D t slot before offline resolution. Defer competing work under saturation. No host handover, test files, asset changes, KG-03 composition, build, runtime or verdict. Preserve RE217-STATIC, parity and independent proof."
   },
+  "host_lead_20261226_rich_links_draft_r2": {
+    "authority": "MT-212.json#/host_lead_20261226_rich_links_draft_r2. Preserve R1 6b28aefe96bce6d65b1c0edd3b171f740c75e88fd9ef2ca1a05718a3d0e345d4. Only /root/storage may exclusively create one unpublished unapplied Handshake_Artifacts/WP-KERNEL-012/MT-217/rich-links-9d41ae215-r2.patch, verified absent.",
+    "reference": "dd2e390ada04b278afb61d0e9d772c486495a82a unchanged rich_editor_widget.rs e0a8670fa089c7d87eba59fd26069af92e5805dd. Retain all geometry scope, limits and proof holds in #/host_lead_20261226_rich_links_draft.",
+    "review": "R1 dry review found bounded popup ScrollArea does not follow keyboard selection. Reveal the selected backend row only on an actual selection change from Up or Down. Preserve manual scrolling, keyboard and AccessKit semantics. No alias expansion, product writes, builds or tests. Independent review before separate release."
+  },
   "host_lead_20261226_rich_links_draft": {
     "authority": "MT-212.json#/host_lead_20261226_rich_links_draft after explicit S1 handback. /root/storage alone may prepare one unpublished unapplied Handshake_Artifacts/WP-KERNEL-012/MT-217/rich-links-9d41ae215.patch. Destination verified absent, recheck before exclusive creation.",
     "reference": "9d41ae2155db89bc3b748524422418dcb0ab0db3 src/frontend/handshake_native/src/rich_editor/renderer/rich_editor_widget.rs e0a8670fa089c7d87eba59fd26069af92e5805dd only.",
