@@ -824,5 +824,20 @@
     "path_reasons": {
       "src/frontend/handshake_native/tests/test_argus_production_socket_live_surfaces.rs": "The live test of MT-021 now sets the cap the way a person does and checks that a model's click is refused. Writer a8ebbb4efc38dd379, reviewer acf3ee6968cb34ec6."
     }
+  },
+  "host_lead_20261226_run_limits_release": {
+    "authority": "#/host_lead_decision_20261224_write_paths and #/host_lead_decision_20261224_run_limits",
+    "writer": "/root/backend",
+    "candidate": "66e26128a378fcfa554348682978b661c6b1d5e0",
+    "window": "One serial backend writer in R/app-next-1 after the native check returns a numeric exit and the four preimages are verified unchanged. Ends at scoped commit.",
+    "preimages": {
+      "src/backend/handshake_core/src/api/workspaces.rs": "9d88300beae6962aeb8030b63b00ec81eaeb4061",
+      "src/backend/handshake_core/src/api/operator_chat.rs": "eb90f05d5e03b514bcec19cbae339ec36ea1ba70",
+      "src/backend/handshake_core/src/user_manual/registry.rs": "5d2fe1ac2fc9b7106d33858a3fb15088cc563258",
+      "src/backend/handshake_core/src/user_manual/seed.rs": "5a100502f4725782c042ce5c22aac996551e1e2d"
+    },
+    "source": "R/app-mt175-1 d8c8eaa2e, 596c6f503 and the MT-175 per-frame change ee8d0fbef in that order. Reconcile against current files.",
+    "scope": "Only the person may change run limits, including the model-session cap and swarm_max_actions_per_frame. Preserve read access, generation checks and matching manual guidance.",
+    "limits": "Keep test hunks detached. No frontend changes, MT-173 orphan work, live proof or verdict authority. MT-175 C needs separate release. Existing proof obligations unchanged."
   }
 }
