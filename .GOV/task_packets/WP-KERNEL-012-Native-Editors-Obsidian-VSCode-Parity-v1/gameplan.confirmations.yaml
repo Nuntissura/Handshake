@@ -9058,7 +9058,6 @@ confirmations:
 - {id: GP-112, at: '2026-12-26T19:20:35Z', head: 12aa9adfa99a67f0009e1663fdfae2a2140bba62, by: builder, note: 12aa9adfa 4a371baf Native 4 rows D/t20166031068 32/5/2 641 no Core prior 8a0c254f + layout inverse graph}
 - {id: GP-113, at: '2026-12-26T19:20:35Z', head: 12aa9adfa99a67f0009e1663fdfae2a2140bba62, by: builder, note: 12aa9adfa 4a371baf Native 4 rows D/t20166031068 32/5/2 641 no Core prior 8a0c254f + layout inverse graph}
 - {id: GP-114, at: '2026-12-26T19:20:35Z', head: 12aa9adfa99a67f0009e1663fdfae2a2140bba62, by: builder, note: 12aa9adfa 4a371baf Native 4 rows D/t20166031068 32/5/2 641 no Core prior 8a0c254f + layout inverse graph}
-- {id: GP-133, at: '2026-12-26T19:20:35Z', head: 12aa9adfa99a67f0009e1663fdfae2a2140bba62, by: builder, note: 12aa9adfa 4a371baf Native 4 rows D/t20166031068 32/5/2 641 no Core prior 8a0c254f + layout inverse graph}
 - {id: GP-149, at: '2026-12-26T19:20:35Z', head: 12aa9adfa99a67f0009e1663fdfae2a2140bba62, by: builder, note: 12aa9adfa 4a371baf Native 4 rows D/t20166031068 32/5/2 641 no Core prior 8a0c254f + layout inverse graph}
 - {id: GP-203, at: '2026-12-26T19:20:35Z', head: 12aa9adfa99a67f0009e1663fdfae2a2140bba62, by: builder, note: 12aa9adfa 4a371baf Native 4 rows D/t20166031068 32/5/2 641 no Core prior 8a0c254f + layout inverse graph}
 - {id: GP-206, at: '2026-12-26T19:20:35Z', head: 12aa9adfa99a67f0009e1663fdfae2a2140bba62, by: builder, note: 12aa9adfa 4a371baf Native 4 rows D/t20166031068 32/5/2 641 no Core prior 8a0c254f + layout inverse graph}
@@ -9116,8 +9115,6 @@ confirmations:
 - {id: GP-342, at: '2026-12-26T19:33:53Z', head: 12aa9adfa99a67f0009e1663fdfae2a2140bba62, by: builder, note: MT213 R4 2225e9cf SG213 static 159/346 no Core D sole 20267394900B 32/5/2 PID UTF8 exact lock inverse}
 - {id: GP-389, at: '2026-12-26T19:33:53Z', head: 12aa9adfa99a67f0009e1663fdfae2a2140bba62, by: builder, note: MT213 R4 2225e9cf SG213 static 159/346 no Core D sole 20267394900B 32/5/2 PID UTF8 exact lock inverse}
 - {id: GP-419, at: '2026-12-26T19:33:53Z', head: 12aa9adfa99a67f0009e1663fdfae2a2140bba62, by: builder, note: MT213 R4 2225e9cf SG213 static 159/346 no Core D sole 20267394900B 32/5/2 PID UTF8 exact lock inverse}
-- {id: GP-434, at: '2026-12-26T19:33:53Z', head: 12aa9adfa99a67f0009e1663fdfae2a2140bba62, by: builder, note: MT213 R4 2225e9cf SG213 static 159/346 no Core D sole 20267394900B 32/5/2 PID UTF8 exact lock inverse}
-- {id: GP-438, at: '2026-12-26T19:33:53Z', head: 12aa9adfa99a67f0009e1663fdfae2a2140bba62, by: builder, note: MT213 R4 2225e9cf SG213 static 159/346 no Core D sole 20267394900B 32/5/2 PID UTF8 exact lock inverse}
 - {id: GP-445, at: '2026-12-26T19:33:53Z', head: 12aa9adfa99a67f0009e1663fdfae2a2140bba62, by: builder, note: MT213 R4 2225e9cf SG213 static 159/346 no Core D sole 20267394900B 32/5/2 PID UTF8 exact lock inverse}
 - {id: GP-489, at: '2026-12-26T19:33:53Z', head: 12aa9adfa99a67f0009e1663fdfae2a2140bba62, by: builder, note: MT213 R4 2225e9cf SG213 static 159/346 no Core D sole 20267394900B 32/5/2 PID UTF8 exact lock inverse}
 - {id: GP-500, at: '2026-12-26T19:33:53Z', head: 12aa9adfa99a67f0009e1663fdfae2a2140bba62, by: builder, note: MT213 R4 2225e9cf SG213 static 159/346 no Core D sole 20267394900B 32/5/2 PID UTF8 exact lock inverse}
@@ -9131,15 +9128,19 @@ confirmations:
 - {id: GP-581, at: '2026-12-26T19:33:53Z', head: 12aa9adfa99a67f0009e1663fdfae2a2140bba62, by: builder, note: MT213 R4 2225e9cf SG213 static 159/346 no Core D sole 20267394900B 32/5/2 PID UTF8 exact lock inverse}
 - {id: GP-597, at: '2026-12-26T19:33:53Z', head: 12aa9adfa99a67f0009e1663fdfae2a2140bba62, by: builder, note: MT213 R4 2225e9cf SG213 static 159/346 no Core D sole 20267394900B 32/5/2 PID UTF8 exact lock inverse}
 - {id: GP-608, at: '2026-12-26T19:33:53Z', head: 12aa9adfa99a67f0009e1663fdfae2a2140bba62, by: builder, note: MT213 R4 2225e9cf SG213 static 159/346 no Core D sole 20267394900B 32/5/2 PID UTF8 exact lock inverse}
-- {id: GP-618, at: '2026-12-26T19:33:53Z', head: 12aa9adfa99a67f0009e1663fdfae2a2140bba62, by: builder, note: MT213 R4 2225e9cf SG213 static 159/346 no Core D sole 20267394900B 32/5/2 PID UTF8 exact lock inverse}
 - {id: GP-619, at: '2026-12-26T19:33:53Z', head: 12aa9adfa99a67f0009e1663fdfae2a2140bba62, by: builder, note: MT213 R4 2225e9cf SG213 static 159/346 no Core D sole 20267394900B 32/5/2 PID UTF8 exact lock inverse}
 - {id: GP-622, at: '2026-12-26T19:33:53Z', head: 12aa9adfa99a67f0009e1663fdfae2a2140bba62, by: builder, note: MT213 R4 2225e9cf SG213 static 159/346 no Core D sole 20267394900B 32/5/2 PID UTF8 exact lock inverse}
 - {id: GP-624, at: '2026-12-26T19:33:53Z', head: 12aa9adfa99a67f0009e1663fdfae2a2140bba62, by: builder, note: MT213 R4 2225e9cf SG213 static 159/346 no Core D sole 20267394900B 32/5/2 PID UTF8 exact lock inverse}
 - {id: GP-634, at: '2026-12-26T19:33:53Z', head: 12aa9adfa99a67f0009e1663fdfae2a2140bba62, by: builder, note: MT213 R4 2225e9cf SG213 static 159/346 no Core D sole 20267394900B 32/5/2 PID UTF8 exact lock inverse}
 - {id: GP-640, at: '2026-12-26T19:33:53Z', head: 12aa9adfa99a67f0009e1663fdfae2a2140bba62, by: builder, note: MT213 R4 2225e9cf SG213 static 159/346 no Core D sole 20267394900B 32/5/2 PID UTF8 exact lock inverse}
-- {id: GP-111, at: '2026-12-26T21:52:55Z', head: 12aa9adfa99a67f0009e1663fdfae2a2140bba62, by: builder, note: 12aa9adfa MT217 S5a D sole 02e5cc55 UTF8 29 prior lock 1.97.1 offline workspace t/tmp no compile}
 - {id: GP-427, at: '2026-12-26T21:52:55Z', head: 12aa9adfa99a67f0009e1663fdfae2a2140bba62, by: builder, note: 12aa9adfa MT217 S5a D sole 02e5cc55 UTF8 29 prior lock 1.97.1 offline workspace t/tmp no compile}
 - {id: GP-532, at: '2026-12-26T21:52:55Z', head: 12aa9adfa99a67f0009e1663fdfae2a2140bba62, by: builder, note: 12aa9adfa MT217 S5a D sole 02e5cc55 UTF8 29 prior lock 1.97.1 offline workspace t/tmp no compile}
 - {id: GP-599, at: '2026-12-26T21:52:55Z', head: 12aa9adfa99a67f0009e1663fdfae2a2140bba62, by: builder, note: 12aa9adfa MT217 S5a D sole 02e5cc55 UTF8 29 prior lock 1.97.1 offline workspace t/tmp no compile}
 - {id: GP-600, at: '2026-12-26T21:52:55Z', head: 12aa9adfa99a67f0009e1663fdfae2a2140bba62, by: builder, note: 12aa9adfa MT217 S5a D sole 02e5cc55 UTF8 29 prior lock 1.97.1 offline workspace t/tmp no compile}
 - {id: GP-601, at: '2026-12-26T21:52:55Z', head: 12aa9adfa99a67f0009e1663fdfae2a2140bba62, by: builder, note: 12aa9adfa MT217 S5a D sole 02e5cc55 UTF8 29 prior lock 1.97.1 offline workspace t/tmp no compile}
+- {id: GP-111, at: '2026-12-26T21:55:36Z', head: 12aa9adfa99a67f0009e1663fdfae2a2140bba62, by: builder, note: 12aa9adfa MT217 S5a D sole 99%idle lock043a0a520 29-30 exact inverse IV clear RE217 static j4}
+- {id: GP-434, at: '2026-12-26T21:55:36Z', head: 12aa9adfa99a67f0009e1663fdfae2a2140bba62, by: builder, note: 12aa9adfa MT217 S5a D sole 99%idle lock043a0a520 29-30 exact inverse IV clear RE217 static j4}
+- {id: GP-438, at: '2026-12-26T21:55:36Z', head: 12aa9adfa99a67f0009e1663fdfae2a2140bba62, by: builder, note: 12aa9adfa MT217 S5a D sole 99%idle lock043a0a520 29-30 exact inverse IV clear RE217 static j4}
+- {id: GP-618, at: '2026-12-26T21:55:36Z', head: 12aa9adfa99a67f0009e1663fdfae2a2140bba62, by: builder, note: 12aa9adfa MT217 S5a D sole 99%idle lock043a0a520 29-30 exact inverse IV clear RE217 static j4}
+- {id: GP-133, at: '2026-12-26T21:55:36Z', head: 12aa9adfa99a67f0009e1663fdfae2a2140bba62, by: builder, note: 12aa9adfa MT217 S5a D sole 99%idle lock043a0a520 29-30 exact inverse IV clear RE217 static j4}
+- {id: GP-575, at: '2026-12-26T21:57:33Z', head: 12aa9adfa99a67f0009e1663fdfae2a2140bba62, by: builder, note: MT217 S5a four reviewed paths and exact lock inverse canonical GitHub verified}
