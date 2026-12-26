@@ -9664,3 +9664,7 @@ confirmations:
 - {id: GP-640, at: '2026-12-26T23:44:46Z', head: bd460cbc19251440754a7d486956740ffa13e7b3, by: builder, note: bd460cbc1 762d87606 MT218 dc7d29225 only 613d7a8a5 graph 0 edges D sole 32/5/2 1.97.1 offline -j4}
 - {id: GP-650, at: '2026-12-26T23:44:46Z', head: bd460cbc19251440754a7d486956740ffa13e7b3, by: builder, note: bd460cbc1 762d87606 MT218 dc7d29225 only 613d7a8a5 graph 0 edges D sole 32/5/2 1.97.1 offline -j4}
 - {id: GP-575, at: '2026-12-26T23:45:48Z', head: bd460cbc19251440754a7d486956740ffa13e7b3, by: builder, note: Reviewed standalone Notes load transitions and affected workspace check with unchanged lock and graph}
+- {id: GP-575, at: '2026-12-26T23:47:08Z', head: fea967937ec8cb68090486ee1264d78402270f63, by: builder, note: 'Reviewed chat pending states, applied-only local effect, exact scope and MT088 before shared compile'}
+- {id: GP-010, at: '2026-12-26T23:49:01Z', head: c3f8b48f24f64931acddc98a91f53e46e77226b3, by: builder, note: c3f8b48f2 clean GitHub MT212 PENDING MT172 PASS_V2 approval 1968 196 201 checked no unfinished records}
+- {id: GP-011, at: '2026-12-26T23:49:01Z', head: c3f8b48f24f64931acddc98a91f53e46e77226b3, by: builder, note: c3f8b48f2 clean GitHub MT212 PENDING MT172 PASS_V2 approval 1968 196 201 checked no unfinished records}
+- {id: GP-012, at: '2026-12-26T23:49:01Z', head: c3f8b48f24f64931acddc98a91f53e46e77226b3, by: builder, note: c3f8b48f2 clean GitHub MT212 PENDING MT172 PASS_V2 approval 1968 196 201 checked no unfinished records}
