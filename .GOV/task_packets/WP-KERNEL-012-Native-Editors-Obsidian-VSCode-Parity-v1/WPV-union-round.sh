@@ -29,9 +29,10 @@ MODE="${2:-}"
 # names the run): same build/run path as full, but reads WPV-round-selection-targeted.sh (ROUND_SELECTION_MODE=targeted)
 # and writes every JUnit/build log with a -targeted suffix so the following union round on the same SHA keeps its own
 # files. Evidence only; verdicts come from the union round.
+# binding-external is supplemental MT-215 evidence only, unarmed by default.
 # candle-external-check reads only the pinned test sources. candle-external
 # uses the normal verified export and a separate, owner-admitted Cargo root.
-[[ -z "$MODE" || "$MODE" = core-only || "$MODE" = mt164-capture || "$MODE" = backend-opt-diag || "$MODE" = targeted || "$MODE" = candle-external || "$MODE" = candle-external-check ]] || { echo "[run-round] FATAL: unknown mode $MODE"; exit 2; }
+[[ -z "$MODE" || "$MODE" = core-only || "$MODE" = mt164-capture || "$MODE" = backend-opt-diag || "$MODE" = targeted || "$MODE" = candle-external || "$MODE" = candle-external-check || "$MODE" = binding-external ]] || { echo "[run-round] FATAL: unknown mode $MODE"; exit 2; }
 OUT_SUFFIX=""; [[ "$MODE" = targeted ]] && OUT_SUFFIX="-targeted"
 NATIVE_SKIP=0; [[ "$MODE" = core-only || "$MODE" = mt164-capture ]] && NATIVE_SKIP=1
 echo "[run-round] mode=${MODE:-full}"
@@ -40,31 +41,33 @@ GOV_ROOT="$(cd "$SCRIPT_DIR/../../.." && pwd -P)"
 PROJECT_ROOT="$(dirname "$GOV_ROOT")"
 
 candle_config() {
-  python -B - "$SCRIPT_DIR" "$SHA" "$@" <<'PY_CANDLE'
+  python -B - "$SCRIPT_DIR" "$SHA" "$MODE" "$@" <<'PY_CANDLE'
 import collections, hashlib, json, os, re, shlex, shutil, subprocess, sys, tomllib
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-packet, sha, action, *args = sys.argv[1:]
+packet, sha, mode, action, *args = sys.argv[1:]
+binding = mode == "binding-external"
 packet = Path(packet).resolve()
 gov = packet.parents[2]
 wp = json.loads((packet / 'packet.json').read_text(encoding='utf-8-sig'))
 repo = (gov / wp['source_control']['worktree_dir']).resolve(strict=True)
 art = Path(os.environ.get('HANDSHAKE_ARTIFACTS_ROOT', gov.parent / 'Handshake_Artifacts')).resolve(strict=True)
 root = art / 'WP-KERNEL-012'
-cut = root / 'test-cut'
-lane = cut / 'candle'
+cut = root / ('MT-215' if binding else 'test-cut')
+lane = cut / ('binding' if binding else 'candle')
 pilot = lane / 'harness'
 core = lane / 'export-current/src/backend/handshake_core'
 profile = root / 'teams/.local/host-profile.yaml'
-config = packet / 'WPV-candle-external.toml'
+config = packet / ('WPV-binding-external.toml' if binding else 'WPV-candle-external.toml')
 cfg = tomllib.loads(config.read_text(encoding='utf-8'))
-targets = cfg['targets']
-tests = cut / cfg['source'][:9] / 'src/backend/handshake_core/tests'
+if not binding:
+    targets = cfg['targets']
+    tests = cut / cfg['source'][:9] / 'src/backend/handshake_core/tests'
 
 def require(ok, message):
     if not ok:
-        sys.exit('[candle] ' + message)
+        sys.exit(('[' + mode + '] ' if binding else '[candle] ') + message)
 
 def digest(path):
     with path.open('rb') as f:
@@ -92,6 +95,16 @@ def selection():
     require(len(cases) == 33 and set(cases.values()) == set(targets) and len(targets) == 5, 'selector drift')
     require(len(cfg['optional']) == 6 and cfg['optional'].keys() <= cases.keys(), 'model gate drift')
     return cases
+
+def binding_slots():
+    leases = {}
+    for disk in ('c', 'd'):
+        path = root / ('slot-disk-' + disk) / 'owner.txt'
+        lines = path.read_text().splitlines()
+        require(path.resolve() == path and 'owner=' + cfg['owner'] in lines
+                and any(line.startswith('start=') for line in lines), 'missing binding slot ' + disk)
+        leases[disk] = digest(path)
+    return leases
 
 def admit():
     require(cfg['candidate'] == sha and re.fullmatch(r'[\w-]+', cfg['owner'])
@@ -134,7 +147,7 @@ def admit():
                 used += stat.st_size
                 seen.add(key)
     free = shutil.disk_usage(ssd).free
-    print(f'[candle] unique_bytes={used} cap={cap} free={free}', file=sys.stderr)
+    print(f'[{lane.name}] unique_bytes={used} cap={cap} free={free}', file=sys.stderr)
     reserve = 0 if action == 'finish' else cfg['reserve_bytes']
     io_reserve = cfg['io_reserve_bytes'] if action == 'host' else 0
     require(used + reserve <= cap and free - reserve >= 50 * 2**30
@@ -327,16 +340,394 @@ def reconcile(rc, built):
         '-cargo.json', '-nextest.json', '-list.log', '-run.log', '-session.log')}
     Path(stem + '-result.json').write_text(json.dumps(result, indent=2))
 
-cases = selection()
-chosen = cfg['cases'] or sorted(cases)
-require(set(chosen) <= cases.keys() and len(set(chosen)) == len(chosen), 'unknown or duplicate selection')
-selected = {case: cases[case] for case in chosen}
-if action == 'check':
-    print(json.dumps(dict(candidate=sha, selected=selected, pins=targets, contract_sha256=contract_hash())))
-    sys.exit(0)
+def binding_round():
+    # Separate from both the ordinary Native round and the Candle suite.
+    variants = ('baseline', 'owner')
+    pin = cfg['source']
+    cases = ['mcp::binding::tests::' + name for name in pin['cases']]
+    export = lane / 'export-current'
+    native = export / 'src/frontend/handshake_native'
+    baseline = native / 'src/mcp/binding.rs'
+    wire = export / 'src/frontend/handshake_host_ports/mcp_wire/src/binding.rs'
+    nex = packet / 'WPV-nextest-native.toml'
+    target = Path(os.environ['CARGO_TARGET_DIR']).resolve(strict=True)
+    instance = lane / 'logs' / args[0]
+    features = 'integration,integration_tests,wgpu_screenshots'
+    require(re.fullmatch('[a-f0-9]{32}', instance.name) and instance.resolve() == instance,
+            'invalid binding instance')
+    require(os.name == 'nt' and len(set(cases)) == len(cases) == 11 and
+            os.environ['HANDSHAKE_PROOF_SOURCE_SHA'] == sha and cfg['candidate'] == sha,
+            'binding identity or platform mismatch')
+
+    def save(name, value):
+        with (instance / name).open('x', encoding='utf-8') as stream:
+            json.dump(value, stream, indent=2, sort_keys=True)
+
+    def inputs():
+        data = []
+        for key, path in zip(variants, (baseline, wire)):
+            rel = path.relative_to(export).as_posix()
+            raw = path.read_bytes()
+            require(git('rev-parse', sha + ':' + rel).decode().strip() == pin[key] and
+                    raw == git('cat-file', 'blob', pin[key]), 'binding blob drift ' + key)
+            data.append(raw)
+        original, shared = data
+        split = original.index(b'#[cfg(test)]\nmod tests {')
+        suffix = original[split:]
+        combined = shared + b'\n' + suffix
+        require(original[:split].count(b'\n') == 838 and
+                original[:split].replace(b'crate::mcp::server::', b'crate::server::') == shared + b'\n'
+                and hashlib.sha256(suffix).hexdigest() == pin['suffix']
+                and hashlib.sha256(combined).hexdigest() == pin['assembled'], 'private source drift')
+        return dict(baseline=original, owner=combined)
+
+    def graph(folder, frozen=True):
+        cmd = ['cargo', 'metadata', '--offline', '--format-version', '1',
+               '--filter-platform', 'x86_64-pc-windows-msvc']
+        if frozen:
+            cmd.append('--locked')
+        if folder == native:
+            cmd.extend(['--features', features])
+        result = json.loads(subprocess.check_output(cmd, cwd=folder))
+        require(Path(result['target_directory']) == target, 'unexpected Cargo target')
+        return result
+
+    def workspace():
+        allowed = {'Cargo.lock', 'Cargo.toml'}
+        for key in variants:
+            allowed.update(key + '/' + rel for rel in ('Cargo.toml','src/lib.rs','src/mcp/mod.rs','src/mcp/binding.rs'))
+        dirs = {parent for rel in allowed for parent in (pilot / rel).parents}
+        for entry in pilot.rglob('*'):
+            require(entry.resolve(strict=True) == entry and
+                    (entry in dirs if entry.is_dir() else
+                     entry.relative_to(pilot).as_posix() in allowed and entry.stat().st_nlink == 1),
+                    'unexpected workspace entry ' + str(entry))
+        for parent in (pilot, *pilot.parents):
+            for name in ('config','config.toml'):
+                require(not (parent/'.cargo'/name).exists(), 'unexpected Cargo config below ' + str(parent))
+        require(Path(os.environ['HANDSHAKE_ARTIFACTS_ROOT']) == art and
+                Path(os.environ['CARGO_TARGET_DIR']) == target and (target/'debug/deps').resolve() == target/'debug/deps',
+                'unexpected artifacts or target')
+        for k in os.environ:
+            if k.startswith(('CARGO_PROFILE_', 'CARGO_TARGET_', 'CARGO_BUILD_', 'NEXTEST_')):
+                require(k in ('CARGO_PROFILE_DEV_DEBUG', 'CARGO_PROFILE_TEST_DEBUG',
+                              'CARGO_BUILD_JOBS', 'CARGO_TARGET_DIR'), 'unapproved override ' + k)
+
+    def prepare_pair():
+        instance.mkdir()
+        pilot.mkdir(exist_ok=True)
+        workspace()
+        require(not any(k in os.environ for k in ('RUSTFLAGS','CARGO_ENCODED_RUSTFLAGS',
+                'CARGO_BUILD_RUSTFLAGS','CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS',
+                'RUSTC_WORKSPACE_WRAPPER','CARGO_BUILD_TARGET','CARGO_ENCODED_RUSTDOCFLAGS',
+                'RUSTC','CARGO_INCREMENTAL_OVERRIDE','CARGO_ALIAS_NEXTEST')), 'undeclared compiler configuration')
+        require(tomllib.loads((export / '.cargo/config.toml').read_text())['env'] ==
+                {'AWS_LC_SYS_PREBUILT_NASM': {'value': '1', 'force': False}}, 'Cargo environment drift')
+        source = inputs()
+        version = subprocess.check_output(['rustc','-vV'], text=True).splitlines()
+        require('host: x86_64-pc-windows-msvc' in version and 'release: 1.97.1' in version,
+                'wrong binding toolchain')
+        reference = graph(native)
+        save('native.json', reference)
+        nodes = {n['id']:n for n in reference['resolve']['nodes']}
+        packages = {p['id']:p for p in reference['packages']}
+        host = nodes[reference['resolve']['root']]
+        require(set(host['features']) == {'default','bundled-fonts',*features.split(',')},
+                'unexpected Native features')
+        deps = {'serde':'1.0.229', 'serde_json':'1.0.151', 'windows_sys':'0.61.2'}
+        direct = {}
+        manifest = '\n[dependencies]\n'
+        for name, version in deps.items():
+            pkg, = {d['pkg'] for d in host['deps'] if d['name'] == name}
+            desc = packages[pkg]
+            require(desc['version'] == version, 'changed Native dependency ' + name)
+            direct[name] = pkg
+            manifest += desc['name'] + ' = { version = "=' + version + '", default-features = false, features = ' + json.dumps(nodes[pkg]['features']) + ' }\n'
+        # serde_json disables memchr defaults. Native enables them through other consumers.
+        memchr, = {d['pkg'] for d in nodes[direct['serde_json']]['deps'] if d['name'] == 'memchr'}
+        require(packages[memchr]['version'] == '2.8.2', 'Native memchr pin drift')
+        direct['memchr'] = memchr
+        manifest += '\n[dev-dependencies]\nmemchr = "=2.8.2"\n'
+        files = {'Cargo.toml': b'[workspace]\nresolver = "2"\nmembers = ["baseline", "owner"]\n'}
+        for key in variants:
+            files[key + '/Cargo.toml'] = (f'[package]\nname = "wp012-binding-{key}"\n'
+                'version = "0.1.0"\nedition = "2021"\npublish = false\n'
+                '[lib]\nname = "handshake_native"\n' + manifest).encode()
+            files[key + '/src/lib.rs'] = b'pub mod mcp;\n'
+            files[key + '/src/mcp/mod.rs'] = b'pub mod binding;\n'
+            files[key + '/src/mcp/binding.rs'] = source[key]
+        for rel, data in files.items():
+            path = pilot / rel
+            require(path.resolve() == path, 'redirected helper path')
+            path.parent.mkdir(parents=True, exist_ok=True)
+            if not path.exists():
+                with path.open('xb') as f:
+                    f.write(data)
+            require(path.read_bytes() == data, 'existing workspace drift ' + rel)
+        workspace()
+        lock = pilot / 'Cargo.lock'
+        if not lock.exists():
+            with lock.open('xb') as f:
+                f.write((native / 'Cargo.lock').read_bytes())
+            graph(pilot, False)
+        aux = graph(pilot)
+        save('cargo.json', aux)
+        ids = {}
+        for key in variants:
+            desc, = [p for p in aux['packages'] if p['name'] == 'wp012-binding-' + key]
+            ids[key] = desc['id']
+            lib, = desc['targets']
+            require(lib['name'] == 'handshake_native' and lib['kind'] == ['lib'] and
+                    Path(lib['src_path']) == pilot/key/'src/lib.rs', 'unexpected lib')
+        require(set(aux['workspace_members']) == set(ids.values()), 'membership drift')
+        pins = package_pins(native)
+        for k, checksum in package_pins(pilot).items():
+            if k not in [('wp012-binding-' + key,'0.1.0',None) for key in variants]:
+                require(checksum and pins.get(k) == checksum, 'unverified package ' + str(k))
+        closure = {}
+        for node in aux['resolve']['nodes']:
+            if node['id'] in ids.values():
+                require({d['name']:d['pkg'] for d in node['deps']} == direct, 'binding edge drift')
+            else:
+                ref = nodes[node['id']]
+                # Native metadata can unify unrelated host and target features. Require the exact
+                # compiled closure below as well as a matching Native provider for every edge.
+                require(set(node['features']) <= set(ref['features']) and edges(node) <= edges(ref),
+                        'effective feature or edge drift: ' + node['id'])
+                dep = packages[node['id']]
+                ident = dep['name'].replace('-', '_')
+                require(ident not in closure, 'duplicate dependency ' + ident)
+                closure[ident] = [dep['name'], dep['version'], sorted(node['features']),
+                                  sorted(d['name'] for d in node['deps'])]
+        save('closure.json', closure)
+        require(hashlib.sha256(json.dumps(closure, sort_keys=True).encode()).hexdigest() == pin['closure'],
+                'effective binding closure differs from Native fingerprints')
+        save('ids.json', ids)
+
+    def identity():
+        workspace()
+        inputs()
+        files = [baseline, wire, native/'Cargo.toml', native/'Cargo.lock', export/'.cargo/config.toml',
+                 profile, nex, packet/'WPV-union-round.sh',
+                 packet/'WPV-export-refresh.sh', packet/'WPV-export-verify.py', packet/'WPV-export-metadata.py']
+        for f in pilot.rglob('*'):
+            require(f.resolve() == f, 'redirected workspace path')
+            if f.is_file():
+                files.append(f)
+        rust = [p for p in files if p.suffix == '.rs']
+        require(len(rust) == 8, 'external Rust root drift')
+        for path in rust:
+            compact = re.sub(r'\s+', '', path.read_text(encoding='utf-8'))
+            require(not any(term in compact for term in pin['forbidden']), 'AC215-8 ' + str(path))
+        names = ('cargo','cargo-nextest','rustc','icacls')
+        return dict(candidate=sha, tree=git('rev-parse', sha+'^{tree}').decode().strip(),
+                    cfg={k:v for k,v in cfg.items() if not k.startswith('previous')},
+                    tools={name:digest(Path(shutil.which(name))) for name in names},
+                    versions=[subprocess.check_output(cmd, text=True).strip() for cmd in
+                              (['cargo','-V'], ['rustc','-vV'], ['cargo','nextest','--version'])],
+                    hashes={str(p):digest(p) for p in files},
+                    metadata={f:digest(instance/f) for f in ('ids.json','native.json','cargo.json','closure.json')},
+                    env={k:os.environ.get(k) for k in ('CARGO_HOME','CARGO_NET_OFFLINE','HANDSHAKE_ARTIFACTS_ROOT',
+                         'CARGO_PROFILE_DEV_DEBUG','CARGO_PROFILE_TEST_DEBUG',
+                         'CARGO_TARGET_DIR','CARGO_BUILD_JOBS','RUSTUP_TOOLCHAIN','CARGO_INCREMENTAL',
+                         'RUSTC_WRAPPER','HANDSHAKE_PROOF_SOURCE_SHA','AWS_LC_SYS_PREBUILT_NASM')})
+
+    def history(state):
+        prev, expected = cfg['previous'], cfg['previous_sha256']
+        seen, latest = set(), {}
+        while prev or expected:
+            require(re.fullmatch('[a-f0-9]{32}', prev) and prev not in seen, 'invalid prior instance')
+            seen.add(prev)
+            old = instance.parent / prev
+            report = old/'complete.json'
+            require(old.resolve() == old and report.resolve() == report and digest(report) == expected,
+                    'prior receipt mismatch')
+            prior = json.loads(report.read_bytes())
+            require(prior['identity'] == state and prior['instance'] == prev, 'prior inputs changed')
+            require({'start.json','outcomes.json'} <= prior['evidence'].keys(), 'missing evidence')
+            for path, value in prior['evidence'].items():
+                require(Path(path).name == path and (old/path).resolve() == old/path and
+                        digest(old/path) == value, 'prior evidence drift')
+            before = json.loads((old/'start.json').read_bytes())
+            require(set(prior['results']) == set(variants) and before['identity'] == state and
+                    prior['results'] == json.loads((old/'outcomes.json').read_bytes()), 'prior report drift')
+            if not latest:
+                latest = prior['results']
+            prev, expected = before['prior'], before['prior_sha256']
+        return latest
+
+    def selected():
+        state = identity()
+        carried = {key:[] for key in variants}
+        for key, result in history(state).items():
+            if result.get('green') and (result.get('valid') or result.get('retained')):
+                require(set(result['green']) <= set(cases), 'unknown prior test')
+                path = Path(result['exe'])
+                if path.is_file() and path.resolve() == path and digest(path) == result['hash']:
+                    carried[key] = result['green']
+        active = {key:sorted(set(cases)-set(carried[key])) for key in variants}
+        require(any(active.values()), 'no missing cases')
+        save('start.json', dict(identity=state, active=active, carried=carried,
+             slots=binding_slots(), prior=cfg['previous'], prior_sha256=cfg['previous_sha256'],
+             export_identity=digest(lane/'export-current.identity'), config=digest(config)))
+        emit(BINDING_SELECTED=' '.join(k for k in variants if active[k]))
+
+    if action == 'freeze':
+        workspace()
+        key = args[1]
+        require(key in variants, 'unknown producer')
+        binaries = json.loads((instance/(key+'.json')).read_bytes())['rust-binaries']
+        item, = binaries.values()
+        exe = Path(item['binary-path']).resolve(strict=True)
+        require(exe.parent == target/'debug/deps' and exe.suffix == '.exe', 'unexpected executable')
+        save(key+'.exe.json', dict(exe=str(exe), hash=digest(exe)))
+        return
+    if action == 'prepare':
+        prepare_pair()
+        selected()
+        return
+    start = json.loads((instance/'start.json').read_bytes())
+    def verify():
+        require(identity() == start['identity'] and digest(config) == start['config'] and
+                digest(lane/'export-current.identity') == start['export_identity'], 'proof inputs changed')
+    def profile_bytes(key):
+        return nex.read_bytes() + f'\n[store]\ndir = "../logs/{instance.name}/{key}/nextest"\n'.encode()
+
+    if action == 'producer':
+        verify()
+        key = args[1]
+        require(key in variants and start['active'][key], 'unexpected producer')
+        (instance/key).mkdir()
+        require((instance/key).resolve() == instance/key, 'redirected producer store')
+        with (instance/(key+'.toml')).open('xb') as f:
+            f.write(profile_bytes(key))
+        return
+    if action == 'finish':
+        verify()
+        admit()
+        report = json.loads((instance/'outcomes.json').read_bytes())
+        require(set(report) == set(variants), 'incomplete comparison')
+        history(start['identity'])
+        for result in report.values():
+            if result.get('valid') or result.get('retained'):
+                require(digest(Path(result['exe'])) == result['hash'], 'binary changed after run')
+        evidence = {f.name:digest(f) for f in instance.iterdir() if f.is_file()}
+        save('complete.json', dict(instance=instance.name, identity=start['identity'],
+             results=report, evidence=evidence))
+        print('binding results', instance, 'receipt=' + digest(instance/'complete.json'))
+        for key, result in report.items():
+            print(key, 'green', len(result['green']), 'failures', str(result.get('failed', [])[:11])[:1200],
+                  'error', str(result.get('error', ''))[:400])
+        require(all(r.get('valid') and set(r['green']) == set(cases) for r in report.values()),
+                'binding comparison incomplete')
+        return
+
+    verify()
+    ids = json.loads((instance/'ids.json').read_bytes())
+    results, ready = {}, {}
+    previous = history(start['identity'])
+    for key in variants:
+        if not start['active'][key]:
+            results[key] = previous[key]
+            require(digest(Path(results[key]['exe'])) == results[key]['hash'], 'carried binary changed')
+            continue
+        result = results[key] = dict(valid=False, green=start['carried'][key])
+        if result['green']:
+            result.update(retained=True, exe=previous[key]['exe'], hash=previous[key]['hash'])
+        try:
+            result['build'] = int((instance/(key+'.rc')).read_text())
+            require(result['build'] == 0, 'producer failed')
+            binaries = json.loads((instance/(key+'.json')).read_bytes())['rust-binaries']
+            name, = binaries
+            item = binaries[name]
+            exe = Path(item['binary-path']).resolve(strict=True)
+            require(name == 'wp012-binding-'+key and item['package-id'] == ids[key] and
+                    item['binary-name'] == 'handshake_native' and exe.parent == target/'debug/deps'
+                    and exe.suffix == '.exe', 'unexpected binary')
+            locked = json.loads((instance/(key+'.exe.json')).read_bytes())
+            require(locked == dict(exe=str(exe), hash=digest(exe)), 'executable changed between producers')
+            result.update(locked)
+            if result['green'] and any(locked[k] != previous[key][k] for k in ('exe','hash')):
+                result.update(green=[], retained=False)
+                start['active'][key] = sorted(cases)
+            ready[key] = name
+        except (SystemExit, Exception) as e:
+            result['error'] = str(e)
+    paths = [Path(r['exe']) for r in results.values() if 'exe' in r]
+    require(len(paths) < 2 or not paths[0].samefile(paths[1]), 'aliased test binaries')
+    for key, name in ready.items():
+        result = results[key]
+        try:
+            wanted = start['active'][key]
+            work = instance / key
+            require(work.is_dir() and work.resolve() == work and work.is_relative_to(art), 'redirected runtime root')
+            env = dict(os.environ, RUST_MIN_STACK='10485760', HANDSHAKE_TEST_ARTIFACTS_ROOT=str(work))
+            for var in ('TMP','TEMP','TMPDIR','LOCALAPPDATA'):
+                env[var] = str(work)
+            env.pop('HANDSHAKE_ARGUS_BINDING_ROOT',None)
+            local_profile = instance/(key+'.toml')
+            expected = profile_bytes(key)
+            common = ['--cargo-metadata',str(instance/'cargo.json'),
+                      '--binaries-metadata',str(instance/(key+'.json')), '--config-file',str(local_profile)]
+            def launch(step, options, output):
+                verify()
+                require(work.resolve() == work and local_profile.read_bytes() == expected, 'runtime or profile drift')
+                require(start['slots'] == binding_slots(), 'slot custody interrupted')
+                require(digest(Path(result['exe'])) == result['hash'], 'executable changed')
+                with (instance/(key+output)).open('xb') as log, (instance/(key+output+'.err')).open('xb') as err:
+                    return subprocess.run(['cargo','nextest',step,*common,*options], cwd=pilot,
+                        env=env, stdout=log, stderr=err).returncode
+            require(launch('list',['--message-format','json'],'.list') == 0, 'listing failed')
+            suites = json.loads((instance/(key+'.list')).read_bytes())['rust-suites']
+            require(set(suites) == {name} and set(suites[name]['testcases']) == set(cases)
+                    and all(not row['ignored'] for row in suites[name]['testcases'].values()), 'selector drift')
+            xml = work/'nextest/default/junit.xml'
+            require(not xml.exists() and xml.resolve() == xml, 'redirected JUnit path')
+            marker = instance/(key+'.marker')
+            marker.touch(exist_ok=False)
+            rc = result['exit'] = launch('run',['--no-fail-fast','-E',
+                ' | '.join('test(='+case+')' for case in wanted)], '.run')
+            require(xml.resolve() == xml and xml.stat().st_mtime_ns > marker.stat().st_mtime_ns,
+                    'stale or redirected JUnit')
+            require(local_profile.read_bytes() == expected and start['slots'] == binding_slots(),
+                    'profile or custody changed during test')
+            archive = instance/(key+'.xml')
+            shutil.copyfile(xml, archive)
+            rows = [(s.get('name'), t) for s in ET.parse(archive).iter('testsuite') for t in s.findall('testcase')]
+            actual = collections.Counter((suite,t.get('name')) for suite,t in rows)
+            expected = collections.Counter((name,c) for c in wanted)
+            failed = [t.get('name') for _,t in rows if t.findall('failure') or t.findall('error')]
+            skipped = [t.get('name') for _,t in rows if t.findall('skipped')]
+            details = {row.get('name'): [child.get('type', child.tag) for child in row
+                                        if child.tag in ('failure','error','skipped')]
+                       for _,row in rows}
+            result.update(failed=failed, skipped=skipped, classes=details, missing=list((expected-actual).elements()),
+                          extra=list((actual-expected).elements()))
+            require(actual == expected and not skipped and rc == (100 if failed else 0), 'invalid JUnit or exit')
+            result.update(valid=True, retained=False, green=sorted(set(cases)-set(failed)))
+        except (SystemExit, Exception) as e:
+            result['error'] = str(e)
+    save('outcomes.json', results)
+
+if binding:
+    if action != 'host':
+        require(binding_slots() == json.loads(os.environ['BINDING_SLOTS']), 'slot custody changed')
+    if action not in ('host', 'capacity'):
+        binding_round()
+        sys.exit(0)
+else:
+    cases = selection()
+    chosen = cfg['cases'] or sorted(cases)
+    require(set(chosen) <= cases.keys() and len(set(chosen)) == len(chosen), 'unknown or duplicate selection')
+    selected = {case: cases[case] for case in chosen}
+    if action == 'check':
+        print(json.dumps(dict(candidate=sha, selected=selected, pins=targets, contract_sha256=contract_hash())))
+        sys.exit(0)
 if action in ('host', 'capacity'):
     owner = admit()
     if action == 'host':
+        if binding:
+            emit(BINDING_SLOTS=json.dumps(binding_slots(), sort_keys=True))
         emit(HOST_PROFILE=profile.as_posix(), WORKTREE=repo.as_posix(), LANE=lane.as_posix(),
              ARTIFACT_ROOT=art.as_posix(), TARGET=(owner / 'target').as_posix(),
              BUILD_TEMP=(owner / 'tmp').as_posix(), CARGO_BUILD_JOBS=cfg['jobs'])
@@ -377,9 +768,10 @@ REMOTE=origin
 if [[ "$MODE" = candle-external-check ]]; then
   candle_config check
   exit 0
-elif [[ "$MODE" = candle-external ]]; then
+elif [[ "$MODE" = candle-external || "$MODE" = binding-external ]]; then
   SETTINGS="$(candle_config host)"
   eval "$SETTINGS"
+  [[ "$MODE" != binding-external ]] || export BINDING_SLOTS
   EXPORT_ROOT="$LANE"
   REMOTE=github
   ROUND_OUTPUT_SUFFIX=""
@@ -573,7 +965,7 @@ PY_COMPILER_PRIORITY
 }
 
 check_target_cap() {
-  if [[ "$MODE" = candle-external ]]; then candle_config capacity; return; fi
+  if [[ "$MODE" = candle-external || "$MODE" = binding-external ]]; then candle_config capacity; return; fi
   local bytes free_kib
   bytes="$(python - "$ARTIFACT_ROOT/WP-KERNEL-012" <<'PY_CAP'
 import os, stat, sys
@@ -606,7 +998,7 @@ PY_CAP
   }
 }
 
-if [[ "$MODE" = candle-external ]]; then
+if [[ "$MODE" = candle-external || "$MODE" = binding-external ]]; then
   mkdir -p "$LANE"
   [[ ! -e "$LANE/export-current/.git" ]] || { echo "[candle] prior session pointer needs review"; exit 2; }
   [[ "$(git -C "$WORKTREE" branch --show-current)" = feat/WP-KERNEL-012 ]] || exit 2
@@ -719,6 +1111,34 @@ export CARGO_PROFILE_TEST_DEBUG=line-tables-only
 export CARGO_INCREMENTAL=0
 export HANDSHAKE_PROOF_SOURCE_SHA="$SHA"
 export HANDSHAKE_ARTIFACTS_ROOT="$ARTIFACT_ROOT"
+if [[ "$MODE" = binding-external ]]; then
+  export CARGO_BUILD_JOBS CARGO_NET_OFFLINE=true TMP="$BUILD_TEMP" TEMP="$BUILD_TEMP" TMPDIR="$BUILD_TEMP"
+  export RUSTUP_TOOLCHAIN=1.97.1 AWS_LC_SYS_PREBUILT_NASM="${AWS_LC_SYS_PREBUILT_NASM-1}"
+  SETTINGS="$(candle_config prepare "$META_INSTANCE")"
+  eval "$SETTINGS"
+  BINDING_LOG="$LANE/logs/$META_INSTANCE"
+  # One producer for each disjoint lib. Listing and running tests below reuse these exact binaries.
+  for variant in $BINDING_SELECTED; do
+    check_target_cap
+    candle_config producer "$META_INSTANCE" "$variant"
+    rc=0
+    ( cd "$LANE/harness" && compile_cargo cargo nextest list --list-type binaries-only --message-format json \
+        --locked --offline --lib -p "wp012-binding-$variant" \
+        --config-file "$BINDING_LOG/$variant.toml" ) \
+        > "$BINDING_LOG/$variant.json" 2> "$BINDING_LOG/$variant.log" || rc=$?
+    if [[ "$rc" = 0 ]]; then
+      candle_config freeze "$META_INSTANCE" "$variant" || rc=4
+    fi
+    printf '%s\n' "$rc" > "$BINDING_LOG/$variant.rc"
+    if [[ "$rc" != 0 ]]; then tail -c 4096 "$BINDING_LOG/$variant.log"; fi
+  done
+  check_target_cap
+  candle_config compare "$META_INSTANCE"
+  wpv_export_verify "$SHA" "$WORKTREE" "$EXPORT" || exit 4
+  [[ "$(sha256sum "$META_IDENT" | cut -d' ' -f1)" = "$WPV_EXPORT_IDENTITY_SHA256" ]] || exit 4
+  candle_config finish "$META_INSTANCE"
+  exit 0
+fi
 # HANDSHAKE_ARTIFACTS_ROOT alone resolves to a 2-component path
 # (Handshake_Artifacts/wp-kernel-012) which FAILS canonical_handshake_artifact_boundary
 # in tests/backend_proof_support/mod.rs (requires ["wp-kernel-012"],

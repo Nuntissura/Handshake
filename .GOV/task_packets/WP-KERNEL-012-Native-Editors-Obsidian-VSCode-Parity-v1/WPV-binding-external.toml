@@ -1,0 +1,40 @@
+# MT-215 supplemental private binding comparison. Unarmed until independent admission.
+candidate = ""
+owner = ""
+reserve_bytes = 0
+io_reserve_bytes = 0
+jobs = 0
+# A previous run directory name and the digest of its completed receipt authorize
+# reuse of verified greens only. A partial failure automatically selects its gaps.
+previous = ""
+previous_sha256 = ""
+
+[source]
+# Sorted (package, version, features, direct edges) for the 13 binding dependencies.
+# Same closure in team-b handshake-native-3298145ab169fafc and t handshake-native-be2399cb5ac83d99.
+closure = "1b9b70dc1bc7238435df6287a2c5c9d01f74387511bd38baf4370ab23682f71a"
+baseline = "0b2fba3c761f56925b4dbba3e341ff8ec79670ac"
+owner = "106f7e631d9586dbf5088efc05ceb2399d218ccd"
+suffix = "caed50b2c490f22a2bcae6e6492edb3c5246258166ce73b517e7900df4472fb2"
+assembled = "4e05297f4c9e0c8c491d30b1acbd6332157c9162ecc71fa0ede6f2bb6f68eb5c"
+cases = [
+    "current_process_binding_carries_stable_birth_identity",
+    "binding_round_trips_through_json_with_pipe",
+    "pipe_name_omitted_when_none",
+    "binding_path_ends_with_expected_components",
+    "unpublished_binding_temp_is_removed_during_unwind",
+    "write_then_remove_is_idempotent",
+    "older_server_shutdown_never_removes_newer_server_binding",
+    "concurrent_stale_teardown_cannot_remove_newer_live_binding",
+    "write_binding_survives_a_root_past_the_legacy_max_path_limit",
+    "verbatim_prefix_preserves_utf16_and_normalizes_drive_and_unc_forms",
+    "relative_dot_mixed_separator_long_publish_normalizes_and_cleans_up",
+]
+
+# AC215-8 focus_audit BANNED. None of its three path exceptions applies here.
+forbidden = [
+    "SetForegroundWindow", "BringWindowToTop", "SetActiveWindow", "SwitchToThisWindow",
+    "AllowSetForegroundWindow", "LockSetForegroundWindow", "SetFocus", "AttachThreadInput",
+    "keybd_event", "mouse_event", "SendInput", "InjectTouchInput", "InjectSyntheticPointerInput",
+    "SetCursorPos", "SwitchDesktop", "focus_window", "request_user_attention", "ViewportCommand::Focus",
+]
