@@ -4047,8 +4047,8 @@
         "verified": "1,236 unique paths, 34,624,466 bytes. Every listed whole-file blob matches 02ed1c2eedc85ecca4fbf1ad7ca96a4d6334a8af. Conditional approval only. No deletion or coverage verdict recorded.",
         "external_preservation": {
           "root_relative_to_wp_artifacts": "test-cut/02ed1c2ee",
-          "verified_blobs_by_relative_path": {"backend": 649, "other": 219},
-          "source": "Lead verified the preserved Git blobs. The other list contains 149 app files, 69 tests files and docker-compose.test.yml.",
+          "verified_blobs_by_relative_path": {"backend": 649, "frontend": 368, "other": 219},
+          "source": "Lead independently verified all 1,236 preserved Git blobs. The other list contains 149 app files, 69 tests files and docker-compose.test.yml.",
           "hold": "Preservation does not establish equivalent coverage. Hold legacy changes under MT-221. Its pinned app tree 4a721a58049c79a994fc2e4c38360ed6d6d5737a matches 02ed1c2ee. WP-KERNEL-012-MT-221-legacy-app-census-1074f2baf.json names 47 distinct other-list paths across e2e_specs and outside_references. app/package.json and app/vite.config.ts still consume listed paths. Runtime and MT-213/220/221 conditions remain in force."
         }
       },
@@ -4079,7 +4079,23 @@
       "release": "MT-212.json#/host_lead_20261226_settings_save_release",
       "closed_at_commit": "02ed1c2eedc85ecca4fbf1ad7ca96a4d6334a8af",
       "readback": "git ls-remote --heads github refs/heads/feat/WP-KERNEL-012 matched the scoped commit",
-      "result": "SAVE lock released before applying delivery. Native compile rerun pending. No new MT or PT verdict."
+      "result": "SAVE lock released before applying delivery. Native compile check passed on 66e26128a. No new MT or PT verdict."
+    },
+    "native_check_66e26128a": {
+      "candidate": "66e26128a378fcfa554348682978b661c6b1d5e0",
+      "tree": "a377995fb12300c1a60cf102820e55cf46955a04",
+      "cwd_relative_to_wp_artifacts": "MT-172/r52/app-next-1/src/frontend/handshake_native",
+      "command": "cargo check --locked --offline --tests --features integration,integration_tests --keep-going -j 4",
+      "target_relative_to_wp_artifacts": "t",
+      "debug": 0,
+      "incremental": 0,
+      "cargo_lock_sha256": "8f66e9c2f893920a9a766ca485b9a4e4c01734bd4383f4107bd74d162438fdb1",
+      "log_relative_to_wp_artifacts": "MT-172/r52/app-next-1-check-logs/check-native-66e26128a.log",
+      "log_sha256": "5c511daa6699dbee3b475bf3a031f94e9e398e1fc333182dc9f68f7f53c5f7da",
+      "started_at_utc": "2026-12-26T01:41:46.408702Z",
+      "finished_at_utc": "2026-12-26T01:54:18.711856Z",
+      "exit": 0,
+      "result": "Compiler check only passed with warnings. Cargo reported 12m 31s. Clean before and after with unchanged tree. No runtime tests or independent verdict."
     },
     "helper_move": {
       "pushed_candidate": "86e4a49c66981db622c96f3d37066d94ee109553",

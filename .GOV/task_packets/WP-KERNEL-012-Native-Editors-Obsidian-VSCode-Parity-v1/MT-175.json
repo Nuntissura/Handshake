@@ -16068,6 +16068,7 @@
     "source_head": "98efa4d019c4f670186cd3ec1f048ece3adf0dcd",
     "scope": "A restores usermanual.search focus in app.rs and the actual manual_pane.rs search field mounted via ManualPaneMount (app.rs:8009). B restores resource sampling control and the lane diagnostics and Operator Chat startup settings with Model Runtime, Operator Chat and Problems shortcuts in app.rs, settings_dialog.rs and workspace_settings.rs. Only matching manual text and the sampling keyword in manual_content_editors.rs and settings_diagnostics_section.rs.",
     "hold": "C, the per-frame swarm action limit, requires a separate release after verification of MT-206 person-only control including swarm_max_actions_per_frame. No backend or MCP release here. R/app-mt175-1 cda4c97b9..2a4789cbf assumes other manual and authorization routes. Preserve current SAVE and note chip changes.",
+    "problems_route": "Incomplete at 66e26128a. PaneType::Problems exists but problems.rs and app/problems_view.rs from R/app-mt175-1 (9c2a8c382, 893c10aa5, a0394963b, 8a79d3666) are absent. A settings shortcut alone cannot prove the destination works. Keep MT-175 AC1, MT-199 AC199-10 pane coverage and MT-197 bottom panel placement open for this route. No additional paths released.",
     "limits": "No new product tests or shell feature. MT-212 row 75 routes toolkit work to MT-200 and MT-218. Preserve MT-199 and MT-213 holds, AC1 verdict, independent proof and all other gates."
   }
 }
