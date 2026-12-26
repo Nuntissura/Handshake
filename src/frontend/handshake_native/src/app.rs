@@ -6961,6 +6961,7 @@ pub struct HandshakeApp {
     /// Enable/disable state captured from the live egui context while that dropdown was rendered. The
     /// fresh snapshot context cannot recompute focus-, clipboard-, or undo-dependent predicates.
     mcp_open_top_menu_state: Option<MenuBarState>,
+    mcp_open_document_formatter: Option<bool>,
     /// Whether the ATELIER list of the WINDOW menu was open in the last live frame.
     mcp_atelier_menu_open: bool,
     /// MT-033 V4: action-specific completion state projected only into the canonical MCP snapshot.
@@ -8995,6 +8996,7 @@ impl HandshakeApp {
             mcp_windows: mcp.windows,
             mcp_open_top_menu: None,
             mcp_open_top_menu_state: None,
+            mcp_open_document_formatter: None,
             mcp_atelier_menu_open: false,
             mt033_argus_action_completion: Mt033ArgusActionCompletion::default(),
             mt034_argus_action_completion: Mt034ArgusActionCompletion::default(),
@@ -14098,6 +14100,7 @@ impl HandshakeApp {
             mcp_windows,
             mcp_open_top_menu: None,
             mcp_open_top_menu_state: None,
+            mcp_open_document_formatter: None,
             mcp_atelier_menu_open: false,
             mt033_argus_action_completion: Mt033ArgusActionCompletion::default(),
             mt034_argus_action_completion: Mt034ArgusActionCompletion::default(),
@@ -15972,7 +15975,13 @@ impl HandshakeApp {
                     }
                     _ => unreachable!("matched code-editor command ids above"),
                 };
-                self.active_mounted_code_panel().dispatch_action(action);
+                let panel = self.active_mounted_code_panel();
+                if command_id == cr::CMD_EDITOR_EDIT_FORMAT_DOCUMENT
+                    && !panel.format_menu_descriptors()[0].enabled
+                {
+                    return false;
+                }
+                panel.dispatch_action(action);
                 ctx.request_repaint();
                 true
             }
@@ -26524,6 +26533,7 @@ impl HandshakeApp {
         crate::top_menu_bar::close_all_menu_popups(ctx);
         self.mcp_open_top_menu = None;
         self.mcp_open_top_menu_state = None;
+        self.mcp_open_document_formatter = None;
     }
 
     /// Resolve the current MT-035 local undo target from shell pane focus first. `active_pane` covers
@@ -40927,15 +40937,21 @@ impl HandshakeApp {
             }
         }
 
-        let menu_state = if self.capturing_snapshot {
-            self.mcp_open_top_menu_state
-                .unwrap_or_else(|| self.menu_bar_state(ctx))
+        // The active panel may have changed since the menu opened. A snapshot
+        // must describe the same frame as the captured editor target.
+        let captured = self.mcp_open_top_menu_state.filter(|_| self.capturing_snapshot);
+        let (menu_state, document_formatter) = if let Some(state) = captured {
+            (state, self.mcp_open_document_formatter.unwrap_or(false))
         } else {
-            self.menu_bar_state(ctx)
+            let state = self.menu_bar_state(ctx);
+            let available = state.active_code_editor
+                && self.active_mounted_code_panel().format_menu_descriptors()[0].enabled;
+            (state, available)
         };
         let menu_action = egui::TopBottomPanel::top("handshake_menu_bar")
             .show(ctx, |ui| {
                 MenuBar::new(menu_state)
+                    .with_document_formatter(document_formatter)
                     .with_windows(self.menu_windows())
                     .show(ui)
             })
@@ -40944,6 +40960,7 @@ impl HandshakeApp {
             let previous_open_menu = self.mcp_open_top_menu;
             self.mcp_open_top_menu = crate::top_menu_bar::open_menu(ctx);
             self.mcp_open_top_menu_state = self.mcp_open_top_menu.map(|_| menu_state);
+            self.mcp_open_document_formatter = self.mcp_open_top_menu.map(|_| document_formatter);
             if self.mcp_open_top_menu != previous_open_menu {
                 let target = self
                     .mcp_open_top_menu

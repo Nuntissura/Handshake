@@ -650,6 +650,7 @@ pub struct MenuBarState {
 pub struct MenuBar {
     state: MenuBarState,
     windows: Vec<MenuWindow>,
+    document_formatter: bool,
 }
 
 /// One open pane, listed in WINDOW under the module it was opened with.
@@ -673,7 +674,13 @@ impl MenuBar {
         Self {
             state,
             windows: Vec::new(),
+            document_formatter: false,
         }
+    }
+
+    pub(crate) fn with_document_formatter(mut self, available: bool) -> Self {
+        self.document_formatter = available;
+        self
     }
 
     /// The open panes that WINDOW lists.
@@ -1039,7 +1046,7 @@ impl MenuBar {
                     crate::code_editor::FORMAT_DOCUMENT_MENU_AUTHOR_ID,
                     "Format Document",
                     Some("Alt+Shift+F"),
-                    code,
+                    code && self.document_formatter,
                     MenuBarAction::EditorCommand(
                         crate::command_registry::CMD_EDITOR_EDIT_FORMAT_DOCUMENT,
                     ),
@@ -1716,7 +1723,7 @@ impl MenuBar {
                     "menu.editors.format-document",
                     "Format Document",
                     Some("Alt+Shift+F"),
-                    code,
+                    code && self.document_formatter,
                     MenuBarAction::EditorCommand(
                         crate::command_registry::CMD_EDITOR_EDIT_FORMAT_DOCUMENT,
                     ),
@@ -1940,7 +1947,14 @@ impl MenuBar {
                 author_id,
                 label,
                 shortcut,
-                "Unavailable in the current state",
+                if self.state.active_code_editor
+                    && (author_id == crate::code_editor::FORMAT_DOCUMENT_MENU_AUTHOR_ID
+                        || author_id == "menu.editors.format-document")
+                {
+                    crate::code_editor::formatting::NO_FORMATTER_TOOLTIP
+                } else {
+                    "Unavailable in the current state"
+                },
             );
             return;
         }

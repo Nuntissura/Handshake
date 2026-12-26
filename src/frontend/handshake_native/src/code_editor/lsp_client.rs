@@ -1463,7 +1463,7 @@ impl LspClient {
     /// the transport-agnostic [`LspTextEdit`] array the formatting applier consumes. Returns `Ok(Vec)` on a
     /// successful (possibly empty) format, `Ok(empty)` when no server is attached / the request times out
     /// (a graceful no-op — the caller treats it as "no changes"/no-formatter per the capability gate), and
-    /// `Err(LspError)` only on an unparseable URI or a garbled response body (never a panic — AC-006).
+    /// `Err(LspError)` for an invalid URI, a provider rejection or an invalid edit response (AC-006).
     /// Reuses the SAME `request()` -> framed write -> `read_loop` -> `route_message` path every other LSP
     /// request uses.
     pub async fn format_document(
@@ -1482,11 +1482,7 @@ impl LspClient {
         let Ok(params_value) = serde_json::to_value(params) else {
             return Err(LspError::Parse);
         };
-        let Some(result) = self.request("textDocument/formatting", params_value).await else {
-            // No server / no transport / timeout -> a graceful empty result (no edits).
-            return Ok(Vec::new());
-        };
-        Self::parse_text_edits(result)
+        self.request_format_edits("textDocument/formatting", params_value).await
     }
 
     /// WP-KERNEL-012 MT-050: request `textDocument/rangeFormatting` (format only `range`) over the EXISTING
@@ -1511,13 +1507,20 @@ impl LspClient {
         let Ok(params_value) = serde_json::to_value(params) else {
             return Err(LspError::Parse);
         };
-        let Some(result) = self
-            .request("textDocument/rangeFormatting", params_value)
-            .await
-        else {
-            return Ok(Vec::new());
-        };
-        Self::parse_text_edits(result)
+        self.request_format_edits("textDocument/rangeFormatting", params_value).await
+    }
+
+    async fn request_format_edits(
+        &self,
+        method: &str,
+        params: Value,
+    ) -> Result<Vec<LspTextEdit>, LspError> {
+        match self.request_response(method, params).await {
+            Some(JsonRpcResponse::Result(value)) => Self::parse_text_edits(value),
+            // Preserve the public error type: no valid edit result exists on rejection.
+            Some(JsonRpcResponse::Error) => Err(LspError::Parse),
+            None => Ok(Vec::new()), // No transport or timeout, as before.
+        }
     }
 
     /// Deserialize a formatting response (`TextEdit[]` or `null`) into the transport-agnostic
@@ -1562,6 +1565,13 @@ impl LspClient {
     /// `error`). The request id is registered in the pending table before the bytes are written, so a
     /// fast response can never race ahead of the registration.
     async fn request(&self, method: &str, params: Value) -> Option<Value> {
+        match self.request_response(method, params).await {
+            Some(JsonRpcResponse::Result(value)) => Some(value),
+            Some(JsonRpcResponse::Error) | None => None,
+        }
+    }
+
+    async fn request_response(&self, method: &str, params: Value) -> Option<JsonRpcResponse> {
         let id = self.alloc_id();
         let (tx, rx) = oneshot::channel();
         // Clone the stdin (async-locked) + pending handles out of the std transport guard, then RELEASE
@@ -1613,7 +1623,7 @@ impl LspClient {
                 if let Some(watch) = child_watch.take() {
                     watch.complete();
                 }
-                Some(value)
+                Some(JsonRpcResponse::Result(value))
             }
             Ok(Some(JsonRpcResponse::Error)) => {
                 // A valid JSON-RPC error is an application-level negative response, not transport
@@ -1621,7 +1631,7 @@ impl LspClient {
                 if let Some(watch) = child_watch.take() {
                     watch.cancel();
                 }
-                None
+                Some(JsonRpcResponse::Error)
             }
             _ => {
                 // A lock timeout, write/flush error or timeout, response timeout, or closed response

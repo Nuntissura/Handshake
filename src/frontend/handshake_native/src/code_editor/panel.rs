@@ -1248,14 +1248,7 @@ pub struct CodeEditorPanel {
     last_quickfix_cross_file: Mutex<Option<Result<RenameApplyReport, String>>>,
 
     // ── MT-050 Format Document / Format Selection ─────────────────────────────────────────────────
-    /// MT-050 one-shot Alt+Shift+F (or EDIT-menu / context-menu 'Format Document') arm: set by the keymap
-    /// dispatch / menu entry, drained by the per-frame pump which fires the `textDocument/formatting`
-    /// request off-thread and applies the returned TextEdits as one undo step. Atomic so the `&self`
-    /// dispatch can arm it. A no-op when no formatter is available (the disabled keymap path — AC-003).
-    format_document_request: std::sync::atomic::AtomicBool,
-    /// MT-050 one-shot 'Format Selection' arm (context-menu / AccessKit node). Same off-thread pump path,
-    /// issuing `textDocument/rangeFormatting` for the current selection (empty selection -> current line).
-    format_selection_request: std::sync::atomic::AtomicBool,
+    format_state: Arc<Mutex<FormatState>>,
     /// MT-050 off-thread format result delivery cell: a spawned format task writes the resolved
     /// [`FormatOutcome`] here; the next frame's drain installs the formatted text (single undo) + surfaces a
     /// non-blocking toast on the error path (HBR-QUIET — the egui thread never blocks on the LSP). The
@@ -1265,13 +1258,9 @@ pub struct CodeEditorPanel {
     format_result: FormatResultCell,
     /// MT-050 the LAST format toast (the non-blocking LspError / NoFormatter surface — AC-006). Queryable by
     /// a swarm agent + a unit test; `None` until the first non-applied format outcome that warrants a toast.
-    last_format_toast: Mutex<Option<String>>,
+    last_format_toast: Mutex<Option<(Instant, String)>>,
     /// Names the undo history of this document, the same in every pane that shows it.
     undo_key: Arc<str>,
-    /// MT-050 the queued single-undo snapshot `(before_text, after_text)` for a just-applied format. The
-    /// panel records it on the UI thread (in `drain_format_result`); the factory render drains it into
-    /// `interop_adapter::push_code_edit_undo` so ONE undo entry is recorded at the bus boundary (AC-001).
-    pending_format_undo: Mutex<Option<(String, String)>>,
 
     // ── MT-046 Copy as note reference (code -> note interconnection edge) ─────────────────────────
     /// MT-046 the queued `[[code:…]]` note-reference string a 'Copy as note reference' dispatch built
@@ -1853,6 +1842,26 @@ type SignatureFallbackCache = Arc<Mutex<Option<(String, usize, CodeSymbolNavProj
 /// becomes `RenameState::Error`. Aliased so the panel field type stays legible (clippy `type_complexity`).
 type RenameResultCell = Arc<Mutex<Option<Result<WorkspaceEditPreview, String>>>>;
 
+const FORMAT_UNDO: &str = "Format Document";
+
+struct FormatRequest {
+    client: Arc<LspClient>,
+    uri: String,
+    workspace: String,
+    revision: u64,
+    selection: (usize, usize),
+    range: Option<super::lsp_client::LspRange>,
+    buffer: TextBuffer,
+}
+
+// The request allocation identifies one generation, even for identical consecutive commands.
+// Always lock state before the delivery cell, including when superseding a delivered reply.
+#[derive(Default)]
+struct FormatState {
+    current: Option<Arc<FormatRequest>>,
+    armed: bool,
+}
+
 /// MT-050 off-thread format result delivery cell: a spawned `textDocument/formatting` /
 /// `textDocument/rangeFormatting` task writes `(pre_format_snapshot, FormatOutcome_with_formatted_text)`
 /// here, and the next frame's drain installs the formatted text (recording ONE undo entry on the UI
@@ -2241,12 +2250,10 @@ impl CodeEditorPanel {
             // cross-file apply records its Ok(report)/Err(message) here (never silently dropped).
             last_quickfix_cross_file: Mutex::new(None),
             // MT-050 format: the request arms + the result cell + the toast surface start empty.
-            format_document_request: std::sync::atomic::AtomicBool::new(false),
-            format_selection_request: std::sync::atomic::AtomicBool::new(false),
+            format_state: Arc::new(Mutex::new(FormatState::default())),
             format_result: Arc::new(Mutex::new(None)),
             last_format_toast: Mutex::new(None),
             undo_key: Arc::from(format!("code-document:{}", uuid::Uuid::now_v7())),
-            pending_format_undo: Mutex::new(None),
             // MT-051 line-edit transforms: undo snapshot empty; tab settings default to VS Code's 4 spaces
             // (insert_spaces=true). The host overrides them from the operator's editor settings via
             // set_indent_settings; the dispatch reads them into a LineEditContext each batch (MC-006).
@@ -4089,6 +4096,7 @@ impl CodeEditorPanel {
             changed
         };
         if changed {
+            self.set_format_request(None);
             // The detected language's extension layer reads `file_path`, so a same-panel file swap is
             // a cache-key change even when the buffer version and explicit override are unchanged.
             // Without this invalidation, `foo.rs` -> `foo.py` can keep reporting Rust until the first
@@ -4304,6 +4312,7 @@ impl CodeEditorPanel {
             changed
         };
         if changed {
+            self.set_format_request(None);
             self.cancel_automatic_completion();
             self.close_completion();
             self.close_hover();
@@ -4362,6 +4371,7 @@ impl CodeEditorPanel {
             .lock()
             .unwrap_or_else(|e| e.into_inner()) = None;
         *self.lsp_client.lock().unwrap_or_else(|e| e.into_inner()) = client;
+        self.set_format_request(None);
         self.completion_generation.fetch_add(1, Ordering::Relaxed);
         self.hover_generation.fetch_add(1, Ordering::Relaxed);
         self.definition_generation.fetch_add(1, Ordering::Relaxed);
@@ -5798,138 +5808,200 @@ impl CodeEditorPanel {
         self.last_format_toast
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .clone()
+            .as_ref()
+            .map(|(_, message)| message.clone())
+    }
+
+    fn set_format_toast(&self, message: String) {
+        *self.last_format_toast.lock().unwrap_or_else(|e| e.into_inner()) =
+            Some((Instant::now(), message));
+    }
+
+    fn show_format_toast(&self, ui: &egui::Ui) {
+        let toast = {
+            let last = self.last_format_toast.lock().unwrap_or_else(|e| e.into_inner());
+            last.as_ref().and_then(|(shown, message)| {
+                let left = Duration::from_secs(5).checked_sub(shown.elapsed())?;
+                Some((left, message.clone()))
+            })
+        };
+        let Some((left, message)) = toast else { return };
+        let bounds = ui.max_rect().intersect(ui.clip_rect());
+        if !bounds.is_positive() {
+            return;
+        }
+        let id = ui.id().with(("code-editor-format-error", &self.instance));
+        egui::Area::new(id)
+            .order(egui::Order::Foreground)
+            .interactable(false)
+            .constrain_to(bounds)
+            .pivot(egui::Align2::RIGHT_BOTTOM)
+            .fixed_pos(bounds.right_bottom())
+            .show(ui.ctx(), |ui| {
+                egui::Frame::popup(ui.style()).show(ui, |ui| {
+                    ui.set_max_width(bounds.width().min(360.0));
+                    let label = ui.colored_label(ui.visuals().error_fg_color, &message);
+                    ui.ctx().accesskit_node_builder(label.id, |node| {
+                        node.set_role(egui::accesskit::Role::Status);
+                        node.set_label(message.clone());
+                    });
+                });
+            });
+        ui.ctx().request_repaint_after(left);
     }
 
     /// TEST/dispatch hook: whether the Format Document request is currently armed (drained by the pump).
     pub fn format_request_armed_for_test(&self) -> bool {
-        self.format_document_request.load(Ordering::Relaxed)
-            || self.format_selection_request.load(Ordering::Relaxed)
+        self.format_state.lock().unwrap_or_else(|e| e.into_inner()).armed
     }
 
-    /// MT-050: arm a Format Document request (the Alt+Shift+F keymap / EDIT-menu / context-menu entry). When
-    /// no formatter is available this is a NO-OP that records the no-formatter toast (AC-003 — never a
-    /// panic, never a frame block); otherwise the per-frame pump fires the off-thread request and applies
-    /// the result. Armed here (not run mid-key-dispatch) so the request runs on the pump with the live
-    /// runtime — the same arm-then-pump discipline MT-049's Ctrl+. uses.
+    /// Arm one document format bound to the current editor state.
     pub fn request_format_document(&self) {
-        if !self.formatter_available() {
-            // The disabled keymap path: a no-op + a (queryable) toast, no panic, no frame block (AC-003).
-            *self
-                .last_format_toast
-                .lock()
-                .unwrap_or_else(|e| e.into_inner()) =
-                Some(formatting::NO_FORMATTER_TOOLTIP.to_owned());
-            return;
-        }
-        self.format_document_request.store(true, Ordering::Relaxed);
+        self.arm_format(false);
     }
 
-    /// MT-050: arm a Format Selection request (the context-menu 'Format Selection' entry / AccessKit node).
-    /// Same gating + arm-then-pump discipline as [`request_format_document`], using
-    /// `documentRangeFormattingProvider` as the gate.
+    /// Capture the selection before the next frame can move it.
     pub fn request_format_selection(&self) {
-        let lsp = self.lsp_client();
-        if !formatting::range_formatter_available(&lsp, &self.language_id()) {
-            *self
-                .last_format_toast
-                .lock()
-                .unwrap_or_else(|e| e.into_inner()) =
-                Some(formatting::NO_FORMATTER_TOOLTIP.to_owned());
-            return;
-        }
-        self.format_selection_request.store(true, Ordering::Relaxed);
+        self.arm_format(true);
     }
 
-    /// MT-050 per-frame format pump (called from the code-intelligence pump). Drains any delivered format
-    /// result (installing the formatted text as ONE undo step + surfacing the error toast), then, if a
-    /// format request is armed this frame, fires the off-thread `textDocument/formatting` /
-    /// `rangeFormatting` request. The egui thread NEVER blocks on the LSP (HBR-QUIET / RISK-005): the
-    /// request runs on the injected runtime and writes its typed outcome to the delivery cell for the next
-    /// frame's drain. A no-op without a runtime (the deterministic tests drive
-    /// [`formatting::resolve_format_outcome`] directly + the kittest drives the live async pump).
-    fn pump_formatting(&self) {
-        // (1) Drain any delivered off-thread format result.
-        self.drain_format_result();
+    fn set_format_request(&self, request: Option<FormatRequest>) {
+        let mut state = self.format_state.lock().unwrap_or_else(|e| e.into_inner());
+        state.armed = request.is_some();
+        state.current = request.map(Arc::new);
+        let _ = self.format_result.lock().unwrap_or_else(|e| e.into_inner()).take();
+    }
 
-        let Some(runtime) = self.runtime_handle() else {
-            // No runtime: clear any arm so it does not linger (the synthetic apply path still works).
-            self.format_document_request.store(false, Ordering::Relaxed);
-            self.format_selection_request
-                .store(false, Ordering::Relaxed);
-            return;
-        };
-
-        let want_doc = self.format_document_request.swap(false, Ordering::Relaxed);
-        let want_sel = self.format_selection_request.swap(false, Ordering::Relaxed);
-        if !want_doc && !want_sel {
-            return;
-        }
-
-        // Resolve everything the off-thread task needs from the UI thread (no &self capture across .await).
-        let Some(uri) = self.format_uri() else { return };
-        let lsp_client = self.lsp_client();
-        let options = formatting::default_formatting_options();
-        let before = self.with_buffer(|b| b.to_string());
-        let cell = Arc::clone(&self.format_result);
-
-        if want_doc {
-            runtime.spawn(async move {
-                let outcome = match lsp_client.format_document(&uri, options).await {
-                    Ok(edits) => formatting::resolve_format_outcome(&before, &edits),
-                    Err(e) => (
-                        None,
-                        FormatOutcome::LspError(format!("Formatting failed: {e}")),
-                    ),
-                };
-                if let Ok(mut slot) = cell.lock() {
-                    *slot = Some((before, outcome.0, outcome.1));
-                }
-            });
+    fn arm_format(&self, selection_only: bool) {
+        self.set_format_request(None);
+        let client = self.lsp_client();
+        let available = if selection_only {
+            formatting::range_formatter_available(&client, &self.language_id())
         } else {
-            // Format Selection: compute the UTF-16-correct range from the current selection on the UI thread.
-            let (start, end) = self.primary_selection_bytes();
-            let range = {
-                let buffer = self.buffer();
-                formatting::selection_range_for(&buffer, start, end)
-            };
-            let Some(range) = range else { return };
-            runtime.spawn(async move {
-                let outcome = match lsp_client.format_range(&uri, range, options).await {
-                    Ok(edits) => formatting::resolve_format_outcome(&before, &edits),
-                    Err(e) => (
-                        None,
-                        FormatOutcome::LspError(format!("Formatting failed: {e}")),
-                    ),
-                };
-                if let Ok(mut slot) = cell.lock() {
-                    *slot = Some((before, outcome.0, outcome.1));
-                }
-            });
+            formatting::formatter_available(&client, &self.language_id())
+        };
+        if !available {
+            self.set_format_toast(formatting::NO_FORMATTER_TOOLTIP.to_owned());
+            return;
         }
+        let Some(uri) = self.format_uri() else { return };
+        let revision = self.document.revision_acquire();
+        let buffer = self.buffer();
+        let selection = self.primary_selection_bytes();
+        let range = if selection_only {
+            let Some(range) = formatting::selection_range_for(&buffer, selection.0, selection.1)
+            else { return };
+            Some(range)
+        } else {
+            None
+        };
+        self.set_format_request(Some(FormatRequest {
+            client,
+            uri,
+            workspace: self.workspace_id(),
+            revision,
+            selection,
+            range,
+            buffer,
+        }));
     }
 
-    /// MT-050: drain a delivered off-thread format result into the buffer (called each frame). On an
-    /// `Applied` outcome with formatted text the text is installed via `set_text` (re-clamping the cursor —
-    /// RISK-006) and the single undo entry is recorded through the host bus (AC-001). On `LspError` /
-    /// `NoFormatter` the toast surface is set (AC-006). `NoChange` is silent. A no-op when nothing pending.
-    fn drain_format_result(&self) {
-        let pending = self
-            .format_result
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .take();
-        let Some((before, formatted, outcome)) = pending else {
+    fn format_is_current(&self, request: &FormatRequest) -> bool {
+        self.document.revision_acquire() == request.revision
+            && self.primary_selection_bytes() == request.selection
+            && self.workspace_id() == request.workspace
+            && Arc::ptr_eq(&self.lsp_client(), &request.client)
+            && self.format_uri().as_deref() == Some(request.uri.as_str())
+    }
+
+    fn pump_formatting(&self, ctx: &egui::Context) {
+        let revision = self.document.revision_acquire();
+        self.drain_format_result();
+        if self.document.revision_acquire() != revision {
+            ctx.request_repaint();
+        }
+        let request = {
+            let mut state = self.format_state.lock().unwrap_or_else(|e| e.into_inner());
+            if !std::mem::take(&mut state.armed) {
+                return;
+            }
+            let Some(request) = state.current.clone() else { return };
+            request
+        };
+        let Some(runtime) = self.runtime_handle() else {
+            self.set_format_request(None);
             return;
         };
+        if !self.format_is_current(&request) {
+            self.set_format_request(None);
+            return;
+        }
+        let state = Arc::clone(&self.format_state);
+        let cell = Arc::clone(&self.format_result);
+        let ctx = ctx.clone();
+        runtime.spawn(async move {
+            let options = formatting::default_formatting_options();
+            let reply = match request.range {
+                Some(range) => request.client.format_range(&request.uri, range, options).await,
+                None => request.client.format_document(&request.uri, options).await,
+            };
+            let before = request.buffer.to_string();
+            let (after, outcome) = match reply {
+                Ok(edits) => match request.range {
+                    Some(range) => formatting::resolve_selection_outcome(
+                        &request.buffer, &before, range, &edits,
+                    ),
+                    None => formatting::resolve_format_outcome(&before, &edits),
+                },
+                Err(super::lsp_client::LspError::Parse) => (
+                    None,
+                    FormatOutcome::LspError(
+                        "Formatting failed. The provider rejected the request or returned invalid edits.".to_owned(),
+                    ),
+                ),
+                Err(e) => (None, FormatOutcome::LspError(formatting::lsp_error_reason(&e))),
+            };
+            let state = state.lock().unwrap_or_else(|e| e.into_inner());
+            if state.current.as_ref().is_some_and(|active| Arc::ptr_eq(active, &request)) {
+                *cell.lock().unwrap_or_else(|e| e.into_inner()) = Some((before, after, outcome));
+                drop(state);
+                ctx.request_repaint();
+            }
+        });
+    }
+
+    fn drain_format_result(&self) {
+        let mut state = self.format_state.lock().unwrap_or_else(|e| e.into_inner());
+        let Some((before, formatted, outcome)) =
+            self.format_result.lock().unwrap_or_else(|e| e.into_inner()).take()
+        else { return };
+        let request = state.current.take();
+        if request.as_ref().is_some_and(|request| !self.format_is_current(request)) {
+            return;
+        }
         match &outcome {
             FormatOutcome::Applied { edit_count } => {
                 if let Some(after) = formatted {
                     if after != before {
-                        // Install the formatted text (re-clamps the cursor — RISK-006) and record ONE undo
-                        // entry (before -> after) so a single Ctrl+Z reverts the WHOLE format (AC-001).
-                        self.set_text(&after);
-                        self.record_format_undo(&before, &after);
+                        let next = TextBuffer::new(&after);
+                        let previous = {
+                            let mut buffer = self.document.lock_buffer();
+                            let mut selections = self.lock_selections();
+                            let selection = selections.cursors.primary().range();
+                            if request.as_ref().is_some_and(|request| {
+                                self.document.revision_acquire() != request.revision
+                                    || (selection.start, selection.end) != request.selection
+                            }) || buffer.len_bytes() != before.len() || buffer.to_string() != before {
+                                return;
+                            }
+                            let previous = std::mem::replace(&mut *buffer, next.clone());
+                            selections.collapse_into(&buffer);
+                            previous
+                        };
+                        drop(state);
+                        self.refresh();
+                        self.reset_note_refs_context();
+                        self.record_discrete_text_edit_undo(previous, next, FORMAT_UNDO);
                         tracing::debug!(
                             "code editor: formatted document, {edit_count} edits (single undo)"
                         );
@@ -5940,49 +6012,26 @@ impl CodeEditorPanel {
                 tracing::debug!("code editor: format produced no changes (already formatted)");
             }
             FormatOutcome::NoFormatter => {
-                *self
-                    .last_format_toast
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner()) =
-                    Some(formatting::NO_FORMATTER_TOOLTIP.to_owned());
+                self.set_format_toast(formatting::NO_FORMATTER_TOOLTIP.to_owned());
             }
             FormatOutcome::LspError(msg) => {
                 // A non-blocking toast (NOT a frame-blocking dialog — AC-006 / MC-006). Surfaced + logged.
                 tracing::warn!("code editor: format failed: {msg}");
-                *self
-                    .last_format_toast
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner()) = Some(msg.clone());
+                self.set_format_toast(msg.clone());
             }
         }
     }
 
-    /// MT-050: queue the SINGLE undo snapshot for a format (before -> after whole-buffer text) so the host
-    /// factory render records ONE undo entry through the unified-undo bus next frame, so a single Ctrl+Z
-    /// reverts the entire format (AC-001). The panel itself does NOT hold the bus / pane id / its own
-    /// `Arc` self-handle (those live at the factory render boundary where every code edit's undo is
-    /// recorded — the wrap-not-fork discipline), so the panel records the (before, after) pair here and
-    /// [`CodeEditorPaneFactory::render`] drains it into `interop_adapter::push_code_edit_undo`. Only the
-    /// LATEST format's snapshot is kept (a second format before the drain supersedes the first — the
-    /// host applies them in order, so the newest before/after pair is the correct single entry to push).
-    fn record_format_undo(&self, before: &str, after: &str) {
-        if !self.record_code_edit_mutation_text(before, after) {
-            return;
-        }
-        *self
-            .pending_format_undo
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()) = Some((before.to_owned(), after.to_owned()));
-    }
-
-    /// MT-050: take the queued format undo snapshot (before, after) the factory render pushes onto the
-    /// shared unified-undo bus. `None` when no format applied since the last drain. The factory drains this
-    /// each frame so the single undo entry is recorded at the SAME boundary every code edit's undo is.
+    /// Take one pending format snapshot. The factory drains the entire ordered queue under the bus lock.
     pub fn take_pending_format_undo(&self) -> Option<(String, String)> {
-        self.pending_format_undo
+        let mut pending = self
+            .pending_text_edit_undo
             .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .take()
+            .unwrap_or_else(|e| e.into_inner());
+        let index = pending.iter().rposition(|edit| edit.description == FORMAT_UNDO)?;
+        let edit = pending.remove(index)?;
+        drop(pending);
+        Some((edit.before.to_string(), edit.after.to_string()))
     }
 
     fn record_discrete_text_edit_undo(
@@ -8274,7 +8323,8 @@ impl CodeEditorPanel {
         // MT-050 LIVE format loop: drain any delivered format result (install the formatted text as one
         // undo step + surface the error toast), then fire an armed Alt+Shift+F / context-menu format request
         // off-thread (HBR-QUIET — the egui frame never blocks on the LSP). A graceful no-op without a runtime.
-        self.pump_formatting();
+        self.pump_formatting(ui.ctx());
+        self.show_format_toast(ui);
 
         // MT-008: drain any off-thread code-nav/LSP results into the popup state, then render the
         // completion popup + hover tooltip as non-focus-stealing overlays ABOVE the editor (RISK-005).
@@ -8955,8 +9005,9 @@ impl CodeEditorPanel {
             }
         };
         let menu = crate::context_menu::ContextMenu::new("editor-body")
-            .items(crate::context_menu_surfaces::editor_body_context_items(
+            .items(crate::context_menu_surfaces::editor_body_context_items_with_formatter(
                 availability,
+                self.format_menu_descriptors()[2].enabled,
             ))
             .separator()
             .item(copy_ref_item);
@@ -8969,7 +9020,14 @@ impl CodeEditorPanel {
                 // payload). The same one-path rule as the keymap dispatch (`CopyAsNoteReference`).
                 self.copy_as_note_reference();
             } else if let Some(action) =
-                crate::context_menu_surfaces::editor_body_action_for_id(confirmed, availability)
+                crate::context_menu_surfaces::editor_body_action_with_formatter(
+                    confirmed,
+                    crate::context_menu_surfaces::EditorBodyAvailability {
+                        has_selection: self.selected_primary_text().is_some(),
+                        ..availability
+                    },
+                    self.format_menu_descriptors()[2].enabled,
+                )
             {
                 use crate::context_menu_surfaces::EditorBodyMenuAction as B;
                 match action {
@@ -12786,6 +12844,8 @@ impl CodeEditorPanel {
             entry.dispatch,
             CodeDispatch::Action(CodeEditorAction::FormatDocument)
         ) || self.formatter_available())
+            && (!matches!(entry.dispatch, CodeDispatch::Action(CodeEditorAction::FormatSelection))
+                || (self.selected_primary_text().is_some() && self.format_menu_descriptors()[2].enabled))
             && (!matches!(entry.dispatch, CodeDispatch::OpenLanguagePicker)
                 || self.owns_language_picker(ctx))
             && (entry.action_id != "multi-cursor-clear" || multi_cursor);
@@ -15047,31 +15107,12 @@ impl PaneFactory for CodeEditorPaneFactory {
 
         self.panel.show(ui);
 
-        // MT-035: live typing / IME / delete / newline record their undo snapshots through the SAME bus
-        // boundary as format and line transforms. Do not take the staged snapshot until the bus lock is
+        // MT-035/050: typing and discrete formats drain in mutation order. Do not take the staged snapshot until the bus lock is
         // acquired; if the bus is contended this frame, request a repaint and preserve the pending entry.
         if self.panel.has_pending_text_edit_undo()
             && !self.drain_text_edit_undo(&bus, Arc::from(ctx.record.pane_id.as_ref()))
         {
             ui.ctx().request_repaint();
-        }
-
-        // MT-050 (AC-001): record the SINGLE undo entry for a just-applied format at the SAME bus boundary
-        // every code edit's undo is recorded (the wrap-not-fork discipline). The panel queued the
-        // (before, after) snapshot during its format drain; push it as ONE `UndoAction` so a single Ctrl+Z
-        // reverts the entire format. `with_try_lock` so it never blocks the egui frame thread (RISK-1).
-        if let Some((before, after)) = self.panel.take_pending_format_undo() {
-            let pane_id2: PaneId = Arc::from(ctx.record.pane_id.as_ref());
-            crate::interop::interaction_bus::InteractionBus::with_try_lock(&bus, |b| {
-                super::interop_adapter::push_code_edit_undo(
-                    b,
-                    pane_id2.clone(),
-                    &self.panel,
-                    TextBuffer::new(&before),
-                    TextBuffer::new(&after),
-                    "Format Document",
-                );
-            });
         }
 
         // MT-051 (AC-007): record the SINGLE undo entry for a just-applied line transform (ToggleComment /

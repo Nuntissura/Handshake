@@ -160,7 +160,8 @@ pub fn apply_text_edits(
     buffer: &mut TextBuffer,
     edits: &[LspTextEdit],
 ) -> Result<usize, FormatApplyError> {
-    mechanics::apply_text_edits(buffer, &mechanics_edits(edits))
+    let checked = checked_edits(buffer, edits, None)?;
+    mechanics::apply_text_edits(buffer, &checked)
 }
 
 /// Apply formatter edits through the canonical text mechanics.
@@ -168,7 +169,8 @@ pub fn apply_text_edits_to_string(
     text: &str,
     edits: &[LspTextEdit],
 ) -> Result<String, FormatApplyError> {
-    mechanics::apply_text_edits_to_string(text, &mechanics_edits(edits))
+    let checked = checked_edits(&TextBuffer::new(text), edits, None)?;
+    mechanics::apply_text_edits_to_string(text, &checked)
 }
 
 /// Resolve a host LSP range against the canonical buffer.
@@ -212,14 +214,60 @@ fn host_position(position: mechanics::LspPosition) -> super::lsp_client::LspPosi
     }
 }
 
-fn mechanics_edits(edits: &[LspTextEdit]) -> Vec<mechanics::LspTextEdit> {
-    edits
-        .iter()
-        .map(|edit| mechanics::LspTextEdit {
+// The shared converter can clamp columns or round a split surrogate. Only exact
+// positions are safe, and the byte between CR and LF is never an LSP position.
+fn exact_range(buffer: &TextBuffer, range: LspRange) -> Result<Range<usize>, FormatApplyError> {
+    let bytes = lsp_range_to_byte_range(buffer, range).ok_or(FormatApplyError)?;
+    for (offset, position) in [(bytes.start, range.start), (bytes.end, range.end)] {
+        if byte_to_lsp_position(buffer, offset) != Some(position)
+            || (offset > 0 && offset < buffer.len_bytes()
+                && buffer.byte_slice_to_string(offset - 1..offset + 1) == "\r\n")
+        {
+            return Err(FormatApplyError);
+        }
+    }
+    Ok(bytes)
+}
+
+fn checked_edits(
+    buffer: &TextBuffer,
+    edits: &[LspTextEdit],
+    selection: Option<LspRange>,
+) -> Result<Vec<mechanics::LspTextEdit>, FormatApplyError> {
+    let allowed = match selection {
+        Some(range) => exact_range(buffer, range)?,
+        None => 0..buffer.len_bytes(),
+    };
+    let mut ordered = Vec::with_capacity(edits.len());
+    for edit in edits {
+        let bytes = exact_range(buffer, edit.range)?;
+        if bytes.start < allowed.start || bytes.end > allowed.end {
+            return Err(FormatApplyError);
+        }
+        ordered.push((bytes, edit));
+    }
+
+    // LSP 3.17 TextEdit[] permits inserts followed by at most one replacement at
+    // the same start. Stable sorting preserves that ordering for the overlap check.
+    ordered.sort_by_key(|(bytes, _)| bytes.start);
+    let mut end = allowed.start;
+    for (bytes, _) in &ordered {
+        if bytes.start < end {
+            return Err(FormatApplyError);
+        }
+        end = bytes.end;
+    }
+
+    // The pinned applier sorts longest first at equal starts, then inserts at
+    // the same byte repeatedly. Reverse the ties so the first insert ends up first.
+    Ok(ordered
+        .into_iter()
+        .rev()
+        .map(|(_, edit)| mechanics::LspTextEdit {
             range: mechanics_range(edit.range),
             new_text: edit.new_text.clone(),
         })
-        .collect()
+        .collect())
 }
 
 /// A descriptor for a menu / context-menu format entry the existing menu builders consume (RISK-007 —
@@ -300,14 +348,28 @@ pub fn resolve_format_outcome(
     if edits.is_empty() {
         return (None, FormatOutcome::NoChange);
     }
-    match apply_text_edits_to_string(before, edits) {
+    format_outcome(before, edits.len(), apply_text_edits_to_string(before, edits))
+}
+
+pub(super) fn resolve_selection_outcome(
+    buffer: &TextBuffer,
+    before: &str,
+    selection: LspRange,
+    edits: &[LspTextEdit],
+) -> (Option<String>, FormatOutcome) {
+    let result = checked_edits(buffer, edits, Some(selection))
+        .and_then(|checked| mechanics::apply_text_edits_to_string(before, &checked));
+    format_outcome(before, edits.len(), result)
+}
+
+fn format_outcome(
+    before: &str,
+    edit_count: usize,
+    result: Result<String, FormatApplyError>,
+) -> (Option<String>, FormatOutcome) {
+    match result {
         Ok(after) if after == before => (None, FormatOutcome::NoChange),
-        Ok(after) => (
-            Some(after),
-            FormatOutcome::Applied {
-                edit_count: edits.len(),
-            },
-        ),
+        Ok(after) => (Some(after), FormatOutcome::Applied { edit_count }),
         Err(e) => (
             None,
             FormatOutcome::LspError(format!("Formatting failed: {e}")),

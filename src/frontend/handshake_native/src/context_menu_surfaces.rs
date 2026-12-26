@@ -1404,6 +1404,13 @@ impl Default for EditorBodyAvailability {
 /// so the menu-model entry and the inline editor body node share one address (no parallel id scheme,
 /// AC-070-7 / RISK-070-5).
 pub fn editor_body_context_items(availability: EditorBodyAvailability) -> Vec<ContextMenuItem> {
+    editor_body_context_items_with_formatter(availability, true)
+}
+
+pub(crate) fn editor_body_context_items_with_formatter(
+    availability: EditorBodyAvailability,
+    range_formatter: bool,
+) -> Vec<ContextMenuItem> {
     let rename = enabled_or(
         ContextMenuItem::action(editor_body_ids::RENAME_SYMBOL, "Rename Symbol")
             .with_shortcut("F2"),
@@ -1418,8 +1425,12 @@ pub fn editor_body_context_items(availability: EditorBodyAvailability) -> Vec<Co
     let format_selection = enabled_or(
         ContextMenuItem::action(editor_body_ids::FORMAT_SELECTION, "Format Selection")
             .with_shortcut("Ctrl+K Ctrl+F"),
-        availability.has_selection,
-        "Select code first to format a range",
+        availability.has_selection && range_formatter,
+        if !range_formatter {
+            crate::code_editor::formatting::NO_FORMATTER_TOOLTIP
+        } else {
+            "Select code first to format a range"
+        },
     );
     let peek = enabled_or(
         ContextMenuItem::action(editor_body_ids::PEEK_DEFINITION, "Peek Definition")
@@ -1455,6 +1466,14 @@ pub fn editor_body_action_for_id(
     id: &str,
     availability: EditorBodyAvailability,
 ) -> Option<EditorBodyMenuAction> {
+    editor_body_action_with_formatter(id, availability, true)
+}
+
+pub(crate) fn editor_body_action_with_formatter(
+    id: &str,
+    availability: EditorBodyAvailability,
+    range_formatter: bool,
+) -> Option<EditorBodyMenuAction> {
     match id {
         editor_body_ids::RENAME_SYMBOL if availability.symbol_under_cursor => {
             Some(EditorBodyMenuAction::RenameSymbol)
@@ -1462,7 +1481,7 @@ pub fn editor_body_action_for_id(
         editor_body_ids::QUICK_FIX if availability.quick_fix_available => {
             Some(EditorBodyMenuAction::QuickFix)
         }
-        editor_body_ids::FORMAT_SELECTION if availability.has_selection => {
+        editor_body_ids::FORMAT_SELECTION if availability.has_selection && range_formatter => {
             Some(EditorBodyMenuAction::FormatSelection)
         }
         editor_body_ids::PEEK_DEFINITION if availability.definition_available => {
