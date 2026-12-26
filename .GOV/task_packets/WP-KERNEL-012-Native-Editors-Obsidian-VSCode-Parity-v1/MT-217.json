@@ -1017,6 +1017,12 @@
     "preserved": "MT-212 status, claim history and all other files",
     "semantics": "the order of refusals, the server floor and the save-commit rule equal the replaced host code"
   },
+  "host_lead_20261226_s4_layout_host_draft": {
+    "authority": "Lead under packet.json#/operator_delegation_20261221 following independent /root/pico_validator feasibility review. Draft only. No product release.",
+    "artifact": "Only /root/tooling may exclusively create one unpublished unapplied Handshake_Artifacts/WP-KERNEL-012/MT-217/layout-host-81830a7c3.patch, verified absent. Base 81830a7c3e38908d1f7210151af08fe1474ab782 per #/host_lead_20261226_s4_layout_requests_result.",
+    "scope": "Under src/frontend/handshake_native only Cargo.toml 421d6094d7427c2f1097258f247ea144a6af2768 adding handshake_rich_editor_layout_requests from ../handshake_rich_editor/layout_requests and src/rich_editor/layout_requests.rs 02e86128796e0b36b75f8b2437b93e2d39660351 reexporting Area, LineBox, InlineSpan, Place and LineStep at unchanged public paths. Preserve TextBox, its methods and all geometry. Replace only LineBox::last uses at 88, 130, 169, 180 and Area::holds_x at 300 with equivalent private helpers. Leave iterator last at 90 unchanged.",
+    "limits": "No host or checkout edits, locks, tests, builds or adoption. Require separate release and future Native and composition lock inverses. Preserve KG-03, AC217-5, runtime, manual, MT013 inventory and other proof holds. No verdict transfer."
+  },
   "host_lead_20261226_s4_layout_requests_result": {
     "publication": "GitHub verified 81830a7c3e38908d1f7210151af08fe1474ab782 tree 48890e39dff4f0fe7134dfe806829145b60b0b0a from 8a0c254f2. Only four released paths +53/-1 per #/host_lead_20261226_s4_layout_requests_conditional. GP575 f6dc9af07.",
     "custody": "Local 2026-12-26. Preboot resolver PID 26736 exit 0 at 10:14:36 (79f0224f3). After reboot PID absent, retained receipt and 28 to 29 inverse exact, all prior records unchanged. Handback 19:10:49. Fresh admission 19:12:51 through release 19:18:20 (59b292ece).",
