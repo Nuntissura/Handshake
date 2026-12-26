@@ -1552,6 +1552,17 @@
     "acceptance_ref": "#/closure_unit/acceptance_refs",
     "proof_ref": "#/proof/checks"
   },
+  "host_lead_20261226_fixed_extent": {
+    "authority": "Host lead under packet.json#/operator_delegation_20261221 and #/host_lead_decisions_20261224/renderer_edits_in_the_vulkan_lane. MT-203 ownership only. MT-213 renderer exclusion unchanged.",
+    "writer": "/root/tooling",
+    "candidate": "0e571c07c009b7103be2a87497dce908b0b4f062",
+    "path": "src/frontend/handshake_native/vulkan-renderer/src/vulkan/present/swapchain.rs",
+    "preimage": "84ea36b00ca8c619a7c77acce4212248fa4fe1fa",
+    "window": "MT-172/r52/app-next-1. Hold product edits until MT-217 serial offline lock pair completes and is verified. Serialize commits with MT-217. Recheck preimage and any intervening disjoint MT-217 delta. Ends at one scoped commit.",
+    "source": "MT-213/vulkan-lane/h commit 3745683583cc2148f951a8b9a824ce1461783ac2 blob c386003d1450bc8a37dd9b4a0b70c6bd4f683542 first hunk only. Cap fixed width and height independently at the reported maxima. Preserve zero suspension and variable extent behavior. Correct reference to VUID-VkSwapchainCreateInfoKHR-pNext-07781 per https://docs.vulkan.org/refpages/latest/refpages/source/VkSwapchainCreateInfoKHR.html.",
+    "detached_test": "Preserve exact donor lines 446-507 at Handshake_Artifacts/WP-KERNEL-012/MT-203/swapchain-regression-374568358.rs, exclusive creation, 1902 bytes SHA256 f60aafe452be82a2114b96025407c15d89056ac43cf18271d5bd664451d2be84. No product test hunk.",
+    "limits": "No other changes, builds, tests, slots, runtime, fault seam, attempts or verdict. Changed renderer inputs require separate affected proof and independent review. Preserve AC203-2 cutover hold."
+  },
   "host_lead_decisions_20261224": {
     "recorded_at_utc": "2026-12-24T19:38:35.730473+00:00",
     "decided_by": "host lead (coordinator session), 2026-12-24; not an Operator decision",
