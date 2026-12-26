@@ -2139,6 +2139,15 @@
     "scope": "Bind URI, selection, revision and request generation at request time. Reject stale or out-of-selection results, enforce UTF-16 boundaries, preserve repaint and ordered single retryable undo across bus contention. Preserve public API, engine, shared mechanics, backend requests, LSP wire, settings, KG-03 input custody, tests and existing guards.",
     "hold": "No other paths, product edits, Gameplan writes, launches or builds. Independent scope review and separate lead release before application or shared affected validation. Retain CE216-PARITY and CE216-RUNTIME."
   },
+  "host_lead_20261226_native_editors_6bab7e4ce": {
+    "review": "Lead reports /root/pico_validator independent PASS for MT-216 and MT-217 shared Native compiler only. No link, test execution, runtime, Vulkan or MT verdict. Alias and formatter changes excluded.",
+    "candidate": "6bab7e4ceacd971cc6dfede4194760a08d50f75f",
+    "tree": "58d752b1a2570773fe20f131a84ad5665207dee0",
+    "evidence": "MT-216/root-tooling-native-editors/closure.json SHA256 7229ebe261bbdb1e38e89acfc2f4c1066b99411b9df82ac07afc75a53d54d154. Before and after clean, seven bound files identical. Both command receipts and stream digests verified. D slot released 2026-12-26T09:45:04+01:00.",
+    "preparation": "Native confirmations at 9cdaa63c9. Applicable GP-111/535/581/582 verified. Resume PASS 3/3, retain unfiltered before_dispatch FAIL 21/93 and before_round FAIL 64/152.",
+    "check": "Under #/host_lead_20261226_code_find_application/conditional_shared_check, PID 26536 exit 0 in 248.33s. Same 36 warning records by file and message including multiplicity as MT-215/root-settings-mt215-native-fix1/host.log, 45 warning lines with summaries.",
+    "graph": "Native crate tree PID 11448 exit 0. Retain compare.json SHA256 9d9fe7a36823ab846639d5130c410d03c0b582fc586984af55762c0bb4829a79, seven additions and three dependency differences against team-a. Retained binary incompatible. No link admission."
+  },
   "host_lead_20261226_code_find_application": {
     "closed_at_commit": "dd2e390ada04b278afb61d0e9d772c486495a82a",
     "tree": "7efa91dfab77e672116c9f0b375de50833e3c5e6",
