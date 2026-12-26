@@ -72647,6 +72647,13 @@
       }
     ]
   },
+  "host_lead_20261226_index_146": {
+    "source": "MT-172/r52/el10/core at bf58c9ae74fd453e840ab566e7b9959be405413b. rows.jsonl operator_chat_capture_surreal_tests::scoped_production_factory_retains_actual_scope_and_paired_durable_drain.",
+    "first": {"log": "0057/test.log", "sha256": "21857a28f80a1d8faa74b395ce4a7c0fab057874bd3e03ae243b86c4f7d08daa", "exit": 101},
+    "repeat_alone": {"log": "0058/test.log", "sha256": "33824440317669dac79bde36d6a9210ec3f196d40df18f3250f5af55e3d4e6e5", "exit": 101},
+    "diagnosis": "Both runs panicked at operator_chat_capture_surreal_tests.rs:596:41 on missing local catalog. At 81bf55af4 test blob 136096060fbeca8e4c67c151d1edaecea9e773ed lines 557 and 595, model_catalog() returned None before the READY/default-selectable search. The underlying boot stage is unverified. Both logs report incomplete isolated store cleanup and paired swarm Flight Recorder drain with retained factory.",
+    "hold": "No retry. Preserve MT-196 production model discovery and readiness, exact scope, paired durable drain and cleanup obligations. No acceptance, verdict or status change."
+  },
   "wp_validator_pt001_conservation_20261226": {
     "at": "2026-12-26T03:09:31Z",
     "reviewer": "WP_VALIDATOR /root/wpv",
