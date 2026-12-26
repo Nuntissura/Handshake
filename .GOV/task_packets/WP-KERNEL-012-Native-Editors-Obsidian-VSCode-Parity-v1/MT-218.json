@@ -2622,6 +2622,12 @@
     ],
     "result": "a layout edit during a running save is saved; a tab change counts as one edit and the saved pane record agrees with its active tab"
   },
+  "host_lead_20261226_notes_save_conflict_draft": {
+    "authority": "Host lead under packet.json#/operator_delegation_20261221. Only /root/settings may create one exclusive unpublished unapplied Handshake_Artifacts/WP-KERNEL-012/MT-218/notes-save-conflict-56b4dc8c9.patch, verified absent. Base 56b4dc8c917ccf696ecdcc0776bdbfcf3d2c08e0.",
+    "scope": "Only src/frontend/handshake_native/src/app.rs dcea52fbd6e35a9e8ad9b44a65c70eb12d69571b lines 16316-16360 and 17161-17197. Draft delegation only to existing save_plan and conflict_diff in handshake_app_state/document_lifecycle/src/notes.rs:406,436 from 613d7a8a54e60fcc6ac6236c8fc93d5213bcbe76. Preserve first saves, version, lock, owner, mount ordering, dispatch, both conflict variants and JSON null fallback.",
+    "review": "Require independent scoped review and full manual MT088 pre/post audit including document_lifecycle/src/lib.rs 757db4df0ddc6b96a7442e27cd82ff71e6cfe29a and src/notes.rs 210ce579894af0f046c370121c9d3d3ee779114e. Retain all original checks, unchanged tests, MT217 sole edit ownership and remaining S4 holds.",
+    "limits": "No checkout edits, application, lifecycle adoption, manifests, locks, Gameplan, builds, tests, proof transfer or verdict. Separate release after editor adoption required for Native manifest and both generated locks."
+  },
   "host_lead_20261226_s4_document_lifecycle_notes_draft_r2": {
     "review": "Independent /root/wpv HOLD on #/host_lead_20261226_s4_document_lifecycle_notes_draft SHA256 ff9e4f2dd90802f587b05bb46fe90b9995f9c8594e4c5c5c8daa13566244d41b. Event::Visible selects the first eligible view without scheduling remaining work if that load hangs, NoRuntime occurs or a same-frame retry follows last_attempt. Preserve original draft.",
     "authority": "Lead under packet.json#/operator_delegation_20261221. /root/storage alone may create only Handshake_Artifacts/WP-KERNEL-012/MT-218/document-lifecycle-8a0c254f2-r2.patch, verified absent. Same base and scope. Only notes.rs delta to signal one next visible pass for outstanding eligible work including same-frame retry and no-runtime. Preserve exact guards, at most one dispatch per frame, no idle polling. Independent review before further release.",
