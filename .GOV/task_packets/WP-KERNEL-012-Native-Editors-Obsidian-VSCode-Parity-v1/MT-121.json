@@ -47,6 +47,11 @@
     "precedent": "gov f5e324e9 (MT-157 BLOCKED -> READY_FOR_VALIDATION after its blocker passed)",
     "state_effect": "BLOCKED -> READY_FOR_VALIDATION; next_actor WP_VALIDATOR"
   },
+  "host_lead_20261226_login_and_fonts_conditional": {
+    "authority": "Lead under packet.json#/operator_delegation_20261221. Conditional serial release only. Retain all original independent acceptance and runtime obligations.",
+    "scope": "MT-212.json#/host_lead_20261226_login_and_fonts_conditional governs timing, exact files, writer and checks. Only reviewed app.rs font projection per #/host_lead_20261226_argus_fonts_draft_review. Preserve all fallback, isolation, performance and visual proof.",
+    "compiler": "Defer the single shared Native check and dependency tree per MT-217.json#/host_lead_20261226_layout_and_chat_serial_release until final stable publication covering chat, layout and the combined login and typography pair. Separate lead GO and renewed Gameplan and resources still required. No extra build, test execution, runtime transfer or verdict."
+  },
   "host_lead_20261226_argus_fonts_draft_review": {
     "review": "IV independent source-only clearance of MT-212/argus-fonts-cac56b564.patch SHA256 8334c34b32852fd627d0005e9a1ebf26706df5beb72bc8519d0276a265ad5da8. Preserve all holds and PC-121-01 through 04. No application, compiler release, runtime inference or verdict."
   },
