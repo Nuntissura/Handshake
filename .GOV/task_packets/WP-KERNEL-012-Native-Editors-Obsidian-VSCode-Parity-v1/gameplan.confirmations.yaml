@@ -9576,3 +9576,4 @@ confirmations:
 - {id: GP-639, at: '2026-12-26T23:25:17Z', head: 6c1d1a276526de8296ee7bb5e39db8dc57dde814, by: builder, note: 6c1d1a276 6db385bb5 MT203 renderer 12 paths D sole 32/5/2 offline +crt-static no Core tree default and fault}
 - {id: GP-640, at: '2026-12-26T23:25:17Z', head: 6c1d1a276526de8296ee7bb5e39db8dc57dde814, by: builder, note: 6c1d1a276 6db385bb5 MT203 renderer 12 paths D sole 32/5/2 offline +crt-static no Core tree default and fault}
 - {id: GP-650, at: '2026-12-26T23:25:17Z', head: 6c1d1a276526de8296ee7bb5e39db8dc57dde814, by: builder, note: 6c1d1a276 6db385bb5 MT203 renderer 12 paths D sole 32/5/2 offline +crt-static no Core tree default and fault}
+- {id: GP-575, at: '2026-12-26T23:27:29Z', head: 6c1d1a276526de8296ee7bb5e39db8dc57dde814, by: builder, note: Reviewed surface postimages with committed renderer checks and unchanged lock before shell proof}
