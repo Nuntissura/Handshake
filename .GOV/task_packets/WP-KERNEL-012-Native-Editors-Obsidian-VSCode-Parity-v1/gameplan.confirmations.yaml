@@ -8875,3 +8875,4 @@ confirmations:
 - {id: GP-624, at: '2026-12-26T18:14:25Z', head: 8a0c254f222c7032a6103dde9ab2d619e5872a28, by: builder, note: 8a0c254f bfef049b MT217 S4 4 paths 24e090548 lock29 new crate 0deps D/t19972441090 32/5/2 Rust1.97.1 j4 postboot}
 - {id: GP-634, at: '2026-12-26T18:14:25Z', head: 8a0c254f222c7032a6103dde9ab2d619e5872a28, by: builder, note: 8a0c254f bfef049b MT217 S4 4 paths 24e090548 lock29 new crate 0deps D/t19972441090 32/5/2 Rust1.97.1 j4 postboot}
 - {id: GP-639, at: '2026-12-26T18:14:25Z', head: 8a0c254f222c7032a6103dde9ab2d619e5872a28, by: builder, note: 8a0c254f bfef049b MT217 S4 4 paths 24e090548 lock29 new crate 0deps D/t19972441090 32/5/2 Rust1.97.1 j4 postboot}
+- {id: GP-575, at: '2026-12-26T18:19:02Z', head: 8a0c254f222c7032a6103dde9ab2d619e5872a28, by: builder, note: MT217 four standalone layout files reviewed including new local lock 24e090548}
