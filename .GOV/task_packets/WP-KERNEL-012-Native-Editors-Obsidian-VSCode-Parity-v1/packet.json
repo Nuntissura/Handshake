@@ -18428,6 +18428,17 @@
     ],
     "application": "Root with specialized teams resolves outstanding and subsequent WP-012 blockers and waivers without additional operator input. Preserve proof, original behaviors, independent verdicts, attribution, protected branches, platform safeguards, later operator directions and total 220 GB SSD ceiling. Record each concrete decision separately. No inferred PASS or blanket re-execution.",
     "decisions_by_host_lead": {
+      "standalone_editor_checks_20261226": {
+        "primary": "/root/settings",
+        "admission": "One serialized batch after both offline lock updates, source and lock review, scoped commits, clean push readbacks and reconciliation on one frozen candidate. Fresh applicable Gameplan and live resources before dispatch. One physical D slot, shared WP t only. Retain caps, stop thresholds and prior attempt accounting. No additional HP215 launch.",
+        "method": "Each row binds its own proof/checks/0 tree and public API inspection for the affected crate and execution/implementer_compile once for that workspace. Preserve exact Rust 1.97.1 x64 MSVC commands except -j 4 if memory bounded per CX-VERIFY-006. Explicit dev/test debug line-tables-only and incremental off. Retain candidate, pre/post input digests, before/after line counts, hashed logs, numeric exits and 3600s timeout per check. Preserve valid proof under CX-VAL-002. Continue independent checks after ordinary failures, aggregate results and repeat only failed or invalidated checks within existing limits.",
+        "scopes": {
+          "HP215-STATIC": ["MT-215.json#/host_lead_20261226_mcp_wire_release/affected_check", "src/frontend/handshake_host_ports/mcp_wire", "MT-215/root-settings-mcp-wire"],
+          "CE216-STATIC": ["MT-216.json#/host_lead_20261226_s3_release", "src/frontend/handshake_code_editor/view_model", "MT-216/root-settings-view-model"],
+          "RE217-STATIC": ["MT-217.json#/host_lead_20261226_s2_selection_release", "src/frontend/handshake_rich_editor/selection", "MT-217/root-settings-selection"]
+        },
+        "limits": "Standalone affected checks only. Host --keep-going requires separate authorization after matching adoptions. Preserve MT-186 hold, independent review, parity, conformance, runtime and every original verdict boundary."
+      },
       "mt186_current_host_20261226": {
         "status": "CONSUMED_SAME_IV_HOLD_NO_RETRY",
         "conditional_launch_dcbc0ff83": {
