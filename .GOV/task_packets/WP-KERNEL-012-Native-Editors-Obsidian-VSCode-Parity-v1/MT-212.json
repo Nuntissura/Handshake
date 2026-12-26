@@ -38402,6 +38402,11 @@
     "reader_rule": "For the 94 pins, a mismatch with the working file is this addition when git show a70adf38^:<path>, hashed with the pinned line ending, equals the pin. Any other mismatch, including the four above, is drift to be resolved by its owner.",
     "other_hashes": "The 204 WP012 rows' source_snapshot_refs (400 source_sha256 values) were already historical before the commit: 2 match the pre-commit WP012 text and 398 match neither the text before nor after it."
   },
+  "host_lead_20261226_mt215_conditional_handover": {
+    "authority": "Host lead for MT-212 under packet.json#/operator_delegation_20261221 and WP012-OPERATOR-ABSENCE-FULL-CONTROL-20261016-003, execution/path_authority and row 80. Preserve the existing claim and all proof requirements.",
+    "scope": "MT-215.json#/host_lead_20261226_native_adapter_handover exclusively defines the 26 paths, preimages, custody and limits for 81bf55af406707520c44950c94d54a0beedc3394. Confirm the MT-215 S3/S4/S6 extraction and diagnostic releases only within that scope. Include src/frontend/handshake_native_composition_tests/Cargo.lock solely for the required transitive graph of the four Native ports under the MT-217 precedent.",
+    "owner": "/root/settings alone after independent binding PASS, WPV handback and separate lead GO. Ends at scoped commit. No Cargo, runtime, general test changes, acceptance or status change."
+  },
   "native_manifest_release_20261127": {
     "decision_id": "WP012-S8-MANIFEST-RELEASE-20261127",
     "released_on": "2026-11-27",

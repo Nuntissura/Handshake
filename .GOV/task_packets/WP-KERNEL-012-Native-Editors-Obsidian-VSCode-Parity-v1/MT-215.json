@@ -3353,6 +3353,32 @@
     "closed_at_commit": "684d94bb231803c344f731e24cf7fa6078d05645",
     "limits": "No native, Palmistry, action_port, mcp_wire, focus_audit, notes_client, backend, assets or other source edits. Preserve MT-212 handovers, host ownership, S5 MT-214 S2 and MT-203 readback prerequisites, HP215-STATIC, HP215-CONFORMANCE, HP215-RUNTIME and independent proof. No acceptance or status change."
   },
+  "host_lead_20261226_native_adapter_handover": {
+    "preparation": "Before product release, /root/settings alone may prepare the exact candidate changes as an unapplied patch in MT-215/root-settings-adapter under the existing WP artifact root. Preserve other artifacts. No product edits before WPV acceptance, handback and separate lead GO. No Cargo commands before separate admission.",
+    "authority": "Conditional under packet.json#/operator_delegation_20261221 and WP012-OPERATOR-ABSENCE-FULL-CONTROL-20261016-003, #/host_lead_decision_20261224_paths and #/host_lead_decision_20261224_geometry_and_duplicates, MT-212 execution/path_authority and row 80. Preserve claims and independent gates.",
+    "candidate": "81bf55af406707520c44950c94d54a0beedc3394",
+    "tree": "ab08dbd046286642e0edbd2fcbf26975fe10fa69",
+    "owner": "/root/settings sole writer including manifests and generated locks. No edits until independent binding comparison passes, WPV releases proof inputs and lead gives separate GO. Recheck clean candidate, all preimages and absences, custody and conflicts. Reservation ends at scoped commit.",
+    "r2": "17 paths and full Git preimages in MT-215/root-tooling/mt215-native-adapters-99add2e8a-r2.patch SHA256 8bc57da3a2dc8b53868883d588a16e51a164d0580f7711deb68c2289c0e7cbf5 under WP artifacts. All unchanged since 99add2e8a, mcp/host.rs absent. Only MT-215 adapters, typed Argus and duplicate-id diagnostics, manual entry and version 2.0.64 to 2.0.65. Preserve all test selectors, assertions, receipt and permission behavior, per-frame controls, wire JSON and existing host fixes.",
+    "helper": "Native mcp/server.rs:606-621 test helper handle_line migrates only via the R2:6135 reexport of mcp_wire/src/server.rs:608. Same shutdown, dispatch and ordinary response, EguiExtension defaults to None (R2:4361-4370). A live writer remains required for a divider, with generic extension panic text. No test deletion authority.",
+    "additional_preimages": {
+      "src/frontend/handshake_host_ports/mcp_wire/src/binding.rs": "106f7e631d9586dbf5088efc05ceb2399d218ccd",
+      "src/frontend/handshake_host_ports/mcp_wire/src/binding_private.rs": null,
+      "src/frontend/handshake_native/src/mcp/binding.rs": "0b2fba3c761f56925b4dbba3e341ff8ec79670ac",
+      "src/frontend/handshake_native/Cargo.toml": "e50e7b0db4bd55de9b637e7973412374c2a806c4",
+      "src/frontend/handshake_native/Cargo.lock": "b9683e47eecb8c2adb9d24e91ef42988aee49e2d",
+      "src/frontend/handshake_native_composition_tests/Cargo.lock": "eb5a5bd6232351292de77d2eb4e3720d3af5de55",
+      "src/frontend/handshake_native/tests/test_backend_down_responsive.rs": "7b3128c013d24001a6237095526baf26b6853be2",
+      "src/frontend/handshake_native/tests/test_e7_knowledge_accesskit_argus.rs": "ee0d7228c9a44ce1e701787e18e89c305159f602",
+      "src/frontend/handshake_native/tests/test_wiki_page_panel_argus.rs": "9f0f2908ca0f3f31b2b8a5ae7012da847a7869c8"
+    },
+    "binding": "One production private source shared by wire and the Native cfg(test) parent. Use unchanged wire lines 283-420, 433-435, 481-527, 630-694 with impl closure, 719-729 and 806-837. Keep Display/Error and disarm/cleanup impl wire-only. Reexport public wire binding in Native, no wider API. Retain Native lines 839-end SHA256 caed50b2c490f22a2bcae6e6492edb3c5246258166ce73b517e7900df4472fb2 including 11 original selectors. No new test files.",
+    "proof_paths": "MT-088: retain existing paths at 1081-1088, add all moved sources including the shared helpers. Only retarget include_str at 2077 to wire server and 2097 to actual private acquire_binding_lock. E7 line 1052 and wiki line 587 add moved Argus proof paths only. Verify scans cover all moved pieces. No assertion edits.",
+    "dependencies": "Only semantic_snapshot, action_port, frame_capture and mcp_wire direct local paths, including required transitive author_ids. No new features or dev dependencies. Release composition lock only per MT-217 precedent and composition manifest line 17. Serial offline generated locks with exact inverse graph review and no unrelated drift. Separate admission before any Cargo command.",
+    "native_lock_projection": "635 to 640. Only four new handshake-native edges and five local 0.1.0 packages. Include semantic_snapshot to author_ids, exclude its dev-only Kumihimo. Keep existing base64 0.22.1, Tokio 1.52.3 and uuid 1.23.3.",
+    "composition_lock_projection": "1045 to 1050. Same four edges and five packages, frame_capture uses qualified base64 0.22.1. Keep Tokio 1.53.3 and uuid 1.24.1. For both locks require inverse recovery of all original records. Hold deviations for review.",
+    "limits": "26 paths only. No compiler, runtime, new trials, deletion or verdict. Preserve MT-129 historical RED and refresh affected proof, MT-088, E7, wiki, MT-013, HP215-STATIC including host, both hosts' conformance, focus audit and runtime. Pre-split supplemental evidence cannot establish post-split behavior."
+  },
   "host_lead_20261226_binding_admission": {
     "attempt_1": {
       "runner": "GP-354 correction dd943a486b0b89cee3fcb04e2cd66513932fc6f1 verified. WPV PID 108028 birth 134427361322537193, 05:22:12Z to 05:23:27Z exit 1 during dependency comparison before either producer. No compilation or tests, no selectors credited.",
