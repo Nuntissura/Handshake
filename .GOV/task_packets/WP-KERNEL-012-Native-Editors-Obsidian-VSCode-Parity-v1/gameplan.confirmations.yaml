@@ -8689,3 +8689,7 @@ confirmations:
 - {id: GP-619, at: '2026-12-26T07:11:56Z', head: 7c698e2cec5d1a9d236c6dbda9314f057352806c, by: builder, note: MT218 S3 7c698e2ce reviewed four paths lock75f52c79 offline 1.97.1 D/t 19885097584 32/5/2 tree and check j4}
 - {id: GP-640, at: '2026-12-26T07:11:56Z', head: 7c698e2cec5d1a9d236c6dbda9314f057352806c, by: builder, note: MT218 S3 7c698e2ce reviewed four paths lock75f52c79 offline 1.97.1 D/t 19885097584 32/5/2 tree and check j4}
 - {id: GP-575, at: '2026-12-26T07:14:29Z', head: 7c698e2cec5d1a9d236c6dbda9314f057352806c, by: builder, note: MT218 4 paths fc4f11b 75f52c7 7518241 63e6a6d verified independent review clean}
+- {id: GP-010, at: '2026-12-26T07:16:19Z', head: 836f464bac6cfcbc70ee8cbd9c42658d4417d75e, by: builder, note: MT172 wrapper 836f464ba reread 5f69b9374 lifecycle recount 32 BLOCKED 97 PASS_V1 no partial records}
+- {id: GP-011, at: '2026-12-26T07:16:19Z', head: 836f464bac6cfcbc70ee8cbd9c42658d4417d75e, by: builder, note: MT172 wrapper 836f464ba reread 5f69b9374 lifecycle recount 32 BLOCKED 97 PASS_V1 no partial records}
+- {id: GP-012, at: '2026-12-26T07:16:19Z', head: 836f464bac6cfcbc70ee8cbd9c42658d4417d75e, by: builder, note: MT172 wrapper 836f464ba reread 5f69b9374 lifecycle recount 32 BLOCKED 97 PASS_V1 no partial records}
+- {id: GP-575, at: '2026-12-26T07:17:09Z', head: 836f464bac6cfcbc70ee8cbd9c42658d4417d75e, by: builder, note: MT172 f369eda70 duplicate deletion only 3906c4c8c retained 54 selectors reviewed}
