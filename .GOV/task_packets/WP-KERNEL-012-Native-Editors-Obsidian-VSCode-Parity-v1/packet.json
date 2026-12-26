@@ -4144,6 +4144,15 @@
         "exit": 101,
         "mt013": "d1a3c71f34d8cc0dfa62fff6fac44a94105e3fbd073ec075d38b57d4ffc430f9",
         "result": "Initial affected Core check under core_release_dcbc0ff83. Lines 6185\u20136217 show one rustc internal compiler error, unmarked API in handshake_core lib test at src/kernel/pre_use_kernel_acceptance_run.rs:71 during Eq derive. No source compiler errors reported. Clean and unchanged including 7947-member manifest. Cause unassigned. CX-VERIFY-007 first unchanged repeat after fresh admission, retain completed work and original evidence. Native held."
+      },
+      {
+        "log_relative_to_wp_artifacts": "MT-172/r52/app-next-1-check-logs/check-core-dcbc0ff83-r1.log",
+        "sha256": "056ab5de1fa909ad2147da9beccf424d4f69b666bcca10fc3a2192aba64dcfdc",
+        "started_at_utc": "2026-12-26T03:15:41.297083+00:00",
+        "finished_at_utc": "2026-12-26T03:32:40.260478+00:00",
+        "exit": 0,
+        "mt013": "d1a3c71f34d8cc0dfa62fff6fac44a94105e3fbd073ec075d38b57d4ffc430f9",
+        "result": "CX-VERIFY-007 repeat 1 passed the affected Core compiler check only. Same command, inputs, target and configuration. 949 warning lines, no errors. Clean pre/post, 7947-member emitted manifest matched. First log preserved, no cause attributed. Native requires separate admission and SAME-IV review. No runtime or independent verdict."
       }
     ],
     "core_release_dcbc0ff83": {
