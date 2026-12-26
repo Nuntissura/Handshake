@@ -2092,6 +2092,10 @@
     "precedent": "MT-216.json#/host_lead_decision_20261217_host_file_release"
   },
   "host_lead_20261226_s3_release": {
+    "closed_at_commit": "99add2e8aa7b091b42e0caa42597a3698b91a4b8",
+    "tree": "c4d828338a059831b1d45282db1861acbbc484c7",
+    "readback": "GitHub verified, five released files only. Native minimap 481 to 456 lines with eight inline tests retained. Diff panel 1321 to 1190 with six retained. View model lib 11 to 13. New minimap 70 and diff 119 lines, no tests added. Existing 3 and 11 integration selectors unchanged per writer.",
+    "review": "Lead reports independent WPV source review clear for this scope. Geometry, cached row height, clamping, mapping, asymmetric tails, driver and fractional scroll preserved. No CE216 compilation, runtime or MT verdict.",
     "authority": "Host lead under packet.json#/operator_delegation_20261221 and WP012-OPERATOR-ABSENCE-FULL-CONTROL-20261016-003 renews the two MT-212 file handovers of #/host_lead_decision_20261217_s3_file_release for current S3 only. Old preimages have changed. The original holder has ended.",
     "writer": "/root/tooling",
     "candidate": "dcbc0ff838cb01720d0bedb532c829bb7ef46569",

@@ -3354,6 +3354,8 @@
     "limits": "No native, Palmistry, action_port, mcp_wire, focus_audit, notes_client, backend, assets or other source edits. Preserve MT-212 handovers, host ownership, S5 MT-214 S2 and MT-203 readback prerequisites, HP215-STATIC, HP215-CONFORMANCE, HP215-RUNTIME and independent proof. No acceptance or status change."
   },
   "host_lead_20261226_mcp_wire_release": {
+    "rebound_candidate": "99add2e8aa7b091b42e0caa42597a3698b91a4b8",
+    "rebind": "Only the five MT-216 S3 files changed since dcbc0ff83. Verified unchanged workspace preimages and absent mcp_wire tree. Preserve the same writer, exact scope and conditions. Refresh candidate-bound preparation.",
     "authority": "Host lead under packet.json#/operator_delegation_20261221 and #/host_lead_decision_20261224_paths for S6 standalone production source only.",
     "writer": "/root/settings",
     "candidate": "dcbc0ff838cb01720d0bedb532c829bb7ef46569",

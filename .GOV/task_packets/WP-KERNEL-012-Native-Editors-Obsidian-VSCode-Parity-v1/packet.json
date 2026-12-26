@@ -4080,8 +4080,9 @@
         "readback": "Lead confirmed all 15 targets absent and retained original sizes. Four indexes and five mismatched bin-base files remain. Restore each duplicate from its retained path and verify the listed SHA256 before replay."
       }
     },
-    "pushed_candidate": "dcbc0ff838cb01720d0bedb532c829bb7ef46569",
-    "tree": "044b51ed0da292b4495749804359a592c2657149",
+    "pushed_candidate": "99add2e8aa7b091b42e0caa42597a3698b91a4b8",
+    "tree": "c4d828338a059831b1d45282db1861acbbc484c7",
+    "mt216_s3": "MT-216.json#/host_lead_20261226_s3_release. Source review only. Changed Native and MT-013 inputs.",
     "mt215_action": {
       "release": "MT-215.json#/host_lead_20261226_action_port_release",
       "closed_at_commit": "dcbc0ff838cb01720d0bedb532c829bb7ef46569",
