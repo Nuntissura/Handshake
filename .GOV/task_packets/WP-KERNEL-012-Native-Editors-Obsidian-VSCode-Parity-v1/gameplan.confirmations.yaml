@@ -7872,3 +7872,6 @@ confirmations:
 - {id: GP-010, at: '2026-12-26T01:08:01Z', head: 86e4a49c66981db622c96f3d37066d94ee109553, by: builder, note: 'R100 only. 221 MTs, 151 passed. Plan, receipts, handoff and status inputs unchanged. No pending verdict write.'}
 - {id: GP-011, at: '2026-12-26T01:08:01Z', head: 86e4a49c66981db622c96f3d37066d94ee109553, by: builder, note: 'R100 only. 221 MTs, 151 passed. Plan, receipts, handoff and status inputs unchanged. No pending verdict write.'}
 - {id: GP-012, at: '2026-12-26T01:08:01Z', head: 86e4a49c66981db622c96f3d37066d94ee109553, by: builder, note: 'R100 only. 221 MTs, 151 passed. Plan, receipts, handoff and status inputs unchanged. No pending verdict write.'}
+- {id: GP-010, at: '2026-12-26T01:29:05Z', head: 02ed1c2eedc85ecca4fbf1ad7ca96a4d6334a8af, by: builder, note: 'SAVE only. Recounted 151 PASS of 221. Reviewed resume changes, plan and prior receipts. No partial verdict write.'}
+- {id: GP-011, at: '2026-12-26T01:29:05Z', head: 02ed1c2eedc85ecca4fbf1ad7ca96a4d6334a8af, by: builder, note: 'SAVE only. Recounted 151 PASS of 221. Reviewed resume changes, plan and prior receipts. No partial verdict write.'}
+- {id: GP-012, at: '2026-12-26T01:29:05Z', head: 02ed1c2eedc85ecca4fbf1ad7ca96a4d6334a8af, by: builder, note: 'SAVE only. Recounted 151 PASS of 221. Reviewed resume changes, plan and prior receipts. No partial verdict write.'}

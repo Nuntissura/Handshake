@@ -4026,9 +4026,27 @@
       "recovery": "Use h-buffered.bundle first. Exclude h.bundle after failed checksum. Six clean detached checkouts preserved. No unmerged tip removed."
     },
     "decision_ref": "#/operator_decision_20261226_single_wp_branch",
-    "pushed_candidate": "86e4a49c66981db622c96f3d37066d94ee109553",
-    "tree": "062948d678643fe7e129fefd824cc974e2c44705",
+    "operator_steering_verbatim": [
+      "we have a folder for cargo builds and tests files it's the handshake artifacts worktree, it should have a folder per wp and sub folders if needed. this folder should be maintained and cleaned reguraly to save diskspace. no sibling folders can be created. i want all the testsfiles and scripts out of the product code. delete it, we can always write them again.",
+      "continue with the dev in parallel",
+      "commit and push after each passiing validation and make sure a sub agents updates and maintains the bookkeeping and handshake artifacts folder in parallel"
+    ],
+    "maintenance": {
+      "owner": "/root/test_cut",
+      "artifact_scope": "Handshake_Artifacts/WP-KERNEL-012 only. No siblings.",
+      "product_removal": "Inventory in progress. No exact list approved. Preserve MT-221 legacy inputs and required behavior pending disposition."
+    },
+    "pushed_candidate": "02ed1c2eedc85ecca4fbf1ad7ca96a4d6334a8af",
+    "tree": "bd017a2cdbc47f3f73e37ca044e161fd9dce3d5d",
+    "settings_save": {
+      "release": "MT-212.json#/host_lead_20261226_settings_save_release",
+      "closed_at_commit": "02ed1c2eedc85ecca4fbf1ad7ca96a4d6334a8af",
+      "readback": "git ls-remote --heads github refs/heads/feat/WP-KERNEL-012 matched the scoped commit",
+      "result": "SAVE lock released before applying delivery. Native compile rerun pending. No new MT or PT verdict."
+    },
     "helper_move": {
+      "pushed_candidate": "86e4a49c66981db622c96f3d37066d94ee109553",
+      "tree": "062948d678643fe7e129fefd824cc974e2c44705",
       "operator_reply": "approved",
       "change": "src/backend/handshake_core/tests/model_lane_cloud_support.rs to model_lane_cloud_support/mod.rs in the same tests directory, R100",
       "review": "MT-172.json#/integration_validator_pt_review_20261226",
