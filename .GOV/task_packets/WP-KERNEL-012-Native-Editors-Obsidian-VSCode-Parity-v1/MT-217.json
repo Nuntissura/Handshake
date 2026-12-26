@@ -1017,6 +1017,10 @@
     "preserved": "MT-212 status, claim history and all other files",
     "semantics": "the order of refusals, the server floor and the save-commit rule equal the replaced host code"
   },
+  "host_lead_20261227_editors_host_publication": {
+    "publication": "Lead verified GitHub 08bc9e8eeb56e19d6a4de4ac500890fb5e8ca98e tree 7b3f5267a4b94b5befcd99428f2509ae25fbda70 on 2ed3eca7b. Six exact paths +47/-98 under 22e4a3d5b. GP 0c8d8238b.",
+    "review": "IV source and lock review CLEAR. MT-217/root-tooling-native-editors/2ed3eca7b/closure.json SHA256 4b85c952f7c050725a34330a620ff33a3d672ac7a1ba84fc6479236618db0e6a, 22/22 digests and byte-exact inverses for Native 641 to 643 and composition 1051 to 1053. D released 00:02:24 local. Preexisting MT088 tracked separately under 2774d0546. Shared compiler pending. No runtime or verdict."
+  },
   "host_lead_20261226_s5a_editors_host_conditional": {
     "authority": "Host lead under packet.json#/operator_delegation_20261221 following ad40344ad. Require verified standalone success, handback and clean local and GitHub base differing from 56b4dc8c917ccf696ecdcc0776bdbfcf3d2c08e0 only by MT216 S5a four-path publication. Recheck all six preimages. Fresh direct lead GO before application and resolution.",
     "scope": "Only /root/tooling may apply four exact Native paths per #/host_lead_20261226_s5a_editors_host_draft from MT-217/editors-host-56b4dc8c9.patch SHA256 d3f68247df1e719c3ce3f973d381c4106efdc620851f57b03c5b3c46e2a53927 plus two generated locks below. IV cleared draft and manual MT088 audit only.",

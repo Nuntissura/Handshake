@@ -8066,6 +8066,16 @@
     "decision": "Reject overlapping capture requests on the same live surface and preserve the original result. Schedule a frame before marking a new capture wanted. Keep existing surface-loss handling and public entry points. The existing signed standalone Palmistry shutdown event is already covered by MT-214 S7/P8b.",
     "scope": "Source candidate for the next compatible one-writer GUI window after the mounted MT-212 proof. Check the original preimages before application. The original presented-frame test with two refusal assertions requires a separately admitted runtime. S5 identity, permission binding and two-host parity are still open."
   },
+  "host_lead_20261227_surface_loss_draft": {
+    "authority": "Host lead under packet.json#/operator_delegation_20261221. Only /root/asset_owner may create MT-214 subfolder under Handshake_Artifacts/WP-KERNEL-012 for one exclusive unpublished unapplied MT-214/loss-settlement-surface-2ed3eca7b.patch. Both absent at allocation. Base 2ed3eca7b0645d6c2485da6177bb3b3a9ce264f7, only src/frontend/handshake_shell/surface.",
+    "preimages": {
+      "Cargo.toml": "1d78a580a94fcf382977164209ab41dc9b116bab",
+      "src/host.rs": "4e9c11bb1a8bed8defd8c46b08ae03d49eb68c31",
+      "src/slot.rs": "8a92b442e90d3b313bb81e94b4166fd9f5bb9ed3"
+    },
+    "scope": "Only MT-203/loss-settlement-222e6d3bd-r3.patch surface hunks. Omit only donor-specific Tried::Content match arm at patch line 519. Keep exhaustive matching for canonical decide.rs:68 Tried. Preserve settlement safeguards and all proof requirements.",
+    "limits": "Independent source review, MT203 renderer checkpoint and separate direct lead GO required before adoption. No checkout, lock, gate, renderer or asset edits, builds, tests, runtime, transfer or verdict."
+  },
   "host_lead_20261226_loss_settlement_r3_locked_result": {
     "reference": "f958ad216 #/host_lead_20261226_loss_settlement_r3_locked",
     "scope": "Independent /root/backend CLEAR for isolated supplemental assessment only. Preserve prior prune HOLD and all original requirements. No gate, adoption, runtime, test or verdict transfer.",
