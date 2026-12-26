@@ -3272,6 +3272,7 @@ dependencies = [
  "handshake-workspace-activation",
  "handshake_app_state_layout",
  "handshake_asset_resolver",
+ "handshake_code_editor_panels_model",
  "handshake_code_editor_selection",
  "handshake_code_editor_view_model",
  "handshake_code_structure",
@@ -3287,6 +3288,7 @@ dependencies = [
  "handshake_rename",
  "handshake_rich_document_model",
  "handshake_rich_editor_document_state",
+ "handshake_rich_editor_embed_model",
  "handshake_rich_editor_layout_requests",
  "handshake_rich_editor_selection",
  "handshake_rich_formatting",
@@ -3429,6 +3431,10 @@ dependencies = [
  "serde",
  "serde_json",
 ]
+
+[[package]]
+name = "handshake_code_editor_panels_model"
+version = "0.1.0"
 
 [[package]]
 name = "handshake_code_editor_selection"
@@ -3823,6 +3829,10 @@ version = "0.1.0"
 dependencies = [
  "uuid",
 ]
+
+[[package]]
+name = "handshake_rich_editor_embed_model"
+version = "0.1.0"
 
 [[package]]
 name = "handshake_rich_editor_layout_requests"

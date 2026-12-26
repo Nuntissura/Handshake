@@ -66,6 +66,7 @@ use std::time::{Duration, Instant};
 
 use document_state::DocumentState;
 use egui::accesskit;
+use handshake_code_editor_panels_model::CodeIntelligenceRequestIdentity;
 use handshake_code_editor_selection::{BoxBounds, DragModifiers, LineColumn, Selections};
 pub use handshake_code_editor_view_model::find::FindState;
 use handshake_code_editor_view_model::visual_rows::{RowInputs, RowWindow, VisualRowIndex};
@@ -1605,19 +1606,6 @@ enum ContextOutcome {
     Consumed,
     /// No contextual override applies; fall through to the plain single-chord binding.
     FallThrough,
-}
-
-/// Identity captured when an asynchronous completion/hover request is issued. The UI drain validates
-/// this against the live panel before applying a response, which rejects results for an older request,
-/// buffer snapshot, caret, document, or workspace.
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct CodeIntelligenceRequestIdentity {
-    generation: u64,
-    buffer_version: u64,
-    cursor_byte: usize,
-    document_uri: Option<String>,
-    workspace_id: String,
-    query: String,
 }
 
 /// A code-nav fallback batch travels with the response that produced it. This keeps stale response
@@ -7098,7 +7086,7 @@ impl CodeEditorPanel {
             if let Ok(mut slot) = cell.lock() {
                 let replace = slot
                     .as_ref()
-                    .map(|current| current.request.generation <= delivery.request.generation)
+                    .map(|current| delivery.request.can_replace(&current.request))
                     .unwrap_or(true);
                 if replace {
                     *slot = Some(delivery);
@@ -7213,9 +7201,7 @@ impl CodeEditorPanel {
                     if let Ok(mut slot) = cell.lock() {
                         let replace = slot
                             .as_ref()
-                            .map(|current| {
-                                current.request.generation <= delivery.request.generation
-                            })
+                            .map(|current| delivery.request.can_replace(&current.request))
                             .unwrap_or(true);
                         if replace {
                             *slot = Some(delivery);
@@ -7241,9 +7227,7 @@ impl CodeEditorPanel {
                         if let Ok(mut slot) = cell.lock() {
                             let replace = slot
                                 .as_ref()
-                                .map(|current| {
-                                    current.request.generation <= linked.request.generation
-                                })
+                                .map(|current| linked.request.can_replace(&current.request))
                                 .unwrap_or(true);
                             if replace {
                                 *slot = Some(linked);
@@ -7262,7 +7246,7 @@ impl CodeEditorPanel {
                 if let Ok(mut slot) = cell.lock() {
                     let replace = slot
                         .as_ref()
-                        .map(|current| current.request.generation <= delivery.request.generation)
+                        .map(|current| delivery.request.can_replace(&current.request))
                         .unwrap_or(true);
                     if replace {
                         *slot = Some(delivery);
@@ -7290,7 +7274,7 @@ impl CodeEditorPanel {
                 if let Ok(mut slot) = cell.lock() {
                     let replace = slot
                         .as_ref()
-                        .map(|current| current.request.generation <= delivery.request.generation)
+                        .map(|current| delivery.request.can_replace(&current.request))
                         .unwrap_or(true);
                     if replace {
                         *slot = Some(delivery);
@@ -7349,7 +7333,7 @@ impl CodeEditorPanel {
             if let Ok(mut slot) = cell.lock() {
                 let replace = slot
                     .as_ref()
-                    .map(|current| current.request.generation <= delivery.request.generation)
+                    .map(|current| delivery.request.can_replace(&current.request))
                     .unwrap_or(true);
                 if replace {
                     *slot = Some(delivery);
@@ -8350,8 +8334,7 @@ impl CodeEditorPanel {
     }
 
     fn completion_request_is_current(&self, request: &CodeIntelligenceRequestIdentity) -> bool {
-        request.generation == self.completion_generation.load(Ordering::Relaxed)
-            && self.code_intelligence_state_is_current(request)
+        self.code_intelligence_state_is_current(request, &self.completion_generation)
     }
 
     fn current_code_intelligence_identity(
@@ -8406,28 +8389,29 @@ impl CodeEditorPanel {
     }
 
     fn hover_request_is_current(&self, request: &CodeIntelligenceRequestIdentity) -> bool {
-        request.generation == self.hover_generation.load(Ordering::Relaxed)
-            && self.code_intelligence_state_is_current(request)
+        self.code_intelligence_state_is_current(request, &self.hover_generation)
     }
 
     fn definition_request_is_current(&self, request: &CodeIntelligenceRequestIdentity) -> bool {
-        request.generation == self.definition_generation.load(Ordering::Relaxed)
-            && self.code_intelligence_state_is_current(request)
+        self.code_intelligence_state_is_current(request, &self.definition_generation)
     }
 
     fn references_request_is_current(&self, request: &CodeIntelligenceRequestIdentity) -> bool {
-        request.generation == self.references_generation.load(Ordering::Relaxed)
-            && self.code_intelligence_state_is_current(request)
+        self.code_intelligence_state_is_current(request, &self.references_generation)
     }
 
     fn code_intelligence_state_is_current(
         &self,
         request: &CodeIntelligenceRequestIdentity,
+        generation: &AtomicU64,
     ) -> bool {
-        request.buffer_version == self.document.revision()
-            && request.cursor_byte == self.primary_cursor_offset()
-            && request.document_uri == self.lsp_uri()
-            && request.workspace_id == self.workspace_id()
+        request.is_current(
+            generation.load(Ordering::Relaxed),
+            || self.document.revision(),
+            || self.primary_cursor_offset(),
+            || self.lsp_uri(),
+            || self.workspace_id(),
+        )
     }
 
     /// MT-008: drain the off-thread completion/hover result cells into the popup state and render the
@@ -13737,7 +13721,7 @@ impl CodeEditorPanel {
                 };
                 let replace = slot
                     .as_ref()
-                    .map(|current| current.request.generation <= delivery.request.generation)
+                    .map(|current| delivery.request.can_replace(&current.request))
                     .unwrap_or(true);
                 if replace {
                     *slot = Some(delivery);
@@ -13897,7 +13881,7 @@ impl CodeEditorPanel {
                 let delivery = ReferencesDelivery { request, payload };
                 let replace = slot
                     .as_ref()
-                    .map(|current| current.request.generation <= delivery.request.generation)
+                    .map(|current| delivery.request.can_replace(&current.request))
                     .unwrap_or(true);
                 if replace {
                     *slot = Some(delivery);

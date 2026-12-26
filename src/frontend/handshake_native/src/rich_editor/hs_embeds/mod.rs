@@ -8,13 +8,8 @@ mod view;
 pub(crate) use runtime::Cache;
 pub(crate) use view::{Action,Frame};
 
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub(crate) struct Key {
-    occurrence: String,
-    note: String,
-    kind: String,
-    block: String,
-}
+pub(crate) use handshake_rich_editor_embed_model::Key;
+use handshake_rich_editor_embed_model::Status;
 
 #[derive(Clone)]
 pub(crate) struct Reference {
@@ -67,16 +62,6 @@ pub(crate) fn new_block(note:&str,target:&Target,label:&str)->Result<BlockNode,S
 
 fn at_path<'a>(document:&'a BlockNode,path:&[usize])->Option<&'a BlockNode> {
     path.iter().try_fold(document,|node,index|node.children.get(*index).and_then(Child::as_block))
-}
-
-#[derive(Clone)]
-enum Status {
-    Idle,
-    Loading,
-    Ready { text:String,source_version:u64 },
-    Missing,
-    Denied,
-    Failed,
 }
 
 fn source_preview(reference:&Reference,workspace:&str,document:&serde_json::Value)->Status {

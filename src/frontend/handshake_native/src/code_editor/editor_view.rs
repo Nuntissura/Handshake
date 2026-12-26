@@ -68,50 +68,8 @@ pub const MAX_ACCESSKIT_COMPLETION_ITEMS: usize = 64;
 
 /// The completion-popup transient state, owned by the panel (the same ownership split the command
 /// palette uses). Present only while a completion is showing.
-#[derive(Debug, Clone, Default)]
-pub struct CompletionState {
-    /// The completion items to show (the popup renders these in order).
-    pub items: Vec<CompletionItem>,
-    /// The selected row index (clamped to `items` before use each frame). Arrow keys move it.
-    pub selected_index: usize,
-    /// The cursor pixel position the popup anchors below (top-left of the popup), captured when the
-    /// completion was triggered so the popup floats at the cursor (MT positioning note).
-    pub anchor: egui::Pos2,
-}
-
-impl CompletionState {
-    /// Build a state for `items` anchored at `anchor`, with the first item selected.
-    pub fn new(items: Vec<CompletionItem>, anchor: egui::Pos2) -> Self {
-        Self {
-            items,
-            selected_index: 0,
-            anchor,
-        }
-    }
-
-    /// Move the selection down one row, wrapping (the ArrowDown binding). No-op on an empty list.
-    pub fn select_next(&mut self) {
-        if self.items.is_empty() {
-            return;
-        }
-        self.selected_index = (self.selected_index + 1) % self.items.len();
-    }
-
-    /// Move the selection up one row, wrapping (the ArrowUp binding). No-op on an empty list.
-    pub fn select_prev(&mut self) {
-        if self.items.is_empty() {
-            return;
-        }
-        let n = self.items.len();
-        self.selected_index = (self.selected_index + n - 1) % n;
-    }
-
-    /// The currently-selected item (the one Enter accepts), or `None` on an empty list.
-    pub fn selected(&self) -> Option<&CompletionItem> {
-        self.items
-            .get(self.selected_index.min(self.items.len().saturating_sub(1)))
-    }
-}
+pub type CompletionState =
+    handshake_code_editor_panels_model::CompletionState<CompletionItem, egui::Pos2>;
 
 /// What the completion popup wants the panel to do after a frame.
 #[derive(Debug, Clone, PartialEq, Eq)]
