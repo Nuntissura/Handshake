@@ -591,7 +591,14 @@ def binding_round():
         require(identity() == start['identity'] and digest(config) == start['config'] and
                 digest(lane/'export-current.identity') == start['export_identity'], 'proof inputs changed')
     def profile_bytes(key):
-        return nex.read_bytes() + f'\n[store]\ndir = "../logs/{instance.name}/{key}/nextest"\n'.encode()
+        defaults = b''.join(nex.read_bytes().splitlines(keepends=True)[:6])
+        store = f'../logs/{instance.name}/{key}/nextest'
+        data = defaults + f'\n[store]\ndir = "{store}"\n'.encode()
+        expected = {'slow-timeout': {'period': '60s', 'terminate-after': 5},
+                    'test-threads': 1, 'junit': {'path': 'junit.xml'}}
+        require(tomllib.loads(data.decode()) == {'profile': {'default': expected}, 'store': {'dir': store}},
+                'GP-354 binding profile drift')
+        return data
 
     if action == 'producer':
         verify()
