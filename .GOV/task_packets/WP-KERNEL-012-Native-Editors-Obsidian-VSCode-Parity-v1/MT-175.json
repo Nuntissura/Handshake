@@ -16132,5 +16132,24 @@
     },
     "scope": "Restore the existing editor Problems pane only. app.rs mounts it, maintains state, drives updates and status, and connects the shortcut. lib.rs declares the module. Extract show_code_tab in app/code_explorer_view.rs, expose lsp_clients in editor_pane_factories.rs and only same_file_key in source_control.rs. Correct placeholder text only in settings_dialog.rs and manual_content_editors.rs. No test hunks, including problems.rs:122 onward. No shell expansion.",
     "limits": "Preserve MT-021 health Open Problems path including test_context_menu_surfaces_part2.rs:538-566, MT-087 system diagnostics solely in Settings, model containment and no focus theft. Preserve original AC1 proof and independent recheck, MT-199 AC199-10, MT-197 placement, MT-212 row 75 routing to MT-200/218, MT-213 holds and runtime proof. No verdict or acceptance change."
+  },
+  "validation_ac1_problems_20261226": {
+    "at": "2026-12-26T02:38:57Z",
+    "validated_by": "WP_VALIDATOR /root/wpv",
+    "scope": "WP012-P1-MT-175-AC1 source reconciliation only. Rechecked #/validation_ac1_20261226/open_gap under #/host_lead_20261226_ac1_problems_release.",
+    "result": "PASS",
+    "candidate": {
+      "commit": "3404408219922181cf14fbbab51ca382ce1d9b05",
+      "tree": "bcb2331da522ef7baa8b35ed8344ace5837a8dee",
+      "clone": "MT-172/r52/app-next-1",
+      "clean_and_matched_github": true
+    },
+    "evidence": [
+      "Single serial commit from 58a09856fa623c4f7c7297447ec9f25f648dd1c9. All seven released preimages and both absences matched. Nine paths only and git diff --check clean. The delta preserves prior AC1 dispositions including manual focus, live sampling, person-only limits, startup options and the other shortcuts.",
+      "Settings Open Problems dispatches PaneType::Problems at settings_dialog.rs:2447-59 and app.rs:24129-39. app.rs:7700 replaces the placeholder with the shared Problems pane in both factory assemblies at 8695 and 13782. The live update at 41263 and status at 41074 consume the same state.",
+      "Compared R/app-mt175-1 2a4789cbf blobs from the release. problems.rs restores the production projection and message/path filtering. app/problems_view.rs:211-335 reads editor panels and language-server reports for other files, resolves a selected line and records the jump. The adaptation captures asked_now at selection, passes the open workspace root for model file opens and requests text focus only for a current person request. app.rs:41679-96 scopes the detached input marker.",
+      "MT-021 health Open Problems still maps to the real pane at app.rs:8327 as expected by test_context_menu_surfaces_part2.rs:538-566. MT-087.json:131 keeps system diagnostics in Settings at settings_dialog.rs:2402-08. No standalone diagnostics mount."
+    ],
+    "limits": "Source review only. No build, execution, GUI verdict, whole MT verdict or lifecycle change. MT-197 placement, MT-199 AC199-10, MT-212 routing, MT-213 and original compiler and runtime obligations remain independent."
   }
 }
