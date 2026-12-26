@@ -38421,6 +38421,7 @@
     "holds": "Preserve MT-015, MT-057, MT-068 hit testing and stable activation identity, MT-124 PARTIAL_V2 and RED/GREEN obligations, MT-116 403, MT-170 and all original proofs. Retain canonical link/block identity, cancel and denial handling, and KG-03 composition custody. No author, draft, product edit or execution granted."
   },
   "host_lead_20261226_code_find_application": {
+    "closed_at_commit": "dd2e390ada04b278afb61d0e9d772c486495a82a",
     "authority": "Lead under packet.json#/operator_delegation_20261221. After explicit handoff, renew the single-file MT-216 corrective window for /root/tooling only under MT-216.json#/host_lead_20261226_code_find_application. Previous draft-only restrictions otherwise remain. Window ends at scoped commit.",
     "scope": "Existing host correction for GUI-WP012-code-find item 37 matrix 12, preserving item 35 matrix 10. No shell, feature, engine or KG-03 input changes. Preserve all prior review, historical and unrun dispositions under #/host_lead_20261226_code_find_draft. The input schedules next-frame highlights. No same-frame highlight claim or runtime verdict."
   },
