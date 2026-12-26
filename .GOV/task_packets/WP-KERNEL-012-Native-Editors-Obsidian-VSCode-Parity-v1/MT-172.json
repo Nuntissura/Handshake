@@ -72715,6 +72715,27 @@
     "controls": "Design for current profile, locked offline owner lib, exact binary identity, nextest process isolation, configured per-test timeouts, --no-fail-fast and complete outcomes. Require each named selector to match exactly once and reconcile actual execution, JUnit and numeric exit. Retain source, lock, profile, toolchain, binaries, logs and all failed attempts for incremental retest with unchanged valid proof.",
     "limits": "Independent staged review before arming and separate run admission required. No arming, export, build or execution grant. #/proof/moved_component_unit_selectors_20261015 and #/wp_validator_pt041_review_20261226 remain in force including both Core bridges. No change to eligibility, counters, acceptance or verdict."
   },
+  "wp_validator_pt041_leaf_20261226": {
+    "at": "2026-12-26T06:52:26Z",
+    "reviewer": "WP_VALIDATOR /root/wpv",
+    "method": "DIRECT_REVIEW_V1",
+    "pico": "WP012-MT172-PT041",
+    "candidate": "7c698e2cec5d1a9d236c6dbda9314f057352806c",
+    "tree": "e4e889ebe4cdbdedb791f975c218ffd3821083b4",
+    "scope": "Leaf only per #/host_lead_20261226_pt041_admission and #/proof/moved_component_unit_selectors_20261015. One independent swarm-event-ids run via d9f4dd938. No rerun.",
+    "result": "PASS for three leaf selectors. PT041 OPEN. Both retained_core_selectors still require independent proof against eligible Core inputs per #/wp_validator_pt041_review_20261226. Preserve prior parent PASS_V2 and IV dispositions.",
+    "passed": [
+      "tests::swarm_event_ids_are_canonical_kebab",
+      "tests::swarm_event_ids_include_worktree_and_scheduled_lifecycle",
+      "tests::swarm_event_ids_round_trip"
+    ],
+    "receipt": "MT-172/pt041/logs/322d8fe99ebb4856b2116b5bb2ba1f75/complete.json",
+    "sha256": "3c3043ac51652b6e6e3c3bf31cf87da7624c2ed85600b7c04de2f0001ca7e95e",
+    "binary_sha256": "ef7902df641bbd4a00e745ca331eeaf6245a8b309e044f89b711f46eaa47789c",
+    "inspection": "Full VPX-011 metadata comparison 7965/7965, manifest matched. Both owner blobs exact. One-node lock v4, no dependencies or features. Rust 1.97.1 offline team-b, actual CARGO_BUILD_JOBS=4 despite unrelated backend banner. Exact list and JUnit one match each, 3 passed in 0.046s, no failures, skips, errors or missing cases. Build and nextest exited 0. Verified all receipt hashes.",
+    "preparation": "Applicable checks clear. Raw Gameplan on_resume 3/3, before_dispatch 28/37 and before_round 54/100. Unrelated legacy wrapper, retry, other MT and fixture checks remain unconfirmed. See before_dispatch-final.log and before_round-final.log.",
+    "custody": "MT-172/r52/root-wpv-pt041/stream-hashes.json SHA256 8668ddc6e024d56c6458f163bc903b4a03094acc367be018710815d1fb673c86. Supervisor 105140, vctip 9836 and observer 77500 each exited 0. Natural drain, 2073 samples, 70 events, zero lost or vanished. Positive growth 7739562 bytes, C unique 214051419924 to 214055321563. D then C released 06:51:54Z."
+  },
   "wp_validator_pt041_review_20261226": {
     "at": "2026-12-26T05:36:45Z",
     "reviewer": "WP_VALIDATOR /root/pico_validator",
