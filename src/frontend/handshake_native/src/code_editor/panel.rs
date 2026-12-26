@@ -10003,6 +10003,19 @@ impl CodeEditorPanel {
                     query_changed = true;
                 }
 
+                // Search once with all edits before navigation or replacement can use the matches.
+                if query_changed {
+                    if let Some(live) = self.lock_find().as_mut() {
+                        live.set_pattern(state.query.pattern.clone());
+                        live.set_toggles(
+                            state.query.case_sensitive,
+                            state.query.whole_word,
+                            state.query.is_regex,
+                        );
+                    }
+                    self.refresh_find_matches();
+                }
+
                 if ui
                     .button("\u{2191}")
                     .on_hover_text("Previous match")
@@ -10013,11 +10026,12 @@ impl CodeEditorPanel {
                 if ui.button("\u{2193}").on_hover_text("Next match").clicked() {
                     self.next_match();
                 }
-                ui.label(
-                    self.find_state()
-                        .map(|s| s.counter_label())
-                        .unwrap_or_default(),
-                );
+                if let Some(live) = self.find_state() {
+                    ui.label(live.counter_label());
+                    state.error = live.error;
+                } else {
+                    state.error.clear();
+                }
                 if ui.button("\u{2715}").on_hover_text("Close (Esc)").clicked() {
                     close_requested = true;
                 }
@@ -10064,18 +10078,8 @@ impl CodeEditorPanel {
         self.find_text_input_focused
             .store(text_input_focused, Ordering::Release);
 
-        // Push the edited query / replace text back into the owned state and re-search if needed. We do
-        // this AFTER the frame closes so the borrow on `state` is released. The replace text is pushed
-        // unconditionally (cheap) so a keystroke in the replace input is not lost before a button click.
+        // Keep edits to the replacement even when neither button was clicked.
         self.set_replace_text(state.replace_text.clone());
-        if query_changed {
-            self.set_find_query(state.query.pattern.clone());
-            self.set_find_toggles(
-                state.query.case_sensitive,
-                state.query.whole_word,
-                state.query.is_regex,
-            );
-        }
         if close_requested {
             self.close_find();
             return; // closed -> emit no find-bar nodes this frame (AC-006)
