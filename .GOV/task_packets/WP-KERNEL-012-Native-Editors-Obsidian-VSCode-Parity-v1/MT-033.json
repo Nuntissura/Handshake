@@ -1871,5 +1871,19 @@
       "reviewer": "acf3ee6968cb34ec6"
     },
     "unchanged": "Status, verdicts, acceptance criteria, proof commands and forbidden paths."
+  },
+  "host_lead_20261226_note_chip_release": {
+    "authority": "packet.json#/host_lead_20261226_resume/operator_parallel_decision and #/host_lead_note_20261224_note_chip_and_canvas_field/write_paths",
+    "writer": "/root/settings",
+    "scope": "Integrate the existing note chip fix from R/app-mt033-chip-1 df5f7d184..7c15a6cb4 into R/app-next-1 at 02ed1c2eedc85ecca4fbf1ad7ca96a4d6334a8af. Reservation ends at scoped commit.",
+    "app_rs_preimage": "056135bbf1941e9cfda63208aef861b21e67a913",
+    "paths": [
+      "src/frontend/handshake_native/src/app.rs",
+      "src/frontend/handshake_native/src/atelier_panel.rs",
+      "src/frontend/handshake_native/src/atelier_side_panel.rs",
+      "src/frontend/handshake_native/src/interop/drag_payload.rs",
+      "src/frontend/handshake_native/src/manual_content_editors.rs"
+    ],
+    "limits": "Keep test_ckc_embed.rs proof detached. No new product tests or shell feature. MT-212 row 48 GUI-WP012-rich-links routes toolkit work to MT-217. AC-003, all proof obligations, status and verdicts unchanged."
   }
 }
