@@ -2774,6 +2774,12 @@
     "note": "Coverage note for this MT's next validation: after S8 phase B the proof-hash list entry src/diagnostics/palmistry_launch.rs (test_backend_down_responsive.rs:1076, MT088_INTEGRATED_PROOF_PATHS) covers only the thin re-export in the egui host, not the launcher logic, which lives in src/frontend/handshake_host_ports/palmistry_launch/src/lib.rs. By Operator decision the file is not edited; the recorded file_sha256 changes. Status unchanged.",
     "record_ref": "packet.json#/operator_decisions_20261127_s8_phase_b/decisions/0"
   },
+  "mt215_scan_20261226": {
+    "authority": "Host lead under packet.json#/operator_delegation_20261221 and WP012-OPERATOR-ABSENCE-FULL-CONTROL-20261016-003. Same owner and release gates as MT-215.json#/host_lead_20261226_native_adapter_handover.",
+    "finding": "At 81bf55af4, test_backend_down_responsive.rs:2334 uses read_frontend_rust_sources at 4452. The Native src traversal alone drops the moved code from the HTTP client audit even after extending the proof inventory.",
+    "scope": "Keep the Native traversal intact. Extend only the helper input paths via MT088_INTEGRATED_PROOF_PATHS for every moved Rust file under ../handshake_host_ports/ including the shared private source. Preserve distinct path keys. Fail on missing or unreadable source, collisions or omitted inputs. Verify full coverage against the actual moved sources. No assertion, inventory expectation, filtering or other test change under this correction.",
+    "proof": "PASS_V8 remains historical for pre-move versions. Require the complete test_backend_down_responsive rerun after adoption under existing independent validation requirements. No verdict or launch authority."
+  },
   "mt215_mcp_move_note_20261224": {
     "recorded_at_utc": "2026-12-24T19:41:23.382093+00:00",
     "decided_by": "host lead (coordinator session), 2026-12-24; not an Operator decision",
