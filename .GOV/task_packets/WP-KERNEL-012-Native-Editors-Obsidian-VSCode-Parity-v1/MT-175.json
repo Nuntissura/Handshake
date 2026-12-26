@@ -16087,6 +16087,7 @@
     },
     "prerequisite": "d8146e1e9 includes person-only run limit writes covering the session and frame caps. Source review only. The existing model-action marker at app.rs:44784,44825 is read by app/code_explorer_view.rs:109, the predicate behind the source keyboard_home wrapper.",
     "scope": "Reconcile MT-206 UI guards from d8c8eaa2e and 596c6f503 before the MT-175 ee8d0fbef clamped per-frame option and matching manual text. Preserve detached settings pump ownership and restore the prior marker. Refuse model changes without acknowledging an effect. Keep screen-reader input distinct.",
-    "limits": "No new product tests or shell feature. Preserve existing independent proof, routing, AC1 verdict and open Problems route."
+    "limits": "No new product tests or shell feature. Preserve existing independent proof, routing, AC1 verdict and open Problems route.",
+    "closed_at_commit": "58a09856fa623c4f7c7297447ec9f25f648dd1c9"
   }
 }

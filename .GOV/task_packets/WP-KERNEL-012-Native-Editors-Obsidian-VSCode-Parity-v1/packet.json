@@ -4080,9 +4080,15 @@
         "readback": "Lead confirmed all 15 targets absent and retained original sizes. Four indexes and five mismatched bin-base files remain. Restore each duplicate from its retained path and verify the listed SHA256 before replay."
       }
     },
-    "pushed_candidate": "068235c9ea3bba626ad2908869b04fa7c506bede",
-    "tree": "abb2a075502617696d348d045b5bb750aaec6ccd",
+    "pushed_candidate": "58a09856fa623c4f7c7297447ec9f25f648dd1c9",
+    "tree": "1082341152397c29a25e3c8d8f349e67aac3ba73",
+    "mt175_c": {
+      "releases": ["MT-175.json#/host_lead_20261226_ac1_c_release", "MT-206.json#/host_lead_20261226_manual_version_release"],
+      "closed_at_commit": "58a09856fa623c4f7c7297447ec9f25f648dd1c9",
+      "readback": "git ls-remote --heads github refs/heads/feat/WP-KERNEL-012 matched the six native paths and one manual version change to 2.0.64. No compile, runtime or independent verdict claimed."
+    },
     "mt175_ab": {
+      "tree": "abb2a075502617696d348d045b5bb750aaec6ccd",
       "release": "MT-175.json#/host_lead_20261226_ac1_release",
       "closed_at_commit": "068235c9ea3bba626ad2908869b04fa7c506bede",
       "readback": "git ls-remote --heads github refs/heads/feat/WP-KERNEL-012 matched the six-file commit. Problems route incomplete. No compile, runtime or AC1 verdict claimed."
