@@ -2,6 +2,10 @@
   "schema_id": "hsk.microtask_contract@1",
   "schema_version": "microtask_contract_v1",
   "contract_authority": "PRIMARY_MACHINE_READABLE",
+  "host_lead_20261226_code_format_adapters_draft": {
+    "authority": "MT-212.json#/host_lead_20261226_code_format_adapters_draft. /root/storage only, serial draft portions top_menu_bar.rs then app.rs under exact preimages there. Item 73 context remains MT-212 under MT-070. No adoption, source lease, new shell or runtime release.",
+    "scope": "Both existing Format Document leaves at 1039 and 1717 require the active mounted code editor and live document provider. Preserve captured menu state, focus, no-op shortcut and dispatch guards, disabled hover and AccessKit identity. Reuse descriptors, preserve public MenuBarState literals and test callers. No layout or menu restructuring. Preserve MT-213 dependency and all holds."
+  },
   "artifact_policy": {
     "authority_surface": "MACHINE_CONTRACT",
     "legacy_markdown_policy": "SAFETY_NET_ONLY_DO_NOT_COPY_FORWARD",

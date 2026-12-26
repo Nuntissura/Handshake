@@ -38438,6 +38438,19 @@
     "result": "OPEN. Static review found popup at 6734-6861 lacks reading-column clipping, chip interaction at 5591 uses the union despite per-row paint, and Create at 5670 can spill right. Keyboard path at 4376-4405 uses selected_result and omits click-only alias candidates. No runtime finding.",
     "holds": "Preserve MT-015, MT-057, MT-068 hit testing and stable activation identity, MT-124 PARTIAL_V2 and RED/GREEN obligations, MT-116 403, MT-170 and all original proofs. Retain canonical link/block identity, cancel and denial handling, and KG-03 composition custody. No author, draft, product edit or execution granted."
   },
+  "host_lead_20261226_code_format_adapters_draft": {
+    "authority": "Lead under packet.json#/operator_delegation_20261221. Existing egui fix only for GUI-WP012-code-format item 43 matrix 18, MT-050 AC-003/006. Holder 01a1738d-2b8e-7151-9e9e-3972429af70c. After handoff only /root/storage may exclusively create one unpublished unapplied Handshake_Artifacts/WP-KERNEL-012/MT-216/code-format-adapters-6bab7e4ce.patch, verified absent. MT-200.json and MT-216.json at #/host_lead_20261226_code_format_adapters_draft govern their own portions. No source lease.",
+    "candidate": "6bab7e4ceacd971cc6dfede4194760a08d50f75f",
+    "serial_preimages_under_src_frontend_handshake_native_src": [
+      "top_menu_bar.rs 9ad4d92a1c249db90a3120430d54fdeae8517713",
+      "app.rs 711a5f45ada7232ca66297472322db3959bd2f32",
+      "context_menu_surfaces.rs 64f94b63fdc75bd0150b11480bc81a6e45d96fc2",
+      "code_editor/lsp_client.rs cdaf920401885ed2d4d62d929d4b84892fa03c31",
+      "code_editor/panel.rs 8946c3993551f50a995b7aca75b5f8cf554ae533 base only, use frozen backend postimage"
+    ],
+    "context": "One file at a time in listed order. MT-212 owns context_menu_surfaces.rs under existing MT-070 boundaries. Coordinate item 73 with MT-200. Gate existing Format Selection rendering and resolution on selection and live range provider. Preserve public EditorBodyAvailability literals and callers, disabled reason, shortcut, AccessKit and author IDs. Keep deferred context Format Document obligation separate.",
+    "limits": "Keep items 39 and 73 holds, public APIs, tests, KG-03, feature boundaries and all prior proofs. No new menu taxonomy, product changes, Gameplan writes, builds, tests, launches or verdict. Independent combined review and separate lead GO before application."
+  },
   "host_lead_20261226_code_format_draft": {
     "authority": "Lead under packet.json#/operator_delegation_20261221. GUI-WP012-code-format item 43 matrix 18. MT-212 holder 01a1738d-2b8e-7151-9e9e-3972429af70c, prior panel application closed at dd2e390ad. After handoff only /root/backend may draft serially per MT-216.json#/host_lead_20261226_code_format_draft. Retain GUI-WP012-code-text public contract, MT-050, MT-198/199 and all previous proofs. MT-200 menu, app, context, provider and error visibility gaps stay separately held. No application or verdict change."
   },

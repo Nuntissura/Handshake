@@ -2112,6 +2112,11 @@
     "scope": "Extract toolkit-free minimap geometry and line data (minimap.rs:131-151), diff row map, sync and hunk layout data (diff_editor_panel.rs:103-202) through existing asset output range adapters. Preserve public APIs, painting, focus, behavior and tests. Retain before/after line counts and parity baseline.",
     "limits": "No panel.rs, manifests, locks, tests, asset, Cargo or runtime release. Keep shared KG-03 composition, MT-198 gap routing, CE216-STATIC including host, independent parity counts and both host runtime proofs. No status or acceptance change."
   },
+  "host_lead_20261226_code_format_adapters_draft": {
+    "authority": "MT-212.json#/host_lead_20261226_code_format_adapters_draft. /root/storage serial draft only. After menu portions, code_editor/lsp_client.rs then panel.rs. Preserve item 39 navigation and MT-008 transport.",
+    "provider": "Distinguish formatter provider error from valid null or empty edits in document and range formatting. Preserve public LspError and request APIs, LSP wire, other methods, healthy transport, timeout and no-provider guards. No broad LSP changes.",
+    "panel": "No panel hunk until /root/backend freezes the state draft under #/host_lead_20261226_code_format_draft and explicitly hands back panel custody. Verify digest and exact combined postimage before drafting against it. Preserve all state corrections. Connect live capability gates and nonblocking visible formatter error toast with repaint. No conflicting edits, product application, compiler or runtime grant."
+  },
   "host_lead_20261226_code_format_draft": {
     "authority": "MT-212.json#/host_lead_20261226_code_format_draft. After handoff /root/backend alone may exclusively create one unpublished unapplied Handshake_Artifacts/WP-KERNEL-012/MT-216/code-format-6bab7e4ce.patch, verified absent. One file at a time in listed order under src/frontend/handshake_native/src/code_editor.",
     "candidate": "6bab7e4ceacd971cc6dfede4194760a08d50f75f",
