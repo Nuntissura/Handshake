@@ -1730,6 +1730,10 @@
     "next": "S5 waits for KG-03 and KG-04",
     "asset_note": "kumihimo-vulkan still brings its own device owner into the dependency closure (AC213-1); ask the asset for a feature switch"
   },
+  "host_lead_20261226_loss_settlement_r2": {
+    "authority": "Lead under packet.json#/operator_delegation_20261221. After handoff only /root/settings may draft the MT-213 portion per #/host_lead_20261226_loss_settlement_draft in the single unpublished r2 patch. Preserve its exact preimages, exclusions, holds and obligations. No checkout edits, adoption, builds or tests.",
+    "controls": "MT-203.json#/host_lead_20261226_loss_settlement_r2"
+  },
   "host_lead_20261226_loss_settlement_draft": {
     "authority": "Lead under #/execution/allowed_write_paths and packet.json#/operator_delegation_20261221. Only /root/settings, serial MT-213 gate portion of the single unpublished patch at MT-203.json#/host_lead_20261226_loss_settlement_draft_extension. Retain all its constraints, the renderer exclusion, existing pins, prerequisites and adoption hold.",
     "preimages": {"src/frontend/handshake_shell_gate/Cargo.toml": "03ace763293be45f22aec368298f41419f5ddc59"},

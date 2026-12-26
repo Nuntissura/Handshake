@@ -1552,6 +1552,12 @@
     "acceptance_ref": "#/closure_unit/acceptance_refs",
     "proof_ref": "#/proof/checks"
   },
+  "host_lead_20261226_loss_settlement_r2": {
+    "authority": "Lead under packet.json#/operator_delegation_20261221. After handoff only /root/settings may draft the MT-203 portion per #/host_lead_20261226_loss_settlement_draft_extension in the single unpublished r2 patch. Preserve its exact preimages, exclusions, holds and obligations. No checkout edits, adoption, builds or tests.",
+    "review": "HOLD. Preserve original 8bf711cccdbc6f12b9471fed03197d6da8d4aced60acaa0148fdadc6be5c1b4c. Lead review requires progress independent of frame ticket availability and explicit failure reporting.",
+    "artifact": "Handshake_Artifacts/WP-KERNEL-012/MT-203/loss-settlement-222e6d3bd-r2.patch only, verified absent. Same 13 paths serially under MT-203, MT-214 and MT-213 on 222e6d3bd85fd3c464ca61cea4fbadca165c7a14. Independent review before any further release.",
+    "repair": "Distinguish real loss from contention and preserve both typed loss paths. Rebind progress independent of tickets including initiating close. Surface failed proof without silent stall or consumption of loss budget. Report each affected slot once and aggregate independent failures. Check expiry between configure, prove and draw. Handle proof lock contention. No driver deadlines."
+  },
   "host_lead_20261226_loss_settlement_draft_extension": {
     "authority": "Lead under packet.json#/operator_delegation_20261221. Extend only the proposed file scope of #/host_lead_20261226_loss_settlement_draft after the two-file review identified outstanding presentation and acquire hazards across locked submission. Retain the loss-injection hold and all proof requirements.",
     "custody": "Only /root/settings after handoff, serially under MT-203 then MT-214 then MT-213 in their separate execution scopes. One unpublished unapplied Handshake_Artifacts/WP-KERNEL-012/MT-203/loss-settlement-222e6d3bd.patch only, verified absent. Reference only clean detached MT-213/vulkan-lane/h 222e6d3bd85fd3c464ca61cea4fbadca165c7a14. Verify all 13 preimages and report scope gaps before extension.",
