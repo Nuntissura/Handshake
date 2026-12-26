@@ -2112,6 +2112,21 @@
     "scope": "Extract toolkit-free minimap geometry and line data (minimap.rs:131-151), diff row map, sync and hunk layout data (diff_editor_panel.rs:103-202) through existing asset output range adapters. Preserve public APIs, painting, focus, behavior and tests. Retain before/after line counts and parity baseline.",
     "limits": "No panel.rs, manifests, locks, tests, asset, Cargo or runtime release. Keep shared KG-03 composition, MT-198 gap routing, CE216-STATIC including host, independent parity counts and both host runtime proofs. No status or acceptance change."
   },
+  "host_lead_20261226_code_find_application": {
+    "authority": "MT-212.json#/host_lead_20261226_code_find_application. Lead reports WPV independent static review clear. After handoff only /root/tooling may apply the exact reviewed MT-216/code-find-9d41ae215.patch SHA256 22ca1b0b4074f1e9aca97c03c502c9a3963b898c772f11907bbbf64f1ddefc75 in the active packet worktree. Recheck clean source and custody before application.",
+    "candidate": "9d41ae2155db89bc3b748524422418dcb0ab0db3",
+    "path": "src/frontend/handshake_native/src/code_editor/panel.rs",
+    "preimage": "d136c206b1ed8686c2a4c05d9b3232b28abdadc4",
+    "postimage": "8946c3993551f50a995b7aca75b5f8cf554ae533",
+    "limits": "Only render_find_bar query and toggles committed together, one refresh before actions and current count and error display. Preserve engine, tests, focus, AccessKit, public APIs, locks, manifests and prior holds. Require independent scoped postimage review, scoped publication and verified readback. No other file grant.",
+    "conditional_shared_check": {
+      "hold": "One shared Native host compiler check only after stable reviewed published inputs, fresh readiness and direct lead GO. Include any independently ready widget correction only under its own separate application authority. Bind the actual final candidate and tree, verify clean matching remote and unchanged controls. No duplicate builds.",
+      "command": "cargo check --locked --manifest-path src/frontend/handshake_native/Cargo.toml --tests -j 4 --keep-going",
+      "controls": "MT-215.json#/host_lead_20261226_native_adapter_static/warning_repair result_7c698e2ce profile. /root/tooling sole Primary at product root with Rust/Cargo 1.97.1 x64 MSVC, offline, incremental disabled, dev/test line-tables-only, existing WP t and t/tmp only. Fresh kernel_builder Gameplan on_resume, before_dispatch and before_round including applicable GP111/535/581/582. Exclusive D via teams/slot.sh owner root-tooling-native-editors. No competing jobs or inventory walks. CX-VERIFY-006 memory bounded, 32/5/2, free at least 50 GiB, unique target below 175000000000 bytes, stop at 175000000000 and cap 180000000000.",
+      "evidence": "Fresh MT-216/root-tooling-native-editors evidence. Preserve source, lock and profile digests, before/after counts, exact command and process identities, numeric exit, warnings and hashed logs. 3600s timeout, record_timeout on expiry. Aggregate independent failures and retest only invalidated checks within existing counters. Release after verified closure.",
+      "remaining": "No test execution, runtime, Core, MT-186, new trials or verdict. Preserve CE216-PARITY and CE216-RUNTIME, original independent acceptance and all changed-input obligations."
+    }
+  },
   "host_lead_20261226_code_find_draft": {
     "authority": "MT-212.json#/host_lead_20261226_code_find_draft. Only /root/tooling for one unpublished Handshake_Artifacts/WP-KERNEL-012/MT-216/code-find-9d41ae215.patch after lead handoff. Recheck absence. No application, product edits, tests, builds or launches.",
     "reference": "9d41ae2155db89bc3b748524422418dcb0ab0db3 src/frontend/handshake_native/src/code_editor/panel.rs clean blob d136c206b1ed8686c2a4c05d9b3232b28abdadc4 only.",

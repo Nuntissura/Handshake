@@ -38420,6 +38420,10 @@
     "result": "OPEN. Static review found popup at 6734-6861 lacks reading-column clipping, chip interaction at 5591 uses the union despite per-row paint, and Create at 5670 can spill right. Keyboard path at 4376-4405 uses selected_result and omits click-only alias candidates. No runtime finding.",
     "holds": "Preserve MT-015, MT-057, MT-068 hit testing and stable activation identity, MT-124 PARTIAL_V2 and RED/GREEN obligations, MT-116 403, MT-170 and all original proofs. Retain canonical link/block identity, cancel and denial handling, and KG-03 composition custody. No author, draft, product edit or execution granted."
   },
+  "host_lead_20261226_code_find_application": {
+    "authority": "Lead under packet.json#/operator_delegation_20261221. After explicit handoff, renew the single-file MT-216 corrective window for /root/tooling only under MT-216.json#/host_lead_20261226_code_find_application. Previous draft-only restrictions otherwise remain. Window ends at scoped commit.",
+    "scope": "Existing host correction for GUI-WP012-code-find item 37 matrix 12, preserving item 35 matrix 10. No shell, feature, engine or KG-03 input changes. Preserve all prior review, historical and unrun dispositions under #/host_lead_20261226_code_find_draft. The input schedules next-frame highlights. No same-frame highlight claim or runtime verdict."
+  },
   "host_lead_20261226_code_find_draft": {
     "authority": "Lead under packet.json#/operator_delegation_20261221. Existing egui host fix only for GUI-WP012-code-find item 37 matrix 12, preserving GUI-WP012-code-text item 35 matrix 10. Toolkit portion remains MT-216. No direct Vulkan shell implementation or MT-213 exemption for shell work.",
     "handoff": "Prior holder 01a1738d-2b8e-7151-9e9e-3972429af70c ended. Preserve its claim history. Only /root/tooling after lead handoff may prepare the single unapplied artifact under MT-216.json#/host_lead_20261226_code_find_draft. Independent review and distinct lead GO required before any application. No current product custody.",
