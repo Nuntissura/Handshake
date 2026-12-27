@@ -2470,6 +2470,30 @@
     ],
     "not_ours_listed_only": "Handshake_Artifacts/WP-KERNEL-012/val/t (dated 2026-12-15)"
   },
+  "validation_20261227_wpv8": {
+    "validated_by": "WP_VALIDATOR /root/mt121_wpv",
+    "head": "92d87fface2e347559d12ef6e102478b1bea48b7",
+    "tree": "addad832ebd5e5319e641ab6b65df4c7785382cf",
+    "scope": "Incremental independent findings only. Preserve V7 and all existing obligations. No AC, PT or MT verdict.",
+    "evidence_root": "MT-121/wpv8",
+    "shared_backend": {
+      "result": "PASS",
+      "covers": [
+        "MT-121",
+        "MT-153"
+      ],
+      "execution": "backend-1/stage.json#/argv exit 0 in 19m44s. Production handshake_core binary, app-runtime with defaults and os-keychain, nine features, line tables. Cargo reused 735 artifacts including all eight optimized database dependencies. Only handshake_core library and binary rebuilt. Compilation and staging only. No Native runtime credit.",
+      "preparation": "Retain backend-1/gp-final-before_dispatch.log FAIL 29/37 and gp-final-before_round.log FAIL 55/100 as unfiltered outputs.",
+      "stage_sha256": "d807f158b7493010aaad805eb55aa49425d4100c4f45fa48bf3a55a17817ce02",
+      "ready_sha256": "1f99877ee3cd2a25941670785cd96b8b6f6ca4d26b87d31937bb9470a994a2b5",
+      "exit_sha256": "7cb51a768b3ce23b44bfa4a5a9056d5de84c71f3452959a9e6d53e730747887d",
+      "build_log_sha256": "1e3732b1246da65a5723abf773ae3644261ba30cd05b3d765a36e6f8063a0947",
+      "exe": "target/debug/handshake_core.exe",
+      "exe_sha256": "8fcf8374d94be44c43f85a7244eaeed49248daa367ce03e17365febaf465f07a",
+      "length": 405191168,
+      "mtime": 134428413010340430
+    }
+  },
   "validation_v7_20261227": {
     "role": "WP_VALIDATOR",
     "validated_by": "WP_VALIDATOR-MT121-V7",
