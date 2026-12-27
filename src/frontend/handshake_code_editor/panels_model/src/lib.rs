@@ -108,3 +108,72 @@ pub fn select_diagnostics<T>(
     }
     *latest = Some(published);
 }
+
+/// MT-047: find the byte offset of the open-paren of the call whose argument list `prefix` ends inside
+/// (i.e. the cursor sits just after `prefix`), or `None` when `prefix` does not end inside an unclosed
+/// `(`. Scan forward, pushing the byte offset of each `(` and popping it on `)`. The last unmatched
+/// `(` is the active call's open-paren. Parentheses inside string and char
+/// literals are respected (a `(` inside a string is not a call). Used to anchor + dismiss the popup.
+pub fn find_enclosing_open_paren(prefix: &str) -> Option<usize> {
+    // Walk forward tracking literal state + an explicit stack of open-paren byte offsets; a `)` pops.
+    // The TOP of the stack at the end is the enclosing call's open-paren (the cursor is inside it).
+    let mut stack: Vec<usize> = Vec::new();
+    let mut in_string = false;
+    let mut in_char = false;
+    let mut escaped = false;
+    for (i, c) in prefix.char_indices() {
+        if in_string {
+            if escaped {
+                escaped = false;
+            } else if c == '\\' {
+                escaped = true;
+            } else if c == '"' {
+                in_string = false;
+            }
+            continue;
+        }
+        if in_char {
+            if escaped {
+                escaped = false;
+            } else if c == '\\' {
+                escaped = true;
+            } else if c == '\'' {
+                in_char = false;
+            }
+            continue;
+        }
+        match c {
+            '"' => in_string = true,
+            '\'' => in_char = true,
+            '(' => stack.push(i),
+            ')' => {
+                stack.pop();
+            }
+            _ => {}
+        }
+    }
+    stack.pop()
+}
+
+/// MT-047: the identifier token immediately preceding the end of `prefix` (e.g. the `add` in
+/// `... = add` when `prefix` is the text up to a call's `(`), or an empty string when the last
+/// non-whitespace run is not an identifier. Trailing whitespace before the identifier is skipped so
+/// `add (` still resolves `add`.
+pub fn identifier_before(prefix: &str) -> String {
+    let chars: Vec<char> = prefix.chars().collect();
+    let mut end = chars.len();
+    // Skip trailing whitespace.
+    while end > 0 && chars[end - 1].is_whitespace() {
+        end -= 1;
+    }
+    let mut start = end;
+    while start > 0 {
+        let c = chars[start - 1];
+        if c.is_alphanumeric() || c == '_' {
+            start -= 1;
+        } else {
+            break;
+        }
+    }
+    chars[start..end].iter().collect()
+}
