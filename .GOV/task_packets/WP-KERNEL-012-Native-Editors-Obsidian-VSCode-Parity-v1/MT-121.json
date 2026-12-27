@@ -3544,6 +3544,14 @@
     },
     "proof": "Retain prior failures, isolated confirmation, GP-325 cleanup and revocation obligations, original deadlines and whole-target gates. Rebuild the affected Native test. Reuse V9 production only after independent exact test-only diff, full staged hash, original SHA, dependency, configuration and input checks. Preserve V9 provenance. On subsequent build reconcile MT-013 manifest drift only for this path and verify the llama_cpp_e2e_smoke consumer separately. No launch, retry reset or verdict. Keep the operator deletion hold and require independent externalized coverage equivalence before removal."
   },
+  "host_lead_20261227_v12_workspace_delete_inverse": {
+    "decision_id": "WP012-MT121-V12-WORKSPACE-DELETE-INVERSE-20261227",
+    "authority": "Host lead /root under WP012-OPERATOR-ABSENCE-FULL-CONTROL-20261016-003 extends #/host_lead_20261227_v12_workspace_delete_schema at 238086fbd only as follows.",
+    "additional_path": "src/backend/handshake_core/src/storage/surreal/schema_revision171.rs",
+    "preimage": "88452c5f6d0ddeccbd6819a616b4bb4fe93b7e46",
+    "finding": "schema_revision171.rs:421,434-449 derives the inverse from canonical SCHEMA. The inserted LET interrupts the exact Inverse::Fragments match at 1625-1634.",
+    "scope": "After recorded release /root/delete121 alone may add LET $mt121_resource_ids = $resources.id; to both sides of that single fragment pair. In schema.rs apply the revision 174 inverse after historical declarations. Preserve byte-exact reconstruction, historical pins and all original controls including /root/delete121_review precheck and independent Codechecks. No other release."
+  },
   "host_lead_20261227_v12_workspace_delete_schema": {
     "decision_id": "WP012-MT121-V12-WORKSPACE-DELETE-SCHEMA-20261227",
     "authority": "Host lead /root under packet.json#/operator_delegation_20261221 and WP012-OPERATOR-ABSENCE-FULL-CONTROL-20261016-003. Limited MT-121 PC-121-04 exception for the two listed MT-153 paths only.",
