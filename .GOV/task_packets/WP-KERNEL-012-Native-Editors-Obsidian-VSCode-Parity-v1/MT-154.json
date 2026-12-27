@@ -2341,6 +2341,20 @@
       "Every header-actor path in the routes in scope is removed or ignored in favour of the session actor (list them in the handoff)."
     ]
   },
+  "host_lead_20261227_save_cas_exception": {
+    "decision_id": "WP012-MT154-MT121-SAVE-CAS-20261227",
+    "authority": "Host lead /root under packet.json#/operator_delegation_20261221 (WP012-OPERATOR-AUTONOMY-20261221), the live Operator direction to resolve MT-121 with the team and WP012-LEAD-004. Delegated scope decision only.",
+    "operator_decision_request": "The path below is outside execution.allowed_write_paths. The proposed repair targets the first rich-document save UPDATE directly by record ID to address the MT-121 PC-121-04 Apply delay. MT-154.json#/mt032_behavioral_remediation_request/renewed_assignments/1 is ownership precedent only. No older grant or run budget is reused.",
+    "finding": "AC-121-3, PC-121-04. Handshake_Artifacts/WP-KERNEL-012/MT-121/wpv7/pc04/test.log and test.stderr show 35/36 and find-in-files.apply indeterminate instead of applied at canonical_argus_driver.rs:428. Distinct from V6 document creation and el7/0781 graph search. Save latency is a hypothesis pending attribution.",
+    "decision": "MT-154 owns a separate one-line exception for /root/mt154_save_coder with /root/mt154_save_review as nonauthor prechecker. Keep the existing workspace-delete claim, original write paths and all other holds unchanged.",
+    "base_commit": "29ba4b7043eb950798069786006c0f0481c4b08a",
+    "path": "src/backend/handshake_core/src/storage/surreal/knowledge.rs",
+    "preimage": "14567f90e2a2221462e50b9878cfbda56178358d",
+    "patch": "Handshake_Artifacts/WP-KERNEL-012/MT-154/save-cas-29ba4b704.patch",
+    "sha256": "C913A12C3734F2D645489FB36443D05E1488F0EC0F47CFEE1B7FE83098EB5818",
+    "scope": "Line 2505 only. Replace the first UPDATE target knowledge_rich_documents with type::record('knowledge_rich_documents', $doc_id). Preserve record-user authority, SET, every WHERE guard, RETURN AFTER, compare-and-swap, stale handling, projections, transaction, receipts and all deadlines.",
+    "proof": "Keep the original candidate isolated confirmation separate from changed-input validation. Preserve the same binary and fresh isolated fixture requirement for that confirmation. No replay against prior state. Require reviewed attribution, independent review and proof on the repaired candidate, preserving whole-target acceptance. No run grant, retry reset, verdict or lifecycle change."
+  },
   "host_lead_20261227_workspace_delete_claim": {
     "claim_id": "WP012-MT154-WORKSPACE-DELETE-20261227",
     "claimed_at_utc": "2026-12-27T06:24:58Z",
