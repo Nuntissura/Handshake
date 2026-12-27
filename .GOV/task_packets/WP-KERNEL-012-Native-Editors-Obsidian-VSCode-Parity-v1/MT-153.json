@@ -10138,10 +10138,47 @@
     "handoff": "Use existing handoff.report_fields_required and handoff.attempt_diagnoses, retaining V17, R08 and R09. Reuse unchanged eligible independent proof only. No duplicate parent proof. No source release, build or runtime authorization, waiver, credit or verdict from this record."
   },
   "validation_20261227_r11_core": {
+    "MT-153-BUILD-LIB": {
+      "result": "PASS",
+      "execution": "lib.json#/argv exit 0. Finished test profile in 22m33s with 460 warnings. See MT-153-PIN-CONFIRM for exact build and library hashes."
+    },
+    "MT-153-ROUTE-MATRIX": {
+      "result": "PASS",
+      "review": "WP_VALIDATOR /root/mt153_wpv. Independent R11 check only. No MT, PT or AC verdict. Other checks remain separate.",
+      "execution": "VPX-007 per #/host_lead_20261227_r10_measurement/r11/route_isolation. Two separate serial invocations on the same verified Core binary. Aggregate 2/2. No joint stdout claim. No retry, expiration, observer error or residue. Names-only inventories restored after each.",
+      "exe_sha256": "8542f787e09fe4e6d5e89fcc393a1a437d3e982a743b3b6a8462164bd13e370b",
+      "route1": {
+        "selector": "api::loom::tests::mt153_loom_route_family_authority_matrix",
+        "exit": 0,
+        "summary": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3227 filtered out; finished in 56.91s",
+        "vault_before_after": [
+          77,
+          77
+        ],
+        "exit_sha256": "672cd42d25cff7b406a1a325bddfa4211f8bcb772a9b461b3bd1e11ffac4d2c7",
+        "closed_sha256": "829b4ffacae701f6bfcc5d6e4ae43347645de7e0f27afe6b5d538eec0a8004a0",
+        "log_sha256": "1aba4e3ee9a96a20b99741d7884c72d961a8a399b82d063634bfdd4fa637a01b",
+        "stderr_sha256": "deb10c6f3b3d554de76df002f57143f795c82c1e84c384832b6157c3075f8c8a"
+      },
+      "route2": {
+        "selector": "api::loom::tests::mounted_record_user_loom_creates_are_atomic_and_denied_writes_leave_no_rows",
+        "exit": 0,
+        "summary": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3227 filtered out; finished in 32.81s",
+        "vault_before_after": [
+          77,
+          77
+        ],
+        "exit_sha256": "1e4f2b3869d85a8557c53212837b13832610a41dd7075523fbe2f65f3784c145",
+        "closed_sha256": "edc0004cda1d4e37f59971c57978946adf4bb35275614ac943df64093a8762e9",
+        "log_sha256": "b55b77aaf4eb95880916f7ff8672e94d4053e5eb827e27f8ac3cbe9f640f4b3f",
+        "stderr_sha256": "3d689388ed01327ee7919f246015f94a33415e1677eba731839e3d0de47ca647"
+      },
+      "readiness": "GP-131 separate 1/1 with 77 before and after. gp131/closed.json SHA256 7841cfa89db129292eb3d244c772ecb17994f7f78ed1b52f37ad1a1e63b91ce8. Route1 retained 14 family markers. Tag check excluded."
+    },
     "validated_by": "WP_VALIDATOR /root/mt153_wpv",
     "head": "8ce568eb8d00320d02a51fa5d6b425437a1f1986",
     "tree": "8a3770beb9635926eb32aefbfe68c1090e9ce595",
-    "scope": "Incremental independent finding for MT-153-PIN-CONFIRM only. No MT, PT or AC verdict, FMT clearance or other proof credit.",
+    "scope": "Incremental independent findings for listed R11 checks only. No MT, PT or AC verdict, FMT clearance or other proof credit.",
     "evidence_root": "Handshake_Artifacts/WP-KERNEL-012/MT-153/r11",
     "MT-153-PIN-CONFIRM": {
       "result": "PASS",
