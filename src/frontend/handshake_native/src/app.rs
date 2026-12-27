@@ -4838,43 +4838,21 @@ type LayoutLoadResult = (
     bool,
 );
 
-/// MT-099 Notes end-to-end load delivery:
-/// `(load_generation, workspace_id, pane_id, document_id, loaded document or typed error)`.
-/// The document GET runs off the egui UI thread and the frame path drains this cell without blocking.
+use handshake_app_state_document_lifecycle::notes::{self, Effect as NoteEffect, Event as NoteEvent};
+
+/// MT-099: pair the lifecycle request with the actual owner admission token.
 type RichDocumentLoadResult = (
-    u64,
-    String,
-    String,
-    String,
+    notes::Request,
     crate::rich_editor::document_owner::RichDocumentLoadToken,
     Result<backend_client::RichDocBody, String>,
 );
 
 /// One independently mounted Notes view: `(pane_id, document_id)`.
-type RichDocumentViewKey = (String, String);
+type RichDocumentViewKey = notes::View;
 
 /// Stable AccessKit targets for the mounted Notes load failure and its explicit retry action.
 pub const NOTES_LOAD_ERROR_AUTHOR_ID: &str = "notes-document-load-error";
 pub const NOTES_LOAD_RETRY_AUTHOR_ID: &str = "notes-document-load-retry";
-
-/// A terminal failure for one exact Notes document-load request. Keeping the request generation and
-/// document identity prevents a failed GET from becoming a frame-driven retry loop and prevents a
-/// failure from an older request from blocking a newer active document.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct RichDocumentLoadFailure {
-    generation: u64,
-    document_id: String,
-    message: String,
-}
-
-#[derive(Debug, Default, Clone)]
-struct RichDocumentLoadState {
-    workspace_id: String,
-    loading_generation: Option<u64>,
-    completed_generation: Option<u64>,
-    loaded_version: Option<u64>,
-    failure: Option<RichDocumentLoadFailure>,
-}
 
 /// MT-008 cross-file definition/jump delivery. File reads run on the app runtime's blocking pool and
 /// append to this FIFO; the UI thread applies only the latest generation.
@@ -6264,14 +6242,7 @@ pub struct HandshakeApp {
     /// completed GETs once per frame and applies only the current in-flight document, so a stale request
     /// cannot overwrite/drop a newer active-document completion.
     rich_doc_load_cell: Arc<Mutex<VecDeque<RichDocumentLoadResult>>>,
-    /// Monotonic generation for Notes document loads. Reopening the same document invalidates any older
-    /// in-flight GET for that id, so stale same-id responses cannot apply over a fresh reload.
-    rich_doc_load_generation: u64,
-    /// Workspace owning `rich_doc_loads` and every file-backed RichEditorDocumentStore entry. Any
-    /// drift invalidates pending deliveries and retires document state before the new workspace renders.
-    rich_doc_workspace_id: String,
-    /// Independent load/save-version/failure state per concrete pane/document view.
-    rich_doc_loads: HashMap<RichDocumentViewKey, RichDocumentLoadState>,
+    note_loads: notes::Notes,
     pending_note_references: HashMap<RichDocumentViewKey, note_reference_navigation::PendingReference>,
     /// FIFO delivery queue for runtime file reads initiated by cross-file code navigation.
     code_document_load_cell: Arc<Mutex<VecDeque<CodeDocumentLoadResult>>>,
@@ -8741,9 +8712,7 @@ impl HandshakeApp {
             native_editor_participant_actor_id:
                 crate::event_emitter::new_native_editor_host_actor_id(),
             rich_doc_load_cell: Arc::new(Mutex::new(VecDeque::new())),
-            rich_doc_load_generation: 0,
-            rich_doc_workspace_id: String::new(),
-            rich_doc_loads: HashMap::new(),
+            note_loads: notes::Notes::default(),
             pending_note_references: HashMap::new(),
             code_document_load_cell: Arc::new(Mutex::new(VecDeque::new())),
             code_document_load_generation: 0,
@@ -10241,7 +10210,7 @@ impl HandshakeApp {
             return;
         }
         let view_key = (pane_id.clone(), raw_block_id.clone());
-        let Some(load) = self.rich_doc_loads.get(&view_key).cloned() else {
+        let Some(load) = self.note_loads.load(&view_key).cloned() else {
             return;
         };
         let observed_generation = load
@@ -13849,9 +13818,7 @@ impl HandshakeApp {
             native_editor_participant_actor_id:
                 crate::event_emitter::new_native_editor_host_actor_id(),
             rich_doc_load_cell: Arc::new(Mutex::new(VecDeque::new())),
-            rich_doc_load_generation: 0,
-            rich_doc_workspace_id: String::new(),
-            rich_doc_loads: HashMap::new(),
+            note_loads: notes::Notes::default(),
             pending_note_references: HashMap::new(),
             code_document_load_cell: Arc::new(Mutex::new(VecDeque::new())),
             code_document_load_generation: 0,
@@ -16270,38 +16237,23 @@ impl HandshakeApp {
     }
 
     fn save_note_view(&mut self, view: Option<RichDocumentViewKey>) -> bool {
-        // A note without a document on the server gets one first.
-        let stored = view.clone().filter(|(_, id)| !crate::editor_pane_factories::is_new_note_id(id));
-        let Some((active_pane_id, active_doc_id)) = stored else {
-            return self.request_first_save(view);
+        let route = self.note_loads.save_route(
+            view.as_ref(),
+            crate::editor_pane_factories::is_new_note_id,
+            |id| {
+                self.editor_mounts.rich_documents.states_for_content_id(id).into_iter().find_map(|rich| {
+                    let state = rich.lock().unwrap_or_else(|p| p.into_inner());
+                    state.save.as_ref().map(|save| save.doc_version)
+                        .or_else(|| state.properties.as_ref().map(|props| props.doc_metadata.doc_version))
+                })
+            },
+        );
+        let (active_pane_id, active_doc_id, active_doc_version_hint) = match route {
+            notes::SaveRoute::FirstSave(first) => return self.request_first_save(first.cloned()),
+            notes::SaveRoute::Publish { view: (pane, doc), version_hint } => {
+                (pane.clone(), doc.clone(), version_hint)
+            }
         };
-        let active_doc_version_hint = self
-            .rich_doc_loads
-            .iter()
-            .find_map(|((_, loaded_document_id), load)| {
-                (*loaded_document_id == active_doc_id)
-                    .then_some(load.loaded_version)
-                    .flatten()
-            })
-            .or_else(|| {
-                self.editor_mounts
-                    .rich_documents
-                    .states_for_content_id(&active_doc_id)
-                    .into_iter()
-                    .find_map(|rich| {
-                        let state = rich.lock().unwrap_or_else(|p| p.into_inner());
-                        state
-                            .save
-                            .as_ref()
-                            .map(|save| save.doc_version)
-                            .or_else(|| {
-                                state
-                                    .properties
-                                    .as_ref()
-                                    .map(|properties| properties.doc_metadata.doc_version)
-                            })
-                    })
-            });
         self.editor_mounts
             .rich_documents
             .publish_view_to_canonical(&active_doc_id, &active_pane_id);
@@ -16560,12 +16512,11 @@ impl HandshakeApp {
     }
 
     fn ensure_rich_document_workspace(&mut self) {
-        if self.rich_doc_workspace_id == self.active_project_id {
+        let NoteEffect::WorkspaceChanged = self.note_loads.update(
+            self.frame_counter, NoteEvent::Workspace(&self.active_project_id),
+        ) else {
             return;
-        }
-        self.rich_doc_workspace_id = self.active_project_id.clone();
-        self.rich_doc_load_generation = self.rich_doc_load_generation.wrapping_add(1);
-        self.rich_doc_loads.clear();
+        };
         self.pending_note_references.clear();
         self.rich_code_block_bindings.clear();
         self.pending_rich_code_block_saves.clear();
@@ -17204,16 +17155,16 @@ impl HandshakeApp {
             let mut view = view.lock().unwrap_or_else(|error| error.into_inner());
             view.draft_reopen_context = view.document_owner().current_context().ok();
         }
-        self.rich_doc_load_generation = self.rich_doc_load_generation.wrapping_add(1);
-        self.rich_doc_loads
-            .remove(&(pane_id.to_owned(), document_id.to_owned()));
-        self.editor_mounts
-            .rich_documents
-            .mark_view_loading(document_id, pane_id);
-        if let Ok(mut slot) = self.rich_doc_load_cell.lock() {
-            slot.retain(|(_, _, queued_pane_id, queued_document_id, _, _)| {
-                queued_pane_id != pane_id || queued_document_id != document_id
-            });
+        let key = (pane_id.to_owned(), document_id.to_owned());
+        if let NoteEffect::Reload(view) = self.note_loads.update(self.frame_counter, NoteEvent::Reopen(&key)) {
+            self.editor_mounts.rich_documents.mark_view_loading(document_id, pane_id);
+            if let Ok(mut slot) = self.rich_doc_load_cell.lock() {
+                slot.retain(|(request, _, _)| request.view() != &view);
+            }
+            // Recompute visibility on the next live frame, including a retry after this frame's GET.
+            if let Some(ctx) = &self.frame_ctx {
+                ctx.request_repaint();
+            }
         }
     }
 
@@ -17320,115 +17271,83 @@ impl HandshakeApp {
             .ok()
             .map(|mut slot| slot.drain(..).collect())
             .unwrap_or_default();
-        if !delivered.is_empty() {
-            let mut did_update = false;
-            for (generation, workspace_id, pane_id, document_id, token, result) in delivered {
-                let view_key = (pane_id.clone(), document_id.clone());
-                let is_current_delivery = self.rich_doc_loads.get(&view_key).is_some_and(|load| {
-                    load.loading_generation == Some(generation)
-                        && load.workspace_id == workspace_id
-                        && self.active_project_id == workspace_id
-                });
-                if !is_current_delivery {
-                    continue;
-                }
-                match result {
-                    Ok(doc) if doc.document_id != document_id => {
-                        let message = format!(
-                            "Notes document load rejected: requested {document_id}, backend returned {}.",
-                            doc.document_id,
-                        );
-                        match self.admit_rich_document_load_failure(token, workspace_id, message) {
-                            Ok(admitted) => did_update |= admitted,
-                            Err(message) => tracing::warn!(%message, "Notes load failure admission rejected"),
-                        }
+        let now = ctx.cumulative_frame_nr();
+        let mut damaged = false;
+        for (request, token, result) in delivered {
+            let effect = self.note_loads.update(now, NoteEvent::Delivery {
+                request,
+                active_workspace: &self.active_project_id,
+                token: notes::TokenIdentity {
+                    pane: token.pane_id(),
+                    document: token.document_id(),
+                    generation: token.dispatch_generation(),
+                },
+                returned_id: result.as_ref().map(|doc| doc.document_id.as_str()).map_err(|message| message.clone()),
+            });
+            match (effect, result) {
+                (NoteEffect::AdmitFailure(rejection), _) => {
+                    match self.admit_rich_document_load_failure(token, rejection) {
+                        Ok(admitted) => damaged |= admitted,
+                        Err(message) => tracing::warn!(%message, "Notes load failure admission rejected"),
                     }
-                    Ok(doc) => match self.apply_loaded_rich_document_to_view_with_token(doc, &pane_id, token) {
-                        Ok(false) => continue,
-                        Ok(true) => {
-                            if let Some(load) = self.rich_doc_loads.get_mut(&view_key) {
-                                load.failure = None;
-                                load.completed_generation = Some(generation);
-                            }
-                            did_update = true;
-                        }
+                }
+                (NoteEffect::TryInstall(installation), Ok(doc)) => {
+                    let pane_id = token.pane_id().to_owned();
+                    match self.apply_loaded_rich_document_to_view_with_token(doc, &pane_id, token, installation) {
+                        Ok(installed) => damaged |= installed,
                         Err(message) => {
                             tracing::warn!(%message, "Notes document load failed after fenced admission");
-                            did_update = true;
-                        }
-                    },
-                    Err(message) => {
-                        match self.admit_rich_document_load_failure(token, workspace_id, message) {
-                            Ok(admitted) => did_update |= admitted,
-                            Err(message) => tracing::warn!(%message, "Notes load failure admission rejected"),
+                            damaged = true;
                         }
                     }
                 }
-            }
-            if did_update {
-                ctx.request_repaint();
+                _ => {}
             }
         }
 
-        // Schedule at most one live visible unready Notes view per frame. Restored split layouts may
-        // contain multiple active Notes tabs; limiting dispatch keeps frame work bounded while ensuring
-        // an inactive-but-visible pane cannot remain on Loading forever.
-        let Some((pane_id, document_id)) =
-            visible_bindings.into_iter().find(|(pane_id, document_id)| {
-                if self.layout_restore.asks_for_note(document_id) || self
-                    .editor_mounts
-                    .rich_documents
-                    .is_view_ready(document_id, pane_id)
-                {
-                    return false;
-                }
-                let key = (pane_id.clone(), document_id.clone());
-                !self.rich_doc_loads.get(&key).is_some_and(|load| {
-                    load.loaded_version.is_some()
-                        || load.loading_generation.is_some()
-                        || load.failure.is_some()
+        let views: Vec<_> = visible_bindings.iter().map(|view| notes::Visible {
+            view,
+            restoring: self.layout_restore.asks_for_note(&view.1),
+            ready: self.editor_mounts.rich_documents.is_view_ready(&view.1, &view.0),
+        }).collect();
+        let visible = self.note_loads.update(now, NoteEvent::Visible { views: &views, snapshot: false });
+        let runtime = self.runtime_handle.clone();
+        let effect = match visible {
+            NoteEffect::Prepare(preparation) => {
+                let (pane, document) = preparation.view();
+                self.clear_rich_document_context_if_mismatch(pane, document);
+                self.note_loads.update(now, NoteEvent::Prepared {
+                    preparation,
+                    runtime_bound: runtime.is_some(),
                 })
-            })
-        else {
-            return;
-        };
-        let view_key = (pane_id.clone(), document_id.clone());
-        self.clear_rich_document_context_if_mismatch(&pane_id, &document_id);
-        let Some(runtime) = self.runtime_handle.clone() else {
-            let load = self.rich_doc_loads.entry(view_key.clone()).or_default();
-            load.completed_generation = None;
-            load.loaded_version = None;
-            load.failure = Some(RichDocumentLoadFailure {
-                generation: self.rich_doc_load_generation,
-                document_id: document_id.clone(),
-                message: "Notes document load blocked: no runtime handle is bound.".to_owned(),
-            });
-            if self.mt042_graph_open_completion.state
-                == crate::mcp::action::ClickCompletionState::Pending
-                && self.mt042_graph_open_completion.raw_block_id.as_deref()
-                    == Some(document_id.as_str())
-            {
-                self.mt042_graph_open_completion.complete_failed(
-                    "Notes document load blocked: no runtime handle is bound.".to_owned(),
-                    serde_json::json!({
-                        "requested_raw_block_id": document_id,
-                        "active_pane_id": pane_id,
-                        "rich_document_load_generation": self.rich_doc_load_generation,
-                    })
-                    .to_string(),
-                );
             }
-            return;
+            effect => effect,
         };
-
-        self.rich_doc_load_generation = self.rich_doc_load_generation.wrapping_add(1);
-        let load_generation = self.rich_doc_load_generation;
-        let load = self.rich_doc_loads.entry(view_key).or_default();
-        load.workspace_id = self.active_project_id.clone();
-        load.loading_generation = Some(load_generation);
-        load.completed_generation = None;
-        load.loaded_version = None;
-        load.failure = None;
+        let wake = damaged || effect.needs_next_visible();
+        if wake {
+            ctx.request_repaint();
+        }
+        let (request, runtime) = match (effect, runtime) {
+            (NoteEffect::Begin { request, .. }, Some(runtime)) => (request, runtime),
+            (NoteEffect::NoRuntime { view: (pane_id, document_id), failure, .. }, _) => {
+                if self.mt042_graph_open_completion.state == crate::mcp::action::ClickCompletionState::Pending
+                    && self.mt042_graph_open_completion.raw_block_id.as_deref() == Some(document_id.as_str())
+                {
+                    self.mt042_graph_open_completion.complete_failed(
+                        failure.message,
+                        serde_json::json!({
+                            "requested_raw_block_id": document_id,
+                            "active_pane_id": pane_id,
+                            "rich_document_load_generation": failure.generation,
+                        }).to_string(),
+                    );
+                }
+                return;
+            }
+            _ => return,
+        };
+        let (pane_id, document_id) = request.view().clone();
+        let load_generation = request.generation();
         if self.mt042_graph_open_completion.state
             == crate::mcp::action::ClickCompletionState::Pending
             && self.mt042_graph_open_completion.raw_block_id.as_deref()
@@ -17447,18 +17366,14 @@ impl HandshakeApp {
         let token = match self.begin_rich_document_view_load(&document_id, &pane_id, load_generation) {
             Ok(token) => token,
             Err(message) => {
-                let load = self.rich_doc_loads.entry((pane_id.clone(), document_id.clone())).or_default();
-                load.loading_generation = None;
-                load.failure = Some(RichDocumentLoadFailure {
-                    generation: load_generation,
-                    document_id,
-                    message,
-                });
+                let failure = self.note_loads.update(now, NoteEvent::BeginFailed { request, message });
+                if !wake && matches!(failure, NoteEffect::Damage(_)) {
+                    ctx.request_repaint();
+                }
                 return;
             }
         };
         let base_url = self.rich_doc_base_url.clone();
-        let workspace_id = self.active_project_id.clone();
         let cell = Arc::clone(&self.rich_doc_load_cell);
         let repaint = ctx.clone();
         let client_runtime = runtime.clone();
@@ -17471,7 +17386,7 @@ impl HandshakeApp {
                 .await
                 .map_err(|e| e.to_string());
             if let Ok(mut slot) = cell.lock() {
-                slot.push_back((load_generation, workspace_id, pane_id, document_id, token, loaded));
+                slot.push_back((request, token, loaded));
             }
             repaint.request_repaint();
         });
@@ -17485,8 +17400,8 @@ impl HandshakeApp {
             return;
         };
         let Some(failure) = self
-            .rich_doc_loads
-            .get(&view_key)
+            .note_loads
+            .load(&view_key)
             .and_then(|load| load.failure.clone())
         else {
             return;
@@ -17517,7 +17432,6 @@ impl HandshakeApp {
 
         if retry {
             self.invalidate_rich_document_view_load(&view_key.0, &failure.document_id);
-            ctx.request_repaint();
         }
     }
 
@@ -17539,24 +17453,20 @@ impl HandshakeApp {
     fn admit_rich_document_load_failure(
         &mut self,
         token: crate::rich_editor::document_owner::RichDocumentLoadToken,
-        workspace_id: String,
-        message: String,
+        rejection: notes::Rejection,
     ) -> Result<bool, String> {
-        let generation = token.dispatch_generation();
-        let document_id = token.document_id().to_owned();
-        let view_key = (token.pane_id().to_owned(), document_id.clone());
-        let loads = &mut self.rich_doc_loads;
+        let view = (token.pane_id().to_owned(), token.document_id().to_owned());
+        let loads = &mut self.note_loads;
         let pending = &mut self.pending_note_references;
         let status = &mut self.quick_switcher_nav_status;
+        let now = self.frame_counter;
         self.editor_mounts.rich_documents.try_admit_load_failure(token, |_state, _gate| {
-            if pending.remove(&view_key).is_some() { *status = Some(message.clone()); }
-            let load = loads.entry(view_key).or_default();
-            load.workspace_id = workspace_id;
-            load.loading_generation = None;
-            load.completed_generation = None;
-            load.loaded_version = None;
-            load.failure = Some(RichDocumentLoadFailure { generation, document_id, message });
-        }).map(|admitted| admitted.is_some()).map_err(|error| error.to_string())
+            if pending.remove(&view).is_some() {
+                *status = Some(rejection.message().to_owned());
+            }
+            loads.update(now, NoteEvent::FailureAdmitted(rejection))
+        }).map(|effect| matches!(effect, Some(NoteEffect::Damage(notes::Damage::Failed))))
+            .map_err(|error| error.to_string())
     }
 
     fn begin_rich_document_view_load(
@@ -17587,9 +17497,25 @@ impl HandshakeApp {
         doc: backend_client::RichDocBody,
         pane_id: &str,
     ) -> Result<(), String> {
-        self.rich_doc_load_generation = self.rich_doc_load_generation.wrapping_add(1);
-        let token = self.begin_rich_document_view_load(&doc.document_id, pane_id, self.rich_doc_load_generation)?;
-        match self.apply_loaded_rich_document_to_view_with_token(doc, pane_id, token)? {
+        let view = (pane_id.to_owned(), doc.document_id.clone());
+        let now = self.frame_counter;
+        let NoteEffect::BeginDirect(request) = self.note_loads.update(now, NoteEvent::Direct(&view)) else {
+            return Err("Notes document load rejected: stale owner or view.".to_owned());
+        };
+        let token = self.begin_rich_document_view_load(&doc.document_id, pane_id, request.generation())?;
+        let NoteEffect::TryInstall(installation) = self.note_loads.update(now, NoteEvent::Delivery {
+            request,
+            active_workspace: &self.active_project_id,
+            token: notes::TokenIdentity {
+                pane: token.pane_id(),
+                document: token.document_id(),
+                generation: token.dispatch_generation(),
+            },
+            returned_id: Ok(&doc.document_id),
+        }) else {
+            return Err("Notes document load rejected: stale owner or view.".to_owned());
+        };
+        match self.apply_loaded_rich_document_to_view_with_token(doc, pane_id, token, installation)? {
             true => Ok(()),
             false => Err("Notes document load rejected: stale owner or view.".to_owned()),
         }
@@ -17600,12 +17526,13 @@ impl HandshakeApp {
         doc: backend_client::RichDocBody,
         pane_id: &str,
         token: crate::rich_editor::document_owner::RichDocumentLoadToken,
+        installation: notes::Installation,
     ) -> Result<bool, String> {
         let runtime = match self.runtime_handle.clone() {
             Some(runtime) => runtime,
             None => {
                 let message = "Notes document load blocked: no runtime handle is bound.".to_owned();
-                return match self.admit_rich_document_load_failure(token, self.active_project_id.clone(), message.clone())? {
+                return match self.admit_rich_document_load_failure(token, installation.reject(message.clone()))? {
                     true => Err(message),
                     false => Ok(false),
                 };
@@ -17620,7 +17547,7 @@ impl HandshakeApp {
             Ok(parsed) => parsed,
             Err(error) => {
                 let message = error.to_string();
-                return match self.admit_rich_document_load_failure(token, self.active_project_id.clone(), message.clone())? {
+                return match self.admit_rich_document_load_failure(token, installation.reject(message.clone()))? {
                     true => Err(message),
                     false => Ok(false),
                 };
@@ -17649,8 +17576,8 @@ impl HandshakeApp {
             doc.doc_version,
             &base_content,
         );
-        let load_generation = token.dispatch_generation();
-        let loads = &mut self.rich_doc_loads;
+        let now = self.frame_counter;
+        let loads = &mut self.note_loads;
         let installed = self.editor_mounts.rich_documents.try_install_loaded_document(
             token,
             parsed,
@@ -17659,16 +17586,10 @@ impl HandshakeApp {
                 let mut draft_load = None;
                 if matches!(disposition, crate::rich_editor::document_owner::DocumentLoadDisposition::Initialized) {
                     if !save.bind_owner(gate) || !draft.bind_owner(gate) {
-                        let load = loads.entry((pane_id.to_owned(), document_id.clone())).or_default();
-                        load.workspace_id = self.active_project_id.clone();
-                        load.loading_generation = None;
-                        load.completed_generation = None;
-                        load.loaded_version = None;
-                        load.failure = Some(RichDocumentLoadFailure {
-                            generation: load_generation,
-                            document_id: document_id.clone(),
-                            message: "Notes document load rejected: manager owner binding differs.".to_owned(),
-                        });
+                        let rejection = installation.reject(
+                            "Notes document load rejected: manager owner binding differs.".to_owned(),
+                        );
+                        let _ = loads.update(now, NoteEvent::FailureAdmitted(rejection));
                         return Err(crate::rich_editor::document_owner::DocumentOwnerError::InitializationRejected);
                     }
                     state.selection = crate::rich_editor::document_model::selection::Selection::caret(
@@ -17695,12 +17616,12 @@ impl HandshakeApp {
                     crate::rich_editor::document_model::doc_json::to_content_json_value(gate.document());
                 Ok::<_, crate::rich_editor::document_owner::DocumentOwnerError>((
                     gate.known_server_version(), canonical_content, draft_load, resolver_seed,
-                    state.draft_reopen_context.take(),
+                    state.draft_reopen_context.take(), installation,
                 ))
             },
         ).map_err(|error| error.to_string())?;
         let Some(installed) = installed else { return Ok(false) };
-        let (doc_version, canonical_content, draft_load, resolver_seed, reopen_context) = installed;
+        let (doc_version, canonical_content, draft_load, resolver_seed, reopen_context, installation) = installed;
         if let Some(expected) = reopen_context {
             if let Some(canonical) = self.editor_mounts.rich_documents.canonical_state_for_document(&document_id) {
                 let mut state = canonical.lock().unwrap_or_else(|error| error.into_inner());
@@ -17740,13 +17661,17 @@ impl HandshakeApp {
             self.outgoing_links_index_watermark = None;
         }
         self.editor_mounts.rich_documents.mark_view_ready(&document_id, pane_id);
-        let load = self.rich_doc_loads.entry((pane_id.to_owned(), document_id.clone())).or_default();
-        load.workspace_id = self.active_project_id.clone();
-        load.loaded_version = Some(doc_version);
-        load.loading_generation = None;
-        load.failure = None;
+        let NoteEffect::FinishReference(completion) = self.note_loads.update(now, NoteEvent::Installed {
+            installation,
+            known_server_version: doc_version,
+        }) else {
+            return Ok(false);
+        };
         self.finish_note_reference(pane_id, &document_id, reference_target);
-        Ok(true)
+        Ok(matches!(
+            self.note_loads.update(now, NoteEvent::ReferenceFinished(completion)),
+            NoteEffect::Damage(notes::Damage::Ready)
+        ))
     }
 
     /// MT-017 regression seam: drive the REAL rich-document load installer from an integration test
@@ -17784,49 +17709,21 @@ impl HandshakeApp {
             .map(|(pane_id, _)| pane_id)
             .unwrap_or_else(|| "primary".to_owned());
         let view_key = (pane_id.clone(), document_id.clone());
-        self.rich_doc_load_generation = self.rich_doc_load_generation.wrapping_add(1);
-        let generation = self.rich_doc_load_generation;
-        if let Some(load) = self.rich_doc_loads.get_mut(&view_key) {
-            load.workspace_id = self.active_project_id.clone();
-            load.loading_generation = Some(generation);
-            load.completed_generation = None;
-            load.loaded_version = None;
-            load.failure = None;
-        } else {
-            self.rich_doc_loads.insert(
-                view_key.clone(),
-                RichDocumentLoadState {
-                    workspace_id: self.active_project_id.clone(),
-                    loading_generation: Some(generation),
-                    completed_generation: None,
-                    loaded_version: None,
-                    failure: None,
-                },
-            );
-        }
-        let token = self.begin_rich_document_view_load(&document_id, &pane_id, generation)
+        let NoteEffect::QueuedForTest(request) = self.note_loads.update(
+            self.frame_counter, NoteEvent::InjectQueuedForTest(view_key),
+        ) else {
+            unreachable!("queued injection must issue a load request");
+        };
+        let token = self.begin_rich_document_view_load(&document_id, &pane_id, request.generation())
             .expect("test delivery requires a registered live document owner and view");
         self.rich_doc_load_cell
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .push_back((
-                generation,
-                self.active_project_id.clone(),
-                pane_id,
-                document_id,
-                token,
-                result,
-            ));
+            .push_back((request, token, result));
     }
 
     pub fn rich_document_load_failure_for_test(&self, document_id: &str) -> Option<String> {
-        self.rich_doc_loads
-            .iter()
-            .find_map(|((_, loaded_document_id), load)| {
-                (loaded_document_id == document_id)
-                    .then_some(load.failure.as_ref())
-                    .flatten()
-            })
+        self.note_loads.failure_for_document(document_id)
             .map(|failure| failure.message.clone())
     }
 
@@ -21267,8 +21164,7 @@ impl HandshakeApp {
         if let Ok(mut slot) = self.rich_doc_load_cell.lock() {
             slot.clear();
         }
-        self.rich_doc_load_generation = self.rich_doc_load_generation.wrapping_add(1);
-        self.rich_doc_loads.clear();
+        let _ = self.note_loads.update(self.frame_counter, NoteEvent::Rebind);
         self.pending_note_references.clear();
         self.left_rail
             .project_tree
@@ -21958,7 +21854,7 @@ impl HandshakeApp {
                     self.forget_undo_document(&closed);
                 }
             }
-            self.rich_doc_loads.remove(&(view_id, document_id));
+            let _ = self.note_loads.update(self.frame_counter, NoteEvent::Retire(&(view_id, document_id)));
         }
         if self.handpick_header.binding_changed || frame.input_changed {
             if let Ok(mut slot) = self.search_rail_query.lock() {
@@ -25443,10 +25339,8 @@ impl HandshakeApp {
                     self.forget_undo_document(&closed);
                 }
                 if !remaining_panes.iter().any(|id| id == pane_id.as_ref()) {
-                    self.rich_doc_loads.remove(&(
-                        pane_id.as_ref().to_owned(),
-                        document_id.to_owned(),
-                    ));
+                    let view = (pane_id.as_ref().to_owned(), document_id.to_owned());
+                    let _ = self.note_loads.update(self.frame_counter, NoteEvent::Retire(&view));
                 }
             }
         }
@@ -46270,6 +46164,7 @@ mod local_account_workspace_tests {
         app.rich_doc_base_url = "http://127.0.0.1:1".into();
         let first = account("first");
         app.bind_initial_account(first.clone()).unwrap();
+        app.set_active_project_id_for_test("first-workspace");
         let old_state = app
             .editor_mounts
             .rich_documents
@@ -46308,7 +46203,15 @@ mod local_account_workspace_tests {
         let old_delivery = app.rich_doc_load_cell.clone();
         let old_channel = app.mcp_action_channel.clone();
         let old_snapshot = app.mcp_snapshot.clone();
-        let old_load_token = app.begin_rich_document_view_load("private-first-doc", "pane-a", 1)
+        let NoteEffect::QueuedForTest(old_request) = app.note_loads.update(
+            app.frame_counter,
+            NoteEvent::InjectQueuedForTest(("pane-a".into(), "private-first-doc".into())),
+        ) else {
+            unreachable!("queued injection must issue a load request");
+        };
+        let old_load_token = app.begin_rich_document_view_load(
+            "private-first-doc", "pane-a", old_request.generation(),
+        )
             .expect("the first account owns the queued load before invalidation");
         first.invalidate();
         assert!(
@@ -46329,10 +46232,7 @@ mod local_account_workspace_tests {
             .is_none());
         assert!(!Arc::ptr_eq(&old_delivery, &app.rich_doc_load_cell));
         old_delivery.lock().unwrap().push_back((
-            1,
-            "first-workspace".into(),
-            "pane-a".into(),
-            "private-first-doc".into(),
+            old_request,
             old_load_token,
             Err("late first account response".into()),
         ));
