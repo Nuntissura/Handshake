@@ -10268,6 +10268,54 @@
     "decision": "Approve only the exact fixture correction. Require authenticated GET and mounted POST connect failures on TLS against the same owned plain HTTP IPv4 loopback listener. Verify PID and exact port before each probe, reject all six proxy environment variables, timeouts and HTTP responses. Keep origin guards, mounted account isolation, visible Retry, recovery, receipts, Kanban and Canvas assertions, cleanup and all existing vetoes.",
     "proof": "Rebuild the affected Native test. Preserve the full joint contract, applicable Gameplan gates, fresh GP-131, GP-325, CX-GIT-003, deadlines, isolated identity and teardown checks. Retain the warmed V9 production backend with its original provenance. Before reuse independently verify the full hash and inputs under VPX-004/008 and reconcile exactly two test paths against cb749810a, test_find_in_files.rs and test_block_collection_view.rs, including MT-013 manifest differences. Preserve CX-VERIFY-007(d) two-build comparison for final verdicts including the retained backend. Hold deletion until externalization and independent equivalence. No sign-in expansion, execution grant, retry reset, waiver or verdict."
   },
+  "host_lead_20261227_r13_core_ssd": {
+    "decision_id": "WP012-MT153-R13-CORE-SSD-20261227",
+    "authority": "Host lead /root under packet.json#/operator_delegation_20261221 and #/operator_decision_20261221_ssd. No change to the aggregate 220 GB SSD cap across owners.",
+    "head": "ea29d3a7684203667964d5bb65523748f32c29f4",
+    "scope": "Only the independently cleared MT-153/r13 Core scripts below on the same warm target with -j 2. Replace the local 210 GB build launch guard with 211 GB, leaving at least 9 GB reserve. Verify unchanged profiles and no unexpected heavy dependency rebuild including RocksDB and SurrealDB before release. No cold build or unrelated allocation. Preserve all remaining gates, exclusive custody, active monitoring, free-space and memory checks. No launch, retry or verdict granted.",
+    "scripts_sha256": {
+      "second-core-211.py": "035B95E8CC190BE888BD0E23683C244AA27A58A52F0912B436084EE499AC7F07",
+      "monitor-core.py": "6D5968003415D7FBAA9D0D1A91AD71BBA0F39EB965713B689110EAD96EA7536A",
+      "observe-core.py": "BAD4827FFA9153B945BFEB877F0FBEF9D58B3D9A147E45FD8275997A130F3332"
+    },
+    "aggregate_cap_bytes": 220000000000,
+    "build_launch_max_bytes": 211000000000,
+    "reserve_bytes": 9000000000,
+    "preflight": "MT-153/r13/preflight.json measured 210884908043 bytes. Snapshot only. No disposable SSD files verified by the custody review. Before each allocation and round investigate stale targets, databases and tests, verify ownership, live use and retention, prefer warm reuse and remeasure aggregate unique bytes and free space. No deletion authorized.",
+    "basis": "Peak watch.jsonl bytes above ready.json baseline in each listed artifact directory, with Cargo fresh=false counts from build.log. Historical observations do not guarantee a ceiling. The older -j 6 Core run with 50 rebuilds exceeded the reserve and is outside this warm scope.",
+    "measurements": {
+      "MT-121/wpv8/backend-1": {
+        "peak_growth_bytes": 2493644593,
+        "jobs": 2,
+        "rebuilt": 2
+      },
+      "MT-121/wpv9/backend-1": {
+        "peak_growth_bytes": 2489097324,
+        "jobs": 2,
+        "rebuilt": 3
+      },
+      "MT-153/r11/core-lib": {
+        "peak_growth_bytes": 3609348612,
+        "jobs": 2,
+        "rebuilt": 1
+      },
+      "MT-153/r12/core-lib": {
+        "peak_growth_bytes": 3589377781,
+        "jobs": 2,
+        "rebuilt": 1
+      },
+      "MT-121/wpv7/backend-1": {
+        "peak_growth_bytes": 6928309625,
+        "jobs": 4,
+        "rebuilt": 63
+      },
+      "MT-121/wpv7/core-lib-1": {
+        "peak_growth_bytes": 11474317587,
+        "jobs": 6,
+        "rebuilt": 50
+      }
+    }
+  },
   "host_lead_20261227_ea29d3a76_rebind": {
     "decision_id": "WP012-MT153-BLOCK-REBIND-20261227",
     "head": "ea29d3a7684203667964d5bb65523748f32c29f4",
