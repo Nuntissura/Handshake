@@ -72733,6 +72733,51 @@
     "preflight": "Retain MT-172/r52/root-wpv-pt041-core two competing process refusals. Suffix -02 first list unproven due to extra job count. -03 cancelled before release. -04 sustained idle and detached console with exact process accounting. No test in prior preflights.",
     "limits": "Focused PT041 only. CX-VERIFY-007(d) final program comparison remains unproved. No final or daily-use binary credit, broader compile or runtime acceptance, parent or integration verdict."
   },
+  "wp_validator_pt038_confirmation_20261227": {
+    "at": "2026-12-27T16:30:04Z",
+    "reviewer": "WP_VALIDATOR /root/mt172_pt_wpv",
+    "method": "DIRECT_REVIEW_V1",
+    "pico": "WP012-MT172-PT038",
+    "candidate": "fa9e84133e5096306dc6853c7a48cc98e78c7d22",
+    "tree": "2305e93754c42c10bf91c4b2fc643f8cdf2f0662",
+    "admission": "98d297bd2f82fe262ca3ce26b852678562101480 #/wp_validator_pt038_discriminator_20261227/repeat_decision plus original 73f69d4a9 conditions.",
+    "result": "FAIL for both diagnostic selectors twice at identical assertions. Repeat allowance exhausted. Preserve both primary claims, hypotheses and intended repairs. No further execution granted. No hardware attribution, Block counter change, MT-225 action, PT or parent verdict.",
+    "confirmations": [
+      {
+        "primary_claim_ref": "#/wp_validator_pt038_discriminator_20261227/primary_claims/0",
+        "attempt": 2,
+        "change": "Unchanged isolated CX-VERIFY-007(b) repeat. Fresh root only.",
+        "assertion": "storage/surreal/flight_recorder.rs:369 owner positive visibility after flush expected one event ID, observed [].",
+        "listing_pid": 94460,
+        "pid": 96004,
+        "exit": 101,
+        "stdout_sha256": "06d7b42b3bbc75dec26c706a902026e3dd288518db719619cfdaa49f1ef99017",
+        "seconds": 38.99781330001133
+      },
+      {
+        "primary_claim_ref": "#/wp_validator_pt038_discriminator_20261227/primary_claims/1",
+        "attempt": 2,
+        "change": "Unchanged isolated CX-VERIFY-007(b) repeat. Fresh root only.",
+        "assertion": "api/flight_recorder.rs:8223 folder POST returned 403 instead of success. Recorder GET was never reached.",
+        "listing_pid": 31852,
+        "pid": 92692,
+        "exit": 101,
+        "stdout_sha256": "c25e1828633f6ad448b971cb194d5e8b866108d4058abbeb098b06d0eeed53e0",
+        "seconds": 24.17592710000463
+      }
+    ],
+    "evidence_root": "MT-172/r52/root-wpv-pt038-core-repeat",
+    "sha256": {
+      "observe.py": "5061b03c1a5de76128f8c1c54d9fb5b1e6ceeb626b920fa8c47d4c20cb99bbdf",
+      "ready.json": "d03192607c03ab91cba6e08efb54006248d60bba176bf5ec639f3a7f31fae3e5",
+      "exit.json": "4ae629c959d4cd2a650048f04c7dcec31a99bd13b3e56921916b44629f0793b7",
+      "direct-libtest.xml": "95c8d52be51227486d578285d656188dcd66e7a21645701ac02fd53e801491ac",
+      "watch.jsonl": "14100edb9f6d58426cd13778bcdc0083e4547e8b5ad99fcbce3204bb8046784c",
+      "qualification.json": "6b32cd75e6ee208f6a82b1b42495221754e9577d91d083d13ebe98a354635c60",
+      "closed.json": "a39c178b3377664ef48191fb4043395d23a8768b79470bf84537b9342449c297"
+    },
+    "custody": "Both lists 1/1 exit 0. Fresh GP131 PID46264 passed between cases. GP131 and mounted independently restored 77/77 names. Owned 127.0.0.1:52401 closed, roots clear, no cleanup warnings, 10 job processes including observer 96152 exit 1. SSD unchanged 210885609483, slots D then C released 16:29:30Z."
+  },
   "wp_validator_pt038_discriminator_20261227": {
     "at": "2026-12-27T16:20:41Z",
     "reviewer": "WP_VALIDATOR /root/mt172_pt_wpv",
