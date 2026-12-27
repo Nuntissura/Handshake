@@ -412,9 +412,9 @@ impl Core {
             _ if after.outcome == FrameOutcome::Failed => report.frames_failed += 1,
             _ => {}
         });
-        // No free image is a wait, not a failure: bounded on its own, by about a second of retries.
-        let not_ready = tried == Tried::Refused(PresentRefusal::NotReady);
-        if not_ready {
+        // No free image, or no room for one more frame, is a wait, not a failure: bounded on its own, by about a second
+        // of retries.
+        if decide::waited(tried) {
             slot.not_ready = slot.not_ready.saturating_add(1);
         } else {
             slot.not_ready = 0;

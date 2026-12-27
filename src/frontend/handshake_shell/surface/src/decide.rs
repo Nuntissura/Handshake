@@ -150,6 +150,13 @@ pub(crate) fn after_frame(tried: Tried) -> After {
             again: Again::After(NOT_READY_RETRY),
             ..failed
         },
+        // As many frames unfinished as the claim may have: a slow device while the swapchain is replaced frame after
+        // frame, so that no acquire holds the window back. The image this frame had is spent.
+        Tried::Refused(PresentRefusal::NotAuthorized(AuthorizeRefusal::InFlightLimit { .. })) => After {
+            stale: true,
+            again: Again::After(NOT_READY_RETRY),
+            ..failed
+        },
         Tried::Refused(PresentRefusal::WindowInUse) => After {
             again: Again::After(WINDOW_IN_USE_RETRY),
             ..failed
@@ -180,6 +187,17 @@ pub(crate) fn after_frame(tried: Tried) -> After {
             ..failed
         },
     }
+}
+
+/// Whether a frame only waited for the device or the presentation engine: not a failure, and bounded by
+/// [`MAX_NOT_READY`].
+pub(crate) fn waited(tried: Tried) -> bool {
+    matches!(
+        tried,
+        Tried::Refused(
+            PresentRefusal::NotReady | PresentRefusal::NotAuthorized(AuthorizeRefusal::InFlightLimit { .. })
+        )
+    )
 }
 
 /// Extra frames a window may draw after its swapchain was replaced, without
