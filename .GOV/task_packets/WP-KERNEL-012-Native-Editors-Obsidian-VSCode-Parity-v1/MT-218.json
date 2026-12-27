@@ -2622,6 +2622,12 @@
     ],
     "result": "a layout edit during a running save is saved; a tab change counts as one edit and the saved pane record agrees with its active tab"
   },
+  "host_lead_20261227_quick_switcher_r2_publication": {
+    "publication": "GitHub feat/WP-KERNEL-012 verified 9294273bb7ca0129c20b156c9683c59f08bc45a8 tree e177b5c8b76b211ea474758d93bb06847a64eaf3. Only the four reviewed postimages per #/host_lead_20261227_quick_switcher_r2_conditional. Operations 505 lines. app.rs 46217 to 46120, Git +159/-256 and patch +164/-261 identical bytes. MT212 writer reservation ended.",
+    "evidence": "MT-218/root-tooling-native-editors/1937539dc/closure.json SHA256 a46b851fd9991f484dea2e633c241975e58c4d8ad56cf0251fcb8f10a66e09bb. All 19 digests and 48 Git and raw input hashes verified before, between and after checks and on pushed files. Retain all 20 files (224285 bytes) for independent review and input reuse. D released 02:48:18 local.",
+    "review": "Independent IV MT088 audit 314 to 316 sources, no regression. Reused both unchanged graphs. /root/tooling ran implementer_only[0] app-state PID43980 exit 0 in 0.16s without warnings and [1] Native PID31880 exit 0 in 62s with 36 prior warnings and nine unchanged summaries, three app.rs line shifts of -97. Applicable preparation clear. Unfiltered dispatch and round failures retained in gp-exits.log and scoped by IV.",
+    "limits": "Partial MT218 S5, MT046 only. No test execution, runtime proof or verdict. Preserve MT046, MT088 and all SA218-STATIC, SA218-TESTS, SA218-RUNTIME, manual and authenticated runtime obligations."
+  },
   "host_lead_20261227_quick_switcher_r2_conditional": {
     "authority": "Host lead under packet.json#/operator_delegation_20261221 following 87fad3b8f. IV paired static clearance only. After clean local and GitHub readback of 1937539dc22dd6f602c4c6fbc85a2e42ace74787, unchanged preimages, handbacks and direct lead GO, /root/storage alone may apply only the four files under the linked MT212 handover and all prior R2 boundaries.",
     "patches": "MT-218/quick-switcher-06832e051-r2.patch SHA256 a7ea8881eeff1f11175ef179f6565c1c748fabe4eb7ffe9e2b8e2411335862d1 and MT-218/quick-switcher-host-1937539dc-r2.patch SHA256 064f705c3ea42394a0abca025db587c9ff6b2f0b48e5ca04f5e2060273389aba. Existing operations dependency at Native Cargo.toml:144. Preserve #/host_lead_20261227_quick_switcher_r2, both draft scopes and all MT046 semantics.",
