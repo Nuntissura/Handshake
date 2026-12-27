@@ -3531,8 +3531,17 @@
     "tree": "2305e93754c42c10bf91c4b2fc643f8cdf2f0662",
     "operator_decision_request": "Isolate graph-search and cleanup latency on PC-121-04. V10 test_find_in_files.rs:2184 lacked the expected result after 400 steps, cause unknown. At :3234 receipt 28 was indeterminate with an unfiltered graph-search timeout, limit 500 offset 0. backend_client.rs:11973 sets 5 seconds for get_search_page. About 182 seconds separated the logged deletion at 13:21:22.436Z and logout warning stream update at 13:24:24.448Z. No individual stage duration or causal attribution established.",
     "operator_decision": "Only the exact patch and two preimages below. MT-153.json#/execution/allowed_write_paths covers both. Workspace deletion is shared with MT-154. Exclusive author /root/search121, precheck cleared by /root/search121_review. No overlapping writes. Require three independent Codechecks and separate lead release before implementation.",
-    "patch": "MT-121/wpv10/workspace-timing-v2-fa9e84133.patch",
-    "sha256": "BE22DF9642A7D1834A4B5E681A5975DEBF044EF44AE4D910CDB622E8E6471D01",
+    "patch": "MT-121/wpv10/workspace-timing-v3-fa9e84133.patch",
+    "sha256": "85E5519A323268FE52DD18D92FEDA1AD01833EF85BAA603626634F7C44BAAF72",
+    "rebind": "Host lead /root supersedes only the patch binding from 0f2a6e2e1. V3 addresses /root/search121_types formatting feedback in workspaces.rs with whitespace, optional trailing comma and hunk offsets only. All other conditions remain. No implementation release.",
+    "superseded_v2": {
+      "patch": "MT-121/wpv10/workspace-timing-v2-fa9e84133.patch",
+      "sha256": "BE22DF9642A7D1834A4B5E681A5975DEBF044EF44AE4D910CDB622E8E6471D01"
+    },
+    "projected_postimages": {
+      "src/backend/handshake_core/src/storage/surreal/loom_store.rs": "c6b0af562b2cc398f893394560a9a0071e90ee23",
+      "src/backend/handshake_core/src/storage/surreal/workspaces.rs": "c39469b00acad58f575ab81671b754d0ecf13095"
+    },
     "preimages": {
       "src/backend/handshake_core/src/storage/surreal/loom_store.rs": "d619bfd356ee628f9346800d83c5b9f105ace1e7",
       "src/backend/handshake_core/src/storage/surreal/workspaces.rs": "e75162867e3bf54e6871284b1e69e508da84e9f0"
