@@ -4469,6 +4469,138 @@ pub(crate) mod tests {
             "unknown edge uses the constant denial"
         );
 
+        // MT-153 AC-8: keep all of these rows in the workspace until the owner deletes it.
+        let seed = async |method: &str,
+                          path: &str,
+                          input: Value|
+               -> Result<Value, Box<dyn std::error::Error>> {
+            let (status, body) = owned_route_json(
+                loom(),
+                method,
+                &format!("/workspaces/{ws}/loom/{path}"),
+                &headers,
+                Some(input),
+            )
+            .await?;
+            assert!(status.is_success(), "{method} {path} -> {status}: {body}");
+            Ok(body)
+        };
+        let note = &note_ids[0];
+        let folder = seed("POST", "folders", json!({"name": "Cascade folder"})).await?;
+        let folder_id = folder["folder_id"].as_str().ok_or("folder_id")?;
+        seed(
+            "PUT",
+            &format!("folders/{folder_id}/blocks/{note}"),
+            json!({}),
+        )
+        .await?;
+        let wiki = seed(
+            "POST",
+            "wiki",
+            json!({"title": "Cascade wiki", "block_ids": [note]}),
+        )
+        .await?;
+        let page = wiki["projection_id"].as_str().ok_or("projection_id")?;
+        let overlay = seed(
+            "POST",
+            &format!("wiki/{page}/overlays"),
+            json!({"annotation": "Cascade overlay"}),
+        )
+        .await?;
+        let hub = seed(
+            "POST",
+            "blocks",
+            json!({"content_type": "tag_hub", "title": "cascade-hub"}),
+        )
+        .await?;
+        let tag = seed(
+            "POST",
+            "edges",
+            json!({
+                "source_block_id": note, "target_block_id": hub["block_id"],
+                "edge_type": "tag", "created_by": "user"
+            }),
+        )
+        .await?;
+        let asset = seed("POST", "import", json!({
+            "bytes_b64": "Y2FzY2FkZQ==", "original_filename": "cascade.txt", "mime": "text/plain"
+        })).await?;
+        let collection = seed(
+            "POST",
+            "collections",
+            json!({
+                "title": "Cascade album", "asset_ids": [asset["asset_id"]]
+            }),
+        )
+        .await?;
+        seed(
+            "POST",
+            "quick-switcher/recents",
+            json!({
+                "result_kind": "loom_block", "source_kind": "loom_block",
+                "ref_id": note, "title": "Cascade note A"
+            }),
+        )
+        .await?;
+        let job = seed(
+            "POST",
+            "ai-jobs",
+            json!({"kind": "auto_tag", "block_ids": [note]}),
+        )
+        .await?;
+        let view = Uuid::now_v7().to_string();
+        seed(
+            "POST",
+            "views/definitions",
+            json!({
+                "block_id": view, "title": "Cascade view",
+                "definition": {"kind": "table", "columns": ["title"]}
+            }),
+        )
+        .await?;
+
+        // Read independent snapshots only. Keep the collection identity after its parent is gone.
+        let loom_rows = async || -> Result<Value, Box<dyn std::error::Error>> {
+            let mut rows = state.surreal.test_admin_query_bound(
+                "LET $w = type::record('workspaces', $ws);
+                 RETURN {
+                   folders: (SELECT * FROM loom_folders WHERE workspace_id = $w AND folder_id = $folder),
+                   members: (SELECT * FROM loom_folder_members WHERE workspace_id = $w AND folder_id = type::record('loom_folders', $folder) AND block_id = type::record('loom_blocks', $note)),
+                   pages: (SELECT * FROM knowledge_wiki_projections WHERE workspace_id = $w AND projection_id = $page),
+                   overlays: (SELECT * FROM loom_wiki_overlays WHERE workspace_id = $w AND overlay_id = $overlay),
+                   tags: (SELECT * FROM loom_edges WHERE workspace_id = $w AND edge_id = $tag),
+                   collections: (SELECT * FROM loom_collections WHERE workspace_id = $w AND collection_id = $collection),
+                   assets: (SELECT * FROM assets WHERE workspace_id = $w AND asset_id = $asset),
+                   collection_members: (SELECT * FROM loom_collection_members WHERE collection_id = type::record('loom_collections', $collection) AND asset_id = type::record('assets', $asset)),
+                   recents: (SELECT * FROM knowledge_quick_switcher_recents WHERE workspace_id = $w AND ref_id = $note),
+                   suggestions: (SELECT * FROM loom_ai_suggestions WHERE workspace_id = $w AND suggestion_id = $suggestion),
+                   views: (SELECT * FROM loom_blocks WHERE workspace_id = $w AND block_id = $view),
+                   search: (SELECT * FROM loom_block_search_index WHERE workspace_id = $w AND block_id = type::record('loom_blocks', $view)),
+                   bridges: (SELECT * FROM loom_block_knowledge_bridge WHERE workspace_id = $w AND block_id = type::record('loom_blocks', $view)),
+                   outbox: (SELECT * FROM loom_block_view_fr_outbox WHERE workspace_id = $w AND block_id = type::record('loom_blocks', $view))
+                 };".to_owned(),
+                json!({
+                    "ws": ws, "note": note, "folder": folder_id, "page": page,
+                    "overlay": overlay["overlay_id"], "tag": tag["edge_id"],
+                    "collection": collection["collection_id"], "asset": asset["asset_id"],
+                    "suggestion": job["suggestions"][0]["suggestion_id"], "view": view
+                }),
+            ).await?.check()?;
+            Ok(rows
+                .take::<Option<Value>>(1)?
+                .ok_or("missing Loom cascade snapshot")?)
+        };
+        let seeded = loom_rows().await?;
+        let seeded_rows = seeded.as_object().ok_or("invalid Loom cascade snapshot")?;
+        assert_eq!(seeded_rows.len(), 14);
+        for (table, rows) in seeded_rows {
+            assert_eq!(
+                rows.as_array().map(Vec::len),
+                Some(1),
+                "missing or duplicate {table}"
+            );
+        }
+
         let before = workspace_cascade_rows(&state, &ws, &document_id).await?;
         assert_eq!(before["workspace"], json!(1), "{before}");
         assert_eq!(before["documents"], json!(1), "{before}");
@@ -4488,6 +4620,12 @@ pub(crate) mod tests {
         assert_eq!(
             workspace_cascade_rows(&state, &ws, &document_id).await?,
             before
+        );
+
+        assert_eq!(
+            loom_rows().await?,
+            seeded,
+            "denial changed seeded Loom rows"
         );
 
         // MT-157 C1-FDELETE: install a diagnostic copy in this test's database. The failing
@@ -4551,6 +4689,14 @@ pub(crate) mod tests {
             json!({"workspace": 0, "documents": 0, "versions": 0, "boards": 0, "placements": 0, "visual_edges": 0, "loom_blocks": 0}),
             "workspace delete must leave zero residue"
         );
+        let remaining = loom_rows().await?;
+        for table in seeded_rows.keys() {
+            assert_eq!(
+                remaining[table].as_array().map(Vec::len),
+                Some(0),
+                "residue in {table}"
+            );
+        }
         let audit_id = format!("{WORKSPACE_DELETE_AUDIT_PREFIX}{ws}");
         let audits = state
             .flight_recorder

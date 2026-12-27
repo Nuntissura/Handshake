@@ -26,12 +26,91 @@ mod revision169;
 #[path = "schema_revision170.rs"]
 mod revision170;
 #[path = "schema_revision171.rs"]
-mod revision171;
+mod revision171_base;
+
+// MT-153. The pre-routing and imported migrations share the same final emission path.
+// Keep the original module's historical declarations and receipts unchanged.
+mod revision171 {
+    pub(super) use super::revision171_base::*;
+
+    pub(super) fn upgrade_statements_after(production: bool, prior: PriorUpgrade<'_>) -> String {
+        let mut statements = super::revision171_base::upgrade_statements_after(production, prior);
+        super::revision173::append_upgrade(&mut statements);
+        statements
+    }
+
+    pub(super) fn restore_shared_schema(source: String) -> String {
+        super::revision171_base::restore_shared_schema(super::revision173::restore_shared_schema(source))
+    }
+}
+
 #[path = "schema_revision172.rs"]
 mod revision172;
 
+// MT-153. The revision-173 receipts predate the separate DELETE grants.
+mod revision173 {
+    use super::*;
+
+    pub(super) const REVISION: i64 = 173;
+    const BASE_GENERATED: &str = "b76e7bfacf49a23c7a9108ce6684c249122e78c4633237034d52942c79e9dd20";
+    const PRODUCTION_GENERATED: &str = "0c05a78dfc63aa0d18f9e4fd9b07c8365ea2a75031f0c3f19be3ef6d58926eb6";
+    const PRODUCTION_SOURCE: &str = "0e0d4a356bbe90aafc5b29264cc76b357727804638c94b6b36ea755f8d1ad622";
+    const BASE_CATALOG: (&str, usize, usize, usize) =
+        ("c489f521acb0b184fc9d4ce01eed1593916db0de324c2eef90f373fdfa1dd54d", 323, 4148, 895);
+    const PRODUCTION_CATALOG: (&str, usize, usize, usize) =
+        ("5599c88b4da721425cf0298750bf3a5b7689429a666024d793b8e98de1d10e22", 353, 4749, 975);
+
+    pub(super) fn receipt_pins(production: bool) -> (&'static str, &'static str, &'static str) {
+        if production {
+            (PRODUCTION_SOURCE, PRODUCTION_GENERATED, PRODUCTION_CATALOG.0)
+        } else {
+            (SCHEMA_LINEAGE_SHA256, BASE_GENERATED, BASE_CATALOG.0)
+        }
+    }
+
+    pub(super) fn recognizes(state: &SchemaState, production: bool, config: &SurrealStorageConfig) -> bool {
+        let (source, generated, info) = receipt_pins(production);
+        state.version == SCHEMA_VERSION
+            && state.revision == REVISION
+            && state.target_revision == REVISION
+            && state.namespace == config.namespace()
+            && state.database == config.database()
+            && state.source_manifest_sha256 == source
+            && state.generated_surql_sha256 == generated
+            && match state.apply_state.as_str() {
+                "complete" => state.info_fingerprint_sha256 == info,
+                "schema_applied" => state.info_fingerprint_sha256 == PENDING_SCHEMA_INFO_SHA256,
+                _ => false,
+            }
+    }
+
+    pub(super) fn matches_observed_catalog(observed: &ObservedSchema, production: bool) -> bool {
+        let (info, tables, fields, indexes) = if production { PRODUCTION_CATALOG } else { BASE_CATALOG };
+        observed.info_fingerprint_sha256 == info
+            && observed.tables_defined == tables
+            && observed.fields_defined == fields
+            && observed.indexes_defined == indexes
+    }
+
+    pub(super) fn append_upgrade(statements: &mut String) {
+        for (table, _, _) in MT153_DELETE_DELTAS {
+            let (start, end) = schema_table_definition_bounds(SCHEMA, table);
+            statements.push_str(&SCHEMA[start..end]);
+            statements.push('\n');
+        }
+    }
+
+    pub(super) fn restore_shared_schema(mut source: String) -> String {
+        for (_, current, previous) in MT153_DELETE_DELTAS {
+            assert!(source.matches(current).count() <= 1, "duplicate Loom DELETE policy");
+            source = source.replacen(current, previous, 1);
+        }
+        source
+    }
+}
+
 pub const SCHEMA_VERSION: &str = "wp-kernel-012-surreal-v1";
-pub const SCHEMA_REVISION: i64 = 173;
+pub const SCHEMA_REVISION: i64 = 174;
 
 // Enroll these pins only after independent BASE and FINAL engine INFO measurement.
 // DX-172-ROW8-BEFORE-AFTER-PERMS-01 re-pin: measured by
@@ -2443,6 +2522,31 @@ const MT109_C2_SCHEMA_DELTAS: [(&str, &str); 11] = [
     ("    PERMISSIONS FOR select WHERE source_kind IN ['file', 'rich_document'] AND fn::mt109_source_read('knowledge_source', source_id, record::id(workspace_id), 'workspace', record::id(workspace_id))\n                FOR create WHERE fn::mt109_live_session() AND created_in_session_id = $auth.id AND source_kind IN ['file', 'rich_document'] AND (root_id", "    PERMISSIONS FOR select WHERE source_kind = 'file' AND fn::mt109_source_read('knowledge_source', source_id, record::id(workspace_id), 'workspace', record::id(workspace_id))\n                FOR create WHERE fn::mt109_live_session() AND created_in_session_id = $auth.id AND source_kind = 'file' AND (root_id"),
     ("DEFINE TABLE OVERWRITE knowledge_document_backlinks SCHEMAFULL\n    PERMISSIONS FOR select WHERE source_document_id.workspace_id = workspace_id AND fn::mt120_document_access(record::id(source_document_id), record::id(workspace_id), 'read', 'fs.read') AND (fn::mt120_document_access(target, record::id(workspace_id), 'read', 'fs.read') OR !record::exists(type::record('knowledge_rich_documents', target)) OR (source_document_id.created_in_session_id = $auth.id AND fn::mt120_document_access(target, record::id(workspace_id), 'update', 'fs.write')))\n                FOR create WHERE source_document_id.workspace_id = workspace_id AND fn::mt120_document_access(record::id(source_document_id), record::id(workspace_id), 'update', 'fs.write') AND (fn::mt120_document_access(target, record::id(workspace_id), 'read', 'fs.read') OR fn::mt120_document_access(target, record::id(workspace_id), 'update', 'fs.write') OR !record::exists(type::record('knowledge_rich_documents', target)))\n                FOR update WHERE source_document_id.workspace_id = workspace_id AND fn::mt120_document_access(record::id(source_document_id), record::id(workspace_id), 'update', 'fs.write') AND (fn::mt120_document_access(target, record::id(workspace_id), 'read', 'fs.read') OR !record::exists(type::record('knowledge_rich_documents', target)))\n                FOR delete WHERE source_document_id.workspace_id = workspace_id AND fn::mt120_document_access(record::id(source_document_id), record::id(workspace_id), 'update', 'fs.write') AND (fn::mt120_document_access(target, record::id(workspace_id), 'read', 'fs.read') OR !record::exists(type::record('knowledge_rich_documents', target)));\n", "DEFINE TABLE OVERWRITE knowledge_document_backlinks SCHEMAFULL\n    PERMISSIONS FOR select WHERE source_document_id.workspace_id = workspace_id AND link_kind = 'wikilink' AND fn::mt120_document_access(record::id(source_document_id), record::id(workspace_id), 'read', 'fs.read') AND fn::mt120_document_access(target, record::id(workspace_id), 'read', 'fs.read')\n                FOR create WHERE source_document_id.workspace_id = workspace_id AND link_kind = 'wikilink' AND fn::mt120_document_access(record::id(source_document_id), record::id(workspace_id), 'update', 'fs.write') AND fn::mt120_document_access(target, record::id(workspace_id), 'read', 'fs.read')\n                FOR update WHERE source_document_id.workspace_id = workspace_id AND link_kind = 'wikilink' AND fn::mt120_document_access(record::id(source_document_id), record::id(workspace_id), 'update', 'fs.write') AND fn::mt120_document_access(target, record::id(workspace_id), 'read', 'fs.read')\n                FOR delete WHERE source_document_id.workspace_id = workspace_id AND link_kind = 'wikilink' AND fn::mt120_document_access(record::id(source_document_id), record::id(workspace_id), 'update', 'fs.write') AND fn::mt120_document_access(target, record::id(workspace_id), 'read', 'fs.read');\n"),
     ("    RETURN ($write AND $session = $auth.id AND fn::mt109_ledger_access($resource, $session, $capability, $action)\n            AND fn::mt120_loom_block_access($payload.canvas_block_id, $wsids[0], 'update', 'fs.write')\n            AND (fn::mt120_loom_block_access($payload.placed_block_id, $wsids[0], 'read', 'fs.read') OR fn::mt120_document_access($payload.placed_block_id, $wsids[0], 'read', 'fs.read')))\n        OR (!$write AND $session = $auth.id AND fn::mt109_ledger_access($resource, $session, $capability, $action)\n            AND fn::mt120_loom_block_access($payload.canvas_block_id, $wsids[0], 'update', 'fs.write')\n            AND (fn::mt120_loom_block_access($payload.placed_block_id, $wsids[0], 'read', 'fs.read') OR fn::mt120_document_access($payload.placed_block_id, $wsids[0], 'read', 'fs.read')))\n        OR (!$write AND fn::mt120_loom_block_access($payload.canvas_block_id, $wsids[0], 'read', 'fs.read')\n            AND (fn::mt120_loom_block_access($payload.placed_block_id, $wsids[0], 'read', 'fs.read') OR fn::mt120_document_access($payload.placed_block_id, $wsids[0], 'read', 'fs.read')));\n", "    RETURN ($write AND $session = $auth.id AND fn::mt109_ledger_access($resource, $session, $capability, $action)\n            AND fn::mt120_loom_block_access($payload.canvas_block_id, $wsids[0], 'update', 'fs.write')\n            AND fn::mt120_loom_block_access($payload.placed_block_id, $wsids[0], 'read', 'fs.read'))\n        OR (!$write AND $session = $auth.id AND fn::mt109_ledger_access($resource, $session, $capability, $action)\n            AND fn::mt120_loom_block_access($payload.canvas_block_id, $wsids[0], 'update', 'fs.write')\n            AND fn::mt120_loom_block_access($payload.placed_block_id, $wsids[0], 'read', 'fs.read'))\n        OR (!$write AND fn::mt120_loom_block_access($payload.canvas_block_id, $wsids[0], 'read', 'fs.read')\n            AND fn::mt120_loom_block_access($payload.placed_block_id, $wsids[0], 'read', 'fs.read'));\n"),
+];
+
+// Revision 174. Reconstruct the prior predicates before applying the older Loom deltas.
+const MT153_DELETE_DELTAS: [(&str, &str, &str); 3] = [
+    ("loom_folder_members",
+        r#"FOR delete WHERE (folder_id.workspace_id = workspace_id AND fn::mt109_has_workspace_access(record::id(workspace_id), 'delete', 'fs.write'))"#,
+        r#"FOR delete WHERE (folder_id.workspace_id = workspace_id AND fn::mt109_has_workspace_access(record::id(workspace_id), 'update', 'fs.write'))"#),
+    ("loom_canvas_visual_edges",
+        r#"FOR delete WHERE fn::mt120_loom_block_access(record::id(canvas_block_id), record::id(workspace_id), 'delete', 'fs.write')"#,
+        r#"FOR delete WHERE fn::mt120_loom_block_access(record::id(canvas_block_id), record::id(workspace_id), 'update', 'fs.write')"#),
+    ("loom_edges",
+        r#"AND fn::mt120_loom_endpoint_access(target_block_id, record::id(workspace_id), 'read', 'fs.read')
+                    AND $wp012_original_session = record::id($auth.id) AND $wp012_original_capability = 'fs.write'
+                    AND type::is_string($wp012_original_resource)
+                    AND type::record('protected_resources', $wp012_original_resource).external_resource_id = $wp012_original_workspace
+                    AND ((type::record('protected_resources', $wp012_original_resource).resource_kind = 'workspace'
+                            AND $wp012_original_workspace = record::id(workspace_id)
+                            AND (($wp012_original_action = 'delete' AND fn::mt109_has_workspace_access(record::id(workspace_id), 'delete', 'fs.write'))
+                                OR ($wp012_original_action = 'update' AND edge_type = 'tag' AND string::starts_with(edge_id, 'KTAG-')
+                                    AND fn::mt109_has_workspace_access(record::id(workspace_id), 'update', 'fs.write'))))
+                        OR ($wp012_original_action = 'update' AND edge_type = 'tag' AND $wp012_original_workspace = record::id(source_block_id)
+                            AND ((source_block_id.source_rich_document_id = NONE AND type::record('protected_resources', $wp012_original_resource).resource_kind = 'loom_block')
+                                OR (source_block_id.source_rich_document_id != NONE AND type::record('protected_resources', $wp012_original_resource).resource_kind = 'rich_document')))))
+                    OR fn::mt120_workspace_delete(record::id(workspace_id));"#,
+        r#"AND fn::mt120_loom_endpoint_access(target_block_id, record::id(workspace_id), 'read', 'fs.read')) OR fn::mt120_workspace_delete(record::id(workspace_id));"#),
 ];
 
 /// MT-109 C3 schema deltas (Loom endpoint helper, workspace/block Loom receipts, record-user
@@ -5034,7 +5138,7 @@ const PREDECESSOR_KNOWLEDGE_REGISTRY_SHA256: &str =
 // MT-172 the check of a session row reads the row itself. Previous 993750262767efec0c4d26c83b79aa114c9c7f8b7dc2a1208348687b84450e54.
 // Revision 173: fn::wp012_member_parent_metadata asks for a right on the administration row, fn::mt120_document_delete names its index, idx_knowledge_sources_rich_document and loom_canvas_placements.atelier_refs are new. Revision 172 keeps its own pin in schema_revision172.rs.
 pub const GENERATED_SURREALQL_SHA256: &str =
-    "b76e7bfacf49a23c7a9108ce6684c249122e78c4633237034d52942c79e9dd20";
+    "beaac48d2be45a703c60bfd25d61ae3c07d79f675add8f7f8f935c9a01a81566";
 // MT-142 re-pin: catalog identities gained the knowledge_rich_document_title_anchors objects.
 // MT-151 re-pin: catalog identities gained the journal_key field/index and the
 // storage_graph_anchors objects.
@@ -8247,7 +8351,8 @@ async fn production_reopen_report(storage: &SurrealStorage) -> Result<Option<Sch
         let mut response = database.query(format!("SELECT * FROM ONLY {BOOTSTRAP_STATE_ID};")).await?;
         let state: Option<SchemaState> = response.take(0)?;
         let Some(mut state) = state else { return Ok(None); };
-        if revision172::recognizes(&state, true, &database.config)
+        if revision173::recognizes(&state, true, &database.config)
+            || revision172::recognizes(&state, true, &database.config)
             || revision171::recognizes(&state, true, &database.config)
             || revision170::recognizes(&state, true, &database.config)
             || revision169::recognizes(&state, true, &database.config)
@@ -8517,7 +8622,8 @@ async fn bootstrap_schema_unbounded(
                         ensure_knowledge_schema_registry(&database).await?;
                         SchemaBootstrapOutcome::ReusedExactCurrent
                     }
-                    Some(state) if revision172::recognizes(&state, false, &database.config)
+                    Some(state) if revision173::recognizes(&state, false, &database.config)
+                        || revision172::recognizes(&state, false, &database.config)
                         || revision171::recognizes(&state, false, &database.config)
                         || revision170::recognizes(&state, false, &database.config)
                         || revision169::recognizes(&state, false, &database.config)
@@ -9950,6 +10056,11 @@ async fn upgrade_workspace_claim_predecessor(
     production: bool,
 ) -> Result<ObservedSchema, SurrealStorageError> {
     let (exact_predecessor, mismatch) = match previous_state.revision {
+        revision173::REVISION => (
+            revision173::recognizes(previous_state, production, &database.config)
+                && revision173::matches_observed_catalog(&predecessor, production),
+            "HANDSHAKE_SURREAL_REVISION_173_PREDECESSOR_MISMATCH",
+        ),
         revision172::REVISION => (
             revision172::recognizes(previous_state, production, &database.config)
                 && revision172::matches_observed_catalog(&predecessor, production),
@@ -9996,7 +10107,7 @@ async fn upgrade_workspace_claim_predecessor(
     }
     let resume_predecessor = previous_state.apply_state == "schema_applied"
         && matches!(previous_state.revision,
-            revision170::REVISION | revision171::REVISION | revision172::REVISION);
+            revision170::REVISION | revision171::REVISION | revision172::REVISION | revision173::REVISION);
     if resume_predecessor && !production {
         ensure_knowledge_schema_registry(database).await?;
     }
@@ -10028,6 +10139,7 @@ async fn upgrade_workspace_claim_predecessor(
     let generated = if production { production_generated_sha256() } else { GENERATED_SURREALQL_SHA256.to_owned() };
     let mut schema_delta = match previous_state.revision {
         // The refresh of retained inputs below belongs to revision 172.
+        revision173::REVISION => String::new(),
         revision172::REVISION => revision172::upgrade_statements(production),
         revision171::REVISION | revision170::REVISION | revision169::REVISION => String::new(),
         revision168::REVISION => revision168::append_upgrade_statements(String::new()),
@@ -10035,7 +10147,7 @@ async fn upgrade_workspace_claim_predecessor(
             schema_function_definition("wp012_member_redemption_password_read").to_owned(),
         ),
     };
-    if !matches!(previous_state.revision, revision171::REVISION | revision172::REVISION) {
+    if !matches!(previous_state.revision, revision171::REVISION | revision172::REVISION | revision173::REVISION) {
         if previous_state.revision != revision170::REVISION {
             schema_delta.push_str(&revision169::upgrade_statements());
         }
@@ -10044,11 +10156,12 @@ async fn upgrade_workspace_claim_predecessor(
             schema_delta.push('\n');
         }
     }
-    if previous_state.revision != revision172::REVISION {
+    if previous_state.revision < revision172::REVISION {
         let delta = revision171::upgrade_statements(production, &schema_delta);
         schema_delta.push_str(&delta);
     }
-    if production && previous_state.revision != revision172::REVISION {
+    revision173::append_upgrade(&mut schema_delta);
+    if production && previous_state.revision < revision172::REVISION {
         // This path never reaches the ModelLane bootstrap and its refresh, so the inputs of retained rows are
         // derived again here. This is a precaution: no known product path wrote such rows under revisions 164
         // to 171. An error in the statement rolls the whole upgrade back. A damaged row whose derivation raises
@@ -13160,6 +13273,7 @@ mod tests {
     #[tokio::test]
     async fn revision_172_upgrade_and_reopen_preserves_base_and_final() {
         assert_workspace_claim_predecessor_upgrade(revision172::REVISION).await;
+        assert_workspace_claim_predecessor_upgrade(revision173::REVISION).await;
     }
 
     /// Revision 173 names the index of the SELECT with which a workspace row looks for its administration rows, and of
@@ -13332,6 +13446,7 @@ mod tests {
         production: bool,
     ) -> (&'static str, &'static str, &'static str) {
         match (revision, production) {
+            (revision173::REVISION, production) => revision173::receipt_pins(production),
             (revision172::REVISION, production) => revision172::receipt_pins(production),
             (revision171::REVISION, production) => revision171::receipt_pins(production),
             (revision170::REVISION, production) => revision170::receipt_pins(production),
@@ -13407,8 +13522,13 @@ mod tests {
         predecessor_revision: i64,
     ) -> Result<(), SurrealStorageError> {
         let shared = match predecessor_revision {
+            revision173::REVISION => {
+                let restored = revision173::restore_shared_schema(SCHEMA.to_owned());
+                assert_eq!(revision173::restore_shared_schema(restored.clone()), restored);
+                restored
+            }
             revision172::REVISION => {
-                let restored = revision172::restore_shared_schema(SCHEMA.to_owned());
+                let restored = revision172::restore_shared_schema(revision173::restore_shared_schema(SCHEMA.to_owned()));
                 assert_eq!(revision172::restore_shared_schema(restored.clone()), restored);
                 restored
             }
@@ -13447,7 +13567,7 @@ mod tests {
             sources[0].1 = shared.clone();
             if predecessor_revision == revision172::REVISION {
                 revision172::restore_production_sources(&mut sources);
-            } else {
+            } else if predecessor_revision < revision172::REVISION {
                 revision171::restore_production_sources(&mut sources);
                 let mut restored_again = sources.clone();
                 revision171::restore_production_sources(&mut restored_again);
@@ -13490,6 +13610,9 @@ mod tests {
             }
             let observed = read_schema_catalog(&database).await?;
             assert_eq!(observed.info_fingerprint_sha256, expected_info);
+            if predecessor_revision == revision173::REVISION {
+                assert!(revision173::matches_observed_catalog(&observed, production));
+            }
             if predecessor_revision == revision172::REVISION {
                 assert!(revision172::matches_observed_catalog(&observed, production));
             }
@@ -13517,6 +13640,7 @@ mod tests {
             }).await?;
             let state = read_context_and_state(&database).await?.expect("exact predecessor receipt");
             assert!(match predecessor_revision {
+                revision173::REVISION => revision173::recognizes(&state, production, &database.config),
                 revision172::REVISION => revision172::recognizes(&state, production, &database.config),
                 revision171::REVISION => revision171::recognizes(&state, production, &database.config),
                 revision170::REVISION => revision170::recognizes(&state, production, &database.config),
@@ -13571,6 +13695,15 @@ mod tests {
         }
 
         let (current_policy, previous_policy, mixed_catalog_error) = match predecessor_revision {
+            revision173::REVISION => {
+                let (start, end) = schema_table_definition_bounds(SCHEMA, "loom_folder_members");
+                let current = &SCHEMA[start..end];
+                (
+                    current,
+                    revision173::restore_shared_schema(current.to_owned()),
+                    "HANDSHAKE_SURREAL_REVISION_173_PREDECESSOR_MISMATCH",
+                )
+            }
             revision172::REVISION => (
                 schema_function_definition(revision172::MEMBER_PARENT_FUNCTION),
                 revision172::previous_function(revision172::MEMBER_PARENT_FUNCTION),
@@ -15847,7 +15980,8 @@ mod tests {
         // Revision 173: +43 shared declarations that revision 172 had not changed: the 18 new ones of the schema parts of
         // MT-064, MT-154, MT-167, MT-168, the automatic saves and the layout per person, and the 25 of FIRST_CHANGED.
         // Revision 173: +118 shared declarations of MT-225.
-        assert_eq!(changed.len(), if production { 647 } else { 372 });
+        // Revision 174 changes three shared Loom DELETE policies.
+        assert_eq!(changed.len(), if production { 650 } else { 375 });
         let overridden = if production {
             production_overridden_shared_statements(&production_schema_sources())
         } else {

@@ -2450,7 +2450,7 @@ async fn remove_block_from_loom_folder(
         &state,
         &headers,
         &workspace_id,
-        crate::storage::surreal::resource_authority::ResourceAction::Update,
+        crate::storage::surreal::resource_authority::ResourceAction::Delete,
     )
     .await?;
     let loom_workspace = workspace_id.clone();
@@ -3686,7 +3686,7 @@ async fn delete_loom_edge(
         &state,
         &headers,
         &workspace_id,
-        crate::storage::surreal::resource_authority::ResourceAction::Update,
+        crate::storage::surreal::resource_authority::ResourceAction::Delete,
     )
     .await?;
     let loom_workspace = workspace_id.clone();
@@ -6904,7 +6904,7 @@ async fn remove_canvas_visual_edge(
         return Err(denied());
     }
     // MT-109 C3: the owning board is resolved as the record user under the workspace read grant,
-    // then the delete runs as the record user under that board's edit grant.
+    // then the delete runs as the record user under that board's delete grant.
     let reader = loom_workspace_account(
         &state,
         &headers,
@@ -6925,13 +6925,14 @@ async fn remove_canvas_visual_edge(
             .ok_or_else(denied)
         })
         .await?;
-    let board_authority =
-        authorize_canvas_visual_edge_write(&state, &headers, &canvas_block_id).await?;
-    let ctx = loom_create_write_context(&board_authority)?;
-    let account = LoomAccount {
-        authority: board_authority,
-        ctx,
-    };
+    let account = loom_account(
+        &state,
+        &headers,
+        crate::storage::surreal::resource_authority::ResourceKind::LoomBlock,
+        &canvas_block_id,
+        crate::storage::surreal::resource_authority::ResourceAction::Delete,
+    )
+    .await?;
     account
         .run(&state, &workspace_id, async {
             state
@@ -12047,15 +12048,18 @@ mod tests {
             .collect()
     }
 
-    /// A second principal in the owner's account and access space holding only `read` x `fs.read`
-    /// on the owner's workspace resource (LM-RLS-001 viewer).
+    /// Same-account peer (read only) or member (read and update, without delete).
     #[cfg(feature = "os-keychain")]
-    async fn mt153_viewer(
+    async fn mt153_peer(
         state: &AppState,
         binding: &LoomCreateBinding,
         principal: &str,
         ws: &str,
-    ) -> HeaderMap {
+        can_edit: bool,
+    ) -> (
+        HeaderMap,
+        crate::storage::surreal::resource_authority::ProvisionedIdentity,
+    ) {
         use crate::storage::surreal::resource_authority::{
             ResourceAction, ResourceGrantSpec, ResourceKind,
         };
@@ -12077,15 +12081,21 @@ mod tests {
                 .unwrap_or_else(|| panic!("owner {key} missing: {owner}"))
                 .to_owned()
         };
-        let viewer_key = format!("mt153-viewer-{}", Uuid::now_v7());
-        let capabilities = vec!["fs.read".to_owned()];
-        let viewer = state
+        let role = if can_edit { "member" } else { "viewer" };
+        let peer_key = format!("mt153-{role}-{}", Uuid::now_v7());
+        let mut capabilities = vec!["fs.read".to_owned()];
+        let mut actions = vec![ResourceAction::Read];
+        if can_edit {
+            capabilities.push("fs.write".to_owned());
+            actions.push(ResourceAction::Update);
+        }
+        let peer = state
             .surreal
             .provision_principal(
                 &text("account_key"),
-                &viewer_key,
+                &peer_key,
                 "human_account",
-                &viewer_key,
+                &peer_key,
                 "Operator",
                 &capabilities,
                 &text("space_key"),
@@ -12093,16 +12103,16 @@ mod tests {
                 std::time::Duration::from_secs(3600),
             )
             .await
-            .expect("same-account viewer principal");
+            .expect("same-account peer principal");
         assert_eq!(
-            viewer.identity.account_id,
+            peer.identity.account_id,
             text("account_id"),
-            "the viewer belongs to the owner's account"
+            "the peer belongs to the owner's account"
         );
         assert_eq!(
-            viewer.identity.access_space_id,
+            peer.identity.access_space_id,
             text("space_id"),
-            "the viewer belongs to the owner's access space"
+            "the peer belongs to the owner's access space"
         );
         state
             .surreal
@@ -12110,23 +12120,23 @@ mod tests {
                 &text("account_id"),
                 &text("space_id"),
                 ResourceGrantSpec {
-                    principal_id: viewer.identity.principal_id.clone(),
+                    principal_id: peer.identity.principal_id.clone(),
                     resource_id: text("resource_id"),
-                    actions: vec![ResourceAction::Read],
+                    actions,
                     capability_ids: capabilities,
                     expires_at: None,
                     delegation_chain: Vec::new(),
                 },
             )
             .await
-            .expect("viewer read grant on the owner's workspace resource");
+            .expect("peer grant on the owner's workspace resource");
         let mut headers = HeaderMap::new();
         headers.insert(
             "x-hsk-channel-binding-token",
             binding.channel.parse().unwrap(),
         );
-        headers.insert("x-hsk-session-token", viewer.session.token.parse().unwrap());
-        headers
+        headers.insert("x-hsk-session-token", peer.session.token.parse().unwrap());
+        (headers, peer.identity)
     }
 
     #[cfg(feature = "os-keychain")]
@@ -12345,6 +12355,9 @@ mod tests {
     #[cfg(feature = "os-keychain")]
     #[tokio::test]
     async fn mt153_loom_route_family_authority_matrix() {
+        use crate::storage::surreal::resource_authority::{
+            ResourceAction, ResourceGrantSpec, ResourceKind,
+        };
         use base64::Engine as _;
         eprintln!("MT153 setup begin");
         let binding = LoomCreateBinding::new();
@@ -12356,7 +12369,8 @@ mod tests {
         let principal = owner["x-hsk-actor-id"].to_str().unwrap().to_owned();
         let other = c3_other_account(&state, &binding).await;
         eprintln!("MT153 setup other ready");
-        let viewer = mt153_viewer(&state, &binding, &principal, &ws).await;
+        let (viewer, _) = mt153_peer(&state, &binding, &principal, &ws, false).await;
+        let (member, identity) = mt153_peer(&state, &binding, &principal, &ws, true).await;
         eprintln!("MT153 setup viewer ready");
         let mut anonymous = HeaderMap::new();
         anonymous.insert(
@@ -12372,6 +12386,83 @@ mod tests {
             anonymous,
             other,
             viewer,
+        };
+        let grant_block = async |id: &str, can_edit: bool| {
+            let resource = crate::api::authority::authorize_request(
+                &state,
+                &m.owner,
+                "fs.read",
+                ResourceKind::LoomBlock,
+                id,
+                ResourceAction::Read,
+            )
+            .await
+            .expect("owner block grant");
+            let mut actions = vec![ResourceAction::Read];
+            let mut capability_ids = vec!["fs.read".to_owned()];
+            if can_edit {
+                actions.push(ResourceAction::Update);
+                capability_ids.push("fs.write".to_owned());
+            }
+            state
+                .surreal
+                .grant_resource(
+                    &identity.account_id,
+                    &identity.access_space_id,
+                    ResourceGrantSpec {
+                        principal_id: identity.principal_id.clone(),
+                        resource_id: resource.resource_id,
+                        actions,
+                        capability_ids,
+                        expires_at: None,
+                        delegation_chain: Vec::new(),
+                    },
+                )
+                .await
+                .expect("member block grant");
+        };
+        let member_ok = async |method: &str, path: &str, body: Value| {
+            let (status, response) = m.call(&member, method, &m.uri(path), body).await;
+            assert!(
+                status.is_success(),
+                "member {method} {path}: {status} {response}"
+            );
+            response
+        };
+        let deny_delete = async |kind: ResourceKind, id: &str, path: &str, snapshot: &str| {
+            let authorize = async |action| {
+                crate::api::authority::authorize_request(
+                    &state, &member, "fs.write", kind, id, action,
+                )
+                .await
+            };
+            assert!(
+                authorize(ResourceAction::Update).await.is_ok(),
+                "member update {path}"
+            );
+            assert!(
+                matches!(authorize(ResourceAction::Delete).await,
+                Err((StatusCode::FORBIDDEN, Json(body))) if body["error"] == MT153_DENIAL),
+                "member must lack Delete for {path}"
+            );
+            let before = m.ws_row(snapshot).await;
+            let since = m.ledger_sequence().await;
+            let (status, denial) = m.call(&member, "DELETE", &m.uri(path), Value::Null).await;
+            assert_eq!(
+                status,
+                StatusCode::FORBIDDEN,
+                "member DELETE {path}: {denial}"
+            );
+            assert_eq!(denial["error"], MT153_DENIAL);
+            assert_eq!(
+                before,
+                m.ws_row(snapshot).await,
+                "member DELETE {path} changed rows"
+            );
+            assert!(
+                m.receipts_since(since).await.is_empty(),
+                "member DELETE {path} wrote receipts"
+            );
         };
         let block_row = "RETURN (SELECT * FROM loom_blocks WHERE record::id(id) = $id)[0];";
         let ws_blocks = "RETURN { rows: (SELECT * FROM loom_blocks WHERE workspace_id = type::record('workspaces', $ws) ORDER BY id) };";
@@ -12582,6 +12673,32 @@ mod tests {
             m.assert_read_denied(family, "GET", &path, Value::Null)
                 .await;
         }
+        grant_block(&note, true).await;
+        let changed = member_ok(
+            "PATCH",
+            &format!("/loom/folders/{folder_id}"),
+            json!({"name": "Member edit"}),
+        )
+        .await;
+        assert_eq!(changed["name"], "Member edit");
+        let visible = member_ok(
+            "GET",
+            &format!("/loom/folders/{folder_id}/blocks"),
+            Value::Null,
+        )
+        .await;
+        assert!(visible
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|b| b["block_id"] == note));
+        deny_delete(
+            ResourceKind::Workspace,
+            &ws,
+            &format!("/loom/folders/{folder_id}/blocks/{note}"),
+            folder_rows,
+        )
+        .await;
         m.owner_ok(
             family,
             "DELETE",
@@ -12866,6 +12983,20 @@ mod tests {
             m.assert_read_denied(family, "GET", &path, Value::Null)
                 .await;
         }
+        grant_block(&hub, false).await;
+        let visible = member_ok("GET", &format!("/loom/tags/{hub}/blocks"), Value::Null).await;
+        assert!(visible
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|b| b["block_id"] == note));
+        deny_delete(
+            ResourceKind::Workspace,
+            &ws,
+            &format!("/loom/edges/{edge_id}"),
+            edge_rows,
+        )
+        .await;
         m.owner_ok(
             family,
             "DELETE",
@@ -13407,6 +13538,30 @@ mod tests {
                 .is_null(),
             "[{family}] the owner's compensation removed the Stage placement"
         );
+        grant_block(&loose, false).await;
+        grant_block(&canvas_id, true).await;
+        let visible = member_ok(
+            "GET",
+            &format!("/loom/canvas-boards/{canvas_id}"),
+            Value::Null,
+        )
+        .await;
+        assert!(visible["visual_edges"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e["visual_edge_id"] == visual_id));
+        let edited = member_ok("PUT", &format!("/loom/canvas-boards/{canvas_id}/viewport"),
+            json!({"board_state": {"schema_id": crate::storage::LOOM_CANVAS_BOARD_SCHEMA_ID, "pan_x": 2.0, "pan_y": 3.0, "zoom": 1.25},
+                   "expected_event_ledger_event_id": visible["board"]["event_ledger_event_id"]})).await;
+        assert_eq!(edited["board_state"]["zoom"], 1.25);
+        deny_delete(
+            ResourceKind::LoomBlock,
+            &canvas_id,
+            &format!("/loom/canvas-visual-edges/{visual_id}"),
+            canvas_rows,
+        )
+        .await;
         m.owner_ok(
             family,
             "DELETE",
