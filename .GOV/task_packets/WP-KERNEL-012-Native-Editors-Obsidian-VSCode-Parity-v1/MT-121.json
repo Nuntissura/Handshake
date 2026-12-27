@@ -3544,6 +3544,37 @@
     },
     "proof": "Retain prior failures, isolated confirmation, GP-325 cleanup and revocation obligations, original deadlines and whole-target gates. Rebuild the affected Native test. Reuse V9 production only after independent exact test-only diff, full staged hash, original SHA, dependency, configuration and input checks. Preserve V9 provenance. On subsequent build reconcile MT-013 manifest drift only for this path and verify the llama_cpp_e2e_smoke consumer separately. No launch, retry reset or verdict. Keep the operator deletion hold and require independent externalized coverage equivalence before removal."
   },
+  "host_lead_20261227_v12_scaled_timeout": {
+    "decision_id": "WP012-MT121-V12-SCALED-TIMEOUT-20261227",
+    "authority": "Host lead /root under packet.json#/operator_delegation_20261221 and WP012-OPERATOR-ABSENCE-FULL-CONTROL-20261016-003. Single conditional host exception to diagnose this timed-out owned child only. Preserve CX-HOST-001 dump and stack walk before any kill, CX-EXEC-005 and CX-984-015/016.",
+    "artifact_root": "Handshake_Artifacts/WP-KERNEL-012/MT-121/wpv11/delete-timing/scaled/measure",
+    "timeout_sha256": "6976b92ffadf7fe3232dc53e7dfa219e5c2de6a90a8036a0bc50c8337e0d905c",
+    "child_sha256": "e553b4205ab20a6a82d81fd19b4be17908a75149453d547351e9b835e3081791",
+    "child_exe_sha256": "be44611bcaded3ede8412032b927896816862904fc59ef141b4649c7d7d77968",
+    "timeout": {
+      "status": "TIMEOUT",
+      "deadline": 1620,
+      "child": 97380,
+      "birth": 1798400913.054148,
+      "watch_time": 1798402533.128084,
+      "elapsed": 1620.0739359855652,
+      "worker": 100272,
+      "observer": 86904,
+      "retirement": "pending",
+      "cleanup": "unverified",
+      "action": "no process action"
+    },
+    "finding": "test.log shows other workspace DELETE 204 and absence. Primary 502-document request elapsed 180012596 us without confirmed deletion. Ordinal 10 censored at 175338991 us, candidate unverified. Last stage failure. watch.jsonl held at 999 log bytes for over 180 s. Low CPU activity persisted. delete_timing.rs:295-298 awaits retained owner after unsettled shutdown, backend_runtime/mod.rs:140,161 permits an indefinite wait. Exact blocked frame unknown.",
+    "host_exception": "Legacy gov-runtime root absent. Bind existing run profile and gov_runtime/tools/TOOLS.json ADOPTED local tools by manifest path only. For this owned timeout allow stalled near-idle instead of strictly zero CPU. Limit capture to noninteractive triage -mt instead of -ma. No full dumps.",
+    "local_sha256": {
+      "TOOLS.json": "a876fec600e3684f7ae7adc1df7aca9aee46fd3ca7c75a33bc636a142ef0343d",
+      "sysinternals-procdump/2026-09-23/procdump64.exe": "d1fc99ae304bd1d2bf28abeb62531da959e2431916194981b88c958fd713a8e6",
+      "minidump-stackwalk/0.27.0/minidump-stackwalk.exe": "4f315e9d47d872879084b14968e97f6e0c162e700b60d02c10d3bf90bb5dd12e"
+    },
+    "controls": "Only /root/v11_validator and only its delete_timing.exe PID 97380. Before each action require separate live /root GO and fresh verification of owner, birth, executable path and digest, worker, observer, verified job membership, timeout, continuing stall and no application progress for over three minutes. Stop on mismatch or natural exit. Use a fresh retirement/ directory directly under artifact_root on D with verified user-only ACL and no path redirects. Local offline stack walk only. Retain protected evidence there. No network, external symbols, full memory, secrets or stack contents in reports. No unrelated process, other test residue or vault access.",
+    "limits": "Observe natural exit and retain slot until verified retirement. No termination authorized here. Require verified offline stack walk and separate explicit /root GO before any termination. Preserve TIMEOUT, original deadlines, holds, vetoes and counters. Cleanup, logout, revocation and vault restoration unverified. No PC04 replay, credit, status transition or verdict.",
+    "preparation": "Only under Handshake_Artifacts/WP-KERNEL-012/MT-121/wpv12/child-policy. /root/delete121 prepares isolated non-vault diagnostic source using fresh public AccountFixture with original permissions and D RocksDB. /root/delete121_review independently prechecks. /root/v11_validator prepares supervisor. No build, execution, product change, acceptance substitution or access to the prior store."
+  },
   "host_lead_20261227_v12_admission": {
     "decision_id": "WP012-MT121-V12-ADMISSION-20261227",
     "authority": "Host lead /root under packet.json#/operator_delegation_20261221. Inherit #/host_lead_20261227_v11_admission controls and #/host_lead_20261227_pc04_fixture_decisions. Conditional preparation only. Preserve verdicts, GP-325 findings, closure, comparison, deletion and externalization obligations.",
