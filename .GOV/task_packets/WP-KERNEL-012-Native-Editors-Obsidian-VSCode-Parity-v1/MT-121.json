@@ -2494,6 +2494,54 @@
       "selector": "os_keychain_vault_round_trips_against_windows_credential_manager",
       "native_json_sha256": "4a622d46c08afd32a6377110792fa33c35a7333324c3b3b6ef5e4c70a0badebc"
     },
+    "PC-121-03": {
+      "result": "PASS",
+      "selector": "mt113_mounted_bookmark_remove_terminalizes_with_a_realistic_long_query",
+      "exit": 0,
+      "summary": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 17 filtered out; finished in 37.23s",
+      "exe_sha256": "cc5e3729960423b690a261c1a11ac54b4ece908595db3de288d039b3eb4f9cc8",
+      "sha256": {
+        "exit.json": "958fdfd7ad88f9869486d9c5d3e98569397861773ad994320817dd25726e0ccd",
+        "ready.json": "4ae3c587b147e8672fc940c65d70834013ebd5ec95686f23fc0b70bcfd74c145",
+        "selection.json": "08643e51a04db893f5e3de4982cc87b2c0f3ae62cb730e76974d044fbae10c6a",
+        "watch.jsonl": "6e902c83c70c3089e1e76308851948ea06bfed0e0553f547c05eb30f13dd0b64",
+        "boundaries.jsonl": "db34ed8b5be55f4efc04bc6b7602517f6f75e47f2b93e6ec5bed71a3b5a48814",
+        "test.log": "93db81486383e0df42b4b60606be7f839178dd0ac37a2ba0614f397426b4bcb6",
+        "test.stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "visual": "Both frames inspected. The saved long query has Restore and Remove controls. After Remove the row is absent and the removal receipt is visible.",
+      "frames": {
+        "3/wp-kernel-012-mt-113/mt113-94080-1798369035787998800/MT-113-long-query-bookmark-before-remove.png": "5619fa1bdca3ee9e6e940165cb867900c74a1a1af503536e60f7c8564ce49456",
+        "3/wp-kernel-012-mt-113/mt113-94080-1798369035787998800/MT-113-long-query-bookmark-after-remove.png": "f2d87f34f8830b153de9ef9f419b992d37013371be26e6968ce1fefff1652042"
+      }
+    },
+    "PC-121-04": {
+      "result": "FAIL",
+      "selector": "find_in_files_search_find_in_files_replace_cycle_find_in_files_bookmark_roundtrip",
+      "exit": 101,
+      "summary": "test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 35 filtered out; finished in 716.97s",
+      "exe_sha256": "a5122bdd408a0bfbc0df1c622c4e88c068c84cc90bc91d85afac3675cabb0a66",
+      "sha256": {
+        "exit.json": "598c44a129968dba8f311ba4fa25de41d20a239aa98cf9df58ddaaeb20ab22b8",
+        "ready.json": "390e58a743d339cd52a592df09d0d4cc6b87ba27c9c6080d8cef5f5edf17b4d7",
+        "selection.json": "48b14dac9589b7453414d5d6e8822a0932b515e0f9e473638d64d97f52ba492a",
+        "watch.jsonl": "c42a953b2eab688990a9eacefa6a24698dd5974a7e8d006b4543f826ca59a601",
+        "boundaries.jsonl": "d29b714d9757223081990b289dd6e125b440ea910039f5d562cedc06fdbdd8c0",
+        "test.log": "d382cdc3234d9c6c17eabeac20401240db9e3aa486d09729275e4ca4317ec406",
+        "test.stderr": "64974b0dd371811367341d14fc355e0804ad2c068b03c42371c3af51585f8d84"
+      },
+      "finding": "Request send timed out during POST /knowledge/documents. The seed sequence places this at document 503, first cross-workspace creation after 501 documents and the decoy. Request 01a2b723-cc26-7f40-ac43-dd9b6968f45f reports storage_query dropped at 14958 ms and create_request dropped at 15007 ms. Search and Apply were not reached. V7 acknowledgement remains unresolved.",
+      "diagnostics": {
+        "4/wp-kernel-012/mt-045/failure-diagnostics/standalone-run/find_in_files_search_find_in_files_replace_cycle_find_in_files_bookmark_roundtrip/POST--knowledge-documents-87952-1798368932026377100-d03d09f73cbc4ed1b148655b3d9886bf/failure-diagnostics.json": "196ceeeeca2995af8ee5b77faaa04461e170edacbfd57c620f615b10737eaa31",
+        "4/wp-kernel-012/mt-045/failure-diagnostics/standalone-run/find_in_files_search_find_in_files_replace_cycle_find_in_files_bookmark_roundtrip/POST--knowledge-documents-87952-1798368932026377100-d03d09f73cbc4ed1b148655b3d9886bf/backend-00/backend.stdout.log": "c4c72ad440d1b85cef0f2996e1b1bf46cfcecae06e8725c1ad0a0b20cdec9b0e"
+      },
+      "cleanup": "GP-325 open. Both manually created workspace deletes were not sent after logout because the session was inactive. The no_workspace diagnostic refers only to fixture.workspace_id per backend_proof_support/mod.rs:1910. Retained contained failure evidence under 4/. No cleanup credit."
+    },
+    "focused_aggregate": {
+      "result": "1/2",
+      "scope": "One selected case per target. No whole-target or lifecycle verdict. Both processes reaped per WP_VALIDATOR, names restored 77/77 and monitored stores empty. GP-325 remains open.",
+      "pending": "One isolated CX-VERIFY-007(b) confirmation of the PC-121-04 failure remains pending. Preserve all prior findings and counters."
+    },
     "shared_backend": {
       "result": "PASS",
       "covers": [
