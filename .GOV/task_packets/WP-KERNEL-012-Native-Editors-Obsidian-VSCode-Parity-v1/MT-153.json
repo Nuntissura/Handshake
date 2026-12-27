@@ -10263,6 +10263,34 @@
     },
     "r12_containment_clarification": "Keep #/host_lead_20261227_r12_sign_in unchanged. Only the workspace cascade (api/workspaces.rs:4529, cascade.txt, 7 bytes lowercase cascade) and route1 (api/loom.rs:12848, mt153.txt, 17 bytes mt153 asset bytes) may retain their own expected L1 metadata, payload and store lock inside their respective isolated proof roots after independent verification. No other case. Stop on unrelated entries or uncertain containment. CX-GIT-003 and all cleanup and inventory checks remain required."
   },
+  "host_lead_20261227_r14_rebind": {
+    "decision_id": "WP012-MT153-R14-NATIVE-20261227",
+    "head": "fa9e84133e5096306dc6853c7a48cc98e78c7d22",
+    "tree": "2305e93754c42c10bf91c4b2fc643f8cdf2f0662",
+    "authority": "Host lead /root under packet.json#/operator_delegation_20261221. PT-153-4 only. Inherit Native controls and vetoes from #/host_lead_20261227_ea29d3a76_rebind and #/host_lead_20261227_block_cleanup at 31de03674. No broader sign-in, Core admission, counter reset or verdict.",
+    "publication": "GitHub feat/WP-KERNEL-012 verified. From ea29d3a76 only the two reviewed test postimages below. MT-153/r13/block-b2-ea29d3a76.patch SHA256 ed258753030ad1b9cd356b4f38182abbbca2aa65689e2da5f886eab723780907. Parent diff --check exit 0.",
+    "fmt": "WAIVED by delegated lead only for the two inherited backend_proof_support/mod.rs formatting hunks at 1701 and 3641 (now 1701 and 3709). Compared rustfmt 1.97.1 diagnostic text with line locations removed. No new differences allowed. No formatter PASS.",
+    "shared_helper": {
+      "path": "src/frontend/handshake_native/tests/backend_proof_support/mod.rs",
+      "blob": "4f88dbd2d88022e06239bee23838537d6e6f8bc9"
+    },
+    "canvas_rebind": {
+      "selectors": ["test_canvas_board::canvas_board_live_surrealdb_self_seeds_mounted_round_trip"],
+      "raw_sha256": "F6939A10EAAF99134A781266712315D33F9B8F9FD2BB03BB98A8630BA4E75FE3",
+      "limits": "Fresh separate Canvas first under #/host_lead_20261227_canvas_sign_in. Of the four original pins only shared_helper changes. Canvas, interconnect support and owned vault support blobs verified unchanged. Preserve R13 result on its original inputs."
+    },
+    "block": {
+      "selector": "test_block_collection_view::block_collection_views_live_surrealdb_self_seed_full_round_trip",
+      "blob": "be6d642b4a0006b46c542fb5bd6314681815b538",
+      "approval": "Inherit #/host_lead_20261227_ea29d3a76_rebind/block/approval. Only after independent Canvas containment clearance. Changed approach only per #/handoff/attempt_diagnoses/MT-153-NATIVE-LOOM. One probe and at most one confirmation inclusive of CX-VERIFY-007(b). Both prior failures and stop markers remain intact."
+    },
+    "backend": {
+      "source": "MT-121.json#/validation_20261227_wpv9/production",
+      "sha256": "62a2aeaf592198681448264ca80c6734abfe3397cfe17df2bff51f5701996e8d",
+      "limits": "Retain original V9 backend provenance. MT-153/r13/mt013-v9.txt SHA256 4ce79bed5a33eb6f863e9f9764c7be0437a481088c79c3da46b28b869248f947. Against cb749810a exactly shared_helper, Block and test_find_in_files.rs (28d937a8515c8df8b978cceae2692a1a3093b003) differ. Three-row substitution yields fe72280a29bfb18ab5fadf7aa764ec41e4caf92c9a164735f03d20fec8059313. Require full independent staged identity and input verification before reuse under VPX-004/008."
+    },
+    "observer": "Rebuild affected Native tests, pin fresh isolated observers to exact head, tree and executable hashes, retain proxy and owned listener checks, fresh GP-131, GP-325, CX-GIT-003, original limits and CX-VERIFY-007(d) comparison. No runtime launch without independent GP-325 review and live /root GO. Preserve all prior evidence and holds."
+  },
   "host_lead_20261227_block_cleanup": {
     "decision_id": "WP012-MT153-R13-BLOCK-CLEANUP-20261227",
     "authority": "Host lead /root under packet.json#/operator_delegation_20261221 and WP012-OPERATOR-ABSENCE-FULL-CONTROL-20261016-003, execution.stop_conditions and KB-IMPL-006. Limited exception following #/host_lead_20261227_r12_scope.",
