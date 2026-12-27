@@ -10263,6 +10263,40 @@
     },
     "r12_containment_clarification": "Keep #/host_lead_20261227_r12_sign_in unchanged. Only the workspace cascade (api/workspaces.rs:4529, cascade.txt, 7 bytes lowercase cascade) and route1 (api/loom.rs:12848, mt153.txt, 17 bytes mt153 asset bytes) may retain their own expected L1 metadata, payload and store lock inside their respective isolated proof roots after independent verification. No other case. Stop on unrelated entries or uncertain containment. CX-GIT-003 and all cleanup and inventory checks remain required."
   },
+  "host_lead_20261227_r14_core_rebind": {
+    "decision_id": "WP012-MT153-R14-CORE-20261227",
+    "head": "fa9e84133e5096306dc6853c7a48cc98e78c7d22",
+    "tree": "2305e93754c42c10bf91c4b2fc643f8cdf2f0662",
+    "authority": "Host lead /root under packet.json#/operator_delegation_20261221. Core only. Inherit #/host_lead_20261227_ea29d3a76_rebind Core scope, controls and vetoes unchanged. No Native, tag or MT-154 execution grant.",
+    "reason": "Verified GitHub feat/WP-KERNEL-012. Only Native tests/backend_proof_support/mod.rs and tests/test_block_collection_view.rs changed since ea29d3a76. Preserve V9 provenance and all three Native manifest deltas and restrictions in #/host_lead_20261227_r14_rebind/backend.",
+    "approved_sign_in_tests": [
+      "api::workspaces::tests::owned_workspace_delete_cascades_documents_versions_and_canvas_with_audit"
+    ],
+    "workspace": {
+      "check_id": "MT-153-WORKSPACE-DELETE",
+      "selectors": [
+        "api::workspaces::tests::owned_workspace_delete_cascades_documents_versions_and_canvas_with_audit",
+        "api::workspaces::tests::mt109_c2_memory_surfaces_provisioned_and_process_routes_deny_by_default"
+      ],
+      "limits": "Only the named cascade may use real Owner setup, login and bound session exchange with a disposable test identity via the workspace channel. The memory and process denial case retains its existing non-signing provisioned principals. Preserve the exact joint serial pair, --exact --test-threads=1 --show-output, 1800 seconds, running 2 tests, 2 passed, 0 failed and exit 0. Require zero cleanup warnings in captured output and stderr. Preserve the separate full MT-154 3/3 proof later."
+    },
+    "route_rebind": {
+      "selectors": [
+        "api::loom::tests::mt153_loom_route_family_authority_matrix",
+        "api::loom::tests::mounted_record_user_loom_creates_are_atomic_and_denied_writes_leave_no_rows"
+      ],
+      "limits": "Both selectors exercise document creation via api/loom.rs:12833 and :2155 or :7584. VPX-007 separate serial invocations on the same verified new Core library, --exact --nocapture --test-threads=1, restored state per case and two independent 1/1 exit 0 logs for aggregate 2/2. No joint stdout claim or tag rebind."
+    },
+    "admission": "Require independent admission and fresh applicable preparation. Build Core tests once with adapter and Core fresh=false. VPX-008 permits the same verified compatible executable across MT-153 and MT-154 under exclusive mutable-target ownership. Verify build proof separately under VPX-004. Preserve both distinct joint executions. Verify exact source, dependencies, flags, profile, selectors and executable. Keep 32 MiB stack, 1800 seconds per workspace case, new isolated stores, serial disposable test identities, fresh GP-131 per round, names only before and after each with at most 85 and exact restoration. Stop on uncertainty, cleanup, safety or identity warnings, unexpected inventory or residue. CX-GIT-003 on success and failure. No unrelated cleanup or Operator or provider credentials.",
+    "containment": "Preserve #/host_lead_20261227_r12_fmt/r12_containment_clarification for cascade and route1 only.",
+    "controls": [
+      "Bind observers to this exact published SHA, tree, approved selectors and verified executables before execution. Verify fresh isolated L1 containment before admission and recheck containment and cleanup after execution, including failure. Use isolated disposable stores and approved D-drive WP-012 artifact paths. Serialize temporary test identities. No Operator or provider credentials, unrelated access, shared trial or stale binary.",
+      "Require os-keychain and fresh qualified GP-131 owned throwaway OS vault write, read and delete with zero orphans in the applicable R14 round. Require unchanged qualification conditions. Record names only before and after each sign-in scope. Require at most 85 and exact restoration. Do not retain credential values.",
+      "Enforce CX-GIT-003 on success and failure. Stop on uncertainty, unexpected inventory, cleanup warning or failure marker on stderr, or residue. Preserve evidence. No unrelated cleanup. GP-325 applies only to Native and requires zero open findings before verdict. For Core, inspect fixture ownership, startup and cleanup on success and failure, and verify restoration before credit.",
+      "No launch until independent admission and fresh applicable preparation. No counter reset, retry grant, waiver, relaxed assertion, substitution, proof credit or verdict. Keep earlier failures and all acceptance obligations."
+    ],
+    "limits": "No launch, retry reset, SSD approval, mtime change, comparison credit or verdict. Preserve all prior evidence and holds."
+  },
   "host_lead_20261227_r14_nb5": {
     "decision_id": "WP012-MT153-R14-NB5-20261227",
     "authority": "Host lead /root under packet.json#/operator_delegation_20261221. Scoped CX-VAL-007 direct libtest exception for one auxiliary regression before live R14. Independent WP_VALIDATOR /root/mt153_wpv. Preserve #/host_lead_20261227_r14_rebind and all live gates.",
