@@ -3007,6 +3007,40 @@
       }
     ]
   },
+  "validation_20261227_wpv9": {
+    "validated_by": "WP_VALIDATOR /root/mt121_wpv",
+    "head": "cb749810a5fb65040f91152940834b538e8d3611",
+    "tree": "9c261e93c3f6566de9b8cef57b4aaedab21cf909",
+    "scope": "Incremental independent findings only. Preserve V8 BLOCKED, both attempts and GP-325 findings. No lifecycle or acceptance verdict.",
+    "evidence_root": "MT-121/wpv9",
+    "production": {
+      "result": "PASS",
+      "execution": "backend-1/stage.json#/argv exit 0 in 21m30s. Cargo reused 734 artifacts including eight optimized database dependencies. Adapter, Core library and production binary each fresh=false. Nine features including os-keychain, line tables. Retain unfiltered gp-launch-before_dispatch.log FAIL 29/37 and gp-launch-before_round.log FAIL 54/100. No runtime credit.",
+      "stage_sha256": "6bad9ccdfe13c9ebaa0c5d3424b9e42c26e27ec77024a45973145f0756a2e731",
+      "ready_sha256": "9ee532410eb0f171f09396fa260c03832e30672017748f2c3e94dcc7be59e325",
+      "exit_sha256": "515302b41c51f68a7baf4c504012aa6ec212083088d984745ab4af20b8457bbd",
+      "build_log_sha256": "6ab6207de008387799fd0196a1f79079846b6d98322eee00023f7ac7ae4bb542",
+      "manifest_sha256": "4ce79bed5a33eb6f863e9f9764c7be0437a481088c79c3da46b28b869248f947",
+      "adapter": {
+        "blob": "2edcf621a851ed5f5c7cc6cf6ab3163026b1bac2",
+        "path": "src/backend/handshake_document_surreal/src/lib.rs",
+        "sha256": "83D31D293B8F63FE9A14B36EA9B9EC8B5B0140CFFC6A1073D8A48564971315D2",
+        "features": [],
+        "fresh": false
+      },
+      "exe": "target/debug/handshake_core.exe",
+      "exe_sha256": "62a2aeaf592198681448264ca80c6734abfe3397cfe17df2bff51f5701996e8d",
+      "length": 405191168,
+      "mtime": 134428454536499003,
+      "native_json_sha256": "3e76c034a988f0bff365f9a416b3e1eb6db16d28175ad1ae4d1b881246931b66"
+    },
+    "PC-121-03": {
+      "result": "REUSED",
+      "source": "#/validation_20261227_wpv8/PC-121-03",
+      "exit_sha256": "958fdfd7ad88f9869486d9c5d3e98569397861773ad994320817dd25726e0ccd",
+      "scope": "VPX-004 independent reuse of the V8 focused 1/1 bookmark case only, 17 filtered, 37.23s. No V9 invocation. The only changed adapter statement at lib.rs:206 serves document creation and backlink replacement via knowledge.rs:2195 and lib.rs:743. test_author_id_budget.rs:93-418 creates and activates a workspace, mounts Find, adds and removes a bookmark, checks absence and deletes the workspace. app.rs:14689 binds UI scope. api/workspaces.rs:828,1384,1411 and storage/surreal/workspaces.rs:357,1954 handle workspace ownership. state_store.rs:628,653 uses bookmark state and ledger operations. No document seed, creation or save. Preserve whole-target review."
+    }
+  },
   "host_lead_20261227_v9_admission": {
     "decision_id": "WP012-MT121-V9-ADMISSION-20261227",
     "head": "cb749810a5fb65040f91152940834b538e8d3611",
