@@ -152,7 +152,7 @@ pub(super) const WORKSPACE_EVENT_CHANGE: (&str, &str) = (
 pub(super) const CLAIM_GENERATION_BACKFILL: &str =
     "UPDATE kernel_micro_task_job SET claim_generation = 0 WHERE claim_generation = NONE;\n";
 /// The declarations that revision 173 adds.
-const ADDED: &[&str] = &[
+pub(super) const ADDED: &[&str] = &[
     "DEFINE INDEX OVERWRITE idx_knowledge_sources_rich_document ON TABLE knowledge_sources ",
     "DEFINE FIELD OVERWRITE atelier_refs ON TABLE loom_canvas_placements ",
     "DEFINE FUNCTION OVERWRITE fn::mt154_workflow_event(",

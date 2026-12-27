@@ -40,7 +40,9 @@ mod revision171 {
     }
 
     pub(super) fn restore_shared_schema(source: String) -> String {
-        super::revision171_base::restore_shared_schema(super::revision173::restore_shared_schema(source))
+        super::revision171_base::restore_shared_schema(super::revision173::restore_shared_schema(
+            source,
+        ))
     }
 }
 
@@ -53,22 +55,40 @@ mod revision173 {
 
     pub(super) const REVISION: i64 = 173;
     const BASE_GENERATED: &str = "b76e7bfacf49a23c7a9108ce6684c249122e78c4633237034d52942c79e9dd20";
-    const PRODUCTION_GENERATED: &str = "0c05a78dfc63aa0d18f9e4fd9b07c8365ea2a75031f0c3f19be3ef6d58926eb6";
-    const PRODUCTION_SOURCE: &str = "0e0d4a356bbe90aafc5b29264cc76b357727804638c94b6b36ea755f8d1ad622";
-    const BASE_CATALOG: (&str, usize, usize, usize) =
-        ("c489f521acb0b184fc9d4ce01eed1593916db0de324c2eef90f373fdfa1dd54d", 323, 4148, 895);
-    const PRODUCTION_CATALOG: (&str, usize, usize, usize) =
-        ("5599c88b4da721425cf0298750bf3a5b7689429a666024d793b8e98de1d10e22", 353, 4749, 975);
+    const PRODUCTION_GENERATED: &str =
+        "0c05a78dfc63aa0d18f9e4fd9b07c8365ea2a75031f0c3f19be3ef6d58926eb6";
+    const PRODUCTION_SOURCE: &str =
+        "0e0d4a356bbe90aafc5b29264cc76b357727804638c94b6b36ea755f8d1ad622";
+    const BASE_CATALOG: (&str, usize, usize, usize) = (
+        "c489f521acb0b184fc9d4ce01eed1593916db0de324c2eef90f373fdfa1dd54d",
+        323,
+        4148,
+        895,
+    );
+    const PRODUCTION_CATALOG: (&str, usize, usize, usize) = (
+        "5599c88b4da721425cf0298750bf3a5b7689429a666024d793b8e98de1d10e22",
+        353,
+        4749,
+        975,
+    );
 
     pub(super) fn receipt_pins(production: bool) -> (&'static str, &'static str, &'static str) {
         if production {
-            (PRODUCTION_SOURCE, PRODUCTION_GENERATED, PRODUCTION_CATALOG.0)
+            (
+                PRODUCTION_SOURCE,
+                PRODUCTION_GENERATED,
+                PRODUCTION_CATALOG.0,
+            )
         } else {
             (SCHEMA_LINEAGE_SHA256, BASE_GENERATED, BASE_CATALOG.0)
         }
     }
 
-    pub(super) fn recognizes(state: &SchemaState, production: bool, config: &SurrealStorageConfig) -> bool {
+    pub(super) fn recognizes(
+        state: &SchemaState,
+        production: bool,
+        config: &SurrealStorageConfig,
+    ) -> bool {
         let (source, generated, info) = receipt_pins(production);
         state.version == SCHEMA_VERSION
             && state.revision == REVISION
@@ -85,7 +105,11 @@ mod revision173 {
     }
 
     pub(super) fn matches_observed_catalog(observed: &ObservedSchema, production: bool) -> bool {
-        let (info, tables, fields, indexes) = if production { PRODUCTION_CATALOG } else { BASE_CATALOG };
+        let (info, tables, fields, indexes) = if production {
+            PRODUCTION_CATALOG
+        } else {
+            BASE_CATALOG
+        };
         observed.info_fingerprint_sha256 == info
             && observed.tables_defined == tables
             && observed.fields_defined == fields
@@ -102,7 +126,10 @@ mod revision173 {
 
     pub(super) fn restore_shared_schema(mut source: String) -> String {
         for (_, current, previous) in MT153_DELETE_DELTAS {
-            assert!(source.matches(current).count() <= 1, "duplicate Loom DELETE policy");
+            assert!(
+                source.matches(current).count() <= 1,
+                "duplicate Loom DELETE policy"
+            );
             source = source.replacen(current, previous, 1);
         }
         source
@@ -2526,13 +2553,18 @@ const MT109_C2_SCHEMA_DELTAS: [(&str, &str); 11] = [
 
 // Revision 174. Reconstruct the prior predicates before applying the older Loom deltas.
 const MT153_DELETE_DELTAS: [(&str, &str, &str); 3] = [
-    ("loom_folder_members",
+    (
+        "loom_folder_members",
         r#"FOR delete WHERE (folder_id.workspace_id = workspace_id AND fn::mt109_has_workspace_access(record::id(workspace_id), 'delete', 'fs.write'))"#,
-        r#"FOR delete WHERE (folder_id.workspace_id = workspace_id AND fn::mt109_has_workspace_access(record::id(workspace_id), 'update', 'fs.write'))"#),
-    ("loom_canvas_visual_edges",
+        r#"FOR delete WHERE (folder_id.workspace_id = workspace_id AND fn::mt109_has_workspace_access(record::id(workspace_id), 'update', 'fs.write'))"#,
+    ),
+    (
+        "loom_canvas_visual_edges",
         r#"FOR delete WHERE fn::mt120_loom_block_access(record::id(canvas_block_id), record::id(workspace_id), 'delete', 'fs.write')"#,
-        r#"FOR delete WHERE fn::mt120_loom_block_access(record::id(canvas_block_id), record::id(workspace_id), 'update', 'fs.write')"#),
-    ("loom_edges",
+        r#"FOR delete WHERE fn::mt120_loom_block_access(record::id(canvas_block_id), record::id(workspace_id), 'update', 'fs.write')"#,
+    ),
+    (
+        "loom_edges",
         r#"AND fn::mt120_loom_endpoint_access(target_block_id, record::id(workspace_id), 'read', 'fs.read')
                     AND $wp012_original_session = record::id($auth.id) AND $wp012_original_capability = 'fs.write'
                     AND type::is_string($wp012_original_resource)
@@ -2546,7 +2578,8 @@ const MT153_DELETE_DELTAS: [(&str, &str, &str); 3] = [
                             AND ((source_block_id.source_rich_document_id = NONE AND type::record('protected_resources', $wp012_original_resource).resource_kind = 'loom_block')
                                 OR (source_block_id.source_rich_document_id != NONE AND type::record('protected_resources', $wp012_original_resource).resource_kind = 'rich_document')))))
                     OR fn::mt120_workspace_delete(record::id(workspace_id));"#,
-        r#"AND fn::mt120_loom_endpoint_access(target_block_id, record::id(workspace_id), 'read', 'fs.read')) OR fn::mt120_workspace_delete(record::id(workspace_id));"#),
+        r#"AND fn::mt120_loom_endpoint_access(target_block_id, record::id(workspace_id), 'read', 'fs.read')) OR fn::mt120_workspace_delete(record::id(workspace_id));"#,
+    ),
 ];
 
 /// MT-109 C3 schema deltas (Loom endpoint helper, workspace/block Loom receipts, record-user
@@ -3939,10 +3972,16 @@ fn complete_imported_schema_upgrade(mut upgrade: String) -> String {
     }
     imported.push_str(&member_enrollment_upgrade_statements());
     let mut imported = revision168::append_upgrade_statements(imported);
-    imported.push_str(&revision171::upgrade_statements_after(
+    let mut tail = revision171::upgrade_statements_after(
         false,
         revision171::PriorUpgrade::MemberEnrollmentAndModelLane,
-    ));
+    );
+    // Earlier paths that install the MT-154 block already emit this exact function.
+    let workflow = format!("{}\n", schema_function_definition("mt154_workflow_event"));
+    if upgrade.contains(&format!("\n{workflow}")) {
+        tail = tail.replacen(&workflow, "", 1);
+    }
+    imported.push_str(&tail);
     // Sessions persisted before the delegated-session lineage fields existed (e.g. revision 157)
     // carry NONE there; `DEFAULT []` applies only on CREATE, so a later record-user nonce touch
     // would fail coercion. Backfill the declared defaults once, after their DEFINE FIELDs.
@@ -8187,9 +8226,31 @@ const REVISION_172_PRODUCTION_CATALOG_ADDITIONS: &[&str] = &[
     "index:palmistry_watcher_adoption:palmistry_watcher_adoption_process_unique",
 ];
 
+// Both revision-166 inventories predate the shared additions in 172 and 173.
+// Keep each identity in sequence so a duplicate fails the second removal.
+static REVISION_173_SHARED_CATALOG_ADDITIONS: std::sync::LazyLock<Vec<String>> =
+    std::sync::LazyLock::new(|| {
+        revision172::ADDED
+            .iter()
+            .map(|header| catalog_identity(header).expect("revision 173 declaration header"))
+            .collect()
+    });
+
 fn revision_172_catalog_additions(production: bool) -> impl Iterator<Item = &'static str> {
-    let module_additions = if production { REVISION_172_PRODUCTION_CATALOG_ADDITIONS } else { &[] };
-    REVISION_172_SHARED_CATALOG_ADDITIONS.iter().chain(module_additions).copied()
+    let module_additions = if production {
+        REVISION_172_PRODUCTION_CATALOG_ADDITIONS
+    } else {
+        &[]
+    };
+    REVISION_172_SHARED_CATALOG_ADDITIONS
+        .iter()
+        .chain(module_additions)
+        .copied()
+        .chain(
+            REVISION_173_SHARED_CATALOG_ADDITIONS
+                .iter()
+                .map(String::as_str),
+        )
 }
 
 fn routing_predecessor_catalog_sha256(production: bool) -> Result<String, SurrealStorageError> {
@@ -8248,30 +8309,54 @@ fn production_declaration_headers(source: &str) -> Result<Vec<String>, String> {
     Ok(declarations)
 }
 
+fn catalog_identity(declaration: &str) -> Result<String, String> {
+    let tokens = declaration.split_whitespace().collect::<Vec<_>>();
+    if tokens.first() != Some(&"DEFINE") {
+        return Err(format!("invalid catalog declaration: {declaration}"));
+    }
+    let kind = tokens.get(1).ok_or("missing DEFINE kind")?;
+    let mut rest = &tokens[2..];
+    if rest.starts_with(&["OVERWRITE"]) {
+        rest = &rest[1..];
+    } else if rest.starts_with(&["IF", "NOT", "EXISTS"]) {
+        rest = &rest[3..];
+    }
+    let name = rest
+        .first()
+        .ok_or("missing DEFINE name")?
+        .trim_end_matches(';');
+    Ok(match *kind {
+        "TABLE" => format!("table:{name}"),
+        "FIELD" | "INDEX" | "EVENT" => {
+            if rest.get(1) != Some(&"ON") {
+                return Err(format!("invalid catalog declaration: {declaration}"));
+            }
+            let table = if rest.get(2) == Some(&"TABLE") {
+                rest.get(3)
+            } else {
+                rest.get(2)
+            }
+            .ok_or("missing declaration table")?
+            .trim_end_matches(';');
+            format!("{}:{table}:{name}", kind.to_ascii_lowercase())
+        }
+        "FUNCTION" => format!("function:{}", declarative_function_name(name)?),
+        "SEQUENCE" | "ACCESS" | "ANALYZER" | "PARAM" => {
+            format!("{}:{name}", kind.to_ascii_lowercase())
+        }
+        _ => {
+            return Err(format!(
+                "unsupported production catalog declaration: {declaration}"
+            ))
+        }
+    })
+}
+
 fn production_catalog_entries() -> Result<Vec<String>, String> {
     let mut entries = compiled_schema_catalog_entries()?.into_iter().collect::<BTreeSet<_>>();
     for (_, source) in production_schema_sources().into_iter().skip(1) {
         for declaration in production_declaration_headers(source)? {
-            let tokens = declaration.split_whitespace().collect::<Vec<_>>();
-            if tokens.first() != Some(&"DEFINE") { continue; }
-            let kind = tokens.get(1).ok_or("missing DEFINE kind")?;
-            let mut rest = &tokens[2..];
-            if rest.starts_with(&["OVERWRITE"]) { rest = &rest[1..]; }
-            else if rest.starts_with(&["IF", "NOT", "EXISTS"]) { rest = &rest[3..]; }
-            let name = rest.first().ok_or("missing DEFINE name")?.trim_end_matches(';');
-            let identity = match *kind {
-                "TABLE" => format!("table:{name}"),
-                "FIELD" | "INDEX" | "EVENT" => {
-                    if rest.get(1) != Some(&"ON") { return Err(format!("invalid catalog declaration: {declaration}")); }
-                    let table = if rest.get(2) == Some(&"TABLE") { rest.get(3) } else { rest.get(2) }
-                        .ok_or("missing declaration table")?.trim_end_matches(';');
-                    format!("{}:{table}:{name}", kind.to_ascii_lowercase())
-                }
-                "FUNCTION" => format!("function:{}", declarative_function_name(name)?),
-                "SEQUENCE" | "ACCESS" | "ANALYZER" | "PARAM" => format!("{}:{name}", kind.to_ascii_lowercase()),
-                _ => return Err(format!("unsupported production catalog declaration: {declaration}")),
-            };
-            entries.insert(identity);
+            entries.insert(catalog_identity(&declaration)?);
         }
     }
     Ok(entries.into_iter().collect())
@@ -8351,8 +8436,8 @@ async fn production_reopen_report(storage: &SurrealStorage) -> Result<Option<Sch
         let mut response = database.query(format!("SELECT * FROM ONLY {BOOTSTRAP_STATE_ID};")).await?;
         let state: Option<SchemaState> = response.take(0)?;
         let Some(mut state) = state else { return Ok(None); };
-        if revision173::recognizes(&state, true, &database.config)
-            || revision172::recognizes(&state, true, &database.config)
+                if revision173::recognizes(&state, true, &database.config)
+                    || revision172::recognizes(&state, true, &database.config)
             || revision171::recognizes(&state, true, &database.config)
             || revision170::recognizes(&state, true, &database.config)
             || revision169::recognizes(&state, true, &database.config)
@@ -10107,7 +10192,11 @@ async fn upgrade_workspace_claim_predecessor(
     }
     let resume_predecessor = previous_state.apply_state == "schema_applied"
         && matches!(previous_state.revision,
-            revision170::REVISION | revision171::REVISION | revision172::REVISION | revision173::REVISION);
+            revision170::REVISION
+                | revision171::REVISION
+                | revision172::REVISION
+                | revision173::REVISION
+        );
     if resume_predecessor && !production {
         ensure_knowledge_schema_registry(database).await?;
     }
@@ -10147,7 +10236,10 @@ async fn upgrade_workspace_claim_predecessor(
             schema_function_definition("wp012_member_redemption_password_read").to_owned(),
         ),
     };
-    if !matches!(previous_state.revision, revision171::REVISION | revision172::REVISION | revision173::REVISION) {
+    if !matches!(
+        previous_state.revision,
+        revision171::REVISION | revision172::REVISION | revision173::REVISION
+    ) {
         if previous_state.revision != revision170::REVISION {
             schema_delta.push_str(&revision169::upgrade_statements());
         }
@@ -13524,11 +13616,16 @@ mod tests {
         let shared = match predecessor_revision {
             revision173::REVISION => {
                 let restored = revision173::restore_shared_schema(SCHEMA.to_owned());
-                assert_eq!(revision173::restore_shared_schema(restored.clone()), restored);
+                assert_eq!(
+                    revision173::restore_shared_schema(restored.clone()),
+                    restored
+                );
                 restored
             }
             revision172::REVISION => {
-                let restored = revision172::restore_shared_schema(revision173::restore_shared_schema(SCHEMA.to_owned()));
+                let restored = revision172::restore_shared_schema(
+                    revision173::restore_shared_schema(SCHEMA.to_owned()),
+                );
                 assert_eq!(revision172::restore_shared_schema(restored.clone()), restored);
                 restored
             }
@@ -13610,9 +13707,9 @@ mod tests {
             }
             let observed = read_schema_catalog(&database).await?;
             assert_eq!(observed.info_fingerprint_sha256, expected_info);
-            if predecessor_revision == revision173::REVISION {
-                assert!(revision173::matches_observed_catalog(&observed, production));
-            }
+                    if predecessor_revision == revision173::REVISION {
+                        assert!(revision173::matches_observed_catalog(&observed, production));
+                    }
             if predecessor_revision == revision172::REVISION {
                 assert!(revision172::matches_observed_catalog(&observed, production));
             }
@@ -13640,7 +13737,8 @@ mod tests {
             }).await?;
             let state = read_context_and_state(&database).await?.expect("exact predecessor receipt");
             assert!(match predecessor_revision {
-                revision173::REVISION => revision173::recognizes(&state, production, &database.config),
+                        revision173::REVISION =>
+                            revision173::recognizes(&state, production, &database.config),
                 revision172::REVISION => revision172::recognizes(&state, production, &database.config),
                 revision171::REVISION => revision171::recognizes(&state, production, &database.config),
                 revision170::REVISION => revision170::recognizes(&state, production, &database.config),
@@ -16202,8 +16300,39 @@ mod tests {
         // MT-172 batch-08: the batch-07 CRDT reviewer receipt read is reverted (host-lead batch-08 decision 1).
         // MT-172 round 52: +1 function in the revision-172 block (fn::wp012_search_block_read).
         // MT-172: +6 functions for the registration of a running crash watcher, +6 for the import of its report.
-        assert_eq!(marked.len(), 105);
-        for expected in marked {
+        let mut expected_ids = REVISION_172_SHARED_CATALOG_ADDITIONS
+            .iter()
+            .map(|id| (*id).to_owned())
+            .collect::<BTreeSet<_>>();
+        assert_eq!(expected_ids.len(), 105);
+        let mut additions = REVISION_173_SHARED_CATALOG_ADDITIONS
+            .iter()
+            .cloned()
+            .collect::<BTreeSet<_>>();
+        assert_eq!(additions.len(), 144);
+        assert!(additions.is_disjoint(&expected_ids));
+        let mut outside = Vec::new();
+        for (start, end) in canonical_upgrade_spans(SCHEMA, revision172::ADDED) {
+            let mut declarations = schema_declaration_occurrences(&SCHEMA[start..end]);
+            assert_eq!(declarations.len(), 1);
+            let added = declarations.pop().unwrap();
+            assert!(additions.remove(&added.identity));
+            if (block_start..block_end).contains(&start) {
+                assert!(expected_ids.insert(added.identity));
+            } else {
+                outside.push(added);
+            }
+        }
+        assert!(additions.is_empty());
+        assert_eq!(outside.len(), 9);
+        assert_eq!(expected_ids.len(), 105 + 135);
+        assert_eq!(marked.len(), expected_ids.len());
+        let marked_ids = marked
+            .iter()
+            .map(|d| d.identity.clone())
+            .collect::<BTreeSet<_>>();
+        assert_eq!(marked_ids, expected_ids);
+        for expected in marked.into_iter().chain(outside) {
             let mut definitions = emitted.iter().filter(|item| item.identity == expected.identity);
             assert_eq!(
                 definitions.next().map(|item| item.statement),
@@ -16224,6 +16353,7 @@ mod tests {
         assert!(!emitted.iter().any(|item|
             item.identity == "index:atelier_collection:uq_atelier_collection_1"));
 
+        const ENTITIES: &str = "DEFINE TABLE OVERWRITE knowledge_entities ";
         let mut resolved_tables = BTreeSet::new();
         for (current, _) in MT154_SCHEMA_DELTAS {
             let mut declarations = current.lines().filter(|line| {
@@ -16243,6 +16373,32 @@ mod tests {
                         "EngineProfile is the only addition to the historical job-bound table",
                     );
                 }
+                Some(historical) if historical.starts_with(ENTITIES) => {
+                    assert!(declarations.next().is_none());
+                    assert!(resolved_tables.insert(ENTITIES));
+                    // MT-167 added the module-node create branch after the MT-154 snapshot.
+                    let previous = revision171::previous_declaration(ENTITIES).unwrap();
+                    assert_eq!(previous, historical);
+                    let mut spans = BTreeMap::new();
+                    assert_eq!(schema_statements_enclosing(ENTITIES, &mut spans), 1);
+                    let (start, end) = spans.into_iter().next().unwrap();
+                    let mut definitions = emitted
+                        .iter()
+                        .filter(|item| item.identity == "table:knowledge_entities")
+                        .map(|item| item.statement);
+                    let stages = MT120_DOCUMENT_TABLE_UPGRADES
+                        .iter()
+                        .map(|(_, statement)| *statement)
+                        .filter(|statement| statement.starts_with(ENTITIES))
+                        .collect::<Vec<_>>();
+                    assert_eq!(stages.len(), 2);
+                    for stage in stages {
+                        assert_eq!(definitions.next(), Some(stage));
+                    }
+                    // Record-user correction, Loom bundle, then the revision-171 upgrade.
+                    let canonical = &SCHEMA[start..end];
+                    assert_eq!(definitions.collect::<Vec<_>>(), [canonical; 3]);
+                }
                 Some(historical) if historical.starts_with(RETRIEVAL_TRACES) => {
                     assert!(declarations.next().is_none());
                     assert!(resolved_tables.insert(RETRIEVAL_TRACES));
@@ -16256,7 +16412,10 @@ mod tests {
                 }
             }
         }
-        assert_eq!(resolved_tables, BTreeSet::from([MODEL_SESSIONS, RETRIEVAL_TRACES]));
+        assert_eq!(
+            resolved_tables,
+            BTreeSet::from([MODEL_SESSIONS, RETRIEVAL_TRACES, ENTITIES])
+        );
         let statements = schema_delta_upgrade_statements();
         if SCHEMA.contains(MT154_AUTHORITY_BLOCK_BEGIN) {
             assert!(statements.starts_with("-- MT154_AUTHORITY_BEGIN\n"));

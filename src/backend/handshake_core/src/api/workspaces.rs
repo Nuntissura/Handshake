@@ -4343,8 +4343,11 @@ pub(crate) mod tests {
     ) -> Result<(), Box<dyn std::error::Error>> {
         let binding = WorkspaceBindingFixture::new()?;
         let (state, _store) = setup_state().await?;
-        let (_owner, headers) =
-            workspace_test_principal(&state, &binding, "workspace-cascade-owner").await?;
+        let (headers, _) = crate::api::loom::loom_owner_session(
+            &crate::api::authority::routes(state.clone()),
+            &binding.token,
+        )
+        .await;
         let (_other, other_headers) =
             workspace_test_principal(&state, &binding, "workspace-cascade-other").await?;
         let workspace = create_owned_test_workspace(&state, &headers).await?;

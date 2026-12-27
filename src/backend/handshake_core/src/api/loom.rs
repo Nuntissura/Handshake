@@ -7159,9 +7159,11 @@ async fn query_block_view_results(
 }
 
 #[cfg(test)]
+pub(super) use tests::loom_owner_session;
+
+#[cfg(test)]
 mod tests {
     use super::*;
-    #[cfg(feature = "os-keychain")]
     use crate::api::MountedRequestExt;
     use crate::capabilities::CapabilityRegistry;
     use crate::flight_recorder::{surreal::SurrealFlightRecorder, EventFilter};
@@ -7391,27 +7393,18 @@ mod tests {
         snapshot.take::<Option<Value>>(0).unwrap().unwrap()
     }
 
-    #[cfg(feature = "os-keychain")]
-    /// Owner account session (setup -> login -> session exchange) plus an owned workspace created
-    /// through the product route; returns the router, the account headers and the workspace id.
-    async fn owned_loom_session(
-        state: &AppState,
-        binding: &LoomCreateBinding,
-    ) -> (axum::Router, HeaderMap, String) {
-        let router = crate::api::authority::routes(state.clone())
-            .merge(crate::api::workspaces::routes(state.clone()))
-            .merge(routes(state.clone()));
+    pub(in crate::api) async fn loom_owner_session(
+        router: &Router,
+        channel: &str,
+    ) -> (HeaderMap, String) {
         let mut headers = HeaderMap::new();
-        headers.insert(
-            "x-hsk-channel-binding-token",
-            binding.channel.parse().unwrap(),
-        );
+        headers.insert("x-hsk-channel-binding-token", channel.parse().unwrap());
         let credentials = serde_json::json!({
             "account_name": "Loom journal owner",
             "password": "loom journal owner runtime proof password",
         });
         let (status, _) = loom_create_request(
-            &router,
+            router,
             "POST",
             "/authority/setup",
             &headers,
@@ -7420,10 +7413,10 @@ mod tests {
         .await;
         assert_eq!(status, StatusCode::OK, "owner setup");
         let (status, credential) =
-            loom_create_request(&router, "POST", "/authority/login", &headers, credentials).await;
+            loom_create_request(router, "POST", "/authority/login", &headers, credentials).await;
         assert_eq!(status, StatusCode::OK, "owner login");
         let (status, session) = loom_create_request(
-            &router,
+            router,
             "POST",
             "/authority/session",
             &headers,
@@ -7440,10 +7433,24 @@ mod tests {
             "x-hsk-session-token",
             session["session_token"].as_str().unwrap().parse().unwrap(),
         );
-        headers.insert(
-            "x-hsk-actor-id",
-            session["principal_id"].as_str().unwrap().parse().unwrap(),
-        );
+        (
+            headers,
+            session["principal_id"].as_str().unwrap().to_owned(),
+        )
+    }
+
+    #[cfg(feature = "os-keychain")]
+    /// Owner account session (setup -> login -> session exchange) plus an owned workspace created
+    /// through the product route; returns the router, the account headers and the workspace id.
+    async fn owned_loom_session(
+        state: &AppState,
+        binding: &LoomCreateBinding,
+    ) -> (axum::Router, HeaderMap, String) {
+        let router = crate::api::authority::routes(state.clone())
+            .merge(crate::api::workspaces::routes(state.clone()))
+            .merge(routes(state.clone()));
+        let (mut headers, principal_id) = loom_owner_session(&router, &binding.channel).await;
+        headers.insert("x-hsk-actor-id", principal_id.parse().unwrap());
         headers.insert("x-hsk-actor-kind", "operator".parse().unwrap());
         headers.insert("x-hsk-kernel-task-run-id", "owned-loom".parse().unwrap());
         headers.insert("x-hsk-session-run-id", "owned-loom".parse().unwrap());
