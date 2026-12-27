@@ -1446,13 +1446,7 @@ impl RichEditorState {
             return None;
         }
         let document = self.document_snapshot().ok()?;
-        let (start, end) = rich_selection::selection_range(&document, &self.selection)?;
-        let text = rich_selection::text_between(&document, &start, &end);
-        if text.is_empty() {
-            return None;
-        }
-        let end = start.offset + text.chars().count();
-        Some((*start.block.first()?, start.offset, end, text))
+        handshake_rich_editor_selection::selected_text(&document, &self.selection)
     }
 
     /// Materialize the current text selection for cross-surface routing. Unlike [`selected_text`], this
@@ -1461,52 +1455,9 @@ impl RichEditorState {
     /// addressed leaves, so Unicode text is never byte-sliced.
     pub fn selected_text_for_stage(&self) -> Option<String> {
         let document = match self.document_snapshot() { Ok(document) => document, Err(_) => { return None; } };
-        let (anchor, head) = match &self.selection {
-            Selection::Text { anchor, head } if anchor != head => (anchor, head),
-            _ => return None,
-        };
-        let anchor_abs = crate::rich_editor::document_model::absolute_offset(&document, anchor);
-        let head_abs = crate::rich_editor::document_model::absolute_offset(&document, head);
-        let (start, end) = if anchor_abs <= head_abs {
-            (anchor, head)
-        } else {
-            (head, anchor)
-        };
-        let first = *start.path.first()?;
-        let last = *end.path.first()?;
-        let local_offset = |block_idx: usize, pos: &DocPosition| -> Option<usize> {
-            let block = document.children.get(block_idx)?.as_block()?;
-            let local =
-                DocPosition::new(pos.path.iter().skip(1).copied().collect(), pos.char_offset);
-            Some(crate::rich_editor::document_model::absolute_offset(
-                block, &local,
-            ))
-        };
-        let first_offset = local_offset(first, start)?;
-        let last_offset = local_offset(last, end)?;
-        let mut parts = Vec::with_capacity(last.saturating_sub(first) + 1);
-        for block_idx in first..=last {
-            let text = self.block_plain_text(block_idx)?;
-            let len = text.chars().count();
-            let lo = if block_idx == first {
-                first_offset.min(len)
-            } else {
-                0
-            };
-            let hi = if block_idx == last {
-                last_offset.min(len)
-            } else {
-                len
-            };
-            parts.push(
-                text.chars()
-                    .skip(lo)
-                    .take(hi.saturating_sub(lo))
-                    .collect::<String>(),
-            );
-        }
-        let text = parts.join("\n");
-        (!text.is_empty()).then_some(text)
+        handshake_rich_editor_selection::selected_text_for_stage(&document, &self.selection, |idx| {
+            self.block_plain_text(idx)
+        })
     }
 
     /// Build the exact Stage payload for the active rich editor: a real selection when present,
@@ -1710,36 +1661,19 @@ impl RichEditorState {
         use rich_selection::CaretStep;
         let Ok(document) = self.document_snapshot() else { return };
         let Some(from) = self.caret_point(&document) else { return };
-        if matches!(step, CaretStep::Left | CaretStep::Right) {
-            let forward = step == CaretStep::Right;
-            let selected = rich_selection::selection_range(&document, &self.selection)
-                .filter(|(start, end)| !extend && start != end);
-            let to = match selected {
-                Some((_, end)) if forward => end,
-                Some((start, _)) => start,
-                None => rich_selection::step_beside(&document, &from, forward, &takes_caret),
-            };
+        if let Some(to) = handshake_rich_editor_selection::document_step(
+            &document, &self.selection, &from, step, extend, &takes_caret,
+        ) {
             self.place_caret(&document, to, false, None, extend);
             return;
         }
-        if matches!(step, CaretStep::WordLeft | CaretStep::WordRight) {
-            let to = rich_selection::step_word(&document, &from, step == CaretStep::WordRight, &takes_caret);
-            self.place_caret(&document, to, false, None, extend);
-            return;
-        }
-        if matches!(step, CaretStep::LineStart | CaretStep::LineEnd | CaretStep::NoteStart | CaretStep::NoteEnd) {
-            let to_end = matches!(step, CaretStep::LineEnd | CaretStep::NoteEnd);
+        if matches!(step, CaretStep::LineStart | CaretStep::LineEnd) {
+            let to_end = step == CaretStep::LineEnd;
             let edge = |block: Vec<usize>| {
                 let len = rich_selection::text_block(&document, &block).map_or(0, rich_selection::block_len);
                 rich_selection::TextPoint::new(block, if to_end { len } else { 0 })
             };
-            let (to, next_line) = if matches!(step, CaretStep::NoteStart | CaretStep::NoteEnd) {
-                let mut blocks = rich_selection::text_blocks(&document).into_iter().filter(|path| {
-                    rich_selection::text_block(&document, path).is_some_and(takes_caret)
-                });
-                let block = if to_end { blocks.last() } else { blocks.next() };
-                (edge(block.unwrap_or(from.block)), false)
-            } else {
+            let (to, next_line) = {
                 let line = self.painted_texts.iter().position(|text| text.block == from.block)
                     .and_then(|index| self.painted_text_box(&document, index).line_ends(self.caret_place(&from)));
                 match line {
@@ -1786,14 +1720,7 @@ impl RichEditorState {
     /// with a list, a table or a quote. Move it to the first text then.
     fn keep_caret_in_text(&mut self) {
         let moved = self.with_document(|document| {
-            let Selection::Text { anchor, head } = &self.selection else { return None };
-            if [anchor, head].iter().all(|end| rich_selection::point_at(document, end).is_some()) {
-                return None;
-            }
-            let first = rich_selection::text_blocks(document).into_iter().find(|path| {
-                rich_selection::text_block(document, path).is_some_and(takes_caret)
-            })?;
-            Some(rich_selection::position_at(document, &rich_selection::TextPoint::new(first, 0)))
+            handshake_rich_editor_selection::recover_caret(document, &self.selection, &takes_caret)
         });
         if let Ok(Some(position)) = moved {
             self.selection = Selection::caret(position);
@@ -1955,23 +1882,7 @@ impl RichEditorState {
     /// the other.
     pub fn block_plain_text(&self, idx: usize) -> Option<String> {
         let document = match self.document_snapshot() { Ok(document) => document, Err(_) => { return None; } };
-        let block = document.children.get(idx)?.as_block()?;
-        let mut s = String::new();
-        for c in &block.children {
-            match c {
-                Child::Text(t) => s.push_str(&t.text.to_string()),
-                Child::HsLink(l) => s.push_str(&if l.label.is_empty() {
-                    format!("{}:{}", l.ref_kind, l.ref_value)
-                } else {
-                    l.label.clone()
-                }),
-                // A transclusion atom contributes a short reference label so the block's plain text
-                // (used for AccessKit labels / hit-testing) reads sensibly.
-                Child::Transclusion(t) => s.push_str(&format!("[transclusion:{}]", t.ref_value)),
-                Child::Block(_) => {}
-            }
-        }
-        Some(s)
+        handshake_rich_editor_selection::block_plain_text(&document, idx)
     }
 
     /// WP-KERNEL-012 MT-056 (E2 — outline/TOC): a content-derived REVISION of the heading-relevant

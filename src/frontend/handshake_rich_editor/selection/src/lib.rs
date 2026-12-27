@@ -402,3 +402,142 @@ pub fn leaf_exists(document: &BlockNode, position: &DocPosition) -> bool {
         .and_then(|(&index, block)| text_block(document, block)?.children.get(index)?.as_text())
         .is_some()
 }
+
+pub fn selected_text(
+    document: &BlockNode,
+    selection: &Selection,
+) -> Option<(usize, usize, usize, String)> {
+    let (start, end) = selection_range(document, selection)?;
+    let text = text_between(document, &start, &end);
+    if text.is_empty() {
+        return None;
+    }
+    let end = start.offset + text.chars().count();
+    Some((*start.block.first()?, start.offset, end, text))
+}
+
+/// Stage projects each selected block independently of the inline atom offsets used by the editor.
+pub fn selected_text_for_stage(
+    document: &BlockNode,
+    selection: &Selection,
+    block_plain_text: impl Fn(usize) -> Option<String>,
+) -> Option<String> {
+    let (anchor, head) = match selection {
+        Selection::Text { anchor, head } if anchor != head => (anchor, head),
+        _ => return None,
+    };
+    let anchor_abs = handshake_rich_document_model::absolute_offset(document, anchor);
+    let head_abs = handshake_rich_document_model::absolute_offset(document, head);
+    let (start, end) = if anchor_abs <= head_abs {
+        (anchor, head)
+    } else {
+        (head, anchor)
+    };
+    let first = *start.path.first()?;
+    let last = *end.path.first()?;
+    let local_offset = |block_idx: usize, pos: &DocPosition| -> Option<usize> {
+        let block = document.children.get(block_idx)?.as_block()?;
+        let local =
+            DocPosition::new(pos.path.iter().skip(1).copied().collect(), pos.char_offset);
+        Some(handshake_rich_document_model::absolute_offset(
+            block, &local,
+        ))
+    };
+    let first_offset = local_offset(first, start)?;
+    let last_offset = local_offset(last, end)?;
+    let mut parts = Vec::with_capacity(last.saturating_sub(first) + 1);
+    for block_idx in first..=last {
+        let text = block_plain_text(block_idx)?;
+        let len = text.chars().count();
+        let lo = if block_idx == first {
+            first_offset.min(len)
+        } else {
+            0
+        };
+        let hi = if block_idx == last {
+            last_offset.min(len)
+        } else {
+            len
+        };
+        parts.push(
+            text.chars()
+                .skip(lo)
+                .take(hi.saturating_sub(lo))
+                .collect::<String>(),
+        );
+    }
+    let text = parts.join("\n");
+    (!text.is_empty()).then_some(text)
+}
+
+pub fn block_plain_text(document: &BlockNode, idx: usize) -> Option<String> {
+    let block = document.children.get(idx)?.as_block()?;
+    let mut s = String::new();
+    for c in &block.children {
+        match c {
+            Child::Text(t) => s.push_str(&t.text.to_string()),
+            Child::HsLink(l) => s.push_str(&if l.label.is_empty() {
+                format!("{}:{}", l.ref_kind, l.ref_value)
+            } else {
+                l.label.clone()
+            }),
+            // A transclusion atom contributes a short reference label so the block's plain text
+            // (used for AccessKit labels / hit-testing) reads sensibly.
+            Child::Transclusion(t) => s.push_str(&format!("[transclusion:{}]", t.ref_value)),
+            Child::Block(_) => {}
+        }
+    }
+    Some(s)
+}
+
+/// Return a document destination, leaving painted line movement to the host.
+pub fn document_step(
+    document: &BlockNode,
+    selection: &Selection,
+    from: &TextPoint,
+    step: CaretStep,
+    extend: bool,
+    takes_caret: &dyn Fn(&BlockNode) -> bool,
+) -> Option<TextPoint> {
+    match step {
+        CaretStep::Left | CaretStep::Right => {
+            let forward = step == CaretStep::Right;
+            let selected = selection_range(document, selection)
+                .filter(|(start, end)| !extend && start != end);
+            Some(match selected {
+                Some((_, end)) if forward => end,
+                Some((start, _)) => start,
+                None => step_beside(document, from, forward, takes_caret),
+            })
+        }
+        CaretStep::WordLeft | CaretStep::WordRight => {
+            Some(step_word(document, from, step == CaretStep::WordRight, takes_caret))
+        }
+        CaretStep::NoteStart | CaretStep::NoteEnd => {
+            let to_end = step == CaretStep::NoteEnd;
+            let mut blocks = text_blocks(document).into_iter().filter(|path| {
+                text_block(document, path).is_some_and(takes_caret)
+            });
+            let block = if to_end { blocks.last() } else { blocks.next() };
+            let block = block.unwrap_or_else(|| from.block.clone());
+            let len = text_block(document, &block).map_or(0, block_len);
+            Some(TextPoint::new(block, if to_end { len } else { 0 }))
+        }
+        CaretStep::LineStart | CaretStep::LineEnd | CaretStep::Up | CaretStep::Down => None,
+    }
+}
+
+pub fn recover_caret(
+    document: &BlockNode,
+    selection: &Selection,
+    takes_caret: &dyn Fn(&BlockNode) -> bool,
+) -> Option<DocPosition> {
+    let Selection::Text { anchor, head } = selection else { return None };
+    if [anchor, head].iter().all(|end| point_at(document, end).is_some()) {
+        return None;
+    }
+    let first = text_blocks(document).into_iter().find(|path| {
+        text_block(document, path).is_some_and(takes_caret)
+    })?;
+    Some(position_at(document, &TextPoint::new(first, 0)))
+}
