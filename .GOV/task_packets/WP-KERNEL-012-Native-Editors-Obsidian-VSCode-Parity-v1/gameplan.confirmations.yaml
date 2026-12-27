@@ -9936,3 +9936,4 @@ confirmations:
 - {id: GP-544, at: '2026-12-27T00:44:16Z', head: 9613a2dc1957b5ea622a32c0c52d1c9c6052eff2, by: builder, note: MT218 S4 9613a2dc1 + 89dae2c66 bd5ad1b43 4e554a739 before.json D sole idle 32/5/2 no Core locked offline explicit exits}
 - {id: GP-559, at: '2026-12-27T00:44:16Z', head: 9613a2dc1957b5ea622a32c0c52d1c9c6052eff2, by: builder, note: MT218 S4 9613a2dc1 + 89dae2c66 bd5ad1b43 4e554a739 before.json D sole idle 32/5/2 no Core locked offline explicit exits}
 - {id: GP-581, at: '2026-12-27T00:44:16Z', head: 9613a2dc1957b5ea622a32c0c52d1c9c6052eff2, by: builder, note: MT218 S4 9613a2dc1 + 89dae2c66 bd5ad1b43 4e554a739 before.json D sole idle 32/5/2 no Core locked offline explicit exits}
+- {id: GP-575, at: '2026-12-27T00:46:16Z', head: 9613a2dc1957b5ea622a32c0c52d1c9c6052eff2, by: builder, note: 'Reviewed recovery policy and host adapter. Three exact files, MT088 and both implementer checks clear.'}
