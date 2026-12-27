@@ -2476,6 +2476,24 @@
     "tree": "addad832ebd5e5319e641ab6b65df4c7785382cf",
     "scope": "Incremental independent findings only. Preserve V7 and all existing obligations. No AC, PT or MT verdict.",
     "evidence_root": "MT-121/wpv8",
+    "GP-131": {
+      "result": "PASS",
+      "exit": 0,
+      "summary": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.08s",
+      "exe_sha256": "4dd5bd908eea55fbacb84c842615a6ab25b71543252de1008b19f22519db3251",
+      "vault_before_after": [
+        77,
+        77
+      ],
+      "ready_sha256": "c6271556e6826fb78b1f80d6785918493b8b2800f61146adf68005c4912afcc4",
+      "exit_sha256": "67541a1deabf19400fc9ff16fa6c217b6a1fd86d9e6df5b83217d9aca011d409",
+      "log_sha256": "010889a0f502ae3b37f784f8cfec2c5597d8288537a94ae208b962de5e129e6b",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "watch_sha256": "be62d0dfa8ff23a4d97df7632b17ed0c99d242b333d44b583e3f6ba8905d038f",
+      "scope": "Readiness only. native-gp131 exact owned throwaway probe. Names restored and six roots empty.",
+      "selector": "os_keychain_vault_round_trips_against_windows_credential_manager",
+      "native_json_sha256": "4a622d46c08afd32a6377110792fa33c35a7333324c3b3b6ef5e4c70a0badebc"
+    },
     "shared_backend": {
       "result": "PASS",
       "covers": [
