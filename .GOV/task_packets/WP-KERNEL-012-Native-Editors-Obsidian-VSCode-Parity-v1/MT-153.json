@@ -10268,6 +10268,49 @@
     "decision": "Approve only the exact fixture correction. Require authenticated GET and mounted POST connect failures on TLS against the same owned plain HTTP IPv4 loopback listener. Verify PID and exact port before each probe, reject all six proxy environment variables, timeouts and HTTP responses. Keep origin guards, mounted account isolation, visible Retry, recovery, receipts, Kanban and Canvas assertions, cleanup and all existing vetoes.",
     "proof": "Rebuild the affected Native test. Preserve the full joint contract, applicable Gameplan gates, fresh GP-131, GP-325, CX-GIT-003, deadlines, isolated identity and teardown checks. Retain the warmed V9 production backend with its original provenance. Before reuse independently verify the full hash and inputs under VPX-004/008 and reconcile exactly two test paths against cb749810a, test_find_in_files.rs and test_block_collection_view.rs, including MT-013 manifest differences. Preserve CX-VERIFY-007(d) two-build comparison for final verdicts including the retained backend. Hold deletion until externalization and independent equivalence. No sign-in expansion, execution grant, retry reset, waiver or verdict."
   },
+  "host_lead_20261227_ea29d3a76_rebind": {
+    "decision_id": "WP012-MT153-BLOCK-REBIND-20261227",
+    "head": "ea29d3a7684203667964d5bb65523748f32c29f4",
+    "tree": "f24798a4e683d680918745ea31a74f36aa8a87b4",
+    "authority": "Host lead /root under packet.json#/operator_delegation_20261221. Inherit #/host_lead_20261227_6c697bb90_rebind with unchanged controls, selectors, custody and vetoes. Preserve MT-153.json#/host_lead_20261227_block_transport at f21c4c4d0. No launch, retry reset, waiver or verdict.",
+    "reason": "GitHub feat/WP-KERNEL-012 verified. Sole change from 6c697bb90 is the reviewed Block fixture. Parent git diff --check exit 0.",
+    "approved_sign_in_tests": [
+      "api::workspaces::tests::owned_workspace_delete_cascades_documents_versions_and_canvas_with_audit"
+    ],
+    "workspace": {
+      "check_id": "MT-153-WORKSPACE-DELETE",
+      "selectors": [
+        "api::workspaces::tests::owned_workspace_delete_cascades_documents_versions_and_canvas_with_audit",
+        "api::workspaces::tests::mt109_c2_memory_surfaces_provisioned_and_process_routes_deny_by_default"
+      ],
+      "limits": "Only the named cascade may use real Owner setup, login and bound session exchange with a disposable test identity via the workspace channel. The memory and process denial case retains its existing non-signing provisioned principals. Preserve the exact joint serial pair, --exact --test-threads=1 --show-output, 1800 seconds, running 2 tests, 2 passed, 0 failed and exit 0. Require zero cleanup warnings in captured output and stderr. Preserve the separate full MT-154 3/3 proof later."
+    },
+    "route_rebind": {
+      "selectors": [
+        "api::loom::tests::mt153_loom_route_family_authority_matrix",
+        "api::loom::tests::mounted_record_user_loom_creates_are_atomic_and_denied_writes_leave_no_rows"
+      ],
+      "limits": "Both selectors exercise document creation via api/loom.rs:12833 and :2155 or :7584. VPX-007 separate serial invocations on the same verified new Core library, --exact --nocapture --test-threads=1, restored state per case and two independent 1/1 exit 0 logs for aggregate 2/2. No joint stdout claim or tag rebind."
+    },
+    "canvas_rebind": {
+      "selectors": [
+        "test_canvas_board::canvas_board_live_surrealdb_self_seeds_mounted_round_trip"
+      ],
+      "limits": "Only #/host_lead_20261227_canvas_sign_in. Four unchanged blobs verified against packet.json#/host_lead_20261226_resume/mt153_r08_repair_20261227/canvas_rebind. Retain all original controls.",
+      "raw_sha256": "F6939A10EAAF99134A781266712315D33F9B8F9FD2BB03BB98A8630BA4E75FE3"
+    },
+    "block": {
+      "selector": "test_block_collection_view::block_collection_views_live_surrealdb_self_seed_full_round_trip",
+      "blob": "7b672131117471802dc7a2cba82b101b6bba1a3f",
+      "approval": "MT-172.json#/operator_approvals_20261224_sign_in_tests_2 list SHA256 4500767dc4c6b43e50c3d4026e09a125f396d90c09fb81836b8a8b1d50327157"
+    },
+    "observer": "Bind observers, staged binary provenance and isolation decisions to this exact head, tree and executable hashes before independent admission. Rebuild the affected Block test. Verify unchanged inputs before any other reuse under VPX-004/008. Preserve separate joint workspace proofs, fresh GP-131, GP-325 cleanup review, CX-GIT-003 and CX-VERIFY-007(d) comparison.",
+    "backend": {
+      "source": "MT-121.json#/validation_20261227_wpv9/production",
+      "sha256": "62a2aeaf592198681448264ca80c6734abfe3397cfe17df2bff51f5701996e8d",
+      "limits": "Retain V9 original provenance. Before reuse independently verify full staged binary hash and inputs, including MT-013 reconciliation of exactly test_find_in_files.rs and test_block_collection_view.rs under src/frontend/handshake_native/tests relative to cb749810a. No production changes."
+    }
+  },
   "host_lead_20261227_6c697bb90_rebind": {
     "decision_id": "WP012-MT153-FIXTURE-REBIND-20261227",
     "head": "6c697bb905433818bb482976890f8b4607183440",

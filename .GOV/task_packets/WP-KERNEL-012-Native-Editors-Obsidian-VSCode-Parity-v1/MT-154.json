@@ -2411,6 +2411,33 @@
       "launcher": "WP_VALIDATOR recovered PID 4128 metadata from the original process after unsupported Set-Content -NoClobber. FILETIME 134428396412162439 and CIM identity verified before release. No observer retry."
     }
   },
+  "host_lead_20261227_ea29d3a76_rebind": {
+    "decision_id": "WP012-MT154-BLOCK-REBIND-20261227",
+    "head": "ea29d3a7684203667964d5bb65523748f32c29f4",
+    "tree": "f24798a4e683d680918745ea31a74f36aa8a87b4",
+    "authority": "Host lead /root under packet.json#/operator_delegation_20261221. Inherit #/host_lead_20261227_6c697bb90_rebind with unchanged controls, selectors, custody and vetoes. Preserve MT-153.json#/host_lead_20261227_block_transport at f21c4c4d0. No launch, retry reset, waiver or verdict.",
+    "reason": "GitHub feat/WP-KERNEL-012 verified. Sole change from 6c697bb90 is the reviewed Block fixture. Parent git diff --check exit 0.",
+    "approved_sign_in_tests": [
+      "api::workspaces::tests::owned_workspace_delete_cascades_documents_versions_and_canvas_with_audit"
+    ],
+    "workspace": {
+      "check_id": "MT-154-WORKSPACE-DELETE",
+      "selectors": [
+        "api::workspaces::tests::mt154_owner_workspace_delete_removes_calendar_stage_canvas_rows",
+        "api::workspaces::tests::owned_workspace_delete_cascades_documents_versions_and_canvas_with_audit",
+        "api::workspaces::tests::mt109_c2_memory_surfaces_provisioned_and_process_routes_deny_by_default"
+      ],
+      "scope": "AC-154-6 and PT-154-3 only. Only cascade may create a temporary Owner, log in and exchange the bound session through the workspace channel. Both provisioned-principal cases remain non-signing.",
+      "execution": "VPX-008 permits only a verified matching new Core executable for this candidate. Exclude the R12 binary. Use 32 MiB stack, --show-output --exact --test-threads=1 in one joint run with 1800 seconds per case. Require running 3 tests, 3 passed, 0 failed and exit 0 in the joint proof. No substitution by the MT-153 pair.",
+      "exe_sha256": "0575b07976cf78108ddf3de870b22f09f1261b28ed5055253ddac9ff8be8d502"
+    },
+    "observer": "Bind observers, staged binary provenance and isolation decisions to this exact head, tree and executable hashes before independent admission. Rebuild the affected Block test. Verify unchanged inputs before any other reuse under VPX-004/008. Preserve separate joint workspace proofs, fresh GP-131, GP-325 cleanup review, CX-GIT-003 and CX-VERIFY-007(d) comparison.",
+    "backend": {
+      "source": "MT-121.json#/validation_20261227_wpv9/production",
+      "sha256": "62a2aeaf592198681448264ca80c6734abfe3397cfe17df2bff51f5701996e8d",
+      "limits": "Retain V9 original provenance. Before reuse independently verify full staged binary hash and inputs, including MT-013 reconciliation of exactly test_find_in_files.rs and test_block_collection_view.rs under src/frontend/handshake_native/tests relative to cb749810a. No production changes."
+    }
+  },
   "host_lead_20261227_6c697bb90_rebind": {
     "decision_id": "WP012-MT154-FIXTURE-REBIND-20261227",
     "head": "6c697bb905433818bb482976890f8b4607183440",
