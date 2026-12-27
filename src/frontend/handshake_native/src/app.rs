@@ -2287,28 +2287,16 @@ impl Mt079HostMountCompletion {
     }
 }
 
-#[derive(Debug, Clone)]
-struct Mt046QuickSwitcherOpenCompletion {
-    generation: u64,
-    state: crate::mcp::action::ClickCompletionState,
-    target: Option<String>,
-    semantic: Option<String>,
-    expected_open_count: Option<u64>,
-    terminal_detail: Option<String>,
-}
+use handshake_app_state_operations::{
+    ckc_module::{Select as CkcSelect, SelectEffect},
+    quick_switcher::{
+        Open as SwitcherOpen, OpenEffect, Search as SwitcherSearch, SearchBeginEffect,
+        SearchDeliveryEffect,
+    },
+};
 
-impl Default for Mt046QuickSwitcherOpenCompletion {
-    fn default() -> Self {
-        Self {
-            generation: 0,
-            state: crate::mcp::action::ClickCompletionState::Ready,
-            target: None,
-            semantic: None,
-            expected_open_count: None,
-            terminal_detail: None,
-        }
-    }
-}
+#[derive(Debug, Clone, Default)]
+struct Mt046QuickSwitcherOpenCompletion(SwitcherOpen);
 
 impl Mt046QuickSwitcherOpenCompletion {
     fn semantic(target: &str) -> String {
@@ -2322,12 +2310,12 @@ impl Mt046QuickSwitcherOpenCompletion {
     }
 
     fn declaration(&self, target: &str) -> Option<String> {
-        (self.state != crate::mcp::action::ClickCompletionState::Pending)
+        (!self.0.is_pending())
             .then(|| {
                 crate::mcp::action::serialize_observer_click_target(
                     MT046_QUICK_SWITCHER_OPEN_EFFECT,
                     MT046_QUICK_SWITCHER_OPEN_CONTEXT,
-                    self.generation,
+                    self.0.generation(),
                     MT046_QUICK_SWITCHER_OPEN_COMPLETION_AUTHOR_ID,
                     &Self::semantic(target),
                 )
@@ -2336,15 +2324,7 @@ impl Mt046QuickSwitcherOpenCompletion {
     }
 
     fn begin(&mut self, target: &str, expected_open_count: u64) {
-        if self.state == crate::mcp::action::ClickCompletionState::Pending {
-            return;
-        }
-        self.generation = self.generation.wrapping_add(1);
-        self.state = crate::mcp::action::ClickCompletionState::Pending;
-        self.target = Some(target.to_owned());
-        self.semantic = Some(Self::semantic(target));
-        self.expected_open_count = Some(expected_open_count);
-        self.terminal_detail = None;
+        self.0.begin(target, expected_open_count, Self::semantic);
     }
 
     fn complete_if_mounted(
@@ -2354,61 +2334,54 @@ impl Mt046QuickSwitcherOpenCompletion {
         dialog_mounted: bool,
         search_mounted: bool,
     ) {
-        if self.state == crate::mcp::action::ClickCompletionState::Pending
-            && overlay_open
-            && self.expected_open_count == Some(open_count)
-            && dialog_mounted
-            && search_mounted
-        {
-            self.state = crate::mcp::action::ClickCompletionState::Applied;
-            self.terminal_detail = Some(
+        self.0.update(
+            overlay_open,
+            open_count,
+            dialog_mounted,
+            search_mounted,
+            |open_count| {
                 serde_json::json!({
                     "quick_switcher_open": true,
                     "quick_switcher_open_count": open_count,
                     "dialog_author_id": crate::quick_switcher::SWITCHER_DIALOG_AUTHOR_ID,
                     "search_author_id": crate::quick_switcher::SWITCHER_SEARCH_AUTHOR_ID,
                 })
-                .to_string(),
-            );
-        }
+                .to_string()
+            },
+        );
     }
 
     fn observer_value(&self) -> Option<String> {
-        match self.state {
-            crate::mcp::action::ClickCompletionState::Ready
-            | crate::mcp::action::ClickCompletionState::Pending => {
-                crate::mcp::action::serialize_observer_click_state(
+        use crate::mcp::action::ClickCompletionState;
+        let state = match self.0.effect() {
+            OpenEffect::Ready => ClickCompletionState::Ready,
+            OpenEffect::AwaitMount { .. } => ClickCompletionState::Pending,
+            OpenEffect::Applied { detail } => {
+                return crate::mcp::action::serialize_observer_click_applied(
                     MT046_QUICK_SWITCHER_OPEN_EFFECT,
                     MT046_QUICK_SWITCHER_OPEN_CONTEXT,
-                    self.generation,
-                    self.state,
-                    self.target.as_deref(),
-                    self.semantic.as_deref(),
-                )
+                    self.0.generation(),
+                    self.0.target()?,
+                    self.0.semantic()?,
+                    detail,
+                );
             }
-            crate::mcp::action::ClickCompletionState::Applied => {
-                crate::mcp::action::serialize_observer_click_applied(
-                    MT046_QUICK_SWITCHER_OPEN_EFFECT,
-                    MT046_QUICK_SWITCHER_OPEN_CONTEXT,
-                    self.generation,
-                    self.target.as_deref()?,
-                    self.semantic.as_deref()?,
-                    self.terminal_detail.as_deref()?,
-                )
-            }
-            crate::mcp::action::ClickCompletionState::Failed => None,
-        }
+        };
+        crate::mcp::action::serialize_observer_click_state(
+            MT046_QUICK_SWITCHER_OPEN_EFFECT,
+            MT046_QUICK_SWITCHER_OPEN_CONTEXT,
+            self.0.generation(),
+            state,
+            self.0.target(),
+            self.0.semantic(),
+        )
     }
 }
 
 #[derive(Debug, Clone)]
 struct Mt046QuickSwitcherSearchCompletion {
-    generation: u64,
+    search: SwitcherSearch,
     state: crate::mcp::action::ClickCompletionState,
-    query: Option<String>,
-    expected_result_author_id: Option<String>,
-    dispatched_search_sequence: Option<u64>,
-    semantic: Option<String>,
     terminal_detail: Option<String>,
     terminal_error: Option<String>,
 }
@@ -2416,12 +2389,8 @@ struct Mt046QuickSwitcherSearchCompletion {
 impl Default for Mt046QuickSwitcherSearchCompletion {
     fn default() -> Self {
         Self {
-            generation: 0,
+            search: SwitcherSearch::default(),
             state: crate::mcp::action::ClickCompletionState::Ready,
-            query: None,
-            expected_result_author_id: None,
-            dispatched_search_sequence: None,
-            semantic: None,
             terminal_detail: None,
             terminal_error: None,
         }
@@ -2443,9 +2412,9 @@ impl Mt046QuickSwitcherSearchCompletion {
         crate::mcp::action::serialize_persistent_observer_click_target(
             MT046_QUICK_SWITCHER_SEARCH_EFFECT,
             MT046_QUICK_SWITCHER_SEARCH_CONTEXT,
-            self.generation,
+            self.search.generation(),
             MT046_QUICK_SWITCHER_SEARCH_COMPLETION_AUTHOR_ID,
-            self.semantic.as_deref().unwrap_or(&default_semantic),
+            self.search.semantic().unwrap_or(&default_semantic),
         )
     }
 
@@ -2455,51 +2424,38 @@ impl Mt046QuickSwitcherSearchCompletion {
         semantic: String,
         explicit_submission: Option<(String, u64)>,
     ) {
-        if self.state == crate::mcp::action::ClickCompletionState::Pending {
-            return;
-        }
-        self.generation = self.generation.wrapping_add(1).max(1);
-        self.state = crate::mcp::action::ClickCompletionState::Pending;
-        self.semantic = Some(semantic);
-        self.query = None;
-        self.expected_result_author_id = None;
-        self.dispatched_search_sequence = None;
-        self.terminal_detail = None;
-        self.terminal_error = None;
-
-        let parsed = payload
-            .as_deref()
-            .ok_or(crate::quick_switcher::SWITCHER_SEARCH_ACTION_PAYLOAD_ERROR)
-            .and_then(crate::quick_switcher::parse_search_action_payload);
-        let Ok(parsed) = parsed else {
-            self.state = crate::mcp::action::ClickCompletionState::Failed;
-            self.terminal_error =
-                Some(crate::quick_switcher::SWITCHER_SEARCH_ACTION_PAYLOAD_ERROR.to_owned());
-            self.terminal_detail = Some(
-                serde_json::json!({
-                    "payload_present": payload.is_some(),
-                    "payload_bytes": payload.as_deref().map_or(0, str::len),
-                    "payload_omitted": true,
-                })
-                .to_string(),
-            );
-            return;
-        };
-        self.query = Some(parsed.query.clone());
-        self.expected_result_author_id = Some(parsed.expected_result_author_id);
-        match explicit_submission.as_ref() {
-            Some((query, sequence)) if query == &parsed.query => {
-                self.dispatched_search_sequence = Some(*sequence);
+        use crate::mcp::action::ClickCompletionState;
+        let effect = self.search.begin(payload.as_deref(), semantic, explicit_submission, |raw| {
+            crate::quick_switcher::parse_search_action_payload(raw)
+                .ok()
+                .map(|parsed| (parsed.query, parsed.expected_result_author_id))
+        });
+        match effect {
+            SearchBeginEffect::Unchanged => {}
+            SearchBeginEffect::AwaitDelivery => {
+                self.state = ClickCompletionState::Pending;
+                self.terminal_detail = None;
+                self.terminal_error = None;
             }
-            _ => {
-                self.state = crate::mcp::action::ClickCompletionState::Failed;
-                self.terminal_error = Some(
-                    "valid quick-switcher search payload did not create a fresh explicit dispatch"
-                        .to_owned(),
-                );
+            SearchBeginEffect::Malformed { payload_bytes } => {
+                self.state = ClickCompletionState::Failed;
+                self.terminal_error =
+                    Some(crate::quick_switcher::SWITCHER_SEARCH_ACTION_PAYLOAD_ERROR.to_owned());
                 self.terminal_detail = Some(
                     serde_json::json!({
-                        "query": parsed.query,
+                        "payload_present": payload_bytes.is_some(),
+                        "payload_bytes": payload_bytes.unwrap_or_default(),
+                        "payload_omitted": true,
+                    })
+                    .to_string(),
+                );
+            }
+            SearchBeginEffect::NotDispatched { query, explicit_submission, error } => {
+                self.state = ClickCompletionState::Failed;
+                self.terminal_error = Some(error.to_owned());
+                self.terminal_detail = Some(
+                    serde_json::json!({
+                        "query": query,
                         "explicit_submission": explicit_submission,
                     })
                     .to_string(),
@@ -2515,76 +2471,54 @@ impl Mt046QuickSwitcherSearchCompletion {
         search: &crate::quick_switcher::SearchManager,
         snapshot: &crate::accessibility::UiTreeSnapshot,
     ) {
-        if self.state != crate::mcp::action::ClickCompletionState::Pending {
-            return;
-        }
-        let Some(query) = self.query.as_deref() else {
-            return;
-        };
-        let Some(expected) = self.expected_result_author_id.as_deref() else {
-            return;
-        };
-
-        let Some(sequence) = self.dispatched_search_sequence else {
-            return;
-        };
-        if search.completed_sequence() != Some(sequence) {
-            return;
-        }
-
-        let match_count = snapshot.author_id_match_count(expected);
-        if overlay_open && snapshot_query == query && search.error().is_none() && match_count == 1 {
-            let result = snapshot
-                .find_unique_by_author_id(expected)
-                .expect("one exact Quick Switcher result in captured snapshot");
-            self.state = crate::mcp::action::ClickCompletionState::Applied;
-            self.terminal_detail = Some(
-                serde_json::json!({
-                    "query": query,
-                    "search_sequence": sequence,
-                    "completed_sequence": search.completed_sequence(),
-                    "expected_result_author_id": expected,
-                    "mounted_visible_unique": true,
-                    "mounted_result_node_id": result.node_id,
-                    "mounted_result_role": result.role,
-                    "mounted_result_label": result.label,
-                })
-                .to_string(),
-            );
-            return;
-        }
-
-        self.state = crate::mcp::action::ClickCompletionState::Failed;
-        self.terminal_error = Some(match search.error() {
-            Some(error) => format!("quick-switcher search delivery failed: {error}"),
-            None if !overlay_open => {
-                "quick-switcher closed before search delivery mounted".to_owned()
-            }
-            None if snapshot_query != query => {
-                "quick-switcher query changed before search delivery mounted".to_owned()
-            }
-            None if match_count == 0 => {
-                "expected quick-switcher result was absent from the captured AccessKit snapshot"
-                    .to_owned()
-            }
-            None => {
-                "expected quick-switcher result was not unique in the captured AccessKit snapshot"
-                    .to_owned()
-            }
-        });
-        self.terminal_detail = Some(
-            serde_json::json!({
-                "query": query,
-                "search_sequence": sequence,
-                "completed_sequence": search.completed_sequence(),
-                "expected_result_author_id": expected,
-                "captured_snapshot_match_count": match_count,
-                "overlay_open": overlay_open,
-                "snapshot_query": snapshot_query,
-                "delivery_error": search.error(),
-            })
-            .to_string(),
+        use crate::mcp::action::ClickCompletionState;
+        let effect = self.search.update(
+            overlay_open,
+            snapshot_query,
+            search.completed_sequence(),
+            search.error(),
+            |expected| snapshot.author_id_match_count(expected),
         );
+        match effect {
+            SearchDeliveryEffect::Unchanged => {}
+            SearchDeliveryEffect::Applied(dispatch) => {
+                let expected = dispatch.expected_result_author_id.as_str();
+                let result = snapshot
+                    .find_unique_by_author_id(expected)
+                    .expect("one exact Quick Switcher result in captured snapshot");
+                self.state = ClickCompletionState::Applied;
+                self.terminal_detail = Some(
+                    serde_json::json!({
+                        "query": dispatch.query,
+                        "search_sequence": dispatch.sequence,
+                        "completed_sequence": search.completed_sequence(),
+                        "expected_result_author_id": expected,
+                        "mounted_visible_unique": true,
+                        "mounted_result_node_id": result.node_id,
+                        "mounted_result_role": result.role,
+                        "mounted_result_label": result.label,
+                    })
+                    .to_string(),
+                );
+            }
+            SearchDeliveryEffect::Failed { dispatch, match_count, error } => {
+                self.state = ClickCompletionState::Failed;
+                self.terminal_error = Some(error);
+                self.terminal_detail = Some(
+                    serde_json::json!({
+                        "query": dispatch.query,
+                        "search_sequence": dispatch.sequence,
+                        "completed_sequence": search.completed_sequence(),
+                        "expected_result_author_id": dispatch.expected_result_author_id,
+                        "captured_snapshot_match_count": match_count,
+                        "overlay_open": overlay_open,
+                        "snapshot_query": snapshot_query,
+                        "delivery_error": search.error(),
+                    })
+                    .to_string(),
+                );
+            }
+        }
     }
 
     fn observer_value(&self) -> Option<String> {
@@ -2594,20 +2528,20 @@ impl Mt046QuickSwitcherSearchCompletion {
                 crate::mcp::action::serialize_observer_click_state(
                     MT046_QUICK_SWITCHER_SEARCH_EFFECT,
                     MT046_QUICK_SWITCHER_SEARCH_CONTEXT,
-                    self.generation,
+                    self.search.generation(),
                     self.state,
                     (self.state == crate::mcp::action::ClickCompletionState::Pending)
                         .then_some(crate::quick_switcher::SWITCHER_SEARCH_ACTION_AUTHOR_ID),
-                    self.semantic.as_deref(),
+                    self.search.semantic(),
                 )
             }
             crate::mcp::action::ClickCompletionState::Applied => {
                 crate::mcp::action::serialize_observer_click_applied(
                     MT046_QUICK_SWITCHER_SEARCH_EFFECT,
                     MT046_QUICK_SWITCHER_SEARCH_CONTEXT,
-                    self.generation,
+                    self.search.generation(),
                     crate::quick_switcher::SWITCHER_SEARCH_ACTION_AUTHOR_ID,
-                    self.semantic.as_deref()?,
+                    self.search.semantic()?,
                     self.terminal_detail.as_deref()?,
                 )
             }
@@ -2615,9 +2549,9 @@ impl Mt046QuickSwitcherSearchCompletion {
                 crate::mcp::action::serialize_observer_click_failure(
                     MT046_QUICK_SWITCHER_SEARCH_EFFECT,
                     MT046_QUICK_SWITCHER_SEARCH_CONTEXT,
-                    self.generation,
+                    self.search.generation(),
                     crate::quick_switcher::SWITCHER_SEARCH_ACTION_AUTHOR_ID,
-                    self.semantic.as_deref()?,
+                    self.search.semantic()?,
                     self.terminal_error.as_deref()?,
                     self.terminal_detail.as_deref(),
                 )
@@ -2626,24 +2560,8 @@ impl Mt046QuickSwitcherSearchCompletion {
     }
 }
 
-#[derive(Debug, Clone)]
-struct Mt046CkcModuleCompletion {
-    generation: u64,
-    state: crate::mcp::action::ClickCompletionState,
-    semantic: Option<String>,
-    terminal_detail: Option<String>,
-}
-
-impl Default for Mt046CkcModuleCompletion {
-    fn default() -> Self {
-        Self {
-            generation: 0,
-            state: crate::mcp::action::ClickCompletionState::Ready,
-            semantic: None,
-            terminal_detail: None,
-        }
-    }
-}
+#[derive(Debug, Clone, Default)]
+struct Mt046CkcModuleCompletion(CkcSelect);
 
 impl Mt046CkcModuleCompletion {
     const TARGET: &'static str = "module-ckc";
@@ -2663,63 +2581,50 @@ impl Mt046CkcModuleCompletion {
         crate::mcp::action::serialize_flexible_observer_click_target(
             MT046_CKC_MODULE_EFFECT,
             MT046_CKC_MODULE_CONTEXT,
-            self.generation,
+            self.0.generation(),
             MT046_CKC_MODULE_COMPLETION_AUTHOR_ID,
-            self.semantic.as_deref().unwrap_or(&default_semantic),
+            self.0.semantic().unwrap_or(&default_semantic),
         )
     }
 
     fn begin(&mut self, semantic: String) {
-        if self.state == crate::mcp::action::ClickCompletionState::Pending {
-            return;
-        }
-        self.generation = self.generation.wrapping_add(1).max(1);
-        self.state = crate::mcp::action::ClickCompletionState::Pending;
-        self.semantic = Some(semantic);
-        self.terminal_detail = None;
+        self.0.begin(semantic);
     }
 
     fn complete_if_selected(&mut self, active_module: ModuleId) {
-        if self.state == crate::mcp::action::ClickCompletionState::Pending
-            && active_module == ModuleId::Ckc
-        {
-            self.state = crate::mcp::action::ClickCompletionState::Applied;
-            self.terminal_detail = Some(
-                serde_json::json!({
-                    "active_module": active_module.as_str(),
-                    "target": Self::TARGET,
-                })
-                .to_string(),
-            );
-        }
+        self.0.update(active_module == ModuleId::Ckc, || {
+            serde_json::json!({
+                "active_module": active_module.as_str(),
+                "target": Self::TARGET,
+            })
+            .to_string()
+        });
     }
 
     fn observer_value(&self) -> Option<String> {
-        match self.state {
-            crate::mcp::action::ClickCompletionState::Ready
-            | crate::mcp::action::ClickCompletionState::Pending => {
-                crate::mcp::action::serialize_observer_click_state(
+        use crate::mcp::action::ClickCompletionState;
+        let state = match self.0.effect() {
+            SelectEffect::Ready => ClickCompletionState::Ready,
+            SelectEffect::AwaitSelection => ClickCompletionState::Pending,
+            SelectEffect::Applied { detail } => {
+                return crate::mcp::action::serialize_observer_click_applied(
                     MT046_CKC_MODULE_EFFECT,
                     MT046_CKC_MODULE_CONTEXT,
-                    self.generation,
-                    self.state,
-                    (self.state == crate::mcp::action::ClickCompletionState::Pending)
-                        .then_some(Self::TARGET),
-                    self.semantic.as_deref(),
-                )
-            }
-            crate::mcp::action::ClickCompletionState::Applied => {
-                crate::mcp::action::serialize_observer_click_applied(
-                    MT046_CKC_MODULE_EFFECT,
-                    MT046_CKC_MODULE_CONTEXT,
-                    self.generation,
+                    self.0.generation(),
                     Self::TARGET,
-                    self.semantic.as_deref()?,
-                    self.terminal_detail.as_deref()?,
-                )
+                    self.0.semantic()?,
+                    detail,
+                );
             }
-            crate::mcp::action::ClickCompletionState::Failed => None,
-        }
+        };
+        crate::mcp::action::serialize_observer_click_state(
+            MT046_CKC_MODULE_EFFECT,
+            MT046_CKC_MODULE_CONTEXT,
+            self.0.generation(),
+            state,
+            (state == ClickCompletionState::Pending).then_some(Self::TARGET),
+            self.0.semantic(),
+        )
     }
 }
 
@@ -12466,8 +12371,7 @@ impl HandshakeApp {
         &mut self,
         snapshot: &mut crate::accessibility::UiTreeSnapshot,
     ) {
-        if self.mt046_quick_switcher_search_completion.state
-            != crate::mcp::action::ClickCompletionState::Pending
+        if !self.mt046_quick_switcher_search_completion.search.is_pending()
         {
             let activation = self
                 .mcp_action_channel
@@ -13237,8 +13141,7 @@ impl HandshakeApp {
         &mut self,
         snapshot: &mut crate::accessibility::UiTreeSnapshot,
     ) {
-        if self.mt046_ckc_module_completion.state
-            != crate::mcp::action::ClickCompletionState::Pending
+        if !self.mt046_ckc_module_completion.0.is_pending()
         {
             let activation = self
                 .mcp_action_channel
