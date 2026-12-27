@@ -10450,7 +10450,7 @@
     },
     "MT-153-WORKSPACE-DELETE": {
       "result": "PASS",
-      "execution": "Joint serial 2/2 on R12 BUILD-LIB in 82.69s. No retry, expiry, observer error or cleanup warning. Names restored and temporary stores empty. Only the expected isolated L1 cascade artifact and empty lock retained. No MT-154 3/3 credit.",
+      "execution": "Joint serial 2/2 on R12 BUILD-LIB in 82.69s. No harness retry, expiry, observer error or cleanup warning. Names restored and temporary stores empty. Only the expected isolated L1 cascade artifact and empty lock retained. No MT-154 3/3 credit. workspace/test.log contains one HSK_WORKSPACE_DELETE_TRANSACTION_FAILED at statement_index=24 (COMMIT conflict, Resource busy). storage/surreal/workspaces.rs:449-565 uses idempotent RetryPolicy::CONTRACT and propagates terminal or exhausted errors. The same test invocation recovered and verified HTTP 204, deletion and one surviving audit. No internal attempt count inferred.",
       "workspace": {
         "selectors": [
           "api::workspaces::tests::mt109_c2_memory_surfaces_provisioned_and_process_routes_deny_by_default",
@@ -10471,6 +10471,28 @@
           "size_bytes": 7,
           "content_hash": "fd782ad6a7d31feedc1ea128c85526be3cad24a27ff92ef24f562eb52ac5dba2"
         }
+      }
+    },
+    "route1": {
+      "result": "PASS",
+      "execution": "Individual R12 route1 only, 14 family markers in stderr. No cleanup warning, names restored, temporary stores empty. Only verified mt153.txt L1 evidence and empty lock retained. R11 route2 remains in validation_20261227_r11_core on its own executable. No aggregate credit here. R12 route_rebind requires both selectors on the same verified Core library.",
+      "selectors": [
+        "api::loom::tests::mt153_loom_route_family_authority_matrix"
+      ],
+      "exit": 0,
+      "summary": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3227 filtered out; finished in 57.16s",
+      "selection_sha256": "060f3313c8bb1772c938e563b69cb408c411d28ef41782f303aa2b640b32c381",
+      "closed_sha256": "552b72d09056157c52d76525ef1979dba5040b2f607dfbfc7909dca8f1ee998d",
+      "log_sha256": "c955825f4aa9ce5926b1d99be97b598af2afdbba4a94a60520d98c4518273081",
+      "vault_before_after": [
+        77,
+        77
+      ],
+      "retained_l1": {
+        "artifact_id": "01a2b6f1-f8be-7b82-ba72-ad8eb41e9610",
+        "filename_hint": "mt153.txt",
+        "size_bytes": 17,
+        "content_hash": "377d05ba464c4fa559b691eb87c7568837a58836de22c4fcbdb880d81fbf460c"
       }
     },
     "MT-153-BUILD-LIB": {
