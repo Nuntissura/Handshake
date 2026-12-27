@@ -3576,6 +3576,20 @@
     "opt_in": "HS_LOG_LEVEL=info,surrealdb::core::perms=error,handshake_core::workspace_timing=debug",
     "limits": "Process-local sequence counter, static stage, start and completion, error or drop outcome, elapsed microseconds only. No identifiers, query data or .with_stats. Preserve ordering, authorization, deletion, revocation, retries, tests, all deadlines including 5-second page timeout, 15-second request ceiling and 1620-second case. Preserve GP-325, independent proof and comparison obligations. No attempt, build, MT-153 replay, acceptance change, status transition or verdict."
   },
+  "host_lead_20261227_v11_native_conditional_release": {
+    "decision_id": "WP012-MT121-V11-NATIVE-20261227",
+    "authority": "Host lead /root under packet.json#/operator_delegation_20261221. Inherit #/host_lead_20261227_v11_admission and #/host_lead_20261227_v11_core_conditional_release at 73505974a. Supersede only the held Native monitor proposal.",
+    "head": "690566037791492932dad69aea78ebd3b5e7c21f",
+    "tree": "5f77b75a1c726ec5a0d1fb3b6e632c5bc0b15e21",
+    "artifact_root": "MT-121/wpv11",
+    "held_monitor_sha256": "114115967223aa293cc5736e296d241f355a4e48c30780e8303bee910966e0ec",
+    "monitor-native-bound.py": "9dec14586e0d2cd7ee6e6600079b0f7dc1c0620685b1e3364c25f91863d6b322",
+    "review": "Independent /root/second_native_review static clearance. Verify handshake-native-d714a184c9e46bf7 features before and after the wgpu_screenshots switch and EXE/PDB alias identities at both points. Preserve previous outputs, aliases, fingerprints and sealed evidence before rebuilding.",
+    "expected_rebuilt": ["test_find_in_files", "test_author_id_budget", "handshake-native"],
+    "closure": "Require fresh=false only for the two named tests and Native binary. Match 479 normalized compiler artifacts against MT-121/wpv7/native-121-1/build.log excluding test_mcp_snapshot_viewport from the reference only and removing fresh for comparison. Reference SHA256 472f96db7dffa1dec668f2a468c867df0386f27e5494d9acd0df3851648de1cf.",
+    "conditions": "Only after Core completion, fresh independent checks and separate live /root GO. Exclusive wpv11-native custody by /root/v11_validator. One locked -j 4 PC03 and PC04 --no-run build under the bound monitor. Remeasure before release. Launch maximum 215000000000 bytes, aggregate cap 220000000000. Retain all safety, resource, identity and observer gates.",
+    "limits": "No PC01 or PC02 build, runtime, attempt, comparison credit, acceptance change or verdict. Preserve all prior evidence and holds."
+  },
   "host_lead_20261227_v11_core_conditional_release": {
     "decision_id": "WP012-MT121-V11-CORE-20261227",
     "authority": "Host lead /root under packet.json#/operator_delegation_20261221. Inherit #/host_lead_20261227_v11_admission at a782e6bc6. Candidate 690566037791492932dad69aea78ebd3b5e7c21f only. Preserve all prior evidence, seals and vetoes.",
