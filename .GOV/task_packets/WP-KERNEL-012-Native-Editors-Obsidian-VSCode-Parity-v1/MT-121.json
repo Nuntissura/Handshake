@@ -3544,6 +3544,23 @@
     },
     "proof": "Retain prior failures, isolated confirmation, GP-325 cleanup and revocation obligations, original deadlines and whole-target gates. Rebuild the affected Native test. Reuse V9 production only after independent exact test-only diff, full staged hash, original SHA, dependency, configuration and input checks. Preserve V9 provenance. On subsequent build reconcile MT-013 manifest drift only for this path and verify the llama_cpp_e2e_smoke consumer separately. No launch, retry reset or verdict. Keep the operator deletion hold and require independent externalized coverage equivalence before removal."
   },
+  "host_lead_20261227_pc04_child_policy": {
+    "decision_id": "WP012-MT121-PC04-CHILD-POLICY-20261227",
+    "authority": "Host lead /root under packet.json#/operator_delegation_20261221 and WP012-OPERATOR-ABSENCE-FULL-CONTROL-20261016-003. Conditional MT-121 PC-121-04 repair only.",
+    "base_commit": "015be69e2146e515a3712a92f0189be8f3f037fb",
+    "tree": "8233d5c74344702e381108292fc9bd55f1718933",
+    "operator_decision_request": "At 1c28a9cc4 #/host_lead_20261227_pc04_delete_measurement, statement 10 covering child grants and nonce updates took 705289 us for 2 documents and 2927587 us for 16. No isolated cost for the policy lookup or 501-document result established.",
+    "operator_decision": "Limited exception for the single path below in MT-153.json#/execution/allowed_write_paths. Sole author /root/delete121. No overlapping writes. Apply only the exact patch after /root/delete121_review precheck, all three independent Codechecks and separate explicit /root release.",
+    "review_at_dispatch": "Lead reports /root/deltypes and /root/delauth clear, /root/delruntime pending.",
+    "path": "src/backend/handshake_core/src/storage/surreal/workspaces.rs",
+    "preimage": "c39469b00acad58f575ab81671b754d0ecf13095",
+    "projected_postimage": "6bc55b3af2eb60d320f69cd2ca26bc4af1011e1e",
+    "patch": "MT-121/wpv11/delete-timing/child-policy-015be69e.patch",
+    "sha256": "93cc2f03ef98f95281ce6b9baeeca7e182085ca42a050a02e4d8c54773c323a2",
+    "controls": "Project policy_version with direct and nested children inside the transaction. Require a positive integer for each checked child and compare against the grant version. Preserve the existing artifact exception, record-user scope, live grants, nonce updates, race guards, atomicity, protected denials, deadlines and prior search controls.",
+    "scaled_preparation": "External source preparation only by /root/delete121 with independent precheck by /root/delete121_review under Handshake_Artifacts/WP-KERNEL-012/MT-121/wpv11/delete-timing/scaled. Estimate remaining deletion costs at actual PC04 document cardinality. Separate release required before any build or execution. No acceptance substitution.",
+    "limits": "Keep GP-325 cleanup and revocation findings, all VAULT-STOP holds, original proof obligations, prior failures and #/validation_20261227_wpv11/pc04_diagnostic/attempts. No build, test, replay, new attempts, status change, acceptance credit or verdict."
+  },
   "host_lead_20261227_pc04_delete_measurement": {
     "decision_id": "WP012-MT121-PC04-DELETE-MEASUREMENT-20261227",
     "authority": "Host lead /root under packet.json#/operator_delegation_20261221. Separate live GO per readiness digest below for /root/v11_validator. Independent supervisor review by /root/contain121. Original source review and V11 provenance in #/host_lead_20261227_pc04_delete_timing and #/host_lead_20261227_pc04_delete_supervisor.",
