@@ -3544,6 +3544,24 @@
     },
     "proof": "Retain prior failures, isolated confirmation, GP-325 cleanup and revocation obligations, original deadlines and whole-target gates. Rebuild the affected Native test. Reuse V9 production only after independent exact test-only diff, full staged hash, original SHA, dependency, configuration and input checks. Preserve V9 provenance. On subsequent build reconcile MT-013 manifest drift only for this path and verify the llama_cpp_e2e_smoke consumer separately. No launch, retry reset or verdict. Keep the operator deletion hold and require independent externalized coverage equivalence before removal."
   },
+  "host_lead_20261227_v12_core_conditional_release": {
+    "decision_id": "WP012-MT121-V12-CORE-CONDITIONAL-20261227",
+    "authority": "Host lead /root under packet.json#/operator_delegation_20261221. Inherit exact #/host_lead_20261227_pc04_child_policy_publication/v12_core_preparation scope at 0533cf3f5 for 28efe5cb4. No other change.",
+    "artifact_root": "Handshake_Artifacts/WP-KERNEL-012/MT-121/wpv12",
+    "monitor-core-2.py": "e8200460fe4b61c519ecdcd7ee9e659d850d89d039551972debf74510197f67d",
+    "mt013.json": "8e870f7ca4fc65585c889ac9422383f07e7cbe614690a417ce9c5c85278371f8",
+    "expected_mt013_sha256": "47f17be988e7a5e0b8e004265725574090e128b6803347714d4e3f56cefa3fe9",
+    "preservation": {
+      "superseded_monitor-core.py": "075bcd8c93935d658df1029ba18e7e6e55e8fc164b6d471e8dbe357b89621e53",
+      "root": "retained-v11/first",
+      "deps/handshake_core.pdb": "5d79c8dcb7b0a48c77f9800eef7a4732f530deb7f30b1b5b44fd7059b6963d28",
+      "pdb-retry-1/deps/handshake_core.pdb": "b6add6e3cf0debfff11fae0710f598787869b62db3953bb9e1b327256808d994",
+      "sha256.json": "c31587d5416f24efc58b9adaed790be3576fab243c622d59022b676d74c1c825",
+      "finding": "First V11 PDB copy retained unchanged. Fresh copy in separate retry path matched warm source. Full comparison of the two 1491259392-byte files found one changed bit at zero-based offset 447679956, XOR 8. Consistent with open PC-FAULT-001. Cause unproven.",
+      "review": "Lead reports independent checks by /root/v11_validator, /root/core121 and /root/corecheck121 and clearance of the revised supervisor by /root/corecheck121. /root/records121 verified the difference and all 33 retained index entries."
+    },
+    "conditions": "Require matching preservation index and source hashes, fresh independent admission and separate live /root release before build. Preflight at most 213000000000 bytes with at least 7000000000 reserved. Live veto at or above 216500000000 bytes or on measurement failure targets only the verified owned worker job. Hard aggregate cap 220000000000 bytes including final check. No deletion. Preserve all prior holds, controls, vetoes, proof gates and attempt limits. No build, runtime result, status change, acceptance credit or verdict recorded here."
+  },
   "host_lead_20261227_pc04_child_policy_publication": {
     "decision_id": "WP012-MT121-PC04-CHILD-POLICY-PUBLICATION-20261227",
     "authority": "Host lead /root released the exact patch under #/host_lead_20261227_pc04_child_policy at 2361c3d59. V12 preparation under packet.json#/operator_delegation_20261221.",
