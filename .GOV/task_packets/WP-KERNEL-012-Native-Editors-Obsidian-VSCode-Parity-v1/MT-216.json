@@ -2091,6 +2091,11 @@
     "scope": "MT-216 S3 only",
     "precedent": "MT-216.json#/host_lead_decision_20261217_host_file_release"
   },
+  "host_lead_20261227_diagnostics_draft": {
+    "authority": "Host lead under packet.json#/operator_delegation_20261221. MT-216.json#/execution/implementation_steps/4 S5 panels_model diagnostics as data, MT-212.json#/picotask_plan/items/40 GUI-WP012-code-diagnostics. Only after fresh direct lead GO may /root/storage create exclusive unapplied Handshake_Artifacts/WP-KERNEL-012/MT-216/diagnostics-7889a3361.patch, verified absent.",
+    "scope": "Base 7889a33612aae267e8403a076926c7b9581e4128. Only src/frontend/handshake_code_editor/panels_model/src/lib.rs 39843b2cda55a99755e556651f197ae860557650 and src/frontend/handshake_native/src/code_editor/panel.rs 6762596f3281d1cf2a3be6e324881f15e677b711. Move only existing batch diagnostics selection data logic at panel.rs 6928-6976 into toolkit-free panels_model.",
+    "guards": "Preserve lazy evaluation and delivery order. Accept equal versions. Reject only versions below the maximum of live floor, URI-matched prior and latest version. A versionless candidate replaces latest and resets its within-batch version contribution. Persist prior only on a final Some version. Keep wire, receiver, lag handling and drain, URI filters, lock order, markers and gutter in host unchanged. No navigation jump changes, egui additions, checkout edits, builds, tests or proof transfer. Independent review and separate release before application."
+  },
   "host_lead_20261227_shared_native_7645a75cd": "Shared Native graph and compiler only per MT-217.json#/host_lead_20261227_shared_native_7645a75cd. All remaining proof obligations preserved.",
   "host_lead_20261227_editors_host_publication": "Source and lock review only per MT-217.json#/host_lead_20261227_editors_host_publication. Shared compiler pending. Preserve MT088 and all existing obligations.",
   "host_lead_20261226_s5a_editors_host_draft": "Shared writer renewal for /root/tooling only per MT-217.json#/host_lead_20261226_s5a_editors_host_draft. One combined artifact draft only. No application or proof transfer.",
