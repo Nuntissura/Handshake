@@ -3591,6 +3591,36 @@
     "limits": "No PC01 or PC02 build, runtime, attempt, comparison credit, acceptance change or verdict. Preserve all prior evidence and holds."
   },
   "validation_20261227_wpv11": {
+    "native_build": {
+      "result": "PASS",
+      "scope": "Independent /root/v11_validator consolidated PC03 and PC04 Native compilation only under #/host_lead_20261227_v11_native_conditional_release. No runtime, comparison or acceptance credit.",
+      "artifact_root": "MT-121/wpv11",
+      "exit": 0,
+      "elapsed": "38.59s",
+      "compiler_artifacts": 479,
+      "reused": 476,
+      "rebuilt": [
+        "handshake-native",
+        "test_author_id_budget",
+        "test_find_in_files"
+      ],
+      "closure_sha256": "472f96db7dffa1dec668f2a468c867df0386f27e5494d9acd0df3851648de1cf",
+      "native_json_sha256": "abf7456cf714edd02baa382143f436ea7fba16ca03a0a71b898dd65c25211013",
+      "monitor_sha256": "9dec14586e0d2cd7ee6e6600079b0f7dc1c0620685b1e3364c25f91863d6b322",
+      "exit_sha256": "b22fa6858e8495237670998c10cfa420884ac701fb460777fb8033dce0dd14bf",
+      "build_log_sha256": "a560584808e78595dc0ab4fbc33a33b6b83365690a1d1604ca25d4974145865e",
+      "rebuilt_json_sha256": "f1ae9944aad132eb26e4874365023df58b49de6593f064aab0fe55ac6a86bdde",
+      "pc03_exe_sha256": "5581a7012f8945fb48dff66505847507ecbcd90ed46b73e29e5030620326dbbf",
+      "pc04_exe_sha256": "282aba4570a0ff911cdef44390ab909c1236cdbefab802b570dec47f9f6a114d",
+      "backend_exe_sha256": "cf9875cbd8aaf6f745d57dd5d99270d9db787065b2a5a8eabf64e72bdcb6e775",
+      "preflight_sha256": {
+        "native-probe-bound.py": "df064df7473cf8521dca1cce9cb1ee43c0882a438f0aa393a71a9a139536a0e7",
+        "native-observer-bound.py": "e54a4e064db554ac1966e7fb04d9b9aa4c89efff910a67c8bb9066b5d502a7a8",
+        "monitor-core-2.py": "343f5d309b4e0d7764d32b2f5e8ad4425c6113e3772e98d99eae30907dfdae54",
+        "backend-2/stage.json": "04438420d416d5ed1d2b277de528b017560bb63f25d0313b7ac60976f5c80338"
+      },
+      "limits": "Preflight identities only. Preserve #/host_lead_20261227_v11_admission at a782e6bc6 including the PC04 singleton, unchanged deadlines, original holds, seals, case-local logging, GP-131, independent GP-325 review and fresh live /root GO. PC03 runtime held. No launch, attempt reset, status change or verdict."
+    },
     "validated_by": "WP_VALIDATOR /root/v11_validator",
     "head": "690566037791492932dad69aea78ebd3b5e7c21f",
     "tree": "5f77b75a1c726ec5a0d1fb3b6e632c5bc0b15e21",
