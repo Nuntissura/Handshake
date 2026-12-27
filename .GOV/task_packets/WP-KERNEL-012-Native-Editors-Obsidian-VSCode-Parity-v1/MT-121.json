@@ -3544,6 +3544,91 @@
     },
     "proof": "Retain prior failures, isolated confirmation, GP-325 cleanup and revocation obligations, original deadlines and whole-target gates. Rebuild the affected Native test. Reuse V9 production only after independent exact test-only diff, full staged hash, original SHA, dependency, configuration and input checks. Preserve V9 provenance. On subsequent build reconcile MT-013 manifest drift only for this path and verify the llama_cpp_e2e_smoke consumer separately. No launch, retry reset or verdict. Keep the operator deletion hold and require independent externalized coverage equivalence before removal."
   },
+  "host_lead_20261227_v12_admission": {
+    "decision_id": "WP012-MT121-V12-ADMISSION-20261227",
+    "authority": "Host lead /root under packet.json#/operator_delegation_20261221. Inherit #/host_lead_20261227_v11_admission controls and #/host_lead_20261227_pc04_fixture_decisions. Conditional preparation only. Preserve verdicts, GP-325 findings, closure, comparison, deletion and externalization obligations.",
+    "head": "28efe5cb4dcdeaca281e0714bf4ab4744a5b988c",
+    "tree": "af7cc443cd73558d9ca90f0dce3f18686b6d62fd",
+    "owners": {
+      "preparation": "/root/native121",
+      "WP_VALIDATOR": "/root/v11_validator"
+    },
+    "build": "Reuse verified V11 Native binaries with original provenance per #/validation_20261227_wpv11/native_build only after independent input reconciliation. Bind actual V12 backend and MT-013 per #/host_lead_20261227_v12_core_publication/production. No build. Retain PC01/02 green evidence.",
+    "stage_sha256": "559c05f8c141ecf59a7fdd6d42c4035e2777f31d641d2e442dbf57844dfb2187",
+    "backend_exe_sha256": "bb1dfbcfb4800b6c5b456591ce6ea10b03c6ccf8eac00bcdd29a06a9a303ca10",
+    "pc03_exe_sha256": "5581a7012f8945fb48dff66505847507ecbcd90ed46b73e29e5030620326dbbf",
+    "pc04_exe_sha256": "282aba4570a0ff911cdef44390ab909c1236cdbefab802b570dec47f9f6a114d",
+    "selectors": {
+      "test_author_id_budget": "mt113_mounted_bookmark_remove_terminalizes_with_a_realistic_long_query",
+      "test_find_in_files": "find_in_files_search_find_in_files_replace_cycle_find_in_files_bookmark_roundtrip"
+    },
+    "path": "src/frontend/handshake_native/tests/test_find_in_files.rs",
+    "blob": "28d937a8515c8df8b978cceae2692a1a3093b003",
+    "scope": "Only the two named Native selectors. Inherit scoped CX-VAL-007 direct libtest observer exception and hidden launcher. No additional flags or selectors. Targeted results do not replace whole-target obligations.",
+    "launcher": "MT-172/r52/native-run-last/hidden.py",
+    "launcher_sha256": "f98bbbdd2372873998319ff138bcff0496321b861edadecbc72e7c14204b7ea5",
+    "argv": [
+      "<python>",
+      "-B",
+      "<launcher>",
+      "<verified test_find_in_files exe>",
+      "find_in_files_search_find_in_files_replace_cycle_find_in_files_bookmark_roundtrip",
+      "--exact",
+      "--test-threads=1",
+      "--nocapture"
+    ],
+    "case_local_environment": {
+      "HANDSHAKE_GPU_SCREENSHOT": "1",
+      "HS_LOG_LEVEL": "info,surrealdb::core::perms=error,handshake_core::workspace_timing=debug"
+    },
+    "pc03": {
+      "path": "src/frontend/handshake_native/tests/test_author_id_budget.rs",
+      "blob": "30158cd1d56ce8d214007782eb09377205701958",
+      "baseline": "#/validation_v8_20261227/pc03 at 92d87ffac. Mounted long-query selector exit 0, one passed and 17 filtered. Preserve both frame references. Shared backend_proof_support/mod.rs, executable identity and production backend changed. Require independent affected-proof reconciliation. Reuse unaffected evidence.",
+      "baseline_exit_sha256": "958fdfd7ad88f9869486d9c5d3e98569397861773ad994320817dd25726e0ccd",
+      "argv": [
+        "<python>",
+        "-B",
+        "<launcher>",
+        "<verified test_author_id_budget exe>",
+        "mt113_mounted_bookmark_remove_terminalizes_with_a_realistic_long_query",
+        "--exact",
+        "--test-threads=1",
+        "--nocapture"
+      ],
+      "case_local_environment": {
+        "HANDSHAKE_GPU_SCREENSHOT": "1"
+      },
+      "proof": "No HS_LOG_LEVEL. Verify mounted long-query bookmark removal, terminal receipt, fresh authenticated GET showing exact bookmark absence, both frames, cleanup and revocation. No PC04-specific predicates."
+    },
+    "approved_sign_in_tests": [
+      "mt113_mounted_bookmark_remove_terminalizes_with_a_realistic_long_query",
+      "find_in_files_search_find_in_files_replace_cycle_find_in_files_bookmark_roundtrip"
+    ],
+    "sign_in": "Fresh delegated binding of only these two exact entries from MT-172.json#/operator_approvals_20261224_sign_in_tests_2 at MT-172/r52/el7/held-for-the-operator.json. No expansion. Serial isolated temporary identities and stores, names only before and after each, at most 85 and exact 77/77 restoration. No unrelated entries, provider or real credentials. Stop on uncertainty, difference, cleanup warning or residue.",
+    "approval_list_sha256": "4500767dc4c6b43e50c3d4026e09a125f396d90c09fb81836b8a8b1d50327157",
+    "sealed_MT153_roots": {
+      "r13": {
+        "VAULT-STOP": "db2a14a61e4c7ff40b1f8c7320109bbd6edc0cd2b098fbcf1125a5a4ba121736",
+        "block/exit.json": "df23d3d8f3da3a2bfb4de908ba4788252a8f0a01045f34bbe6c8e90b33df70e1"
+      },
+      "r13/b2": {
+        "VAULT-STOP": "db2a14a61e4c7ff40b1f8c7320109bbd6edc0cd2b098fbcf1125a5a4ba121736",
+        "block/exit.json": "b58addf74659f27804e3887b0d7eac83af6074f1cd6f1169c3ecfe93eacbd6cf"
+      },
+      "r14/b1": {
+        "VAULT-STOP": "db2a14a61e4c7ff40b1f8c7320109bbd6edc0cd2b098fbcf1125a5a4ba121736",
+        "block/exit.json": "452cd38ce8784c4152dd8c03c630e11178d6c0339dc9529ecf3fc49ac1bf32f7"
+      },
+      "r14/b2": {
+        "VAULT-STOP": "db2a14a61e4c7ff40b1f8c7320109bbd6edc0cd2b098fbcf1125a5a4ba121736",
+        "block/exit.json": "ff2998a582d8fce453398228ea9d833564c3342dcf75302adeb29b8f16fca20b"
+      }
+    },
+    "guards": "No runtime until successful scaled diagnostic with verified cleanup, no scaled veto, independent monitor and input checks, and separate fresh live /root GO per phase. Fresh MT-121/wpv12/gp131 first, then PC03 and PC04 separately. Exclusive quiet D slot wpv12-runtime with C idle. Preserve all prior holds including V11 and delete-timing. Verify both seals for each listed MT-153 root. New isolated scopes only. Require applicable Gameplan gates, fresh GP-325 review, CX-GIT-003, original observer and listener identity, proxy rejection and 1620 s per Native case.",
+    "proof": "Top-level argv, path, blob and case_local_environment apply to PC04 only. Retain owned TLS loss, 5 s page, 15 s request ceiling and all timing stages including document_rows, document_processing and document_hits. Require actual mounted receipts, Apply acknowledgement, persistence, refresh, bookmark, stale-state recovery, both HTTP DELETE 204 responses, both IDs absent from fresh authenticated listings, exact native and independent protected refetch denial per fixture decision, verified logout and revocation. Verify cleanup on success and failure. No containment substitution, acceptance change, status transition or verdict.",
+    "attempts": "PC04 only under #/handoff/attempt_diagnoses/PC-121-04 and #/validation_20261227_wpv11/pc04_diagnostic/attempts. At most the one remaining confirmation inclusive of CX-VERIFY-007(b). No extra attempts, unchanged replay or reset. Exhaustion means blocked_with_diagnosis per CX-EXEC-003A."
+  },
   "host_lead_20261227_v12_core_publication": {
     "decision_id": "WP012-MT121-V12-CORE-PRODUCTION-20261227",
     "authority": "Host lead /root under packet.json#/operator_delegation_20261221. Separate live build GO bound to ready.json below under #/host_lead_20261227_v12_core_conditional_release at eeb852b51.",
