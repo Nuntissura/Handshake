@@ -1543,6 +1543,28 @@
       "residual_risks"
     ],
     "attempt_diagnoses": {
+      "MT-153-PIN-CONFIRM": {
+        "ref": "#/validation_20261227_r08_core",
+        "failing_assertion": [
+          "storage/surreal/schema.rs:13003 failed current authority INFO before :13004 predecessor comparison. Both fresh current observations agree. Predecessor INFO 8803fbcc07ae64c671d6ecdc206f5a48efdf4d536444ff011d0db66d023672ca was printed but the comparison did not execute.",
+          "schema.rs:12921 failed Loom bounded catalog pin after the two fresh fingerprints agreed.",
+          "schema.rs:12310 failed canonical Atelier fingerprint. At :12331 full schema application failed current INFO before the Atelier no-op assertion.",
+          "schema.rs:13112 failed production Atelier comparison before the following shared-pin rejection and final production checks. Fresh MEM definitions and indexes_and_rest each reported zero statement errors.",
+          "schema.rs:15175 failed exact predecessor upgrade before data and restart assertions. All 1711 statements masked, final COMMIT reported transaction conflict, Resource busy (-32003)."
+        ],
+        "attempts": ["R08 9294273bb, one counted PIN-CONFIRM on revision 173 after prior revision 172 proof. Exit 101, no retry. Not a measurement."],
+        "root_cause_hypothesis": "The projected revision 173 current INFO at schema.rs:111 and compiled Loom and Atelier catalog expectations disagree with engine results. The predecessor COMMIT conflict is separate, with cause unproven.",
+        "intended_fix": "Reconcile changed definitions and current engine observations before correcting current pins only. Investigate transaction ownership at the exact upgrade boundary. Preserve historical pins, data assertions and restart checks.",
+        "next_runs": "Carry prior attempts under CX-EXEC-003/003A. At most one targeted probe if required and one confirmation after reviewed repair. Preserve declarative green for focused iteration. PIN-CONFIRM requires one joint seven-selector serial stdout, 7 passed, 0 failed and exit 0. No unrelated rerun."
+      },
+      "MT-153-WORKSPACE-DELETE": {
+        "ref": "#/validation_20261227_r08_core",
+        "failing_assertion": "api/workspaces.rs:3657 and :4342 both returned Migration, HANDSHAKE_SURREAL_SCHEMA_INFO_FINGERPRINT_MISMATCH before the memory and process denial or cascade and audit assertions.",
+        "attempts": ["R08 9294273bb, one counted invocation of the independent pair after PIN-CONFIRM failed. Exit 101, no retry."],
+        "root_cause_hypothesis": "The migration guard rejected schema.rs:111 ROUTING_SUCCESSOR_BASE_INFO. Both stores observed the same INFO as the independent authority and fresh MEM checks.",
+        "intended_fix": "Resolve the current INFO mismatch at its source. Preserve workspace assertions and migration enforcement.",
+        "next_runs": "Carry prior attempts. At most one targeted probe if needed and one joint serial confirmation of these two failed selectors after migration repair, 2 passed and exit 0."
+      },
       "MT-153-ROUTE-MATRIX-4d46facb": {
         "diagnosis_id": "MT153-IMPORT-500-20261221",
         "recorded_at_utc": "2026-12-21T13:38:18Z",
@@ -9947,6 +9969,44 @@
       "CX-GIT-003 applies on success and failure. The test removes its own external state before ending. GP-325 requires independent review of fixture cleanup ownership, startup and failure with no open findings before verdict."
     ],
     "boundary": "Independent WP_VALIDATOR and actual build admission still required. No retry grant, waiver or verdict."
+  },
+  "validation_20261227_r08_core": {
+    "validated_by": "WP_VALIDATOR /root/mt153_wpv",
+    "head": "9294273bb7ca0129c20b156c9683c59f08bc45a8",
+    "tree": "e177b5c8b76b211ea474758d93bb06847a64eaf3",
+    "scope": "Independent current Core LibTest checks only. FAIL for the two named proof groups, no MT-wide verdict or lifecycle change.",
+    "source_finding": "AC-153-1 and AC-153-2 require repair. api/loom.rs:5926 authenticates graph search but storage/surreal/loom_store.rs:3764 uses readable_rows.rs:23-40 owner_rows with a raw owner lease inside signed-in reads. This bypasses the record-user sign-in path in storage/surreal.rs:4383. ResourceBroker alone cannot establish record-user isolation. Reinspect the repaired graph reader and graph views.",
+    "evidence_root": "Handshake_Artifacts/WP-KERNEL-012/MT-153/r08",
+    "report": "report.json",
+    "report_sha256": "a97acb8058966ea25e8545232c56b61f38f4c516d981ba0c723c951c1735fb0d",
+    "build": "MT-121/wpv7/core-lib-1 exit 0. lib.json binds the actual Cargo artifact, profile and command. Direct serial LibTest, 32 MiB stack, default sync, fresh isolated D stores. Each group kept selection, argv, exit, stderr, queue, flush, GP and live observer samples.",
+    "exe_sha256": "61c7052207f586ce4a6bfa7d27eef9d8d777dd88646d493963cae0c2575d879a",
+    "aggregate": "1 passed, 8 failed, 0 ignored, 0 timeouts, 0 retries. Both stores emptied and D slot released. See handoff.attempt_diagnoses for each failed check.",
+    "MT-153-PIN-MEASURE": "Skipped by contract. No MT-153 schema.surql edit in this batch.",
+    "MT-153-PIN-CONFIRM": {
+      "result": "1/7 passed, exit 101. Only declarative_schema_catalog_is_complete_and_content_sensitive passed.",
+      "log": "pin/test.log",
+      "sha256": "f9dd8adcb82a204b671566ede160992646a62b23f87fa3255de8c6bca07dd209",
+      "observed_current_info": "c489f521acb0b184fc9d4ce01eed1593916db0de324c2eef90f373fdfa1dd54d",
+      "expected_current_info": "33b3f4841d997d325e8559e9958b1f2603207ab0c21450def21819cf70d6cb2c",
+      "observed_loom": "4abbbc741e0eee37d0dc5fcb6e9fc6194ef4ed6df37679178e557599b5dcc4f6",
+      "observed_canonical_atelier": "869e5e8a494e322fc109812d3c3a50bcd99617b47acb92e0409ea7b75b47fc51",
+      "observed_production_atelier": "2c79fb0ab54e1dd7df925283ef36d6d97e4084a6f9d8ee2e994803eaeb8047d3"
+    },
+    "MT-153-WORKSPACE-DELETE": {
+      "result": "0/2 passed, exit 101. Both stopped in migration before AC-153-8 assertions.",
+      "log": "workspace/test.log",
+      "sha256": "88031759696fee5c0a92655ff15bb04289ea78effd306b26aa1d4a6ebe72515f"
+    },
+    "MT-153-ROUTE-MATRIX": {
+      "result": "NOT_RUN. Hold both for the repaired candidate. No GP-131 or sign-in attempt in R08.",
+      "selectors": [
+        "api::loom::tests::mt153_loom_route_family_authority_matrix",
+        "api::loom::tests::mounted_record_user_loom_creates_are_atomic_and_denied_writes_leave_no_rows"
+      ],
+      "next": "Rebind WP012-MT153-ROUTE-ISOLATION-20261227 to the reviewed candidate before launch. Require fresh GP-131 then serial isolated runs on one verified binary with per-case vault restoration, both 1/1 exit 0 and actual aggregate 2/2. Keep both raw logs. No joint stdout claim."
+    },
+    "next": "Resolve schema and graph findings, validate affected checks under the attempt budget, retain independent evidence only with unchanged relevant inputs under VPX-004. Native and remaining acceptance checks stay open under their existing contracts."
   },
   "validation_v17_native_reuse_review_20261226": {
     "at": "2026-12-26T02:24:30Z",
