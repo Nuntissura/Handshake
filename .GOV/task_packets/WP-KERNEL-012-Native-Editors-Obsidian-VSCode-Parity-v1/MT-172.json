@@ -72707,6 +72707,33 @@
     "disposition": "The test-utils-only command at #/proof/consumed_source_checks/121 is superseded and does not enable this wrapper. MT-174.json:7667 is a historical result. The programs_named_that_hold_no_test label does not describe the dual-feature expansion. Preserve the active Surreal proof, all MT-174/175 criterion_2 exact runs and independent runtime obligations. No runtime transfer or verdict.",
     "hold": "No deletion under this record. Require candidate custody release and next stable batch, explicit AC1 path disposition and renewed MT-013 inventory and affected proof. Recover the exact relative path from WP-KERNEL-012/test-cut/02ed1c2ee or Git commit 02ed1c2ee and verify original blob before reuse."
   },
+  "host_lead_20261227_pt041_core_admission": {
+    "decision_id": "WP012-MT172-PT041-CORE-20261227",
+    "pico": "WP012-MT172-PT041",
+    "candidate": "fa9e84133e5096306dc6853c7a48cc98e78c7d22",
+    "tree": "2305e93754c42c10bf91c4b2fc643f8cdf2f0662",
+    "authority": "Host lead /root under packet.json#/operator_delegation_20261221. Independent WP_VALIDATOR /root/mt172_pt_wpv. Delegated CX-VAL-007 direct libtest exception only for these listings and tests per #/proof/moved_component_unit_selectors_20261015/retained_core_selectors. Preserve #/wp_validator_pt041_review_20261226, leaf proof, parent and IV dispositions.",
+    "selectors": [
+      "swarm_orchestration::events::tests::retryable_terminal_events_preserve_their_durable_event_id",
+      "swarm_orchestration::events::tests::durable_swarm_fr_bridge_fences_terminal_producer_on_persistence_failure"
+    ],
+    "reuse": "VPX-004/008 focused transfer only after independent verification. Both trees have events.rs blob 42507d3900afe22f0a3ed8ab9e9122dbc5576c37. Lines 1224 and 1472 use in-memory capture and RecoveringRecorder. The document adapter and three Native fixture changes are outside those paths. No transfer from el4. Reject any unmatched or changed relevant input.",
+    "original_build": {
+      "owner": "MT-153 R12 WP_VALIDATOR /root/mt153_wpv",
+      "head": "92d87fface2e347559d12ef6e102478b1bea48b7",
+      "tree": "addad832ebd5e5319e641ab6b65df4c7785382cf",
+      "receipt": "MT-153/r12/lib.json",
+      "receipt_sha256": "9e74e6451569507230a2b76b6c2252d23425aad6bb6809c245340e2545afa6d8",
+      "exe": "handshake_core-b5f3792be9ea8e7b.exe",
+      "sha256": "0575b07976cf78108ddf3de870b22f09f1261b28ed5055253ddac9ff8be8d502",
+      "profile": "Original lib.json argv and features. Rust 1.97.1 locked test --lib -j 2 with app-runtime,surreal-test-support,test-utils, opt 0, line-tables-only, debug assertions and overflow checks. WPV-backend-profile.toml SHA256 304141037aa802c844b08bbcbd9798ab9297b1908020bd425f804bd1376d1729. Cargo.lock SHA256 18a5bf41b0c080bc5ebe3edea21c114d99947291c43cb648aee1401f0a3ce1a7."
+    },
+    "list_argv": ["<exe>", "--exact", "--list", "<selector>"],
+    "test_argv": ["<exe>", "--exact", "--test-threads=1", "<selector>"],
+    "environment": "Use original lib.json executable path and each exact selector separately, no extra flags. Bind runtime environment only to MT-153/r12/focus.py:36-48 SHA256 26eac717fd0137471a4e67915ff18bba751553d9756d0d4359d7cb944c7be123 with fresh isolated PT041 per-case roots and host scopes, original R12 source SHA, 33554432 stack and no additional variables. Record current candidate separately. No Cargo, account, model, live store or other cases.",
+    "timeout": "WPV-nextest-core.toml SHA256 5c403532ccedacae9efd67743dae70ecfab8bc6640c4129f6c44f7fe39cc089b timing equivalent 300 seconds per selector, no batch cap.",
+    "controls": "No launch until R14 releases required custody, current Gameplan admission, independent input and executable verification and separate live /root GO. Preserve slot, resource, observer and SSD limits, exclusive attributed custody, birth and descendant checks, natural drain and release. Require one exact listing and one match, numeric exit 0 and 1/1 passed per case with complete streams and XML evidence. Aggregate independent failures, retain attempts under attempt_budget and CX-VERIFY-007 including final comparison obligations. No automatic replay, identity relabeling, final comparison credit, acceptance change or verdict."
+  },
   "host_lead_20261226_pt041_admission": {
     "armed_review": "Lead reports independent WPV staged review clear. Verified remote d9f4dd93870fd6be6c874bf2e1cd7f7d5847ae59, config blob e11e9b50aaf24a1c373fe1a1934b318229751d8e SHA256 48dc78a4a9c98095e3c752204cea1e28118084cc89d26f558b9592f4acd0cd7f. Only five authorized values changed. Source, selectors, reuse fields and LF runner 55262b8ca6fde87c9a9de01724cf50500762db3e retained. Separate execution GO and live admission still required.",
     "authority": "Conditional under packet.json#/operator_delegation_20261221 and WP-012 external runner approval. Lead reports WPV independent staged review clear. Unarmed kernel 7204d507744f74ea2f0cff8c126ef6df5d2b1e8d verified. Preserve #/host_lead_20261226_pt041_tooling controls and both Core bridges.",
