@@ -3013,6 +3013,25 @@
     "tree": "9c261e93c3f6566de9b8cef57b4aaedab21cf909",
     "scope": "Incremental independent findings only. Preserve V8 BLOCKED, both attempts and GP-325 findings. No lifecycle or acceptance verdict.",
     "evidence_root": "MT-121/wpv9",
+    "GP-131": {
+      "result": "PASS",
+      "scope": "Fresh native-gp131 readiness only. Names restored, zero orphans and six roots empty. No PC04 credit.",
+      "selector": "os_keychain_vault_round_trips_against_windows_credential_manager",
+      "exit": 0,
+      "summary": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.06s",
+      "exe_sha256": "4dd5bd908eea55fbacb84c842615a6ab25b71543252de1008b19f22519db3251",
+      "vault_before_after": [
+        77,
+        77
+      ],
+      "sha256": {
+        "ready.json": "11b5b8c8dbed55e2dd95097c662e908424bb59fcf2d4864270869067921f9b40",
+        "exit.json": "489f2c045220ac4d9e349d3d3ea55156fc6bf58193d6c9f0adcec6a39442cdc5",
+        "watch.jsonl": "41f73b0f1ed87ae9ccf2108f6338326e8a3a9e92242ac79806b5719851ee6335",
+        "test.log": "ddd99acad8448f0183f2b77ae81faa86558249fc4bad3283e40925ddd1c8785c",
+        "test.stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
     "production": {
       "result": "PASS",
       "execution": "backend-1/stage.json#/argv exit 0 in 21m30s. Cargo reused 734 artifacts including eight optimized database dependencies. Adapter, Core library and production binary each fresh=false. Nine features including os-keychain, line tables. Retain unfiltered gp-launch-before_dispatch.log FAIL 29/37 and gp-launch-before_round.log FAIL 54/100. No runtime credit.",
