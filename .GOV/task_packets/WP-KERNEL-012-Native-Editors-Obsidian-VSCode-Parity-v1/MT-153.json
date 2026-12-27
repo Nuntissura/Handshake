@@ -10263,6 +10263,71 @@
     },
     "r12_containment_clarification": "Keep #/host_lead_20261227_r12_sign_in unchanged. Only the workspace cascade (api/workspaces.rs:4529, cascade.txt, 7 bytes lowercase cascade) and route1 (api/loom.rs:12848, mt153.txt, 17 bytes mt153 asset bytes) may retain their own expected L1 metadata, payload and store lock inside their respective isolated proof roots after independent verification. No other case. Stop on unrelated entries or uncertain containment. CX-GIT-003 and all cleanup and inventory checks remain required."
   },
+  "host_lead_20261227_r14_core_ssd": {
+    "decision_id": "WP012-MT153-R14-CORE-SSD-20261227",
+    "authority": "Host lead /root under packet.json#/operator_delegation_20261221 and #/operator_decision_20261221_ssd. No change to the aggregate 220 GB SSD cap across owners.",
+    "head": "fa9e84133e5096306dc6853c7a48cc98e78c7d22",
+    "scope": "Only the independently cleared MT-153/r14 Core scripts below on the same warm target with -j 2. Replace the local 210 GB build launch guard with 211 GB, leaving at least 9 GB reserve. Verify unchanged profiles and no unexpected heavy dependency rebuild including RocksDB and SurrealDB before release. No cold build or unrelated allocation. Preserve all remaining gates, exclusive custody, active monitoring, free-space and memory checks. No launch, retry or verdict granted.",
+    "scripts_sha256": {
+      "second-core-211.py": "9D35F8CE12D1C598602E2D3AA572E29A766E0FCCFFD294A5E64912622C78F540",
+      "monitor-core.py": "D18151359CA0556AF79CD6FC636289605F1E376F7EDC2C90075395D487CF73FC",
+      "observe-core.py": "83369683B3994EC697338372ACB4C7DF7B4330F5FC126BB9AAE6C043BDDC53F3"
+    },
+    "aggregate_cap_bytes": 220000000000,
+    "build_launch_max_bytes": 211000000000,
+    "reserve_bytes": 9000000000,
+    "preflight": "MT-153/r13/preflight.json measured 210884908043 bytes. Snapshot only. No disposable SSD files verified by the custody review. Before each allocation and round investigate stale targets, databases and tests, verify ownership, live use and retention, prefer warm reuse and remeasure aggregate unique bytes and free space. No deletion authorized.",
+    "basis": "Peak watch.jsonl bytes above ready.json baseline in each listed artifact directory, with Cargo fresh=false counts from build.log. Historical observations do not guarantee a ceiling. The older -j 6 Core run with 50 rebuilds exceeded the reserve and is outside this warm scope.",
+    "measurements": {
+      "MT-121/wpv8/backend-1": {
+        "peak_growth_bytes": 2493644593,
+        "jobs": 2,
+        "rebuilt": 2
+      },
+      "MT-121/wpv9/backend-1": {
+        "peak_growth_bytes": 2489097324,
+        "jobs": 2,
+        "rebuilt": 3
+      },
+      "MT-153/r11/core-lib": {
+        "peak_growth_bytes": 3609348612,
+        "jobs": 2,
+        "rebuilt": 1
+      },
+      "MT-153/r12/core-lib": {
+        "peak_growth_bytes": 3589377781,
+        "jobs": 2,
+        "rebuilt": 1
+      },
+      "MT-121/wpv7/backend-1": {
+        "peak_growth_bytes": 6928309625,
+        "jobs": 4,
+        "rebuilt": 63
+      },
+      "MT-121/wpv7/core-lib-1": {
+        "peak_growth_bytes": 11474317587,
+        "jobs": 6,
+        "rebuilt": 50
+      }
+    },
+    "tree": "2305e93754c42c10bf91c4b2fc643f8cdf2f0662",
+    "binding": "R14 Core only under #/host_lead_20261227_r14_core_rebind at c98edc9aa. Inherit all limits, vetoes and historical measurements in #/host_lead_20261227_r13_core_ssd. Host lead reports /root/second_core_review static clearance of these exact scripts. Preserve fresh admission checks. No mtime change, run, deletion, comparison or proof credit authorized.",
+    "isolation_core_sha256": "C6BBCB673439F3C2460A234CD3D1C7E61558066668524A457C89486A857B8DD7",
+    "owners": {
+      "slot-disk-c": "wpv153-r14-core-second",
+      "slot-disk-d": "wpv153-r14"
+    }
+  },
+  "validation_20261227_r14_nb5": {
+    "validated_by": "WP_VALIDATOR /root/mt153_wpv",
+    "ref": "#/host_lead_20261227_r14_nb5",
+    "head": "fa9e84133e5096306dc6853c7a48cc98e78c7d22",
+    "evidence_root": "MT-153/r14/aux/nb5",
+    "closed_sha256": "3706CD9302F311831ADEC6A7710C3C4106F940771CFB6A912423D4AA077DB1BD",
+    "result": "PASS",
+    "summary": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 48 filtered out; finished in 0.00s",
+    "inspection": "Verified all 12 receipt hashes. One exact listing, list, test and observer exits 0. No expiry or cleanup warnings. Empty stderr and store. Mock ended-session panic preservation only. No live cleanup, GP-325, comparison, PT or MT acceptance credit."
+  },
   "host_lead_20261227_r14_core_rebind": {
     "decision_id": "WP012-MT153-R14-CORE-20261227",
     "head": "fa9e84133e5096306dc6853c7a48cc98e78c7d22",
