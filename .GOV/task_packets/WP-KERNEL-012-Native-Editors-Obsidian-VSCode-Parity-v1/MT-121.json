@@ -3544,6 +3544,21 @@
     },
     "proof": "Retain prior failures, isolated confirmation, GP-325 cleanup and revocation obligations, original deadlines and whole-target gates. Rebuild the affected Native test. Reuse V9 production only after independent exact test-only diff, full staged hash, original SHA, dependency, configuration and input checks. Preserve V9 provenance. On subsequent build reconcile MT-013 manifest drift only for this path and verify the llama_cpp_e2e_smoke consumer separately. No launch, retry reset or verdict. Keep the operator deletion hold and require independent externalized coverage equivalence before removal."
   },
+  "host_lead_20261227_v12_recipient_proposal": {
+    "decision_id": "WP012-MT121-V12-RECIPIENT-PROPOSAL-20261227",
+    "authority": "Host lead /root records a proposal only under packet.json#/operator_decisions_20261001 WP012-OPERATOR-DELETE-PROVEN-CREDENTIAL-LEAKS-20261001 C1–C5. No operator approval claimed.",
+    "C1_proposed_targets": [
+      {
+        "installation_sha256": "b4bf6ca33212406662b4d7ce466b22f7e6b04ddeaecb711b0cacb160fb7715e7",
+        "lane": "recipient"
+      }
+    ],
+    "C2_evidence": "Per /root/recovery121 via host lead, presence confirmed for the single exact installation and lane under #/host_lead_20261227_v12_ownership_followup at c982ad107. No name or digest returned. Selector derived offline from #/host_lead_20261227_v12_child_null_publication/ownership_check/store using the ordinary Windows path spelling and packet.json#/credential_cleanup_request_20261217/proof_rule. See storage/owned_vault_test_support.rs:34-60 and #/host_lead_20261227_v12_scaled_disposition/sha256. Independently reverify full canonical installation hash, ownership and exact lane before any future approved operation.",
+    "C3_exclusions": "Exclude every other entry and all unproven targets. No broad removal. Stop on uncertainty or mismatch.",
+    "C4_proof": "Any future approved operation requires before and after counts and GP-131 probes, exact equality of all other names and proof of absence only for the listed target. Historical 77 to 78 restoration failure and all holds including VAULT-STOP-3 remain.",
+    "C5_limits": "Fresh explicit operator approval required. No current authority to launch, access, modify or delete. No status change or verdict.",
+    "consequence": "Removal would lose the old disposable fixture recipient key. A new disposable fixture would be required."
+  },
   "host_lead_20261227_v12_ownership_followup": {
     "decision_id": "WP012-MT121-V12-OWNERSHIP-FOLLOWUP-20261227",
     "authority": "Host lead /root under packet.json#/operator_delegation_20261221. CX-EXEC-003A follow-up only to #/host_lead_20261227_v12_child_null_publication/ownership_check at c97cc500b.",
