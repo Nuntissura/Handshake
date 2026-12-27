@@ -3590,6 +3590,22 @@
     "conditions": "Only after Core completion, fresh independent checks and separate live /root GO. Exclusive wpv11-native custody by /root/v11_validator. One locked -j 4 PC03 and PC04 --no-run build under the bound monitor. Remeasure before release. Launch maximum 215000000000 bytes, aggregate cap 220000000000. Retain all safety, resource, identity and observer gates.",
     "limits": "No PC01 or PC02 build, runtime, attempt, comparison credit, acceptance change or verdict. Preserve all prior evidence and holds."
   },
+  "host_lead_20261227_v11_core_monitor_rebind": {
+    "decision_id": "WP012-MT121-V11-CORE-MONITOR-2-20261227",
+    "authority": "Host lead /root under packet.json#/operator_delegation_20261221. Inherit #/host_lead_20261227_v11_core_conditional_release at 73505974a with unchanged candidate, owner, profile, artifact expectations, SSD limits, input mtime checks and all vetoes. Only the monitor and output binding change.",
+    "artifact_root": "MT-121/wpv11",
+    "prior": {
+      "directory": "backend-1",
+      "observer.stderr": "cb80b3159c88dbbbcc98b670c52912f032e73134c163ec00c3b6526bae1ecac6",
+      "post-refusal.json": "267a016133103c8d039640e02dfd7e04c593631f3aea9ffe88d577b850e3d351",
+      "finding": "monitor-core.py:352 refused release before creating a Cargo child. Postcheck observed external cargo.exe PID 80088 and rustc.exe PID 96456. No build or test attempt spent. Preserve all prior evidence."
+    },
+    "retained-v9/first/sha256.json": "7bee76de2f9d81cefee3f64c5b99867161d225adacf78a0d9750adc8d8638855",
+    "monitor-core-2.py": "343f5d309b4e0d7764d32b2f5e8ad4425c6113e3772e98d99eae30907dfdae54",
+    "directory": "backend-2",
+    "conditions": "Independent review and fresh live /root GO required. Require eight consecutive idle observations sampled two seconds apart. Initial wait bounded at 300 seconds, final gate at most three preflight rounds within 600 seconds. Retain all intervening process and worker checks. No timestamp manipulation, cleanup, runtime or proof credit.",
+    "runtime_binding": "Before runtime admission, bind observers to backend-2/stage.json and verify its actual digest, candidate, staged executable and provenance. Never use backend-1 as the V11 stage."
+  },
   "host_lead_20261227_v11_core_conditional_release": {
     "decision_id": "WP012-MT121-V11-CORE-20261227",
     "authority": "Host lead /root under packet.json#/operator_delegation_20261221. Inherit #/host_lead_20261227_v11_admission at a782e6bc6. Candidate 690566037791492932dad69aea78ebd3b5e7c21f only. Preserve all prior evidence, seals and vetoes.",
