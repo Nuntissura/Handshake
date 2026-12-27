@@ -22,7 +22,7 @@
   "title": "E11-MT-121-Size-The-MCP-Snapshot-Viewport-So-Model-Visible-Bounds-Describe-The-Real-Window",
   "group": "E11-Argus",
   "created_at_utc": "2026-08-12T11:40:00Z",
-  "updated_at_utc": "2026-12-27T07:18:14.679Z",
+  "updated_at_utc": "2026-12-27T07:38:26.135Z",
   "authority_files": {
     "microtask_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-121.json",
     "packet_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/packet.json"
@@ -63,11 +63,11 @@
     "proof": "See MT-212.json#/host_lead_20261226_historical_prelogin_inspection_viewports_1024_result. Preserve historical PASS_V6, PC-121-01 through PC-121-04 including MT032, visual installed-font verification, performance and Vulkan obligations. Independent review required. No checkout writes, builds, tests, application or proof transfer."
   },
   "lifecycle": {
-    "status": "BLOCKED",
+    "status": "FAIL_V7",
     "active": false,
     "depends_on": [],
     "blocks": [],
-    "validator_verdict": "BLOCKED (validation_v7_20261227, PC-121-04 Apply acknowledgement and cleanup pending)",
+    "validator_verdict": "FAIL_V7 (validation_v7_20261227, AC-121-3, PC-121-04 receipt 14 indeterminate twice)",
     "claimed_by": "KERNEL_BUILDER-20260902-175214",
     "completed_by": null,
     "created_by": "KERNEL_BUILDER-20260812-113007",
@@ -206,9 +206,9 @@
       "resolution": "MT-113 regression root-caused (egui node-id drift of the saved-search Remove row) and fixed in product commit b4ba94a8; MT-113 12/12; native reproof green at b4ba94a8."
     },
     "validated_by": "WP_VALIDATOR-MT121-V7",
-    "validated_at_utc": "2026-12-27T07:18:14.679Z",
+    "validated_at_utc": "2026-12-27T07:38:26.135Z",
     "validated_commit": "29ba4b7043eb950798069786006c0f0481c4b08a",
-    "next_actor": "WP_VALIDATOR isolated PC04 confirmation, then host lead for targeted disposition",
+    "next_actor": "Host lead for reviewed MT121-V7-APPLY-ACK repair and affected fixture cleanup",
     "status_before_remediation_v2": "BLOCKED_ON_DEPENDENCY",
     "ready_for_validation_transition": {
       "at_utc": "2026-09-23T23:27:08.158Z",
@@ -218,7 +218,7 @@
       "reason": "remediation recorded after the last validation; awaiting re-validation on the next candidate",
       "prior_next_actor": "KERNEL_BUILDER"
     },
-    "blocked_on": "MT121-V7-APPLY-ACK and unverified fixture logout",
+    "blocked_on": null,
     "blocked_on_mt_ref": null,
     "ready_for_validation_transition_20261001": {
       "at_utc": "2026-10-01T18:31:04Z",
@@ -1794,6 +1794,99 @@
           }
         ],
         "scope_limit": "Independent direct execution. No union-round or final WP credit."
+      },
+      {
+        "id": "PR-WP012-MT121-WPV-V7-29BA4B704-CONFIRM-GP131",
+        "executor": "WP_VALIDATOR-MT121-V7",
+        "covers": [
+          "MT-121"
+        ],
+        "commit": "29ba4b7043eb950798069786006c0f0481c4b08a",
+        "tree": "44f696e0661fc17874a93ed8015392182a4e90b4",
+        "command": "\"D:\\Projects\\LLM projects\\Handshake\\Handshake Worktrees\\Handshake_Artifacts\\WP-KERNEL-012\\MT-172\\r08\\val\\archive\\cloud_os_keychain_vault_tests-954019230b31d91c.exe\" os_keychain_vault_round_trips_against_windows_credential_manager --exact --nocapture --test-threads=1",
+        "phase": "PREFLIGHT",
+        "source": "../Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/app-next-1",
+        "target": "../Handshake_Artifacts/WP-KERNEL-012/MT-172/r08/val/archive",
+        "started_at_utc": "2026-12-27T07:20:43.158Z",
+        "completed_at_utc": "2026-12-27T07:20:45.754Z",
+        "exit_code": 0,
+        "result": "PASS",
+        "artifact": {
+          "path": "../Handshake_Artifacts/WP-KERNEL-012/MT-121/wpv7/confirm-gp131/exit.json",
+          "bytes": 1239,
+          "sha256": "1f6ad3f73d6b862ad55eb204df8b34a72bdcae912f6c445e93ee1c4e6c793359"
+        },
+        "frozen_input_ref": "../Handshake_Artifacts/WP-KERNEL-012/MT-121/wpv7/confirm-gp131/ready.json",
+        "features_config": "Windows Credential Manager isolated readiness only",
+        "executable_sha256": "4dd5bd908eea55fbacb84c842615a6ab25b71543252de1008b19f22519db3251",
+        "evidence_sha256": {
+          "test.log": "3f4c7562375cb3f5d486b944c0bbef5853647de33a56dab4908ebeb0667e558d",
+          "test.stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "ready.json": "838149ead25c5dd47e0e4de3ff61bb00d9dae36a59ee6f2b9f8bc74888481065",
+          "watch.jsonl": "661929a5dff907819b3870c30a14c9f236a0d8c715b7c30f545b316f62e854db"
+        },
+        "checks": [
+          {
+            "check_id": "GP-131",
+            "acceptance_refs": [],
+            "result": "PASS",
+            "executed": 1,
+            "passed": 1,
+            "failed": 0,
+            "timeouts": 0,
+            "failed_cases": []
+          }
+        ],
+        "scope_limit": "Isolated confirmation under CX-VERIFY-007(b), VPX-010. No additional green target execution or final WP credit."
+      },
+      {
+        "id": "PR-WP012-MT121-WPV-V7-29BA4B704-CONFIRM-04",
+        "executor": "WP_VALIDATOR-MT121-V7",
+        "covers": [
+          "MT-121"
+        ],
+        "commit": "29ba4b7043eb950798069786006c0f0481c4b08a",
+        "tree": "44f696e0661fc17874a93ed8015392182a4e90b4",
+        "command": "C:\\Python314\\python.exe -B \"D:\\Projects\\LLM projects\\Handshake\\Handshake Worktrees\\Handshake_Artifacts\\WP-KERNEL-012\\MT-172\\r52\\native-run-last\\hidden.py\" C:\\.temp\\WP-KERNEL-012\\team-n\\target\\debug\\deps\\test_find_in_files-e12ac62fe6061b8a.exe find_in_files_search_find_in_files_replace_cycle_find_in_files_bookmark_roundtrip --exact --test-threads=1 --nocapture",
+        "phase": "NATIVE",
+        "source": "../Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/app-next-1",
+        "target": "C:/.temp/WP-KERNEL-012/team-n/target",
+        "started_at_utc": "2026-12-27T07:22:03.245Z",
+        "completed_at_utc": "2026-12-27T07:37:48.601Z",
+        "exit_code": 101,
+        "result": "FAIL",
+        "artifact": {
+          "path": "../Handshake_Artifacts/WP-KERNEL-012/MT-121/wpv7/confirm-04/exit.json",
+          "bytes": 1390,
+          "sha256": "2f4295baa6013f1ab4e6e5faa430a2fa056b2256bd9b6d9693a94c27c773383f"
+        },
+        "frozen_input_ref": "../Handshake_Artifacts/WP-KERNEL-012/MT-121/wpv7/confirm-04/ready.json",
+        "features_config": "integration,integration_tests,wgpu_screenshots GPU=1, serial, hidden desktop",
+        "executable_sha256": "a5122bdd408a0bfbc0df1c622c4e88c068c84cc90bc91d85afac3675cabb0a66",
+        "evidence_sha256": {
+          "test.log": "3b6fc8a5ce4eef022a6fddf8b4c41e54ab4d26296f44621adcf32c329fd42975",
+          "test.stderr": "91b0ecb9a7c9fb26a736e065f205ad4f2f54745267d2592911ecfa39c17b3664",
+          "ready.json": "d618a06240c3f24cc9c08c87465e26cac5b3eb48c79ecd3ac8f2e19c7b9d3967",
+          "watch.jsonl": "6f705743ebe3632cf40393bf5e1320a2d7f8a352d0b07594d1f9d5265bee66ba",
+          "selection.json": "48b14dac9589b7453414d5d6e8822a0932b515e0f9e473638d64d97f52ba492a"
+        },
+        "checks": [
+          {
+            "check_id": "PC-121-04",
+            "acceptance_refs": [
+              "AC-121-3"
+            ],
+            "result": "FAIL",
+            "executed": 1,
+            "passed": 0,
+            "failed": 1,
+            "timeouts": 0,
+            "failed_cases": [
+              "find_in_files_search_find_in_files_replace_cycle_find_in_files_bookmark_roundtrip"
+            ]
+          }
+        ],
+        "scope_limit": "Isolated confirmation under CX-VERIFY-007(b), VPX-010. No additional green target execution or final WP credit."
       }
     ]
   },
@@ -2380,9 +2473,9 @@
   "validation_v7_20261227": {
     "role": "WP_VALIDATOR",
     "validated_by": "WP_VALIDATOR-MT121-V7",
-    "recorded_at_utc": "2026-12-27T07:18:14.679Z",
-    "decision": "blocked",
-    "verdict": "BLOCKED",
+    "recorded_at_utc": "2026-12-27T07:38:26.135Z",
+    "decision": "fail",
+    "verdict": "FAIL_V7",
     "head": "29ba4b7043eb950798069786006c0f0481c4b08a",
     "tree": "44f696e0661fc17874a93ed8015392182a4e90b4",
     "proof_record_ids": [
@@ -2390,9 +2483,11 @@
       "PR-WP012-MT121-WPV-V7-29BA4B704-PC04",
       "PR-WP012-MT121-WPV-V7-29BA4B704-PC01",
       "PR-WP012-MT121-WPV-V7-29BA4B704-PC03",
-      "PR-WP012-MT121-WPV-V7-29BA4B704-PC02"
+      "PR-WP012-MT121-WPV-V7-29BA4B704-PC02",
+      "PR-WP012-MT121-WPV-V7-29BA4B704-CONFIRM-GP131",
+      "PR-WP012-MT121-WPV-V7-29BA4B704-CONFIRM-04"
     ],
-    "scope": "Independent targeted MT-121 proof on clean pushed candidate. V6 remains historical. Current V7 is incomplete. No waiver or acceptance change.",
+    "scope": "Independent targeted MT-121 proof on clean pushed candidate. V6 remains historical. Repeated failure on AC-121-3. No final executable qualification or waiver.",
     "artifact_root": "../Handshake_Artifacts/WP-KERNEL-012/MT-121/wpv7",
     "inputs": [
       {
@@ -2482,13 +2577,14 @@
       "assertion": "tests/native_gui_support/canonical_argus_driver.rs:428 receipt 14 find-in-files.apply expected applied, got indeterminate, action acknowledgement deadline elapsed and target lease released.",
       "attempts": [
         "V6 e84fd5da hit 15s document-create timeout. MT-172/r52/el7/results.tsv 0781 failed graph search. Neither is the V7 Apply assertion.",
-        "V7 initial whole run reached Apply after document creation and search. Exit 101 with all 36 cases accounted for. No MT-032 timeout classification."
+        "V7 initial whole run reached Apply after document creation and search. Exit 101 with all 36 cases accounted for. No MT-032 timeout classification.",
+        "Isolated confirmation on a fresh fixture, original Native executable and staged backend. Same receipt 14 and acknowledgement rejection at canonical_argus_driver.rs:428, exit 101. CX-VERIFY-007(b), VPX-010 exhausted. No more attempts before an evidenced repair."
       ],
       "case_seconds": 981.5894805999997,
       "whole_seconds": 1009.8119904994965,
       "resources": "Exclusive D slot, no competing Cargo or test job observed. D queue spike to 13 at 07:01:13 UTC, 0 at 07:02:13. No attribution. See pc04/queue-observations.jsonl and MT-153/r08/diskq.jsonl.",
       "hypothesis": "Action port channel.rs:1797-1822 can expire either queued or in-flight tickets at its five-second lease. Verify whether the save commits after acknowledgement expiry. Preserve the lease and correlate the original operation before considering any replay.",
-      "next": "CX-VERIFY-007(b) and VPX-010 one isolated exact selector confirmation on same binary and fresh isolated fixture only. No replay against prior workspace. No additional runs before attribution and reviewed repair."
+      "next": "Repair MT121-V7-APPLY-ACK with the affected cleanup path together. Revalidate affected inputs and assertions under VPX-004 before closure."
     },
     "cleanup": {
       "diagnostic": {
@@ -2498,7 +2594,62 @@
       },
       "status": "GP325 open. Actual PC04 pre-reap logout exceeded deadline, revocation unverified. Owned backend 89264 terminated and reaped. Failure diagnostic status no_workspace, containment_verified true. Retained embedded store is separate from empty observer s/. Synthetic NB-5 diagnostics are distinct. All managed programs and GP131 restored name inventory 77 to 77. No VAULT-STOP."
     },
-    "reuse": "VPX-004/005/008. Recheck candidate dependency closure, binary identity, environment, argument and assertion inputs. A backend-only save repair need not recompile Native if all Native inputs match. Reuse unaffected PC01, PC02 and PC04 greens only after verification. Recheck PC03 live backend applicability. Revalidate affected assertions including shutdown and identity where impacted. Preserve all whole-target and final batch obligations."
+    "reuse": "VPX-004/005/008. Recheck candidate dependency closure, binary identity, environment, argument and assertion inputs. A backend-only save repair need not recompile Native if all Native inputs match. Reuse unaffected PC01, PC02 and PC04 greens only after verification. Recheck PC03 live backend applicability. Revalidate affected assertions including shutdown and identity where impacted. Preserve all whole-target and final batch obligations.",
+    "confirmation": {
+      "rule": "CX-VERIFY-007(b), VPX-010",
+      "record": "PR-WP012-MT121-WPV-V7-29BA4B704-CONFIRM-04",
+      "selector": "find_in_files_search_find_in_files_replace_cycle_find_in_files_bookmark_roundtrip",
+      "prior_roster_sha256": "8a4ea2d17a2987bad3d1bc587342486f8f1c14bf909639cc5f139ac3928f2388",
+      "fresh_probe": "PR-WP012-MT121-WPV-V7-29BA4B704-CONFIRM-GP131",
+      "filtered_out": 35,
+      "case_seconds": 944.1906208,
+      "wall_seconds": 945.355788230896,
+      "exit": 101,
+      "assertion": "tests/native_gui_support/canonical_argus_driver.rs:428 receipt 14 find-in-files.apply expected applied, got indeterminate, action acknowledgement deadline elapsed and target lease released.",
+      "classification": "Repeated product-boundary failure on isolated fixture. No attribution to computer fault or MT-032. Durable outcome of the original operation is unverified.",
+      "disk": {
+        "path": "../Handshake_Artifacts/WP-KERNEL-012/MT-121/wpv7/diskq.jsonl",
+        "samples": 16,
+        "peak": 0
+      },
+      "evidence": [
+        {
+          "path": "../Handshake_Artifacts/WP-KERNEL-012/MT-121/wpv7/r/wp-kernel-012/mt-045/failure-diagnostics/standalone-run/find_in_files_search_find_in_files_replace_cycle_find_in_files_bookmark_roundtrip/live-backend-drop-85632-1798357067348550400-a88a1a4fe9104699892065a9370f77f7/failure-diagnostics.json",
+          "bytes": 5973,
+          "sha256": "89155660d679790991b6602a19908eddd688a80df972b9637c27e0cb04be1c9c"
+        },
+        {
+          "path": "../Handshake_Artifacts/WP-KERNEL-012/MT-121/wpv7/confirm-probe.py",
+          "bytes": 12047,
+          "sha256": "1f36dfec42a5c09be63c49b78d9916688df0b926d0665db128b3202d082a09ea"
+        },
+        {
+          "path": "../Handshake_Artifacts/WP-KERNEL-012/MT-121/wpv7/confirm-observer.py",
+          "bytes": 8583,
+          "sha256": "7f23b0216a322be46bc145a1d946cc1208a2a91fde814bc11efa0aa4ec569747"
+        },
+        {
+          "path": "../Handshake_Artifacts/WP-KERNEL-012/MT-121/wpv7/r/pid-85632/screenshot_marker.jsonl",
+          "bytes": 888,
+          "sha256": "a9913eff7c79c45e41c95c39c9b04f99d9435d19b767c77dce5bc313639012a5"
+        },
+        {
+          "path": "../Handshake_Artifacts/WP-KERNEL-012/MT-121/wpv7/r/wp-kernel-012-mt-029/pid-85632/MT-029-managed-mounted-runtime.png",
+          "bytes": 206212,
+          "sha256": "81f69c76bb968697ad36d79d6b014b37726223288136c3a601aadb95689676b9"
+        }
+      ],
+      "visual": "Inspected mounted Find in Files with one MT-029 document result before Apply. No completed roundtrip receipt.",
+      "cleanup": "GP325 remains open. Repeated pre-reap logout deadline. Owned backend 86212 terminated_and_reaped, no_workspace containment verified, no surviving child. Observer s/ empty, name inventory restored 77 to 77. Retained fixture evidence kept. Session revocation unverified."
+    },
+    "remediation_required": [
+      {
+        "failure_class": "MT121-V7-APPLY-ACK",
+        "proof": "PC-121-04",
+        "acceptance": "AC-121-3",
+        "required": "Restore action-specific Applied acknowledgement for successful Find in Files replace with the original operation and persisted outcome reconciled. Preserve lease, timeout, receipt and bookmark assertions. Never replay a possibly committed write. Resolve the associated owned fixture logout deadline, verify revocation, containment and inventory. Revalidate affected assertions including the full managed roundtrip, receipt and cleanup after reviewed repair."
+      }
+    ]
   },
   "hbr_delta_20261221": {
     "assignment_ref": "packet.json#/operator_adoption_20261221/areas",
