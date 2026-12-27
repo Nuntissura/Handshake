@@ -10030,3 +10030,6 @@ confirmations:
 - {id: GP-438, at: '2026-12-27T00:58:09Z', head: 102143c9963b0ef53a347fd6d9523e08fec12f4c, by: builder, note: '102143c99 + 31aa44e 1374d2b ef56d3e fec1761 D sole idle, 32/5/2, unchanged graphs before.json, explicit exit, no Core'}
 - {id: GP-575, at: '2026-12-27T01:05:09Z', head: 102143c9963b0ef53a347fd6d9523e08fec12f4c, by: builder, note: 'Reviewed signature pair and exact selection co-inputs, three implementer checks clear.'}
 - {id: GP-575, at: '2026-12-27T01:05:23Z', head: 10254c981652ddca0f666bc284557e7afe500cdc, by: builder, note: 'Reviewed selection pair on published signature parent, exact four compiled inputs verified.'}
+- {id: GP-010, at: '2026-12-27T01:07:19Z', head: 574819e9a09caade5cce9c79b7ce6357b244cb15, by: builder, note: '574819e9a verified 85ca26f72 evidence and receipts, 151/221 passed, no incomplete WP edits'}
+- {id: GP-011, at: '2026-12-27T01:07:19Z', head: 574819e9a09caade5cce9c79b7ce6357b244cb15, by: builder, note: '574819e9a verified 85ca26f72 evidence and receipts, 151/221 passed, no incomplete WP edits'}
+- {id: GP-012, at: '2026-12-27T01:07:19Z', head: 574819e9a09caade5cce9c79b7ce6357b244cb15, by: builder, note: '574819e9a verified 85ca26f72 evidence and receipts, 151/221 passed, no incomplete WP edits'}
