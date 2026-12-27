@@ -10268,6 +10268,47 @@
     "decision": "Approve only the exact fixture correction. Require authenticated GET and mounted POST connect failures on TLS against the same owned plain HTTP IPv4 loopback listener. Verify PID and exact port before each probe, reject all six proxy environment variables, timeouts and HTTP responses. Keep origin guards, mounted account isolation, visible Retry, recovery, receipts, Kanban and Canvas assertions, cleanup and all existing vetoes.",
     "proof": "Rebuild the affected Native test. Preserve the full joint contract, applicable Gameplan gates, fresh GP-131, GP-325, CX-GIT-003, deadlines, isolated identity and teardown checks. Retain the warmed V9 production backend with its original provenance. Before reuse independently verify the full hash and inputs under VPX-004/008 and reconcile exactly two test paths against cb749810a, test_find_in_files.rs and test_block_collection_view.rs, including MT-013 manifest differences. Preserve CX-VERIFY-007(d) two-build comparison for final verdicts including the retained backend. Hold deletion until externalization and independent equivalence. No sign-in expansion, execution grant, retry reset, waiver or verdict."
   },
+  "validation_20261227_r13_block_confirmation": {
+    "validated_by": "WP_VALIDATOR /root/mt153_wpv",
+    "head": "ea29d3a7684203667964d5bb65523748f32c29f4",
+    "tree": "f24798a4e683d680918745ea31a74f36aa8a87b4",
+    "evidence_root": "MT-153/r13/b2",
+    "scope": "PT-153-4 isolated CX-VERIFY-007(b) Block confirmation after Canvas. Same selector failed twice at distinct points. Preserve both failures and stop markers. No further unchanged replay, MT verdict or comparison credit.",
+    "native-gp131": {
+      "result": "PASS",
+      "exit": 0,
+      "summary": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.36s",
+      "exe_sha256": "4dd5bd908eea55fbacb84c842615a6ab25b71543252de1008b19f22519db3251",
+      "exit_sha256": "c76a4958edcbbbab2997a6be297961b62a547ee7a69d5c00a99e29a0ba785c39",
+      "log_sha256": "8ac46b9f10cfeddcefec9bfbf25189630c3d63fd4299610676d6178207a244e9",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "vault_before_after": [
+        77,
+        77
+      ]
+    },
+    "block": {
+      "result": "FAIL",
+      "exit": 101,
+      "summary": "test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 48 filtered out; finished in 99.79s",
+      "exe_sha256": "1512e85723a9f40f59119a4ee90e6d310b77472b3a62ed86bb09b6b6cde820eb",
+      "exit_sha256": "b58addf74659f27804e3887b0d7eac83af6074f1cd6f1169c3ecfe93eacbd6cf",
+      "log_sha256": "219898047ab6ff6f08faa894b4e8fb62520f627694e3b9cd7abf59ba128dbe53",
+      "stderr_sha256": "091dcb3227f1e11be80af04a8ea9b964cbda3cec0fe99f4490b35632b45a64a6",
+      "vault_before_after": [
+        77,
+        77
+      ],
+      "selector": "test_block_collection_view::block_collection_views_live_surrealdb_self_seed_full_round_trip",
+      "finding": "GET /api/flight_recorder?wsid=<workspace> failed at request_send, backend_proof_support/mod.rs:2463. Timeout with no HTTP status before the primary attribution assertion. Immediate health returned HTTP 200. No success receipt.",
+      "diagnostic": "b/wp-kernel-012/mt-045/failure-diagnostics/standalone-run/block_collection_views_live_surrealdb_self_seed_full_round_trip/GET--api-flight_recorder-wsid-01a2b7d1-0a1f-76f0-9d10-d9fb7de41359-87476-1798380326176579800-968d78bbbcb9496482a8a3413b77bbc2/failure-diagnostics.json",
+      "diagnostic_sha256": "9bcc4b365533a102a95a161ed2bd85e8663ded8b5bbba174e1aa3de7d920d358",
+      "listener_sha256": "ea66345830720b5f2d58f3b9d442aedf3a9d141dab0f8b3ad17fc05d1ccf2c09",
+      "stop_sha256": "db2a14a61e4c7ff40b1f8c7320109bbd6edc0cd2b098fbcf1125a5a4ba121736",
+      "cleanup": "GP-325 open. Workspace cleanup was not sent because the account session was inactive. Fixture no_workspace and verified containment do not establish HTTP deletion or revocation. No cleanup credit. WP_VALIDATOR verified seven observed children gone and no listener on port 51616 after 64 samples. Owned PID 85204 terminated_and_reaped, exit 1. Complete MT-045 diagnostics retained. Store and temporary roots empty, runtime nonempty. Only the L3 GC report with 203-byte payload retained in work, no actions.",
+      "l3_sha256": "b4bbba12e990b16ace3c7206bd47a1436a4e37bf85a6b2aebbe19b8b93c96ead"
+    }
+  },
   "validation_20261227_r13_native": {
     "validated_by": "WP_VALIDATOR /root/mt153_wpv",
     "head": "ea29d3a7684203667964d5bb65523748f32c29f4",
