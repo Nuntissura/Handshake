@@ -10167,6 +10167,82 @@
     "budget": "Measurement alone is exempt under attempt_budget. PIN-CONFIRM counts and requires a separate authorized joint seven-selector run. Preserve R08 diagnoses, R09 counted confirmations and all prior attempts across sessions. No automatic retry or reset. Reconcile each changed assertion and remaining budget before further execution under CX-EXEC-003/003A.",
     "handoff": "Use existing handoff.report_fields_required and handoff.attempt_diagnoses, retaining V17, R08 and R09. Reuse unchanged eligible independent proof only. No duplicate parent proof. No source release, build or runtime authorization, waiver, credit or verdict from this record."
   },
+  "host_lead_20261227_r12_sign_in": {
+    "decision_id": "WP012-MT153-R12-SIGN-IN-20261227",
+    "authority": "Host lead /root under packet.json#/operator_delegation_20261221. Separate delegated decision following c24981542, #/host_lead_20261227_r12_scope and MT-154.json#/host_lead_20261227_r12_fixture. No direct Operator consent claimed. All prior lists and controls remain intact.",
+    "reviewed_by": [
+      "/root/mt154_auth",
+      "/root/mt154_runtime",
+      "/root/mt153_authority",
+      "/root/mt153_actions"
+    ],
+    "head": "92d87fface2e347559d12ef6e102478b1bea48b7",
+    "tree": "addad832ebd5e5319e641ab6b65df4c7785382cf",
+    "parent": "8ce568eb8d00320d02a51fa5d6b425437a1f1986",
+    "patch_sha256_relative_to_wp_artifacts": {
+      "MT-153/r11/schema-catalog-8ce568eb8-v3.patch": "3a0d0580a0d9da7c296273a62b8ecd459eb4de8404c1562ce16b608e2018b9bb",
+      "MT-153/r11/loom-owner-session-8ce568eb8.patch": "a79d96e062a99aadcd3045da6bf04d187e1a14bf8769f38552bfe9adc5f3bc22",
+      "MT-154/workspace-owner-session-8ce568eb8.patch": "e2835ab35c1d8a994c508a8211f06ac7371d716faa0f91f602f59f532861831b"
+    },
+    "changed_source_identities": {
+      "src/backend/handshake_core/src/storage/surreal/schema.rs": {
+        "blob": "66cbe4874b059c53f8dfdcd6466a872ee7c2204c",
+        "raw_sha256": "1418468fcfd2ae86263d21eed57e99d114552db0c3aef9b028663d995cc166d5"
+      },
+      "src/backend/handshake_core/src/storage/surreal/schema_revision172.rs": {
+        "blob": "79288d65316b0aed7d513f62fe6892ed0aa210e4",
+        "raw_sha256": "63d3f38bac7727ff76ceb4ad6e304cb7df853198609bcc0806d041efbb9cea28"
+      },
+      "src/backend/handshake_core/src/api/loom.rs": {
+        "blob": "611bd88096810590e92804d8f2138cad8dc69120",
+        "raw_sha256": "1535a3e5e9daea0a485fef45f3d197d70b30fb511d0f53b6431aeb9c087286c6"
+      },
+      "src/backend/handshake_core/src/api/workspaces.rs": {
+        "blob": "60f0abd8218be69581fb737e3ac167b7380aca58",
+        "raw_sha256": "2040a57f3abf78846b09a68cb916826fa97422747d6364da5aa8dd4f35596b28"
+      }
+    },
+    "review": "Lead reports Codecheck clearance of the three exact patches. Their combined contents reproduce the four published blobs. api/loom.rs now shares test-only loom_owner_session with the api/workspaces.rs caller. Changed fixture code requires current review and proof. Static clearance supplies no runtime credit.",
+    "approved_sign_in_tests": [
+      "api::workspaces::tests::owned_workspace_delete_cascades_documents_versions_and_canvas_with_audit"
+    ],
+    "workspace": {
+      "check_id": "MT-153-WORKSPACE-DELETE",
+      "selectors": [
+        "api::workspaces::tests::owned_workspace_delete_cascades_documents_versions_and_canvas_with_audit",
+        "api::workspaces::tests::mt109_c2_memory_surfaces_provisioned_and_process_routes_deny_by_default"
+      ],
+      "limits": "Only the named cascade may use real Owner setup, login and bound session exchange with a disposable test identity via the workspace channel. The memory and process denial case retains its existing non-signing provisioned principals. Preserve the exact joint serial pair, --exact --test-threads=1 --show-output, 1800 seconds, running 2 tests, 2 passed, 0 failed and exit 0. Require zero cleanup warnings in captured output and stderr. Preserve the separate full MT-154 3/3 proof later."
+    },
+    "route_rebind": {
+      "ref": "#/host_lead_20261227_r10_measurement/r11/route_isolation",
+      "selectors": [
+        "api::loom::tests::mt153_loom_route_family_authority_matrix",
+        "api::loom::tests::mounted_record_user_loom_creates_are_atomic_and_denied_writes_leave_no_rows"
+      ],
+      "limits": "Rebind the prior route scope only to this R12 candidate. Recheck route1 with the changed owner helper. Preserve unaffected route2 proof subject to independent input review. No automatic route2 rerun. Preserve VPX-007 isolation, exact separate serial invocations on the same verified Core library, --exact --nocapture --test-threads=1, per-case restoration, both raw logs and real 1/1 exit 0 each. Aggregate 2/2 without joint stdout claim."
+    },
+    "tag_rebind": {
+      "ref": "#/host_lead_20261227_pt153_2_tag_sign_in",
+      "selectors": [
+        "api::loom::tests::mt109_c3_record_user_tags_and_edges"
+      ],
+      "limits": "Separate singleton observer for this head and changed loom.rs. Keep os-keychain, exact original argv and unchanged schema.surql. Preserve the original guards with the Core cleanup review specified below. No route matrix or PT substitution."
+    },
+    "canvas_rebind": {
+      "ref": "#/host_lead_20261227_r10_measurement/r11/canvas_rebind",
+      "selectors": [
+        "test_canvas_board::canvas_board_live_surrealdb_self_seeds_mounted_round_trip"
+      ],
+      "limits": "Only the existing Canvas singleton. Rechecked four unchanged Native and fixture blobs and original raw Canvas SHA256. Fresh disposable installation, current owned backend and independent Native gate remain required."
+    },
+    "controls": [
+      "Bind observers to this exact published SHA, tree, approved selectors and verified executables before execution. Verify fresh isolated L1 containment before admission and recheck containment and cleanup after execution, including failure. Use isolated disposable stores and approved D-drive WP-012 artifact paths. Serialize temporary test identities. No Operator or provider credentials, unrelated access, shared trial or stale binary.",
+      "Require os-keychain and fresh qualified GP-131 owned throwaway OS vault write, read and delete with zero orphans in the applicable R12 round. Require unchanged qualification conditions. Record names only before and after each sign-in scope. Require at most 85 and exact restoration. Do not retain credential values.",
+      "Enforce CX-GIT-003 on success and failure. Stop on uncertainty, unexpected inventory, cleanup warning or failure marker on stderr, or residue. Preserve evidence. No unrelated cleanup. GP-325 applies only to Native and requires zero open findings before verdict. For Core, inspect fixture ownership, startup and cleanup on success and failure, and verify restoration before credit.",
+      "No launch until independent admission and fresh applicable preparation. No counter reset, retry grant, waiver, relaxed assertion, substitution, proof credit or verdict. Keep earlier failures and all acceptance obligations."
+    ]
+  },
   "host_lead_20261227_r12_scope": {
     "decision_id": "WP012-MT153-R12-SCOPE-20261227",
     "authority": "Host lead /root under packet.json#/operator_delegation_20261221 for R11 findings only.",
