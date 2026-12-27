@@ -95,20 +95,20 @@ pub const SCHEMA_REVISION: i64 = 173;
 // Naming a validator (MT-172 lanes-23), CALCULATED, NOT MEASURED by an engine: fn::wp012_validator_association_snapshot. Previous af133841.
 // A lookup checks only the run of the row (MT-172 lanes-29), CALCULATED, NOT MEASURED by an engine: fn::wp012_model_lane_navigation_selector. Previous dbb3554e.
 // The ledger entry of an approval is found (MT-172 lanes-36), CALCULATED, NOT MEASURED by an engine: fn::wp012_promotion_receipt. Previous 07b2499b.
-// Revision 173 (fn::wp012_member_parent_metadata asks for a right on the administration row, fn::mt120_document_delete names its index, idx_knowledge_sources_rich_document and loom_canvas_placements.atelier_refs are new), CALCULATED from captured INFO rows, NOT MEASURED by an engine; revision 172 keeps its own pin in schema_revision172.rs.
+// Revision 173 measured by the MT-153 R08 engine capture. Revision 172 retains its own pins.
 const ROUTING_SUCCESSOR_PRODUCTION_INFO: Option<(&str, usize, usize)> = Some((
-    "6503d323556fdf4fe0fd0235dbb3789d6bc235443d361ce99a3e67c51cd87bc6",
-    4652,
-    944,
+    "5599c88b4da721425cf0298750bf3a5b7689429a666024d793b8e98de1d10e22",
+    4749,
+    975,
 ));
 // MT-172 R52 re-pin, PROJECTED from captured INFO rows and parser output, NOT MEASURED by the engine; previous 650260ea958d4a4f6758f1776636b48bf50c442d41923256486e44fbee7d7c7b.
 // MT-172 R52 re-pin, PROJECTED from captured INFO rows and parser output, NOT MEASURED by the engine; previous 60c6f110bbbf74dc284611fa92be80cd6fbcd6d78d36b8c6256737d3732d7dab.
 // MT-172 R52 re-pin (body of fn::mt109_session_row_live), CALCULATED from captured INFO rows and parser output, NOT MEASURED by the engine; previous 68932805ba806629c7204bb05e6cc93e47f72e0289fd0ed5d9ac9c4e1e3bdca5.
 // MT-172 lanes-10 a delegated login judges its own lineage with the rights of the rule, CALCULATED from captured INFO rows and parser output, NOT MEASURED by the engine; previous 473aee6870e67288c96066e48b811cbed0fc9dbf34f05e27cffa742c7ab49c20.
 // Altered checkpoints and repeated designations (MT-172 lanes-17), CALCULATED from captured INFO rows and parser output, NOT MEASURED by the engine; previous b97481e13e66a9257bff2ecada642911e4645b1352dda7c1382689c560764752.
-// Revision 173 (fn::wp012_member_parent_metadata asks for a right on the administration row, fn::mt120_document_delete names its index, idx_knowledge_sources_rich_document and loom_canvas_placements.atelier_refs are new), CALCULATED from captured INFO rows, NOT MEASURED by an engine; revision 172 keeps its own pin in schema_revision172.rs.
+// Revision 173 measured by the MT-153 R08 engine capture. Revision 172 retains its own pins.
 const ROUTING_SUCCESSOR_BASE_INFO: Option<&str> =
-    Some("33b3f4841d997d325e8559e9958b1f2603207ab0c21450def21819cf70d6cb2c");
+    Some("c489f521acb0b184fc9d4ce01eed1593916db0de324c2eef90f373fdfa1dd54d");
 const PRE_MEMBER_PASSWORD_POLICY_REVISION: i64 = 167;
 const PRE_MEMBER_PASSWORD_POLICY_BASE_GENERATED: &str =
     "6f6e4a5bd5dad4b856e355233dcf435c4febce3e1da7a70b87587f2a1ddd6c43";
@@ -2955,6 +2955,7 @@ const MT168_WORKSPACE_DELETE_DELTAS: [(&str, &str); 3] = [
 ];
 /// MT-168 (AC-168-3): the protected_resources parent index served to the workspace-delete lookups.
 const MT168_PROTECTED_RESOURCES_PARENT_INDEX: &str = "DEFINE INDEX OVERWRITE protected_resources_parent_idx ON TABLE protected_resources FIELDS parent_resource_id;";
+const MT168_RESOURCE_GRANTS_RESOURCE_INDEX: &str = "DEFINE INDEX OVERWRITE resource_grants_resource_idx ON TABLE resource_grants FIELDS resource_id;";
 /// MT-153 (AC-153-6/AC-153-8, AC-154-6; Operator decision 2026-09-22): a saved view (`view_def`)
 /// follows the workspace grant (schema.surql loom_blocks / knowledge_entities view_def clauses), so
 /// `fn::mt120_workspace_delete` no longer demands a per-block protected resource for a view block
@@ -5209,13 +5210,13 @@ pub const EXPECTED_SCHEMA_INFO_SHA256: &str = "6f3dfff2786829ca4c54d54680b763289
 // MT-172 lanes-10 a delegated login judges its own lineage with the rights of the rule, CALCULATED from captured INFO rows and parser output, NOT MEASURED by the engine; previous 0313dfc331ca5c167ff37b918f804be69253b7cce2a3d64e7008a6c1d3721ae1.
 // Altered checkpoints and repeated designations (MT-172 lanes-17), CALCULATED from captured INFO rows and parser output, NOT MEASURED by the engine; previous 42d943b4b3a0542fee61ad4bb5ffffbdfadada7afc8b12ec10e1fb5605133b66.
 const PRODUCTION_ATELIER_CATALOG_SHA256: &str =
-    "e955f0d33aaf3f814b1cd06fab2d91cbcf03a71ea2252ffe81a05e26b1688c67";
+    "2c79fb0ab54e1dd7df925283ef36d6d97e4084a6f9d8ee2e994803eaeb8047d3";
 // MT-172 R52 re-pin, PROJECTED from captured INFO rows and parser output, NOT MEASURED by the engine; previous 38558bd763c3ff7d879c91ff1ce4f8f8815f84ae0adbf05354f265c49f05f6d0.
 // MT-172 R52 re-pin (body of fn::mt109_session_row_live), CALCULATED from captured INFO rows and parser output, NOT MEASURED by the engine; previous ece924e9bca87ffd107318842510d85c0af4ac00b6197bafb68bb55edebb7ab5.
 // MT-172 lanes-10 a delegated login judges its own lineage with the rights of the rule, CALCULATED from captured INFO rows and parser output, NOT MEASURED by the engine; previous bbc96713ff87a5af055a546a079a953c7adf9ce53b536389ba8578d3b1606a9c.
 // Altered checkpoints and repeated designations (MT-172 lanes-17), CALCULATED from captured INFO rows and parser output, NOT MEASURED by the engine; previous 8519899ceb0fdc18487f4c56b6f61163972aea0403dda3cba3b6574534073be8.
 const EXPECTED_ATELIER_CATALOG_SHA256: &str =
-    "4a0a1ebef78c2d89cc0e4716afc41b113eebe81a85fa57ac0769b17c85a6b9aa";
+    "869e5e8a494e322fc109812d3c3a50bcd99617b47acb92e0409ea7b75b47fc51";
 const PENDING_SCHEMA_INFO_SHA256: &str =
     "0000000000000000000000000000000000000000000000000000000000000000";
 /// Second allowlisted lineage (MT-142): every store bootstrapped at schema revision 157 before
@@ -6132,10 +6133,9 @@ pub async fn bootstrap_loom_receipt_test_schema(
     // MT-172 R52 re-pin (body of fn::mt109_session_row_live), CALCULATED from captured INFO rows and parser output, NOT MEASURED by the engine; previous d46c22c439546510a1f8ba014c708d3b582f9453de98a8d9cc31dd56a35cec42.
     // MT-172 lanes-10 a delegated login judges its own lineage with the rights of the rule, CALCULATED from captured INFO rows and parser output, NOT MEASURED by the engine; previous 9c860e710343ad2fef9e585bf13e01485b93cb9156ec1092e47328a746cbff8d.
     // Altered checkpoints and repeated designations (MT-172 lanes-17), CALCULATED from captured INFO rows and parser output, NOT MEASURED by the engine; previous e1f05cf1b40a753ec559ea028e5b70d6bd2bc9dc0f5b27c66c626b60abc1c1b0.
-    // Revision 173 (body of fn::mt120_document_delete, field atelier_refs), CALCULATED from captured INFO rows, NOT MEASURED by an engine; the
-    // previous 81e6a3778fb6d8db868883dab49c504e4e18ab1befa25954d2cb982c487c9e01 was reproduced from the same rows.
+    // Revision 173 measured by the MT-153 R08 Loom catalog check.
     const EXPECTED_CATALOG_SHA256: &str =
-        "bf52f15e057525dc5fae74ca497519e3866f38a2e7f4eea6f68d083ca20e84d2";
+        "4abbbc741e0eee37d0dc5fcb6e9fc6194ef4ed6df37679178e557599b5dcc4f6";
     let ddl = loom_receipt_test_schema_ddl();
     let expected_tables = loom_receipt_test_tables()
         .iter()
@@ -8783,10 +8783,11 @@ fn resource_authority_upgrade_statements() -> String {
 fn post_mt109_upgrade_statements() -> String {
     format!(
         "{}\n{}\n{}\n{}\n{}\n{}",
-        // The later schema delta owns this index; a duplicate OVERWRITE can
-        // conflict with the provisional index builder inside this transaction.
+        // Later deltas build both indexes. Replaying either here races the
+        // provisional index builder inside the same upgrade transaction.
         resource_authority_upgrade_statements()
-            .replacen(MT168_PROTECTED_RESOURCES_PARENT_INDEX, "", 1),
+            .replacen(MT168_PROTECTED_RESOURCES_PARENT_INDEX, "", 1)
+            .replacen(MT168_RESOURCE_GRANTS_RESOURCE_INDEX, "", 1),
         MT150_LOOM_EDGE_RECEIPT_UPGRADE_STATEMENTS,
         mt141_upgrade_statements(),
         mt120_document_upgrade_statements(),
@@ -12922,7 +12923,7 @@ mod tests {
             // MT-172 R52 re-pin, PROJECTED from captured INFO rows and parser output, NOT MEASURED by the engine; previous 44afbcaeca8bb7d024b9d57544a9b4b2cce8baa3bd4b09160f96398f44e48968.
             // MT-172 R52 re-pin, CALCULATED from captured INFO rows and parser output, NOT MEASURED by the engine: the bounded catalog gained 22 functions; previous 4c114bb5a3dc69c6184fe5b16f653715a30b9a703db0ffbcc8e491f9b602963c.
             fingerprints[0],
-            "bf52f15e057525dc5fae74ca497519e3866f38a2e7f4eea6f68d083ca20e84d2"
+            "4abbbc741e0eee37d0dc5fcb6e9fc6194ef4ed6df37679178e557599b5dcc4f6"
         );
     }
 

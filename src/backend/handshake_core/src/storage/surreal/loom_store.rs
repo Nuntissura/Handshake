@@ -15,7 +15,7 @@ use serde_json::{json, Value as JsonValue};
 use surrealdb::types::{Datetime, RecordId, RecordIdKey, SurrealValue, Value as StoredValue};
 use uuid::Uuid;
 
-use super::readable_rows::{self, ReadableRows};
+use super::readable_rows;
 use super::{event_ledger, SurrealDataContext, SurrealStorage, SurrealStorageError};
 use crate::kernel::{KernelActor, KernelEventType, NewKernelEvent};
 use crate::storage::{
@@ -2394,8 +2394,7 @@ fn blocks_connected_to<'a>(
     })
 }
 
-/// A view of the blocks. Like [`search_loom_blocks`]: the store owner chooses and orders the rows that the reader may
-/// read, and the blocks that are returned are read again as the reader.
+/// A view of blocks and edges visible to the current reader.
 pub(crate) async fn query_loom_view(
     storage: &SurrealStorage,
     workspace_id: &str,
@@ -2404,19 +2403,11 @@ pub(crate) async fn query_loom_view(
     limit: u32,
     offset: u32,
 ) -> StorageResult<LoomViewResponse> {
-    let readable = readable_rows::readable_rows(storage, workspace_id)
-        .await
-        .map_err(map_err)?;
     let edges = if matches!(view_type, LoomViewType::Unlinked | LoomViewType::Sorted)
         || !filters.tag_ids.is_empty()
         || !filters.mention_ids.is_empty()
     {
-        readable_rows::owner_edges::<EdgeRow>(storage, workspace_id, readable.as_ref())
-            .await
-            .map_err(map_err)?
-            .into_iter()
-            .map(edge_to_domain)
-            .collect::<StorageResult<Vec<_>>>()?
+        graph_edges(storage, workspace_id).await?
     } else {
         Vec::new()
     };
@@ -2442,7 +2433,7 @@ pub(crate) async fn query_loom_view(
     } else {
         HashSet::new()
     };
-    let mut blocks = graph_blocks(storage, workspace_id, readable.as_ref()).await?;
+    let mut blocks = graph_blocks(storage, workspace_id).await?;
     blocks.retain(|block| {
         let id = block.block_id.as_str();
         let in_view = match view_type {
@@ -2945,8 +2936,7 @@ const LOOM_GRAPH_SOURCE_ORDER: [LoomSearchSourceKind; 9] = [
     LoomSearchSourceKind::WikiPage,
 ];
 
-/// A place in the list of a graph search. The rows of blocks, entities and documents are read only for the places that
-/// are asked for.
+/// A ranked match. Only block hits still need their page of records loaded.
 struct GraphHit {
     source_kind: LoomSearchSourceKind,
     score: f64,
@@ -3154,12 +3144,27 @@ fn loom_block_score(
     Some(loom_retrieval_bias_score(block) + score)
 }
 
-/// The blocks that the reader may read and whose text matches. The store owner reads them, see [`readable_rows`]; the
-/// text of another block is never looked at.
+/// Read protected rows through the current record-user session, including inside a transaction.
+async fn scoped_rows<R, B>(
+    storage: &SurrealStorage,
+    statement: &'static str,
+    bindings: B,
+) -> StorageResult<Vec<R>>
+where
+    R: SurrealValue + Send + 'static,
+    B: SurrealValue + Send + 'static,
+{
+    storage
+        .with_data_operation(move |db| {
+            Box::pin(async move { db.query_values(statement, bindings).await })
+        })
+        .await
+        .map_err(map_err)
+}
+
 async fn block_hits(
     storage: &SurrealStorage,
     workspace_id: &str,
-    readable: Option<&ReadableRows>,
     query: &str,
     filters: &LoomSearchFilters,
     unreadable: &mut HashSet<String>,
@@ -3176,11 +3181,14 @@ async fn block_hits(
     }
     let matcher = text_matcher(query, filters)?;
     let fuzzy_query = loom_fuzzy_query(query, filters);
-    let rows = readable_rows::owner_blocks(storage, workspace_id, readable, |row: &StoredValue| {
-        stored_text(row, "block_id")
-    })
-    .await
-    .map_err(map_err)?;
+    let rows = scoped_rows(
+        storage,
+        "SELECT * FROM loom_blocks WHERE workspace_id = $workspace;",
+        WorkspaceBinding {
+            workspace: thing("workspaces", workspace_id),
+        },
+    )
+    .await?;
     let mut hits = Vec::new();
     for block in undamaged(rows, "block_id", unreadable, block_to_domain) {
         if let Some(score) =
@@ -3224,8 +3232,7 @@ async fn retain_filtered_hits(
     Ok(())
 }
 
-/// Blocks by their text. The store asks the select permission for every row that a statement looks at, so the texts are
-/// matched as the store owner over the rows that the reader may read; what is returned is read again as the reader.
+/// Match visible blocks by text and load the requested page in rank order.
 pub(crate) async fn search_loom_blocks(
     storage: &SurrealStorage,
     workspace_id: &str,
@@ -3240,19 +3247,8 @@ pub(crate) async fn search_loom_blocks(
     }
     let mut filters = filters;
     filters.tag_ids = asked_tags(storage, workspace_id, &filters.tag_ids).await?.1;
-    let readable = readable_rows::readable_rows(storage, workspace_id)
-        .await
-        .map_err(map_err)?;
     let mut unreadable = HashSet::new();
-    let mut hits = block_hits(
-        storage,
-        workspace_id,
-        readable.as_ref(),
-        &query,
-        &filters,
-        &mut unreadable,
-    )
-    .await?;
+    let mut hits = block_hits(storage, workspace_id, &query, &filters, &mut unreadable).await?;
     hits.sort_by(|left, right| {
         right
             .score
@@ -3447,8 +3443,11 @@ const ENTITY_SOURCE_KINDS: [LoomSearchSourceKind; 3] = [
     LoomSearchSourceKind::MicroTask,
 ];
 
-const ENTITY_ROWS: &str = "SELECT entity_id, entity_key, display_name, detection_provenance FROM $records WHERE workspace_id = $workspace AND lifecycle_state = 'active';";
-const DOCUMENT_ROWS: &str = "SELECT rich_document_id, document_id, title, schema_version, doc_version, authority_label, content_json FROM $records WHERE workspace_id = $workspace AND deleted_at = NONE;";
+#[derive(SurrealValue)]
+struct EntityKindBinding {
+    workspace: RecordId,
+    kind: String,
+}
 
 fn loom_entity_score(
     matcher: &(dyn Fn(&str) -> bool + Send + Sync),
@@ -3498,7 +3497,6 @@ fn loom_document_score(
 async fn entity_hits(
     storage: &SurrealStorage,
     workspace_id: &str,
-    readable: Option<&ReadableRows>,
     query: &str,
     filters: &LoomSearchFilters,
     unreadable: &mut HashSet<String>,
@@ -3511,29 +3509,21 @@ async fn entity_hits(
         if !loom_search_source_allowed(filters, kind) {
             continue;
         }
-        let ids = readable_rows::readable_entities(storage, workspace_id, readable, kind.as_str())
-            .await
-            .map_err(map_err)?;
-        let rows: Vec<StoredValue> = readable_rows::owner_records(
+        let rows = scoped_rows(
             storage,
-            ENTITY_ROWS,
-            workspace_id,
-            "knowledge_entities",
-            &ids,
+            "SELECT entity_id, entity_key, display_name, detection_provenance FROM knowledge_entities WHERE workspace_id = $workspace AND entity_kind = $kind AND lifecycle_state = 'active';",
+            EntityKindBinding {
+                workspace: thing("workspaces", workspace_id),
+                kind: kind.as_str().to_owned(),
+            },
         )
-        .await
-        .map_err(map_err)?;
+        .await?;
         let rows: Vec<KnowledgeEntitySearchRow> = undamaged(rows, "entity_id", unreadable, Ok);
         for row in rows {
             if let Some(score) =
                 loom_entity_score(matcher.as_ref(), fuzzy_query.as_deref(), filters, &row)
             {
-                hits.push(GraphHit {
-                    source_kind: kind,
-                    score,
-                    ref_id: row.entity_id,
-                    result: None,
-                });
+                hits.push(GraphHit::from(entity_result(row, kind, score)));
             }
         }
     }
@@ -3544,7 +3534,6 @@ async fn entity_hits(
 async fn document_hits(
     storage: &SurrealStorage,
     workspace_id: &str,
-    readable: Option<&ReadableRows>,
     query: &str,
     filters: &LoomSearchFilters,
     note_tags: &[String],
@@ -3555,30 +3544,16 @@ async fn document_hits(
     }
     let matcher = text_matcher(query, filters)?;
     let fuzzy_query = loom_fuzzy_query(query, filters);
-    let rows: Vec<StoredValue> = match readable {
-        Some(readable) => {
-            readable_rows::owner_records(
-                storage,
-                DOCUMENT_ROWS,
-                workspace_id,
-                "knowledge_rich_documents",
-                &readable.documents,
-            )
-            .await
-        }
-        None => {
-            readable_rows::owner_rows(
-                storage,
-                "SELECT rich_document_id, document_id, title, schema_version, doc_version, authority_label, content_json FROM knowledge_rich_documents WHERE workspace_id = $workspace AND deleted_at = NONE;",
-                WorkspaceBinding {
-                    workspace: thing("workspaces", workspace_id),
-                },
-            )
-            .await
-        }
-    }
-    .map_err(map_err)?;
-    let scored = undamaged(
+    let rows = scoped_rows(
+        storage,
+        "SELECT rich_document_id, document_id, title, schema_version, doc_version, authority_label, content_json FROM knowledge_rich_documents WHERE workspace_id = $workspace AND deleted_at = NONE;",
+        WorkspaceBinding {
+            workspace: thing("workspaces", workspace_id),
+        },
+    )
+    .await?;
+    // Use this scoped read for both ranking and excerpts, avoiding a second permission scan.
+    let hits = undamaged(
         rows,
         "rich_document_id",
         unreadable,
@@ -3588,20 +3563,22 @@ async fn document_hits(
             } else {
                 loom_document_score(matcher.as_ref(), fuzzy_query.as_deref(), filters, &row)?
             };
-            Ok((row.rich_document_id, score))
+            let Some(score) = score else {
+                return Ok(None);
+            };
+            let result = match note_tags.first() {
+                Some(tag) if query.is_empty() => document_result(
+                    row,
+                    score,
+                    &format!("#{tag}"),
+                    &LoomSearchFilters::default(),
+                )?,
+                _ => document_result(row, score, query, filters)?,
+            };
+            Ok(Some(GraphHit::from(result)))
         },
     );
-    Ok(scored
-        .into_iter()
-        .filter_map(|(ref_id, score)| {
-            Some(GraphHit {
-                source_kind: LoomSearchSourceKind::Document,
-                score: score?,
-                ref_id,
-                result: None,
-            })
-        })
-        .collect())
+    Ok(hits.into_iter().flatten().collect())
 }
 
 fn manual_hits(
@@ -3737,8 +3714,7 @@ async fn wiki_hits(
     Ok(results)
 }
 
-/// Everything in a workspace by its text, and the manual. Matches like [`search_loom_blocks`]: the order is made from
-/// the texts that the reader may read, and only the asked places of it are read as the reader.
+/// Search the visible workspace and public manual, ranking all matching sources before paging.
 pub(crate) async fn search_loom_graph(
     storage: &SurrealStorage,
     workspace_id: &str,
@@ -3761,34 +3737,12 @@ pub(crate) async fn search_loom_graph(
     let (note_tags, hub_ids) = asked_tags(storage, workspace_id, &filters.tag_ids).await?;
     filters.tag_ids = hub_ids;
     let manual = manual_search_rows(storage, &query, &filters, limit).await?;
-    let readable = readable_rows::readable_rows(storage, workspace_id)
-        .await
-        .map_err(map_err)?;
-    let readable = readable.as_ref();
     let mut unreadable = HashSet::new();
-    let mut blocks = block_hits(
-        storage,
-        workspace_id,
-        readable,
-        &query,
-        &filters,
-        &mut unreadable,
-    )
-    .await?;
+    let mut blocks = block_hits(storage, workspace_id, &query, &filters, &mut unreadable).await?;
     let whole_workspace = !loom_search_has_block_scoped_filters(&filters);
     let mut hits = Vec::new();
     if whole_workspace {
-        hits.extend(
-            entity_hits(
-                storage,
-                workspace_id,
-                readable,
-                &query,
-                &filters,
-                &mut unreadable,
-            )
-            .await?,
-        );
+        hits.extend(entity_hits(storage, workspace_id, &query, &filters, &mut unreadable).await?);
         hits.extend(manual_hits(manual, &query, &filters, &mut unreadable)?);
     }
     if whole_workspace || tagged_notes {
@@ -3796,7 +3750,6 @@ pub(crate) async fn search_loom_graph(
             document_hits(
                 storage,
                 workspace_id,
-                readable,
                 &query,
                 &filters,
                 &note_tags,
@@ -3834,10 +3787,8 @@ pub(crate) async fn search_loom_graph(
                     if page.is_empty() {
                         break;
                     }
-                    results.extend(
-                        read_graph_hits(&db, &workspace_id, page, &query, &filters, &note_tags)
-                            .await?,
-                    );
+                    results
+                        .extend(read_graph_hits(&db, &workspace_id, page, &query, &filters).await?);
                 }
                 Ok(SearchAnswer {
                     results,
@@ -3849,74 +3800,24 @@ pub(crate) async fn search_loom_graph(
         .map_err(StorageError::from)?
 }
 
-/// The results of `hits` in their order, read as the reader. A row that is gone by now is left out.
+/// Fill in the block records for the selected page, preserving the combined order.
 async fn read_graph_hits(
     db: &SurrealDataContext<'_>,
     workspace_id: &str,
     hits: Vec<GraphHit>,
     query: &str,
     filters: &LoomSearchFilters,
-    note_tags: &[String],
 ) -> StorageResult<Vec<LoomGraphSearchResult>> {
-    let (mut blocks, mut entities, mut documents) = (Vec::new(), Vec::new(), Vec::new());
-    for hit in hits.iter().filter(|hit| hit.result.is_none()) {
-        match hit.source_kind {
-            LoomSearchSourceKind::Document => &mut documents,
-            kind if ENTITY_SOURCE_KINDS.contains(&kind) => &mut entities,
-            _ => &mut blocks,
-        }
-        .push(hit.ref_id.clone());
-    }
-    let mut blocks = if blocks.is_empty() {
-        HashMap::new()
-    } else {
-        blocks_by_id(db, workspace_id, &blocks).await?
-    };
-    let mut entities: HashMap<String, KnowledgeEntitySearchRow> = reader_records(
-        db,
-        ENTITY_ROWS,
-        workspace_id,
-        "knowledge_entities",
-        entities,
-    )
-    .await?
-    .into_iter()
-    .map(|row: KnowledgeEntitySearchRow| (row.entity_id.clone(), row))
-    .collect();
-    let mut documents: HashMap<String, RichDocumentSearchRow> = reader_records(
-        db,
-        DOCUMENT_ROWS,
-        workspace_id,
-        "knowledge_rich_documents",
-        documents,
-    )
-    .await?
-    .into_iter()
-    .map(|row: RichDocumentSearchRow| (row.rich_document_id.clone(), row))
-    .collect();
+    let ids: Vec<_> = hits
+        .iter()
+        .filter(|hit| hit.result.is_none())
+        .map(|hit| hit.ref_id.clone())
+        .collect();
+    let mut blocks = blocks_by_id(db, workspace_id, &ids).await?;
     let mut results = Vec::with_capacity(hits.len());
     for hit in hits {
         if let Some(result) = hit.result {
             results.push(*result);
-        } else if hit.source_kind == LoomSearchSourceKind::Document {
-            if let Some(row) = documents.remove(&hit.ref_id) {
-                // A tag alone: the excerpt shows the place of the tag.
-                match note_tags.first() {
-                    Some(tag) if query.is_empty() => results.push(document_result(
-                        row,
-                        hit.score,
-                        &format!("#{tag}"),
-                        &LoomSearchFilters::default(),
-                    )?),
-                    _ => results.push(document_result(row, hit.score, query, filters)?),
-                }
-            }
-        } else if ENTITY_SOURCE_KINDS.contains(&hit.source_kind) {
-            results.extend(
-                entities
-                    .remove(&hit.ref_id)
-                    .map(|row| entity_result(row, hit.source_kind, hit.score)),
-            );
         } else {
             results.extend(
                 blocks
@@ -4111,21 +4012,10 @@ pub(crate) async fn scan_unlinked_mentions(
         return Ok(Vec::new());
     }
 
-    let readable = readable_rows::readable_rows(storage, workspace_id)
-        .await
-        .map_err(map_err)?;
-    let rows = readable_rows::owner_blocks(
-        storage,
-        workspace_id,
-        readable.as_ref(),
-        |row: &BlockRow| row.block_id.as_str(),
-    )
-    .await
-    .map_err(map_err)?;
+    let blocks = graph_blocks(storage, workspace_id).await?;
     let lowercase_terms: Vec<_> = terms.iter().map(|term| term.to_lowercase()).collect();
     let mut naming = Vec::new();
-    for row in rows {
-        let block = block_to_domain(row)?;
+    for block in blocks {
         if block.block_id == block_id || linked.contains(&block.block_id) {
             continue;
         }
@@ -4189,47 +4079,78 @@ async fn blocks_as_reader(
         .map_err(StorageError::from)?
 }
 
-/// The parts of a graph that are read only once, see [`readable_rows`].
-struct GraphRows {
-    readable: Option<ReadableRows>,
-    edges: Vec<LoomEdge>,
-}
-
-impl GraphRows {
-    async fn read(storage: &SurrealStorage, workspace_id: &str) -> StorageResult<Self> {
-        let readable = readable_rows::readable_rows(storage, workspace_id)
-            .await
-            .map_err(map_err)?;
-        let edges = readable_rows::owner_edges(storage, workspace_id, readable.as_ref())
-            .await
-            .map_err(map_err)?
-            .into_iter()
-            .map(edge_to_domain)
-            .collect::<StorageResult<_>>()?;
-        Ok(Self { readable, edges })
-    }
+async fn graph_edges(storage: &SurrealStorage, workspace_id: &str) -> StorageResult<Vec<LoomEdge>> {
+    scoped_rows(
+        storage,
+        "SELECT * FROM loom_edges WHERE workspace_id = $workspace;",
+        WorkspaceBinding {
+            workspace: thing("workspaces", workspace_id),
+        },
+    )
+    .await?
+    .into_iter()
+    .map(edge_to_domain)
+    .collect()
 }
 
 async fn graph_blocks(
     storage: &SurrealStorage,
     workspace_id: &str,
-    readable: Option<&ReadableRows>,
 ) -> StorageResult<Vec<LoomBlock>> {
-    readable_rows::owner_blocks(storage, workspace_id, readable, |row: &BlockRow| {
-        row.block_id.as_str()
-    })
-    .await
-    .map_err(map_err)?
-    .into_iter()
-    .map(block_to_domain)
-    .collect()
+    let workspace_id = workspace_id.to_owned();
+    storage
+        .with_storage_operation(move |db| {
+            Box::pin(async move { workspace_blocks(&db, &workspace_id).await })
+        })
+        .await
+        .map_err(StorageError::from)?
+}
+
+#[derive(SurrealValue)]
+struct GraphBridgeRow {
+    block_id: RecordId,
+    entity_id: RecordId,
+}
+
+async fn graph_entities(
+    storage: &SurrealStorage,
+    workspace_id: &str,
+    node_ids: &[String],
+) -> StorageResult<HashMap<String, String>> {
+    let workspace_id = workspace_id.to_owned();
+    let ids = node_ids.to_vec();
+    storage
+        .with_storage_operation(move |db| {
+            Box::pin(async move {
+                let mut entities = HashMap::new();
+                for chunk in ids.chunks(500) {
+                    let rows: Vec<GraphBridgeRow> = reader_records(
+                        &db,
+                        "SELECT block_id, entity_id FROM $records WHERE workspace_id = $workspace;",
+                        &workspace_id,
+                        "loom_block_knowledge_bridge",
+                        chunk.to_vec(),
+                    )
+                    .await?;
+                    for row in rows {
+                        entities.insert(
+                            record_key(row.block_id, BLOCKS_TABLE)?,
+                            record_key(row.entity_id, "knowledge_entities")?,
+                        );
+                    }
+                }
+                Ok(entities)
+            })
+        })
+        .await
+        .map_err(StorageError::from)?
 }
 
 #[allow(clippy::too_many_arguments)]
 async fn assemble_loom_graph(
     storage: &SurrealStorage,
     workspace_id: &str,
-    rows: GraphRows,
+    mut domain_edges: Vec<LoomEdge>,
     blocks: Vec<LoomBlock>,
     node_ids: &[String],
     depth_by_id: &HashMap<String, u32>,
@@ -4254,7 +4175,6 @@ async fn assemble_loom_graph(
         .collect();
     let mut edges = Vec::new();
     let mut degree: HashMap<String, u32> = HashMap::new();
-    let mut domain_edges = rows.edges;
     domain_edges.sort_by(|left, right| {
         left.created_at
             .cmp(&right.created_at)
@@ -4271,14 +4191,7 @@ async fn assemble_loom_graph(
             edges.push(LoomGraphEdge { edge, stale });
         }
     }
-    let entity_by_block = readable_rows::owner_block_entities(
-        storage,
-        workspace_id,
-        rows.readable.as_ref(),
-        node_ids,
-    )
-    .await
-    .map_err(map_err)?;
+    let entity_by_block = graph_entities(storage, workspace_id, node_ids).await?;
     let mut ordered_ids: Vec<_> = blocks.keys().cloned().collect();
     ordered_ids.sort_by(|left, right| {
         depth_by_id
@@ -4310,7 +4223,7 @@ async fn assemble_loom_graph(
     })
 }
 
-/// The blocks around a block. The store owner reads the rows that the reader may read, see [`readable_rows`].
+/// The visible blocks around a block.
 pub(crate) async fn local_graph(
     storage: &SurrealStorage,
     workspace_id: &str,
@@ -4326,10 +4239,10 @@ pub(crate) async fn local_graph(
         })
         .await
         .map_err(StorageError::from)??;
-    let rows = GraphRows::read(storage, workspace_id).await?;
+    let edges = graph_edges(storage, workspace_id).await?;
     let allowed: HashSet<&str> = edge_types.iter().map(LoomEdgeType::as_str).collect();
     let mut adjacency: HashMap<String, Vec<String>> = HashMap::new();
-    for edge in &rows.edges {
+    for edge in &edges {
         if !allowed.is_empty() && !allowed.contains(edge.edge_type.as_str()) {
             continue;
         }
@@ -4369,15 +4282,11 @@ pub(crate) async fn local_graph(
     });
     let truncated = node_ids.len() > cap;
     node_ids.truncate(cap);
-    let near = rows
-        .readable
-        .as_ref()
-        .map(|readable| readable.among(&node_ids.iter().map(String::as_str).collect()));
-    let blocks = graph_blocks(storage, workspace_id, near.as_ref()).await?;
+    let blocks = blocks_as_reader(storage, workspace_id, node_ids.clone()).await?;
     assemble_loom_graph(
         storage,
         workspace_id,
-        rows,
+        edges,
         blocks,
         &node_ids,
         &depth_by_id,
@@ -4399,8 +4308,8 @@ pub(crate) async fn global_graph(
     let allowed: HashSet<&str> = edge_types.iter().map(LoomEdgeType::as_str).collect();
     let mut degree = HashMap::<String, u32>::new();
     let mut connected = HashSet::new();
-    let rows = GraphRows::read(storage, workspace_id).await?;
-    for edge in &rows.edges {
+    let edges = graph_edges(storage, workspace_id).await?;
+    for edge in &edges {
         connected.insert(edge.source_block_id.clone());
         connected.insert(edge.target_block_id.clone());
         if allowed.is_empty() || allowed.contains(edge.edge_type.as_str()) {
@@ -4415,7 +4324,7 @@ pub(crate) async fn global_graph(
         .collect();
     suppressed_hub_ids.sort();
     let suppressed: HashSet<&str> = suppressed_hub_ids.iter().map(String::as_str).collect();
-    let mut blocks = graph_blocks(storage, workspace_id, rows.readable.as_ref()).await?;
+    let mut blocks = graph_blocks(storage, workspace_id).await?;
     blocks.retain(|block| !is_unused_content_hub(block, &connected));
     blocks.sort_by(|left, right| {
         right
@@ -4438,7 +4347,7 @@ pub(crate) async fn global_graph(
     assemble_loom_graph(
         storage,
         workspace_id,
-        rows,
+        edges,
         blocks,
         &node_ids,
         &depth_by_id,
@@ -4462,19 +4371,21 @@ fn is_unused_content_hub(block: &LoomBlock, connected: &HashSet<String>) -> bool
         && !connected.contains(&block.block_id)
 }
 
-/// The tag hubs that the reader may read. The store owner reads them, see [`search_loom_blocks`].
+/// Read visible tag hubs, counting malformed records separately.
 async fn readable_tag_hubs<R: SurrealValue, T>(
     storage: &SurrealStorage,
     workspace_id: &str,
     unreadable: &mut HashSet<String>,
     read: impl Fn(R) -> StorageResult<T>,
 ) -> StorageResult<Vec<T>> {
-    let readable = readable_rows::readable_rows(storage, workspace_id)
-        .await
-        .map_err(map_err)?;
-    let hubs = readable_rows::owner_tag_hubs(storage, workspace_id, readable.as_ref())
-        .await
-        .map_err(map_err)?;
+    let hubs = scoped_rows(
+        storage,
+        "SELECT * FROM loom_blocks WHERE workspace_id = $workspace AND source_rich_document_id = NONE AND content_type = 'tag_hub';",
+        WorkspaceBinding {
+            workspace: thing("workspaces", workspace_id),
+        },
+    )
+    .await?;
     Ok(undamaged(hubs, "block_id", unreadable, read))
 }
 
