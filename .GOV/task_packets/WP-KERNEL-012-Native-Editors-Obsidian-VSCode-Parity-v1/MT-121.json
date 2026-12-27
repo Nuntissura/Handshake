@@ -3299,6 +3299,35 @@
       "scope": "VPX-004 independent reuse of the V8 focused 1/1 bookmark case only, 17 filtered, 37.23s. No V9 invocation. The only changed adapter statement at lib.rs:206 serves document creation and backlink replacement via knowledge.rs:2195 and lib.rs:743. test_author_id_budget.rs:93-418 creates and activates a workspace, mounts Find, adds and removes a bookmark, checks absence and deletes the workspace. app.rs:14689 binds UI scope. api/workspaces.rs:828,1384,1411 and storage/surreal/workspaces.rs:357,1954 handle workspace ownership. state_store.rs:628,653 uses bookmark state and ledger operations. No document seed, creation or save. Preserve whole-target review."
     }
   },
+  "host_lead_20261227_pc04_fixture_decisions": {
+    "authority": "Host lead /root under packet.json#/operator_delegation_20261221 and #/scope/allowed_paths. MT-121 PC-121-04 fixture only. No production changes or assertion waiver.",
+    "base_commit": "cb749810a5fb65040f91152940834b538e8d3611",
+    "path": "src/frontend/handshake_native/tests/test_find_in_files.rs",
+    "preimage": "73a06ba71d85e89f58ba0da54f616ffd8e620d37",
+    "combined_blob": "0e0779228caf8c0b16915570f5e3b8c5cb5c251c",
+    "author": "/root/mt121_loss_coder",
+    "prechecker": "/root/mt121_loss_review",
+    "codechecks": [
+      "/root/mt121_tls_types",
+      "/root/mt121_tls_auth",
+      "/root/mt121_tls_runtime"
+    ],
+    "transport": {
+      "decision_id": "WP012-MT121-LOSS-TLS-20261227",
+      "patch": "MT-121/loss-tls-cb749810a.patch",
+      "sha256": "e895f62c4c95759a3c3f2d1c946f46af37e80e53fdea238dff20a4e0b8f6e724",
+      "finding": "V9 receipt 33 hit the origin guard at local_account.rs:92 before the mounted transport loss check.",
+      "scope": "Use only the existing test-only account clone binding on the owned plain HTTP IPv4 loopback endpoint. Keep exact port and PID, reject all six proxy variables, require TLS health probe connect error without timeout or HTTP status, restore the original account origin and backend before recovery. Preserve production origin guard, mounted loss, stale-state, recovery and receipt assertions."
+    },
+    "deletion": {
+      "decision_id": "WP012-MT121-DELETED-GRAPH-20261227",
+      "patch": "MT-121/deleted-graph-cb749810a.patch",
+      "sha256": "d30b05e9f168bc6b356f13e8c641fd78d004a6fded8a904a6836f22ecc18b9fa",
+      "finding": "Source inconsistency only. test_find_in_files.rs:4156 expects 404 or not found. The protected graph route checks authority before lookup. No observed V9 terminal refetch claimed.",
+      "scope": "Require two observed DELETE 204 responses and both IDs absent from fresh authenticated workspace listings. Retain the native refetch and require its exact HTTP 403 Forbidden error. Independently refetch the same first page on the owned origin and require exactly 403 with only error HSK-403-PROTECTED-RESOURCE. Require the active session and both IDs absent again after denial. No credit for unsent deletion, generic errors or containment."
+    },
+    "proof": "Retain prior failures, isolated confirmation, GP-325 cleanup and revocation obligations, original deadlines and whole-target gates. Rebuild the affected Native test. Reuse V9 production only after independent exact test-only diff, full staged hash, original SHA, dependency, configuration and input checks. Preserve V9 provenance. On subsequent build reconcile MT-013 manifest drift only for this path and verify the llama_cpp_e2e_smoke consumer separately. No launch, retry reset or verdict. Keep the operator deletion hold and require independent externalized coverage equivalence before removal."
+  },
   "host_lead_20261227_v9_admission": {
     "decision_id": "WP012-MT121-V9-ADMISSION-20261227",
     "head": "cb749810a5fb65040f91152940834b538e8d3611",
