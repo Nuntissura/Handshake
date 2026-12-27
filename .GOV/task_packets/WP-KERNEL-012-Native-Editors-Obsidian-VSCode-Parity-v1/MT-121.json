@@ -2542,6 +2542,25 @@
       "scope": "One selected case per target. No whole-target or lifecycle verdict. Both processes reaped per WP_VALIDATOR, names restored 77/77 and monitored stores empty. GP-325 remains open.",
       "pending": "One isolated CX-VERIFY-007(b) confirmation of the PC-121-04 failure remains pending. Preserve all prior findings and counters."
     },
+    "confirmation_GP_131": {
+      "result": "PASS",
+      "scope": "Fresh confirm-gp131 readiness only for the isolated PC-121-04 confirmation. Names restored and six roots empty. No product proof or cleanup credit.",
+      "selector": "os_keychain_vault_round_trips_against_windows_credential_manager",
+      "exit": 0,
+      "summary": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.18s",
+      "exe_sha256": "4dd5bd908eea55fbacb84c842615a6ab25b71543252de1008b19f22519db3251",
+      "vault_before_after": [
+        77,
+        77
+      ],
+      "sha256": {
+        "ready.json": "41c5fa7d5fc9ad5cbdef43afb4a7897846bbaa1d2ca3aaa57193baa551fc4496",
+        "exit.json": "bb833195760a46d5f783f9f10a2edfaf48b6aac88ac2c28da38b921747575b23",
+        "watch.jsonl": "30b6ad56c86599aceba93d14208a194d979d95176d3c19deb2c82c45b9c473f3",
+        "test.log": "347da0c8002824d872ac8968485f4c4e37ea542a63e37e62593c2f27a1bd1b97",
+        "test.stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
     "shared_backend": {
       "result": "PASS",
       "covers": [
