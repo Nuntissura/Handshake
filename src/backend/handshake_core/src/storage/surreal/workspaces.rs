@@ -482,9 +482,9 @@ IF array::len(UPDATE $principal SET authorization_touch_nonce = (authorization_t
 IF array::len(UPDATE $space SET authorization_touch_nonce = (authorization_touch_nonce ?? 0) + 1 RETURN VALUE id) != 1 { THROW 'HSK-403-PROTECTED-RESOURCE'; };
 IF array::len(UPDATE $resource SET authorization_touch_nonce = (authorization_touch_nonce ?? 0) + 1 RETURN VALUE id) != 1 { THROW 'HSK-403-PROTECTED-RESOURCE'; };
 IF array::len(UPDATE $grant SET authorization_touch_nonce = (authorization_touch_nonce ?? 0) + 1 RETURN VALUE id) != 1 { THROW 'HSK-403-PROTECTED-RESOURCE'; };
-LET $direct_children = (SELECT id, resource_kind, creator_grant_id FROM protected_resources WHERE parent_resource_id = $resource);
+LET $direct_children = (SELECT id, resource_kind, creator_grant_id, policy_version FROM protected_resources WHERE parent_resource_id = $resource);
 LET $direct_child_ids = $direct_children.id;
-LET $children = array::concat($direct_children, (SELECT id, resource_kind FROM protected_resources WHERE parent_resource_id IN $direct_child_ids));
+LET $children = array::concat($direct_children, (SELECT id, resource_kind, policy_version FROM protected_resources WHERE parent_resource_id IN $direct_child_ids));
 FOR $child IN $children {
     LET $child_action = IF $child.resource_kind = 'flight_recorder' { 'read' } ELSE { 'delete' };
     LET $child_capability = IF $child.resource_kind = 'flight_recorder' { 'fr.read' } ELSE { 'fs.write' };
@@ -494,11 +494,13 @@ FOR $child IN $children {
     IF $child.resource_kind = 'artifact' AND $child_id IN $direct_child_ids AND $child.creator_grant_id = NONE
         AND array::len(SELECT VALUE id FROM resource_grants WHERE account_id = $account AND principal_id = $principal
             AND access_space_id = $space AND resource_id = $child_id) = 0 { CONTINUE; };
+    LET $child_policy = $child.policy_version;
+    IF !type::is_int($child_policy) OR $child_policy < 1 { THROW 'HSK-403-PROTECTED-RESOURCE'; };
     LET $child_grant = (SELECT VALUE id FROM (SELECT * FROM resource_grants WHERE account_id = $account
         AND principal_id = $principal AND access_space_id = $space AND resource_id = $child_id)
         WHERE status = 'active' AND revoked_at = NONE AND (expires_at = NONE OR expires_at > time::now())
         AND actions CONTAINS $child_action AND capability_ids CONTAINS $child_capability
-        AND delegation_chain = $auth.delegation_chain AND resource_id.policy_version <= policy_version
+        AND delegation_chain = $auth.delegation_chain AND $child_policy <= policy_version
         AND policy_version <= $auth.policy_version LIMIT 1)[0];
     IF $child_grant = NONE { THROW 'HSK-403-PROTECTED-RESOURCE'; };
     IF array::len(UPDATE $child_grant SET authorization_touch_nonce = (authorization_touch_nonce ?? 0) + 1 RETURN VALUE id) != 1 { THROW 'HSK-403-PROTECTED-RESOURCE'; };
