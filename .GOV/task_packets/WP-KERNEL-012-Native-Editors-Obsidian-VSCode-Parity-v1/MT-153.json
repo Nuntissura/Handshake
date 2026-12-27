@@ -10263,6 +10263,20 @@
     },
     "r12_containment_clarification": "Keep #/host_lead_20261227_r12_sign_in unchanged. Only the workspace cascade (api/workspaces.rs:4529, cascade.txt, 7 bytes lowercase cascade) and route1 (api/loom.rs:12848, mt153.txt, 17 bytes mt153 asset bytes) may retain their own expected L1 metadata, payload and store lock inside their respective isolated proof roots after independent verification. No other case. Stop on unrelated entries or uncertain containment. CX-GIT-003 and all cleanup and inventory checks remain required."
   },
+  "host_lead_20261227_r14_nb5": {
+    "decision_id": "WP012-MT153-R14-NB5-20261227",
+    "authority": "Host lead /root under packet.json#/operator_delegation_20261221. Scoped CX-VAL-007 direct libtest exception for one auxiliary regression before live R14. Independent WP_VALIDATOR /root/mt153_wpv. Preserve #/host_lead_20261227_r14_rebind and all live gates.",
+    "head": "fa9e84133e5096306dc6853c7a48cc98e78c7d22",
+    "tree": "2305e93754c42c10bf91c4b2fc643f8cdf2f0662",
+    "binding": "MT-153/r14/native.json#/block, receipt SHA256 42dc32029be2e34cb03a0364c829acc389ec1b68a8e4fb0e118332a82307177e. Verify the existing R14 executable identity before execution.",
+    "exe": "test_block_collection_view-5c6ce3871dfb7209.exe",
+    "sha256": "d86bacea0df798d14f341896c8612660c22fcfd633fc33ffd4f1585dddb51cc4",
+    "selector": "interconnect_support::backend_proof_support::failure_diagnostic_tests::failure_path_workspace_cleanup_with_an_ended_session_keeps_the_original_failure",
+    "list_argv": ["<exe>", "--exact", "--list", "<selector>"],
+    "test_argv": ["<exe>", "--exact", "--test-threads=1", "<selector>"],
+    "limits": "One exact match then one test, 300 seconds, no extra flags. Isolate real stdout, stderr and numeric exits from live WPV evidence. Require 1/1 and exit 0. No credentials, real backend, Canvas duplicate or rebuild. Mock account already ended by design. Preserve original panic and non-success cleanup status. No actual deletion, revocation, GP-325, live attempt or verdict credit.",
+    "mt013_correction": "Preserve MT-153/r14/mt013.json SHA256 b993388cfb9d6a5c8733dadb8e576998d665d62d9f48b13f3a7e075704fdac17 unchanged. Its method text incorrectly says two. The changed map and V9 reconciliation in #/host_lead_20261227_r14_rebind/backend verify three Native test rows including backend_proof_support/mod.rs, test_block_collection_view.rs and test_find_in_files.rs. Retain original V9 build provenance."
+  },
   "host_lead_20261227_r14_rebind": {
     "decision_id": "WP012-MT153-R14-NATIVE-20261227",
     "head": "fa9e84133e5096306dc6853c7a48cc98e78c7d22",
