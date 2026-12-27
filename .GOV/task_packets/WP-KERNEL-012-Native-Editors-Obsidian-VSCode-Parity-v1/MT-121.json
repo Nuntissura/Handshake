@@ -3544,6 +3544,40 @@
     },
     "proof": "Retain prior failures, isolated confirmation, GP-325 cleanup and revocation obligations, original deadlines and whole-target gates. Rebuild the affected Native test. Reuse V9 production only after independent exact test-only diff, full staged hash, original SHA, dependency, configuration and input checks. Preserve V9 provenance. On subsequent build reconcile MT-013 manifest drift only for this path and verify the llama_cpp_e2e_smoke consumer separately. No launch, retry reset or verdict. Keep the operator deletion hold and require independent externalized coverage equivalence before removal."
   },
+  "host_lead_20261227_pc04_child_policy_publication": {
+    "decision_id": "WP012-MT121-PC04-CHILD-POLICY-PUBLICATION-20261227",
+    "authority": "Host lead /root released the exact patch under #/host_lead_20261227_pc04_child_policy at 2361c3d59. V12 preparation under packet.json#/operator_delegation_20261221.",
+    "head": "28efe5cb4dcdeaca281e0714bf4ab4744a5b988c",
+    "tree": "af7cc443cd73558d9ca90f0dce3f18686b6d62fd",
+    "path": "src/backend/handshake_core/src/storage/surreal/workspaces.rs",
+    "blob": "6bc55b3af2eb60d320f69cd2ca26bc4af1011e1e",
+    "review": "Author /root/delete121. Lead reports independent precheck /root/delete121_review and Codechecks /root/deltypes, /root/delauth and /root/delruntime all clear. Scoped rustfmt showed no new drift.",
+    "verification": "GitHub feat/WP-KERNEL-012 matched. Direct parent 015be69e. Sole changed file matched both approved blob identities. Reverse patch check and parent diff --check exited 0.",
+    "v12_core_preparation": {
+      "artifact_root": "Handshake_Artifacts/WP-KERNEL-012/MT-121/wpv12",
+      "ownership": "/root/core121 prepares monitor-core.py and mt013.json only. Reserve exclusive Gameplan and disk slot custody for /root/v11_validator at later admission.",
+      "conditions": "Inherit #/host_lead_20261227_v11_core_conditional_release/core and #/host_lead_20261227_v11_core_monitor_rebind controls and vetoes. V12 core only replaces preflight maximum and reserve below. Fresh cleanup investigation and live remeasurement required. Add live aggregate cap guard. No deletion.",
+      "preflight_max_bytes": 213000000000,
+      "reserve_min_bytes": 7000000000,
+      "aggregate_hard_cap_bytes": 220000000000,
+      "basis": {
+        "watch": "MT-121/wpv11/backend-2/watch.jsonl",
+        "sha256": "12be0b53bbdd07fbaa969c3fabffc9b44c42221a07fcdef0a800a4928e3e0f22",
+        "samples": 150,
+        "initial_bytes": 210885609483,
+        "peak_bytes": 213397920019,
+        "growth_bytes": 2512310536,
+        "snapshot_including_retained_delete_timing_bytes": 212780312584
+      },
+      "expected": "Same warm target, locked 1.97.1 handshake_core app-runtime -j 2 and WPV-backend-profile.toml. Require 735 of 737 warm with only handshake_core lib and bin rebuilt. Historical growth is not a guarantee."
+    },
+    "scaled_preparation": {
+      "artifact_root": "Handshake_Artifacts/WP-KERNEL-012/MT-121/wpv11/delete-timing/scaled",
+      "delete_timing.rs": "39f36c26ea73532eeca2abd826f3191c275290a4d14297438d63cfc71dc43fd2",
+      "conditions": "Lead reports source prechecked. /root/v11_validator alone prepares the external supervisor. Bind verified warm V12 dependencies only after the actual build. Fixture has 501 matching documents plus one decoy and one document in the other workspace."
+    },
+    "limits": "Preparation only. Require separate live /root releases before builds and execution. Preserve all holds, vetoes, prior failures, counters, GP-325 and mounted PC04 obligations. No runtime result, acceptance credit, status change or verdict."
+  },
   "host_lead_20261227_pc04_child_policy": {
     "decision_id": "WP012-MT121-PC04-CHILD-POLICY-20261227",
     "authority": "Host lead /root under packet.json#/operator_delegation_20261221 and WP012-OPERATOR-ABSENCE-FULL-CONTROL-20261016-003. Conditional MT-121 PC-121-04 repair only.",
