@@ -2213,6 +2213,28 @@ the mounted handshake_core runtime requires an explicit, host-stable scope id"
             .unwrap_or_else(|error| panic!("GET {path} response not JSON ({error}): {text}"))
     }
 
+    /// Only the Block proof owns this manual workspace and its one-shot DELETE guard.
+    pub fn get_block_recorder_events(
+        &self,
+        workspace_id: &str,
+        channel_token: &str,
+        delete_attempted: &mut bool,
+    ) -> serde_json::Value {
+        assert!(self.owned_backend.borrow().is_some() && self.workspace_id.is_empty());
+        assert!(!*delete_attempted && !workspace_id.is_empty());
+        assert_eq!(self.activated_workspace_id().as_deref(), Some(workspace_id));
+        let path = format!("/api/flight_recorder?wsid={workspace_id}");
+        let (status, text) = self.request_text_with_block_guard(
+            self.ident(self.client.get(format!("{}{path}", self.base)))
+                .header("x-hsk-channel-binding-token", channel_token),
+            &format!("GET {path}"),
+            REQUEST_TIMEOUT,
+            Some((workspace_id, delete_attempted)),
+        );
+        assert!((200..300).contains(&status), "GET {path} -> {status}");
+        serde_json::from_str(&text).expect("Block recorder response must be JSON")
+    }
+
     pub fn get_text(&self, path: &str) -> String {
         self.request_text(
             self.ident(self.client.get(format!("{}{path}", self.base))),
@@ -2437,6 +2459,16 @@ the mounted handshake_core runtime requires an explicit, host-stable scope id"
         label: &str,
         maximum: Duration,
     ) -> (u16, String) {
+        self.request_text_with_block_guard(request, label, maximum, None)
+    }
+
+    fn request_text_with_block_guard(
+        &self,
+        request: reqwest::RequestBuilder,
+        label: &str,
+        maximum: Duration,
+        block_guard: Option<(&str, &mut bool)>,
+    ) -> (u16, String) {
         let timeout = proof_request_timeout(maximum).unwrap_or_else(|| {
             panic!("{label} cannot start after the command-wide proof deadline")
         });
@@ -2457,8 +2489,13 @@ the mounted handshake_core runtime requires an explicit, host-stable scope id"
             Ok(response) => response,
             Err((stage, error)) => {
                 let structured_error = reqwest_error_receipt(&error);
-                let retained =
-                    self.retain_failure_diagnostics("request_failure", stage, label, Some(&error));
+                let retained = self.retain_failure_with_block_guard(
+                    "request_failure",
+                    stage,
+                    label,
+                    Some(&error),
+                    block_guard,
+                );
                 match retained {
                     Ok(receipt) => panic!(
                         "{label} failed at {stage}: {error}; failure_diagnostics={}; reqwest={structured_error}",
@@ -2479,11 +2516,42 @@ the mounted handshake_core runtime requires an explicit, host-stable scope id"
         label: &str,
         request_error: Option<&reqwest::Error>,
     ) -> Result<PathBuf, String> {
+        self.retain_failure_with_block_guard(trigger, stage, label, request_error, None)
+    }
+
+    fn retain_failure_with_block_guard(
+        &self,
+        trigger: &str,
+        stage: &str,
+        label: &str,
+        request_error: Option<&reqwest::Error>,
+        block_guard: Option<(&str, &mut bool)>,
+    ) -> Result<PathBuf, String> {
         if let Some(receipt) = self.retained_failure_receipt.borrow().as_ref() {
             return Ok(receipt.clone());
         }
 
         let health = self.immediate_health_snapshot();
+        if let Some((workspace_id, attempted)) = block_guard {
+            *attempted = true;
+            let status = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                workspace_delete_request(
+                    &self.account_context,
+                    &self.client,
+                    &self.base,
+                    workspace_id,
+                )
+                .map(|request| self.request_status_with_timeout(request, WORKSPACE_CLEANUP_TIMEOUT))
+                .unwrap_or(0)
+            }))
+            .unwrap_or(0);
+            eprintln!(
+                "Block recorder counts unavailable; pre-reap workspace DELETE status={status}"
+            );
+            if status != 204 {
+                eprintln!("WARN: Block workspace cleanup DELETE unverified");
+            }
+        }
         if self.owned_backend.borrow().is_some() {
             if let Err(error) = self.logout_account_bounded() {
                 eprintln!("WARN: pre-reap owned fixture logout unverified; exact vault cleanup follows: {error}");

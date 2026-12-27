@@ -1594,12 +1594,14 @@ fn malformed_successful_create_payloads_fail_closed() {
 struct LiveWorkspaceCleanup<'a> {
     backend: &'a interconnect_support::LiveBackend,
     workspace_id: String,
-    cleaned: bool,
+    delete_attempted: bool,
 }
 
 #[cfg(feature = "integration")]
 impl LiveWorkspaceCleanup<'_> {
     fn assert_cleaned_and_absent(&mut self) {
+        assert!(!self.delete_attempted);
+        self.delete_attempted = true;
         let status = self.backend.delete_workspace(&self.workspace_id);
         assert!(
             matches!(status, 200 | 202 | 204 | 404),
@@ -1615,15 +1617,17 @@ impl LiveWorkspaceCleanup<'_> {
                     != Some(self.workspace_id.as_str())),
             "cleanup must remove the isolated workspace from a fresh canonical list read"
         );
-        self.cleaned = true;
     }
 }
 
 #[cfg(feature = "integration")]
 impl Drop for LiveWorkspaceCleanup<'_> {
     fn drop(&mut self) {
-        if !self.cleaned {
-            let _ = self.backend.delete_workspace(&self.workspace_id);
+        if !self.delete_attempted {
+            let status = self.backend.delete_workspace(&self.workspace_id);
+            if status != 204 {
+                eprintln!("WARN: Block workspace cleanup DELETE unverified, status={status}");
+            }
         }
     }
 }
@@ -2138,7 +2142,7 @@ fn block_collection_views_live_surrealdb_self_seed_full_round_trip() {
     let mut cleanup = LiveWorkspaceCleanup {
         backend: &live,
         workspace_id: workspace_id.clone(),
-        cleaned: false,
+        delete_attempted: false,
     };
 
     let rt = tokio::runtime::Builder::new_multi_thread()
@@ -3362,9 +3366,10 @@ fn block_collection_views_live_surrealdb_self_seed_full_round_trip() {
     // ACCOUNT session (`x-hsk-session-token`, the fixture's account authorization) bound to the live
     // native-MCP channel (`x-hsk-channel-binding-token`, the binding token in effect). The fixture
     // helper presents both, exactly like the passing calendar-interop recorder reads (MT-153).
-    let attributed_events = live.get_json_with_session_token(
-        &format!("/api/flight_recorder?wsid={workspace_id}"),
+    let attributed_events = live.get_block_recorder_events(
+        &workspace_id,
         &stage_session_hex,
+        &mut cleanup.delete_attempted,
     );
     let attributed_events = attributed_events
         .as_array()
@@ -3373,6 +3378,65 @@ fn block_collection_views_live_surrealdb_self_seed_full_round_trip() {
     // mounted client runs as the fixture account, so its block-view events are attributed to that
     // authenticated principal (actor `human`), never to the client's x-hsk-actor-id header.
     let account_principal = live.account_context.principal_id.as_str();
+    // Independent filtered reads are diagnostic only. Never log rows or infer completeness.
+    let counts = |label: &str, events: &[serde_json::Value]| {
+        let rows = events.len();
+        let count = |predicate: &dyn Fn(&serde_json::Value) -> bool| {
+            events.iter().filter(|e| predicate(e)).count()
+        };
+        let human = count(&|e| e["actor"] == "human");
+        let principal = count(&|e| e["actor_id"] == account_principal);
+        let header = count(&|e| e["actor_id"] == BLOCK_VIEW_ACTOR_ID);
+        let scoped = count(&|e| {
+            e["wsids"]
+                .as_array()
+                .is_some_and(|ids| ids.iter().any(|id| id == workspace_id.as_str()))
+        });
+        let views = count(&|e| e["payload"]["content_type"] == "view_def");
+        let created = |id: &str| {
+            count(&|e| {
+                e["payload"]["type"] == "loom_block_created" && e["payload"]["block_id"] == id
+            })
+        };
+        let host = created(&host_created_id);
+        let retry = created(&retry_created_id);
+        let changed = |key: &str| {
+            count(&|e| {
+                e["payload"]["fields_changed"]
+                    .as_array()
+                    .is_some_and(|fields| fields.iter().any(|field| field == key))
+            })
+        };
+        let definitions = changed("view_definition");
+        let tags = changed("tags");
+        eprintln!("FR {label} rows={rows} human={human} principal={principal} header={header} scoped={scoped} views={views} host={host} retry={retry} definitions={definitions} tags={tags}");
+    };
+    counts("workspace", attributed_events);
+    for kind in ["loom_block_created", "loom_block_updated"] {
+        let result = rt.block_on(async {
+            let client = handshake_native::backend_client::shared_http_client();
+            let request = client.get(format!(
+                "{}/api/flight_recorder?wsid={workspace_id}&event_type={kind}",
+                live.base
+            ));
+            live.account_context
+                .authorize_builder(client, request)
+                .ok()?
+                .header("x-hsk-channel-binding-token", stage_session_hex.as_str())
+                .send()
+                .await
+                .ok()?
+                .error_for_status()
+                .ok()?
+                .json::<Vec<serde_json::Value>>()
+                .await
+                .ok()
+        });
+        match result {
+            Some(events) => counts(kind, &events),
+            None => eprintln!("FR {kind} diagnostic unavailable"),
+        }
+    }
     assert!(
         attributed_events.iter().all(|event| {
             event.get("actor_id").and_then(serde_json::Value::as_str) != Some(BLOCK_VIEW_ACTOR_ID)
