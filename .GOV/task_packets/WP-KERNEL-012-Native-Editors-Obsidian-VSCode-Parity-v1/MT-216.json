@@ -2091,6 +2091,10 @@
     "scope": "MT-216 S3 only",
     "precedent": "MT-216.json#/host_lead_decision_20261217_host_file_release"
   },
+  "host_lead_20261227_signature_selection_conditional": {
+    "authority": "Host lead under packet.json#/operator_delegation_20261221 following 21170818d. Only after row 690 publication, clean base verified locally and on GitHub, unchanged draft inputs and separate direct lead GO for each disjoint writer until scoped publication. Independent actual postimage and full MT088 pre/post audit including moved sources required. Preserve all draft boundaries except this conditional application and compilation. No other holds released.",
+    "scope": "Independent pico_validator dry clearance of signature-9613a2dc1.patch f366fe8244675cd98f1ccc8c0114ff8615640cc0853d26f8b7ccb4c185dc0a2d. /root/storage alone on two exact paths per #/host_lead_20261227_signature_draft. panels_model/src/lib.rs to 31aa44e589f17143583b8f50df307efba2178199 and panel.rs to 1374d2bebb1e045db5f9cd5ad201ebc94d966042. Shared implementer checks only per MT-217.json#/host_lead_20261227_signature_selection_conditional."
+  },
   "host_lead_20261227_signature_draft": {
     "authority": "Host lead under packet.json#/operator_delegation_20261221 for partial S5 panels_model signature data. Only after fresh direct lead GO and unchanged preimages may /root/storage alone create exclusive unapplied Handshake_Artifacts/WP-KERNEL-012/MT-216/signature-9613a2dc1.patch, verified absent.",
     "scope": "Base 9613a2dc1957b5ea622a32c0c52d1c9c6052eff2. Only src/frontend/handshake_native/src/code_editor/panel.rs c591e60b859e5a6a3d6eae2ac6e246ab96e6f808 lines 719-786 including final brace and existing import at 69, and src/frontend/handshake_code_editor/panels_model/src/lib.rs 9585d29d73847d827c16a3ca3860792234e06770. Move find_enclosing_open_paren and identifier_before unchanged apart from required visibility and import. May correct the inaccurate backward scan comment to describe the actual forward traversal.",
