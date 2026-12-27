@@ -2348,6 +2348,16 @@
     "scope": "R10 measurement at 5ed2934a3 excludes the save change. After measurement the exact one-line knowledge.rs:2505 change under c52dace01 accompanied the four current pin sites at 8ce568eb8. Shared publication does not combine proof. See referenced R11 patch hashes, publication and review readbacks.",
     "limits": "No change to the exclusive workspace fixture claim, FAIL_V4 or MT-121 FAIL_V7. Both PC-121-04 failures stand. Require independent changed-input proof, original operation reconciliation, no replay, unchanged deadlines, receipt, bookmarks, logout, revocation, containment and inventory. No new retry, waiver or verdict."
   },
+  "host_lead_20261227_r12_fixture": {
+    "decision_id": "WP012-MT154-R12-FIXTURE-20261227",
+    "authority": "Host lead /root under packet.json#/operator_delegation_20261221. Renew only #/host_lead_20261227_workspace_delete_claim for the named inline test at this new base.",
+    "base_commit": "8ce568eb8d00320d02a51fa5d6b425437a1f1986",
+    "path": "src/backend/handshake_core/src/api/workspaces.rs",
+    "preimage": "fc56e07db6ba013c6dc8065f8dcd8280f88d120f",
+    "fixture": "api::workspaces::tests::owned_workspace_delete_cascades_documents_versions_and_canvas_with_audit",
+    "scope": "/root/mt154_fixture_coder with /root/mt154_fixture_review calls the shared real owner setup via workspace binding per MT-153.json#/host_lead_20261227_r12_scope. The effect of the verified actor mismatch on the 403 remains unproven. Preserve seeded rows, all assertions and nonowner checks.",
+    "limits": "No production authorization changes. Preserve both full workspace proof contracts, earlier attempts, holds, separate save scope and FAIL_V4. No execution grant or verdict."
+  },
   "host_lead_20261227_r10_carryover": {
     "decision_id": "WP012-MT154-R10-SAVE-CAS-CARRY-20261227",
     "joint_handoff_ref": "MT-153.json#/host_lead_20261227_r10_publication",

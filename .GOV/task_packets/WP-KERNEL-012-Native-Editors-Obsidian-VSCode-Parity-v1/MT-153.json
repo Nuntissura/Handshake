@@ -1557,7 +1557,37 @@
         "intended_fix": "Reconcile changed definitions and current engine observations before correcting current pins only. Investigate transaction ownership at the exact upgrade boundary. Preserve historical pins, data assertions and restart checks.",
         "next_runs": "Carry prior attempts under CX-EXEC-003/003A. At most one targeted probe if required and one confirmation after reviewed repair. Preserve declarative green for focused iteration. PIN-CONFIRM requires one joint seven-selector serial stdout, 7 passed, 0 failed and exit 0. No unrelated rerun."
       },
+      "R11-delta": {
+        "ref": "#/validation_20261227_r11_core/focused_observations/evidence/delta",
+        "failing_assertion": "schema.rs:16205 schema_delta_upgrade_statements_re_emit_every_mt154_delta marked.len() actual 240 expected 105.",
+        "attempts": [
+          "R11 8ce568eb8 focused singleton once, exit 101, no retry."
+        ],
+        "root_cause_hypothesis": "schema.rs:16199 counts the whole revision 172 shared span. Of 144 distinct schema_revision172.rs ADDED headers, 135 occur inside that span alongside the original 105 and nine outside.",
+        "intended_fix": "Preserve exact original 105 and verify all newer declarations including the 135 marked and nine outside. Preserve identity, content and duplicate checks. No count-only relaxation.",
+        "next_runs": "Carry all previous attempts under CX-EXEC-003/003A. No automatic retry. After changed-input review and separate admission, at most one probe if needed and one counted confirmation subject to remaining budget. Stop on exhaustion."
+      },
+      "R11-tuple": {
+        "ref": "#/validation_20261227_r11_core/focused_observations/evidence/tuple",
+        "failing_assertion": "schema_revision166_upgrade_tests.rs:168 revision166::predecessor_catalog_sha256(false) differs from frozen BASE_CATALOG after both fixture checks.",
+        "attempts": [
+          "R11 8ce568eb8 focused singleton once, exit 101, no retry."
+        ],
+        "root_cause_hypothesis": "The revision 166 reconstruction at schema_revision166.rs:44 and routing predecessor at schema.rs:8195 share revision_172_catalog_additions at schema.rs:8190, omitting 144 identities from schema_revision172.rs:155 ADDED.",
+        "intended_fix": "Reuse the existing additions in both reconstructions. Preserve frozen base and production catalogs, exact declarations, predecessor and current pins.",
+        "next_runs": "Carry all previous attempts under CX-EXEC-003/003A. No automatic retry. After changed-input review and separate admission, at most one probe if needed and one counted confirmation subject to remaining budget. Stop on exhaustion."
+      },
       "MT-153-WORKSPACE-DELETE": {
+        "r11": {
+          "ref": "#/validation_20261227_r11_core/MT-153-WORKSPACE-DELETE",
+          "failing_assertion": "api/workspaces.rs:4485:13 owned_workspace_delete_cascades_documents_versions_and_canvas_with_audit POST import returned 403 HSK-403-PROTECTED-RESOURCE during seeding. The cascade was not reached.",
+          "attempts": [
+            "R08 migration rejection and diagnosis retained. R09 confirmation 2/2 on revision 173 before extended seeding. R10 pin measurement only. R11 8ce568eb8 on revision 174 with scoped seeding, one joint serial invocation, memory selector green, cascade red, exit 101 without retry."
+          ],
+          "root_cause_hypothesis": "Static identity mismatch confirmed in both reviews. api/workspaces.rs:4347 passes workspace-cascade-owner to workspace_test_principal, which uses that fixed string as actor_id at line 2101. storage/surreal/resource_authority.rs:6293 generates a UUID for the principal record ID. The fixed string cannot equal that UUID. storage/surreal/schema.surql:9501 requires the import receipt actor ID to equal both the principal actor ID and the principal record ID. This is a supported hypothesis for the 403 pending runtime proof.",
+          "intended_fix": "Reuse canonical test-only owner setup under the workspace binding for the named cascade. Keep independent nonowner and denial paths, all seeded rows, delete and audit assertions. No production authorization change.",
+          "next_runs": "Carry all previous attempts under CX-EXEC-003/003A. No automatic retry. After changed-input review and separate admission, at most one probe if needed and one counted confirmation subject to remaining budget. Stop on exhaustion. Preserve both full workspace proof contracts."
+        },
         "ref": "#/validation_20261227_r08_core",
         "failing_assertion": "api/workspaces.rs:3657 and :4342 both returned Migration, HANDSHAKE_SURREAL_SCHEMA_INFO_FINGERPRINT_MISMATCH before the memory and process denial or cascade and audit assertions.",
         "attempts": ["R08 9294273bb, one counted invocation of the independent pair after PIN-CONFIRM failed. Exit 101, no retry."],
@@ -10136,6 +10166,16 @@
     "measurement": "Revision 174 candidate only. Follow schema_repin_procedure and proof.checks MT-153-PIN-MEASURE once for the combined DDL batch. All seven exact selectors, serial, 1500 seconds. Preserve printed pins and raw outcomes. Expected pin mismatches may exit 101. Never rewrite predecessor pins. No measured revision 174 result claimed.",
     "budget": "Measurement alone is exempt under attempt_budget. PIN-CONFIRM counts and requires a separate authorized joint seven-selector run. Preserve R08 diagnoses, R09 counted confirmations and all prior attempts across sessions. No automatic retry or reset. Reconcile each changed assertion and remaining budget before further execution under CX-EXEC-003/003A.",
     "handoff": "Use existing handoff.report_fields_required and handoff.attempt_diagnoses, retaining V17, R08 and R09. Reuse unchanged eligible independent proof only. No duplicate parent proof. No source release, build or runtime authorization, waiver, credit or verdict from this record."
+  },
+  "host_lead_20261227_r12_scope": {
+    "decision_id": "WP012-MT153-R12-SCOPE-20261227",
+    "authority": "Host lead /root under packet.json#/operator_delegation_20261221 for R11 findings only.",
+    "base_commit": "8ce568eb8d00320d02a51fa5d6b425437a1f1986",
+    "tree": "8a3770beb9635926eb32aefbfe68c1090e9ce595",
+    "operator_decision_request": "Limited path exception to execution.allowed_write_paths for src/backend/handshake_core/src/storage/surreal/schema_revision172.rs, blob 766cdb95b4c936cb979d850d045123f94d7b538f. Permit only pub(super) visibility of ADDED at line 155 for schema.rs reuse.",
+    "schema": "In src/backend/handshake_core/src/storage/surreal/schema.rs reconstruct frozen 166 and routing catalogs using those 144 identities and verify the full marked and outside declaration sets per handoff.attempt_diagnoses. No DDL, pin or assertion weakening.",
+    "fixture": "Only cfg(test) in src/backend/handshake_core/src/api/loom.rs, blob 561fb7e68fefc5a74e102d0b979127a161f99d01. /root/mt153_delete_coder with /root/mt153_actions extracts shared authenticated owner setup from owned_loom_session for the MT-154 fixture caller. Preserve the existing Loom caller, assertions and channel binding.",
+    "limits": "No production authorization change, wider path grant, test launch, reset, verdict or waiver. Preserve previous attempts, holds and independent reviews."
   },
   "validation_20261227_r11_core": {
     "MT-153-WORKSPACE-DELETE": {
