@@ -10318,6 +10318,64 @@
       "slot-disk-d": "wpv153-r14"
     }
   },
+  "validation_20261227_r14_canvas": {
+    "validated_by": "WP_VALIDATOR /root/mt153_wpv",
+    "head": "fa9e84133e5096306dc6853c7a48cc98e78c7d22",
+    "tree": "2305e93754c42c10bf91c4b2fc643f8cdf2f0662",
+    "evidence_root": "MT-153/r14/cv",
+    "scope": "PT-153-4 focused Canvas only under #/host_lead_20261227_r14_rebind. No Block, comparison, PT, AC or MT verdict credit.",
+    "guard": {
+      "ready_sha256": "c4307f8a720f37a0656035813908214976947829cc13cb904881ab8640d4d0ac",
+      "isolation_sha256": "d37e33782c4c85ffa6c549658f68c1ff8fce712fc4cd783c9ae56a1b1964b411",
+      "script": "8029de5701682393f6f7153630d83dc3e4b50ba34e13f950fe782676ba7f5e9c",
+      "monitor": "1aab051e32148fd1755771a380e1595e93ce14dcf22bfcd62f028876d0e011f2",
+      "binding_sha256": "42dc32029be2e34cb03a0364c829acc389ec1b68a8e4fb0e118332a82307177e",
+      "backend_sha256": "62a2aeaf592198681448264ca80c6734abfe3397cfe17df2bff51f5701996e8d",
+      "seconds_per_case": 3600,
+      "release": "WP_VALIDATOR reports first flush held before allow due to transient Cargo PID 63804. Actual release used canvas/preflight2/flush.json. No rerun.",
+      "release_sha256": "77fdbb783a204b2134da59c129128ecaf106810c0b284ee31697c40054bcba82"
+    },
+    "gp131": {
+      "summary": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.15s",
+      "exit": 0,
+      "exit_sha256": "3a3e364fbfae82fade86c63b9f230455870cbfd3f3b52db5161498c8ba086d8c",
+      "vault_before_after": [
+        77,
+        77
+      ]
+    },
+    "canvas": {
+      "result": "PASS",
+      "exit": 0,
+      "summary": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 46 filtered out; finished in 49.26s",
+      "exe_sha256": "fefc51f7523fc7046ef5ddb13c716ea2dc8cd95433dfd1c87efc10096d8a9c6b",
+      "closed_sha256": "e8d6c2f38b61fc4dc2cf5d8f6ff9876af80fc971349d8000bd24a6e7b79d23ae",
+      "log_sha256": "3247dcf3d9cf0fcc9ba524271ee2f62c66b03d76819ff49848e9ecd6ed28790f",
+      "vault_before_after": [
+        77,
+        77
+      ],
+      "selector": "test_canvas_board::canvas_board_live_surrealdb_self_seeds_mounted_round_trip",
+      "receipt": "canvas/Handshake_Artifacts/handshake-test/wp-kernel-012-mt-026/MT-026-live-surrealdb-self-seeded.json",
+      "receipt_sha256": "48802e035c0cce62fe3cd9967923f3ef1286cd514f1155f99e8f8ce6495c24ca",
+      "all_operator_visible_mutations_produced_by_mounted_widget": false,
+      "cleanup_verified": true,
+      "fresh_reload_verified": true,
+      "host_undo_redo_replacement_identity_verified": true,
+      "mounted_failure_retry_recovery_verified": true,
+      "mounted_host_events_injected_for_live_surrealdb_persistence": [
+        "move",
+        "resize",
+        "semantic_edge",
+        "visual_edge"
+      ],
+      "producer_and_persistence_proof_are_split": true,
+      "schema_id": "hsk.wp_kernel_012.mt_026.live_surrealdb_receipt@3",
+      "visual_edge_count": 1
+    },
+    "cleanup": "Independent /root/mt153_native_review GP-325 clearance for Canvas. 27 samples for PID 99400 port 51687 client 79084. WP_VALIDATOR verified 12 sampled children gone, no surviving listener or links, vault restored, empty runtime, temporary roots, store and stderr. No cleanup warning. Retained L3 gc_report payload 203 bytes, no actions.",
+    "l3_sha256": "c20a88f151feec9036caf91ea8a4bd28bae75c7c2c2be6b820f5106a599b8b8e"
+  },
   "validation_20261227_r14_nb5": {
     "validated_by": "WP_VALIDATOR /root/mt153_wpv",
     "ref": "#/host_lead_20261227_r14_nb5",
