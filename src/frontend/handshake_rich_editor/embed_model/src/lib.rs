@@ -15,3 +15,37 @@ pub enum Status {
     Denied,
     Failed,
 }
+
+#[derive(Default)]
+pub struct PreviewStates {
+    entries: std::collections::HashMap<Key, Status>,
+}
+
+impl PreviewStates {
+    pub fn clear(&mut self) {
+        self.entries.clear();
+    }
+
+    pub fn snapshot(&mut self, key: Key) -> Status {
+        self.entries.entry(key).or_insert(Status::Idle).clone()
+    }
+
+    pub fn is_idle(&self, key: &Key) -> bool {
+        matches!(self.entries.get(key), Some(Status::Idle))
+    }
+
+    pub fn insert(&mut self, key: Key, status: Status) -> Option<Status> {
+        self.entries.insert(key, status)
+    }
+
+    pub fn deliver(&mut self, key: Key, status: Status, observe: impl FnOnce(&Status)) {
+        if self.entries.contains_key(&key) {
+            observe(&status);
+            self.entries.insert(key, status);
+        }
+    }
+
+    pub fn values(&self) -> impl Iterator<Item = &Status> {
+        self.entries.values()
+    }
+}

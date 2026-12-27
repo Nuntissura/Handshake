@@ -1,6 +1,7 @@
 use super::*;
 use crate::diagnostics::gui_events::GuiDiagnosticPhase;
-use std::collections::{HashMap,VecDeque};
+use handshake_rich_editor_embed_model::PreviewStates;
+use std::collections::VecDeque;
 use std::sync::{Arc,Mutex};
 use crate::backend::knowledge_documents::{HskDocumentHeaders,KnowledgeDocumentsClient,KnowledgeDocumentsError};
 use crate::local_account::AuthenticatedContext;
@@ -31,13 +32,13 @@ impl Binding {
 pub(crate) struct Cache {
     slots: Arc<tokio::sync::Semaphore>,
     binding:Option<Binding>,
-    entries:HashMap<Key,Status>,
+    entries:PreviewStates,
     references:Vec<Reference>,
     deliveries:Arc<Mutex<VecDeque<(Key,Status)>>>,
 }
 impl Default for Cache {
     fn default() -> Self {
-        Self { binding:None,entries:HashMap::new(),references:Vec::new(),deliveries:Default::default(),
+        Self { binding:None,entries:PreviewStates::default(),references:Vec::new(),deliveries:Default::default(),
             slots:Arc::new(tokio::sync::Semaphore::new(MAX_IN_FLIGHT_PREVIEWS)) }
     }
 }
@@ -71,19 +72,18 @@ impl Cache {
         }
         if let Ok(mut deliveries)=self.deliveries.lock() {
             while let Some((key,status))=deliveries.pop_front() {
-                if self.entries.contains_key(&key) {
-                    observe_preview(match &status {
+                self.entries.deliver(key,status,|status| {
+                    observe_preview(match status {
                         Status::Ready { .. } => GuiDiagnosticPhase::Completed,
                         Status::Denied => GuiDiagnosticPhase::Rejected,
                         Status::Missing => GuiDiagnosticPhase::Unavailable,
                         _ => GuiDiagnosticPhase::Failed,
                     });
-                    self.entries.insert(key,status);
-                }
+                });
             }
         }
         let entries=self.references.iter().cloned().map(|reference| {
-            let status=self.entries.entry(reference.key.clone()).or_insert(Status::Idle).clone();
+            let status=self.entries.snapshot(reference.key.clone());
             (reference.key.clone(),(reference,status))
         }).collect();
         Frame::new(entries,Some(binding.context),control_height)
@@ -94,7 +94,7 @@ impl Cache {
         if frame.context!=Some(binding.context) { return; }
         let Some(runtime)=runtime else { return };
         for key in &frame.visible {
-            if !matches!(self.entries.get(key),Some(Status::Idle)) { continue; }
+            if !self.entries.is_idle(key) { continue; }
             let Some((reference,_))=frame.entries.get(key) else { continue };
             let Ok(permit)=self.slots.clone().try_acquire_owned() else { break };
             let reference=reference.clone();
