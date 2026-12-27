@@ -1692,7 +1692,47 @@ fn find_in_files_search_find_in_files_replace_cycle_find_in_files_bookmark_round
         content_json_sha256, parse_bookmark_state, ReplaceAuditOutcome, ReplaceDelivery,
     };
 
+    for key in [
+        "ALL_PROXY",
+        "HTTP_PROXY",
+        "HTTPS_PROXY",
+        "all_proxy",
+        "http_proxy",
+        "https_proxy",
+    ] {
+        assert!(
+            std::env::var_os(key).is_none(),
+            "unset {key} for direct loopback proof"
+        );
+    }
     let live = interconnect_support::require_reachable_backend();
+    let owned_pid = live.owned_process_id();
+    let port = live
+        .base
+        .strip_prefix("http://127.0.0.1:")
+        .and_then(|port| port.parse::<u16>().ok())
+        .filter(|&port| port != 0)
+        .expect("fixture-owned IPv4 loopback HTTP endpoint");
+    assert_eq!(live.base, format!("http://127.0.0.1:{port}"));
+    // The owned plain HTTP listener cannot complete TLS or receive HTTP credentials over it.
+    let unavailable_base_url = format!("https://127.0.0.1:{port}");
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(2)
+        .enable_all()
+        .build()
+        .expect("managed MT-029 runtime");
+    let probe = runtime
+        .block_on(async {
+            handshake_native::backend_client::shared_http_client()
+                .get(format!("{unavailable_base_url}/health"))
+                .send()
+                .await
+        })
+        .expect_err("TLS must fail before HTTP on the owned plain HTTP listener");
+    assert!(
+        probe.is_connect() && !probe.is_timeout() && probe.status().is_none(),
+        "expected a transport failure during the TLS probe: {probe}"
+    );
     let unique = format!(
         "mt029-{}-{}",
         std::process::id(),
@@ -1853,11 +1893,6 @@ fn find_in_files_search_find_in_files_replace_cycle_find_in_files_bookmark_round
         .expect("cross-workspace rich_document_id")
         .to_owned();
 
-    let runtime = tokio::runtime::Builder::new_multi_thread()
-        .worker_threads(2)
-        .enable_all()
-        .build()
-        .expect("managed MT-029 runtime");
     let search_client = WorkspaceSearchClient::new(live.base.clone(), runtime.handle().clone())
         .with_authenticated_context(Some(live.account_context.clone()));
     let doc_client = RichDocClient::new(live.base.clone(), runtime.handle().clone())
@@ -3502,9 +3537,14 @@ fn find_in_files_search_find_in_files_replace_cycle_find_in_files_bookmark_round
         .expect("backend recovery document id")
         .to_owned();
     let backend_recovery_result_id = result_author_id("document", &backend_recovery_document_id);
+    assert_eq!(live.owned_process_id(), owned_pid);
     ui_harness
         .state_mut()
-        .set_backend_base_url_for_test("http://127.0.0.1:9", runtime.handle().clone());
+        .rebind_account_origin_for_test(&unavailable_base_url)
+        .expect("bind only the mounted account clone to the owned TLS failure endpoint");
+    ui_harness
+        .state_mut()
+        .set_backend_base_url_for_test(&unavailable_base_url, runtime.handle().clone());
     // Force the production mount-effect bookmark GET to re-issue against the unreachable backend by
     // advancing the shell's workspace binding generation through the normal project-switch path.
     ui_harness
@@ -3559,7 +3599,7 @@ fn find_in_files_search_find_in_files_replace_cycle_find_in_files_bookmark_round
     argus.assert_latest_terminal_predicate_with_evidence(
         &mut ui_harness,
         "mounted-backend-loss-visible",
-        serde_json::json!({"unavailable_base_url": "http://127.0.0.1:9"}),
+        serde_json::json!({"unavailable_base_url": unavailable_base_url}),
         |tree| {
             json_node_by_author_id(tree, STATUS_AUTHOR_ID)
                 .and_then(|node| node.get("value"))
@@ -3588,7 +3628,7 @@ fn find_in_files_search_find_in_files_replace_cycle_find_in_files_bookmark_round
         "mounted-bookmark-retry-typed-failure",
         serde_json::json!({
             "retry_author_id": BOOKMARK_RETRY_AUTHOR_ID,
-            "unavailable_base_url": "http://127.0.0.1:9",
+            "unavailable_base_url": unavailable_base_url,
         }),
         |tree| {
             json_has_author_id(tree, BOOKMARK_RETRY_AUTHOR_ID)
@@ -3599,6 +3639,10 @@ fn find_in_files_search_find_in_files_replace_cycle_find_in_files_bookmark_round
         },
     );
 
+    ui_harness
+        .state_mut()
+        .rebind_account_origin_for_test(&live.base)
+        .expect("restore the mounted account origin before recovery");
     ui_harness
         .state_mut()
         .set_backend_base_url_for_test(&live.base, runtime.handle().clone());
@@ -4128,6 +4172,7 @@ fn find_in_files_search_find_in_files_replace_cycle_find_in_files_bookmark_round
         "fresh GET /workspaces proves cross-workspace fixture cleanup"
     );
     let cleanup_status = cleanup.clean();
+    assert_eq!((other_cleanup_status, cleanup_status), (204, 204));
     let workspace_list = live.get_json("/workspaces");
     let workspace_absent_from_fresh_list = workspace_list
         .as_array()
@@ -4153,10 +4198,44 @@ fn find_in_files_search_find_in_files_replace_cycle_find_in_files_bookmark_round
     );
     let deleted_refetch_error = wait_search(&deleted_refetch_cell)
         .expect_err("deleted workspace refetch must fail instead of serving cached results");
-    assert!(
-        deleted_refetch_error.contains("404") || deleted_refetch_error.contains("not found"),
-        "deleted workspace refetch reports backend absence: {deleted_refetch_error}"
+    // The graph route checks workspace authority before lookup. The native client retains
+    // only the status, so verify the exact denial independently on the same first page.
+    let expected_error = "http: GET non-success status 403 Forbidden";
+    assert_eq!(deleted_refetch_error, expected_error);
+    let params = search_client.search_page_query(
+        &needle,
+        Some("document"),
+        "",
+        "",
+        SearchMatchOptions::default(),
+        0,
     );
+    let graph_url = reqwest::Url::parse_with_params(
+        &format!("{}/workspaces/{workspace_id}/loom/graph-search", live.base),
+        params,
+    )
+    .expect("deleted workspace graph search URL");
+    let graph_path = graph_url
+        .as_str()
+        .strip_prefix(live.base.as_str())
+        .expect("same authenticated fixture origin");
+    let denial = live.get_json_response(graph_path);
+    let expected_denial = (
+        403,
+        serde_json::json!({"error": "HSK-403-PROTECTED-RESOURCE"}),
+    );
+    assert_eq!(denial, expected_denial);
+    let after_denial = live.get_json("/workspaces");
+    let login_and_absence_verified = live.account_context.is_active()
+        && after_denial
+            .as_array()
+            .expect("authenticated workspace list after protected denial")
+            .iter()
+            .all(|workspace| {
+                let id = workspace["id"].as_str().expect("workspace id");
+                id != workspace_id && id != other_workspace_id
+            });
+    assert!(login_and_absence_verified);
     let receipt_dir = external_artifact_dir("wp-kernel-012-mt-029");
     std::fs::create_dir_all(&receipt_dir).expect("create external receipt directory");
     let receipt = serde_json::json!({
@@ -4232,12 +4311,13 @@ fn find_in_files_search_find_in_files_replace_cycle_find_in_files_bookmark_round
         "workspace_cleanup_refetch_error": deleted_refetch_error,
         "other_workspace_cleanup_http_status": other_cleanup_status,
         "other_workspace_cleanup_absent_from_fresh_list": other_workspace_absent_from_fresh_list,
-        "cleanup_verified": matches!(cleanup_status, 200 | 202 | 204 | 404)
+        "cleanup_verified": cleanup_status == 204
             && workspace_absent_from_fresh_list
-            && matches!(other_cleanup_status, 200 | 202 | 204 | 404)
+            && other_cleanup_status == 204
             && other_workspace_absent_from_fresh_list
-            && (deleted_refetch_error.contains("404")
-                || deleted_refetch_error.contains("not found"))
+            && deleted_refetch_error == expected_error
+            && denial == expected_denial
+            && login_and_absence_verified
     });
     std::fs::write(
         receipt_dir.join("MT-029-managed-search-replace-bookmark-receipt.json"),
