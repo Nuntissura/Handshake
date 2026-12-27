@@ -4005,6 +4005,7 @@
     "worktree_status": "ACTIVE",
     "worktree_notes": "Preserve this active source checkout and its object providers. Use the live kernel directly. Push the WP branch to github, the checkout's scoped upstream. Its origin is a local object source."
   },
+  "host_lead_priority_guide_ref": "WP-KERNEL-012-priority-gameplan.json",
   "host_lead_20261226_resume": {
     "native_computer_use_20261226": {
       "closure": "Expired 2026-12-26 20:30:30 local. No further desktop interaction under this authorization.",
