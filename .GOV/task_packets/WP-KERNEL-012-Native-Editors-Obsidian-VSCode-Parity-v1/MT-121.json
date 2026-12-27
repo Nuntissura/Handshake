@@ -3544,6 +3544,55 @@
     },
     "proof": "Retain prior failures, isolated confirmation, GP-325 cleanup and revocation obligations, original deadlines and whole-target gates. Rebuild the affected Native test. Reuse V9 production only after independent exact test-only diff, full staged hash, original SHA, dependency, configuration and input checks. Preserve V9 provenance. On subsequent build reconcile MT-013 manifest drift only for this path and verify the llama_cpp_e2e_smoke consumer separately. No launch, retry reset or verdict. Keep the operator deletion hold and require independent externalized coverage equivalence before removal."
   },
+  "host_lead_20261227_v12_child_policy_comparison": {
+    "decision_id": "WP012-MT121-V12-CHILD-POLICY-COMPARISON-20261227",
+    "authority": "Host lead /root under packet.json#/operator_delegation_20261221 and #/host_lead_20261227_v12_scaled_disposition/conditional_probe at 5635a79cb. Isolated non-vault diagnostic only.",
+    "artifact_root": "Handshake_Artifacts/WP-KERNEL-012/MT-121/wpv12/child-policy",
+    "head": "28efe5cb4dcdeaca281e0714bf4ab4744a5b988c",
+    "tree": "af7cc443cd73558d9ca90f0dce3f18686b6d62fd",
+    "receipt_sha256": {
+      "build": {
+        "ready": "8299b79176ccc58277ff6b883aad4cd2fbe087c51a4b510919788586761a5b3d",
+        "exit": "496bfafa773e46743a55d33f7eb1ea6dd5937412c9a2e8c3d8fc240a566b50f7"
+      },
+      "build-2": {
+        "ready": "86841b5096e6fa6cf82728f8610082fbd2fc19099c83cb78695a8a091b98a08f",
+        "exit": "149d9c66676362769f519938ed15b10b0f04924945a9337ce06b5d221e78ccbb"
+      },
+      "measure": {
+        "ready": "d096875b6ccba6b60bfa4d215148fb7c4b3572f5f4d568a931a28541c7ecb3c2",
+        "exit": "106bdb576c3dcf19e3175fdd6ba5d91a320a0074a4536522da26137cd0c0d88a"
+      }
+    },
+    "rebind": "Initial rustc exit 1, two E0277 QueryResult<bool> errors. Preserve STOP and original evidence. Rebound child_policy2.rs with explicit Value::Bool(true) checks, inputs2 and supervise2. Direct rustc with warm V12 dependencies exited 0. No Cargo build.",
+    "sha256": {
+      "STOP": "74cdbf1ff59705578403e6ef85238320f7f28d53854485862ca538c47e7d0ffa",
+      "build/test.stderr": "a70808b17d4bdd79995ad24950048c9ff02539b480af40e62aa394552dec6a50",
+      "child_policy2.rs": "cbd238cc2380bb1de6dbafb3698f5d76278d3ac4e8ef5cb828351d55515e7caf",
+      "inputs2.json": "d80f6282b1e96c7eb7f2dc528213b80d7cebd9a51d38eac5d0cb5bfafe6e8c3f",
+      "supervise2.py": "71aac29b0dff960958c703ee6f78bc874f0b2ee945a1f1f295828fe92195b64c",
+      "child_policy.exe": "7e2dd6b1d03025c7fc6851527e673c668e84fa6cb4bccf1df850b8aea117d9af",
+      "measure/test.log": "823e647d3cedd1d29921a8c9148ab6b4ab802a91c74139c20c1d6b0af75faea4"
+    },
+    "measurement": "Exit 0. Fresh AccountFixture with D RocksDB. All six control groups and six 16-row samples passed, including denial, nonce and rollback checks. Closed and complete markers observed. Fixed-row observations only, one sample per arm per population. No full workspace deletion, HTTP, mounted or OS vault proof.",
+    "elapsed_us_by_population": {
+      "16": {
+        "original": 1204833,
+        "null": 831282,
+        "keyed": 1210543
+      },
+      "502": {
+        "original": 2215089,
+        "null": 1065146,
+        "keyed": 1230459
+      }
+    },
+    "preparation": "External preparation only by /root/delete121 with independent /root/delete121_review precheck. At population 502, 16 rows took 2215089 us original and 1065146 us with RETURN NULL. Only propose the child_resource nonce UPDATE projection change from RETURN VALUE id to RETURN NULL in src/backend/handshake_core/src/storage/surreal/workspaces.rs. Preserve grant projection, one-row check, permissions, atomicity, race guards and rollback. No keyed schema change.",
+    "proposal": "child-null-28efe5cb4.patch",
+    "proposal_sha256": "9a71743d51e6a066922b49c534610a26992a55616398abd4cb19f9fa2d4ed4c8",
+    "full": "Prepare a full non-vault storage comparison only in full/ under artifact_root using the same fresh public AccountFixture, production data APIs and authenticated semantics. No prior store access.",
+    "limits": "No product edits, implementation approval, build, launch, replay or new attempts. Retain all holds including scaled VAULT-STOP-3, GP-325, original deadlines, evidence, counters and proof gates. Native validation remains blocked. No acceptance or status change."
+  },
   "host_lead_20261227_v12_scaled_disposition": {
     "decision_id": "WP012-MT121-V12-SCALED-DISPOSITION-20261227",
     "authority": "Host lead /root under packet.json#/operator_delegation_20261221. Follow-up to #/host_lead_20261227_v12_scaled_timeout at 7a2c1c403. Preserve original pending receipt.",
