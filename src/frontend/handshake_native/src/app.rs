@@ -2130,116 +2130,31 @@ impl Mt036FlightRecorderOpenCompletion {
 pub const MT079_HOST_MOUNT_COMPLETION_AUTHOR_ID: &str = "mt079.host-mount-completion";
 const MT079_HOST_MOUNT_EFFECT: &str = "mt079.host-mount";
 const MT079_HOST_MOUNT_CONTEXT: &str = "wp-kernel-012-mt-079-v5";
-/// BOUNDED observation window for one host-mount action, mirroring MT-028/MT-064's rationale: an
-/// observer that stays `Pending` forever would silently strand every later action as `Indeterminate`,
-/// which is a worse failure than an honest typed rejection.
-const MT079_HOST_MOUNT_OBSERVATION_WINDOW: std::time::Duration = std::time::Duration::from_secs(12);
 /// The pane-header context menu's "Pop Out Pane" leaf (`ctx-menu.{pane_ids::POP_OUT}`).
 const MT079_PANE_POP_OUT_TARGET: &str = "ctx-menu.pane.pop_out";
 /// The tab context menu's "Pop Out" leaf (`ctx-menu.{tab_ids::POP_OUT}`).
 const MT079_TAB_POP_OUT_TARGET: &str = "ctx-menu.tab.pop_out";
 
-/// The exact authoritative post-state one bound MT-079 host-mount action is waiting for.
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum Mt079HostMountExpectation {
-    /// A VIEW > Open Editor Surfaces leaf opened one surface on the module target pane.
-    OpenSurface {
-        target_pane_id: String,
-        pane_type_label: String,
-        /// The target pane's tab count BEFORE dispatch.
-        prior_pane_tabs: usize,
-        /// The total tab count across EVERY pane before dispatch (the duplicate-pane guard).
-        prior_total_tabs: usize,
-        /// `true` when the target pane already hosted this surface, so the open must REUSE it and the
-        /// counts must not move at all.
-        expect_reuse: bool,
-    },
-    /// A tab close button removed one exact mounted tab.
-    CloseTab {
-        pane_id: String,
-        closed_pane_type_label: String,
-        closed_content_id: Option<String>,
-        prior_pane_tabs: usize,
-        prior_total_tabs: usize,
-        /// Sibling pane tab counts before dispatch; a close must not disturb any of them.
-        prior_sibling_tabs: Vec<(String, usize)>,
-    },
-    /// A pane-header / tab "Pop Out" detached one exact pane into its own window.
-    PopOut { pane_id: String },
-}
+use handshake_app_state_operations::host_mount::{
+    Completion as HostMountCompletion, Effect as HostMountEffect, Mt079HostMountExpectation,
+    Mt079HostMountObservation,
+};
 
-/// The live host-mount facts the reconciler compares an expectation against. Sampled from the
-/// authoritative tab/pane model each snapshot pass, never from the AccessKit projection.
 #[derive(Debug, Clone, Default)]
-struct Mt079HostMountObservation {
-    pane_tabs: Vec<(String, usize)>,
-    total_tabs: usize,
-    active_pane_id: Option<String>,
-    active_tab_pane_type_label: Option<String>,
-    active_tab_content_id: Option<String>,
-    target_pane_hosts_type: bool,
-    target_pane_type_instances: usize,
-    closed_identity_absent: bool,
-    popped_out: bool,
-    pane_record_present: bool,
-}
-
-impl Mt079HostMountObservation {
-    fn pane_tabs_for(&self, pane_id: &str) -> Option<usize> {
-        self.pane_tabs
-            .iter()
-            .find(|(id, _)| id == pane_id)
-            .map(|(_, count)| *count)
-    }
-}
-
-/// One durable MT-079 host-mount observer. Mirrors the proven MT-024 / MT-028 / MT-064 observer
-/// shape: a monotonic generation, the exact pending target, the pre-dispatch semantic that binds the
-/// receipt causally, a bounded observation window, and a terminal detail carrying the authoritative
-/// post-state an external verifier can recompute.
-#[derive(Debug, Clone)]
-struct Mt079HostMountCompletion {
-    generation: u64,
-    state: crate::mcp::action::ClickCompletionState,
-    pending_target: Option<String>,
-    semantic_value: Option<String>,
-    expectation: Option<Mt079HostMountExpectation>,
-    pending_since: Option<std::time::Instant>,
-    terminal_detail: Option<String>,
-    terminal_error: Option<String>,
-}
-
-impl Default for Mt079HostMountCompletion {
-    fn default() -> Self {
-        Self {
-            generation: 0,
-            state: crate::mcp::action::ClickCompletionState::Ready,
-            pending_target: None,
-            semantic_value: None,
-            expectation: None,
-            pending_since: None,
-            terminal_detail: None,
-            terminal_error: None,
-        }
-    }
-}
+struct Mt079HostMountCompletion(HostMountCompletion);
 
 impl Mt079HostMountCompletion {
-    fn is_pending(&self) -> bool {
-        self.state == crate::mcp::action::ClickCompletionState::Pending
-    }
-
     /// The declaration a steerable host-mount control publishes as its AccessKit `value`. Every
     /// MT-079 host-mount target is TRANSIENT (the owning menu closes on activation), so a declaration
     /// is published only while the observer is settled — a stale declaration can never race a live
     /// transition, and the acknowledgement requires the target to be gone.
     fn declaration(&self, semantic_value: &str) -> Option<String> {
-        (!self.is_pending())
+        (!self.0.is_pending())
             .then(|| {
                 crate::mcp::action::serialize_observer_click_target(
                     MT079_HOST_MOUNT_EFFECT,
                     MT079_HOST_MOUNT_CONTEXT,
-                    self.generation,
+                    self.0.generation(),
                     MT079_HOST_MOUNT_COMPLETION_AUTHOR_ID,
                     semantic_value,
                 )
@@ -2253,227 +2168,119 @@ impl Mt079HostMountCompletion {
         semantic_value: String,
         expectation: Mt079HostMountExpectation,
     ) -> bool {
-        if self.is_pending() {
-            return false;
-        }
-        self.generation = self.generation.wrapping_add(1).max(1);
-        self.state = crate::mcp::action::ClickCompletionState::Pending;
-        self.pending_target = Some(target);
-        self.semantic_value = Some(semantic_value);
-        self.expectation = Some(expectation);
-        self.pending_since = Some(std::time::Instant::now());
-        self.terminal_detail = None;
-        self.terminal_error = None;
-        true
+        self.0
+            .begin(std::time::Instant::now, target, semantic_value, expectation)
     }
 
-    fn complete_applied(&mut self, detail: String) {
-        if self.is_pending() {
-            self.state = crate::mcp::action::ClickCompletionState::Applied;
-            self.terminal_detail = Some(detail);
-            self.terminal_error = None;
-        }
-    }
-
-    fn complete_failed(&mut self, error: String, detail: String) {
-        if self.is_pending() {
-            self.state = crate::mcp::action::ClickCompletionState::Failed;
-            self.terminal_error = Some(error);
-            self.terminal_detail = Some(detail);
-        }
-    }
-
-    fn observation_window_elapsed(&self) -> bool {
-        self.is_pending()
-            && self
-                .pending_since
-                .is_some_and(|since| since.elapsed() >= MT079_HOST_MOUNT_OBSERVATION_WINDOW)
-    }
-
-    /// Terminalize against the AUTHORITATIVE live tab/pane observation. A mismatch that is still
-    /// inside the bounded window stays `Pending` (the effect may not have landed yet); a DUPLICATE or
-    /// a sibling-disturbing outcome is a typed FAILURE immediately, because those can never become
-    /// correct by waiting.
     fn reconcile(&mut self, observed: &Mt079HostMountObservation) {
-        if !self.is_pending() {
-            return;
-        }
-        let Some(expectation) = self.expectation.clone() else {
-            return;
+        let render = |expectation: &Mt079HostMountExpectation, pane_tabs: Option<usize>,
+                      siblings_intact: Option<bool>| {
+            match expectation {
+                Mt079HostMountExpectation::OpenSurface {
+                    target_pane_id,
+                    pane_type_label,
+                    prior_pane_tabs,
+                    prior_total_tabs,
+                    expect_reuse,
+                } => {
+                    serde_json::json!({
+                        "schema_id": "hsk.wp_kernel_012.mt_079.open_surface_post_state@1",
+                        "target_pane_id": target_pane_id,
+                        "pane_type_label": pane_type_label,
+                        "expected_reuse": expect_reuse,
+                        "prior_pane_tabs": prior_pane_tabs,
+                        "observed_pane_tabs": pane_tabs,
+                        "prior_total_tabs": prior_total_tabs,
+                        "observed_total_tabs": observed.total_tabs,
+                        "active_pane_id": observed.active_pane_id,
+                        "active_tab_pane_type": observed.active_tab_pane_type_label,
+                        "active_tab_content_id": observed.active_tab_content_id,
+                        "target_pane_type_instances": observed.target_pane_type_instances,
+                    })
+                    .to_string()
+                }
+                Mt079HostMountExpectation::CloseTab {
+                    pane_id,
+                    closed_pane_type_label,
+                    closed_content_id,
+                    prior_pane_tabs,
+                    prior_total_tabs,
+                    prior_sibling_tabs,
+                } => {
+                    serde_json::json!({
+                        "schema_id": "hsk.wp_kernel_012.mt_079.close_tab_post_state@1",
+                        "pane_id": pane_id,
+                        "closed_pane_type_label": closed_pane_type_label,
+                        "closed_content_id": closed_content_id,
+                        "closed_identity_absent": observed.closed_identity_absent,
+                        "prior_pane_tabs": prior_pane_tabs,
+                        "observed_pane_tabs": pane_tabs,
+                        "prior_total_tabs": prior_total_tabs,
+                        "observed_total_tabs": observed.total_tabs,
+                        "prior_sibling_tabs": prior_sibling_tabs,
+                        "observed_sibling_tabs": observed.pane_tabs,
+                        "siblings_intact": siblings_intact,
+                    })
+                    .to_string()
+                }
+                Mt079HostMountExpectation::PopOut { pane_id } => {
+                    serde_json::json!({
+                        "schema_id": "hsk.wp_kernel_012.mt_079.popout_post_state@1",
+                        "pane_id": pane_id,
+                        "popped_out": observed.popped_out,
+                        "pane_record_present": observed.pane_record_present,
+                    })
+                    .to_string()
+                }
+            }
         };
-        match expectation {
-            Mt079HostMountExpectation::OpenSurface {
-                ref target_pane_id,
-                ref pane_type_label,
-                prior_pane_tabs,
-                prior_total_tabs,
-                expect_reuse,
-            } => {
-                let expected_delta = usize::from(!expect_reuse);
-                let pane_tabs = observed.pane_tabs_for(target_pane_id);
-                let detail = serde_json::json!({
-                    "schema_id": "hsk.wp_kernel_012.mt_079.open_surface_post_state@1",
-                    "target_pane_id": target_pane_id,
-                    "pane_type_label": pane_type_label,
-                    "expected_reuse": expect_reuse,
-                    "prior_pane_tabs": prior_pane_tabs,
-                    "observed_pane_tabs": pane_tabs,
-                    "prior_total_tabs": prior_total_tabs,
-                    "observed_total_tabs": observed.total_tabs,
-                    "active_pane_id": observed.active_pane_id,
-                    "active_tab_pane_type": observed.active_tab_pane_type_label,
-                    "active_tab_content_id": observed.active_tab_content_id,
-                    "target_pane_type_instances": observed.target_pane_type_instances,
-                })
-                .to_string();
-                // A duplicate instance of the intended surface on the target pane, or more than the
-                // intended delta anywhere, can never become correct: fail it typed straight away.
-                if observed.target_pane_type_instances > 1
-                    || observed.total_tabs > prior_total_tabs.saturating_add(expected_delta)
-                {
-                    self.complete_failed(
-                        format!(
-                            "MT-079 open of {pane_type_label} on {target_pane_id} produced a duplicate pane instance"
-                        ),
-                        detail,
-                    );
-                    return;
-                }
-                let landed = observed.active_pane_id.as_deref() == Some(target_pane_id.as_str())
-                    && observed.active_tab_pane_type_label.as_deref()
-                        == Some(pane_type_label.as_str())
-                    && observed.active_tab_content_id.is_none()
-                    && pane_tabs == Some(prior_pane_tabs.saturating_add(expected_delta))
-                    && observed.total_tabs == prior_total_tabs.saturating_add(expected_delta)
-                    && observed.target_pane_type_instances == 1;
-                if landed {
-                    self.complete_applied(detail);
-                } else if self.observation_window_elapsed() {
-                    self.complete_failed(
-                        format!(
-                            "MT-079 open of {pane_type_label} did not reach the target pane within the bounded {}s window",
-                            MT079_HOST_MOUNT_OBSERVATION_WINDOW.as_secs()
-                        ),
-                        detail,
-                    );
-                }
-            }
-            Mt079HostMountExpectation::CloseTab {
-                ref pane_id,
-                ref closed_pane_type_label,
-                ref closed_content_id,
-                prior_pane_tabs,
-                prior_total_tabs,
-                ref prior_sibling_tabs,
-            } => {
-                let pane_tabs = observed.pane_tabs_for(pane_id);
-                let siblings_intact = prior_sibling_tabs
-                    .iter()
-                    .all(|(sibling, count)| observed.pane_tabs_for(sibling) == Some(*count));
-                let detail = serde_json::json!({
-                    "schema_id": "hsk.wp_kernel_012.mt_079.close_tab_post_state@1",
-                    "pane_id": pane_id,
-                    "closed_pane_type_label": closed_pane_type_label,
-                    "closed_content_id": closed_content_id,
-                    "closed_identity_absent": observed.closed_identity_absent,
-                    "prior_pane_tabs": prior_pane_tabs,
-                    "observed_pane_tabs": pane_tabs,
-                    "prior_total_tabs": prior_total_tabs,
-                    "observed_total_tabs": observed.total_tabs,
-                    "prior_sibling_tabs": prior_sibling_tabs,
-                    "observed_sibling_tabs": observed.pane_tabs,
-                    "siblings_intact": siblings_intact,
-                })
-                .to_string();
-                if !siblings_intact {
-                    self.complete_failed(
-                        format!("MT-079 close on {pane_id} disturbed a sibling pane's tabs"),
-                        detail,
-                    );
-                    return;
-                }
-                let closed = observed.closed_identity_absent
-                    && pane_tabs == Some(prior_pane_tabs.saturating_sub(1))
-                    && observed.total_tabs == prior_total_tabs.saturating_sub(1);
-                if closed {
-                    self.complete_applied(detail);
-                } else if self.observation_window_elapsed() {
-                    self.complete_failed(
-                        format!(
-                            "MT-079 close of {closed_pane_type_label} on {pane_id} did not remove the exact tab within the bounded {}s window",
-                            MT079_HOST_MOUNT_OBSERVATION_WINDOW.as_secs()
-                        ),
-                        detail,
-                    );
-                }
-            }
-            Mt079HostMountExpectation::PopOut { ref pane_id } => {
-                let detail = serde_json::json!({
-                    "schema_id": "hsk.wp_kernel_012.mt_079.popout_post_state@1",
-                    "pane_id": pane_id,
-                    "popped_out": observed.popped_out,
-                    "pane_record_present": observed.pane_record_present,
-                })
-                .to_string();
-                if observed.popped_out && observed.pane_record_present {
-                    self.complete_applied(detail);
-                } else if self.observation_window_elapsed() {
-                    self.complete_failed(
-                        format!(
-                            "MT-079 pop-out of {pane_id} did not reach the detached host within the bounded {}s window",
-                            MT079_HOST_MOUNT_OBSERVATION_WINDOW.as_secs()
-                        ),
-                        detail,
-                    );
-                }
-            }
-        }
+        self.0.update(std::time::Instant::now, observed, render);
     }
 
     fn observer_value(&self) -> Option<String> {
-        match self.state {
-            crate::mcp::action::ClickCompletionState::Ready => {
+        match self.0.effect() {
+            HostMountEffect::Ready => {
                 // A settled Ready baseline must ALWAYS be publishable, including before the first
                 // host-mount action: without it every declaration would reference a missing observer
                 // and every action would terminate `Indeterminate`.
                 crate::mcp::action::serialize_observer_click_state(
                     MT079_HOST_MOUNT_EFFECT,
                     MT079_HOST_MOUNT_CONTEXT,
-                    self.generation,
-                    self.state,
+                    self.0.generation(),
+                    crate::mcp::action::ClickCompletionState::Ready,
                     None,
                     None,
                 )
             }
-            crate::mcp::action::ClickCompletionState::Pending => {
+            HostMountEffect::AwaitObservation { .. } => {
                 crate::mcp::action::serialize_observer_click_state(
                     MT079_HOST_MOUNT_EFFECT,
                     MT079_HOST_MOUNT_CONTEXT,
-                    self.generation,
-                    self.state,
-                    self.pending_target.as_deref(),
-                    self.semantic_value.as_deref(),
+                    self.0.generation(),
+                    crate::mcp::action::ClickCompletionState::Pending,
+                    self.0.target(),
+                    self.0.semantic(),
                 )
             }
-            crate::mcp::action::ClickCompletionState::Applied => {
+            HostMountEffect::Applied { detail } => {
                 crate::mcp::action::serialize_observer_click_applied(
                     MT079_HOST_MOUNT_EFFECT,
                     MT079_HOST_MOUNT_CONTEXT,
-                    self.generation,
-                    self.pending_target.as_deref()?,
-                    self.semantic_value.as_deref()?,
-                    self.terminal_detail.as_deref()?,
+                    self.0.generation(),
+                    self.0.target()?,
+                    self.0.semantic()?,
+                    detail,
                 )
             }
-            crate::mcp::action::ClickCompletionState::Failed => {
+            HostMountEffect::Failed { error, detail } => {
                 crate::mcp::action::serialize_observer_click_failure(
                     MT079_HOST_MOUNT_EFFECT,
                     MT079_HOST_MOUNT_CONTEXT,
-                    self.generation,
-                    self.pending_target.as_deref()?,
-                    self.semantic_value.as_deref()?,
-                    self.terminal_error.as_deref()?,
-                    self.terminal_detail.as_deref(),
+                    self.0.generation(),
+                    self.0.target()?,
+                    self.0.semantic()?,
+                    error,
+                    Some(detail),
                 )
             }
         }
@@ -12354,7 +12161,7 @@ impl HandshakeApp {
             active_tab_content_id: active_tab.and_then(|tab| tab.content_id.clone()),
             ..Mt079HostMountObservation::default()
         };
-        match self.mt079_host_mount_completion.expectation.as_ref() {
+        match self.mt079_host_mount_completion.0.expectation() {
             Some(Mt079HostMountExpectation::OpenSurface {
                 target_pane_id,
                 pane_type_label,

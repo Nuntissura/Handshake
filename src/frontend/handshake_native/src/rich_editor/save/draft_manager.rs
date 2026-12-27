@@ -39,8 +39,8 @@ use crate::rich_editor::document_owner::{
     DocumentIdentity, DocumentSaveGate, DocumentSaveSnapshot, EditorSaveContext,
 };
 
-/// The debounce window before a dirty change is upserted as a draft (the contract's 5 seconds).
-pub const DRAFT_DEBOUNCE: Duration = Duration::from_secs(5);
+use handshake_rich_editor_drafts::DraftProgress;
+pub use handshake_rich_editor_drafts::DRAFT_DEBOUNCE;
 
 /// The verified backend draft record (`GET /draft` returns
 /// `{ rich_document_id, current_doc_version, current_content_sha256, draft }` where `draft` is this
@@ -347,16 +347,13 @@ pub struct DraftUpsertRequest {
 
 /// The persistent draft coordinator owned by the editor.
 pub struct DraftManager {
-    recovery_loaded: bool,
+    progress: DraftProgress,
     writes: Arc<Mutex<DraftWrites>>,
     backend: Arc<dyn DraftBackend>,
     runtime: Option<tokio::runtime::Handle>,
     document_id: String,
     /// The recovery state (drives the banner).
     pub state: DraftState,
-    /// When the document first became dirty in the current debounce window (`None` when clean). The
-    /// debounced upsert fires once `now - dirty_since >= DRAFT_DEBOUNCE`.
-    dirty_since: Option<Instant>,
     /// The base content hash the next draft upsert reports — the canonical hash of the SERVER
     /// content the current edits forked from (NOT the draft content). Set on load.
     base_content_sha256: String,
@@ -365,7 +362,6 @@ pub struct DraftManager {
     base_doc_version: u64,
     /// The load-result delivery cell.
     load_cell: DraftLoadCell,
-    next_load_request: u64,
     pending_load: Option<DraftLoadAdmission>,
     queued_reopen: Option<(EditorSaveContext, u64)>,
     owner_binding: Option<(DocumentIdentity, EditorSaveContext)>,
@@ -386,16 +382,14 @@ impl DraftManager {
     ) -> Self {
         Self {
             writes: Arc::new(Mutex::new(DraftWrites::default())),
-            recovery_loaded: false,
+            progress: DraftProgress::default(),
             backend,
             runtime,
             document_id: document_id.into(),
             state: DraftState::None,
-            dirty_since: None,
             base_content_sha256: canonical_content_sha256(base_content),
             base_doc_version,
             load_cell: Arc::new(Mutex::new(None)),
-            next_load_request: 0,
             pending_load: None,
             queued_reopen: None,
             owner_binding: None,
@@ -453,15 +447,15 @@ impl DraftManager {
         let context = gate.current_context()?;
         let identity = gate.document_identity()?;
         if identity.document_id() != self.document_id
-            || self.dirty_since.is_some()
+            || self.progress.has_waiting_edit()
             || gate.is_dirty()
             || gate.known_server_version() > self.base_doc_version
         {
             return None;
         }
-        self.next_load_request = self.next_load_request.checked_add(1)?;
+        let request_id = self.progress.next_load_request()?;
         let admission = DraftLoadAdmission {
-            request_id: self.next_load_request,
+            request_id,
             context,
             identity,
             base_doc_version: self.base_doc_version,
@@ -499,8 +493,7 @@ impl DraftManager {
         }
         self.base_doc_version = version;
         self.base_content_sha256 = hash;
-        self.dirty_since = None;
-        self.recovery_loaded = false;
+        self.progress.keep_server();
         // A DELETE admitted against the old base cannot establish recovery for this one.
         let mut writes = self.writes.lock().unwrap_or_else(|error| error.into_inner());
         writes.confirmed_clear = false;
@@ -564,7 +557,7 @@ impl DraftManager {
         self.pending_load = None;
         if gate.current_context() != Some(delivered.admission.context)
             || gate.known_server_version() > delivered.admission.base_doc_version
-            || self.dirty_since.is_some()
+            || self.progress.has_waiting_edit()
             || gate.is_dirty()
         {
             if matches!(self.state, DraftState::Checking) {
@@ -572,31 +565,17 @@ impl DraftManager {
             }
             return false;
         }
-        self.recovery_loaded = delivered.result.as_ref()
-            .is_ok_and(|load| load.current_doc_version == delivered.admission.base_doc_version);
-        match delivered.result {
-            Ok(load) => match load.draft {
-                Some(draft)
-                    // The draft must be based on the SAME server version we loaded, and carry content.
-                    if draft.base_doc_version == load.current_doc_version
-                        && load.current_doc_version == delivered.admission.base_doc_version
-                        && draft.content_json.is_some() =>
-                {
-                    self.state = DraftState::Available {
-                        draft: Box::new(draft),
-                        shown: true,
-                    };
-                    true
-                }
-                _ => {
-                    self.state = DraftState::None;
-                    false
-                }
-            },
-            Err(_) => {
-                self.state = DraftState::None;
-                false
-            }
+        let offer = self.progress.finish_load(
+            delivered.admission.base_doc_version,
+            delivered.result.ok().map(|load| (load.current_doc_version, load.draft)),
+            |draft| (draft.base_doc_version, draft.content_json.is_some()),
+        );
+        if let Some(draft) = offer {
+            self.state = DraftState::Available { draft: Box::new(draft), shown: true };
+            true
+        } else {
+            self.state = DraftState::None;
+            false
         }
     }
 
@@ -604,17 +583,12 @@ impl DraftManager {
     /// change since the last upsert/clear; subsequent dirty marks within the window do not reset it
     /// (so continuous typing still upserts every ~5s, matching the React debounce).
     pub fn mark_dirty(&mut self, now: Instant) {
-        if self.dirty_since.is_none() {
-            self.dirty_since = Some(now);
-        }
+        self.progress.mark_dirty(now);
     }
 
     /// True when the debounce window has elapsed and a draft upsert is due.
     pub fn upsert_due(&self, now: Instant) -> bool {
-        match self.dirty_since {
-            Some(since) => now.duration_since(since) >= DRAFT_DEBOUNCE,
-            None => false,
-        }
+        self.progress.upsert_due(now)
     }
 
     /// Fire the debounced draft upsert for `content_json` IF due AND no canonical save is in flight
@@ -628,10 +602,7 @@ impl DraftManager {
         now: Instant,
         save_in_flight: bool,
     ) -> bool {
-        if save_in_flight {
-            return false; // MC-002: never upsert a draft during a canonical save.
-        }
-        if !self.upsert_due(now) {
+        if !self.progress.may_upsert(now, save_in_flight) {
             return false;
         }
         self.send_upsert(content_json);
@@ -640,7 +611,7 @@ impl DraftManager {
 
     /// An edit still waits for the debounce.
     pub fn has_waiting_edit(&self) -> bool {
-        self.dirty_since.is_some()
+        self.progress.has_waiting_edit()
     }
 
     /// Send the draft now, without the debounce: the note, its workspace or the app is being left. The
@@ -655,7 +626,7 @@ impl DraftManager {
         };
         self.last_upsert = Some(request.clone());
         let write = DraftWrite::admit(&self.writes, false);
-        self.dirty_since = None; // reset the window; the next dirty change starts a fresh one.
+        self.progress.reset_debounce();
         self.runtime.as_ref().map(|rt| {
             let backend = Arc::clone(&self.backend);
             let document_id = self.document_id.clone();
@@ -699,7 +670,7 @@ impl DraftManager {
         if submitted != current {
             return None;
         }
-        self.dirty_since = None;
+        self.progress.reset_debounce();
         self.state = DraftState::None;
         self.pending_load = None;
         self.queued_reopen = None;
@@ -764,10 +735,9 @@ impl DraftManager {
     /// Final owner release requires actual completed writes, not just a hidden recovery banner.
     pub fn release_ready(&self) -> bool {
         let writes = self.writes.lock().unwrap_or_else(|error| error.into_inner());
-        self.queued_reopen.is_none() && self.pending_load.is_none() && self.dirty_since.is_none()
+        self.queued_reopen.is_none() && self.pending_load.is_none()
             && matches!(&self.state, DraftState::None | DraftState::Discarded)
-            && (self.recovery_loaded || writes.confirmed_clear)
-            && writes.pending.is_empty() && !writes.unresolved
+            && self.progress.release_ready(writes.confirmed_clear, !writes.pending.is_empty(), writes.unresolved)
     }
 
     /// The document id (for tests).

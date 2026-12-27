@@ -1845,6 +1845,7 @@ dependencies = [
  "handshake-workspace-activation",
  "handshake_app_state_document_lifecycle",
  "handshake_app_state_layout",
+ "handshake_app_state_operations",
  "handshake_asset_resolver",
  "handshake_code_editor_panels_model",
  "handshake_code_editor_selection",
@@ -1862,6 +1863,7 @@ dependencies = [
  "handshake_rename",
  "handshake_rich_document_model",
  "handshake_rich_editor_document_state",
+ "handshake_rich_editor_drafts",
  "handshake_rich_editor_embed_model",
  "handshake_rich_editor_layout_requests",
  "handshake_rich_editor_selection",
@@ -1944,6 +1946,10 @@ version = "0.1.0"
 
 [[package]]
 name = "handshake_app_state_layout"
+version = "0.1.0"
+
+[[package]]
+name = "handshake_app_state_operations"
 version = "0.1.0"
 
 [[package]]
@@ -2110,6 +2116,10 @@ version = "0.1.0"
 dependencies = [
  "uuid",
 ]
+
+[[package]]
+name = "handshake_rich_editor_drafts"
+version = "0.1.0"
 
 [[package]]
 name = "handshake_rich_editor_embed_model"
