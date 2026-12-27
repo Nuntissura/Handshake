@@ -9970,6 +9970,32 @@
     ],
     "boundary": "Independent WP_VALIDATOR and actual build admission still required. No retry grant, waiver or verdict."
   },
+  "host_lead_20261227_r10_publication": {
+    "handoff_id": "WP012-MT153-R10-PUBLICATION-20261227",
+    "claim_ref": "#/host_lead_20261227_delete_measurement",
+    "status": "Published measurement candidate only. No measurement result or acceptance credit. Lifecycle unchanged.",
+    "commits": [
+      "5ed2934a398a6fd86b12459c1153d247bf24df09"
+    ],
+    "base": "29ba4b7043eb950798069786006c0f0481c4b08a",
+    "tree": "0e9a9d22b8a5cc9f7e84b11558a9a8fe5157cf3c",
+    "changed_paths": {
+      "src/backend/handshake_core/src/api/loom.rs": "561fb7e68fefc5a74e102d0b979127a161f99d01",
+      "src/backend/handshake_core/src/storage/surreal/schema.rs": "94a79750d345d9da0054e186dd92863eaa6c58cd",
+      "src/backend/handshake_core/src/storage/surreal/schema.surql": "6d774e1d632985a09c421a43308310c1ad932ea1",
+      "src/backend/handshake_core/src/api/workspaces.rs": "fc56e07db6ba013c6dc8065f8dcd8280f88d120f"
+    },
+    "ownership": "MT-153 owns loom.rs and the two schema files. MT-154 owns only the inline workspace fixture under MT-154.json#/host_lead_20261227_workspace_delete_claim. All four reviewed patches reproduced the published files against the claimed base.",
+    "commands_run": {
+      "log": "Handshake_Artifacts/WP-KERNEL-012/MT-153/delete-actions/r10-publication-5ed2934a3.json",
+      "sha256": "547e6a5b561a56d3034484725b66e9b02f1c2ab48494416ada524be5d1190e71",
+      "scope": "Readback only. Exact commands, exits and results in log. No compiler or test claim."
+    },
+    "attempt_diagnoses": "Retain #/handoff/attempt_diagnoses, V17 and R08/R09 dispositions. No attempt reset.",
+    "blockers": "Independent R10 pin measurement and assessment pending. Keep confirmation separate and counted. Preserve both full workspace proofs, route, mounted and Native obligations.",
+    "operator_decision_requests": "No new request from publication. Existing holds remain.",
+    "residual_risks": "Revision 174 pins, upgrade and restart, grant denials and seeded cascade remain unverified on this commit. No carryover of changed-input greens."
+  },
   "host_lead_20261227_delete_measurement": {
     "claim_id": "WP012-MT153-DELETE-MEASUREMENT-20261227",
     "owner": "Host lead /root under packet.json#/operator_delegation_20261221. Use packet.json#/source_control and #/operator_decision_20261226_single_wp_branch.",

@@ -2341,6 +2341,19 @@
       "Every header-actor path in the routes in scope is removed or ignored in favour of the session actor (list them in the handoff)."
     ]
   },
+  "host_lead_20261227_r10_carryover": {
+    "decision_id": "WP012-MT154-R10-SAVE-CAS-CARRY-20261227",
+    "joint_handoff_ref": "MT-153.json#/host_lead_20261227_r10_publication",
+    "fixture_ref": "#/host_lead_20261227_workspace_delete_claim",
+    "status": "Joint fixture source published only. All three MT-154-WORKSPACE-DELETE selectors remain required. FAIL_V4 unchanged.",
+    "authority": "Host lead /root under packet.json#/operator_delegation_20261221 carries forward only #/host_lead_20261227_save_cas_exception from c52dace01. Original ownership, precheck, scope and guards remain binding.",
+    "after_measurement_base_only": "5ed2934a398a6fd86b12459c1153d247bf24df09",
+    "patch_sha256": "C913A12C3734F2D645489FB36443D05E1488F0EC0F47CFEE1B7FE83098EB5818",
+    "preimage": "14567f90e2a2221462e50b9878cfbda56178358d",
+    "decision": "Only after R10 measurement, on the exact named base with unchanged preimage and no conflicting writer, retain the one-line knowledge.rs:2505 first UPDATE target substitution for separate review and independent proof. Dry application check clean. Excluded from R10. Recheck if the candidate advances. No new run grant or waiver.",
+    "finding": "MT-121.json#/validation_v7_20261227 at bc87bab12. Whole PC-121-04 and isolated fresh-fixture confirmation both exited 101 at canonical_argus_driver.rs:428, receipt 14 indeterminate. Same-input retry exhausted. Save cost remains a hypothesis.",
+    "limits": "Require evidenced attribution and reviewed repair before revalidation. Reconcile original operation and persisted outcome without replay. Preserve lease, deadlines, receipt, bookmarks, logout, revocation, containment and inventory obligations including full managed roundtrip. No verdict change."
+  },
   "host_lead_20261227_save_cas_exception": {
     "decision_id": "WP012-MT154-MT121-SAVE-CAS-20261227",
     "authority": "Host lead /root under packet.json#/operator_delegation_20261221 (WP012-OPERATOR-AUTONOMY-20261221), the live Operator direction to resolve MT-121 with the team and WP012-LEAD-004. Delegated scope decision only.",
