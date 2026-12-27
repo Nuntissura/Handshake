@@ -3590,6 +3590,42 @@
     "conditions": "Only after Core completion, fresh independent checks and separate live /root GO. Exclusive wpv11-native custody by /root/v11_validator. One locked -j 4 PC03 and PC04 --no-run build under the bound monitor. Remeasure before release. Launch maximum 215000000000 bytes, aggregate cap 220000000000. Retain all safety, resource, identity and observer gates.",
     "limits": "No PC01 or PC02 build, runtime, attempt, comparison credit, acceptance change or verdict. Preserve all prior evidence and holds."
   },
+  "validation_20261227_wpv11": {
+    "validated_by": "WP_VALIDATOR /root/v11_validator",
+    "head": "690566037791492932dad69aea78ebd3b5e7c21f",
+    "tree": "5f77b75a1c726ec5a0d1fb3b6e632c5bc0b15e21",
+    "production": {
+      "result": "PASS",
+      "scope": "MT-121 V11 production Core build and staging only under #/host_lead_20261227_v11_core_monitor_rebind. Preserve backend-1 refusal, retained V9 and all previous holds.",
+      "evidence_root": "MT-121/wpv11/backend-2",
+      "sha256_by_file": {
+        "ready.json": "e62bc5bcb1b4d0d7033e6f652267c58043eead2ab2056c9e9423d01c67bf4154",
+        "worker-gate.json": "3f7f2ef617e28cac3b85ff727e668c0d60f647ff38c6267b2dfc3cf08d2a08b9",
+        "child.json": "7d0d4a65fad99fcb3b6021af1615418630646e30f4efb050cb5ca1954c892cb5",
+        "watch.jsonl": "12be0b53bbdd07fbaa969c3fabffc9b44c42221a07fcdef0a800a4928e3e0f22",
+        "build.log": "e1034a9cc1fa09b443e5e302c521b1bb45bbc0fcbc29927e9578a3ad167e0e60",
+        "exit.json": "cbf0421f526f5c76118046f9a606549f40befa220353153ea0c74048147f91e3",
+        "review.json": "e40cd90fec30d35fa0418e04738ab3b94a442183cebd7daf28a90e08bc9ace42",
+        "stage.json": "04438420d416d5ed1d2b277de528b017560bb63f25d0313b7ac60976f5c80338"
+      },
+      "exit": 0,
+      "elapsed": "31m 21s",
+      "compiler_artifacts": 737,
+      "reused": 735,
+      "rebuilt": [
+        "handshake_core lib",
+        "handshake_core bin"
+      ],
+      "review": "Locked -j 2 app-runtime with os-keychain, line-tables-only. Document adapter and all eight database artifacts fresh. MT-013 matched. No missing, stale or changed inputs in review.json.",
+      "manifest": "aaba795588d286ca9cc652a1f0b3aef7a50d1b4844d9861a118d1122440bb888",
+      "stage": "MT-121/wpv11/target/debug/handshake_core.exe",
+      "sha256": "cf9875cbd8aaf6f745d57dd5d99270d9db787065b2a5a8eabf64e72bdcb6e775",
+      "length": 405208064,
+      "mtime": 134428661227796077,
+      "custody": "Exclusive wpv11-core. Initial 210885609483 bytes, maximum observed 213397920019 across 150 samples. Worker PID 63844, Cargo PID 99148. Validator confirmed Core release at 18:29:18 and wpv11-native acquisition at 18:29:19.",
+      "limits": "No Native result, runtime, acceptance, status change or verdict. CX-VERIFY-007(d) final comparison remains outstanding."
+    }
+  },
   "host_lead_20261227_v11_core_monitor_rebind": {
     "decision_id": "WP012-MT121-V11-CORE-MONITOR-2-20261227",
     "authority": "Host lead /root under packet.json#/operator_delegation_20261221. Inherit #/host_lead_20261227_v11_core_conditional_release at 73505974a with unchanged candidate, owner, profile, artifact expectations, SSD limits, input mtime checks and all vetoes. Only the monitor and output binding change.",
