@@ -3544,6 +3544,45 @@
     },
     "proof": "Retain prior failures, isolated confirmation, GP-325 cleanup and revocation obligations, original deadlines and whole-target gates. Rebuild the affected Native test. Reuse V9 production only after independent exact test-only diff, full staged hash, original SHA, dependency, configuration and input checks. Preserve V9 provenance. On subsequent build reconcile MT-013 manifest drift only for this path and verify the llama_cpp_e2e_smoke consumer separately. No launch, retry reset or verdict. Keep the operator deletion hold and require independent externalized coverage equivalence before removal."
   },
+  "host_lead_20261227_v12_pin_measure": {
+    "decision_id": "WP012-MT121-V12-PIN-MEASURE-20261227",
+    "authority": "Host lead /root under #/host_lead_20261227_v12_workspace_delete_schema and #/host_lead_20261227_v12_workspace_delete_inverse. MT-153.json#/schema_repin_procedure. Lead reports publication after precheck, types digest correction and independent authorization and runtime reviews.",
+    "head": "725b8842f57822796c170f3313eda86e6d00065d",
+    "tree": "e9abf124336f116a9199c6b19bb75abd2fa499cb",
+    "artifact_root": "MT-121/wpv12/schema-pin",
+    "sha256": {
+      "measure-lib-supervisor.stderr": "cddcc616ffff7e562cd40b7c3e4c9f95041f275310ad818c778dd54c026a43d9",
+      "measure-lib-2/exit.json": "1ccd95b96cd36ab771028d21473cd06f2f76069583878328726fe44de0870a14",
+      "measure-lib-2/review.json": "8ddf77946450d84bb2d90f415663f3a5c1442d3ace0193ecb375a6e3c7719591",
+      "measure/exit.json": "e1ed07ece1a4ea78c37957a4bf2d4cae22693eae54aff4a2d87c558e1a930e2f",
+      "measure/test.log": "112f71c5755582bf226401a8c32ef8561feb35b23dda39da8116162a5016db11"
+    },
+    "result": "measure-lib expired waiting for sustained idle before child launch. measure-lib-2 exit 0 with 746 of 748 compiler artifacts reused. One independent PIN-MEASURE exit 101, three passed and four failed. No selector expired.",
+    "passed": [
+      "storage::surreal::schema::tests::declarative_schema_catalog_is_complete_and_content_sensitive",
+      "storage::surreal::schema::tests::mt109_loom_catalog_dependencies_are_complete_and_deterministic",
+      "storage::surreal::schema::tests::mt138_canonical_atelier_catalog_fingerprint_matches_compiled_pin"
+    ],
+    "failed_schema_rs": {
+      "storage::surreal::schema::tests::mt109_authority_catalog_pins_are_deterministic": "13306:9 assertion `left == right` failed",
+      "storage::surreal::schema::tests::mt138_full_schema_atelier_noop_matches_bounded_projection": "12634:18 apply canonical full schema before Atelier bootstrap",
+      "storage::surreal::schema::tests::mt139_current_schema_info_pin_matches_fresh_mem_catalog": "13425:9 assertion `left == right` failed",
+      "storage::surreal::schema::tests::mt139_exact_predecessor_upgrade_preserves_data_and_restarts_current": "15520:14 upgrade exact predecessor"
+    },
+    "diagnosis": "All four assertions encountered the same stale current base fingerprint after the schema change. Production INFO was separately measured, 4749 fields and 975 indexes. Production Atelier matched its own constant, distinct from EXPECTED_ATELIER_CATALOG_SHA256.",
+    "PRODUCTION_ATELIER_CATALOG_SHA256": "2c79fb0ab54e1dd7df925283ef36d6d97e4084a6f9d8ee2e994803eaeb8047d3",
+    "schema_rs_digest_corrections_only": {
+      "ROUTING_SUCCESSOR_BASE_INFO": {
+        "expected": "45f7b97e7559ef11549cb48bc17622056e27c26f4cdc1b3f6108d19bd089fbb5",
+        "observed": "05073dbd2d7742c5bc36726e1a60d55fef6c222c2c4825ce132cd885e5077757"
+      },
+      "ROUTING_SUCCESSOR_PRODUCTION_INFO": {
+        "expected": "65f360adf888746c818bf85be8277c0c8ad1b750052bd554c80adad074298efc",
+        "observed": "4ad00cf6ff140654c629025d428882d089500dc9597e019dec4d134935ce9b7a"
+      }
+    },
+    "limits": "Only /root/delete121 may replace the two current INFO digests in schema.rs. Preserve predecessor, Atelier and all other pins. Require independent reviews, applicable Gameplan gates and separate live /root GO for one counted joint PIN-CONFIRM of these same seven selectors at 1500 s each. Measurement consumes no confirmation. No launch, counter reset, waiver, vault access, status change or verdict. Preserve all holds, failures and histories."
+  },
   "host_lead_20261227_v12_workspace_delete_inverse": {
     "decision_id": "WP012-MT121-V12-WORKSPACE-DELETE-INVERSE-20261227",
     "authority": "Host lead /root under WP012-OPERATOR-ABSENCE-FULL-CONTROL-20261016-003 extends #/host_lead_20261227_v12_workspace_delete_schema at 238086fbd only as follows.",
