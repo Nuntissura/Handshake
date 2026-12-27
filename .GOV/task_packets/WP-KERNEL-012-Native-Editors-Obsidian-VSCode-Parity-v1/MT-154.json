@@ -2341,8 +2341,21 @@
       "Every header-actor path in the routes in scope is removed or ignored in favour of the session actor (list them in the handoff)."
     ]
   },
+  "host_lead_20261227_workspace_delete_claim": {
+    "claim_id": "WP012-MT154-WORKSPACE-DELETE-20261227",
+    "claimed_at_utc": "2026-12-27T06:24:58Z",
+    "owner": "Host lead /root supervising /root/mt154_fixture_coder and fresh nonauthor /root/mt154_fixture_review.",
+    "start_precondition": "MT-153 READY_FOR_VALIDATION. Clean packet.json#/source_control worktree on feat/WP-KERNEL-012 at handoff.base_commit, verified on GitHub. Tree 44f696e0661fc17874a93ed8015392182a4e90b4.",
+    "prior_handoff": "714d61e2c3e9ddfe5525b53ef8b5021d59c47da4:MT-154.json#/handoff in this packet, blob 72a383758ce16c2e1fbf37c5ffcbe61ec9f5d127. Other handoff fields preserved as recorded.",
+    "prior_base_commit": "6691995bb58f71cbee7e792c868572009e888a35",
+    "scope": "MT-154-WORKSPACE-DELETE, AC-154-6 and PT-154-3 only. Shared with MT-153 AC-153-8. Existing inline fixture only.",
+    "path": "src/backend/handshake_core/src/api/workspaces.rs",
+    "preimage": "c7606b0e277110e5198f2c0dda5c3fb3d0d5fa7a",
+    "fixture": "api::workspaces::tests::owned_workspace_delete_cascades_documents_versions_and_canvas_with_audit",
+    "limits": "No neighboring selectors, production edits or other files. Preserve the full three-selector MT-154 check, MT-153 proof obligations, independent validation, attempt history and holds. No build, runtime or retry grant. FAIL_V4 unchanged."
+  },
   "handoff": {
-    "base_commit": "6691995bb58f71cbee7e792c868572009e888a35",
+    "base_commit": "29ba4b7043eb950798069786006c0f0481c4b08a",
     "validation_topology": "INTEGRATION_VALIDATOR_BATCH_MT_THEN_SPEC_V1",
     "product_branch": "feat/WP-KERNEL-012",
     "product_worktree": "<Handshake Worktrees>/wtc-native-editors-v1",
