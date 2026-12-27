@@ -3544,6 +3544,18 @@
     },
     "proof": "Retain prior failures, isolated confirmation, GP-325 cleanup and revocation obligations, original deadlines and whole-target gates. Rebuild the affected Native test. Reuse V9 production only after independent exact test-only diff, full staged hash, original SHA, dependency, configuration and input checks. Preserve V9 provenance. On subsequent build reconcile MT-013 manifest drift only for this path and verify the llama_cpp_e2e_smoke consumer separately. No launch, retry reset or verdict. Keep the operator deletion hold and require independent externalized coverage equivalence before removal."
   },
+  "host_lead_20261227_pc04_search_overlap_v3": {
+    "decision_id": "WP012-MT121-PC04-SEARCH-OVERLAP-V3-20261227",
+    "authority": "Host lead /root under packet.json#/operator_delegation_20261221. Supersede only the patch and projected postimage in #/host_lead_20261227_pc04_search_overlap at 8623fb598. Preserve the same owner, scope, controls, timing evidence and holds.",
+    "base_commit": "690566037791492932dad69aea78ebd3b5e7c21f",
+    "path": "src/backend/handshake_core/src/storage/surreal/loom_store.rs",
+    "preimage": "c6b0af562b2cc398f893394560a9a0071e90ee23",
+    "projected_postimage": "740043d6a0a09f75fa82c2c369e19564227651ac",
+    "patch": "MT-121/wpv11/search-overlap-v3-690566037.patch",
+    "sha256": "e2e4042ee28788ef2e55304f74ed9d13f6913985de32fa34d72317550e17eeec",
+    "reason": "Runtime review held v2 because join! waited for the document read even on a block error. V3 uses biased try_join! with the block future first. A block error ends the join on that poll. The document result remains nested until the original document processing stage.",
+    "review": "Lead reports v3 precheck, types and runtime clearance. All independent reviews and separate explicit /root release remain required before implementation. No execution, build, replay, new attempts, acceptance credit or verdict."
+  },
   "host_lead_20261227_pc04_search_overlap": {
     "decision_id": "WP012-MT121-PC04-SEARCH-OVERLAP-20261227",
     "authority": "Host lead /root under packet.json#/operator_delegation_20261221 and WP012-OPERATOR-ABSENCE-FULL-CONTROL-20261016-003. Conditional MT-121 PC-121-04 repair only.",
