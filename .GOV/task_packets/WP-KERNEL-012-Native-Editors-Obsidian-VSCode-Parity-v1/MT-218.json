@@ -2622,6 +2622,11 @@
     ],
     "result": "a layout edit during a running save is saved; a tab change counts as one edit and the saved pane record agrees with its active tab"
   },
+  "host_lead_20261227_quick_switcher_r2": {
+    "authority": "Host lead under packet.json#/operator_delegation_20261221. After direct lead GO only /root/storage may create two exclusive unapplied drafts under Handshake_Artifacts/WP-KERNEL-012/MT-218, quick-switcher-06832e051-r2.patch and quick-switcher-host-1937539dc-r2.patch, both verified absent. Same preimages and scopes as d07a1fba1 and d083a0c97.",
+    "review": "Retain R1 standalone SHA256 54371c2d281d0c4f1341223540d245ebcd80485b97d4531b5208036106ed029d and host d841cd3c812dcf4bca88bbb3a5ca135590c5622f8eedb615555366d3d7d0cc66. IV found no current input path to either unreachable! arm. A future wrong-phase result could panic.",
+    "delta": "Only split SearchEffect into separate begin and delivery return types and exhaustively match each in its host adapter, preserving each Unchanged no-op. No other changes. Preserve all behavior, wire, startup, tests and original gates. Require independent paired review before any application. No checkout, GP, tests, lock or manifest edits, builds, launches or verdict."
+  },
   "host_lead_20261227_quick_switcher_host_preview": {
     "authority": "Host lead under packet.json#/operator_delegation_20261221. After direct lead GO only /root/storage may create exclusive unapplied Handshake_Artifacts/WP-KERNEL-012/MT-218/quick-switcher-host-1937539dc.patch, verified absent. Partial S5 MT046 only.",
     "reference": "Independent IV static clearance of standalone MT-218/quick-switcher-06832e051.patch SHA256 54371c2d281d0c4f1341223540d245ebcd80485b97d4531b5208036106ed029d per d07a1fba1. Use those exact operations projections. Immutable 1937539dc22dd6f602c4c6fbc85a2e42ace74787 src/frontend/handshake_native/src/app.rs 535d05b54ee14aeeffd9e679b5f7bee273398fc6 (46217 lines). Only 2290-2724 verified identical to 06832e051 lines 2483-2917, and required Search and CKC pending guard adapters 12469-12470 and 13240-13241.",
