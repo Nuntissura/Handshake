@@ -1573,18 +1573,20 @@ fn find_in_files_screenshot() {
 struct ManagedWorkspaceCleanup<'a> {
     backend: &'a interconnect_support::LiveBackend,
     workspace_id: String,
-    cleaned: bool,
+    attempted: bool,
 }
 
 #[cfg(feature = "integration")]
 impl ManagedWorkspaceCleanup<'_> {
+    fn delete_once(&mut self) -> u16 {
+        assert!(!self.attempted, "workspace DELETE already attempted");
+        self.attempted = true;
+        self.backend.delete_workspace(&self.workspace_id)
+    }
+
     fn clean(&mut self) -> u16 {
-        let status = self.backend.delete_workspace(&self.workspace_id);
-        assert!(
-            matches!(status, 200 | 202 | 204 | 404),
-            "managed workspace cleanup returned HTTP {status}"
-        );
-        self.cleaned = true;
+        let status = self.delete_once();
+        assert_eq!(status, 204, "managed workspace cleanup returned {status}");
         status
     }
 }
@@ -1592,8 +1594,28 @@ impl ManagedWorkspaceCleanup<'_> {
 #[cfg(feature = "integration")]
 impl Drop for ManagedWorkspaceCleanup<'_> {
     fn drop(&mut self) {
-        if !self.cleaned {
-            let _ = self.backend.delete_workspace(&self.workspace_id);
+        if self.attempted {
+            return;
+        }
+        if !std::thread::panicking() {
+            self.clean();
+            return;
+        }
+        use std::io::Write as _;
+        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.delete_once())) {
+            Ok(204) => {}
+            Ok(status) => {
+                let _ = writeln!(
+                    std::io::stderr(),
+                    "WARN: pending workspace cleanup returned {status} during unwind"
+                );
+            }
+            Err(_) => {
+                let _ = writeln!(
+                    std::io::stderr(),
+                    "WARN: pending workspace cleanup panicked during unwind"
+                );
+            }
         }
     }
 }
@@ -1705,7 +1727,7 @@ fn find_in_files_search_find_in_files_replace_cycle_find_in_files_bookmark_round
             "unset {key} for direct loopback proof"
         );
     }
-    let live = interconnect_support::require_reachable_backend();
+    let mut live = interconnect_support::require_reachable_backend();
     let owned_pid = live.owned_process_id();
     let port = live
         .base
@@ -1749,7 +1771,7 @@ fn find_in_files_search_find_in_files_replace_cycle_find_in_files_bookmark_round
     let mut cleanup = ManagedWorkspaceCleanup {
         backend: &live,
         workspace_id: workspace_id.clone(),
-        cleaned: false,
+        attempted: false,
     };
     let other_workspace = live.create_workspace(&format!("{unique}-cross-workspace"));
     let other_workspace_id = other_workspace["id"]
@@ -1759,7 +1781,7 @@ fn find_in_files_search_find_in_files_replace_cycle_find_in_files_bookmark_round
     let mut other_cleanup = ManagedWorkspaceCleanup {
         backend: &live,
         workspace_id: other_workspace_id.clone(),
-        cleaned: false,
+        attempted: false,
     };
 
     let needle = format!("MT029_FIND_{unique}");
@@ -4236,6 +4258,9 @@ fn find_in_files_search_find_in_files_replace_cycle_find_in_files_bookmark_round
                 id != workspace_id && id != other_workspace_id
             });
     assert!(login_and_absence_verified);
+    drop(other_cleanup);
+    drop(cleanup);
+    live.assert_cleanup();
     let receipt_dir = external_artifact_dir("wp-kernel-012-mt-029");
     std::fs::create_dir_all(&receipt_dir).expect("create external receipt directory");
     let receipt = serde_json::json!({
