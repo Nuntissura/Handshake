@@ -63,7 +63,7 @@
     "proof": "See MT-212.json#/host_lead_20261226_historical_prelogin_inspection_viewports_1024_result. Preserve historical PASS_V6, PC-121-01 through PC-121-04 including MT032, visual installed-font verification, performance and Vulkan obligations. Independent review required. No checkout writes, builds, tests, application or proof transfer."
   },
   "lifecycle": {
-    "status": "FAIL_V10",
+    "status": "BLOCKED",
     "active": false,
     "depends_on": [],
     "blocks": [],
@@ -208,7 +208,7 @@
     "validated_by": "WP_VALIDATOR-MT121-V10",
     "validated_at_utc": "2026-12-27T13:25:09.261Z",
     "validated_commit": "6c697bb905433818bb482976890f8b4607183440",
-    "next_actor": "Host lead for reviewed mounted graph-search and cleanup repairs before affected independent proof",
+    "next_actor": "Host lead for the outstanding PC-121-04 workspace cleanup and logout repair before independent proof.",
     "status_before_remediation_v2": "BLOCKED_ON_DEPENDENCY",
     "ready_for_validation_transition": {
       "at_utc": "2026-09-23T23:27:08.158Z",
@@ -218,7 +218,7 @@
       "reason": "remediation recorded after the last validation; awaiting re-validation on the next candidate",
       "prior_next_actor": "KERNEL_BUILDER"
     },
-    "blocked_on": null,
+    "blocked_on": "PC-121-04 workspace_cleanup_logout at workspaces.rs:377,514. GP-325 remains open. Both workspace deletions and session revocation remain unverified. See #/validation_20261227_wpv11/pc04_diagnostic/remediation_required/1.",
     "blocked_on_mt_ref": null,
     "ready_for_validation_transition_20261001": {
       "at_utc": "2026-10-01T18:31:04Z",
@@ -3543,6 +3543,22 @@
       "scope": "Require two observed DELETE 204 responses and both IDs absent from fresh authenticated workspace listings. Retain the native refetch and require its exact HTTP 403 Forbidden error. Independently refetch the same first page on the owned origin and require exactly 403 with only error HSK-403-PROTECTED-RESOURCE. Require the active session and both IDs absent again after denial. No credit for unsent deletion, generic errors or containment."
     },
     "proof": "Retain prior failures, isolated confirmation, GP-325 cleanup and revocation obligations, original deadlines and whole-target gates. Rebuild the affected Native test. Reuse V9 production only after independent exact test-only diff, full staged hash, original SHA, dependency, configuration and input checks. Preserve V9 provenance. On subsequent build reconcile MT-013 manifest drift only for this path and verify the llama_cpp_e2e_smoke consumer separately. No launch, retry reset or verdict. Keep the operator deletion hold and require independent externalized coverage equivalence before removal."
+  },
+  "host_lead_20261227_pc04_search_publication": {
+    "decision_id": "WP012-MT121-PC04-SEARCH-PUBLICATION-20261227",
+    "authority": "Host lead /root released the exact v3 implementation under #/host_lead_20261227_pc04_search_overlap_v3 at 3df549ec7.",
+    "head": "015be69e2146e515a3712a92f0189be8f3f037fb",
+    "tree": "8233d5c74344702e381108292fc9bd55f1718933",
+    "path": "src/backend/handshake_core/src/storage/surreal/loom_store.rs",
+    "blob": "740043d6a0a09f75fa82c2c369e19564227651ac",
+    "review": "Author /root/search121. Independent precheck /root/search121_review and Codechecks /root/search121_types, /root/search121_auth and /root/search121_runtime all cleared v3 statically.",
+    "verification": "GitHub feat/WP-KERNEL-012 matched. Direct parent 690566037. Sole changed file matched both approved blob identities. Reverse patch check and parent diff --check clean.",
+    "prior_lifecycle": {
+      "status": "FAIL_V10",
+      "next_actor": "Host lead for reviewed mounted graph-search and cleanup repairs before affected independent proof",
+      "blocked_on": null
+    },
+    "disposition": "Partial search repair only. CX-STATUS-001 named open cleanup fix keeps the MT BLOCKED despite the newer implementation commit. Preserve FAIL_V10, the independent V11 diagnostic failure, VAULT-STOP, all prior evidence and the existing attempt limit. No build, execution, replay, runtime claim, acceptance credit or new verdict."
   },
   "host_lead_20261227_pc04_search_overlap_v3": {
     "decision_id": "WP012-MT121-PC04-SEARCH-OVERLAP-V3-20261227",
