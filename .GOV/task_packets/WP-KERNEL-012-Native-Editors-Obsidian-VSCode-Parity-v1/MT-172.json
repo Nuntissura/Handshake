@@ -72707,6 +72707,32 @@
     "disposition": "The test-utils-only command at #/proof/consumed_source_checks/121 is superseded and does not enable this wrapper. MT-174.json:7667 is a historical result. The programs_named_that_hold_no_test label does not describe the dual-feature expansion. Preserve the active Surreal proof, all MT-174/175 criterion_2 exact runs and independent runtime obligations. No runtime transfer or verdict.",
     "hold": "No deletion under this record. Require candidate custody release and next stable batch, explicit AC1 path disposition and renewed MT-013 inventory and affected proof. Recover the exact relative path from WP-KERNEL-012/test-cut/02ed1c2ee or Git commit 02ed1c2ee and verify original blob before reuse."
   },
+  "wp_validator_pt041_verdict_20261227": {
+    "at": "2026-12-27T15:56:37Z",
+    "reviewer": "WP_VALIDATOR /root/mt172_pt_wpv",
+    "method": "DIRECT_REVIEW_V1",
+    "pico": "WP012-MT172-PT041",
+    "verdict": "PASS",
+    "candidate": "fa9e84133e5096306dc6853c7a48cc98e78c7d22",
+    "tree": "2305e93754c42c10bf91c4b2fc643f8cdf2f0662",
+    "scope": "Only #/picotask_plan/items/40 and #/picotask_plan/dependency_matrix/40. No hard predecessors. Independent 5/5 exact selectors per #/proof/moved_component_unit_selectors_20261015. Retain all other PTs, parent PASS_V2, prior findings and retry history.",
+    "admission": "233f86694d285629e863a36fb11456dad55d21b0 #/host_lead_20261227_pt041_core_admission. Verified pushed candidate, clean tree, original R12 profile, lock, runtime, argv, hashes and limits. Direct libtest only.",
+    "leaf": "VPX-004 reuse #/wp_validator_pt041_leaf_20261226 at 7c698e2cec5d1a9d236c6dbda9314f057352806c. Owning crate and tests unchanged, no dependencies or features. Verified complete.json and all 15 evidence hashes. Exact 3/3 passed, exit 0, no skips.",
+    "core": "VPX-008 original MT-153/r12/lib.json build 92d87fface2e347559d12ef6e102478b1bea48b7, no el4 transfer. Candidate delta limited to BACKLINK_WRITE_STATEMENTS and three Native test paths. Neither in-memory capture nor RecoveringRecorder with spawn_inner(None) reaches them. Unchanged events.rs blob 42507d3900afe22f0a3ed8ab9e9122dbc5576c37 lines 1224 and 1472. No live store, account, model or build.",
+    "evidence_root": "MT-172/r52/root-wpv-pt041-core-04",
+    "sha256": {
+      "ready.json": "00ef1f08c94a45da3b1d1cc7647ac1cf7142696d956fb88a84a5859d8eb2b106",
+      "exit.json": "e483520edc537f0aa4df70e3be2b4510ae6057ea05cde37cda235ac480f7d64b",
+      "watch.jsonl": "3d8dbc16be9d16d34b2d881f167de39bdc970a82e79aaa9591fbacec62bc1d9c",
+      "direct-libtest.xml": "101f80af8b6ab219a142bb7b703433ed6774ff3a05a047eb2f55fb39f42dd0d0",
+      "observe.py": "48f5a3acbb08676866aaed9a0ac40022787f438b1aae0bbbca35b9eb1132e338",
+      "closed.json": "8a419c23bff9b06111255d72b96bcb74d8c422b9ebf13bfb4f35f44d17ee8b78"
+    },
+    "result": "In admission order, exact list/test PIDs 99972/102044 and 27556/82924. Each list one test, each test 1 passed, 0 failed or ignored, all exits 0. Inspected both raw pairs, stream hashes and derived JUnit. No test replay.",
+    "custody": "Observer 99116 birth 134428604384049252 levels 32/5/2, job 5 total, 1 observer after children, observer exit 0 at 15:54:44Z. Unique SSD bytes 210885609483 unchanged. Released D then C at 15:54:55Z.",
+    "preflight": "Retain MT-172/r52/root-wpv-pt041-core two competing process refusals. Suffix -02 first list unproven due to extra job count. -03 cancelled before release. -04 sustained idle and detached console with exact process accounting. No test in prior preflights.",
+    "limits": "Focused PT041 only. CX-VERIFY-007(d) final program comparison remains unproved. No final or daily-use binary credit, broader compile or runtime acceptance, parent or integration verdict."
+  },
   "host_lead_20261227_pt041_core_admission": {
     "decision_id": "WP012-MT172-PT041-CORE-20261227",
     "pico": "WP012-MT172-PT041",
