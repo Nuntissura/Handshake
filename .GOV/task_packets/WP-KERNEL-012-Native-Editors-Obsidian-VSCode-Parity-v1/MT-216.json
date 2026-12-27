@@ -2091,6 +2091,7 @@
     "scope": "MT-216 S3 only",
     "precedent": "MT-216.json#/host_lead_decision_20261217_host_file_release"
   },
+  "host_lead_20261227_signature_selection_source": "Independent pico_validator actual source clearance on 102143c99 for both signature postimages in #/host_lead_20261227_signature_selection_conditional. panels_model +69, panel.rs +3/-69. Combined MT088 audit per MT-088.json#/host_lead_20261227_signature_selection_source. No compiler, publication or runtime claim.",
   "host_lead_20261227_signature_selection_conditional": {
     "authority": "Host lead under packet.json#/operator_delegation_20261221 following 21170818d. Only after row 690 publication, clean base verified locally and on GitHub, unchanged draft inputs and separate direct lead GO for each disjoint writer until scoped publication. Independent actual postimage and full MT088 pre/post audit including moved sources required. Preserve all draft boundaries except this conditional application and compilation. No other holds released.",
     "scope": "Independent pico_validator dry clearance of signature-9613a2dc1.patch f366fe8244675cd98f1ccc8c0114ff8615640cc0853d26f8b7ccb4c185dc0a2d. /root/storage alone on two exact paths per #/host_lead_20261227_signature_draft. panels_model/src/lib.rs to 31aa44e589f17143583b8f50df307efba2178199 and panel.rs to 1374d2bebb1e045db5f9cd5ad201ebc94d966042. Shared implementer checks only per MT-217.json#/host_lead_20261227_signature_selection_conditional."

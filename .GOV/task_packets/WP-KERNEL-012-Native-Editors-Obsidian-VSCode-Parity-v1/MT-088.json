@@ -2774,6 +2774,19 @@
     "note": "Coverage note for this MT's next validation: after S8 phase B the proof-hash list entry src/diagnostics/palmistry_launch.rs (test_backend_down_responsive.rs:1076, MT088_INTEGRATED_PROOF_PATHS) covers only the thin re-export in the egui host, not the launcher logic, which lives in src/frontend/handshake_host_ports/palmistry_launch/src/lib.rs. By Operator decision the file is not edited; the recorded file_sha256 changes. Status unchanged.",
     "record_ref": "packet.json#/operator_decisions_20261127_s8_phase_b/decisions/0"
   },
+  "host_lead_20261227_signature_selection_source": {
+    "scope": "Independent IV and pico_validator actual manual MT088 audit for combined MT216 signature and MT217 selection on 102143c9963b0ef53a347fd6d9523e08fec12f4c plus four reviewed files. No new HTTP or blocking behavior. Pre/post 310 to 310 sources: 268 handshake_native/src Rust files, 22 handshake_host_ports Rust paths pinned in MT088_INTEGRATED_PROOF_PATHS and these 20 additional files relative to src/frontend.",
+    "supplemental": [
+      "handshake_app_state/document_lifecycle/src/{lib,notes,code_save}.rs",
+      "handshake_app_state/{layout_state,motion,navigation}/src/lib.rs",
+      "handshake_code_editor/{document_state,panels_model}/src/lib.rs",
+      "handshake_code_editor/selection/src/{lib,box_drag}.rs",
+      "handshake_code_editor/view_model/src/{lib,diff,find,minimap,visual_rows,tests}.rs",
+      "handshake_rich_editor/{document_state,embed_model,layout_requests,selection}/src/lib.rs"
+    ],
+    "extra": "IV separately verified handshake_host_ports/palmistry_launch/src/lib.rs 3a48bc6ad5e39520f23a7321943df345335284a0, bringing the inclusive count to 311.",
+    "history": "For this combined audit only, use the named set above. Historical 308 at 2f7b316ab lacked a complete supplemental list. Exact historical subtraction unverified. Retain prior evidence and every original test and runtime obligation. No verdict change."
+  },
   "host_lead_20261227_shared_native_7645a75cd": "Shared Native graph and compiler only per MT-217.json#/host_lead_20261227_shared_native_7645a75cd. All remaining proof obligations preserved.",
   "host_lead_20261227_index_manual_publication": "Paired manual follow-up published separately per MT-212.json#/host_lead_20261227_index_manual_publication. Preserve all original validation and runtime requirements.",
   "host_lead_20261227_index_manual_followup": "Manual gap after e5f78b71a. Separate paired follow-up in pending compiler batch only per MT-212.json#/host_lead_20261227_index_manual_followup. Preserve original MT088 guards, tests and runtime requirements.",
