@@ -10511,6 +10511,26 @@
         77
       ]
     },
+    "MT-153-ROUTE-MATRIX": {
+      "result": "PASS",
+      "execution": "Lead admitted route2 separately for the same-library requirement. VPX-007 aggregate 2/2 from sibling route1 and route2 below on the same R12 BUILD-LIB executable. Separate serial invocations, no joint stdout. No R11 evidence counted. Route2 restored names, left all six roots empty and emitted no cleanup warnings.",
+      "exe_sha256": "0575b07976cf78108ddf3de870b22f09f1261b28ed5055253ddac9ff8be8d502",
+      "route2": {
+        "selectors": [
+          "api::loom::tests::mounted_record_user_loom_creates_are_atomic_and_denied_writes_leave_no_rows"
+        ],
+        "exit": 0,
+        "summary": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3227 filtered out; finished in 31.92s",
+        "selection_sha256": "7916ed9078276fd54773b0d894e051ae8ef9dd89a5354b475622015a2c958754",
+        "closed_sha256": "8bed770f4c17e037d197a250c730e1f0d615c70c77d8061f5581ce6b35ab5ee3",
+        "log_sha256": "dfb222e4cf9a068fd0bf6c556b0ef2c2e8c5ff1a725756f0c75d86deaace1580",
+        "vault_before_after": [
+          77,
+          77
+        ]
+      },
+      "core_total": "Fresh R12 Core findings 13/13 (8 schema, 2 workspace, 2 route, 1 tag). GP-131 readiness 1/1 separate. No MT, PT or AC verdict."
+    },
     "MT-153-BUILD-LIB": {
       "result": "PASS",
       "execution": "lib.json#/argv exit 0. Finished test profile in 22m37s with 460 warnings. os-keychain and eight WPV-backend-profile.toml database overrides verified. Compilation only.",
