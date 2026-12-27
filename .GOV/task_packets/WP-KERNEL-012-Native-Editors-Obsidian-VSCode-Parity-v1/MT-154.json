@@ -2353,6 +2353,35 @@
     "head": "92d87fface2e347559d12ef6e102478b1bea48b7",
     "scope": "MT-154 workspaces.rs and knowledge.rs inherited formatting only. WAIVED, both raw exits remain 1. No DIFF waiver or verdict."
   },
+  "validation_20261227_r12_core": {
+    "validated_by": "WP_VALIDATOR /root/mt154_wpv_r12",
+    "head": "92d87fface2e347559d12ef6e102478b1bea48b7",
+    "tree": "addad832ebd5e5319e641ab6b65df4c7785382cf",
+    "scope": "Incremental independent R12 checks only. No AC, PT or MT verdict.",
+    "evidence_root": "MT-154/r12",
+    "GP-131": {
+      "result": "PASS",
+      "execution": "Readiness only. WP_VALIDATOR verified the owned throwaway vault probe. All six roots empty and names restored. No cleanup warning.",
+      "exe_sha256": "4dd5bd908eea55fbacb84c842615a6ab25b71543252de1008b19f22519db3251",
+      "gp131": {
+        "selectors": [
+          "os_keychain_vault_round_trips_against_windows_credential_manager"
+        ],
+        "exit": 0,
+        "summary": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.37s",
+        "ready_sha256": "c3189e218043f6c54b177416bfbfe19e25e8adcf39894d4e545b565fab135981",
+        "exit_sha256": "7c4e8f8e1dfe1b1d7635629a96b22e1525ec1002c4c61449ba1bdc973eb79c77",
+        "watch_sha256": "06a65fa8108b4162230dbcf9442ddcb1669fd2cd797d921502178bfb9eb6193e",
+        "log_sha256": "08af1f79069fbe5bb364dd1d29acdd76a624dcefb1e13743462f6d580d24125b",
+        "vault_before_after": [
+          77,
+          77
+        ],
+        "closed_sha256": "512416260c4b1f463382dbecfa46b893a5335c49ad05dda2dc00e8e85ced17cc"
+      },
+      "launcher": "WP_VALIDATOR recovered PID 4128 metadata from the original process after unsupported Set-Content -NoClobber. FILETIME 134428396412162439 and CIM identity verified before release. No observer retry."
+    }
+  },
   "host_lead_20261227_r12_sign_in": {
     "decision_id": "WP012-MT154-R12-SIGN-IN-20261227",
     "authority": "Host lead /root under packet.json#/operator_delegation_20261221. Rebind only the MT-153.json#/host_lead_20261227_r12_sign_in cascade approval to the existing joint MT-154 proof. Independent admission by /root/mt154_wpv_r12 required.",
