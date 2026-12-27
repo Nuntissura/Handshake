@@ -4060,7 +4060,25 @@
       "commit and push after each passiing validation and make sure a sub agents updates and maintains the bookkeeping and handshake artifacts folder in parallel",
       "i am off to bed so dont ask me anything from now on and decide for me instead using your teams."
     ],
+    "operator_workflow_approval_20261227": {
+      "guide_ref": "WP-KERNEL-012-priority-gameplan.json#/proposed_review_flow",
+      "scope": "Operator approved this WP-012 working method. Fresh MT coder and named nonauthor prechecker coordinate corrections directly, reuse valid evidence and return reviewed work or concrete blockers. Existing protocols, independent reviews, validation authority and acceptance remain unchanged."
+    },
     "maintenance": {
+      "test_symbols_20261227": {
+        "operator_reply": "approved",
+        "scope": "Only the 90 listed test PDBs, 50 team-a and 40 team-n. Successor /root/build_custody released these symbols only. /root/ssd_custody executed the deletion.",
+        "manifest": "Handshake_Artifacts/WP-KERNEL-012/cleanup-20261224/team-a-n-test-symbols-20261227.tsv",
+        "manifest_sha256": "D8D7581B94600230C2297F958F3D548DBDBFC47A859F83A2A66AE94909DF1F18",
+        "receipt": "Handshake_Artifacts/WP-KERNEL-012/cleanup-20261224/team-a-n-test-symbols-20261227-receipt.json",
+        "receipt_sha256": "6318932091141209898F896F2C04C5E43F13C6CA04E69E9705D030010E671EAC",
+        "receipt_at": "2026-12-27T04:22:29.1307398+00:00",
+        "verified": "All 90 deletion records match manifest paths, file IDs and byte counts. Receipt covers 180 handle checks, SHA256 entries for all 90 retained executables and 95958 unchanged paths. Historical symbols lost. Relinking may regenerate symbols without byte identity.",
+        "pre_unique_bytes": 214055321563,
+        "removed_bytes": 20252352512,
+        "post_unique_bytes": 193802969051,
+        "remaining_cap_bytes": 26197030949
+      },
       "owner": "/root/test_cut",
       "artifact_scope": "Handshake_Artifacts/WP-KERNEL-012 only. No siblings.",
       "product_removal": {
