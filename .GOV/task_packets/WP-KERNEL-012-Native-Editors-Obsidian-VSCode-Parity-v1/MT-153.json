@@ -10268,6 +10268,55 @@
     "decision": "Approve only the exact fixture correction. Require authenticated GET and mounted POST connect failures on TLS against the same owned plain HTTP IPv4 loopback listener. Verify PID and exact port before each probe, reject all six proxy environment variables, timeouts and HTTP responses. Keep origin guards, mounted account isolation, visible Retry, recovery, receipts, Kanban and Canvas assertions, cleanup and all existing vetoes.",
     "proof": "Rebuild the affected Native test. Preserve the full joint contract, applicable Gameplan gates, fresh GP-131, GP-325, CX-GIT-003, deadlines, isolated identity and teardown checks. Retain the warmed V9 production backend with its original provenance. Before reuse independently verify the full hash and inputs under VPX-004/008 and reconcile exactly two test paths against cb749810a, test_find_in_files.rs and test_block_collection_view.rs, including MT-013 manifest differences. Preserve CX-VERIFY-007(d) two-build comparison for final verdicts including the retained backend. Hold deletion until externalization and independent equivalence. No sign-in expansion, execution grant, retry reset, waiver or verdict."
   },
+  "validation_20261227_r13_native": {
+    "validated_by": "WP_VALIDATOR /root/mt153_wpv",
+    "head": "ea29d3a7684203667964d5bb65523748f32c29f4",
+    "tree": "f24798a4e683d680918745ea31a74f36aa8a87b4",
+    "evidence_root": "MT-153/r13/cv",
+    "scope": "PT-153-4 focused Canvas only. No MT, PT, AC, two-build comparison or other proof credit. Block primary remains failed per #/host_lead_20261227_r13_native_isolation/primary. Separate b2 confirmation pending at Canvas handoff.",
+    "native-gp131": {
+      "result": "PASS",
+      "exit": 0,
+      "summary": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.05s",
+      "exe_sha256": "4dd5bd908eea55fbacb84c842615a6ab25b71543252de1008b19f22519db3251",
+      "closed_sha256": "efd6bd84648daf50da800a6fb1e40acb142c80602a1218616e1fbd45d5349732",
+      "log_sha256": "cd6bc101a3b3277382cde38f2c175d910ebf40851d57ae1c880987242feae96e",
+      "vault_before_after": [
+        77,
+        77
+      ]
+    },
+    "canvas": {
+      "result": "PASS",
+      "exit": 0,
+      "summary": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 46 filtered out; finished in 45.29s",
+      "exe_sha256": "8e501779278db85e497592e9eda1bf8d23fe052304ba193fb6ce20f993d2f342",
+      "closed_sha256": "ca65f5bcdbe0b99ab7d9e7d405005b1a1d85bf816d61e3588df51217262cd443",
+      "log_sha256": "68b4653c980ddebe7f34f0972d0b60b6190c2546f25d0f529492403f584c1f82",
+      "vault_before_after": [
+        77,
+        77
+      ],
+      "selector": "test_canvas_board::canvas_board_live_surrealdb_self_seeds_mounted_round_trip",
+      "receipt": "canvas/Handshake_Artifacts/handshake-test/wp-kernel-012-mt-026/MT-026-live-surrealdb-self-seeded.json",
+      "receipt_sha256": "acf39607e6f72a19c467e6aa9b559ccfa50370f0ebeb8dbb157c715a39e92e0f",
+      "containment": "25 owned listener samples. WP_VALIDATOR verified no surviving sampled processes or listener. Runtime, store, temporary roots and stderr empty. Retained 203-byte L3 GC report recorded no actions.",
+      "schema_id": "hsk.wp_kernel_012.mt_026.live_surrealdb_receipt@3",
+      "producer_and_persistence_proof_are_split": true,
+      "all_operator_visible_mutations_produced_by_mounted_widget": false,
+      "mounted_host_events_injected_for_live_surrealdb_persistence": [
+        "move",
+        "resize",
+        "semantic_edge",
+        "visual_edge"
+      ],
+      "visual_edge_count": 1,
+      "host_undo_redo_replacement_identity_verified": true,
+      "mounted_failure_retry_recovery_verified": true,
+      "fresh_reload_verified": true,
+      "cleanup_verified": true
+    }
+  },
   "host_lead_20261227_r13_native_isolation": {
     "decision_id": "WP012-MT153-R13-NATIVE-ISOLATION-20261227",
     "head": "ea29d3a7684203667964d5bb65523748f32c29f4",
