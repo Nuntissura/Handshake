@@ -9970,6 +9970,43 @@
     ],
     "boundary": "Independent WP_VALIDATOR and actual build admission still required. No retry grant, waiver or verdict."
   },
+  "host_lead_20261227_pt153_2_tag_sign_in": {
+    "decision_id": "WP012-MT153-PT2-TAG-SIGN-IN-20261227",
+    "decided_by": "Host lead /root under packet.json#/operator_delegation_20261221. Separate delegated decision. No direct Operator consent claimed.",
+    "reviewed_by": [
+      "/root/mt153_auth",
+      "/root/mt153_auth_review"
+    ],
+    "head": "8ce568eb8d00320d02a51fa5d6b425437a1f1986",
+    "tree": "8a3770beb9635926eb32aefbfe68c1090e9ce595",
+    "scope": "PT-153-2 only. The existing os-keychain case at api/loom.rs:10890 exercises Kanban add_tags and remove_tags at line 10926 against the update-authorized tag deletion condition at storage/surreal/schema.surql:668. Preserve all earlier lists, R11 route isolation and required proof targets unchanged.",
+    "approved_sign_in_tests": [
+      "api::loom::tests::mt109_c3_record_user_tags_and_edges"
+    ],
+    "source_identities": {
+      "src/backend/handshake_core/src/api/loom.rs": {
+        "blob": "561fb7e68fefc5a74e102d0b979127a161f99d01",
+        "raw_sha256": "32612aa88d01e260b36e2c258fde0fffbcadac3146e213b7bbfd5942e59af192"
+      },
+      "src/backend/handshake_core/src/storage/surreal/schema.surql": {
+        "blob": "6d774e1d632985a09c421a43308310c1ad932ea1",
+        "raw_sha256": "beaac48d2be45a703c60bfd25d61ae3c07d79f675add8f7f8f935c9a01a81566"
+      }
+    },
+    "observer": "Require a separate singleton observer bound to this decision, exact head, tree, source identities and verified R11 Core test executable with os-keychain. Verify exact one-case selection before execution. Retain observer, binary and stream hashes, exit and result. Do not extend the two-case route observer.",
+    "argv_after_executable": [
+      "api::loom::tests::mt109_c3_record_user_tags_and_edges",
+      "--exact",
+      "--nocapture",
+      "--test-threads=1"
+    ],
+    "limits": [
+      "Require the fresh qualified GP-131 throwaway write, read and delete probe with zero orphans in this same R11 vault round. Reuse only under unchanged conditions with verified probe identity, logs, success and restoration. Hold if qualification is missing or stale.",
+      "Run serially with an isolated temporary test owner, fixture accounts and disposable store. No real credentials or unrelated entry access. Compare only vault entry names before and after the case. Require the exact same inventory.",
+      "CX-GIT-003 applies on success and failure. Stop on any unexpected entry or change, stderr cleanup warning or failure marker, or residue. Preserve evidence and never clean unrelated entries. Require GP-325 cleanup review before verdict.",
+      "No retry grant, substitution, relaxed assertion, waiver, admission bypass or verdict. All independent proof obligations remain."
+    ]
+  },
   "host_lead_20261227_r10_measurement": {
     "handoff_id": "WP012-MT153-R10-MEASURE-R11-20261227",
     "status": "Measurement only. No acceptance, verdict or lifecycle change.",
