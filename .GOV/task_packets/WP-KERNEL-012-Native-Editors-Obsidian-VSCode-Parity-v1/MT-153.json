@@ -9929,6 +9929,25 @@
     },
     "scope": "Four exact cases passed with the R06 binary. Confirm workspace pair, saved view, MT027 outbox. Stores empty, protected baseline restored. No MT157-specific breakpoint verdict. No MT-wide verdict."
   },
+  "host_lead_20261227_canvas_sign_in": {
+    "decision_id": "WP012-MT153-CANVAS-SIGN-IN-20261227",
+    "decided_by": "Host lead under packet.json#/operator_delegation_20261221 and the current Operator direction to resolve MT-153 and MT-121 blockers with the teams. Delegated decision only. No direct Operator consent claimed.",
+    "reviewed_by": ["/root/mt153_auth", "/root/mt153_auth_review"],
+    "scope": "AC-153-5 MT-153-NATIVE-LOOM only. This separate authorization leaves MT-172 lists unchanged.",
+    "approved_sign_in_tests": [
+      "test_canvas_board::canvas_board_live_surrealdb_self_seeds_mounted_round_trip"
+    ],
+    "candidate": "9294273bb7ca0129c20b156c9683c59f08bc45a8",
+    "path": "src/frontend/handshake_native/tests/test_canvas_board.rs",
+    "blob": "ab8db5fda31b200803fa911b43df680cf732b49c",
+    "raw_sha256": "F6939A10EAAF99134A781266712315D33F9B8F9FD2BB03BB98A8630BA4E75FE3",
+    "limits": [
+      "Use the current owned backend and a fresh isolated disposable installation. Run serially with a fake test account only. No Operator or provider credentials.",
+      "Before the round satisfy GP-131 with an owned throwaway vault write, read and delete probe leaving zero orphans. Compare fixture entry names only before and after each test. Stop on unexpected delta. Never touch unrelated entries.",
+      "CX-GIT-003 applies on success and failure. The test removes its own external state before ending. GP-325 requires independent review of fixture cleanup ownership, startup and failure with no open findings before verdict."
+    ],
+    "boundary": "Independent WP_VALIDATOR and actual build admission still required. No retry grant, waiver or verdict."
+  },
   "validation_v17_native_reuse_review_20261226": {
     "at": "2026-12-26T02:24:30Z",
     "validated_by": "WP_VALIDATOR /root/wpv",
