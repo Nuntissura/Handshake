@@ -3544,6 +3544,83 @@
     },
     "proof": "Retain prior failures, isolated confirmation, GP-325 cleanup and revocation obligations, original deadlines and whole-target gates. Rebuild the affected Native test. Reuse V9 production only after independent exact test-only diff, full staged hash, original SHA, dependency, configuration and input checks. Preserve V9 provenance. On subsequent build reconcile MT-013 manifest drift only for this path and verify the llama_cpp_e2e_smoke consumer separately. No launch, retry reset or verdict. Keep the operator deletion hold and require independent externalized coverage equivalence before removal."
   },
+  "host_lead_20261227_pc04_delete_measurement": {
+    "decision_id": "WP012-MT121-PC04-DELETE-MEASUREMENT-20261227",
+    "authority": "Host lead /root under packet.json#/operator_delegation_20261221. Separate live GO per readiness digest below for /root/v11_validator. Independent supervisor review by /root/contain121. Original source review and V11 provenance in #/host_lead_20261227_pc04_delete_timing and #/host_lead_20261227_pc04_delete_supervisor.",
+    "artifact_root": "Handshake_Artifacts/WP-KERNEL-012/MT-121/wpv11/delete-timing",
+    "go_and_receipt_sha256": {
+      "build": {
+        "ready": "408011b232c471be22569ef281efab564884ad948509c0c7d0ae2ba0cf62aaba",
+        "exit": "88d729ce2c465cec3108d0e43bd18e248ba4c9f060d8b372010253730242518d"
+      },
+      "build-2": {
+        "ready": "581a50ab4f0bbab4ea0464e01aad5f582a00c502be0a61655541e9cd5a7be56b",
+        "exit": "2adf284b5f60a3377e27eaa9eee0e37d1fceb5f492b1cd7177da37357521515b"
+      },
+      "build-3": {
+        "ready": "31fdfcff505ccdcf6ecba26932f74251868b485fa5a39e37874c506b222836b2",
+        "exit": "f270ed3f7f4cf7a47ea5f1eeb8a335937263a18ad1ebcade50e2c87a53c55df6"
+      },
+      "gp131": {
+        "ready": "685f71122706dccf039ef95f783c45f5dfd614037c68198be20b86cfaea41fcc",
+        "exit": "b888ca6b98fe63bd85fad33b973f67bccd3be2c3057902c975cd736fc4e6b80c"
+      },
+      "gp131-2": {
+        "ready": "cd5c53dec52472d960384e11adf9b0f7d589e73bcdf455ff292c852740848dbc",
+        "exit": "912e64f23c72725a18a65d574e2669d6c57388824819ad544aa217bbdd357cd3"
+      },
+      "measure-2": {
+        "ready": "e1552fe604e58f02636c2c077ef81def6f84abc6c9f34e3cba02a4ffb62db107",
+        "exit": "42b4d98e0bb11bd1dd0af2cf88a50ae1c9171f97767c0784578aca6c52b422ff"
+      }
+    },
+    "disposition": {
+      "build": "Initial readiness veto in build.stderr. First rustc exit 1 with 14 E0277 and one E0308 from host serde_json-53477c0f119be7ad. Build-2 worker refused competing compilation before child launch. Preserve all failures.",
+      "build-3": "Direct rustc 1.97.1 exit 0 using V11 warm inputs and fingerprint-matched runtime serde_json-65dd0a0268762b8e. No Cargo build. Peak sampled SSD 213392321310 bytes.",
+      "gp131": "Worker import failed before probe launch. Verified isolated worker import correction and retained original hold.",
+      "gp131-2": "One probe passed. Exact 77/77 vault names restored. Supervisor ok=false retained because another Cargo process started after probe output and before postcheck. Lead authorized postcheck only. All eight hashes and original host identity checked independently. Postcheck passed without replay.",
+      "measure-2": "Isolated V11 diagnostic exit 0. Both authenticated deletes returned 204 and fresh lists confirmed absence. Logout, 403 on revoked session, settled shutdown and exact 77/77 vault restoration observed. Empty stderr. Peak sampled SSD 212780312584 bytes."
+    },
+    "sha256": {
+      "delete_timing.rs": "370ffcc2423bce91910b02981f62ffd815fea9b72740970ce8eeb333b8699d99",
+      "inputs2.json": "bfeb65f27f3f9c3d081da1be79c3a13aca08c5a9e34754cd0eec3d4e1d823389",
+      "supervise5.py": "c522a651fcbd526acb4cb89a6f2e558e582caf876cf6496a7921d28909b309d1",
+      "VAULT-STOP": "5c6a3dd0aa3fd5aadfdce3134694dc4a6524456d56ac8a30268da245aaa0871f",
+      "VAULT-STOP-2": "83872f1ad3c5e1d14820e2e1efd1d23828f575416d4ea2962dc0187734fc8b58",
+      "gp131-2-postcheck.json": "b8eee25b65be0c1e6bc9b73f0576fa678e7428342d6c6389a154e58e8ae876a2",
+      "measure-2/test.log": "553bd49e715689e545549b883d42dff808318da72f34f627c6941186d2a9b6ef"
+    },
+    "executable_sha256": "1699bfa45e60e06d8d73c9e5da9ac5fbcda04155928362302b4435f472afdece",
+    "timing_us": {
+      "documents": [
+        2,
+        16
+      ],
+      "sum_24_intervals": [
+        1687297,
+        6507891
+      ],
+      "10_child_grants_and_nonce_updates": [
+        705289,
+        2927587
+      ],
+      "19_delete_loom_block_search_index": [
+        71473,
+        547249
+      ],
+      "21_delete_loom_blocks": [
+        94964,
+        880799
+      ],
+      "23_guarded_workspace_delete": [
+        336047,
+        1426729
+      ],
+      "mapping": "storage/surreal/workspaces.rs:15-27,442-454,477-513. Statement starts through span close including COMMIT tail. No 501-document timing inferred."
+    },
+    "limits": "Retain both local holds, V11 and MT-153 seals, prior failures and counters. No PC04 replay, status change, acceptance or mounted cleanup credit. GP-325 remains open.",
+    "next": "Lead authorizes /root/delete121 to prepare an external patch only under artifact_root for the measured workspace deletion costs, reviewed by /root/delete121_review. Preserve atomicity, authorization, grant and nonce checks, race protection, all deadlines and proof gates. Separate release required before product edits, builds or execution."
+  },
   "host_lead_20261227_pc04_delete_supervisor": {
     "decision_id": "WP012-MT121-PC04-DELETE-SUPERVISOR-20261227",
     "authority": "Host lead /root under packet.json#/operator_delegation_20261221. Extend only the source preparation in #/host_lead_20261227_pc04_delete_timing at ee47cbd78 to /root/v11_validator for the supervisor. Retain all original controls, 2/16 document limits, review and holds.",
