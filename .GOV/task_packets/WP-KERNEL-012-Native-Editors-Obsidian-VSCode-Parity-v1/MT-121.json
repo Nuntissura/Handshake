@@ -3328,6 +3328,54 @@
     },
     "proof": "Retain prior failures, isolated confirmation, GP-325 cleanup and revocation obligations, original deadlines and whole-target gates. Rebuild the affected Native test. Reuse V9 production only after independent exact test-only diff, full staged hash, original SHA, dependency, configuration and input checks. Preserve V9 provenance. On subsequent build reconcile MT-013 manifest drift only for this path and verify the llama_cpp_e2e_smoke consumer separately. No launch, retry reset or verdict. Keep the operator deletion hold and require independent externalized coverage equivalence before removal."
   },
+  "host_lead_20261227_v10_admission": {
+    "decision_id": "WP012-MT121-V10-ADMISSION-20261227",
+    "authority": "Host lead /root under packet.json#/operator_delegation_20261221. Changed fixture inputs only. Preserve FAIL_V9, both failures, graph-search timing, GP-325 cleanup and revocation findings, prior counters and CX-VERIFY-007(d). No unchanged retry or verdict.",
+    "head": "6c697bb905433818bb482976890f8b4607183440",
+    "tree": "347bd736cbfd60e73bdece093c50c90b632f71ab",
+    "parent": "cb749810a5fb65040f91152940834b538e8d3611",
+    "path": "src/frontend/handshake_native/tests/test_find_in_files.rs",
+    "blob": "28d937a8515c8df8b978cceae2692a1a3093b003",
+    "publication": "Verified GitHub feat/WP-KERNEL-012. Both patches in #/host_lead_20261227_pc04_fixture_decisions from gov_kernel 36075f323 produced the intermediate blob. Only the reviewed formatting delta followed. Parent git diff --check exit 0.",
+    "intermediate_blob": "0e0779228caf8c0b16915570f5e3b8c5cb5c251c",
+    "formatting_patch": "MT-121/rustfmt-pc04-0e077922.patch",
+    "formatting_sha256": "fc6e3d2436816af825426df1035a2864676b5094a96d264accf5d0edcbf92de4",
+    "reviewed_by": [
+      "/root/mt121_loss_review",
+      "/root/mt121_tls_types",
+      "/root/mt121_tls_auth",
+      "/root/mt121_tls_runtime"
+    ],
+    "fmt": {
+      "decision_id": "WP012-MT121-V10-FMT-20261227",
+      "result": "WAIVED only for the five inherited helper hunks listed here. Both checks remain failed. No PASS or wider waiver.",
+      "hunks": {
+        "backend_proof_support/mod.rs": [
+          1701,
+          3641
+        ],
+        "interconnect_support/mod.rs": [
+          931,
+          944,
+          972
+        ]
+      },
+      "evidence": [
+        "MT-121/rustfmt-pc04-cb749810a-before.stdout",
+        "MT-121/rustfmt-pc04-cb749810a-final.stdout"
+      ],
+      "identical_stdout_sha256": "d541dda360871788eba6a6e3e1e173ff36c353dea731b55a483e6de211e96431"
+    },
+    "selectors": {
+      "test_author_id_budget": "mt113_mounted_bookmark_remove_terminalizes_with_a_realistic_long_query",
+      "test_find_in_files": "find_in_files_search_find_in_files_replace_cycle_find_in_files_bookmark_roundtrip"
+    },
+    "sign_in": "Existing MT-172.json#/operator_approvals_20261224_sign_in_tests_2 only. The 54-test list SHA256 4500767dc4c6b43e50c3d4026e09a125f396d90c09fb81836b8a8b1d50327157 contains both named Native selectors. Bind only those unchanged selectors to this candidate. No expansion of the sign-in list. Fresh GP-131, serial isolated temporary identities, names-only inventories before and after each, exact restoration, no unrelated entries, provider or real credentials. Stop on any unexpected difference.",
+    "scope": "Independent WP_VALIDATOR targeted PC-121-04 mandatory. Reuse PC-121-03 only if independently confirmed unaffected. Preserve whole-target and closure obligations. Exclusive quiet D slot, 15 s per request and 1620 s PC-121-04 case per #/host_lead_decision_20261216_ac3_pc04/pc_121_04. Require Apply acknowledgement, persistence, refresh, bookmark, deletion and revocation. Verify cleanup on success and failure. Containment alone earns no cleanup credit.",
+    "inputs": "Rebuild the affected Native test. Only test_find_in_files.rs changed. Reuse the V9 production backend under VPX-004 and VPX-008 after independent input, environment and full binary identity verification. Preserve the prior build SHA and reconcile MT-013 manifest provenance per #/host_lead_20261227_pc04_fixture_decisions/proof. Require fresh applicable Gameplan gates and independent validation. No relaxation of deadlines, evidence or deletion and externalization obligations.",
+    "backend_ref": "#/validation_20261227_wpv9/production",
+    "retained_backend_sha256": "62a2aeaf592198681448264ca80c6734abfe3397cfe17df2bff51f5701996e8d"
+  },
   "host_lead_20261227_v9_admission": {
     "decision_id": "WP012-MT121-V9-ADMISSION-20261227",
     "head": "cb749810a5fb65040f91152940834b538e8d3611",
