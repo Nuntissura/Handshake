@@ -5354,117 +5354,88 @@ fn reconcile_partial_code_save<A: Win32CodeSaveApi>(
     replace_error: &std::io::Error,
     failure_class: ReplaceFileFailureClass,
 ) -> std::io::Result<()> {
-    if code_save_bytes_match(path, expected) {
-        sync_code_save_snapshot(path)?;
-        let _ = std::fs::remove_file(temp_path);
-        let _ = std::fs::remove_file(backup_path);
-        return Ok(());
-    }
+    use handshake_app_state_document_lifecycle::code_save::{recover, Observation, Recovery};
 
-    if code_save_bytes_match(path, original) {
+    let restored = |error: &std::io::Error, detail: &str| -> std::io::Result<()> {
         sync_recovered_code_save_pair(
-            path,
-            temp_path,
-            backup_path,
-            "syncing the usable original and new recovery snapshot failed",
+            path, temp_path, backup_path,
+            "syncing the restored original and new recovery snapshot failed",
         )?;
-        if code_save_bytes_match(backup_path, original) {
-            let _ = std::fs::remove_file(backup_path);
-        }
-        return Err(preserve_code_save_snapshots_error(
-            replace_error,
-            temp_path,
-            None,
-            &format!("ReplaceFileW {failure_class:?}; original target remains usable"),
-        ));
-    }
+        Err(preserve_code_save_snapshots_error(error, temp_path, None, detail))
+    };
 
-    if code_save_bytes_match(backup_path, original) && !path.exists() {
-        match api.move_replace(backup_path, path) {
-            Ok(()) if code_save_bytes_match(path, original) => {
+    let mut observation = Observation::Expected(code_save_bytes_match(path, expected));
+    loop {
+        observation = match recover(observation) {
+            Recovery::Accept => {
+                sync_code_save_snapshot(path)?;
+                let _ = std::fs::remove_file(temp_path);
+                let _ = std::fs::remove_file(backup_path);
+                return Ok(());
+            }
+            Recovery::CheckOriginal => Observation::Original(code_save_bytes_match(path, original)),
+            Recovery::CheckBackup => Observation::BackupOriginal(code_save_bytes_match(backup_path, original)),
+            Recovery::CheckAbsent => Observation::TargetAbsent(!path.exists()),
+            Recovery::OriginalUsable => {
                 sync_recovered_code_save_pair(
-                    path,
-                    temp_path,
-                    backup_path,
-                    "syncing the restored original and new recovery snapshot failed",
+                    path, temp_path, backup_path,
+                    "syncing the usable original and new recovery snapshot failed",
                 )?;
+                if code_save_bytes_match(backup_path, original) {
+                    let _ = std::fs::remove_file(backup_path);
+                }
                 return Err(preserve_code_save_snapshots_error(
-                    replace_error,
-                    temp_path,
-                    None,
-                    &format!("ReplaceFileW {failure_class:?}; original target restored"),
+                    replace_error, temp_path, None,
+                    &format!("ReplaceFileW {failure_class:?}; original target remains usable"),
                 ));
             }
-            Ok(()) => {
-                let state_error = std::io::Error::other(
+            Recovery::Restore => {
+                let result = api.move_replace(backup_path, path);
+                Observation::Restored { result, original: code_save_bytes_match(path, original) }
+            }
+            Recovery::OriginalRestored => return restored(
+                replace_error, &format!("ReplaceFileW {failure_class:?}; original target restored"),
+            ),
+            Recovery::SyncTempAndRecheck => {
+                let error = std::io::Error::other(
                     "restore move completed without restoring the original bytes",
                 );
                 let _ = sync_code_save_snapshot(temp_path);
-                if code_save_bytes_match(path, original) {
-                    sync_recovered_code_save_pair(
-                        path,
-                        temp_path,
-                        backup_path,
-                        "syncing the restored original and new recovery snapshot failed",
-                    )?;
-                    return Err(preserve_code_save_snapshots_error(
-                        &state_error,
-                        temp_path,
-                        None,
-                        "restore completed with the original usable at the target",
-                    ));
-                }
-                let retained_backup =
-                    code_save_bytes_match(backup_path, original).then_some(backup_path);
+                Observation::AfterTempSync { error, original: code_save_bytes_match(path, original) }
+            }
+            Recovery::OriginalVerifiedAfterSync(error) => return restored(
+                &error, "restore completed with the original usable at the target",
+            ),
+            Recovery::Ambiguous(error) => {
+                let retained = code_save_bytes_match(backup_path, original).then_some(backup_path);
                 return Err(preserve_code_save_snapshots_error(
-                    &state_error,
-                    temp_path,
-                    retained_backup,
-                    "ambiguous ReplaceFileW recovery state",
+                    &error, temp_path, retained, "ambiguous ReplaceFileW recovery state",
                 ));
             }
-            Err(restore_error) => {
-                if code_save_bytes_match(path, original) {
-                    sync_recovered_code_save_pair(
-                        path,
-                        temp_path,
-                        backup_path,
-                        "syncing the restored original and new recovery snapshot failed",
-                    )?;
-                    return Err(preserve_code_save_snapshots_error(
-                        &restore_error,
-                        temp_path,
-                        None,
-                        &format!(
-                            "ReplaceFileW {failure_class:?}; restore reported failure after restoring the original target"
-                        ),
-                    ));
-                }
+            Recovery::RestoredDespiteError(error) => return restored(
+                &error,
+                &format!("ReplaceFileW {failure_class:?}; restore reported failure after restoring the original target"),
+            ),
+            Recovery::RestoreFailed(error) => {
                 let _ = sync_code_save_snapshot(temp_path);
-                let retained_backup = code_save_bytes_match(backup_path, original).then(|| {
+                let retained = code_save_bytes_match(backup_path, original).then(|| {
                     let _ = sync_code_save_snapshot(backup_path);
                     backup_path
                 });
                 return Err(preserve_code_save_snapshots_error(
-                    &restore_error,
-                    temp_path,
-                    retained_backup,
-                    &format!(
-                        "ReplaceFileW {failure_class:?}; restoring the original target failed"
-                    ),
+                    &error, temp_path, retained,
+                    &format!("ReplaceFileW {failure_class:?}; restoring the original target failed"),
                 ));
             }
-        }
+            Recovery::Unresolved => {
+                let _ = sync_code_save_snapshot(temp_path);
+                return Err(preserve_code_save_snapshots_error(
+                    replace_error, temp_path, backup_path.exists().then_some(backup_path),
+                    &format!("ReplaceFileW {failure_class:?}; unresolved partial-effect state"),
+                ));
+            }
+        };
     }
-
-    let _ = sync_code_save_snapshot(temp_path);
-    let retained_backup = backup_path.exists().then_some(backup_path);
-    Err(preserve_code_save_snapshots_error(
-        replace_error,
-        temp_path,
-        retained_backup,
-        &format!("ReplaceFileW {failure_class:?}; unresolved partial-effect state"),
-    ))
 }
 
 #[cfg(windows)]
@@ -5529,36 +5500,36 @@ fn replace_code_save_temp_with_api<A: Win32CodeSaveApi>(
             None => Ok(true),
             Some(still) => code_documents::disk_hash(path).map(|now| now == still),
         };
-        match unchanged {
-            Ok(false) => return Err(std::io::Error::other(code_documents::CHANGED_ON_DISK)),
-            // It cannot be read now: nothing is replaced before it can be compared.
-            Err(why) => {
-                if std::time::Instant::now() >= deadline {
-                    return Err(std::io::Error::other(why));
+        use handshake_app_state_document_lifecycle::code_save::{update, Attempt, Effect};
+        let mut input = Attempt::Compared(unchanged);
+        loop {
+            match update(std::time::Instant::now, deadline, &mut attempt, input) {
+                Effect::Changed => return Err(std::io::Error::other(code_documents::CHANGED_ON_DISK)),
+                Effect::Unreadable(why) => return Err(std::io::Error::other(why)),
+                Effect::Failed(error) => return Err(error),
+                Effect::RecheckAfter(delay) => {
+                    std::thread::sleep(delay);
+                    break;
                 }
-            }
-            Ok(true) => match api.move_replace(temp_path, path) {
-                Ok(()) => {
-                    sync_code_save_snapshot(path)?;
-                    let _ = std::fs::remove_file(backup_path);
-                    return Ok(());
-                }
-                Err(error) => {
-                    if code_save_bytes_match(path, expected) {
-                        let _ = std::fs::remove_file(temp_path);
+                Effect::Move => match api.move_replace(temp_path, path) {
+                    Ok(()) => {
                         sync_code_save_snapshot(path)?;
                         let _ = std::fs::remove_file(backup_path);
                         return Ok(());
                     }
-                    let transient_sharing_denial = matches!(error.raw_os_error(), Some(5 | 32 | 33));
-                    if !transient_sharing_denial || std::time::Instant::now() >= deadline {
-                        return Err(error);
+                    Err(error) => {
+                        if code_save_bytes_match(path, expected) {
+                            let _ = std::fs::remove_file(temp_path);
+                            sync_code_save_snapshot(path)?;
+                            let _ = std::fs::remove_file(backup_path);
+                            return Ok(());
+                        }
+                        let sharing_denied = matches!(error.raw_os_error(), Some(5 | 32 | 33));
+                        input = Attempt::MoveFailed { error, sharing_denied };
                     }
-                }
-            },
+                },
+            }
         }
-        attempt = attempt.wrapping_add(1);
-        std::thread::sleep(std::time::Duration::from_millis(1 + attempt % 7));
     }
 }
 
