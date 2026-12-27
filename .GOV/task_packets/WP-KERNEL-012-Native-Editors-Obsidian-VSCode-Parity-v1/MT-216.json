@@ -2091,6 +2091,9 @@
     "scope": "MT-216 S3 only",
     "precedent": "MT-216.json#/host_lead_decision_20261217_host_file_release"
   },
+  "host_lead_20261227_signature_selection_publication": {
+    "publication": "MT216 partial S5 signature pair on 102143c9963b0ef53a347fd6d9523e08fec12f4c published 10254c981652ddca0f666bc284557e7afe500cdc tree 9f728431312b3074bb2cd1f5c3b73882760cfc52. Exact two reviewed postimages. Independent IV reconciled both scoped publications with the shared four-file implementer candidate per MT-217.json#/host_lead_20261227_signature_selection_publication. No independent intermediate compile or runtime claim."
+  },
   "host_lead_20261227_signature_selection_source": "Independent pico_validator actual source clearance on 102143c99 for both signature postimages in #/host_lead_20261227_signature_selection_conditional. panels_model +69, panel.rs +3/-69. Combined MT088 audit per MT-088.json#/host_lead_20261227_signature_selection_source. No compiler, publication or runtime claim.",
   "host_lead_20261227_signature_selection_conditional": {
     "authority": "Host lead under packet.json#/operator_delegation_20261221 following 21170818d. Only after row 690 publication, clean base verified locally and on GitHub, unchanged draft inputs and separate direct lead GO for each disjoint writer until scoped publication. Independent actual postimage and full MT088 pre/post audit including moved sources required. Preserve all draft boundaries except this conditional application and compilation. No other holds released.",

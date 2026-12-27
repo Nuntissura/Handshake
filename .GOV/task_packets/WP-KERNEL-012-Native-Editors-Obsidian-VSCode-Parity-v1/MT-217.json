@@ -1017,6 +1017,11 @@
     "preserved": "MT-212 status, claim history and all other files",
     "semantics": "the order of refusals, the server floor and the save-commit rule equal the replaced host code"
   },
+  "host_lead_20261227_signature_selection_publication": {
+    "publication": "MT217 partial S2 selection pair on 10254c981 published 574819e9a09caade5cce9c79b7ce6357b244cb15 tree 727b5fa291ef9c4950c77f44d8a64e4b0cac901b verified on GitHub. Both pairs exactly match #/host_lead_20261227_signature_selection_conditional. IV independently reconciled 42 raw hashes and Git identities on published source.",
+    "evidence": "MT-217/root-tooling-native-editors/102143c99/closure.json SHA256 7d9e4612d4dc5ba7e347f28f7180db15624a1035862ab6779493e7ba1f12247b. All 24 digests matched. Implementer checks on the frozen four-file candidate only. Code 2.00s, rich 2.18s, Native 74s all exit 0. Only Native emitted the previous 36 warnings and nine summaries, three app.rs line shifts of -29. Queue zero, idle 97/100/99 percent, target 20500473973 to 20500480169 bytes. D released 02:04:51 local.",
+    "limits": "Preserve all static, parity, execution and runtime requirements. No selector execution or whole verdict."
+  },
   "host_lead_20261227_signature_selection_source": "Independent IV actual source clearance on 102143c99 for both selection postimages in #/host_lead_20261227_signature_selection_conditional. selection +139, widget +12/-101. Combined MT088 audit per MT-088.json#/host_lead_20261227_signature_selection_source. No compiler, publication or runtime claim.",
   "host_lead_20261227_signature_selection_conditional": {
     "authority": "Host lead under packet.json#/operator_delegation_20261221 following 21170818d. Only after row 690 publication, clean base verified locally and on GitHub, unchanged draft inputs and separate direct lead GO for each disjoint writer until scoped publication. Independent actual postimage and full MT088 pre/post audit including moved sources required. Preserve all draft boundaries except this conditional application and compilation. No other holds released.",
