@@ -2099,7 +2099,21 @@ fn block_collection_views_live_surrealdb_self_seed_full_round_trip() {
         .join("swarm_mcp_binding.json");
     std::env::set_var("LOCALAPPDATA", &stage_binding_root);
     std::env::set_var("HANDSHAKE_STAGE_BINDING_FILE", &stage_binding_file);
+    for key in [
+        "ALL_PROXY",
+        "HTTP_PROXY",
+        "HTTPS_PROXY",
+        "all_proxy",
+        "http_proxy",
+        "https_proxy",
+    ] {
+        assert!(
+            std::env::var_os(key).is_none(),
+            "unset {key} for direct loopback proof"
+        );
+    }
     let live = interconnect_support::require_reachable_backend();
+    let owned_pid = live.owned_process_id();
     // MT-153: when no flight-recorder session token exists, proof support publishes its own
     // RealNativeMcpBinding, which redirects LOCALAPPDATA to
     // `<HANDSHAKE_TEST_STAGE_BINDING_ROOT>/proc-<pid>` for the backend's lifetime and hands the
@@ -2226,11 +2240,41 @@ fn block_collection_views_live_surrealdb_self_seed_full_round_trip() {
 
     // Failure + visible Retry + recovery: force one real product-client connection failure, mount the
     // error, drive its stable AccessKit button, then recover the same saved view through the live client.
-    let bad_client = BlockViewClient::new("http://127.0.0.1:9", rt.handle().clone());
+    // TLS fails before HTTP credentials can reach the fixture's own plain HTTP listener.
+    let port = live
+        .base
+        .strip_prefix("http://127.0.0.1:")
+        .and_then(|port| port.parse::<u16>().ok())
+        .filter(|&port| port != 0)
+        .expect("fixture-owned IPv4 loopback HTTP endpoint");
+    let unavailable_base_url = format!("https://127.0.0.1:{port}");
+    let check_transport = || {
+        assert_eq!(live.owned_process_id(), owned_pid);
+        assert_eq!(live.base, format!("http://127.0.0.1:{port}"));
+        let probe = rt
+            .block_on(async {
+                handshake_native::backend_client::shared_http_client()
+                    .get(format!("{unavailable_base_url}/health"))
+                    .send()
+                    .await
+            })
+            .expect_err("TLS must fail before HTTP on the owned plain HTTP listener");
+        assert!(
+            probe.is_connect() && !probe.is_timeout() && probe.status().is_none(),
+            "expected a transport failure during the TLS probe: {probe}"
+        );
+    };
+    check_transport();
+    let bad_client = BlockViewClient::new(unavailable_base_url.clone(), rt.handle().clone())
+        .with_authenticated_context(live.account_for_origin(&unavailable_base_url));
     let bad_cell: handshake_native::backend_client::BlockViewRecordCell =
         Arc::new(Mutex::new(None));
     bad_client.fetch_view(&workspace_id, &table_id, Arc::clone(&bad_cell));
     let failure = block_on_cell_result(&bad_cell).expect_err("forced backend failure must surface");
+    assert!(
+        failure.contains("[kind=connect;"),
+        "GET must fail during connect"
+    );
     let retry_host = shared(BlockCollectionView::new(
         workspace_id.clone(),
         table_id.clone(),
@@ -3025,14 +3069,15 @@ fn block_collection_views_live_surrealdb_self_seed_full_round_trip() {
         "canonical SetValue title must persist exactly"
     );
 
-    // MT-154: the mounted account follows the refused origin so the failure is the transport path.
+    // Bind only the mounted account to the same verified failing transport.
+    check_transport();
     app_harness
         .state_mut()
-        .rebind_account_origin_for_test("http://127.0.0.1:9")
-        .expect("rebind the mounted account to the refused origin");
+        .rebind_account_origin_for_test(&unavailable_base_url)
+        .expect("rebind the mounted account to the TLS origin");
     app_harness
         .state()
-        .set_block_collection_backend_base_url_for_test("http://127.0.0.1:9");
+        .set_block_collection_backend_base_url_for_test(unavailable_base_url.clone());
     let retry_create_title = format!("{unique}-retry-created");
     argus.click_and_reinspect(&mut app_harness, NEW_VIEW_AUTHOR_ID);
     bind_terminal_receipt(
@@ -3083,13 +3128,12 @@ fn block_collection_views_live_surrealdb_self_seed_full_round_trip() {
         ),
         |tree| selection_is(tree, NEW_VIEW_KIND_KANBAN_AUTHOR_ID, "selected"),
     );
-    // MT-027 V5: this create MUST fail against the dead backend. The confirm control publishes a
+    // MT-027 V5: this create MUST fail during the TLS handshake. The confirm control publishes a
     // TYPED TERMINAL FAILURE through the same observer, so the canonical receipt is a causally bound
     // `rejected` — never the conservative `indeterminate` that made validation_v4 fail.
     argus.click_expect_typed_rejected_and_reinspect(
         &mut app_harness,
         NEW_VIEW_CONFIRM_AUTHOR_ID,
-        // `AppError::Http` Display prefix — the create POST cannot reach the dead 127.0.0.1:9 base.
         "http:",
     );
     app_harness.step();
@@ -3100,7 +3144,15 @@ fn block_collection_views_live_surrealdb_self_seed_full_round_trip() {
         }
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
-    assert!(mounted.lock().unwrap().error.is_some());
+    assert!(
+        mounted
+            .lock()
+            .unwrap()
+            .error
+            .as_deref()
+            .is_some_and(|error| error.contains("[kind=connect;")),
+        "POST must fail during connect"
+    );
     let failed_create_tree = bind_terminal_receipt(
         &mut argus,
         &mut app_harness,
