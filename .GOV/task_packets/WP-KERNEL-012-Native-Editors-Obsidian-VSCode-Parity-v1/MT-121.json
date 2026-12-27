@@ -3007,6 +3007,19 @@
       }
     ]
   },
+  "host_lead_20261227_v9_admission": {
+    "decision_id": "WP012-MT121-V9-ADMISSION-20261227",
+    "head": "cb749810a5fb65040f91152940834b538e8d3611",
+    "tree": "9c261e93c3f6566de9b8cef57b4aaedab21cf909",
+    "authority": "Host lead /root under packet.json#/operator_delegation_20261221. MT-154.json#/host_lead_20261227_edge_prefix_publication changes backend inputs. Preserve V8 BLOCKED, both attempts, GP-325 findings and prior V7 FAIL. No counter reset or verdict.",
+    "selectors": {
+      "test_author_id_budget": "mt113_mounted_bookmark_remove_terminalizes_with_a_realistic_long_query",
+      "test_find_in_files": "find_in_files_search_find_in_files_replace_cycle_find_in_files_bookmark_roundtrip"
+    },
+    "sign_in": "Existing MT-172.json#/operator_approvals_20261224_sign_in_tests_2 only. The 54-test list SHA256 4500767dc4c6b43e50c3d4026e09a125f396d90c09fb81836b8a8b1d50327157 contains both named Native selectors. Bind only those unchanged selectors to this candidate. No expansion of the sign-in list. Fresh GP-131, serial isolated temporary identities, names-only inventories before and after each, exact restoration, no unrelated entries, provider or real credentials. Stop on any unexpected difference.",
+    "inputs": "Require fresh independent preparation, newly built staged production backend, adapter and Core fresh=false, all eight optimized DB overrides and os-keychain. Reverify Native binary hashes, source, flags, dependencies and provenance against V8 native_binding. Invalidate affected proof.",
+    "scope": "Independent WP_VALIDATOR targeted PC-121-04 mandatory. Reuse PC-121-03 only if independently confirmed unaffected. Preserve whole-target and closure obligations. Exclusive quiet D slot, 15 s per request and 1620 s PC-121-04 case per #/host_lead_decision_20261216_ac3_pc04/pc_121_04. Require Apply acknowledgement, persistence, refresh, bookmark, deletion and revocation. Verify cleanup on success and failure. Containment alone earns no cleanup credit."
+  },
   "validation_v8_20261227": {
     "role": "WP_VALIDATOR",
     "validated_by": "WP_VALIDATOR-MT121-V8",

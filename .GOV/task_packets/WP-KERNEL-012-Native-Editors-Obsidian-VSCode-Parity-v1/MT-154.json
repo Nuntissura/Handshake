@@ -2462,6 +2462,26 @@
     "finding": "MT-121.json#/validation_v7_20261227 at bc87bab12. Whole PC-121-04 and isolated fresh-fixture confirmation both exited 101 at canonical_argus_driver.rs:428, receipt 14 indeterminate. Same-input retry exhausted. Save cost remains a hypothesis.",
     "limits": "Require evidenced attribution and reviewed repair before revalidation. Reconcile original operation and persisted outcome without replay. Preserve lease, deadlines, receipt, bookmarks, logout, revocation, containment and inventory obligations including full managed roundtrip. No verdict change."
   },
+  "host_lead_20261227_edge_prefix_publication": {
+    "head": "cb749810a5fb65040f91152940834b538e8d3611",
+    "tree": "9c261e93c3f6566de9b8cef57b4aaedab21cf909",
+    "parent": "92d87fface2e347559d12ef6e102478b1bea48b7",
+    "source": "Only the reviewed line in #/host_lead_20261227_edge_prefix_exception changed. GitHub feat/WP-KERNEL-012 verified. No performance or runtime credit.",
+    "blob": "2edcf621a851ed5f5c7cc6cf6ab3163026b1bac2",
+    "raw_sha256": "83D31D293B8F63FE9A14B36EA9B9EC8B5B0140CFFC6A1073D8A48564971315D2",
+    "check": "git diff --check against parent exit 0. No historical DIFF waiver.",
+    "fmt": {
+      "decision_id": "WP012-MT154-EDGE-FMT-20261227",
+      "authority": "Delegated lead /root under packet.json#/operator_delegation_20261221 after independent /root/r12_diff_iv review.",
+      "result": "WAIVED only for inherited lib.rs:1 import ordering at this commit. No PASS.",
+      "evidence": "MT-154/fmt-edge-92d87ffac/status.json, old.stdout and new.stdout",
+      "raw_exits": [
+        1,
+        1
+      ],
+      "identical_stdout_sha256": "D27E0F8FAA468B143135007B03ABCF1C190FCEA8FB5F0BE2D2858E790F7D841F"
+    }
+  },
   "host_lead_20261227_edge_prefix_exception": {
     "decision_id": "WP012-MT154-MT121-EDGE-PREFIX-20261227",
     "authority": "Host lead /root under packet.json#/operator_delegation_20261221 (WP012-OPERATOR-AUTONOMY-20261221), the live Operator direction to resolve MT-121 with the team and WP012-LEAD-004. Delegated scope decision only.",
