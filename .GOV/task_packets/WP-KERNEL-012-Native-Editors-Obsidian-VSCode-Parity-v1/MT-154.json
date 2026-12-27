@@ -2411,6 +2411,29 @@
       "launcher": "WP_VALIDATOR recovered PID 4128 metadata from the original process after unsupported Set-Content -NoClobber. FILETIME 134428396412162439 and CIM identity verified before release. No observer retry."
     }
   },
+  "host_lead_20261227_cb749810a_rebind": {
+    "decision_id": "WP012-MT154-EDGE-REBIND-20261227",
+    "head": "cb749810a5fb65040f91152940834b538e8d3611",
+    "tree": "9c261e93c3f6566de9b8cef57b4aaedab21cf909",
+    "authority": "Host lead /root under packet.json#/operator_delegation_20261221. Rebind the named subset of #/host_lead_20261227_r12_sign_in only. Preserve its controls and earlier evidence. No automatic replay, counter reset, waiver or verdict.",
+    "reason": "Shared adapter changed per MT-154.json#/host_lead_20261227_edge_prefix_publication. Both workspace cases at api/workspaces.rs:3759 and :4358 exercise document creation.",
+    "approved_sign_in_tests": [
+      "api::workspaces::tests::owned_workspace_delete_cascades_documents_versions_and_canvas_with_audit"
+    ],
+    "workspace": {
+      "check_id": "MT-154-WORKSPACE-DELETE",
+      "selectors": [
+        "api::workspaces::tests::mt154_owner_workspace_delete_removes_calendar_stage_canvas_rows",
+        "api::workspaces::tests::owned_workspace_delete_cascades_documents_versions_and_canvas_with_audit",
+        "api::workspaces::tests::mt109_c2_memory_surfaces_provisioned_and_process_routes_deny_by_default"
+      ],
+      "scope": "AC-154-6 and PT-154-3 only. Only cascade may create a temporary Owner, log in and exchange the bound session through the workspace channel. Both provisioned-principal cases remain non-signing.",
+      "execution": "VPX-008 permits only a verified matching new Core executable for this candidate. Exclude the R12 binary. Use 32 MiB stack, --show-output --exact --test-threads=1 in one joint run with 1800 seconds per case. Require running 3 tests, 3 passed, 0 failed and exit 0 in the joint proof. No substitution by the MT-153 pair.",
+      "exe_sha256": "0575b07976cf78108ddf3de870b22f09f1261b28ed5055253ddac9ff8be8d502"
+    },
+    "admission": "Require independent admission and fresh applicable preparation. Build Core tests once with adapter and Core fresh=false. VPX-008 permits the same verified compatible executable across MT-153 and MT-154 under exclusive mutable-target ownership. Verify build proof separately under VPX-004. Preserve both distinct joint executions. Verify exact source, dependencies, flags, profile, selectors and executable. Keep 32 MiB stack, 1800 seconds per workspace case, new isolated stores, serial disposable test identities, fresh GP-131 per round, names only before and after each with at most 85 and exact restoration. Stop on uncertainty, cleanup, safety or identity warnings, unexpected inventory or residue. CX-GIT-003 on success and failure. No unrelated cleanup or Operator or provider credentials.",
+    "containment": "Inspect six roots before and after. Only the cascade may retain exact cascade.txt L1 evidence, 7 bytes lowercase cascade, verified metadata and empty lock. Both MT-154 and MT-153 must independently meet their joint proof contracts. No pair substitution."
+  },
   "host_lead_20261227_r12_sign_in": {
     "decision_id": "WP012-MT154-R12-SIGN-IN-20261227",
     "authority": "Host lead /root under packet.json#/operator_delegation_20261221. Rebind only the MT-153.json#/host_lead_20261227_r12_sign_in cascade approval to the existing joint MT-154 proof. Independent admission by /root/mt154_wpv_r12 required.",
