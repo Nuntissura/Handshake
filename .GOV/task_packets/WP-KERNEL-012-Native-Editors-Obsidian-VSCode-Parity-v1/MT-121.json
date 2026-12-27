@@ -3576,6 +3576,29 @@
     "opt_in": "HS_LOG_LEVEL=info,surrealdb::core::perms=error,handshake_core::workspace_timing=debug",
     "limits": "Process-local sequence counter, static stage, start and completion, error or drop outcome, elapsed microseconds only. No identifiers, query data or .with_stats. Preserve ordering, authorization, deletion, revocation, retries, tests, all deadlines including 5-second page timeout, 15-second request ceiling and 1620-second case. Preserve GP-325, independent proof and comparison obligations. No attempt, build, MT-153 replay, acceptance change, status transition or verdict."
   },
+  "host_lead_20261227_v11_core_conditional_release": {
+    "decision_id": "WP012-MT121-V11-CORE-20261227",
+    "authority": "Host lead /root under packet.json#/operator_delegation_20261221. Inherit #/host_lead_20261227_v11_admission at a782e6bc6. Candidate 690566037791492932dad69aea78ebd3b5e7c21f only. Preserve all prior evidence, seals and vetoes.",
+    "ownership": "/root/v11_build prepares only. Independent WP_VALIDATOR /root/v11_validator exclusively controls Gameplan, slots, actual builds, staging and any separately released runtime.",
+    "artifact_root": "MT-121/wpv11",
+    "core": {
+      "slot_owner": "wpv11-core",
+      "monitor-core.py": "9e2cfe3d24b4d310b5f30322d5b84da8b06b0d81cb20a72d6bf35e50f3904388",
+      "mt013.json": "41b1f6844e6d7ae970d648db4266159e3708a6e77609698c2cea5b8727da8a00",
+      "expected_mt013_sha256": "aaba795588d286ca9cc652a1f0b3aef7a50d1b4844d9861a118d1122440bb888",
+      "preflight_sha256": "a71a27785d90b8626e51cbc1d6aa249a5f0d6f4590b853f702194a24107350ad",
+      "preflight_bytes": 210885609483,
+      "review": "Independent /root/second_core_review static clearance. Reconstructed MT-013 from the V9 archive with five changed rows among 7979 paths. Require actual compiler output to match.",
+      "conditions": "Only the same warm C target, locked production handshake_core app-runtime -j 2 after fresh independent checks and separate live /root GO. Inherit MT-153.json#/host_lead_20261227_r14_core_ssd resource limits, measurement basis and vetoes. Snapshot only. Remeasure before release. Launch maximum 211000000000 bytes, reserve 9000000000, aggregate ceiling 220000000000. Reread input mtimes and identities. No timestamp manipulation, deletion, cold build or profile change. Preserve V9 originals. Monitor for unexpected heavy rebuilds including RocksDB and SurrealDB.",
+      "expected_artifacts": "737 compiler artifacts. Require 735 warm including the document adapter, only handshake_core lib and bin fresh=false. Expectations only, no build credit."
+    },
+    "native": {
+      "slot_owner": "wpv11-native",
+      "monitor-native.py": "114115967223aa293cc5736e296d241f355a4e48c30780e8303bee910966e0ec",
+      "status": "Proposal only. Pending independent review, fresh aggregate usage at most 215000000000 bytes, all existing gates and separate live /root GO."
+    },
+    "limits": "No current launch or runtime approval. No attempt reset, comparison, acceptance credit or verdict."
+  },
   "host_lead_20261227_v11_admission": {
     "decision_id": "WP012-MT121-V11-ADMISSION-20261227",
     "authority": "Host lead /root under packet.json#/operator_delegation_20261221. Inherit #/host_lead_20261227_v10_admission controls and #/host_lead_20261227_pc04_fixture_decisions. Preserve all prior verdicts, GP-325 findings, closure, comparison, deletion and externalization obligations. Conditional preparation only. No build or runtime launch until independent verification of separate hash bindings and live /root GO.",
