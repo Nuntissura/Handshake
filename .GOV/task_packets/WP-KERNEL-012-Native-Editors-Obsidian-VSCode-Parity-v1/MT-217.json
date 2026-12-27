@@ -1017,6 +1017,11 @@
     "preserved": "MT-212 status, claim history and all other files",
     "semantics": "the order of refusals, the server floor and the save-commit rule equal the replaced host code"
   },
+  "host_lead_20261227_embed_preview_draft": {
+    "authority": "Host lead under packet.json#/operator_delegation_20261221. Partial S5b per execution/implementation_steps/4. Only after fresh direct lead GO and unchanged inputs may /root/settings alone create exclusive unapplied Handshake_Artifacts/WP-KERNEL-012/MT-217/embed-preview-6920be088.patch, verified absent.",
+    "scope": "Base 6920be088d25d4890f807cb5e57836f1de575866. Only src/frontend/handshake_rich_editor/embed_model/src/lib.rs 4a123dcd03b5bcad43e3f16bd3050f3eedc774ca and src/frontend/handshake_native/src/rich_editor/hs_embeds/runtime.rs 1e68c86862bea5f66cd6c03d604b369d1d1a68a7. Extract existing preview state and admission logic only. Preserve observation before overwrite only for present keys, entry-or-Idle then clone, absent key ineligible for Idle dispatch, insert and values behavior including existing test consumers.",
+    "guards": "Host retains authentication and binding checks, FIFO and detachment, references, four permits, stale handling, repaint and CKC boundaries. No app, checkout, tests, locks, scripts, GP, application, build or launch. Require independent exact review and full MT088 pre/post audit including moved source. Preserve existing obligations and separate MT212 single-file handover before any application. No verdict."
+  },
   "host_lead_20261227_shared_native_7645a75cd": {
     "review": "Independent IV PASS limited to locked Native graph and compiler on 7645a75cd164168b5dcaec3e489c4e7a48514380 tree c4b620af494fe72eeeb2847ba0255ab657c852c9. MT-217/root-tooling-native-editors/7645a75cd/closure.json SHA256 d4f2e910048dca99e68d9e5206434ab6bcdab238a9cb5802d699ab3519c68e88, 18/18 digests verified, 21 input hashes unchanged. GP 7fc78c708, retain unfiltered residuals.",
     "graph": "Tree PID32392 exit 0. Graph 1097 to 1100 lines, exact inverse. No preexisting edge, feature or pin changes.",
