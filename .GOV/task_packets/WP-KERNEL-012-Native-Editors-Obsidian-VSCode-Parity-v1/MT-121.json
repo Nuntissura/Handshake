@@ -3544,6 +3544,15 @@
     },
     "proof": "Retain prior failures, isolated confirmation, GP-325 cleanup and revocation obligations, original deadlines and whole-target gates. Rebuild the affected Native test. Reuse V9 production only after independent exact test-only diff, full staged hash, original SHA, dependency, configuration and input checks. Preserve V9 provenance. On subsequent build reconcile MT-013 manifest drift only for this path and verify the llama_cpp_e2e_smoke consumer separately. No launch, retry reset or verdict. Keep the operator deletion hold and require independent externalized coverage equivalence before removal."
   },
+  "host_lead_20261227_v12_ownership_followup": {
+    "decision_id": "WP012-MT121-V12-OWNERSHIP-FOLLOWUP-20261227",
+    "authority": "Host lead /root under packet.json#/operator_delegation_20261221. CX-EXEC-003A follow-up only to #/host_lead_20261227_v12_child_null_publication/ownership_check at c97cc500b.",
+    "assertion": "Determine presence of the single exact recipient target for the same timed-out fixture without disclosing names or reading values.",
+    "attempt": "Per /root/recovery121 via host lead, canonical fixture and full installation pins verified. First exact-name metadata check exited 0 but the classifier established neither presence nor absence.",
+    "hypothesis": "The first classifier required a literal English Target label and LegacyGeneric prefix or explicit absence. Display formatting may have prevented classification. MT-121/wpv11/native-probe-bound.py:20-23 recognizes the label case-insensitively. Its inventory operation is excluded.",
+    "decision": "Only /root/recovery121 may make one bounded read-only metadata check for that same exact target using the verified pins. Require full exact name equality in the structured target field without hardcoded display decorations. Only explicit absence establishes absence. Report only presence, absence or inconclusive. Stop on uncertainty. No further attempt.",
+    "limits": "No enumeration of other targets, disclosure of names, credential values or secrets, old store access, process action, deletion, GP-131, signup or sign-in. Preserve all holds, historical restoration failure, counters and proof gates. No cleanup authority, status change or verdict."
+  },
   "host_lead_20261227_v12_child_null_publication": {
     "decision_id": "WP012-MT121-V12-CHILD-NULL-PUBLICATION-20261227",
     "authority": "Host lead /root under packet.json#/operator_delegation_20261221 and WP012-OPERATOR-ABSENCE-FULL-CONTROL-20261016-003. Exact patch under #/host_lead_20261227_v12_child_null at 49de92500.",
