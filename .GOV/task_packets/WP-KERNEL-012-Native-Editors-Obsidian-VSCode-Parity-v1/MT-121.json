@@ -3544,6 +3544,42 @@
     },
     "proof": "Retain prior failures, isolated confirmation, GP-325 cleanup and revocation obligations, original deadlines and whole-target gates. Rebuild the affected Native test. Reuse V9 production only after independent exact test-only diff, full staged hash, original SHA, dependency, configuration and input checks. Preserve V9 provenance. On subsequent build reconcile MT-013 manifest drift only for this path and verify the llama_cpp_e2e_smoke consumer separately. No launch, retry reset or verdict. Keep the operator deletion hold and require independent externalized coverage equivalence before removal."
   },
+  "host_lead_20261227_v12_scaled_disposition": {
+    "decision_id": "WP012-MT121-V12-SCALED-DISPOSITION-20261227",
+    "authority": "Host lead /root under packet.json#/operator_delegation_20261221. Follow-up to #/host_lead_20261227_v12_scaled_timeout at 7a2c1c403. Preserve original pending receipt.",
+    "artifact_root": "Handshake_Artifacts/WP-KERNEL-012/MT-121/wpv11/delete-timing/scaled",
+    "sha256": {
+      "measure/timeout.json": "6976b92ffadf7fe3232dc53e7dfa219e5c2de6a90a8036a0bc50c8337e0d905c",
+      "measure/test.log": "5c7b499cd57291d63bd1e4ca2d2d42905359de753d744426f4a58ea94e591a8c",
+      "measure/exit.json": "7d2600d35a4b9787a74a0d60cbfc32ded36ca7ccc7f33d869495db9703d090f1",
+      "VAULT-STOP-3": "fa3e26f6fcdb96853cb8fad081b4892bd0a3055c8cd1cd67cae7de0e4ba6be0b"
+    },
+    "status": "TIMEOUT",
+    "disposition": "1620 s per-test deadline. Exit 4294967295 after retirement is not a test result. Only the other workspace returned 204 with absence confirmed. No primary deletion, logout, revocation or restoration credit.",
+    "retirement": "Per /root/v11_validator via host lead, restricted triage tool exit 1 despite verified MDMP, offline walk exit 0 with 133 threads. Separate lead GO for verified owned PID 97380 only following timeout and flat log. Child stopped, worker and observer self-exited, all eight watched descendants reported gone. Restricted evidence remains local.",
+    "vault": {
+      "before": 77,
+      "after": 78,
+      "restored": false,
+      "hold": "VAULT-STOP-3 active. Count difference establishes no ownership. No deletion, attribution or vault access authorized. Retain all earlier holds. Native GP131, PC03 and PC04 remain blocked."
+    },
+    "diagnosis": {
+      "rule": "CX-EXEC-003A. Retain #/handoff/attempt_diagnoses/PC-121-04 and #/validation_20261227_wpv11/pc04_diagnostic/attempts including V9 and V10. No new mounted or scaled attempt.",
+      "failing_assertion": "The seeded workspace must return DELETE 204 within 180 s, prove fresh absence and complete cleanup.",
+      "attempts": [
+        "V11 690566037 added timing. Mounted delete_total dropped at 179922853 us without a terminal broker event. The separate 2/16 diagnostic completed, with child loop 705289/2927587 us.",
+        "V12 28efe5cb4 included search overlap and child policy projection. Isolated scaled primary HTTP request elapsed 180.012596 s. Partial ordinal 10 censored at 175.338991 s is an unverified candidate, not an attribution."
+      ],
+      "hypothesis": "In storage/surreal/workspaces.rs:488-507, child nonce updates returning id may incur repeated field permission checks through schema.surql:6129 and fn::wp012_resource_grant_holder_read at 9185. Grant filtering cost may grow with total population.",
+      "intended_fix": "Isolate return projection from keyed grant selection. Consider only a measured, permission-equivalent optimization retaining exact update counts, denials, nonce touches, atomicity and rollback. No product change authorized."
+    },
+    "conditional_probe": {
+      "artifact_root": "Handshake_Artifacts/WP-KERNEL-012/MT-121/wpv12/child-policy",
+      "scope": "One focused comparison only after /root/delete121_review independent precheck of /root/delete121 source, independent supervisor and input checks, fresh live guards and separate /root GO for each phase. /root/v11_validator owns the supervisor. Direct rustc with verified warm V12 rlibs only, no Cargo.",
+      "controls": "Fresh isolated test-only public AccountFixture, D RocksDB and outputs only. No OS vault, prior store or real account access. Compare 16 fixed rows at populations 16 then 502 using original, return projection and keyed lookup variants. Measure only authenticated record-user operations. Keep denial, rollback, exact nonce and policy checks. Verify schema restoration, session revocation and store lock release. Aggregate failures under the existing safety vetoes.",
+      "limits": "Preserve original deadlines, independent checks, slots, Gameplan, hard caps, all vetoes, counters and proof gates. No replay, retry reset, PC04 credit, acceptance substitution, status change or verdict."
+    }
+  },
   "host_lead_20261227_v12_scaled_timeout": {
     "decision_id": "WP012-MT121-V12-SCALED-TIMEOUT-20261227",
     "authority": "Host lead /root under packet.json#/operator_delegation_20261221 and WP012-OPERATOR-ABSENCE-FULL-CONTROL-20261016-003. Single conditional host exception to diagnose this timed-out owned child only. Preserve CX-HOST-001 dump and stack walk before any kill, CX-EXEC-005 and CX-984-015/016.",
