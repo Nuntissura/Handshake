@@ -38453,6 +38453,9 @@
   "host_lead_20261226_index_client_conditional": "Conditional one-file serial application by /root/backend only per MT-088.json#/host_lead_20261226_index_client_conditional. Preserve all holds, separate lead GO and independent review.",
   "host_lead_20261226_index_client_draft": "Shared host exception restricted to /root/backend draft only per MT-088.json#/host_lead_20261226_index_client_draft. No application or changes to validation.",
   "host_lead_20261227_notes_chat_compile_conditional": "Conditional single shared Native compiler check for Notes and PT028 only per MT-218.json#/host_lead_20261227_notes_chat_compile_conditional. No current launch, retry, counter change or verdict.",
+  "host_lead_20261227_code_save_conditional": {
+    "authority": "Host lead under packet.json#/operator_delegation_20261221. Conditional single-writer handover from MT212 shared scope 01a1738d-2b8e-7151-9e9e-3972429af70c to /root/settings for src/frontend/handshake_native/src/app.rs only under MT-218.json#/host_lead_20261227_code_save_conditional. Effective only after the specified closure, independent review, clean handbacks and fresh lead GO until scoped publication. All other custody retained. No test or caller changes."
+  },
   "host_lead_20261227_code_save_draft": "External partial S4 code-save decision draft only per MT-218.json#/host_lead_20261227_code_save_draft. MT212 retains app.rs custody. Separate recorded handover required before application. No caller or test changes.",
   "host_lead_20261227_notes_host_publication": "Notes host R2 source review only per MT-218.json#/host_lead_20261227_notes_host_publication. Preserve all independent checks and runtime obligations.",
   "host_lead_20261227_notes_host_r2": "R2 draft and subsequent conditional app.rs-only application per MT-218.json#/host_lead_20261227_notes_host_r2. Separate express lead GO after independent R2 review required for application. All earlier proof obligations retained.",
