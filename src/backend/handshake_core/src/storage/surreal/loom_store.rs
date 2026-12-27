@@ -3530,6 +3530,20 @@ async fn entity_hits(
     Ok(hits)
 }
 
+async fn document_rows(
+    storage: &SurrealStorage,
+    workspace_id: &str,
+) -> StorageResult<Vec<StoredValue>> {
+    scoped_rows(
+        storage,
+        "SELECT rich_document_id, document_id, title, schema_version, doc_version, authority_label, content_json FROM knowledge_rich_documents WHERE workspace_id = $workspace AND deleted_at = NONE;",
+        WorkspaceBinding {
+            workspace: thing("workspaces", workspace_id),
+        },
+    )
+    .await
+}
+
 /// The documents that the reader may read and whose text matches, see [`block_hits`].
 async fn document_hits(
     storage: &SurrealStorage,
@@ -3538,20 +3552,17 @@ async fn document_hits(
     filters: &LoomSearchFilters,
     note_tags: &[String],
     unreadable: &mut HashSet<String>,
+    early_rows: Option<StorageResult<Vec<StoredValue>>>,
 ) -> StorageResult<Vec<GraphHit>> {
     if !loom_search_source_allowed(filters, LoomSearchSourceKind::Document) {
         return Ok(Vec::new());
     }
     let matcher = text_matcher(query, filters)?;
     let fuzzy_query = loom_fuzzy_query(query, filters);
-    let rows = scoped_rows(
-        storage,
-        "SELECT rich_document_id, document_id, title, schema_version, doc_version, authority_label, content_json FROM knowledge_rich_documents WHERE workspace_id = $workspace AND deleted_at = NONE;",
-        WorkspaceBinding {
-            workspace: thing("workspaces", workspace_id),
-        },
-    )
-    .await?;
+    let rows = match early_rows {
+        Some(rows) => rows?,
+        None => document_rows(storage, workspace_id).await?,
+    };
     // Use this scoped read for both ranking and excerpts, avoiding a second permission scan.
     let hits = undamaged(
         rows,
@@ -3813,10 +3824,34 @@ async fn search_loom_graph_inner(
     let result = manual_search_rows(storage, &query, &filters, limit).await;
     let manual = timing.finish(result)?;
     let mut unreadable = HashSet::new();
-    let timing = phases.start("block_hits");
-    let result = block_hits(storage, workspace_id, &query, &filters, &mut unreadable).await;
-    let mut blocks = timing.finish(result)?;
     let whole_workspace = !loom_search_has_block_scoped_filters(&filters);
+    let read_blocks = async {
+        let timing = phases.start("block_hits");
+        let result = block_hits(storage, workspace_id, &query, &filters, &mut unreadable).await;
+        timing.finish(result)
+    };
+    // These reads sign in independently on the same task. A protected transaction shares a client.
+    let overlap = whole_workspace
+        && !tagged_notes
+        && filters.source_kinds.is_empty()
+        && filters.path.is_none()
+        && !filters.case_sensitive
+        && !filters.whole_word
+        && !filters.is_regex
+        && super::current_record_user_scope().is_some()
+        && super::PROTECTED_TRANSACTION.try_with(|_| ()).is_err();
+    let (mut blocks, early_documents) = if overlap {
+        let read_documents = async {
+            let timing = phases.start("document_rows");
+            let rows = document_rows(storage, workspace_id).await;
+            // Only a block error may short-circuit the join.
+            Ok::<_, StorageError>(timing.finish(rows))
+        };
+        let (blocks, documents) = tokio::try_join!(biased; read_blocks, read_documents)?;
+        (blocks, Some(documents))
+    } else {
+        (read_blocks.await?, None)
+    };
     let mut hits = Vec::new();
     if whole_workspace {
         let timing = phases.start("entity_hits");
@@ -3827,7 +3862,12 @@ async fn search_loom_graph_inner(
         hits.extend(timing.finish(pages)?);
     }
     if whole_workspace || tagged_notes {
-        let timing = phases.start("document_hits");
+        // Preserve the original error, warning and ranking order even when the read finished early.
+        let timing = phases.start(if early_documents.is_some() {
+            "document_processing"
+        } else {
+            "document_hits"
+        });
         let documents = document_hits(
             storage,
             workspace_id,
@@ -3835,6 +3875,7 @@ async fn search_loom_graph_inner(
             &filters,
             &note_tags,
             &mut unreadable,
+            early_documents,
         )
         .await;
         hits.extend(timing.finish(documents)?);
