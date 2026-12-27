@@ -10137,6 +10137,32 @@
     "budget": "Measurement alone is exempt under attempt_budget. PIN-CONFIRM counts and requires a separate authorized joint seven-selector run. Preserve R08 diagnoses, R09 counted confirmations and all prior attempts across sessions. No automatic retry or reset. Reconcile each changed assertion and remaining budget before further execution under CX-EXEC-003/003A.",
     "handoff": "Use existing handoff.report_fields_required and handoff.attempt_diagnoses, retaining V17, R08 and R09. Reuse unchanged eligible independent proof only. No duplicate parent proof. No source release, build or runtime authorization, waiver, credit or verdict from this record."
   },
+  "validation_20261227_r11_core": {
+    "validated_by": "WP_VALIDATOR /root/mt153_wpv",
+    "head": "8ce568eb8d00320d02a51fa5d6b425437a1f1986",
+    "tree": "8a3770beb9635926eb32aefbfe68c1090e9ce595",
+    "scope": "Incremental independent finding for MT-153-PIN-CONFIRM only. No MT, PT or AC verdict, FMT clearance or other proof credit.",
+    "evidence_root": "Handshake_Artifacts/WP-KERNEL-012/MT-153/r11",
+    "MT-153-PIN-CONFIRM": {
+      "result": "PASS",
+      "attempt": "Sole counted R11 confirmation for revision 174 after #/host_lead_20261227_r10_measurement. Preserve cumulative history. No retries.",
+      "execution": "pin/exit.json#/argv matches pin/ready.json. One serial invocation, seven exact selectors including predecessor upgrade and restart. Default sync. Exit 0, no timeout, observer error or store residue.",
+      "stdout": "test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 3221 filtered out; finished in 66.27s",
+      "build_context": "Core library from lib.json#/argv. Build exit 0 in 22m33s with 460 warnings. Input identity only.",
+      "exe_sha256": "8542f787e09fe4e6d5e89fcc393a1a437d3e982a743b3b6a8462164bd13e370b",
+      "sha256": {
+        "lib.json": "bd12ce9a117563cd265ad42eaa8f0b4d4b9743d264228cd735a7d33035061ce0",
+        "core-lib/build.log": "9d8cf77ce4465a1adab07a31d3513c07cc661f7f10b8da176ee396153b0f15b5",
+        "observe.py": "2a2ae236d19c63a3da614045d03d51b9ca39d78728ac284f247bb5b2b6012bdd",
+        "pin/selection.json": "ba5362b757b2c2b362a4389b86f0a7f68348af8d60529004974fbfd8558e81dc",
+        "pin/ready.json": "74cb5dbab288b23939239ddd0f0d58718d879794da8e0101aee0b1e26cf63f90",
+        "pin/exit.json": "86b4b74ef4ed54c7c2cad14f68f81ca8ff698064c8f79b3df58d3c08ddeabe3e",
+        "pin/closed.json": "95d9cfdc8465b3064a8e38db3775e02ff33040427d4f3ddebd1c8540339ed621",
+        "pin/test.log": "1bb717a3f2c00eba17ce484db71efd1b4eae37e48bcea8abe98ca3d3b8dd7edd",
+        "pin/test.stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    }
+  },
   "validation_20261227_r09_core": {
     "validated_by": "WP_VALIDATOR /root/mt153_wpv",
     "head": "29ba4b7043eb950798069786006c0f0481c4b08a",
