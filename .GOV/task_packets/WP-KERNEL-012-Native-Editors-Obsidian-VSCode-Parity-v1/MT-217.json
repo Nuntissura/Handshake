@@ -1017,6 +1017,11 @@
     "preserved": "MT-212 status, claim history and all other files",
     "semantics": "the order of refusals, the server floor and the save-commit rule equal the replaced host code"
   },
+  "host_lead_20261227_drafts_s6a_publication": {
+    "publication": "GitHub verified e558c8025b374f48d8ee7c4099b09f3d782f5e9e tree b718eab5408e87ec4b546f5c94efa23ea5d030e3 on 574819e9a per #/host_lead_20261227_drafts_s6a_conditional. Four paths +77/-1, 66 library lines. Local drafts only, 30 to 31 packages and 43 unchanged edges.",
+    "evidence": "MT-217/root-tooling-mt217-drafts resolver-closure.json e21984853087cc8ff2d7d03281edbb820a885025e0216601feba4fa34a01b142 16/16 and closure.json 8a130530134952530ee6a12e36d4af7ab0a7bb18267c9a9634b680381bcf66e7 35/35. Restored gp-exits.log d9cbe7f3 matches original. gp-compile-exits.log 6ad2f732 retained separately. Resume 3/3, raw dispatch 22/93 and round 63/152 retained. Resolver, single-node normal tree and workspace check exited 0, compiler clean 0.95s.",
+    "limits": "Independent IV clearance limited to standalone compilation. Zero host lines moved. Original acceptance, MT088, authenticated runtime and host adoption obligations remain open. No test execution or whole verdict."
+  },
   "host_lead_20261227_drafts_s6a_conditional": {
     "authority": "Host lead under packet.json#/operator_delegation_20261221. IV independent dry clearance only. Require prior handback, unchanged inputs and verified clean local and GitHub 574819e9a09caade5cce9c79b7ce6357b244cb15 and separate fresh direct lead GO before application and resolution.",
     "scope": "Only /root/tooling may apply three standalone paths per #/host_lead_20261227_drafts_s6a_draft from MT-217/drafts-574819e9a.patch SHA256 92bd0ace35ead4387f2f612cc0d8d26c6d09339fd94eaaefad8b042ef87c2c81. Under src/frontend/handshake_rich_editor, Cargo.toml 0a98b325a to e54a08dd2, new drafts/Cargo.toml 7a375bd87 and drafts/src/lib.rs 95b50be08. Fourth path only Cargo-generated workspace Cargo.lock from 043a0a52040e5ae3cd78ece3d62a6228b4f91a46.",
