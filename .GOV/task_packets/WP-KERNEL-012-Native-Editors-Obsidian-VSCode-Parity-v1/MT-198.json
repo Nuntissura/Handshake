@@ -1448,6 +1448,9 @@
     ],
     "decision": "Lead permits one further instrumented stock check and one confirmation only after demonstrated correction. Each check may create and discard at most two internally generated codex/asset-<UUID> local refs only within the isolated checker for 69c7c605 Kumihimo and 52cc81b9 Handshake. Same exemption from advance naming and merge or push only there. Preserve original unavailable result. Require verified account, current identical candidate and consumer contract, no changes to source, real refs or stock tool, no raw sensitive capture. No release without actual independent acceptance."
   },
+  "host_lead_20261227_wrapped_hit_scope": {
+    "gap": "Existing KG-03 only. MT-216.json#/host_lead_20261227_wrapped_hit_scope identifies a host mapping risk, not a proven asset or runtime failure. Independent IV and pico_validator review of pinned handshake_text_mechanics cd2acf846766b3af8ab36b2538369c269047ea28 word_wrap.rs:95-124 and cursor.rs:552,568 reports logical conversions only. Keep the integrated text port responsible for resolved hit and selection boundaries, shaping, widths and bidi. Retain the pinned asset gate and MT216 S4 hold. No alternate implementation, asset action, edit authority or verdict change."
+  },
   "host_lead_20261221_instrumented_preflight": {
     "ref": [
       "#/delegated_resolution_20261221",

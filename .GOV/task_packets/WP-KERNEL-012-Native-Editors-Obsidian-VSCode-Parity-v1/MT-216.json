@@ -2091,6 +2091,12 @@
     "scope": "MT-216 S3 only",
     "precedent": "MT-216.json#/host_lead_decision_20261217_host_file_release"
   },
+  "host_lead_20261227_wrapped_hit_scope": {
+    "observation": "06832e051, AC216-6 source risk only. Native src/code_editor/panel.rs:8048-8106 stores the current painted visual range before cursor input. Wrapped paint uses window rows and the gutter at 10564 maps logical_line, but pointer_to_byte at 12422-12450 feeds visual start plus row to visible_line_to_buffer_line and resolves x from the logical line origin without the fragment byte start. A wrapped continuation or following row can therefore address a different line or byte. No observed runtime verdict.",
+    "measurement": "handshake_code_editor/view_model/src/tests.rs:190 large_document_answers_a_window_without_laying_out_the_rest builds 100000 LF-terminated repetitions, reports index build and middle window timing and asserts 60 rows and at most 60 lines laid out. No hit or selection measurement. Preserve this selector. Verify exact buffer.len_lines() including trailing LF semantics for the 100000-line proof. Report separate bounded state query timings and work counts without inventing a latency threshold.",
+    "proof": "Preserve MT003 and MT054. Check exact second fragment, following line, folds, same-frame scroll and ordinary, Alt and box-selection endpoints against current painted fragments and supplied resolved text boundaries. Reuse VisualRowIndex::window, logical_line and byte range, selection/src/lib.rs:39 Selections::primary_text. Do not duplicate text shaping, width or bidi. Lead reviewed VS Code viewModelLines.ts:771 and Rust std::hint::black_box for projection and measurement. Preserve existing tests and all prior verdicts.",
+    "hold": "Asset-owned gaps per stop_conditions and AC216-8 remain with MT-198.json#/host_lead_20261227_wrapped_hit_scope. No product, runner or test edits, execution or new acceptance authorized."
+  },
   "host_lead_20261227_signature_selection_publication": {
     "publication": "MT216 partial S5 signature pair on 102143c9963b0ef53a347fd6d9523e08fec12f4c published 10254c981652ddca0f666bc284557e7afe500cdc tree 9f728431312b3074bb2cd1f5c3b73882760cfc52. Exact two reviewed postimages. Independent IV reconciled both scoped publications with the shared four-file implementer candidate per MT-217.json#/host_lead_20261227_signature_selection_publication. No independent intermediate compile or runtime claim."
   },
