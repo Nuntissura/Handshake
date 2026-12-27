@@ -3544,6 +3544,53 @@
     },
     "proof": "Retain prior failures, isolated confirmation, GP-325 cleanup and revocation obligations, original deadlines and whole-target gates. Rebuild the affected Native test. Reuse V9 production only after independent exact test-only diff, full staged hash, original SHA, dependency, configuration and input checks. Preserve V9 provenance. On subsequent build reconcile MT-013 manifest drift only for this path and verify the llama_cpp_e2e_smoke consumer separately. No launch, retry reset or verdict. Keep the operator deletion hold and require independent externalized coverage equivalence before removal."
   },
+  "host_lead_20261227_v12_core_publication": {
+    "decision_id": "WP012-MT121-V12-CORE-PRODUCTION-20261227",
+    "authority": "Host lead /root under packet.json#/operator_delegation_20261221. Separate live build GO bound to ready.json below under #/host_lead_20261227_v12_core_conditional_release at eeb852b51.",
+    "head": "28efe5cb4dcdeaca281e0714bf4ab4744a5b988c",
+    "tree": "af7cc443cd73558d9ca90f0dce3f18686b6d62fd",
+    "production": {
+      "executor": "/root/v11_validator",
+      "artifact_root": "MT-121/wpv12/backend-1",
+      "sha256": {
+        "build.log": "a82a9954d0ca960e4f66ab739f1c7a98533e3594bd458f1bc07a8bba425e1b5c",
+        "exit.json": "c34a17951c580d6651ce60fbe0994fa6270f7b810357369233527dc233a187a3",
+        "ready.json": "5746e17b52e69330dfc9315d23da7327343098d10cc077d95b18b02a64ace47c",
+        "review.json": "792705bc13461d11b68811a4cf2332d81a6243a105d85b2e04c952650a791ed6",
+        "stage.json": "559c05f8c141ecf59a7fdd6d42c4035e2777f31d641d2e442dbf57844dfb2187"
+      },
+      "exit": 0,
+      "reused": 735,
+      "compiler_artifacts": 737,
+      "rebuilt": [
+        "handshake_core lib",
+        "handshake_core bin"
+      ],
+      "peak_sampled_bytes": 214361180829,
+      "stage": "MT-121/wpv12/target/debug/handshake_core.exe",
+      "stage_sha256": "bb1dfbcfb4800b6c5b456591ce6ea10b03c6ccf8eac00bcdd29a06a9a303ca10",
+      "mt013_sha256": "47f17be988e7a5e0b8e004265725574090e128b6803347714d4e3f56cefa3fe9",
+      "result": "Locked production build and staging only. Source and staged executable hashes matched. No missing, stale or changed review inputs."
+    },
+    "scaled_conditional_release": {
+      "artifact_root": "MT-121/wpv11/delete-timing/scaled",
+      "sha256": {
+        "delete_timing.rs": "39f36c26ea73532eeca2abd826f3191c275290a4d14297438d63cfc71dc43fd2",
+        "supervise.py": "817311a0543a3e8dbcbd9737e83596b5162c57b820d079e0e067342d6da1bf94",
+        "inputs.py": "e2e80c6a375522cb1c36a5c7e140624d0350bd1877091cc6f6d6881a98ef890a",
+        "inputs.json": "f98b585619fc85ed5b823415c7f5a77096577f355eba9687516bf718f1875d00"
+      },
+      "conditions": "Inherit #/host_lead_20261227_pc04_child_policy_publication/scaled_preparation. Require independent /root/contain121 clearance and exact V12 dependency fingerprints. /root/v11_validator holds wpv12-delete on C and D for linking the external executable on D. Runtime requires D exclusive and C idle. Fresh GP-131 and exact 77/77 vault name restoration required. Separate live /root GO for each phase. Diagnostic only."
+    },
+    "native_preparation": {
+      "owner": "/root/native121",
+      "artifact_root": "MT-121/wpv12",
+      "pc03_exe_sha256": "5581a7012f8945fb48dff66505847507ecbcd90ed46b73e29e5030620326dbbf",
+      "pc04_exe_sha256": "282aba4570a0ff911cdef44390ab909c1236cdbefab802b570dec47f9f6a114d",
+      "scope": "Adapt V11 native-probe-bound.py and native-observer-bound.py only to the actual V12 backend stage. Preserve V11 Native provenance and binary identities under #/validation_20261227_wpv11/native_build. Include document_rows and document_processing and retain document_hits. Reuse unchanged PC01 and PC02 green evidence. No execution."
+    },
+    "limits": "All earlier holds, stop seals, vetoes, deadlines, prior failures, attempt counters and GP-325 remain binding. No runtime, PC04 replay, acceptance substitution, comparison credit, status change or verdict."
+  },
   "host_lead_20261227_v12_core_conditional_release": {
     "decision_id": "WP012-MT121-V12-CORE-CONDITIONAL-20261227",
     "authority": "Host lead /root under packet.json#/operator_delegation_20261221. Inherit exact #/host_lead_20261227_pc04_child_policy_publication/v12_core_preparation scope at 0533cf3f5 for 28efe5cb4. No other change.",
