@@ -10247,6 +10247,27 @@
     },
     "r12_containment_clarification": "Keep #/host_lead_20261227_r12_sign_in unchanged. Only the workspace cascade (api/workspaces.rs:4529, cascade.txt, 7 bytes lowercase cascade) and route1 (api/loom.rs:12848, mt153.txt, 17 bytes mt153 asset bytes) may retain their own expected L1 metadata, payload and store lock inside their respective isolated proof roots after independent verification. No other case. Stop on unrelated entries or uncertain containment. CX-GIT-003 and all cleanup and inventory checks remain required."
   },
+  "host_lead_20261227_block_transport": {
+    "decision_id": "WP012-MT153-PT4-BLOCK-TRANSPORT-20261227",
+    "authority": "Host lead /root under packet.json#/operator_delegation_20261221. PT-153-4, MT-153-NATIVE-LOOM only. MT-121.json#/host_lead_20261227_pc04_fixture_decisions/transport is precedent only.",
+    "base_commit": "6c697bb905433818bb482976890f8b4607183440",
+    "path": "src/frontend/handshake_native/tests/test_block_collection_view.rs",
+    "selector": "test_block_collection_view::block_collection_views_live_surrealdb_self_seed_full_round_trip",
+    "preimage": "9d57d2825a5dbb0dcc4a472df51b958261360756",
+    "patch": "MT-153/r13/block-6c697bb90.patch",
+    "sha256": "6715099f491b403accaeac1363cf2ea9837270c7b8610783203183c06693f4de",
+    "postimage": "7b672131117471802dc7a2cba82b101b6bba1a3f",
+    "prechecker": "/root/mt153_block_precheck",
+    "codechecks": [
+      "/root/block_types",
+      "/root/block_auth",
+      "/root/block_runtime"
+    ],
+    "review": "Static clearance only. Patch application and stdin formatting diff checked. No runtime credit.",
+    "finding": "The unauthenticated GET could satisfy the old failure check without reaching transport. The mounted POST targeted an unowned loopback port. Neither established the required owned transport failure.",
+    "decision": "Approve only the exact fixture correction. Require authenticated GET and mounted POST connect failures on TLS against the same owned plain HTTP IPv4 loopback listener. Verify PID and exact port before each probe, reject all six proxy environment variables, timeouts and HTTP responses. Keep origin guards, mounted account isolation, visible Retry, recovery, receipts, Kanban and Canvas assertions, cleanup and all existing vetoes.",
+    "proof": "Rebuild the affected Native test. Preserve the full joint contract, applicable Gameplan gates, fresh GP-131, GP-325, CX-GIT-003, deadlines, isolated identity and teardown checks. Retain the warmed V9 production backend with its original provenance. Before reuse independently verify the full hash and inputs under VPX-004/008 and reconcile exactly two test paths against cb749810a, test_find_in_files.rs and test_block_collection_view.rs, including MT-013 manifest differences. Preserve CX-VERIFY-007(d) two-build comparison for final verdicts including the retained backend. Hold deletion until externalization and independent equivalence. No sign-in expansion, execution grant, retry reset, waiver or verdict."
+  },
   "host_lead_20261227_6c697bb90_rebind": {
     "decision_id": "WP012-MT153-FIXTURE-REBIND-20261227",
     "head": "6c697bb905433818bb482976890f8b4607183440",
