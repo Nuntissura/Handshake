@@ -9848,3 +9848,4 @@ confirmations:
 - {id: GP-640, at: '2026-12-27T00:14:36Z', head: 6920be088d25d4890f807cb5e57836f1de575866, by: builder, note: 6920be088 6f399ac49 MT214 2 paths 237 inputs 5 trees reused default+seam no Core D sole 99%idle 20500451660B 32/5/2}
 - {id: GP-650, at: '2026-12-27T00:14:36Z', head: 6920be088d25d4890f807cb5e57836f1de575866, by: builder, note: 6920be088 6f399ac49 MT214 2 paths 237 inputs 5 trees reused default+seam no Core D sole 99%idle 20500451660B 32/5/2}
 - {id: GP-575, at: '2026-12-27T00:20:10Z', head: 6920be088d25d4890f807cb5e57836f1de575866, by: builder, note: Reviewed diagnostic batch selection exact files and MT088. Shared compiler follows editor publication.}
+- {id: GP-575, at: '2026-12-27T00:21:30Z', head: e7fa53f7022f16b36e3657b9fe94867c9a6fb68b, by: builder, note: 'Reviewed exact preview model and runtime, full MT088. Shared compiler follows publication.'}
