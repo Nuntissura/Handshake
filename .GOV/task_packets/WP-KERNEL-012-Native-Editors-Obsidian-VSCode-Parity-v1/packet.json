@@ -4007,6 +4007,41 @@
   },
   "host_lead_priority_guide_ref": "WP-KERNEL-012-priority-gameplan.json",
   "host_lead_20261226_resume": {
+    "mt153_r08_repair_20261227": {
+      "decision_id": "WP012-MT153-R08-PUBLICATION-20261227",
+      "authority": "Host lead under #/operator_delegation_20261221 authorized the two reviewed repairs on feat/WP-KERNEL-012.",
+      "finding": "MT-153.json#/validation_20261227_r08_core at b4929fcea. One passed, eight failed, zero retries. Preserve schema, workspace and signed-in graph findings and attempt history.",
+      "parent": "9294273bb7ca0129c20b156c9683c59f08bc45a8",
+      "github_candidate": "29ba4b7043eb950798069786006c0f0481c4b08a",
+      "tree": "44f696e0661fc17874a93ed8015392182a4e90b4",
+      "verified_postimages": [
+        {
+          "path": "src/backend/handshake_core/src/storage/surreal/loom_store.rs",
+          "blob": "d619bfd356ee628f9346800d83c5b9f105ace1e7",
+          "patch": "Handshake_Artifacts/WP-KERNEL-012/MT-153/graph-reader-9294273bb.patch",
+          "sha256": "C2B0C71BEE738CFFF1BCFB5FD684DF2145D1F47B2CD202FDC1053E4B450E87E0"
+        },
+        {
+          "path": "src/backend/handshake_core/src/storage/surreal/schema.rs",
+          "blob": "e6aadd2387e15f65d34b7f0074ad02c229e16725",
+          "patch": "Handshake_Artifacts/WP-KERNEL-012/MT-153/schema-r08-9294273bb.patch",
+          "sha256": "FEEDAF13A86FA5F142C8ED981B0F8EE54E54577366C60D9D25EAFE3FB93089B4"
+        }
+      ],
+      "review": "Graph and schema each had a coder and Diagnostics prechecker. Lead reports /root/mt153_types, /root/mt153_authority and /root/mt153_runtime cleared both statically. Each patch reproduced its published blob exactly. Both changes were uncompiled and unvalidated at push. Independent proof remains required.",
+      "canvas_rebind": {
+        "decision_id": "WP012-MT153-CANVAS-REBIND-20261227",
+        "original": "MT-153.json#/host_lead_20261227_canvas_sign_in",
+        "scope": "Host lead rebinds only the prior AC-153-5 MT-153-NATIVE-LOOM singleton test_canvas_board::canvas_board_live_surrealdb_self_seeds_mounted_round_trip to 29ba4b7043eb950798069786006c0f0481c4b08a. Original review by /root/mt153_auth and /root/mt153_auth_review. No expansion of approvals.",
+        "unchanged_blobs": {
+          "src/frontend/handshake_native/tests/test_canvas_board.rs": "ab8db5fda31b200803fa911b43df680cf732b49c",
+          "src/frontend/handshake_native/tests/interconnect_support/mod.rs": "bfb1b071f49693c4c37e458a5b61c4081573f036",
+          "src/frontend/handshake_native/tests/backend_proof_support/mod.rs": "46c335ddc6204edfa61abf65253fe71195ce8db2",
+          "src/backend/handshake_core/src/storage/owned_vault_test_support.rs": "301b55ebdee17310724d35471252d6b6d04fd172"
+        },
+        "gate": "Canvas raw SHA256 matches the original. /root/mt153_wpv confirmed this scope. R09 is Core only. Native execution remains held. Preserve all original controls including owned backend, isolated installation, GP-131, GP-325, independent admission and cleanup. No retry grant, waiver or verdict."
+      }
+    },
     "native_computer_use_20261226": {
       "closure": "Expired 2026-12-26 20:30:30 local. No further desktop interaction under this authorization.",
       "w1024_h768_only": "Lead permits only the private desktop lifecycle and one conditional project Argus account.name SetValue of the noncredential dummy WP012-demo per MT-212.json#/host_lead_20261226_historical_prelogin_inspection_viewports_1024 as the sole exception to inspection-only. Original expiry and all other safeguards unchanged.",
