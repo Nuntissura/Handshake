@@ -10429,6 +10429,25 @@
         }
       }
     },
+    "GP-131": {
+      "result": "PASS",
+      "execution": "Readiness only. WP_VALIDATOR verified the owned throwaway vault probe. All six roots empty and names restored. No cleanup warning.",
+      "exe_sha256": "4dd5bd908eea55fbacb84c842615a6ab25b71543252de1008b19f22519db3251",
+      "gp131": {
+        "selectors": [
+          "os_keychain_vault_round_trips_against_windows_credential_manager"
+        ],
+        "exit": 0,
+        "summary": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.22s",
+        "ready_sha256": "7ec8d1d6412c1204fa486054f625d0a496a0e4c76503075c4fcde6c960dc0d2c",
+        "closed_sha256": "a6051ce394ab236a468a66c5ea75bf459284c1109f2fcba61662857e5ea00648",
+        "log_sha256": "5f623de78920c5541e5b553a44a0cd3dc08486041db40b4f23c722a34bc331cd",
+        "vault_before_after": [
+          77,
+          77
+        ]
+      }
+    },
     "MT-153-BUILD-LIB": {
       "result": "PASS",
       "execution": "lib.json#/argv exit 0. Finished test profile in 22m37s with 460 warnings. os-keychain and eight WPV-backend-profile.toml database overrides verified. Compilation only.",
