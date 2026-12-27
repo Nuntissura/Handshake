@@ -10363,6 +10363,72 @@
         "log_sha256": "2997aa1a365cdd2748b09356cb339bb9e7cd71032ee7bdddf6c4b4f51d5fd6e5"
       }
     },
+    "schema_observations": {
+      "result": "PASS",
+      "execution": "Six additional isolated serial --exact cases, 6/6 on the R12 BUILD-LIB executable. Together with focused_schema, 8/8. No retries, expiry, observer errors or residue. WP_VALIDATOR verified all six roots empty per case. mt139 targets only the changed emitter, no repeat of PIN-CONFIRM.",
+      "cases": {
+        "base": {
+          "selectors": [
+            "storage::surreal::schema::routing_catalog_header_tests::routing_successor_preserves_exact_revision166_shared_source"
+          ],
+          "exit": 0,
+          "summary": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3227 filtered out; finished in 0.72s",
+          "selection_sha256": "427a0556263e09ec008b5b0888c9d0012fdc7627647e6b78a99289301ed6dcc3",
+          "closed_sha256": "ba2f45e6147b4005bce7818c2a8fc06df215f55dce6898e644b4f780d468f2fb",
+          "log_sha256": "6e26ade62fa6717afe6d20526121b4d095212fa20bec7addb90975c908abfb2a"
+        },
+        "headers": {
+          "selectors": [
+            "storage::surreal::schema::routing_catalog_header_tests::routing_successor_catalog_keeps_multiline_field_index_event_identities"
+          ],
+          "exit": 0,
+          "summary": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3227 filtered out; finished in 0.00s",
+          "selection_sha256": "09f582524723e8373fd100b6255d6e0481d143f92552258f69b1dcd78cdaed2e",
+          "closed_sha256": "62c82b029c537a1c903ed2f03334d01ccb1dee3ae9ff1e531a6b2c983e421bed",
+          "log_sha256": "9b25d3c41b2a799326d00cc3a60807f6cb7602845b7cab34a0c32112f8d62fb6"
+        },
+        "positive": {
+          "selectors": [
+            "storage::surreal::schema::tests::revision166_upgrade::revision_166_first_pin_upgrade_preserves_data_and_restarts_current"
+          ],
+          "exit": 0,
+          "summary": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3227 filtered out; finished in 48.04s",
+          "selection_sha256": "6aad988d37e662c859624ed73c7d6de6bbf421bcc2d8c063c056ac23d4602e6d",
+          "closed_sha256": "226fb7dac5ad15412482ffb71cf4882372d81c83900436bc3eb4101c40adc243",
+          "log_sha256": "53052d1e35197916f4a6d0ce08198ba841b88b053fc2fcef59cf12aa3e5f146f"
+        },
+        "catalog": {
+          "selectors": [
+            "storage::surreal::schema::tests::revision166_upgrade::revision_166_first_pin_mixed_catalog_is_rejected_without_mutation"
+          ],
+          "exit": 0,
+          "summary": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3227 filtered out; finished in 20.16s",
+          "selection_sha256": "ad55c4c52e05961170fab2a6686df5bad4f3207f301a4edf507f129e870ad237",
+          "closed_sha256": "930efd8b9fe025e11e3e9105235613a3600a87bb5e708b4abaedd1c2f9a78156",
+          "log_sha256": "e0d97219d16e8a74fb53c50a71db1f49c1f596a25a3e71402fc74d3f6e56b931"
+        },
+        "source": {
+          "selectors": [
+            "storage::surreal::schema::tests::revision166_upgrade::revision_166_first_pin_mixed_source_tuple_is_rejected_without_mutation"
+          ],
+          "exit": 0,
+          "summary": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3227 filtered out; finished in 20.32s",
+          "selection_sha256": "11912941b7eb74e4e2eee4fbc7d57c8c720b0e99a57dcce64e054c508c22ed93",
+          "closed_sha256": "064187a1a534d6bd29e818ffdec1f90519847bea80008a016ee3428daecb1a4f",
+          "log_sha256": "ea59094f418c19d9391275f928fc38a179796b54cba2e53cfc3199493a759534"
+        },
+        "mt139": {
+          "selectors": [
+            "storage::surreal::schema::tests::mt139_exact_predecessor_upgrade_preserves_data_and_restarts_current"
+          ],
+          "exit": 0,
+          "summary": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3227 filtered out; finished in 18.29s",
+          "selection_sha256": "031d8d764e6712aa8aa9757fb22ca5601f31e850347152673611ffe8d0fb5d46",
+          "closed_sha256": "ec7a0344ee77bbe5291af5817d1c67d4a022a5e068ecefcbaddd4f7ac144b3ee",
+          "log_sha256": "79f3a49d3372549a3390b8b79f37ccecfdec25ac4a29130ac29b2942721bb1ef"
+        }
+      }
+    },
     "MT-153-BUILD-LIB": {
       "result": "PASS",
       "execution": "lib.json#/argv exit 0. Finished test profile in 22m37s with 460 warnings. os-keychain and eight WPV-backend-profile.toml database overrides verified. Compilation only.",
