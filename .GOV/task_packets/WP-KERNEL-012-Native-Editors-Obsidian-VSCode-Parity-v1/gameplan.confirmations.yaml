@@ -9760,3 +9760,4 @@ confirmations:
 - {id: GP-559, at: '2026-12-27T00:06:46Z', head: 7889a33612aae267e8403a076926c7b9581e4128, by: builder, note: 7889a3361 6b34aaf6 Notes R2 PT028 D sole idle.jsonl 32/5/2 644 no Core reuse 7645a75cd graph 33 inputs}
 - {id: GP-434, at: '2026-12-27T00:06:46Z', head: 7889a33612aae267e8403a076926c7b9581e4128, by: builder, note: 7889a3361 6b34aaf6 Notes R2 PT028 D sole idle.jsonl 32/5/2 644 no Core reuse 7645a75cd graph 33 inputs}
 - {id: GP-438, at: '2026-12-27T00:06:46Z', head: 7889a33612aae267e8403a076926c7b9581e4128, by: builder, note: 7889a3361 6b34aaf6 Notes R2 PT028 D sole idle.jsonl 32/5/2 644 no Core reuse 7645a75cd graph 33 inputs}
+- {id: GP-575, at: '2026-12-27T00:11:26Z', head: 7889a33612aae267e8403a076926c7b9581e4128, by: builder, note: Reviewed surface InFlightLimit handling and exact two blobs. Both compiler checks follow publication.}
