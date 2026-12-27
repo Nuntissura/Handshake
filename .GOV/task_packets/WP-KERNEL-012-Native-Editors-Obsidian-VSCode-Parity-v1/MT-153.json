@@ -9970,6 +9970,28 @@
     ],
     "boundary": "Independent WP_VALIDATOR and actual build admission still required. No retry grant, waiver or verdict."
   },
+  "validation_20261227_r09_core": {
+    "validated_by": "WP_VALIDATOR /root/mt153_wpv",
+    "head": "29ba4b7043eb950798069786006c0f0481c4b08a",
+    "tree": "44f696e0661fc17874a93ed8015392182a4e90b4",
+    "scope": "Independent Core confirmation after #/validation_20261227_r08_core. No MT-wide verdict or lifecycle change.",
+    "review": "schema.rs binds revision 173 INFO, 4749 fields, 975 indexes and Loom and Atelier pins to the R08 engine observations, removes duplicate index replay, and preserves predecessor pins. loom_store.rs replaces privileged graph reads with scoped operations on protected data. The two retained owner reads in manual_search_rows query public manual pages and sections only.",
+    "evidence_root": "Handshake_Artifacts/WP-KERNEL-012/MT-153/r09",
+    "report": "report.json",
+    "report_sha256": "f6e6d44485a8b406b2ba39a0e4b9b85072f516138c562cb2c543b298803f8d1a",
+    "build": "MT-121/wpv7/core-lib-2 exit 0. Same verified Core library in all four product invocations. Exact commands, selectors, stdout and stderr hashes, timings, exits, isolated D roots, queue and flush readings in report.json.",
+    "exe_sha256": "c549c894aca2864d9da0e454e1b7006ce8dc7c0a06d95d86f4ba00896f607d5a",
+    "aggregate": "11/11 Core plus GP-131 readiness 1/1 separately. No failures, ignored cases, timeouts or retries. Empty stores, observers and children exited, D slot released.",
+    "MT-153-PIN-CONFIRM": "One counted confirmation after written diagnosis and repair. Joint 7/7 exit 0 in 75.43s including exact predecessor upgrade, preserved data and current restart. No PIN-MEASURE because no MT-153 DDL edit.",
+    "MT-153-WORKSPACE-DELETE": "One counted confirmation after repair. Joint 2/2 exit 0 in 55.96s including memory provisioning, process denial, cascade and audit.",
+    "MT-153-ROUTE-MATRIX": {
+      "decision": "WP012-MT153-ROUTE-ISOLATION-20261227 under VPX-007, rebound in isolation.json SHA256 bd97654efd8b16716e21ccb763e7341a2695ff6bb5aa8218ab9ed2bb09ad7b02. Separate serial invocations for per-test vault restoration. Aggregate 2/2, no joint stdout claim.",
+      "route1": "mt153_loom_route_family_authority_matrix 1/1 exit 0 in 60.79s. route1/test.stderr matches all 14 family markers in api/loom.rs including views+graph+search.",
+      "route2": "mounted_record_user_loom_creates_are_atomic_and_denied_writes_leave_no_rows 1/1 exit 0 in 78.81s.",
+      "custody": "Approved throwaway GP-131 probe and each isolated route restored the names-only inventory exactly, 77 before and after each."
+    },
+    "next": "Retain valid independent evidence under VPX-004. Native and remaining acceptance checks still require disposition."
+  },
   "validation_20261227_r08_core": {
     "validated_by": "WP_VALIDATOR /root/mt153_wpv",
     "head": "9294273bb7ca0129c20b156c9683c59f08bc45a8",
