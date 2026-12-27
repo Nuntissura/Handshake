@@ -40,9 +40,9 @@ mod revision171 {
     }
 
     pub(super) fn restore_shared_schema(source: String) -> String {
-        super::revision171_base::restore_shared_schema(super::revision173::restore_shared_schema(
-            source,
-        ))
+        // The inverse fragments operate on whole current declarations before the local lists revert.
+        let source = super::revision173::restore_shared_schema(source);
+        super::revision174::restore_shared_schema(super::revision171_base::restore_shared_schema(source))
     }
 }
 
@@ -136,8 +136,90 @@ mod revision173 {
     }
 }
 
+// MT-121. Revision 174 predates the local ID lists in the workspace-delete predicate.
+mod revision174 {
+    use super::*;
+
+    pub(super) const REVISION: i64 = 174;
+    const BASE_GENERATED: &str = "beaac48d2be45a703c60bfd25d61ae3c07d79f675add8f7f8f935c9a01a81566";
+    const PRODUCTION_GENERATED: &str =
+        "0176bb1eefca0115846ab7b2e1c3d49ed988daa2490a1c3e8b5d48092024bdc1";
+    const PRODUCTION_SOURCE: &str =
+        "a7018e8ecca0bcc8c361786aa6018fed1ffc3fc8222b7a59a5b9fa5ed13a69d6";
+    const BASE_CATALOG: (&str, usize, usize, usize) = (
+        "45f7b97e7559ef11549cb48bc17622056e27c26f4cdc1b3f6108d19bd089fbb5",
+        323,
+        4148,
+        895,
+    );
+    const PRODUCTION_CATALOG: (&str, usize, usize, usize) = (
+        "65f360adf888746c818bf85be8277c0c8ad1b750052bd554c80adad074298efc",
+        353,
+        4749,
+        975,
+    );
+
+    pub(super) fn receipt_pins(production: bool) -> (&'static str, &'static str, &'static str) {
+        if production {
+            (
+                PRODUCTION_SOURCE,
+                PRODUCTION_GENERATED,
+                PRODUCTION_CATALOG.0,
+            )
+        } else {
+            (SCHEMA_LINEAGE_SHA256, BASE_GENERATED, BASE_CATALOG.0)
+        }
+    }
+
+    pub(super) fn recognizes(
+        state: &SchemaState,
+        production: bool,
+        config: &SurrealStorageConfig,
+    ) -> bool {
+        let (source, generated, info) = receipt_pins(production);
+        state.version == SCHEMA_VERSION
+            && state.revision == REVISION
+            && state.target_revision == REVISION
+            && state.namespace == config.namespace()
+            && state.database == config.database()
+            && state.source_manifest_sha256 == source
+            && state.generated_surql_sha256 == generated
+            && match state.apply_state.as_str() {
+                "complete" => state.info_fingerprint_sha256 == info,
+                "schema_applied" => state.info_fingerprint_sha256 == PENDING_SCHEMA_INFO_SHA256,
+                _ => false,
+            }
+    }
+
+    pub(super) fn matches_observed_catalog(observed: &ObservedSchema, production: bool) -> bool {
+        let (info, tables, fields, indexes) = if production {
+            PRODUCTION_CATALOG
+        } else {
+            BASE_CATALOG
+        };
+        observed.info_fingerprint_sha256 == info
+            && observed.tables_defined == tables
+            && observed.fields_defined == fields
+            && observed.indexes_defined == indexes
+    }
+
+    pub(super) fn restore_shared_schema(mut source: String) -> String {
+        for (binding, previous) in [
+            ("$mt121_resource_ids", "$resources.id"),
+            ("$mt121_block_ids", "(SELECT VALUE id FROM loom_blocks WHERE workspace_id = $workspace)"),
+            ("$mt121_document_ids", "(SELECT VALUE id FROM knowledge_rich_documents WHERE workspace_id = $workspace)"),
+        ] {
+            let declaration = format!("LET {binding} = {previous};\n");
+            if source.contains(&declaration) {
+                source = source.replacen(&declaration, "", 1).replace(binding, previous);
+            }
+        }
+        source
+    }
+}
+
 pub const SCHEMA_VERSION: &str = "wp-kernel-012-surreal-v1";
-pub const SCHEMA_REVISION: i64 = 174;
+pub const SCHEMA_REVISION: i64 = 175;
 
 // Enroll these pins only after independent BASE and FINAL engine INFO measurement.
 // DX-172-ROW8-BEFORE-AFTER-PERMS-01 re-pin: measured by
@@ -5177,7 +5259,7 @@ const PREDECESSOR_KNOWLEDGE_REGISTRY_SHA256: &str =
 // MT-172 the check of a session row reads the row itself. Previous 993750262767efec0c4d26c83b79aa114c9c7f8b7dc2a1208348687b84450e54.
 // Revision 173: fn::wp012_member_parent_metadata asks for a right on the administration row, fn::mt120_document_delete names its index, idx_knowledge_sources_rich_document and loom_canvas_placements.atelier_refs are new. Revision 172 keeps its own pin in schema_revision172.rs.
 pub const GENERATED_SURREALQL_SHA256: &str =
-    "beaac48d2be45a703c60bfd25d61ae3c07d79f675add8f7f8f935c9a01a81566";
+    "4693d8c50e48427939db6197fa130f8b090fc745fc22855343615ed2c69b80a0";
 // MT-142 re-pin: catalog identities gained the knowledge_rich_document_title_anchors objects.
 // MT-151 re-pin: catalog identities gained the journal_key field/index and the
 // storage_graph_anchors objects.
@@ -8436,7 +8518,8 @@ async fn production_reopen_report(storage: &SurrealStorage) -> Result<Option<Sch
         let mut response = database.query(format!("SELECT * FROM ONLY {BOOTSTRAP_STATE_ID};")).await?;
         let state: Option<SchemaState> = response.take(0)?;
         let Some(mut state) = state else { return Ok(None); };
-                if revision173::recognizes(&state, true, &database.config)
+                if revision174::recognizes(&state, true, &database.config)
+                    || revision173::recognizes(&state, true, &database.config)
                     || revision172::recognizes(&state, true, &database.config)
             || revision171::recognizes(&state, true, &database.config)
             || revision170::recognizes(&state, true, &database.config)
@@ -8707,7 +8790,8 @@ async fn bootstrap_schema_unbounded(
                         ensure_knowledge_schema_registry(&database).await?;
                         SchemaBootstrapOutcome::ReusedExactCurrent
                     }
-                    Some(state) if revision173::recognizes(&state, false, &database.config)
+                    Some(state) if revision174::recognizes(&state, false, &database.config)
+                        || revision173::recognizes(&state, false, &database.config)
                         || revision172::recognizes(&state, false, &database.config)
                         || revision171::recognizes(&state, false, &database.config)
                         || revision170::recognizes(&state, false, &database.config)
@@ -10141,6 +10225,11 @@ async fn upgrade_workspace_claim_predecessor(
     production: bool,
 ) -> Result<ObservedSchema, SurrealStorageError> {
     let (exact_predecessor, mismatch) = match previous_state.revision {
+        revision174::REVISION => (
+            revision174::recognizes(previous_state, production, &database.config)
+                && revision174::matches_observed_catalog(&predecessor, production),
+            "HANDSHAKE_SURREAL_REVISION_174_PREDECESSOR_MISMATCH",
+        ),
         revision173::REVISION => (
             revision173::recognizes(previous_state, production, &database.config)
                 && revision173::matches_observed_catalog(&predecessor, production),
@@ -10196,6 +10285,7 @@ async fn upgrade_workspace_claim_predecessor(
                 | revision171::REVISION
                 | revision172::REVISION
                 | revision173::REVISION
+                | revision174::REVISION
         );
     if resume_predecessor && !production {
         ensure_knowledge_schema_registry(database).await?;
@@ -10228,7 +10318,7 @@ async fn upgrade_workspace_claim_predecessor(
     let generated = if production { production_generated_sha256() } else { GENERATED_SURREALQL_SHA256.to_owned() };
     let mut schema_delta = match previous_state.revision {
         // The refresh of retained inputs below belongs to revision 172.
-        revision173::REVISION => String::new(),
+        revision174::REVISION | revision173::REVISION => String::new(),
         revision172::REVISION => revision172::upgrade_statements(production),
         revision171::REVISION | revision170::REVISION | revision169::REVISION => String::new(),
         revision168::REVISION => revision168::append_upgrade_statements(String::new()),
@@ -10238,7 +10328,7 @@ async fn upgrade_workspace_claim_predecessor(
     };
     if !matches!(
         previous_state.revision,
-        revision171::REVISION | revision172::REVISION | revision173::REVISION
+        revision171::REVISION | revision172::REVISION | revision173::REVISION | revision174::REVISION
     ) {
         if previous_state.revision != revision170::REVISION {
             schema_delta.push_str(&revision169::upgrade_statements());
@@ -10252,7 +10342,14 @@ async fn upgrade_workspace_claim_predecessor(
         let delta = revision171::upgrade_statements(production, &schema_delta);
         schema_delta.push_str(&delta);
     }
-    revision173::append_upgrade(&mut schema_delta);
+    if previous_state.revision <= revision173::REVISION {
+        revision173::append_upgrade(&mut schema_delta);
+    }
+    // Older migrations already emit the canonical workspace-delete function.
+    if previous_state.revision >= revision173::REVISION {
+        schema_delta.push_str(schema_function_definition("mt120_workspace_delete"));
+        schema_delta.push('\n');
+    }
     if production && previous_state.revision < revision172::REVISION {
         // This path never reaches the ModelLane bootstrap and its refresh, so the inputs of retained rows are
         // derived again here. This is a precaution: no known product path wrote such rows under revisions 164
@@ -13366,6 +13463,7 @@ mod tests {
     async fn revision_172_upgrade_and_reopen_preserves_base_and_final() {
         assert_workspace_claim_predecessor_upgrade(revision172::REVISION).await;
         assert_workspace_claim_predecessor_upgrade(revision173::REVISION).await;
+        assert_workspace_claim_predecessor_upgrade(revision174::REVISION).await;
     }
 
     /// Revision 173 names the index of the SELECT with which a workspace row looks for its administration rows, and of
@@ -13538,6 +13636,7 @@ mod tests {
         production: bool,
     ) -> (&'static str, &'static str, &'static str) {
         match (revision, production) {
+            (revision174::REVISION, production) => revision174::receipt_pins(production),
             (revision173::REVISION, production) => revision173::receipt_pins(production),
             (revision172::REVISION, production) => revision172::receipt_pins(production),
             (revision171::REVISION, production) => revision171::receipt_pins(production),
@@ -13614,8 +13713,9 @@ mod tests {
         predecessor_revision: i64,
     ) -> Result<(), SurrealStorageError> {
         let shared = match predecessor_revision {
+            revision174::REVISION => revision174::restore_shared_schema(SCHEMA.to_owned()),
             revision173::REVISION => {
-                let restored = revision173::restore_shared_schema(SCHEMA.to_owned());
+                let restored = revision174::restore_shared_schema(revision173::restore_shared_schema(SCHEMA.to_owned()));
                 assert_eq!(
                     revision173::restore_shared_schema(restored.clone()),
                     restored
@@ -13623,9 +13723,9 @@ mod tests {
                 restored
             }
             revision172::REVISION => {
-                let restored = revision172::restore_shared_schema(
+                let restored = revision174::restore_shared_schema(revision172::restore_shared_schema(
                     revision173::restore_shared_schema(SCHEMA.to_owned()),
-                );
+                ));
                 assert_eq!(revision172::restore_shared_schema(restored.clone()), restored);
                 restored
             }
@@ -13707,6 +13807,9 @@ mod tests {
             }
             let observed = read_schema_catalog(&database).await?;
             assert_eq!(observed.info_fingerprint_sha256, expected_info);
+            if predecessor_revision == revision174::REVISION {
+                assert!(revision174::matches_observed_catalog(&observed, production));
+            }
                     if predecessor_revision == revision173::REVISION {
                         assert!(revision173::matches_observed_catalog(&observed, production));
                     }
@@ -13737,6 +13840,8 @@ mod tests {
             }).await?;
             let state = read_context_and_state(&database).await?.expect("exact predecessor receipt");
             assert!(match predecessor_revision {
+                        revision174::REVISION =>
+                            revision174::recognizes(&state, production, &database.config),
                         revision173::REVISION =>
                             revision173::recognizes(&state, production, &database.config),
                 revision172::REVISION => revision172::recognizes(&state, production, &database.config),
@@ -13793,6 +13898,14 @@ mod tests {
         }
 
         let (current_policy, previous_policy, mixed_catalog_error) = match predecessor_revision {
+            revision174::REVISION => {
+                let current = schema_function_definition("mt120_workspace_delete");
+                (
+                    current,
+                    revision174::restore_shared_schema(current.to_owned()),
+                    "HANDSHAKE_SURREAL_REVISION_174_PREDECESSOR_MISMATCH",
+                )
+            }
             revision173::REVISION => {
                 let (start, end) = schema_table_definition_bounds(SCHEMA, "loom_folder_members");
                 let current = &SCHEMA[start..end];

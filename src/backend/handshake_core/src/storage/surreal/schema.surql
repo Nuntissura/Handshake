@@ -10308,6 +10308,7 @@ LET $child_resources = SELECT * FROM protected_resources WHERE parent_resource_i
 LET $child_resource_ids = $child_resources.id;
 LET $resources = array::concat(array::concat((SELECT * FROM $resource), $child_resources),
     (SELECT * FROM protected_resources WHERE parent_resource_id IN $child_resource_ids));
+LET $mt121_resource_ids = $resources.id;
     -- MT-172: a job stores its artifact directly under the workspace and makes no grant on it, so nobody could delete
     -- the workspace afterwards. For such an artifact the delete right on the workspace is enough. As soon as anybody
     -- holds or held a grant on it, it needs a delete grant like every other kind. All other checks hold for it too.
@@ -10333,7 +10334,7 @@ FOR $owned IN $resources {
         IF $owned.parent_resource_id != $resource OR $owned.external_resource_id != $external { RETURN false; };
     };
 
-    IF array::len(SELECT id FROM protected_resources WHERE parent_resource_id = $owned_id AND id NOT IN $resources.id) > 0 {
+    IF array::len(SELECT id FROM protected_resources WHERE parent_resource_id = $owned_id AND id NOT IN $mt121_resource_ids) > 0 {
         RETURN false;
     };
 };
@@ -10363,7 +10364,7 @@ FOR $block IN $workspace_delete_rows_2 {
     } ELSE IF $block.content_type != 'view_def' {
         LET $block_resources = SELECT * FROM protected_resources WHERE resource_kind = 'loom_block'
             AND external_resource_id = $block_id;
-        IF array::len($block_resources[WHERE id IN $resources.id AND owner_account_id = $account
+        IF array::len($block_resources[WHERE id IN $mt121_resource_ids AND owner_account_id = $account
             AND access_space_id = $space AND lifecycle_state = 'active']) != 1 {
             RETURN false;
         };
@@ -10417,8 +10418,9 @@ IF array::len(SELECT id FROM ai_silver_records WHERE bronze_ref IN (SELECT VALUE
 IF array::len(SELECT id FROM assets WHERE workspace_id IN (SELECT VALUE id FROM workspaces WHERE id = $workspace) AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
 IF array::len(SELECT id FROM loom_blocks WHERE workspace_id IN (SELECT VALUE id FROM workspaces WHERE id = $workspace) AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
 IF array::len(SELECT id FROM loom_edges WHERE workspace_id IN (SELECT VALUE id FROM workspaces WHERE id = $workspace) AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
-IF array::len(SELECT id FROM loom_edges WHERE source_block_id IN (SELECT VALUE id FROM loom_blocks WHERE workspace_id = $workspace) AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
-IF array::len(SELECT id FROM loom_edges WHERE target_block_id IN (SELECT VALUE id FROM loom_blocks WHERE workspace_id = $workspace) AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
+LET $mt121_block_ids = (SELECT VALUE id FROM loom_blocks WHERE workspace_id = $workspace);
+IF array::len(SELECT id FROM loom_edges WHERE source_block_id IN $mt121_block_ids AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
+IF array::len(SELECT id FROM loom_edges WHERE target_block_id IN $mt121_block_ids AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
 IF array::len(SELECT id FROM calendar_sources WHERE workspace_id IN (SELECT VALUE id FROM workspaces WHERE id = $workspace) AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
 IF array::len(SELECT id FROM calendar_events WHERE workspace_id IN (SELECT VALUE id FROM workspaces WHERE id = $workspace) AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
 IF array::len(SELECT id FROM calendar_events WHERE source_id IN (SELECT VALUE id FROM calendar_sources WHERE workspace_id = $workspace) AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
@@ -10426,7 +10428,7 @@ IF array::len(SELECT id FROM knowledge_source_roots WHERE workspace_id IN (SELEC
 IF array::len(SELECT id FROM knowledge_sources WHERE workspace_id IN (SELECT VALUE id FROM workspaces WHERE id = $workspace) AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
 IF array::len(SELECT id FROM knowledge_sources WHERE root_id IN (SELECT VALUE id FROM knowledge_source_roots WHERE workspace_id = $workspace) AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
 IF array::len(SELECT id FROM knowledge_sources WHERE asset_id IN (SELECT VALUE id FROM assets WHERE workspace_id = $workspace) AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
-IF array::len(SELECT id FROM knowledge_sources WHERE loom_block_id IN (SELECT VALUE id FROM loom_blocks WHERE workspace_id = $workspace) AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
+IF array::len(SELECT id FROM knowledge_sources WHERE loom_block_id IN $mt121_block_ids AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
 IF array::len(SELECT id FROM knowledge_sources WHERE document_id IN (SELECT VALUE id FROM documents WHERE workspace_id = $workspace) AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
 IF array::len(SELECT id FROM knowledge_index_runs WHERE workspace_id IN (SELECT VALUE id FROM workspaces WHERE id = $workspace) AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
 IF array::len(SELECT id FROM knowledge_spans WHERE source_id IN (SELECT VALUE id FROM knowledge_sources WHERE workspace_id = $workspace) AND (source_id IN (SELECT VALUE id FROM knowledge_sources WHERE workspace_id = $workspace)) != true) > 0 { RETURN false; };
@@ -10447,8 +10449,9 @@ IF array::len(SELECT id FROM knowledge_passage_evidence WHERE claim_id IN (SELEC
 IF array::len(SELECT id FROM knowledge_wiki_projections WHERE workspace_id IN (SELECT VALUE id FROM workspaces WHERE id = $workspace) AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
 IF array::len(SELECT id FROM knowledge_rich_documents WHERE workspace_id IN (SELECT VALUE id FROM workspaces WHERE id = $workspace) AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
 IF array::len(SELECT id FROM knowledge_rich_document_title_anchors WHERE workspace_id IN (SELECT VALUE id FROM workspaces WHERE id = $workspace) AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
-IF array::len(SELECT id FROM knowledge_rich_document_versions WHERE rich_document_id IN (SELECT VALUE id FROM knowledge_rich_documents WHERE workspace_id = $workspace) AND (rich_document_id IN (SELECT VALUE id FROM knowledge_rich_documents WHERE workspace_id = $workspace)) != true) > 0 { RETURN false; };
-IF array::len(SELECT id FROM knowledge_editor_code_nodes WHERE rich_document_id IN (SELECT VALUE id FROM knowledge_rich_documents WHERE workspace_id = $workspace) AND (rich_document_id IN (SELECT VALUE id FROM knowledge_rich_documents WHERE workspace_id = $workspace)) != true) > 0 { RETURN false; };
+LET $mt121_document_ids = (SELECT VALUE id FROM knowledge_rich_documents WHERE workspace_id = $workspace);
+IF array::len(SELECT id FROM knowledge_rich_document_versions WHERE rich_document_id IN $mt121_document_ids AND (rich_document_id IN $mt121_document_ids) != true) > 0 { RETURN false; };
+IF array::len(SELECT id FROM knowledge_editor_code_nodes WHERE rich_document_id IN $mt121_document_ids AND (rich_document_id IN $mt121_document_ids) != true) > 0 { RETURN false; };
 IF array::len(SELECT id FROM knowledge_context_bundles WHERE workspace_id IN (SELECT VALUE id FROM workspaces WHERE id = $workspace) AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
 IF array::len(SELECT id FROM knowledge_context_bundle_items WHERE bundle_id IN (SELECT VALUE id FROM knowledge_context_bundles WHERE workspace_id = $workspace) AND (bundle_id IN (SELECT VALUE id FROM knowledge_context_bundles WHERE workspace_id = $workspace)) != true) > 0 { RETURN false; };
 IF array::len(SELECT id FROM knowledge_retrieval_traces WHERE workspace_id IN (SELECT VALUE id FROM workspaces WHERE id = $workspace) AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
@@ -10485,25 +10488,25 @@ IF array::len(SELECT id FROM knowledge_memory_bridge_decisions WHERE workspace_i
 IF array::len(SELECT id FROM knowledge_memory_bridge_decisions WHERE entity_id_a IN (SELECT VALUE id FROM knowledge_entities WHERE workspace_id = $workspace) AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
 IF array::len(SELECT id FROM knowledge_memory_bridge_decisions WHERE entity_id_b IN (SELECT VALUE id FROM knowledge_entities WHERE workspace_id = $workspace) AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
 IF array::len(SELECT id FROM knowledge_semantic_catalog_entries WHERE workspace_id IN (SELECT VALUE id FROM workspaces WHERE id = $workspace) AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
-IF array::len(SELECT id FROM knowledge_document_embeds WHERE rich_document_id IN (SELECT VALUE id FROM knowledge_rich_documents WHERE workspace_id = $workspace) AND (rich_document_id IN (SELECT VALUE id FROM knowledge_rich_documents WHERE workspace_id = $workspace)) != true) > 0 { RETURN false; };
+IF array::len(SELECT id FROM knowledge_document_embeds WHERE rich_document_id IN $mt121_document_ids AND (rich_document_id IN $mt121_document_ids) != true) > 0 { RETURN false; };
 IF array::len(SELECT id FROM knowledge_document_backlinks WHERE workspace_id IN (SELECT VALUE id FROM workspaces WHERE id = $workspace) AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
-IF array::len(SELECT id FROM knowledge_document_backlinks WHERE source_document_id IN (SELECT VALUE id FROM knowledge_rich_documents WHERE workspace_id = $workspace) AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
-IF array::len(SELECT id FROM loom_block_knowledge_bridge WHERE block_id IN (SELECT VALUE id FROM loom_blocks WHERE workspace_id = $workspace) AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
+IF array::len(SELECT id FROM knowledge_document_backlinks WHERE source_document_id IN $mt121_document_ids AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
+IF array::len(SELECT id FROM loom_block_knowledge_bridge WHERE block_id IN $mt121_block_ids AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
 IF array::len(SELECT id FROM loom_block_knowledge_bridge WHERE workspace_id IN (SELECT VALUE id FROM workspaces WHERE id = $workspace) AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
 IF array::len(SELECT id FROM loom_block_knowledge_bridge WHERE entity_id IN (SELECT VALUE id FROM knowledge_entities WHERE workspace_id = $workspace) AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
 IF array::len(SELECT id FROM loom_folders WHERE workspace_id IN (SELECT VALUE id FROM workspaces WHERE id = $workspace) AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
 IF array::len(SELECT id FROM loom_folders WHERE parent_folder_id IN (SELECT VALUE id FROM loom_folders WHERE workspace_id = $workspace) AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
 IF array::len(SELECT id FROM loom_folder_members WHERE folder_id IN (SELECT VALUE id FROM loom_folders WHERE workspace_id = $workspace) AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
-IF array::len(SELECT id FROM loom_folder_members WHERE block_id IN (SELECT VALUE id FROM loom_blocks WHERE workspace_id = $workspace) AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
+IF array::len(SELECT id FROM loom_folder_members WHERE block_id IN $mt121_block_ids AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
 IF array::len(SELECT id FROM loom_folder_members WHERE workspace_id IN (SELECT VALUE id FROM workspaces WHERE id = $workspace) AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
 IF array::len(SELECT id FROM loom_wiki_overlays WHERE workspace_id IN (SELECT VALUE id FROM workspaces WHERE id = $workspace) AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
 IF array::len(SELECT id FROM knowledge_quick_switcher_recents WHERE workspace_id IN (SELECT VALUE id FROM workspaces WHERE id = $workspace) AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
 IF array::len(SELECT id FROM knowledge_workbench_layout_states WHERE workspace_id IN (SELECT VALUE id FROM workspaces WHERE id = $workspace) AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
 IF array::len(SELECT id FROM knowledge_workspace_settings_states WHERE workspace_id IN (SELECT VALUE id FROM workspaces WHERE id = $workspace) AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
-IF array::len(SELECT id FROM knowledge_rich_document_drafts WHERE rich_document_id IN (SELECT VALUE id FROM knowledge_rich_documents WHERE workspace_id = $workspace) AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
+IF array::len(SELECT id FROM knowledge_rich_document_drafts WHERE rich_document_id IN $mt121_document_ids AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
 IF array::len(SELECT id FROM knowledge_rich_document_drafts WHERE workspace_id IN (SELECT VALUE id FROM workspaces WHERE id = $workspace) AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
 IF array::len(SELECT id FROM knowledge_workspace_search_bookmark_states WHERE workspace_id IN (SELECT VALUE id FROM workspaces WHERE id = $workspace) AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
-IF array::len(SELECT id FROM knowledge_debug_breakpoints WHERE rich_document_id IN (SELECT VALUE id FROM knowledge_rich_documents WHERE workspace_id = $workspace) AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
+IF array::len(SELECT id FROM knowledge_debug_breakpoints WHERE rich_document_id IN $mt121_document_ids AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
 IF array::len(SELECT id FROM knowledge_debug_breakpoints WHERE workspace_id IN (SELECT VALUE id FROM workspaces WHERE id = $workspace) AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
 IF array::len(SELECT id FROM media_asset_tiers WHERE workspace_id IN (SELECT VALUE id FROM workspaces WHERE id = $workspace) AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
 IF array::len(SELECT id FROM media_asset_tiers WHERE asset_id IN (SELECT VALUE id FROM assets WHERE workspace_id = $workspace) AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
@@ -10511,7 +10514,7 @@ IF array::len(SELECT id FROM loom_collections WHERE workspace_id IN (SELECT VALU
 IF array::len(SELECT id FROM loom_collection_members WHERE collection_id IN (SELECT VALUE id FROM loom_collections WHERE workspace_id = $workspace) AND (collection_id IN (SELECT VALUE id FROM loom_collections WHERE workspace_id = $workspace)) != true) > 0 { RETURN false; };
 IF array::len(SELECT id FROM loom_collection_members WHERE asset_id IN (SELECT VALUE id FROM assets WHERE workspace_id = $workspace) AND (collection_id IN (SELECT VALUE id FROM loom_collections WHERE workspace_id = $workspace)) != true) > 0 { RETURN false; };
 IF array::len(SELECT id FROM loom_ai_suggestions WHERE workspace_id IN (SELECT VALUE id FROM workspaces WHERE id = $workspace) AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
-IF array::len(SELECT id FROM loom_canvas_boards WHERE block_id IN (SELECT VALUE id FROM loom_blocks WHERE workspace_id = $workspace) AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
+IF array::len(SELECT id FROM loom_canvas_boards WHERE block_id IN $mt121_block_ids AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
 IF array::len(SELECT id FROM loom_canvas_boards WHERE workspace_id IN (SELECT VALUE id FROM workspaces WHERE id = $workspace) AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
 IF array::len(SELECT id FROM loom_canvas_placements WHERE canvas_block_id IN (SELECT VALUE id FROM loom_canvas_boards WHERE workspace_id = $workspace) AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
 IF array::len(SELECT id FROM loom_canvas_placements WHERE workspace_id IN (SELECT VALUE id FROM workspaces WHERE id = $workspace) AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
@@ -10519,7 +10522,7 @@ IF array::len(SELECT id FROM loom_canvas_visual_edges WHERE canvas_block_id IN (
 IF array::len(SELECT id FROM loom_canvas_visual_edges WHERE workspace_id IN (SELECT VALUE id FROM workspaces WHERE id = $workspace) AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
 IF array::len(SELECT id FROM loom_canvas_visual_edges WHERE from_placement_id IN (SELECT VALUE id FROM loom_canvas_placements WHERE workspace_id = $workspace) AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
 IF array::len(SELECT id FROM loom_canvas_visual_edges WHERE to_placement_id IN (SELECT VALUE id FROM loom_canvas_placements WHERE workspace_id = $workspace) AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
-IF array::len(SELECT id FROM loom_block_search_index WHERE block_id IN (SELECT VALUE id FROM loom_blocks WHERE workspace_id = $workspace) AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
+IF array::len(SELECT id FROM loom_block_search_index WHERE block_id IN $mt121_block_ids AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
 IF array::len(SELECT id FROM loom_block_search_index WHERE workspace_id IN (SELECT VALUE id FROM workspaces WHERE id = $workspace) AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
 IF array::len(SELECT id FROM calendar_activity_spans WHERE workspace_id IN (SELECT VALUE id FROM workspaces WHERE id = $workspace) AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
 IF array::len(SELECT id FROM stage_capture_artifacts WHERE workspace_id IN (SELECT VALUE id FROM workspaces WHERE id = $workspace) AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
@@ -10535,17 +10538,17 @@ IF array::len(SELECT id FROM fems_memory_lifecycle_fr_outbox WHERE workspace_id 
 IF array::len(SELECT id FROM fems_memory_lifecycle_fr_outbox WHERE proposal_id IN (SELECT VALUE id FROM fems_memory_proposals WHERE workspace_id = $workspace) AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
 IF array::len(SELECT id FROM loom_block_view_fr_outbox WHERE workspace_id IN (SELECT VALUE id FROM workspaces WHERE id = $workspace) AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
 LET $workspace_delete_rows_3 = SELECT id FROM knowledge_sources WHERE workspace_id = $workspace;
-FOR $source IN $workspace_delete_rows_3 { IF array::len(SELECT id FROM protected_resources WHERE id IN $resources.id AND resource_kind = 'knowledge_source' AND external_resource_id = record::id($source.id) AND lifecycle_state = 'active') != 1 { RETURN false; }; };
+FOR $source IN $workspace_delete_rows_3 { IF array::len(SELECT id FROM protected_resources WHERE id IN $mt121_resource_ids AND resource_kind = 'knowledge_source' AND external_resource_id = record::id($source.id) AND lifecycle_state = 'active') != 1 { RETURN false; }; };
 LET $workspace_delete_rows_4 = SELECT id FROM knowledge_code_files WHERE workspace_id = $workspace;
-FOR $source IN $workspace_delete_rows_4 { IF array::len(SELECT id FROM protected_resources WHERE id IN $resources.id AND resource_kind = 'knowledge_code_file' AND external_resource_id = record::id($source.id) AND lifecycle_state = 'active') != 1 { RETURN false; }; };
+FOR $source IN $workspace_delete_rows_4 { IF array::len(SELECT id FROM protected_resources WHERE id IN $mt121_resource_ids AND resource_kind = 'knowledge_code_file' AND external_resource_id = record::id($source.id) AND lifecycle_state = 'active') != 1 { RETURN false; }; };
 LET $workspace_delete_rows_5 = SELECT id FROM fems_memory_packs WHERE workspace_id = $workspace;
-FOR $source IN $workspace_delete_rows_5 { IF array::len(SELECT id FROM protected_resources WHERE id IN $resources.id AND resource_kind = 'memory_pack' AND external_resource_id = $external AND lifecycle_state = 'active') != 1 { RETURN false; }; };
+FOR $source IN $workspace_delete_rows_5 { IF array::len(SELECT id FROM protected_resources WHERE id IN $mt121_resource_ids AND resource_kind = 'memory_pack' AND external_resource_id = $external AND lifecycle_state = 'active') != 1 { RETURN false; }; };
 LET $workspace_delete_rows_6 = SELECT id FROM fems_memory_proposals WHERE workspace_id = $workspace;
-FOR $source IN $workspace_delete_rows_6 { IF array::len(SELECT id FROM protected_resources WHERE id IN $resources.id AND resource_kind = 'memory_proposal' AND external_resource_id = $external AND lifecycle_state = 'active') != 1 { RETURN false; }; };
+FOR $source IN $workspace_delete_rows_6 { IF array::len(SELECT id FROM protected_resources WHERE id IN $mt121_resource_ids AND resource_kind = 'memory_proposal' AND external_resource_id = $external AND lifecycle_state = 'active') != 1 { RETURN false; }; };
 LET $workspace_delete_rows_7 = SELECT id FROM fems_memory_items WHERE workspace_id = $workspace;
-FOR $source IN $workspace_delete_rows_7 { IF array::len(SELECT id FROM protected_resources WHERE id IN $resources.id AND resource_kind = 'memory_item' AND external_resource_id = $external AND lifecycle_state = 'active') != 1 { RETURN false; }; };
+FOR $source IN $workspace_delete_rows_7 { IF array::len(SELECT id FROM protected_resources WHERE id IN $mt121_resource_ids AND resource_kind = 'memory_item' AND external_resource_id = $external AND lifecycle_state = 'active') != 1 { RETURN false; }; };
 LET $workspace_delete_rows_8 = SELECT id FROM fems_memory_commit_reports WHERE workspace_id = $workspace;
-FOR $source IN $workspace_delete_rows_8 { IF array::len(SELECT id FROM protected_resources WHERE id IN $resources.id AND resource_kind = 'memory_commit_report' AND external_resource_id = $external AND lifecycle_state = 'active') != 1 { RETURN false; }; };
+FOR $source IN $workspace_delete_rows_8 { IF array::len(SELECT id FROM protected_resources WHERE id IN $mt121_resource_ids AND resource_kind = 'memory_commit_report' AND external_resource_id = $external AND lifecycle_state = 'active') != 1 { RETURN false; }; };
     LET $workspace_delete_rows_9 = SELECT created_in_session_id FROM knowledge_source_roots WHERE workspace_id = $workspace;
     FOR $row IN $workspace_delete_rows_9 { IF $row.created_in_session_id = NONE OR $row.created_in_session_id.account_id != $account OR $row.created_in_session_id.access_space_id != $space { RETURN false; }; };
     LET $workspace_delete_rows_10 = SELECT created_in_session_id FROM knowledge_index_runs WHERE workspace_id = $workspace;
@@ -10566,7 +10569,7 @@ FOR $source IN $workspace_delete_rows_8 { IF array::len(SELECT id FROM protected
             LET $entity_document_resources = SELECT * FROM protected_resources WHERE resource_kind = 'rich_document' AND external_resource_id = $entity_key;
             LET $entity_resources = array::concat($entity_loom_resources, $entity_document_resources);
             LET $view_entity = IF record::exists($entity_block) { $entity_block.content_type = 'view_def' AND $entity_block.workspace_id = $workspace } ELSE { $entity.detection_provenance.content_type = 'view_def' AND array::len($entity_resources) = 0 };
-            IF !$view_entity AND array::len($entity_resources[WHERE id IN $resources.id AND lifecycle_state = 'active']) != 1 { RETURN false; };
+            IF !$view_entity AND array::len($entity_resources[WHERE id IN $mt121_resource_ids AND lifecycle_state = 'active']) != 1 { RETURN false; };
         } ELSE IF !fn::mt167_module_node($entity.entity_kind, $entity.entity_key, $entity.primary_source_id)
             AND ($entity.primary_source_id = NONE OR $entity.primary_source_id.workspace_id != $workspace OR !fn::mt109_has_grant('knowledge_source', record::id($entity.primary_source_id), 'delete', 'fs.write')) { RETURN false; };
         LET $workspace_delete_rows_13 = SELECT span_id FROM knowledge_entity_spans WHERE entity_id = $entity.id;

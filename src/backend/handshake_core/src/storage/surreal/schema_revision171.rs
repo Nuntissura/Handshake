@@ -1623,6 +1623,7 @@ const SHARED_DECLARATIONS: &[(&str, Inverse)] = &[
             AND ($entity.primary_source_id = NONE OR $entity.primary_source_id.workspace_id != $workspace OR !fn::mt109_has_grant('knowledge_source', record::id($entity.primary_source_id), 'delete', 'fs.write')) { RETURN false; };
 "#, r#"        } ELSE IF $entity.primary_source_id = NONE OR $entity.primary_source_id.workspace_id != $workspace OR !fn::mt109_has_grant('knowledge_source', record::id($entity.primary_source_id), 'delete', 'fs.write') { RETURN false; };
 "#), (r#"    (SELECT * FROM protected_resources WHERE parent_resource_id IN $child_resource_ids));
+LET $mt121_resource_ids = $resources.id;
     -- MT-172: a job stores its artifact directly under the workspace and makes no grant on it, so nobody could delete
     -- the workspace afterwards. For such an artifact the delete right on the workspace is enough. As soon as anybody
     -- holds or held a grant on it, it needs a delete grant like every other kind. All other checks hold for it too.
@@ -1631,6 +1632,7 @@ LET $granted_artifacts = IF array::len($job_artifacts) = 0 { [] } ELSE { LET $gr
 LET $ungranted_artifacts = array::complement($job_artifacts, $granted_artifacts);
 FOR $owned IN $resources {
 "#, r#"    (SELECT * FROM protected_resources WHERE parent_resource_id IN $child_resource_ids));
+LET $mt121_resource_ids = $resources.id;
 FOR $owned IN $resources {
 "#), (r#"    -- MT-172: a watcher of the workspace has no delete grant and does not stop the delete, whoever registered it.
     IF $owned.resource_kind != 'flight_recorder' AND $owned_id NOT IN $ungranted_artifacts
