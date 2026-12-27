@@ -3544,6 +3544,30 @@
     },
     "proof": "Retain prior failures, isolated confirmation, GP-325 cleanup and revocation obligations, original deadlines and whole-target gates. Rebuild the affected Native test. Reuse V9 production only after independent exact test-only diff, full staged hash, original SHA, dependency, configuration and input checks. Preserve V9 provenance. On subsequent build reconcile MT-013 manifest drift only for this path and verify the llama_cpp_e2e_smoke consumer separately. No launch, retry reset or verdict. Keep the operator deletion hold and require independent externalized coverage equivalence before removal."
   },
+  "host_lead_20261227_pc04_delete_supervisor": {
+    "decision_id": "WP012-MT121-PC04-DELETE-SUPERVISOR-20261227",
+    "authority": "Host lead /root under packet.json#/operator_delegation_20261221. Extend only the source preparation in #/host_lead_20261227_pc04_delete_timing at ee47cbd78 to /root/v11_validator for the supervisor. Retain all original controls, 2/16 document limits, review and holds.",
+    "supervisor": "Handshake_Artifacts/WP-KERNEL-012/MT-121/wpv11/delete-timing/supervise.py",
+    "provenance": "Verified GitHub 015be69e2146e515a3712a92f0189be8f3f037fb directly descends from 690566037791492932dad69aea78ebd3b5e7c21f. Only storage/surreal/loom_store.rs changed. Use the original V11 warm artifacts with their original identity. No claim of a current-head build.",
+    "unchanged_blobs": {
+      "src/backend/handshake_core/src/backend_runtime/mod.rs": "5bf8e047582304db625c9dc7c754493e77f86024",
+      "src/backend/handshake_core/src/api/workspaces.rs": "60f0abd8218be69581fb737e3ac167b7380aca58",
+      "src/backend/handshake_core/src/storage/surreal/workspaces.rs": "c39469b00acad58f575ab81671b754d0ecf13095",
+      "src/frontend/handshake_native/tests/test_find_in_files.rs": "28d937a8515c8df8b978cceae2692a1a3093b003",
+      "src/frontend/handshake_native/tests/backend_proof_support/mod.rs": "4f88dbd2d88022e06239bee23838537d6e6f8bc9",
+      "src/frontend/handshake_native/tests/interconnect_support/mod.rs": "bfb1b071f49693c4c37e458a5b61c4081573f036"
+    },
+    "v11_sha256": {
+      "backend-2/build.log": "e1034a9cc1fa09b443e5e302c521b1bb45bbc0fcbc29927e9578a3ad167e0e60",
+      "backend-2/stage.json": "04438420d416d5ed1d2b277de528b017560bb63f25d0313b7ac60976f5c80338",
+      "VAULT-STOP": "e02aec23281afb22b263dd0bfa6f4beb3dc46d049014b9382223d941d94abbae",
+      "pc04/exit.json": "a3c11290283600c38d0a4993db9d2d3e50d5a7b12d0d822184a9db8efc775605"
+    },
+    "build_plan": "Direct rustc 1.97.1 edition 2021 app-runtime debuginfo=0 only. Require an exact verified V11 manifest for --extern and native -L inputs before release. No Cargo. Planned executable team-b/delete-timing/delete_timing.exe relative to the authorized WP-012 SSD root only.",
+    "custody": "Exclusive wpv11-delete C and D slots for build, D for runtime with C idle. Apply packet.json#/operator_decision_20261221_ssd, fresh cleanup investigation and preflight at most 211000000000 bytes. Aggregate cap 220000000000 across all owners. No deletion.",
+    "runtime_plan": "Only real production RuntimeHandle via supported canonical public setup and login. Fresh isolated disposable identity, fresh GP-131, names-only 77/77 exact restoration, no unrelated user entries or provider credentials. Verify the V11 seals and all four #/host_lead_20261227_v11_admission/sealed_MT153_roots pairs. Preserve stopped roots, existing observers, cleanup controls and all active vetoes.",
+    "limits": "Preparation only. Require separate fresh live /root GO before each build and runtime phase. No PC04 replay, attempt, status change, acceptance credit or verdict."
+  },
   "host_lead_20261227_pc04_delete_timing": {
     "decision_id": "WP012-MT121-PC04-DELETE-TIMING-20261227",
     "authority": "Host lead /root under packet.json#/operator_delegation_20261221. Conditional external diagnostic source preparation only.",
