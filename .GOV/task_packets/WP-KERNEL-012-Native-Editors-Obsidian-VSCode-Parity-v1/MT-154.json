@@ -2341,6 +2341,13 @@
       "Every header-actor path in the routes in scope is removed or ignored in favour of the session actor (list them in the handoff)."
     ]
   },
+  "host_lead_20261227_r10_measurement_ref": {
+    "handoff_id": "WP012-MT154-R10-MEASURE-R11-20261227",
+    "ref": "MT-153.json#/host_lead_20261227_r10_measurement",
+    "carryover": "#/host_lead_20261227_r10_carryover",
+    "scope": "R10 measurement at 5ed2934a3 excludes the save change. After measurement the exact one-line knowledge.rs:2505 change under c52dace01 accompanied the four current pin sites at 8ce568eb8. Shared publication does not combine proof. See referenced R11 patch hashes, publication and review readbacks.",
+    "limits": "No change to the exclusive workspace fixture claim, FAIL_V4 or MT-121 FAIL_V7. Both PC-121-04 failures stand. Require independent changed-input proof, original operation reconciliation, no replay, unchanged deadlines, receipt, bookmarks, logout, revocation, containment and inventory. No new retry, waiver or verdict."
+  },
   "host_lead_20261227_r10_carryover": {
     "decision_id": "WP012-MT154-R10-SAVE-CAS-CARRY-20261227",
     "joint_handoff_ref": "MT-153.json#/host_lead_20261227_r10_publication",

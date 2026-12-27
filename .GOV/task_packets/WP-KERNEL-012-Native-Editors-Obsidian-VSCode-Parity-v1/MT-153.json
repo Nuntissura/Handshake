@@ -9970,6 +9970,85 @@
     ],
     "boundary": "Independent WP_VALIDATOR and actual build admission still required. No retry grant, waiver or verdict."
   },
+  "host_lead_20261227_r10_measurement": {
+    "handoff_id": "WP012-MT153-R10-MEASURE-R11-20261227",
+    "status": "Measurement only. No acceptance, verdict or lifecycle change.",
+    "commits": [
+      "5ed2934a398a6fd86b12459c1153d247bf24df09"
+    ],
+    "tree": "0e9a9d22b8a5cc9f7e84b11558a9a8fe5157cf3c",
+    "changed_paths_ref": "#/host_lead_20261227_r10_publication/changed_paths",
+    "evidence_root": "Handshake_Artifacts/WP-KERNEL-012/MT-153/r10",
+    "sha256": {
+      "lib.json": "caefac5a0cc9c000df8cd9a6789fce0ac26a591a8db1b943128078560a1fcf02",
+      "core-lib/build.log": "d683d368d030d50340953dcc0fd155ad4aeb6ef96faac748ec0cec5ecbf3c984",
+      "core-lib/exit.json": "915b1db0f2b11e8caf712625983fbb6d79eec19ec2d8b3af4f3e9b53028cf26a",
+      "core-lib/ready.json": "af08fdbe371ae11893417421b1d56e81aa3db5d50a3a2d27796dd2728cf22987",
+      "measure/selection.json": "ba5362b757b2c2b362a4389b86f0a7f68348af8d60529004974fbfd8558e81dc",
+      "measure/exit.json": "fbb0dbf21f5c9ca984640d9c4bbec99dd7e956d6ea12525c921fac7bd475efff",
+      "measure/test.log": "e523e210ba8b97a6da4bed1b0acae8effbbba90ce2a7b1085a6b1b1cb1dbcaf1",
+      "measure/test.stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "exe_sha256": "7a4925d748d3a44a974b6a14498f0057adc4a24317114dd151e16f6511c75d00",
+    "commands_run": [
+      {
+        "command": "lib.json#/argv",
+        "exit": 0,
+        "result": "Core test library built",
+        "log": "core-lib/build.log"
+      },
+      {
+        "command": "measure/exit.json#/argv",
+        "exit": 101,
+        "result": "test result: FAILED. 2 passed; 5 failed; 0 ignored; 0 measured; 3221 filtered out; finished in 65.23s",
+        "log": "measure/test.log"
+      }
+    ],
+    "measurement": "MT-153-PIN-MEASURE once. Seven exact serial selectors, zero timeouts, empty store. Four failures concern base schema INFO including bootstrap and predecessor upgrade, one concerns Loom. No upgrade or restart success inferred.",
+    "outcomes": {
+      "storage::surreal::schema::tests::declarative_schema_catalog_is_complete_and_content_sensitive": "ok",
+      "storage::surreal::schema::tests::mt109_authority_catalog_pins_are_deterministic": "FAILED",
+      "storage::surreal::schema::tests::mt109_loom_catalog_dependencies_are_complete_and_deterministic": "FAILED",
+      "storage::surreal::schema::tests::mt138_canonical_atelier_catalog_fingerprint_matches_compiled_pin": "ok",
+      "storage::surreal::schema::tests::mt138_full_schema_atelier_noop_matches_bounded_projection": "FAILED",
+      "storage::surreal::schema::tests::mt139_current_schema_info_pin_matches_fresh_mem_catalog": "FAILED",
+      "storage::surreal::schema::tests::mt139_exact_predecessor_upgrade_preserves_data_and_restarts_current": "FAILED"
+    },
+    "current_schema_rs_pins": {
+      "ROUTING_SUCCESSOR_PRODUCTION_INFO:179": "65f360adf888746c818bf85be8277c0c8ad1b750052bd554c80adad074298efc",
+      "ROUTING_SUCCESSOR_BASE_INFO:190": "45f7b97e7559ef11549cb48bc17622056e27c26f4cdc1b3f6108d19bd089fbb5",
+      "Loom catalog:6242,13039": "7f8fee6c8778088c505d852ce52890e35bc9840553250e9e10dba8f26609b6d2"
+    },
+    "attempt_diagnoses": "R09 was revision 173. R10 changed DDL to 174. This measurement is exempt under schema_repin_procedure. Retain R08 diagnoses, R09 counted confirmations and cumulative per-check history. No predecessor pin changes, counter resets or repeat of the measurement.",
+    "r11": {
+      "authority": "Host lead under existing packet.json#/operator_delegation_20261221 and MT-153 schema_repin_procedure. One counted MT-153-PIN-CONFIRM on changed inputs only after publication and independent admission.",
+      "patch_sha256": {
+        "MT-153/r10/schema-pins-5ed2934a3.patch": "7bfab435a2f5290f9782e3c9a6d794c4f1a9230a971c20d1df2dafb57766a467",
+        "MT-154/save-cas-29ba4b704.patch": "c913a12c3734f2d645489fb36443d05e1488f0ec0f47cfee1b7fe83098eb5818"
+      },
+      "github_candidate": "8ce568eb8d00320d02a51fa5d6b425437a1f1986",
+      "tree": "8a3770beb9635926eb32aefbfe68c1090e9ce595",
+      "postimages": {
+        "src/backend/handshake_core/src/storage/surreal/schema.rs": "2a0588ddf41c2b174d25f151764d881346fc6b09",
+        "src/backend/handshake_core/src/storage/surreal/knowledge.rs": "c870b5afd056ee379a73c102115b6b5a9b874f89"
+      },
+      "review": "Lead reports both reviews clear and all three MT-153 Codecheck reviewers confirmed the joint diff. Verified published parent, tree and both postimages. Recheck all applicable Gameplan gates freshly. Never rerun stale R09/R10 binaries.",
+      "proof": "Joint serial seven-selector PIN-CONFIRM as contracted, 1500 seconds, one stdout showing seven passed, zero failed and exit 0. No automatic retry. Keep MT-154 save proof separate.",
+      "canvas_rebind": {
+        "decision_id": "WP012-MT153-CANVAS-R11-20261227",
+        "source": "packet.json#/host_lead_20261226_resume/mt153_r08_repair_20261227/canvas_rebind (WP012-MT153-CANVAS-REBIND-20261227) and #/host_lead_20261227_canvas_sign_in",
+        "scope": "Host lead rebinds only the original Canvas singleton to this exact R11 github_candidate. All four source and fixture blobs and the raw Canvas SHA256 independently verified unchanged. Keep every original limit including owned backend, isolated fake account, fresh GP-131, GP-325 and CX-GIT-003. No additional approval, retry or Native launch until independent gates clear."
+      },
+      "route_isolation": {
+        "decision": "Host lead approved the R11 rebind of WP012-MT153-ROUTE-ISOLATION-20261227 under VPX-007 on R09 conditions. Separate serial invocations on the same verified Core binary. Restore the vault after each case and stop on unexpected delta. Retain both logs and require 1/1 exit 0 each, aggregate 2/2 without joint stdout claim. No result recorded here.",
+        "ref": "MT-153/r11/isolation.json",
+        "sha256": "471ab19d3fb00cf69c2ec4bc588c3f7cfcb57c3934e8fbb7327f1e83c73ab61c"
+      }
+    },
+    "blockers": "No confirmation or post-pin acceptance recorded here.",
+    "operator_decision_requests": "No new request or waiver. Earlier controls retained.",
+    "residual_risks": "Preserve denial and route matrix, both complete workspace proof sets, Loom and mounted cases, Native, check-tests, changed clippy, formatting and diff checks. Independent validators reconcile dependencies and original PT/AC obligations before credit."
+  },
   "host_lead_20261227_r10_publication": {
     "handoff_id": "WP012-MT153-R10-PUBLICATION-20261227",
     "claim_ref": "#/host_lead_20261227_delete_measurement",
