@@ -3591,6 +3591,75 @@
     "limits": "No PC01 or PC02 build, runtime, attempt, comparison credit, acceptance change or verdict. Preserve all prior evidence and holds."
   },
   "validation_20261227_wpv11": {
+    "pc04_diagnostic": {
+      "role": "WP_VALIDATOR",
+      "validated_by": "/root/v11_validator",
+      "recorded_at_utc": "2026-12-27T17:57:59.546854+00:00",
+      "decision": "fail",
+      "failure_kind": "product",
+      "scope": "PT-121-2 / AC-121-3, PC-121-04 affected mounted diagnostic only. No MT lifecycle change or closure credit. Preserve PC01/02 evidence, PC03 runtime hold, whole-target, comparison, deletion and externalization gates.",
+      "authority": [
+        "#/host_lead_20261227_v11_admission",
+        "#/handoff/attempt_diagnoses/PC-121-04",
+        "aa12ddb95"
+      ],
+      "prior": "Carry every attempt and verdict. V9 rejected loss then timed out stale recovery. V10 missing mounted result then graph timeout on partial results. Both rounds lacked verified workspace deletion and logout. No hardware attribution.",
+      "artifact_root": "MT-121/wpv11",
+      "sha256": {
+        "gp131/exit.json": "b9c0888f3c5bedbafe02cc9f4afa7ca24498e368ceb23a6f3713850d299bd34b",
+        "pc04/ready.json": "b6e7bb6cc7dee404df96fd74e708deb0f6b92b48e60cf1902d0c56c1206f2153",
+        "pc04/selection.json": "48b14dac9589b7453414d5d6e8822a0932b515e0f9e473638d64d97f52ba492a",
+        "pc04/flush.json": "b9e36f82b4a007eabe73af0835d263dbe0fe91825be74ecd504f9999c5c30b16",
+        "pc04/exit.json": "a3c11290283600c38d0a4993db9d2d3e50d5a7b12d0d822184a9db8efc775605",
+        "pc04/test.log": "35f1aa433b41ae797ab706b5faef32e696c6f26f176502abe0b7114972616110",
+        "pc04/test.stderr": "6cf7db25180645db06e292691667de416fbc1e0c87295e77163430596ed81ae9",
+        "pc04/listener.jsonl": "48218f466cb983444f1cece238a0a58619a7bd5dcd589ab06620169ad71bcff6",
+        "pc04/watch.jsonl": "e1eb227f83e29f31d09f93c57386f059014cb942b5ed7615605c255cb351001e",
+        "pc04/timing.jsonl": "412f3750f4b6d954743ca44a6473115ef4bf62d3ba6262426dfdba241a237b83",
+        "pc04/gp-launch-before_dispatch.log": "0320c4f6efc415c675a5d9890db43deb0640e1025da53341657e811100fabad9",
+        "pc04/gp-launch-before_round.log": "6702f0029d48284738775ad99b395c62211c5d42eb4dcafc735d792df57c52d1",
+        "pc04/gp-before_verdict.log": "9b463d97d09744d1a1d2da735ef05649695481dfcd1d4bdd3223e869df1d8df5",
+        "pc04/gp-history-before_verdict.log": "93deffdbc7fcbe07fcc475ae97cc94adf8ccc134279fe0c0fbbaf54cf6769fb5",
+        "pc04/gp-scope-before_verdict.log": "670e1974c8005002c80556db4daeab2843c67b2365d688dfb8520ce78ac57447",
+        "VAULT-STOP": "e02aec23281afb22b263dd0bfa6f4beb3dc46d049014b9382223d941d94abbae",
+        "4/wp-kernel-012/backend-runtime/r-ba3ad9886c6b6c80/s-354e8e30cd6a1d11/8b56f4d5-1e31-4d24-922d-aa2ecb59f135/data/logs/handshake_core.log": "8b49d95b37f446e21c2bd66adce60b03447d517c741627fa001d02acc86e4068",
+        "4/wp-kernel-012/mt-045/failure-diagnostics/standalone-run/find_in_files_search_find_in_files_replace_cycle_find_in_files_bookmark_roundtrip/live-backend-drop-96356-1798394061846079300-ba5d9f0e821b4bee8bd9273338338773/failure-diagnostics.json": "398f31cefd0dffeefbbebba60fa3c39c4a7045e4bc6c219f5adaf57527daca8c",
+        "4/wp-kernel-012-mt-029/pid-96356/MT-029-managed-mounted-runtime.png": "1833f7152e3fb95382b6e97e0c3925bdf0095e30193da897447bcbae1a449d42"
+      },
+      "exit": 101,
+      "summary": "test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 35 filtered out; finished in 1004.50s",
+      "limits_seconds": {
+        "page": 5,
+        "request": 15,
+        "case": 1620
+      },
+      "assertion": "test_find_in_files.rs:2407 via native_gui_support/canonical_argus_driver.rs:1057 stale-recovery-search-refreshed. Mounted find-in-files.status returned HTTP loopback /loom/graph-search timeout, limit 500 offset 0. No final receipt.",
+      "visual": "Inspected pid-96356 mounted frame. Find in Files displays one result and distinct Search, Preview Replace, Apply and Bookmark Search controls before the failed recovery.",
+      "timing": {
+        "diagnostic_available": false,
+        "events": 252,
+        "reconciliation": "All 252 sanitized events match the retained backend log in order. Only paired spans provide stage durations. No unique request ID binding or complete cleanup chain.",
+        "sequence_15": "9 pairs. Completed graph 4898942 us, block_hits 2151323 us, document_hits 2673503 us.",
+        "sequence_16": "6 pairs. Dropped graph 4936713 us after block_hits completed in 2209846 us and document_hits dropped at 2667413 us.",
+        "sequence_17": "3 pairs. delete_total completed 7809129 us. No workspace ID inference.",
+        "sequence_18": "delete_total dropped 179922853 us. No terminal events for delete_attempts or delete_broker_request. No inner duration or outcome inferred."
+      },
+      "cleanup": "GP-131 passed 1/1. Both runs restored 77/77 vault names exactly. PC04 pre-reap logout deadline exceeded. 919 samples one listener identity. Processes gone and port 56026 inactive. Store and temporary roots empty, runtime retained. MT045 complete with three verified files, health 200, contained and reaped. no_workspace does not prove scenario deletes. Preserve VAULT-STOP. GP-325 open. Neither dual deletion nor revocation verified.",
+      "gameplan": "Applicable runtime gates checked. Raw dispatch 31/37, round 58/100. Before verdict 0/15, 6/15 then 8/15 after historical comparison. GP-325 prevents acceptance. Direct libtest observer exception only. No JUnit, refresh, catalog or broad proof credit.",
+      "remediation_required": [
+        {
+          "failure_class": "graph_search_timeout",
+          "hypothesis": "loom_store.rs:3816,3830 awaits block_hits then document_hits serially. Combined measured cost approaches the page budget.",
+          "intended_fix": "Reduce redundant reads while retaining authorization, scope, ordering, exact results and original timeouts."
+        },
+        {
+          "failure_class": "workspace_cleanup_logout",
+          "hypothesis": "workspaces.rs:377,514 deletion outer lifetime expired with unfinished attempts and broker operation. Logout deadline also exceeded. Cause unresolved.",
+          "intended_fix": "Resolve bounded workspace deletion and verified pre-reap logout. Require both 204s, fresh list absences, protected refetch denial and revocation without substituting containment."
+        }
+      ],
+      "attempts": "One changed V11 probe used. At most one confirmation inclusive of CX-VERIFY-007(b), only after separate admission, hold resolution, reviewed repair, fresh isolated scope and gates. No unchanged replay or reset. Exhaustion means blocked_with_diagnosis per CX-EXEC-003A."
+    },
     "native_build": {
       "result": "PASS",
       "scope": "Independent /root/v11_validator consolidated PC03 and PC04 Native compilation only under #/host_lead_20261227_v11_native_conditional_release. No runtime, comparison or acceptance credit.",
