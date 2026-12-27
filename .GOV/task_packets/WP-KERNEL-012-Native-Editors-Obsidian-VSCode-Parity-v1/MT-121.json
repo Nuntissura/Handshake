@@ -3544,6 +3544,38 @@
     },
     "proof": "Retain prior failures, isolated confirmation, GP-325 cleanup and revocation obligations, original deadlines and whole-target gates. Rebuild the affected Native test. Reuse V9 production only after independent exact test-only diff, full staged hash, original SHA, dependency, configuration and input checks. Preserve V9 provenance. On subsequent build reconcile MT-013 manifest drift only for this path and verify the llama_cpp_e2e_smoke consumer separately. No launch, retry reset or verdict. Keep the operator deletion hold and require independent externalized coverage equivalence before removal."
   },
+  "host_lead_20261227_v12_workspace_delete_schema": {
+    "decision_id": "WP012-MT121-V12-WORKSPACE-DELETE-SCHEMA-20261227",
+    "authority": "Host lead /root under packet.json#/operator_delegation_20261221 and WP012-OPERATOR-ABSENCE-FULL-CONTROL-20261016-003. Limited MT-121 PC-121-04 exception for the two listed MT-153 paths only.",
+    "base_commit": "cab5684e2584a8e2d682a8facb704e7ff3a7ac2c",
+    "tree": "e8cecf13f2f88b63bee0d771f1febb9a6dea5a52",
+    "preimages": {
+      "src/backend/handshake_core/src/storage/surreal/schema.surql": "6d774e1d632985a09c421a43308310c1ad932ea1",
+      "src/backend/handshake_core/src/storage/surreal/schema.rs": "66cbe4874b059c53f8dfdcd6466a872ee7c2204c"
+    },
+    "component": {
+      "artifact_root": "MT-121/wpv12/child-policy/full",
+      "sha256": {
+        "full.rs": "34062fa71f238c8e1d4dac3429dc50b1f83a339acf73406e9232b1da176a2ca0",
+        "measure/ready.json": "7bdb19fd371b8f0cdb713203d09d337f0ae1a1f63e7c0600eb45184c1f57da6c",
+        "measure/test.log": "6fa5299826ea640f9739447d9eb73fe296dac19e8ebe4e17135739ad14fa5979",
+        "measure/exit.json": "009be3042184f3fd432e4ccba6a077af6fe1a15fb78bcfd472dbef829cfe689d",
+        "STOP": "fa3e26f6fcdb96853cb8fad081b4892bd0a3055c8cd1cd67cae7de0e4ba6be0b"
+      },
+      "library_head": "28efe5cb4dcdeaca281e0714bf4ab4744a5b988c",
+      "exit": 1,
+      "result": "RED under #/host_lead_20261227_v12_child_null_publication/component_probe. Changed cab5684e2 query with 502 primary documents and one separate control document exceeded 180 s at 180000696 us. The 1620 s test deadline did not expire. Control access, session revocation, subsequent denial, shutdown and store release verified. No successful primary deletion or mounted credit.",
+      "unverified_candidate_us": {
+        "10_child_loop": 88413117,
+        "12_anchor_delete": 57643067,
+        "18_edges_censored": 28833540
+      }
+    },
+    "operator_decision_request": "Retain #/host_lead_20261227_v12_scaled_disposition/diagnosis and all earlier attempts. RETURN NULL did not close the full-size failure. Repeated ID projections and nested membership selects in schema.surql:10296 fn::mt120_workspace_delete may amplify work at statement 12, the statement 18 fallback and final workspace deletion 23. Statement 23 was not observed. V10 MT-121/wpv10/mt121-hoist-ab/typed/measure/test.log is isolated supporting evidence only. No causal attribution from partial timings.",
+    "operator_decision": "After this recorded release /root/delete121 alone may edit only the two preimages. Materialize immutable resource, block and rich document ID lists once per invocation of fn::mt120_workspace_delete. Preserve every check, original membership semantics, authorization, race guards, atomicity and rollback. No authorization caching. Require /root/delete121_review precheck then independent Codechecks.",
+    "upgrade": "Preserve revision 174 as predecessor, byte-exact reconstruction, upgrade and observed catalog checks. Follow MT-153.json#/schema_repin_procedure once for the complete batch. Never repin historical predecessor constants. Measurement and confirmation require separate live release.",
+    "limits": "No launch, additional attempts, counter reset, waiver, vault access, Gameplan change or other writes authorized. Preserve all holds including full/STOP and scaled VAULT-STOP-3, prior failures, deadlines, proof gates and independent verdict requirements. No status change or verdict."
+  },
   "host_lead_20261227_v12_recipient_proposal": {
     "decision_id": "WP012-MT121-V12-RECIPIENT-PROPOSAL-20261227",
     "authority": "Host lead /root records a proposal only under packet.json#/operator_decisions_20261001 WP012-OPERATOR-DELETE-PROVEN-CREDENTIAL-LEAKS-20261001 C1–C5. No operator approval claimed.",
