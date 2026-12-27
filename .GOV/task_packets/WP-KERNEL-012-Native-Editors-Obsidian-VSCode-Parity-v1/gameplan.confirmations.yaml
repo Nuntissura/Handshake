@@ -9940,3 +9940,4 @@ confirmations:
 - {id: GP-010, at: '2026-12-27T00:49:03Z', head: 2f7b316ab44bcca581b96f9d21e839c3508d49a5, by: builder, note: '2f7b316ab MT218 closed D free. Packet 690 approval and archive verified. JSON recount, no partial records.'}
 - {id: GP-011, at: '2026-12-27T00:49:03Z', head: 2f7b316ab44bcca581b96f9d21e839c3508d49a5, by: builder, note: '2f7b316ab MT218 closed D free. Packet 690 approval and archive verified. JSON recount, no partial records.'}
 - {id: GP-012, at: '2026-12-27T00:49:03Z', head: 2f7b316ab44bcca581b96f9d21e839c3508d49a5, by: builder, note: '2f7b316ab MT218 closed D free. Packet 690 approval and archive verified. JSON recount, no partial records.'}
+- {id: GP-575, at: '2026-12-27T00:50:14Z', head: 2f7b316ab44bcca581b96f9d21e839c3508d49a5, by: builder, note: 'Approved frontend row 690 only. Original preserved externally and in Git, zero selectors and no consumers.'}
