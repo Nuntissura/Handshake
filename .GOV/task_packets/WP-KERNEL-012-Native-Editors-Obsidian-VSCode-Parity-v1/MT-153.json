@@ -10268,6 +10268,49 @@
     "decision": "Approve only the exact fixture correction. Require authenticated GET and mounted POST connect failures on TLS against the same owned plain HTTP IPv4 loopback listener. Verify PID and exact port before each probe, reject all six proxy environment variables, timeouts and HTTP responses. Keep origin guards, mounted account isolation, visible Retry, recovery, receipts, Kanban and Canvas assertions, cleanup and all existing vetoes.",
     "proof": "Rebuild the affected Native test. Preserve the full joint contract, applicable Gameplan gates, fresh GP-131, GP-325, CX-GIT-003, deadlines, isolated identity and teardown checks. Retain the warmed V9 production backend with its original provenance. Before reuse independently verify the full hash and inputs under VPX-004/008 and reconcile exactly two test paths against cb749810a, test_find_in_files.rs and test_block_collection_view.rs, including MT-013 manifest differences. Preserve CX-VERIFY-007(d) two-build comparison for final verdicts including the retained backend. Hold deletion until externalization and independent equivalence. No sign-in expansion, execution grant, retry reset, waiver or verdict."
   },
+  "host_lead_20261227_r13_native_isolation": {
+    "decision_id": "WP012-MT153-R13-NATIVE-ISOLATION-20261227",
+    "head": "ea29d3a7684203667964d5bb65523748f32c29f4",
+    "tree": "f24798a4e683d680918745ea31a74f36aa8a87b4",
+    "authority": "Host lead /root under packet.json#/operator_delegation_20261221. Inherit #/host_lead_20261227_ea29d3a76_rebind in full. Separate fresh isolation only for the two ordered cases below. No broader sign-in, retry reset, waiver or verdict.",
+    "root": "MT-153/r13",
+    "primary": {
+      "result": "FAIL",
+      "exit": 101,
+      "summary": "test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 48 filtered out; finished in 108.62s",
+      "finding": "test_block_collection_view.rs:3395 canonical create event lacked required authenticated account attribution. No success receipt. Preserve original VAULT-STOP and all failed evidence unchanged. No further use of the stopped root.",
+      "parent_stop_sha256": "db2a14a61e4c7ff40b1f8c7320109bbd6edc0cd2b098fbcf1125a5a4ba121736",
+      "exit_sha256": "df23d3d8f3da3a2bfb4de908ba4788252a8f0a01045f34bbe6c8e90b33df70e1",
+      "stderr_sha256": "aa51ba03b1ae2f4164fa8029abdcbcd545fb2329e8a5bc1bbd93fe77cff7a33e",
+      "runtime_empty": false,
+      "diagnostic_sha256": "346adde09ccbbf9b847d2366b695960f9148c680d775bab71c6570ccc726fd40",
+      "l3_payload_sha256": "d911024400668cf5a11ec8e87d2104949d8227feb00eb80b4dd9d35acb9a6f09",
+      "review": "Independent /root/mt153_native_review GP-325 post-failure inspection found complete inactive MT-045 diagnostics confined to b and the retained L3 gc_report.json payload of 203 bytes under block/work. All eight observed processes gone. Names restored 77/77. No external residue, logout warning or cleanup warning. No credit for workspace deletion, revocation or successful execution."
+    },
+    "ordered_cases": [
+      {
+        "root": "cv",
+        "selector": "test_canvas_board::canvas_board_live_surrealdb_self_seeds_mounted_round_trip",
+        "scope": "Canvas first in fresh cv isolation.",
+        "case_seconds": 3600,
+        "sha256": {
+          "cv/native-probe.py": "36a3bd4ac7110023dc02104d11195ca8c137f13df3761b354d1138457f8f226d",
+          "cv/native-observer.py": "e0354ed720b2dd9eb708cba35d1af0c599742a699c60e9f6f29e5b0c9a316cdb"
+        }
+      },
+      {
+        "root": "b2",
+        "selector": "test_block_collection_view::block_collection_views_live_surrealdb_self_seed_full_round_trip",
+        "scope": "Only after Canvas containment is independently clear. One isolated CX-VERIFY-007(b) Block confirmation only. Preserve both outcomes. No further unchanged repeat.",
+        "case_seconds": 3600,
+        "sha256": {
+          "b2/native-probe.py": "6e76215ab5b083aac3e18221974c50ba334c53fcb27ba4a4ff499cfd1dedb8bb",
+          "b2/native-observer.py": "7fa6aa06d5cf10ccca4258d3b9a712017c399614738fe80b2ad6b327571a56ac"
+        }
+      }
+    ],
+    "controls": "Pin both original stop and exit hashes before each probe and runtime. A new local or sibling stop vetoes execution. Preserve unique probe and runtime host scopes, exact test IDs, deadlines, fresh GP-131 for each isolation, GP-325, owned listener, proxy and identity checks, serial temporary test credentials only, names-only inventories and exact restoration. Preserve all remaining gates and evidence. Stop on uncertainty or unexpected residue. No cleanup of unrelated entries."
+  },
   "host_lead_20261227_r13_core_ssd": {
     "decision_id": "WP012-MT153-R13-CORE-SSD-20261227",
     "authority": "Host lead /root under packet.json#/operator_delegation_20261221 and #/operator_decision_20261221_ssd. No change to the aggregate 220 GB SSD cap across owners.",
