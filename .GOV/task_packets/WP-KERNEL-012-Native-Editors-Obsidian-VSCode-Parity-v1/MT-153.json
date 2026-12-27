@@ -10138,6 +10138,90 @@
     "handoff": "Use existing handoff.report_fields_required and handoff.attempt_diagnoses, retaining V17, R08 and R09. Reuse unchanged eligible independent proof only. No duplicate parent proof. No source release, build or runtime authorization, waiver, credit or verdict from this record."
   },
   "validation_20261227_r11_core": {
+    "MT-153-WORKSPACE-DELETE": {
+      "result": "FAIL",
+      "finding": "api/workspaces.rs:4485:13 POST import returned 403 HSK-403-PROTECTED-RESOURCE during seeding. Cascade and audit unreached. Memory and process denial selector passed.",
+      "evidence": {
+        "cases": {
+          "api::workspaces::tests::mt109_c2_memory_surfaces_provisioned_and_process_routes_deny_by_default": "ok",
+          "api::workspaces::tests::owned_workspace_delete_cascades_documents_versions_and_canvas_with_audit": "FAILED"
+        },
+        "exit": 101,
+        "summary": "test result: FAILED. 1 passed; 1 failed; 0 ignored; 0 measured; 3226 filtered out; finished in 54.38s",
+        "closed_sha256": "82d612f8d2ad8f126b4af0075310af90d793d08d8dad5d15f8308a6b4f467e1a",
+        "log_sha256": "fd2c80441e8afd2765e1415678d0e0562e334930e1c5e230d313209d9e21d74b",
+        "selection_sha256": "55f0769881f047d941649e0aa015356cb9ee1811c9f589fbf7027efb3e9ae619"
+      }
+    },
+    "focused_observations": {
+      "scope": "Six independent serial singletons on the same R11 library. Four passed. No PT, AC or MT verdict.",
+      "observer_sha256": "39a3aec1e20067023c96e137c300272282202ec9287bc0c5fb2ac82b7e0542a8",
+      "evidence": {
+        "upgrade": {
+          "cases": {
+            "storage::surreal::schema::tests::revision_172_upgrade_and_reopen_preserves_base_and_final": "ok"
+          },
+          "exit": 0,
+          "summary": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3227 filtered out; finished in 94.59s",
+          "closed_sha256": "1e2f2124b02330a281fdc70e649e3d4827c5fdbb27ab1b7e3da20eadca891a63",
+          "log_sha256": "cc86524573ab7d739e612b5cee6c3fe478c0d5f826fedd20ce2539c38cf61be9",
+          "selection_sha256": "bab214301c5d0e9080d703c3053015aacdf257e6160ce75798505eb71fb283f5"
+        },
+        "cutoff": {
+          "cases": {
+            "storage::surreal::schema::tests::revision_172_upgrade_with_rows_keeps_the_answer_and_continues_after_a_cut_off": "ok"
+          },
+          "exit": 0,
+          "summary": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3227 filtered out; finished in 25.99s",
+          "closed_sha256": "68c8e54f7053bc5f4767045bcca5c0a46f1077d3388635db78dc928b2c00613c",
+          "log_sha256": "9cc640dc94ffc85113cf8d0c4bf87e1067067ab57f212db80fda67227639fa0e",
+          "selection_sha256": "540bd066b4337ebc7e22450e7e23a259d14dbd26dc92bf0c146c4ca148604f95"
+        },
+        "delta": {
+          "cases": {
+            "storage::surreal::schema::tests::schema_delta_upgrade_statements_re_emit_every_mt154_delta": "FAILED"
+          },
+          "exit": 101,
+          "summary": "test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3227 filtered out; finished in 8.70s",
+          "closed_sha256": "9e8b75ffd383ba71e92ed73eb64c61a93d4eef9752f71655a3ce734b409662e4",
+          "log_sha256": "2809ead3efa3f49854fea63a754c5420321be34a14c0358a550f7bd53ab6c65b",
+          "selection_sha256": "c57ef194f3b53feb4b190477aec3f633b7d08be6a6174f05752c11bd6832f111"
+        },
+        "tuple": {
+          "cases": {
+            "storage::surreal::schema::tests::revision166_upgrade::exact_first_pin_tuple_and_complete_declaration_delta_are_preserved": "FAILED"
+          },
+          "exit": 101,
+          "summary": "test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 3227 filtered out; finished in 0.47s",
+          "closed_sha256": "4b6b46299818703679cf74de68663d386ab53055851946b2a39bf6b3b91fcb7b",
+          "log_sha256": "d80b1da844597789b705df58aad36cacbbd907c1e18595dc98dbd21c4f7af5c3",
+          "selection_sha256": "403a7cb5ac5da72f5c0da608d2ba6ef10942d8620f22a56c0a38e473dbc258d6"
+        },
+        "receipt": {
+          "cases": {
+            "storage::surreal::knowledge::document_index_receipt_tests::a_document_is_found_after_create_save_and_rename_in_a_later_login": "ok"
+          },
+          "exit": 0,
+          "summary": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3227 filtered out; finished in 33.43s",
+          "closed_sha256": "769927620d5dba7454b1b86bcf4bf6fe771126d0b6cfe371e834eaf80c510e1a",
+          "log_sha256": "57aa16c338f6dc1f1e603a337f3b3687be48076a87173d36e1afe034d32aaaf3",
+          "selection_sha256": "e7f355bbf21d923bb69c1cdefb17354f5d7822d3fd897cfc2306f5ab95dd6c87"
+        },
+        "agent": {
+          "cases": {
+            "storage::surreal::knowledge::document_index_receipt_tests::an_agent_creates_saves_and_renames_a_document_without_a_receipt": "ok"
+          },
+          "exit": 0,
+          "summary": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3227 filtered out; finished in 27.45s",
+          "closed_sha256": "76503d90aaad9c48900ada70359f55c9580414e21cedf965df809aaa580f8a99",
+          "log_sha256": "dba69e4cf94ab0b34f77a3bbc6ac9033f0658471488c11239f2ca576823c4792",
+          "selection_sha256": "5e9cfac17162a8bd83929b56ea0ac81c03e0e9abf7a0e8fa71d301584bda7ec6"
+        }
+      },
+      "delta": "schema.rs:16205 marked.len() 240 vs 105.",
+      "tuple": "schema_revision166_upgrade_tests.rs:168 reconstructed base f3e98b1aeb2f504f6095a611bc569877b200a2fcab66beeef4f7fa632ce7c66f vs frozen 4ee81364add186ee33453775fcc2d0a1885906205aa2ee328d9a7055c7c67a0d after both fixture checks."
+    },
+    "aggregate": "Independent R11 library observations only. PIN-CONFIRM 7/7, route matrix 2/2, tag singleton 1/1, workspace 1/2, focused 4/6. Total 15/18 across separate invocations excluding GP-131 readiness. No retries, timeout, observer error or store residue. Hold cascade, delta and tuple for reviewed repairs and independent admission. No FMT disposition.",
     "route-tag": {
       "scope": "Separate PT-153-2 changed-input observation only under #/host_lead_20261227_pt153_2_tag_sign_in. Excluded from route matrix aggregate. No PT or AC verdict, substitute for named targets or retry.",
       "result": "PASS for this selector only. GP-131 readiness in same vault round. Names-only inventory restored, no cleanup warning, expiry, observer error or residue.",
