@@ -2622,6 +2622,13 @@
     ],
     "result": "a layout edit during a running save is saved; a tab change counts as one edit and the saved pane record agrees with its active tab"
   },
+  "host_lead_20261227_host_mount_draft": {
+    "authority": "Host lead under packet.json#/operator_delegation_20261221 for partial S5 only. After fresh direct lead GO and unchanged inputs, /root/storage alone may create exclusive unapplied Handshake_Artifacts/WP-KERNEL-012/MT-218/host-mount-574819e9a.patch, verified absent. Base 574819e9a09caade5cce9c79b7ce6357b244cb15.",
+    "standalone": "Under src/frontend/handshake_app_state only Cargo.toml 7edd0ce1a1792e40dbbd5b4307c3056a3e37f2f5 for membership and absent operations/Cargo.toml, operations/src/lib.rs and operations/src/host_mount.rs. Dependency-free, no serde_json. MT079 host mount expectation, observation and completion state only. No shared aggregate.",
+    "paired_preview": "Same patch only, independently of MT217. Under src/frontend/handshake_native only Cargo.toml 050556d621d4152a9a3476a2debe461cd212a544 and src/app.rs 4e554a739e9697c06843510388c4accc2386150f (46410 lines), 2133-2136, 2142-2194, 2196-2230, 2250-2431 and necessary adapters 12357-12534. Preserve public constants, terminal JSON rendering, declaration, observer, MCP translation and live sampling in host.",
+    "guards": "IV scope advice. Inject monotonic time lazily, explicit update effects and wake reasons, exact inclusive 12 seconds, no idle polling. Preserve duplicate and sibling errors, reuse counts, close identity and detached proof. Keep all tests unchanged and all MT079, AC218-1 through AC218-10 and MT088 obligations.",
+    "limits": "Independent review and standalone publication required before adoption. Separate MT212 single-writer handover, designated combined Native manifest and Native and composition lock owner and express approval required. No checkout writes, lock changes, builds, application or verdict."
+  },
   "host_lead_20261227_shared_native_7889a3361": {
     "review": "Independent IV CLEAR limited to locked Native check for MT218/212 and MT172 PT028 on 7889a33612aae267e8403a076926c7b9581e4128. MT-217/root-tooling-native-editors/7889a3361/closure.json SHA256 3203697d78beff729c3fb51ae97c8ad7844cfe4598d7a263b60a76698c7af558. All 13 hashes verified, 22 sources and 33 graph inputs unchanged across check, prior tree matched, 27 Git pins.",
     "result": "Waited for D idle, retained 17 samples, 130 observed child identities all 32/5/2. PID 39036 exit 0 in 1m21s, 36 unchanged warnings and nine summaries, zero errors. D released. No test execution, runtime, whole verdict or transfer to later changes."
