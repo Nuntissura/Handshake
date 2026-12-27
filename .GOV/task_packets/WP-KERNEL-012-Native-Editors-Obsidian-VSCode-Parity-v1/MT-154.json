@@ -2353,6 +2353,34 @@
     "head": "92d87fface2e347559d12ef6e102478b1bea48b7",
     "scope": "MT-154 workspaces.rs and knowledge.rs inherited formatting only. WAIVED, both raw exits remain 1. No DIFF waiver or verdict."
   },
+  "host_lead_20261227_r12_sign_in": {
+    "decision_id": "WP012-MT154-R12-SIGN-IN-20261227",
+    "authority": "Host lead /root under packet.json#/operator_delegation_20261221. Rebind only the MT-153.json#/host_lead_20261227_r12_sign_in cascade approval to the existing joint MT-154 proof. Independent admission by /root/mt154_wpv_r12 required.",
+    "head": "92d87fface2e347559d12ef6e102478b1bea48b7",
+    "tree": "addad832ebd5e5319e641ab6b65df4c7785382cf",
+    "source_ref": "MT-153.json#/host_lead_20261227_r12_sign_in/changed_source_identities",
+    "approved_sign_in_tests": [
+      "api::workspaces::tests::owned_workspace_delete_cascades_documents_versions_and_canvas_with_audit"
+    ],
+    "workspace": {
+      "check_id": "MT-154-WORKSPACE-DELETE",
+      "selectors": [
+        "api::workspaces::tests::mt154_owner_workspace_delete_removes_calendar_stage_canvas_rows",
+        "api::workspaces::tests::owned_workspace_delete_cascades_documents_versions_and_canvas_with_audit",
+        "api::workspaces::tests::mt109_c2_memory_surfaces_provisioned_and_process_routes_deny_by_default"
+      ],
+      "scope": "AC-154-6 and PT-154-3 only. Only cascade may create a temporary Owner, log in and exchange the bound session through the workspace channel. Both provisioned-principal cases remain non-signing.",
+      "execution": "VPX-008 reuse MT-153/r12/lib.json Core only after verifying identical inputs, profile and executable. Use 32 MiB stack, --show-output --exact --test-threads=1 in one joint run with 1800 seconds per case. Require running 3 tests, 3 passed, 0 failed and exit 0 in the joint proof. No substitution by the MT-153 pair.",
+      "exe_sha256": "0575b07976cf78108ddf3de870b22f09f1261b28ed5055253ddac9ff8be8d502"
+    },
+    "controls": [
+      "Bind observers to this exact published SHA, tree, approved selectors and verified executables before execution. Verify fresh isolated L1 containment before admission and recheck containment and cleanup after execution, including failure. Use isolated disposable stores and approved D-drive WP-012 artifact paths. Serialize temporary test identities. No Operator or provider credentials, unrelated access, shared trial or stale binary.",
+      "Require os-keychain and fresh qualified GP-131 owned throwaway OS vault write, read and delete with zero orphans in the applicable R12 round. Require unchanged qualification conditions. Record names only before and after each sign-in scope. Require at most 85 and exact restoration. Do not retain credential values.",
+      "Enforce CX-GIT-003 on success and failure. Stop on uncertainty, unexpected inventory, cleanup warning or failure marker on stderr, or residue. Preserve evidence. No unrelated cleanup. GP-325 applies only to Native and requires zero open findings before verdict. For Core, inspect fixture ownership, startup and cleanup on success and failure, and verify restoration before credit.",
+      "No launch until independent admission and fresh applicable preparation. No counter reset, retry grant, waiver, relaxed assertion, substitution, proof credit or verdict. Keep earlier failures and all acceptance obligations.",
+      "Require a fresh MT-154 GP-131 probe. Inspect tmp, s, work, data, la and artifacts before and after. Only the cascade may retain verified L1 metadata and exact cascade.txt payload (7 bytes lowercase cascade) with empty lock under the isolated work root. Require zero cleanup warnings in captured output and stderr. Stop on any unexpected entry. Preserve FAIL_V4 and all existing holds."
+    ]
+  },
   "host_lead_20261227_r12_fixture": {
     "decision_id": "WP012-MT154-R12-FIXTURE-20261227",
     "authority": "Host lead /root under packet.json#/operator_delegation_20261221. Renew only #/host_lead_20261227_workspace_delete_claim for the named inline test at this new base.",
