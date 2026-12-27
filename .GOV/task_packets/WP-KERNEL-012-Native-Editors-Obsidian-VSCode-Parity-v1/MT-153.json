@@ -10138,6 +10138,24 @@
     "handoff": "Use existing handoff.report_fields_required and handoff.attempt_diagnoses, retaining V17, R08 and R09. Reuse unchanged eligible independent proof only. No duplicate parent proof. No source release, build or runtime authorization, waiver, credit or verdict from this record."
   },
   "validation_20261227_r11_core": {
+    "route-tag": {
+      "scope": "Separate PT-153-2 changed-input observation only under #/host_lead_20261227_pt153_2_tag_sign_in. Excluded from route matrix aggregate. No PT or AC verdict, substitute for named targets or retry.",
+      "result": "PASS for this selector only. GP-131 readiness in same vault round. Names-only inventory restored, no cleanup warning, expiry, observer error or residue.",
+      "observer_sha256": "a832eaf348ad4c60b2842e4f90a72eddec0b1490b043849182059c351edbf1c9",
+      "decision_sha256": "a780492b6766c77ba4b7d47dc46797b5e98eaca3948534a5c43f8d779f622209",
+      "exe_sha256": "8542f787e09fe4e6d5e89fcc393a1a437d3e982a743b3b6a8462164bd13e370b",
+      "selector": "api::loom::tests::mt109_c3_record_user_tags_and_edges",
+      "exit": 0,
+      "summary": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3227 filtered out; finished in 26.99s",
+      "vault_before_after": [
+        77,
+        77
+      ],
+      "exit_sha256": "d2e32cac2007aba01f859d8413b6a0f7e0a9201fe7b07b4916fe6d7370049919",
+      "closed_sha256": "4105301d8ccc99cdc7969dc9d0bfab6f388ba61234ca027fd3391ddb26f96c24",
+      "log_sha256": "83b7def0740d9871cfc3d3c823340faceedac0127abd25824a270ad0567f5109",
+      "stderr_sha256": "a29eaf51fbfdff0de1cb864e50abe7a43cc4ac30d30e3a43a2cfb60d0a1ffb04"
+    },
     "MT-153-BUILD-LIB": {
       "result": "PASS",
       "execution": "lib.json#/argv exit 0. Finished test profile in 22m33s with 460 warnings. See MT-153-PIN-CONFIRM for exact build and library hashes."
