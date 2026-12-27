@@ -1017,6 +1017,11 @@
     "preserved": "MT-212 status, claim history and all other files",
     "semantics": "the order of refusals, the server floor and the save-commit rule equal the replaced host code"
   },
+  "host_lead_20261227_diagnostics_preview_compile_result": {
+    "review": "Independent IV CLEAR limited to CE216-STATIC, RE217-STATIC and shared Native compiler under 9a32b7dd2 on 9613a2dc1957b5ea622a32c0c52d1c9c6052eff2. MT-217/root-tooling-native-editors/9613a2dc1/closure.json SHA256 f247b654cf2f82bbc2ee0fbafc9f1c17e0d2bf410d641474ebc24dbda1e18e76. 20/20 hashes including six streams verified. Source inputs, profile and tools unchanged pre/post. API and ownership clean.",
+    "graph": "Verified 33 Native and 3 + 3 standalone input hashes. Retained normal trees b37be305 and 18601008 each single root with zero edges, Native 2e23d3e3. Prior tree tool bytes unavailable for historical comparison. Pinned 1.97.1 MSVC selectors and configuration matched.",
+    "compiler": "Code PID 31060 exit 0 in 7.50s and rich PID 40304 exit 0 in 1.38s without warnings. Native PID 40644 exit 0 in 1m23s, unchanged multiset of 36 warnings with locations plus nine summaries, zero errors. Disjoint C-only work allowed for this batch, D released at 01:39:10 local. Preserve all remaining proof obligations. No test execution, runtime or whole verdict."
+  },
   "host_lead_20261227_diagnostics_preview_compile_conditional": {
     "authority": "Host lead under packet.json#/operator_delegation_20261221 following 2b00f2533. No present launch. Require independent actual source clearance for both MT216 S5 diagnostics and MT217 S5b preview including MT088 and distinct Codecheck reviews, clean final published candidate verified locally and on GitHub, writer and GP handbacks and separate fresh direct lead GO. /root/tooling sole Primary throughout one stable build freeze.",
     "inspection": "Retain CE216-STATIC and RE217-STATIC controls per both S5a standalone releases. Refresh affected public API, signature, ownership, source and count checks. Reuse verified standalone and Native dependency evidence only after matching actual graph inputs, manifests, locks, paths, features, tools, targets, pins and configs. Preserve all exclusions, direction and cycle checks. Hold mismatches for reassessment. No duplicate graph builds.",

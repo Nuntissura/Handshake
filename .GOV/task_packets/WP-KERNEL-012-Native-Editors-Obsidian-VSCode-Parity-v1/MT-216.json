@@ -2091,6 +2091,7 @@
     "scope": "MT-216 S3 only",
     "precedent": "MT-216.json#/host_lead_decision_20261217_host_file_release"
   },
+  "host_lead_20261227_diagnostics_preview_compile_result": "Independent IV CLEAR limited to CE216-STATIC and shared compiler per MT-217.json#/host_lead_20261227_diagnostics_preview_compile_result. Preserve all parity and runtime obligations.",
   "host_lead_20261227_diagnostics_preview_compile_conditional": "Conditional single shared build freeze per MT-217.json#/host_lead_20261227_diagnostics_preview_compile_conditional. Preserve CE216-STATIC, parity and runtime obligations. No present launch.",
   "host_lead_20261227_diagnostics_publication": {
     "publication": "MT216 partial S5 diagnostics only. Verified GitHub e7fa53f7022f16b36e3657b9fe94867c9a6fb68b tree eb12bb3015e8dc3ec431219124cfa86214a82571 on 6920be088. Two exact projected postimages per #/host_lead_20261227_diagnostics_conditional for 92754bfd17dbd5a5ccbd4199b035191cca69f8067b1bc2f1c0d041b73614e956, +30/-14.",
