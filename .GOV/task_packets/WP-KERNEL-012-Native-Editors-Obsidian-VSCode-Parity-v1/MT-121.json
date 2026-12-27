@@ -3544,6 +3544,30 @@
     },
     "proof": "Retain prior failures, isolated confirmation, GP-325 cleanup and revocation obligations, original deadlines and whole-target gates. Rebuild the affected Native test. Reuse V9 production only after independent exact test-only diff, full staged hash, original SHA, dependency, configuration and input checks. Preserve V9 provenance. On subsequent build reconcile MT-013 manifest drift only for this path and verify the llama_cpp_e2e_smoke consumer separately. No launch, retry reset or verdict. Keep the operator deletion hold and require independent externalized coverage equivalence before removal."
   },
+  "host_lead_20261227_v12_child_null_publication": {
+    "decision_id": "WP012-MT121-V12-CHILD-NULL-PUBLICATION-20261227",
+    "authority": "Host lead /root under packet.json#/operator_delegation_20261221 and WP012-OPERATOR-ABSENCE-FULL-CONTROL-20261016-003. Exact patch under #/host_lead_20261227_v12_child_null at 49de92500.",
+    "head": "cab5684e2584a8e2d682a8facb704e7ff3a7ac2c",
+    "tree": "e8cecf13f2f88b63bee0d771f1febb9a6dea5a52",
+    "path": "src/backend/handshake_core/src/storage/surreal/workspaces.rs",
+    "blob": "f29177b0e8859931c0fae447eed31c26d17c1742",
+    "verification": "GitHub feat/WP-KERNEL-012 matched. Direct parent 28efe5cb4. Single path and both approved blob identities matched. Reverse patch check and parent diff --check exited 0.",
+    "ownership_check": {
+      "owner": "/root/recovery121",
+      "store": "Handshake_Artifacts/WP-KERNEL-012/MT-121/wpv11/delete-timing/scaled/data/handshake-surreal",
+      "basis": "packet.json#/credential_cleanup_request_20261217/proof_rule and packet.json#/operator_decisions_20261001 WP012-OPERATOR-DELETE-PROVEN-CREDENTIAL-LEAKS-20261001 conditions C1–C5 at lines 7803–7809.",
+      "scope": "Read-only metadata exception for this timed-out installation only. Verify exact fixture store path evidence and full installation SHA-256 using the specified compact JSON, then only whether its single exact recipient target exists. No prefix inference, other names, payloads, secret access or disclosure. Report only scoped match and existence. Stop on uncertainty.",
+      "limits": "Earlier deletion approvals do not transfer. Preserve list-first, per-entry proof, exclusion of unproved targets, before and after counts and probe requirements, and fresh operator approval for any other target. No cleanup, modification, GP-131 or sign-in authorized. Historical restoration failed 77 to 78 regardless of any present match."
+    },
+    "component_probe": {
+      "owner": "/root/v11_validator",
+      "artifact_root": "Handshake_Artifacts/WP-KERNEL-012/MT-121/wpv12/child-policy/full",
+      "gap": "The earlier fixed-row comparison at 5ed366392 did not demonstrate full deletion. V12 scaled HTTP exceeded 180 s before the child RETURN NULL change. Verify the changed query with the full fixture at storage level only.",
+      "scope": "One changed non-vault component probe, 502 documents in the primary workspace and one in the other. Require exact cab5684e2 transaction including the changed child_resource projection, independent source and supervisor review and matching warm V12 dependency fingerprints. Direct rustc only, no Cargo. Preserve original V12 library provenance. No current production binary inference.",
+      "controls": "Fresh separate public AccountFixture, D RocksDB, production data APIs and authenticated semantics. No prior store or vault access. Preserve permission and cleanup checks, 180 s query and 1620 s test, existing resource and Gameplan gates and separate live /root GO before each phase."
+    },
+    "limits": "Preserve scaled VAULT-STOP-3, all other holds, prior failures, counters, GP-325 and proof gates. No scaled replay, mounted credit, native launch, new PC04 attempt, status change or verdict."
+  },
   "host_lead_20261227_v12_child_null": {
     "decision_id": "WP012-MT121-V12-CHILD-NULL-20261227",
     "authority": "Host lead /root under packet.json#/operator_delegation_20261221 and WP012-OPERATOR-ABSENCE-FULL-CONTROL-20261016-003. Conditional MT-121 PC-121-04 repair only.",
