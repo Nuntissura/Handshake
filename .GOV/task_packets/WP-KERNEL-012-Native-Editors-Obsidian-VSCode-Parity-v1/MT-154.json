@@ -2411,6 +2411,27 @@
       "launcher": "WP_VALIDATOR recovered PID 4128 metadata from the original process after unsupported Set-Content -NoClobber. FILETIME 134428396412162439 and CIM identity verified before release. No observer retry."
     }
   },
+  "host_lead_20261227_6c697bb90_rebind": {
+    "decision_id": "WP012-MT154-FIXTURE-REBIND-20261227",
+    "head": "6c697bb905433818bb482976890f8b4607183440",
+    "tree": "347bd736cbfd60e73bdece093c50c90b632f71ab",
+    "authority": "Host lead /root under packet.json#/operator_delegation_20261221. Carry forward only #/host_lead_20261227_cb749810a_rebind with unchanged selectors, approvals, ownership, isolation, proof gates and holds. No launch, retry, waiver or verdict.",
+    "reason": "Only the separate test_find_in_files.rs fixture changed per MT-121.json#/host_lead_20261227_v10_admission. Refresh observer and evidence bindings before use. Verify input and binary provenance independently under VPX-004/008. No MT boundary rebuild or credit for unexecuted proof.",
+    "approved_sign_in_tests": [
+      "api::workspaces::tests::owned_workspace_delete_cascades_documents_versions_and_canvas_with_audit"
+    ],
+    "workspace": {
+      "check_id": "MT-154-WORKSPACE-DELETE",
+      "selectors": [
+        "api::workspaces::tests::mt154_owner_workspace_delete_removes_calendar_stage_canvas_rows",
+        "api::workspaces::tests::owned_workspace_delete_cascades_documents_versions_and_canvas_with_audit",
+        "api::workspaces::tests::mt109_c2_memory_surfaces_provisioned_and_process_routes_deny_by_default"
+      ],
+      "scope": "AC-154-6 and PT-154-3 only. Only cascade may create a temporary Owner, log in and exchange the bound session through the workspace channel. Both provisioned-principal cases remain non-signing.",
+      "execution": "VPX-008 permits only a verified matching new Core executable for this candidate. Exclude the R12 binary. Use 32 MiB stack, --show-output --exact --test-threads=1 in one joint run with 1800 seconds per case. Require running 3 tests, 3 passed, 0 failed and exit 0 in the joint proof. No substitution by the MT-153 pair.",
+      "exe_sha256": "0575b07976cf78108ddf3de870b22f09f1261b28ed5055253ddac9ff8be8d502"
+    }
+  },
   "host_lead_20261227_cb749810a_rebind": {
     "decision_id": "WP012-MT154-EDGE-REBIND-20261227",
     "head": "cb749810a5fb65040f91152940834b538e8d3611",

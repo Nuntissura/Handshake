@@ -10247,6 +10247,43 @@
     },
     "r12_containment_clarification": "Keep #/host_lead_20261227_r12_sign_in unchanged. Only the workspace cascade (api/workspaces.rs:4529, cascade.txt, 7 bytes lowercase cascade) and route1 (api/loom.rs:12848, mt153.txt, 17 bytes mt153 asset bytes) may retain their own expected L1 metadata, payload and store lock inside their respective isolated proof roots after independent verification. No other case. Stop on unrelated entries or uncertain containment. CX-GIT-003 and all cleanup and inventory checks remain required."
   },
+  "host_lead_20261227_6c697bb90_rebind": {
+    "decision_id": "WP012-MT153-FIXTURE-REBIND-20261227",
+    "head": "6c697bb905433818bb482976890f8b4607183440",
+    "tree": "347bd736cbfd60e73bdece093c50c90b632f71ab",
+    "authority": "Host lead /root under packet.json#/operator_delegation_20261221. Carry forward only #/host_lead_20261227_cb749810a_rebind with unchanged selectors, approvals, ownership, isolation, proof gates and holds. No launch, retry, waiver or verdict.",
+    "reason": "Only the separate test_find_in_files.rs fixture changed per MT-121.json#/host_lead_20261227_v10_admission. Refresh observer and evidence bindings before use. Verify input and binary provenance independently under VPX-004/008. No MT boundary rebuild or credit for unexecuted proof.",
+    "approved_sign_in_tests": [
+      "api::workspaces::tests::owned_workspace_delete_cascades_documents_versions_and_canvas_with_audit"
+    ],
+    "workspace": {
+      "check_id": "MT-153-WORKSPACE-DELETE",
+      "selectors": [
+        "api::workspaces::tests::owned_workspace_delete_cascades_documents_versions_and_canvas_with_audit",
+        "api::workspaces::tests::mt109_c2_memory_surfaces_provisioned_and_process_routes_deny_by_default"
+      ],
+      "limits": "Only the named cascade may use real Owner setup, login and bound session exchange with a disposable test identity via the workspace channel. The memory and process denial case retains its existing non-signing provisioned principals. Preserve the exact joint serial pair, --exact --test-threads=1 --show-output, 1800 seconds, running 2 tests, 2 passed, 0 failed and exit 0. Require zero cleanup warnings in captured output and stderr. Preserve the separate full MT-154 3/3 proof later."
+    },
+    "route_rebind": {
+      "selectors": [
+        "api::loom::tests::mt153_loom_route_family_authority_matrix",
+        "api::loom::tests::mounted_record_user_loom_creates_are_atomic_and_denied_writes_leave_no_rows"
+      ],
+      "limits": "Both selectors exercise document creation via api/loom.rs:12833 and :2155 or :7584. VPX-007 separate serial invocations on the same verified new Core library, --exact --nocapture --test-threads=1, restored state per case and two independent 1/1 exit 0 logs for aggregate 2/2. No joint stdout claim or tag rebind."
+    },
+    "canvas_rebind": {
+      "selectors": [
+        "test_canvas_board::canvas_board_live_surrealdb_self_seeds_mounted_round_trip"
+      ],
+      "limits": "Only #/host_lead_20261227_canvas_sign_in. Four unchanged blobs verified against packet.json#/host_lead_20261226_resume/mt153_r08_repair_20261227/canvas_rebind. Retain all original controls.",
+      "raw_sha256": "F6939A10EAAF99134A781266712315D33F9B8F9FD2BB03BB98A8630BA4E75FE3"
+    },
+    "block": {
+      "selector": "test_block_collection_view::block_collection_views_live_surrealdb_self_seed_full_round_trip",
+      "blob": "9d57d2825a5dbb0dcc4a472df51b958261360756",
+      "approval": "MT-172.json#/operator_approvals_20261224_sign_in_tests_2 list SHA256 4500767dc4c6b43e50c3d4026e09a125f396d90c09fb81836b8a8b1d50327157"
+    }
+  },
   "host_lead_20261227_cb749810a_rebind": {
     "decision_id": "WP012-MT153-EDGE-REBIND-20261227",
     "head": "cb749810a5fb65040f91152940834b538e8d3611",
