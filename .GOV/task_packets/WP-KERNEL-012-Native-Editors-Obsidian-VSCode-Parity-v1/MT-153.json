@@ -9970,6 +9970,31 @@
     ],
     "boundary": "Independent WP_VALIDATOR and actual build admission still required. No retry grant, waiver or verdict."
   },
+  "host_lead_20261227_delete_measurement": {
+    "claim_id": "WP012-MT153-DELETE-MEASUREMENT-20261227",
+    "owner": "Host lead /root under packet.json#/operator_delegation_20261221. Use packet.json#/source_control and #/operator_decision_20261226_single_wp_branch.",
+    "base_commit": "29ba4b7043eb950798069786006c0f0481c4b08a",
+    "base_tree": "44f696e0661fc17874a93ed8015392182a4e90b4",
+    "finding": "AC-153-2 and AC-153-3 require Delete and fs.write for deletes. Inspect remove_block_from_loom_folder, delete_loom_edge and remove_canvas_visual_edge in api/loom.rs, including the matching database predicates and denial for members with Update but no Delete. AC-153-8 needs actual scoped Loom rows seeded before workspace deletion. A green unextended cascade alone cannot establish that coverage.",
+    "proof_refs": "PT-153-1 route matrix, PT-153-2 existing Loom and mounted tests, PT-153-3 schema pins. Preserve PT-153-4 and all other obligations.",
+    "allocation": "MT-153 owns only api/loom.rs, storage/surreal/schema.rs and schema.surql in this batch. The sole api/workspaces.rs change belongs exclusively to MT-154.json#/host_lead_20261227_workspace_delete_claim at 006bf380f. No expansion of MT-153 write rights. Preserve both complete workspace proof contracts.",
+    "preimages": {
+      "src/backend/handshake_core/src/api/loom.rs": "75eba4abf2e1e74981ad0497e75451e27d5b402d",
+      "src/backend/handshake_core/src/storage/surreal/schema.rs": "e6aadd2387e15f65d34b7f0074ad02c229e16725",
+      "src/backend/handshake_core/src/storage/surreal/schema.surql": "43c95033dabe006b69d9bb0742989cb83c70a661",
+      "src/backend/handshake_core/src/api/workspaces.rs": "c7606b0e277110e5198f2c0dda5c3fb3d0d5fa7a"
+    },
+    "patch_sha256_relative_to_wp_artifacts": {
+      "MT-153/delete-actions/route.patch": "E1D51B646006CE7AA6DF94E5BD3FA20D0D7183265E5D22F65719B4D330C0E297",
+      "MT-153/delete-actions/member-v3.patch": "EC245667D69D278F2B8AC718208986B7A9E7E10B5115D48636274C4C50AB2D56",
+      "MT-153/delete-actions/schema-measure-v3.patch": "67EC8E9908B97910F5E80AF46F295F20BA53CF394B60E339325AA1E5C1D7DD0B",
+      "MT-154/workspace-cascade-29ba4b704.patch": "349998CD2A695C21C43107665C70EDD83A650E61C4C3DD787BECFA5E93EB206B"
+    },
+    "static_review": "Lead reports /root/mt153_delete_coder with /root/mt153_actions and /root/mt153_schema_coder with /root/mt153_schema_review, independently reviewed by /root/mt153_types, /root/mt153_authority and /root/mt153_runtime. Joint fixture by /root/mt154_fixture_coder with /root/mt154_fixture_review and /root/mt154_types, /root/mt154_auth, /root/mt154_runtime. Static clearance for measurement only.",
+    "measurement": "Revision 174 candidate only. Follow schema_repin_procedure and proof.checks MT-153-PIN-MEASURE once for the combined DDL batch. All seven exact selectors, serial, 1500 seconds. Preserve printed pins and raw outcomes. Expected pin mismatches may exit 101. Never rewrite predecessor pins. No measured revision 174 result claimed.",
+    "budget": "Measurement alone is exempt under attempt_budget. PIN-CONFIRM counts and requires a separate authorized joint seven-selector run. Preserve R08 diagnoses, R09 counted confirmations and all prior attempts across sessions. No automatic retry or reset. Reconcile each changed assertion and remaining budget before further execution under CX-EXEC-003/003A.",
+    "handoff": "Use existing handoff.report_fields_required and handoff.attempt_diagnoses, retaining V17, R08 and R09. Reuse unchanged eligible independent proof only. No duplicate parent proof. No source release, build or runtime authorization, waiver, credit or verdict from this record."
+  },
   "validation_20261227_r09_core": {
     "validated_by": "WP_VALIDATOR /root/mt153_wpv",
     "head": "29ba4b7043eb950798069786006c0f0481c4b08a",
