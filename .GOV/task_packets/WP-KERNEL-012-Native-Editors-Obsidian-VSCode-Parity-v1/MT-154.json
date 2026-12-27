@@ -2359,6 +2359,35 @@
     "tree": "addad832ebd5e5319e641ab6b65df4c7785382cf",
     "scope": "Incremental independent R12 checks only. No AC, PT or MT verdict.",
     "evidence_root": "MT-154/r12",
+    "MT-154-WORKSPACE-DELETE": {
+      "result": "PASS",
+      "execution": "Joint serial 3/3 on the verified R12 Core library via VPX-008. No harness repeat, expiry or cleanup warning. Names restored. Only the expected isolated cascade.txt L1 artifact and empty lock retained. One statement_index=24 COMMIT conflict (Resource busy) recovered inside the same invocation under storage/surreal/workspaces.rs:449-565. No internal attempt count inferred.",
+      "exe_sha256": "0575b07976cf78108ddf3de870b22f09f1261b28ed5055253ddac9ff8be8d502",
+      "workspace": {
+        "selectors": [
+          "api::workspaces::tests::mt109_c2_memory_surfaces_provisioned_and_process_routes_deny_by_default",
+          "api::workspaces::tests::mt154_owner_workspace_delete_removes_calendar_stage_canvas_rows",
+          "api::workspaces::tests::owned_workspace_delete_cascades_documents_versions_and_canvas_with_audit"
+        ],
+        "exit": 0,
+        "summary": "test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 3225 filtered out; finished in 96.72s",
+        "selection_sha256": "6a8afedff7320242b6673e3559f85e44a1314b053180b6b166157bdac6d4f67f",
+        "exit_sha256": "456bc4e9d07e750dfd88923f5557f0d8f765dcff549b63f85f61893024322499",
+        "watch_sha256": "4a1fa182f945de073ea71eafe72b658d5149965d5beebe62ae143f380d663971",
+        "log_sha256": "eab70f2e1c6191c003e505ac61f8b9c6df473008d7af0a036219c485d6687b4c",
+        "vault_before_after": [
+          77,
+          77
+        ],
+        "retained_l1": {
+          "artifact_id": "01a2b6fb-4c3e-76c3-8c9e-b228829fccf8",
+          "filename_hint": "cascade.txt",
+          "size_bytes": 7,
+          "content_hash": "fd782ad6a7d31feedc1ea128c85526be3cad24a27ff92ef24f562eb52ac5dba2"
+        },
+        "closed_sha256": "7eef65858779265cb1c680a6c467bc2f688d99fabc342439533a0403ca92f656"
+      }
+    },
     "GP-131": {
       "result": "PASS",
       "execution": "Readiness only. WP_VALIDATOR verified the owned throwaway vault probe. All six roots empty and names restored. No cleanup warning.",
