@@ -6950,20 +6950,13 @@ impl CodeEditorPanel {
                 if !same_lsp_document_uri(&expected_uri, &published.uri) {
                     continue;
                 }
-                if let Some(version) = published.version {
-                    let newest_known = latest
-                        .as_ref()
-                        .and_then(|candidate| candidate.version)
-                        .into_iter()
-                        .chain(prior_version)
-                        .chain(std::iter::once(live_buffer_version))
-                        .max()
-                        .unwrap_or(live_buffer_version);
-                    if version < newest_known {
-                        continue;
-                    }
-                }
-                latest = Some(published);
+                handshake_code_editor_panels_model::select_diagnostics(
+                    &mut latest,
+                    published,
+                    live_buffer_version,
+                    prior_version,
+                    |candidate| candidate.version,
+                );
             }
         }
         let published = latest?;

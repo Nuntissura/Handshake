@@ -85,3 +85,26 @@ impl CodeIntelligenceRequestIdentity {
         pending.generation <= self.generation
     }
 }
+
+/// Select the last eligible notification for one document in delivery order.
+/// An unversioned notification replaces the batch candidate, leaving the live and prior floors intact.
+pub fn select_diagnostics<T>(
+    latest: &mut Option<T>,
+    published: T,
+    live_buffer_version: i64,
+    prior_version: Option<i64>,
+    version_of: impl Fn(&T) -> Option<i64>,
+) {
+    if let Some(version) = version_of(&published) {
+        let newest_known = latest
+            .as_ref()
+            .and_then(version_of)
+            .into_iter()
+            .chain(prior_version)
+            .fold(live_buffer_version, i64::max);
+        if version < newest_known {
+            return;
+        }
+    }
+    *latest = Some(published);
+}
