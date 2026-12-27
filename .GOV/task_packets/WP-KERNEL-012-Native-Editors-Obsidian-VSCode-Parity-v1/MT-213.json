@@ -1695,6 +1695,11 @@
     "result": "Both lanes passed. On Windows ARM64 the x64 borrowed test produced identical CPU and Adreno output over seven atlas passes. Five original legacy renderer cases passed. The Vulkan validation layer was absent.",
     "remaining": "KG-03 paragraph editing, IME and fallback; KG-04 host ID policy; KG-05 host theme, metrics, icons and motion. The existing MT-213 S4 precondition, host ownership, physical x64 and operator-typed IME criteria still apply. The other Studio lanes stay paused."
   },
+  "host_lead_20261227_source_root_draft": {
+    "authority": "Host lead under packet.json#/operator_delegation_20261221 for WP012-SHELL-GATE-MAINT-01 AC213-1. Only after fresh direct lead GO may /root/asset_owner alone create exclusive unapplied Handshake_Artifacts/WP-KERNEL-012/MT-213/source-root-r4.patch, verified absent.",
+    "scope": "Only MT-213/loss-settlement-r4-gate/src/frontend/handshake_shell_gate/src/checks/source.rs SHA256 2ab3dd07771e5cad749439f38a67090fe81a6d522a5f41f023973282c2ee8d36. Reject same-name metadata for another manifest root and missing source directories before scanning. All 23 retained metadata local paths refer to R3. Current packages checks the gate name and search returns success on absent directory. Graph reuse alone does not establish source identity.",
+    "limits": "Preserve source identity, CLI, receipts, actual presented-frame and owner counting, all exclusions and feature logic. Keep R4, donor and product immutable. No new scripts or tests, application, checks, runtime, proof transfer or verdict. Independent review and separate authorization required for further work."
+  },
   "host_lead_20261226_loss_injection_hold": "HOLD donor adoption per MT-203.json#/host_lead_20261226_loss_injection_hold. No execution or acceptance change.",
   "host_lead_decision_20261217_s4_precondition": {
     "schema_id": "hsk.host_lead_decision@1",
