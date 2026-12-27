@@ -10495,6 +10495,22 @@
         "content_hash": "377d05ba464c4fa559b691eb87c7568837a58836de22c4fcbdb880d81fbf460c"
       }
     },
+    "route-tag": {
+      "result": "PASS",
+      "execution": "Separate R12 tag check outside the route matrix. No cleanup warning, names restored and all six roots empty.",
+      "selectors": [
+        "api::loom::tests::mt109_c3_record_user_tags_and_edges"
+      ],
+      "exit": 0,
+      "summary": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3227 filtered out; finished in 27.86s",
+      "selection_sha256": "1128e8e3be7a3ce099c01c31c5657081bb102dd9c5344940fdde6fa0b4c15a93",
+      "closed_sha256": "6075f96da9548888cd11fd10bed804bcd9a2c3deaa6e42583f57c7d31a7a19fd",
+      "log_sha256": "ed66ad2a8d9bc5dd1f33bb88d2614ec39764d15016dff2f94c3b7c9c986e032b",
+      "vault_before_after": [
+        77,
+        77
+      ]
+    },
     "MT-153-BUILD-LIB": {
       "result": "PASS",
       "execution": "lib.json#/argv exit 0. Finished test profile in 22m37s with 460 warnings. os-keychain and eight WPV-backend-profile.toml database overrides verified. Compilation only.",
