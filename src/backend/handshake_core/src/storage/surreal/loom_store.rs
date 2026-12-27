@@ -3714,6 +3714,63 @@ async fn wiki_hits(
     Ok(results)
 }
 
+#[derive(Clone, Copy)]
+pub(super) struct WorkspaceTiming(Option<u64>);
+
+impl WorkspaceTiming {
+    pub(super) fn new() -> Self {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        let enabled =
+            tracing::enabled!(target: "handshake_core::workspace_timing", tracing::Level::DEBUG);
+        Self(enabled.then(|| NEXT.fetch_add(1, Ordering::Relaxed)))
+    }
+
+    pub(super) fn start(self, stage: &'static str) -> WorkspaceStage {
+        let started = self.0.map(|sequence| {
+            tracing::debug!(
+                target: "handshake_core::workspace_timing",
+                sequence,
+                stage,
+                outcome = "started",
+            );
+            (sequence, Instant::now())
+        });
+        WorkspaceStage {
+            stage,
+            started,
+            outcome: "dropped",
+        }
+    }
+}
+
+pub(super) struct WorkspaceStage {
+    stage: &'static str,
+    started: Option<(u64, Instant)>,
+    outcome: &'static str,
+}
+
+impl WorkspaceStage {
+    pub(super) fn finish<T, E>(mut self, result: Result<T, E>) -> Result<T, E> {
+        self.outcome = if result.is_ok() { "completed" } else { "error" };
+        result
+    }
+}
+
+impl Drop for WorkspaceStage {
+    fn drop(&mut self) {
+        if let Some((sequence, started)) = self.started {
+            tracing::debug!(
+                target: "handshake_core::workspace_timing",
+                sequence,
+                stage = self.stage,
+                elapsed_us = started.elapsed().as_micros() as u64,
+                outcome = self.outcome,
+            );
+        }
+    }
+}
+
 /// Search the visible workspace and public manual, ranking all matching sources before paging.
 pub(crate) async fn search_loom_graph(
     storage: &SurrealStorage,
@@ -3722,6 +3779,22 @@ pub(crate) async fn search_loom_graph(
     filters: LoomSearchFilters,
     limit: u32,
     offset: u32,
+) -> StorageResult<SearchAnswer<LoomGraphSearchResult>> {
+    let phases = WorkspaceTiming::new();
+    let timing = phases.start("graph_search");
+    let result =
+        search_loom_graph_inner(storage, workspace_id, query, filters, limit, offset, phases).await;
+    timing.finish(result)
+}
+
+async fn search_loom_graph_inner(
+    storage: &SurrealStorage,
+    workspace_id: &str,
+    query: &str,
+    filters: LoomSearchFilters,
+    limit: u32,
+    offset: u32,
+    phases: WorkspaceTiming,
 ) -> StorageResult<SearchAnswer<LoomGraphSearchResult>> {
     let query = query.trim().to_owned();
     if (query.is_empty() && filters.tag_ids.is_empty()) || limit == 0 {
@@ -3736,33 +3809,43 @@ pub(crate) async fn search_loom_graph(
     let mut filters = filters;
     let (note_tags, hub_ids) = asked_tags(storage, workspace_id, &filters.tag_ids).await?;
     filters.tag_ids = hub_ids;
-    let manual = manual_search_rows(storage, &query, &filters, limit).await?;
+    let timing = phases.start("manual_rows");
+    let result = manual_search_rows(storage, &query, &filters, limit).await;
+    let manual = timing.finish(result)?;
     let mut unreadable = HashSet::new();
-    let mut blocks = block_hits(storage, workspace_id, &query, &filters, &mut unreadable).await?;
+    let timing = phases.start("block_hits");
+    let result = block_hits(storage, workspace_id, &query, &filters, &mut unreadable).await;
+    let mut blocks = timing.finish(result)?;
     let whole_workspace = !loom_search_has_block_scoped_filters(&filters);
     let mut hits = Vec::new();
     if whole_workspace {
-        hits.extend(entity_hits(storage, workspace_id, &query, &filters, &mut unreadable).await?);
-        hits.extend(manual_hits(manual, &query, &filters, &mut unreadable)?);
+        let timing = phases.start("entity_hits");
+        let entities = entity_hits(storage, workspace_id, &query, &filters, &mut unreadable).await;
+        hits.extend(timing.finish(entities)?);
+        let timing = phases.start("manual_hits");
+        let pages = manual_hits(manual, &query, &filters, &mut unreadable);
+        hits.extend(timing.finish(pages)?);
     }
     if whole_workspace || tagged_notes {
-        hits.extend(
-            document_hits(
-                storage,
-                workspace_id,
-                &query,
-                &filters,
-                &note_tags,
-                &mut unreadable,
-            )
-            .await?,
-        );
+        let timing = phases.start("document_hits");
+        let documents = document_hits(
+            storage,
+            workspace_id,
+            &query,
+            &filters,
+            &note_tags,
+            &mut unreadable,
+        )
+        .await;
+        hits.extend(timing.finish(documents)?);
     }
     let workspace_id = workspace_id.to_owned();
     storage
         .with_storage_operation(move |db| {
             Box::pin(async move {
-                retain_filtered_hits(&db, &workspace_id, &filters, &mut blocks).await?;
+                let timing = phases.start("retain_filtered_hits");
+                let kept = retain_filtered_hits(&db, &workspace_id, &filters, &mut blocks).await;
+                timing.finish(kept)?;
                 hits.extend(blocks.into_iter().map(|hit| GraphHit {
                     source_kind: hit.source_kind,
                     score: hit.score,
@@ -3772,9 +3855,10 @@ pub(crate) async fn search_loom_graph(
                 if whole_workspace
                     && loom_search_source_allowed(&filters, LoomSearchSourceKind::WikiPage)
                 {
-                    hits.extend(
-                        wiki_hits(&db, &workspace_id, &query, &filters, &mut unreadable).await?,
-                    );
+                    let timing = phases.start("wiki_hits");
+                    let wiki =
+                        wiki_hits(&db, &workspace_id, &query, &filters, &mut unreadable).await;
+                    hits.extend(timing.finish(wiki)?);
                 }
                 let wanted = limit.min(500) as usize;
                 let mut places = order_loom_graph_results(hits)
@@ -3787,8 +3871,9 @@ pub(crate) async fn search_loom_graph(
                     if page.is_empty() {
                         break;
                     }
-                    results
-                        .extend(read_graph_hits(&db, &workspace_id, page, &query, &filters).await?);
+                    let timing = phases.start("read_graph_hits");
+                    let rows = read_graph_hits(&db, &workspace_id, page, &query, &filters).await;
+                    results.extend(timing.finish(rows)?);
                 }
                 Ok(SearchAnswer {
                     results,

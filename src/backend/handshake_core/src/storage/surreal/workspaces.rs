@@ -373,15 +373,29 @@ impl SurrealStorage {
         let workspace_id = workspace_id.to_owned();
         let reconciliation = (account_workspace_delete_key(&scope, &workspace_id),
             account_workspace_delete_reread(scope.clone(), workspace_id.clone()));
-        self.with_owned_authority_mutation_reconciled(move |storage| async move {
-            storage.delete_account_workspace_unfenced(&scope, &workspace_id).await
-        }, Some(reconciliation)).await?
+        let phases = super::loom_store::WorkspaceTiming::new();
+        let timing = phases.start("delete_total");
+        let result = self
+            .with_owned_authority_mutation_reconciled(
+                move |storage| async move {
+                    storage
+                        .delete_account_workspace_unfenced(&scope, &workspace_id, phases)
+                        .await
+                },
+                Some(reconciliation),
+            )
+            .await;
+        timing.finish(match result {
+            Ok(inner) => inner,
+            Err(error) => Err(error.into()),
+        })
     }
 
     async fn delete_account_workspace_unfenced(
         &self,
         scope: &super::resource_authority::RecordUserScope,
         workspace_id: &str,
+        phases: super::loom_store::WorkspaceTiming,
     ) -> Result<(), super::resource_authority::ResourceAuthorityError> {
         use super::resource_authority::{ResourceAction, ResourceAuthorityError};
         if scope.action != ResourceAction::Delete
@@ -497,9 +511,11 @@ COMMIT TRANSACTION;
             #[cfg(test)]
             let probe_external = external.clone();
             super::authority_mutation_submitted();
-            let mut result = broker.query(query).bind(("account_session", session)).bind(("account", account)).bind(("principal", principal))
+            let timing = phases.start("delete_broker_request");
+            let response = broker.query(query).bind(("account_session", session)).bind(("account", account)).bind(("principal", principal))
                 .bind(("space", space)).bind(("resource", resource)).bind(("workspace", workspace)).bind(("external", external))
-                .bind(("grant", grant)).bind(("anchor", anchor)).await?;
+                .bind(("grant", grant)).bind(("anchor", anchor)).await;
+            let mut result = timing.finish(response)?;
             let mut errors = result.take_errors().into_iter().collect::<Vec<_>>();
             errors.sort_by_key(|(statement_index, _)| *statement_index);
             if !errors.is_empty() {
@@ -552,10 +568,12 @@ COMMIT TRANSACTION;
             Ok(())
         })))
         });
-        match deadline {
+        let timing = phases.start("delete_attempts");
+        let result = match deadline {
             Some(deadline) => Self::with_operation_deadline(deadline, attempts).await,
             None => attempts.await,
-        }.map_err(|error| match error {
+        };
+        timing.finish(result).map_err(|error| match error {
             RetryError::Terminal { error, .. } | RetryError::Exhausted { last: error, .. } => error,
             RetryError::Cancelled { .. } => SurrealStorageError::Closed,
         })?;
