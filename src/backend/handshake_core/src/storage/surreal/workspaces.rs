@@ -505,7 +505,7 @@ FOR $child IN $children {
     IF $child_grant = NONE { THROW 'HSK-403-PROTECTED-RESOURCE'; };
     IF array::len(UPDATE $child_grant SET authorization_touch_nonce = (authorization_touch_nonce ?? 0) + 1 RETURN VALUE id) != 1 { THROW 'HSK-403-PROTECTED-RESOURCE'; };
     LET $child_resource = $child.id;
-    IF array::len(UPDATE $child_resource SET authorization_touch_nonce = (authorization_touch_nonce ?? 0) + 1 RETURN VALUE id) != 1 { THROW 'HSK-403-PROTECTED-RESOURCE'; };
+    IF array::len(UPDATE $child_resource SET authorization_touch_nonce = (authorization_touch_nonce ?? 0) + 1 RETURN NULL) != 1 { THROW 'HSK-403-PROTECTED-RESOURCE'; };
 };
 __WORKSPACE_DELETE_BODY__
 COMMIT TRANSACTION;
