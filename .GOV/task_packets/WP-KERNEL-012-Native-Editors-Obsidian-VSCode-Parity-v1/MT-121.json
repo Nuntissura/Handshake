@@ -3544,6 +3544,22 @@
     },
     "proof": "Retain prior failures, isolated confirmation, GP-325 cleanup and revocation obligations, original deadlines and whole-target gates. Rebuild the affected Native test. Reuse V9 production only after independent exact test-only diff, full staged hash, original SHA, dependency, configuration and input checks. Preserve V9 provenance. On subsequent build reconcile MT-013 manifest drift only for this path and verify the llama_cpp_e2e_smoke consumer separately. No launch, retry reset or verdict. Keep the operator deletion hold and require independent externalized coverage equivalence before removal."
   },
+  "host_lead_20261227_pc04_delete_timing": {
+    "decision_id": "WP012-MT121-PC04-DELETE-TIMING-20261227",
+    "authority": "Host lead /root under packet.json#/operator_delegation_20261221. Conditional external diagnostic source preparation only.",
+    "artifact_root": "Handshake_Artifacts/WP-KERNEL-012/MT-121/wpv11/delete-timing",
+    "author": "/root/delete121",
+    "reviewer": "/root/delete121_review",
+    "finding": "Isolate the outstanding broker operation in #/validation_20261227_wpv11/pc04_diagnostic/timing/sequence_18. delete_total dropped after 179922853 us. No terminal event for delete_attempts or delete_broker_request. No inner duration, outcome or cause established.",
+    "inputs": {
+      "head": "690566037791492932dad69aea78ebd3b5e7c21f",
+      "tree": "5f77b75a1c726ec5a0d1fb3b6e632c5bc0b15e21",
+      "binding": "Only existing V11 warm rlibs from #/validation_20261227_wpv11/production including libhandshake_core-a7961f0e5961db74.rlib. Verify exact inputs before any separately admitted build. No new Cargo invocation."
+    },
+    "scope": "Prepare source only in artifact_root. Use the same public RuntimeHandle, authenticated public setup and login, real workspaces, PC04-shaped documents at counts 2 and 16 only, and the original authenticated workspace deletion path. Require a fresh isolated disposable identity and bounded shutdown via RuntimeHandle::shutdown_at. Preserve original authorization, deletion, revocation and cleanup controls.",
+    "privacy": "Timing metadata only. No SQL, query contents, identifiers or credentials in diagnostic output. No product or logging changes.",
+    "limits": "Preserve VAULT-STOP, retained evidence, all gates and attempt counters. No build or runtime without later separate live /root GO. No PC04 replay, new attempts, acceptance substitution, status change, cleanup credit or verdict. GP-325 remains open."
+  },
   "host_lead_20261227_pc04_search_publication": {
     "decision_id": "WP012-MT121-PC04-SEARCH-PUBLICATION-20261227",
     "authority": "Host lead /root released the exact v3 implementation under #/host_lead_20261227_pc04_search_overlap_v3 at 3df549ec7.",
