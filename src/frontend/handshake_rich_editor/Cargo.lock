@@ -31,6 +31,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "handshake_rich_editor_drafts"
+version = "0.1.0"
+
+[[package]]
 name = "handshake_rich_editor_embed_model"
 version = "0.1.0"
 

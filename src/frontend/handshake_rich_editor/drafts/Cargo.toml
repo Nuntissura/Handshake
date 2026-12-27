@@ -1,0 +1,6 @@
+[package]
+name = "handshake_rich_editor_drafts"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Draft timing and recovery decisions for the Handshake rich editor."
