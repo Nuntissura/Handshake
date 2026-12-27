@@ -10167,6 +10167,86 @@
     "budget": "Measurement alone is exempt under attempt_budget. PIN-CONFIRM counts and requires a separate authorized joint seven-selector run. Preserve R08 diagnoses, R09 counted confirmations and all prior attempts across sessions. No automatic retry or reset. Reconcile each changed assertion and remaining budget before further execution under CX-EXEC-003/003A.",
     "handoff": "Use existing handoff.report_fields_required and handoff.attempt_diagnoses, retaining V17, R08 and R09. Reuse unchanged eligible independent proof only. No duplicate parent proof. No source release, build or runtime authorization, waiver, credit or verdict from this record."
   },
+  "host_lead_20261227_r12_fmt": {
+    "decision_id": "WP012-MT153-MT154-R12-FMT-20261227",
+    "authority": "Host lead /root under packet.json#/operator_delegation_20261221 after independent /root/r12_diff_iv review.",
+    "head": "92d87fface2e347559d12ef6e102478b1bea48b7",
+    "tree": "addad832ebd5e5319e641ab6b65df4c7785382cf",
+    "baseline": "29ba4b7043eb950798069786006c0f0481c4b08a",
+    "disposition": "WAIVED only for the inherited rustfmt --edition 2021 --check diagnostics below at this candidate. All five raw exits remain 1. No PASS, DIFF waiver, retry, acceptance change or verdict.",
+    "comparison": "WP-012 artifact paths. Hunk counts run from baseline to candidate. Independent source comparison found four regrouped schema.rs hunks and no added diagnostic lines (+4541 to +4491, -1602 to -1587). The other four diagnostic sequences are identical. The schema.rs baseline includes the revision172 child. The 8ce568eb8 knowledge.rs blob c870b5afd056ee379a73c102115b6b5a9b874f89 is unchanged.",
+    "files": [
+      {
+        "path": "src/backend/handshake_core/src/storage/surreal/schema.rs",
+        "raw_exit": 1,
+        "hunks": [
+          402,
+          397
+        ],
+        "baseline": "MT-153/r11/fmt/schema-29ba4b704.stdout",
+        "actual": "MT-153/r11/fmt/r12-schema.rs.stdout",
+        "sha256": "6ba874b3ac3548c63de24b4625a6e2db655eccf9d0cebe1761eee7e4ddae9daa"
+      },
+      {
+        "path": "src/backend/handshake_core/src/storage/surreal/schema_revision172.rs",
+        "raw_exit": 1,
+        "hunks": [
+          15,
+          15
+        ],
+        "baseline": "MT-153/r11/fmt/schema-29ba4b704.stdout",
+        "actual": "MT-153/r11/fmt/r12-schema_revision172.rs.stdout",
+        "sha256": "d5f6e87703c1d9bfa9bf4a57d0d29912da57a7e9e52c5fb7c16f65f63ee0614a"
+      },
+      {
+        "path": "src/backend/handshake_core/src/api/loom.rs",
+        "raw_exit": 1,
+        "hunks": [
+          43,
+          43
+        ],
+        "baseline": "MT-153/r11/fmt/loom-29ba4b704.stdout",
+        "actual": "MT-153/r11/fmt/loom-r12-owner-check.stdout",
+        "sha256": "560afad94a58df68774866823294da899b004eb0a5f104ca2e10e401bbf78361"
+      },
+      {
+        "path": "src/backend/handshake_core/src/api/workspaces.rs",
+        "raw_exit": 1,
+        "hunks": [
+          55,
+          55
+        ],
+        "baseline": "MT-154/fmt-8ce568eb8/workspaces-29ba4b704.stdout",
+        "actual": "MT-154/fmt-r12-workspaces-8ce568eb8/actual-file.log",
+        "sha256": "78f7dc241b13a36a7bf57aef663a101d52c7b989df86de9a422ea714546c9993"
+      },
+      {
+        "path": "src/backend/handshake_core/src/storage/surreal/knowledge.rs",
+        "raw_exit": 1,
+        "hunks": [
+          23,
+          23
+        ],
+        "baseline": "MT-154/fmt-8ce568eb8/knowledge-29ba4b704.stdout",
+        "actual": "MT-154/fmt-8ce568eb8/knowledge-8ce568eb8.stdout",
+        "sha256": "a877c1fdfdd348475cd2ac828656fe24a7553f53adf0341aa13757661d31f0e6"
+      }
+    ],
+    "exit_records": [
+      "MT-153/r11/fmt/r12-catalog-results.json",
+      "MT-153/r11/fmt/loom-r12-owner.json",
+      "MT-154/fmt-r12-workspaces-8ce568eb8/status.json",
+      "MT-154/fmt-8ce568eb8/raw.json"
+    ],
+    "diff_check": {
+      "command": "git diff --check <base>..92d87fface2e347559d12ef6e102478b1bea48b7",
+      "parent": "8ce568eb8d00320d02a51fa5d6b425437a1f1986 unrestricted exit 0",
+      "mt154": "29ba4b7043eb950798069786006c0f0481c4b08a handoff base unrestricted exit 0",
+      "mt153": "ab618f46fa03635dcb6848e42e3599f906c520a4 execution base unrestricted exit 2. The 30 execution.allowed_write_paths pathspecs with the (new) annotation removed exit 0. Separately checked schema_revision172.rs exits 0.",
+      "packet": "df9c4e515bcd3e73dad40092058e8ca2ea383835 unrestricted exit 2 solely for src/frontend/handshake_host_ports/mcp_wire/src/tools.rs:539 new blank line at EOF, also the sole finding through 29ba4b704."
+    },
+    "r12_containment_clarification": "Keep #/host_lead_20261227_r12_sign_in unchanged. Only the workspace cascade (api/workspaces.rs:4529, cascade.txt, 7 bytes lowercase cascade) and route1 (api/loom.rs:12848, mt153.txt, 17 bytes mt153 asset bytes) may retain their own expected L1 metadata, payload and store lock inside their respective isolated proof roots after independent verification. No other case. Stop on unrelated entries or uncertain containment. CX-GIT-003 and all cleanup and inventory checks remain required."
+  },
   "host_lead_20261227_r12_sign_in": {
     "decision_id": "WP012-MT153-R12-SIGN-IN-20261227",
     "authority": "Host lead /root under packet.json#/operator_delegation_20261221. Separate delegated decision following c24981542, #/host_lead_20261227_r12_scope and MT-154.json#/host_lead_20261227_r12_fixture. No direct Operator consent claimed. All prior lists and controls remain intact.",
@@ -10363,7 +10443,7 @@
     "MT-153-ROUTE-MATRIX": {
       "result": "PASS",
       "review": "WP_VALIDATOR /root/mt153_wpv. Independent R11 check only. No MT, PT or AC verdict. Other checks remain separate.",
-      "execution": "VPX-007 per #/host_lead_20261227_r10_measurement/r11/route_isolation. Two separate serial invocations on the same verified Core binary. Aggregate 2/2. No joint stdout claim. No retry, expiration, observer error or residue. Names-only inventories restored after each.",
+      "execution": "VPX-007 per #/host_lead_20261227_r10_measurement/r11/route_isolation. Two separate serial invocations on the same verified Core binary. Aggregate 2/2. No joint stdout claim. No retry, expiration, observer error or database or vault residue. Names-only inventories restored after each. Route1 retained artifact-store.lock and work/.handshake/artifacts/L1/01a2b6b1-0f0c-7081-b26e-eadd15bd90e6/artifact.json plus its 17-byte payload (mt153.txt) inside the isolated proof root. CX-GIT-003 applies outside the artifact root.",
       "exe_sha256": "8542f787e09fe4e6d5e89fcc393a1a437d3e982a743b3b6a8462164bd13e370b",
       "route1": {
         "selector": "api::loom::tests::mt153_loom_route_family_authority_matrix",
