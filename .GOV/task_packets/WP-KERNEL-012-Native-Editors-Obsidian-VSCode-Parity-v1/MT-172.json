@@ -72733,6 +72733,61 @@
     "preflight": "Retain MT-172/r52/root-wpv-pt041-core two competing process refusals. Suffix -02 first list unproven due to extra job count. -03 cancelled before release. -04 sustained idle and detached console with exact process accounting. No test in prior preflights.",
     "limits": "Focused PT041 only. CX-VERIFY-007(d) final program comparison remains unproved. No final or daily-use binary credit, broader compile or runtime acceptance, parent or integration verdict."
   },
+  "wp_validator_pt038_discriminator_20261227": {
+    "at": "2026-12-27T16:20:41Z",
+    "reviewer": "WP_VALIDATOR /root/mt172_pt_wpv",
+    "method": "DIRECT_REVIEW_V1",
+    "pico": "WP012-MT172-PT038",
+    "candidate": "fa9e84133e5096306dc6853c7a48cc98e78c7d22",
+    "tree": "2305e93754c42c10bf91c4b2fc643f8cdf2f0662",
+    "admission": "73f69d4a93da98f65b374fbdecb7b6a210f0c278 #/host_lead_20261227_pt038_recorder_discriminator",
+    "scope": "Focused PT-153-4/PT038 diagnostic for MT-153.json#/validation_20261227_r14_block_probe only. The broad recorder read returned [] before test_block_collection_view.rs:3459. Distinguish live FR read grants from visibility of own Loom events. No root cause inferred. No MT-225 work, Block substitute, retry reset or other verdict.",
+    "result": "Two independent failures, zero timeouts. Neither observation establishes the cause of the Block empty response. No MT, PT or integration verdict.",
+    "primary_claims": [
+      {
+        "selector": "storage::surreal::flight_recorder::tests::recorder_rows_are_visible_only_with_a_live_grant_for_fr_read",
+        "attempt": 1,
+        "change": "First isolated exact diagnostic under 73f69d4a9. Original R12 executable. No source or assertion change.",
+        "listing_pid": 45836,
+        "pid": 84644,
+        "exit": 101,
+        "stdout_sha256": "9a24bdc42be2fdd09ca857d3cc1133bc1f875f57f98098af82bebf1da78eb2b7",
+        "seconds": 23.339793200000713,
+        "assertion": "storage/surreal/flight_recorder.rs:369 owner positive visibility after flush expected one event ID, observed [].",
+        "hypothesis": "Request record-user session or fr.read grant failed to project into schema.surql:9890-9892. visible() at storage/surreal/flight_recorder.rs:312-340 also masks query or UUID decoding errors as empty.",
+        "intended_fix": "Separate request query errors from zero rows and check provisioned session/resource/grant identity against the SELECT permission. Repair the identified binding without bypassing the grant or relaxing any negative."
+      },
+      {
+        "selector": "api::flight_recorder::tests::mounted_recorder_shows_loom_events_only_to_the_person_who_caused_them",
+        "attempt": 1,
+        "change": "First isolated exact diagnostic under 73f69d4a9. Original R12 executable. No source or assertion change.",
+        "listing_pid": 102052,
+        "pid": 88348,
+        "exit": 101,
+        "stdout_sha256": "28c8c897309a9523e47505a4e9fc87bed5c64e69688d68876fba0b61a01f6cb2",
+        "seconds": 23.310721099995135,
+        "assertion": "api/flight_recorder.rs:8223 folder POST returned 403 instead of success. Recorder GET was never reached.",
+        "hypothesis": "api/authority.rs:3835 provisioned local operator may lack the real owner Create authority required by api/loom.rs:2253-2266 loom_workspace_account.",
+        "intended_fix": "Check the denied capability and authenticated fixture against api/loom.rs:7396 loom_owner_session. If confirmed bind the genuine disposable owner while preserving the other principal, workspace, read, denial and replay assertions."
+      }
+    ],
+    "evidence_root": "MT-172/r52/root-wpv-pt038-core",
+    "sha256": {
+      "observe.py": "447c981c2bbb0dd94c5f7b60cac7dbc4914d2d2d3dd06fe581a52a838c428d9f",
+      "ready.json": "adb722f5ac6ec39f4d0f8495d0bad5bda0277f2f9a3e8a1d4101cf69a9bc8135",
+      "exit.json": "b40e47c748ec24636526eda6cab9f41b7b0d2afb57f48ab8be84b003bb85cf8c",
+      "direct-libtest.xml": "7e2372475927bb68d360a5b5eee766e2f90c28879fa4e7004b25944d8dbbea24",
+      "watch.jsonl": "dc9b98f5439f66c7c0d579189b66e646852891bf61172cfc3e0288f6f7c3ee3b",
+      "qualification.json": "b6b70ae2a084d9cd241946937393225dabd2d5df63b9587d8f6a33e2d4159383",
+      "closed.json": "4cc0e80d5ed9e36d5a33d7c2f9ab011afa018e540ac99a453690c28f608f9b33"
+    },
+    "custody": "Both lists 1/1 exit 0. GP131 PID101380 passed between cases. GP131 and mounted independently restored 77/77 names. Owned 127.0.0.1:56729 closed, strict roots clear, no cleanup warnings, 10 job processes including observer 95424 exit 1. SSD unchanged 210885609483, slots D then C released 16:19:30Z. No repeat yet.",
+    "repeat_decision": {
+      "authority": "Host lead /root under packet.json#/operator_delegation_20261221 and CX-VERIFY-007(b).",
+      "scope": "Exactly one unchanged isolated repeat per distinct failed primary claim above. Preserve both prior failures, all existing counters and #/attempt_budget. Distinct from any change to the Native Block counter. No new build.",
+      "controls": "Retain every 73f69d4a9 condition. Require independently reviewed observer, new isolated roots, live slot and Gameplan gates, fresh GP131 before mounted, exact restoration, separate live lead GO. Aggregate outcomes. No automatic replay. Red twice stays red."
+    }
+  },
   "host_lead_20261227_pt038_recorder_discriminator": {
     "decision_id": "WP012-MT172-PT038-RECORDER-DISCRIMINATOR-20261227",
     "pico": "WP012-MT172-PT038",
