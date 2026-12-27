@@ -10339,6 +10339,30 @@
     "tree": "addad832ebd5e5319e641ab6b65df4c7785382cf",
     "scope": "Incremental independent findings for listed R12 checks only. No MT, PT or AC verdict.",
     "evidence_root": "MT-153/r12",
+    "focused_schema": {
+      "result": "PASS",
+      "execution": "Both R11 schema failures now pass on the R12 BUILD-LIB executable. Two isolated serial --exact invocations, 2/2 aggregate. No timeout or store residue. Other findings remain separate.",
+      "delta": {
+        "selectors": [
+          "storage::surreal::schema::tests::schema_delta_upgrade_statements_re_emit_every_mt154_delta"
+        ],
+        "exit": 0,
+        "summary": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3227 filtered out; finished in 11.82s",
+        "selection_sha256": "c57ef194f3b53feb4b190477aec3f633b7d08be6a6174f05752c11bd6832f111",
+        "closed_sha256": "eb45bc4b5fe7040e0d6033120274ed0c750a5b63ae0291b40ababb2dcabf66a0",
+        "log_sha256": "1c391cb42003b1e6b9891171e1394c993ea4dc93c60a6fb6e2774b072515d656"
+      },
+      "tuple": {
+        "selectors": [
+          "storage::surreal::schema::tests::revision166_upgrade::exact_first_pin_tuple_and_complete_declaration_delta_are_preserved"
+        ],
+        "exit": 0,
+        "summary": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3227 filtered out; finished in 4.56s",
+        "selection_sha256": "403a7cb5ac5da72f5c0da608d2ba6ef10942d8620f22a56c0a38e473dbc258d6",
+        "closed_sha256": "234e766ce5431839593c4edbd7efd1789ff7f80d41af6f5392f8ef3985788e8b",
+        "log_sha256": "2997aa1a365cdd2748b09356cb339bb9e7cd71032ee7bdddf6c4b4f51d5fd6e5"
+      }
+    },
     "MT-153-BUILD-LIB": {
       "result": "PASS",
       "execution": "lib.json#/argv exit 0. Finished test profile in 22m37s with 460 warnings. os-keychain and eight WPV-backend-profile.toml database overrides verified. Compilation only.",
