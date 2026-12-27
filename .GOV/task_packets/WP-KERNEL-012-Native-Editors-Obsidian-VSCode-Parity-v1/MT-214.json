@@ -8066,6 +8066,11 @@
     "decision": "Reject overlapping capture requests on the same live surface and preserve the original result. Schedule a frame before marking a new capture wanted. Keep existing surface-loss handling and public entry points. The existing signed standalone Palmistry shutdown event is already covered by MT-214 S7/P8b.",
     "scope": "Source candidate for the next compatible one-writer GUI window after the mounted MT-212 proof. Check the original preimages before application. The original presented-frame test with two refusal assertions requires a separately admitted runtime. S5 identity, permission binding and two-host parity are still open."
   },
+  "host_lead_20261227_surface_inflight_draft": {
+    "authority": "Host lead under packet.json#/operator_delegation_20261221 for S2 WP012-SHELL-MAINT-01. Only after fresh direct lead GO may /root/asset_owner create exclusive unapplied Handshake_Artifacts/WP-KERNEL-012/MT-214/surface-inflight-bd460cbc1.patch, verified absent.",
+    "scope": "Only src/frontend/handshake_shell/surface/src/decide.rs adb2bf6dc83e2cc39a97d1bad0a98175387b8b24 and host.rs fdc6b17f20f2c4d256b674a002c2eb5863e0330e on bd460cbc1 with unchanged preimages. Adapt only V/h InFlightLimit handling retained in MT-213/loss-settlement-r4-gate. Mark spent image stale and retry after existing NOT_READY_RETRY 4 ms. Count this wait against existing MAX_NOT_READY 250. Preserve all other refusal and failure handling.",
+    "limits": "Retain donor test externally. No tests or scripts added, features, API changes, checkout edits, application, build or launch. Independent review and separate authorization required for further work. Preserve all SH214 obligations and prior evidence. No verdict."
+  },
   "host_lead_20261227_surface_static_bd460cbc1": {
     "candidate": "bd460cbc19251440754a7d486956740ffa13e7b3",
     "evidence": "MT-214/root-asset-owner-surface/bd460cbc1",
