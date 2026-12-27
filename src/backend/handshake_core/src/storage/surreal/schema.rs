@@ -176,7 +176,7 @@ pub const SCHEMA_REVISION: i64 = 174;
 // The ledger entry of an approval is found (MT-172 lanes-36), CALCULATED, NOT MEASURED by an engine: fn::wp012_promotion_receipt. Previous 07b2499b.
 // Revision 173 measured by the MT-153 R08 engine capture. Revision 172 retains its own pins.
 const ROUTING_SUCCESSOR_PRODUCTION_INFO: Option<(&str, usize, usize)> = Some((
-    "5599c88b4da721425cf0298750bf3a5b7689429a666024d793b8e98de1d10e22",
+    "65f360adf888746c818bf85be8277c0c8ad1b750052bd554c80adad074298efc",
     4749,
     975,
 ));
@@ -187,7 +187,7 @@ const ROUTING_SUCCESSOR_PRODUCTION_INFO: Option<(&str, usize, usize)> = Some((
 // Altered checkpoints and repeated designations (MT-172 lanes-17), CALCULATED from captured INFO rows and parser output, NOT MEASURED by the engine; previous b97481e13e66a9257bff2ecada642911e4645b1352dda7c1382689c560764752.
 // Revision 173 measured by the MT-153 R08 engine capture. Revision 172 retains its own pins.
 const ROUTING_SUCCESSOR_BASE_INFO: Option<&str> =
-    Some("c489f521acb0b184fc9d4ce01eed1593916db0de324c2eef90f373fdfa1dd54d");
+    Some("45f7b97e7559ef11549cb48bc17622056e27c26f4cdc1b3f6108d19bd089fbb5");
 const PRE_MEMBER_PASSWORD_POLICY_REVISION: i64 = 167;
 const PRE_MEMBER_PASSWORD_POLICY_BASE_GENERATED: &str =
     "6f6e4a5bd5dad4b856e355233dcf435c4febce3e1da7a70b87587f2a1ddd6c43";
@@ -6239,7 +6239,7 @@ pub async fn bootstrap_loom_receipt_test_schema(
     // Altered checkpoints and repeated designations (MT-172 lanes-17), CALCULATED from captured INFO rows and parser output, NOT MEASURED by the engine; previous e1f05cf1b40a753ec559ea028e5b70d6bd2bc9dc0f5b27c66c626b60abc1c1b0.
     // Revision 173 measured by the MT-153 R08 Loom catalog check.
     const EXPECTED_CATALOG_SHA256: &str =
-        "4abbbc741e0eee37d0dc5fcb6e9fc6194ef4ed6df37679178e557599b5dcc4f6";
+        "7f8fee6c8778088c505d852ce52890e35bc9840553250e9e10dba8f26609b6d2";
     let ddl = loom_receipt_test_schema_ddl();
     let expected_tables = loom_receipt_test_tables()
         .iter()
@@ -13036,7 +13036,7 @@ mod tests {
             // MT-172 R52 re-pin, PROJECTED from captured INFO rows and parser output, NOT MEASURED by the engine; previous 44afbcaeca8bb7d024b9d57544a9b4b2cce8baa3bd4b09160f96398f44e48968.
             // MT-172 R52 re-pin, CALCULATED from captured INFO rows and parser output, NOT MEASURED by the engine: the bounded catalog gained 22 functions; previous 4c114bb5a3dc69c6184fe5b16f653715a30b9a703db0ffbcc8e491f9b602963c.
             fingerprints[0],
-            "4abbbc741e0eee37d0dc5fcb6e9fc6194ef4ed6df37679178e557599b5dcc4f6"
+            "7f8fee6c8778088c505d852ce52890e35bc9840553250e9e10dba8f26609b6d2"
         );
     }
 
