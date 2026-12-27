@@ -1017,6 +1017,11 @@
     "preserved": "MT-212 status, claim history and all other files",
     "semantics": "the order of refusals, the server floor and the save-commit rule equal the replaced host code"
   },
+  "host_lead_20261227_drafts_operations_host_compile": {
+    "evidence": "1937539dc22dd6f602c4c6fbc85a2e42ace74787 under 2b0985c5b. MT-217/root-tooling-native-editors/1937539dc/closure.json SHA256 2ccbe2372c9b6c7d3b609710bf92ec81173307779a7ddd74771085e7fd9ab70f. Independent IV CLEAR scoped only, 22/22 digests and 5+9+33 bindings verified. D released 02:40:14 local. 87 scoped confirmations including GP434. Preserve unfiltered resume 3/3, dispatch 22/93 then 23/93 and round 65/152.",
+    "graph": "PID 39536 exit 0. Graph 2e23d3e3 to b7362f77, 1100 to 1102 rows. Only handshake_app_state_operations and handshake_rich_editor_drafts added as direct leaves. All 27 Git pins unchanged.",
+    "compiler": "PID 23496 exit 0 in 63 seconds, 36 unchanged warnings and nine summaries, three app.rs sites shifted by -193. No errors. No test execution, Core compile, authenticated runtime or whole verdict. Preserve all prior obligations."
+  },
   "host_lead_20261227_drafts_operations_host_publication": {
     "publication": "GitHub verified 1937539dc22dd6f602c4c6fbc85a2e42ace74787 tree 8fe505b9c0a359f4c9ed12553ed94def864ff2c8 on 06832e051. Exact three Native postimages per #/host_lead_20261227_drafts_operations_host_conditional plus two generated locks. app.rs +88/-281 by Git and +94/-287 in reviewed patch describe identical bytes, net -193. draft_manager.rs +28/-58.",
     "review": "Independent IV actual MT088 source audit clear for 314 including Palmistry. Exact Native and composition inverses restored prior graphs. GP 55871bfbe. MT-217/root-tooling-native-editors/06832e051/closure.json SHA256 a8bbdcb48dab4d9da30aea1aac47f1c7a6e59ac5188db9ff6cb84bc9e1d33ecd, 22/22 digests verified. Rustup PIDs 31128 and 43104 exited 0, first Cargo child 37876. D released 02:31:56 local.",
