@@ -3525,6 +3525,13 @@
     "proof": "Retain prior failures, isolated confirmation, GP-325 cleanup and revocation obligations, original deadlines and whole-target gates. Rebuild the affected Native test. Reuse V9 production only after independent exact test-only diff, full staged hash, original SHA, dependency, configuration and input checks. Preserve V9 provenance. On subsequent build reconcile MT-013 manifest drift only for this path and verify the llama_cpp_e2e_smoke consumer separately. No launch, retry reset or verdict. Keep the operator deletion hold and require independent externalized coverage equivalence before removal."
   },
   "host_lead_20261227_pc04_workspace_timing": {
+    "publication": {
+      "head": "690566037791492932dad69aea78ebd3b5e7c21f",
+      "tree": "5f77b75a1c726ec5a0d1fb3b6e632c5bc0b15e21",
+      "release": "Host lead /root released the exact v3 implementation after gov_kernel 680d523ec. Independent precheck /root/search121_review and Codechecks /root/search121_types, /root/search121_auth and /root/search121_runtime cleared. V3 resolved the v2 formatting finding from /root/search121_types.",
+      "verification": "GitHub feat/WP-KERNEL-012 matched. Direct parent base_commit. Exactly the two projected_postimages below, v3 reverse application check and parent diff --check clean. Rustfmt 1.97.1 edition 2021 differences did not overlap the 106 changed lines in loom_store.rs or 25 in workspaces.rs. No whole-file formatting clearance.",
+      "runtime": "Record the exact opt_in below in the case-local environment before runtime. No global setting. Diagnostic publication only. No run authorization, bug fix, attempt, acceptance credit or status change."
+    },
     "decision_id": "WP012-MT121-PC04-WORKSPACE-TIMING-20261227",
     "authority": "Host lead /root under packet.json#/operator_delegation_20261221 and WP012-OPERATOR-ABSENCE-FULL-CONTROL-20261016-003. Conditional diagnostic scope only for #/validation_v10_20261227.",
     "base_commit": "fa9e84133e5096306dc6853c7a48cc98e78c7d22",
