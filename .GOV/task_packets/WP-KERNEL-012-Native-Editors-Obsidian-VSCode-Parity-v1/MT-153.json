@@ -10333,6 +10333,23 @@
     "fixture": "Only cfg(test) in src/backend/handshake_core/src/api/loom.rs, blob 561fb7e68fefc5a74e102d0b979127a161f99d01. /root/mt153_delete_coder with /root/mt153_actions extracts shared authenticated owner setup from owned_loom_session for the MT-154 fixture caller. Preserve the existing Loom caller, assertions and channel binding.",
     "limits": "No production authorization change, wider path grant, test launch, reset, verdict or waiver. Preserve previous attempts, holds and independent reviews."
   },
+  "validation_20261227_r12_core": {
+    "validated_by": "WP_VALIDATOR /root/mt153_wpv",
+    "head": "92d87fface2e347559d12ef6e102478b1bea48b7",
+    "tree": "addad832ebd5e5319e641ab6b65df4c7785382cf",
+    "scope": "Incremental independent findings for listed R12 checks only. No MT, PT or AC verdict.",
+    "evidence_root": "MT-153/r12",
+    "MT-153-BUILD-LIB": {
+      "result": "PASS",
+      "execution": "lib.json#/argv exit 0. Finished test profile in 22m37s with 460 warnings. os-keychain and eight WPV-backend-profile.toml database overrides verified. Compilation only.",
+      "preparation": "WP_VALIDATOR applied CX-GP-003/006 to the Core build. gp-on_resume.log PASS 3/3. Retain unfiltered core-lib/gp-before_dispatch.log FAIL 28/37 and gp-before_round.log FAIL 49/100, including unrelated MT, Native, nextest, old exporter and diagnostic checks. GP-111 preflight clear, GP-157 two live samples, GP-360/361 streams closed at exit. GP-131 required before sign-in.",
+      "lib_json_sha256": "9e74e6451569507230a2b76b6c2252d23425aad6bb6809c245340e2545afa6d8",
+      "ready_sha256": "52e33b8e7454b4aa6f50f65b38221b339bde1158fc249a095ea3c40e12784ad4",
+      "exit_sha256": "3d47b84abaed1e61a7b26bc963852f79d8f502e247de931f6506e2d5e0b146c3",
+      "build_log_sha256": "6f7ad18668b55952c3ee5206c94667887d67842aaabc09534902d148a239cb70",
+      "exe_sha256": "0575b07976cf78108ddf3de870b22f09f1261b28ed5055253ddac9ff8be8d502"
+    }
+  },
   "validation_20261227_r11_core": {
     "MT-153-WORKSPACE-DELETE": {
       "result": "FAIL",
