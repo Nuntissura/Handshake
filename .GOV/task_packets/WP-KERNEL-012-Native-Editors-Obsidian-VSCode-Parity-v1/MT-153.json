@@ -1547,17 +1547,19 @@
         "diagnosis_id": "WP012-MT153-R13-BLOCK-RECORDER-20261227",
         "failing_assertion": [
           "test_block_collection_view.rs:3395 a canonical create event must carry the authenticated account attribution. No matching human, principal, workspace and loom_block_created view_def event survived the broad read and filters.",
-          "backend_proof_support/mod.rs:2463 request_send GET /api/flight_recorder?wsid=<workspace> timed out without HTTP status before that assertion. Immediate health HTTP 200. Failure cleanup warned that workspace deletion was unsent because the session was inactive."
+          "backend_proof_support/mod.rs:2463 request_send GET /api/flight_recorder?wsid=<workspace> timed out without HTTP status before that assertion. Immediate health HTTP 200. Failure cleanup warned that workspace deletion was unsent because the session was inactive.",
+          "R14 tests/test_block_collection_view.rs:3459:5 a canonical create event must carry the authenticated account attribution."
         ],
         "attempts": [
           "Carry all earlier attempts and their individual changes in validation_v1 (Native not run), validation_v2.native_completion (shared non-green) and validation_round_* V3–V15. Native Block failures include owner bridge V3/V5, mutation timeout V4/V6/V7, binding V8, mounted load V9/V10, denied GET V11, recorder session and headers V12/V13, stall V14 and client actor V15. V15 required client attribution, whereas the current assertion requires authenticated account attribution.",
           "Keep c1920348, 9191e8b5, 4d0da145 and validation_runtime_20261008_1ad04e43_native results on their own inputs. V17 INCONCLUSIVE. Preserve el7 Block green and el10 attached Canvas red then green under validation_v17_native_reuse_review_20261226 without current credit.",
           "R13 ea29d3a76 after Block transport correction, primary exit 101 in 108.62s at :3395 per #/host_lead_20261227_r13_native_isolation/primary. Separate Canvas passed per #/validation_20261227_r13_native.",
-          "Same Block binary and selector, fresh b2 isolation only, sole CX-VERIFY-007(b) confirmation exit 101 in 99.79s at :2463 per #/validation_20261227_r13_block_confirmation. Both reds and VAULT-STOP markers retained. GP-325 open."
+          "Same Block binary and selector, fresh b2 isolation only, sole CX-VERIFY-007(b) confirmation exit 101 in 99.79s at :2463 per #/validation_20261227_r13_block_confirmation. Both reds and VAULT-STOP markers retained. GP-325 open.",
+          "R14 fa9e84133 b1 after opt-in cleanup and counts-only diagnostics. One changed probe consumed, exit 101 in 131.25s. See #/validation_20261227_r14_block_probe. No success receipt."
         ],
-        "root_cause_hypothesis": "The broad recorder response at test_block_collection_view.rs:3365–3395 may lack the expected event or its required attribution. Neither that distinction nor the request latency cause is proven. Independently, backend_proof_support/mod.rs:2487–2489 logs out before the Block cleanup guard at test_block_collection_view.rs:1594–1630 unwinds, leaving no active session for deletion.",
-        "intended_fix": "See #/host_lead_20261227_block_cleanup. Preserve the broad assertions and original request error. Separate deletion evidence from post-reap containment.",
-        "next_runs": "Zero unchanged replays or current execution grants. Carry all counters. Under CX-EXEC-003/003A and attempt_budget, after diagnosis, reviewed changed approach and separate admission, at most one probe and one confirmation. Any CX-VERIFY-007(b) isolated repeat counts inside that limit. Exhaustion means blocked_with_diagnosis. No reset by hypothesis, agent or session."
+        "root_cause_hypothesis": "The broad recorder response at test_block_collection_view.rs:3365–3395 may lack the expected event or its required attribution. Neither that distinction nor the request latency cause is proven. Independently, backend_proof_support/mod.rs:2487–2489 logs out before the Block cleanup guard at test_block_collection_view.rs:1594–1630 unwinds, leaving no active session for deletion. R14 broad recorder read returned zero rows before the attribution assertion at :3459. Neither loom_block_created nor loom_block_updated diagnostic was available. The response alone cannot distinguish event production, persistence or scoped visibility. The probe did not reproduce the R13 request timeout.",
+        "intended_fix": "See #/host_lead_20261227_block_cleanup. Preserve the broad assertions and original request error. Separate deletion evidence from post-reap containment. Preserve broad attribution checks. Distinguish publication from authorized read visibility before assigning a causal fix.",
+        "next_runs": "No probe left. At most one isolated CX-VERIFY-007(b) confirmation under #/host_lead_20261227_r14_confirmation and attempt_budget. No launch until separate GO. Preserve all prior counts, gates and stop markers. No automatic replay or reset. Exhaustion means blocked_with_diagnosis."
       },
       "MT-153-PIN-CONFIRM": {
         "ref": "#/validation_20261227_r08_core",
@@ -10317,6 +10319,58 @@
       "slot-disk-c": "wpv153-r14-core-second",
       "slot-disk-d": "wpv153-r14"
     }
+  },
+  "validation_20261227_r14_block_probe": {
+    "validated_by": "WP_VALIDATOR /root/mt153_wpv",
+    "head": "fa9e84133e5096306dc6853c7a48cc98e78c7d22",
+    "tree": "2305e93754c42c10bf91c4b2fc643f8cdf2f0662",
+    "evidence_root": "MT-153/r14/b1",
+    "scope": "PT-153-4 changed Block probe only. No verdict or comparison credit. Preserve V17, holds and prior evidence.",
+    "gp131": {
+      "summary": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.65s",
+      "exit": 0,
+      "exit_sha256": "c69244302aea6c058284f3e8e127f80278f2fc153411131342d896d85dcaab40",
+      "vault_before_after": [
+        77,
+        77
+      ]
+    },
+    "block": {
+      "result": "FAIL",
+      "exit": 101,
+      "summary": "test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 48 filtered out; finished in 131.25s",
+      "exe_sha256": "d86bacea0df798d14f341896c8612660c22fcfd633fc33ffd4f1585dddb51cc4",
+      "closed_sha256": "08a7c28c2435b5093255c242cd7a4cad8327fa1eba31bb206f58bf7508b6a7bb",
+      "log_sha256": "4d19c71e7201c76f1d13cddac8d0b932e9ed8fc348357468ec45b0a10b43e004",
+      "stderr_sha256": "b5956d34a15398b116116ea69620e716b24db522590a7bad6e2dc853b5b6ab33",
+      "vault_before_after": [
+        77,
+        77
+      ],
+      "selector": "test_block_collection_view::block_collection_views_live_surrealdb_self_seed_full_round_trip",
+      "finding": [
+        "FR workspace rows=0 human=0 principal=0 header=0 scoped=0 views=0 host=0 retry=0 definitions=0 tags=0",
+        "FR loom_block_created diagnostic unavailable",
+        "FR loom_block_updated diagnostic unavailable"
+      ],
+      "diagnostic": "b/wp-kernel-012/mt-045/failure-diagnostics/standalone-run/block_collection_views_live_surrealdb_self_seed_full_round_trip/live-backend-drop-97380-1798387531319483100-4f00e5b81fbe4bdd8f4315c89842fd3d/failure-diagnostics.json",
+      "diagnostic_sha256": "e65800c0295a7c5577d912b691afaa98f06c231b83d731848e16f1179f30482d",
+      "stop_sha256": "db2a14a61e4c7ff40b1f8c7320109bbd6edc0cd2b098fbcf1125a5a4ba121736",
+      "l3_sha256": "74e324c523c1866ba1a9cc6652c73795cd43dce8b8e6572ccb6dd3c653b541cf"
+    },
+    "cleanup": "GP-325 containment verified by /root/mt153_wpv and /root/mt153_native_review. Complete MT-045 report despite source retention notice. Health HTTP 200. Owned PID 91320 terminated_and_reaped. 94 listener samples, port 51955. Seven sampled children and listener absent. Names restored 77/77. Temporary and store roots empty, no cleanup warning. Retained inactive runtime, VAULT-STOP and L3 gc_report 203 bytes without actions. Fixture no_workspace and final backend.stdout.log entry at 16:05:18.948540Z reporting workspace deleted do not establish scenario identity, deletion or revocation. No cleanup credit."
+  },
+  "host_lead_20261227_r14_confirmation": {
+    "decision_id": "WP012-MT153-R14-BLOCK-CONFIRM-20261227",
+    "authority": "Host lead /root under packet.json#/operator_delegation_20261221 and open PC-FAULT-001 CX-VERIFY-007(b). Inherit all gates of #/host_lead_20261227_r14_rebind at 408d6cc51.",
+    "head": "fa9e84133e5096306dc6853c7a48cc98e78c7d22",
+    "tree": "2305e93754c42c10bf91c4b2fc643f8cdf2f0662",
+    "root": "MT-153/r14/b2",
+    "selector": "test_block_collection_view::block_collection_views_live_surrealdb_self_seed_full_round_trip",
+    "exe_sha256": "d86bacea0df798d14f341896c8612660c22fcfd633fc33ffd4f1585dddb51cc4",
+    "b1_stop_sha256": "db2a14a61e4c7ff40b1f8c7320109bbd6edc0cd2b098fbcf1125a5a4ba121736",
+    "b1_exit_sha256": "452cd38ce8784c4152dd8c03c630e11178d6c0339dc9529ecf3fc49ac1bf32f7",
+    "limits": "One unchanged isolated Block confirmation only. No launch until separate live /root GO. Verify both b1 seals and every prior veto seal. Keep all old roots sealed after independent containment review. Unexpected local or sibling holds veto execution. New host scopes, fresh GP-131 and independent GP-325 review. No further replay, broader authority, reset, waiver or verdict. Exhaustion means blocked_with_diagnosis."
   },
   "validation_20261227_r14_canvas": {
     "validated_by": "WP_VALIDATOR /root/mt153_wpv",
