@@ -2622,6 +2622,7 @@
     ],
     "result": "a layout edit during a running save is saved; a tab change counts as one edit and the saved pane record agrees with its active tab"
   },
+  "host_lead_20261227_drafts_operations_host_conditional": "MT218 S5 host mount conditional single writer /root/tooling only under MT212 and MT-217.json#/host_lead_20261227_drafts_operations_host_conditional. Retain MT079 declaration, observer, receipt and identity guards, AC218, MT088 and all runtime obligations. No further handover.",
   "host_lead_20261227_host_mount_publication": {
     "publication": "GitHub verified 06832e051da4abbe5eb59be020e8ea26773b4972 tree 61a71d970b91a87dc7c46d1221a64dd90c0effe9 on e558c8025 per #/host_lead_20261227_host_mount_conditional. Five paths +254/-1, 1 library and 242 host_mount lines. Local operations only, four to five packages and zero edges.",
     "evidence": "MT-218/root-tooling-mt218-host-mount resolver-closure.json 5aa030211c4c3cf61769c5cb909e48b0e46a37a45e6b206c16415965b2f56863 12/12 and closure.json 07d3588eed0972f943853fb260f8a47261cbd2baf29f4a5467a26383734944b0 30/30. Separate resolver and compiler exit logs. Resume 3/3, raw dispatch 22/93 and round 63/152 retained. Resolver, single-node normal tree and workspace check exited 0, compiler clean 0.13s.",
