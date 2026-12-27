@@ -9672,3 +9672,4 @@ confirmations:
 - {id: GP-010, at: '2026-12-26T23:57:23Z', head: 099a9f10dc49d431ac60ce9387888a65b493aae0, by: builder, note: 099a9f10d clean state receipts plan 151 PASS 70 open of 221 PT 41 92 17 no half-written records}
 - {id: GP-011, at: '2026-12-26T23:57:23Z', head: 099a9f10dc49d431ac60ce9387888a65b493aae0, by: builder, note: 099a9f10d clean state receipts plan 151 PASS 70 open of 221 PT 41 92 17 no half-written records}
 - {id: GP-012, at: '2026-12-26T23:57:23Z', head: 099a9f10dc49d431ac60ce9387888a65b493aae0, by: builder, note: 099a9f10d clean state receipts plan 151 PASS 70 open of 221 PT 41 92 17 no half-written records}
+- {id: GP-575, at: '2026-12-27T00:03:28Z', head: 099a9f10dc49d431ac60ce9387888a65b493aae0, by: builder, note: Notes R2 exact app.rs and MT088 reviewed. Native compiler check follows publication.}
