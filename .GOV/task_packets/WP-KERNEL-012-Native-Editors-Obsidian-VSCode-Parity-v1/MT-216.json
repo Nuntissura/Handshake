@@ -2091,6 +2091,12 @@
     "scope": "MT-216 S3 only",
     "precedent": "MT-216.json#/host_lead_decision_20261217_host_file_release"
   },
+  "host_lead_20261227_signature_draft": {
+    "authority": "Host lead under packet.json#/operator_delegation_20261221 for partial S5 panels_model signature data. Only after fresh direct lead GO and unchanged preimages may /root/storage alone create exclusive unapplied Handshake_Artifacts/WP-KERNEL-012/MT-216/signature-9613a2dc1.patch, verified absent.",
+    "scope": "Base 9613a2dc1957b5ea622a32c0c52d1c9c6052eff2. Only src/frontend/handshake_native/src/code_editor/panel.rs c591e60b859e5a6a3d6eae2ac6e246ab96e6f808 lines 719-786 including final brace and existing import at 69, and src/frontend/handshake_code_editor/panels_model/src/lib.rs 9585d29d73847d827c16a3ca3860792234e06770. Move find_enclosing_open_paren and identifier_before unchanged apart from required visibility and import. May correct the inaccurate backward scan comment to describe the actual forward traversal.",
+    "guards": "Preserve byte offsets, quoting and escapes, Unicode, callers, lock order, triggers, cache and GUI. Keep asset active_parameter_from_commas and top_level_paren_args untouched. Retain all MT047 obligations including 11 test_signature_help.rs selectors and original MT212 item 39 and 73 formatter holds.",
+    "limits": "Independent exact review including MT088, separate MT212 single-file handover and express approval required before application. No checkout writes, GP, tests, scripts, manifests, locks, builds, launches or verdict."
+  },
   "host_lead_20261227_diagnostics_preview_compile_result": "Independent IV CLEAR limited to CE216-STATIC and shared compiler per MT-217.json#/host_lead_20261227_diagnostics_preview_compile_result. Preserve all parity and runtime obligations.",
   "host_lead_20261227_diagnostics_preview_compile_conditional": "Conditional single shared build freeze per MT-217.json#/host_lead_20261227_diagnostics_preview_compile_conditional. Preserve CE216-STATIC, parity and runtime obligations. No present launch.",
   "host_lead_20261227_diagnostics_publication": {
