@@ -1543,6 +1543,22 @@
       "residual_risks"
     ],
     "attempt_diagnoses": {
+      "MT-153-NATIVE-LOOM": {
+        "diagnosis_id": "WP012-MT153-R13-BLOCK-RECORDER-20261227",
+        "failing_assertion": [
+          "test_block_collection_view.rs:3395 a canonical create event must carry the authenticated account attribution. No matching human, principal, workspace and loom_block_created view_def event survived the broad read and filters.",
+          "backend_proof_support/mod.rs:2463 request_send GET /api/flight_recorder?wsid=<workspace> timed out without HTTP status before that assertion. Immediate health HTTP 200. Failure cleanup warned that workspace deletion was unsent because the session was inactive."
+        ],
+        "attempts": [
+          "Carry all earlier attempts and their individual changes in validation_v1 (Native not run), validation_v2.native_completion (shared non-green) and validation_round_* V3–V15. Native Block failures include owner bridge V3/V5, mutation timeout V4/V6/V7, binding V8, mounted load V9/V10, denied GET V11, recorder session and headers V12/V13, stall V14 and client actor V15. V15 required client attribution, whereas the current assertion requires authenticated account attribution.",
+          "Keep c1920348, 9191e8b5, 4d0da145 and validation_runtime_20261008_1ad04e43_native results on their own inputs. V17 INCONCLUSIVE. Preserve el7 Block green and el10 attached Canvas red then green under validation_v17_native_reuse_review_20261226 without current credit.",
+          "R13 ea29d3a76 after Block transport correction, primary exit 101 in 108.62s at :3395 per #/host_lead_20261227_r13_native_isolation/primary. Separate Canvas passed per #/validation_20261227_r13_native.",
+          "Same Block binary and selector, fresh b2 isolation only, sole CX-VERIFY-007(b) confirmation exit 101 in 99.79s at :2463 per #/validation_20261227_r13_block_confirmation. Both reds and VAULT-STOP markers retained. GP-325 open."
+        ],
+        "root_cause_hypothesis": "The broad recorder response at test_block_collection_view.rs:3365–3395 may lack the expected event or its required attribution. Neither that distinction nor the request latency cause is proven. Independently, backend_proof_support/mod.rs:2487–2489 logs out before the Block cleanup guard at test_block_collection_view.rs:1594–1630 unwinds, leaving no active session for deletion.",
+        "intended_fix": "See #/host_lead_20261227_block_cleanup. Preserve the broad assertions and original request error. Separate deletion evidence from post-reap containment.",
+        "next_runs": "Zero unchanged replays or current execution grants. Carry all counters. Under CX-EXEC-003/003A and attempt_budget, after diagnosis, reviewed changed approach and separate admission, at most one probe and one confirmation. Any CX-VERIFY-007(b) isolated repeat counts inside that limit. Exhaustion means blocked_with_diagnosis. No reset by hypothesis, agent or session."
+      },
       "MT-153-PIN-CONFIRM": {
         "ref": "#/validation_20261227_r08_core",
         "failing_assertion": [
@@ -10246,6 +10262,15 @@
       "packet": "df9c4e515bcd3e73dad40092058e8ca2ea383835 unrestricted exit 2 solely for src/frontend/handshake_host_ports/mcp_wire/src/tools.rs:539 new blank line at EOF, also the sole finding through 29ba4b704."
     },
     "r12_containment_clarification": "Keep #/host_lead_20261227_r12_sign_in unchanged. Only the workspace cascade (api/workspaces.rs:4529, cascade.txt, 7 bytes lowercase cascade) and route1 (api/loom.rs:12848, mt153.txt, 17 bytes mt153 asset bytes) may retain their own expected L1 metadata, payload and store lock inside their respective isolated proof roots after independent verification. No other case. Stop on unrelated entries or uncertain containment. CX-GIT-003 and all cleanup and inventory checks remain required."
+  },
+  "host_lead_20261227_block_cleanup": {
+    "decision_id": "WP012-MT153-R13-BLOCK-CLEANUP-20261227",
+    "authority": "Host lead /root under packet.json#/operator_delegation_20261221 and WP012-OPERATOR-ABSENCE-FULL-CONTROL-20261016-003, execution.stop_conditions and KB-IMPL-006. Limited exception following #/host_lead_20261227_r12_scope.",
+    "base_commit": "ea29d3a7684203667964d5bb65523748f32c29f4",
+    "tree": "f24798a4e683d680918745ea31a74f36aa8a87b4",
+    "operator_decision_request": "PT-153-4. Add only src/frontend/handshake_native/tests/backend_proof_support/mod.rs blob 46c335ddc6204edfa61abf65253fe71195ce8db2 to this repair. The b2 recorder timeout enters retained diagnostics and ends the session before the existing Block guard can send the owned workspace DELETE. See #/handoff/attempt_diagnoses/MT-153-NATIVE-LOOM.",
+    "operator_decision": "Approved by delegated lead. Sole writer /root/mt153_block_coder for this exception and existing src/frontend/handshake_native/tests/test_block_collection_view.rs blob 7b672131117471802dc7a2cba82b101b6bba1a3f. Explicit Block opt-in only on the b2 recorder request failure path. After the immediate health snapshot and before logout or reap, attempt one bounded authenticated DELETE for exactly the activated owned workspace. Prevent duplicate requests. Report the strict outcome independently of containment. Surface failure and preserve the original timeout, NB5 panic behavior and all diagnostics. Preserve broad assertions exactly. Only counts-only diagnostic reads after broad success. No other callers, routes or production changes.",
+    "proof": "Precheck /root/mt153_block_precheck, independent Codechecks and WP_VALIDATOR. Preserve #/host_lead_20261227_block_transport controls, externalization hold, GP-131, GP-325 and comparison requirements. Refresh shared helper and Canvas pins and affected Native evidence. Reconcile V9 backend provenance and MT-013 manifest against cb749810a for test_find_in_files.rs, test_block_collection_view.rs and backend_proof_support/mod.rs before any reuse. Preserve both failed runs and all earlier obligations. No launch, waiver, attempt reset or verdict."
   },
   "host_lead_20261227_block_transport": {
     "decision_id": "WP012-MT153-PT4-BLOCK-TRANSPORT-20261227",
