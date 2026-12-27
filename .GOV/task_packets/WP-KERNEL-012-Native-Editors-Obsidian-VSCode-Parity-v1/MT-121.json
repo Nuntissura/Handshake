@@ -3544,6 +3544,21 @@
     },
     "proof": "Retain prior failures, isolated confirmation, GP-325 cleanup and revocation obligations, original deadlines and whole-target gates. Rebuild the affected Native test. Reuse V9 production only after independent exact test-only diff, full staged hash, original SHA, dependency, configuration and input checks. Preserve V9 provenance. On subsequent build reconcile MT-013 manifest drift only for this path and verify the llama_cpp_e2e_smoke consumer separately. No launch, retry reset or verdict. Keep the operator deletion hold and require independent externalized coverage equivalence before removal."
   },
+  "host_lead_20261227_v12_child_null": {
+    "decision_id": "WP012-MT121-V12-CHILD-NULL-20261227",
+    "authority": "Host lead /root under packet.json#/operator_delegation_20261221 and WP012-OPERATOR-ABSENCE-FULL-CONTROL-20261016-003. Conditional MT-121 PC-121-04 repair only.",
+    "operator_decision_request": "Seeded workspace deletion exceeded 180 s. At 5ed366392 #/host_lead_20261227_v12_child_policy_comparison the 16-row sample at population 502 took 2215089 us with the original projection and 1065146 us with RETURN NULL. Isolated evidence only. Full deletion remains unproved.",
+    "operator_decision": "Limited exception for the single path below in MT-153.json#/execution/allowed_write_paths. Sole author /root/delete121. No overlapping writes. Apply only the exact patch after separate explicit /root GO.",
+    "base_commit": "28efe5cb4dcdeaca281e0714bf4ab4744a5b988c",
+    "tree": "af7cc443cd73558d9ca90f0dce3f18686b6d62fd",
+    "path": "src/backend/handshake_core/src/storage/surreal/workspaces.rs",
+    "preimage": "6bc55b3af2eb60d320f69cd2ca26bc4af1011e1e",
+    "projected_postimage": "f29177b0e8859931c0fae447eed31c26d17c1742",
+    "patch": "MT-121/wpv12/child-policy/child-null-28efe5cb4.patch",
+    "sha256": "9a71743d51e6a066922b49c534610a26992a55616398abd4cb19f9fa2d4ed4c8",
+    "review": "Lead reports /root/delete121_review precheck and independent Codechecks /root/deltypes, /root/delauth and /root/delruntime clear.",
+    "controls": "Change only the child_resource nonce UPDATE projection to RETURN NULL. Preserve the grant projection, one-row check, permissions, atomicity, race guards and rollback. Preserve all holds including scaled VAULT-STOP-3, GP-325, deadlines, prior evidence, counters and independent proof obligations. No vault access, build, test, replay, other edits, status change, acceptance credit or verdict."
+  },
   "host_lead_20261227_v12_child_policy_comparison": {
     "decision_id": "WP012-MT121-V12-CHILD-POLICY-COMPARISON-20261227",
     "authority": "Host lead /root under packet.json#/operator_delegation_20261221 and #/host_lead_20261227_v12_scaled_disposition/conditional_probe at 5635a79cb. Isolated non-vault diagnostic only.",
