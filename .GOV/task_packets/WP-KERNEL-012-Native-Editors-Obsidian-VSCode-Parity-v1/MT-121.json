@@ -3667,6 +3667,103 @@
     "upgrade": "Preserve revision 174 as predecessor, byte-exact reconstruction, upgrade and observed catalog checks. Follow MT-153.json#/schema_repin_procedure once for the complete batch. Never repin historical predecessor constants. Measurement and confirmation require separate live release.",
     "limits": "No launch, additional attempts, counter reset, waiver, vault access, Gameplan change or other writes authorized. Preserve all holds including full/STOP and scaled VAULT-STOP-3, prior failures, deadlines, proof gates and independent verdict requirements. No status change or verdict."
   },
+  "host_lead_20261228_v12_recipient_recovery": {
+    "decision_id": "WP012-MT121-V12-RECIPIENT-RECOVERY-20261228",
+    "approval": "193ca1ac80f7d250c0759f401f45f414186e0d60",
+    "artifact_root": "MT-121/wpv12/recipient-cleanup",
+    "proof": "Host lead and WP_VALIDATOR confirmed C1–C5 with independent offline ownership verification by recovery121. One approved disposable fixture entry removed, 78 to 77 (total 298 to 297). All other names unchanged. GP-131 pre and post both exited 0 with exact restoration at 78/78 and 77/77. Preserve historical restoration failure, all stopped roots and prior evidence. No retrospective credit or further cleanup authority.",
+    "recovery_sha256": "1f45e9dfc3057962a098203ed20a5bc63bf457c366b495f39b4215fb481faa95",
+    "pre_sha256": "ed3d583e5949b82aa7d11850ce1cea0f82d6bab81a5688657136e1cdb8861f75",
+    "post_sha256": "bba6e94409a880c84473d5454c73884f03af200bd936f07e9b61d4bc3e70ed18"
+  },
+  "host_lead_20261228_v12_mounted_admission": {
+    "decision_id": "WP012-MT121-V12-MOUNTED-ADMISSION-20261228",
+    "authority": "Host lead /root under packet.json#/operator_delegation_20261221 after #/host_lead_20261228_v12_recipient_recovery. Lift the prospective VAULT-STOP-3 hold only for these new isolated mounted cases. Supersede only the lead-added obsolete scaled diagnostic prerequisite in #/host_lead_20261227_v12_admission. Preserve all acceptance requirements, prior failures, vetoes and counters. No scaled replay, stopped root reuse, verdict or status change.",
+    "head": "a718d71c653ab860c4bec51dff2e925002ba233f",
+    "tree": "da75031d7f659bd6a7e31406d245d8a45d8c00a9",
+    "backend_exe_sha256": "fa86c7c3188fc1fd44a267bfffa0d47baecb34c275cc548147dc4bbf95779df2",
+    "pc03_exe_sha256": "5581a7012f8945fb48dff66505847507ecbcd90ed46b73e29e5030620326dbbf",
+    "pc04_exe_sha256": "64aedae32b838ac02e04a04ab1d2066c2cd4b59a2bd0dd02fed342eacc468984",
+    "recovery_sha256": "1f45e9dfc3057962a098203ed20a5bc63bf457c366b495f39b4215fb481faa95",
+    "pre_sha256": "ed3d583e5949b82aa7d11850ce1cea0f82d6bab81a5688657136e1cdb8861f75",
+    "post_sha256": "bba6e94409a880c84473d5454c73884f03af200bd936f07e9b61d4bc3e70ed18",
+    "stage_sha256": "03c5650922eac5c62f727e126dce937e703cdac08ecc291bc00bb131ef4636f5",
+    "build": "#/host_lead_20261228_v12_production_native_build. Retain PC01/02 green, verified PC03 binary and rebuilt PC04. Require independent input reconciliation.",
+    "blob": "fb5ba238dcf20f5d7944cb26159b381613e6169a",
+    "owners": {
+      "preparation": "/root/native121",
+      "WP_VALIDATOR": "/root/v11_validator"
+    },
+    "selectors": {
+      "test_author_id_budget": "mt113_mounted_bookmark_remove_terminalizes_with_a_realistic_long_query",
+      "test_find_in_files": "find_in_files_search_find_in_files_replace_cycle_find_in_files_bookmark_roundtrip"
+    },
+    "path": "src/frontend/handshake_native/tests/test_find_in_files.rs",
+    "scope": "Only the two named Native selectors. Inherit scoped CX-VAL-007 direct libtest observer exception and hidden launcher. No additional flags or selectors. Targeted results do not replace whole-target obligations.",
+    "launcher": "MT-172/r52/native-run-last/hidden.py",
+    "launcher_sha256": "f98bbbdd2372873998319ff138bcff0496321b861edadecbc72e7c14204b7ea5",
+    "argv": [
+      "<python>",
+      "-B",
+      "<launcher>",
+      "<verified test_find_in_files exe>",
+      "find_in_files_search_find_in_files_replace_cycle_find_in_files_bookmark_roundtrip",
+      "--exact",
+      "--test-threads=1",
+      "--nocapture"
+    ],
+    "case_local_environment": {
+      "HANDSHAKE_GPU_SCREENSHOT": "1",
+      "HS_LOG_LEVEL": "info,surrealdb::core::perms=error,handshake_core::workspace_timing=debug"
+    },
+    "pc03": {
+      "path": "src/frontend/handshake_native/tests/test_author_id_budget.rs",
+      "blob": "30158cd1d56ce8d214007782eb09377205701958",
+      "baseline": "#/validation_v8_20261227/pc03 at 92d87ffac. Mounted long-query selector exit 0, one passed and 17 filtered. Preserve both frame references. Shared backend_proof_support/mod.rs, executable identity and production backend changed. Require independent affected-proof reconciliation. Reuse unaffected evidence.",
+      "baseline_exit_sha256": "958fdfd7ad88f9869486d9c5d3e98569397861773ad994320817dd25726e0ccd",
+      "argv": [
+        "<python>",
+        "-B",
+        "<launcher>",
+        "<verified test_author_id_budget exe>",
+        "mt113_mounted_bookmark_remove_terminalizes_with_a_realistic_long_query",
+        "--exact",
+        "--test-threads=1",
+        "--nocapture"
+      ],
+      "case_local_environment": {
+        "HANDSHAKE_GPU_SCREENSHOT": "1"
+      },
+      "proof": "No HS_LOG_LEVEL. Verify mounted long-query bookmark removal, terminal receipt, fresh authenticated GET showing exact bookmark absence, both frames, cleanup and revocation. No PC04-specific predicates."
+    },
+    "approved_sign_in_tests": [
+      "mt113_mounted_bookmark_remove_terminalizes_with_a_realistic_long_query",
+      "find_in_files_search_find_in_files_replace_cycle_find_in_files_bookmark_roundtrip"
+    ],
+    "sign_in": "Fresh delegated binding of only these two exact entries from MT-172.json#/operator_approvals_20261224_sign_in_tests_2 at MT-172/r52/el7/held-for-the-operator.json. No expansion. Serial isolated temporary identities and stores, names only before and after each, at most 85 and exact 77/77 restoration. No unrelated entries, provider or real credentials. Stop on uncertainty, difference, cleanup warning or residue.",
+    "approval_list_sha256": "4500767dc4c6b43e50c3d4026e09a125f396d90c09fb81836b8a8b1d50327157",
+    "sealed_MT153_roots": {
+      "r13": {
+        "VAULT-STOP": "db2a14a61e4c7ff40b1f8c7320109bbd6edc0cd2b098fbcf1125a5a4ba121736",
+        "block/exit.json": "df23d3d8f3da3a2bfb4de908ba4788252a8f0a01045f34bbe6c8e90b33df70e1"
+      },
+      "r13/b2": {
+        "VAULT-STOP": "db2a14a61e4c7ff40b1f8c7320109bbd6edc0cd2b098fbcf1125a5a4ba121736",
+        "block/exit.json": "b58addf74659f27804e3887b0d7eac83af6074f1cd6f1169c3ecfe93eacbd6cf"
+      },
+      "r14/b1": {
+        "VAULT-STOP": "db2a14a61e4c7ff40b1f8c7320109bbd6edc0cd2b098fbcf1125a5a4ba121736",
+        "block/exit.json": "452cd38ce8784c4152dd8c03c630e11178d6c0339dc9529ecf3fc49ac1bf32f7"
+      },
+      "r14/b2": {
+        "VAULT-STOP": "db2a14a61e4c7ff40b1f8c7320109bbd6edc0cd2b098fbcf1125a5a4ba121736",
+        "block/exit.json": "ff2998a582d8fce453398228ea9d833564c3342dcf75302adeb29b8f16fca20b"
+      }
+    },
+    "proof": "Top-level argv, path, blob and case_local_environment apply to PC04 only. Retain owned TLS loss, 5 s page, 15 s request ceiling and all timing stages including document_rows, document_processing and document_hits. Require actual mounted receipts, Apply acknowledgement, persistence, refresh, bookmark, stale-state recovery, both HTTP DELETE 204 responses, both IDs absent from fresh authenticated listings, exact native and independent protected refetch denial per fixture decision, verified logout and revocation. Verify cleanup on success and failure. No containment substitution, acceptance change, status transition or verdict.",
+    "attempts": "PC04 only under #/handoff/attempt_diagnoses/PC-121-04 and #/validation_20261227_wpv11/pc04_diagnostic/attempts. At most the one remaining confirmation inclusive of CX-VERIFY-007(b). No extra attempts, unchanged replay or reset. Exhaustion means blocked_with_diagnosis per CX-EXEC-003A.",
+    "guards": "Inherit all other controls from #/host_lead_20261227_v12_admission. Use recipient-cleanup/post GP-131 as immediate baseline only with identical requirements, inputs, freshness and no intervening changes. Require exact 77/77 restoration, independent monitor and input checks, fresh GP-325 and applicable Gameplan gates, both seals per MT-153 root, exclusive quiet D slot wpv12-runtime with C idle, CX-GIT-003, original observer and listener identity, proxy rejection and 1620 s per case. Separate fresh /root GO for PC03 then PC04. Stop on uncertainty or drift."
+  },
   "host_lead_20261228_v12_recipient_approval": {
     "decision_id": "WP012-MT121-V12-RECIPIENT-APPROVAL-20261228",
     "relayed_by": "Host lead /root",
