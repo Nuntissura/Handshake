@@ -3544,6 +3544,29 @@
     },
     "proof": "Retain prior failures, isolated confirmation, GP-325 cleanup and revocation obligations, original deadlines and whole-target gates. Rebuild the affected Native test. Reuse V9 production only after independent exact test-only diff, full staged hash, original SHA, dependency, configuration and input checks. Preserve V9 provenance. On subsequent build reconcile MT-013 manifest drift only for this path and verify the llama_cpp_e2e_smoke consumer separately. No launch, retry reset or verdict. Keep the operator deletion hold and require independent externalized coverage equivalence before removal."
   },
+  "host_lead_20261228_v12_pin_confirm": {
+    "decision_id": "WP012-MT121-V12-PIN-CONFIRM-20261228",
+    "head": "a718d71c653ab860c4bec51dff2e925002ba233f",
+    "tree": "da75031d7f659bd6a7e31406d245d8a45d8c00a9",
+    "publication": "GitHub feat/WP-KERNEL-012 verified. 3a5dbad67 changed only the two measured current INFO pins per #/host_lead_20261227_v12_pin_measure. Lead reports /root/native121 and /root/delete121_review review for a718d71c6, which prevents duplicate workspace deletion attempts and requires teardown before the Native success receipt.",
+    "executor": "/root/v11_validator",
+    "artifact_root": "MT-121/wpv12/schema-pin",
+    "build": "confirm-lib operator stop per lead, exit 101. confirm-lib-2 monitor stopped the build with exit 125 when Windows error 1455 prevented SSD measurement. Neither launched confirmation. confirm-lib-3 exit 0 with -j 1, 747 of 748 compiler artifacts reused. Only handshake_core lib test rebuilt.",
+    "executable_sha256": "2e56c5afb9da4853f195c6437230970a0fa4c1906632dcc664a5b18d7eefa86f",
+    "sha256": {
+      "confirm-lib/exit.json": "8175e0100b4c8887a1bb283a986ca8165e1198100d2f11c39384984fc7863814",
+      "confirm-lib-2/exit.json": "58b76495520fbaeb485ca1b94436fee813bddd5c4c0e138723281fa3e32d165a",
+      "confirm-lib-3/exit.json": "3cda98f0320624648570917076723356d397140685d5df3c2262073286b1076a",
+      "confirm-lib-3/review.json": "cc4f243e8862cf25ea5b538c9d87ce405e92e50dd1c47de70fe96495ccb663b0",
+      "confirm/exit.json": "dfd4e3a905c467540b5ee42fd52e4deae35cbfc751c829065f37c64650d53826",
+      "confirm/test.log": "516076ad50cfd99f623f3efb802c97e385a7cbc99c455c475f989e0cfee587d0",
+      "upgrade/exit.json": "d4fd2940fa5b201caaf4026d732bba47604885b417c227c0051ceaed999f50fa",
+      "upgrade/test.log": "5af7ec093aca477d0c4d336df184531430bae92a39d8cc6a5f9c70cfdab7309a"
+    },
+    "PIN-CONFIRM": "One counted joint confirmation consumed. Same seven selectors as PIN-MEASURE passed, exit 0 in 70.17 s.",
+    "upgrade": "storage::surreal::schema::tests::revision_172_upgrade_and_reopen_preserves_base_and_final passed 1/1, exit 0 in 142.11 s on the same binary.",
+    "limits": "Independent schema results only. Preserve earlier failures, holds, counters and MT status. No mounted or cleanup credit, launch, vault access or MT verdict."
+  },
   "host_lead_20261227_v12_pin_measure": {
     "decision_id": "WP012-MT121-V12-PIN-MEASURE-20261227",
     "authority": "Host lead /root under #/host_lead_20261227_v12_workspace_delete_schema and #/host_lead_20261227_v12_workspace_delete_inverse. MT-153.json#/schema_repin_procedure. Lead reports publication after precheck, types digest correction and independent authorization and runtime reviews.",
