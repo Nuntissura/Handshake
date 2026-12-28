@@ -4469,6 +4469,16 @@
     "pre_sha256": "ed3d583e5949b82aa7d11850ce1cea0f82d6bab81a5688657136e1cdb8861f75",
     "post_sha256": "bba6e94409a880c84473d5454c73884f03af200bd936f07e9b61d4bc3e70ed18"
   },
+  "host_lead_20261228_v14_pin_measure_waits": {
+    "decision_id": "WP012-MT121-V14-PIN-MEASURE-WAITS-20261228",
+    "authority": "Host lead /root. Independent corecheck121 static CLEAR. Inherit #/host_lead_20261228_v14_pin_measure_link_preservation at ccf201488 for the same first unchanged retry.",
+    "sha256": {
+      "monitor-8.py": "21fac19e6322e03ff80410abc02a134e4d2a1642cc0bf0b6bda0f50c78b82e09",
+      "observe-8.py": "8fbd12a6531fdf5f552c991485a0cbcfe5e88d70496445030ed05e3e2cf21e09",
+      "upgrade-8.py": "5df459426e09942eb2464af6be92cc079b59c1ac26c4fd8d1835554e07fba5ac"
+    },
+    "scope": "Initial idle wait 300 to 7200 seconds and pre-allow polling 600 to 7200 one-second intervals only. Keep monitor-7 and matching observers if already active. No restart. Post-allow 600 seconds, workload limits, all gates, holds, prior attempts and budgets unchanged. No launch or additional attempt."
+  },
   "host_lead_20261228_v14_pin_measure_link_preservation": {
     "decision_id": "WP012-MT121-V14-PIN-MEASURE-LINK-PRESERVATION-20261228",
     "authority": "Host lead /root. Amend only checkpoint handling and script pins in #/host_lead_20261228_v14_pin_measure_link_retry at f401365b5. All other terms unchanged.",
