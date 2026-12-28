@@ -4469,6 +4469,44 @@
     "pre_sha256": "ed3d583e5949b82aa7d11850ce1cea0f82d6bab81a5688657136e1cdb8861f75",
     "post_sha256": "bba6e94409a880c84473d5454c73884f03af200bd936f07e9b61d4bc3e70ed18"
   },
+  "host_lead_20261228_v14_pin_measure": {
+    "decision_id": "WP012-MT121-V14-PIN-MEASURE-20261228",
+    "authority": "Host lead /root under #/host_lead_20261228_v14_grant_holder_read and MT-153.json#/schema_repin_procedure.",
+    "head": "b1195bd61856d5689c9d9c3d6da7ed07b1a060c8",
+    "tree": "c3e7384fd1d405145fdebdac9ceba09954086c58",
+    "artifact_root": "MT-121/wpv14/schema-pin",
+    "sha256": {
+      "measure-lib-4/exit.json": "188776dc53f612382e8de7a79aa26d58cc60aa12618d746fd6a246abf295b4f7",
+      "measure-lib-4/review.json": "d9f843b842737166564e7c6590d1063ebca7fe32d071570cc9394e1d2a108433",
+      "measure/exit.json": "347599b65df83a2f882b3ed75e112da437e8e265619a694ce81141bb1351d38c",
+      "measure/test.log": "674a61393e12c2e5455f8f92e69cda4a9f91b26a9eade6434dea33c11e3137d5"
+    },
+    "result": "measure-lib-4 unchanged retry exit 0. Only handshake_core rebuilt. WP_VALIDATOR PIN-MEASURE exit 101 in 65.45 s. Three passed and four expected mismatches, no expiry.",
+    "passed": [
+      "storage::surreal::schema::tests::declarative_schema_catalog_is_complete_and_content_sensitive",
+      "storage::surreal::schema::tests::mt109_loom_catalog_dependencies_are_complete_and_deterministic",
+      "storage::surreal::schema::tests::mt138_canonical_atelier_catalog_fingerprint_matches_compiled_pin"
+    ],
+    "failed_schema_rs": {
+      "storage::surreal::schema::tests::mt109_authority_catalog_pins_are_deterministic": "13401:9 assertion `left == right` failed",
+      "storage::surreal::schema::tests::mt138_full_schema_atelier_noop_matches_bounded_projection": "12729:18 apply canonical full schema before Atelier bootstrap",
+      "storage::surreal::schema::tests::mt139_current_schema_info_pin_matches_fresh_mem_catalog": "13520:9 assertion `left == right` failed",
+      "storage::surreal::schema::tests::mt139_exact_predecessor_upgrade_preserves_data_and_restarts_current": "15631:14 upgrade exact predecessor"
+    },
+    "diagnosis": "All four encountered the same stale current base fingerprint. Production INFO independently emitted with 4749 fields and 975 indexes. See measure/test.log lines 731 and 735.",
+    "unchanged_pre_mt109_authority_info_sha256": "8803fbcc07ae64c671d6ecdc206f5a48efdf4d536444ff011d0db66d023672ca",
+    "schema_rs_digest_corrections_only": {
+      "ROUTING_SUCCESSOR_BASE_INFO": {
+        "expected": "05073dbd2d7742c5bc36726e1a60d55fef6c222c2c4825ce132cd885e5077757",
+        "observed": "39c17668b58bc9728a8e7acaa5aeaae0876b348517e903d20c571b1a3782daff"
+      },
+      "ROUTING_SUCCESSOR_PRODUCTION_INFO": {
+        "expected": "4ad00cf6ff140654c629025d428882d089500dc9597e019dec4d134935ce9b7a",
+        "observed": "1bb359cfb0a83cb3e9ea823ecac80484fb72fd896644a1e3c40af017113f02dc"
+      }
+    },
+    "limits": "Only /root/delete121 may replace these two named current constants in src/backend/handshake_core/src/storage/surreal/schema.rs at 048915b611b7b6317561217b706425e688c848fc. Keep the identical old literals in revision 175 BASE_CATALOG and PRODUCTION_CATALOG, all predecessor, Atelier and other pins. Require independent reviews, fresh gates and separate live release for one counted joint PIN-CONFIRM. Measurement consumes no confirmation. No launch, reset, hold release or verdict. Preserve prior failures."
+  },
   "host_lead_20261228_v14_pin_measure_waits": {
     "decision_id": "WP012-MT121-V14-PIN-MEASURE-WAITS-20261228",
     "authority": "Host lead /root. Independent corecheck121 static CLEAR. Inherit #/host_lead_20261228_v14_pin_measure_link_preservation at ccf201488 for the same first unchanged retry.",
