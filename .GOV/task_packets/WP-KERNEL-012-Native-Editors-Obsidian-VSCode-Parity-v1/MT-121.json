@@ -4265,6 +4265,23 @@
     "pre_sha256": "ed3d583e5949b82aa7d11850ce1cea0f82d6bab81a5688657136e1cdb8861f75",
     "post_sha256": "bba6e94409a880c84473d5454c73884f03af200bd936f07e9b61d4bc3e70ed18"
   },
+  "host_lead_20261228_v13_core_conditional_release": {
+    "decision_id": "WP012-MT121-V13-CORE-CONDITIONAL-20261228",
+    "authority": "Host lead /root under packet.json#/operator_delegation_20261221 following #/host_lead_20261228_v12_workspace_delete_bindings at d553aaf19. Lead reports clearance by delete121_review, deltypes, delauth and delruntime.",
+    "head": "931358704ba8584432ebc7aabf9e95d7afcea73a",
+    "tree": "ef887162b74e2abe178f9b46988dacdae2bb02d1",
+    "postimages": {
+      "src/backend/handshake_core/src/storage/surreal/workspaces.rs": "8aa55c19cfd54caf19910355f1999faa731af299"
+    },
+    "artifact_root": "Handshake_Artifacts/WP-KERNEL-012/MT-121/wpv13",
+    "expected_mt013_sha256": "3d8f0e65cd8f57ce93296c8965060e637ae7050253fb94e57a1837cda175df03",
+    "prior_mt013_sha256": "a5e94f093a0b796d009c690a641cb162ae2201962f838dc05e35f271b752ba18",
+    "build": "Only /root/v11_validator after /root/corecheck121 static clearance, applicable Gameplan gates and separate fresh /root GO. Preserve V12 inputs and verify preservation index first. Exclusive wpv13-core slot for the warm locked offline handshake_core app-runtime build at -j1 as in V12 backend-3. Verify output and compiled MT-013 against the projected digest.",
+    "controls": "Retain all prior seals, vetoes and resource guards. Preflight at most 213000000000 bytes and more than 50 GiB free on each disk. Live veto at 216500000000 bytes or measurement failure for the verified owned worker only. Hard cap 220000000000 bytes including final check. No deletion.",
+    "native": "Only /root/native121 may prepare the adapted V12 mounted observer and probe in wpv13 for the new backend and unchanged Native binaries per #/host_lead_20261228_v12_production_native_build. IV requires only mounted PC03 and PC04 pending separate admission. No Native build.",
+    "limits": "Conditional build and preparation only. No launch by this record, runtime, vault access, retry reset, hold release, status change or verdict. Preserve V12 VAULT-STOP and PC04 exit seals, GP-325 findings, CX-EXEC-003A exhaustion and historical failures.",
+    "monitor-core.py": "e9559ff8ed648a7a2e3cf5da904ff9edd7b24363effb1cd87ca3fb953823c7b1"
+  },
   "host_lead_20261228_v12_workspace_delete_bindings": {
     "decision_id": "WP012-MT121-V12-WORKSPACE-DELETE-BINDINGS-20261228",
     "authority": "Host lead /root under packet.json#/operator_delegation_20261221. Operator continuation relayed by /root for this exact failure only.",
