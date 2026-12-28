@@ -9191,11 +9191,10 @@ DEFINE FUNCTION OVERWRITE fn::wp012_resource_grant_holder_read($row: object) {
     LET $holder_principal_id = $auth.principal_id;
     LET $holder_access_space_id = $auth.access_space_id;
     LET $granted_resource_id = $row.id;
-    LET $grants = SELECT VALUE id FROM resource_grants WHERE resource_id = $granted_resource_id
-        AND account_id = $holder_account_id AND principal_id = $holder_principal_id AND access_space_id = $holder_access_space_id
-        AND status = 'active' AND revoked_at = NONE AND (expires_at = NONE OR expires_at > time::now())
+    LET $candidate_rows = SELECT * FROM resource_grants WHERE account_id = $holder_account_id AND principal_id = $holder_principal_id AND access_space_id = $holder_access_space_id AND resource_id = $granted_resource_id;
+    LET $grants = $candidate_rows[WHERE status = 'active' AND revoked_at = NONE AND (expires_at = NONE OR expires_at > time::now())
         AND delegation_chain = $auth.delegation_chain AND capability_ids CONTAINS 'fs.read'
-        AND policy_version >= $row.policy_version AND policy_version <= $auth.policy_version;
+        AND policy_version >= $row.policy_version AND policy_version <= $auth.policy_version];
     RETURN array::len($grants) > 0;
 };
 -- DX-172-CRDT-OWN-LEDGER-READ-01 (WP012-P2-AUTH-R2-007): under a proposal or CRDT read purpose a record
