@@ -4469,6 +4469,25 @@
     "pre_sha256": "ed3d583e5949b82aa7d11850ce1cea0f82d6bab81a5688657136e1cdb8861f75",
     "post_sha256": "bba6e94409a880c84473d5454c73884f03af200bd936f07e9b61d4bc3e70ed18"
   },
+  "host_lead_20261228_v14_pin_confirm_admission": {
+    "decision_id": "WP012-MT121-V14-PIN-CONFIRM-ADMISSION-20261228",
+    "authority": "Host lead /root under #/host_lead_20261228_v14_pin_measure and MT-153.json#/schema_repin_procedure. Verified pushed two current INFO corrections only, historical constants untouched. Lead reports precheck and three independent Codechecks clear.",
+    "head": "3bf50655b68327f8076202382ba124c75ee84866",
+    "tree": "0db2f7a7a40bc3c0e136738d52e77318d31d3bdd",
+    "schema_rs_blob": "7d7c692a8e4f93caf8c2d7d59c09a3e48e6d7e52",
+    "executor": "/root/v11_validator",
+    "artifact_root": "MT-121/wpv14/schema-pin",
+    "sha256": {
+      "monitor-8.py": "21fac19e6322e03ff80410abc02a134e4d2a1642cc0bf0b6bda0f50c78b82e09",
+      "observe-8.py": "8fbd12a6531fdf5f552c991485a0cbcfe5e88d70496445030ed05e3e2cf21e09",
+      "upgrade-8.py": "5df459426e09942eb2464af6be92cc079b59c1ac26c4fd8d1835554e07fba5ac"
+    },
+    "selectors_ref": "#/host_lead_20261228_v14_pin_measure_admission/selectors",
+    "upgrade_selector": "storage::surreal::schema::tests::revision_172_upgrade_and_reopen_preserves_base_and_final",
+    "scope": "One warm locked -j 1 confirm-lib build via monitor-8.py. One counted joint seven-selector PIN-CONFIRM via observe-8.py, aggregate all failures. One upgrade via upgrade-8.py on the same verified executable. 1500 s joint and per-case limits. No remeasurement or duplicate build.",
+    "guards": "Require fresh applicable Gameplan gates and separate live /root GO each phase. Retain wpv121-pin exclusive slots, C idle during tests, all existing deadlines, input checks, resource limits, seals, holds, prior failures and proof obligations. No extraneous historical PDB investigation. No retry reset, launch, hold release or verdict by this record.",
+    "preparation": "After successful confirmation /root/core121 may prepare only the required production Core supervisor. No production build or runtime admission."
+  },
   "host_lead_20261228_v14_pin_measure": {
     "decision_id": "WP012-MT121-V14-PIN-MEASURE-20261228",
     "authority": "Host lead /root under #/host_lead_20261228_v14_grant_holder_read and MT-153.json#/schema_repin_procedure.",
