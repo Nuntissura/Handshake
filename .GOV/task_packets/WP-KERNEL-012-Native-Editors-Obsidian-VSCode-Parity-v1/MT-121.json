@@ -1331,8 +1331,10 @@
     "controls": "WP_VALIDATOR /root/v11_validator only after independent static and input review, applicable Gameplan, CX-GIT-003, exclusive slots, preservation and separate live /root GO each phase. Inherit all current resource limits, vetoes, deadlines, holds and seals. Preserve both builds, compare every required pair and retain differences for independent assessment. No test replay, additional retries, sign-in, vault access, deletion, waiver, counter reset, launch by this record or verdict.",
     "scripts": {
       "wpv15/second-core.py": "ded398ffbe5f139dd223dc71210db3f351c5fcfbf900f292fb6b18b4c78d977e",
-      "wpv8/compare-pe.py": "ddafae8d63f3822ba6baeded5a9e83acf53071b70de81c4fbaafa30c243bf818"
-    }
+      "wpv8/compare-pe.py": "ddafae8d63f3822ba6baeded5a9e83acf53071b70de81c4fbaafa30c243bf818",
+      "wpv16/second-native.py": "f28cbe9d050f4e33808a9198229774cc1f6e95c2fdf37f93bbfc7744d45acd7b"
+    },
+    "native": "Under the same controls, wpv16/second-native.py check, preserve and run with C slot wpv16-native-second for one feature build covering V7 PC01, V11 PC03 and V12 PC04, then one lib build covering V7 PC02. Preserve first outputs under retain-feature and retain-lib. Record second-feature and second-lib and compare each pair against its pinned first program with the same wpv8/compare-pe.py. No runtime tests."
   },
   "validation_20261228_wpv15": {
     "backend_build_profile": "dev + allow-listed dependency opt-level override from WPV-backend-profile.toml SHA256 304141037aa802c844b08bbcbd9798ab9297b1908020bd425f804bd1376d1729",
