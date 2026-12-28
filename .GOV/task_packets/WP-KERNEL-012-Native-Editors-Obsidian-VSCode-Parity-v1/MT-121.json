@@ -3544,6 +3544,27 @@
     },
     "proof": "Retain prior failures, isolated confirmation, GP-325 cleanup and revocation obligations, original deadlines and whole-target gates. Rebuild the affected Native test. Reuse V9 production only after independent exact test-only diff, full staged hash, original SHA, dependency, configuration and input checks. Preserve V9 provenance. On subsequent build reconcile MT-013 manifest drift only for this path and verify the llama_cpp_e2e_smoke consumer separately. No launch, retry reset or verdict. Keep the operator deletion hold and require independent externalized coverage equivalence before removal."
   },
+  "host_lead_20261228_v12_production_native_build": {
+    "decision_id": "WP012-MT121-V12-PRODUCTION-NATIVE-BUILD-20261228",
+    "head": "a718d71c653ab860c4bec51dff2e925002ba233f",
+    "tree": "da75031d7f659bd6a7e31406d245d8a45d8c00a9",
+    "executor": "/root/v11_validator",
+    "artifact_root": "MT-121/wpv12",
+    "backend": "backend-2 worker exit 1 before Cargo. monitor-core-3.py:131 raised NameError on sealed. backend-3 exit 0 with 735 of 737 artifacts reused. Output and staged executable matched native.json.",
+    "native": "native-build exit 0 with 477 of 478 artifacts reused. Rebuilt test_find_in_files. Retained test_author_id_budget from V11 at 690566037 with matching original manifest and executable hashes.",
+    "sha256": {
+      "backend-2/exit.json": "bf4359712598962808173a254c71f31fffe2744b3bbad7f77116343872e6b224",
+      "backend-3/exit.json": "dd3492737916b8301a549399724aeb3b1c615fdf8e0adf2ca4d8d965625b26ee",
+      "backend-3/stage.json": "03c5650922eac5c62f727e126dce937e703cdac08ecc291bc00bb131ef4636f5",
+      "native-build/exit.json": "194343d4e906cf6a547a78672029c699474069436d5acf5c767be9d86d7eaaba",
+      "native.json": "e2d30d08db6e5e53f8d1f78d3e881eb3d692f669cd6c3e0f6292b6ab293c9dc9"
+    },
+    "backend_exe_sha256": "fa86c7c3188fc1fd44a267bfffa0d47baecb34c275cc548147dc4bbf95779df2",
+    "mt013_sha256": "a5e94f093a0b796d009c690a641cb162ae2201962f838dc05e35f271b752ba18",
+    "pc03_exe_sha256": "5581a7012f8945fb48dff66505847507ecbcd90ed46b73e29e5030620326dbbf",
+    "pc04_exe_sha256": "64aedae32b838ac02e04a04ab1d2066c2cd4b59a2bd0dd02fed342eacc468984",
+    "limits": "Independent build evidence only. Preserve all holds including scaled VAULT-STOP-3, prior failures, counters and MT status. No runtime, comparison or cleanup credit, new approval or verdict."
+  },
   "host_lead_20261228_v12_pin_confirm": {
     "decision_id": "WP012-MT121-V12-PIN-CONFIRM-20261228",
     "head": "a718d71c653ab860c4bec51dff2e925002ba233f",
