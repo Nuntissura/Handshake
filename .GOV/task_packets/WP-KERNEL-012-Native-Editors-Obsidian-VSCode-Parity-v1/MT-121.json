@@ -4469,6 +4469,33 @@
     "pre_sha256": "ed3d583e5949b82aa7d11850ce1cea0f82d6bab81a5688657136e1cdb8861f75",
     "post_sha256": "bba6e94409a880c84473d5454c73884f03af200bd936f07e9b61d4bc3e70ed18"
   },
+  "host_lead_20261228_v14_core_conditional_release": {
+    "decision_id": "WP012-MT121-V14-CORE-CONDITIONAL-20261228",
+    "authority": "Host lead /root under packet.json#/operator_delegation_20261221 following #/host_lead_20261228_v14_pin_confirm_admission. Independent corecheck121 static CLEAR.",
+    "head": "3bf50655b68327f8076202382ba124c75ee84866",
+    "tree": "0db2f7a7a40bc3c0e136738d52e77318d31d3bdd",
+    "executor": "/root/v11_validator",
+    "artifact_root": "MT-121/wpv14",
+    "sha256": {
+      "monitor-core.py": "f19bb1e2b26dd6dde35a2749114bec838db48d32bd0c0af597bfc86bd298f268",
+      "schema-pin/confirm-lib/exit.json": "31a5d8090f9309778f32e1c34f10b8252b9058992bd86e2bd420c68b6ce39053",
+      "schema-pin/confirm-lib/review.json": "ed8575f5145ff76959e83c63d4ada2a2ff3d9fbe34db22d0c0e7e5357c291297",
+      "schema-pin/confirm/exit.json": "e41ba7b262141a4fd8358a46b28568bb0244ac410ebfee33223036be43a61a92",
+      "schema-pin/confirm/test.log": "ede229f3b7f9ba8d5a451b9920240ed8d6ae7ad87d92639fdbcc7cf0d59f0c19",
+      "schema-pin/upgrade/exit.json": "2dfa80f1d4db4e6e00a46ce9627e1b981fc7e5a6119e0223cb315733c0d753b0",
+      "schema-pin/upgrade/test.log": "1340f2503ec8e390fd24c03023794fae2569c3c4d71768e314bfbaa7883f526f"
+    },
+    "confirm_lib_exe_sha256": "f85b0a8a7a2ab434214107ace7b9b4613c3d48d2b93ab0b46470fdd2bb170940",
+    "results": {
+      "confirm": "test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 3221 filtered out; finished in 63.88s",
+      "upgrade": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 3227 filtered out; finished in 191.04s"
+    },
+    "expected_mt013_sha256": "47a961c19d8e06eb7f404d59c25cb97083f3a55a38ae29569ffef816dea9692b",
+    "build": "Only /root/v11_validator for backend-1 via monitor-core.py. Verify retained-v13/first before build. Exclusive wpv14-core slot. Unchanged warm locked offline V13 handshake_core app-runtime command at -j 1. Three prelaunch waits of 7200 seconds each, workload limits unchanged. Check new executable, fresh PDB twice and compiled MT-013. Historical PDB metadata only.",
+    "controls": "Retain all prior seals, vetoes and resource guards. Preflight at most 213000000000 bytes and more than 50 GiB free on each disk. Live veto at 216500000000 bytes or measurement failure for the verified owned worker only. Hard cap 220000000000 bytes including final check. No deletion.",
+    "native": "Only /root/native121 may prepare minimal V14 mounted observer and probe scripts from V13 for the new backend and unchanged Native executables. No Native build. Separate mounted admission required.",
+    "limits": "Fresh applicable Gameplan gates and separate live /root GO each phase. Preserve all holds, seals, failures, deadlines, proof requirements and attempt history. No launch, vault access, runtime approval, reset, status change or MT verdict by this record."
+  },
   "host_lead_20261228_v14_pin_confirm_admission": {
     "decision_id": "WP012-MT121-V14-PIN-CONFIRM-ADMISSION-20261228",
     "authority": "Host lead /root under #/host_lead_20261228_v14_pin_measure and MT-153.json#/schema_repin_procedure. Verified pushed two current INFO corrections only, historical constants untouched. Lead reports precheck and three independent Codechecks clear.",
