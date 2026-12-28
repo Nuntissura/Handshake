@@ -1338,6 +1338,28 @@
     },
     "limits": "Preserve all holds, historical attempts and exhaustion. No MT pass, lifecycle transition or retrospective credit."
   },
+  "host_lead_20261228_v15_core_conditional_release": {
+    "decision_id": "WP012-MT121-V15-CORE-CONDITIONAL-20261228",
+    "authority": "Host lead /root under #/host_lead_20261228_v15_graph_denial. Verified pushed graph denial change only. Lead reports precheck and three independent Codechecks clear, including delruntime confirmation PC03 unaffected. Independent corecheck121 static CLEAR for supervisor.",
+    "head": "1ee4d59da5d954e027a48c0e3b0453be2b5b5760",
+    "tree": "93530127174261ac1056c261c81634b154c69ad5",
+    "postimages": {
+      "src/backend/handshake_core/src/api/loom.rs": "5d0bffe55ae8a33b2d18e6b927b4f3117f78d934"
+    },
+    "executor": "/root/v11_validator",
+    "artifact_root": "MT-121/wpv15",
+    "sha256": {
+      "monitor-core.py": "82ef294978fedc226e24a49bbe393a1b9f86f8e8394bec35d8a12c7aca343e33",
+      "../wpv14/VAULT-STOP": "e02aec23281afb22b263dd0bfa6f4beb3dc46d049014b9382223d941d94abbae",
+      "../wpv14/pc04/exit.json": "58f4a087d9c9f0a360370a60552f6b8adc79a587970aa323c54af5369cf7f413",
+      "../wpv14/timing/STOP": "fa3e26f6fcdb96853cb8fad081b4892bd0a3055c8cd1cd67cae7de0e4ba6be0b"
+    },
+    "expected_mt013_sha256": "5430479120cee8f5df2922daec10b1727ecef0f77e2166db5b94ebd4c465732a",
+    "build": "Only /root/v11_validator for backend-1 via monitor-core.py. Verify retained-v14/first before build. Exclusive wpv15-core slot. Unchanged warm locked offline V14 handshake_core app-runtime command at -j 1. Three prelaunch waits of 7200 seconds each, workload limits unchanged. Check new executable, fresh PDB twice and compiled MT-013. Historical PDB metadata only.",
+    "controls": "Retain all prior seals, vetoes and resource guards. Preflight at most 213000000000 bytes and more than 50 GiB free on each disk. Live veto at 216500000000 bytes or measurement failure for the verified owned worker only. Hard cap 220000000000 bytes including final check. No deletion.",
+    "native": "Only /root/native121 may prepare minimal V15 mounted scripts from V14 for the new backend and unchanged Native executables. Reuse unaffected PC03 proof. No Native build. Only affected mounted PC04 pending separate admission.",
+    "limits": "Fresh applicable Gameplan gates and separate live /root GO each phase. Preserve all holds, seals, failures, deadlines, proof requirements and attempt history. No launch, vault access, runtime approval, reset, status change or MT verdict by this record."
+  },
   "host_lead_20261228_v15_graph_denial": {
     "decision_id": "WP012-MT121-V15-GRAPH-DENIAL-20261228",
     "authority": "Host lead /root under packet.json#/operator_delegation_20261221. IV identifies a new assertion under CX-EXEC-003A per #/validation_20261228_wpv14/pc04.",
