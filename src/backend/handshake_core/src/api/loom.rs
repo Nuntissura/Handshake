@@ -5951,7 +5951,12 @@ async fn search_loom_graph(
     Path(workspace_id): Path<String>,
     Query(query): Query<LoomSearchQueryParams>,
 ) -> ApiResult<LoomListResponse<LoomGraphSearchResult>> {
-    ensure_workspace_exists(&state, &workspace_id).await?;
+    state
+        .storage
+        .get_workspace(&workspace_id)
+        .await
+        .map_err(map_storage_error)?
+        .ok_or_else(loom_denied)?;
     let operators = parse_loom_search_operator_query(query.q.as_deref().unwrap_or_default())?;
     let q = operators.q;
 
