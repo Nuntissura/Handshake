@@ -4469,6 +4469,25 @@
     "pre_sha256": "ed3d583e5949b82aa7d11850ce1cea0f82d6bab81a5688657136e1cdb8861f75",
     "post_sha256": "bba6e94409a880c84473d5454c73884f03af200bd936f07e9b61d4bc3e70ed18"
   },
+  "host_lead_20261228_v14_pin_measure_symbol_exclusion": {
+    "decision_id": "WP012-MT121-V14-PIN-MEASURE-SYMBOL-EXCLUSION-20261228",
+    "authority": "Host lead /root. Amend only the obsolete V12 symbol preservation check and script pins in #/host_lead_20261228_v14_pin_measure_recovery_index at ced1384bf. Other conditions unchanged.",
+    "head": "b1195bd61856d5689c9d9c3d6da7ed07b1a060c8",
+    "tree": "c3e7384fd1d405145fdebdac9ceba09954086c58",
+    "artifact_root": "MT-121/wpv14/schema-pin",
+    "sha256": {
+      "monitor-5.py": "5c4a8b898dc6f33cf195829e71df96203954841a2056cf28c4721c69ade4bc09",
+      "observe-5.py": "11ef53e1f75b22172598a56232e46038f4334dc38909c7586df89072065b6957",
+      "upgrade-5.py": "e8ab8cf6629e797902caa34de96c275a490a79d793ba3e8dc1f96111b84a8b27",
+      "retained-v12/sha256.json": "acc645ba6a9732dcf6612b72dc708a02cb7485ed336e7a379c18b22461dd660f",
+      "measure-lib-2-supervisor.stderr": "d7e1a0911b3978968475b5d7ea6e1829c6b235cbe3322a4c057da3303b7fe8f0",
+      "measure-lib-2/initial-state.json": "7781e24af1ced0c961894b309f069f318eef340e4a53608799e9e326b172a742"
+    },
+    "failure": "monitor-4.py:424 failed before Cargo or measurement during a compound identity and digest assertion. Failed term and cause undetermined. Preserve this and all earlier findings.",
+    "basis": "Original monitor.py:322,359 and later host preservation controls included the old PDB. V12 confirm-lib-3/build.log identifies it as compiler output alongside the test executable. No dependency reference in dep-info. Both core121 and corecheck121 independently confirmed it is neither an input nor required proof under MT-153.json#/schema_repin_procedure.",
+    "scope": "Use measure-lib-3. Mark all obsolete V12 PDB variants unverified and excluded from proof. Metadata checks only on old symbols. Require absent incremental link state and linker overrides. Preserve original index, recovery index and archives untouched. Require exact verification of all 23 other source and archive pairs, independent fresh compiler output, changed lib test executable, double-verified fresh PDB and rejection of stale symbols.",
+    "limits": "Independent corecheck121 static CLEAR. Preserve CX-VERIFY-007(d) program comparison, proof requirements, all holds, vetoes, deadlines, fresh Gameplan and independent input gates. WP_VALIDATOR only after separate live /root GO each phase. No launch, upgrade, confirmation, deletion, reset, waiver or verdict by this record."
+  },
   "host_lead_20261228_v14_pin_measure_recovery_index": {
     "decision_id": "WP012-MT121-V14-PIN-MEASURE-RECOVERY-INDEX-20261228",
     "authority": "Host lead /root. Amend only the historical PDB recheck and script pins in #/host_lead_20261228_v14_pin_measure_preservation at 8e83faf7c. All other terms inherited.",
