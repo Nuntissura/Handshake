@@ -1281,6 +1281,62 @@
     "verdict_labelling": "every verdict records the backend build profile",
     "earlier_verdicts_note": "earlier timing verdicts (including the timeout-driven FAIL/inconclusive verdicts recorded before this decision) remain as measured on the unoptimized dev-profile backend engine; they are not rewritten, and a verdict under the override is a new, separately labelled measurement"
   },
+  "validation_20261228_wpv13": {
+    "backend_build_profile": "dev + allow-listed dependency opt-level override from WPV-backend-profile.toml SHA256 304141037aa802c844b08bbcbd9798ab9297b1908020bd425f804bd1376d1729",
+    "validated_by": "/root/v11_validator",
+    "head": "931358704ba8584432ebc7aabf9e95d7afcea73a",
+    "tree": "ef887162b74e2abe178f9b46988dacdae2bb02d1",
+    "admission": "#/host_lead_20261228_v13_mounted_admission at 62aa55bcd",
+    "proof_records": [
+      "PR-WP012-MT121-WPV-V13-931358704-GP131",
+      "PR-WP012-MT121-WPV-V13-931358704-PC03",
+      "PR-WP012-MT121-WPV-V13-931358704-PC04"
+    ],
+    "artifact_root": "MT-121/wpv13",
+    "frames": {
+      "3/wp-kernel-012-mt-113/mt113-107340-1798431124139731100/MT-113-long-query-bookmark-after-remove.png": "2471ab0ba11ecba1b5c94449b19016783237541a7fb8f0b0a72e66ce45a5539f",
+      "3/wp-kernel-012-mt-113/mt113-107340-1798431124139731100/MT-113-long-query-bookmark-before-remove.png": "3c6a937c455d1e39a3386d498526874016394916312de9ad23331915cca8fc34",
+      "4/wp-kernel-012-mt-029/pid-102748/MT-029-managed-mounted-runtime.png": "c3f0e55575785026a5113b58da273fb0fa96c73d8a59cfacb09eb7d461e9c2cf"
+    },
+    "core": "Build exit 0 per admission.",
+    "gp131": {
+      "result": "PASS",
+      "vault_restored": true
+    },
+    "pc03": {
+      "result": "PASS",
+      "scope": "Mounted selector only",
+      "listener": {
+        "pid": 78988,
+        "birth": 1798431102.6596713,
+        "port": 51160,
+        "client": 107340,
+        "client_birth": 1798431102.2302718
+      },
+      "vault_restored": true
+    },
+    "pc04": {
+      "result": "FAIL",
+      "status": "blocked_with_diagnosis",
+      "listener": {
+        "pid": 96180,
+        "birth": 1798431194.3128805,
+        "port": 55713,
+        "client": 102748,
+        "client_birth": 1798431194.0776143
+      },
+      "samples": 906,
+      "selection": "One execution on changed V13 candidate. Operator continuation exhausted. No replay or reset.",
+      "failure": "test_find_in_files.rs:1589 managed cleanup returned 0 instead of 204. Exit 101 after 996.99 s. Pre-reap logout unverified. Exact 77/77 restoration, runtime retained and no receipt. No revocation or cleanup credit.",
+      "timing": "Seq25 delete_total completed 4089770 us. Seq26 delete_total dropped 179919837 us. delete_attempts and delete_broker_request unfinished. No broker outcome inferred.",
+      "retained": "4/wp-kernel-012/backend-runtime",
+      "stop": {
+        "VAULT-STOP": "e02aec23281afb22b263dd0bfa6f4beb3dc46d049014b9382223d941d94abbae"
+      },
+      "prior": "#/validation_20261228_wpv12/pc04"
+    },
+    "limits": "Preserve all holds, historical attempts and exhaustion. No MT pass, lifecycle transition or retrospective credit."
+  },
   "validation_20261228_wpv12": {
     "backend_build_profile": "dev + allow-listed dependency opt-level override from WPV-backend-profile.toml SHA256 304141037aa802c844b08bbcbd9798ab9297b1908020bd425f804bd1376d1729",
     "validated_by": "/root/v11_validator",
@@ -3135,6 +3191,154 @@
           }
         ],
         "scope_limit": "18 unique nonmounted cases. Reuse 17 shared helper passes from remaining03. PC04 35/36, mounted failure stands. Inspected both frames. Three results and preview visible in MT029. Four results, wrapped controls and ellipsized title with separate type in MT122. No vault or live backend. Preserve blocked_with_diagnosis and GP-325 hold."
+      },
+      {
+        "id": "PR-WP012-MT121-WPV-V13-931358704-GP131",
+        "executor": "WP_VALIDATOR-MT121-V13",
+        "covers": [
+          "MT-121"
+        ],
+        "commit": "931358704ba8584432ebc7aabf9e95d7afcea73a",
+        "tree": "ef887162b74e2abe178f9b46988dacdae2bb02d1",
+        "command": "\"D:\\Projects\\LLM projects\\Handshake\\Handshake Worktrees\\Handshake_Artifacts\\WP-KERNEL-012\\MT-172\\r08\\val\\archive\\cloud_os_keychain_vault_tests-954019230b31d91c.exe\" os_keychain_vault_round_trips_against_windows_credential_manager --exact --nocapture --test-threads=1",
+        "phase": "PREFLIGHT",
+        "source": "../Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/app-next-1",
+        "target": "../Handshake_Artifacts/WP-KERNEL-012/MT-172/r08/val/archive",
+        "started_at_utc": "2026-12-28T04:10:39.048Z",
+        "completed_at_utc": "2026-12-28T04:10:41.482Z",
+        "exit_code": 0,
+        "result": "PASS",
+        "artifact": {
+          "path": "../Handshake_Artifacts/WP-KERNEL-012/MT-121/wpv13/gp131/exit.json",
+          "bytes": 1268,
+          "sha256": "54aaf96a5dc16762ea63cf171268de4fe60286ae8a52c61124bf3f54998a613b"
+        },
+        "frozen_input_ref": "../Handshake_Artifacts/WP-KERNEL-012/MT-121/wpv13/gp131/ready.json",
+        "features_config": "Windows Credential Manager isolated readiness only",
+        "executable_sha256": "4dd5bd908eea55fbacb84c842615a6ab25b71543252de1008b19f22519db3251",
+        "evidence_sha256": {
+          "test.log": "e75b0df37ffccf53fb5382c428f7dc2d8152e7ec3dc6d2a5f388a7f780f1f4e7",
+          "test.stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "watch.jsonl": "e6f86075865bdf52cf8f6cac279833809695004c1b626215427bd95f0767b1a6",
+          "flush.json": "bdf753a8a8cd93c52bbb1545f71b789029d9c87ece72ea0cf7061976c4d61ee5",
+          "ready.json": "f52586e5a135bacd80a61842de62a6309ba2d4018a4d4cae6b5ae93834fd1324"
+        },
+        "checks": [
+          {
+            "check_id": "GP-131",
+            "acceptance_refs": [],
+            "result": "PASS",
+            "executed": 1,
+            "passed": 1,
+            "failed": 0,
+            "timeouts": 0,
+            "failed_cases": []
+          }
+        ],
+        "scope_limit": "Fresh V13 readiness only. Exact 77/77 restoration."
+      },
+      {
+        "id": "PR-WP012-MT121-WPV-V13-931358704-PC03",
+        "executor": "WP_VALIDATOR-MT121-V13",
+        "covers": [
+          "MT-121"
+        ],
+        "commit": "931358704ba8584432ebc7aabf9e95d7afcea73a",
+        "tree": "ef887162b74e2abe178f9b46988dacdae2bb02d1",
+        "command": "C:\\Python314\\python.exe -B \"D:\\Projects\\LLM projects\\Handshake\\Handshake Worktrees\\Handshake_Artifacts\\WP-KERNEL-012\\MT-172\\r52\\native-run-last\\hidden.py\" C:\\.temp\\WP-KERNEL-012\\team-n\\target\\debug\\deps\\test_author_id_budget-c7f783ad23436ea9.exe mt113_mounted_bookmark_remove_terminalizes_with_a_realistic_long_query --exact --test-threads=1 --nocapture",
+        "phase": "NATIVE",
+        "source": "../Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/app-next-1",
+        "target": "C:/.temp/WP-KERNEL-012/team-n/target",
+        "started_at_utc": "2026-12-28T04:11:42.164Z",
+        "completed_at_utc": "2026-12-28T04:12:24.976Z",
+        "exit_code": 0,
+        "result": "PASS",
+        "artifact": {
+          "path": "../Handshake_Artifacts/WP-KERNEL-012/MT-121/wpv13/pc03/exit.json",
+          "bytes": 1958,
+          "sha256": "8e19d58d21df23f3599e7b9d7f5189cdf52a5043c1dda85e9fcbe98006e33ba7"
+        },
+        "frozen_input_ref": "../Handshake_Artifacts/WP-KERNEL-012/MT-121/wpv13/pc03/ready.json",
+        "features_config": "integration,integration_tests,wgpu_screenshots GPU=1, serial, hidden desktop",
+        "executable_sha256": "5581a7012f8945fb48dff66505847507ecbcd90ed46b73e29e5030620326dbbf",
+        "evidence_sha256": {
+          "test.log": "eb5155db123facf42865f1a4c3f2723dc879f6ad26724091e00942608da91155",
+          "test.stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "watch.jsonl": "ea08e1d9cbe1d7baafece3ec0d440530c1c2a2939e27865097544056717535f3",
+          "flush.json": "2c32f993f0fc743489f21261623eff901e500b3591d17485f8e220510b8d4c95",
+          "selection.json": "08643e51a04db893f5e3de4982cc87b2c0f3ae62cb730e76974d044fbae10c6a",
+          "list-exit.json": "5e90bcd477061073a94e30dc0c337e3673820b67f3dc3ff304a1bd9eba007bb5",
+          "listener.jsonl": "f71aa7334dc4aa19d85ba8217df8a877b24ae2b07b1ea5d5c280863d12c5a0e4",
+          "ready.json": "8acea680d180feb84d2fdb51d9e16bbacd735240d233b7670e7fac9e1bff3c8a"
+        },
+        "checks": [
+          {
+            "check_id": "PC-121-03",
+            "acceptance_refs": [
+              "AC-121-3"
+            ],
+            "result": "PASS",
+            "executed": 1,
+            "passed": 1,
+            "failed": 0,
+            "timeouts": 0,
+            "failed_cases": []
+          }
+        ],
+        "scope_limit": "Mounted long-query case only. Both frames retained and 77/77 restored."
+      },
+      {
+        "id": "PR-WP012-MT121-WPV-V13-931358704-PC04",
+        "executor": "WP_VALIDATOR-MT121-V13",
+        "covers": [
+          "MT-121"
+        ],
+        "commit": "931358704ba8584432ebc7aabf9e95d7afcea73a",
+        "tree": "ef887162b74e2abe178f9b46988dacdae2bb02d1",
+        "command": "C:\\Python314\\python.exe -B \"D:\\Projects\\LLM projects\\Handshake\\Handshake Worktrees\\Handshake_Artifacts\\WP-KERNEL-012\\MT-172\\r52\\native-run-last\\hidden.py\" C:\\.temp\\WP-KERNEL-012\\team-n\\target\\debug\\deps\\test_find_in_files-e12ac62fe6061b8a.exe find_in_files_search_find_in_files_replace_cycle_find_in_files_bookmark_roundtrip --exact --test-threads=1 --nocapture",
+        "phase": "NATIVE",
+        "source": "../Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/app-next-1",
+        "target": "C:/.temp/WP-KERNEL-012/team-n/target",
+        "started_at_utc": "2026-12-28T04:13:14.011Z",
+        "completed_at_utc": "2026-12-28T04:29:51.788Z",
+        "exit_code": 101,
+        "result": "FAIL",
+        "artifact": {
+          "path": "../Handshake_Artifacts/WP-KERNEL-012/MT-121/wpv13/pc04/exit.json",
+          "bytes": 2008,
+          "sha256": "27fe394c44918224f744baf401189a53939d4b8400483750ad28513b37c51f3d"
+        },
+        "frozen_input_ref": "../Handshake_Artifacts/WP-KERNEL-012/MT-121/wpv13/pc04/ready.json",
+        "features_config": "integration,integration_tests,wgpu_screenshots GPU=1, serial, hidden desktop",
+        "executable_sha256": "64aedae32b838ac02e04a04ab1d2066c2cd4b59a2bd0dd02fed342eacc468984",
+        "evidence_sha256": {
+          "test.log": "6b58b95e5ecd50fd0b76cf5ec86790975f0ebb803d5589c005e335c9dc05ab44",
+          "test.stderr": "2538809399cab8064a5dd035693d67a77fe9682482d965aaa94579019d8e8764",
+          "watch.jsonl": "1ba93c475a9cf5374e977bf2a2e5f2dde6ec864dd2247800949dd8a6bba69ee6",
+          "flush.json": "b7d10810d228927b24faa1fb24e43424794d9b014201cdfa07d8977131d48374",
+          "selection.json": "48b14dac9589b7453414d5d6e8822a0932b515e0f9e473638d64d97f52ba492a",
+          "list-exit.json": "5e90bcd477061073a94e30dc0c337e3673820b67f3dc3ff304a1bd9eba007bb5",
+          "timing.jsonl": "cce33e2a6a0a0e88944388593afba070ff2f38dcab539af4299746fa95e6af8f",
+          "listener.jsonl": "430086c351cc129e1639852e5e91d7df6176d6708ec2e6cc26b8b8b4e90bb8ad",
+          "ready.json": "d85a0a1e2291ff8208cb8848fb56d93991469ffbcd82f771182444ada3bcae5f"
+        },
+        "checks": [
+          {
+            "check_id": "PC-121-04",
+            "acceptance_refs": [
+              "AC-121-3"
+            ],
+            "result": "FAIL",
+            "executed": 1,
+            "passed": 0,
+            "failed": 1,
+            "timeouts": 0,
+            "failed_cases": [
+              "find_in_files_search_find_in_files_replace_cycle_find_in_files_bookmark_roundtrip"
+            ]
+          }
+        ],
+        "scope_limit": "test_find_in_files.rs:1589 managed cleanup returned 0 instead of 204. Exit 101 after 996.99 s. Pre-reap logout unverified. Exact 77/77 restoration, runtime retained and no receipt. No revocation or cleanup credit."
       }
     ]
   },
