@@ -3667,6 +3667,14 @@
     "upgrade": "Preserve revision 174 as predecessor, byte-exact reconstruction, upgrade and observed catalog checks. Follow MT-153.json#/schema_repin_procedure once for the complete batch. Never repin historical predecessor constants. Measurement and confirmation require separate live release.",
     "limits": "No launch, additional attempts, counter reset, waiver, vault access, Gameplan change or other writes authorized. Preserve all holds including full/STOP and scaled VAULT-STOP-3, prior failures, deadlines, proof gates and independent verdict requirements. No status change or verdict."
   },
+  "host_lead_20261228_v12_recipient_approval": {
+    "decision_id": "WP012-MT121-V12-RECIPIENT-APPROVAL-20261228",
+    "relayed_by": "Host lead /root",
+    "operator_answer": "approved. remove the single identified test vault entry and finish mt121 to an independent validating pass. only run the remaining required checks.",
+    "C5_scope": "Fresh approval under WP012-OPERATOR-DELETE-PROVEN-CREDENTIAL-LEAKS-20261001 for the sole C1 entry in #/host_lead_20261227_v12_recipient_proposal at 077f71e6f. C1–C4 unchanged.",
+    "controls": "Require independent offline verification of fixture ownership, canonical installation hash and recipient lane, then separate fresh host lead GO to WP_VALIDATOR for one disposable fixture retirement via the established helper. Before and after counts and GP-131 probes must show only that entry removed and all other names exactly preserved. No secret values, broader access or other deletion. Stop on uncertainty or mismatch.",
+    "limits": "Approval only. Retain VAULT-STOP-3 and all other holds pending verified cleanup and a new decision. Preserve the historical 77 to 78 failure, evidence, status and counters. No retrospective PASS or runtime release."
+  },
   "host_lead_20261227_v12_recipient_proposal": {
     "decision_id": "WP012-MT121-V12-RECIPIENT-PROPOSAL-20261227",
     "authority": "Host lead /root records a proposal only under packet.json#/operator_decisions_20261001 WP012-OPERATOR-DELETE-PROVEN-CREDENTIAL-LEAKS-20261001 C1–C5. No operator approval claimed.",
