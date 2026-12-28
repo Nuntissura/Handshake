@@ -4469,6 +4469,24 @@
     "pre_sha256": "ed3d583e5949b82aa7d11850ce1cea0f82d6bab81a5688657136e1cdb8861f75",
     "post_sha256": "bba6e94409a880c84473d5454c73884f03af200bd936f07e9b61d4bc3e70ed18"
   },
+  "host_lead_20261228_v14_pin_measure_recovery_index": {
+    "decision_id": "WP012-MT121-V14-PIN-MEASURE-RECOVERY-INDEX-20261228",
+    "authority": "Host lead /root. Amend only the historical PDB recheck and script pins in #/host_lead_20261228_v14_pin_measure_preservation at 8e83faf7c. All other terms inherited.",
+    "head": "b1195bd61856d5689c9d9c3d6da7ed07b1a060c8",
+    "tree": "c3e7384fd1d405145fdebdac9ceba09954086c58",
+    "artifact_root": "MT-121/wpv14/schema-pin",
+    "sha256": {
+      "monitor-4.py": "2cd33fadb087928c959e3fc05f7a36b0b70b0a2f51afb931f8c6b9a49fa3ab0b",
+      "observe-4.py": "a8717cad91cce26f784238823761a8197eac7a04e96ae4e80c9a8ba602812b6a",
+      "upgrade-4.py": "84ecc89c56d015e46c4d88bc1ed15e32895749ba1576d87408097bee8ee4960e",
+      "retained-v12/sha256.json": "acc645ba6a9732dcf6612b72dc708a02cb7485ed336e7a379c18b22461dd660f",
+      "measure-lib-supervisor.stderr": "998d1dc853aee9eb376aa9dec0bd9f104a94a7be1862ecd4e4f1e8d7936cd990",
+      "measure-lib/initial-state.json": "6dca7e5d1dd48ec056b430c411b04a6168f290affac2f4bbbc40970088a04c8e"
+    },
+    "failure": "monitor-3.py:511 rechecked preservation before Cargo. Line 427 failed on a later unbuffered source read after recovery. No child or measurement. Preserve the failed attempt and all earlier findings. Cause unknown.",
+    "scope": "Use fresh measure-lib-2. Only the obsolete V12 PDB, neither input nor proof, may use the verified D recovery index instead of subsequent unstable C reads. corecheck121 verified 24/24 single-linked D hashes and both buffered and unbuffered recovered reads. All 24 entries reconcile with the historical V12 index including the recovered PDB at its distinct path. Preserve both copies and the original index. Require exact recovery digest and variant quarantine, all 23 other source and archive checks, fresh lib rebuild and distinct new PDB double verification.",
+    "limits": "Independent corecheck121 static CLEAR. Preserve all holds, vetoes, deadlines, fresh Gameplan and independent input gates. WP_VALIDATOR only after separate live /root GO each phase. No launch, upgrade, confirmation, deletion, reset or verdict by this record."
+  },
   "host_lead_20261228_v14_pin_measure_preservation": {
     "decision_id": "WP012-MT121-V14-PIN-MEASURE-PRESERVATION-20261228",
     "authority": "Host lead /root. Amend preservation and script pins only for #/host_lead_20261228_v14_pin_measure_admission at c1241ec74. All other terms unchanged.",
