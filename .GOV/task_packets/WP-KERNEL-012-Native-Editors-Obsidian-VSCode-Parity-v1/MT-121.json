@@ -1281,6 +1281,63 @@
     "verdict_labelling": "every verdict records the backend build profile",
     "earlier_verdicts_note": "earlier timing verdicts (including the timeout-driven FAIL/inconclusive verdicts recorded before this decision) remain as measured on the unoptimized dev-profile backend engine; they are not rewritten, and a verdict under the override is a new, separately labelled measurement"
   },
+  "validation_20261228_wpv12": {
+    "backend_build_profile": "dev + allow-listed dependency opt-level override from WPV-backend-profile.toml SHA256 304141037aa802c844b08bbcbd9798ab9297b1908020bd425f804bd1376d1729",
+    "validated_by": "/root/v11_validator",
+    "head": "a718d71c653ab860c4bec51dff2e925002ba233f",
+    "tree": "da75031d7f659bd6a7e31406d245d8a45d8c00a9",
+    "admission": "#/host_lead_20261228_v12_mounted_admission at 7f3531409",
+    "proof_records": [
+      "PR-WP012-MT121-WPV-V11-690566037-GP131",
+      "PR-WP012-MT121-WPV-V11-690566037-PC04",
+      "PR-WP012-MT121-WPV-V12-725B8842F-SCHEMA-PIN-MEASURE",
+      "PR-WP012-MT121-WPV-V12-A718D71C6-SCHEMA-PIN-CONFIRM",
+      "PR-WP012-MT121-WPV-V12-A718D71C6-SCHEMA-PIN-UPGRADE",
+      "PR-WP012-MT121-WPV-V12-A718D71C6-RECIPIENT-CLEANUP-PRE",
+      "PR-WP012-MT121-WPV-V12-A718D71C6-RECIPIENT-CLEANUP-POST",
+      "PR-WP012-MT121-WPV-V12-A718D71C6-PC03",
+      "PR-WP012-MT121-WPV-V12-A718D71C6-PC04"
+    ],
+    "artifact_root": "MT-121/wpv12",
+    "frames": {
+      "3/wp-kernel-012-mt-113/mt113-111588-1798425767159480700/MT-113-long-query-bookmark-after-remove.png": "5b3a1168ce70d8df1c9d80e3a88be73aed37c4b6bb14b96713a135e7bcfd3635",
+      "3/wp-kernel-012-mt-113/mt113-111588-1798425767159480700/MT-113-long-query-bookmark-before-remove.png": "d98c70d1c112f2839f7c9e78c0e69e7c8dd719ed36147c36c51b5f6f6f083da0",
+      "4/wp-kernel-012-mt-029/pid-11600/MT-029-managed-mounted-runtime.png": "51f6b19c66b3fed6daaa8123ea43914d92830b04b340a44e729da25adfb612f1"
+    },
+    "pc03": {
+      "result": "PASS",
+      "scope": "Mounted selector only",
+      "listener": {
+        "pid": 100632,
+        "birth": 1798425747.4871364,
+        "port": 49818,
+        "client": 111588,
+        "client_birth": 1798425747.2018316
+      },
+      "vault_restored": true
+    },
+    "pc04": {
+      "result": "FAIL",
+      "status": "blocked_with_diagnosis",
+      "listener": {
+        "pid": 109472,
+        "birth": 1798425866.399485,
+        "port": 53797,
+        "client": 11600,
+        "client_birth": 1798425866.1276064
+      },
+      "samples": 1048,
+      "selection": "One exact mounted confirmation after V11. CX-EXEC-003A and CX-VERIFY-007(b) exhausted. No replay or reset.",
+      "failure": "Sole confirmation. test_find_in_files.rs:1589 managed cleanup returned 0, expected 204. Logout deadline exceeded. 77/77 restored, runtime retained. No receipt, revocation or cleanup credit.",
+      "timing": "Seq25 delete_total completed 4330671 us. Seq26 delete_total dropped 179921798 us at the 180 s cleanup bound. delete_attempts and delete_broker_request unfinished. No broker outcome inferred.",
+      "retained": "4/wp-kernel-012/backend-runtime",
+      "stop": {
+        "VAULT-STOP": "e02aec23281afb22b263dd0bfa6f4beb3dc46d049014b9382223d941d94abbae"
+      },
+      "prior": "#/validation_20261227_wpv11/pc04_diagnostic/attempts"
+    },
+    "limits": "No overall MT pass, lifecycle transition or hold release. Preserve every prior attempt. Whole-target and independent comparison requirements remain."
+  },
   "validation": {
     "proof_records": [
       {
@@ -2546,6 +2603,434 @@
           }
         ],
         "scope_limit": "PC-121-04 exact selector. mounted-partial-results-visible assertion failed. No harness expiry."
+      },
+      {
+        "id": "PR-WP012-MT121-WPV-V11-690566037-GP131",
+        "executor": "WP_VALIDATOR-MT121-V11",
+        "covers": [
+          "MT-121"
+        ],
+        "commit": "690566037791492932dad69aea78ebd3b5e7c21f",
+        "tree": "5f77b75a1c726ec5a0d1fb3b6e632c5bc0b15e21",
+        "command": "\"D:\\Projects\\LLM projects\\Handshake\\Handshake Worktrees\\Handshake_Artifacts\\WP-KERNEL-012\\MT-172\\r08\\val\\archive\\cloud_os_keychain_vault_tests-954019230b31d91c.exe\" os_keychain_vault_round_trips_against_windows_credential_manager --exact --nocapture --test-threads=1",
+        "phase": "PREFLIGHT",
+        "source": "../Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/app-next-1",
+        "target": "../Handshake_Artifacts/WP-KERNEL-012/MT-172/r08/val/archive",
+        "started_at_utc": "2026-12-27T17:35:39.659Z",
+        "completed_at_utc": "2026-12-27T17:35:42.076Z",
+        "exit_code": 0,
+        "result": "PASS",
+        "artifact": {
+          "path": "../Handshake_Artifacts/WP-KERNEL-012/MT-121/wpv11/gp131/exit.json",
+          "bytes": 1267,
+          "sha256": "b9c0888f3c5bedbafe02cc9f4afa7ca24498e368ceb23a6f3713850d299bd34b"
+        },
+        "frozen_input_ref": "../Handshake_Artifacts/WP-KERNEL-012/MT-121/wpv11/gp131/ready.json",
+        "features_config": "Windows Credential Manager isolated readiness only",
+        "executable_sha256": "4dd5bd908eea55fbacb84c842615a6ab25b71543252de1008b19f22519db3251",
+        "evidence_sha256": {
+          "test.log": "f5222d89d8a4611d7849744b1a5d1ebf5acd33d7601c3af884a3034d8728b111",
+          "test.stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "watch.jsonl": "3a9305c4104aa87574f5054ba4fd464958d199d43fb3d26efe61140c95debab0",
+          "flush.json": "d7730cf167fa893462acd6690ecbc2401257238e048206284b72d6abd93f1eee",
+          "ready.json": "d24ac822dde5a4ca7ac90f4f483a6538f0cff971a7b40bcab8759564ae53e29e"
+        },
+        "checks": [
+          {
+            "check_id": "GP-131",
+            "acceptance_refs": [],
+            "result": "PASS",
+            "executed": 1,
+            "passed": 1,
+            "failed": 0,
+            "timeouts": 0,
+            "failed_cases": []
+          }
+        ],
+        "scope_limit": "V11 isolated readiness. No runtime verdict."
+      },
+      {
+        "id": "PR-WP012-MT121-WPV-V11-690566037-PC04",
+        "executor": "WP_VALIDATOR-MT121-V11",
+        "covers": [
+          "MT-121"
+        ],
+        "commit": "690566037791492932dad69aea78ebd3b5e7c21f",
+        "tree": "5f77b75a1c726ec5a0d1fb3b6e632c5bc0b15e21",
+        "command": "C:\\Python314\\python.exe -B \"D:\\Projects\\LLM projects\\Handshake\\Handshake Worktrees\\Handshake_Artifacts\\WP-KERNEL-012\\MT-172\\r52\\native-run-last\\hidden.py\" C:\\.temp\\WP-KERNEL-012\\team-n\\target\\debug\\deps\\test_find_in_files-e12ac62fe6061b8a.exe find_in_files_search_find_in_files_replace_cycle_find_in_files_bookmark_roundtrip --exact --test-threads=1 --nocapture",
+        "phase": "NATIVE",
+        "source": "../Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/app-next-1",
+        "target": "C:/.temp/WP-KERNEL-012/team-n/target",
+        "started_at_utc": "2026-12-27T17:37:37.432Z",
+        "completed_at_utc": "2026-12-27T17:54:22.245Z",
+        "exit_code": 101,
+        "result": "FAIL",
+        "artifact": {
+          "path": "../Handshake_Artifacts/WP-KERNEL-012/MT-121/wpv11/pc04/exit.json",
+          "bytes": 2010,
+          "sha256": "a3c11290283600c38d0a4993db9d2d3e50d5a7b12d0d822184a9db8efc775605"
+        },
+        "frozen_input_ref": "../Handshake_Artifacts/WP-KERNEL-012/MT-121/wpv11/pc04/ready.json",
+        "features_config": "integration,integration_tests,wgpu_screenshots GPU=1, serial, hidden desktop",
+        "executable_sha256": "282aba4570a0ff911cdef44390ab909c1236cdbefab802b570dec47f9f6a114d",
+        "evidence_sha256": {
+          "test.log": "35f1aa433b41ae797ab706b5faef32e696c6f26f176502abe0b7114972616110",
+          "test.stderr": "6cf7db25180645db06e292691667de416fbc1e0c87295e77163430596ed81ae9",
+          "watch.jsonl": "e1eb227f83e29f31d09f93c57386f059014cb942b5ed7615605c255cb351001e",
+          "flush.json": "b9e36f82b4a007eabe73af0835d263dbe0fe91825be74ecd504f9999c5c30b16",
+          "selection.json": "48b14dac9589b7453414d5d6e8822a0932b515e0f9e473638d64d97f52ba492a",
+          "list-exit.json": "5e90bcd477061073a94e30dc0c337e3673820b67f3dc3ff304a1bd9eba007bb5",
+          "timing.jsonl": "412f3750f4b6d954743ca44a6473115ef4bf62d3ba6262426dfdba241a237b83",
+          "listener.jsonl": "48218f466cb983444f1cece238a0a58619a7bd5dcd589ab06620169ad71bcff6",
+          "ready.json": "b6e7bb6cc7dee404df96fd74e708deb0f6b92b48e60cf1902d0c56c1206f2153"
+        },
+        "checks": [
+          {
+            "check_id": "PC-121-04",
+            "acceptance_refs": [
+              "AC-121-3"
+            ],
+            "result": "FAIL",
+            "executed": 1,
+            "passed": 0,
+            "failed": 1,
+            "timeouts": 0,
+            "failed_cases": [
+              "find_in_files_search_find_in_files_replace_cycle_find_in_files_bookmark_roundtrip"
+            ]
+          }
+        ],
+        "scope_limit": "Changed diagnostic. Stale recovery refresh failed. Logout deadline exceeded. 77/77 exact, cleanup unverified."
+      },
+      {
+        "id": "PR-WP012-MT121-WPV-V12-725B8842F-SCHEMA-PIN-MEASURE",
+        "executor": "WP_VALIDATOR-MT121-V12",
+        "covers": [
+          "MT-121"
+        ],
+        "commit": "725b8842f57822796c170f3313eda86e6d00065d",
+        "tree": "e9abf124336f116a9199c6b19bb75abd2fa499cb",
+        "command": "C:\\.temp\\WP-KERNEL-012\\team-b\\target\\debug\\deps\\handshake_core-b5f3792be9ea8e7b.exe --exact --test-threads=1 storage::surreal::schema::tests::declarative_schema_catalog_is_complete_and_content_sensitive storage::surreal::schema::tests::mt139_current_schema_info_pin_matches_fresh_mem_catalog storage::surreal::schema::tests::mt109_loom_catalog_dependencies_are_complete_and_deterministic storage::surreal::schema::tests::mt138_canonical_atelier_catalog_fingerprint_matches_compiled_pin storage::surreal::schema::tests::mt138_full_schema_atelier_noop_matches_bounded_projection storage::surreal::schema::tests::mt109_authority_catalog_pins_are_deterministic storage::surreal::schema::tests::mt139_exact_predecessor_upgrade_preserves_data_and_restarts_current",
+        "phase": "CORE",
+        "source": "../Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/app-next-1",
+        "target": "C:/.temp/WP-KERNEL-012/team-b/target",
+        "started_at_utc": "2026-12-27T22:35:04.391Z",
+        "completed_at_utc": "2026-12-27T22:36:40.690Z",
+        "exit_code": 101,
+        "result": "FAIL",
+        "artifact": {
+          "path": "../Handshake_Artifacts/WP-KERNEL-012/MT-121/wpv12/schema-pin/measure/exit.json",
+          "bytes": 2885,
+          "sha256": "e1ed07ece1a4ea78c37957a4bf2d4cae22693eae54aff4a2d87c558e1a930e2f"
+        },
+        "frozen_input_ref": "../Handshake_Artifacts/WP-KERNEL-012/MT-121/wpv12/schema-pin/measure/ready.json",
+        "features_config": "app-runtime,surreal-test-support,test-utils, --lib serial",
+        "executable_sha256": "989e7fc9ed3293a800546ba994433594ec1597236417a47c58861214032767e3",
+        "evidence_sha256": {
+          "test.log": "112f71c5755582bf226401a8c32ef8561feb35b23dda39da8116162a5016db11",
+          "test.stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "watch.jsonl": "d373c7ef6454a0a3eb4f9d1dd0e3e1a4894d289da98235aa6ca8d88d6a4ab20f",
+          "flush.json": "dbf9bbeabac0f19dfb18e384ccc7bb5fe368cd48da17c19cb063e9840cad6d8d",
+          "selection.json": "ba5362b757b2c2b362a4389b86f0a7f68348af8d60529004974fbfd8558e81dc",
+          "ready.json": "e49179e5e7dccb2c5a7c443e5298f9849a453984487da8d8e818d1881ac0b49b"
+        },
+        "checks": [
+          {
+            "check_id": "PIN-MEASURE",
+            "acceptance_refs": [],
+            "result": "FAIL",
+            "executed": 7,
+            "passed": 3,
+            "failed": 4,
+            "timeouts": 0,
+            "failed_cases": [
+              "storage::surreal::schema::tests::mt109_authority_catalog_pins_are_deterministic",
+              "storage::surreal::schema::tests::mt138_full_schema_atelier_noop_matches_bounded_projection",
+              "storage::surreal::schema::tests::mt139_current_schema_info_pin_matches_fresh_mem_catalog",
+              "storage::surreal::schema::tests::mt139_exact_predecessor_upgrade_preserves_data_and_restarts_current"
+            ]
+          }
+        ],
+        "scope_limit": "Four assertions failed against previous pins. Measurement only. No acceptance or confirmation credit."
+      },
+      {
+        "id": "PR-WP012-MT121-WPV-V12-A718D71C6-SCHEMA-PIN-CONFIRM",
+        "executor": "WP_VALIDATOR-MT121-V12",
+        "covers": [
+          "MT-121"
+        ],
+        "commit": "a718d71c653ab860c4bec51dff2e925002ba233f",
+        "tree": "da75031d7f659bd6a7e31406d245d8a45d8c00a9",
+        "command": "C:\\.temp\\WP-KERNEL-012\\team-b\\target\\debug\\deps\\handshake_core-b5f3792be9ea8e7b.exe --exact --test-threads=1 storage::surreal::schema::tests::declarative_schema_catalog_is_complete_and_content_sensitive storage::surreal::schema::tests::mt139_current_schema_info_pin_matches_fresh_mem_catalog storage::surreal::schema::tests::mt109_loom_catalog_dependencies_are_complete_and_deterministic storage::surreal::schema::tests::mt138_canonical_atelier_catalog_fingerprint_matches_compiled_pin storage::surreal::schema::tests::mt138_full_schema_atelier_noop_matches_bounded_projection storage::surreal::schema::tests::mt109_authority_catalog_pins_are_deterministic storage::surreal::schema::tests::mt139_exact_predecessor_upgrade_preserves_data_and_restarts_current",
+        "phase": "CORE",
+        "source": "../Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/app-next-1",
+        "target": "C:/.temp/WP-KERNEL-012/team-b/target",
+        "started_at_utc": "2026-12-28T00:43:32.338Z",
+        "completed_at_utc": "2026-12-28T00:44:42.601Z",
+        "exit_code": 0,
+        "result": "PASS",
+        "artifact": {
+          "path": "../Handshake_Artifacts/WP-KERNEL-012/MT-121/wpv12/schema-pin/confirm/exit.json",
+          "bytes": 2862,
+          "sha256": "dfd4e3a905c467540b5ee42fd52e4deae35cbfc751c829065f37c64650d53826"
+        },
+        "frozen_input_ref": "../Handshake_Artifacts/WP-KERNEL-012/MT-121/wpv12/schema-pin/confirm/ready.json",
+        "features_config": "app-runtime,surreal-test-support,test-utils, --lib serial",
+        "executable_sha256": "2e56c5afb9da4853f195c6437230970a0fa4c1906632dcc664a5b18d7eefa86f",
+        "evidence_sha256": {
+          "test.log": "516076ad50cfd99f623f3efb802c97e385a7cbc99c455c475f989e0cfee587d0",
+          "test.stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "watch.jsonl": "213407b87d9bde14ee2f1ed68571fabfb992edde104a1db48c2fd29f7b3739b0",
+          "selection.json": "ba5362b757b2c2b362a4389b86f0a7f68348af8d60529004974fbfd8558e81dc",
+          "ready.json": "968a141ccbd6e6b3a4e48da0da2f2226791fe3f04a819264703ad39534d74b3e"
+        },
+        "checks": [
+          {
+            "check_id": "PIN-CONFIRM",
+            "acceptance_refs": [],
+            "result": "PASS",
+            "executed": 7,
+            "passed": 7,
+            "failed": 0,
+            "timeouts": 0,
+            "failed_cases": []
+          }
+        ],
+        "scope_limit": "Seven joint pin checks only. Preserve measurement failures."
+      },
+      {
+        "id": "PR-WP012-MT121-WPV-V12-A718D71C6-SCHEMA-PIN-UPGRADE",
+        "executor": "WP_VALIDATOR-MT121-V12",
+        "covers": [
+          "MT-121"
+        ],
+        "commit": "a718d71c653ab860c4bec51dff2e925002ba233f",
+        "tree": "da75031d7f659bd6a7e31406d245d8a45d8c00a9",
+        "command": "C:\\.temp\\WP-KERNEL-012\\team-b\\target\\debug\\deps\\handshake_core-b5f3792be9ea8e7b.exe --exact --test-threads=1 storage::surreal::schema::tests::revision_172_upgrade_and_reopen_preserves_base_and_final",
+        "phase": "CORE",
+        "source": "../Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/app-next-1",
+        "target": "C:/.temp/WP-KERNEL-012/team-b/target",
+        "started_at_utc": "2026-12-28T00:46:11.449Z",
+        "completed_at_utc": "2026-12-28T00:48:33.611Z",
+        "exit_code": 0,
+        "result": "PASS",
+        "artifact": {
+          "path": "../Handshake_Artifacts/WP-KERNEL-012/MT-121/wpv12/schema-pin/upgrade/exit.json",
+          "bytes": 1234,
+          "sha256": "d4fd2940fa5b201caaf4026d732bba47604885b417c227c0051ceaed999f50fa"
+        },
+        "frozen_input_ref": "../Handshake_Artifacts/WP-KERNEL-012/MT-121/wpv12/schema-pin/upgrade/ready.json",
+        "features_config": "app-runtime,surreal-test-support,test-utils, --lib serial",
+        "executable_sha256": "2e56c5afb9da4853f195c6437230970a0fa4c1906632dcc664a5b18d7eefa86f",
+        "evidence_sha256": {
+          "test.log": "5af7ec093aca477d0c4d336df184531430bae92a39d8cc6a5f9c70cfdab7309a",
+          "test.stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "watch.jsonl": "28e8a6c41816e763bfe04491160810ff496ceab916a7f18f92f5334343605385",
+          "selection.json": "bab214301c5d0e9080d703c3053015aacdf257e6160ce75798505eb71fb283f5",
+          "ready.json": "e7ef359dcf224e6a0c7e1b294a06e974e4c5739d868c20bbaecb4a67cef78b37"
+        },
+        "checks": [
+          {
+            "check_id": "revision_172_upgrade_and_reopen_preserves_base_and_final",
+            "acceptance_refs": [],
+            "result": "PASS",
+            "executed": 1,
+            "passed": 1,
+            "failed": 0,
+            "timeouts": 0,
+            "failed_cases": []
+          }
+        ],
+        "scope_limit": "Serial migration proof only, including revision 174."
+      },
+      {
+        "id": "PR-WP012-MT121-WPV-V12-A718D71C6-RECIPIENT-CLEANUP-PRE",
+        "executor": "WP_VALIDATOR-MT121-V12",
+        "covers": [
+          "MT-121"
+        ],
+        "commit": "a718d71c653ab860c4bec51dff2e925002ba233f",
+        "tree": "da75031d7f659bd6a7e31406d245d8a45d8c00a9",
+        "command": "\"D:\\Projects\\LLM projects\\Handshake\\Handshake Worktrees\\Handshake_Artifacts\\WP-KERNEL-012\\MT-172\\r08\\val\\archive\\cloud_os_keychain_vault_tests-954019230b31d91c.exe\" os_keychain_vault_round_trips_against_windows_credential_manager --exact --nocapture --test-threads=1",
+        "phase": "PREFLIGHT",
+        "source": "../Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/app-next-1",
+        "target": "../Handshake_Artifacts/WP-KERNEL-012/MT-172/r08/val/archive",
+        "started_at_utc": "2026-12-28T02:38:12.966Z",
+        "completed_at_utc": "2026-12-28T02:38:14.417Z",
+        "exit_code": 0,
+        "result": "PASS",
+        "artifact": {
+          "path": "../Handshake_Artifacts/WP-KERNEL-012/MT-121/wpv12/recipient-cleanup/pre/exit.json",
+          "bytes": 656,
+          "sha256": "ed3d583e5949b82aa7d11850ce1cea0f82d6bab81a5688657136e1cdb8861f75"
+        },
+        "frozen_input_ref": "../Handshake_Artifacts/WP-KERNEL-012/MT-121/wpv12/recipient-cleanup/ready.json",
+        "features_config": "Windows Credential Manager isolated readiness only",
+        "executable_sha256": "4dd5bd908eea55fbacb84c842615a6ab25b71543252de1008b19f22519db3251",
+        "evidence_sha256": {
+          "watch.jsonl": "55a835dc35c28c93306ec8e467db13bd2cebd9f69cecc96d774c1236e3fc266c",
+          "ready.json": "2a16cb0370e14605d113dca4336f98e9ae72cfdeef964361f8eeff6582172354",
+          "retire.py": "1798c2e36d0947cd347092db67834703707250829263971fff35bc4d621040fc"
+        },
+        "checks": [
+          {
+            "check_id": "GP-131",
+            "acceptance_refs": [],
+            "result": "PASS",
+            "executed": 1,
+            "passed": 1,
+            "failed": 0,
+            "timeouts": 0,
+            "failed_cases": []
+          }
+        ],
+        "scope_limit": "Pre-retirement isolated probe 78/78. No historical cleanup credit."
+      },
+      {
+        "id": "PR-WP012-MT121-WPV-V12-A718D71C6-RECIPIENT-CLEANUP-POST",
+        "executor": "WP_VALIDATOR-MT121-V12",
+        "covers": [
+          "MT-121"
+        ],
+        "commit": "a718d71c653ab860c4bec51dff2e925002ba233f",
+        "tree": "da75031d7f659bd6a7e31406d245d8a45d8c00a9",
+        "command": "\"D:\\Projects\\LLM projects\\Handshake\\Handshake Worktrees\\Handshake_Artifacts\\WP-KERNEL-012\\MT-172\\r08\\val\\archive\\cloud_os_keychain_vault_tests-954019230b31d91c.exe\" os_keychain_vault_round_trips_against_windows_credential_manager --exact --nocapture --test-threads=1",
+        "phase": "PREFLIGHT",
+        "source": "../Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/app-next-1",
+        "target": "../Handshake_Artifacts/WP-KERNEL-012/MT-172/r08/val/archive",
+        "started_at_utc": "2026-12-28T02:38:15.579Z",
+        "completed_at_utc": "2026-12-28T02:38:16.188Z",
+        "exit_code": 0,
+        "result": "PASS",
+        "artifact": {
+          "path": "../Handshake_Artifacts/WP-KERNEL-012/MT-121/wpv12/recipient-cleanup/post/exit.json",
+          "bytes": 655,
+          "sha256": "bba6e94409a880c84473d5454c73884f03af200bd936f07e9b61d4bc3e70ed18"
+        },
+        "frozen_input_ref": "../Handshake_Artifacts/WP-KERNEL-012/MT-121/wpv12/recipient-cleanup/ready.json",
+        "features_config": "Windows Credential Manager isolated readiness only",
+        "executable_sha256": "4dd5bd908eea55fbacb84c842615a6ab25b71543252de1008b19f22519db3251",
+        "evidence_sha256": {
+          "watch.jsonl": "ba775a8ca72cffea82a3dc8a9306b6f250a0ccb118e872f6c936f35db52fe22a",
+          "ready.json": "2a16cb0370e14605d113dca4336f98e9ae72cfdeef964361f8eeff6582172354",
+          "retire.py": "1798c2e36d0947cd347092db67834703707250829263971fff35bc4d621040fc"
+        },
+        "checks": [
+          {
+            "check_id": "GP-131",
+            "acceptance_refs": [],
+            "result": "PASS",
+            "executed": 1,
+            "passed": 1,
+            "failed": 0,
+            "timeouts": 0,
+            "failed_cases": []
+          }
+        ],
+        "scope_limit": "Post-retirement isolated probe 77/77 reused per mounted admission. No historical cleanup credit."
+      },
+      {
+        "id": "PR-WP012-MT121-WPV-V12-A718D71C6-PC03",
+        "executor": "WP_VALIDATOR-MT121-V12",
+        "covers": [
+          "MT-121"
+        ],
+        "commit": "a718d71c653ab860c4bec51dff2e925002ba233f",
+        "tree": "da75031d7f659bd6a7e31406d245d8a45d8c00a9",
+        "command": "C:\\Python314\\python.exe -B \"D:\\Projects\\LLM projects\\Handshake\\Handshake Worktrees\\Handshake_Artifacts\\WP-KERNEL-012\\MT-172\\r52\\native-run-last\\hidden.py\" C:\\.temp\\WP-KERNEL-012\\team-n\\target\\debug\\deps\\test_author_id_budget-c7f783ad23436ea9.exe mt113_mounted_bookmark_remove_terminalizes_with_a_realistic_long_query --exact --test-threads=1 --nocapture",
+        "phase": "NATIVE",
+        "source": "../Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/app-next-1",
+        "target": "C:/.temp/WP-KERNEL-012/team-n/target",
+        "started_at_utc": "2026-12-28T02:42:27.131Z",
+        "completed_at_utc": "2026-12-28T02:43:15.584Z",
+        "exit_code": 0,
+        "result": "PASS",
+        "artifact": {
+          "path": "../Handshake_Artifacts/WP-KERNEL-012/MT-121/wpv12/pc03/exit.json",
+          "bytes": 1962,
+          "sha256": "e26150126bdef4ce087f262322d5eb4f5f9b8b4e595113219859b1917fb121aa"
+        },
+        "frozen_input_ref": "../Handshake_Artifacts/WP-KERNEL-012/MT-121/wpv12/pc03/ready.json",
+        "features_config": "integration,integration_tests,wgpu_screenshots GPU=1, serial, hidden desktop",
+        "executable_sha256": "5581a7012f8945fb48dff66505847507ecbcd90ed46b73e29e5030620326dbbf",
+        "evidence_sha256": {
+          "test.log": "217633853c4ff0b0ac04f19fe4de88e86d1370ca187ae6bf4422fb16d7dab168",
+          "test.stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "watch.jsonl": "67f99390b064e892d71e3c1ffbfdcf1a39e8c025570a6d4e005b569bdc35f403",
+          "flush.json": "505dfb0a6143ba9255f4ce585b1b0d59c9511551765a628a891d53cac98c71d2",
+          "selection.json": "08643e51a04db893f5e3de4982cc87b2c0f3ae62cb730e76974d044fbae10c6a",
+          "list-exit.json": "5e90bcd477061073a94e30dc0c337e3673820b67f3dc3ff304a1bd9eba007bb5",
+          "listener.jsonl": "d1736bc2a9ce1b539bffbd125ea5d9f432069d4846fef1f8047c24899531f991",
+          "ready.json": "7be87efd803ac7276c0b27c08b81925bd5b213111eed3545dbad45f967484d70"
+        },
+        "checks": [
+          {
+            "check_id": "PC-121-03",
+            "acceptance_refs": [
+              "AC-121-3"
+            ],
+            "result": "PASS",
+            "executed": 1,
+            "passed": 1,
+            "failed": 0,
+            "timeouts": 0,
+            "failed_cases": []
+          }
+        ],
+        "scope_limit": "Mounted long-query case only. Observed removal and exact authenticated absence, both frames, cleanup and 77/77 restoration."
+      },
+      {
+        "id": "PR-WP012-MT121-WPV-V12-A718D71C6-PC04",
+        "executor": "WP_VALIDATOR-MT121-V12",
+        "covers": [
+          "MT-121"
+        ],
+        "commit": "a718d71c653ab860c4bec51dff2e925002ba233f",
+        "tree": "da75031d7f659bd6a7e31406d245d8a45d8c00a9",
+        "command": "C:\\Python314\\python.exe -B \"D:\\Projects\\LLM projects\\Handshake\\Handshake Worktrees\\Handshake_Artifacts\\WP-KERNEL-012\\MT-172\\r52\\native-run-last\\hidden.py\" C:\\.temp\\WP-KERNEL-012\\team-n\\target\\debug\\deps\\test_find_in_files-e12ac62fe6061b8a.exe find_in_files_search_find_in_files_replace_cycle_find_in_files_bookmark_roundtrip --exact --test-threads=1 --nocapture",
+        "phase": "NATIVE",
+        "source": "../Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/app-next-1",
+        "target": "C:/.temp/WP-KERNEL-012/team-n/target",
+        "started_at_utc": "2026-12-28T02:44:26.055Z",
+        "completed_at_utc": "2026-12-28T03:03:34.081Z",
+        "exit_code": 101,
+        "result": "FAIL",
+        "artifact": {
+          "path": "../Handshake_Artifacts/WP-KERNEL-012/MT-121/wpv12/pc04/exit.json",
+          "bytes": 2009,
+          "sha256": "26c061aa9918f5afca76271f3ab29556756c444d2f00c95538cc79111b31fa86"
+        },
+        "frozen_input_ref": "../Handshake_Artifacts/WP-KERNEL-012/MT-121/wpv12/pc04/ready.json",
+        "features_config": "integration,integration_tests,wgpu_screenshots GPU=1, serial, hidden desktop",
+        "executable_sha256": "64aedae32b838ac02e04a04ab1d2066c2cd4b59a2bd0dd02fed342eacc468984",
+        "evidence_sha256": {
+          "test.log": "6393369de418241da328add23564ed403b0bc67d0ad2b31b5a6af1216e89ea83",
+          "test.stderr": "da66cdf63a34c94b640e72c2d6ed15054546a74581b0d614730c5f51b208d821",
+          "watch.jsonl": "1b1db0de1fb1dabb0af27c74ea92cef16b7a65c4c684802543ed0ebc598f23dc",
+          "flush.json": "16556dfff8b2dec271770ab782a29bc841a358869b598232735457ae34e8f020",
+          "selection.json": "48b14dac9589b7453414d5d6e8822a0932b515e0f9e473638d64d97f52ba492a",
+          "list-exit.json": "5e90bcd477061073a94e30dc0c337e3673820b67f3dc3ff304a1bd9eba007bb5",
+          "timing.jsonl": "bb5fb63093fabee53bffabbac448870d8ff0b168701a88b80645f7bd1a1e42b7",
+          "listener.jsonl": "e9bc5952a91c3fe35f38b1c653b612f1b85ca13710ad6bc260bc115a21aa8e6c",
+          "ready.json": "336b1de56ce03d0da5e327ba94207e6a5b5350afe50a7241499dc191b278e310"
+        },
+        "checks": [
+          {
+            "check_id": "PC-121-04",
+            "acceptance_refs": [
+              "AC-121-3"
+            ],
+            "result": "FAIL",
+            "executed": 1,
+            "passed": 0,
+            "failed": 1,
+            "timeouts": 0,
+            "failed_cases": [
+              "find_in_files_search_find_in_files_replace_cycle_find_in_files_bookmark_roundtrip"
+            ]
+          }
+        ],
+        "scope_limit": "Sole confirmation. test_find_in_files.rs:1589 managed cleanup returned 0, expected 204. Logout deadline exceeded. 77/77 restored, runtime retained. No receipt, revocation or cleanup credit."
       }
     ]
   },
