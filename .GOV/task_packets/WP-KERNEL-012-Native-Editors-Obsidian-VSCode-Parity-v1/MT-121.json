@@ -4469,6 +4469,31 @@
     "pre_sha256": "ed3d583e5949b82aa7d11850ce1cea0f82d6bab81a5688657136e1cdb8861f75",
     "post_sha256": "bba6e94409a880c84473d5454c73884f03af200bd936f07e9b61d4bc3e70ed18"
   },
+  "host_lead_20261228_v14_pin_measure_admission": {
+    "decision_id": "WP012-MT121-V14-PIN-MEASURE-ADMISSION-20261228",
+    "authority": "Host lead /root under packet.json#/operator_delegation_20261221 and #/host_lead_20261228_v14_grant_holder_read. Lead reports static clearance by delete121_review, deltypes, delauth and delruntime.",
+    "head": "b1195bd61856d5689c9d9c3d6da7ed07b1a060c8",
+    "tree": "c3e7384fd1d405145fdebdac9ceba09954086c58",
+    "executor": "/root/v11_validator",
+    "artifact_root": "MT-121/wpv14/schema-pin",
+    "sha256": {
+      "monitor.py": "8261ba1dece466ef37dfdcb77610ec9c202b8f3370a0cf17c4283cf9996560d8",
+      "observe.py": "f096f3ddcb003f9f6d12ca719e3d977c73b9562e3c732cd82bf17097edaa0bdd",
+      "upgrade.py": "362d8024cd9398daa365b08aef08e9de5aed7d8ecffa8254b95e5f9e3e79a40c"
+    },
+    "selectors": [
+      "storage::surreal::schema::tests::declarative_schema_catalog_is_complete_and_content_sensitive",
+      "storage::surreal::schema::tests::mt139_current_schema_info_pin_matches_fresh_mem_catalog",
+      "storage::surreal::schema::tests::mt109_loom_catalog_dependencies_are_complete_and_deterministic",
+      "storage::surreal::schema::tests::mt138_canonical_atelier_catalog_fingerprint_matches_compiled_pin",
+      "storage::surreal::schema::tests::mt138_full_schema_atelier_noop_matches_bounded_projection",
+      "storage::surreal::schema::tests::mt109_authority_catalog_pins_are_deterministic",
+      "storage::surreal::schema::tests::mt139_exact_predecessor_upgrade_preserves_data_and_restarts_current"
+    ],
+    "build": "One warm locked lib test build via monitor.py using -j 1 after the documented Windows 1455 memory failure per #/host_lead_20261228_v12_pin_confirm. Target reuse 747 of 748 compiler artifacts, verify actual reuse.",
+    "measure": "MT-153.json#/schema_repin_procedure revision 176. One PIN-MEASURE via observe.py, all seven exact selectors in one serial invocation. Aggregate all failures. At most 1500 seconds for the whole run and 1500 seconds per test. Measurement only, no counted confirmation or acceptance credit.",
+    "guards": "Require /root/corecheck121 independent static clearance, verified warm inputs, applicable fresh Gameplan gates and separate live /root GO each phase. Preserve exclusive wpv121-pin slots, existing resource limits, seals, STOP markers, prior failures and vetoes. No other launch including upgrade.py or PIN-CONFIRM. No vault access, retry reset, status or verdict change."
+  },
   "host_lead_20261228_v14_grant_holder_read": {
     "decision_id": "WP012-MT121-V14-GRANT-HOLDER-READ-20261228",
     "authority": "Host lead /root under packet.json#/operator_delegation_20261221 and #/host_lead_20261228_v14_timing. Narrow MT-153 path exception for this repair only.",
