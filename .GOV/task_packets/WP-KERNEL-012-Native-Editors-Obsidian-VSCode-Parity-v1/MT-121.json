@@ -1322,6 +1322,22 @@
     },
     "limits": "Preserve all holds, historical attempts and exhaustion. No MT pass, lifecycle transition or retrospective credit."
   },
+  "host_lead_20261228_v16_closure_union": {
+    "decision_id": "WP012-MT121-V16-CLOSURE-UNION-20261228",
+    "authority": "Host lead /root with IV concurrence under packet.json#/operator_delegation_20261221. MT-121 closure only. Exception to CX-VERIFY-005, CX-EXEC-008 and CX-VAL-001 only for closure cadence and single invocation. Use existing scoped CX-VAL-007 releases.",
+    "head": "1ee4d59da5d954e027a48c0e3b0453be2b5b5760",
+    "tree": "93530127174261ac1056c261c81634b154c69ad5",
+    "proof_record_ids": [
+      "PR-WP012-MT121-WPV-V7-29BA4B704-PC01",
+      "PR-WP012-MT121-WPV-V7-29BA4B704-PC02",
+      "PR-WP012-MT121-WPV-V12-A718D71C6-REMAINING03",
+      "PR-WP012-MT121-WPV-V12-A718D71C6-REMAINING04",
+      "PR-WP012-MT121-WPV-V14-3BF50655B-PC03",
+      "PR-WP012-MT121-WPV-V16-1EE4D59DA-PC04"
+    ],
+    "procedure": "Freeze the pushed candidate above. Independently reconcile the entire MT-121 proof_commands PC01–04 union against hashed passing result lines. Map each selector, executable, source and dependency closure, configuration, environment, arguments, fixtures and asserted behavior to the frozen candidate. Reuse only unchanged relevant inputs under CX-VAL-002. V7 PC01 and PC02, V12 shared PC03 helpers once for both consumers and unique PC04 nonmounted cases, V14 PC03 mounted and V16 PC04 mounted. Resolve every required selector without omissions or duplicate credit. Targeted results alone never qualify.",
+    "limits": "Retain all prior failures and holds. Require all five CX-VERIFY-007(d) comparisons under #/host_lead_20261228_v16_comparison and independent verdicts. No change to criteria, proof strength, full WP integration union, MT-013 llama_cpp_e2e_smoke or any other MT. No inferred verdict, launch or retry."
+  },
   "host_lead_20261228_v16_comparison": {
     "decision_id": "WP012-MT121-V16-COMPARISON-20261228",
     "authority": "Host lead /root under packet.json#/operator_delegation_20261221. CX-VERIFY-007(d) only. PC-FAULT-001 remains open.",
