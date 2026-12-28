@@ -4469,6 +4469,26 @@
     "pre_sha256": "ed3d583e5949b82aa7d11850ce1cea0f82d6bab81a5688657136e1cdb8861f75",
     "post_sha256": "bba6e94409a880c84473d5454c73884f03af200bd936f07e9b61d4bc3e70ed18"
   },
+  "host_lead_20261228_v14_pin_measure_preservation": {
+    "decision_id": "WP012-MT121-V14-PIN-MEASURE-PRESERVATION-20261228",
+    "authority": "Host lead /root. Amend preservation and script pins only for #/host_lead_20261228_v14_pin_measure_admission at c1241ec74. All other terms unchanged.",
+    "head": "b1195bd61856d5689c9d9c3d6da7ed07b1a060c8",
+    "tree": "c3e7384fd1d405145fdebdac9ceba09954086c58",
+    "artifact_root": "MT-121/wpv14/schema-pin",
+    "sha256": {
+      "monitor-3.py": "d9762dfd6f4acef1575ff9234be3f7e20bc96b82cf2189580a208be9b7975a47",
+      "observe-3.py": "8b7426672db2778ba26d22c57bbbad26af056ac2b65ded72ac3c1ef98fc5576e",
+      "upgrade-3.py": "a2993bea5fd3ace29c5b2e9b5b608f4fdbe132c6e611235ed7a30841522ab7b8"
+    },
+    "prior_review_sha256": "cc4f243e8862cf25ea5b538c9d87ce405e92e50dd1c47de70fe96495ccb663b0",
+    "check_sha256": "5c0d1973a0fedc9ac3fe801ab1260ea2bfaabb9ec78e58e3f7399fc55b14dbe6",
+    "path": "deps/handshake_core-b5f3792be9ea8e7b.pdb",
+    "expected_sha256": "3770c5be3c18df99f97c1a5432e08a49ffd588fc984d5de56a6f7686e609918d",
+    "observed_sha256": "69f664ae13ccfd15037697b98ede7b6f060e5cf0ac30c30f6ad2023d61bf486f",
+    "finding": "Initial V12 preservation stopped before Cargo. Source digest gate passed before copy. Independent corecheck121 reported buffered source and retained copy reads matched the variant. Unbuffered source matched the historical pin and unbuffered retained copy matched the variant. Other source matches 23/23, archive matches 20/23 with three adapter files pending. Cause unknown. Old symbols are neither a build dependency nor proof.",
+    "preservation": "Preserve wpv12/schema-pin/confirm-lib-3/review.json and retained-v12 variant unchanged. Require unbuffered source recovery to retained-v12/recovered/deps/handshake_core-b5f3792be9ea8e7b.pdb with buffered and unbuffered historical digest matches plus all 23 other source and archive matches before build. No deletion. Require freshly rebuilt lib test and distinct newly linked PDB with double digest checks. Stop on mismatch.",
+    "limits": "Independent corecheck121 static CLEAR for these pins. Only WP_VALIDATOR after fresh gates and separate live /root GO each phase. No launch, upgrade, confirmation, hold release or reset by this record."
+  },
   "host_lead_20261228_v14_pin_measure_admission": {
     "decision_id": "WP012-MT121-V14-PIN-MEASURE-ADMISSION-20261228",
     "authority": "Host lead /root under packet.json#/operator_delegation_20261221 and #/host_lead_20261228_v14_grant_holder_read. Lead reports static clearance by delete121_review, deltypes, delauth and delruntime.",
