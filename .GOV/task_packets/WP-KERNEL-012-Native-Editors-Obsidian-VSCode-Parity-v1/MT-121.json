@@ -63,11 +63,11 @@
     "proof": "See MT-212.json#/host_lead_20261226_historical_prelogin_inspection_viewports_1024_result. Preserve historical PASS_V6, PC-121-01 through PC-121-04 including MT032, visual installed-font verification, performance and Vulkan obligations. Independent review required. No checkout writes, builds, tests, application or proof transfer."
   },
   "lifecycle": {
-    "status": "BLOCKED",
+    "status": "PASS_V11",
     "active": false,
     "depends_on": [],
     "blocks": [],
-    "validator_verdict": "FAIL_V10 (validation_v10_20261227, PC-121-04 red twice at distinct predicates, GP-325 open)",
+    "validator_verdict": "PASS_V11",
     "claimed_by": "KERNEL_BUILDER-20260902-175214",
     "completed_by": null,
     "created_by": "KERNEL_BUILDER-20260812-113007",
@@ -205,10 +205,10 @@
       "at_utc": "2026-09-03T00:03:28.861Z",
       "resolution": "MT-113 regression root-caused (egui node-id drift of the saved-search Remove row) and fixed in product commit b4ba94a8; MT-113 12/12; native reproof green at b4ba94a8."
     },
-    "validated_by": "WP_VALIDATOR-MT121-V10",
-    "validated_at_utc": "2026-12-27T13:25:09.261Z",
-    "validated_commit": "6c697bb905433818bb482976890f8b4607183440",
-    "next_actor": "Host lead for the outstanding PC-121-04 workspace cleanup and logout repair before independent proof.",
+    "validated_by": "WP_VALIDATOR-MT121-V11",
+    "validated_at_utc": "2026-12-28T15:24:06.984Z",
+    "validated_commit": "1ee4d59da5d954e027a48c0e3b0453be2b5b5760",
+    "next_actor": "INTEGRATION_VALIDATOR",
     "status_before_remediation_v2": "BLOCKED_ON_DEPENDENCY",
     "ready_for_validation_transition": {
       "at_utc": "2026-09-23T23:27:08.158Z",
@@ -218,7 +218,7 @@
       "reason": "remediation recorded after the last validation; awaiting re-validation on the next candidate",
       "prior_next_actor": "KERNEL_BUILDER"
     },
-    "blocked_on": "PC-121-04 workspace_cleanup_logout at workspaces.rs:377,514. GP-325 remains open. Both workspace deletions and session revocation remain unverified. See #/validation_20261227_wpv11/pc04_diagnostic/remediation_required/1.",
+    "blocked_on": null,
     "blocked_on_mt_ref": null,
     "ready_for_validation_transition_20261001": {
       "at_utc": "2026-10-01T18:31:04Z",
@@ -228,6 +228,120 @@
       "reason": "blocker MT-032 is PASS_V15; see dependency_resolution_20261001_mt032",
       "product_change": "none; enters the next union round (round 4d0da145 is frozen)",
       "gameplan": "kernel_builder before_submit PASS 2/2 at product 4d0da145"
+    }
+  },
+  "validation_v11_20261228": {
+    "role": "WP_VALIDATOR",
+    "validated_by": "/root/v11_validator",
+    "recorded_at_utc": "2026-12-28T15:24:06.984Z",
+    "decision": "pass",
+    "verdict": "PASS_V11",
+    "head": "1ee4d59da5d954e027a48c0e3b0453be2b5b5760",
+    "tree": "93530127174261ac1056c261c81634b154c69ad5",
+    "authority": "#/host_lead_20261228_v16_closure_union at 5bdb37d97 and #/host_lead_20261228_v16_comparison at 6a1f9a277",
+    "proof_record_ids": [
+      "PR-WP012-MT121-WPV-V7-29BA4B704-PC01",
+      "PR-WP012-MT121-WPV-V7-29BA4B704-PC02",
+      "PR-WP012-MT121-WPV-V12-A718D71C6-REMAINING03",
+      "PR-WP012-MT121-WPV-V12-A718D71C6-REMAINING04",
+      "PR-WP012-MT121-WPV-V14-3BF50655B-PC03",
+      "PR-WP012-MT121-WPV-V16-1EE4D59DA-PC04"
+    ],
+    "proof_union": [
+      {
+        "proof": "PR-WP012-MT121-WPV-V7-29BA4B704-PC01",
+        "passed": 13,
+        "selector_set_sha256": "3452e2e27f081591a701e16b436db2c71ed7289f2f445e8509edd4dd2955de45",
+        "log_sha256": "3e7fb40caf29e51decf178a45fc21011191f8b6ba928e005dec0eddc5be88933"
+      },
+      {
+        "proof": "PR-WP012-MT121-WPV-V7-29BA4B704-PC02",
+        "passed": 15,
+        "selector_set_sha256": "fac9b6707190a9aacd6bc7844546456ce62b19c619413ae94c2c23a18bc77ee2",
+        "log_sha256": "93f05481c8d04d1bc9c23ef77f8927be9197f8aacdf5df194698291de967c2c4"
+      },
+      {
+        "proof": "PR-WP012-MT121-WPV-V12-A718D71C6-REMAINING03",
+        "passed": 17,
+        "selector_set_sha256": "5e8b257e1b6af35e31aff68687ee4d9909c3f96e998ad581245165f7e8c8dc37",
+        "log_sha256": "500e13007b23c4f4a4befd60f88b054cb62e377f199fcda663f5c4ba48b9e4b1"
+      },
+      {
+        "proof": "PR-WP012-MT121-WPV-V12-A718D71C6-REMAINING04",
+        "passed": 18,
+        "selector_set_sha256": "54abaeae9afc78a7184008c84b1a7a259701f2aba65e5a5ff188d3aa422f56ed",
+        "log_sha256": "d8f533b655d6d511522811d7a3950073e5ddb165fe2bbece618a203030da5c55"
+      },
+      {
+        "proof": "PR-WP012-MT121-WPV-V14-3BF50655B-PC03",
+        "passed": 1,
+        "selector_set_sha256": "6851c1a65011c635bd364b61fe04acd0e32534afbdff5b215ad91a3a8c059b0f",
+        "log_sha256": "87d8443fd2627e66810e612bc737d2e705c41d087c64c3d2d85ca81fc8227aee"
+      },
+      {
+        "proof": "PR-WP012-MT121-WPV-V16-1EE4D59DA-PC04",
+        "passed": 1,
+        "selector_set_sha256": "354e8e30cd6a1d118147dada56d2472db73a746a562a71bb5e1802d6f46b122f",
+        "log_sha256": "40a18224e9b1396116bd3f56e4b6fbe655712108cddde5e8021cfd753eb048f7"
+      }
+    ],
+    "unique_passed": 65,
+    "failed": 0,
+    "scope": "MT-121 only. PC01 13/13, PC02 15/15, PC03 18/18 and PC04 36/36. Count 17 shared helpers once. No WP integration or MT-013 smoke credit.",
+    "reuse": "Verified frozen clean product SHA and tree, six pinned exits, ready records, exact selections, closed stdout and stderr. PC01 and PC02 V7 viewport and filtered mt113_ inputs unchanged. Native diff restricted to Block, backend proof support not consumed by PC01/02 and Find in Files test. V12 nonmounted 17+18 use unchanged Native sources, helpers and no production backend. PC03 V14 mounted inputs unchanged by the sole subsequent loom.rs graph denial change. PC04 V16 uses V15 Core. Reuse scoped features, fixtures, GPU, hidden launcher and argument bindings from cited records. First binary hashes bind every comparison.",
+    "acceptance": {
+      "AC-121-1": "app.rs refresh_mcp_snapshot sizes the capture from live viewport or expressly marked 1280x800 fallback. PC01 verifies both and repeat capture.",
+      "AC-121-2": "PT-121-1 historical unsized mutation failed containment (385 nodes, 91 outside). PT-121-3 shell.chrome.theme-toggle x=9952.594 before, now published and rendered x=1352.594 at 1400x900. PC01 106 exact comparisons per scale 1, 1.25, 1.5.",
+      "AC-121-3": "Projection changes layout inputs, without rewriting node construction, values, roles or identifiers. PC01 215 live and published pairs agree, 17 construction-only observers excluded. Responsive values follow the actual window. PT-121-2 PC02–04 and V12, V14 and V16 visual artifacts confirm bounded identities, bookmark removal, search and replacement. No claim of identical shape across different window sizes.",
+      "AC-121-4": "Sizing alone does not restore fresh-context popup state. Separate MT-135 projection verifies ctx-menu.pane.pop_out visible only while open with rendered and published x=443 y=354.",
+      "AC-121-5": "manual_content_editors.rs:2711–2749 documents viewport-relative points, source, scale, fallback and popup state. PC01 manual assertions pass."
+    },
+    "cleanup": "GP-325 ownership, startup and failure paths reviewed. V16 both DELETE 204 and authenticated absences, native 403 and exact HSK-403-PROTECTED-RESOURCE, logout and revocation asserted, listener retired, temporary/runtime/store empty, exact 77/77. V15 :1646 red retained without attribution. V16 isolated repeat green. Earlier failures, holds, seals and counters preserved.",
+    "comparison_root": "MT-121/<group>/compare.jsonl",
+    "comparisons": {
+      "wpv15/backend-2": {
+        "build_exit": 0,
+        "comparison_exit": 1,
+        "sha256": "c127383b4899dc0de4f0d0abb20c71c740121a1b0af1cfd9e43a4d579c783db8",
+        "bytes_changed": {
+          "backend": 24
+        },
+        "unexplained_bytes": 0,
+        "errors": []
+      },
+      "wpv16/second-feature": {
+        "build_exit": 0,
+        "comparison_exit": 1,
+        "sha256": "0e362d7661a8a76d2f6134e1879f14fc07cf03cbbbe0fc58c9a9e467ae5ebcee",
+        "bytes_changed": {
+          "pc01": 13,
+          "pc03": 13,
+          "pc04": 13
+        },
+        "unexplained_bytes": 0,
+        "errors": []
+      },
+      "wpv16/second-lib": {
+        "build_exit": 0,
+        "comparison_exit": 1,
+        "sha256": "c720f99cd0793286550e2377a4efd670b731ac02b90d5cdc1b136a56c4f8a00f",
+        "bytes_changed": {
+          "pc02": 13
+        },
+        "unexplained_bytes": 0,
+        "errors": []
+      }
+    },
+    "judgment": "PC-FAULT-001 open. Each raw comparator exit 1 denotes unequal files. All byte differences confined to PE timestamps and RSDS GUID (Core) or age (Native). Independent builds compared, no unexplained or executable-code differences. No normalized equality or hardware attribution.",
+    "gameplan": "before_verdict 12/15 raw. GP-223/224 export and GP-365 JUnit do not apply to the authorized direct libtest exception. Used independent frozen tree, physical paths, launch and per-file evidence and exact hashed result lines instead. All applicable gates clear.",
+    "previous_lifecycle": {
+      "status": "BLOCKED",
+      "validator_verdict": "FAIL_V10 (validation_v10_20261227, PC-121-04 red twice at distinct predicates, GP-325 open)",
+      "validated_by": "WP_VALIDATOR-MT121-V10",
+      "validated_at_utc": "2026-12-27T13:25:09.261Z",
+      "validated_commit": "6c697bb905433818bb482976890f8b4607183440",
+      "next_actor": "Host lead for the outstanding PC-121-04 workspace cleanup and logout repair before independent proof.",
+      "blocked_on": "PC-121-04 workspace_cleanup_logout at workspaces.rs:377,514. GP-325 remains open. Both workspace deletions and session revocation remain unverified. See #/validation_20261227_wpv11/pc04_diagnostic/remediation_required/1."
     }
   },
   "scope": {
