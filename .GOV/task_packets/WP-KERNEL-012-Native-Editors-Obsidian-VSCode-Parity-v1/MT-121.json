@@ -4265,6 +4265,21 @@
     "pre_sha256": "ed3d583e5949b82aa7d11850ce1cea0f82d6bab81a5688657136e1cdb8861f75",
     "post_sha256": "bba6e94409a880c84473d5454c73884f03af200bd936f07e9b61d4bc3e70ed18"
   },
+  "host_lead_20261228_v12_workspace_delete_bindings": {
+    "decision_id": "WP012-MT121-V12-WORKSPACE-DELETE-BINDINGS-20261228",
+    "authority": "Host lead /root under packet.json#/operator_delegation_20261221. Operator continuation relayed by /root for this exact failure only.",
+    "operator_answer": "resolve the failure, deliberate with your agents how to solve this the cheapest and fastest. and fix it.",
+    "base_commit": "a718d71c653ab860c4bec51dff2e925002ba233f",
+    "tree": "da75031d7f659bd6a7e31406d245d8a45d8c00a9",
+    "preimages": {
+      "src/backend/handshake_core/src/storage/surreal/workspaces.rs": "f29177b0e8859931c0fae447eed31c26d17c1742"
+    },
+    "coder": "/root/delete121",
+    "failure": "Preserve #/validation_20261228_wpv12/pc04 and its prior attempts. V12 exit 101 at test_find_in_files.rs:1589, managed cleanup 0 instead of 204 and logout deadline exceeded. Seq26 delete_total dropped at 179921798 us, delete_broker_request unfinished. No broker outcome or statement attribution proven.",
+    "hypothesis": "workspaces.rs:517–519 raw broker query omits original_operation_bindings. Same-workspace edge delete #18 at schema.surql:659–671 may therefore require the full workspace fallback. Pre-revision-175 timing is candidate evidence only.",
+    "scope": "Bind canonical original_operation_bindings under verified record scope on this raw delete only. Preserve both endpoint and workspace authorization, fallback, full checks #12 and #23, all nonces, atomic transaction, denials, deadlines and logout. No per-document cleanup, schema or other edits.",
+    "limits": "Remediation only. Preserve all holds, historical failures, GP-325 findings and CX-EXEC-003A exhaustion. No reset, retry, stopped root reuse or verdict. No launch without reviewed distinct change and separate live release."
+  },
   "host_lead_20261228_v12_nonmounted_admission": {
     "decision_id": "WP012-MT121-V12-NONMOUNTED-ADMISSION-20261228",
     "authority": "Host lead /root under packet.json#/operator_delegation_20261221. Scoped CX-VAL-007 direct libtest observer exception only for remaining required nonmounted checks after changed binaries and input paths. Original approvals unchanged.",
