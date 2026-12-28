@@ -4469,6 +4469,27 @@
     "pre_sha256": "ed3d583e5949b82aa7d11850ce1cea0f82d6bab81a5688657136e1cdb8861f75",
     "post_sha256": "bba6e94409a880c84473d5454c73884f03af200bd936f07e9b61d4bc3e70ed18"
   },
+  "host_lead_20261228_v14_pin_measure_link_retry": {
+    "decision_id": "WP012-MT121-V14-PIN-MEASURE-LINK-RETRY-20261228",
+    "authority": "Host lead /root under CX-VERIFY-007(a). Inherit #/host_lead_20261228_v14_pin_measure_symbol_exclusion at f06cda7aa and all earlier controls unless explicitly changed here.",
+    "head": "b1195bd61856d5689c9d9c3d6da7ed07b1a060c8",
+    "tree": "c3e7384fd1d405145fdebdac9ceba09954086c58",
+    "artifact_root": "MT-121/wpv14/schema-pin",
+    "sha256": {
+      "monitor-6.py": "d250c48e11a6571ded0411630e7c096b0b30b6fd9b3da20c44c5a6f1ef98b673",
+      "observe-6.py": "9a4e3f5aa225a29a1661613581803a1324bb2b7690503c66d5e7e76c96f5d7b1",
+      "upgrade-6.py": "87e855e63950a8406ed3d0b652baad4596d5110bb2b91a7f1fa99cd132c74a85",
+      "measure-lib-3/exit.json": "9c510d21043e3936d53b491aaa95227a421aa7fb06118074db3c421f78e33338",
+      "measure-lib-3/ready.json": "86c45fbabeed99cf7592522b2763f58a3a22b85973de971b49efdc300da6d5c6",
+      "measure-lib-3/build.log": "b86506c1e3406c1eeebfbac3e8d85b7fa75a6e59a5e2f99e4200414b86ee5111",
+      "measure-lib-3/watch.jsonl": "a4147b1be1bde5e54bdcda4afacce56a3eb7ddac909133ac91ff59a5cc58f390"
+    },
+    "failure": "measure-lib-3 exit 101 LNK2019 without a source error. No test ran. Host lead reports competing Cargo started during build. Preserve the failure without assigning cause to that process.",
+    "object_sha256": "a9bb3af7cd8e7540be5ff785525931e4b04946f7544e7aed8031bcfcbfd01fca",
+    "diagnosis": "WPV and corecheck121 independently confirmed PC-FAULT-001 signature. In cgu.02 the 251-byte symbols starting at offsets 226057705 (query_vadues_at) and 226057453 (query_values_at) differ only at relative offset 172 by XOR 0x08.",
+    "scope": "First unchanged retry only in measure-lib-4. Preserve completed steps, identical Cargo command, candidate, inputs and warm target. Before build verify retained-lnk2019 checkpoint for 17 objects and three changed outputs, retain failed PDB as metadata-only evidence. Preserve previous archives. Require fresh executable and distinct double-checked symbols. No deletion.",
+    "limits": "Independent corecheck121 clearance, fresh Gameplan and input gates, exclusive slot, idle host and separate live /root GO required for /root/v11_validator. Preflight at most 215600000000 bytes for the pinned 3140809699 bytes of objects, live veto at 216500000000, hard cap 220000000000. Retain every hold, veto and prior result. No launch, test, upgrade, confirmation, reset or verdict by this record."
+  },
   "host_lead_20261228_v14_pin_measure_symbol_exclusion": {
     "decision_id": "WP012-MT121-V14-PIN-MEASURE-SYMBOL-EXCLUSION-20261228",
     "authority": "Host lead /root. Amend only the obsolete V12 symbol preservation check and script pins in #/host_lead_20261228_v14_pin_measure_recovery_index at ced1384bf. Other conditions unchanged.",
