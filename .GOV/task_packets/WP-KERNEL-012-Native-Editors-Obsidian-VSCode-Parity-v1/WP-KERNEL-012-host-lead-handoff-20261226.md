@@ -1,11 +1,29 @@
 ---
 file_id: WP-KERNEL-012-host-lead-handoff-20261226
 file_kind: handoff_report
-updated_at: "2026-12-26"
+updated_at: "2026-12-28"
 wp_id: WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1
 state_ref: packet.json
-snapshot_gov_kernel: ff97f119666df2594ca88f77a64c6fe01fac3669
+snapshot_gov_kernel: 665a05e0f0f9a962b642f95b609b77c2419ba389
 ---
+
+<topic id="mt121-closure" wp="WP-KERNEL-012" updated_at="2026-12-28" summary="MT-121 passed independent validation. WP remains open.">
+
+# WP-KERNEL-012 · 28 December 2026
+
+**Handshake (Product)**
+
+**152 of 221 MTs have recorded passes.** The 69 open MTs comprise 33 blocked, 13 failed, 13 pending and 10 ready. These are lifecycle counts, not active assignments. No next dispatch is authorized here.
+
+[MT-121](MT-121.json#/validation_v11_20261228) passed independent validation at `PASS_V11`. WPV reconciled 65 unique successes across PC01–04. IV concurred on all five acceptance criteria and PT-121-1 through PT-121-3. V15 failed at `wait_replace` and the isolated V16 repeat passed. All five program comparisons found differences confined to PE timestamps and RSDS metadata. The memory fault remains open. This verdict gives no WP integration or MT-013 smoke credit.
+
+**Repo Governance**
+
+The product commit is `1ee4d59da5d954e027a48c0e3b0453be2b5b5760`. The verdict is on `gov_kernel` at `665a05e0f0f9a962b642f95b609b77c2419ba389`. The [single-branch decision](packet.json#/operator_decision_20261226_single_wp_branch) supersedes the older no-branch and session-end removal instructions for `feat/WP-KERNEL-012` only. Keep that one persistent local and GitHub branch in `MT-172/r52/app-next-1` under the WP artifact root. Leave main untouched. Create no siblings. Preserve unique tips and require exact approval for sibling removal.
+
+Use the [priority gameplan](WP-KERNEL-012-priority-gameplan.json) with live contracts and independent verdicts. Skip MT-121 unless a specific failure or changed input invalidates proof. The 26 December working-copy inventory, launch directions and historical results below are background only. The refreshed status table and machine-readable MT inventory reflect 28 December.
+
+</topic>
 
 <topic id="handoff" wp="WP-KERNEL-012" summary="What stopped, what passed and what to pick up">
 
@@ -19,7 +37,7 @@ snapshot_gov_kernel: ff97f119666df2594ca88f77a64c6fe01fac3669
 
 Claude stopped during **MT-116 AC-116-2**, a visual check of long cross-reference labels. The last visible attempt hit protected API errors. A separate, newer combined desktop candidate failed to compile. Neither the trial nor the combined candidate establishes feature parity.
 
-**151 of 221 microtasks have a recorded PASS. 70 remain open.** The 150 primary picotasks need individual accounting. Their parents do not supply a blanket verdict. No new product validation was run for this report.
+The 150 primary picotasks need individual accounting. Their parents do not supply a blanket verdict. No new product validation was run for this report.
 
 | Question | Finding |
 |---|---|
@@ -189,11 +207,9 @@ The packet is **In Progress**. Snapshot from the exact `MT-###.json` contracts, 
 
 | Recorded state | Count | Interpretation |
 |---|---:|---|
-| PASS_V* | 151 | Preserve the verdict and candidate. Reassess only relevant changed inputs or uncovered outcomes. MT-158/159 include PASS_V6. |
+| PASS_V* | 152 | Preserve the verdict and candidate. Reassess only relevant changed inputs or uncovered outcomes. MT-158/159 include PASS_V6. |
 | FAIL_V* | 13 | 008, 043, 046, 064, 065, 068, 079, 098, 128, 143, 154, 168, 210. |
-| BLOCKED | 32 | Inspect the live blocker and partial verdict. |
-| BLOCKED_ON_DEPENDENCY | 1 | MT-121. |
-| READY_FOR_VALIDATION | 1 | MT-153. V17 is inconclusive. |
+| BLOCKED | 33 | Inspect the live blocker and partial verdict. |
 | READY | 10 | MT-213–222. Readiness is distinct from permission to run on a device. |
 | PENDING | 13 | Retain dependencies, decisions and open items. |
 
@@ -227,8 +243,7 @@ MT suffixes are zero-padded. Resolve each to `MT-###.json#/lifecycle/status` and
 ```json
 {
   "statuses": {
-    "BLOCKED": ["033","034","045","074","116","117","120","124","125","127","140","142","167","169","171","173","174","175","186","187","188","190","192","194","199","204","205","206","207","208","209","211"],
-    "BLOCKED_ON_DEPENDENCY": ["121"],
+    "BLOCKED": ["033","034","045","074","116","117","120","124","125","127","140","142","153","167","169","171","173","174","175","186","187","188","190","192","194","199","204","205","206","207","208","209","211"],
     "FAIL_V1": ["210"],
     "FAIL_V3": ["128","168"],
     "FAIL_V4": ["143","154"],
@@ -238,6 +253,7 @@ MT suffixes are zero-padded. Resolve each to `MT-###.json#/lifecycle/status` and
     "FAIL_V9": ["008","046","064","065","079"],
     "PASS_V1": ["001","002","003","004","005","006","007","009","010","011","012","013","015","016","017","018","019","020","030","031","037","038","039","040","041","044","047","048","049","050","051","052","053","054","055","056","057","058","059","060","061","062","063","069","071","073","075","076","077","078","080","081","082","083","084","085","086","087","089","090","091","093","095","097","099","100","101","102","103","104","105","106","107","110","112","114","118","119","126","133","134","139","145","146","149","160","161","163","166","183","184","189","191","193","195","197","223"],
     "PASS_V10": ["036"],
+    "PASS_V11": ["121"],
     "PASS_V13": ["042"],
     "PASS_V15": ["032"],
     "PASS_V18": ["027","109"],
@@ -250,11 +266,10 @@ MT suffixes are zero-padded. Resolve each to `MT-###.json#/lifecycle/status` and
     "PASS_V8": ["026","067","088","136","155"],
     "PASS_V9": ["023","066","129"],
     "PENDING": ["185","196","198","200","201","202","203","212","224","225","226","227","228"],
-    "READY": ["213","214","215","216","217","218","219","220","221","222"],
-    "READY_FOR_VALIDATION": ["153"]
+    "READY": ["213","214","215","216","217","218","219","220","221","222"]
   },
   "tracker_missing": ["MT-171","MT-173","MT-174","MT-175","MT-183","MT-184","MT-185","MT-186","MT-187","MT-188","MT-189","MT-190","MT-191","MT-192","MT-193","MT-194","MT-195","MT-196","MT-197","MT-198","MT-199","MT-200","MT-201","MT-202","MT-203","MT-204","MT-205","MT-206","MT-207","MT-208","MT-209","MT-210","MT-211","MT-212","MT-213","MT-214","MT-215","MT-216","MT-217","MT-218","MT-219","MT-220","MT-221","MT-222","MT-223","MT-224","MT-225","MT-226","MT-227","MT-228"],
-  "tracker_differs": ["MT-035","MT-068","MT-070","MT-079","MT-092","MT-094","MT-096","MT-098","MT-111","MT-121","MT-122","MT-130","MT-136","MT-143","MT-154","MT-155","MT-157","MT-158","MT-159","MT-168","MT-170","MT-172"],
+  "tracker_differs": ["MT-035","MT-068","MT-070","MT-079","MT-092","MT-094","MT-096","MT-098","MT-111","MT-122","MT-130","MT-136","MT-143","MT-153","MT-154","MT-155","MT-157","MT-158","MT-159","MT-168","MT-170","MT-172"],
   "MT-172.json#/picotask_plan/items": [
     [0,"WP012-MT172-PT001","Exact imported-source conservation"],
     [1,"WP012-MT172-PT002","Connected routing and authenticated context"],
