@@ -514,7 +514,9 @@ COMMIT TRANSACTION;
             let probe_external = external.clone();
             super::authority_mutation_submitted();
             let timing = phases.start("delete_broker_request");
-            let response = broker.query(query).bind(("account_session", session)).bind(("account", account)).bind(("principal", principal))
+            let response = broker.query(query)
+                .bind(super::original_operation_bindings(surrealdb::types::Value::None))
+                .bind(("account_session", session)).bind(("account", account)).bind(("principal", principal))
                 .bind(("space", space)).bind(("resource", resource)).bind(("workspace", workspace)).bind(("external", external))
                 .bind(("grant", grant)).bind(("anchor", anchor)).await;
             let mut result = timing.finish(response)?;
