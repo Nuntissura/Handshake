@@ -4265,6 +4265,37 @@
     "pre_sha256": "ed3d583e5949b82aa7d11850ce1cea0f82d6bab81a5688657136e1cdb8861f75",
     "post_sha256": "bba6e94409a880c84473d5454c73884f03af200bd936f07e9b61d4bc3e70ed18"
   },
+  "host_lead_20261228_v13_mounted_admission": {
+    "decision_id": "WP012-MT121-V13-MOUNTED-ADMISSION-20261228",
+    "authority": "Host lead /root under packet.json#/operator_delegation_20261221. After escalation the operator directed resolution of this failure per #/host_lead_20261228_v12_workspace_delete_bindings. Explicit continuation limited to the changed and independently reviewed binding fix per #/host_lead_20261228_v13_core_conditional_release. IV requires mounted PC03 and PC04 only.",
+    "head": "931358704ba8584432ebc7aabf9e95d7afcea73a",
+    "tree": "ef887162b74e2abe178f9b46988dacdae2bb02d1",
+    "stage_sha256": "bf412ad3bf80a88b1240d55d75cbba338dbe58e937c2f0ceec334ff6884f7f40",
+    "backend_exe_sha256": "21bfc766b39d6ed75575e45e85a515193d497a3875b43453fbc2715528046e05",
+    "vault_stop_sha256": "e02aec23281afb22b263dd0bfa6f4beb3dc46d049014b9382223d941d94abbae",
+    "pc04_exit_sha256": "26c061aa9918f5afca76271f3ab29556756c444d2f00c95538cc79111b31fa86",
+    "build": "MT-121/wpv13/backend-1 exit 0. Reused 735 of 737 artifacts. Verified compiled MT-013 and staged executable. Reuse unchanged V12 Native binaries.",
+    "build_exit_sha256": "928fdb01f2d1cc0530039bdae0520994254fbf9ea53eef689cfa5ba04d660207",
+    "owners": {
+      "preparation": "/root/native121",
+      "WP_VALIDATOR": "/root/v11_validator"
+    },
+    "pc03_exe_sha256": "5581a7012f8945fb48dff66505847507ecbcd90ed46b73e29e5030620326dbbf",
+    "pc04_exe_sha256": "64aedae32b838ac02e04a04ab1d2066c2cd4b59a2bd0dd02fed342eacc468984",
+    "approval_list_sha256": "4500767dc4c6b43e50c3d4026e09a125f396d90c09fb81836b8a8b1d50327157",
+    "selectors": {
+      "test_author_id_budget": "mt113_mounted_bookmark_remove_terminalizes_with_a_realistic_long_query",
+      "test_find_in_files": "find_in_files_search_find_in_files_replace_cycle_find_in_files_bookmark_roundtrip"
+    },
+    "approved_sign_in_tests": [
+      "mt113_mounted_bookmark_remove_terminalizes_with_a_realistic_long_query",
+      "find_in_files_search_find_in_files_replace_cycle_find_in_files_bookmark_roundtrip"
+    ],
+    "sign_in": "Fresh delegated binding of only these two exact entries from MT-172.json#/operator_approvals_20261224_sign_in_tests_2 at MT-172/r52/el7/held-for-the-operator.json. No expansion. Serial isolated temporary identities and stores, names only before and after each, at most 85 and exact 77/77 restoration. No unrelated entries, provider or real credentials. Stop on uncertainty, difference, cleanup warning or residue.",
+    "scope": "Inherit #/host_lead_20261228_v12_mounted_admission authorization, direct libtest exception, argv, hidden launcher, case environments, proofs, seals, controls and vetoes except as scoped here. V12 PC04 restored 77/77 but failed cleanup. Preserve its VAULT-STOP and exit seals, retained runtime and all prior failures. Fresh isolated MT-121/wpv13 roots only. Never reuse stopped roots.",
+    "guards": "WP_VALIDATOR /root/v11_validator only after independent static and input review, applicable Gameplan including GP-111, fresh GP-325 review, CX-GIT-003, exclusive quiet D slot wpv13-runtime with C idle and separate fresh /root GO each phase. Require new GP-131 via native-probe-bound.py with 1200 s bound and exact 77/77 restoration, then PC03 then PC04 via native-observer-mounted.py at 1620 s each. Verify identities, owned listener, cleanup and restoration. Stop on any veto, uncertainty or drift.",
+    "attempts": "One execution each only on this changed candidate. No other cases, repeats, counter reset, historical credit, blanket hold release or verdict. Preserve CX-EXEC-003A and CX-VERIFY-007(b) exhaustion and GP-325 findings. No launch by this record."
+  },
   "host_lead_20261228_v13_core_conditional_release": {
     "decision_id": "WP012-MT121-V13-CORE-CONDITIONAL-20261228",
     "authority": "Host lead /root under packet.json#/operator_delegation_20261221 following #/host_lead_20261228_v12_workspace_delete_bindings at d553aaf19. Lead reports clearance by delete121_review, deltypes, delauth and delruntime.",
