@@ -4469,6 +4469,29 @@
     "pre_sha256": "ed3d583e5949b82aa7d11850ce1cea0f82d6bab81a5688657136e1cdb8861f75",
     "post_sha256": "bba6e94409a880c84473d5454c73884f03af200bd936f07e9b61d4bc3e70ed18"
   },
+  "host_lead_20261228_v14_timing": {
+    "decision_id": "WP012-MT121-V14-TIMING-20261228",
+    "authority": "Operator continuation after V13 escalation, relayed by /root under packet.json#/operator_delegation_20261221.",
+    "operator_answer": "approved. run the isolated timing diagnostic using the existing builds, fix the bottleneck with your teams and finish mt121 to an independent validating pass. only run the remaining required checks.",
+    "head": "931358704ba8584432ebc7aabf9e95d7afcea73a",
+    "tree": "ef887162b74e2abe178f9b46988dacdae2bb02d1",
+    "artifact_root": "MT-121/wpv14/timing",
+    "assertion": "PC-121-04 / AC-121-3 test_find_in_files.rs:1589 managed cleanup returned 0 instead of HTTP 204. Logout unverified, runtime retained, no receipt. Preserve #/validation_20261228_wpv13/pc04 and its prior chain.",
+    "attempts": [
+      "V11 search probe failed during stale recovery before verified cleanup. Preserve V9–V11 history and isolated child-policy findings.",
+      "V12 child-resource RETURN NULL and per-invocation ID lists. Seq26 delete_total dropped at 179921798 us, status 0.",
+      "V13 bound original_operation_bindings at workspaces.rs:518 for same-workspace edge authorization. Seq26 dropped at 179919837 us, status 0. Neither run established broker outcome. Prior continuations exhausted."
+    ],
+    "hypothesis": "src/backend/handshake_core/src/storage/surreal/workspaces.rs:477–519 and delete body :15–27. Candidate costs are #10 per-child authorization and nonce writes, #12 anchor delete permission checks, #19 Loom search-index deletion and #23 final workspace authorization and deletion. Measure current statement timing before attributing cost. Optimize only measured redundant work while preserving all predicates, denials, nonce writes, atomicity, rollback, cleanup and deadlines.",
+    "owners": {
+      "harness": "/root/fixture_review",
+      "supervision": "/root/deadline_review",
+      "independent_static_review": "/root/query_review",
+      "WP_VALIDATOR": "/root/v11_validator"
+    },
+    "scope": "One isolated non-vault diagnostic with existing warm build inputs only. No Cargo rebuild. Fresh disposable authenticated fixture, 507+1 shape including tag, real current query and original bindings, unchanged 180 s deadline. Emit timing metadata only. No SQL, identifiers, secrets or stopped data. Preserve every seal, hold, veto and prior result. Require independent static clearance, applicable Gameplan gates and separate live host lead GO before WPV launch.",
+    "limits": "CX-EXEC-003A. No counter reset or replay. Diagnostic gives no acceptance credit. After measured repair and independent review, only one changed independent confirmation under separate admission and fresh release. Preserve remaining acceptance checks. No product edits, runtime launch, status change, hold release or verdict by this record."
+  },
   "host_lead_20261228_v13_mounted_admission": {
     "decision_id": "WP012-MT121-V13-MOUNTED-ADMISSION-20261228",
     "authority": "Host lead /root under packet.json#/operator_delegation_20261221. After escalation the operator directed resolution of this failure per #/host_lead_20261228_v12_workspace_delete_bindings. Explicit continuation limited to the changed and independently reviewed binding fix per #/host_lead_20261228_v13_core_conditional_release. IV requires mounted PC03 and PC04 only.",
