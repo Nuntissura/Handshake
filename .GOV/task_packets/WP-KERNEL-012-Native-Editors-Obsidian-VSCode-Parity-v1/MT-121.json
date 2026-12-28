@@ -4161,6 +4161,89 @@
     "pre_sha256": "ed3d583e5949b82aa7d11850ce1cea0f82d6bab81a5688657136e1cdb8861f75",
     "post_sha256": "bba6e94409a880c84473d5454c73884f03af200bd936f07e9b61d4bc3e70ed18"
   },
+  "host_lead_20261228_v12_nonmounted_admission": {
+    "decision_id": "WP012-MT121-V12-NONMOUNTED-ADMISSION-20261228",
+    "authority": "Host lead /root under packet.json#/operator_delegation_20261221. Scoped CX-VAL-007 direct libtest observer exception only for remaining required nonmounted checks after changed binaries and input paths. Original approvals unchanged.",
+    "head": "a718d71c653ab860c4bec51dff2e925002ba233f",
+    "tree": "da75031d7f659bd6a7e31406d245d8a45d8c00a9",
+    "pc03_exe_sha256": "5581a7012f8945fb48dff66505847507ecbcd90ed46b73e29e5030620326dbbf",
+    "pc04_exe_sha256": "64aedae32b838ac02e04a04ab1d2066c2cd4b59a2bd0dd02fed342eacc468984",
+    "stage_sha256": "03c5650922eac5c62f727e126dce937e703cdac08ecc291bc00bb131ef4636f5",
+    "backend_exe_sha256": "fa86c7c3188fc1fd44a267bfffa0d47baecb34c275cc548147dc4bbf95779df2",
+    "owners": {
+      "preparation": "/root/native121",
+      "WP_VALIDATOR": "/root/v11_validator"
+    },
+    "launcher": "MT-172/r52/native-run-last/hidden.py",
+    "launcher_sha256": "f98bbbdd2372873998319ff138bcff0496321b861edadecbc72e7c14204b7ea5",
+    "vault_stop_sha256": "e02aec23281afb22b263dd0bfa6f4beb3dc46d049014b9382223d941d94abbae",
+    "pc04_exit_sha256": "26c061aa9918f5afca76271f3ab29556756c444d2f00c95538cc79111b31fa86",
+    "roster_sha256": {
+      "pc03": "21d7f3943e6b6cd247921b83c29d363a281e617154fa8612e688003fe63f8bb1",
+      "pc04": "8a4ea2d17a2987bad3d1bc587342486f8f1c14bf909639cc5f139ac3928f2388"
+    },
+    "selectors": {
+      "pc03": [
+        "interconnect_support::backend_proof_support::backend_binary_guard_tests::accepts_canonical_wp_mt_owner_backend_target",
+        "interconnect_support::backend_proof_support::backend_binary_guard_tests::rejects_binary_outside_declared_target",
+        "interconnect_support::backend_proof_support::backend_binary_guard_tests::rejects_repo_local_target",
+        "interconnect_support::backend_proof_support::backend_binary_guard_tests::rejects_stale_backend_binary",
+        "interconnect_support::backend_proof_support::backend_binary_guard_tests::rejects_target_outside_artifact_root",
+        "interconnect_support::backend_proof_support::failure_diagnostic_tests::attached_backend_failure_is_never_represented_as_owned_or_terminated",
+        "interconnect_support::backend_proof_support::failure_diagnostic_tests::complete_success_publication_removes_runtime_run_and_scenario_hierarchy",
+        "interconnect_support::backend_proof_support::failure_diagnostic_tests::failure_path_workspace_cleanup_with_an_ended_session_keeps_the_original_failure",
+        "interconnect_support::backend_proof_support::failure_diagnostic_tests::post_reap_containment_accepts_owned_store_and_rejects_escaped_data_dir",
+        "interconnect_support::backend_proof_support::failure_diagnostic_tests::public_success_api_deletes_workspace_then_reaps_and_publishes_actual_exit",
+        "interconnect_support::backend_proof_support::failure_diagnostic_tests::public_success_api_preserves_before_missing_owned_child_error",
+        "interconnect_support::backend_proof_support::failure_diagnostic_tests::public_success_api_preserves_before_missing_runtime_root_error",
+        "interconnect_support::backend_proof_support::failure_diagnostic_tests::public_success_api_preserves_sources_when_publication_errors",
+        "interconnect_support::backend_proof_support::failure_diagnostic_tests::public_success_api_retains_workspace_identity_and_retries_delete_after_non_success",
+        "interconnect_support::backend_proof_support::failure_diagnostic_tests::retained_failure_receipt_is_contained_and_hash_bound",
+        "interconnect_support::backend_proof_support::failure_diagnostic_tests::secure_mt045_evidence_publication_is_atomic_hash_bound_and_contained",
+        "interconnect_support::backend_proof_support::failure_diagnostic_tests::unreadable_file_yields_typed_partial_receipt_and_preserves_originals"
+      ],
+      "pc04": [
+        "accesskit_result_ids_are_utf8_injective_and_exactly_reversible",
+        "accesskit_tree_has_all_contract_author_ids",
+        "bookmark_save_request_wraps_blob",
+        "document_id_extraction_krd_prefix",
+        "every_find_in_files_result_kind_resolves_to_its_dedicated_production_route",
+        "find_in_files_screenshot",
+        "find_in_files_screenshot_long_title_narrow_pane_mt122",
+        "graph_search_paginates_past_ten_thousand_until_the_canonical_short_page",
+        "pane_opens_via_registry_and_renders_real_panel",
+        "preview_and_apply_gating",
+        "replace_preserves_non_text_nodes_and_walks_code",
+        "replacement_set_value_is_rejected_while_apply_is_in_flight",
+        "search_page_query_uses_verified_params",
+        "stale_result_guard_blocks_preview",
+        "text_inputs_advertise_and_apply_canonical_set_value",
+        "toggle_buttons_flip_state",
+        "two_registry_find_panes_keep_state_and_author_ids_isolated",
+        "typed_find_open_request_uses_origin_and_rejects_stale_authority"
+      ]
+    },
+    "observer_argv": [
+      "<python>",
+      "-B",
+      "MT-121/wpv12/native-observer-nonmounted.py",
+      "<pc03|pc04>",
+      "<expected exe sha256>"
+    ],
+    "scope": "MT-121/wpv7/{pc03,pc04}/selection.json. PC03 test_author_id_budget runs the shared intersection once. PC04 test_find_in_files runs only remaining unique nonmounted cases. Exclude both mounted selectors in #/host_lead_20261228_v12_mounted_admission. Inspect both required frames MT-029-find-in-files.png and MT-122-find-in-files-long-title-420px.png.",
+    "argv": [
+      "<python>",
+      "-B",
+      "<launcher>",
+      "<verified group exe>",
+      "<exact group selectors in listed order>",
+      "--exact",
+      "--test-threads=1",
+      "--nocapture"
+    ],
+    "guards": "Only fresh isolated wpv12/remaining03 and remaining04 with r3 and r4. Sole D slot wpv12-runtime, C idle. Separate fresh host lead GO per group after independent observer and input review and applicable Gameplan gates. Preserve hidden launch, original containment, per-case 1620 s deadline, screenshot capture, evidence and cleanup checks. Verify wpv12/VAULT-STOP and pc04/exit.json exact hashes before and after each group. Stop on drift. No OS vault access, live backend or sign-ins.",
+    "limits": "No retries, mounted attempts, reset, acceptance changes, new verdict or hold release. Preserve GP-325 unresolved, CX-EXEC-003A exhaustion, all prior failures and stopped roots."
+  },
   "host_lead_20261228_v12_mounted_admission": {
     "decision_id": "WP012-MT121-V12-MOUNTED-ADMISSION-20261228",
     "authority": "Host lead /root under packet.json#/operator_delegation_20261221 after #/host_lead_20261228_v12_recipient_recovery. Lift the prospective VAULT-STOP-3 hold only for these new isolated mounted cases. Supersede only the lead-added obsolete scaled diagnostic prerequisite in #/host_lead_20261227_v12_admission. Preserve all acceptance requirements, prior failures, vetoes and counters. No scaled replay, stopped root reuse, verdict or status change.",
