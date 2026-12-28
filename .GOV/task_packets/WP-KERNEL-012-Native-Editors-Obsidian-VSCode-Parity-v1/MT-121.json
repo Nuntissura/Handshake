@@ -1338,6 +1338,40 @@
     },
     "limits": "Preserve all holds, historical attempts and exhaustion. No MT pass, lifecycle transition or retrospective credit."
   },
+  "host_lead_20261228_v15_mounted_admission": {
+    "decision_id": "WP012-MT121-V15-MOUNTED-ADMISSION-20261228",
+    "authority": "Host lead /root under packet.json#/operator_delegation_20261221 and #/host_lead_20261228_v15_graph_denial. Changed candidate only for the new test_find_in_files.rs:4226 deleted graph denial assertion.",
+    "head": "1ee4d59da5d954e027a48c0e3b0453be2b5b5760",
+    "tree": "93530127174261ac1056c261c81634b154c69ad5",
+    "stage_sha256": "3bc5d97ee10c33d9d42b698bc30c59bf00046ce017fbea5cd4fe9e0c78d2ef75",
+    "backend_exe_sha256": "eb39fd5bad34789ea160b46004302b1b39f7a8fc31fdd60e078b44c44bafead5",
+    "vault_stop_sha256": "e02aec23281afb22b263dd0bfa6f4beb3dc46d049014b9382223d941d94abbae",
+    "pc04_exit_sha256": "58f4a087d9c9f0a360370a60552f6b8adc79a587970aa323c54af5369cf7f413",
+    "build": "MT-121/wpv15/backend-1 exit 0. Reused 735 of 737 artifacts. Verified compiled MT-013 and staged executable. Reuse unchanged V12 PC04 Native binary.",
+    "build_exit_sha256": "d0bf49b5dbf68b645d6f5bd716b1a9a9d2fd90655f48bd94395de7f034919e09",
+    "owners": {
+      "preparation": "/root/native121",
+      "WP_VALIDATOR": "/root/v11_validator"
+    },
+    "pc04_exe_sha256": "64aedae32b838ac02e04a04ab1d2066c2cd4b59a2bd0dd02fed342eacc468984",
+    "approval_list_sha256": "4500767dc4c6b43e50c3d4026e09a125f396d90c09fb81836b8a8b1d50327157",
+    "selectors": {
+      "test_find_in_files": "find_in_files_search_find_in_files_replace_cycle_find_in_files_bookmark_roundtrip"
+    },
+    "approved_sign_in_tests": [
+      "find_in_files_search_find_in_files_replace_cycle_find_in_files_bookmark_roundtrip"
+    ],
+    "sign_in": "Fresh delegated binding of only this one exact entry from MT-172.json#/operator_approvals_20261224_sign_in_tests_2 at MT-172/r52/el7/held-for-the-operator.json. No expansion. Serial isolated temporary identities and stores, names only before and after each, at most 85 and exact 77/77 restoration. No unrelated entries, provider or real credentials. Stop on uncertainty, difference, cleanup warning or residue.",
+    "scope": "Inherit #/host_lead_20261228_v14_mounted_admission PC04 controls, direct libtest exception, argv, hidden launcher, case environment, proofs and vetoes. Preserve V14 VAULT-STOP, PC04 exit and timing STOP seals, all earlier holds, failures and retained runtimes. Fresh isolated MT-121/wpv15 roots only. Never reuse stopped roots. Retain unaffected V14 PC03 proof without rerun. Require native 403 and independent exact protected-resource denial, logout, revocation and cleanup.",
+    "guards": "WP_VALIDATOR /root/v11_validator only after independent static and input review, applicable Gameplan including GP-111, fresh GP-325 review, CX-GIT-003, exclusive quiet D slot wpv15-runtime with C idle and separate fresh /root GO each phase. Require new GP-131 via native-probe-bound.py with 1200 s bound and exact 77/77 restoration, then PC04 via native-observer-mounted.py at 1620 s. Verify identities, owned listener, cleanup and restoration. Stop on any veto, uncertainty or drift.",
+    "attempts": "One execution each only on this changed candidate. No other cases, repeats, counter reset, historical credit, blanket hold release or verdict. Preserve CX-EXEC-003A and CX-VERIFY-007(b) exhaustion and GP-325 findings. No launch by this record.",
+    "timing_stop_sha256": "fa3e26f6fcdb96853cb8fad081b4892bd0a3055c8cd1cd67cae7de0e4ba6be0b",
+    "script_sha256": {
+      "native-probe-bound.py": "740e15008dd0e1f8ac0f593144c02c8c90df75bc986973eb98e7dd1cdc3cd8ad",
+      "native-observer-mounted.py": "b46d70505199ef21382de34fed5af30f7d9bc392117b04b09dc147f1c3fb1545"
+    },
+    "pc03_retained_exit_sha256": "9ac155fe399190fe056178af36307504cdebeee7b4d935a2e67c01661fc5bf58"
+  },
   "host_lead_20261228_v15_core_conditional_release": {
     "decision_id": "WP012-MT121-V15-CORE-CONDITIONAL-20261228",
     "authority": "Host lead /root under #/host_lead_20261228_v15_graph_denial. Verified pushed graph denial change only. Lead reports precheck and three independent Codechecks clear, including delruntime confirmation PC03 unaffected. Independent corecheck121 static CLEAR for supervisor.",
