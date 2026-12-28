@@ -4469,6 +4469,45 @@
     "pre_sha256": "ed3d583e5949b82aa7d11850ce1cea0f82d6bab81a5688657136e1cdb8861f75",
     "post_sha256": "bba6e94409a880c84473d5454c73884f03af200bd936f07e9b61d4bc3e70ed18"
   },
+  "host_lead_20261228_v14_grant_holder_read": {
+    "decision_id": "WP012-MT121-V14-GRANT-HOLDER-READ-20261228",
+    "authority": "Host lead /root under packet.json#/operator_delegation_20261221 and #/host_lead_20261228_v14_timing. Narrow MT-153 path exception for this repair only.",
+    "base_commit": "931358704ba8584432ebc7aabf9e95d7afcea73a",
+    "tree": "ef887162b74e2abe178f9b46988dacdae2bb02d1",
+    "preimages": {
+      "src/backend/handshake_core/src/storage/surreal/schema.surql": "2f4d0d7913123b2281c69bb148a88547a3f0e742",
+      "src/backend/handshake_core/src/storage/surreal/schema.rs": "931346d5dffa31d6c7f9206d439a0b12247cedaf"
+    },
+    "component": {
+      "artifact_root": "MT-121/wpv14/timing",
+      "sha256": {
+        "full.rs": "fed0edb95cbabb02e31a3d237d6ae19e4f2328af4dcd395d823abe079b343ab2",
+        "supervise.py": "44d724fe7c2080c83c7062a51a452b7831f76dfdb7ad4120e199f96500458ce1",
+        "measure/ready.json": "5273ad5461f3cec2b3cd1da71349bc329731a8b4e8f5a9253834545ff5ca71f5",
+        "measure/exit.json": "cfb19fe6be441a603983e55f8ff0a6f4d488493b6b46d582b9902e6a7a193afc",
+        "measure/test.log": "17f7be59d63996041ea7a60ff385d9db8cb27117303fcfd611d3f1e87bf06132",
+        "measure/test.stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "measure-supervisor.stderr": "1b574f21e9361848c60dfec8b7257ab272611cc36e13a25428e2bf7e414ede19",
+        "STOP": "fa3e26f6fcdb96853cb8fad081b4892bd0a3055c8cd1cd67cae7de0e4ba6be0b"
+      },
+      "exit": 1,
+      "elapsed_us": 180000510,
+      "partial_unverified_us": {
+        "10": 87962796,
+        "12": 9644591,
+        "19": 39088985,
+        "21": 32065534
+      },
+      "censored_unverified_us": {
+        "23": 6475311
+      },
+      "result": "507+1 diagnostic failed. Revoked and closed markers recorded. Supervisor postcheck failed at supervise.py:231,118 on process gate, reported foreign Cargo by host lead. Preserve STOP. No proof of statement attribution or acceptance credit."
+    },
+    "hypothesis": "Host lead reports three reviewers concur. protected_resources.external_resource_id select permission at schema.surql:6129 can invoke wp012_resource_grant_holder_read before SET even with RETURN NULL. At :9194–9198 the expiry disjunction combined with four equality predicates may prevent use of resource_grants_exact_idx (:6197). V12 keyed evidence partial. No proven planner outcome.",
+    "scope": "Only /root/delete121 may edit these two files. In wp012_resource_grant_holder_read select candidates by exact account, principal, access space and resource first. Apply all existing grant predicates including active status, revocation, expiry, delegation chain, capability and both policy bounds. Preserve all session, row and authorization checks, denial behavior, timing and transaction semantics. No authorization caching.",
+    "upgrade": "Revision 176. Preserve revision 175 and all historical predecessors byte-exactly, upgrade and observed catalog checks. Apply MT-153.json#/schema_repin_procedure once to the complete batch. Never repin historical constants.",
+    "limits": "Require /root/delete121_review precheck and independent Codechecks. Separate admissions and live releases for validation. Preserve all holds, seals, deadlines, prior failures and attempt limits. Diagnostic consumed. Only one changed independent confirmation remains. No launch, retry reset, status or verdict change."
+  },
   "host_lead_20261228_v14_timing": {
     "decision_id": "WP012-MT121-V14-TIMING-20261228",
     "authority": "Operator continuation after V13 escalation, relayed by /root under packet.json#/operator_delegation_20261221.",
