@@ -4469,6 +4469,25 @@
     "pre_sha256": "ed3d583e5949b82aa7d11850ce1cea0f82d6bab81a5688657136e1cdb8861f75",
     "post_sha256": "bba6e94409a880c84473d5454c73884f03af200bd936f07e9b61d4bc3e70ed18"
   },
+  "host_lead_20261228_v14_pin_measure_link_preservation": {
+    "decision_id": "WP012-MT121-V14-PIN-MEASURE-LINK-PRESERVATION-20261228",
+    "authority": "Host lead /root. Amend only checkpoint handling and script pins in #/host_lead_20261228_v14_pin_measure_link_retry at f401365b5. All other terms unchanged.",
+    "head": "b1195bd61856d5689c9d9c3d6da7ed07b1a060c8",
+    "tree": "c3e7384fd1d405145fdebdac9ceba09954086c58",
+    "artifact_root": "MT-121/wpv14/schema-pin",
+    "sha256": {
+      "monitor-7.py": "2ba4191fb2a8d0072ba5029859d0b563a332bcc1729b532864ce79e58e0d15a8",
+      "observe-7.py": "984367e0c19d8f9c74b6fe02afaa42e7f9d7f42227ec152adfdf817a236d81f5",
+      "upgrade-7.py": "2d2ce27bbad6ae766dfdcd6ac8439b415373f222a13a82bbd7e90d4fa4639b76"
+    },
+    "failure": "monitor-6.py:417 failed during pre-build preservation. No retry or measurement consumed. Independent corecheck121 comparison found one differing byte at offset 48908788, source 0x72 and variant 0x7a, XOR 0x08. Cause unknown.",
+    "variant": "retained-lnk2019/deps/handshake_core-b5f3792be9ea8e7b.handshake_core.9dc6e0b6d4478e88-cgu.11.rcgu.o",
+    "variant_sha256": "147ef315fbc24a7fdea5fdaa0f6ebe65513f75b6537eab6eed3f94dd59d9372f",
+    "recovered": "retained-lnk2019/recovered/deps/handshake_core-b5f3792be9ea8e7b.handshake_core.9dc6e0b6d4478e88-cgu.11.rcgu.o",
+    "expected_sha256": "1564efbd669d94d20392162b61feecad440b75d631ef408f955e41f60ff6dd8e",
+    "scope": "Preserve both variants. Only cgu.11 may take a fresh exclusive alternate path. Verify all 17 diagnostic object pairs once at checkpoint, record index digest before run and bind identities without redundant content checks. Keep all three changed output digest checks, fresh compiler proof and prior exclusions. No archive is acceptance proof.",
+    "limits": "Independent corecheck121 static CLEAR. Same first unchanged CX-VERIFY-007(a) retry only in measure-lib-4 after fresh gates and separate live /root GO to WP_VALIDATOR. No launch, deletion, reset, upgrade, confirmation or verdict by this record."
+  },
   "host_lead_20261228_v14_pin_measure_link_retry": {
     "decision_id": "WP012-MT121-V14-PIN-MEASURE-LINK-RETRY-20261228",
     "authority": "Host lead /root under CX-VERIFY-007(a). Inherit #/host_lead_20261228_v14_pin_measure_symbol_exclusion at f06cda7aa and all earlier controls unless explicitly changed here.",
