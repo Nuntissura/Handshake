@@ -1003,6 +1003,34 @@
       "authority": "packet.json#/operator_delegation_20261221/application, explicit D assignment in validation_entrypoint at d3cfe1bcc, reviewed with /root/iv215. Host lead makes a scoped HBR-DEVICE-001 placement exception for this one serial validation build on 469ed554e. No prior MT permission transfer.",
       "finding": "The D build was already in progress when the conflict with host-profile.yaml check_only_builds_and_test_io was reconciled. The earlier explicit D assignment did not state the exception. Do not claim ordinary placement compliance, scheduling or performance evidence. Preserve functional observations for independent review as in MT-172 device_placement_20261221_r08.",
       "scope": "D slot iv215, A/t only, currently supervised ports, shell, Native and Palmistry links. C last inventory 213030455081 of 220000000000 and pending separate Core reservation. No compatible SSD headroom established for this union. Do not copy caches or displace existing work. No concurrent test runs, build or C allocation. D verified 20620095962 target bytes and 3.27 TB free, keep all live limits and scheduling controls. Restart evidence Windows System 1074, 6008, 41, 1001. HBR-DEVICE-002/003 remain binding. No override for future releases or performance work."
+    },
+    "link_observation": {
+      "at": "2026-12-29T04:27:01Z",
+      "owner": "/root/iv215",
+      "candidate": "469ed554e31787e61a7c087a5823efd797f667ac",
+      "evidence": "MT-215/iv215/aggregate.json efe17b65a2a8d14234a1d97bfc57c34948aaf0393add93fad5008e172b5f36ff. Four exits 0. Pre/post match. A/t 27976014347 bytes, D free 3269768744960. static/aggregate.json d80a5a7a36e79b46d3a51e3824984204712d55e285439202cf4c269219c9b40a ten exits 0.",
+      "limit": "Unrelated Cargo 70700 with D output appeared during Native 69616, gone by 04:21:08 UTC, before watcher. No control of foreign work. Do not infer exclusive device usage, scheduling or timing. Preserve first outputs for CX-VERIFY-007(d) and independent functional assessment."
+    },
+    "core_preparation": {
+      "at": "2026-12-29T04:27:01Z",
+      "candidate": "469ed554e31787e61a7c087a5823efd797f667ac",
+      "tree": "b7bea7dbd5b8f4caf105558eebac1bd79cd947ca",
+      "authority": "Host lead under packet.json#/operator_delegation_20261221/application, operator_decision_20261221_ssd, operator_decision_20261217_c_drive_build_grant. Only workspace_switch_retires_capture_until_fresh_publication requires the current production Core here.",
+      "monitor": "MT-215/core-prep/monitor-core.py a44701471095c9b3bed682e5812c4bec04a13cb2defa83420592c67dbb52459e. Authored by /root/dependency, independently reviewed by /root/correctness.",
+      "executor": "/root/iv215 only. Separate live lead GO for preservation, run with validator release of exact ready digest, and stage. Exclusive mt215-core C slot and D idle, no competing compiler, current applicable preparation and fresh cleanup investigation before use. Verify exact unchanged worktree and remote, hardware, ownership, scheduling [32,5,2], 8 idle samples 2 s apart. No runtime, sign-in or test launch.",
+      "resources": "Warm SSD team-b target and tmp only. Require >50 GiB free on each volume and <=213050000000 total unique WP SSD bytes at entry. MT121/wpv15 retained peak growth 2489861934 and 2489840730 bytes. Retain one-second telemetry, veto only verified owned job for dependency rebuild, measurement loss or >=216500000000, no expansion of 220000000000 absolute ceiling. No cleanup or fingerprint moves.",
+      "build": "Preserve and compare Core and adapter rollback to retained-v15/first. Offline, incremental off, dev and test debug line-tables-only. src/backend/handshake_core cargo +1.97.1 build --locked -j 1 --bin handshake_core --features app-runtime --config <WP>/WPV-backend-profile.toml --message-format=json. Backend serial per recorded Windows memory failure 1455 MT-121.json#/host_lead_20261228_v12_pin_confirm. Keep adapter and DB fresh, 737 artifacts, os-keychain, MT013 651db941bcb51c9619642b1d945165f6e657dadbdab456a794069255d064e982. Stage only validated backend-1 executable and evidence. Second comparison separate. Preserve every failure and CX-VERIFY-007 controls."
+    },
+    "private_preparation": {
+      "at": "2026-12-29T04:27:01Z",
+      "candidate": "469ed554e31787e61a7c087a5823efd797f667ac",
+      "tree": "b7bea7dbd5b8f4caf105558eebac1bd79cd947ca",
+      "authority": "Host lead under packet.json#/operator_delegation_20261221/application. MT-215 validation_entrypoint only. Separate live GO after canaries and resource admission. No sign-in, Core, visible windows, desktop switch or operator input.",
+      "observer": "MT-215/private-prep/private_run.py 382b412b3892c34a28f812363b36ba2b84acd90686416bba693d072f8ceaeda1. /root/precheck corrected setup and drain hazards of 2f73198f. /root/proof_fit independent recheck clear. /root/iv215 binds each listed PE and SHA-256 to its exact built case and separate hw-NN output, serial D exclusive.",
+      "cases": "Only eight mapped selectors at observer lines 75-82. WPV-nextest-native.toml d828376108c1d72836b94677f1612378095310dee2ed96e2ed12acb3929706a8 and WPV-nextest-shell.toml a788e1f685a22bfe44e55bcf69d125bc4a82c0bfbdde1a13b21c4a6e02ba09b9. 1200s for each live_real_binary case, 300s for each other. Preserve failures, continuous external foreground and Z-order audit, independent receipts and actual readbacks.",
+      "app": "fbcc03dcf07a3269ae83be1813a19ae8968638ebf3b278ac5de64bf3c4686a47",
+      "watcher": "a570962b5cb8d237e37af2cb2d8fd38373962bbc179ac6fb589ae6b96cf7c446",
+      "custody": "Only fixture-owned child teardown as already coded, including test_three_tier_end_to_end.rs:1519-1529. Require app and watcher real exits at 2326-2340 and 2479-2493. No forced-stop credit or observer kill. Retain slot to natural drain under CX-984-015. Before each GPU case require power checks around private vulkaninfo --summary within 15s. Refuse latest 506 or query failure. No events requires OS AoAc false. Preserve all validation_entrypoint limits."
     }
   },
   "conditional_dependencies": [
