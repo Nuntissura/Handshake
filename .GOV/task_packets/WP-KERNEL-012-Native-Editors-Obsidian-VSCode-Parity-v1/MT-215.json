@@ -2614,6 +2614,16 @@
       "operator_decision": "Stop it and finish the Mt, you have my waiver",
       "scope": "Operator maintenance exception to natural drain only for MT-215 Ubuntu hold. Terminal action wsl.exe --terminate Ubuntu only after fresh exact distro, idle workload, no connected sessions and task-owned cwd checks. No global shutdown, other distributions, process kills, unrelated workloads or proof waivers. Reconcile all 17 tracked identities before D admission.",
       "evidence": "At 10:36 UTC wslhost 72852 matched Ubuntu by --distro-id and registry. Only init, relay, inspection and PID 49 catatonit -P. /proc/49/cwd was the exact failed iv/s runtime UUID. Standard descriptors to /dev/null and signalfd. No who entries or established TCP connections. Both STOP records preserved."
+    },
+    "validation_r3": {
+      "at": "2026-12-29T10:40:26Z",
+      "candidate": "3146b2c9c1be09c36662e9476873d6964bc1e4ed",
+      "tree": "a5f4a69b33fb8874704580a3a209f4dfff6333c2",
+      "authority": "Host lead under packet.json#/operator_delegation_20261221/application, only MT-215, same validation_entrypoint and validation_r2 guards except listed substitutions. Operator fixture and quiet approvals plus ubuntu_maintenance. No waiver of proof or attempts.",
+      "maintenance": "Ubuntu-only termination succeeded 10:37:58 UTC after fresh workload and exact failed runtime cwd check. Stopped, 17/17 watch identities retired by 10:38:02, independently verified 10:39:01 by /root/iv215. Both old STOP files and evidence retained. No marker to release. New D admission required.",
+      "builder": "After fresh GP111, host, resources, identity, exact inputs and separate GO, /root/hygiene owner root-hygiene-04 for static_admission/serial_once host only, warm A/t, D slot, no runtime. Resume 3/3 after refreshed GP010/011/012. Reuse unchanged R1 ports/API and R2 shell.",
+      "iv": "After submission and separate admission /root/iv215 only. Batch of one, candidate affected Native static and test_mcp_conformance, test_backend_down_responsive. Rebind test_three_tier_end_to_end for private cases. At :45 the fixture is integration-only so default reuse with matching dependencies is valid. Preserve first executed PEs and proof. Reassess unchanged proof with VPX-004 per assertion.",
+      "holds": "Both STOP records preserved. Retain all counters. Independent retirement check for all watched descendants after each case, including reparented processes. Fresh approvals before affected operations. No validator launch on this record."
     }
   },
   "conditional_dependencies": [
