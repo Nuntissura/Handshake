@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-29T21:59:05.989187+00:00",
+  "updated_at_utc": "2026-12-29T22:04:51.518870+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -1880,7 +1880,8 @@
         "branch": "codex/asset-914f115d64f74b3d9d57a9c5eee6f0d5",
         "base": "c8dcfe426094a7230b760f99e774829763af1d3e",
         "base_tree_Kumihimo": "6ad25724b64fc98dd4c15e696ab4642ef110de44",
-        "status": "r9 draft g45, isolated checkout verified. No stage, release or change to Host pins."
+        "status": "r9 draft g45, isolated checkout verified. No stage, release or change to Host pins.",
+        "work": "WP-KUM-029-gui-renderer-crates-v1 in existing isolated session. Dependencies FIT /root/cutover, diagnostic analysis /root/diagnostics and cases /root/precheck. Scope shared kumihimo-gui, preserved kumihimo-vulkan, separate kumihimo-wgpu, manifests, tests and manual. Coder /root/gui_coder. Owner verified WORKING g45 after restart."
       }
     },
     "precheck": {
@@ -1945,7 +1946,29 @@
         "preflight": "probe-01 hidden RTX 3090 Vulkan 1.4.357 driver 621.01. No matching 506/507, both power snapshots AoAc=0. vulkaninfo exit 0 in 0.546 s. OW_OVERLAY and OW_OBS_HOOK loader version warnings retained. Quiet and drained.",
         "stdout_sha256": "7fe27af11f4e5091d1311d37d337910886cc7e93c12be9b29ac9a1415dea09de",
         "result_sha256": "ba1d4510fa5c928a2458d1cfa31df9dc96eda378baa1b87af3dd22da8d4cec50",
-        "resume_condition": "Clock gap after probe-01 until 21:58 UTC. Reconfirm exact input identities, GP validity and live process, storage and slot ownership before launch. Recheck power, vulkaninfo and private observer on fresh equipment state before each GPU case. Hold on any change requiring further admission."
+        "resume_condition": "Clock gap after probe-01 until 21:58 UTC. Reconfirm exact input identities, GP validity and live process, storage and slot ownership before launch. Recheck power, vulkaninfo and private observer on fresh equipment state before each GPU case. Hold on any change requiring further admission.",
+        "postboot_probe": {
+          "at_utc": "2026-12-29T22:04:14.983516+00:00",
+          "failed_check": "probe-02 vulkaninfo --summary after boot. TIMEOUT 37.7859499 s > 15s. No GPU case started. Wait 258, process eventually exit 0, observer exit 1. Natural drain, 2210 stable samples.",
+          "sha256": "2ba2010a6ebe623fdc1f5c5f28723500020dcc5e7c2ea496daa9d94a51f58a1c",
+          "diagnosis": "Slow first postboot invocation, cause unconfirmed. First power query 8.86s, full device summary and warning files byte-identical to probe-01 after drain. A warmed device enumeration can now distinguish transient startup delay from persistent lack of readiness.",
+          "authority": "Current Operator MT-203 assignment BLOCKER RESOLUTION plus packet.json#/operator_delegation_20261221/application, under attempt_budget and current_retry_policy. No historical waiver, reset, change of deadline, automatic grant or test retry.",
+          "technical_leader": "/root concurs based on both raw results, unchanged outputs and complete natural drain. Authorize one distinct warmed preflight only.",
+          "independent_partner": "/root/iv203 explicitly agrees only to a renewed isolated 15s probe after recorded authorization and lead agreement.",
+          "scope": "probe-03 only, same guardrails. No GPU test until reviewed. Preserve both prior results. Hold on any failed gate."
+        },
+        "postboot_go": {
+          "at_utc": "2026-12-29T22:04:51.518735+00:00",
+          "observed": "probe-03 exit 0 in 0.425s under original 15s. Power checks twice AoAc=0. Same device, driver, stdout and warnings, 75 quiet samples, job drained. Preserve probe-02 timeout.",
+          "result_sha256": "f6ea0d0b646bd32a7965354411badc78173872d720537a17136994ad123e2e73",
+          "scope": "Resume first physical attempts under original manifest and private observer. Power and probe gates each case. Stop on any safety condition, no retries or final verdict."
+        }
+      },
+      "restart": {
+        "boot_utc": "2026-12-29T20:36:05Z",
+        "observed": "Windows System events 41, 6008 and WER 1001. Bugcheck 0x154 report 11ec442f-bcb8-472a-a0b4-6230b02ff855. Cause unknown. 6008 says 20:34:31 UTC despite completed CPU and preflight files through 20:34:43. VCTIP 64884 absent after boot, natural exit unverified. No GPU test launched before restart.",
+        "disposition": "CX-VAL-004 resume and CX-VERIFY-007 preserve finished steps. /root and /root/iv203 rechecked evidence and live resources. No attribution, no red result or damaged build identified. Retain all 56 matched focused CPU results. No retry grant. Final PE comparison remains due.",
+        "observations": "Postboot /root/iv203 247 inputs, 8 binaries and lists, 560 CPU files matched. /root independently rehashed PE, listing and CPU records. C and D healthy, disk warning 158 refers to disk 7. Preflight refresh required."
       }
     }
   }
