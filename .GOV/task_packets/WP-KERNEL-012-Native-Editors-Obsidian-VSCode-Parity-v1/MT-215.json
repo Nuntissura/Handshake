@@ -829,9 +829,9 @@
     "pin": "WP-KERNEL-012 is pinned at 896f4e15 (packet.json#/governance_pin). V2 and the HBR-HOST rows postdate that pin; they bind this new MT through the 2026-11-25 dispatch and re-judge no settled verdict. Explicit Operator confirmation of that adoption is an open item (CX-GOV-PIN-002)."
   },
   "lifecycle": {
-    "phase": "blocked",
-    "status": "BLOCKED",
-    "blocked_on": "MT215-FIXTURE-TEARDOWN. Source pushed at 3146b2c9c. Native compile awaits D custody clearance. See #/host_lead_20261229/fixture_source_checkpoint.",
+    "phase": "ready_for_validation",
+    "status": "READY_FOR_VALIDATION",
+    "blocked_on": null,
     "rounds_without_output": 0,
     "diagnosis_refs": [
       "MT215-R1-D1",
@@ -839,9 +839,9 @@
     ],
     "invalidated_by_commit": null,
     "claim_ref": "#/host_lead_20261229/fixture_repair",
-    "last_submission_ref": "#/submissions/1",
+    "last_submission_ref": "#/submissions/2",
     "last_verdict_ref": "#/verdicts/0",
-    "updated_at_utc": "2026-12-29T09:05:34Z",
+    "updated_at_utc": "2026-12-29T10:47:57Z",
     "claimed_by": "KERNEL_BUILDER /root MT-215",
     "completed_by": null,
     "validator_verdict": "FAIL_V1",
@@ -982,6 +982,53 @@
         "diagnosis_refs": [
           "MT215-R1-D1",
           "MT215-R1-D2"
+        ]
+      }
+    },
+    {
+      "submission_id": "WP012-MT215-R3-20261229",
+      "submission_revision": 3,
+      "immutable_source_ref": "3146b2c9c1be09c36662e9476873d6964bc1e4ed",
+      "source_digest": "a5f4a69b33fb8874704580a3a209f4dfff6333c2",
+      "evidence_refs": [
+        "#/host_lead_20261229/static_result_r3",
+        "MT-215/root-hygiene-04/aggregate.json",
+        "#/host_lead_20261229/validation_r3",
+        "#/host_lead_20261229/static_result_r2",
+        "#/host_lead_20261229/static_result",
+        "#/validation/r2"
+      ],
+      "submitted_by": "KERNEL_BUILDER /root",
+      "submitted_at_utc": "2026-12-29T10:47:57Z",
+      "relevant_input_paths": [
+        "src/frontend/handshake_host_ports/**",
+        "src/frontend/handshake_native/src/mcp/**",
+        "src/frontend/handshake_native/src/accessibility/**",
+        "src/frontend/handshake_shell/**",
+        "src/frontend/handshake_native/src/app.rs",
+        "src/frontend/handshake_native/src/manual_content_editors.rs",
+        "src/backend/handshake_core/src/user_manual/**",
+        "src/frontend/handshake_native/tests/test_mcp_conformance.rs",
+        "src/frontend/handshake_shell/shell/tests/shell_program.rs",
+        "src/frontend/handshake_native/src/code_editor/panel.rs",
+        "src/frontend/handshake_native/tests/test_backend_down_responsive.rs",
+        "src/frontend/handshake_native/tests/backend_proof_support/mod.rs"
+      ],
+      "diagnosis_ref": null,
+      "final_status": "ready_for_validation",
+      "test_run": null,
+      "payload": {
+        "batch_owner": "MT-215",
+        "covered_mts": [
+          "MT-215"
+        ],
+        "reviewer": "INTEGRATION_VALIDATOR /root/iv215",
+        "scope": "AC215-1 through AC215-11, HP215-STATIC, HP215-CONFORMANCE, HP215-RUNTIME, manual and applicable HBR obligations. No separate PT.",
+        "limits": "Builder compilation only. Tests and independent verdict pending.",
+        "diagnosis_refs": [
+          "MT215-R1-D1",
+          "MT215-R1-D2",
+          "MT215-R2-SWITCH"
         ]
       }
     }
@@ -1790,7 +1837,20 @@
       {"proof_id":"P215-R2-original-gp131","command":"$A/MT-172/r08/val/archive/cloud_os_keychain_vault_tests-954019230b31d91c.exe os_keychain_vault_round_trips_against_windows_credential_manager --exact --nocapture --test-threads=1","cwd":"$A/MT-215/iv215-r2/gp131","commit":"33745b40046fc659d437391c4e4beab028a02ce6","tree_clean":true,"dirty_file_count":0,"executor_role":"INTEGRATION_VALIDATOR","executor_session":"/root/iv215","target_dir":"WP-KERNEL-012/MT-172/r08/val/archive","started_utc":"2026-12-29T06:13:26.028403+00:00","finished_utc":"2026-12-29T06:13:26.431848+00:00","exit_code":0,"result_line":"test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.16s","log_path":"WP-KERNEL-012/MT-215/iv215-r2/gp131/test.log","env_knobs":{"ref":"#/host_lead_20261229/auth_admission_r2/gp131","ready":"WP-KERNEL-012/MT-215/iv215-r2/gp131/ready.json","deadline":300},"covers":["MT-215"]},
       {"proof_id":"P215-R2-original-switch","command":"C:/Python314/python.exe -I -B $A/MT-172/r52/native-run-last/hidden.py $A/t/debug/deps/test_mcp_conformance-a7c5791fb58434c8.exe --exact workspace_switch_retires_capture_until_fresh_publication --nocapture --test-threads=1","cwd":"$A/MT-172/r52/app-next-1/src/frontend/handshake_native","commit":"33745b40046fc659d437391c4e4beab028a02ce6","tree_clean":true,"dirty_file_count":0,"executor_role":"INTEGRATION_VALIDATOR","executor_session":"/root/iv215","target_dir":"WP-KERNEL-012/t","started_utc":"2026-12-29T06:14:44.053359+00:00","finished_utc":"2026-12-29T06:14:45.128430+00:00","exit_code":101,"result_line":"test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 18 filtered out; finished in 0.73s","log_path":"WP-KERNEL-012/MT-215/iv215-r2/switch/test.log","env_knobs":{"ref":"#/host_lead_20261229/auth_admission_r2/switch","ready":"WP-KERNEL-012/MT-215/iv215-r2/switch/ready.json","deadline":300},"covers":["MT-215"]},
       {"proof_id":"P215-R2-short-gp131","command":"$A/MT-172/r08/val/archive/cloud_os_keychain_vault_tests-954019230b31d91c.exe os_keychain_vault_round_trips_against_windows_credential_manager --exact --nocapture --test-threads=1","cwd":"$A/MT-215/iv/gp131","commit":"33745b40046fc659d437391c4e4beab028a02ce6","tree_clean":true,"dirty_file_count":0,"executor_role":"INTEGRATION_VALIDATOR","executor_session":"/root/iv215","target_dir":"WP-KERNEL-012/MT-172/r08/val/archive","started_utc":"2026-12-29T06:19:41.003864+00:00","finished_utc":"2026-12-29T06:19:41.259196+00:00","exit_code":0,"result_line":"test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 0.06s","log_path":"WP-KERNEL-012/MT-215/iv/gp131/test.log","env_knobs":{"ref":"#/host_lead_20261229/auth_admission_short_r2/gp131","ready":"WP-KERNEL-012/MT-215/iv/gp131/ready.json","deadline":300},"covers":["MT-215"]},
-      {"proof_id":"P215-R2-short-switch","command":"C:/Python314/python.exe -I -B $A/MT-172/r52/native-run-last/hidden.py $A/t/debug/deps/test_mcp_conformance-a7c5791fb58434c8.exe --exact workspace_switch_retires_capture_until_fresh_publication --nocapture --test-threads=1","cwd":"$A/MT-172/r52/app-next-1/src/frontend/handshake_native","commit":"33745b40046fc659d437391c4e4beab028a02ce6","tree_clean":true,"dirty_file_count":0,"executor_role":"INTEGRATION_VALIDATOR","executor_session":"/root/iv215","target_dir":"WP-KERNEL-012/t","started_utc":"2026-12-29T06:20:44.313507+00:00","finished_utc":"2026-12-29T06:21:44.022445+00:00","exit_code":3221226505,"result_line":"FATAL runtime root cleanup OS error 32, no test summary","log_path":"WP-KERNEL-012/MT-215/iv/switch/test.log","env_knobs":{"ref":"#/host_lead_20261229/auth_admission_short_r2/switch","ready":"WP-KERNEL-012/MT-215/iv/switch/ready.json","deadline":300},"covers":["MT-215"]}
+      {"proof_id":"P215-R2-short-switch","command":"C:/Python314/python.exe -I -B $A/MT-172/r52/native-run-last/hidden.py $A/t/debug/deps/test_mcp_conformance-a7c5791fb58434c8.exe --exact workspace_switch_retires_capture_until_fresh_publication --nocapture --test-threads=1","cwd":"$A/MT-172/r52/app-next-1/src/frontend/handshake_native","commit":"33745b40046fc659d437391c4e4beab028a02ce6","tree_clean":true,"dirty_file_count":0,"executor_role":"INTEGRATION_VALIDATOR","executor_session":"/root/iv215","target_dir":"WP-KERNEL-012/t","started_utc":"2026-12-29T06:20:44.313507+00:00","finished_utc":"2026-12-29T06:21:44.022445+00:00","exit_code":3221226505,"result_line":"FATAL runtime root cleanup OS error 32, no test summary","log_path":"WP-KERNEL-012/MT-215/iv/switch/test.log","env_knobs":{"ref":"#/host_lead_20261229/auth_admission_short_r2/switch","ready":"WP-KERNEL-012/MT-215/iv/switch/ready.json","deadline":300},"covers":["MT-215"]},
+      {"proof_id":"P215-BUILDER-02-ui_heartbeat","command":"cargo +1.97.1-x86_64-pc-windows-msvc tree --locked -e normal --target x86_64-pc-windows-msvc --manifest-path src/frontend/handshake_host_ports/ui_heartbeat/Cargo.toml","cwd":"$A/MT-172/r52/app-next-1","commit":"469ed554e31787e61a7c087a5823efd797f667ac","tree_clean":true,"dirty_file_count":0,"executor_role":"KERNEL_BUILDER","executor_session":"/root/hygiene","target_dir":"WP-KERNEL-012/t","started_utc":"2026-12-29T04:07:37.795993+00:00","finished_utc":"2026-12-29T04:07:38.639216+00:00","exit_code":0,"result_line":"        \u2514\u2500\u2500 zmij v1.0.21","log_path":"WP-KERNEL-012/MT-215/root-hygiene-02/ui_heartbeat.log","env_knobs":{"ref":"WP-KERNEL-012/MT-215/root-hygiene-02/aggregate.json#/env","tree":"b7bea7dbd5b8f4caf105558eebac1bd79cd947ca","log_sha256":"c2393e4d5c0111f6103c8f60c452efd7aa4a094849bb315580ffddf1f5b04d09"},"covers":["MT-215"]},
+      {"proof_id":"P215-BUILDER-02-palmistry_launch","command":"cargo +1.97.1-x86_64-pc-windows-msvc tree --locked -e normal --target x86_64-pc-windows-msvc --manifest-path src/frontend/handshake_host_ports/palmistry_launch/Cargo.toml","cwd":"$A/MT-172/r52/app-next-1","commit":"469ed554e31787e61a7c087a5823efd797f667ac","tree_clean":true,"dirty_file_count":0,"executor_role":"KERNEL_BUILDER","executor_session":"/root/hygiene","target_dir":"WP-KERNEL-012/t","started_utc":"2026-12-29T04:07:38.642755+00:00","finished_utc":"2026-12-29T04:07:39.375120+00:00","exit_code":0,"result_line":"\u2514\u2500\u2500 zeroize v1.9.0","log_path":"WP-KERNEL-012/MT-215/root-hygiene-02/palmistry_launch.log","env_knobs":{"ref":"WP-KERNEL-012/MT-215/root-hygiene-02/aggregate.json#/env","tree":"b7bea7dbd5b8f4caf105558eebac1bd79cd947ca","log_sha256":"e7c60aa1dd7b76a8e4bc468127306b191948aa01476298f2742dfc433be26c78"},"covers":["MT-215"]},
+      {"proof_id":"P215-BUILDER-02-author_ids","command":"cargo +1.97.1-x86_64-pc-windows-msvc tree --locked -e normal --target x86_64-pc-windows-msvc --manifest-path src/frontend/handshake_host_ports/author_ids/Cargo.toml","cwd":"$A/MT-172/r52/app-next-1","commit":"469ed554e31787e61a7c087a5823efd797f667ac","tree_clean":true,"dirty_file_count":0,"executor_role":"KERNEL_BUILDER","executor_session":"/root/hygiene","target_dir":"WP-KERNEL-012/t","started_utc":"2026-12-29T04:07:39.378610+00:00","finished_utc":"2026-12-29T04:07:40.080721+00:00","exit_code":0,"result_line":"author_ids v0.1.0 ($A/MT-172/r52/app-next-1\\src\\frontend\\handshake_host_ports\\author_ids)","log_path":"WP-KERNEL-012/MT-215/root-hygiene-02/author_ids.log","env_knobs":{"ref":"WP-KERNEL-012/MT-215/root-hygiene-02/aggregate.json#/env","tree":"b7bea7dbd5b8f4caf105558eebac1bd79cd947ca","log_sha256":"ef58460278084c864855abead24d58b12597a580cb04cf106e0d0e728d968633"},"covers":["MT-215"]},
+      {"proof_id":"P215-BUILDER-02-semantic_snapshot","command":"cargo +1.97.1-x86_64-pc-windows-msvc tree --locked -e normal --target x86_64-pc-windows-msvc --manifest-path src/frontend/handshake_host_ports/semantic_snapshot/Cargo.toml","cwd":"$A/MT-172/r52/app-next-1","commit":"469ed554e31787e61a7c087a5823efd797f667ac","tree_clean":true,"dirty_file_count":0,"executor_role":"KERNEL_BUILDER","executor_session":"/root/hygiene","target_dir":"WP-KERNEL-012/t","started_utc":"2026-12-29T04:07:40.086253+00:00","finished_utc":"2026-12-29T04:07:41.078763+00:00","exit_code":0,"result_line":"    \u2514\u2500\u2500 zmij v1.0.21","log_path":"WP-KERNEL-012/MT-215/root-hygiene-02/semantic_snapshot.log","env_knobs":{"ref":"WP-KERNEL-012/MT-215/root-hygiene-02/aggregate.json#/env","tree":"b7bea7dbd5b8f4caf105558eebac1bd79cd947ca","log_sha256":"5cc0a9de4a0362c152b08350a6f25b1b5545905eb876c11fc18e1adab62fd0dd"},"covers":["MT-215"]},
+      {"proof_id":"P215-BUILDER-02-action_port","command":"cargo +1.97.1-x86_64-pc-windows-msvc tree --locked -e normal --target x86_64-pc-windows-msvc --manifest-path src/frontend/handshake_host_ports/action_port/Cargo.toml","cwd":"$A/MT-172/r52/app-next-1","commit":"469ed554e31787e61a7c087a5823efd797f667ac","tree_clean":true,"dirty_file_count":0,"executor_role":"KERNEL_BUILDER","executor_session":"/root/hygiene","target_dir":"WP-KERNEL-012/t","started_utc":"2026-12-29T04:07:41.083192+00:00","finished_utc":"2026-12-29T04:07:41.743483+00:00","exit_code":0,"result_line":"\u2514\u2500\u2500 zeroize v1.9.0","log_path":"WP-KERNEL-012/MT-215/root-hygiene-02/action_port.log","env_knobs":{"ref":"WP-KERNEL-012/MT-215/root-hygiene-02/aggregate.json#/env","tree":"b7bea7dbd5b8f4caf105558eebac1bd79cd947ca","log_sha256":"cb49bacbeca50a249167868c083823e40b018d7de639109f17a1fd47b5e950a8"},"covers":["MT-215"]},
+      {"proof_id":"P215-BUILDER-02-frame_capture","command":"cargo +1.97.1-x86_64-pc-windows-msvc tree --locked -e normal --target x86_64-pc-windows-msvc --manifest-path src/frontend/handshake_host_ports/frame_capture/Cargo.toml","cwd":"$A/MT-172/r52/app-next-1","commit":"469ed554e31787e61a7c087a5823efd797f667ac","tree_clean":true,"dirty_file_count":0,"executor_role":"KERNEL_BUILDER","executor_session":"/root/hygiene","target_dir":"WP-KERNEL-012/t","started_utc":"2026-12-29T04:07:41.747023+00:00","finished_utc":"2026-12-29T04:07:43.107038+00:00","exit_code":0,"result_line":"            \u2514\u2500\u2500 typenum v1.20.1","log_path":"WP-KERNEL-012/MT-215/root-hygiene-02/frame_capture.log","env_knobs":{"ref":"WP-KERNEL-012/MT-215/root-hygiene-02/aggregate.json#/env","tree":"b7bea7dbd5b8f4caf105558eebac1bd79cd947ca","log_sha256":"534973f38ab75d1e619ccab4463529e37b9ebd5ce3b9ae5a234a34e88bb55da4"},"covers":["MT-215"]},
+      {"proof_id":"P215-BUILDER-02-mcp_wire","command":"cargo +1.97.1-x86_64-pc-windows-msvc tree --locked -e normal --target x86_64-pc-windows-msvc --manifest-path src/frontend/handshake_host_ports/mcp_wire/Cargo.toml","cwd":"$A/MT-172/r52/app-next-1","commit":"469ed554e31787e61a7c087a5823efd797f667ac","tree_clean":true,"dirty_file_count":0,"executor_role":"KERNEL_BUILDER","executor_session":"/root/hygiene","target_dir":"WP-KERNEL-012/t","started_utc":"2026-12-29T04:07:43.112019+00:00","finished_utc":"2026-12-29T04:07:44.345759+00:00","exit_code":0,"result_line":"\u2514\u2500\u2500 zeroize v1.9.0","log_path":"WP-KERNEL-012/MT-215/root-hygiene-02/mcp_wire.log","env_knobs":{"ref":"WP-KERNEL-012/MT-215/root-hygiene-02/aggregate.json#/env","tree":"b7bea7dbd5b8f4caf105558eebac1bd79cd947ca","log_sha256":"f962ff4f1019ddae4a5776fdd8ed46f58bb89c9bb0349aa60c2080ea819df823"},"covers":["MT-215"]},
+      {"proof_id":"P215-BUILDER-02-ports","command":"cargo +1.97.1-x86_64-pc-windows-msvc check --locked --tests --manifest-path src/frontend/handshake_host_ports/Cargo.toml -j 4","cwd":"$A/MT-172/r52/app-next-1","commit":"469ed554e31787e61a7c087a5823efd797f667ac","tree_clean":true,"dirty_file_count":0,"executor_role":"KERNEL_BUILDER","executor_session":"/root/hygiene","target_dir":"WP-KERNEL-012/t","started_utc":"2026-12-29T04:07:44.349737+00:00","finished_utc":"2026-12-29T04:07:52.918670+00:00","exit_code":0,"result_line":"    Finished `dev` profile [unoptimized + debuginfo] target(s) in 8.33s","log_path":"WP-KERNEL-012/MT-215/root-hygiene-02/ports.log","env_knobs":{"ref":"WP-KERNEL-012/MT-215/root-hygiene-02/aggregate.json#/env","tree":"b7bea7dbd5b8f4caf105558eebac1bd79cd947ca","log_sha256":"9dafdd9d894c2271c10cdc39e61ee00486681a76d49300e2ea3678aa064a862b"},"covers":["MT-215"]},
+      {"proof_id":"P215-BUILDER-02-shell","command":"cargo +1.97.1-x86_64-pc-windows-msvc check --locked --tests --manifest-path src/frontend/handshake_shell/Cargo.toml -j 4 --keep-going","cwd":"$A/MT-172/r52/app-next-1","commit":"469ed554e31787e61a7c087a5823efd797f667ac","tree_clean":true,"dirty_file_count":0,"executor_role":"KERNEL_BUILDER","executor_session":"/root/hygiene","target_dir":"WP-KERNEL-012/t","started_utc":"2026-12-29T04:07:52.923637+00:00","finished_utc":"2026-12-29T04:08:04.506196+00:00","exit_code":0,"result_line":"    Finished `dev` profile [unoptimized + debuginfo] target(s) in 11.33s","log_path":"WP-KERNEL-012/MT-215/root-hygiene-02/shell.log","env_knobs":{"ref":"WP-KERNEL-012/MT-215/root-hygiene-02/aggregate.json#/env","tree":"b7bea7dbd5b8f4caf105558eebac1bd79cd947ca","log_sha256":"7d566bdcc3222b0542a5962f62b01ebcf695ee94769fd8f8c54d95b2b71c0705"},"covers":["MT-215"]},
+      {"proof_id":"P215-BUILDER-02-host","command":"cargo check --locked --manifest-path src/frontend/handshake_native/Cargo.toml --tests -j 4 --keep-going","cwd":"$A/MT-172/r52/app-next-1","commit":"469ed554e31787e61a7c087a5823efd797f667ac","tree_clean":true,"dirty_file_count":0,"executor_role":"KERNEL_BUILDER","executor_session":"/root/hygiene","target_dir":"WP-KERNEL-012/t","started_utc":"2026-12-29T04:08:04.512904+00:00","finished_utc":"2026-12-29T04:09:59.891288+00:00","exit_code":0,"result_line":"    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1m 54s","log_path":"WP-KERNEL-012/MT-215/root-hygiene-02/host.log","env_knobs":{"ref":"WP-KERNEL-012/MT-215/root-hygiene-02/aggregate.json#/env","tree":"b7bea7dbd5b8f4caf105558eebac1bd79cd947ca","log_sha256":"ddb3570c97c9e7e6f39940df5aeeb0be918848d1e1015e9443c6ce73b4d216fc"},"covers":["MT-215"]},
+      {"proof_id":"P215-BUILDER-03-shell","command":"cargo +1.97.1-x86_64-pc-windows-msvc check --locked --tests --manifest-path src/frontend/handshake_shell/Cargo.toml -j 4 --keep-going","cwd":"$A/MT-172/r52/app-next-1","commit":"33745b40046fc659d437391c4e4beab028a02ce6","tree_clean":true,"dirty_file_count":0,"executor_role":"KERNEL_BUILDER","executor_session":"/root/hygiene","target_dir":"WP-KERNEL-012/t","started_utc":"2026-12-29T05:00:09.878622+00:00","finished_utc":"2026-12-29T05:00:11.921302+00:00","exit_code":0,"result_line":"    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.77s","log_path":"WP-KERNEL-012/MT-215/root-hygiene-03/shell.log","env_knobs":{"ref":"WP-KERNEL-012/MT-215/root-hygiene-03/aggregate.json#/env","tree":"eea3559d62daa84987a84308b655cfcf86a10f72","log_sha256":"ea123ae7987dcc630abc3e348a9e1b5a08480c7118fe26e73c83e3077e0deae7"},"covers":["MT-215"]},
+      {"proof_id":"P215-BUILDER-03-host","command":"cargo check --locked --manifest-path src/frontend/handshake_native/Cargo.toml --tests -j 4 --keep-going","cwd":"$A/MT-172/r52/app-next-1","commit":"33745b40046fc659d437391c4e4beab028a02ce6","tree_clean":true,"dirty_file_count":0,"executor_role":"KERNEL_BUILDER","executor_session":"/root/hygiene","target_dir":"WP-KERNEL-012/t","started_utc":"2026-12-29T05:00:11.925701+00:00","finished_utc":"2026-12-29T05:01:38.638467+00:00","exit_code":0,"result_line":"    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1m 25s","log_path":"WP-KERNEL-012/MT-215/root-hygiene-03/host.log","env_knobs":{"ref":"WP-KERNEL-012/MT-215/root-hygiene-03/aggregate.json#/env","tree":"eea3559d62daa84987a84308b655cfcf86a10f72","log_sha256":"70e813a965f53123c76cb04aff23683cc4a4c2284af78057afd7f0a3e6ed52ff"},"covers":["MT-215"]},
+      {"proof_id":"P215-BUILDER-04-host","command":"cargo check --locked --manifest-path src/frontend/handshake_native/Cargo.toml --tests -j 4 --keep-going","cwd":"$A/MT-172/r52/app-next-1","commit":"3146b2c9c1be09c36662e9476873d6964bc1e4ed","tree_clean":true,"dirty_file_count":0,"executor_role":"KERNEL_BUILDER","executor_session":"/root/hygiene","target_dir":"WP-KERNEL-012/t","started_utc":"2026-12-29T10:45:47.915434+00:00","finished_utc":"2026-12-29T10:46:58.498486+00:00","exit_code":0,"result_line":"    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1m 09s","log_path":"WP-KERNEL-012/MT-215/root-hygiene-04/host.log","env_knobs":{"ref":"WP-KERNEL-012/MT-215/root-hygiene-04/aggregate.json#/env","tree":"a5f4a69b33fb8874704580a3a209f4dfff6333c2","log_sha256":"5006cd8e7adfc10b6c0d36450de0be16089967e8e53a25ef5600d0ff54824db4"},"covers":["MT-215"]}
     ],
     "r2": {
       "proof_root": "Relative to Handshake_Artifacts/WP-KERNEL-012. $A marks this WP, $G the live kernel. Exact command, executable and environment bindings in referenced records. hw-NN-start.json and result.json identify observer and limits, test-launch.json and test-exit.json give PE start filetime and elapsed seconds. Auth argv and environment in ready.json, execution interval from exit.json. Core uses the C grant team-b.",
@@ -2096,11 +2156,11 @@
   ],
   "handoff": {
     "next_actor": "INTEGRATION_VALIDATOR /root/iv215",
-    "coder_session": "/root/ports",
+    "coder_session": "/root/conformance",
     "wp_validator_session": null,
     "claimed_by": "KERNEL_BUILDER /root MT-215",
-    "worker_final_status": "READY_FOR_VALIDATION on 33745b400, MT-215 only",
-    "review_request_receipt_id": "WP012-MT215-R2-20261229",
+    "worker_final_status": "READY_FOR_VALIDATION on 3146b2c9c, MT-215 only",
+    "review_request_receipt_id": "WP012-MT215-R3-20261229",
     "validator_final_status": "FAIL_V1",
     "remediation_ref": "#/verdicts/0/remediation"
   },
@@ -2112,7 +2172,7 @@
     "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
   },
   "created_at_utc": "2026-11-25T19:06:54Z",
-  "updated_at_utc": "2026-12-29T09:05:34Z",
+  "updated_at_utc": "2026-12-29T10:47:57Z",
   "host_lead_20261229": {
     "at": "2026-12-29T03:40:42Z",
     "authority": "Operator assignment MT-215 only, S5 first. packet.json#/operator_delegation_20261221 and HBR-VIS-005. Preserve all acceptance and proof.",
@@ -2624,6 +2684,41 @@
       "builder": "After fresh GP111, host, resources, identity, exact inputs and separate GO, /root/hygiene owner root-hygiene-04 for static_admission/serial_once host only, warm A/t, D slot, no runtime. Resume 3/3 after refreshed GP010/011/012. Reuse unchanged R1 ports/API and R2 shell.",
       "iv": "After submission and separate admission /root/iv215 only. Batch of one, candidate affected Native static and test_mcp_conformance, test_backend_down_responsive. Rebind test_three_tier_end_to_end for private cases. At :45 the fixture is integration-only so default reuse with matching dependencies is valid. Preserve first executed PEs and proof. Reassess unchanged proof with VPX-004 per assertion.",
       "holds": "Both STOP records preserved. Retain all counters. Independent retirement check for all watched descendants after each case, including reparented processes. Fresh approvals before affected operations. No validator launch on this record."
+    },
+    "static_result_r3": {
+      "result": "Host static only. Reconcile retained builder records under pinned KB-PROOF-001. Earlier 02 and 03 checks had aggregate references but lacked typed builder rows. Reconciled from retained logs and matching digests by actual executor /root/hygiene. These do not replace independent execution.",
+      "check": "Host exit 0. Pre/post 7987 same. No fixture warning. All 32 tracked identities retired, D released. Reuse 02 ports API and trees plus 03 shell. No independent credit.",
+      "gameplan": "GP010-012 refreshed 3/3. before_submit raw 6/16. GP023,265,369,370,371,560 clear. Per CX-GP-003 same exclusions as static_result_r2. No txn, MT170 resolver, rustfmt, export identity, schema or three-way merge action.",
+      "path": "MT-215/root-hygiene-04/aggregate.json",
+      "sha256": "af4f53c5538874b1617a31c6cd6d766904b8b58b587895e7ba3e4deb53d0d1b0",
+      "candidate": "3146b2c9c1be09c36662e9476873d6964bc1e4ed",
+      "started": "2026-12-29T10:45:47.884482+00:00",
+      "through": "2026-12-29T10:47:02.185694+00:00"
+    },
+    "approval_d_r3": {
+      "candidate": "3146b2c9c1be09c36662e9476873d6964bc1e4ed",
+      "tree": "a5f4a69b33fb8874704580a3a209f4dfff6333c2",
+      "owner": "iv215",
+      "selection": "R2 Native --no-run with --test test_mcp_conformance --test test_three_tier_end_to_end --test test_backend_down_responsive. Verify app and watcher plus all 3 executables. Re-list, run c049 Native canary, affected backend_down c004-c041 individually, focus before and after, same proof obligations. Reuse unchanged cases only per VPX-004 after review. Separate admissions for mounted, private, Core and second builds.",
+      "custody": "Retain originals under iv215-r2/r2-retained with exclusive matching source hash readbacks before relink. No overwrite or deletion. Fresh owner iv215-r3 on D. No competing jobs, tests or C allocation.",
+      "authority": "Host lead per packet.json#/operator_delegation_20261221/application grants HBR-DEVICE-001 placement exception for R3 D first affected links on warm A/t only. Last D target 27978650195 bytes vs SSD headroom under 7GB, team-b reserved for Core. Verify actual live capacity and admission, GP111, all HBR-DEVICE-002/003 protections. No scheduling or timing credit. R3 private, auth and second builds require distinct approvals."
+    },
+    "private_preparation_r3": {
+      "candidate": "3146b2c9c1be09c36662e9476873d6964bc1e4ed",
+      "tree": "a5f4a69b33fb8874704580a3a209f4dfff6333c2",
+      "authority": "Host lead per fixture_repair and private_preparation_r2. Only after independent PE match, resource and GP checks and explicit GO. No WSL, sign-in or Core launch here.",
+      "observer": "MT-215/private-prep/private_run_r3.py 59836afbffc6380e484deef8f6446cb7054eb0f9b603584b3f44f022e0e7aba9. /root/precheck and independent /root/proof_fit.",
+      "cases": "/root/iv215 only. A/MT-215/iv215-r3/hw-18 crash, hw-17 freeze. One isolated observation each including passive admission. Private desktop only. Begin seconds 02-04 UTC, unchanged full desktop order and all quiet checks continuously for >=20s, release seconds 22-24 only. Stop on any change. Retain every outcome, natural drain, no retries. Preserve every prior case and all limits."
+    },
+    "core_preparation_r3": {
+      "candidate": "3146b2c9c1be09c36662e9476873d6964bc1e4ed",
+      "tree": "a5f4a69b33fb8874704580a3a209f4dfff6333c2",
+      "authority": "Host lead under packet.json#/operator_delegation_20261221/application, core_preparation and core_accounting_r2. MT-215 only. Rebuilt Core required because MT013 binds the fixture. Preserve prior checks and decisions. No launch or move without separate GO.",
+      "owner": "/root/iv215 only, after D handback. Fresh mt215-core C admission for team-b. Keep SSD 213050000000 entry, 216500000000 veto and 220000000000 cap. 8 idle samples, exclusive admission and bounded post-run idle review. Preserve all prior evidence and natural custody controls.",
+      "first": "MT-215/core-prep/monitor-core-r3.py 5ba11b1531eabef500acb68a4f9ce88164687326dd0ca900d7e82033b3e66a21. Stage backend-3. Preserve R2 including retained-r2/first and existing staged PE. Same backend argv profile lock, 737 artifacts, adapter and DB fresh, same memory and deadline controls.",
+      "second": "MT-215/core-prep/second-core-r3.py d91894e4df7716341217428b848f17ab4034e0b33cec38d82ff26544372bfa48. Separate future comparison only. No marker move under this record.",
+      "MT013": "1f4ff5ea4ec17b668d0456308a9d588011d8898def14e52cf1c8380eab8bf9b9",
+      "review": "/root/shell, reviewed independently /root/correctness. Projected one fixture substitution across 7987 rows, actual manifest and stage required."
     }
   },
   "conditional_dependencies": [
