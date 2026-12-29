@@ -249,7 +249,8 @@
       "src/frontend/handshake_native/src/app.rs (only duplicate-id diagnostic and detection before projection per #/host_lead_20261229, #/host_lead_decision_20261224_geometry_and_duplicates)",
       "src/frontend/handshake_native/src/{app.rs,code_editor/panel.rs} (local input through loss only, #/host_lead_20261229/remediation_r1)",
       "src/frontend/handshake_native/tests/test_backend_down_responsive.rs (two failing mounted setups only, #/host_lead_20261229/remediation_r1)",
-      "src/frontend/handshake_shell/shell/tests/shell_program.rs (P8b end condition only, #/host_lead_20261229/remediation_r1)"
+      "src/frontend/handshake_shell/shell/tests/shell_program.rs (P8b end condition only, #/host_lead_20261229/remediation_r1)",
+      "src/frontend/handshake_native/tests/backend_proof_support/mod.rs (MT215-FIXTURE-TEARDOWN only, #/host_lead_20261229/fixture_repair)"
     ],
     "forbidden_write_paths": [
       ".GOV/**",
@@ -828,19 +829,19 @@
     "pin": "WP-KERNEL-012 is pinned at 896f4e15 (packet.json#/governance_pin). V2 and the HBR-HOST rows postdate that pin; they bind this new MT through the 2026-11-25 dispatch and re-judge no settled verdict. Explicit Operator confirmation of that adoption is an open item (CX-GOV-PIN-002)."
   },
   "lifecycle": {
-    "phase": "ready_for_validation",
-    "status": "READY_FOR_VALIDATION",
-    "blocked_on": null,
+    "phase": "blocked",
+    "status": "BLOCKED",
+    "blocked_on": "MT215-FIXTURE-TEARDOWN. Approved shared fixture repair and affected compile pending D custody clearance.",
     "rounds_without_output": 0,
     "diagnosis_refs": [
       "MT215-R1-D1",
       "MT215-R1-D2"
     ],
     "invalidated_by_commit": null,
-    "claim_ref": "#/host_lead_20261229/remediation_r1",
+    "claim_ref": "#/host_lead_20261229/fixture_repair",
     "last_submission_ref": "#/submissions/1",
     "last_verdict_ref": "#/verdicts/0",
-    "updated_at_utc": "2026-12-29T05:02:48Z",
+    "updated_at_utc": "2026-12-29T09:00:14Z",
     "claimed_by": "KERNEL_BUILDER /root MT-215",
     "completed_by": null,
     "validator_verdict": "FAIL_V1",
@@ -2111,7 +2112,7 @@
     "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
   },
   "created_at_utc": "2026-11-25T19:06:54Z",
-  "updated_at_utc": "2026-12-29T05:02:48Z",
+  "updated_at_utc": "2026-12-29T09:00:14Z",
   "host_lead_20261229": {
     "at": "2026-12-29T03:40:42Z",
     "authority": "Operator assignment MT-215 only, S5 first. packet.json#/operator_delegation_20261221 and HBR-VIS-005. Preserve all acceptance and proof.",
@@ -2563,6 +2564,36 @@
       "decision_needed": "No fixture release under current MT-215 handover. Requested narrow repair authority for src/frontend/handshake_native/tests/backend_proof_support/mod.rs blob 4f88dbd2d88022e06239bee23838537d6e6f8bc9 only. Separate Core cwd from the removal target and retain cleanup through failure only after review of isolation and descendant retirement. An outer cwd change or a new artifact root alone cannot solve both. No weakening, synthetic authority, suppressed probes or removal of evidence.",
       "quiet": "#/host_lead_20261229/quiet_diagnosis_r2. Changed hw-18 probe failed full desktop order. Withhold hw-17. Additional observation of crash and freeze requires explicit Operator allowance. Preserve the full quiet check and counters.",
       "outstanding": "#/validation/r2/outstanding. Hold switch, c139, c144 and final focus check. Preserve first executables for mandatory independent CX-VERIFY-007(d) comparisons after runtime proof. No restart from this record."
+    },
+    "fixture_repair": {
+      "at": "2026-12-29T09:00:14Z",
+      "product": "33745b40046fc659d437391c4e4beab028a02ce6",
+      "tree": "eea3559d62daa84987a84308b655cfcf86a10f72",
+      "checkpoint": "fe19653fef4c363d049f6729e610d81cf3c71776",
+      "batch_owner": "MT-215",
+      "covered_mts": [
+        "MT-215"
+      ],
+      "operator_decision_request": [
+        "May the team extend the repair to `src/frontend/handshake_native/tests/backend_proof_support/mod.rs` only, preserving real Core startup, all cleanup checks and existing retry limits? No WSL shutdown or process intervention is included.",
+        "May I run one additional isolated observation per case after a longer quiet interval, keeping every existing check and stopping on any desktop change?"
+      ],
+      "operator_decision": "Both approved",
+      "source": "Direct Operator reply to the two MT-215 decisions after fe19653fe. Supersedes only fixture exclusion and extra observation hold.",
+      "quiet": {
+        "crash": 1,
+        "freeze": 1,
+        "used": [],
+        "controls": "One extra isolated observation each. Longer quiet interval, unchanged checks, stop on any desktop change. No other attempts granted. No launch until custody and admission clear."
+      },
+      "scope": "Only src/frontend/handshake_native/tests/backend_proof_support/mod.rs at blob 4f88dbd2d88022e06239bee23838537d6e6f8bc9. Host lead releases this one shared fixture path from prior MT-153 work to /root/conformance exclusively from live GO to scoped commit. No MT-212 file, other MT or branch transfer.",
+      "diagnosis_refs": [
+        "MT215-R2-SWITCH"
+      ],
+      "remediation_ref": "#/host_lead_20261229/r2_hold",
+      "proof_ref": "#/validation/r2",
+      "repair": "Isolate Core cwd from runtime root removal. Retain binding cleanup on teardown failure and strict failure reporting. Preserve real probes, permissions, isolation, attribution, all cleanup assertions, deadlines and limits. No workspace, sandbox or other product changes.",
+      "holds": "No launch, WSL or process control. Both prior STOP records preserved. Check all 17 watch identities to natural retirement before D work. At 08:56 UTC both recorded descendants remained. Independent review, affected static proof and fresh admission required. No verdict or reset."
     }
   },
   "conditional_dependencies": [

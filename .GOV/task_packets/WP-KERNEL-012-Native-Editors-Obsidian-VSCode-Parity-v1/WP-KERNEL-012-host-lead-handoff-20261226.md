@@ -4,7 +4,7 @@ file_kind: handoff_report
 updated_at: "2026-12-29"
 wp_id: WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1
 state_ref: packet.json
-snapshot_gov_kernel: 195815102a5c35b95acbfc6d25abd8131a26cdb1
+snapshot_gov_kernel: fe19653fef4c363d049f6729e610d81cf3c71776
 ---
 
 <topic id="single-mt" wp="WP-KERNEL-012" updated_at="2026-12-29" summary="MT-215 only, S5 first. MT-198 passed independent review.">
@@ -13,7 +13,7 @@ snapshot_gov_kernel: 195815102a5c35b95acbfc6d25abd8131a26cdb1
 
 **Handshake (Product)**
 
-The sole current assignment is [MT-215](MT-215.json#/host_lead_20261229). R2 at 33745b400 remains READY_FOR_VALIDATION after FAIL_V1. See [independent checkpoint](MT-215.json#/validation/r2) and [hold](MT-215.json#/host_lead_20261229/r2_hold). D custody, fixture cleanup and quiet admission remain open. No further runs authorized.
+The sole current assignment is [MT-215](MT-215.json#/host_lead_20261229). [Fixture repair](MT-215.json#/host_lead_20261229/fixture_repair) approved after the [R2 checkpoint](MT-215.json#/validation/r2). BLOCKED on the named fixture fix and affected compile. Preserve FAIL_V1, both vault stops and D custody. One additional monitored observation per crash and freeze after clearance.
 
 Earlier, the Operator selected [MT-198](MT-198.json) alone, starting with KG-03. [MT-197](MT-197.json#/lifecycle) has PASS_V1. [Both KG-03 owner sessions are recovered](MT-198.json#/kg03_recovery_20261229). [Text mechanics 0.1.1](MT-198.json#/kg03_text_mechanics_20261229) is published at revision 4 and independently verified. [Kumihimo 0.3.0](MT-198.json#/kg03_publication_20261229) is published at revision 8, generation 43, source `c8dcfe42`. The two approved temporary refs were removed. [AC198-8 condition 3](MT-198.json#/qualification_20261229/hardware) passed independently on the RTX 3090 with all 15 draws matching CPU bytes. [Independent MT-198 PASS_V1](MT-198.json#/validation_v1_20261229) covers all nine criteria for standalone qualification. KG-01, KG-03, KG-04 and KG-05 closed. KG-02 and KG-06 through KG-11 remain open with the asset owner. MT-199 host adoption remains separate. KG-03 supplies shared text behavior for MT-216 S4, MT-217 S3, MT-213 S5 and MT-201. None is assigned here.
 
@@ -21,7 +21,7 @@ Earlier, the Operator selected [MT-198](MT-198.json) alone, starting with KG-03.
 
 **Repo Governance**
 
-Both status maps use the individual contracts below. The December 28 counts and discrepancies are historical. The current inventory has 153 passes and 68 open MTs, comprising 33 blocked, 13 failed, 12 pending, 9 ready and 1 ready for validation. No next MT is assigned. Older parallel dispatch instructions and the sequence below are historical for this assignment.
+Both status maps use the individual contracts below. The December 28 counts and discrepancies are historical. The current inventory has 153 passes and 68 open MTs, comprising 34 blocked, 13 failed, 12 pending and 9 ready. No next MT is assigned. Older parallel dispatch instructions and the sequence below are historical for this assignment.
 
 </topic>
 
