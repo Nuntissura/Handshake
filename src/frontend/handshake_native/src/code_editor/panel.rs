@@ -7608,6 +7608,41 @@ impl CodeEditorPanel {
         }
     }
 
+    /// Render the mounted text without workspace commands, service pumps or pending host results.
+    pub(crate) fn show_local_input(&self, ui: &mut egui::Ui) {
+        let syntax = syntax_tokens_for(ui.visuals());
+        let line_height = self.line_height(ui);
+        let glyph_width = self.glyph_width(ui);
+        self.ensure_highlight_cache();
+        self.ensure_fold_regions();
+        let total_lines = self.with_buffer(|buffer| buffer.len_lines());
+        let visible_lines = self.fold_set.lock().unwrap_or_else(|e| e.into_inner())
+            .rebuild_visible_map_for(total_lines);
+        let scroll = egui::ScrollArea::vertical()
+            .id_salt(("local-code", self.scroll_id()))
+            .auto_shrink([false, false])
+            .show_rows(ui, line_height, visible_lines, |ui, rows| {
+                *self.last_visible_range.lock().unwrap_or_else(|e| e.into_inner()) = rows.clone();
+                self.render_rows(ui, rows, &syntax, total_lines, visible_lines,
+                    self.text_id(), &self.text_author_id(), line_height, glyph_width);
+            });
+        let popup = egui::Popup::is_any_open(ui.ctx());
+        if ui.input(|input| input.pointer.primary_pressed()) {
+            let target = *self.live_text_node_id.lock().unwrap_or_else(|e| e.into_inner());
+            if let Some(id) = target {
+                if !popup && ui.rect_contains_pointer(scroll.inner_rect) {
+                    ui.ctx().memory_mut(|memory| memory.request_focus(id));
+                } else {
+                    ui.ctx().memory_mut(|memory| memory.surrender_focus(id));
+                }
+            }
+        }
+        if !popup && self.live_text_has_focus(ui.ctx()) {
+            self.process_cursor_input(ui, true, glyph_width, total_lines);
+        }
+        self.consume_swarm_text_actions(ui);
+    }
+
     /// Render the panel into `ui`: a virtualized, theme-colored view of the buffer's visible lines
     /// plus the three AccessKit nodes (container -> scroll-area -> text). Only the lines intersecting
     /// the viewport (plus overscan) are painted, so a 100k-line file stays within the frame budget
@@ -8114,7 +8149,7 @@ impl CodeEditorPanel {
                 // (line, col) byte offset — and AFTER the painted range was stored above, so the
                 // pointer->row mapping uses THIS frame's window, never last frame's. Reads egui input
                 // events from this scroll scope's `ui`.
-                self.process_cursor_input(ui, line_height, glyph_width, total_lines);
+                self.process_cursor_input(ui, false, glyph_width, total_lines);
 
                 // Emit the ScrollView node onto THIS scroll scope's Ui id (AC-004). It is a child of
                 // the container scope and the parent of the text scope.
@@ -13097,13 +13132,13 @@ impl CodeEditorPanel {
     /// This is the ONLY place editor key chords are turned into actions. The live-typing path
     /// (`Event::Text` insert, `Backspace`/`Delete` delete) stays in `process_cursor_input` because it is
     /// character production, not a chord — and the keymap deliberately does not bind printable typing.
-    fn process_keymap(&self, ui: &egui::Ui) {
+    fn process_keymap(&self, ui: &egui::Ui, local_only: bool) {
         // MT-048: while a rename is active (the inline input / preview / error is open), the rename surface
         // OWNS the keyboard — the editor body must NOT also process keys, or an Enter that confirms the
         // rename would ALSO insert a newline into the buffer (the focus-precedence bug). The rename's own
         // render path (`render_rename`) reads Enter/Escape; the editor keymap is suppressed entirely this
         // frame so no editor action (InsertNewline / movement / etc.) fires under the open rename input.
-        if !matches!(
+        if !local_only && !matches!(
             *self.rename_state.lock().unwrap_or_else(|e| e.into_inner()),
             RenameState::Idle
         ) {
@@ -13144,6 +13179,22 @@ impl CodeEditorPanel {
             else {
                 continue;
             };
+            if local_only {
+                use CodeEditorAction as A;
+                if let Some(action) = keymap.resolve(KeyChord::from_modifiers(*key, modifiers)) {
+                    if matches!(action,
+                        A::MoveCursorLeft | A::MoveCursorRight | A::MoveCursorUp | A::MoveCursorDown
+                        | A::MoveCursorWordLeft | A::MoveCursorWordRight | A::MoveCursorLineStart
+                        | A::MoveCursorLineEnd | A::MoveCursorDocStart | A::MoveCursorDocEnd
+                        | A::SelectLeft | A::SelectRight | A::SelectUp | A::SelectDown | A::SelectAll
+                        | A::DeleteLeft | A::DeleteRight | A::DeleteWordLeft | A::DeleteWordRight
+                        | A::InsertNewline | A::InsertTab
+                    ) {
+                        self.dispatch_action(action);
+                    }
+                }
+                continue;
+            }
             if find_text_surface_owns_keyboard {
                 if matches!(key, egui::Key::Escape | egui::Key::Enter) {
                     if let ContextOutcome::Dispatch(action) =
@@ -14438,7 +14489,7 @@ impl CodeEditorPanel {
     fn process_cursor_input(
         &self,
         ui: &egui::Ui,
-        _line_height: f32,
+        local_only: bool,
         glyph_width: f32,
         total_lines: usize,
     ) {
@@ -14521,10 +14572,10 @@ impl CodeEditorPanel {
                     // MT-048: while the rename input is open (Editing phase) the FOCUSED input owns typed
                     // text — do NOT also insert it into the editor buffer (the focus-precedence rule). A
                     // preview/error phase has no text target either; skip in any non-Idle rename phase.
-                    if !matches!(
+                    if !local_only && (!matches!(
                         *self.rename_state.lock().unwrap_or_else(|e| e.into_inner()),
                         RenameState::Idle
-                    ) || self.find_text_surface_owns_keyboard()
+                    ) || self.find_text_surface_owns_keyboard())
                     {
                         continue;
                     }
@@ -14538,6 +14589,7 @@ impl CodeEditorPanel {
                     {
                         self.mark_edit_now();
                     }
+                    if local_only { continue; }
                     if text.chars().any(|c| matches!(c, '.' | ':' | '_')) {
                         self.completion_request
                             .fetch_max(COMPLETION_REQUEST_AUTOMATIC, Ordering::Relaxed);
@@ -14573,10 +14625,10 @@ impl CodeEditorPanel {
                 // owns typed input (the same focus-precedence rule as `Event::Text`). egui's IME events are
                 // distinct from `Event::Text`, so committed CJK does not double-insert.
                 egui::Event::Ime(ime) => {
-                    if !matches!(
+                    if !local_only && (!matches!(
                         *self.rename_state.lock().unwrap_or_else(|e| e.into_inner()),
                         RenameState::Idle
-                    ) || self.find_text_surface_owns_keyboard()
+                    ) || self.find_text_surface_owns_keyboard())
                     {
                         continue;
                     }
@@ -14590,6 +14642,11 @@ impl CodeEditorPanel {
                 }
                 _ => {}
             }
+        }
+
+        if local_only {
+            self.process_keymap(ui, true);
+            return;
         }
 
         // MT-047 signature-help keys, detected via input STATE queries (NOT an `egui::Event::Key`
@@ -14654,7 +14711,7 @@ impl CodeEditorPanel {
         // order; dispatching the editor keymap here as well would collapse/move the live code selection
         // before a menu command (such as Copy as note reference) reads it.
         if !egui::Popup::is_any_open(ui.ctx()) {
-            self.process_keymap(ui);
+            self.process_keymap(ui, false);
         }
 
         // WP-KERNEL-012 MT-041 (E7): sync + emit the consolidated `editor.code.<action>` AccessKit nodes

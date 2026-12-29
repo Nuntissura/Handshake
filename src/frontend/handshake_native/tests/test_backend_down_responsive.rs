@@ -396,7 +396,11 @@ const HEALTH_INCONSISTENT: &str = r#"{"status":"ok","db_status":"error","migrati
 const LAYOUT_NONE: &str = r#"{"layout_state":null}"#;
 
 fn expected_layout_path() -> String {
-    format!("/workspaces/{DEFAULT_PROJECT_ID}/workbench/layout")
+    layout_path_for(DEFAULT_PROJECT_ID)
+}
+
+fn layout_path_for(workspace_id: &str) -> String {
+    format!("/workspaces/{workspace_id}/workbench/layout")
 }
 
 fn layout_response_body(layout_state: serde_json::Value) -> String {
@@ -454,17 +458,23 @@ enum RequestPathRead {
 impl TestBackend {
     fn start(mode: BackendMode) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind test backend");
-        Self::from_listener(listener, mode, None, None)
+        Self::from_listener(listener, mode, None, None, expected_layout_path())
     }
 
-    fn start_at(address: SocketAddr, mode: BackendMode) -> Self {
-        let listener = TcpListener::bind(address).expect("rebind test backend address");
-        Self::from_listener(listener, mode, None, None)
+    fn start_at(address: SocketAddr, mode: BackendMode, workspace_id: &str) -> Self {
+        let listener = TcpListener::bind(address).expect("bind test backend address");
+        Self::from_listener(listener, mode, None, None, layout_path_for(workspace_id))
     }
 
     fn start_with_layout_body(layout_body: String) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind layout test backend");
-        Self::from_listener(listener, BackendMode::Live, Some(layout_body), None)
+        Self::from_listener(
+            listener,
+            BackendMode::Live,
+            Some(layout_body),
+            None,
+            expected_layout_path(),
+        )
     }
 
     fn start_controlled_layout(layout_body: String) -> Self {
@@ -475,6 +485,7 @@ impl TestBackend {
             BackendMode::ControlledLayout,
             Some(layout_body),
             Some(release),
+            expected_layout_path(),
         )
     }
 
@@ -483,6 +494,7 @@ impl TestBackend {
         mode: BackendMode,
         layout_body: Option<String>,
         release_layouts: Option<Arc<AtomicBool>>,
+        layout_path: String,
     ) -> Self {
         listener
             .set_nonblocking(true)
@@ -505,7 +517,6 @@ impl TestBackend {
         let thread_release_layouts = release_layouts.clone();
         let thread = std::thread::spawn(move || {
             let mut held_streams = Vec::<(TcpStream, String)>::new();
-            let layout_path = expected_layout_path();
             loop {
                 if stop_rx.try_recv().is_ok() {
                     break;
@@ -516,7 +527,7 @@ impl TestBackend {
                     && !held_streams.is_empty()
                 {
                     for (stream, path) in held_streams.drain(..) {
-                        respond_to_path(stream, mode, &path, layout_body.as_deref());
+                        respond_to_path(stream, mode, &path, &layout_path, layout_body.as_deref());
                     }
                     thread_held.store(0, Ordering::SeqCst);
                 }
@@ -543,7 +554,7 @@ impl TestBackend {
                             held_streams.push((stream, path));
                             thread_held.store(held_streams.len(), Ordering::SeqCst);
                         } else {
-                            respond_to_path(stream, mode, &path, layout_body.as_deref());
+                            respond_to_path(stream, mode, &path, &layout_path, layout_body.as_deref());
                         }
                     }
                     Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
@@ -801,9 +812,9 @@ fn respond_to_path(
     mut stream: TcpStream,
     mode: BackendMode,
     path: &str,
+    layout_path: &str,
     layout_body: Option<&str>,
 ) {
-    let layout_path = expected_layout_path();
     let (status, body) = if path == "/health" {
         (
             "200 OK",
@@ -815,7 +826,7 @@ fn respond_to_path(
                 _ => HEALTH_OK,
             },
         )
-    } else if path == layout_path.as_str() {
+    } else if path == layout_path {
         (
             "200 OK",
             if mode == BackendMode::MalformedLayout {
@@ -2501,23 +2512,80 @@ fn reqwest_clients_carry_connect_and_request_timeouts() {
     assert_no_local_artifact_dir();
 }
 
+fn mounted_code_with_peer(
+    mode: BackendMode,
+) -> (Harness<'static, HandshakeApp>, backend_proof_support::LiveBackend, TestBackend) {
+    // The shared fixture must start its own backend, never attach to an operator session.
+    assert!(
+        std::env::var_os("HANDSHAKE_TEST_STAGE_BINDING_ROOT")
+            .map(PathBuf::from)
+            .is_some_and(|root| root.is_absolute()),
+        "mounted fault proofs require an isolated absolute HANDSHAKE_TEST_STAGE_BINDING_ROOT"
+    );
+    let mut fixture = None;
+    let mut harness = Harness::builder().build_eframe(|cc| {
+        let mut app = HandshakeApp::new(cc);
+        let backend = backend_proof_support::require_live_backend();
+        backend.bind_app_account(&mut app);
+        app.bind_managed_backend_for_test(&backend.base);
+        fixture = Some(backend);
+        app
+    });
+    let backend = fixture.expect("mounted app bound the shared fixture");
+    assert_eq!(
+        backend.activated_workspace_id().as_deref(),
+        Some(backend.workspace_id.as_str())
+    );
+    let pane = PaneId::from("pane-a");
+    let deadline = Instant::now() + backend_proof_support::WORKSPACE_ACTIVATION_TIMEOUT;
+    loop {
+        harness.step();
+        let app = harness.state();
+        let mounted = harness.root().children_recursive().any(|node| {
+            node.accesskit_node().author_id() == Some(CODE_EDITOR_TEXT_AUTHOR_ID)
+        });
+        if app.active_project_id() == backend.workspace_id
+            && app.status_bar_health_text().contains("Backend: OK")
+            && app.layout_workers_in_flight_for_test() == 0
+            && mounted
+        {
+            if app.active_pane() == Some(&pane) {
+                break;
+            }
+            harness.state_mut().set_active_pane_for_test(Some(pane.clone()));
+        }
+        assert!(
+            Instant::now() < deadline,
+            "authenticated workspace did not mount active Code before fault injection (mounted={mounted})"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(harness.state().tab_bar_states().get(&pane)
+        .and_then(|bar| bar.active())
+        .is_some_and(|tab| tab.pane_type == PaneType::CodeSymbol));
+
+    // Rebind only health and layout. Never send the real session to the fault peer.
+    let peer = TestBackend::start_at(
+        SocketAddr::from(([127, 0, 0, 1], 0)),
+        mode,
+        &backend.workspace_id,
+    );
+    let base = peer.base_url();
+    harness.state_mut().set_backend_endpoints_with_layout_account_for_test(
+        &base,
+        &base,
+        Some(backend_proof_support::typed_test_double_account(&base)),
+    );
+    (harness, backend, peer)
+}
+
 /// A real TCP peer accepts the connection and then deliberately never returns HTTP bytes. The
 /// canonical client must terminate at its request deadline while an actual Handshake frame loop keeps
 /// advancing. This covers the half-open/silent-peer boundary that a refused localhost port cannot.
 #[test]
 fn silent_half_open_peer_is_bounded_without_freezing_frames() {
     let _guard = lock_backend_event_tests();
-    let server = TestBackend::start(BackendMode::Silent);
-    let base_url = server.base_url();
-    let mut harness: Harness<HandshakeApp> =
-        Harness::builder().build_eframe(|cc| HandshakeApp::new(cc));
-    harness
-        .state_mut()
-        .bind_initial_account(mock_account_context(&base_url))
-        .expect("bind the silent-peer origin account before protected layout I/O");
-    harness
-        .state_mut()
-        .set_backend_unreachable_for_test(&base_url);
+    let (mut harness, mut backend, server) = mounted_code_with_peer(BackendMode::Silent);
 
     let heartbeat_before = harness.state().frame_counter();
     let mut slowest_frame = Duration::ZERO;
@@ -2567,6 +2635,8 @@ fn silent_half_open_peer_is_bounded_without_freezing_frames() {
         elapsed <= CLIENT_REQUEST_TIMEOUT + Duration::from_secs(3),
         "the mounted app must fold silent-peer failures and reclaim its workers within the configured outer request bound (elapsed={elapsed:?}, configured={CLIENT_REQUEST_TIMEOUT:?})"
     );
+    backend.assert_cleanup();
+    drop(harness);
     server.stop();
     assert_no_local_artifact_dir();
 }
@@ -2581,19 +2651,8 @@ fn silent_half_open_peer_is_bounded_without_freezing_frames() {
 #[test]
 fn recovery_fires_recovered_event() {
     let _guard = lock_backend_event_tests();
-    let live = TestBackend::start(BackendMode::Live);
+    let (mut harness, mut backend, live) = mounted_code_with_peer(BackendMode::Live);
     let address = live.address();
-    let base_url = live.base_url();
-    let mut harness: Harness<HandshakeApp> =
-        Harness::builder().build_eframe(|cc| HandshakeApp::new(cc));
-    harness
-        .state_mut()
-        .set_backend_unreachable_for_test(&base_url);
-
-    // Keep one-time egui/font initialization outside the recovery responsiveness oracle. The
-    // production backend URL is already rebound to this fixture, so the warm-up cannot contact an
-    // unrelated listener. All down/recovery transition frames below remain under the strict 500 ms
-    // per-frame bound.
     harness.step();
     step_until_phase(
         &mut harness,
@@ -2642,7 +2701,7 @@ fn recovery_fires_recovered_event() {
         "heartbeat and editor input advance while disconnected"
     );
 
-    let recovered_server = TestBackend::start_at(address, BackendMode::Live);
+    let recovered_server = TestBackend::start_at(address, BackendMode::Live, &backend.workspace_id);
     step_until_phase(
         &mut harness,
         "recovered-edge",
@@ -2681,6 +2740,7 @@ fn recovery_fires_recovered_event() {
     );
     // Reclaim the mounted app and drain its probe before removing the recovered endpoint. Stopping the
     // peer first creates a new real down edge during teardown and can leak that probe into the next test.
+    backend.assert_cleanup();
     drop(harness);
     recovered_server.stop();
 

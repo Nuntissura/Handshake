@@ -5793,6 +5793,11 @@ type WorkspaceActivationState = handshake_workspace_activation::WorkspaceActivat
     WorkspaceActivationHandle,
 >;
 
+struct DisconnectedEditor {
+    owner: crate::workspace_activation_observation::MountedReadinessCapture,
+    panel: std::sync::Weak<CodeEditorPanel>,
+}
+
 enum ResetLayoutPhase { Confirm, ClosingPopouts }
 
 struct ResetLayoutRequest {
@@ -6041,6 +6046,7 @@ pub struct HandshakeApp {
     /// default panes use; a project-switch changes this and triggers a load on the next frame.
     active_project_id: String,
     workspace_activation: WorkspaceActivationState,
+    disconnected_editor: Option<DisconnectedEditor>,
     /// Per-project layout persistence manager (MT-009): debounce-on-change, retry-on-transient,
     /// in-memory last-known-good, and a UI-readable status. Persists THROUGH the backend's
     /// SurrealDB-authoritative `/workspaces/:id/workbench/layout` REST endpoint — no local file.
@@ -8442,6 +8448,7 @@ impl HandshakeApp {
                 state.set_required(true);
                 state
             },
+            disconnected_editor: None,
             layout_manager,
             loaded_project_id: None,
             layout_dirty_signal: false,
@@ -13254,6 +13261,10 @@ impl HandshakeApp {
 
     fn refresh_mcp_snapshot_with_production_context(&mut self, production_ctx: Option<&egui::Context>) {
         let answered = self.mcp_window_registry().begin_snapshot_pass();
+        if self.disconnected_editor.is_some() {
+            self.mcp_window_registry().finish_snapshot_pass(answered);
+            return;
+        }
         let (viewport_rect, declared_viewport) = self.snapshot_viewport();
         let ctx = egui::Context::default();
         ctx.enable_accesskit();
@@ -13548,6 +13559,7 @@ impl HandshakeApp {
             pop_out_request: None,
             active_project_id: DEFAULT_PROJECT_ID.to_owned(),
             workspace_activation: WorkspaceActivationState::default(),
+            disconnected_editor: None,
             layout_manager,
             loaded_project_id: None,
             layout_dirty_signal: false,
@@ -28362,12 +28374,21 @@ impl HandshakeApp {
         ))
     }
 
+    // The quit dialog is also reachable before the workspace has been readmitted.
+    fn code_save_is_admitted(&self) -> bool {
+        !self.workspace_activation.required()
+            || (!self.backend_down && self.workspace_activation_is_admitted())
+    }
+
     fn begin_code_document_save(
         &mut self,
         content_id: &str,
         panel: Arc<CodeEditorPanel>,
         ctx: &egui::Context,
     ) {
+        if !self.code_save_is_admitted() {
+            return;
+        }
         let Some((key, path, version, incarnation, text)) =
             self.code_document_snapshot(content_id, panel)
         else {
@@ -28396,6 +28417,9 @@ impl HandshakeApp {
         panel: Arc<CodeEditorPanel>,
         ctx: &egui::Context,
     ) {
+        if !self.code_save_is_admitted() {
+            return;
+        }
         let Some(binding) = self.rich_code_block_bindings.get(content_id).cloned() else {
             self.quick_switcher_nav_status = Some(format!(
                 "Rich code save failed: code block binding '{content_id}' is unavailable"
@@ -37279,6 +37303,29 @@ impl HandshakeApp {
         })
     }
 
+    fn mounted_code_for_local_input(&self) -> Option<Arc<CodeEditorPanel>> {
+        let pane = self.front_pane()?;
+        let tab = self.tab_bar_states.get(&pane)?.active()?;
+        if tab.pane_type != PaneType::CodeSymbol {
+            return None;
+        }
+        let (_, panel) = self.code_panel_in(Some(&pane));
+        (panel.workspace_id() == self.active_project_id).then_some(panel)
+    }
+
+    fn disconnected_code_panel(&self) -> Option<Arc<CodeEditorPanel>> {
+        let editor = self.disconnected_editor.as_ref()?;
+        let account = self.local_account.context.as_ref()?;
+        let panel = self.mounted_code_for_local_input()?;
+        let current = self.workspace_activation.requests().iter().any(|request| {
+            request.backend_readiness_lost && request.workspace_id == self.active_project_id
+                && Arc::ptr_eq(account, &request.account)
+                && editor.owner.is_current(account, &self.active_project_id,
+                    request.operation_id, self.workspace_activation.generation())
+        });
+        (self.backend_down && current && Arc::ptr_eq(&panel, &editor.panel.upgrade()?)).then_some(panel)
+    }
+
     /// Send the text that is not stored yet: the journal saves it, a note keeps it as its draft, and
     /// a new note is created with it. The tasks
     /// end with the answers.
@@ -37323,6 +37370,7 @@ impl HandshakeApp {
         if workspace_id.is_empty() {
             return false;
         }
+        self.disconnected_editor = None;
         if !self.workspace_activation.queue_workspace(workspace_id) {
             if self.workspace_activation_is_admitted() {
                 self.mcp_windows.lock().unwrap_or_else(|e| e.into_inner()).clear_workspace_activation_readback();
@@ -37462,6 +37510,10 @@ impl HandshakeApp {
     fn show_workspace_choice(&mut self, ctx: &egui::Context, login: Option<crate::local_account::AccountFrame>) {
         let (text, technical) = self.workspace_choice_text();
         let allow_actions = !self.capturing_snapshot;
+        let editor = if allow_actions { self.disconnected_code_panel() } else { None };
+        if allow_actions && editor.is_none() {
+            self.disconnected_editor = None;
+        }
         let mut refetch = false;
         egui::CentralPanel::default().show(ctx, |ui| {
             let loaded = matches!(self.project_tabs.fetch_state(), FetchState::Idle);
@@ -37489,6 +37541,10 @@ impl HandshakeApp {
                 crate::local_account::account_form(ui, height, content);
             } else {
                 content(ui);
+            }
+            if let Some(panel) = editor {
+                ui.label("You can keep editing here. Save is unavailable until this workspace reopens.");
+                panel.show_local_input(ui);
             }
         });
         if refetch {
@@ -38837,6 +38893,7 @@ impl HandshakeApp {
         let was_down = self.backend_down;
         if reachable && was_down {
             // Recovery edge: unreachable -> reachable.
+            self.disconnected_editor = None;
             self.backend_down = false;
             self.retry_waiting_saves();
             self.record_backend_event(false);
@@ -38844,7 +38901,12 @@ impl HandshakeApp {
         } else if !reachable && !was_down {
             // Down edge: reachable -> unreachable.
             self.backend_down = true;
+            let admitted = self.workspace_activation_is_admitted();
             self.workspace_activation.mark_backend_readiness_lost();
+            // Only the existing local buffer survives the fence. No workspace operation is admitted.
+            if admitted {
+                self.disconnected_editor = self.retain_disconnected_editor();
+            }
             self.mcp_windows.lock().unwrap_or_else(|e| e.into_inner()).clear_workspace_activation_readback();
             self.mcp_durability_generation = self.mcp_durability_generation.wrapping_add(1);
             *self.mcp_durability.lock().unwrap_or_else(|e| e.into_inner()) = None;
@@ -38854,6 +38916,22 @@ impl HandshakeApp {
                  responsive — §5.8.5 HARD)"
             );
         }
+    }
+
+    fn retain_disconnected_editor(&self) -> Option<DisconnectedEditor> {
+        let panel = self.mounted_code_for_local_input()?;
+        let account = self.local_account.context.as_ref()?;
+        let request = self.workspace_activation.requests().iter().find(|request| {
+            request.workspace_id == self.active_project_id && Arc::ptr_eq(&request.account, account)
+        })?;
+        let owner = crate::workspace_activation_observation::MountedReadinessCapture::new(
+            account.clone(), self.active_project_id.clone(), request.operation_id,
+            self.workspace_activation.generation(),
+        ).ok()?;
+        let windows = self.mcp_window_registry();
+        windows.retire_capture_context();
+        windows.withdraw_publication(&windows.get(crate::mcp::MAIN_WINDOW_ID).ok()?);
+        Some(DisconnectedEditor { owner, panel: Arc::downgrade(&panel) })
     }
 
     /// WP-KERNEL-012 MT-088: record one typed backend transition event through the OPEN MT-082 recorder.
@@ -39710,6 +39788,7 @@ impl HandshakeApp {
     }
 
     fn bind_mcp_capture_owner(&self, workspace_id: &str) {
+        if self.disconnected_editor.is_some() { return; }
         let windows = self.mcp_windows.lock().unwrap_or_else(|e| e.into_inner());
         windows.bind_capture_owner(self.local_account.context.clone(), workspace_id);
         if self.backend_down { windows.clear_workspace_activation_readback(); return; }
@@ -39727,6 +39806,7 @@ impl HandshakeApp {
     }
 
     fn reset_account_workspace(&mut self, ctx: &egui::Context) {
+        self.disconnected_editor = None;
         self.finish_unsaved_code();
         self.mcp_windows.lock().unwrap_or_else(|e| e.into_inner()).retire_capture_context();
         self.rebind_atelier_client(None);
@@ -40044,6 +40124,7 @@ impl HandshakeApp {
                 .as_ref()
                 .is_some_and(|context| context.is_active())
         {
+            self.disconnected_editor = None;
             self.rebind_atelier_client(None);
             if let Some(provenance) = &self.diagnostic_provenance {
                 provenance.invalidate();
@@ -44573,9 +44654,11 @@ impl eframe::App for HandshakeApp {
             let pass = windows.divider_witness.begin_pass(ctx, _frame.native_capture_handle());
             WitnessPass::start(ctx, pass);
         }
-        crate::mcp::screenshot::update_live_frame_capture(
-            &windows, crate::mcp::MAIN_WINDOW_ID, ctx,
-        );
+        if self.disconnected_editor.is_none() {
+            crate::mcp::screenshot::update_live_frame_capture(
+                &windows, crate::mcp::MAIN_WINDOW_ID, ctx,
+            );
+        }
         self.poll_worksurface_snapshot();
         if let Some(handle) = self.palmistry.as_mut() {
             crate::diagnostics::drain_palmistry_child_watch_commands(handle);
