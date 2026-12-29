@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-198",
   "created_at_utc": "2026-10-24T16:59:01.024Z",
-  "updated_at_utc": "2026-12-29T02:47:50Z",
+  "updated_at_utc": "2026-12-29T02:57:35Z",
   "identity": {
     "mt_id": "MT-198",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -1980,6 +1980,45 @@
       "power": "Get-WinEvent returned NoMatchingEventsFound and powercfg /a reported S0 Low Power Idle unsupported. Reject latest 506 or query failure. No events requires successful OS AoAc false. Check twice around the private 15 s vulkaninfo --summary probe. Never assume a 507."
     },
     "limits": "The display-list binary is compiled only at this checkpoint. The independent release review and MT verdict are separate."
+  },
+  "kg03_release_recovery_20261229": {
+    "recorded_at_utc": "2026-12-29T02:52:11Z",
+    "first": "kg03-proof-01/review-request.json b358d9e4, review.err de01163e. HTTP 400 for request ef262f2b-1af5-4163-9b86-146b5fe24cfa, 542 character note exceeds references/client/library_contribution.py:40-42 maxLength 512. No saved review, queue change or pending write at generation 40.",
+    "correction": "Same independent reviewer /root/kum_ticket supplied a concise decision on the unchanged ticket. Submit exact response once after verifying identity. Preserve original attempt. No proof input change.",
+    "publication": "Review accepted g42 READY. First release attempt used values.status=draft and failed the local library_lifecycle.py:108-115 published status guard. Original release-request.json and release.err preserved. Queue unchanged, no pending write. Change only values.status to published and recheck local prepare and reviewed fields before submission.",
+    "preparation": "WPV on_resume 3/3, before_round 60/100. Per CX-GP-003 and MT-172#/host_lead_20261221_r08/preparation, historical backend/JUnit/nextest/Scheduler, generated launcher and export checks outside direct PE scope: GP-041,140,150,160-162,170,194,238,298,312,313,317,324,328-330,347,349,350,354,359,375,377,384,398-401,403,407,410-412,416-418,517,654,655. No blanket confirmations. GP-111 still requires live clearance of competing builds/test jobs and exclusive C+D slots through drain under MT-198-WPV-hw-01."
+  },
+  "kg03_publication_20261229": {
+    "recorded_at_utc": "2026-12-29T02:57:35Z",
+    "root": "Handshake_Artifacts/WP-KERNEL-012/MT-198/kg03-proof-01",
+    "hashes_sha256": {
+      "review-request.json": "b358d9e47a8c76ca9640f6493007dc1e5e052e28289b6c344e8a77f8b72a040b",
+      "review.err": "de01163e19adb44d717907d2d631521b06da0d01b5a82783307750e97c5929dc",
+      "review2-request.json": "278960dc44aa2de92830eb83e66aa077f04e29a78b7523d433f6ae4111397fd6",
+      "review2-result.json": "cdff41fdef4097eb06fbbcd046c4000440d6335fc35ae277a0353cfde266f418",
+      "release-request.json": "199d620635601dad91b38899c9938547b9a73d60d3f06928fbb6f0534792d4cd",
+      "release.err": "837961aa793b0aab652b56a57d057175fa0098cc3894267de2f07a8c8f0bf451",
+      "release-entry-v2.json": "09417a3411b17b3874fed836445b7f44991ddff55a7d305a0dbcf8fa28d682fe",
+      "release2-result.json": "d3e9ce170b77ddd05aaa7bdd0c2bf77ef307379f31ac83e1977988fe42aa90f1",
+      "resolve-r8.json": "70511c23177163d0ad78952199e3d3594ad1300571ea141796dc3ba2ff4be526",
+      "select-r8.json": "8ca8787f5be6bb27a9b20b9b95959379e1e6ad9764e8797a95d96d807bdc2cf0"
+    },
+    "consumer": "#/kg03_consumer_20261229. /root/text_consumer independently verified 11/11 inputs, 5/5 command output hashes, both graphs, rollback and sandbox disposal.",
+    "review": "/root/kum_ticket approved the unchanged ticket for 57 paths. Verbatim response accepted. READY as sole queue head g42.",
+    "publication": {
+      "status": "PUBLISHED",
+      "request": "4686399a-9c5d-473e-97ef-c0627256ed46",
+      "revision": 8,
+      "generation": 43,
+      "version": "0.3.0",
+      "source": "c8dcfe426094a7230b760f99e774829763af1d3e",
+      "library_entry": "5a6ad287-debd-53dc-9eab-41af6c74c18f",
+      "queue": "empty"
+    },
+    "readback": "/root/kumihimo_coder independently resolved authenticated Portal publication and Handforge repository 10. All nine common fields match, manifest and lock versions agree, both skill/index mirrors match. source.commit is authoritative. Locked legacy values.source_url still names the independently resolved 0.2.0 rollback r5 69c7c605. KUM-028 state and taskboard at this immutable source describe the pre-proof snapshot. Release evidence is in Portal and these linked results.",
+    "inbox": "Handshake asset_updates reports update_available=true, no Portal project pin. Adoption remains separate.",
+    "cleanup": "After independent publication readback, /root/kg03_owner removed only the two approved local refs named in #/kg03_qualification_20261229/owner and #/kg03_owner_proof_20261229/staged. First CRLF transaction changed neither ref. Rechecked tips and completed the LF transaction atomically. No remote copies. Clean detached c8dcfe42 with no local branches. Proposal c566d2d1 preserves both tips. Earlier sessions and retained stock proof checkout unchanged.",
+    "cleanup_sha256": "ebd62bfe5c67d9c88c890d925d076d3d43ad6cd30728142f651c2d26cdd0a0fb"
   },
   "ac198_8_condition_results_20261224": {
     "schema_id": "hsk.adoption_condition_results@1",
