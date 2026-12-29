@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-198",
   "created_at_utc": "2026-10-24T16:59:01.024Z",
-  "updated_at_utc": "2026-12-29T02:28:45Z",
+  "updated_at_utc": "2026-12-29T02:37:00Z",
   "identity": {
     "mt_id": "MT-198",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -1889,6 +1889,19 @@
       "consumer": "kcv1/check.py in MT-198 reuses the fully packed detached tcv1/host-1ee4d59d. Protected originals in kcv1/prior. Compile existing_ids and kumihimo_display_list once, run the author policy cases in stock and verify rollback. Separate named hardware admission after independent publication readback for the existing offscreen case. No extra GUI launch or implied MT-213 verdict.",
       "custody": "Under existing grant and fresh capacity, team-k/kg03 and team-k/parity serial for the owner, team-a/target for the consumer, corresponding owner tmp. Exclusive C slot and both slots for stock through full drain. Retain the proven short MT-198/t1/t stock exception. Evidence under Handshake_Artifacts/WP-KERNEL-012/MT-198."
     }
+  },
+  "kg03_ui_pass_20261229": {
+    "recorded_at_utc": "2026-12-29T02:37:00Z",
+    "source": "73cbfa62826fb76d9a8941756d8cd9c782eefe4f",
+    "attempt_1": "kg03-proof-01/report.json sha256 9b8b7d07162dbbb23c063d547ecb04b89c85ed2429b474dd231989479b7891bd. Owner batch with concurrent ui_pass cases failed at device open. Four OwnerAlreadyOpen refusals. Preserve 170 successes, 1 ignored supervised case and 648/648 parity.",
+    "failures": [
+      "gallery_scenes_and_the_specimen_match_the_cpu_painter",
+      "every_class_matches_the_cpu_painter_at_four_scales",
+      "uploads_over_the_staging_cap_split_and_draw_at_parity",
+      "cold_warm_reset_and_growth_frames_draw_the_same_bytes"
+    ],
+    "diagnosis": "tests.out:306-322, kumihimo-vulkan/tests/ui_pass.rs:184,156,296,223. Process-wide OWNER_LIVE.compare_exchange in src/owner.rs:731-735 rejects concurrent opens. No evidence of hardware or painter fault.",
+    "decision": "Under the live MT-198 direction and packet operator_delegation_20261221, technical lead /root and independent prechecker /root/kg03_review agree with /root/kg03_owner. One isolated serial retry per red name on the same ui_pass-09078ae9da7fe238.exe with --exact --test-threads=1. Preserve original failures and bind both outcomes in the verifier. No other reruns, changes to assertions, or compiler work. A second red stays red."
   },
   "ac198_8_condition_results_20261224": {
     "schema_id": "hsk.adoption_condition_results@1",
