@@ -5138,7 +5138,7 @@
       "MT-212": "PENDING",
       "MT-213": "READY",
       "MT-214": "READY",
-      "MT-215": "FAIL_V1",
+      "MT-215": "READY_FOR_VALIDATION",
       "MT-216": "READY",
       "MT-217": "READY",
       "MT-218": "READY",
@@ -5205,7 +5205,7 @@
       "MT-141": "KERNEL_BUILDER-20260901-MT141-ORCH"
     },
     "execution_split_ref": "MT-032.json#execution_split_20260929",
-    "next_action": "MT-215 only. Repair MT-215.json#/verdicts/0/remediation under #/host_lead_20261229/remediation_r1. Stop after independent acceptance and closeout.",
+    "next_action": "MT-215 only. Independent /root/iv215 R2 batch of one at 33745b400. Preserve R1 evidence and limits. Stop after independent acceptance and closeout.",
     "next_id_before_mt164_20260929": "MT-160",
     "next_action_before_mt164_20260929": "Review MT-160 existing evidence within split contracts; no runtime dispatch authorized by the split. MT-162/163 retain scoped MT-154 document blocker.",
     "mt167_addition_20260930": {
@@ -6703,7 +6703,7 @@
       "MT-212": "PENDING",
       "MT-213": "READY",
       "MT-214": "READY",
-      "MT-215": "FAIL_V1",
+      "MT-215": "READY_FOR_VALIDATION",
       "MT-216": "READY",
       "MT-217": "READY",
       "MT-218": "READY",

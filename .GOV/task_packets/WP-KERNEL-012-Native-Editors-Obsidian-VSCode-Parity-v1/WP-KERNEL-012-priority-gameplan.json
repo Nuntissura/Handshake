@@ -3,14 +3,14 @@
   "file_kind": "nonbinding_dispatch_guide",
   "updated_at": "2026-12-29",
   "basis": {
-    "kernel": "3c0761f777ae588534d6c491d91140c98ae7cd33",
-    "product": "469ed554e31787e61a7c087a5823efd797f667ac",
+    "kernel": "9f88553815191c4e101dbe4a49928d5978d596dc",
+    "product": "33745b40046fc659d437391c4e4beab028a02ce6",
     "purpose": "Operator-directed single-MT sequence and review workflow. No grants, new gates or preparation steps. Keep gameplan.yaml and assigned gameplans/ for preparation.",
     "read": ["WP-KERNEL-012-host-lead-successor-prompt-20261226.md", "packet.json#/host_lead_20261226_resume", "packet.json#/operator_decision_20261226_single_wp_branch", "packet.json#/operator_backend_crate_split_20261224_decision", "packet.json#/operator_vulkan_gui_refactor_20261125/order_and_gate", "packet.json#/operator_adaptive_delivery_delegation_20261014/operator_prechecker_codecheck_refresh_20261022"]
   },
   "dispatch": {
     "WP012-ORDER-001": "Refresh after each verdict or context change. Read exact MT-###.json contracts including MT-136, excluding its boundary file. Reconcile lifecycle.status against independent verdicts, latest attempts and effective amendments. Ignore stale tracker projections. Re-rank new or reopened gaps and skip independently passed work without losing PT obligations.",
-    "WP012-ORDER-002": "MT-215 only, FAIL_V1. Repair MT-215.json#/verdicts/0/remediation under #/host_lead_20261229/remediation_r1. Stop after MT-215 closeout. MT-198 standalone PASS_V1 remains intact. Remaining groups retain their relative order for future assignments only. Compare lifecycle.depends_on, reverse blocks, blocked_on, execution.depends_on, start_precondition, both conditional_dependencies locations, PT routes, holds and file leases. A rank alone authorizes nothing. Resolve blockers with the specialists within the assigned MT and existing authority.",
+    "WP012-ORDER-002": "MT-215 only, READY_FOR_VALIDATION. Independent /root/iv215 R2 batch of one at 33745b400. Preserve R1 evidence and limits. Stop after MT-215 closeout. MT-198 standalone PASS_V1 remains intact. Remaining groups retain their relative order for future assignments only. Compare lifecycle.depends_on, reverse blocks, blocked_on, execution.depends_on, start_precondition, both conditional_dependencies locations, PT routes, holds and file leases. A rank alone authorizes nothing. Resolve blockers with the specialists within the assigned MT and existing authority.",
     "WP012-ORDER-003": "Work on one MT at a time with fresh specialists for each MT. Review existing proof first. Preserve the releases for disjoint Notes, VS Code and Vulkan work including MT-216/217/218 without dispatching another MT. Retain HSKernel local and consented cloud access priority thereafter. Keep one writer per file, existing backend allocation limits and physical build custody. Report only genuinely active MT and PT IDs, separate from the queue.",
     "WP012-ORDER-004": "After MT-172, preserve equivalent external proof before scoped test reduction. Separate storage, then flight_recorder and kernel, then remaining parts individually before MT-168 and other unreleased implementation. Preserve behavior and exact approval boundaries."
   },
