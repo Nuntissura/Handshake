@@ -2736,6 +2736,26 @@
       "finding": "PDB now matches 5e42f1d0 on both. Second attempt stopped at :547. deps/libhandshake_core-a7961f0e5961db74.rlib 3362090924 bytes. Direct SSD and buffered reads match 7a8a675df75396a4cae1eaae7a0230c74c8f14ce718fd06d74a14fa75fa10a69. D copy 664179565708ab5a4f22d2401706e2703edffb29b5b32a3f9beee216a922a721 differs by one bit at 1709642612 (6c/64). Direct D same, simultaneous D buffered c329cea53f19d5eb6c7d146f81ec4a1b12f3841f3843c28c873498fa6d0e3b27 also differs at 3238647508 (35/3d). Consistent with intermittent memory fault, cause unproven.",
       "change": "Only retained-r2/first under MT-215/core-prep. Confirm same file ID 562949966246416 then rename that disputed D file only to absent adjacent libhandshake_core-a7961f0e5961db74.rlib-failure. Preserve all. Use exclusive native Windows CopyFileW fail-if-exists from verified C for the disputed file and 4 absent entries (Core rmeta and handshake_core.d, adapter rlib and rmeta). No wholesale new copy.",
       "proof": "One changed recovery and successful confirmation only. Existing monitor 5ba11b15 check, warm, prior, seals, original PDB, Core, manifest, links and adapter assertions, 33 entries exactly as source and prior key list SHA 0da5b0abf8f741fa825ad4d7f71c4144f2f27944753ffb6118130d68af261cce. Publish absent sha256.json exclusively via monitor put only after all hashes agree. Then unchanged preserved(False) before run, no allow. Hold on any drift."
+    },
+    "core_build_r3": {
+      "at": "2026-12-29T11:44:44Z",
+      "candidate": "3146b2c9c1be09c36662e9476873d6964bc1e4ed",
+      "tree": "a5f4a69b33fb8874704580a3a209f4dfff6333c2",
+      "preservation": "R2 failed PDB preserved. Replacement verified against original. Native recovery of disputed rlib and four missing entries followed by C buffered mismatch 733df887fed83da533de0a6b8eaaf18e79a2c3acf4a8e4ecc4470a543b45bcc1. Independent unbuffered and buffered C/D all 7a8a675d. All 33 original monitor checks confirmed. Index 3f51c7c80b641430ebca24d302b6440884ac6f801661648b39bffbd38627ca8f. Retain both failures.",
+      "ready": "46754fff0c456508b0b14daa1ee72fff4512703510d146ff58b46632f4d5d04f",
+      "review": "89e78110ed4eccbe785568e70cfeac973509dd0dd6247f2b7703b59b1c82d745",
+      "exe": "476f945ae68e4fdfad1b5384b30af584e81b3fcb126b23daae25230b87f18a59",
+      "evidence": "backend-3 exit 0. MT013 matches core_preparation_r3, 737 artifacts, only Core lib and bin rebuilt. No stale or missing entries. First only. Validation and independent comparison pending.",
+      "limits": "Unrelated D Cargo 61160, 71856 observed after admission. 1706 samples, six intervals over two seconds, max 16.083s. Max process gap 19.055s. Minimum observed commit available 30841323520, peak observed SSD 215715236565. No veto. No timing or exclusivity claim."
+    },
+    "private_binding_r3": {
+      "at": "2026-12-29T11:44:44Z",
+      "candidate": "3146b2c9c1be09c36662e9476873d6964bc1e4ed",
+      "tree": "a5f4a69b33fb8874704580a3a209f4dfff6333c2",
+      "app": "142fe0bc5c89cda913d9c9cf00506ec8563e7da38242cbffc3793317a3c1e83e",
+      "watcher": "a570962b5cb8d237e37af2cb2d8fd38373962bbc179ac6fb589ae6b96cf7c446",
+      "test": "0e95aac286866d6820b7e7ef2a37e2028b7ab05dee543c6a11562846eaff4409",
+      "controls": "private_preparation_r3, inherit all private_preparation custody and validation_entrypoint watcher constraints. iv215-r3/target/debug/palmistry.exe exclusive fresh export of matching prior PE only, checked ephemeral TMP mapping as R2 only, no overwrites. Each observation consumes its allowance from passive start even on prelaunch failure. Stop on any change. No unrelated launches. Separate GP111 and lead GO."
     }
   },
   "conditional_dependencies": [
