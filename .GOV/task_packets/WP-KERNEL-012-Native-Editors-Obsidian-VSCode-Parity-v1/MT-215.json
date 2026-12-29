@@ -2781,6 +2781,26 @@
         "gp111": true,
         "gp325": true,
         "script_sha256": "b25a9bb83b0bb43c7032ddf75a6eb1acb14d662577d27747c836092a5f0a1861"
+      },
+      "switch": {
+        "owner": "iv215",
+        "go": true,
+        "at": "2026-12-29T11:56:28Z",
+        "candidate": "3146b2c9c1be09c36662e9476873d6964bc1e4ed",
+        "tree": "a5f4a69b33fb8874704580a3a209f4dfff6333c2",
+        "stage_sha256": "b4744ba5e47a216452d0060ee5ec693bbfc949149a131d459acc13d0a607a516",
+        "backend_sha256": "476f945ae68e4fdfad1b5384b30af584e81b3fcb126b23daae25230b87f18a59",
+        "review_sha256": "89e78110ed4eccbe785568e70cfeac973509dd0dd6247f2b7703b59b1c82d745",
+        "gp111": true,
+        "gp325": true,
+        "script_sha256": "b25a9bb83b0bb43c7032ddf75a6eb1acb14d662577d27747c836092a5f0a1861",
+        "selector": "test_mcp_conformance::workspace_switch_retires_capture_until_fresh_publication",
+        "path": "src/frontend/handshake_native/tests/test_mcp_conformance.rs",
+        "blob": "faba5ea1156a3eb9ca24a469910ab22b1d7cdb99",
+        "raw_sha256": "ad9ead51a37512913dfa4d7c993907832fe5169729597d8599b8b5671d222451",
+        "native_exe": "test_mcp_conformance-a7c5791fb58434c8.exe",
+        "native_sha256": "159c5b75fa787fe93c83e1137567dd3a876cac5987b4c9ad4cc16c9d2923e2cf",
+        "gp131_sha256": "d2f3f64cae18904848738e039c32af55aec9e71a79a110dd671744488215bcd4"
       }
     }
   },
