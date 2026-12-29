@@ -246,7 +246,10 @@
       "src/frontend/handshake_native/src/diagnostics/gui_events.rs (typed Argus operations and the duplicate-id diagnostic only, #/host_lead_decision_20261224_geometry_and_duplicates)",
       "src/frontend/handshake_native/tests/test_e7_knowledge_accesskit_argus.rs (added proof-path entries for the moved Argus files only, #/host_lead_decision_20261224_geometry_and_duplicates)",
       "src/frontend/handshake_native/tests/test_wiki_page_panel_argus.rs (added proof-path entries for the moved Argus files only, #/host_lead_decision_20261224_geometry_and_duplicates)",
-      "src/frontend/handshake_native/src/app.rs (only duplicate-id diagnostic and detection before projection per #/host_lead_20261229, #/host_lead_decision_20261224_geometry_and_duplicates)"
+      "src/frontend/handshake_native/src/app.rs (only duplicate-id diagnostic and detection before projection per #/host_lead_20261229, #/host_lead_decision_20261224_geometry_and_duplicates)",
+      "src/frontend/handshake_native/src/{app.rs,code_editor/panel.rs} (local input through loss only, #/host_lead_20261229/remediation_r1)",
+      "src/frontend/handshake_native/tests/test_backend_down_responsive.rs (two failing mounted setups only, #/host_lead_20261229/remediation_r1)",
+      "src/frontend/handshake_shell/shell/tests/shell_program.rs (P8b end condition only, #/host_lead_20261229/remediation_r1)"
     ],
     "forbidden_write_paths": [
       ".GOV/**",
@@ -825,7 +828,7 @@
     "pin": "WP-KERNEL-012 is pinned at 896f4e15 (packet.json#/governance_pin). V2 and the HBR-HOST rows postdate that pin; they bind this new MT through the 2026-11-25 dispatch and re-judge no settled verdict. Explicit Operator confirmation of that adoption is an open item (CX-GOV-PIN-002)."
   },
   "lifecycle": {
-    "phase": "needs_remediation",
+    "phase": "in_progress",
     "status": "FAIL_V1",
     "blocked_on": null,
     "rounds_without_output": 0,
@@ -834,10 +837,10 @@
       "MT215-R1-D2"
     ],
     "invalidated_by_commit": null,
-    "claim_ref": "#/host_lead_20261229",
+    "claim_ref": "#/host_lead_20261229/remediation_r1",
     "last_submission_ref": "#/submissions/0",
     "last_verdict_ref": "#/verdicts/0",
-    "updated_at_utc": "2026-12-29T04:43:05Z",
+    "updated_at_utc": "2026-12-29T04:43:54Z",
     "claimed_by": "KERNEL_BUILDER /root MT-215",
     "completed_by": null,
     "validator_verdict": "FAIL_V1",
@@ -1705,7 +1708,7 @@
     "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
   },
   "created_at_utc": "2026-11-25T19:06:54Z",
-  "updated_at_utc": "2026-12-29T04:43:05Z",
+  "updated_at_utc": "2026-12-29T04:43:54Z",
   "host_lead_20261229": {
     "at": "2026-12-29T03:40:42Z",
     "authority": "Operator assignment MT-215 only, S5 first. packet.json#/operator_delegation_20261221 and HBR-VIS-005. Preserve all acceptance and proof.",
@@ -1852,6 +1855,58 @@
       "failure": "MT-215/iv215/hw-04 shell_program.rs:191 exit 101 NoHostScope. In shell/src/palmistry.rs:357 and handshake_runtime_instance host scope resolver lines 90-111 the lease requires explicit non-empty HANDSHAKE_HOST_SCOPE_ID. No watcher proof. 84 quiet observations, no active or terminated child.",
       "preserve": "After fresh exclusive single-link, file identity, no reparse, exact source and absent destination checks, preserve only A/MT-214/eval-agent/mt215-iv215/p8b/watcher.ring in A/MT-215/iv215/hw-04/watcher.ring via same-volume no-overwrite rename. Retain digest 443814a7e4b6044ed093656b837a8dee5d936c9320c77785e664e0e0b7e91238 and file identity. Require p8b and survivors empty. No other move or deletion.",
       "retry": "One corrected P8b launch after push and GO. Set HANDSHAKE_HOST_SCOPE_ID=wp012-mt215-iv215-p8b in the child environment only. Preserve same PE 6b0ae98cf3ffa0c3b0761a8bc538ca0a778cb3666f0aff9602cc09aa0ce65d67 and exact case, watcher and controls. Independent result required."
+    },
+    "remediation_r1": {
+      "authority": "Host lead as single coordinator for MT-212, MT-175, MT-088 and MT-214 dependency handovers to MT-215 only. packet.json#/operator_delegation_20261221/application, operator_words_20261224_decide_with_the_team. CX-VAL-008. No other assignment, status, claim, acceptance, pin, branch or runtime authority. Release after R1 handback, readback of matching source, explicit lead GO and exclusive writer verification, ending at scoped commit.",
+      "product": "469ed554e31787e61a7c087a5823efd797f667ac",
+      "tree": "b7bea7dbd5b8f4caf105558eebac1bd79cd947ca",
+      "batch_owner": "MT-215",
+      "covered_mts": [
+        "MT-215"
+      ],
+      "paths": {
+        "/root/ports": "MT-212.json:74,86,295,307 execution/path_authority and GUI-WP012-code-text. MT-175.json#/workspace_activation_backend_down_repairs_20261015. Native src/app.rs e77bedd374229c93252546089a371a26c7f1f3df and src/code_editor/panel.rs 1374d2bebb1e045db5f9cd5ad201ebc94d966042 only. Preserve local input on already mounted Code panel after actual down. Keep chooser and invalidate admission and MCP durability. Match active account, workspace, operation, generation and mounted panel each frame. Retire on switch, logout or recovery. No protected operations, snapshots, saves or host commands while barred.",
+        "/root/wire": "MT-088.json#/mt215_scan_20261226 and MT-215 host_lead_decision_20261224_paths scope extended only for both failing mounted setups and required active layout path binding, Native tests/test_backend_down_responsive.rs a298cd12e0e01230bb907e7af89afaae23d61932. Reuse shared owned backend and authenticated fixture for actual prior admission, no new grants. Preserve silent peer, health and layout fault injection, real loss and same-listener recovery, all assertions, selectors, deadlines and scan paths.",
+        "/root/shell": "MT-214 shell/tests/shell_program.rs 605288be9572a9098a1ab11c874dd36085d6f417 P8b caller only. Use existing EndAfter frame count for shutdown after actual first presentation. Retain all independent watchdogs, ring and signed lifecycle assertions and other cases."
+      },
+      "at": "2026-12-29T04:43:54Z",
+      "remediation_ref": "#/verdicts/0/remediation",
+      "remediation": {
+        "failed_acceptance_refs": [
+          "AC215-1",
+          "AC215-6",
+          "AC215-11"
+        ],
+        "failed_check_refs": [
+          "HP215-RUNTIME"
+        ],
+        "artifact_refs": [
+          "WP-KERNEL-012/MT-215/iv215/nonlive/c139.log",
+          "WP-KERNEL-012/MT-215/iv215/nonlive/c144.log",
+          "WP-KERNEL-012/MT-215/iv215/retry-4585/c000.log",
+          "WP-KERNEL-012/MT-215/iv215/hw-14/stderr.log"
+        ],
+        "expected": "Retain local editor input on backend loss and present a frame before signed watcher shutdown.",
+        "observed": "Native lost editor.code.text at :4585. P8b closed with zero frames due or presented at :215.",
+        "affected_code_refs": [
+          "src/frontend/handshake_native/src/app.rs",
+          "src/frontend/handshake_native/src/code_editor/panel.rs",
+          "src/frontend/handshake_native/tests/test_backend_down_responsive.rs",
+          "src/frontend/handshake_shell/shell/tests/shell_program.rs"
+        ],
+        "repair_direction": "Use shared admission, preserve isolated local input on loss, and end P8b after a real presentation.",
+        "confirming_proof_refs": [
+          "#/host_lead_20261229/validation_entrypoint",
+          "#/host_lead_20261229/p8b_scope",
+          "#/proof/checks/2"
+        ]
+      },
+      "attempts": "c139/c144 original R1 class and c139 isolated repeat failed unchanged. hw-04 setup refusal, hw-14 corrected scope exposed zero frames. No more unchanged retries. After correction one probe and one confirmation maximum per diagnosed failure. Preserve hw-01 timeout and hw-11 successful retry without rerun on unchanged inputs. No attribution to memory.",
+      "proof": "Affected builder compile and static only, then independent affected R2 with VPX-004 reuse. Keep complete required coverage, compare applicable PEs under CX-VERIFY-007(d) before final verdict. Fresh signed fixture and separate resource releases required. No run authority here.",
+      "diagnosis_refs": [
+        "MT215-R1-D1",
+        "MT215-R1-D2"
+      ]
     }
   },
   "conditional_dependencies": [
