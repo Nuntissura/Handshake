@@ -2821,12 +2821,43 @@
         "native_exe": "test_backend_down_responsive-af822651bb4ce1cd.exe",
         "native_sha256": "1926996a3708efefacdb087c013acbdb4eaad827c99ee3b520f7e838223defdd",
         "gp131_sha256": "d2f3f64cae18904848738e039c32af55aec9e71a79a110dd671744488215bcd4"
+      },
+      "c144": {
+        "owner": "iv215",
+        "go": true,
+        "at": "2026-12-29T12:03:08Z",
+        "candidate": "3146b2c9c1be09c36662e9476873d6964bc1e4ed",
+        "tree": "a5f4a69b33fb8874704580a3a209f4dfff6333c2",
+        "stage_sha256": "b4744ba5e47a216452d0060ee5ec693bbfc949149a131d459acc13d0a607a516",
+        "backend_sha256": "476f945ae68e4fdfad1b5384b30af584e81b3fcb126b23daae25230b87f18a59",
+        "review_sha256": "89e78110ed4eccbe785568e70cfeac973509dd0dd6247f2b7703b59b1c82d745",
+        "gp111": true,
+        "gp325": true,
+        "script_sha256": "b25a9bb83b0bb43c7032ddf75a6eb1acb14d662577d27747c836092a5f0a1861",
+        "selector": "test_backend_down_responsive::silent_half_open_peer_is_bounded_without_freezing_frames",
+        "path": "src/frontend/handshake_native/tests/test_backend_down_responsive.rs",
+        "blob": "7a26092b7adb811036fb266e1f1cfc898bd528fa",
+        "raw_sha256": "bfb6c3f141aa62bb6f0ce23cdcc12f79962f26f38ded52ce2e9d9906021ba647",
+        "native_exe": "test_backend_down_responsive-af822651bb4ce1cd.exe",
+        "native_sha256": "1926996a3708efefacdb087c013acbdb4eaad827c99ee3b520f7e838223defdd",
+        "gp131_sha256": "d2f3f64cae18904848738e039c32af55aec9e71a79a110dd671744488215bcd4"
       }
     },
     "switch_custody_r3": {
       "exit": "f7aa247b9f129f8e90d07d3340b01b09c095e62a79acdf982f1ddad79e44e4eb",
       "watch": "ef096fe6f925af2127e9517a1634f0c3f092a5c7d6f933f421a4fababcc45415",
       "result": "1/1 exit 0. Vault 77/77 restored, runtime, store and backend cwd empty. 16/18 natural retirements. Under ubuntu_maintenance, verified wslhost 74228 and conhost 75484, Ubuntu registry identity, idle catatonit -P 49 cwd exact i3/s cwd-1ef3b145-2b18-41d4-935b-2884d5cf97c4, only init/relay and inspection, no sessions or established TCP. Terminated only Ubuntu 11:59:27Z. 18/18 retired on readback. Same restrictions for any further MT-215 fixture recurrence."
+    },
+    "c139_custody_r3": {
+      "exit": "8917c637b405f51eaa09f8efae6604dbd85e8278051392f88c0160b2c4746f03",
+      "watch": "76fc504c9efb049e3c52279028283934456c460482a09d18a9daeda48b09579a",
+      "result": "1/1 exit 0. Vault 77/77 restored, runtime, store and backend cwd empty. 12/14 natural retirements. Under ubuntu_maintenance, verified wslhost 75552 and conhost 74488, Ubuntu registry identity, idle catatonit -P 46 cwd exact i3/h cwd-85c2fac6-24db-487b-8113-0b8f32aa3a29, only init/relay and inspection, no sessions or established TCP. Terminated only Ubuntu 12:02:42Z. 14/14 retired on readback. 61020/66208/75232 not present at 12:02:53Z."
+    },
+    "freeze_timing_r3": {
+      "candidate": "3146b2c9c1be09c36662e9476873d6964bc1e4ed",
+      "tree": "a5f4a69b33fb8874704580a3a209f4dfff6333c2",
+      "observer": "MT-215/private-prep/private_run_r3_freeze.py 4ea93ea67f9fca8377c1ceaf11e8c56f20e64f8b81e9ab482c47110650ec695b",
+      "authority": "Host lead per fixture_repair and private_preparation_r3. Only unspent hw-17 freeze for /root/iv215. After private_hold_r3 PID 72216 event at 02.072, supersede only observer path and UTC windows for freeze. Align start seconds 08\u201310 and release 28\u201330 same minute, >=20s continuous full baseline. /root/precheck and independent /root/proof_fit cleared. All other private_binding_r3 and private_preparation_r3 controls stand. Separate GO, fresh GP111, serial D. Any desktop change stops observation. No crash, additional precheck or retry."
     }
   },
   "conditional_dependencies": [
