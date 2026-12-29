@@ -829,8 +829,8 @@
     "pin": "WP-KERNEL-012 is pinned at 896f4e15 (packet.json#/governance_pin). V2 and the HBR-HOST rows postdate that pin; they bind this new MT through the 2026-11-25 dispatch and re-judge no settled verdict. Explicit Operator confirmation of that adoption is an open item (CX-GOV-PIN-002)."
   },
   "lifecycle": {
-    "phase": "ready_for_validation",
-    "status": "READY_FOR_VALIDATION",
+    "phase": "passed",
+    "status": "PASS_V2",
     "blocked_on": null,
     "rounds_without_output": 0,
     "diagnosis_refs": [
@@ -838,15 +838,15 @@
       "MT215-R1-D2"
     ],
     "invalidated_by_commit": null,
-    "claim_ref": "#/host_lead_20261229/fixture_repair",
+    "claim_ref": null,
     "last_submission_ref": "#/submissions/2",
-    "last_verdict_ref": "#/verdicts/0",
-    "updated_at_utc": "2026-12-29T10:47:57Z",
-    "claimed_by": "KERNEL_BUILDER /root MT-215",
-    "completed_by": null,
-    "validator_verdict": "FAIL_V1",
+    "last_verdict_ref": "#/verdicts/1",
+    "updated_at_utc": "2026-12-29T15:47:50Z",
+    "claimed_by": null,
+    "completed_by": "INTEGRATION_VALIDATOR /root/iv215",
+    "validator_verdict": "PASS_V2",
     "validated_by": "INTEGRATION_VALIDATOR /root/iv215",
-    "validated_at_utc": "2026-12-29T04:43:05Z"
+    "validated_at_utc": "2026-12-29T15:47:50Z"
   },
   "submissions": [
     {
@@ -1016,7 +1016,15 @@
       ],
       "diagnosis_ref": null,
       "final_status": "ready_for_validation",
-      "test_run": null,
+      "test_run": {
+        "executed_count": 48,
+        "failed_count": 0,
+        "results_ref": "#/validation/proof_records",
+        "candidate_commit": "3146b2c9c1be09c36662e9476873d6964bc1e4ed",
+        "started_at": "2026-12-29T10:53:05.040282+00:00",
+        "completed_at": "2026-12-29T14:30:56.524712+00:00",
+        "failures": []
+      },
       "payload": {
         "batch_owner": "MT-215",
         "covered_mts": [
@@ -1029,7 +1037,16 @@
           "MT215-R1-D1",
           "MT215-R1-D2",
           "MT215-R2-SWITCH"
-        ]
+        ],
+        "review_result_ref": "#/verdicts/1",
+        "test_counts": "48 actual R3 test passes including GP131, two resumed private cases and three focus runs. 191 distinct product selectors across valid independent rounds. Prior failures remain in their exact rounds.",
+        "verdict_event": {
+          "event": "accepted",
+          "idempotency_key": "WP012-MT215-R3-20261229-IV2",
+          "at": "2026-12-29T15:47:50Z",
+          "payload_ref": "#/verdicts/1"
+        },
+        "current_result": "#/verdicts/1"
       }
     }
   ],
@@ -1396,11 +1413,290 @@
           "MT-215"
         ]
       }
+    },
+    {
+      "verdict_id": "WP012-MT215-R3-20261229-IV2",
+      "submission_id": "WP012-MT215-R3-20261229",
+      "submission_revision": 3,
+      "validator_actor_id": "INTEGRATION_VALIDATOR /root/iv215",
+      "validated_at_utc": "2026-12-29T15:47:50Z",
+      "decision": "passed",
+      "acceptance_refs": [
+        "AC215-1",
+        "AC215-2",
+        "AC215-3",
+        "AC215-4",
+        "AC215-5",
+        "AC215-6",
+        "AC215-7",
+        "AC215-8",
+        "AC215-9",
+        "AC215-10",
+        "AC215-11"
+      ],
+      "evidence_refs": [
+        "#/validation/r3_resolution",
+        "#/validation/r3/comparison",
+        "P215-R1-action_port",
+        "P215-R1-author_ids",
+        "P215-R1-build-handshake_host_ports",
+        "P215-R1-build-handshake_shell",
+        "P215-R1-build-watcher",
+        "P215-R1-canary-c001",
+        "P215-R1-canary-c002",
+        "P215-R1-canary-c003",
+        "P215-R1-canary-c004",
+        "P215-R1-canary-c005",
+        "P215-R1-frame_capture",
+        "P215-R1-hw-02",
+        "P215-R1-hw-03",
+        "P215-R1-hw-11",
+        "P215-R1-mcp_wire",
+        "P215-R1-nonlive-c000",
+        "P215-R1-nonlive-c001",
+        "P215-R1-nonlive-c003",
+        "P215-R1-nonlive-c004",
+        "P215-R1-nonlive-c005",
+        "P215-R1-nonlive-c006",
+        "P215-R1-nonlive-c007",
+        "P215-R1-nonlive-c008",
+        "P215-R1-nonlive-c009",
+        "P215-R1-nonlive-c010",
+        "P215-R1-nonlive-c011",
+        "P215-R1-nonlive-c012",
+        "P215-R1-nonlive-c013",
+        "P215-R1-nonlive-c014",
+        "P215-R1-nonlive-c015",
+        "P215-R1-nonlive-c016",
+        "P215-R1-nonlive-c017",
+        "P215-R1-nonlive-c018",
+        "P215-R1-nonlive-c019",
+        "P215-R1-nonlive-c020",
+        "P215-R1-nonlive-c021",
+        "P215-R1-nonlive-c022",
+        "P215-R1-nonlive-c023",
+        "P215-R1-nonlive-c024",
+        "P215-R1-nonlive-c025",
+        "P215-R1-nonlive-c026",
+        "P215-R1-nonlive-c027",
+        "P215-R1-nonlive-c028",
+        "P215-R1-nonlive-c029",
+        "P215-R1-nonlive-c030",
+        "P215-R1-nonlive-c031",
+        "P215-R1-nonlive-c032",
+        "P215-R1-nonlive-c033",
+        "P215-R1-nonlive-c034",
+        "P215-R1-nonlive-c035",
+        "P215-R1-nonlive-c036",
+        "P215-R1-nonlive-c037",
+        "P215-R1-nonlive-c038",
+        "P215-R1-nonlive-c039",
+        "P215-R1-nonlive-c040",
+        "P215-R1-nonlive-c041",
+        "P215-R1-nonlive-c042",
+        "P215-R1-nonlive-c043",
+        "P215-R1-nonlive-c044",
+        "P215-R1-nonlive-c045",
+        "P215-R1-nonlive-c046",
+        "P215-R1-nonlive-c047",
+        "P215-R1-nonlive-c048",
+        "P215-R1-nonlive-c049",
+        "P215-R1-nonlive-c050",
+        "P215-R1-nonlive-c051",
+        "P215-R1-nonlive-c052",
+        "P215-R1-nonlive-c053",
+        "P215-R1-nonlive-c054",
+        "P215-R1-nonlive-c055",
+        "P215-R1-nonlive-c056",
+        "P215-R1-nonlive-c057",
+        "P215-R1-nonlive-c058",
+        "P215-R1-nonlive-c059",
+        "P215-R1-nonlive-c060",
+        "P215-R1-nonlive-c061",
+        "P215-R1-nonlive-c062",
+        "P215-R1-nonlive-c063",
+        "P215-R1-nonlive-c064",
+        "P215-R1-nonlive-c065",
+        "P215-R1-nonlive-c066",
+        "P215-R1-nonlive-c067",
+        "P215-R1-nonlive-c068",
+        "P215-R1-nonlive-c069",
+        "P215-R1-nonlive-c070",
+        "P215-R1-nonlive-c071",
+        "P215-R1-nonlive-c072",
+        "P215-R1-nonlive-c073",
+        "P215-R1-nonlive-c074",
+        "P215-R1-nonlive-c075",
+        "P215-R1-nonlive-c076",
+        "P215-R1-nonlive-c077",
+        "P215-R1-nonlive-c078",
+        "P215-R1-nonlive-c079",
+        "P215-R1-nonlive-c080",
+        "P215-R1-nonlive-c081",
+        "P215-R1-nonlive-c082",
+        "P215-R1-nonlive-c083",
+        "P215-R1-nonlive-c084",
+        "P215-R1-nonlive-c085",
+        "P215-R1-nonlive-c087",
+        "P215-R1-nonlive-c090",
+        "P215-R1-nonlive-c091",
+        "P215-R1-nonlive-c092",
+        "P215-R1-nonlive-c094",
+        "P215-R1-nonlive-c095",
+        "P215-R1-nonlive-c096",
+        "P215-R1-nonlive-c097",
+        "P215-R1-nonlive-c098",
+        "P215-R1-nonlive-c100",
+        "P215-R1-nonlive-c101",
+        "P215-R1-nonlive-c102",
+        "P215-R1-nonlive-c103",
+        "P215-R1-nonlive-c104",
+        "P215-R1-palmistry_launch",
+        "P215-R1-ports",
+        "P215-R1-semantic_snapshot",
+        "P215-R1-ui_heartbeat",
+        "P215-R2-build-handshake_native",
+        "P215-R2-build-handshake_shell",
+        "P215-R2-canary-c001",
+        "P215-R2-canary-c002",
+        "P215-R2-canary-c003",
+        "P215-R2-hw-05",
+        "P215-R2-hw-06",
+        "P215-R2-hw-14",
+        "P215-R2-nonlive-c000",
+        "P215-R2-nonlive-c001",
+        "P215-R2-nonlive-c002",
+        "P215-R2-nonlive-c003",
+        "P215-R2-nonlive-c042",
+        "P215-R2-nonlive-c043",
+        "P215-R2-nonlive-c044",
+        "P215-R2-nonlive-c045",
+        "P215-R2-nonlive-c046",
+        "P215-R2-nonlive-c047",
+        "P215-R2-nonlive-c048",
+        "P215-R2-nonlive-c050",
+        "P215-R2-nonlive-c051",
+        "P215-R2-nonlive-c052",
+        "P215-R2-nonlive-c053",
+        "P215-R2-nonlive-c054",
+        "P215-R2-nonlive-c055",
+        "P215-R2-nonlive-c056",
+        "P215-R2-nonlive-c057",
+        "P215-R2-nonlive-c058",
+        "P215-R2-nonlive-c059",
+        "P215-R2-nonlive-c060",
+        "P215-R2-nonlive-c061",
+        "P215-R2-nonlive-c062",
+        "P215-R2-nonlive-c063",
+        "P215-R2-nonlive-c064",
+        "P215-R2-nonlive-c065",
+        "P215-R2-nonlive-c066",
+        "P215-R2-nonlive-c067",
+        "P215-R2-nonlive-c068",
+        "P215-R2-nonlive-c069",
+        "P215-R2-nonlive-c070",
+        "P215-R2-nonlive-c071",
+        "P215-R2-shell",
+        "P215-R3-auth-c139",
+        "P215-R3-auth-c144",
+        "P215-R3-auth-gp131",
+        "P215-R3-auth-switch",
+        "P215-R3-build-handshake_native",
+        "P215-R3-canary-c000",
+        "P215-R3-canary-c001",
+        "P215-R3-core-3",
+        "P215-R3-core-5",
+        "P215-R3-core-comparison",
+        "P215-R3-host",
+        "P215-R3-hw-27",
+        "P215-R3-hw-27-observer",
+        "P215-R3-hw-28",
+        "P215-R3-hw-28-observer",
+        "P215-R3-nonlive-c000",
+        "P215-R3-nonlive-c001",
+        "P215-R3-nonlive-c002",
+        "P215-R3-nonlive-c003",
+        "P215-R3-nonlive-c004",
+        "P215-R3-nonlive-c005",
+        "P215-R3-nonlive-c006",
+        "P215-R3-nonlive-c007",
+        "P215-R3-nonlive-c008",
+        "P215-R3-nonlive-c009",
+        "P215-R3-nonlive-c010",
+        "P215-R3-nonlive-c011",
+        "P215-R3-nonlive-c012",
+        "P215-R3-nonlive-c013",
+        "P215-R3-nonlive-c014",
+        "P215-R3-nonlive-c015",
+        "P215-R3-nonlive-c016",
+        "P215-R3-nonlive-c017",
+        "P215-R3-nonlive-c018",
+        "P215-R3-nonlive-c019",
+        "P215-R3-nonlive-c020",
+        "P215-R3-nonlive-c021",
+        "P215-R3-nonlive-c022",
+        "P215-R3-nonlive-c023",
+        "P215-R3-nonlive-c024",
+        "P215-R3-nonlive-c025",
+        "P215-R3-nonlive-c026",
+        "P215-R3-nonlive-c027",
+        "P215-R3-nonlive-c028",
+        "P215-R3-nonlive-c029",
+        "P215-R3-nonlive-c030",
+        "P215-R3-nonlive-c031",
+        "P215-R3-nonlive-c032",
+        "P215-R3-nonlive-c033",
+        "P215-R3-nonlive-c034",
+        "P215-R3-nonlive-c035",
+        "P215-R3-nonlive-c036",
+        "P215-R3-nonlive-c037",
+        "P215-R3-postfocus-c000",
+        "P215-R3-postfocus-resume-c000",
+        "P215-R3-second-build-handshake_host_ports",
+        "P215-R3-second-build-handshake_native",
+        "P215-R3-second-build-handshake_shell",
+        "P215-R3-second-build-watcher",
+        "P215-R3-second-comparison",
+        "P215-R3-second-review"
+      ],
+      "failure_class": null,
+      "failure_kind": null,
+      "test_run": {
+        "executed_count": 48,
+        "failed_count": 0,
+        "results_ref": "#/validation/proof_records",
+        "candidate_commit": "3146b2c9c1be09c36662e9476873d6964bc1e4ed",
+        "started_at": "2026-12-29T10:53:05.040282+00:00",
+        "completed_at": "2026-12-29T14:30:56.524712+00:00",
+        "failures": []
+      },
+      "remediation": null,
+      "blocked_on_mt_ref": null,
+      "batch_commit_ref": "3146b2c9c1be09c36662e9476873d6964bc1e4ed",
+      "proof_commit_ref": "3146b2c9c1be09c36662e9476873d6964bc1e4ed",
+      "payload": {
+        "schema_id": "hsk.mt_validation_verdict@1",
+        "proof_basis": "DIRECT_REVIEW_V1",
+        "topology": "INTEGRATION_VALIDATOR_BATCH_MT_THEN_SPEC_V1",
+        "covered_mts": [
+          "MT-215"
+        ],
+        "reused_commit_refs": [
+          "469ed554e31787e61a7c087a5823efd797f667ac",
+          "33745b40046fc659d437391c4e4beab028a02ce6"
+        ],
+        "applicability": "#/validation/r3_resolution/reuse"
+      }
     }
   ],
   "validation": {
-    "review_verdict": "FAIL_V1",
-    "verdict_event": {"event": "completed", "idempotency_key": "WP012-MT215-R1-20261229-IV1", "at": "2026-12-29T04:43:05Z", "payload_ref": "#/verdicts/0"},
+    "review_verdict": "PASS_V2",
+    "verdict_event": {
+      "event": "completed",
+      "idempotency_key": "WP012-MT215-R3-20261229-IV2",
+      "at": "2026-12-29T15:47:51Z",
+      "payload_ref": "#/verdicts/1"
+    },
     "r1": {
       "identity": "INTEGRATION_VALIDATOR /root/iv215. Batch of one, DIRECT_REVIEW_V1, V2, pushed clean 469ed554e from d3cfe1bcc submission. Immutable intake and later bindings through 3300db09d. No implementer result used as validator proof.",
       "proof_root": "$A = Handshake_Artifacts/WP-KERNEL-012. Evidence relative to $A/MT-215/iv215. Cargo path and per-command config in aggregate.json, static/aggregate.json and adjacent command JSON. hw-NN/test-launch.json filetime plus observed test-exit.json seconds determine execution times. hw-NN-start.json identifies the exact outer observer. Test PE digests and limits in original records.",
@@ -1906,7 +2202,18 @@
       {"proof_id":"P215-R3-auth-switch","command":"C:/Python314/python.exe -I -B $A/MT-172/r52/native-run-last/hidden.py $A/t/debug/deps/test_mcp_conformance-a7c5791fb58434c8.exe --exact workspace_switch_retires_capture_until_fresh_publication --nocapture --test-threads=1","cwd":"$A/MT-172/r52/app-next-1/src/frontend/handshake_native","commit":"3146b2c9c1be09c36662e9476873d6964bc1e4ed","tree_clean":true,"dirty_file_count":0,"executor_role":"INTEGRATION_VALIDATOR","executor_session":"/root/iv215","target_dir":"WP-KERNEL-012/t","started_utc":"2026-12-29T11:57:12.335043+00:00","finished_utc":"2026-12-29T11:58:10.732529+00:00","exit_code":0,"result_line":"test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 18 filtered out; finished in 57.74s","log_path":"WP-KERNEL-012/MT-215/i3/switch/test.log","env_knobs":{"ref":"#/host_lead_20261229/auth_admission_r3/switch","ready":"WP-KERNEL-012/MT-215/i3/switch/ready.json","deadline":300},"covers":["MT-215"]},
       {"proof_id":"P215-R3-auth-c139","command":"C:/Python314/python.exe -I -B $A/MT-172/r52/native-run-last/hidden.py $A/t/debug/deps/test_backend_down_responsive-af822651bb4ce1cd.exe --exact recovery_fires_recovered_event --nocapture --test-threads=1","cwd":"$A/MT-172/r52/app-next-1/src/frontend/handshake_native","commit":"3146b2c9c1be09c36662e9476873d6964bc1e4ed","tree_clean":true,"dirty_file_count":0,"executor_role":"INTEGRATION_VALIDATOR","executor_session":"/root/iv215","target_dir":"WP-KERNEL-012/t","started_utc":"2026-12-29T12:00:53.642433+00:00","finished_utc":"2026-12-29T12:02:21.486573+00:00","exit_code":0,"result_line":"test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 40 filtered out; finished in 87.11s","log_path":"WP-KERNEL-012/MT-215/i3/c139/test.log","env_knobs":{"ref":"#/host_lead_20261229/auth_admission_r3/c139","ready":"WP-KERNEL-012/MT-215/i3/c139/ready.json","deadline":1200},"covers":["MT-215"]},
       {"proof_id":"P215-R3-auth-c144","command":"C:/Python314/python.exe -I -B $A/MT-172/r52/native-run-last/hidden.py $A/t/debug/deps/test_backend_down_responsive-af822651bb4ce1cd.exe --exact silent_half_open_peer_is_bounded_without_freezing_frames --nocapture --test-threads=1","cwd":"$A/MT-172/r52/app-next-1/src/frontend/handshake_native","commit":"3146b2c9c1be09c36662e9476873d6964bc1e4ed","tree_clean":true,"dirty_file_count":0,"executor_role":"INTEGRATION_VALIDATOR","executor_session":"/root/iv215","target_dir":"WP-KERNEL-012/t","started_utc":"2026-12-29T12:03:53.179786+00:00","finished_utc":"2026-12-29T12:04:58.300719+00:00","exit_code":0,"result_line":"test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 40 filtered out; finished in 64.75s","log_path":"WP-KERNEL-012/MT-215/i3/c144/test.log","env_knobs":{"ref":"#/host_lead_20261229/auth_admission_r3/c144","ready":"WP-KERNEL-012/MT-215/i3/c144/ready.json","deadline":1200},"covers":["MT-215"]},
-      {"proof_id":"P215-R3-core-comparison","command":"C:/Python314/python.exe -I -B $A/MT-215/core-prep/compare-pe.py","cwd":"$G","commit":"3146b2c9c1be09c36662e9476873d6964bc1e4ed","tree_clean":true,"dirty_file_count":0,"executor_role":"INTEGRATION_VALIDATOR","executor_session":"/root/iv215","target_dir":"WP-KERNEL-012/MT-215/core-prep","started_utc":"2026-12-29T13:23:47.114415Z","finished_utc":"2026-12-29T13:24:26.720469Z","exit_code":1,"result_line":"Raw mismatch 24 bytes, all in timestamps and RSDS GUID. Zero unexplained bytes or errors.","log_path":"WP-KERNEL-012/MT-215/core-prep/backend-5/review.json","env_knobs":{"stdin":"WP-KERNEL-012/MT-215/core-prep/backend-5/review.json#/pair as singleton array","time_basis":"Outer bounds from live custody samples around read-only tool chunk 8f62c5, exact instants not captured.","stdout":"MT-215.json#/validation/r3/comparison/stdout","stdout_sha256":"970ffca2ad8a43448ae595634f94bdd19460c70430d3cc01903f49deda7234ed"},"covers":["MT-215"]}
+      {"proof_id":"P215-R3-core-comparison","command":"C:/Python314/python.exe -I -B $A/MT-215/core-prep/compare-pe.py","cwd":"$G","commit":"3146b2c9c1be09c36662e9476873d6964bc1e4ed","tree_clean":true,"dirty_file_count":0,"executor_role":"INTEGRATION_VALIDATOR","executor_session":"/root/iv215","target_dir":"WP-KERNEL-012/MT-215/core-prep","started_utc":"2026-12-29T13:23:47.114415Z","finished_utc":"2026-12-29T13:24:26.720469Z","exit_code":1,"result_line":"Raw mismatch 24 bytes, all in timestamps and RSDS GUID. Zero unexplained bytes or errors.","log_path":"WP-KERNEL-012/MT-215/core-prep/backend-5/review.json","env_knobs":{"stdin":"WP-KERNEL-012/MT-215/core-prep/backend-5/review.json#/pair as singleton array","time_basis":"Outer bounds from live custody samples around read-only tool chunk 8f62c5, exact instants not captured.","stdout":"MT-215.json#/validation/r3/comparison/stdout","stdout_sha256":"970ffca2ad8a43448ae595634f94bdd19460c70430d3cc01903f49deda7234ed"},"covers":["MT-215"]},
+      {"proof_id":"P215-R3-postfocus-resume-c000","command":"$A/t/debug/deps/focus_audit-bfd72243d9fa729d.exe --exact no_frontend_source_takes_focus_or_injects_input --nocapture --test-threads=1","cwd":"$A/MT-215/iv215-r3","commit":"3146b2c9c1be09c36662e9476873d6964bc1e4ed","tree_clean":true,"dirty_file_count":0,"executor_role":"INTEGRATION_VALIDATOR","executor_session":"/root/iv215","target_dir":"WP-KERNEL-012/t","started_utc":"2026-12-29T14:30:51.830557+00:00","finished_utc":"2026-12-29T14:30:56.524712+00:00","exit_code":0,"result_line":"test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1 filtered out; finished in 4.52s","log_path":"WP-KERNEL-012/MT-215/iv215-r3/postfocus-resume/c000.log","env_knobs":{"ref":"WP-KERNEL-012/MT-215/iv215-r3/postfocus-resume/c000.json#/config"},"covers":["MT-215"]},
+      {"proof_id":"P215-R3-hw-28-observer","command":"C:/Python314/python.exe -I -B $A/MT-215/private-prep/private_run_r3_resume.py hw-28 $A/t/debug/deps/test_three_tier_end_to_end-e50ff337572581db.exe 0e95aac286866d6820b7e7ef2a37e2028b7ab05dee543c6a11562846eaff4409 live_real_binary::live_real_binary_crash_captured_by_signed_palmistry","cwd":"$G","commit":"3146b2c9c1be09c36662e9476873d6964bc1e4ed","tree_clean":true,"dirty_file_count":0,"executor_role":"INTEGRATION_VALIDATOR","executor_session":"/root/iv215","target_dir":"WP-KERNEL-012/t","started_utc":"2026-12-29T14:26:36.734035+00:00","finished_utc":"2026-12-29T14:27:44.509569+00:00","exit_code":0,"result_line":"quiet verified","log_path":"WP-KERNEL-012/MT-215/iv215-r3/hw-28/result.json","env_knobs":{"ref":"#/host_lead_20261229/quiet_resume_r3","end_basis":"last result or observer log mtime"},"covers":["MT-215"]},
+      {"proof_id":"P215-R3-hw-28","command":"$A/t/debug/deps/test_three_tier_end_to_end-e50ff337572581db.exe --ignored --exact live_real_binary::live_real_binary_crash_captured_by_signed_palmistry --nocapture --test-threads=1","cwd":"$A/MT-215/iv215-r3","commit":"3146b2c9c1be09c36662e9476873d6964bc1e4ed","tree_clean":true,"dirty_file_count":0,"executor_role":"INTEGRATION_VALIDATOR","executor_session":"/root/iv215","target_dir":"WP-KERNEL-012/t","started_utc":"2026-12-29T14:27:35.102736+00:00","finished_utc":"2026-12-29T14:27:44.341333+00:00","exit_code":0,"result_line":"test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 9.14s","log_path":"WP-KERNEL-012/MT-215/iv215-r3/hw-28/stdout.log","env_knobs":{"ref":"#/host_lead_20261229/quiet_resume_r3","deadline":1200,"quiet":true},"covers":["MT-215"]},
+      {"proof_id":"P215-R3-hw-27-observer","command":"C:/Python314/python.exe -I -B $A/MT-215/private-prep/private_run_r3_resume.py hw-27 $A/t/debug/deps/test_three_tier_end_to_end-e50ff337572581db.exe 0e95aac286866d6820b7e7ef2a37e2028b7ab05dee543c6a11562846eaff4409 live_real_binary::live_real_binary_freeze_detected_by_signed_palmistry","cwd":"$G","commit":"3146b2c9c1be09c36662e9476873d6964bc1e4ed","tree_clean":true,"dirty_file_count":0,"executor_role":"INTEGRATION_VALIDATOR","executor_session":"/root/iv215","target_dir":"WP-KERNEL-012/t","started_utc":"2026-12-29T14:28:51.303711+00:00","finished_utc":"2026-12-29T14:29:53.716718+00:00","exit_code":0,"result_line":"quiet verified","log_path":"WP-KERNEL-012/MT-215/iv215-r3/hw-27/result.json","env_knobs":{"ref":"#/host_lead_20261229/quiet_resume_r3","end_basis":"last result or observer log mtime"},"covers":["MT-215"]},
+      {"proof_id":"P215-R3-hw-27","command":"$A/t/debug/deps/test_three_tier_end_to_end-e50ff337572581db.exe --ignored --exact live_real_binary::live_real_binary_freeze_detected_by_signed_palmistry --nocapture --test-threads=1","cwd":"$A/MT-215/iv215-r3","commit":"3146b2c9c1be09c36662e9476873d6964bc1e4ed","tree_clean":true,"dirty_file_count":0,"executor_role":"INTEGRATION_VALIDATOR","executor_session":"/root/iv215","target_dir":"WP-KERNEL-012/t","started_utc":"2026-12-29T14:29:33.912037+00:00","finished_utc":"2026-12-29T14:29:53.551311+00:00","exit_code":0,"result_line":"test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 6 filtered out; finished in 19.54s","log_path":"WP-KERNEL-012/MT-215/iv215-r3/hw-27/stdout.log","env_knobs":{"ref":"#/host_lead_20261229/quiet_resume_r3","deadline":1200,"quiet":true},"covers":["MT-215"]},
+      {"proof_id":"P215-R3-second-build-handshake_host_ports","command":"cargo +1.97.1-x86_64-pc-windows-msvc test --locked --no-run --no-fail-fast -j 4 --manifest-path src/frontend/handshake_host_ports/Cargo.toml --workspace --lib --tests --message-format=json","cwd":"$A/MT-172/r52/app-next-1","commit":"3146b2c9c1be09c36662e9476873d6964bc1e4ed","tree_clean":true,"dirty_file_count":0,"executor_role":"INTEGRATION_VALIDATOR","executor_session":"/root/iv215","target_dir":"WP-KERNEL-012/t","started_utc":"2026-12-29T14:35:45.181123+00:00","finished_utc":"2026-12-29T14:51:24.967608+00:00","exit_code":0,"result_line":"exit 0","log_path":"WP-KERNEL-012/MT-215/iv215-r3/second/build-handshake_host_ports.log","env_knobs":{"ref":"WP-KERNEL-012/MT-215/iv215-r3/second/aggregate.json#/env"},"covers":["MT-215"]},
+      {"proof_id":"P215-R3-second-build-handshake_shell","command":"cargo +1.97.1-x86_64-pc-windows-msvc test --locked --no-run --no-fail-fast -j 4 --manifest-path src/frontend/handshake_shell/Cargo.toml -p handshake_shell --test argus_runtime --test shell_program --test source_scan --test beat_path_locks --test heartbeat_loop --test heartbeat_present --message-format=json","cwd":"$A/MT-172/r52/app-next-1","commit":"3146b2c9c1be09c36662e9476873d6964bc1e4ed","tree_clean":true,"dirty_file_count":0,"executor_role":"INTEGRATION_VALIDATOR","executor_session":"/root/iv215","target_dir":"WP-KERNEL-012/t","started_utc":"2026-12-29T14:51:24.978016+00:00","finished_utc":"2026-12-29T15:06:52.758265+00:00","exit_code":0,"result_line":"exit 0","log_path":"WP-KERNEL-012/MT-215/iv215-r3/second/build-handshake_shell.log","env_knobs":{"ref":"WP-KERNEL-012/MT-215/iv215-r3/second/aggregate.json#/env"},"covers":["MT-215"]},
+      {"proof_id":"P215-R3-second-build-handshake_native","command":"cargo +1.97.1-x86_64-pc-windows-msvc test --locked --no-run --no-fail-fast -j 4 --manifest-path src/frontend/handshake_native/Cargo.toml --lib --test test_mcp_conformance --test test_palmistry_launch --test test_heartbeat --test test_three_tier_end_to_end --test test_manual_pane_editors --test test_manual_content --test test_backend_down_responsive --message-format=json","cwd":"$A/MT-172/r52/app-next-1","commit":"3146b2c9c1be09c36662e9476873d6964bc1e4ed","tree_clean":true,"dirty_file_count":0,"executor_role":"INTEGRATION_VALIDATOR","executor_session":"/root/iv215","target_dir":"WP-KERNEL-012/t","started_utc":"2026-12-29T15:06:52.764920+00:00","finished_utc":"2026-12-29T15:25:50.294760+00:00","exit_code":0,"result_line":"exit 0","log_path":"WP-KERNEL-012/MT-215/iv215-r3/second/build-handshake_native.log","env_knobs":{"ref":"WP-KERNEL-012/MT-215/iv215-r3/second/aggregate.json#/env"},"covers":["MT-215"]},
+      {"proof_id":"P215-R3-second-build-watcher","command":"cargo +1.97.1-x86_64-pc-windows-msvc build --locked --manifest-path src/frontend/palmistry/Cargo.toml --bin palmistry -j 4","cwd":"$A/MT-172/r52/app-next-1","commit":"3146b2c9c1be09c36662e9476873d6964bc1e4ed","tree_clean":true,"dirty_file_count":0,"executor_role":"INTEGRATION_VALIDATOR","executor_session":"/root/iv215","target_dir":"WP-KERNEL-012/t","started_utc":"2026-12-29T15:25:50.303202+00:00","finished_utc":"2026-12-29T15:40:59.733055+00:00","exit_code":0,"result_line":"exit 0","log_path":"WP-KERNEL-012/MT-215/iv215-r3/second/build-watcher.log","env_knobs":{"ref":"WP-KERNEL-012/MT-215/iv215-r3/second/aggregate.json#/env"},"covers":["MT-215"]},
+      {"proof_id":"P215-R3-second-review","command":"C:/Python314/python.exe -I -B $A/MT-215/compare-prep/second-r3.py review","cwd":"$G","commit":"3146b2c9c1be09c36662e9476873d6964bc1e4ed","tree_clean":true,"dirty_file_count":0,"executor_role":"INTEGRATION_VALIDATOR","executor_session":"/root/iv215","target_dir":"WP-KERNEL-012/MT-215/iv215-r3/second","started_utc":"2026-12-29T15:41:23.324533+00:00","finished_utc":"2026-12-29T15:41:26.413840+00:00","exit_code":0,"result_line":"28 PE pairs, closure and independent link identities verified","log_path":"WP-KERNEL-012/MT-215/iv215-r3/second/pairs.json","env_knobs":{"ref":"#/host_lead_20261229/comparison_admission_r3","GAMEPLAN_ROLE":"integration_validator","sha256":"769845dd1fdb3631ab1b0bc158e47ffcd2f01f3f700748346ced34e7abde8482"},"covers":["MT-215"]},
+      {"proof_id":"P215-R3-second-comparison","command":"C:/Python314/python.exe -I -B $A/MT-215/core-prep/compare-pe.py","cwd":"$G","commit":"3146b2c9c1be09c36662e9476873d6964bc1e4ed","tree_clean":true,"dirty_file_count":0,"executor_role":"INTEGRATION_VALIDATOR","executor_session":"/root/iv215","target_dir":"WP-KERNEL-012/MT-215/iv215-r3/second","started_utc":"2026-12-29T15:41:26.413840+00:00","finished_utc":"2026-12-29T15:41:29.362800+00:00","exit_code":1,"result_line":"Raw mismatch 281 bytes across 28 pairs. Every byte in a timestamp, RSDS GUID or age. No unexplained bytes or errors.","log_path":"WP-KERNEL-012/MT-215/iv215-r3/second/comparison.jsonl","env_knobs":{"ref":"#/host_lead_20261229/comparison_admission_r3","stdin":"WP-KERNEL-012/MT-215/iv215-r3/second/pairs.json","sha256":"de3c019fa4c15eaa087d27f459c8fc1c8c4237fdcfb762c7731071bcb4114296"},"covers":["MT-215"]}
     ],
     "r2": {
       "proof_root": "Relative to Handshake_Artifacts/WP-KERNEL-012. $A marks this WP, $G the live kernel. Exact command, executable and environment bindings in referenced records. hw-NN-start.json and result.json identify observer and limits, test-launch.json and test-exit.json give PE start filetime and elapsed seconds. Auth argv and environment in ready.json, execution interval from exit.json. Core uses the C grant team-b.",
@@ -2385,6 +2692,175 @@
         "D mixed 28 PE inventory only. No D preservation or second links authorized. Keep first binaries untouched.",
         "No verdict, no status movement."
       ]
+    },
+    "verdict_event_history": [
+      {
+        "event": "completed",
+        "idempotency_key": "WP012-MT215-R1-20261229-IV1",
+        "at": "2026-12-29T04:43:05Z",
+        "payload_ref": "#/verdicts/0"
+      }
+    ],
+    "r3_resolution": {
+      "at": "2026-12-29T15:47:50Z",
+      "submission": "WP012-MT215-R3-20261229",
+      "candidate": "3146b2c9c1be09c36662e9476873d6964bc1e4ed",
+      "tree": "a5f4a69b33fb8874704580a3a209f4dfff6333c2",
+      "governance": "b049a9896ed8ab56cd35e2fb30e94d03a2aaf2c8",
+      "scope": "MT-215 only. DIRECT_REVIEW_V1. Revision 3, independent verdict 2. R2 was an interrupted round without a verdict. No PT, WP, integration or separate MT award.",
+      "supersedes_open_items": [
+        "#/validation/r1/remaining",
+        "#/validation/r2/outstanding",
+        "#/validation/r3/outstanding",
+        "#/host_lead_20261229/r3_hold"
+      ],
+      "gameplan": "Fresh on_resume 3/3. before_round 12 applicable checks passed of 38 listed. Same assignment exclusions as R2. GP111 refreshed by admission. before_verdict 0/1 raw, GP570 schema165 engine catalog measurement outside MT-215 per CX-GP-003. No applicable verdict check failed.",
+      "quiet": {
+        "basis": "#/host_lead_20261229/quiet_resume_r3",
+        "rows": {
+          "hw-28": {
+            "samples": 1438,
+            "z_order_transitions": [],
+            "quiet": true,
+            "processes": 24,
+            "test_exit": 0,
+            "result_sha256": "9f4fa1b6c2e04c40c3f8d888f56578e9a6c2fbedd94bb119170942722a54b7f9",
+            "verdict": "WP-KERNEL-012/MT-215/iv215-r3/hw-28/test/wp-kernel-012-mt-096/live-native/native_crash_live_verdict.json",
+            "verdict_sha256": "5ae25a37276a738765bb6d27888c332563f4301f9d5b0e9de2b79fb62c344586",
+            "app_pid": 71968,
+            "watcher_pid": 68196,
+            "foreground_samples": 302
+          },
+          "hw-27": {
+            "samples": 1850,
+            "z_order_transitions": [],
+            "quiet": true,
+            "processes": 26,
+            "test_exit": 0,
+            "result_sha256": "19b577c86b70721d0decdbb54f94bbed3c49bbaf6f922f0147cb5c2ed452e0e1",
+            "verdict": "WP-KERNEL-012/MT-215/iv215-r3/hw-27/test/wp-kernel-012-mt-096/live-native/native_freeze_live_verdict.json",
+            "verdict_sha256": "10fa7f225b43a29799a62e48a9063806a43169182ff57162b4dcfcfd2e75b3fe",
+            "app_pid": 74600,
+            "watcher_pid": 58564,
+            "foreground_samples": 809
+          }
+        },
+        "actual": "Separate intervals. First additional passive check and one actual launch each. All probes and power checks passed. Constant focus, foreground, desktop, clipboard, active and Z-order samples. Desktop closed, no owned exposure or forced job exit. Temporary X mapping released. No further runs. Retire hw-38/48/37/47.",
+        "crash": "20.021s stable, 24/24 drained. Real access violation 0xC0000005 after beat 17. Signed watcher exited 0. CrashContextMinidump 458216 bytes SHA256 3ec1fe43d3a135881de895050b928ba39ce247ea4cb4dfbc3c7a9b754726b3ec.",
+        "freeze": "20.011s stable, 26/26 drained. Counter 4 to 35, stale 5104ms at 35 with NotResponding then resumed to 42. Clean application and watcher exits.",
+        "postfocus": "postfocus-resume/c000.log 1/1 after both, 809 files, zero findings, two identities retired, aggregate SHA256 9a3a3556abf50d37521c72b543f7cd1192a8fd201bdc5ccafc3f95cf9b1c73f7. D released 14:31:07Z."
+      },
+      "comparison": {
+        "authority": "#/host_lead_20261229/comparison_admission_r3",
+        "root": "WP-KERNEL-012/MT-215/iv215-r3/second/",
+        "manifest": "b9b05e6f59841ef93cfb8ba22e82f3c1b3f862bb611fdb0b6e8fb3e8fea37b72",
+        "sha256": {
+          "aggregate.json": "93ea3fc7ab3dca77e79bb0abcbb3d4e44db49e2f9aae511f21916361fec5bbde",
+          "pairs.json": "769845dd1fdb3631ab1b0bc158e47ffcd2f01f3f700748346ced34e7abde8482",
+          "comparison.jsonl": "de3c019fa4c15eaa087d27f459c8fc1c8c4237fdcfb762c7731071bcb4114296",
+          "observations.jsonl": "d54aaf92e280f4c7ca345cb8e666dde2e3ac1217b3d86558c0106e86151e7f13"
+        },
+        "first": "28 programs, 30 paths, 871972864 bytes. R1 18, R2 8, R3 2 by first link interval. Reversible same-volume preservation after approved inspection. Original PEs retained under first/.",
+        "second": "Serial warm A/t, identical compiler, features, profile, commands and per-program closure. 12 ports, 6 shell and 9 Native fresh=false plus watcher Compiling. 7987 unchanged files. 27061 samples, 72 observed identities retired, no limits. D released 15:42:14Z after all 56 retained hashes and 30 warm paths matched.",
+        "elapsed_seconds": {
+          "build-handshake_host_ports": 939.786,
+          "build-handshake_shell": 927.78,
+          "build-handshake_native": 1137.53,
+          "build-watcher": 909.43
+        },
+        "limits": "Includes natural vctip drain. Functional proof only. No timing or scheduling credit.",
+        "raw_exit": 1,
+        "changed_bytes": 281,
+        "fields": {
+          "coff.timestamp": 56,
+          "debug[0].type2.timestamp": 56,
+          "debug[1].type12.timestamp": 56,
+          "debug[2].type13.timestamp": 56,
+          "debug[0].type2.rsds.age": 26,
+          "debug[0].type2.rsds.guid": 31
+        },
+        "age_changes": {
+          "1_to_2": 17,
+          "2_to_3": 7,
+          "3_to_4": 2
+        },
+        "guid_changed_bytes": {
+          "handshake-native.exe": 15,
+          "palmistry.exe": 16
+        },
+        "unexplained_bytes": 0,
+        "errors": 0,
+        "review": "All pairs equal-sized. COFF and three debug timestamps match the corresponding build intervals in each PE. Each test PDB age advanced by one with stable GUID. Both application GUIDs changed with age one. Checksums unchanged. Raw comparison.jsonl records every offset, value and digest. Also see r3/comparison for Core, raw 1 with all 24 bytes explained. No binary equality claim."
+      },
+      "counts": {
+        "r3_test_executions": 48,
+        "distinct_selected_tests": 191,
+        "selected_executables": 26,
+        "by_proof_round": {
+          "R1": 107,
+          "R2": 39,
+          "R3": 45
+        }
+      },
+      "history": "Retain all prior failures and counters, both VAULT-STOPs, denied quiet observations, binding residue, infrastructure interruptions, Core damaged outputs, warnings and measured monitoring gaps. No prior red, STOP, prelaunch or quiet-invalid observation receives credit. GP131 is a preparation probe. Two repeated R3 focus observations supplement 45 distinct product selectors. No listing, setup, compiler, observer or comparison counted as a test.",
+      "reuse": [
+        {
+          "source": "469ed554e31787e61a7c087a5823efd797f667ac",
+          "candidate": "3146b2c9c1be09c36662e9476873d6964bc1e4ed",
+          "scope": "R1 ports, unchanged signed watcher and shell tests outside shell_program and source_scan. HP source, lock/config, shell production code, runtime fixture and watcher unchanged. No intersecting test input. Replaced survey, focus, shell_program, source_scan and all affected Native proof. HW-11 tested the same presenter, pump and wire."
+        },
+        {
+          "source": "33745b40046fc659d437391c4e4beab028a02ce6",
+          "candidate": "3146b2c9c1be09c36662e9476873d6964bc1e4ed",
+          "scope": "R2 through R3 diff only Native tests/backend_proof_support/mod.rs. No intersection with shell fixtures, port source, Native src survey, binding, launcher, manual, heartbeat or retained non-mount cases. R3 rechecked changed fixture consumers and signed live cases, full-worktree MT013 provenance and focus."
+        },
+        {
+          "source": "3146b2c9c1be09c36662e9476873d6964bc1e4ed",
+          "candidate": "3146b2c9c1be09c36662e9476873d6964bc1e4ed",
+          "scope": "Compared phased argv, configuration, target, toolchain, dependency and PE identities, final inputs, environment and actual logs. Every selected test matched first.json and its hashed pass line. R3 repinned the default three-tier binary unaffected by integration-only fixture. No earlier verdict, builder row or test on a changed input reused."
+        }
+      ],
+      "acceptance": {
+        "AC215-1": "Seven locked normal trees, public API scan of 30 files, independent ports R1, shell R2 and Native R3 checks. No banned toolkit or GPU dependencies in ports. Toolkit conversion and surface ownership remain in adapters.",
+        "AC215-2": "Shared TCP conformance. R1 plain canary c004 and shell hw-11 compared with R3 egui canary c001. All 23 decoded suite-normalized HP215_CASES equal, zero diffs. SHA256 892accc254966726df5d1af4d7d56e690dc545101cedd736404527ce26c7ea80. Reviewed registered methods and aliases, error responses and documented window_geometry/renderer distinctions.",
+        "AC215-3": "shell/tests/argus_runtime.rs:274-305 and hw-11 exercise NoFrameYet, root and detached live presented AccessKit trees, physical extent, logical viewport, scale and distinct windows. No isolated egui context in that path.",
+        "AC215-4": "action_port/src/channel.rs live revalidation and post-render receipts. Two clients, lease, agent, session and correlation checked. hw-11 main applied x2, indeterminate x2, Operator wins x1, detached applied x1. R3 authenticated c139/c144 pass with scoped local input on loss, no restored protected admission.",
+        "AC215-5": "frame_capture/src/lib.rs:50 consumes take_order. shell/src/argus.rs:99,116,329 drives asynchronous MT203-owned capture_next/take_capture. Reviewed busy, withdrawal, late settlement and permission fencing. R1 hw-11 Vulkan RTX 3090 three PNGs matched revision, region and SHA as recorded in r1/capture. No desktop capture.",
+        "AC215-6": "R1 allocation and UI-thread cases, hw-02/03 and hw-11. Timer independent of presentation with 250ms bound, silent without writer, blocked 5/6/6/6/7. R2 Native test_heartbeat and R3 hw-27 real stale and recovery.",
+        "AC215-7": "R2 canary c001 measured 899 declarations, 937 distinct ids accepted unchanged, 601 rejected by default Kumihimo grammar. R1 duplicate, composed-tree, collision and AccessKit node-key cases. No migration of existing ids.",
+        "AC215-8": "R1 positive/negative controls and R3 canary, postfocus and postfocus-resume audit 809 files including src and tests. No forbidden input or focus finding. Observed quiet private cases only.",
+        "AC215-9": "Bounded action bursts 16, receipts 256, snapshot nodes 4000, records 16 and frame bytes 8192*8192*4. Channel and slot guard lifetimes reviewed. R1 oversized duplicate, busy, retired capture, timed wake and lock checks pass.",
+        "AC215-10": "Existing typed diagnostic paths reviewed. hw-11 ring Action Completed/Rejected/Failed, Snapshot Completed/Rejected and Capture Completed. No sensitive payload or text fallback. Presentation stall transitions and no-writer cases pass.",
+        "AC215-11": "Standalone palmistry_launch and thin Native re-export. R1 closure, nonce, lease, argv, MAC and bounded control checks. R2 signed selectors, six launch cases, hw-05/06 and hw-14 P8b real watcher after presentation. R3 hw-27/28 signed survivor evidence. No watcher change."
+      },
+      "obligations": {
+        "gui": "R1 hw-11 validation layer, 33 presented, zero failed, two created/destroyed, GPU settled. Inspected cleared presenter at 300x180 and constrained 240x140 with multi-item semantic fixture. No validation errors. Ports draw no widgets. No paint, OS IME or unrelated editor validation inferred.",
+        "privacy": "R1 c004 wrong token, retirement during detached readback, typed Unauthorized without result for inspect/list/screenshot/click, records and queued work cleared. R3 auth-switch same account, real workspace replacement, fresh publication and signout. Context identity and denial inspected. No second live account claimed.",
+        "manual": "Both manual bodies and 2.0.67 checked against wire, screenshot hash, revision distinctions and heartbeat. R2 nonlive c042-045 self-consistency, no-context and selection checks. E7 and Wiki affected inventory source only, no execution claim.",
+        "diagnostics": "Flight Recorder not applicable per hbr_int_009_tier_obligations. internal_diagnostics and Palmistry covered by AC215-6/10/11.",
+        "ownership": "Host-owned crates and adapters in authorized scopes, existing MT203 owner, MT214 surface and released MT212 wire. No asset replacement or publication. One A/t plus approved team-b Core, signed fixture isolated. Existing rollback and historical failures retained.",
+        "limits": "Functional scope only. No timing credit for external overlaps or monitoring gaps. No other MT or PT closure, product integration, broad WP proof or merge."
+      },
+      "resolution": {
+        "MT215-DOWN-EDITOR": [
+          "P215-R3-auth-c139",
+          "P215-R3-auth-c144"
+        ],
+        "MT215-P8B-NO-FRAME": [
+          "P215-R2-hw-14"
+        ],
+        "MT215-R2-SWITCH": [
+          "P215-R3-auth-switch"
+        ],
+        "MT215-R3-QUIET": [
+          "P215-R3-hw-28",
+          "P215-R3-hw-27"
+        ],
+        "MT215-CORE-LNK2019": [
+          "P215-R3-core-5",
+          "P215-R3-core-comparison"
+        ]
+      }
     }
   },
   "blockers": [
@@ -2408,7 +2884,7 @@
       },
       "raised_by": "INTEGRATION_VALIDATOR /root/iv215",
       "raised_at_utc": "2026-12-29T04:43:05Z",
-      "resolved_at_utc": null
+      "resolved_at_utc": "2026-12-29T15:47:50Z"
     },
     {
       "blocker_id": "MT215-P8B-NO-FRAME",
@@ -2431,18 +2907,19 @@
       },
       "raised_by": "INTEGRATION_VALIDATOR /root/iv215",
       "raised_at_utc": "2026-12-29T04:43:05Z",
-      "resolved_at_utc": null
+      "resolved_at_utc": "2026-12-29T15:47:50Z"
     }
   ],
   "handoff": {
-    "next_actor": "INTEGRATION_VALIDATOR /root/iv215",
+    "next_actor": "KERNEL_BUILDER /root MT-215 bookkeeping only",
     "coder_session": "/root/conformance",
     "wp_validator_session": null,
     "claimed_by": "KERNEL_BUILDER /root MT-215",
     "worker_final_status": "READY_FOR_VALIDATION on 3146b2c9c, MT-215 only",
     "review_request_receipt_id": "WP012-MT215-R3-20261229",
-    "validator_final_status": "FAIL_V1",
-    "remediation_ref": "#/verdicts/0/remediation"
+    "validator_final_status": "PASS_V2",
+    "remediation_ref": null,
+    "verdict_ref": "#/verdicts/1"
   },
   "authority_files": {
     "microtask_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-215.json",
@@ -2452,7 +2929,7 @@
     "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
   },
   "created_at_utc": "2026-11-25T19:06:54Z",
-  "updated_at_utc": "2026-12-29T14:25:47Z",
+  "updated_at_utc": "2026-12-29T15:47:50Z",
   "host_lead_20261229": {
     "at": "2026-12-29T03:40:42Z",
     "authority": "Operator assignment MT-215 only, S5 first. packet.json#/operator_delegation_20261221 and HBR-VIS-005. Preserve all acceptance and proof.",
