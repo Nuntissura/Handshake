@@ -2036,6 +2036,22 @@
       "monitor": "02505d0c7a0e4d6cce1a1919e9ecbbd1222c6c9220bc8a45e9e3807b9d2a4bb2",
       "second": "3a1fe860cebc730fa4d8ecbafe037c6da2da0f11d48c8ba5d2172f90f9e5bd0f",
       "handover": "/root/iv215 exclusive mt215-core, after fresh GP111 and separate GO preserve, run, stage. Warm team-b only. C free 308799770624 D 3266716565504 at 05:22:55 UTC. Retain all rollback and 89 team-b store files, D A/t 27978650195 reusable, all R2 exports retained. No verified stale deletion."
+    },
+    "auth_admission_r2": {
+      "authority": "Host lead under packet.json#/operator_delegation_20261221/application, sign_in_preparation and validation_r2. /root/iv215 only. Separate D handback, fresh GP111 and independent release of ready digest per phase. GP325 independent /root/privacy review clear on exact observer, isolation, address, startup and all exit paths. GP131 requires actual before/after name-only restoration. No unrelated vault, data or credentials. Stop on any residue, warning or identity mismatch.",
+      "observer": "MT-215/auth-prep/native-auth-r2.py. Inherit 300s GP131 and switch, 1200s c139 and c144 separately. Exclusive fake installation and approved fixtures. Each entry authorizes only the named phase after separate live GO. Retain all results.",
+      "gp131": {
+        "at": "2026-12-29T06:11:57Z",
+        "go": true,
+        "owner": "iv215",
+        "candidate": "33745b40046fc659d437391c4e4beab028a02ce6",
+        "tree": "eea3559d62daa84987a84308b655cfcf86a10f72",
+        "script_sha256": "766b135c94c432ded2ab993e2c1ffb12aaf5b2f9cddfef8d11edf608776e70ff",
+        "stage_sha256": "887868f3a0fc48f5a4a5148998f9d5724d66618c5caa3ff4da034fe7e2426f51",
+        "backend_sha256": "4af274f5318895ccc81ff9e00b5247839ccbe2bcdc3314049d7cbefc7b2ce8c6",
+        "gp111": true,
+        "gp325": true
+      }
     }
   },
   "conditional_dependencies": [
