@@ -1170,6 +1170,38 @@ fn spawn_backend(
     spawn_backend_at(binary, "127.0.0.1:0", None, binding_file)
 }
 
+// Windows probe descendants can retain Core's working directory after Core exits.
+// Leave a private, empty sibling for descendant custody, never the removable data/log tree.
+#[cfg(windows)]
+fn backend_working_directory(runtime_root: &Path, create: bool) -> Result<PathBuf, String> {
+    let wp = external_artifact_root();
+    if !wp.is_absolute() {
+        return Err("owned backend working directory requires an absolute artifact root".to_owned());
+    }
+    let canonical_wp = wp.canonicalize().map_err(|error| format!("resolve WP root: {error}"))?;
+    let boundary = canonical_handshake_artifact_boundary(&canonical_wp)?;
+    reject_reparse_chain(&canonical_wp, &boundary)?;
+    reject_reparse_chain(runtime_root, &wp)?;
+    validate_owned_runtime_root(runtime_root)?;
+    let id = runtime_root.file_name().and_then(|name| name.to_str())
+        .ok_or("missing backend runtime ID")?;
+    let cwd = wp.join("backend-runtime").join(format!("cwd-{id}"));
+    if create {
+        std::fs::create_dir(&cwd)
+            .map_err(|error| format!("create isolated backend cwd {}: {error}", cwd.display()))?;
+    }
+    validate_owned_runtime_root(&cwd)?;
+    if create {
+        restrict_runtime_directory(&cwd)?;
+    }
+    let mut entries = cwd.read_dir()
+        .map_err(|error| format!("inspect backend cwd {}: {error}", cwd.display()))?;
+    if entries.next().is_some() {
+        return Err(format!("unexpected contents in backend cwd {}", cwd.display()));
+    }
+    Ok(cwd)
+}
+
 fn spawn_backend_at(
     binary: &Path,
     listen_addr: &str,
@@ -1220,12 +1252,15 @@ fn spawn_backend_at(
         File::create(run_root.join("backend.stdout.log")).expect("create backend stdout log");
     let stderr =
         File::create(run_root.join("backend.stderr.log")).expect("create backend stderr log");
+    #[cfg(windows)]
+    let cwd = backend_working_directory(&run_root, true)
+        .unwrap_or_else(|error| panic!("prepare isolated backend cwd: {error}"));
+    #[cfg(not(windows))]
+    let cwd = run_root;
     let mut command = Command::new(binary);
     command
-        // Adversarial review B4: pin the child CWD to its external runtime dir so any relative-path write
-        // by the backend lands under Handshake_Artifacts, never inside the repo worktree (under `cargo
-        // test` the inherited CWD is the in-repo crate dir).
-        .current_dir(&run_root)
+        // B4: any relative write stays under Handshake_Artifacts, outside the worktree.
+        .current_dir(&cwd)
         .stdin(Stdio::null())
         .stdout(Stdio::from(stdout))
         .stderr(Stdio::from(stderr))
@@ -1879,6 +1914,16 @@ the mounted handshake_core runtime requires an explicit, host-stable scope id"
         account_cleanup.expect("fixture account/session logout must complete; OS-vault fallback alone does not prove revocation");
     }
 
+    #[cfg(windows)]
+    fn verify_backend_working_directories(&self) -> Result<(), String> {
+        if self.owned_binary.is_some() {
+            for root in &self.owned_runtime_roots {
+                backend_working_directory(root, false)?;
+            }
+        }
+        Ok(())
+    }
+
     /// Complete the normal proof teardown and atomically publish the one active backend runtime set.
     /// The HTTP workspace delete happens while the fixture-owned backend is alive; `assert_cleanup`
     /// then reaps only that owned child. Publication starts only after reap. A partial publication keeps
@@ -1933,6 +1978,8 @@ the mounted handshake_core runtime requires an explicit, host-stable scope id"
         }
         self.owned_vault_scope.take();
         account_cleanup?;
+        #[cfg(windows)]
+        self.verify_backend_working_directories()?;
 
         let outcome = publish_success_runtime_diagnostics(
             &active_runtime_root,
@@ -4706,7 +4753,15 @@ impl Drop for LiveBackend {
                 }
             }
         }
+        // A fatal runtime removal error cannot unwind the binding guard.
+        drop(self._native_binding.take());
         self.owned_data_dir.take();
+        #[cfg(windows)]
+        if let Err(error) = self.verify_backend_working_directories() {
+            cleanup_failed = true;
+            self.preserve_runtime_roots.set(true);
+            eprintln!("WARN: {error}");
+        }
         if self.preserve_runtime_roots.get() {
             for runtime_root in &self.owned_runtime_roots {
                 eprintln!(
