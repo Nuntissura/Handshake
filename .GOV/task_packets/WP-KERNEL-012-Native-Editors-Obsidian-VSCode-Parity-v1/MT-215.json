@@ -3222,6 +3222,38 @@
       "prior": "a9249c33b6f5bbd5d9c0bc500a314e596ebb66f8",
       "proof": "Retain every result. After accepted pair recheck affected postfocus and current inputs. Preserve first PEs. Separate admission and readback required before D links, comparison and final independent verdict.",
       "observer": "MT-215/private-prep/private_run_r3_resume.py 9f3db973781024abd2bc976d0afd61daafd5da78b45b50c9e2eb8174b39f56c4 by /root/precheck, independently cleared by /root/proof_fit."
+    },
+    "quiet_readback_r3": {
+      "at": "2026-12-29T14:31:31Z",
+      "decision": "#/host_lead_20261229/quiet_resume_r3",
+      "evidence": "A/MT-215/iv215-r3. A denotes Handshake_Artifacts/WP-KERNEL-012. First additional check and sole actual launch each. All new verdicts match private_binding_r3 binaries. Raw operator samples show constant desktop, foreground, active, focus, clipboard and Z-order. No ownership hits. Both desktops closed. Retire hw-38/48/37/47. No further launch.",
+      "crash": {
+        "label": "hw-28",
+        "result": "9f4fa1b6c2e04c40c3f8d888f56578e9a6c2fbedd94bb119170942722a54b7f9",
+        "verdict": "5ae25a37276a738765bb6d27888c332563f4301f9d5b0e9de2b79fb62c344586",
+        "observed": "20.021s passive, 1438 samples, 24/24 drained. CrashContextMinidump, 458216 bytes, test exit 0."
+      },
+      "freeze": {
+        "label": "hw-27",
+        "result": "19b577c86b70721d0decdbb54f94bbed3c49bbaf6f922f0147cb5c2ed452e0e1",
+        "verdict": "10fa7f225b43a29799a62e48a9063806a43169182ff57162b4dcfcfd2e75b3fe",
+        "observed": "20.011s passive, 1850 samples, 26/26 drained. Frozen counter 35, NotResponding in 5756 ms, clean shutdown, test exit 0."
+      },
+      "postfocus": "iv215-r3/postfocus-resume/aggregate.json 9a3a3556abf50d37521c72b543f7cd1192a8fd201bdc5ccafc3f95cf9b1c73f7. 1/1 after both launches, no findings, 2/2 retired. D released 14:31:07Z."
+    },
+    "comparison_admission_r3": {
+      "at": "2026-12-29T14:31:31Z",
+      "owner": "iv215",
+      "go": true,
+      "candidate": "3146b2c9c1be09c36662e9476873d6964bc1e4ed",
+      "tree": "a5f4a69b33fb8874704580a3a209f4dfff6333c2",
+      "script_sha256": "3ca7b9a1ab89f560d5e15b5e1467a0143323a3c88f44d9283f6e47a9df1fe825",
+      "manifest_sha256": "b9b05e6f59841ef93cfb8ba22e82f3c1b3f862bb611fdb0b6e8fb3e8fea37b72",
+      "authority": "Host lead under packet.json#/operator_delegation_20261221/application, CX-VERIFY-007(d) only. /root/iv215 after separate live GO, prior green cases, exclusive slots and fresh preparation. No tests or sign-in under this decision.",
+      "scope": "A/MT-215/compare-prep/second-r3.py, author /root/runtime independent review /root/proof_fit. iv215-r3/first.json = 28 PE identities, 30 paths, 871972864 bytes, 12 ports, 9 Native, 6 shell and 1 watcher. Original R1 + R2, R3 changed test_backend_down_responsive and test_mcp_conformance only. Reconcile all promotions and live inventory. Preserve only listed alias set by reversible same-volume rename to iv215-r3/first after fresh verification and GO. Preserve all originals on interruption. No deletion.",
+      "steps": "Review first custody before second links. One serial set via the same supervisor on warm A/t, exact original ports, shell and watcher requests and validation_r2 Native request. Same compiler, profile, configuration and source. No cache-hit credit for selected programs. Review readbacks and compare every pair with core-prep/compare-pe.py. Inspect and retain every difference, no inference from a summary.",
+      "device": "Specific HBR-DEVICE-001 D placement exception for these second links only per validation_r2 rationale. Same toolchain and D owner, limits, busy and handback controls. Reconfirm live SSD grant and D free space, competitors and restart evidence. No overlap permission, scheduling or timing credit.",
+      "core": "Completed separately, see validation/r3/comparison. No new Core build or test."
     }
   },
   "conditional_dependencies": [
