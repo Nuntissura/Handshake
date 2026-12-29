@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-198",
   "created_at_utc": "2026-10-24T16:59:01.024Z",
-  "updated_at_utc": "2026-12-29T02:05:24Z",
+  "updated_at_utc": "2026-12-29T02:12:40Z",
   "identity": {
     "mt_id": "MT-198",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -1799,6 +1799,24 @@
       "branch_base": "69c7c6054fdb902b41c1815e6b74ab045856356a",
       "cleanup": "Extends #/kg03_recovery_20261229/portal_branch_exception to that one replacement session. Retain the old branches. Remove authorized new private branches only after independent verification of each Portal update and preservation of source, unpublished work and proof."
     }
+  },
+  "kg03_consumer_recovery_20261229": {
+    "recorded_at_utc": "2026-12-29T02:12:40Z",
+    "authority": "Operator proceed work, approved MT-198 isolated Portal branches and replacement cleanup. packet.json#/operator_delegation_20261221, CX-EXEC-003A and #/kg03_recovery_20261229. Preserve earlier outcomes and the r3/g7 unavailability.",
+    "input": "6aa441c2c7d75d4d97e4f0cf0ecb4ec83f20fbce against Handshake 1ee4d59da5d954e027a48c0e3b0453be2b5b5760. Impact 3bb8b0d5b0b99f00308bb5d3ff714671ee58b235ee221d6fd41b33b343ab8f38.",
+    "proof_root": "Handshake_Artifacts/WP-KERNEL-012/MT-198",
+    "hashes": {
+      "tm-stage-01/stock-result.json": "25f145154224f5395b4aa9a0ed0937d2fcb958e3df8310236f27612c0084f7db",
+      "tcv1/warm-1798509938144375500/report.json": "c247df085cb17296929c45dbada2de2b270e33174f812bd8c50e369f13129bd1",
+      "tcv1/check.py": "54e99877bf7958a6771bbaa31e77670daf77c019c1da2771632cd6d9895ee53f",
+      "tcv1/bind.json": "d5e211d6201269fdbd938b9513f80bd4966ea38260769fabdac684a1337000a1",
+      "kg03-draft-01/draft-v2.json": "1ddeb9c3801a85969144633f65c05b907697063269762c4c0e648fb1ce203493"
+    },
+    "prior": "At g6 there was no binding. /root/text_consumer compiled the exact candidate once and confirmed rollback resolves cd2acf84. At g7 stock bind_checks did not reach the adapter. Verdict unavailable, no product test result.",
+    "failure": "The owner observed the stock host fetch begin at 03:08:57 local, followed by parent exit at 03:10:28 and validate unavailable at 03:10:30. Client library_contribution.py:245-256 limits each Git step to 90 seconds. Fetch and pack descendants survived it. The canonical host draws from three local alternate object stores. The adapter has no execution report.",
+    "disposition": "Source temporary codex/asset-1c240679b6834137afef4160308bbfe2 removed by stock cleanup, no host branch reached. Empty host/source directories retained under portal-check-br12s3ag. Both slots released early at 03:10:33, reacquired 03:11:28/29 and released at 03:11:43 after all descendants exited naturally. Hold through drain on later checks.",
+    "decision": "Host lead, owner and independent /root/text_consumer agree to change only the binding host source directory. Use a fully packed detached evidence checkout under tcv1 at the identical commit, following cv01/prepack.json. No real branch changes or new branch in this snapshot. Verify project, exact commit and tree, authority, all bound inputs and empty branch inventory. Confirm fresh capacity, both slots, clean source and unchanged impact before one corrected stock invocation. No recompile, host edits, tool changes or repeat on unchanged inputs.",
+    "draft": "Independent /root/kg03_review PASS for the revised Kumihimo draft only. Initial KG-05 wording corrected. Keep r6 and old workspaces until verified, defer only confirmed unqueued prior owner contributions, require separate source and release review."
   },
   "ac198_8_condition_results_20261224": {
     "schema_id": "hsk.adoption_condition_results@1",
