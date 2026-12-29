@@ -12369,3 +12369,4 @@ confirmations:
 - {id: GP-639, at: '2026-12-29T22:57:26Z', head: 4a15218a3742076121b5645784404aadca530de9, by: builder, note: MT203 root-hygiene-203 GPU55 4a15218a3 D exclusive renderer tests + shell present_cases static no Core device or link}
 - {id: GP-640, at: '2026-12-29T22:57:26Z', head: 4a15218a3742076121b5645784404aadca530de9, by: builder, note: MT203 root-hygiene-203 GPU55 4a15218a3 D exclusive renderer tests + shell present_cases static no Core device or link}
 - {id: GP-650, at: '2026-12-29T22:57:26Z', head: 4a15218a3742076121b5645784404aadca530de9, by: builder, note: MT203 root-hygiene-203 GPU55 4a15218a3 D exclusive renderer tests + shell present_cases static no Core device or link}
+- {id: GP-419, at: '2026-12-29T23:04:24Z', head: 4a15218a3742076121b5645784404aadca530de9, by: integration_validator, note: MT203 4a15218a3 iv203-55 154/221 D exclusive t 32/5/2 locked surface gpu55 no Core 50GiB+}

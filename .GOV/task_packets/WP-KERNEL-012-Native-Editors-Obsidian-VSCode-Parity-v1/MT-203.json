@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-29T23:03:03.697038+00:00",
+  "updated_at_utc": "2026-12-29T23:08:39.792536+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -740,6 +740,24 @@
         "independent_verdict": "PENDING_UNCHANGED",
         "artifact": "MT-203/root-hygiene-203/4a15218a3/aggregate.json",
         "sha256": "d8b911e52a78f849b08f1a9e63203fd82f5df77eaa9b3903b7d3fd11d2cbab17"
+      },
+      {
+        "record_id": "UI203-OWNING-GPU-MEMORY-LIFECYCLE-20261229-02",
+        "check_id": "UI203-OWNING-GPU-MEMORY-LIFECYCLE",
+        "executor_role": "INTEGRATION_VALIDATOR",
+        "executor": "/root/iv203",
+        "evidence_kind": "focused_component_runtime_not_whole_verdict",
+        "covers": [
+          "MT-203"
+        ],
+        "commit": "4a15218a3742076121b5645784404aadca530de9",
+        "tree": "c9e65c7057cc37a752c12fa1d9e2e9ddfd868392",
+        "method_ref": "#/host_lead_20261229/gpu55_repair",
+        "manifest_sha256": "330230207d25af8954fa2e3a822476e407d4f1a39fc7d85f9d6f7d3faa5c1b0d",
+        "gpu_sha256": "66ed8f967f786ae6f43f4fada5d7f4f669cb16e42fcc9a2b9697671b56cf5657",
+        "path": "MT-203/iv203-55",
+        "result": "One exact revised selector exited 0 on RTX 3090 with Khronos validation. 120 successful presents, overlap and original strict <10 ms assertions passed. No exact latency reported. 201 quiet samples, 11 natural exits. D released 23:07:51Z. No repeat.",
+        "limits": "Changed gpu-55 only. Preserve both prior failures, 56/56 CPU and 66 other GPU successes at 2ab6a9b2b. No hardware GUI, issuer, module cutover, diagnostic or whole-MT verdict."
       }
     ],
     "implementation_result": "NOT_IMPLEMENTED_NOT_RUN"
@@ -2000,6 +2018,18 @@
           "admission": "/root/hygiene after confirmed D static release. Separate WP029 owner and host lead approval to run spv-build --check, descriptor_names_this_crate and manifest_hashes_match_the_wgsl_source_and_every_spirv_module, locked offline, same D controls, WP t and t/tmp, evidence MT-203/kumihimo-meta. Preserve prior executables and original evidence.",
           "aggregate_sha256": "5326ca2f58fad3abdf61ab3177752f11a1257ea2968ef00020fe001329c18c83",
           "outcome": "/root/precheck CLEAR local A1–A4. spv-build --check matched both modules and manifest, descriptor and manifest tests 2/2. All 310 paths stable, old and replacement PEs verified. No hardware rerun or expansion of evidence. D released 23:02:14Z."
+        },
+        "private_source": {
+          "branch": "codex/asset-914f115d64f74b3d9d57a9c5eee6f0d5",
+          "commit": "1d96516f98c89a62808cd3f913ea182d6c12dd06",
+          "parent": "2f5389b1f0a2d5236abe353fc97c56f71d02bcba",
+          "Kumihimo": "9810cc23c1778feb42565b4428c618a2edfa4e24",
+          "product": "37a1dffcde54519e905b0baf16f36d6356e77c1b",
+          "review": "Clean private checkout, diff --check and all 34 paths scoped. /root/precheck and lead verified exact inverses of extra final LF removal in gui/src/ui.rs and CRLF normalization of wgpu/Cargo.toml against sealed metadata checks. Original observed images, SPIR-V, source and proofs preserved. No Portal release or host adoption.",
+          "tree": "0bb9ad14f7967175b97e0bfc176b70d8ad27caa5",
+          "stage_plan_sha256": "c75e80c8dcbca1a65ae2cbcee381be9ae25ccbe7068a1f21873d34cecbb1eabd",
+          "verifier_sha256": "a3b96a6f33fd06ecdd2111556b4c8a2465fa71d296aaacd9e6970d7b31202f73",
+          "admission": "Work r9/g45 PROOF_REQUIRED. /root/asset_owner only after D release and readiness. Approved stock guarded stage_session only after 34 paths, tree, sealed proofs, exact independent eval, metadata and whitespace deltas checked. Preserve live inventory and all unrelated work. Await staged delegated consumer and separate read-only review before any publication."
         }
       }
     },
@@ -2150,6 +2180,21 @@
         "retained_pe_sha256": "01ad576a20d5e63bbadd0a1c69928d328b9389a09cea73c8d0cd43c5b28574a6",
         "verified": "Only D slot and evidence directory guards changed. Previous binary preserved and verified against original manifest.",
         "decision": "After D release grant /root/iv203 only the isolated no-run compile, list and private guarded preflight on 4a15218a3 under the recorded admission, exclusive iv203-55. No test until exact PE and device checks reviewed."
+      },
+      "physical_go": {
+        "utc": "2026-12-29T23:06:51.929313+00:00",
+        "manifest": "330230207d25af8954fa2e3a822476e407d4f1a39fc7d85f9d6f7d3faa5c1b0d",
+        "build": "a3036961afc230e6daaab28718ba8ef144aac1192ee87acf5f44bdd1455737b5",
+        "binary": "602d22ca9eb3376ba3dea8705d76ab8dcad14bd152a5430edd6fa0020710eade",
+        "probe": "2bdafbe0ad6dbd2b0948b5c6570c8100bc1d76e1adf2368feb50e8c0aed1063c",
+        "observed": "940 stable samples. Probe 0.469s, power AoAc 0 twice. Same RTX 3090, driver and two overlay warnings. 70 quiet samples. 8 processes drained.",
+        "decision": "One isolated gpu-55 under recorded joint agreement and original controls, IV only. No timing relaxation, automatic repeat, additional selectors or application."
+      },
+      "observed": {
+        "result_sha256": "36dad0b20b68b0316b54112051709534dc8af40ae51d98b3072bfe3b1916d906",
+        "row_sha256": "66ed8f967f786ae6f43f4fada5d7f4f669cb16e42fcc9a2b9697671b56cf5657",
+        "finish": "2026-12-29T23:07:30.543400+00:00",
+        "result": "One exact revised selector exited 0 on RTX 3090 with Khronos validation. 120 successful presents, overlap and original strict <10 ms assertions passed. No exact latency reported. 201 quiet samples, 11 natural exits. D released 23:07:51Z. No repeat."
       }
     }
   }
