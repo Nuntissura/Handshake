@@ -1031,6 +1031,14 @@
       "app": "fbcc03dcf07a3269ae83be1813a19ae8968638ebf3b278ac5de64bf3c4686a47",
       "watcher": "a570962b5cb8d237e37af2cb2d8fd38373962bbc179ac6fb589ae6b96cf7c446",
       "custody": "Only fixture-owned child teardown as already coded, including test_three_tier_end_to_end.rs:1519-1529. Require app and watcher real exits at 2326-2340 and 2479-2493. No forced-stop credit or observer kill. Retain slot to natural drain under CX-984-015. Before each GPU case require power checks around private vulkaninfo --summary within 15s. Refuse latest 506 or query failure. No events requires OS AoAc false. Preserve all validation_entrypoint limits."
+    },
+    "p8b_scope": {
+      "at": "2026-12-29T04:34:44Z",
+      "authority": "Host lead under packet.json#/operator_delegation_20261221/application. MT-215 only. Inherit private_preparation, checks and limits. /root/iv215 only.",
+      "candidate": "469ed554e31787e61a7c087a5823efd797f667ac",
+      "failure": "MT-215/iv215/hw-04 shell_program.rs:191 exit 101 NoHostScope. In shell/src/palmistry.rs:357 and handshake_runtime_instance host scope resolver lines 90-111 the lease requires explicit non-empty HANDSHAKE_HOST_SCOPE_ID. No watcher proof. 84 quiet observations, no active or terminated child.",
+      "preserve": "After fresh exclusive single-link, file identity, no reparse, exact source and absent destination checks, preserve only A/MT-214/eval-agent/mt215-iv215/p8b/watcher.ring in A/MT-215/iv215/hw-04/watcher.ring via same-volume no-overwrite rename. Retain digest 443814a7e4b6044ed093656b837a8dee5d936c9320c77785e664e0e0b7e91238 and file identity. Require p8b and survivors empty. No other move or deletion.",
+      "retry": "One corrected P8b launch after push and GO. Set HANDSHAKE_HOST_SCOPE_ID=wp012-mt215-iv215-p8b in the child environment only. Preserve same PE 6b0ae98cf3ffa0c3b0761a8bc538ca0a778cb3666f0aff9602cc09aa0ce65d67 and exact case, watcher and controls. Independent result required."
     }
   },
   "conditional_dependencies": [
