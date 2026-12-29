@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-29T23:08:39.792536+00:00",
+  "updated_at_utc": "2026-12-29T23:18:01.254656+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -1942,7 +1942,7 @@
         "branch": "codex/asset-914f115d64f74b3d9d57a9c5eee6f0d5",
         "base": "c8dcfe426094a7230b760f99e774829763af1d3e",
         "base_tree_Kumihimo": "6ad25724b64fc98dd4c15e696ab4642ef110de44",
-        "status": "r9 draft g45, isolated checkout verified. No stage, release or change to Host pins.",
+        "status": "Work r9 g48 CHECKS_REQUIRED, no publication. MT-203/kumihimo-stage/stage-response.json",
         "work": "WP-KUM-029-gui-renderer-crates-v1 in existing isolated session. Dependencies FIT /root/cutover, diagnostic analysis /root/diagnostics and cases /root/precheck. Scope shared kumihimo-gui, preserved kumihimo-vulkan, separate kumihimo-wgpu, manifests, tests and manual. Coder /root/gui_coder. Owner verified WORKING g45 after restart.",
         "ff": "Private branch only. Stock workspace_source requires current canonical source ancestor. Approved --ff-only from published r8 base to 2f5389b1f0a2d5236abe353fc97c56f71d02bcba after handback, before build. Intervening paths outside Kumihimo. Verify scoped bytes and current board.",
         "ff_readback": "2f5389b1f0a2d5236abe353fc97c56f71d02bcba verified in private checkout. Owner verified unchanged status and contents of 33 paths before and after (d488fce045378fe0ea5d0e3c7087e76d30d7348f5503914bcaa9edb3fd90b57f). Kumihimo base tree unchanged.",
@@ -1979,7 +1979,9 @@
           "validator": "/root/consumer, Work Handshake project cc71916e-9605-509d-8c45-cf5fa4604d09, GitHub 1123408483. Prepare the stock check adapter only at MT-203/kcv.",
           "binding": "Exact host 4a15218a3742076121b5645784404aadca530de9 at github. Gate, author IDs pins at 95daa7d35. Prior MT-198 kcv1 binds a different host and excludes new transitive GUI core. Require updated candidate binding, gate and author IDs compile, real 3-case policy test, candidate graph verification and four-file rollback to exact original graphs. No adoption.",
           "prepack": "MT-198 kg03_consumer_recovery_20261229 recorded 90s stock Git timeout on host with alternate object stores. Preserve old proofs. Only after separate GO allow one detached no-branch fully packed evidence snapshot under MT-203/kcv from verified GitHub, exact commit and tree, no alternates, no shallow history, no branch change.",
-          "placement": "Specific temporary stock Portal check directories only under C:/.temp/WP-KERNEL-012/MT-203/kcv/t. Validator measured D host and asset paths 292 and 293, C 226 and 227. Prior stock checkout failed at D depth with filename too long. No alias. Both disk slots through actual drain, fresh staleness and unique byte/free space audit, 2 GiB available allowance inside total 220 GB, monitor. Reuse D WP t for compatible functional compilation only. Logs and retained evidence on D. No current allocation or launch."
+          "placement": "Specific temporary stock Portal check directories only under C:/.temp/WP-KERNEL-012/MT-203/kcv/t. Validator measured D host and asset paths 292 and 293, C 226 and 227. Prior stock checkout failed at D depth with filename too long. No alias. Both disk slots through actual drain, fresh staleness and unique byte/free space audit, 2 GiB available allowance inside total 220 GB, monitor. Reuse D WP t for compatible functional compilation only. Logs and retained evidence on D. No current allocation or launch.",
+          "admission": "GO /root/consumer only after verified refresh, D release, custody, GP and unchanged g48. Exact staged source and impact above, verified Github host 1123408483 at 4a15218a. One fully packed detached evidence snapshot, warm and prepare only. WP target t and t/tmp locked offline x64 -j2 zero incremental, no GPU, no C or bind until separate GO. Confirm no mutation and drain.",
+          "adapter_sha256": "4511f7929d8f33e9252b60f5d2f7294ca1d1a62ca08fbc077aebca0688564b6f"
         },
         "device_admission": {
           "at_utc": "2026-12-29T22:52:19.710583+00:00",
@@ -2030,7 +2032,28 @@
           "stage_plan_sha256": "c75e80c8dcbca1a65ae2cbcee381be9ae25ccbe7068a1f21873d34cecbb1eabd",
           "verifier_sha256": "a3b96a6f33fd06ecdd2111556b4c8a2465fa71d296aaacd9e6970d7b31202f73",
           "admission": "Work r9/g45 PROOF_REQUIRED. /root/asset_owner only after D release and readiness. Approved stock guarded stage_session only after 34 paths, tree, sealed proofs, exact independent eval, metadata and whitespace deltas checked. Preserve live inventory and all unrelated work. Await staged delegated consumer and separate read-only review before any publication."
-        }
+        },
+        "stage_attempts": [
+          {
+            "at": "2026-12-29T23:11:18Z",
+            "exit": 1,
+            "diagnosis": "System Python314 -I portal.py failed before staging. asset_sync.py:811 loads asset_catalog.py:18, ModuleNotFoundError yaml. No stage response, receipt, pending action, new branch or publication. D drained 23:12:02Z. Isolated system Python finds no yaml, normal inner sync Python imports 6.0.3. Verified stock bundled isolated runtime imports exact catalog with yaml 6.0.5. Local and remote base still 2f5389b1.",
+            "admission": "Current Operator assignment, Portal exception and packet operator_delegation_20261221/application. Technical lead /root and independent /root/precheck AGREE one corrected stage_session by /root/asset_owner through installed create-assets.cmd only. Same validated private_source, unchanged plan, verifier, session, Work r9/g45, no pending receipt or conflict. Fresh bootstrap and gates before launch, preserve GP evidence where inputs unchanged, reacquire exclusive D and drain. No other retry or publication authorized."
+          },
+          {
+            "at": "2026-12-29T23:16:49.452264147+00:00",
+            "status": "CHECKS_REQUIRED",
+            "generation": 48,
+            "source": "f04df5a25cecb0f9f299f058b0d1abc0ab1ce14a",
+            "tree": "01ad6d512c91d131a52a28ca039edfe3433d56e0",
+            "impact": "a91c4dd1b15f492d8cf3d2d7f0d00f11d6fca280134adebb6e12adf1f5f7d877",
+            "checks_passed": 2,
+            "response_sha256": "33b8c7ac140408db3e2748aecacec25ef77e90339db1996921c1a751f0d0da20",
+            "result": "Bundled launcher. Verified Handforge HEAD and 34/34 exact Kumihimo paths match the private source. Only two derived inventories differ from private, same blob 21bde026. One Github consumer Handshake 1123408483 unavailable pending authorized candidate binding. No adoption.",
+            "stage_branch": "codex/stage-6daa4a79-5512-455e-bfb6-541eff4be817",
+            "refresh": "Private stage ref f04df5a2, asset ref 1d96516f, proof detached at f04df5a2. Canonical and origin f04df5a2. Owner verified installed and derived inventory 240d1fa250173b0dad9e6757cb57bc1aafdf543e42ef30f27c293eb6c9532ba1 and skill 9092277d034e91ef548f4d870bacfff4794bef38cbe2d400ff1f8337099a3d61. D released 23:17:20Z. Hold both private refs through publication."
+          }
+        ]
       }
     },
     "precheck": {
