@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-29T22:11:29.460494+00:00",
+  "updated_at_utc": "2026-12-29T22:26:16.770753+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -696,6 +696,25 @@
         "independent_verdict": "PENDING_UNCHANGED",
         "artifact": "MT-203/root-hygiene-203/2ab6a9b2b/aggregate.json",
         "sha256": "ab08d6e4eaabd77afb0612f97b9a5ef422e90f8c233e1fb41a4515057a9bf37d"
+      },
+      {
+        "record_id": "UI203-OWNING-GPU-MEMORY-LIFECYCLE-20261229-01",
+        "check_id": "UI203-OWNING-GPU-MEMORY-LIFECYCLE",
+        "executor_role": "INTEGRATION_VALIDATOR",
+        "executor": "/root/iv203",
+        "evidence_kind": "focused_component_runtime_not_whole_verdict",
+        "covers": [
+          "MT-203"
+        ],
+        "commit": "2ab6a9b2bca580803a5ff5de419ccf11bfcccc55",
+        "tree": "f3b271c04667c6c848654b56c489a6f6a13b0595",
+        "method_ref": "#/host_lead_20261229/validation_entrypoint",
+        "manifest_sha256": "1111c59e70d356324365a1657aeff0572d2c3ce1ae78bb3b9166502b65086d02",
+        "cpu_sha256": "a7455296cba4b24808ac2fbca73df296d21c4ec7907899658e52b94e228e6212",
+        "gpu_sha256": "d9cf0cecac57752ef87648a8c587d707457e1f8b6a7e2630414fa6ef504ed138",
+        "path": "MT-203/iv203",
+        "result": "56/56 CPU and 66/67 GPU. gpu-55 RED twice, gpu-18 first quiet failure preserved. Both originals in gpu-NN-original. Rehashed all 69 GPU records. Final selection 13026 quiet samples, 737 job members drained. D released 22:16:01Z.",
+        "limits": "RTX 3090 PresentFences, host coherent. No physical successor mode or noncoherent invalidation proof. No Host GUI acceptance, injected loss with live WSI, correlated watcher, registry or final verdict."
       }
     ],
     "implementation_result": "NOT_IMPLEMENTED_NOT_RUN"
@@ -1882,7 +1901,14 @@
         "base_tree_Kumihimo": "6ad25724b64fc98dd4c15e696ab4642ef110de44",
         "status": "r9 draft g45, isolated checkout verified. No stage, release or change to Host pins.",
         "work": "WP-KUM-029-gui-renderer-crates-v1 in existing isolated session. Dependencies FIT /root/cutover, diagnostic analysis /root/diagnostics and cases /root/precheck. Scope shared kumihimo-gui, preserved kumihimo-vulkan, separate kumihimo-wgpu, manifests, tests and manual. Coder /root/gui_coder. Owner verified WORKING g45 after restart.",
-        "ff": "Private branch only. Stock workspace_source requires current canonical source ancestor. Approved --ff-only from published r8 base to 2f5389b1f0a2d5236abe353fc97c56f71d02bcba after handback, before build. Intervening paths outside Kumihimo. Verify scoped bytes and current board."
+        "ff": "Private branch only. Stock workspace_source requires current canonical source ancestor. Approved --ff-only from published r8 base to 2f5389b1f0a2d5236abe353fc97c56f71d02bcba after handback, before build. Intervening paths outside Kumihimo. Verify scoped bytes and current board.",
+        "ff_readback": "2f5389b1f0a2d5236abe353fc97c56f71d02bcba verified in private checkout. Owner verified unchanged status and contents of 33 paths before and after (d488fce045378fe0ea5d0e3c7087e76d30d7348f5503914bcaa9edb3fd90b57f). Kumihimo base tree unchanged.",
+        "build_admission": {
+          "scope": "WP-KUM-029 A1/A2. /root/hygiene sole build and product/Cargo.lock reconciliation under /root/asset_owner grant and separate lead GO after iv203 verified release. Exclusive D slot kumihimo203. No other worktree, host pins or state changes.",
+          "placement": "WP-KERNEL-012/t, tmp t/tmp and evidence MT-203/kumihimo. D functional only under HBR-DEVICE-001 placement decision, no SSD allocation. Verify GP applicable checks, owners, memory, capacity, process custody, exact locked offline compiler 1.97.1 MSVC x64, -j 2, incremental off, line-tables-only, RUST_TEST_THREADS=1. No GPU or active-window launch.",
+          "checks": "Offline metadata lock update with frozen preimage. Inspect dependency deltas. Three independent manifests and normal/build trees as A1 requires since existing examples do not isolate all choices. Combined WP029 selected packages no-run, include separate explicit wgpu Vulkan-feature physical PE. Exact eligible CPU cases only. Aggregate independent failures, inspect scopes before running. Existing Vulkan Owner, validation, offscreen and UI pass device cases require separate admission. No unattended retries.",
+          "boundary": "Separate asset proof. No Host adoption, GPU runtime permission, Portal release or MT verdict."
+        }
       }
     },
     "precheck": {
@@ -1978,6 +2004,22 @@
             "result_sha256": "b8230e567f72067b05086db14f899fe2c27388b5eed6b41752e7d1f144182e82",
             "observed": "One repeat after 944 stable passive samples. Exact supplied test and observer both exit 0. 311 quiet samples. Job 11 total, 0 active and 0 terminated. Original observer failure retained separately. No additional attempt."
           }
+        },
+        "gpu55": {
+          "at_utc": "2026-12-29T22:14:35.815341+00:00",
+          "selector": "a_blocked_present_does_not_stall_another_windows_acquire",
+          "failed_check": "gpu-55 exit 101. Concurrent presents under a shared claim refused InFlightLimit 64 at tests/support/present_cases.rs:106 and 406. Remaining 66 affected GPU cases have qualifying observations.",
+          "stderr": "10806864266b1d5f63bbc78645450df606017ef6707bf2fef21429e8d55f0d40",
+          "result": "44d6eb7e22ebd4c01d12cf69529c51f64a990c4971418da35097b339b637c407",
+          "through_67": "0b264a1d58fcaf6884ba96be25da782a651b96321beebb7dea55e15a920003c1",
+          "diagnosis": "owner/queue.rs:301 polls when already full at record entry. Another thread can consume the remaining slot before authorization or lane-protected begin_submission in owner/present.rs:299-305. Scheduling-dependent refusal plausible, exact source stage unproven. No memory attribution.",
+          "authority": "Operator assignment, packet operator_delegation_20261221/application, current_retry_policy and CX-VERIFY-007(b). /root technical lead and /root/iv203 independent partner agree on a single isolated unchanged repeat. Preserve red even if not reproduced, resolve underlying issue before acceptance.",
+          "scope": "After verified drain and rehash rename gpu-55 directory and gpu-55-observer.log in-place to gpu-55-original and gpu-55-original-observer.log only if absent. Retain prior rows. One isolated gpu-55 after stable baseline under same controls and original hashes, then hand back. No limit changes, no automatic retries.",
+          "repeat": {
+            "result_sha256": "39f891a99037abb8d3902d6ab18510764e153d5d12de22453ca26ec422cdbdf9",
+            "stderr_sha256": "bbd64a87ae8cf6b1bfba976bf78c98706b35f2d3f0cfe61af1b6161514599c46",
+            "status": "RED twice, both exit 101 InFlightLimit 64 at lines 106 and 406, before reaching timing assertion. No machine fault attribution."
+          }
         }
       },
       "restart": {
@@ -1986,6 +2028,25 @@
         "disposition": "CX-VAL-004 resume and CX-VERIFY-007 preserve finished steps. /root and /root/iv203 rechecked evidence and live resources. No attribution, no red result or damaged build identified. Retain all 56 matched focused CPU results. No retry grant. Final PE comparison remains due.",
         "observations": "Postboot /root/iv203 247 inputs, 8 binaries and lists, 560 CPU files matched. /root independently rehashed PE, listing and CPU records. C and D healthy, disk warning 158 refers to disk 7. Preflight refresh required."
       }
+    },
+    "gpu55_repair": {
+      "owner": "/root/settlement",
+      "base": "2ab6a9b2bca580803a5ff5de419ccf11bfcccc55",
+      "path": "src/frontend/handshake_native/vulkan-renderer/tests/support/present_cases.rs",
+      "blob": "fb63bfdaa3a782c40fddaa70a37686e21578e653",
+      "diagnosis": "Case assumes limitless immediate capacity while discarding every submission. Owner looks after each present and polls at capacity. Repeated refusal establishes exhausted quota. No proof of a missed poll, lost fence or failed latency criterion. /root/iv203 and /root/settlement concur.",
+      "decision": "Case only. Retain both producers’ submissions and require actual oldest completion at per-producer saturation, bounded. Preserve one claim, total 64, two surfaces, 120 successful FIFO presents, actual concurrent B samples including NotReady strictly below 10ms, original pumping. No weakened production gate or WSI retirement inference.",
+      "candidate": "4a15218a3742076121b5645784404aadca530de9",
+      "tree": "c9e65c7057cc37a752c12fa1d9e2e9ddfd868392",
+      "renderer": "354715c81cf40e832547ce4b331965bdedab7266",
+      "reviewed_blob": "a2e9a5c123b3ab33d74088b2eedc249b23827ddd",
+      "diagnostics_precheck": "/root/precheck CLEAR",
+      "codecheck": {
+        "correctness_types_cfg": "/root/cutover CLEAR",
+        "authorization_privacy_lineage": "/root/diagnostics CLEAR",
+        "state_lifecycle_proof": "/root/lifecycle CLEAR"
+      },
+      "boundary": "Static only. No change to production. Compilation and fresh physical gpu-55 proof outstanding. github feat/WP-KERNEL-012 equality and ancestry verified."
     }
   }
 }

@@ -4,7 +4,7 @@
   "updated_at": "2026-12-29",
   "basis": {
     "kernel": "e1d21bd82ed499116efc40a49f99ba9e0f8d6be9",
-    "product": "2ab6a9b2bca580803a5ff5de419ccf11bfcccc55",
+    "product": "4a15218a3742076121b5645784404aadca530de9",
     "purpose": "Operator-directed single-MT sequence and review workflow. No grants, new gates or preparation steps. Keep gameplan.yaml and assigned gameplans/ for preparation.",
     "read": ["WP-KERNEL-012-host-lead-successor-prompt-20261226.md", "packet.json#/host_lead_20261226_resume", "packet.json#/operator_decision_20261226_single_wp_branch", "packet.json#/operator_backend_crate_split_20261224_decision", "packet.json#/operator_vulkan_gui_refactor_20261125/order_and_gate", "packet.json#/operator_adaptive_delivery_delegation_20261014/operator_prechecker_codecheck_refresh_20261022"]
   },
