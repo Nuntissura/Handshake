@@ -2727,6 +2727,15 @@
       "authority": "Host lead per operator_delegation_20261221/application, core_preparation_r3, CX-VERIFY-007. /root/iv215 only. Preserve all originals. No compiler or test yet.",
       "evidence": "monitor-core-r3.py:545 failed on previous R2 PDB. IV and lead read C 0509f36ed931b9258b6f95187e9f03d2220044121f348f4a83ba65f51ba3165a vs D 51711357f8796eedd28451bcdc733ab7dcf5145ee6abb7f3dd40e406394fabf9. Both 1491365888 bytes. Differences at offsets 391998452 and 886887284 mask 08. Read-only unbuffered C and simultaneous buffered C, then independent buffered C read, match original 5e42f1d04aa66027c2a6bdab94a83ec0efeff88b6f940b12ef7d6cfc26dbfd7d. D still differs at 391998452. Consistent with PC-FAULT-001, attribution unproven.",
       "action": "After fresh identity checks rename only the incomplete owned MT-215/core-prep/retained-r2 directory (1496813701 bytes, first only) to absent adjacent retained-r2-pdb-failure. Preserve without replacement. With verified source recovered, repeat unchanged preserve once. Exactly recheck hashes and material before run-to-ready. No bypass or deletion. Hold for any further mismatch."
+    },
+    "core_preservation_rlib_r3": {
+      "at": "2026-12-29T11:03:16Z",
+      "candidate": "3146b2c9c1be09c36662e9476873d6964bc1e4ed",
+      "tree": "a5f4a69b33fb8874704580a3a209f4dfff6333c2",
+      "authority": "Host lead per operator_delegation_20261221/application, CX-EXEC-003A and CX-VERIFY-007. /root/iv215 only. Partial preservation recovery, no execution credit. No changes to the compiler, inputs, tests or proof criteria.",
+      "finding": "PDB now matches 5e42f1d0 on both. Second attempt stopped at :547. deps/libhandshake_core-a7961f0e5961db74.rlib 3362090924 bytes. Direct SSD and buffered reads match 7a8a675df75396a4cae1eaae7a0230c74c8f14ce718fd06d74a14fa75fa10a69. D copy 664179565708ab5a4f22d2401706e2703edffb29b5b32a3f9beee216a922a721 differs by one bit at 1709642612 (6c/64). Direct D same, simultaneous D buffered c329cea53f19d5eb6c7d146f81ec4a1b12f3841f3843c28c873498fa6d0e3b27 also differs at 3238647508 (35/3d). Consistent with intermittent memory fault, cause unproven.",
+      "change": "Only retained-r2/first under MT-215/core-prep. Confirm same file ID 562949966246416 then rename that disputed D file only to absent adjacent libhandshake_core-a7961f0e5961db74.rlib-failure. Preserve all. Use exclusive native Windows CopyFileW fail-if-exists from verified C for the disputed file and 4 absent entries (Core rmeta and handshake_core.d, adapter rlib and rmeta). No wholesale new copy.",
+      "proof": "One changed recovery and successful confirmation only. Existing monitor 5ba11b15 check, warm, prior, seals, original PDB, Core, manifest, links and adapter assertions, 33 entries exactly as source and prior key list SHA 0da5b0abf8f741fa825ad4d7f71c4144f2f27944753ffb6118130d68af261cce. Publish absent sha256.json exclusively via monitor put only after all hashes agree. Then unchanged preserved(False) before run, no allow. Hold on any drift."
     }
   },
   "conditional_dependencies": [
