@@ -2884,6 +2884,29 @@
       "marker": "e1c83b4a5a8166825461d5227153ffbfd0db0a7e3c7a24a2aa10cdd566b046fb",
       "MT013": "1f4ff5ea4ec17b668d0456308a9d588011d8898def14e52cf1c8380eab8bf9b9",
       "authority": "CX-VERIFY-007(d) after authenticated cases, separate lead GO and fresh C admission for iv215. Inherit core_preparation_r3, core_accounting_r2 and prior controls. Only core-prep/second-core-r3.py backend-4 reviewed by /root/correctness. Preserve backend-3 and all rollback. Identical candidate, toolchain, input manifest, features and argv. Allow reversible same-directory rename only of the verified 16-byte team-b/target/debug/.fingerprint/handshake_core-a7961f0e5961db74/lib-handshake_core to lib-handshake_core.mt215-r3-first after preservation and separate ready digest release. Retain both, compare and investigate every difference. No tests or other changes."
+    },
+    "core_failure_r3": {
+      "at": "2026-12-29T12:47:22Z",
+      "candidate": "3146b2c9c1be09c36662e9476873d6964bc1e4ed",
+      "tree": "a5f4a69b33fb8874704580a3a209f4dfff6333c2",
+      "ready": "b7b0f8c30755a0b4d7416b1de7d6c28937a91f09f926e464f85ad15a6f288d52",
+      "exit": "83f00a1bdfdd2c5f4493ed394ce3bba7aafaa6bb304020b0ee861834b34a97f2",
+      "build": "1b588fdb3b825a3672027815ca2f73c6f82d24147bc8e7a5d257177d285c04c9",
+      "retained_index": "d289b8f39692bf454b26c8ad8513aab57572d4154519b3bf5e5bd57ae1bdd59b",
+      "first_rlib": "7a8a675df75396a4cae1eaae7a0230c74c8f14ce718fd06d74a14fa75fa10a69",
+      "failed_rlib": "649a725eb8b2019dd23339d595879cb61498488b67ac158ccf6f69d41abf2848",
+      "result": "Core backend-4 Cargo exit 101, observer 1. 735 fresh, rebuilt lib, no bin. 12/12 retired. Three memory sampling gaps >2s, max 16.066s, longest process interval 19.750s, min available commit 26329481216, peak observed SSD 213276773859. No veto, no timing claim.",
+      "diagnosis": "MT215-R3-LINK. Only LNK2019 then LNK1120. IV compared both 3362090924-byte libhandshake_core-a7961f0e5961db74.rlib archives. Definition cgu.02 byte 1641260266 and first archive index 78589532 changed 0x6c to 0x64 (query_values_at to query_vadues_at). Second index single changed name moved 432365 to 432260. cgu.15 still references correct 355 bytes at 3331113170. Lead confirmed both changes, original reference and failed direct disk hash. Damaged output without a source diagnostic. No substitution, patch to library or product edit.",
+      "attempts": "CX-VERIFY-007(a,d) initial second build failed. 0/3 retries consumed here. Retain all other counters. Only damaged library plus dependent bin need regeneration using unchanged inputs and original Cargo invocation."
+    },
+    "core_retry_r3": {
+      "at": "2026-12-29T12:47:22Z",
+      "observer": "MT-215/core-prep/second-core-r3-retry.py 580f54d7e026b99898d74e27811661580f72ec921bc202bcaa603e12d95975e5",
+      "review": "Author /root/shell, static CLEAR /root/correctness vs d91894e4. All 12 backend-4 hashes, 33 first entries and marker references preserved. Prior C slot released 12:45:30Z.",
+      "scope": "/root/iv215 only. Core comparison retry 1 under core_comparison_r3 for exact same candidate, stage, review, marker digest, Cargo invocation, environment, dependencies and controls. Fresh mt215-core-second C admission, owner backend-5 only. No competing jobs. Retain all first and failed files. Exclusive copies to retained-r3/failed-4 for nine unique outputs with readback, verify all other matches and preserve original marker .mt215-r3-first. Only after separate ready GO, reversible rename of verified lib marker 10133099169349075 to sibling lib-handshake_core.mt215-r3-failed-4. No other movement. Rebuild only Core library and bin, compare against retained backend-3. No other retries granted.",
+      "authority": "Host lead per packet operator_delegation_20261221/application, operator_decision_20261221_ssd, core_preparation_r3. Only retry 1 for backend-5. Replace the lead's 213050000000 entry threshold solely for the retained 50664042-byte singly held partial deps/handshake_core.pdb, ID 16888498610405421. Require verified full unique bytes <=213081867974, no additional allocation allowance at entry. Other bytes 213031203932 within prior threshold. Preserve full 216500000000 veto and 220000000000 absolute SSD cap.",
+      "basis": "Independent /root/iv215 exact check at 12:44:39Z +51426187 vs 213030441787: partial PDB 50664042, 4 rcgu.o 1883/367692/250946/93445, output-bin 48179, saved marker +16 and bin marker -16. Independent /root/hygiene verified single PDB and reviewed allocation. Prior observed increase 2684786586 on top of current entry would be 215766654560, 733345440 below veto. Preserve monitoring and custody.",
+      "hygiene": "C free 272458379264, D 3199680188416, no competing compiler observed 12:44:57Z. Before each release recheck live. No verified disposable output. Keep warm targets, both prior backups, rollback, scripts, 89 team-b store files, four unrelated D tmp directories, all stops and evidence. Signed test stores empty. No deletion."
     }
   },
   "conditional_dependencies": [
