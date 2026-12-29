@@ -4,7 +4,7 @@ file_kind: handoff_report
 updated_at: "2026-12-29"
 wp_id: WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1
 state_ref: packet.json
-snapshot_gov_kernel: 2a0838b06ae59041152f92d44a2731dd2bf481d6
+snapshot_gov_kernel: 57c5d719156450eae4c0a83f2c49767d7e8ec507
 ---
 
 <topic id="single-mt" wp="WP-KERNEL-012" updated_at="2026-12-29" summary="The Operator selected MT-198 and KG-03 first.">
@@ -13,7 +13,7 @@ snapshot_gov_kernel: 2a0838b06ae59041152f92d44a2731dd2bf481d6
 
 **Handshake (Product)**
 
-The Operator selected [MT-198](MT-198.json) alone, starting with KG-03. [MT-197](MT-197.json#/lifecycle) has PASS_V1. [Both KG-03 owner sessions are recovered](MT-198.json#/kg03_recovery_20261229). Kumihimo revision 5 is published and revision 6 is a draft. Text mechanics 0.1.1 publication and the oversized Kumihimo proposal still block acceptance. KG-03 supplies shared text behavior for MT-216 S4, MT-217 S3, MT-213 S5 and MT-201. None is assigned here.
+The Operator selected [MT-198](MT-198.json) alone, starting with KG-03. [MT-197](MT-197.json#/lifecycle) has PASS_V1. [Both KG-03 owner sessions are recovered](MT-198.json#/kg03_recovery_20261229). [Text mechanics 0.1.1](MT-198.json#/kg03_text_mechanics_20261229) is published at revision 4 and independently verified. Kumihimo revision 5 is published. Its KG-03/05 release and six adoption conditions remain open. KG-03 supplies shared text behavior for MT-216 S4, MT-217 S3, MT-213 S5 and MT-201. None is assigned here.
 
 [MT-172](MT-172.json#/validation_v2_20261224) retains PASS_V2. Later independent decisions cover [PT039](MT-172.json#/wp_validator_pt039_verdict_20261226) and [PT041](MT-172.json#/wp_validator_pt041_verdict_20261227) only within their recorded scopes. [PT001](MT-172.json#/wp_validator_pt001_conservation_20261226) remains open. [PT038](MT-172.json#/wp_validator_pt038_confirmation_20261227) exhausted the two diagnostic repeats without a PT verdict. [MT-153 PT-153-4](MT-153.json#/handoff/attempt_diagnoses/MT-153-NATIVE-LOOM) is blocked with no further runs authorized.
 

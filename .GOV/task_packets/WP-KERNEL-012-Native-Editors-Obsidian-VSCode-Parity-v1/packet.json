@@ -5205,7 +5205,7 @@
       "MT-141": "KERNEL_BUILDER-20260901-MT141-ORCH"
     },
     "execution_split_ref": "MT-032.json#execution_split_20260929",
-    "next_action": "MT-198 only. KG-03 owner sessions recovered. Complete text mechanics and Kumihimo publication from MT-198.json#/kg03_recovery_20261229. Stop after independent MT-198 PASS and synchronized bookkeeping.",
+    "next_action": "MT-198 only. KG-03 owner sessions recovered. Text mechanics 0.1.1 published. Continue Kumihimo KG-03/05 from MT-198.json#/kg03_text_mechanics_20261229. Stop after independent MT-198 PASS and synchronized bookkeeping.",
     "next_id_before_mt164_20260929": "MT-160",
     "next_action_before_mt164_20260929": "Review MT-160 existing evidence within split contracts; no runtime dispatch authorized by the split. MT-162/163 retain scoped MT-154 document blocker.",
     "mt167_addition_20260930": {

@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-198",
   "created_at_utc": "2026-10-24T16:59:01.024Z",
-  "updated_at_utc": "2026-12-29T02:12:40Z",
+  "updated_at_utc": "2026-12-29T02:20:39Z",
   "identity": {
     "mt_id": "MT-198",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -276,7 +276,7 @@
     "validator_verdict": "PENDING",
     "claimed_by": "KERNEL_BUILDER-WP012-MT198-20261229",
     "completed_by": null,
-    "blocked_on": "KG-03 requires text mechanics 0.1.1 publication and a qualified Kumihimo revision. See #/kg03_recovery_20261229."
+    "blocked_on": "Text mechanics 0.1.1 published. KG-03 requires a qualified Kumihimo revision and AC198-8 observations. See #/kg03_text_mechanics_20261229."
   },
   "scope": {
     "summary": "Exact supported Vulkan renderer capability and immutable source contract, with standalone implementation/publication only for a verified reusable gap.",
@@ -483,7 +483,7 @@
       "residual_risks",
       "proposed_followups"
     ],
-    "worker_final_status": "Asset owner sessions recovered. Dependency publication in progress. See #/kg03_recovery_20261229."
+    "worker_final_status": "Text mechanics dependency independently verified. Kumihimo KG-03/05 pending."
   },
   "red_team": {
     "required": true,
@@ -1817,6 +1817,43 @@
     "disposition": "Source temporary codex/asset-1c240679b6834137afef4160308bbfe2 removed by stock cleanup, no host branch reached. Empty host/source directories retained under portal-check-br12s3ag. Both slots released early at 03:10:33, reacquired 03:11:28/29 and released at 03:11:43 after all descendants exited naturally. Hold through drain on later checks.",
     "decision": "Host lead, owner and independent /root/text_consumer agree to change only the binding host source directory. Use a fully packed detached evidence checkout under tcv1 at the identical commit, following cv01/prepack.json. No real branch changes or new branch in this snapshot. Verify project, exact commit and tree, authority, all bound inputs and empty branch inventory. Confirm fresh capacity, both slots, clean source and unchanged impact before one corrected stock invocation. No recompile, host edits, tool changes or repeat on unchanged inputs.",
     "draft": "Independent /root/kg03_review PASS for the revised Kumihimo draft only. Initial KG-05 wording corrected. Keep r6 and old workspaces until verified, defer only confirmed unqueued prior owner contributions, require separate source and release review."
+  },
+  "kg03_text_mechanics_20261229": {
+    "recorded_at_utc": "2026-12-29T02:20:39Z",
+    "source_ref": "#/kg03_stage_20261229/text_mechanics",
+    "recovery": "Stock check g8 passed after only hosts[project_id].repo changed to tcv1/host-1ee4d59d. Full detached copy, no refs or alternates, 65254 objects in one pack. HEAD, tree 93530127174261ac1056c261c81634b154c69ad5 and selection authority dd7b645e024e15b98060fe0e75f69664758d4ee5 equal the canonical host. No recompilation.",
+    "proof_root": "Handshake_Artifacts/WP-KERNEL-012/MT-198",
+    "hashes": {
+      "tm-stage-01/branch-cleanup.json": "ae6b8b6714f3fe40b9ca6b48d0bb552f279aba6601870b9418250f6decd198df",
+      "tm-stage-01/snapshot.json": "28eaa71bc096478868f4f3b41aecd6d11c2087d10fb0b1ac794a6a8469314a13",
+      "tcv1/bind-v2.json": "c3ecf4ac29ef05eeef92534c766fc96d0d2ff097fcab0a31c3d265ca5878f5ba",
+      "tm-stage-01/stock2-result.json": "d584f0cab192e0650a0fe8048b1a3cad851e1a19f54b112fddc515468dd665d2",
+      "tcv1/stock-1798510497412380300/report.json": "9af31d8bfbb5c72ba95f855556987bd22b687309e567d3b0b33a310d8d2d8b70",
+      "tcv1/post-1798510541931080600/report.json": "31e3f227129e39959417888595eba0506a70d103dc1b95a8ec9053a4c2d18934",
+      "tm-stage-01/review-request.json": "1001ec56860ec34da7148686cde584c8686e8a35859f94d4409a2f3330b115c5",
+      "tm-stage-01/release-result.json": "b6fb1dc8e7b7efda7de49657daaafd387365c0209c16a80a3dd7444859718737",
+      "tm-stage-01/resolve-r4.json": "a2b31ede504f0b854f23c6eef430521226402e8ccccf5eca08260d5e0f7c16e1",
+      "tm-stage-01/select-r4.json": "59b772c0ff3609e5d0188ae94efededdd664b1f53016ad46ca9558574cafbb94"
+    },
+    "consumer": "Independent /root/text_consumer PASS, 11/11 existing selection tests at 1ee4d59d. Isolated rollback resolved text mechanics 0.1.0 at cd2acf84. Stock host codex/asset-013c3156d9154ec091a1150d1dfe740b and source codex/asset-243723ba8fa74e30893408aea63664d4 automatically removed. Real inventories unchanged.",
+    "review": {
+      "ticket": "b351a40e29b02d0a8a8d9029a8bfdcbc663378f4f4f85f37ea220d7698a68244",
+      "reviewer": "/root/tm_ticket",
+      "decision": "approve",
+      "version": "0.1.1"
+    },
+    "publication": {
+      "status": "PUBLISHED",
+      "request": "6fdd1e26-2da7-413c-9cb2-8c192e92e7cf",
+      "revision": 4,
+      "generation": 11,
+      "version": "0.1.1",
+      "source": "6aa441c2c7d75d4d97e4f0cf0ecb4ec83f20fbce",
+      "tree": "506f541388986505a8b97cab5c2760368b3f6fad"
+    },
+    "readback": "/root/kumihimo_coder independently resolved the authenticated Portal publication and verified the source tree. Release evidence identifies the prior imported description version as historical. The manifest, lock, source and published version are 0.1.1. Queue empty. No host adoption or MT verdict.",
+    "dependency_readiness": "KUM-TEAM-002 FIT by /root/kumihimo_coder for the separate bounded coding workspace. Kumihimo r5 69c7c605 and Handforge 6aa441c2 share tree 5fa569e314be96385913fd7ee7333767acf80fbf, accepted spec r29 83bc782cbfc2bbf2e6ae5f63869fa437687ac461, completed WP027 e841f737360ce66cc068ec30b6fba77efca61e16.",
+    "cleanup": "Both new private branches removed after live readback. Session retained at detached 6aa441c2. The original codex/asset-db81b8099a11439ca9de6230d5621a79 remains at 04031987. Proposal 7abba6db retains both new tips."
   },
   "ac198_8_condition_results_20261224": {
     "schema_id": "hsk.adoption_condition_results@1",
