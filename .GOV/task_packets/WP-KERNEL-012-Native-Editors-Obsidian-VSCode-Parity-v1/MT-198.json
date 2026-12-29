@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-198",
   "created_at_utc": "2026-10-24T16:59:01.024Z",
-  "updated_at_utc": "2026-12-29T02:42:14Z",
+  "updated_at_utc": "2026-12-29T02:47:50Z",
   "identity": {
     "mt_id": "MT-198",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -1940,6 +1940,46 @@
     },
     "consumer_adapter": "kcv1/check.py sha256 12c48c1719a851704cf894d4cce5a78c39ffcf9b7836716929b27f28fc2c2afc",
     "limit": "Unpublished at this checkpoint. No host adoption or MT verdict."
+  },
+  "kg03_consumer_20261229": {
+    "recorded_at_utc": "2026-12-29T02:47:50Z",
+    "root": "Handshake_Artifacts/WP-KERNEL-012/MT-198",
+    "hashes_sha256": {
+      "kg03-proof-01/stock-result.json": "5f42376eed94446ced3ba4b2ae9f89ba14d0eb02a2d76dbcefb75c3cb925a9d8",
+      "kcv1/bind.json": "98fdd00da738e90a03fea6e7e0596f624772c9c21df24a37d96659a204a80116",
+      "kcv1/prepare-1798512297177996500/report.json": "d86663b4a4ea4787d3d605682b4d841d2bd42f6658f5faebf0d427ba8933b825",
+      "kcv1/warm-1798512238057047900/report.json": "b0556d4e24e1d7dda638ff615f1f3d3654ef9c90ab6ccec6d1f7f3fc33ef7db8",
+      "kcv1/stock-1798512402000345200/report.json": "1fb28a6b2ef8ef65b19691da1720d5cb2f3f9291e145ee519f7ccf4d07104446",
+      "kcv1/private_run.py": "c5528df31a025f3eda7c23331142c425f86c756296f49c4afcc1c43f75d2af5c"
+    },
+    "candidate": "c8dcfe426094a7230b760f99e774829763af1d3e",
+    "source_trees": {
+      "Kumihimo": "6ad25724b64fc98dd4c15e696ab4642ef110de44",
+      "Kumihimo/product/kumihimo-ui": "bb0d37f9f065f4802cce46ef89884600f16987ae",
+      "Kumihimo/product/kumihimo-vulkan": "0c0cb48ac1ff6728eba364736f2e9e9977dfed0d"
+    },
+    "host": "1ee4d59da5d954e027a48c0e3b0453be2b5b5760",
+    "project": "cc71916e-9605-509d-8c45-cf5fa4604d09",
+    "generation": 40,
+    "status": "INDEPENDENT_REVIEW_REQUIRED",
+    "ticket": "5311f661a358141eea5d6c03ab259eb294037945f5f7bb41d26652230e96a499",
+    "checks": {
+      "executor": "/root/text_consumer with /root/kg03_owner stock transport",
+      "compile": "kcv1/check.py warm compiled existing_ids and kumihimo_display_list --locked --offline --no-run. Selected kumihimo-ui and kumihimo-vulkan 0.3.0 from the staged trees. All 11 binding inputs verified.",
+      "policy": "Stock existing_ids --nocapture --test-threads=1 passed 3/3 including duplicates, separator distinctions and acceptance unchanged for 937 distinct IDs (899 declarations, 601 refused by default). No MT-215 disposition.",
+      "policy_sha256": "0fb06f06da2062d39d46c0a553e14ffa48b7f6923995fa1680f2d9dae9be532f",
+      "rollback": "Restored all four host manifest/lock files. Both offline locked graphs returned to 95daa7d352ec9ceebe31513f351bff0132712953 (0.1.0). Both slots released at drain. No adoption."
+    },
+    "hardware_admission": {
+      "authority": "packet.json#/operator_delegation_20261221/application, #/kg03_qualification_20261229, WP-KERNEL-012-orchestrator-handoff-20261128.json#/build/gpu_fail_fast",
+      "scope": "AC198-8 condition 3 only. After independent publication readback, matching immutable trees and binary, current WP validator preparation, capacity and exclusive custody, allow /root/mt198_validator one private offscreen hardware case. No application, shipping host edit or other MT.",
+      "binary": "kumihimo_display_list-a57fa4f533b63eb5.exe",
+      "sha256": "c83d8ba7bb9cd8ab91ca7e79363bfb6b9041accec6668b051478d14a389907fc",
+      "command": "kcv1/private_run.py hw-01 <absolute verified PE> <sha256> invokes --ignored --exact gpu_readback_matches_the_cpu_painter --nocapture --test-threads=1",
+      "rationale": "The older launcher lacks continuous operator observation and can terminate on timeout. /root/script_hygiene adapted it for job-bound private execution, focus and Z-order audit and natural drain. /root/mt198_validator reviewed c5528df3. No automatic retry or kill.",
+      "power": "Get-WinEvent returned NoMatchingEventsFound and powercfg /a reported S0 Low Power Idle unsupported. Reject latest 506 or query failure. No events requires successful OS AoAc false. Check twice around the private 15 s vulkaninfo --summary probe. Never assume a 507."
+    },
+    "limits": "The display-list binary is compiled only at this checkpoint. The independent release review and MT verdict are separate."
   },
   "ac198_8_condition_results_20261224": {
     "schema_id": "hsk.adoption_condition_results@1",
