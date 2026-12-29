@@ -1,11 +1,27 @@
 ---
 file_id: WP-KERNEL-012-host-lead-handoff-20261226
 file_kind: handoff_report
-updated_at: "2026-12-28"
+updated_at: "2026-12-29"
 wp_id: WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1
 state_ref: packet.json
-snapshot_gov_kernel: 665a05e0f0f9a962b642f95b609b77c2419ba389
+snapshot_gov_kernel: 4fccfd95afd4fc5df0922622f941129cee1f6e86
 ---
+
+<topic id="single-mt" wp="WP-KERNEL-012" updated_at="2026-12-29" summary="The Operator selected MT-198 and KG-03 first.">
+
+## 29 December 2026
+
+**Handshake (Product)**
+
+The Operator selected [MT-198](MT-198.json) alone, starting with KG-03. [MT-197](MT-197.json#/lifecycle) has PASS_V1. The [last KG-03 observation](MT-198.json#/host_lead_20261226_kg03_sync_observation) reports a failed sync and conflicts with the older revision 6 publication label. Resolve the saved session and immutable Library revision before relying on either. KG-03 supplies shared text behavior for MT-216 S4, MT-217 S3, MT-213 S5 and MT-201. None is assigned here.
+
+[MT-172](MT-172.json#/validation_v2_20261224) retains PASS_V2. Later independent decisions cover [PT039](MT-172.json#/wp_validator_pt039_verdict_20261226) and [PT041](MT-172.json#/wp_validator_pt041_verdict_20261227) only within their recorded scopes. [PT001](MT-172.json#/wp_validator_pt001_conservation_20261226) remains open. [PT038](MT-172.json#/wp_validator_pt038_confirmation_20261227) exhausted the two diagnostic repeats without a PT verdict. [MT-153 PT-153-4](MT-153.json#/handoff/attempt_diagnoses/MT-153-NATIVE-LOOM) is blocked with no further runs authorized.
+
+**Repo Governance**
+
+Both status maps use the individual contracts below. The December 28 tracker discrepancies are preserved as history. The Operator limited this assignment to MT-198 through independent acceptance and bookkeeping. Older parallel dispatch instructions and the sequence below are historical for this assignment.
+
+</topic>
 
 <topic id="mt121-closure" wp="WP-KERNEL-012" updated_at="2026-12-28" summary="MT-121 passed independent validation. WP remains open.">
 
@@ -203,7 +219,7 @@ These groups point to existing work. Read the actual dependency, amendment and v
 
 See the [successor prompt](WP-KERNEL-012-host-lead-successor-prompt-20261226.md) for WP012-LEAD-017–020 and 036–040.
 
-The packet is **In Progress**. Snapshot from the exact `MT-###.json` contracts, excluding `MT-136-candidate-boundary.json` and the unused 176–182 range. MT-136 itself is present. The tracker omits 50 MTs and disagrees on 22 more. The 24 December open list, parity hints and prior handoffs cannot override a current contract. Compare `criterion_amendment_20261224` in 033, 043, 046, 098, 120 and 128, including IC18 in 046, with the original text, delegation and last finding. Preserve every feature and original failure. Escalate an unresolved conflict without rewriting the criterion.
+The packet is **In Progress**. Snapshot from the exact `MT-###.json` contracts, excluding `MT-136-candidate-boundary.json` and the unused 176–182 range. MT-136 itself is present. Before reconciliation the tracker omitted 50 MTs and disagreed on 22 more. The 24 December open list, parity hints and prior handoffs cannot override a current contract. Compare `criterion_amendment_20261224` in 033, 043, 046, 098, 120 and 128, including IC18 in 046, with the original text, delegation and last finding. Preserve every feature and original failure. Escalate an unresolved conflict without rewriting the criterion.
 
 | Recorded state | Count | Interpretation |
 |---|---:|---|
@@ -268,8 +284,10 @@ MT suffixes are zero-padded. Resolve each to `MT-###.json#/lifecycle/status` and
     "PENDING": ["185","196","198","200","201","202","203","212","224","225","226","227","228"],
     "READY": ["213","214","215","216","217","218","219","220","221","222"]
   },
-  "tracker_missing": ["MT-171","MT-173","MT-174","MT-175","MT-183","MT-184","MT-185","MT-186","MT-187","MT-188","MT-189","MT-190","MT-191","MT-192","MT-193","MT-194","MT-195","MT-196","MT-197","MT-198","MT-199","MT-200","MT-201","MT-202","MT-203","MT-204","MT-205","MT-206","MT-207","MT-208","MT-209","MT-210","MT-211","MT-212","MT-213","MT-214","MT-215","MT-216","MT-217","MT-218","MT-219","MT-220","MT-221","MT-222","MT-223","MT-224","MT-225","MT-226","MT-227","MT-228"],
-  "tracker_differs": ["MT-035","MT-068","MT-070","MT-079","MT-092","MT-094","MT-096","MT-098","MT-111","MT-122","MT-130","MT-136","MT-143","MT-153","MT-154","MT-155","MT-157","MT-158","MT-159","MT-168","MT-170","MT-172"],
+  "tracker_missing": [],
+  "tracker_differs": [],
+  "tracker_missing_20261228": ["MT-171","MT-173","MT-174","MT-175","MT-183","MT-184","MT-185","MT-186","MT-187","MT-188","MT-189","MT-190","MT-191","MT-192","MT-193","MT-194","MT-195","MT-196","MT-197","MT-198","MT-199","MT-200","MT-201","MT-202","MT-203","MT-204","MT-205","MT-206","MT-207","MT-208","MT-209","MT-210","MT-211","MT-212","MT-213","MT-214","MT-215","MT-216","MT-217","MT-218","MT-219","MT-220","MT-221","MT-222","MT-223","MT-224","MT-225","MT-226","MT-227","MT-228"],
+  "tracker_differs_20261228": ["MT-035","MT-068","MT-070","MT-079","MT-092","MT-094","MT-096","MT-098","MT-111","MT-122","MT-130","MT-136","MT-143","MT-153","MT-154","MT-155","MT-157","MT-158","MT-159","MT-168","MT-170","MT-172"],
   "MT-172.json#/picotask_plan/items": [
     [0,"WP012-MT172-PT001","Exact imported-source conservation"],
     [1,"WP012-MT172-PT002","Connected routing and authenticated context"],
