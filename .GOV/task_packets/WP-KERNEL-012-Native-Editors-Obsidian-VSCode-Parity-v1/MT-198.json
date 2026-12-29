@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-198",
   "created_at_utc": "2026-10-24T16:59:01.024Z",
-  "updated_at_utc": "2026-12-29T02:20:39Z",
+  "updated_at_utc": "2026-12-29T02:28:45Z",
   "identity": {
     "mt_id": "MT-198",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -1854,6 +1854,41 @@
     "readback": "/root/kumihimo_coder independently resolved the authenticated Portal publication and verified the source tree. Release evidence identifies the prior imported description version as historical. The manifest, lock, source and published version are 0.1.1. Queue empty. No host adoption or MT verdict.",
     "dependency_readiness": "KUM-TEAM-002 FIT by /root/kumihimo_coder for the separate bounded coding workspace. Kumihimo r5 69c7c605 and Handforge 6aa441c2 share tree 5fa569e314be96385913fd7ee7333767acf80fbf, accepted spec r29 83bc782cbfc2bbf2e6ae5f63869fa437687ac461, completed WP027 e841f737360ce66cc068ec30b6fba77efca61e16.",
     "cleanup": "Both new private branches removed after live readback. Session retained at detached 6aa441c2. The original codex/asset-db81b8099a11439ca9de6230d5621a79 remains at 04031987. Proposal 7abba6db retains both new tips."
+  },
+  "kg03_qualification_20261229": {
+    "recorded_at_utc": "2026-12-29T02:28:45Z",
+    "authority": "#/kg03_stage_20261229/kumihimo_replacement, packet.json#/operator_delegation_20261221 and #/ac198_8_condition_results_20261224/decision",
+    "owner": {
+      "session": "6fba3413-6180-4607-836e-c3fc2cf52128",
+      "intent": "0d03934c-2c03-47c0-9b57-40a542abcead",
+      "scope": "Kumihimo/product",
+      "revision": 7,
+      "generation": 36,
+      "base": "69c7c6054fdb902b41c1815e6b74ab045856356a",
+      "branch": "codex/asset-ecc699bca73f452b814977e3c6766213",
+      "source_start": "6aa441c2c7d75d4d97e4f0cf0ecb4ec83f20fbce",
+      "readiness_ref": "#/kg03_text_mechanics_20261229/dependency_readiness",
+      "roles": "Portal operator /root/kg03_owner, dependency /root/kumihimo_coder, sole source writer /root/kg03_impl, evaluator /root/kg03_review and Handshake consumer /root/text_consumer.",
+      "preservation": "r6/g30 four unqueued contributions from the same actor deferred at generations 31 through 34. Original e8ba6909 and 04031987 workspaces retained. Reviewed draft-v2 saved as r7. Clean fast-forward to the verified standalone dependency preserved Kumihimo tree 5fa569e314be96385913fd7ee7333767acf80fbf. Post-publication removal scope per approved replacement."
+    },
+    "hashes": {
+      "kg03-draft-01/r7-response.json": "06d2a9cc34f3bf2949ff8e506c3d9386035a05951f5c899ed087788b1957210d",
+      "kg03-draft-01/start-result.json": "3516e60772745ae177cede973a8d824c0450c79ba98ec3486e632a4634ee41e1",
+      "kg03-draft-01/ff-result.json": "51639eccedf33e922db891f9e5d25e9594c7b9e6067ac7e81c061d712502dd9e",
+      "kg03-proof-01/owner-checks.json": "2c0e897e574db4e9171eae1b7c4fcc9d664211e0357a0d0684b64fa3442c9e87",
+      "kcv1/check.py": "12c48c1719a851704cf894d4cce5a78c39ffcf9b7836716929b27f28fc2c2afc"
+    },
+    "pin_decision": {
+      "basis": "CX-MODULE-LIFECYCLE-002, HBR-MODULE-LIFECYCLE-007/008, packet.json#/operator_professional_desktop_ui_20261024/kumihimo_binding/ordered_source_adoption, UI198-GAPS-20261125, prior decision 20261224 and independent validator authority read.",
+      "scope": "MT-198 qualifies the immutable source pin for adoption. Exercise the exact published revision in a real isolated Handshake consumer with matching dependency trees, manifest, lock, compiled inputs and rollback. Observe all six conditions there before adoption. Keep the 17 December S4 exception historical. The prior 95daa7d35 result remains insufficient.",
+      "active_host": "The repository still pins 95daa7d352ec9ceebe31513f351bff0132712953 in handshake_shell_gate and the author_ids test dependency. It remains the pre-adoption and rollback identity. MT-198 does not change those files, the shipping host or Portal project pins. Distinct MT-199 host adoption and MT-213/215 acceptance remain separate."
+    },
+    "verification": {
+      "reason": "The prior cv01 checks and st01 verifier bind 0.2.0 and older host inputs. Rebind the existing checks for the new package closure and host commit, preserving historical executables and proof.",
+      "owner": "KUM-028 locked UI, text, Vulkan and Studio adapter owner batch plus default parity against the verified 23-blob old95 source. Bind results to immutable input trees and sync --check through the stock private staging route. Reuse unchanged checks.",
+      "consumer": "kcv1/check.py in MT-198 reuses the fully packed detached tcv1/host-1ee4d59d. Protected originals in kcv1/prior. Compile existing_ids and kumihimo_display_list once, run the author policy cases in stock and verify rollback. Separate named hardware admission after independent publication readback for the existing offscreen case. No extra GUI launch or implied MT-213 verdict.",
+      "custody": "Under existing grant and fresh capacity, team-k/kg03 and team-k/parity serial for the owner, team-a/target for the consumer, corresponding owner tmp. Exclusive C slot and both slots for stock through full drain. Retain the proven short MT-198/t1/t stock exception. Evidence under Handshake_Artifacts/WP-KERNEL-012/MT-198."
+    }
   },
   "ac198_8_condition_results_20261224": {
     "schema_id": "hsk.adoption_condition_results@1",
