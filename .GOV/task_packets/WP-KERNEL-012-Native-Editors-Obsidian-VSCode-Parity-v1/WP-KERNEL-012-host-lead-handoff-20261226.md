@@ -4,10 +4,10 @@ file_kind: handoff_report
 updated_at: "2026-12-29"
 wp_id: WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1
 state_ref: packet.json
-snapshot_gov_kernel: 86bf981ffe19757bbd98b7965ffc2a6453173c9b
+snapshot_gov_kernel: e1d21bd82ed499116efc40a49f99ba9e0f8d6be9
 ---
 
-<topic id="single-mt" wp="WP-KERNEL-012" updated_at="2026-12-29" summary="MT-215 PASS_V2. No further assignment.">
+<topic id="single-mt" wp="WP-KERNEL-012" updated_at="2026-12-29" summary="MT-203 only. MT-215 PASS_V2 retained.">
 
 ## 29 December 2026
 
@@ -23,7 +23,7 @@ Earlier, the Operator selected [MT-198](MT-198.json) alone, starting with KG-03.
 
 **Repo Governance**
 
-Both status maps use the individual contracts below. The December 28 counts and discrepancies are historical. The current inventory has 154 passes and 67 open MTs, comprising 33 blocked, 13 failed, 12 pending and 9 ready. No MT is active or assigned next. Older parallel dispatch instructions and the sequence below are historical for this assignment.
+Both status maps use the individual contracts below. The December 28 counts and discrepancies are historical. The current inventory has 154 passes and 67 open MTs, comprising 34 blocked, 13 failed, 11 pending and 9 ready. [MT-203](MT-203.json#/host_lead_20261229) is the sole assignment, including only strictly necessary prerequisites. Renderer checkpoint 2ab6a9b2b cleared independent source review. Runtime acceptance remains open. Older parallel dispatch instructions and the sequence below are historical for this assignment.
 
 </topic>
 

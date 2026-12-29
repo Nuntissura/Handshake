@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-24T19:39:46.648415+00:00",
+  "updated_at_utc": "2026-12-29T20:08:27.181348+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -125,21 +125,21 @@
       "Preserve original three-WP scope/acceptance/pins and held cases. Prototype/static/mock evidence does not prove real app behavior."
     ],
     "module_change_stage": "host_gpu_ownership_memory_lifecycle",
-    "product_worktree": "../wtc-WP-KERNEL-012",
+    "product_worktree": "../Handshake_Artifacts/WP-KERNEL-012/MT-172/r52/app-next-1",
     "product_branch": "feat/WP-KERNEL-012",
     "ownership": {
-      "claimed_by": null,
+      "claimed_by": "/root",
       "source_writer": null,
-      "state": "PLANNED_UNCLAIMED_EXACT_CANONICAL_OWNER_AND_PATHS_PENDING_MT197",
+      "state": "See #/host_lead_20261229 for exact source allocation",
       "candidate_scope": "vulkan-renderer/** when assigned by actual owning leader",
       "shared_paths": "Existing physical Product/manifest/Git/compiler custody stays Primary. Reuse current distinct source/host lifecycle; narrow exact source/client files under actual existing ownership before writes."
     },
     "canonical_source_binding": {
-      "owner": null,
-      "repository": null,
-      "path": null,
-      "api": null,
-      "status": "UNKNOWN_PENDING_GROUNDED_EXISTING_GPU_OWNER",
+      "owner": "Handshake",
+      "repository": "Nuntissura/Handshake",
+      "path": "src/frontend/handshake_native/vulkan-renderer",
+      "api": "GpuOwner, GpuClient, Claim, OwnerDiagnostics",
+      "status": "Host owner per #/gpu_contract_result. Asset client contract separate.",
       "condition": "Reuse/extend actual canonical GPU/resource components. Focused typed clients, no forced new asset/monolith/one adapter. Any reusable source gap uses separate owning source proof/publication before host adoption."
     },
     "interaction_policy": {
@@ -259,18 +259,18 @@
     "generator": null
   },
   "lifecycle": {
-    "status": "PENDING",
+    "status": "BLOCKED",
     "depends_on": [
       "MT-197"
     ],
     "blocks": [
       "MT-202"
     ],
-    "active": false,
+    "active": true,
     "validator_verdict": "PENDING",
-    "claimed_by": null,
+    "claimed_by": "/root",
     "completed_by": null,
-    "blocked_on": null
+    "blocked_on": "AC203-7 MT-214 shell diagnostics and terminal shutdown. AC203-1/2/6 KG-11, KG-02, MT-219 registered capability, MT-222 issuer and cutover. Independent MT-203 runtime acceptance pending."
   },
   "scope": {
     "summary": "Existing and future modules consume one authoritative shared GPU ownership/broker contract with accountable memory/lifecycle and focused typed clients, integrated without replacing adequate canonical components.",
@@ -497,7 +497,7 @@
   "operator_authority": {
     "approval_ref": "packet.json#/operator_professional_desktop_ui_20261024",
     "scope_approval_recorded": true,
-    "implementation_state": "PLANNED_UNCLAIMED_UNVERIFIED",
+    "implementation_state": "Renderer checkpoint pushed. Remaining host and asset obligations open.",
     "runtime_permission_inferred": false,
     "new_attempts_granted": false,
     "current_retry_authority_ref": "packet.json#/operator_professional_desktop_ui_20261024/authority_and_preservation/current_retry_policy",
@@ -1773,5 +1773,94 @@
       "reason_given": "The Studio asset of MT-198 and MT-222 is paused by the Operator, as stated by the host lead.",
       "checked": "The seven criteria were read: none names a gap id. That AC203-2 covers the old GUI and waits for the cutover is the reading of the host lead; the criterion says \"all affected modules\"."
     }
+  },
+  "host_lead_20261229": {
+    "assignment": "Operator assigns MT-203 only and strictly necessary prerequisites. No prior waiver transferred.",
+    "batch_owner": "MT-203",
+    "covered_mts": [
+      "MT-203"
+    ],
+    "base": "3146b2c9c1be09c36662e9476873d6964bc1e4ed",
+    "renderer_tree": "454bd0b2f919cc77c6296815ee9ca1c88df32e38",
+    "scope": "AC203-4/5. /root/settlement sole source writer before handback, no execution or Git grant. Preimages from base under src/frontend/handshake_native/vulkan-renderer/src. Preserve #/gpu_contract_result identities, reservations, bounded waits and physical custody.",
+    "files": [
+      "owner/queue.rs",
+      "owner/present.rs",
+      "owner/lifecycle.rs",
+      "owner/release.rs",
+      "vulkan.rs",
+      "vulkan/queue.rs",
+      "vulkan/present/retire.rs",
+      "ledger/submit.rs",
+      "owner/loss_tests.rs",
+      "owner/fault_tests.rs",
+      "vulkan/present.rs",
+      "vulkan/present/frames.rs",
+      "owner/bound_tests.rs",
+      "present.rs",
+      "owner/resource_tests.rs"
+    ],
+    "basis": "owner/queue.rs:54,187,210 and owner/present.rs:316 expose observed work and rejected submissions to later loss or resolution. vulkan.rs:249 uses queue drainage alone despite retained WSI proofs in vulkan/present/retire.rs. Reuse the ledger and per-surface settlement. Preserve confirmed completions, resolve refusals before later submissions, reject queue-only destruction with pending WSI use. Check existing loss, rejection, presentation and shutdown cases and both UI203 proof contracts.",
+    "references": [
+      "https://docs.vulkan.org/refpages/latest/refpages/source/vkGetFenceStatus.html",
+      "https://docs.vulkan.org/samples/latest/samples/api/swapchain_recreation/README.html",
+      "https://github.com/KhronosGroup/Vulkan-Docs/issues/152"
+    ],
+    "dependencies": {
+      "AC203-7": "MT-214 S7 shell adapter. program.rs:375 only counts loss. Preserve MT-215 host ports and separate signed watcher proof.",
+      "AC203-6": "MT-219 governed device.gpu.shell publication after MT-185 and human diff review, then MT-222 issuer and MT-214 S5. 37 entries, absent capability, resolve_product refuses at base.",
+      "AC203-1/2/6": "MT-198 KG-11 renderer client port and KG-02 consumer only. Work Library 85499b12-cc9c-5a61-a1cc-0c6f054709fb renderer r2 has no source pin, Handforge 2f5389b1 package depends on wgpu 27.0.1. Kumihimo r8 source c8dcfe42 owner.rs:280 is local only. Preserve borrowed pass and MT-198 standalone PASS_V1.",
+      "AC203-2": "Shipping main.rs:773–810 still selects eframe/Wgpu. Hold through cutover. Follow packet operator_vulkan_gui_refactor_20261125 order_and_gate for accepted MT-203 unit before MT-213 and candidate before MT-202 and MT-199 switch. No whole MT pass inferred.",
+      "AC203-4/5": "MT-214 surface owner for NativeTokensHeld and MT-213 gate consumer. No lose_next_submissions caller in canonical frontend at base. R4 isolated static only. No donor adoption or execution approval."
+    },
+    "operator_decision": {
+      "recorded_at_utc": "2026-12-29T19:57:53.928124+00:00",
+      "question": "May I lift the Studio pause solely for MT-198 KG-11 (SMB-GPU-CLIENT-PORT-1) and the dependent KG-02 work needed for MT-203?",
+      "answer": "Release only KG-11 and necessary KG-02 work",
+      "limits": "Rest of Studio remains paused. No branch or runtime approval."
+    },
+    "test_safety": "IV203 identified six tests in owner/{loss_tests,fault_tests,bound_tests}. Keep genuine gated work assertions, open gate and verify actual completion before injection while ledger still pending. No new test or weaker assertion.",
+    "asset_scope": {
+      "recorded_at_utc": "2026-12-29T19:59:44.508219+00:00",
+      "operator_verbatim": "refactor so gui are separate crates so using kumohime can choose between vulkan or wgpu",
+      "scope": "Separate Kumihimo GUI crates for selectable backends. Handshake direct Vulkan remains required.",
+      "approval": "Approve these isolated Portal branches",
+      "exception": "KG-11, required KG-02 work and Kumihimo Vulkan/wgpu split only. Stock private codex/asset-<UUID> and codex/stage-<request> exempt from advance naming and merge/push. Record exact names, automatic temporary check disposal, remove newly approved session branches after independently verified publication. No branches in canonical repositories.",
+      "evidence": "Work project cc71916e-9605-509d-8c45-cf5fa4604d09 matches GitHub 1123408483. Snapshot 1b90eed7, Kumihimo r8 generation 43, Studio renderer r2 generation 0, parent Studio kit r2. No overlaps in plans. Preserve kumihimo-ui and borrowed command recording, isolate backend dependencies, verify both closures and same frame output. render-bridge desktop brings egui and wgpu together. Handforge parity IN_SYNC at 2f5389b1 for both installed skills.",
+      "references": [
+        "https://github.com/iced-rs/iced/blob/master/renderer/Cargo.toml",
+        "https://docs.rs/wgpu/27.0.1/wgpu/struct.Queue.html"
+      ]
+    },
+    "precheck": {
+      "actor": "/root/precheck",
+      "result": "CLEAR for compilation only",
+      "diff_git_blob": "7b40ec2d9129fb9877c4fcf57d68dcff6e95b89c",
+      "scope": "11 renderer files +161/-65. MT-214 ending.rs:317–332 re-arms finish while native tokens held after terminal presentation refusal. Actual lifecycle proof required."
+    },
+    "static_admission": {
+      "authority": "Current assignment and packet.json#/operator_delegation_20261221/application. Fresh GO on reviewed, clean, pushed candidate only. No earlier waiver transferred.",
+      "owner": "/root/hygiene as sole compiler custodian, D slot root-hygiene-203, WP t and t/tmp only. Evidence MT-203/root-hygiene-203/<short SHA>.",
+      "controls": "Use #/host_lead_20261226_renderer_loss_conditional/checks and its admission resource controls with the current owner. Gameplan kernel_builder on_resume, before_dispatch, before_round including GP111/535/581/582. Preserve previous records. Inspect active owners, capacity, memory, compiler configuration and inputs before slot and during execution. Observe PIDs, logs, branch inventory and handback.",
+      "selection": "Changed renderer invalidates static checks at 6c1d1a276. UI203-SLICE1-IMPLEMENTER-COMPILE and supplemental fault-seam library check. Aggregate independent failures with no fail-fast, preserve all logs, no automatic retry. No tests, linking, GPU or other MT.",
+      "candidate": "2ab6a9b2bca580803a5ff5de419ccf11bfcccc55"
+    },
+    "codecheck": [
+      {
+        "diff": "7b40ec2d9129fb9877c4fcf57d68dcff6e95b89c",
+        "correctness": "/root/cutover CLEAR",
+        "privacy": "/root/diagnostics CLEAR",
+        "lifecycle": "/root/lifecycle HOLD. Queue loss alone can bypass an acquired Frame semaphore at destruction before Drop supplies Note::Dropped. Retain the generation until frame handback. Recheck affected delta.",
+        "fixture": "owner/resource_tests.rs:419 frame_over literal only, no acquired semaphore."
+      },
+      {
+        "diff": "7f645b5cf8b7be84af45e85aea9ff7531a97d85b",
+        "result": "CLEAR for compilation, /root/precheck and Codecheck /root/cutover correctness, /root/diagnostics authorization and lineage, /root/lifecycle state and proof. Frame holds the generation until transfer or return before reap.",
+        "commit": "2ab6a9b2bca580803a5ff5de419ccf11bfcccc55",
+        "tree": "f3b271c04667c6c848654b56c489a6f6a13b0595",
+        "renderer": "39e657d71de7487a5773c114d9eb941e98379c27",
+        "github": "feat/WP-KERNEL-012 exact ls-remote and merge-base containment, clean product, 13 files +177/-84"
+      }
+    ]
   }
 }
