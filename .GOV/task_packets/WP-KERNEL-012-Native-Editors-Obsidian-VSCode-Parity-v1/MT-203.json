@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-29T22:59:12.390502+00:00",
+  "updated_at_utc": "2026-12-29T23:03:03.697038+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -1988,6 +1988,18 @@
           "observed": "9/9 exact cases passed on NVIDIA RTX 3090 621.01. Khronos layer observed, intentional validation control gpu-02 caught vkResetFences. gpu-08 borrowed direct and gpu-09 wgpu Vulkan achieved seven passes each, nine draws on wgpu, actual settlement and explicit fixture cleanup. No skipped case, all quiet and drained. Lead and evaluator inspected matching 200x150@1.25 previews and black direct difference. Both RGBA buffers and both CPU references identical. D released 22:54:09Z.",
           "rgba_sha256": "a6924f7ea38fa566b83b49312341b1456d9f8603a10dad6a6fd0a2c882f83e2e",
           "limit": "WP029 asset-local only. No other hardware backend, global memory claim, canonical Handshake integration or MT verdict."
+        },
+        "metadata_followup": {
+          "scope": "WP029 A1 model-facing path and dependency accuracy. DESCRIPTOR named the removed shader and crate comment lacked kumihimo-gui. Isolated compiler guidance and manifest regeneration command still named the former Studio path. /root/gui_coder corrected these strings only.",
+          "after": {
+            "product/kumihimo-vulkan/shaders/manifest.json": "76a21900e80029d0b4facaf15faa2abed7a73387e35f7d77a431ff24a37e6031",
+            "product/kumihimo-vulkan/spv-build/src/main.rs": "1a81b057d729e61173b2ac192b2b0da1a00e5305bee5bcd423487b77860d074b",
+            "product/kumihimo-vulkan/src/lib.rs": "a5ea9fd54c97ea56beb8071b682bcf2a53e6fecff8d9aaffd1ca24bd775a6bb7"
+          },
+          "proof_reuse": "/root, /root/asset_owner and /root/precheck independently verified exact inverse of the three metadata edits against build.json, unchanged WGSL, SPIR-V, command logic and fixtures. Original CPU and physical evidence retains its original identities. No new GPU runs.",
+          "admission": "/root/hygiene after confirmed D static release. Separate WP029 owner and host lead approval to run spv-build --check, descriptor_names_this_crate and manifest_hashes_match_the_wgsl_source_and_every_spirv_module, locked offline, same D controls, WP t and t/tmp, evidence MT-203/kumihimo-meta. Preserve prior executables and original evidence.",
+          "aggregate_sha256": "5326ca2f58fad3abdf61ab3177752f11a1257ea2968ef00020fe001329c18c83",
+          "outcome": "/root/precheck CLEAR local A1–A4. spv-build --check matched both modules and manifest, descriptor and manifest tests 2/2. All 310 paths stable, old and replacement PEs verified. No hardware rerun or expansion of evidence. D released 23:02:14Z."
         }
       }
     },
@@ -2136,7 +2148,8 @@
       "independent_preparation": {
         "observer_sha256": "74077713014bfecf1752d78ed4044926d5de1abb63ff65a958fec3cea607890e",
         "retained_pe_sha256": "01ad576a20d5e63bbadd0a1c69928d328b9389a09cea73c8d0cd43c5b28574a6",
-        "verified": "Only D slot and evidence directory guards changed. Previous binary preserved and verified against original manifest."
+        "verified": "Only D slot and evidence directory guards changed. Previous binary preserved and verified against original manifest.",
+        "decision": "After D release grant /root/iv203 only the isolated no-run compile, list and private guarded preflight on 4a15218a3 under the recorded admission, exclusive iv203-55. No test until exact PE and device checks reviewed."
       }
     }
   }
