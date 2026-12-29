@@ -825,26 +825,64 @@
     "pin": "WP-KERNEL-012 is pinned at 896f4e15 (packet.json#/governance_pin). V2 and the HBR-HOST rows postdate that pin; they bind this new MT through the 2026-11-25 dispatch and re-judge no settled verdict. Explicit Operator confirmation of that adoption is an open item (CX-GOV-PIN-002)."
   },
   "lifecycle": {
-    "phase": "ready",
-    "status": "READY",
+    "phase": "ready_for_validation",
+    "status": "READY_FOR_VALIDATION",
     "blocked_on": null,
     "rounds_without_output": 0,
     "diagnosis_refs": [],
     "invalidated_by_commit": null,
     "claim_ref": "#/host_lead_20261229",
-    "last_submission_ref": null,
+    "last_submission_ref": "#/submissions/0",
     "last_verdict_ref": null,
-    "updated_at_utc": "2026-12-29T03:40:42Z"
+    "updated_at_utc": "2026-12-29T04:13:39Z",
+    "claimed_by": "KERNEL_BUILDER /root MT-215",
+    "completed_by": null
   },
-  "submissions": [],
+  "submissions": [
+    {
+      "submission_id": "WP012-MT215-R1-20261229",
+      "submission_revision": 1,
+      "immutable_source_ref": "469ed554e31787e61a7c087a5823efd797f667ac",
+      "source_digest": "b7bea7dbd5b8f4caf105558eebac1bd79cd947ca",
+      "evidence_refs": [
+        "#/host_lead_20261229/static_result",
+        "MT-215/root-hygiene-02/aggregate.json"
+      ],
+      "submitted_by": "KERNEL_BUILDER /root",
+      "submitted_at_utc": "2026-12-29T04:13:39Z",
+      "relevant_input_paths": [
+        "src/frontend/handshake_host_ports/**",
+        "src/frontend/handshake_native/src/mcp/**",
+        "src/frontend/handshake_native/src/accessibility/**",
+        "src/frontend/handshake_shell/**",
+        "src/frontend/handshake_native/src/app.rs",
+        "src/frontend/handshake_native/src/manual_content_editors.rs",
+        "src/backend/handshake_core/src/user_manual/**",
+        "src/frontend/handshake_native/tests/test_mcp_conformance.rs"
+      ],
+      "diagnosis_ref": null,
+      "final_status": "ready_for_validation",
+      "test_run": null,
+      "payload": {
+        "batch_owner": "MT-215",
+        "covered_mts": [
+          "MT-215"
+        ],
+        "reviewer": "INTEGRATION_VALIDATOR /root/iv215",
+        "scope": "AC215-1 through AC215-11, HP215-STATIC, HP215-CONFORMANCE, HP215-RUNTIME, manual and applicable HBR obligations. No separate PT.",
+        "limits": "Builder compilation only. Tests and independent verdict pending."
+      }
+    }
+  ],
   "verdicts": [],
   "blockers": [],
   "handoff": {
-    "next_actor": "/root/hygiene HP215-STATIC then independent validation",
+    "next_actor": "INTEGRATION_VALIDATOR /root/iv215",
     "coder_session": "/root/ports",
     "wp_validator_session": null,
     "claimed_by": "KERNEL_BUILDER /root MT-215",
-    "worker_final_status": "S5-S7 source checkpoint pushed. Static checks pending."
+    "worker_final_status": "READY_FOR_VALIDATION on 469ed554e, MT-215 only",
+    "review_request_receipt_id": "WP012-MT215-R1-20261229"
   },
   "authority_files": {
     "microtask_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-215.json",
@@ -854,7 +892,7 @@
     "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
   },
   "created_at_utc": "2026-11-25T19:06:54Z",
-  "updated_at_utc": "2026-12-29T04:06:02Z",
+  "updated_at_utc": "2026-12-29T04:13:39Z",
   "host_lead_20261229": {
     "at": "2026-12-29T03:40:42Z",
     "authority": "Operator assignment MT-215 only, S5 first. packet.json#/operator_delegation_20261221 and HBR-VIS-005. Preserve all acceptance and proof.",
@@ -920,6 +958,45 @@
       "selector": "test_mcp_conformance::workspace_switch_retires_capture_until_fresh_publication",
       "guards": "Separate validator GO required. Exclusive serial fake installation, scoped fresh bindings, current isolated app-runtime with os-keychain, GP-111, GP-131 disposable probe and GP-325 reviewed teardown. Names only before/after, maximum 85, exact restoration, no unrelated entries, operator or provider credentials. Stop for unexpected change, cleanup warning or ambiguity. CX-GIT-003 on every exit.",
       "purpose": "resource_privacy_obligation real workspace switch and logout. Public pre-login retirement does not prove signed-in denial."
+    },
+    "static_result": {
+      "path": "MT-215/root-hygiene-02/aggregate.json",
+      "sha256": "36b1bcbbe9e15f26d7b0ca4a071cbc4ac2812686fffa27b2675a3e34005a0d59",
+      "candidate": "469ed554e31787e61a7c087a5823efd797f667ac",
+      "from": "2026-12-29T04:07:37.758987+00:00",
+      "through": "2026-12-29T04:10:03.005334+00:00",
+      "result": "Seven locked normal trees and ports, shell and Native checks exited 0. No forbidden dependency or public API hit in 30 files. Pre/post 7987 unchanged. All 10 log hashes verified. No tests run.",
+      "warnings": "Three shared conformance helper dead code warnings in shell, plus Native and runtime_instance warnings. No warning suppression.",
+      "hygiene": "D slot released, A/t 20620095962 bytes. No cleanup candidate established. No C allocation.",
+      "gameplan": "kernel_builder before_submit 6/16 raw. GP-023,265,369,370,371,560 clear. Per CX-GP-003 exclude 158 card txn, 190 MT170 resolver, 193/208 rustfmt, 221 export identity, 275 schema measurements, 428/429 post-rustfmt and schema edits, 432/433 three-way merge. No such actions here."
+    },
+    "validation_entrypoint": {
+      "decision": "MT-215 only under packet.json#/operator_delegation_20261221/application. Fill unbound HBR command/config and canary via this checked-in per-candidate binding. Scoped CX-VAL-007 direct test observer exception for isolation, output paths and quiet custody. No acceptance, case, permission, retry or evidence waiver.",
+      "candidate": "469ed554e31787e61a7c087a5823efd797f667ac",
+      "tree": "b7bea7dbd5b8f4caf105558eebac1bd79cd947ca",
+      "actor": "INTEGRATION_VALIDATOR /root/iv215. Batch of one, DIRECT_REVIEW_V1. Independent VPX-001\u2013010. Use typed validation.proof_records and /verdicts. No other MT status or activation.",
+      "owner": "A=canonical WP-KERNEL-012 artifact directory. Fresh A/MT-215/iv215. D slot iv215, sequential exclusive reuse of A/t after builder release. No other compiler or mutable owner. Inherit static_admission toolchain, live capacity checks, environment, disk thresholds and process custody. Inspect effective paths, PC-FAULT-001 and PC-LIMIT-001. Test stores and runtime on D only.",
+      "static": "Independent HP215-STATIC exact commands per proof/checks/0, static_admission and execution/implementer_compile. Use -j 4 per CPU/memory admission. Pushed clean inputs and unchanged digest.",
+      "build": "From canonical product root cargo +1.97.1-x86_64-pc-windows-msvc test --locked --no-run --no-fail-fast -j 4 --manifest-path src/frontend/<workspace>/Cargo.toml <selection>. --message-format=json permitted for PE resolution. Confirm identities and preserve original configs, exact features and isolates. Keep going across eligible checks.",
+      "selections": {
+        "handshake_host_ports": "--workspace --lib --tests",
+        "handshake_shell": "-p handshake_shell --test argus_runtime --test shell_program --test source_scan --test beat_path_locks --test heartbeat_loop --test heartbeat_present",
+        "handshake_native": "--lib --test test_mcp_conformance --test test_palmistry_launch --test test_heartbeat --test test_three_tier_end_to_end --test test_manual_pane_editors --test test_manual_content --test test_backend_down_responsive --test test_e7_knowledge_accesskit_argus --test test_wiki_page_panel_argus"
+      },
+      "canary": "List from the built PEs (--list --format terse), run one selected non-ignored safe case per package through the same admission and observer first. Preserve its evidence, do not repeat it. No zero-match credit. No verdict on canary infrastructure failure.",
+      "runner": "Use each selected libtest PE --exact <listed name> --nocapture --test-threads=1, --ignored only for exact required live cases. Serialize, one process per case. Use checked-in WPV-nextest-{native,shell}.toml per-case deadlines (300 s default) via independent hidden observer. Per case only. No whole-run timeout, no forced termination. Observe owned descendants to natural drain, preserve every failure, one isolated red retry by class per VPX-010, CX-VERIFY-007 and CX-EXEC-003. Retain running record, results, log hashes, pre/post digests and case JSON diffs.",
+      "coverage": [
+        "HP workspace all applicable per-crate tests including author_ids existing survey and focus_audit. Never invoke ignored child helpers directly. Run focus audit around runtime per HP215-RUNTIME. Packages with no tests require build and cross-crate proof, no 0-case credit.",
+        "Native test_mcp_conformance egui_host_passes_the_shared_conformance_suite, test_heartbeat, diagnostics::palmistry_launch:: including signed_launch_evidence_tests, all six test_palmistry_launch cases including both live. For relative four-level Native output use cwd A/MT-215/iv215. Preserve all prior fixture files. Only fresh attributable files, recheck canonical destinations and actual product cwd hygiene.",
+        "Native test_manual_content mt104_topics_exist_and_include_no_context_runtime_facts, mt104_manual_topics_are_selectable_in_manual_pane, mt134_agent_tool_reference_documents_bounded_same_widget_wait. test_manual_pane_editors agent_tool_reference_rows_are_complete_and_use_real_tools. Compare both manual bodies to observed conformance, receipts, readbacks and heartbeat as a fresh user.",
+        "Shell source_scan using pinned CARGO and beat_path_locks. Private heartbeat_loop and heartbeat_present, argus_runtime quiet_argus_runtime, shell_program the_private_desktop_program_marks_the_ring_and_waits_for_a_real_watcher only. Capture and compare HP215_CASES, receipts, ring, BEATS, GPU owner release and focus. No mock readback credit.",
+        "Native test_three_tier_end_to_end live_real_binary::live_real_binary_freeze_detected_by_signed_palmistry and live_real_binary::live_real_binary_crash_captured_by_signed_palmistry only, with mounted surface, signed survivor and independent verification.",
+        "Native test_mcp_conformance workspace_switch_retires_capture_until_fresh_publication only per sign_in_preparation.",
+        "Preserve 20261226 native_adapter_handover obligations. Native lib mcp::binding::tests:: isolated, MT088 complete nonignored default test_backend_down_responsive per validation_v8, affected E7/wiki proof inventories and MT013 provenance. Keep historic RED. Separate admission for credential, app and backend dependent cases. No MT changes outside 215."
+      ],
+      "quiet": "App and GPU cases require private desktop, no foreground or input, continuous external focus and Z-order observation, fresh per-case temporary and discovery directories, owned processes and natural release. No alternate desktop activation. Use GPU controls WP-KERNEL-012-orchestrator-handoff-20261128.json#/build/gpu_fail_fast and power fallback as MT-198.json#/kg03_consumer_20261229/hardware_admission. HANDSHAKE_REQUIRE_VULKAN_GPU=1, no synthetic device or externally set HANDSHAKE_VULKAN_TEST_PROCESS. Canonical HANDSHAKE_ARTIFACTS_ROOT and absolute fresh HANDSHAKE_MT215_READBACK_DIR below iv215. Decode all three retained PNGs, compare actual hashes and renderer.",
+      "watcher": "From product root cargo +1.97.1-x86_64-pc-windows-msvc build --locked --manifest-path src/frontend/palmistry/Cargo.toml --bin palmistry -j 4 if not reusable. Same verified PE digest under iv215/target/debug for Native path guard (export only) and under dedicated new MT-214/eval-agent/mt215-iv215 for P8b only. Host lead grants this isolated case directory handover for proof only, no MT-214 work or status. HANDSHAKE_PALMISTRY_EXE, HANDSHAKE_PALMISTRY_SURVIVOR_DIR, HSK_MT214_P8_PROOF_DIR per shell helper (empty p8b and survivors). Native isolated HANDSHAKE_TEST_ARTIFACTS_ROOT. Fresh temporary private drive mapping to iv215 case TMP only when required by crash socket length, verify destination and unmap only that exact newly owned mapping after drain. No existing link change.",
+      "release": "Separate lead GO after admission review for GPU, live watcher/app, sign-in or Core. No new cache or branch. Keep valid proof, record any newly required binding before dependent execution."
     }
   },
   "conditional_dependencies": [
