@@ -1992,6 +1992,24 @@
       "monitor": "MT-215/core-prep/monitor-core.py 36c4ed1c358d0f46b5df25f26dc47a9b80eb8255c49f944f6fcc1043e3232288",
       "second": "MT-215/core-prep/second-core.py 87aecdad5c1a1c21f732a0f289d52d47f04f907a161310787fb177bf36ec1339",
       "MT013": "d7989135e827fa5059062fcaf74fd3c833652361d89b1e53b8bd7c25d46624cb"
+    },
+    "private_preparation_r2": {
+      "at": "2026-12-29T05:11:02Z",
+      "authority": "Host lead under packet.json#/operator_delegation_20261221/application. MT-215 validation_r2 and private_preparation only. No desktop switch, input, visible app, other MT or credential access. Separate live GO.",
+      "candidate": "33745b40046fc659d437391c4e4beab028a02ce6",
+      "tree": "eea3559d62daa84987a84308b655cfcf86a10f72",
+      "observer": "MT-215/private-prep/private_run_r2.py 13b8e648dd0c01c393113d4208bcdc5ce12fc9a2a7e4197119b4777e74861927. Adaptation by /root/precheck and independent review by /root/proof_fit.",
+      "app": "142fe0bc5c89cda913d9c9cf00506ec8563e7da38242cbffc3793317a3c1e83e",
+      "watcher": "a570962b5cb8d237e37af2cb2d8fd38373962bbc179ac6fb589ae6b96cf7c446",
+      "cases": "/root/iv215 only. Five affected selectors in private observer lines 78-82 only. Shell P8b child-only HANDSHAKE_HOST_SCOPE_ID wp012-mt215-iv215-r2-p8b with empty own p8b and survivors in MT-214/eval-agent/mt215-iv215-r2. Native both retained launches and both live_real_binary cases. Bind PE hashes to R2 inventory. One process at a time under MT-215/iv215-r2 only. Preserve R1 evidence. No unchanged retry.",
+      "custody": "Exclusive iv215 D slot after fresh GP111. Retain private_preparation and validation_entrypoint deadlines, focus and Z-order audit, owned exits and custody, power checks, private Vulkan and exact mapping release. No operator processes or data. No Core or second builds."
+    },
+    "link_observation_r2": {
+      "at": "2026-12-29T05:11:02Z",
+      "owner": "/root/iv215",
+      "candidate": "33745b40046fc659d437391c4e4beab028a02ce6",
+      "evidence": "MT-215/iv215-r2/aggregate.json 4cc09b63e1b0fef5b12c6d1820a268f848abda73b3e26794a7a0eb65b707e0bd. Shell and Native exited 0, 7987 unchanged, hashes match. A/t 27978650195 bytes. Independent static/aggregate.json f0e34bcad3d4c39ba9c03bd90c4e2ec8ded8f1ff4f32fc23aa07fc5b6250897b.",
+      "limit": "Fresh admission before each command. External D Cargo 62952 during Native static, 64656 at shell completion, 68388 and 66768 during Native link. Separate targets. No exclusivity, scheduling or timing credit. Preserve first outputs for independent functional assessment and CX-VERIFY-007(d). No foreign intervention. Require fresh admission before next work."
     }
   },
   "conditional_dependencies": [
