@@ -200,7 +200,11 @@ fn the_private_desktop_program_marks_the_ring_and_waits_for_a_real_watcher() {
         let lease = started
             .lease
             .expect("the shell holds the signed watcher's lease");
-        let config = config(Some(started.ring.expect("shell version 2 ring")));
+        let mut config = config(Some(started.ring.expect("shell version 2 ring")));
+        config.end_after = EndAfter {
+            time: None,
+            frames_presented: Some(1),
+        };
         let authority = DeviceAuthority::Test(TestBinary::declare("shell_program_test"));
         assert!(authority.receipt().contains("product=false"));
         let outcome = run_program(config, authority, Box::new(started.watcher));
