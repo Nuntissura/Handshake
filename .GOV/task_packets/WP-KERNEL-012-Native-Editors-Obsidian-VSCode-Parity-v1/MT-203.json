@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-29T20:13:40.414717+00:00",
+  "updated_at_utc": "2026-12-29T20:34:12.176268+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -1855,7 +1855,33 @@
       "references": [
         "https://github.com/iced-rs/iced/blob/master/renderer/Cargo.toml",
         "https://docs.rs/wgpu/27.0.1/wgpu/struct.Queue.html"
-      ]
+      ],
+      "design_basis": {
+        "choice": "Keep kumihimo-ui toolkit-free. Share CPU atlas, display-list recording, immutable PreparedFrame and shader logic. Preserve kumihimo-vulkan API and borrowed lifetime. Provide separate wgpu command recording with caller-owned resources. Host owns device, queue, submit, present, settlement and budget.",
+        "evidence": [
+          "Kumihimo/product/kumihimo-vulkan/src/{ui,atlas,prepare,borrowed}.rs and shaders/ui.wgsl at c8dcfe42",
+          "kumihimo-render-bridge/Cargo.toml desktop requires egui and wgpu. It does not expose the same prepared frame.",
+          "https://doc.rust-lang.org/cargo/reference/features.html#feature-unification",
+          "https://github.com/gfx-rs/wgpu/issues/8556",
+          "wgpu 27.0.1 src/api/render_pass.rs:524 and iced optional backend composition in references."
+        ],
+        "controls": "Avoid a global backend switch because dependency features can unify. Reject a second display-list implementation. Reuse instance data, encoded UNORM and orientation. Handle the 8-byte extent push constant explicitly in wgpu or use a uniform without duplicating shader algorithms. Verify independent dependency trees, same-list pixel readback, lifecycle, negative paths and original Vulkan API.",
+        "port": "SMB-GPU-CLIENT-PORT-1 66c62129 is historical. Later donor c4d06841 and origin/codex/handshake-studio-assets 0a6640da have client.rs blob f0c6c0f50b1bd0b476956f3d5ab6f569385cd091 with R46 closed-grant handling and bounded ledger. Preserve guarded admission, authorization, settlement, rebind, cancellation and attribution. Resolve G203-A3/A4/A5 in reusable owner. No Studio device owner in Handshake or wholesale adoption of the historical branch."
+      },
+      "sequence": "Operator-requested standalone Kumihimo GUI crate separation supports AC203-6. Retain the r8 Vulkan borrowed path, no change to Handshake test inputs or dependency pins. Only MT-203 active. No reopening MT-198. Keep KG-11 and necessary KG-02 sequential, with explicit admission before each. No other Studio or Handshake work.",
+      "portal": {
+        "owner": "/root/asset_owner",
+        "account": "292617b0-31e4-4c67-b6c2-164f464e9fd7",
+        "profile": "225e8ed7-d4e8-4051-91e2-45817fa31e20",
+        "entry": "5a6ad287-debd-53dc-9eab-41af6c74c18f",
+        "start": "8dda8d5a-d196-45ad-a118-df31b162b3aa rejected locally for missing library label, no intent, source or branch. Corrected draft in new session. Local write interrupted after intent, same request resumed.",
+        "session": "c4862d0d-b22a-460e-a774-5fcbc4bca9fc",
+        "intent": "31b966cf-db33-4ffc-ab3c-1ae2f59d5307",
+        "branch": "codex/asset-914f115d64f74b3d9d57a9c5eee6f0d5",
+        "base": "c8dcfe426094a7230b760f99e774829763af1d3e",
+        "base_tree_Kumihimo": "6ad25724b64fc98dd4c15e696ab4642ef110de44",
+        "status": "r9 draft g45, isolated checkout verified. No stage, release or change to Host pins."
+      }
     },
     "precheck": {
       "actor": "/root/precheck",
@@ -1897,7 +1923,16 @@
       "selection": "Affected client, ledger, shutdown, device loss, allocation, resource, GPU owner, retirement, bound and fault cases. Exclude unrelated loader and layered driver cases. All 8 private surface present_cases. Inspect actual manifests and reuse VPX-004 where valid. No ignored child direct invocation.",
       "runner": "Verified libtest PE --list --format terse then --exact <listed name> --nocapture --test-threads=1. One eligible non-ignored canary per package counts once. First clients::a_claim_carries_the_identity_the_owner_issued in clients PE and frames_are_presented_and_counted for surface after GPU release. Serial independent hidden observer with WPV-nextest-shell.toml 300s per case and original 120s child boundary, no outer timeout or forced termination. Collect all eligible failures without fail-fast, zero-match/skips not passes. Preserve logs, hashes and outcomes. No retry before recorded joint agreement and applicable permission, preserve CX-VERIFY-007.",
       "safety": "Separate GPU GO required. No product application, no credential use. Private inactive desktop for GPU, focus and Z-order monitoring, new isolated per-case local app data and temporary roots, exact binary identity, owned drain. Require HANDSHAKE_REQUIRE_VULKAN_GPU=1, no external test process override, power and vulkaninfo checks per orchestrator-handoff-20261128 build/gpu_fail_fast. Confirm real settlement before any controlled injection. Preserve actual supported retirement mode.",
-      "observer_scope": "Permit /root/iv203 to adapt MT-215/private-prep/private_run.py under MT-203/iv203 only. Original fixed case map, owner and MT094 fixture cannot launch these PEs. Preserve private WinSta0, job and drain, quiet audit, exact digest/selector verification, deadline and fresh local/tmp. No unrelated fixture, credentials or application launches. Separate GPU GO after readiness."
+      "observer_scope": "Permit /root/iv203 to adapt MT-215/private-prep/private_run.py under MT-203/iv203 only. Original fixed case map, owner and MT094 fixture cannot launch these PEs. Preserve private WinSta0, job and drain, quiet audit, exact digest/selector verification, deadline and fresh local/tmp. No unrelated fixture, credentials or application launches. Separate GPU GO after readiness.",
+      "build_readback": {
+        "owner": "/root/iv203",
+        "path": "MT-203/iv203/build.json",
+        "sha256": "51ec7acb27db27aa575c9d527c8cd5dcb739fe5c45ed8acde6fbe1a66c716bc1",
+        "end": "2026-12-29T20:33:26.494753+00:00",
+        "outcome": "No-run renderer and surface exit 0. Seven renderer test executables and shell present_cases. No changed input, all 16 observed descendants exit 0. Fresh VCTIP 64884 parent 5112 outside process sample during surface link. Retain custody through natural drain. No acceptance.",
+        "games": "e25edfed97f1b104297e98ca8d8ba578747541fd8ef01fcb89f7e6f7e1c56043",
+        "private_run_sha256": "4adfa1d262b7bf3895a2682ccbd767980f37a6bd5b1a1dabc25b7f0acb020a48"
+      }
     }
   }
 }
