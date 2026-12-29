@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-29T23:18:01.254656+00:00",
+  "updated_at_utc": "2026-12-29T23:25:22.485004+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -2053,7 +2053,25 @@
             "stage_branch": "codex/stage-6daa4a79-5512-455e-bfb6-541eff4be817",
             "refresh": "Private stage ref f04df5a2, asset ref 1d96516f, proof detached at f04df5a2. Canonical and origin f04df5a2. Owner verified installed and derived inventory 240d1fa250173b0dad9e6757cb57bc1aafdf543e42ef30f27c293eb6c9532ba1 and skill 9092277d034e91ef548f4d870bacfff4794bef38cbe2d400ff1f8337099a3d61. D released 23:17:20Z. Hold both private refs through publication."
           }
-        ]
+        ],
+        "consumer_warm": {
+          "root": "MT-203/kcv",
+          "sha256": {
+            "bind.json": "d3c5c035417088fc0f178d6db465c150a427c55e77dc51014104d654786b97e8",
+            "prepack.json": "6375aed6e6e9b551eeea8b145e2fd120f7fd8dc00e51a9e9a6dcd5a0ad51a079",
+            "tools.json": "53f9734de219a4542667b48c48d840490b457e91dd74ce652c173fab50079460",
+            "gates.json": "c07d2dec6e0d846b618b4b3c343669f067e5fdb4b012be5150bdcc4db3c000f0",
+            "warm-1798586637064784600/report.json": "79e79dde7aa6d90f58baec4ec5794e6a29286ebc40efbc61a77fdb6a84f95d95",
+            "prepare-1798586660666928300/report.json": "6b69e3e755f7e8b515b4aa96bd2c8e70666dc5c34d68a0001337347db7dda846"
+          },
+          "preparation": "Controller 21/37 dispatch and 44/100 round, applicable 21/21 and 44/44 under CX-GP-003. Raw and scoped results retained. Detached host commit 4a15218a. Independent parity IN_SYNC f04df5a2, findings empty.",
+          "result": "Lead and /root/consumer verified 11 bound inputs, 6 commands and outputs. Offline locked x64 compiled existing_ids and kumihimo_display_list, GUI 0.1.0 transitive via direct Vulkan 0.3.0 with UI 0.3.0. No wgpu. Both prior graphs restored at 95daa7d35 and four files verified. No test execution. Processes drained 23:24:22Z."
+        },
+        "stock_admission": {
+          "authority": "Current isolated Portal exception and packet operator_delegation_20261221/application. Specific placement waiver only for temporary stock portal-check folders per consumer_preparation due to verified filename length. Preserve all D evidence and existing clones.",
+          "measurement": "/root/hygiene 23:24:39Z unique 213030441819 B, free 261358641152 B. No justified stale removal. Both checkouts 549978112 B rounded with Git, double peak and 2 GiB reserve leave 3722118309 B. Require unchanged authority, free space and controls.",
+          "scope": "/root/consumer takes C with D mt203-kcv and holds through verified disposal, post and natural drain. /root/asset_owner only executes installed bind_checks using unchanged d3c5c035 after both slots and applicable GP and r9 g48 confirmed. Monitor hidden bounded stock job, absolute 2 GiB stock ceiling plus 2 GiB reserve, hard stop only actual cap hazard and exact own isolated descendants, no unrelated process control or retry. Author IDs only, no GPU or publication."
+        }
       }
     },
     "precheck": {
