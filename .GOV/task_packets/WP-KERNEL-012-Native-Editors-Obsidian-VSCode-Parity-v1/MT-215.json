@@ -2452,7 +2452,7 @@
     "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
   },
   "created_at_utc": "2026-11-25T19:06:54Z",
-  "updated_at_utc": "2026-12-29T13:37:06Z",
+  "updated_at_utc": "2026-12-29T14:25:47Z",
   "host_lead_20261229": {
     "at": "2026-12-29T03:40:42Z",
     "authority": "Operator assignment MT-215 only, S5 first. packet.json#/operator_delegation_20261221 and HBR-VIS-005. Preserve all acceptance and proof.",
@@ -3201,6 +3201,27 @@
       "checkpoint": "41ad8b38ded1a398c7b76d9e620c0ae3a62b2e94",
       "core": "CX-VERIFY-007(a,d) retry 1 linked. Same manifest, 735 reused then library and binary regenerated. Raw comparator exit 1, all 24 differing bytes accounted for by four timestamps and RSDS GUID only. Preserve backend-4 failure and both retained builds. All watched identities retired, both slots handed back. No live timing claim.",
       "cause": "Timing shift did not isolate a stable baseline. hw-18 gained a window 72ms after start at 02 UTC seconds. hw-17 lost two after 1.012s at 09 UTC seconds. No observed test process or created desktop in either run. No attribution or periodicity inferred. Independent privacy review confirms R1 quiet cases used different binaries, R2 matching binary runs had quiet=false. VPX-004 cannot combine these."
+    },
+    "quiet_resume_r3": {
+      "at": "2026-12-29T14:25:47Z",
+      "operator_decision_request": "May I run up to three additional quiet prelaunch checks per case, retaining every acceptance requirement and allowing at most one actual launch each?",
+      "operator_decision": "Yes you are free to do whatever it takes to finish the Mt to a passing validation",
+      "scope": "MT-215 only. Resume independent R3 batch of one on 3146b2c9c. Resolves r3_hold only as to the next quiet observations. No waiver of proof, no reset, substitution of binaries or interference with other processes. Preserve both prior holds and all earlier counters.",
+      "diagnosis": "MT215-R3-QUIET. Full baseline equality failed in private_run_r3.py:354 and private_run_r3_freeze.py:353 before any test, at UTC seconds 02 and 09. R1 freeze duration 26.05s, R2 freeze 22.72s. Delay first baseline until at least 12 seconds after setup and UTC seconds 12\u201314, require >=20 uninterrupted seconds, then release at seconds 32\u201334 same minute. No assertion of periodicity. Other helpers remain quiet. Stop on any change.",
+      "owner": "/root/iv215 only. Each new observation consumes one additional allowance from passive start. Separate clean interval, admission and GO each time, never retry automatically. On actual launch retire all remaining labels for that case. No more than 3 additional checks and 1 actual launch per case. Full private_binding_r3, private_preparation_r3 and validation_entrypoint custody and checks except observer, timing and labels. Same R3 target, export and hashes. No visible launch, switching desktops, sign-in or Core.",
+      "crash": [
+        "hw-28",
+        "hw-38",
+        "hw-48"
+      ],
+      "freeze": [
+        "hw-27",
+        "hw-37",
+        "hw-47"
+      ],
+      "prior": "a9249c33b6f5bbd5d9c0bc500a314e596ebb66f8",
+      "proof": "Retain every result. After accepted pair recheck affected postfocus and current inputs. Preserve first PEs. Separate admission and readback required before D links, comparison and final independent verdict.",
+      "observer": "MT-215/private-prep/private_run_r3_resume.py 9f3db973781024abd2bc976d0afd61daafd5da78b45b50c9e2eb8174b39f56c4 by /root/precheck, independently cleared by /root/proof_fit."
     }
   },
   "conditional_dependencies": [
