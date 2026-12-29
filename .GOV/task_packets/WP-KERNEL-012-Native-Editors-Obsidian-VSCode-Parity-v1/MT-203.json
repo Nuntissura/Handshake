@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-29T20:34:12.176268+00:00",
+  "updated_at_utc": "2026-12-29T21:59:05.989187+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -1930,8 +1930,22 @@
         "sha256": "51ec7acb27db27aa575c9d527c8cd5dcb739fe5c45ed8acde6fbe1a66c716bc1",
         "end": "2026-12-29T20:33:26.494753+00:00",
         "outcome": "No-run renderer and surface exit 0. Seven renderer test executables and shell present_cases. No changed input, all 16 observed descendants exit 0. Fresh VCTIP 64884 parent 5112 outside process sample during surface link. Retain custody through natural drain. No acceptance.",
-        "games": "e25edfed97f1b104297e98ca8d8ba578747541fd8ef01fcb89f7e6f7e1c56043",
-        "private_run_sha256": "4adfa1d262b7bf3895a2682ccbd767980f37a6bd5b1a1dabc25b7f0acb020a48"
+        "private_run_sha256": "4adfa1d262b7bf3895a2682ccbd767980f37a6bd5b1a1dabc25b7f0acb020a48",
+        "gates_json_sha256": "e25edfed97f1b104297e98ca8d8ba578747541fd8ef01fcb89f7e6f7e1c56043"
+      },
+      "manifest_sha256": "1111c59e70d356324365a1657aeff0572d2c3ce1ae78bb3b9166502b65086d02",
+      "cpu": {
+        "path": "MT-203/iv203/cpu-results.jsonl",
+        "sha256": "a7455296cba4b24808ac2fbca73df296d21c4ec7907899658e52b94e228e6212",
+        "result": "56/56 selected cases passed once. Matched PEs, listings, cases and individual logs, jobs quiet and drained. No whole MT verdict."
+      },
+      "physical_admission": {
+        "decision": "GO /root/iv203 on this sole manifest under original D custody, 67 affected GPU cases serially under approved observer. First physical attempts on these changed inputs. No retry grant. No application, unrelated device, host or acceptance transfer. Preserve GPU and quiet gates for each case, fail closed on unsafe conditions.",
+        "at_utc": "2026-12-29T21:58:27.879795+00:00",
+        "preflight": "probe-01 hidden RTX 3090 Vulkan 1.4.357 driver 621.01. No matching 506/507, both power snapshots AoAc=0. vulkaninfo exit 0 in 0.546 s. OW_OVERLAY and OW_OBS_HOOK loader version warnings retained. Quiet and drained.",
+        "stdout_sha256": "7fe27af11f4e5091d1311d37d337910886cc7e93c12be9b29ac9a1415dea09de",
+        "result_sha256": "ba1d4510fa5c928a2458d1cfa31df9dc96eda378baa1b87af3dd22da8d4cec50",
+        "resume_condition": "Clock gap after probe-01 until 21:58 UTC. Reconfirm exact input identities, GP validity and live process, storage and slot ownership before launch. Recheck power, vulkaninfo and private observer on fresh equipment state before each GPU case. Hold on any change requiring further admission."
       }
     }
   }
