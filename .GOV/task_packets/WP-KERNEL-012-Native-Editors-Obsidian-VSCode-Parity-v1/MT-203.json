@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-29T22:04:51.518870+00:00",
+  "updated_at_utc": "2026-12-29T22:11:29.460494+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -1881,7 +1881,8 @@
         "base": "c8dcfe426094a7230b760f99e774829763af1d3e",
         "base_tree_Kumihimo": "6ad25724b64fc98dd4c15e696ab4642ef110de44",
         "status": "r9 draft g45, isolated checkout verified. No stage, release or change to Host pins.",
-        "work": "WP-KUM-029-gui-renderer-crates-v1 in existing isolated session. Dependencies FIT /root/cutover, diagnostic analysis /root/diagnostics and cases /root/precheck. Scope shared kumihimo-gui, preserved kumihimo-vulkan, separate kumihimo-wgpu, manifests, tests and manual. Coder /root/gui_coder. Owner verified WORKING g45 after restart."
+        "work": "WP-KUM-029-gui-renderer-crates-v1 in existing isolated session. Dependencies FIT /root/cutover, diagnostic analysis /root/diagnostics and cases /root/precheck. Scope shared kumihimo-gui, preserved kumihimo-vulkan, separate kumihimo-wgpu, manifests, tests and manual. Coder /root/gui_coder. Owner verified WORKING g45 after restart.",
+        "ff": "Private branch only. Stock workspace_source requires current canonical source ancestor. Approved --ff-only from published r8 base to 2f5389b1f0a2d5236abe353fc97c56f71d02bcba after handback, before build. Intervening paths outside Kumihimo. Verify scoped bytes and current board."
       }
     },
     "precheck": {
@@ -1962,6 +1963,21 @@
           "observed": "probe-03 exit 0 in 0.425s under original 15s. Power checks twice AoAc=0. Same device, driver, stdout and warnings, 75 quiet samples, job drained. Preserve probe-02 timeout.",
           "result_sha256": "f6ea0d0b646bd32a7965354411badc78173872d720537a17136994ad123e2e73",
           "scope": "Resume first physical attempts under original manifest and private observer. Power and probe gates each case. Stop on any safety condition, no retries or final verdict."
+        },
+        "gpu18": {
+          "at_utc": "2026-12-29T22:08:28.571703+00:00",
+          "selector": "owner::fault_tests::a_loss_met_by_submit_stays_in_flight_until_the_device_says_its_work_ended",
+          "failed_check": "gpu-18 observer exit 1. No credit. Test itself exit 0. First 17 exact rows unaffected.",
+          "original_result_sha256": "7514717db5531156a584b1fabc942e788b1b8b785464e8969dd58ac6583cc0cf",
+          "audit_sha256": "4c3557a97ad2bbe741596330442f0a01f4a4ec1ea7f8a42e6427bf92d1699f0e",
+          "through_18_sha256": "b7d5863cd73e94c69d3e76d4e6150a3553d9d66d1efdda8c0b9df4900fbf5c04",
+          "diagnosis": "328 samples, added HWND 4850168 PID27428 from sample 226. No overlap with 11 job PIDs. Original order, focus, foreground, active, desktop and clipboard unchanged. No cause attributed. PID absent on recheck. Require fresh stable baseline.",
+          "authority": "Current Operator MT-203 BLOCKER RESOLUTION plus packet.json#/operator_delegation_20261221/application and current_retry_policy. /root technical lead and /root/iv203 independent partner separately agree to one isolated recapture, unchanged 15s/120s/300s and quiet audit. No automatic retry.",
+          "scope": "Resume 49 untouched first attempts under original admission. Preserve first 18 result directory and log by verified exact archival rename to gpu-18-original and gpu-18-original-observer.log after verified natural drain, only if destinations absent. Keep original results and hash. One isolated full recapture of gpu-18 at original paths with new additional record. No change to observer, executable, selectors or manifest.",
+          "recapture": {
+            "result_sha256": "b8230e567f72067b05086db14f899fe2c27388b5eed6b41752e7d1f144182e82",
+            "observed": "One repeat after 944 stable passive samples. Exact supplied test and observer both exit 0. 311 quiet samples. Job 11 total, 0 active and 0 terminated. Original observer failure retained separately. No additional attempt."
+          }
         }
       },
       "restart": {
