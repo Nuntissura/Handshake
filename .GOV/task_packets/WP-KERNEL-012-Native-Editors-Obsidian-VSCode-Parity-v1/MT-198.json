@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-198",
   "created_at_utc": "2026-10-24T16:59:01.024Z",
-  "updated_at_utc": "2026-12-29T01:03:07Z",
+  "updated_at_utc": "2026-12-29T01:53:38Z",
   "identity": {
     "mt_id": "MT-198",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -272,11 +272,11 @@
     "blocks": [
       "MT-199"
     ],
-    "active": false,
+    "active": true,
     "validator_verdict": "PENDING",
     "claimed_by": "KERNEL_BUILDER-WP012-MT198-20261229",
     "completed_by": null,
-    "blocked_on": "KG-03 requires the original asset owners and published text mechanics 0.1.1. See #/host_lead_20261229_kg03."
+    "blocked_on": "KG-03 requires text mechanics 0.1.1 publication and a qualified Kumihimo revision. See #/kg03_recovery_20261229."
   },
   "scope": {
     "summary": "Exact supported Vulkan renderer capability and immutable source contract, with standalone implementation/publication only for a verified reusable gap.",
@@ -483,7 +483,7 @@
       "residual_risks",
       "proposed_followups"
     ],
-    "worker_final_status": "BLOCKED on KG-03 owner and publication. See #/host_lead_20261229_kg03."
+    "worker_final_status": "Asset owner sessions recovered. Dependency publication in progress. See #/kg03_recovery_20261229."
   },
   "red_team": {
     "required": true,
@@ -1730,10 +1730,43 @@
         "binding": "Kumihimo/product/kumihimo-text/Cargo.toml requires =0.1.1. src/layout.rs imports ParagraphBidi. KUM-028-004 requires separate owner verification."
       }
     },
-    "blocker": "The original Claude actor owns both contributions. The installed client permits submission by the originating actor only. The saved Kumihimo summary has 27989 bytes, 1450 symbols and 140 dependencies against limits of 16384, 1024 and 128. No proposal or retry.",
+    "blocker": "The original attribution remains on both recovered owner sessions. See #/kg03_recovery_20261229. The saved Kumihimo summary has 27989 bytes, 1450 symbols and 140 dependencies against limits of 16384, 1024 and 128. No proposal or retry.",
     "review": "/root/kg03_review inspected the saved changes. The client assesses the complete owner path from the registered base to HEAD. Earlier commits are preserved, not released.",
     "acceptance": "/root/mt198_validator confirmed AC198-7 permits OPEN asset rows. AC198-8 still requires all six conditions at one pin. The shell gate pins 95daa7d35 and author_ids uses the same revision for tests only. No MT verdict or product proof run.",
-    "next_action": "Resume the original owner sessions or obtain their explicit release after preserving work. Resolve text mechanics 0.1.1 first and reconcile the complete Kumihimo change within Portal limits. Verify KG-03 and KG-05 on the same published revision before authorized adoption and independent review of all six conditions."
+    "next_action": "Resolve text mechanics 0.1.1 first and reconcile the complete Kumihimo change within Portal limits. Verify KG-03 and KG-05 on the same published revision before authorized adoption and independent review of all six conditions."
+  },
+  "kg03_recovery_20261229": {
+    "recorded_at_utc": "2026-12-29T01:53:38Z",
+    "authority": "Operator directed \"should be fixed now proceed work\". create-assets 4.11.3 ASSET-PORTAL-042 through 045, recovery guide and packet.json#/operator_delegation_20261221.",
+    "correction": "The previous requirement for the original chat or a release of ownership was incorrect. Ownership follows the durable session. The authorized successor keeps existing UUIDs, attribution and bindings.",
+    "inspection": "After before-use at e3bf55b50d44f2df9e9bebd37c299989dc86809b, /root/kg03_owner matched both active owner intents by project and full actor, clean workspaces, binding, base ancestry and scopes. No pending writes at recovery. Registered Handshake project github 1123408483.",
+    "text_mechanics": {
+      "session": "3e3505f7-5db3-4632-a708-5e79530b9722",
+      "base": "04031987d8542d408e6fcf2620d0240358b007d6",
+      "board": "r3/g3",
+      "result": "RECONCILE",
+      "combined": "84dfe2af21f825cee972e6437584de427b5507f3",
+      "unchanged_asset_tree": "506f541388986505a8b97cab5c2760368b3f6fad",
+      "scope": "Six files in handshake_text_mechanics relative to e3bf55b5. Cargo.lock, Cargo.toml, README.md, src/text_intl/layout.rs, src/text_intl/mod.rs and tests/paragraph_layout.rs. Lead verified parent IDs and tree equality with both preserved heads."
+    },
+    "kumihimo": {
+      "session": "9c779a6f-3bf7-470a-be85-759e2b9b1acb",
+      "board": "r6/g30",
+      "state": "Owner confirmed. Preserve e8ba6909, including all unrelated unpublished changes. Resolve missing kumihimo-text coordination and summary limits before a changed proposal. No retry on identical inputs."
+    },
+    "portal_branch_exception": {
+      "question": "May the stock Portal workflow use isolated local branches for MT-198 only? CX-GIT-001C and WP012-LEAD-003 require a live exception. The December 21 approval covered different commits. The text mechanics proposal needs `codex/asset-3e3505f75db34632a7085e79530b9722` at `84dfe2af`. For text mechanics and Kumihimo, the client generates `codex/stage-<request>` in private asset sessions and two disposable `codex/asset-<UUID>` copies per required consumer check. Preserve private session branches, let the tool discard only its temporary test copies, and exempt these from advance naming and merge/push. No new branches in the real Handshake or canonical assets repositories.",
+      "operator_verbatim": "Approve these isolated Portal branches for MT-198",
+      "subsequent_operator_verbatim": "remove branches after the asset is updated on portal.",
+      "owner": "/root/kg03_owner in the two saved sessions only. Text mechanics proposal at the combined SHA above. Stock staging refs at the exact source receipts, temporary pairs at those receipts and the authorized host HEAD. Record exact refs and disposition.",
+      "cleanup": "Stock check copies auto-dispose. Once each release is independently verified on Portal, preserve recoverable exact source and proof, verify clean state and remove only newly approved local asset branches. Keep both pre-existing workspaces, original branches and all unpublished variants. No branch in either real repository."
+    },
+    "consumer_check": {
+      "reason": "The existing cv01 adapter targets a different Kumihimo revision and host. The Portal requires an actual consumer check on the staged text mechanics dependency.",
+      "authority": "CX-EXEC-014, ASSET-PORTAL-039 through 041. Owner checks run through the private source helper on the exact candidate. No MT proof rerun.",
+      "scope": "/root/text_consumer owns Handshake_Artifacts/WP-KERNEL-012/MT-198/tcv1/check.py and evidence. Use the existing handshake_code_editor_selection --lib tests with isolated staged 0.1.1 and verify rollback to cd2acf846766b3af8ab36b2538369c269047ea28 at 1ee4d59da5d954e027a48c0e3b0453be2b5b5760. No host edits or pin change.",
+      "custody": "C grant 220 GB, initial 212597766043 unique bytes, 7402233957 margin. Check before allocation and proof. /root/kg03_owner holds exclusive team-k/tm, tm-nodef and tmp during owner checks with slot-disk-c. Reuse 0.1.0 dependencies only. Keep the stale ticket untouched. D evidence under MT-198. For the authorized stock consumer check only, use the short C grant path MT-198/t1/t as in host_lead_20261221_checkout due to proven Windows path limits. Hold both disk slots during that check. Use team-k/tm-nodef for the editor selection compile after owner release. Recheck size and custody before use. Preserve existing receipts and require post-check branch and sandbox readback."
+    }
   },
   "ac198_8_condition_results_20261224": {
     "schema_id": "hsk.adoption_condition_results@1",

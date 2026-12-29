@@ -3942,7 +3942,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "base_wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity",
   "created_at_utc": "2026-06-19T00:00:00Z",
-  "updated_at_utc": "2026-12-29T01:03:26Z",
+  "updated_at_utc": "2026-12-29T01:53:38Z",
   "title": "Native Editors: Obsidian + VS Code parity + interconnection (Rust)",
   "authority_files": {
     "packet_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/packet.json",
@@ -4928,8 +4928,8 @@
       "MT-227",
       "MT-228"
     ],
-    "active_id": null,
-    "next_id": "MT-198",
+    "active_id": "MT-198",
+    "next_id": null,
     "mt_status": {
       "MT-001": "PASS_V1",
       "MT-002": "PASS_V1",
@@ -5205,7 +5205,7 @@
       "MT-141": "KERNEL_BUILDER-20260901-MT141-ORCH"
     },
     "execution_split_ref": "MT-032.json#execution_split_20260929",
-    "next_action": "MT-198 only. KG-03 is blocked on the originating asset sessions and dependency publication. Resume from MT-198.json#/host_lead_20261229_kg03. Stop after independent MT-198 PASS and synchronized bookkeeping.",
+    "next_action": "MT-198 only. KG-03 owner sessions recovered. Complete text mechanics and Kumihimo publication from MT-198.json#/kg03_recovery_20261229. Stop after independent MT-198 PASS and synchronized bookkeeping.",
     "next_id_before_mt164_20260929": "MT-160",
     "next_action_before_mt164_20260929": "Review MT-160 existing evidence within split contracts; no runtime dispatch authorized by the split. MT-162/163 retain scoped MT-154 document blocker.",
     "mt167_addition_20260930": {
