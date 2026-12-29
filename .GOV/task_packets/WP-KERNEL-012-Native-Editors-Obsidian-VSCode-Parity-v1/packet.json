@@ -4928,7 +4928,7 @@
       "MT-227",
       "MT-228"
     ],
-    "active_id": null,
+    "active_id": "MT-215",
     "next_id": null,
     "mt_status": {
       "MT-001": "PASS_V1",
@@ -5205,7 +5205,7 @@
       "MT-141": "KERNEL_BUILDER-20260901-MT141-ORCH"
     },
     "execution_split_ref": "MT-032.json#execution_split_20260929",
-    "next_action": "Stop. MT-198 passed independent review under MT-198.json#/validation_v1_20261229. No further MT is assigned. Host adoption and whole-WP acceptance remain separate.",
+    "next_action": "MT-215 only. Reviewed source 469ed554e pushed. HP215-STATIC pending, see MT-215.json#/host_lead_20261229. Stop after independent acceptance and closeout.",
     "next_id_before_mt164_20260929": "MT-160",
     "next_action_before_mt164_20260929": "Review MT-160 existing evidence within split contracts; no runtime dispatch authorized by the split. MT-162/163 retain scoped MT-154 document blocker.",
     "mt167_addition_20260930": {

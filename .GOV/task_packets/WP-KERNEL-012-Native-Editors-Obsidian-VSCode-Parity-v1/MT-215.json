@@ -218,6 +218,10 @@
     "depends_on": [],
     "start_precondition": "S1 and S2 write only the new crate root. Any edit under src/frontend/handshake_native needs a recorded release of that exact file by its MT-212 holder. S5 readback needs MT-214 S2 and the MT-203 unit.",
     "allowed_write_paths": [
+      "src/frontend/handshake_shell/shell/{Cargo.toml,src/argus.rs,src/lib.rs,src/program.rs,src/heartbeat.rs,tests/source_scan.rs} (MT-215 adapter only, #/host_lead_20261229)",
+      "src/frontend/handshake_shell/surface/src/{shell,host}.rs (read-only capture_outstanding only, #/host_lead_20261229)",
+      "src/frontend/handshake_shell/Cargo.lock (generated only, #/host_lead_20261229)",
+      "src/frontend/handshake_shell/shell/tests/argus_runtime.rs (HP215-RUNTIME only, #/host_lead_20261229)",
       "src/frontend/handshake_host_ports/Cargo.toml",
       "src/frontend/handshake_host_ports/Cargo.lock",
       "src/frontend/handshake_host_ports/action_port/**",
@@ -242,7 +246,7 @@
       "src/frontend/handshake_native/src/diagnostics/gui_events.rs (typed Argus operations and the duplicate-id diagnostic only, #/host_lead_decision_20261224_geometry_and_duplicates)",
       "src/frontend/handshake_native/tests/test_e7_knowledge_accesskit_argus.rs (added proof-path entries for the moved Argus files only, #/host_lead_decision_20261224_geometry_and_duplicates)",
       "src/frontend/handshake_native/tests/test_wiki_page_panel_argus.rs (added proof-path entries for the moved Argus files only, #/host_lead_decision_20261224_geometry_and_duplicates)",
-      "src/frontend/handshake_native/src/app.rs (only the diagnostic for a published tree with duplicate author ids, #/host_lead_decision_20261224_geometry_and_duplicates)"
+      "src/frontend/handshake_native/src/app.rs (only duplicate-id diagnostic and detection before projection per #/host_lead_20261229, #/host_lead_decision_20261224_geometry_and_duplicates)"
     ],
     "forbidden_write_paths": [
       ".GOV/**",
@@ -827,20 +831,20 @@
     "rounds_without_output": 0,
     "diagnosis_refs": [],
     "invalidated_by_commit": null,
-    "claim_ref": null,
+    "claim_ref": "#/host_lead_20261229",
     "last_submission_ref": null,
     "last_verdict_ref": null,
-    "updated_at_utc": "2026-11-25T19:06:54Z"
+    "updated_at_utc": "2026-12-29T03:40:42Z"
   },
   "submissions": [],
   "verdicts": [],
   "blockers": [],
   "handoff": {
-    "next_actor": "GUI coding agent for S1; MT-212 holder for file releases at S3, S4 and S6",
-    "coder_session": null,
+    "next_actor": "/root/hygiene HP215-STATIC then independent validation",
+    "coder_session": "/root/ports",
     "wp_validator_session": null,
-    "claimed_by": null,
-    "worker_final_status": "AUTHORED_UNCLAIMED"
+    "claimed_by": "KERNEL_BUILDER /root MT-215",
+    "worker_final_status": "S5-S7 source checkpoint pushed. Static checks pending."
   },
   "authority_files": {
     "microtask_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-215.json",
@@ -850,7 +854,74 @@
     "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
   },
   "created_at_utc": "2026-11-25T19:06:54Z",
-  "updated_at_utc": "2026-12-24T20:03:50.752954+00:00",
+  "updated_at_utc": "2026-12-29T04:06:02Z",
+  "host_lead_20261229": {
+    "at": "2026-12-29T03:40:42Z",
+    "authority": "Operator assignment MT-215 only, S5 first. packet.json#/operator_delegation_20261221 and HBR-VIS-005. Preserve all acceptance and proof.",
+    "product": "1ee4d59da5d954e027a48c0e3b0453be2b5b5760",
+    "source_control": "packet.json#/source_control supersedes execution.product_worktree. No main, asset adoption or branch creation.",
+    "batch_owner": "MT-215",
+    "covered_mts": [
+      "MT-215"
+    ],
+    "evidence": "MT-214 surface/src/shell.rs:295-309 and slot.rs:222-303 use MT-203 claimed copy, pending poll and take. shell/src/program.rs:390-408 owns live book. No frontend consumer of frame_capture/src/slot.rs:62. clear does not fence taken captures. 222e6d3bd shell/argus expects absent Attendant and hardcodes attribution. Reuse compatible logic only.",
+    "basis": "Khronos Vulkan Guide swapchain_semaphore_reuse, AccessKit/accesskit README, winit ControlFlow, canonical shell and ports. Retain owner settlement, stable AccessKit ids and UI loop wakes. Avoid borrowed GPU lifetimes, synthetic identity and OS capture. Check revocation, actual presented revision and bounded work via HP215-STATIC, CONFORMANCE and RUNTIME. Portal Software Assets Work discovery found no frame readback owner. Kumihimo r8 source.commit c8dcfe42, generation 43. Keep pins.",
+    "writers": {
+      "/root/ports": "src/frontend/handshake_host_ports/frame_capture/src/{slot,lib,record}.rs and mcp_wire/src/plain.rs for S5 provider, lifecycle and revocation only. Also action_port/src/channel.rs and mcp_wire/src/session.rs for atomic attribution handoff (session.rs:466-505), no change to lease or authorization. After wire hands plain.rs back, AC215-7 full tree policy and privacy fencing in plain.rs, semantic_snapshot/src/presented.rs, action_port/src/channel.rs, mcp_wire/src/{argus,server,session}.rs. Host lead for MT-212 confirms exact Native release src/frontend/handshake_native/src/{app.rs 20dd32a3c8,mcp/argus.rs bac8ff3b46,mcp/host.rs e48314af16} for duplicate detection at publication and ambiguity refusal only. No MT-212 claim change. After /root/wire handback of mcp_wire/src/host.rs 61d4c521fc only, allow attributed capture hook with existing Native default preserved. Bind agent_label, session, request correlation to existing capture ticket lease. Include selectorless wake in server.rs. Also semantic_snapshot/src/tree.rs 18cb84ddef for sensitive value suppression at leaf_node:369 (PasswordInput) only. Align secret action classification to existing sensitive policy without widening permissions.",
+      "/root/conformance": "src/frontend/handshake_host_ports/{Cargo.toml,focus_audit/Cargo.toml,focus_audit/tests/focus_audit.rs,mcp_wire/tests/support/conformance.rs,mcp_wire/tests/plain_host_conformance.rs} and handshake_native/tests/test_mcp_conformance.rs for S7 only. Host lead confirms this exact Native test release for MT-212 per host_lead_decision_20261224_paths. No manifest change in Native, claim transfer or other MT edit. Also focus_audit/src/lib.rs for the scanner implementation, required for source_scan.rs:384-398. In the same Native test file only, use existing owned backend_proof_support for real context-switch denial on shared WindowSnapshotRegistry. No synthetic authority, no fixture edits.",
+      "/root/shell": "src/frontend/handshake_shell/shell/{Cargo.toml,src/argus.rs,src/lib.rs,src/program.rs,src/heartbeat.rs,tests/source_scan.rs} for S5 only. Preserve the existing five crates. source_scan exact dependency list and expected private program loops 4 to 5 for argus_runtime only, no relaxation. heartbeat only for typed ordinary Argus records. Host lead for MT-214 also releases handshake_shell/surface/src/{shell,host}.rs only for a read-only capture_outstanding(WindowKey) accessor for the AC215-5 late result drain (slot.rs:316), and exact expected test ring inventory 3 to 4 in source_scan.rs for argus_runtime. Within argus.rs and program.rs guard against modal wakes during callbacks, revalidate unique ID on each apply, support held Operator activity before dispatch via same priority path.",
+      "/root/hygiene": "src/frontend/handshake_shell/Cargo.lock and src/frontend/handshake_host_ports/Cargo.lock generated resolution only after admission.",
+      "/root/runtime": "src/frontend/handshake_shell/shell/tests/argus_runtime.rs only for required HP215-RUNTIME using the public adapter, real private desktop, GPU readback, client and heartbeat checks. Host lead for MT-214 releases this test path for MT-215 at the same base. /root/shell owns the two Windows dev dependency declarations. No test authority for product startup.",
+      "/root/wire": "AC215-2 S6. Host lead for MT-212 confirms src/frontend/handshake_native/src/mcp/server.rs e74b729c25853e27161af7b5055359078a2bcd10 for exact extraction to handshake_host_ports/mcp_wire/src/host.rs 7bcbf187351551157fbc5afc371d52b77ff9875d, plus explicit PlainHost opt-in only in sibling plain.rs after ports handback 515e5b60d6. Preserve auth, selectors, delivery and wire. No divider implementation outside its owner. No change to MT-212 claim. Plain handed back to ports on 005c08ab39. Host lead for MT-212 confirms single writer /root/wire on Native src/manual_content_editors.rs:1293-1305 30c6565f42 and Core src/user_manual/{seed.rs:384-395 f4b628472a,mod.rs:89 7ea8ab8392} for Argus screenshot fields and heartbeat meaning, recovery and 2.0.66 to .67 only per user_manual_obligation. No ownership change."
+    },
+    "limits": "Each writer ends at scoped commit. Separate admission for Cargo, locks and proof. No runtime verdict or PT pass.",
+    "handover": "Host lead for MT-214 under packet.json#/operator_delegation_20261221 and HBR-VIS-005 releases only the named shell paths to MT-215 at the recorded product base until scoped commit. Required by AC215-1/3/4/5/10. The live Book and presenter are private. AC214-12 excludes donor argus as a sixth crate. No authority.rs, widgets, new server, device, watcher, MT-214 claim or verdict.",
+    "resolver": "/root/hygiene after explicit GO. A=verified Handshake_Artifacts/WP-KERNEL-012. D slot only, warm A/t, tmp A/t/tmp, owner MT-215/root-hygiene-01. Inherit applicable 20261226 native_adapter_handover conditional lock and native_adapter_static controls. For each changed workspace handshake_host_ports and handshake_shell run cargo +1.97.1-x86_64-pc-windows-msvc update --workspace --offline --manifest-path src/frontend/<workspace>/Cargo.toml once after scoped gameplan and live admission. Verify old graph preserved, only declared new paths and transitive closure. No tests/compile without separate admission.",
+    "extension": "Native registers argus.divider_witness. Share selectors and admission, use existing missing-renderer error when there is no renderer. No success claim without a real owner. Preserve six Argus methods and all aliases.",
+    "findings": "AC215-7 semantic_snapshot/tree.rs:547 truncates at 4000 before duplicate detection. Preserve wire projection. AC215-4/5 old Plain server can reach a new owner after bind_account or still list metadata after revoke (server.rs:814-868). Fail closed without weakening Native permissions or changing JSON.",
+    "resolution_result": {
+      "at": "2026-12-29T03:51:08Z",
+      "artifact": "MT-215/root-hygiene-01/aggregate.json",
+      "sha256": "93041f037a39dfd791a39461aa5033f0ad24652866693640ee8f8072c48fe274",
+      "observation": "Resolver reports both offline exits 0. No compile or acceptance result."
+    },
+    "static_admission": {
+      "at": "2026-12-29T03:56:53Z",
+      "authority": "Only HP215-STATIC on separately reviewed, pushed and exact clean candidate, after explicit lead GO. Inherit 20261226_native_adapter_static inputs, gameplan, resources, custody, pre/post digests and evidence, CX-VERIFY-007. No test execution.",
+      "owner": "/root/hygiene D slot root-hygiene-02, warm A/t only. Evidence MT-215/root-hygiene-02. Current live checks mandatory.",
+      "inspection": "Reconcile inputs for the 7 production trees. Reuse unchanged reachable graphs only where durable matched evidence survives. Repeat invalidated locked trees once, scan public APIs including reexports. New focus_audit test scanner compiles in workspace.",
+      "serial_once": [
+        "cargo +1.97.1-x86_64-pc-windows-msvc check --locked --tests --manifest-path src/frontend/handshake_host_ports/Cargo.toml -j 4",
+        "cargo +1.97.1-x86_64-pc-windows-msvc check --locked --tests --manifest-path src/frontend/handshake_shell/Cargo.toml -j 4 --keep-going",
+        "cargo check --locked --manifest-path src/frontend/handshake_native/Cargo.toml --tests -j 4 --keep-going"
+      ],
+      "basis": "Ports, Native and shell APIs, integration and test inputs changed. Workspace manifest and lock changed, c9d88819a and bd6570c8f independently reviewed by /root/correctness. No unrelated Core or MT validation included."
+    },
+    "review_findings": [
+      "/root/precheck and /root/correctness: reconcile focus scanner source, exact loop and ring inventories, numeric input, modal wake reentrancy.",
+      "/root/privacy and /root/proof_fit: post-revocation receipts, late captures, response delivery, selectorless wake, attribution, duplicate target recheck, sustained Operator activity. Recheck corrections before publication."
+    ],
+    "source_checkpoint": {
+      "at": "2026-12-29T04:06:02Z",
+      "head": "469ed554e31787e61a7c087a5823efd797f667ac",
+      "tree": "b7bea7dbd5b8f4caf105558eebac1bd79cd947ca",
+      "remote": "github/feat/WP-KERNEL-012",
+      "files": 36,
+      "observed": "Parent 1ee4d59da5, exact reviewed paths and blobs, remote SHA matched. No compile, runtime or validation credit.",
+      "review": "Diagnostics /root/precheck. Source Codechecks /root/correctness, /root/privacy, /root/proof_fit. Includes lock inverses, modal wake serialization, duplicate and private input rejection, post-revocation delivery, attributed readback, failure teardown, Operator priority, focus inventory, manual 2.0.67.",
+      "active": "MT-215 only. No separate picotask status. HP215-STATIC then independent batch of one. No adoption of historical launch approval or asset revision."
+    },
+    "sign_in_preparation": {
+      "decision": "Host lead under packet.json#/operator_delegation_20261221/application. MT-215 only. Independent review of the owned fixture by /root/privacy and /root/correctness. No expansion of MT-172 lists or inherited consent.",
+      "candidate": "469ed554e31787e61a7c087a5823efd797f667ac",
+      "path": "src/frontend/handshake_native/tests/test_mcp_conformance.rs",
+      "blob": "faba5ea1156a3eb9ca24a469910ab22b1d7cdb99",
+      "raw_sha256": "ad9ead51a37512913dfa4d7c993907832fe5169729597d8599b8b5671d222451",
+      "selector": "test_mcp_conformance::workspace_switch_retires_capture_until_fresh_publication",
+      "guards": "Separate validator GO required. Exclusive serial fake installation, scoped fresh bindings, current isolated app-runtime with os-keychain, GP-111, GP-131 disposable probe and GP-325 reviewed teardown. Names only before/after, maximum 85, exact restoration, no unrelated entries, operator or provider credentials. Stop for unexpected change, cleanup warning or ambiguity. CX-GIT-003 on every exit.",
+      "purpose": "resource_privacy_obligation real workspace switch and logout. Public pre-login retirement does not prove signed-in denial."
+    }
+  },
   "conditional_dependencies": [
     {
       "mt_ref": "MT-214.json",

@@ -7,19 +7,21 @@ state_ref: packet.json
 snapshot_gov_kernel: 43228213e51ab550a70cb6800c3a384b880a8efc
 ---
 
-<topic id="single-mt" wp="WP-KERNEL-012" updated_at="2026-12-29" summary="MT-198 passed independent review. No further MT is assigned.">
+<topic id="single-mt" wp="WP-KERNEL-012" updated_at="2026-12-29" summary="MT-215 only, S5 first. MT-198 passed independent review.">
 
 ## 29 December 2026
 
 **Handshake (Product)**
 
-The Operator selected [MT-198](MT-198.json) alone, starting with KG-03. [MT-197](MT-197.json#/lifecycle) has PASS_V1. [Both KG-03 owner sessions are recovered](MT-198.json#/kg03_recovery_20261229). [Text mechanics 0.1.1](MT-198.json#/kg03_text_mechanics_20261229) is published at revision 4 and independently verified. [Kumihimo 0.3.0](MT-198.json#/kg03_publication_20261229) is published at revision 8, generation 43, source `c8dcfe42`. The two approved temporary refs were removed. [AC198-8 condition 3](MT-198.json#/qualification_20261229/hardware) passed independently on the RTX 3090 with all 15 draws matching CPU bytes. [Independent MT-198 PASS_V1](MT-198.json#/validation_v1_20261229) covers all nine criteria for standalone qualification. KG-01, KG-03, KG-04 and KG-05 closed. KG-02 and KG-06 through KG-11 remain open with the asset owner. MT-199 host adoption remains separate. KG-03 supplies shared text behavior for MT-216 S4, MT-217 S3, MT-213 S5 and MT-201. None is assigned here.
+The sole current assignment is [MT-215](MT-215.json#/host_lead_20261229). S5 began with the existing MT-214 surface and MT-203 readback. The reviewed [36-file source checkpoint](MT-215.json#/host_lead_20261229/source_checkpoint) is on `feat/WP-KERNEL-012` at `469ed554e`. HP215-STATIC and independent validation remain open. No PT verdict.
+
+Earlier, the Operator selected [MT-198](MT-198.json) alone, starting with KG-03. [MT-197](MT-197.json#/lifecycle) has PASS_V1. [Both KG-03 owner sessions are recovered](MT-198.json#/kg03_recovery_20261229). [Text mechanics 0.1.1](MT-198.json#/kg03_text_mechanics_20261229) is published at revision 4 and independently verified. [Kumihimo 0.3.0](MT-198.json#/kg03_publication_20261229) is published at revision 8, generation 43, source `c8dcfe42`. The two approved temporary refs were removed. [AC198-8 condition 3](MT-198.json#/qualification_20261229/hardware) passed independently on the RTX 3090 with all 15 draws matching CPU bytes. [Independent MT-198 PASS_V1](MT-198.json#/validation_v1_20261229) covers all nine criteria for standalone qualification. KG-01, KG-03, KG-04 and KG-05 closed. KG-02 and KG-06 through KG-11 remain open with the asset owner. MT-199 host adoption remains separate. KG-03 supplies shared text behavior for MT-216 S4, MT-217 S3, MT-213 S5 and MT-201. None is assigned here.
 
 [MT-172](MT-172.json#/validation_v2_20261224) retains PASS_V2. Later independent decisions cover [PT039](MT-172.json#/wp_validator_pt039_verdict_20261226) and [PT041](MT-172.json#/wp_validator_pt041_verdict_20261227) only within their recorded scopes. [PT001](MT-172.json#/wp_validator_pt001_conservation_20261226) remains open. [PT038](MT-172.json#/wp_validator_pt038_confirmation_20261227) exhausted the two diagnostic repeats without a PT verdict. [MT-153 PT-153-4](MT-153.json#/handoff/attempt_diagnoses/MT-153-NATIVE-LOOM) is blocked with no further runs authorized.
 
 **Repo Governance**
 
-Both status maps use the individual contracts below. The December 28 counts and discrepancies are historical. The current inventory has 153 passes and 68 open MTs, comprising 33 blocked, 13 failed, 12 pending and 10 ready. Stop here. No MT is active or assigned next. Older parallel dispatch instructions and the sequence below are historical for this assignment.
+Both status maps use the individual contracts below. The December 28 counts and discrepancies are historical. The current inventory has 153 passes and 68 open MTs, comprising 33 blocked, 13 failed, 12 pending and 10 ready. The subsequent assignment is [MT-215 only](MT-215.json#/host_lead_20261229), starting with S5. No next MT is assigned. Older parallel dispatch instructions and the sequence below are historical for this assignment.
 
 </topic>
 
