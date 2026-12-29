@@ -2607,6 +2607,13 @@
       "review": "/root/precheck Diagnostics then independent Codecheck /root/correctness, /root/privacy, /root/proof_fit cleared this blob. Source review only. Preserve external binding-residue check because the guard ignores removal errors. Retain empty cwd for custody and inspect after retirement.",
       "hold": "At 09:05 UTC reconciliation against #/validation/r2/correction watch SHA and all 17 recorded PID and birth pairs still matched wslhost 72852 in the failed UUID and conhost 72880. Independent /root/hygiene confirmed. Keep D held despite absent marker, both VAULT-STOPs and residual binding preserved. No WSL or process intervention. Natural retirement or separate Operator maintenance followed by full reconciliation required.",
       "proof": "HP215-STATIC Native check pending D custody clearance. No submit or validation launch. Rebind the affected test_mcp_conformance, test_backend_down_responsive and test_three_tier_end_to_end programs to this commit. Preserve R2 outstanding proof and counters, GP-325, both approved quiet observations unused and CX-VERIFY-007(d) comparisons."
+    },
+    "ubuntu_maintenance": {
+      "at": "2026-12-29T10:37:34Z",
+      "operator_decision_request": "Do you authorize me to inspect Ubuntu for active workloads and, if safe, terminate that distribution only, verify process retirement and resume MT-215 validation?",
+      "operator_decision": "Stop it and finish the Mt, you have my waiver",
+      "scope": "Operator maintenance exception to natural drain only for MT-215 Ubuntu hold. Terminal action wsl.exe --terminate Ubuntu only after fresh exact distro, idle workload, no connected sessions and task-owned cwd checks. No global shutdown, other distributions, process kills, unrelated workloads or proof waivers. Reconcile all 17 tracked identities before D admission.",
+      "evidence": "At 10:36 UTC wslhost 72852 matched Ubuntu by --distro-id and registry. Only init, relay, inspection and PID 49 catatonit -P. /proc/49/cwd was the exact failed iv/s runtime UUID. Standard descriptors to /dev/null and signalfd. No who entries or established TCP connections. Both STOP records preserved."
     }
   },
   "conditional_dependencies": [
