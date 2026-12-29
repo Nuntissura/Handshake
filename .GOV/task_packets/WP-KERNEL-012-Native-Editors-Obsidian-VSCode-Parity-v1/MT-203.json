@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-29T20:08:27.181348+00:00",
+  "updated_at_utc": "2026-12-29T20:13:40.414717+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -671,6 +671,31 @@
         "tests_run": false,
         "runtime_run": false,
         "independent_verdict": "PENDING_UNCHANGED"
+      },
+      {
+        "record_id": "UI203-SLICE1-IMPLEMENTER-COMPILE-20261229-01",
+        "check_id": "UI203-SLICE1-IMPLEMENTER-COMPILE",
+        "executor_role": "KERNEL_BUILDER",
+        "executor": "/root/hygiene",
+        "evidence_kind": "implementer_compile_static_not_acceptance",
+        "covers": [
+          "MT-203"
+        ],
+        "command": "cargo check --locked --offline --tests -j 2",
+        "working_directory": "src/frontend/handshake_native/vulkan-renderer",
+        "environment": "1.97.1-x86_64-pc-windows-msvc WP-KERNEL-012/t incremental=0 dev/test line-tables-only",
+        "exit_code": 0,
+        "result": "No errors or warnings. Also cargo tree --locked --offline without banned dependencies and cargo check --locked --offline --features fault-seam --lib -j 2 exit 0. Unchanged 67/67 inputs. D released.",
+        "commit": "2ab6a9b2bca580803a5ff5de419ccf11bfcccc55",
+        "tree": "f3b271c04667c6c848654b56c489a6f6a13b0595",
+        "crate_tree": "39e657d71de7487a5773c114d9eb941e98379c27",
+        "cargo_lock_sha256": "d2ad0be07af103ff823f77bd4253d6cd1faf8f864abbadff8ba0cb3c3bfb624f",
+        "completed_at_utc": "2026-12-29T20:10:25.2549400Z",
+        "tests_run": false,
+        "runtime_run": false,
+        "independent_verdict": "PENDING_UNCHANGED",
+        "artifact": "MT-203/root-hygiene-203/2ab6a9b2b/aggregate.json",
+        "sha256": "ab08d6e4eaabd77afb0612f97b9a5ef422e90f8c233e1fb41a4515057a9bf37d"
       }
     ],
     "implementation_result": "NOT_IMPLEMENTED_NOT_RUN"
@@ -1861,6 +1886,18 @@
         "renderer": "39e657d71de7487a5773c114d9eb941e98379c27",
         "github": "feat/WP-KERNEL-012 exact ls-remote and merge-base containment, clean product, 13 files +177/-84"
       }
-    ]
+    ],
+    "validation_entrypoint": {
+      "decision": "MT-203 only under packet.json#/operator_delegation_20261221/application, only for this candidate. Bind otherwise unfilled HBR entrypoint/canary. Scoped CX-VAL-007 observer for private isolation, machine output and case deadlines. No acceptance or retry waiver. Focused UI203-OWNING-GPU-MEMORY-LIFECYCLE evidence only, not a submission.",
+      "candidate": "2ab6a9b2bca580803a5ff5de419ccf11bfcccc55",
+      "tree": "f3b271c04667c6c848654b56c489a6f6a13b0595",
+      "actor": "INTEGRATION_VALIDATOR /root/iv203 after source and builder handback. One MT. DIRECT_REVIEW_V1.",
+      "placement": "Fresh scoped HBR-DEVICE-001 exception to link renderer and surface on D for functional tests only. Existing compatible WP t (check and runtime IO disk). No new SSD allocation, no performance claim. Exclusive slot iv203 after root-hygiene-203 release, same host limits, logs and process guards. WP evidence under MT-203/iv203. Recheck Gameplan, unchanged inputs, process and toolchain, storage and PC-FAULT-001 before round.",
+      "build": "Cargo 1.97.1 x64 MSVC, locked offline, line-tables-only, incremental off. From renderer: cargo test --locked --offline --no-run --no-fail-fast -j 2 --lib --test clients --test device_loss --test ledger --test shutdown --test resources --test gpu_owner. From handshake_shell: cargo test --locked --offline --no-run --no-fail-fast -j 2 -p handshake_shell_surface --test present_cases. --message-format=json permitted to identify executables. No runtime until static clear. No broad suite.",
+      "selection": "Affected client, ledger, shutdown, device loss, allocation, resource, GPU owner, retirement, bound and fault cases. Exclude unrelated loader and layered driver cases. All 8 private surface present_cases. Inspect actual manifests and reuse VPX-004 where valid. No ignored child direct invocation.",
+      "runner": "Verified libtest PE --list --format terse then --exact <listed name> --nocapture --test-threads=1. One eligible non-ignored canary per package counts once. First clients::a_claim_carries_the_identity_the_owner_issued in clients PE and frames_are_presented_and_counted for surface after GPU release. Serial independent hidden observer with WPV-nextest-shell.toml 300s per case and original 120s child boundary, no outer timeout or forced termination. Collect all eligible failures without fail-fast, zero-match/skips not passes. Preserve logs, hashes and outcomes. No retry before recorded joint agreement and applicable permission, preserve CX-VERIFY-007.",
+      "safety": "Separate GPU GO required. No product application, no credential use. Private inactive desktop for GPU, focus and Z-order monitoring, new isolated per-case local app data and temporary roots, exact binary identity, owned drain. Require HANDSHAKE_REQUIRE_VULKAN_GPU=1, no external test process override, power and vulkaninfo checks per orchestrator-handoff-20261128 build/gpu_fail_fast. Confirm real settlement before any controlled injection. Preserve actual supported retirement mode.",
+      "observer_scope": "Permit /root/iv203 to adapt MT-215/private-prep/private_run.py under MT-203/iv203 only. Original fixed case map, owner and MT094 fixture cannot launch these PEs. Preserve private WinSta0, job and drain, quiet audit, exact digest/selector verification, deadline and fresh local/tmp. No unrelated fixture, credentials or application launches. Separate GPU GO after readiness."
+    }
   }
 }
