@@ -2644,7 +2644,8 @@
         "crash": 1,
         "freeze": 1,
         "used": [
-          "iv215-r3/hw-18 crash 11:50:02Z. Stopped in passive check before any PE. No retry."
+          "iv215-r3/hw-18 crash 11:50:02Z. Stopped in passive check before any PE. No retry.",
+          "iv215-r3/hw-17 freeze 12:07:08Z. Stopped in passive check before any PE. No retry."
         ],
         "controls": "One extra isolated observation each. Longer quiet interval, unchanged checks, stop on any desktop change. No other attempts granted. No launch until custody and admission clear."
       },
@@ -2858,6 +2859,31 @@
       "tree": "a5f4a69b33fb8874704580a3a209f4dfff6333c2",
       "observer": "MT-215/private-prep/private_run_r3_freeze.py 4ea93ea67f9fca8377c1ceaf11e8c56f20e64f8b81e9ab482c47110650ec695b",
       "authority": "Host lead per fixture_repair and private_preparation_r3. Only unspent hw-17 freeze for /root/iv215. After private_hold_r3 PID 72216 event at 02.072, supersede only observer path and UTC windows for freeze. Align start seconds 08\u201310 and release 28\u201330 same minute, >=20s continuous full baseline. /root/precheck and independent /root/proof_fit cleared. All other private_binding_r3 and private_preparation_r3 controls stand. Separate GO, fresh GP111, serial D. Any desktop change stops observation. No crash, additional precheck or retry."
+    },
+    "freeze_hold_r3": {
+      "at": "2026-12-29T12:08:14Z",
+      "result_sha256": "a7a241d0c3c6bbf4c180ae1cc4c2b52bc5fecb8f0fee09911c53c3c8cbf97edd",
+      "samples_sha256": "9b51d3f81bff9335732a611bc49d1023f4ae7468bafe572282f48daa182b2927",
+      "result": "iv215-r3/hw-17, 12:07:08\u201309 UTC. At sample 44/45 windows 228922000 and 398005404 PID 68940 disappeared. No attribution. No desktop created or test launched, observer retired and mapping released. No credit. Both passive allowances spent. Preserve every hold."
+    },
+    "c144_custody_r3": {
+      "at": "2026-12-29T12:08:14Z",
+      "exit": "cec739a055173438b1fdc3679b0acf1fd3dcef130b46534510c17ad24c636893",
+      "watch": "ce4b64b91440b736caca316e4928c0c45003dd05fad720ea37da36aae425f7ea",
+      "result": "1/1 exit 0. Vault 77/77 restored, runtime, store and backend cwd empty. 12/14 natural retirements. Under ubuntu_maintenance, verified wslhost 25988 and conhost 19592, Ubuntu registry identity, idle catatonit -P 48 cwd exact i3/i cwd-bf7671d9-c526-4946-a51b-81124fce42b5, only init/relay and inspection, no sessions or established TCP. Terminated only Ubuntu 12:05:20Z. 14/14 retired on readback."
+    },
+    "core_comparison_r3": {
+      "at": "2026-12-29T12:08:14Z",
+      "candidate": "3146b2c9c1be09c36662e9476873d6964bc1e4ed",
+      "tree": "a5f4a69b33fb8874704580a3a209f4dfff6333c2",
+      "owner": "iv215",
+      "first_stage": "b4744ba5e47a216452d0060ee5ec693bbfc949149a131d459acc13d0a607a516",
+      "first_review": "89e78110ed4eccbe785568e70cfeac973509dd0dd6247f2b7703b59b1c82d745",
+      "first_sha256": "476f945ae68e4fdfad1b5384b30af584e81b3fcb126b23daae25230b87f18a59",
+      "monitor": "d91894e4df7716341217428b848f17ab4034e0b33cec38d82ff26544372bfa48",
+      "marker": "e1c83b4a5a8166825461d5227153ffbfd0db0a7e3c7a24a2aa10cdd566b046fb",
+      "MT013": "1f4ff5ea4ec17b668d0456308a9d588011d8898def14e52cf1c8380eab8bf9b9",
+      "authority": "CX-VERIFY-007(d) after authenticated cases, separate lead GO and fresh C admission for iv215. Inherit core_preparation_r3, core_accounting_r2 and prior controls. Only core-prep/second-core-r3.py backend-4 reviewed by /root/correctness. Preserve backend-3 and all rollback. Identical candidate, toolchain, input manifest, features and argv. Allow reversible same-directory rename only of the verified 16-byte team-b/target/debug/.fingerprint/handshake_core-a7961f0e5961db74/lib-handshake_core to lib-handshake_core.mt215-r3-first after preservation and separate ready digest release. Retain both, compare and investigate every difference. No tests or other changes."
     }
   },
   "conditional_dependencies": [
