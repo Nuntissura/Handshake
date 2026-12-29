@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-198",
   "created_at_utc": "2026-10-24T16:59:01.024Z",
-  "updated_at_utc": "2026-11-25T19:06:54Z",
+  "updated_at_utc": "2026-12-29T01:03:07Z",
   "identity": {
     "mt_id": "MT-198",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -141,9 +141,9 @@
     "product_worktree": null,
     "product_branch": null,
     "ownership": {
-      "claimed_by": null,
+      "claimed_by": "KERNEL_BUILDER-WP012-MT198-20261229",
       "source_writer": null,
-      "state": "PLANNED_UNCLAIMED_NO_CURRENT_PRODUCT_WRITE_LEASE",
+      "state": "Host lead assigned. No product write lease.",
       "candidate_scope": "vulkan-renderer/**",
       "shared_paths": "One actual writer per app/lib/manifest/backend_client hook, explicit current-holder release and receiver acknowledgement. Primary alone physically applies Product and owns compiler/Git."
     },
@@ -265,7 +265,7 @@
     "generator": null
   },
   "lifecycle": {
-    "status": "PENDING",
+    "status": "BLOCKED",
     "depends_on": [
       "MT-197"
     ],
@@ -274,9 +274,9 @@
     ],
     "active": false,
     "validator_verdict": "PENDING",
-    "claimed_by": null,
+    "claimed_by": "KERNEL_BUILDER-WP012-MT198-20261229",
     "completed_by": null,
-    "blocked_on": null
+    "blocked_on": "KG-03 requires the original asset owners and published text mechanics 0.1.1. See #/host_lead_20261229_kg03."
   },
   "scope": {
     "summary": "Exact supported Vulkan renderer capability and immutable source contract, with standalone implementation/publication only for a verified reusable gap.",
@@ -471,8 +471,8 @@
     "2026-10-25 HBR-INT-009 PALMISTRY MT-198: No new watcher/tracker is introduced by this bounded task. Preserve downstream standalone out-of-process Palmistry recorder linkage and original controlled-owned-application crash-survival/normal ACK-drain proof; no controller or automatic restart."
   ],
   "handoff": {
-    "coder_session": null,
-    "wp_validator_session": null,
+    "coder_session": "/root/kg03_owner",
+    "wp_validator_session": "/root/mt198_validator",
     "review_request_receipt_id": null,
     "review_response_receipt_id": null,
     "model_reports": [
@@ -483,7 +483,7 @@
       "residual_risks",
       "proposed_followups"
     ],
-    "worker_final_status": "PLANNED_UNCLAIMED_UNVERIFIED"
+    "worker_final_status": "BLOCKED on KG-03 owner and publication. See #/host_lead_20261229_kg03."
   },
   "red_team": {
     "required": true,
@@ -502,7 +502,7 @@
   "operator_authority": {
     "approval_ref": "packet.json#/operator_professional_desktop_ui_20261024",
     "scope_approval_recorded": true,
-    "implementation_state": "PLANNED_UNCLAIMED_UNVERIFIED",
+    "implementation_state": "BLOCKED",
     "runtime_permission_inferred": false,
     "new_attempts_granted": false,
     "current_retry_authority_ref": "packet.json#/operator_professional_desktop_ui_20261024/authority_and_preservation/current_retry_policy",
@@ -599,9 +599,9 @@
   },
   "renderer_capability": {
     "status": "CURRENT_IDENTITY_RECORDED_NOT_VALIDATED",
-    "updated_at": "2026-12-24",
-    "updated_by": "papers agent af7b957f013b5deab, on order of the host lead",
-    "read_at_product_head": "faf3d965387f24ee3524bfaa6b56b91de13d9da5",
+    "updated_at": "2026-12-29",
+    "updated_by": "KERNEL_BUILDER-WP012-MT198-20261229",
+    "read_at_product_head": "1ee4d59da5d954e027a48c0e3b0453be2b5b5760",
     "gpu_owner": {
       "owner_mt": "MT-203",
       "package": "handshake-vulkan-renderer 0.1.0",
@@ -620,6 +620,12 @@
         "libloading": "0.8.9"
       },
       "source": {
+        "last_commit": "6c1d1a276526de8296ee7bb5e39db8dc57dde814",
+        "subtree": "454bd0b2f919cc77c6296815ee9ca1c88df32e38",
+        "evidence": "MT-203.json#/host_lead_20261226_renderer_loss_conditional/static_result_6c1d1a276",
+        "limits": "Static checks only. The 137 older tests below cover their original inputs."
+      },
+      "source_for_historical_proof": {
         "last_commit": "dc61ad3f5",
         "subtree": "b1ba60aac7a883a218d78661df93b9227b8955ea"
       },
@@ -1691,6 +1697,43 @@
     "operation": "Same-session KG03 sync from 69c7c605 to e8ba6909 exited 2 PageError. No proposal ref or monitor launch. Workspace clean and unchanged. Authenticated reread succeeded and development_watch remained r6/g30.",
     "observation": "Installed library_session.py:471 assesses the entire owner root. Installed library_contribution.py:336-340 rejects summaries over 16384 bytes, 1024 symbols or 128 dependencies. Owner read-only _changes returned 27989 bytes, 1450 symbols and 140 dependencies over 97 files. Upstream alone had zero Kumihimo changes.",
     "limits": "No change to eligibility, pin, prior evidence or acceptance. No test, stage, publish or adoption release."
+  },
+  "host_lead_20261229_kg03": {
+    "assignment": "Operator selected MT-198 alone, KG-03 first. Stop after independent PASS and synchronized bookkeeping.",
+    "base": "1ee4d59da5d954e027a48c0e3b0453be2b5b5760",
+    "source_control_ref": "packet.json#/source_control",
+    "scope": "Resolve the existing Kumihimo session and published source with the asset owner. Preserve existing pins, ownership, holds and attempt history.",
+    "prechecker": "/root/kg03_review",
+    "portal_readback": {
+      "observed_by": "/root/kg03_owner",
+      "date": "2026-12-29",
+      "source_checkout": "af604f82b18ce5240ad4129e3483bc839908d3fd",
+      "kumihimo": {
+        "entry": "5a6ad287-debd-53dc-9eab-41af6c74c18f",
+        "published_revision": 5,
+        "version": "0.2.0",
+        "draft_revision": 6,
+        "generation": 30,
+        "both_revisions_source": "69c7c6054fdb902b41c1815e6b74ab045856356a",
+        "receipt_ref": "#/host_lead_20261221_join_published",
+        "queue": [],
+        "unpublished_head": "e8ba6909c6de1cc55039a5cf90eff0a0e2a29b5b"
+      },
+      "text_mechanics": {
+        "entry": "19e02f24-44a7-5e97-9bab-293f32b8a7c4",
+        "revision": 3,
+        "generation": 3,
+        "published_source": null,
+        "required_version": "0.1.1",
+        "unpublished_head": "04031987d8542d408e6fcf2620d0240358b007d6",
+        "matching_subtree_in_both_workspaces": "506f541388986505a8b97cab5c2760368b3f6fad",
+        "binding": "Kumihimo/product/kumihimo-text/Cargo.toml requires =0.1.1. src/layout.rs imports ParagraphBidi. KUM-028-004 requires separate owner verification."
+      }
+    },
+    "blocker": "The original Claude actor owns both contributions. The installed client permits submission by the originating actor only. The saved Kumihimo summary has 27989 bytes, 1450 symbols and 140 dependencies against limits of 16384, 1024 and 128. No proposal or retry.",
+    "review": "/root/kg03_review inspected the saved changes. The client assesses the complete owner path from the registered base to HEAD. Earlier commits are preserved, not released.",
+    "acceptance": "/root/mt198_validator confirmed AC198-7 permits OPEN asset rows. AC198-8 still requires all six conditions at one pin. The shell gate pins 95daa7d35 and author_ids uses the same revision for tests only. No MT verdict or product proof run.",
+    "next_action": "Resume the original owner sessions or obtain their explicit release after preserving work. Resolve text mechanics 0.1.1 first and reconcile the complete Kumihimo change within Portal limits. Verify KG-03 and KG-05 on the same published revision before authorized adoption and independent review of all six conditions."
   },
   "ac198_8_condition_results_20261224": {
     "schema_id": "hsk.adoption_condition_results@1",
