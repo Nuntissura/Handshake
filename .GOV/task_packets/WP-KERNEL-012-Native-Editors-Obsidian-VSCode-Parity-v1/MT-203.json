@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-29T22:26:16.770753+00:00",
+  "updated_at_utc": "2026-12-29T22:34:24.526774+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -1908,6 +1908,24 @@
           "placement": "WP-KERNEL-012/t, tmp t/tmp and evidence MT-203/kumihimo. D functional only under HBR-DEVICE-001 placement decision, no SSD allocation. Verify GP applicable checks, owners, memory, capacity, process custody, exact locked offline compiler 1.97.1 MSVC x64, -j 2, incremental off, line-tables-only, RUST_TEST_THREADS=1. No GPU or active-window launch.",
           "checks": "Offline metadata lock update with frozen preimage. Inspect dependency deltas. Three independent manifests and normal/build trees as A1 requires since existing examples do not isolate all choices. Combined WP029 selected packages no-run, include separate explicit wgpu Vulkan-feature physical PE. Exact eligible CPU cases only. Aggregate independent failures, inspect scopes before running. Existing Vulkan Owner, validation, offscreen and UI pass device cases require separate admission. No unattended retries.",
           "boundary": "Separate asset proof. No Host adoption, GPU runtime permission, Portal release or MT verdict."
+        },
+        "build_result": {
+          "root": "MT-203/kumihimo",
+          "asset_base": "2f5389b1f0a2d5236abe353fc97c56f71d02bcba",
+          "package_lock": "46f910b4e0739634216b6cc2a1dcb0883865a7cfa9e0186ffcaae2e5c8fbf4bd",
+          "build_sha256": "fab4559caba5a12c16ccdfd68f1b1305d22cea36d317076f7d68b68104496e2b",
+          "cpu_sha256": "801552f39b7986f70ebfb0a64f0d2519ddb0c6fd77f8650b27e049513ca65a23",
+          "supplement_sha256": "6eb277ac27960786010ef80bb7f3164a836b5216a8d3b784d7d5a76899dac4ea",
+          "readback": "Three separate locked tree and consumer checks. Shared preparation has kumihimo-ui only, direct Vulkan excludes wgpu, default wgpu excludes the direct crate. 40 affected CPU selectors matched and passed, including three added for changed descriptor and extracted frame and buffer inputs. Explicit wgpu Vulkan PE built and four terse listings available. No physical verdict.",
+          "handoff": "Awaiting auxiliary drain. Preserve CPU inputs before separate device admission.",
+          "review": "/root/precheck independently reconciled 309 present files plus one absent shader, 4 PE and listing pairs, consumer compiles and locked graphs and 40 exact CPU selectors. A1 and CPU portion of A2 only."
+        },
+        "preflight": {
+          "runner": "/root/precheck for WP029 only. Verify owner and host lead handoff after kumihimo203 drain. Require fresh applicable GP, capacity, process and custody, private inactive desktop, stable baseline, fresh temp/local and exact owner inputs. Exclusive kumigpu203 D slot. Use original power probes, 15s vulkaninfo and existing approved postboot device and warning hashes. No tests until separate GO. No automatic retry.",
+          "root": "MT-203/kumihimo-gpu",
+          "manifest": "e0e8abc1aefe576333443c22727036dcffd2438143fa81c30e95d25e0c638b23",
+          "observer": "403d5f516bafb034e4d038afcda47c877f27ec85d6dc42f79ecc5c3a459aeca5",
+          "purpose": "Nine exact offscreen cases under KUM-029 A2 through A4 with real borrowed direct and wgpu comparisons. No Handshake acceptance or host permission."
         }
       }
     },
@@ -2046,7 +2064,13 @@
         "authorization_privacy_lineage": "/root/diagnostics CLEAR",
         "state_lifecycle_proof": "/root/lifecycle CLEAR"
       },
-      "boundary": "Static only. No change to production. Compilation and fresh physical gpu-55 proof outstanding. github feat/WP-KERNEL-012 equality and ancestry verified."
+      "boundary": "Static only. No change to production. Compilation and fresh physical gpu-55 proof outstanding. github feat/WP-KERNEL-012 equality and ancestry verified.",
+      "admission": {
+        "at_utc": "2026-12-29T22:29:16.604247+00:00",
+        "authority": "Operator assignment BLOCKER RESOLUTION, packet operator_delegation_20261221/application, current_retry_policy and CX-VERIFY-007. Technical lead /root and independent partner /root/iv203 agree to one isolated affected case on 4a15218a3 after correction. Both prior failures stand. No repeat grant. Await separate slot and hardware GO.",
+        "compile": "After D release. tests/support/mod.rs:7 includes present_cases in the renderer tests. Apply static_admission controls with hygiene on this candidate, rerun UI203-SLICE1-IMPLEMENTER-COMPILE cargo check --locked --offline --tests -j 2 and preserve valid unchanged lock tree and fault-seam --lib evidence. Shell test includes it via surface/tests/support/mod.rs:15. Check only cargo check --locked --offline -j 2 -p handshake_shell_surface --test present_cases from handshake_shell.",
+        "independent": "/root/iv203 after static and D release. Reuse validation_entrypoint controls on new commit and tree, only handshake_shell_surface --test present_cases no-run build, PE list and affected selector as sole canary. Evidence MT-203/iv203-55, only corresponding observer owner guard change. Bind new manifest. Private power and device gates fresh. Preserve MT-203/iv203 unchanged."
+      }
     }
   }
 }
