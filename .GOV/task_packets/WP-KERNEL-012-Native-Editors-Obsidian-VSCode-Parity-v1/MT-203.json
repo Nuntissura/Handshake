@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-29T22:34:24.526774+00:00",
+  "updated_at_utc": "2026-12-29T22:54:32.601725+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -1917,15 +1917,52 @@
           "cpu_sha256": "801552f39b7986f70ebfb0a64f0d2519ddb0c6fd77f8650b27e049513ca65a23",
           "supplement_sha256": "6eb277ac27960786010ef80bb7f3164a836b5216a8d3b784d7d5a76899dac4ea",
           "readback": "Three separate locked tree and consumer checks. Shared preparation has kumihimo-ui only, direct Vulkan excludes wgpu, default wgpu excludes the direct crate. 40 affected CPU selectors matched and passed, including three added for changed descriptor and extracted frame and buffer inputs. Explicit wgpu Vulkan PE built and four terse listings available. No physical verdict.",
-          "handoff": "Awaiting auxiliary drain. Preserve CPU inputs before separate device admission.",
-          "review": "/root/precheck independently reconciled 309 present files plus one absent shader, 4 PE and listing pairs, consumer compiles and locked graphs and 40 exact CPU selectors. A1 and CPU portion of A2 only."
+          "handoff": "26/26 commands exit 0. Final 310 paths match build inventory. Retain the expected negative nightly feature probe under thiserror. VCTIP 23540 exited 0 naturally at 22:45:00Z, D released 22:45:14Z and verified absent. No GPU runtime in build lane.",
+          "review": "/root/precheck independently reconciled 309 present files plus one absent shader, 4 PE and listing pairs, consumer compiles and locked graphs and 40 exact CPU selectors. A1 and CPU portion of A2 only.",
+          "aggregate_sha256": "90343d582e462ad90f5c33557e4f1403f2b92ff61a21b15bcefc66407961ab63"
         },
         "preflight": {
           "runner": "/root/precheck for WP029 only. Verify owner and host lead handoff after kumihimo203 drain. Require fresh applicable GP, capacity, process and custody, private inactive desktop, stable baseline, fresh temp/local and exact owner inputs. Exclusive kumigpu203 D slot. Use original power probes, 15s vulkaninfo and existing approved postboot device and warning hashes. No tests until separate GO. No automatic retry.",
           "root": "MT-203/kumihimo-gpu",
           "manifest": "e0e8abc1aefe576333443c22727036dcffd2438143fa81c30e95d25e0c638b23",
           "observer": "403d5f516bafb034e4d038afcda47c877f27ec85d6dc42f79ecc5c3a459aeca5",
-          "purpose": "Nine exact offscreen cases under KUM-029 A2 through A4 with real borrowed direct and wgpu comparisons. No Handshake acceptance or host permission."
+          "purpose": "Nine exact offscreen cases under KUM-029 A2 through A4 with real borrowed direct and wgpu comparisons. No Handshake acceptance or host permission.",
+          "gates_sha256": "0a3ea96a3c8d69a81549da54fd7772832a2f3e055ff02e1a5eedc09ef987fa4c",
+          "probe_sha256": "c6b5fc356403b3ac8b4a8bbaa55a5914c2fc8da9d787af4944db43652fe553b0",
+          "observed": "Both power checks AoAc 0. RTX 3090 10de:2204 API 1.4.357 driver NVIDIA 621.01. vulkaninfo exit 0 in 0.5683s, baseline overlay and OBS layer version warnings retained. Quiet 81 samples, desktop closed and 8 processes drained."
+        },
+        "consumer_preparation": {
+          "authority": "Current Operator scope and isolated Portal exception above, packet operator_delegation_20261221/application, operator_decision_20261221_ssd. No automatic transfers. Reconfirm live impacted project and candidate before execution.",
+          "validator": "/root/consumer, Work Handshake project cc71916e-9605-509d-8c45-cf5fa4604d09, GitHub 1123408483. Prepare the stock check adapter only at MT-203/kcv.",
+          "binding": "Exact host 4a15218a3742076121b5645784404aadca530de9 at github. Gate, author IDs pins at 95daa7d35. Prior MT-198 kcv1 binds a different host and excludes new transitive GUI core. Require updated candidate binding, gate and author IDs compile, real 3-case policy test, candidate graph verification and four-file rollback to exact original graphs. No adoption.",
+          "prepack": "MT-198 kg03_consumer_recovery_20261229 recorded 90s stock Git timeout on host with alternate object stores. Preserve old proofs. Only after separate GO allow one detached no-branch fully packed evidence snapshot under MT-203/kcv from verified GitHub, exact commit and tree, no alternates, no shallow history, no branch change.",
+          "placement": "Specific temporary stock Portal check directories only under C:/.temp/WP-KERNEL-012/MT-203/kcv/t. Validator measured D host and asset paths 292 and 293, C 226 and 227. Prior stock checkout failed at D depth with filename too long. No alias. Both disk slots through actual drain, fresh staleness and unique byte/free space audit, 2 GiB available allowance inside total 220 GB, monitor. Reuse D WP t for compatible functional compilation only. Logs and retained evidence on D. No current allocation or launch."
+        },
+        "device_admission": {
+          "at_utc": "2026-12-29T22:52:19.710583+00:00",
+          "authority": "Operator GUI request, MT-203 asset_scope, delegated host decision and WP029 owner grant. Scoped physical asset validation only, exclusive D kumigpu203. No Handshake or general launch permission.",
+          "decision": "GO /root/precheck in preflight custody for exact manifest gpu-01 through gpu-08, serial, fresh original observer checks before each including hardware and power, private desktop, 300s per selector, no automatic retries. Preserve all results, aggregate independent failures, stop on safety or identity failure. Require Khronos validation active and only the intentional gpu-02 control to count an error. gpu-09 requires verified direct reference handoff and separate GO.",
+          "reference": "b1d598750574190a3786c1b61405ef8141158a479f356a8d1ed84985c02184cd",
+          "reference_readback": "gpu-08 verified quiet, drained, exact manifest. Rehashed all proof files. 7 passes, 17 panes and two direct buffers explicitly released, inventory retired, zero validation errors or warnings and exact CPU RGBA match.",
+          "wgpu": "GO /root/precheck only after matching verified reference, same custody and safeguards, one exact gpu-09 on explicit Vulkan backend. No fallback or implicit retry, no shipping integration or acceptance credit."
+        },
+        "device_result": {
+          "evaluator": "/root/precheck",
+          "root": "MT-203/kumihimo-gpu",
+          "result_sha256": {
+            "gpu-01": "975d5a0eaf2c9dd0618e911e4db3f0698a0c4445b3746a44e709117a4fe9103b",
+            "gpu-02": "071f8cd148eccd3957ca9ea9368468ae6a98d4328468cbed082aabb314b033d4",
+            "gpu-03": "e801d79fa3d6518d720413df80e7d1d3c06c915dfdd56ffa91b76d1d2373d2b0",
+            "gpu-04": "ffc49e1caa7c267dd0aa9744971a016ad5e9fac7493700b9df682a4b71cb6fe8",
+            "gpu-05": "e5567099a62ca93c072ac779647ba9b7d0dbacab9a0bd856ec7b50698e7f2b4a",
+            "gpu-06": "d11f50863363961124caf6927831dee2b616de671c8791a6882318737f649188",
+            "gpu-07": "18d736f8f0a1bc3bf97b6c13f20979954b9f77e34146ee9e9eed17271e9a1517",
+            "gpu-08": "b1d598750574190a3786c1b61405ef8141158a479f356a8d1ed84985c02184cd",
+            "gpu-09": "d141a660d8404a3a78e8aa5aecf52dd28315ed65ea127cc8ac888e8cd72dd41e"
+          },
+          "observed": "9/9 exact cases passed on NVIDIA RTX 3090 621.01. Khronos layer observed, intentional validation control gpu-02 caught vkResetFences. gpu-08 borrowed direct and gpu-09 wgpu Vulkan achieved seven passes each, nine draws on wgpu, actual settlement and explicit fixture cleanup. No skipped case, all quiet and drained. Lead and evaluator inspected matching 200x150@1.25 previews and black direct difference. Both RGBA buffers and both CPU references identical. D released 22:54:09Z.",
+          "rgba_sha256": "a6924f7ea38fa566b83b49312341b1456d9f8603a10dad6a6fd0a2c882f83e2e",
+          "limit": "WP029 asset-local only. No other hardware backend, global memory claim, canonical Handshake integration or MT verdict."
         }
       }
     },
