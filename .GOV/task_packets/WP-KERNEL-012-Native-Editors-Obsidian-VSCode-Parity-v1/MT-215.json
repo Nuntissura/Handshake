@@ -2765,6 +2765,23 @@
       "result_sha256": "e60aa1fb2ecb69dcd25489558c8908c279486b03d4db0be2770b7787deb02461",
       "diagnosis": "External window 96343382 PID 72216 appeared at sample 3 after 72 ms. Observer stopped before desktop creation or test. No ownership attribution. Full zero-change gate retained. Observer exited, mapping released. No crash credit. Freeze remains unused.",
       "operator_decision_request": "Up to three additional prelaunch checks per case in separate quiet intervals. Same zero-change requirement, at most one actual launch per case. Pending."
+    },
+    "auth_admission_r3": {
+      "authority": "Host lead per validation_r3, fixture_repair and sign_in_preparation. Exact i3 case roots, serial iv215 only. Separate GP111, slot, lead GO and validator-digest binding each phase. Inherit all limits, pinned hashes, isolated credentials, names-only inventory ceiling 85 and exact restoration, STOP and full descendant retirement rules. No other MT or identity.",
+      "review": "GP325 static clear /root/privacy and author /root/dependency. Both STOPs and original artifacts preserved. Rebuilt Core stage and actual manifest matched. Prior rollbacks and every previous attempt count stand. Check all observed identities, binding residue and cwd independently.",
+      "gp131": {
+        "owner": "iv215",
+        "go": true,
+        "at": "2026-12-29T11:55:02Z",
+        "candidate": "3146b2c9c1be09c36662e9476873d6964bc1e4ed",
+        "tree": "a5f4a69b33fb8874704580a3a209f4dfff6333c2",
+        "stage_sha256": "b4744ba5e47a216452d0060ee5ec693bbfc949149a131d459acc13d0a607a516",
+        "backend_sha256": "476f945ae68e4fdfad1b5384b30af584e81b3fcb126b23daae25230b87f18a59",
+        "review_sha256": "89e78110ed4eccbe785568e70cfeac973509dd0dd6247f2b7703b59b1c82d745",
+        "gp111": true,
+        "gp325": true,
+        "script_sha256": "b25a9bb83b0bb43c7032ddf75a6eb1acb14d662577d27747c836092a5f0a1861"
+      }
     }
   },
   "conditional_dependencies": [
