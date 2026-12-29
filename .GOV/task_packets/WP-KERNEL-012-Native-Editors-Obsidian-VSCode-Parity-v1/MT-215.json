@@ -2549,6 +2549,20 @@
         "raw_sha256": "bfb6c3f141aa62bb6f0ce23cdcc12f79962f26f38ded52ce2e9d9906021ba647",
         "selector": "test_backend_down_responsive::silent_half_open_peer_is_bounded_without_freezing_frames"
       }
+    },
+    "r2_hold": {
+      "at": "2026-12-29T06:31:37Z",
+      "checkpoint": "195815102a5c35b95acbfc6d25abd8131a26cdb1",
+      "product": "33745b40046fc659d437391c4e4beab028a02ce6",
+      "evidence": "#/validation/r2",
+      "state": "HOLD. No further execution. Independent batch of one unfinished, latest verdict FAIL_V1. Preserve all earlier outcomes and counters. No PT status change.",
+      "diagnosis_id": "MT215-R2-SWITCH",
+      "assertion": "workspace_switch_retires_capture_until_fresh_publication must pass with clean teardown. Original switch failed before listen on a 261-character RocksDB setup path. The changed root shortened it to 255. Core listened but teardown aborted with OS error 32, no test summary. No reset or third run.",
+      "cause": "Native tests/backend_proof_support/mod.rs:1228 sets Core cwd to run_root. Teardown at 4719-4721 calls removal at 3096 before binding cleanup at 5191-5196. Core probes WSL via sandbox/bootstrap.rs:208-210. At 06:31 UTC two of the 17 observed identities remained, wslhost 72852 with that exact cwd and conhost 72880. Consistent with a directory lock. Exclusive handle ownership and exact probe unverified.",
+      "custody": "#/validation/r2/correction. D held even though marker absent. Before handback check all recorded PID and birth pairs from iv/switch/watch.jsonl to natural exit, including reparented descendants. Never infer retirement from the root process, listener or current children alone. No WSL control or slot recreation. Preserve both VAULT-STOP records, residual binding and originals. Inventory restored 77 to 77. GP-325 remains open.",
+      "decision_needed": "No fixture release under current MT-215 handover. Requested narrow repair authority for src/frontend/handshake_native/tests/backend_proof_support/mod.rs blob 4f88dbd2d88022e06239bee23838537d6e6f8bc9 only. Separate Core cwd from the removal target and retain cleanup through failure only after review of isolation and descendant retirement. An outer cwd change or a new artifact root alone cannot solve both. No weakening, synthetic authority, suppressed probes or removal of evidence.",
+      "quiet": "#/host_lead_20261229/quiet_diagnosis_r2. Changed hw-18 probe failed full desktop order. Withhold hw-17. Additional observation of crash and freeze requires explicit Operator allowance. Preserve the full quiet check and counters.",
+      "outstanding": "#/validation/r2/outstanding. Hold switch, c139, c144 and final focus check. Preserve first executables for mandatory independent CX-VERIFY-007(d) comparisons after runtime proof. No restart from this record."
     }
   },
   "conditional_dependencies": [
