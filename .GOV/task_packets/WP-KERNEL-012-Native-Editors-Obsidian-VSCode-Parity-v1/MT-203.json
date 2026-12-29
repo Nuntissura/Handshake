@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-29T23:25:22.485004+00:00",
+  "updated_at_utc": "2026-12-29T23:30:09.870185+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -1942,7 +1942,7 @@
         "branch": "codex/asset-914f115d64f74b3d9d57a9c5eee6f0d5",
         "base": "c8dcfe426094a7230b760f99e774829763af1d3e",
         "base_tree_Kumihimo": "6ad25724b64fc98dd4c15e696ab4642ef110de44",
-        "status": "Work r9 g48 CHECKS_REQUIRED, no publication. MT-203/kumihimo-stage/stage-response.json",
+        "status": "Work r9 g49 INDEPENDENT_REVIEW_REQUIRED. No publication or host adoption.",
         "work": "WP-KUM-029-gui-renderer-crates-v1 in existing isolated session. Dependencies FIT /root/cutover, diagnostic analysis /root/diagnostics and cases /root/precheck. Scope shared kumihimo-gui, preserved kumihimo-vulkan, separate kumihimo-wgpu, manifests, tests and manual. Coder /root/gui_coder. Owner verified WORKING g45 after restart.",
         "ff": "Private branch only. Stock workspace_source requires current canonical source ancestor. Approved --ff-only from published r8 base to 2f5389b1f0a2d5236abe353fc97c56f71d02bcba after handback, before build. Intervening paths outside Kumihimo. Verify scoped bytes and current board.",
         "ff_readback": "2f5389b1f0a2d5236abe353fc97c56f71d02bcba verified in private checkout. Owner verified unchanged status and contents of 33 paths before and after (d488fce045378fe0ea5d0e3c7087e76d30d7348f5503914bcaa9edb3fd90b57f). Kumihimo base tree unchanged.",
@@ -2071,6 +2071,31 @@
           "authority": "Current isolated Portal exception and packet operator_delegation_20261221/application. Specific placement waiver only for temporary stock portal-check folders per consumer_preparation due to verified filename length. Preserve all D evidence and existing clones.",
           "measurement": "/root/hygiene 23:24:39Z unique 213030441819 B, free 261358641152 B. No justified stale removal. Both checkouts 549978112 B rounded with Git, double peak and 2 GiB reserve leave 3722118309 B. Require unchanged authority, free space and controls.",
           "scope": "/root/consumer takes C with D mt203-kcv and holds through verified disposal, post and natural drain. /root/asset_owner only executes installed bind_checks using unchanged d3c5c035 after both slots and applicable GP and r9 g48 confirmed. Monitor hidden bounded stock job, absolute 2 GiB stock ceiling plus 2 GiB reserve, hard stop only actual cap hazard and exact own isolated descendants, no unrelated process control or retry. Author IDs only, no GPU or publication."
+        },
+        "consumer_stock": {
+          "sha256": {
+            "stock-before_round.log": "a65a44741b16d245afd9264e984db386a14244eea7e12cf487235186f327e9bb",
+            "bind-response.json": "708d78d4c410845318132363b2d0b5073454bcf49b7e0e274172bad5be734c40",
+            "bind-drain.json": "1712d0a92376785b65ab64c8761ab81926d524a7360c1709a9a1647b9fe76c81",
+            "stock-1798586863944408800/report.json": "6f4d0c39506d8a33c666a8d039c68c905bd7ce2ebcc69424dfa7ee85944f4c67",
+            "post-1798586957721735400/report.json": "99be95fb3dac97a7e026cb03992de6223b8dc9206508e2cd31f235334d0a393c"
+          },
+          "review_ticket": "196851bde17c758bff05905d5c65e0238f8a5f0ceab44dba8cbfcff402107505",
+          "receipt": "Host check and consumption receipt sha256 4c9f8bffdf160d6c540a170f623e0054e20e5382d66e3303726cefcf43c5bc6d",
+          "checks": "Initial GP collector missed re import before bind. Scoped GP 45/45 applicable, including GP-077. One bind_checks. Host IDs 3/3, 899 declarations, 937 distinct IDs, 601 refused by default policy. Verified 5 command outputs and identical candidate and prior graphs, 4 restored files, clean pre/post inventories. Receipt digest independently recomputed, Work validation event g49 reread. No runtime Vulkan test or adoption.",
+          "sandboxes": {
+            "host": {
+              "path": "MT-203/kcv/t/portal-check-cc8xyfk8/host",
+              "branch": "codex/asset-bbf679fa458f408a9bcaa69b08804fcc",
+              "head": "4a15218a3742076121b5645784404aadca530de9"
+            },
+            "source": {
+              "path": "MT-203/kcv/t/portal-check-cc8xyfk8/source",
+              "branch": "codex/asset-71a0a63593a04ae1951f70ce36d9235d",
+              "head": "f04df5a25cecb0f9f299f058b0d1abc0ab1ce14a"
+            }
+          },
+          "disposition": "Both automatic Portal checkouts removed and independently verified. 492 natural exits. Sampled C peak 549347328 bytes. Both slots released 23:29:27Z after post. 501-byte git credential manager suggestion sentinel preserved under C grant MT-203/kcv/t/system-commandline-sentinel-files."
         }
       }
     },

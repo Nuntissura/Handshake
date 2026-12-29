@@ -12432,3 +12432,4 @@ confirmations:
 - {id: GP-394, at: '2026-12-29T23:23:43Z', head: 4a15218a3742076121b5645784404aadca530de9, by: wp_validator, note: MT203-KCV-f04df5a2 D mt203-kcv 4a15218a3 no-run sha/adapter/closure verified 154/221 no Core no SSD}
 - {id: GP-395, at: '2026-12-29T23:23:43Z', head: 4a15218a3742076121b5645784404aadca530de9, by: wp_validator, note: MT203-KCV-f04df5a2 D mt203-kcv 4a15218a3 no-run sha/adapter/closure verified 154/221 no Core no SSD}
 - {id: GP-405, at: '2026-12-29T23:23:43Z', head: 4a15218a3742076121b5645784404aadca530de9, by: wp_validator, note: MT203-KCV-f04df5a2 D mt203-kcv 4a15218a3 no-run sha/adapter/closure verified 154/221 no Core no SSD}
+- {id: GP-077, at: '2026-12-29T23:25:57Z', head: 4a15218a3742076121b5645784404aadca530de9, by: wp_validator, note: 'MT203-KCV-stock-f04df5a2 C+D mt203-kcv 213030441819 B unique, 2GiB stock cap +2GiB reserve'}
