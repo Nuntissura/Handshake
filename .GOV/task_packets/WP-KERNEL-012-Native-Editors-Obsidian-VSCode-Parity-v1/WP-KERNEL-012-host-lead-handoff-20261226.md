@@ -4,16 +4,18 @@ file_kind: handoff_report
 updated_at: "2026-12-29"
 wp_id: WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1
 state_ref: packet.json
-snapshot_gov_kernel: a9249c33b6f5bbd5d9c0bc500a314e596ebb66f8
+snapshot_gov_kernel: 86bf981ffe19757bbd98b7965ffc2a6453173c9b
 ---
 
-<topic id="single-mt" wp="WP-KERNEL-012" updated_at="2026-12-29" summary="MT-215 only, S5 first. MT-198 passed independent review.">
+<topic id="single-mt" wp="WP-KERNEL-012" updated_at="2026-12-29" summary="MT-215 PASS_V2. No further assignment.">
 
 ## 29 December 2026
 
 **Handshake (Product)**
 
-The sole current assignment is [MT-215](MT-215.json#/host_lead_20261229). [R3](MT-215.json#/validation/r3) on 3146b2c9c. Signed workspace switch, recovery, silent peer and 809-file postfocus passed. The Core retry linked with 24 metadata-only byte differences. [Operator decision](MT-215.json#/host_lead_20261229/quiet_resume_r3) allows three further prelaunch checks per case, at most one actual launch each. Preserve all prior evidence and first D binaries through live readback.
+[MT-215](MT-215.json#/verdicts/1) received independent PASS_V2 for all 11 criteria on `3146b2c9c`. The validator reconciled 191 distinct selectors, including live signed crash and freeze cases. The 28 program comparisons and Core comparison differed only in link timestamps and debug metadata. The [first verdict](MT-215.json#/verdicts/0) and failures remain recorded. The port verdict applies only to the MT-215 portions of [MT-212 routing](MT-212.json#/vulkan_direct_routing_20261125) rows 7, 23, 25, 78, 79, 80, 86 and 88. No parent picotask verdict changed.
+
+Both disk slots are free. Retain the warm targets, both credential stops, rollback files, failure records and comparison binaries for WP review. The only cleanup candidates awaiting exact-list approval under [the packet](packet.json#/operator_decision_20261217_c_drive_build_grant/controls) are three 24-byte files named `tmp/shader_validation_cache.bin` in `MT-215/iv215/hw-03`, `MT-215/iv215/hw-11` and `MT-215/iv215-r2/hw-14` under `Handshake_Artifacts/WP-KERNEL-012`. Removing those files would discard only regenerable caches.
 
 Earlier, the Operator selected [MT-198](MT-198.json) alone, starting with KG-03. [MT-197](MT-197.json#/lifecycle) has PASS_V1. [Both KG-03 owner sessions are recovered](MT-198.json#/kg03_recovery_20261229). [Text mechanics 0.1.1](MT-198.json#/kg03_text_mechanics_20261229) is published at revision 4 and independently verified. [Kumihimo 0.3.0](MT-198.json#/kg03_publication_20261229) is published at revision 8, generation 43, source `c8dcfe42`. The two approved temporary refs were removed. [AC198-8 condition 3](MT-198.json#/qualification_20261229/hardware) passed independently on the RTX 3090 with all 15 draws matching CPU bytes. [Independent MT-198 PASS_V1](MT-198.json#/validation_v1_20261229) covers all nine criteria for standalone qualification. KG-01, KG-03, KG-04 and KG-05 closed. KG-02 and KG-06 through KG-11 remain open with the asset owner. MT-199 host adoption remains separate. KG-03 supplies shared text behavior for MT-216 S4, MT-217 S3, MT-213 S5 and MT-201. None is assigned here.
 
@@ -21,7 +23,7 @@ Earlier, the Operator selected [MT-198](MT-198.json) alone, starting with KG-03.
 
 **Repo Governance**
 
-Both status maps use the individual contracts below. The December 28 counts and discrepancies are historical. The current inventory has 153 passes and 68 open MTs, comprising 33 blocked, 13 failed, 12 pending, 9 ready and 1 ready for validation. No next MT is assigned. Older parallel dispatch instructions and the sequence below are historical for this assignment.
+Both status maps use the individual contracts below. The December 28 counts and discrepancies are historical. The current inventory has 154 passes and 67 open MTs, comprising 33 blocked, 13 failed, 12 pending and 9 ready. No MT is active or assigned next. Older parallel dispatch instructions and the sequence below are historical for this assignment.
 
 </topic>
 
