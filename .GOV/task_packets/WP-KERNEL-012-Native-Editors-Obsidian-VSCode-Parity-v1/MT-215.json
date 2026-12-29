@@ -2719,6 +2719,14 @@
       "second": "MT-215/core-prep/second-core-r3.py d91894e4df7716341217428b848f17ab4034e0b33cec38d82ff26544372bfa48. Separate future comparison only. No marker move under this record.",
       "MT013": "1f4ff5ea4ec17b668d0456308a9d588011d8898def14e52cf1c8380eab8bf9b9",
       "review": "/root/shell, reviewed independently /root/correctness. Projected one fixture substitution across 7987 rows, actual manifest and stage required."
+    },
+    "core_preservation_recovery_r3": {
+      "at": "2026-12-29T10:58:36Z",
+      "candidate": "3146b2c9c1be09c36662e9476873d6964bc1e4ed",
+      "tree": "a5f4a69b33fb8874704580a3a209f4dfff6333c2",
+      "authority": "Host lead per operator_delegation_20261221/application, core_preparation_r3, CX-VERIFY-007. /root/iv215 only. Preserve all originals. No compiler or test yet.",
+      "evidence": "monitor-core-r3.py:545 failed on previous R2 PDB. IV and lead read C 0509f36ed931b9258b6f95187e9f03d2220044121f348f4a83ba65f51ba3165a vs D 51711357f8796eedd28451bcdc733ab7dcf5145ee6abb7f3dd40e406394fabf9. Both 1491365888 bytes. Differences at offsets 391998452 and 886887284 mask 08. Read-only unbuffered C and simultaneous buffered C, then independent buffered C read, match original 5e42f1d04aa66027c2a6bdab94a83ec0efeff88b6f940b12ef7d6cfc26dbfd7d. D still differs at 391998452. Consistent with PC-FAULT-001, attribution unproven.",
+      "action": "After fresh identity checks rename only the incomplete owned MT-215/core-prep/retained-r2 directory (1496813701 bytes, first only) to absent adjacent retained-r2-pdb-failure. Preserve without replacement. With verified source recovered, repeat unchanged preserve once. Exactly recheck hashes and material before run-to-ready. No bypass or deletion. Hold for any further mismatch."
     }
   },
   "conditional_dependencies": [
