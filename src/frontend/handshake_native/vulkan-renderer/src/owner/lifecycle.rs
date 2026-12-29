@@ -162,7 +162,7 @@ impl OwnerShared {
         if !live.vulkan.is_drained() {
             return Err(DeviceRebindRefusal::NotQuiescent);
         }
-        self.core.ledger().resolve_lost(live.number);
+        self.core.ledger().resolve_lost_through(live.number, live.vulkan.last_value());
         // Nobody gets a new hold on it without the slot lock, so from here on they only become fewer.
         let holders = Arc::strong_count(&live.vulkan).saturating_sub(1);
         if holders > 0 && slot.retained.len() >= MAX_HELD_LOST_DEVICES {
@@ -206,9 +206,15 @@ impl OwnerShared {
         };
         if let Some(live) = &live {
             live.vulkan.seal();
-            live.vulkan.drain(&mut bounded(MAX_WAIT));
-            // What the device says now ends what it ends; the rest stays in flight.
-            let _ = self.look(live);
+            let mut backoff = bounded(MAX_WAIT);
+            live.vulkan.drain(&mut backoff);
+            // Share the queue deadline with acquire and presentation retirement.
+            loop {
+                let _ = self.look(live);
+                if live.vulkan.is_drained() || !backoff.pause() {
+                    break;
+                }
+            }
         }
         let (device, lost_devices_held, kept) = self.end_at_close(live);
         let lost_devices_held = u64::try_from(lost_devices_held).unwrap_or(u64::MAX);

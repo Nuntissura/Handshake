@@ -254,6 +254,12 @@ impl ClaimLedger {
     /// The owner observed the loss of `generation` and that nothing submitted on it is still in use by the
     /// device. Resolves its submissions as lost and returns how many. Resolves nothing for a healthy generation.
     pub fn resolve_lost(&self, generation: u64) -> u64 {
+        self.resolve_lost_through(generation, u64::MAX)
+    }
+
+    /// A concurrent submitter may still be between ledger admission and the queue.
+    /// Leave that flight for the submitter to resolve as refused or accepted.
+    pub(crate) fn resolve_lost_through(&self, generation: u64, last: u64) -> u64 {
         let mut events = Vec::new();
         let resolved = {
             let mut guard = self.lock();
@@ -264,7 +270,7 @@ impl ClaimLedger {
             resolve_range(
                 state,
                 generation,
-                u64::MAX,
+                last,
                 SubmissionObservation::DeviceLost,
                 &mut events,
             )

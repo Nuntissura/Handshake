@@ -512,10 +512,11 @@ impl VulkanGeneration {
         self.lock_state().lost
     }
 
-    /// Evidence that nothing the sealed queue took is still in use by the device.
+    /// A healthy sealed queue can finish rendering before WSI releases the image.
     pub(crate) fn evidence(&self) -> Option<Quiescent> {
-        let state = self.lock_state();
-        (state.sealed && state.drained).then_some(Quiescent { _private: () })
+        let view = self.view();
+        (view.drained && (view.lost || self.presentation_settled(view.observed)))
+            .then_some(Quiescent { _private: () })
     }
 
     pub(crate) fn is_drained(&self) -> bool {
@@ -562,16 +563,39 @@ impl VulkanGeneration {
 
 #[cfg(any(test, feature = "fault-seam"))]
 impl VulkanGeneration {
+    /// Keep a genuine submission pending in the owner's view while the real fence
+    /// changes state. No waiter can observe it between gate release and injection.
+    #[cfg(test)]
+    pub(crate) fn lose_after_gate(&self, inject: impl FnOnce(&super::fault::Faults)) {
+        assert!(self.presentation.is_none(), "gated tests have no WSI work");
+        let _lane = self.lane.try_lock().expect("no concurrent submit");
+        let state = self.lock_state();
+        assert!(!state.lost && state.submitting == 0 && state.recording == 0);
+        let [work] = state.pending.as_slice() else {
+            panic!("expected exactly one gated submission");
+        };
+        // SAFETY: the state guard keeps this submitted fence alive. Bypass injected answers.
+        let finished = || unsafe { self.device.get_fence_status(work.objects.fence) }
+            .expect("real fence status before controlled loss");
+        assert!(!finished(), "the closed gate must hold real work");
+        self.open_gate();
+        let mut backoff = Backoff::new(std::time::Duration::from_secs(10));
+        while !finished() {
+            assert!(backoff.pause(), "real submission still pending");
+        }
+        inject(&self.faults);
+    }
+
     /// Wait until the real device ended everything up to `value`, whatever is injected, without telling the owner.
     #[cfg(test)]
     pub(crate) fn wait_really(&self, value: u64) {
         assert!(
-            self.really_ended(value),
+            self.really_ended(value, false),
             "the real device still runs its work"
         );
     }
 
-    fn really_ended(&self, value: u64) -> bool {
+    fn really_ended(&self, value: u64, disposing: bool) -> bool {
         let mut backoff = Backoff::new(std::time::Duration::from_secs(10));
         loop {
             let state = self.lock_state();
@@ -583,10 +607,10 @@ impl VulkanGeneration {
                 .take(given)
                 .filter(|work| work.value <= value)
                 .all(|work| {
-                    // A device that is really lost runs nothing any more.
+                    // Real device loss permits final disposal, never a successful test fence.
                     // SAFETY: as in `is_signalled`.
                     let status = unsafe { self.device.get_fence_status(work.objects.fence) };
-                    matches!(status, Ok(true) | Err(vk::Result::ERROR_DEVICE_LOST))
+                    status == Ok(true) || (disposing && status == Err(vk::Result::ERROR_DEVICE_LOST))
                 });
             drop(state);
             if ended || !backoff.pause() {
@@ -599,7 +623,7 @@ impl VulkanGeneration {
     pub(super) fn let_it_end(&self) {
         self.faults.open_gate(&self.device);
         assert!(
-            self.really_ended(u64::MAX),
+            self.really_ended(u64::MAX, true),
             "the real device still runs its work"
         );
         self.faults.destroy_gate(&self.device);

@@ -73,7 +73,7 @@ fn the_end_of_the_work_and_a_loss_are_noticed_while_waiting() {
             Ok(DeviceHealth::Idle),
         ),
         (
-            |rig| rig.device(|device| device.faults().lose(AfterLoss::LOST)),
+            |rig| rig.device(|device| device.lose_after_gate(|faults| faults.lose(AfterLoss::LOST))),
             DEVICE_LOST,
             Err(LOST),
         ),
@@ -103,9 +103,6 @@ fn the_end_of_the_work_and_a_loss_are_noticed_while_waiting() {
         let (released, took) = released.expect("no panic");
         assert_eq!(released, Ok(()));
         noticed(took);
-        // An injected loss ended nothing on the real device.
-        rig.device(|device| device.open_gate());
-        rig.device(|device| device.wait_really(1));
         drop(worker.let_go(&rig.client));
     }
     assert_eq!(waits(), 0, "a wait inside Vulkan");

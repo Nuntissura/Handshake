@@ -417,7 +417,7 @@ fn frame_over(rig: &Rig, claim: &Claim, image: &OwnerImage) -> Frame {
         suboptimal: false,
         counters: Arc::new(PresentCounters::new()),
         // Not the owner's to abandon: it was never acquired.
-        pending: false,
+        pending: None,
     }
 }
 

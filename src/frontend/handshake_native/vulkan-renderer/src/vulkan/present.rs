@@ -186,6 +186,8 @@ struct SurfaceEntry {
     /// Highest number of a swapchain of this surface one of whose presents is proven ended (0 for none).
     proven_present: u64,
     released: bool,
+    /// Stop trying to reacquire after a terminal shutdown refusal.
+    close_failed: bool,
     lost: bool,
     stale: bool,
     /// The surface was destroyed: the entry only waits to leave the registry.
@@ -336,10 +338,9 @@ impl SurfaceSlot {
         for note in notes {
             match note {
                 Note::Released => {
+                    // This is still the only swapchain legal to acquire from at shutdown.
+                    // A chain passed as oldSwapchain is retired even if replacement failed.
                     entry.released = true;
-                    if let Some(current) = entry.current.take() {
-                        entry.retired.push(current);
-                    }
                 }
                 Note::Dropped(frame) => {
                     // Its image stays acquired and its semaphore keeps the signal of the acquire: the swapchain has to
@@ -415,8 +416,12 @@ impl Shown {
     }
 }
 
-/// What the owner destroyed of the presentation.
+/// Presentation retirement outcomes to report after releasing the surface lock.
 pub(crate) enum PresentEnd {
+    ProofFailed {
+        claim: ClaimInfo,
+        fault: PresentFault,
+    },
     Swapchain {
         claim: ClaimInfo,
         swapchain: u64,
@@ -546,6 +551,7 @@ impl VulkanGeneration {
                 proofs: Vec::new(),
                 proven_present: 0,
                 released: false,
+                close_failed: false,
                 lost: false,
                 stale: false,
                 ended: false,

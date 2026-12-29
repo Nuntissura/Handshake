@@ -1,5 +1,5 @@
-//! A lost device completes nothing, whatever it says of the work it cut: Vulkan lets it say anything. The work is really
-//! pending behind its gate, so what is called completed here was not.
+//! A lost device cannot certify completion. Each real submission starts behind a gate.
+//! Only the test observes its fence before injection, never the owner's ledger.
 
 use super::fault_tests::support::gpu_env::{in_own_process, ran_in_its_own_process};
 use super::fault_tests::support::gpu_work::Worker;
@@ -64,9 +64,6 @@ fn assert_lost(rig: &Rig, submission: &Submission, worker: Worker, name: &str) {
         1,
         "{name}"
     );
-    // The injected loss ended nothing on the real device: let it run before its buffers go.
-    rig.generation(1, |device| device.open_gate());
-    rig.generation(1, |device| device.wait_really(1));
     let claim = worker.let_go(&rig.client);
     for outcome in [SettleOutcome::Completed, SettleOutcome::NoEffect] {
         assert!(
@@ -90,10 +87,10 @@ fn a_loss_that_signals_every_fence_completes_nothing() {
             let Some(rig) = rig() else { return };
             let (worker, submission) = held_work(&rig);
             rig.device(|device| {
-                device.faults().lose(AfterLoss {
+                device.lose_after_gate(|faults| faults.lose(AfterLoss {
                     fences: vk::Result::SUCCESS,
                     sentinel,
-                })
+                }))
             });
             look(&rig, &submission);
             assert_lost(&rig, &submission, worker, name);
@@ -110,8 +107,10 @@ fn a_lost_device_that_later_calls_its_work_finished_completes_nothing() {
         let Some(rig) = rig() else { return };
         let (worker, submission) = held_work(&rig);
         rig.device(|device| {
-            device.faults().after_loss(AfterLoss::SILENT);
-            device.faults().lose_at(Call::Sentinel);
+            device.lose_after_gate(|faults| {
+                faults.after_loss(AfterLoss::SILENT);
+                faults.lose_at(Call::Sentinel);
+            });
         });
         assert_eq!(rig.owner.poll(), Err(LOST), "{name}");
         let refused = SubmissionRefusal::Device(LOST);
@@ -153,10 +152,10 @@ fn a_kept_device_that_is_lost_completes_nothing() {
             "{name}"
         );
         rig.generation(1, |device| {
-            device.faults().lose(AfterLoss {
+            device.lose_after_gate(|faults| faults.lose(AfterLoss {
                 fences: vk::Result::SUCCESS,
                 ..AfterLoss::LOST
-            })
+            }))
         });
         ask(&rig, &submission);
         assert_lost(&rig, &submission, worker, name);
@@ -178,8 +177,10 @@ fn a_silent_lost_device_keeps_its_work_in_flight() {
     let Some(rig) = rig() else { return };
     let (worker, submission) = held_work(&rig);
     rig.device(|device| {
-        device.faults().after_loss(AfterLoss::SILENT);
-        device.faults().lose_at(Call::Fence);
+        device.lose_after_gate(|faults| {
+            faults.after_loss(AfterLoss::SILENT);
+            faults.lose_at(Call::Fence);
+        });
     });
     assert_eq!(rig.owner.poll(), Err(LOST));
     assert_eq!(

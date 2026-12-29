@@ -140,7 +140,12 @@ fn a_loss_met_by_submit_stays_in_flight_until_the_device_says_its_work_ended() {
     in_own_process!();
     let Some(rig) = rig() else { return };
     let claim = rig.claim(64);
+    // A wait saw a real fence before the ledger was updated. Losing the next submit
+    // must preserve that completed prefix while the lost submission remains charged.
+    let first = rig.submit_empty(&claim);
     rig.device(|device| {
+        device.wait_really(first.sequence());
+        assert_eq!(device.advance(), Ok(first.sequence()));
         device.faults().after_loss(AfterLoss::SILENT);
         device.faults().lose_at(Call::Submit);
     });
@@ -149,6 +154,7 @@ fn a_loss_met_by_submit_stays_in_flight_until_the_device_says_its_work_ended() {
         Some(SubmitRefusal::Device(LOST))
     );
     assert!(rig.owner.device().expect("bound").lost);
+    assert_eq!(first.state(), COMPLETED);
     // The work may have reached the queue, and the device does not say that it ended.
     assert_eq!(rig.owner.usage().in_flight, 1);
     assert_eq!(
@@ -202,7 +208,7 @@ fn a_loss_met_by_observe_wait_probe_or_poll_is_reported_once_and_ends_the_work()
         let worker = rig.worker();
         rig.device(|device| device.close_gate());
         let submission = rig.submit(&worker.claim, &worker, 1);
-        rig.device(|device| device.faults().lose_at(call));
+        rig.device(|device| device.lose_after_gate(|faults| faults.lose_at(call)));
         meet(&rig, &submission);
         assert_eq!(submission.state(), DEVICE_LOST);
         assert_eq!(rig.owner.usage().in_flight, 0);
@@ -212,9 +218,6 @@ fn a_loss_met_by_observe_wait_probe_or_poll_is_reported_once_and_ends_the_work()
                 .count(OwnerEvent::VulkanDeviceLost { generation: 1 }),
             1
         );
-        // The injected loss ended nothing on the real device: let it run before its buffers go.
-        rig.device(|device| device.open_gate());
-        rig.device(|device| device.wait_really(1));
         drop(worker.let_go(&rig.client));
     }
 }

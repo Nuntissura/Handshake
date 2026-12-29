@@ -18,12 +18,10 @@
 //!   present, with the fence of that acquire signalled, has no present left that may run (MT-214 SF-2). The presents
 //!   of one image end in order, since the image is acquired again between two of them.
 //!
-//! A swapchain that was never presented waits for nothing but its work. One that was presented and has no successor
-//! (its surface was released) has nothing else that proves its presents without the extension: the Vulkan guide says
-//! that unextended Vulkan has no good solution for it. A host that releases such a surface first presents once on a new
+//! A swapchain that was never presented waits for nothing but its work. A host first presents once on a new
 //! swapchain and asks [`super::super::VulkanGeneration::prove_presents`] until the image of that present came back,
 //! which ends the old swapchain by the first rule and the new one by the second. A surface released without that is
-//! kept, with the window's target, until the device is destroyed with its queue drained. A surface ends once it is
+//! kept with its window until shutdown can prove its last presents by reacquisition. A surface ends once it is
 //! released and none of its swapchains, fences or acquire semaphores is left.
 
 use super::super::queue::QueueView;
@@ -122,9 +120,8 @@ impl SurfaceEntry {
 }
 
 impl VulkanGeneration {
-    /// The lane and WSI writer exclude new operations. Check each slot separately, even
-    /// after release. A fence still on the books needs another ordinary owner poll.
-    #[cfg(feature = "fault-seam")]
+    /// For injection the lane and WSI writer exclude new operations. At destruction
+    /// the generation is exclusively owned. A pending fence needs another owner poll.
     pub(in crate::vulkan) fn presentation_settled(&self, observed: u64) -> bool {
         let Ok(unknown) = self.surfaces.unknown.try_lock() else { return false };
         if !unknown.semaphores.is_empty() || !unknown.fences.is_empty() {
@@ -167,7 +164,7 @@ impl VulkanGeneration {
         };
         let view = self.view();
         // A lost device's fences may say anything; only a drained one says that nothing runs.
-        let gone = view.lost && view.drained;
+        let gone = view.lost && view.drained && view.recording == 0;
         let rule = fns.retirement();
         let mut ends = Vec::new();
         for (key, slot) in self.surfaces.all() {
@@ -176,11 +173,36 @@ impl VulkanGeneration {
             };
             self.settle_proofs(&mut entry, view, gone);
             let proven = entry.proven_present;
+            // A suspended swapchain is still current. Only the owner can acquire
+            // it here, for proof with timeout zero, without returning a frame.
+            if view.drained
+                && !view.lost
+                && rule == Retirement::SuccessorPresent
+                && !entry.close_failed
+                && !entry.lost
+                && !entry.ended
+                && entry.current.as_ref().is_some_and(|s| s.out == 0)
+            {
+                if let Err(fault) = self.prove_current(fns, &mut entry, true) {
+                    entry.close_failed = true;
+                    ends.push(PresentEnd::ProofFailed {
+                        claim: entry.claim,
+                        fault,
+                    });
+                }
+            }
+            let ready = |swapchain: &Swapchain| {
+                (gone && swapchain.out == 0)
+                    || (!view.lost && may_end(swapchain.standing(), rule, view.observed, proven))
+            };
+            if entry.released && entry.current.as_ref().is_some_and(ready) {
+                if let Some(current) = entry.current.take() {
+                    entry.retired.push(current);
+                }
+            }
             let mut kept = Vec::with_capacity(entry.retired.len());
             for swapchain in std::mem::take(&mut entry.retired) {
-                if !(gone
-                    || (!view.lost && may_end(swapchain.standing(), rule, view.observed, proven)))
-                {
+                if !ready(&swapchain) {
                     kept.push(swapchain);
                     continue;
                 }
@@ -282,7 +304,7 @@ impl VulkanGeneration {
         let Some(fns) = &self.presentation else {
             return targets;
         };
-        // SAFETY: the caller's: the queue is drained, so no acquire, render or present of these is still in use.
+        // SAFETY: the caller proved queue and presentation settlement, or actual device loss and drain.
         unsafe {
             for slot in slots.into_values() {
                 let mut entry = slot.lock(&self.surfaces);

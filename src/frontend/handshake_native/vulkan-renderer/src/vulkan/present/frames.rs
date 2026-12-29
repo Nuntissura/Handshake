@@ -204,6 +204,19 @@ impl VulkanGeneration {
         };
         #[cfg(not(feature = "fault-seam"))]
         let mut guard = slot.lock(&self.surfaces);
+        if guard.is_closed() {
+            return Err(refused(PresentRefusal::Released));
+        }
+        self.prove_current(fns, &mut guard, false)
+    }
+
+    /// Called under the surface lock. Only shutdown can finish a released surface.
+    pub(super) fn prove_current(
+        &self,
+        fns: &PresentFns,
+        entry: &mut SurfaceEntry,
+        closing: bool,
+    ) -> Result<PresentsProof, PresentFault> {
         let SurfaceEntry {
             current,
             retired,
@@ -212,13 +225,8 @@ impl VulkanGeneration {
             proven_present,
             stale,
             lost,
-            released,
-            ended,
             ..
-        } = &mut *guard;
-        if *released || *ended {
-            return Err(refused(PresentRefusal::Released));
-        }
+        } = entry;
         if *lost {
             return Err(refused(PresentRefusal::SurfaceLost));
         }
@@ -261,6 +269,9 @@ impl VulkanGeneration {
                 Err(NoImage::NotReady) => break,
                 Err(NoImage::OutOfDate) => {
                     *stale = true;
+                    if closing {
+                        return Err(fault(vk::Result::ERROR_OUT_OF_DATE_KHR));
+                    }
                     break;
                 }
                 Err(NoImage::SurfaceLost) => {

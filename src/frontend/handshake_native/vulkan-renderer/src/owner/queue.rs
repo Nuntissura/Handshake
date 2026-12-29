@@ -21,7 +21,7 @@ use crate::outcome::{
 use crate::records::SubmissionState;
 use crate::resource::FrameKey;
 use crate::vulkan::{
-    Backoff, PresentEnd, QueueFault, RecordedWork, SubmitFault, SubmitSync, Targets,
+    Backoff, PresentEnd, PresentFault, QueueFault, RecordedWork, SubmitFault, SubmitSync, Targets,
 };
 use std::sync::Arc;
 use std::time::Duration;
@@ -52,9 +52,12 @@ impl OwnerShared {
         let typed = fault_of(fault, live.number);
         if fault == QueueFault::Lost {
             live.vulkan.lose();
+            // A wait can observe a completed prefix before its next poll sees loss.
+            // Once lost the queue never advances that prefix again.
+            self.core.ledger().resolve_through(live.number, live.vulkan.view().observed);
             self.core.device_lost(live.number);
             if live.vulkan.confirm() {
-                self.core.ledger().resolve_lost(live.number);
+                self.core.ledger().resolve_lost_through(live.number, live.vulkan.last_value());
             }
         } else {
             self.core.device_fault(live.number, typed);
@@ -92,6 +95,18 @@ impl OwnerShared {
         let mut targets = Targets::new();
         for end in live.vulkan.retire_presentation() {
             match end {
+                PresentEnd::ProofFailed { claim, fault } => {
+                    let refusal = match fault {
+                        PresentFault::Refused(refusal) => refusal,
+                        PresentFault::Device(fault) => {
+                            crate::PresentRefusal::Device(self.device_failed(live, fault))
+                        }
+                    };
+                    self.core.report(OwnerEvent::PresentRefused {
+                        subject: Subject::claim(&claim),
+                        reason: refusal.number(),
+                    });
+                }
                 PresentEnd::Swapchain { claim, swapchain } => {
                     self.core.report(OwnerEvent::SwapchainEnded {
                         subject: Subject::claim(&claim),
@@ -177,14 +192,12 @@ impl OwnerShared {
         let work = self.record(client, claim, None, |_| Ok(()))?;
         let generation = Arc::clone(work.generation());
         let _quiet = Quiet::begin(&self.outbox);
-        let Some((lane, exclusive)) = generation.settled_lane() else {
+        let Some((lane, _exclusive)) = generation.settled_lane() else {
             return Ok(());
         };
         let live = self.submitting_on(client, claim, &work)?;
         let submission = client.begin_submission(claim).map_err(SubmitRefusal::NotAuthorized)?;
         let result = work.for_loss(deadline).submit(&lane, submission.sequence(), SubmitSync::default());
-        drop(exclusive);
-        drop(lane);
         result.map_err(|fault| self.submit_failed(client, claim, &live, &submission, fault))
     }
 
@@ -207,7 +220,7 @@ impl OwnerShared {
             .begin_submission(claim)
             .map_err(SubmitRefusal::NotAuthorized)?;
         let submitted = work.submit(&lane, submission.sequence(), SubmitSync::default());
-        drop(lane);
+        // Resolve refusals under the lane before a later fence can cover this sequence.
         match submitted {
             Ok(()) => Ok(submission),
             Err(fault) => Err(self.submit_failed(client, claim, &live, &submission, fault)),
@@ -257,8 +270,13 @@ impl OwnerShared {
                     DeviceFault::NoDevice
                 }
             }
-            // The work may have reached the queue: it stays in flight until the lost device is quiescent.
-            SubmitFault::Device(QueueFault::Lost) => self.device_failed(live, QueueFault::Lost),
+            SubmitFault::Device(QueueFault::Lost) => {
+                // Loss during command-buffer finalization never handed this work to the queue.
+                if submission.sequence() > live.vulkan.last_value() {
+                    let _ = self.core.ledger().submission_no_effect(submission);
+                }
+                self.device_failed(live, QueueFault::Lost)
+            }
             SubmitFault::Device(fault) => {
                 // The queue did not take it, so it ends here as having had no effect.
                 let _ = self.core.ledger().submission_no_effect(submission);

@@ -19,7 +19,7 @@ use crate::present::{
 use crate::records::ChargeClass;
 use crate::refusal::{PresentRefusal, ResourceRefusal};
 use crate::resource::RenderAttachment;
-use crate::vulkan::{FrameRef, Owned, PresentFault, Shown, SurfaceFault};
+use crate::vulkan::{FrameRef, Owned, PresentFault, Shown, SurfaceFault, VulkanGeneration};
 use std::sync::Arc;
 
 impl OwnerShared {
@@ -205,7 +205,7 @@ impl OwnerShared {
             },
             suboptimal: acquired.suboptimal,
             counters: Arc::clone(counters),
-            pending: true,
+            pending: Some(live.vulkan),
         })
     }
 
@@ -226,14 +226,10 @@ impl OwnerShared {
     }
 
     /// A frame was dropped without a present.
-    pub(crate) fn abandon_frame(&self, frame: &Frame) {
-        let live = self
-            .lock_slot()
-            .generation(frame.surface.claim.generation)
-            .cloned();
-        if let Some(live) = live {
-            live.vulkan.frame_dropped(frame_ref(frame));
-        }
+    pub(crate) fn abandon_frame(&self, frame: &Frame, generation: Arc<VulkanGeneration>) {
+        generation.frame_dropped(frame_ref(frame));
+        drop(generation);
+        self.reap();
     }
 
     pub(crate) fn release_surface(&self, origin: &SurfaceOrigin) {
@@ -309,11 +305,11 @@ impl OwnerShared {
             .begin_submission(claim)
             .map_err(PresentRefusal::NotAuthorized)?;
         // From here on the owner disposes of the frame's semaphore, whatever happens.
-        frame.pending = false;
+        frame.pending = None;
         let shown = live
             .vulkan
             .present(&lane, work, submission.sequence(), frame_ref(frame));
-        drop(lane);
+        // Resolve any unsubmitted sequence before the next submission can advance past it.
         let result = match shown {
             Ok(Shown::Presented) => PresentResult::Presented,
             Ok(Shown::Suboptimal) => PresentResult::Suboptimal,
@@ -337,6 +333,7 @@ impl OwnerShared {
                 return Err(self.present_refused(&origin, Some(&live), fault));
             }
         };
+        drop(lane);
         if matches!(
             result,
             PresentResult::OutOfDate | PresentResult::SurfaceLost

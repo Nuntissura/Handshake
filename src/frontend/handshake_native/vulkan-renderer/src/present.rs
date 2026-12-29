@@ -15,7 +15,7 @@
 //!
 //! [`OwnerSurface::configure`] creates the swapchain for the window's current size, and creates it again on resize and
 //! restore, passing the current one as `oldSwapchain` (which retires it, VUID-VkSwapchainCreateInfoKHR-oldSwapchain-01933).
-//! A window without size (minimised) suspends it: no image is acquired until it is configured with a size again. A
+//! A window without size (minimised) suspends frame acquisition until it is configured with a size again. A
 //! retired swapchain is destroyed once (VUID-vkDestroySwapchainKHR-swapchain-01282,
 //! VUID-vkDestroySemaphore-semaphore-05149), after the owner observed that no frame of it is out, the fences of every
 //! submission that rendered into its images and of its acquires, and that its presents have ended. That proof is the
@@ -30,8 +30,9 @@
 //! in unextended Vulkan). Before releasing such a surface the host presents once on a new swapchain, then asks
 //! [`OwnerSurface::prove_presents`] until it says [`PresentsProof::Proven`]: the image of that present, acquired back,
 //! proves the old swapchain no longer shown and the new one's only present ended, and both end with their work (MT-214
-//! SF-2). A surface released without that proof is kept, observable in [`crate::OwnerMemoryUse::swapchains`], with
-//! its window's target, until its device is destroyed after its queue drained.
+//! SF-2). During shutdown the owner can still reacquire images for proof on the released current swapchain, even
+//! if suspended. Without proof it keeps the surface and target, observable in [`crate::OwnerMemoryUse::swapchains`],
+//! until proof arrives or the device is lost, its work drained and all frames returned.
 //!
 //! # Frames
 //!
@@ -51,6 +52,7 @@ use crate::resource::sealed::{Target, TargetOf};
 use crate::resource::{
     AttachmentFormat, Extent, FrameKey, ImageTarget, ImageUsage, RenderAttachment,
 };
+use crate::vulkan::VulkanGeneration;
 use crate::Submission;
 use std::num::NonZeroIsize;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -382,8 +384,8 @@ pub struct Frame {
     pub(crate) attachment: RenderAttachment,
     pub(crate) suboptimal: bool,
     pub(crate) counters: Arc<PresentCounters>,
-    /// Taken by a present.
-    pub(crate) pending: bool,
+    /// Keep the acquiring device alive until present takes the semaphore or drop returns it.
+    pub(crate) pending: Option<Arc<VulkanGeneration>>,
 }
 
 impl std::fmt::Debug for Frame {
@@ -437,9 +439,9 @@ impl ImageTarget for Frame {}
 
 impl Drop for Frame {
     fn drop(&mut self) {
-        if self.pending {
+        if let Some(generation) = self.pending.take() {
             PresentCounters::bump(&self.counters.abandoned);
-            self.owner.abandon_frame(self);
+            self.owner.abandon_frame(self, generation);
         }
     }
 }
