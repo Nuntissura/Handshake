@@ -1907,6 +1907,29 @@
         "MT215-R1-D1",
         "MT215-R1-D2"
       ]
+    },
+    "validation_r2": {
+      "at": "2026-12-29T04:56:34Z",
+      "authority": "Host lead under packet.json#/operator_delegation_20261221/application, VPX-004/005/008 and CX-VERIFY-007. MT-215 R2 only, preserve validation_entrypoint and all earlier outcomes and controls except exact changed bindings here. No new test, deadline relaxation, waiver or transfer of launches.",
+      "builder": "/root/hygiene D slot root-hygiene-03. Reuse root-hygiene-02 unchanged seven trees, API and ports. Repeat static_admission/serial_once shell + host only. Check actual scoped files, GP, slots, live resources, git, verified routing and input identity. Static only.",
+      "iv": "/root/iv215 only after new submission. D slot iv215, MT-215/iv215-r2. Reuse unchanged R1 independent command records and executable evidence under VPX-004 after review. Independent affected static. Reuse existing A/t and exact first Cargo argv except selections below. Confirm no incompatible build/config/features or stale binaries. One canary per affected package then remaining cases serially. Consume results once.",
+      "selections": {
+        "handshake_shell": "-p handshake_shell --test shell_program --test source_scan",
+        "handshake_native": "--lib --test test_mcp_conformance --test test_palmistry_launch --test test_heartbeat --test test_three_tier_end_to_end --test test_manual_pane_editors --test test_manual_content --test_backend_down_responsive"
+      },
+      "proof": "Re-evaluate focus audit before and after, existing_ids survey, affected source_scan selectors, P8b, Native cases on changed inputs/PEs, binding and E7/wiki inventory, manual, comparison with retained wire JSON, both actual Native watcher fault cases in isolation. Retain all original mandatory coverage. Use reviewed shared authentication only for workspace_switch_retires_capture_until_fresh_publication, recovery_fires_recovered_event and silent_half_open_peer_is_bounded_without_freezing_frames. GP131 and switch 300s, two test_backend_down_responsive cases 1200s each per profile. No unchanged retry of R1 failures. Separate approval before private, Core, sign-in or second links.",
+      "device_placement": "Lead grants HBR-DEVICE-001 placement exception only for this R2 serial first relink on warm D A/t after exclusive admission. C aggregate 213030455081/220000000000 and team-b reserved for Core. D warm 27976013273, free 3269699174400. No compatible SSD space established. Recheck live, keep all HBR-DEVICE-002/003 controls, no concurrent heavy D build or test, no scheduling or performance claim. Preserve R1 ten executed affected PEs (824934400 bytes) under iv215/r1-retained. Keep four unrelated TMP folders, unassigned stores and all proof. No task-owned disposable material verified by /root/hygiene. No deletion.",
+      "private": "After independent review and separate GO. New private directories only MT-214/eval-agent/mt215-iv215-r2 and MT-215/iv215-r2. Unique child-only HANDSHAKE_HOST_SCOPE_ID wp012-mt215-iv215-r2-p8b for P8b. Inherit private_preparation deadlines, identity checks, power and quiet controls. No overwrite of earlier outputs.",
+      "auth_preparation": "For c139 and c144, fixture review /root/privacy requires private LOCALAPPDATA before HandshakeApp::new publishes MCP. runtime() in pinned wpv16/native-probe-bound.py:25-39 supplies isolated la. Require free default health listener address 127.0.0.1:37501 before each constructor, own staged binding, exclusive vault access, genuine session cleanup before harness drop. sign_in_preparation constraints remain. Hold for reviewed candidate-specific admission.",
+      "candidate": "33745b40046fc659d437391c4e4beab028a02ce6",
+      "tree": "eea3559d62daa84987a84308b655cfcf86a10f72",
+      "review": "36c44ba1d remediation_r1. /root/precheck Diagnostics and independent /root/correctness, /root/privacy, /root/proof_fit Codecheck. Shell P8b caller 32ce662d1 then Native app, panel and two owned mounted setups. Corrected local typing focus, scrolling, exact foreground Code workspace, disconnected save dispatch and MCP capture retirement. R1-D1 and R1-D2 require independent runtime confirmation.",
+      "blobs": {
+        "src/frontend/handshake_shell/shell/tests/shell_program.rs": "3272bfb40c6cab17825d98ea89b94d470d2a4fa4",
+        "src/frontend/handshake_native/src/app.rs": "90e3d12a492947dc3b2dbed5c0b4c6b321144eca",
+        "src/frontend/handshake_native/src/code_editor/panel.rs": "ba910d511ebd69d5300939178c212025bfc4b6ac",
+        "src/frontend/handshake_native/tests/test_backend_down_responsive.rs": "7a26092b7adb811036fb266e1f1cfc898bd528fa"
+      }
     }
   },
   "conditional_dependencies": [
