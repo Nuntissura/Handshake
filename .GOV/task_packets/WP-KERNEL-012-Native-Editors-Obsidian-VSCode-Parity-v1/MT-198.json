@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-198",
   "created_at_utc": "2026-10-24T16:59:01.024Z",
-  "updated_at_utc": "2026-12-29T01:53:38Z",
+  "updated_at_utc": "2026-12-29T02:05:24Z",
   "identity": {
     "mt_id": "MT-198",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -1766,6 +1766,38 @@
       "authority": "CX-EXEC-014, ASSET-PORTAL-039 through 041. Owner checks run through the private source helper on the exact candidate. No MT proof rerun.",
       "scope": "/root/text_consumer owns Handshake_Artifacts/WP-KERNEL-012/MT-198/tcv1/check.py and evidence. Use the existing handshake_code_editor_selection --lib tests with isolated staged 0.1.1 and verify rollback to cd2acf846766b3af8ab36b2538369c269047ea28 at 1ee4d59da5d954e027a48c0e3b0453be2b5b5760. No host edits or pin change.",
       "custody": "C grant 220 GB, initial 212597766043 unique bytes, 7402233957 margin. Check before allocation and proof. /root/kg03_owner holds exclusive team-k/tm, tm-nodef and tmp during owner checks with slot-disk-c. Reuse 0.1.0 dependencies only. Keep the stale ticket untouched. D evidence under MT-198. For the authorized stock consumer check only, use the short C grant path MT-198/t1/t as in host_lead_20261221_checkout due to proven Windows path limits. Hold both disk slots during that check. Use team-k/tm-nodef for the editor selection compile after owner release. Recheck size and custody before use. Preserve existing receipts and require post-check branch and sandbox readback."
+    }
+  },
+  "kg03_stage_20261229": {
+    "recorded_at_utc": "2026-12-29T02:05:24Z",
+    "text_mechanics": {
+      "session_ref": "#/kg03_recovery_20261229/text_mechanics",
+      "precheck": "PASS for private staging only. /root/kg03_review inspected 84dfe2af and the complete six-file plan. Version 0.1.1 in Cargo.toml and Cargo.lock resolves the historical four-file plan finding.",
+      "proof_root": "Handshake_Artifacts/WP-KERNEL-012/MT-198/tm-stage-01",
+      "sha256": {
+        "plan.json": "4f6a43f6dc3ad46dd522381a45477d1ea171a0905a008ef1828e842e8d7e80d2",
+        "dependencies.txt": "d8cbbaf7a1e4f2aed58c4c67acc9439c39b0f15d26995f94e8d5ac27c6b2bb4b",
+        "stage-result.json": "ba21ef078c140ecb703261f3c9fbba9ef6dcbfcf7228f74f29c6d8c9c0336b3a"
+      },
+      "result": "SOURCE_STAGED",
+      "commit": "6aa441c2c7d75d4d97e4f0cf0ecb4ec83f20fbce",
+      "asset_tree": "506f541388986505a8b97cab5c2760368b3f6fad",
+      "verification": "Lead read the live Handforge codex/handpick and staged session HEAD at this SHA. Asset tree identical to reviewed proposal. Four checks passed, covering locked check --tests and test with and without default features. Toolkit-free cargo tree excludes ecolor and emath.",
+      "preparation": "on_resume 3/3. WP builder before_round was an inapplicable host-wide query for isolated asset staging. Reference identity reread matched. Old host confirmations do not establish this owner proof. C capacity and slot verified by hygiene and owner.",
+      "private_branches": [
+        "codex/asset-3e3505f75db34632a7085e79530b9722",
+        "codex/stage-51b20dec-6bcf-45cc-ab35-ec5c801dc2f6"
+      ],
+      "next": "At r3/g6 CHECKS_REQUIRED, no consumer binding yet. Handshake is the sole affected project. Require real consumption, rollback, independent release ticket, verified Portal readback then private branch removal."
+    },
+    "kumihimo_replacement": {
+      "recorded_at_utc": "2026-12-29T02:05:24Z",
+      "question": "Extend the MT-198 approval to one replacement Kumihimo Portal session? The live draft describes 0.2.0 and says KG-03 is still open. ASSET-PORTAL-011 locks that text at release, so the corrected draft needs a fresh session. Under CX-GIT-001C this adds one private `codex/asset-<generated UUID>` branch at the verified Kumihimo base `69c7c605` and carries over the approved stock staging and check branches. I’ll preserve the four old contributions, defer only confirmed unqueued work and remove the new private branches after verified publication. No Handshake or canonical assets branch changes.",
+      "operator_verbatim": "Approve the replacement Kumihimo session and cleanup",
+      "reason": "Owner verified r6 changes describe KG-05/08 with a checked-row tick, compatibility requires 0.2.0 and issues list KG-03 as open. ASSET-PORTAL-011 preserves these at release. The revised draft changes the assigned revision, making the previous session stale.",
+      "decision": "One private replacement session for KG-03 and its required KG-05 dependencies. /root/kg03_owner coordinates the Portal workflow. Preserve the old workspace and all variants at e8ba6909. Review the complete draft and confirm lack of conflicts before any deferral. No abandoned contributions.",
+      "branch_base": "69c7c6054fdb902b41c1815e6b74ab045856356a",
+      "cleanup": "Extends #/kg03_recovery_20261229/portal_branch_exception to that one replacement session. Retain the old branches. Remove authorized new private branches only after independent verification of each Portal update and preservation of source, unpublished work and proof."
     }
   },
   "ac198_8_condition_results_20261224": {
