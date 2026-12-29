@@ -2022,11 +2022,20 @@
         "hw-07 actual freeze test and worker exited 0. Sample 395 added one external PID 2772 window at 05:17:46.269. No quiet credit.",
         "hw-08 after 429 stable samples over 12 seconds lost five windows from PIDs 70968 and 72128 at 05:22:00.027 before crash selector launched. All foreground, focus, active and clipboard values stayed unchanged. Jobs closed with no terminated member and no owned operator window."
       ],
-      "cause": "Exact full-window equality failed on unrelated window creation or removal. Both prelaunch losses straddled minute rollover, even with 12s passive stability. No periodic cause established. All three accepted private intervals were within seconds 12 through 34.",
+      "cause": "Exact full-window equality failed on unrelated window creation or removal. Both prelaunch losses occurred within 1.33s after minute rollover, even with 12s passive stability. No periodic cause established. All three accepted private intervals were within seconds 12 through 34.",
       "diagnosis_id": "MT215-R2-QUIET",
       "review": "Independent /root/precheck and /root/iv215. All lost handles predated each probe, changes outside the job and observer. No recurring cause assumed. Foreground, active, focus, clipboard and desktop remained unchanged.",
       "change": "Private hold until separate GO. End other helper activity first. Use a single observer process for passive sampling before each case. Avoid the observed churn intervals by starting each after twelve continuous stable seconds between UTC seconds 02 and 16, launch at seconds 14 through 16. If the window is unstable, wait without launching. Do not edit the runtime monitor, its baseline, power checks, deadlines, ownership or full Z-order gate. No parallel helpers or operator intervention.",
       "limit": "One changed probe hw-18 crash, then one confirmation hw-17 freeze under private_preparation_r2. Preserve every outcome. No further attempt on failed quiet admission. No acceptance on external changes."
+    },
+    "core_accounting_r2": {
+      "at": "2026-12-29T05:27:31Z",
+      "authority": "Host lead per packet.json#/operator_delegation_20261221/application. MT-215 core_preparation and R2 substitutions unchanged except these exact observer bindings. No new target, threshold change, marker move or execution by this entry.",
+      "cause": "Before preservation monitor-core.py:28 counted hard links once only over 1 MiB. Check exited 0 but reported 213225409145 >213050000000. No Core build. /root/iv215 independently found 98572 entries, 97027 unique, 841 large aliases and 704 small aliases worth 194954064 bytes. The exact unique 213030455081 matches /root/hygiene.",
+      "change": "/root/dependency corrected check() to count each device and file ID once, refuse missing, zero-ID or reparse entries. Conservative live sampler, one-second observation, 216500000000 veto and 220000000000 cap retained. Inspect original pair in core-prep/retained-r2-before-ssd-accounting. Independent /root/correctness review.",
+      "monitor": "02505d0c7a0e4d6cce1a1919e9ecbbd1222c6c9220bc8a45e9e3807b9d2a4bb2",
+      "second": "3a1fe860cebc730fa4d8ecbafe037c6da2da0f11d48c8ba5d2172f90f9e5bd0f",
+      "handover": "/root/iv215 exclusive mt215-core, after fresh GP111 and separate GO preserve, run, stage. Warm team-b only. C free 308799770624 D 3266716565504 at 05:22:55 UTC. Retain all rollback and 89 team-b store files, D A/t 27978650195 reusable, all R2 exports retained. No verified stale deletion."
     }
   },
   "conditional_dependencies": [
