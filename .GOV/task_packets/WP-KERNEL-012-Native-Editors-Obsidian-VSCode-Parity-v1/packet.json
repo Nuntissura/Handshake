@@ -5205,7 +5205,7 @@
       "MT-141": "KERNEL_BUILDER-20260901-MT141-ORCH"
     },
     "execution_split_ref": "MT-032.json#execution_split_20260929",
-    "next_action": "MT-215 only. Operator approved fixture-only repair and one extra quiet observation per case. MT-215.json#/host_lead_20261229/fixture_repair. D held until descendant retirement. Stop after independent acceptance and closeout.",
+    "next_action": "MT-215 only. Fixture source 3146b2c9c pushed. Native compile held until D custody clears. See MT-215.json#/host_lead_20261229/fixture_source_checkpoint. Quiet observations unused. Stop after independent acceptance and closeout.",
     "next_id_before_mt164_20260929": "MT-160",
     "next_action_before_mt164_20260929": "Review MT-160 existing evidence within split contracts; no runtime dispatch authorized by the split. MT-162/163 retain scoped MT-154 document blocker.",
     "mt167_addition_20260930": {

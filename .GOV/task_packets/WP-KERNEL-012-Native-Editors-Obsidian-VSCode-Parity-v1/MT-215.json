@@ -831,7 +831,7 @@
   "lifecycle": {
     "phase": "blocked",
     "status": "BLOCKED",
-    "blocked_on": "MT215-FIXTURE-TEARDOWN. Approved shared fixture repair and affected compile pending D custody clearance.",
+    "blocked_on": "MT215-FIXTURE-TEARDOWN. Source pushed at 3146b2c9c. Native compile awaits D custody clearance. See #/host_lead_20261229/fixture_source_checkpoint.",
     "rounds_without_output": 0,
     "diagnosis_refs": [
       "MT215-R1-D1",
@@ -841,7 +841,7 @@
     "claim_ref": "#/host_lead_20261229/fixture_repair",
     "last_submission_ref": "#/submissions/1",
     "last_verdict_ref": "#/verdicts/0",
-    "updated_at_utc": "2026-12-29T09:00:14Z",
+    "updated_at_utc": "2026-12-29T09:05:34Z",
     "claimed_by": "KERNEL_BUILDER /root MT-215",
     "completed_by": null,
     "validator_verdict": "FAIL_V1",
@@ -2112,7 +2112,7 @@
     "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
   },
   "created_at_utc": "2026-11-25T19:06:54Z",
-  "updated_at_utc": "2026-12-29T09:00:14Z",
+  "updated_at_utc": "2026-12-29T09:05:34Z",
   "host_lead_20261229": {
     "at": "2026-12-29T03:40:42Z",
     "authority": "Operator assignment MT-215 only, S5 first. packet.json#/operator_delegation_20261221 and HBR-VIS-005. Preserve all acceptance and proof.",
@@ -2594,6 +2594,19 @@
       "proof_ref": "#/validation/r2",
       "repair": "Isolate Core cwd from runtime root removal. Retain binding cleanup on teardown failure and strict failure reporting. Preserve real probes, permissions, isolation, attribution, all cleanup assertions, deadlines and limits. No workspace, sandbox or other product changes.",
       "holds": "No launch, WSL or process control. Both prior STOP records preserved. Check all 17 watch identities to natural retirement before D work. At 08:56 UTC both recorded descendants remained. Independent review, affected static proof and fresh admission required. No verdict or reset."
+    },
+    "fixture_source_checkpoint": {
+      "at": "2026-12-29T09:05:34Z",
+      "approval": "#/host_lead_20261229/fixture_repair",
+      "base": "33745b40046fc659d437391c4e4beab028a02ce6",
+      "product": "3146b2c9c1be09c36662e9476873d6964bc1e4ed",
+      "tree": "a5f4a69b33fb8874704580a3a209f4dfff6333c2",
+      "path": "src/frontend/handshake_native/tests/backend_proof_support/mod.rs",
+      "blob": "38e91c62bb3a9b1e395238eeda5a4d23655ba228",
+      "source": "/root/conformance sole release ended at commit. Readback matched github/feat/WP-KERNEL-012. Only the approved shared test fixture changed. Windows launches and restarts use restricted, empty backend-runtime/cwd-<UUID> outside removable trees. Binding guard drops before fatal runtime deletion. No change to Core, probes or assertions.",
+      "review": "/root/precheck Diagnostics then independent Codecheck /root/correctness, /root/privacy, /root/proof_fit cleared this blob. Source review only. Preserve external binding-residue check because the guard ignores removal errors. Retain empty cwd for custody and inspect after retirement.",
+      "hold": "At 09:05 UTC reconciliation against #/validation/r2/correction watch SHA and all 17 recorded PID and birth pairs still matched wslhost 72852 in the failed UUID and conhost 72880. Independent /root/hygiene confirmed. Keep D held despite absent marker, both VAULT-STOPs and residual binding preserved. No WSL or process intervention. Natural retirement or separate Operator maintenance followed by full reconciliation required.",
+      "proof": "HP215-STATIC Native check pending D custody clearance. No submit or validation launch. Rebind the affected test_mcp_conformance, test_backend_down_responsive and test_three_tier_end_to_end programs to this commit. Preserve R2 outstanding proof and counters, GP-325, both approved quiet observations unused and CX-VERIFY-007(d) comparisons."
     }
   },
   "conditional_dependencies": [
