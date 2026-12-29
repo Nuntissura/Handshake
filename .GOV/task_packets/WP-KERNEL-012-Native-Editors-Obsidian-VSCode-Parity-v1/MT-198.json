@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-198",
   "created_at_utc": "2026-10-24T16:59:01.024Z",
-  "updated_at_utc": "2026-12-29T02:37:00Z",
+  "updated_at_utc": "2026-12-29T02:42:14Z",
   "identity": {
     "mt_id": "MT-198",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -1902,6 +1902,44 @@
     ],
     "diagnosis": "tests.out:306-322, kumihimo-vulkan/tests/ui_pass.rs:184,156,296,223. Process-wide OWNER_LIVE.compare_exchange in src/owner.rs:731-735 rejects concurrent opens. No evidence of hardware or painter fault.",
     "decision": "Under the live MT-198 direction and packet operator_delegation_20261221, technical lead /root and independent prechecker /root/kg03_review agree with /root/kg03_owner. One isolated serial retry per red name on the same ui_pass-09078ae9da7fe238.exe with --exact --test-threads=1. Preserve original failures and bind both outcomes in the verifier. No other reruns, changes to assertions, or compiler work. A second red stays red."
+  },
+  "kg03_owner_proof_20261229": {
+    "recorded_at_utc": "2026-12-29T02:42:14Z",
+    "evidence": "Handshake_Artifacts/WP-KERNEL-012/MT-198/kg03-proof-01",
+    "hashes_sha256": {
+      "verify_join.py": "2f5e3e4430364f15a25489353ad8b0a97b933761538a86ed29e19f3ed54ab1d2",
+      "report.json": "9b8b7d07162dbbb23c063d547ecb04b89c85ed2429b474dd231989479b7891bd",
+      "verify_join_serial.py": "45b825d53a9b4f4556090ea0dcb2caafcd7b533e3ef474acdb9cfc60bf52c826",
+      "report-serial.json": "e56b115db6f340e775dd57dbcd2512e4726e351c007bf39d1c6add2f2c580e40",
+      "ui-pass.out": "6d7696d4955035a8e84ba686546f246819d323d490d08b563ad326fff4bdfd5b",
+      "stage-plan.json": "4c5af2542700c40a243fbc0caf1b0b39d3f8231e98c713a904459ee25d29aad0",
+      "stage-result.json": "234a6f5cadc71abcfa2efb25da4db1751ad41f56ff04e2ad9a3edb874204e97c"
+    },
+    "source": "73cbfa62826fb76d9a8941756d8cd9c782eefe4f",
+    "trees": {
+      "Kumihimo": "6ad25724b64fc98dd4c15e696ab4642ef110de44",
+      "Kumihimo/product": "6de9c7dc17c41aee427c6de777eb5b6f432c5f94",
+      "Kumihimo/product/kumihimo-ui": "bb0d37f9f065f4802cce46ef89884600f16987ae",
+      "handshake_text_mechanics": "506f541388986505a8b97cab5c2760368b3f6fad"
+    },
+    "executor": "/root/kg03_owner",
+    "independent": "/root/kg03_review PASS for private staging only",
+    "command": "cargo +1.97.1 test --manifest-path product/Cargo.toml -p kumihimo-ui -p kumihimo-text -p kumihimo-vulkan -p hsk-studio-ui-text --locked --offline --no-fail-fast -j 6",
+    "result": "170 first-pass successes. All four prior refusals in #/kg03_ui_pass_20261229 passed together serially on the same executable with only those four exact names, stderr empty, one green filtered. 174 total passed, one supervised exclusion. Locked release parity compared 648 renders with 0 differences.",
+    "staged": {
+      "revision": 7,
+      "generation": 39,
+      "status": "CHECKS_REQUIRED",
+      "cleanup": "RETAINED assets/.local/asset-publication/candidate-scxm6z81. Stock reported validation input changed: proof/.git/index. Preserve outside the approved session branch cleanup.",
+      "branch": "codex/stage-37be98b7-0ab3-4328-a535-0125f4e1ddae",
+      "commit": "c8dcfe426094a7230b760f99e774829763af1d3e",
+      "tree": "dcfb6c6980167857ca86af07a7c99657135ab16b",
+      "parent": "6aa441c2c7d75d4d97e4f0cf0ecb4ec83f20fbce",
+      "impact": "a91c4dd1b15f492d8cf3d2d7f0d00f11d6fca280134adebb6e12adf1f5f7d877",
+      "checks": "sync --check and verify_join_serial passed. Independently confirmed codex/handpick and both asset trees. One registered Handshake consumer."
+    },
+    "consumer_adapter": "kcv1/check.py sha256 12c48c1719a851704cf894d4cce5a78c39ffcf9b7836716929b27f28fc2c2afc",
+    "limit": "Unpublished at this checkpoint. No host adoption or MT verdict."
   },
   "ac198_8_condition_results_20261224": {
     "schema_id": "hsk.adoption_condition_results@1",
