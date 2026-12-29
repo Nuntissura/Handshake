@@ -2643,7 +2643,9 @@
       "quiet": {
         "crash": 1,
         "freeze": 1,
-        "used": [],
+        "used": [
+          "iv215-r3/hw-18 crash 11:50:02Z. Stopped in passive check before any PE. No retry."
+        ],
         "controls": "One extra isolated observation each. Longer quiet interval, unchanged checks, stop on any desktop change. No other attempts granted. No launch until custody and admission clear."
       },
       "scope": "Only src/frontend/handshake_native/tests/backend_proof_support/mod.rs at blob 4f88dbd2d88022e06239bee23838537d6e6f8bc9. Host lead releases this one shared fixture path from prior MT-153 work to /root/conformance exclusively from live GO to scoped commit. No MT-212 file, other MT or branch transfer.",
@@ -2756,6 +2758,13 @@
       "watcher": "a570962b5cb8d237e37af2cb2d8fd38373962bbc179ac6fb589ae6b96cf7c446",
       "test": "0e95aac286866d6820b7e7ef2a37e2028b7ab05dee543c6a11562846eaff4409",
       "controls": "private_preparation_r3, inherit all private_preparation custody and validation_entrypoint watcher constraints. iv215-r3/target/debug/palmistry.exe exclusive fresh export of matching prior PE only, checked ephemeral TMP mapping as R2 only, no overwrites. Each observation consumes its allowance from passive start even on prelaunch failure. Stop on any change. No unrelated launches. Separate GP111 and lead GO."
+    },
+    "private_hold_r3": {
+      "at": "2026-12-29T11:53:24Z",
+      "observer": "iv215-r3/hw-18",
+      "result_sha256": "e60aa1fb2ecb69dcd25489558c8908c279486b03d4db0be2770b7787deb02461",
+      "diagnosis": "External window 96343382 PID 72216 appeared at sample 3 after 72 ms. Observer stopped before desktop creation or test. No ownership attribution. Full zero-change gate retained. Observer exited, mapping released. No crash credit. Freeze remains unused.",
+      "operator_decision_request": "Up to three additional prelaunch checks per case in separate quiet intervals. Same zero-change requirement, at most one actual launch per case. Pending."
     }
   },
   "conditional_dependencies": [
