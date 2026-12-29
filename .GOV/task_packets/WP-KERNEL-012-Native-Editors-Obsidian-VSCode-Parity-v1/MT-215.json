@@ -2109,6 +2109,29 @@
         "raw_sha256": "bfb6c3f141aa62bb6f0ce23cdcc12f79962f26f38ded52ce2e9d9906021ba647",
         "selector": "test_backend_down_responsive::silent_half_open_peer_is_bounded_without_freezing_frames"
       }
+    },
+    "auth_admission_short_r2": {
+      "authority": "Host lead per packet.json#/operator_delegation_20261221/application, only MT-215 R2 fresh isolated successor. Preserve every prior hold. No launches by record alone. No other MT or identity.",
+      "observer": "MT-215/auth-prep/native-auth-short-r2.py. Inherit 300s GP131 and switch, 1200s c139 and c144 separately. Exclusive fake installation and approved fixtures. Each entry authorizes only the named phase after separate live GO. Retain all results.",
+      "failure": "iv215-r2/switch exited 101 in backend_proof_support/mod.rs:1304 before listen. Core log 60786b2d shows RocksDB DB::Open could not persist handshake-surreal-setup/OPTIONS-000006.dbtmp at 261 characters. No final store. PendingChild warned after reap because verify_owned_store rejected the absent path before vault cleanup.",
+      "reconciliation": "/root/iv215 and /root/privacy. backend_runtime/mod.rs:308-312 propagates setup failure before recipient initialization at 355. No authenticated session. Exact inventory 77 to 77 restored, same GP131 digest, no binding or store. Retain four runtime files and original warning. No cleanup or sign-in credit.",
+      "stop_sha256": "0c13b59f56091fe93ea3dc5da67d6614bd674146671d9c1a8225aedd27512a5d",
+      "exit_sha256": "d73cd3daca2c6eb405b25a4ee5399687b0b11915e4cba80849923c19b7b0ece8",
+      "basis": "Inherit sign_in_preparation, validation_r2 and auth_admission_r2 controls, same approved selectors, staged Core, thresholds and deadlines. MT-121.json#/host_lead_20261228_v16_mounted_admission fresh-root precedent. A/MT-215/iv only, owned solely by /root/iv215. Physical path drops to 255 characters. No reparse or shortened boundary check.",
+      "limit": "Fresh GP131 bound to new observer and root. One isolated changed-input switch repeat only, c139 and c144 initial R2 launches only. Distinct slots and fresh admission each phase. Stop on any uncertainty, residue or warning. Preserve VPX-010, CX-EXEC-003A and CX-VERIFY-007 counters.",
+      "gp131": {
+        "at": "2026-12-29T06:18:28Z",
+        "go": true,
+        "owner": "iv215",
+        "candidate": "33745b40046fc659d437391c4e4beab028a02ce6",
+        "tree": "eea3559d62daa84987a84308b655cfcf86a10f72",
+        "script_sha256": "8e7e0667e5718f824a6aba10bd0e5ad90d17a320b395d69c6e49541eb603c884",
+        "stage_sha256": "887868f3a0fc48f5a4a5148998f9d5724d66618c5caa3ff4da034fe7e2426f51",
+        "backend_sha256": "4af274f5318895ccc81ff9e00b5247839ccbe2bcdc3314049d7cbefc7b2ce8c6",
+        "gp111": true,
+        "gp325": true
+      },
+      "review": "GP325 /root/privacy independent review cleared exact successor 8e7e0667, original STOP and exit pins, no open findings. GP111 before every launch. D slot iv215, fresh physical directory MT-215/iv. No reuse of iv215-r2 for execution."
     }
   },
   "conditional_dependencies": [
