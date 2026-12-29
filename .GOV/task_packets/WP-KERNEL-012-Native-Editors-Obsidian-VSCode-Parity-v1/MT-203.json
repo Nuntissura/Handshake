@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-29T22:54:32.601725+00:00",
+  "updated_at_utc": "2026-12-29T22:59:12.390502+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -715,6 +715,31 @@
         "path": "MT-203/iv203",
         "result": "56/56 CPU and 66/67 GPU. gpu-55 RED twice, gpu-18 first quiet failure preserved. Both originals in gpu-NN-original. Rehashed all 69 GPU records. Final selection 13026 quiet samples, 737 job members drained. D released 22:16:01Z.",
         "limits": "RTX 3090 PresentFences, host coherent. No physical successor mode or noncoherent invalidation proof. No Host GUI acceptance, injected loss with live WSI, correlated watcher, registry or final verdict."
+      },
+      {
+        "record_id": "UI203-SLICE1-IMPLEMENTER-COMPILE-20261229-02",
+        "check_id": "UI203-SLICE1-IMPLEMENTER-COMPILE",
+        "executor_role": "KERNEL_BUILDER",
+        "executor": "/root/hygiene",
+        "evidence_kind": "implementer_compile_static_not_acceptance",
+        "covers": [
+          "MT-203"
+        ],
+        "command": "cargo check --locked --offline --tests -j 2",
+        "working_directory": "src/frontend/handshake_native/vulkan-renderer",
+        "environment": "1.97.1-x86_64-pc-windows-msvc WP-KERNEL-012/t incremental=0 dev/test line-tables-only",
+        "exit_code": 0,
+        "result": "Renderer tests compile and shell surface present_cases check both exit 0 without warnings. Unchanged tree and fault-seam --lib evidence from 2ab6a9b2b reconciled. 145 files unchanged over checks, D released. No runtime verdict.",
+        "commit": "4a15218a3742076121b5645784404aadca530de9",
+        "tree": "c9e65c7057cc37a752c12fa1d9e2e9ddfd868392",
+        "crate_tree": "354715c81cf40e832547ce4b331965bdedab7266",
+        "cargo_lock_sha256": "d2ad0be07af103ff823f77bd4253d6cd1faf8f864abbadff8ba0cb3c3bfb624f",
+        "completed_at_utc": "2026-12-29T22:58:28.872773+00:00",
+        "tests_run": false,
+        "runtime_run": false,
+        "independent_verdict": "PENDING_UNCHANGED",
+        "artifact": "MT-203/root-hygiene-203/4a15218a3/aggregate.json",
+        "sha256": "d8b911e52a78f849b08f1a9e63203fd82f5df77eaa9b3903b7d3fd11d2cbab17"
       }
     ],
     "implementation_result": "NOT_IMPLEMENTED_NOT_RUN"
@@ -2107,6 +2132,11 @@
         "authority": "Operator assignment BLOCKER RESOLUTION, packet operator_delegation_20261221/application, current_retry_policy and CX-VERIFY-007. Technical lead /root and independent partner /root/iv203 agree to one isolated affected case on 4a15218a3 after correction. Both prior failures stand. No repeat grant. Await separate slot and hardware GO.",
         "compile": "After D release. tests/support/mod.rs:7 includes present_cases in the renderer tests. Apply static_admission controls with hygiene on this candidate, rerun UI203-SLICE1-IMPLEMENTER-COMPILE cargo check --locked --offline --tests -j 2 and preserve valid unchanged lock tree and fault-seam --lib evidence. Shell test includes it via surface/tests/support/mod.rs:15. Check only cargo check --locked --offline -j 2 -p handshake_shell_surface --test present_cases from handshake_shell.",
         "independent": "/root/iv203 after static and D release. Reuse validation_entrypoint controls on new commit and tree, only handshake_shell_surface --test present_cases no-run build, PE list and affected selector as sole canary. Evidence MT-203/iv203-55, only corresponding observer owner guard change. Bind new manifest. Private power and device gates fresh. Preserve MT-203/iv203 unchanged."
+      },
+      "independent_preparation": {
+        "observer_sha256": "74077713014bfecf1752d78ed4044926d5de1abb63ff65a958fec3cea607890e",
+        "retained_pe_sha256": "01ad576a20d5e63bbadd0a1c69928d328b9389a09cea73c8d0cd43c5b28574a6",
+        "verified": "Only D slot and evidence directory guards changed. Previous binary preserved and verified against original manifest."
       }
     }
   }
