@@ -4,7 +4,7 @@ file_kind: handoff_report
 updated_at: "2026-12-29"
 wp_id: WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1
 state_ref: packet.json
-snapshot_gov_kernel: 57c5d719156450eae4c0a83f2c49767d7e8ec507
+snapshot_gov_kernel: a62eeb73c340e48d3ac1be6558db8a6c528a24e7
 ---
 
 <topic id="single-mt" wp="WP-KERNEL-012" updated_at="2026-12-29" summary="The Operator selected MT-198 and KG-03 first.">
@@ -13,13 +13,13 @@ snapshot_gov_kernel: 57c5d719156450eae4c0a83f2c49767d7e8ec507
 
 **Handshake (Product)**
 
-The Operator selected [MT-198](MT-198.json) alone, starting with KG-03. [MT-197](MT-197.json#/lifecycle) has PASS_V1. [Both KG-03 owner sessions are recovered](MT-198.json#/kg03_recovery_20261229). [Text mechanics 0.1.1](MT-198.json#/kg03_text_mechanics_20261229) is published at revision 4 and independently verified. Kumihimo revision 5 is published. Its KG-03/05 release and six adoption conditions remain open. KG-03 supplies shared text behavior for MT-216 S4, MT-217 S3, MT-213 S5 and MT-201. None is assigned here.
+The Operator selected [MT-198](MT-198.json) alone, starting with KG-03. [MT-197](MT-197.json#/lifecycle) has PASS_V1. [Both KG-03 owner sessions are recovered](MT-198.json#/kg03_recovery_20261229). [Text mechanics 0.1.1](MT-198.json#/kg03_text_mechanics_20261229) is published at revision 4 and independently verified. [Kumihimo 0.3.0](MT-198.json#/kg03_publication_20261229) is published at revision 8, generation 43, source `c8dcfe42`. The two approved temporary refs were removed. [AC198-8 condition 3](MT-198.json#/qualification_20261229/hardware) passed independently on the RTX 3090 with all 15 draws matching CPU bytes. MT-198 is READY_FOR_VALIDATION. Independent MT acceptance is pending. Host adoption remains separate. KG-03 supplies shared text behavior for MT-216 S4, MT-217 S3, MT-213 S5 and MT-201. None is assigned here.
 
 [MT-172](MT-172.json#/validation_v2_20261224) retains PASS_V2. Later independent decisions cover [PT039](MT-172.json#/wp_validator_pt039_verdict_20261226) and [PT041](MT-172.json#/wp_validator_pt041_verdict_20261227) only within their recorded scopes. [PT001](MT-172.json#/wp_validator_pt001_conservation_20261226) remains open. [PT038](MT-172.json#/wp_validator_pt038_confirmation_20261227) exhausted the two diagnostic repeats without a PT verdict. [MT-153 PT-153-4](MT-153.json#/handoff/attempt_diagnoses/MT-153-NATIVE-LOOM) is blocked with no further runs authorized.
 
 **Repo Governance**
 
-Both status maps use the individual contracts below. The December 28 counts and discrepancies are historical. The current inventory has 152 passes and 69 open MTs, including 34 blocked and 12 pending. The Operator limited this assignment to MT-198 through independent acceptance and bookkeeping. Older parallel dispatch instructions and the sequence below are historical for this assignment.
+Both status maps use the individual contracts below. The December 28 counts and discrepancies are historical. The current inventory has 152 passes and 69 open MTs, including 33 blocked, 12 pending and one READY_FOR_VALIDATION. The Operator limited this assignment to MT-198 through independent acceptance and bookkeeping. Older parallel dispatch instructions and the sequence below are historical for this assignment.
 
 </topic>
 
@@ -225,7 +225,8 @@ The packet is **In Progress**. Snapshot from the exact `MT-###.json` contracts, 
 |---|---:|---|
 | PASS_V* | 152 | Preserve the verdict and candidate. Reassess only relevant changed inputs or uncovered outcomes. MT-158/159 include PASS_V6. |
 | FAIL_V* | 13 | 008, 043, 046, 064, 065, 068, 079, 098, 128, 143, 154, 168, 210. |
-| BLOCKED | 34 | Inspect the live blocker and partial verdict. |
+| BLOCKED | 33 | Inspect the live blocker and partial verdict. |
+| READY_FOR_VALIDATION | 1 | MT-198 awaits independent acceptance. |
 | READY | 10 | MT-213–222. Readiness is distinct from permission to run on a device. |
 | PENDING | 12 | Retain dependencies, decisions and open items. |
 
@@ -259,7 +260,7 @@ MT suffixes are zero-padded. Resolve each to `MT-###.json#/lifecycle/status` and
 ```json
 {
   "statuses": {
-    "BLOCKED": ["033","034","045","074","116","117","120","124","125","127","140","142","153","167","169","171","173","174","175","186","187","188","190","192","194","198","199","204","205","206","207","208","209","211"],
+    "BLOCKED": ["033","034","045","074","116","117","120","124","125","127","140","142","153","167","169","171","173","174","175","186","187","188","190","192","194","199","204","205","206","207","208","209","211"],
     "FAIL_V1": ["210"],
     "FAIL_V3": ["128","168"],
     "FAIL_V4": ["143","154"],
@@ -282,7 +283,8 @@ MT suffixes are zero-padded. Resolve each to `MT-###.json#/lifecycle/status` and
     "PASS_V8": ["026","067","088","136","155"],
     "PASS_V9": ["023","066","129"],
     "PENDING": ["185","196","200","201","202","203","212","224","225","226","227","228"],
-    "READY": ["213","214","215","216","217","218","219","220","221","222"]
+    "READY": ["213","214","215","216","217","218","219","220","221","222"],
+    "READY_FOR_VALIDATION": ["198"]
   },
   "tracker_missing": [],
   "tracker_differs": [],

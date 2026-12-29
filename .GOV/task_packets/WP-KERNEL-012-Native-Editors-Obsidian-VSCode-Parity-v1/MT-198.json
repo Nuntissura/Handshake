@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-198",
   "created_at_utc": "2026-10-24T16:59:01.024Z",
-  "updated_at_utc": "2026-12-29T02:57:35Z",
+  "updated_at_utc": "2026-12-29T02:59:58Z",
   "identity": {
     "mt_id": "MT-198",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -265,7 +265,7 @@
     "generator": null
   },
   "lifecycle": {
-    "status": "BLOCKED",
+    "status": "READY_FOR_VALIDATION",
     "depends_on": [
       "MT-197"
     ],
@@ -276,7 +276,7 @@
     "validator_verdict": "PENDING",
     "claimed_by": "KERNEL_BUILDER-WP012-MT198-20261229",
     "completed_by": null,
-    "blocked_on": "Text mechanics 0.1.1 published. KG-03 requires a qualified Kumihimo revision and AC198-8 observations. See #/kg03_text_mechanics_20261229."
+    "blocked_on": null
   },
   "scope": {
     "summary": "Exact supported Vulkan renderer capability and immutable source contract, with standalone implementation/publication only for a verified reusable gap.",
@@ -302,11 +302,11 @@
     ],
     "code_boundary": {
       "native_crate": "src/frontend/handshake_native",
-      "canonical_renderer_owner": "GPU owner: MT-203 handshake-vulkan-renderer 0.1.0 (src/frontend/handshake_native/vulkan-renderer). UI layer: KUMIHIMO-ASSET-001, kumihimo-ui and kumihimo-vulkan 0.1.0 at 95daa7d352ec9ceebe31513f351bff0132712953. Details: MT-198.json#/renderer_capability.",
+      "canonical_renderer_owner": "GPU owner MT-203 handshake-vulkan-renderer 0.1.0. KUMIHIMO-ASSET-001 UI and Vulkan 0.3.0 qualification pin c8dcfe426094a7230b760f99e774829763af1d3e. Existing host and rollback pins retained in renderer_capability.",
       "basis": "Existing native Cargo/main/layout/search contracts; exact source files narrow under actual allocation.",
       "canonical_renderer_owner_until_20261224": "KUMIHIMO-ASSET-001, kumihimo-egui 0.2.0 at 8a97b9ae445872e4143fad1eb92f9ad082017595"
     },
-    "activation_state": "PLANNED_UNCLAIMED_UNVERIFIED",
+    "activation_state": "READY_FOR_VALIDATION",
     "diagnostics_boundary": "Existing internal_diagnostics GUI event producers and canonical standalone Palmistry watcher/event transport. No new watcher/controller/automatic restart/OS remediation/model authority or blanket source lease."
   },
   "gui_obligation": {
@@ -473,7 +473,7 @@
   "handoff": {
     "coder_session": "/root/kg03_owner",
     "wp_validator_session": "/root/mt198_validator",
-    "review_request_receipt_id": null,
+    "review_request_receipt_id": "WP012-MT198-R1-20261229",
     "review_response_receipt_id": null,
     "model_reports": [
       "observations",
@@ -483,7 +483,7 @@
       "residual_risks",
       "proposed_followups"
     ],
-    "worker_final_status": "Text mechanics dependency independently verified. Kumihimo KG-03/05 pending."
+    "worker_final_status": "Single-MT batch ready for independent Integration Validator review. Hardware proof by /root/mt198_validator. No adoption."
   },
   "red_team": {
     "required": true,
@@ -546,8 +546,8 @@
     }
   },
   "context_capsule": {
-    "owning_module": null,
-    "module_binding_status": "UNKNOWN_PENDING_GROUNDED_EXISTING_RENDERER_OWNER",
+    "owning_module": "KUMIHIMO-ASSET-001",
+    "module_binding_status": "PUBLISHED_SCOPED_VULKAN_CAPABILITY_VERIFIED",
     "module_maintenance_refs": [
       "MT-198.json#/execution/canonical_source_binding",
       "packet.json#/operator_professional_desktop_ui_20261024/kumihimo_binding"
@@ -594,11 +594,26 @@
   },
   "validation": {
     "review_verdict": "PENDING",
-    "proof_records": [],
-    "implementation_result": "NOT_IMPLEMENTED_NOT_RUN"
+    "proof_records": [
+      {
+        "check_id": "UI198-OWNING-PROOF",
+        "executor_role": "asset owner /root/kg03_owner and consumer /root/text_consumer",
+        "covered_mts": ["MT-198"],
+        "command_result": "Locked owner batch and parity, stock sync and verifier, two locked host no-run targets passed on matched trees.",
+        "inputs_and_evidence": ["#/kg03_owner_proof_20261229", "#/kg03_consumer_20261229", "#/kg03_publication_20261229"]
+      },
+      {
+        "check_id": "UI198-GAPS-20261125",
+        "executor_role": "independent readback /root/kumihimo_coder and WP_VALIDATOR /root/mt198_validator",
+        "covered_mts": ["MT-198"],
+        "command_result": "Published revision 8 resolved. Existing GPU case 1/1 passed. Six observations at c8dcfe42.",
+        "inputs_and_evidence": ["#/qualification_20261229", "#/standalone_source_gaps_20261125/rows"]
+      }
+    ],
+    "implementation_result": "Published and independently reread. Standalone source and consumer proof supplied for review."
   },
   "renderer_capability": {
-    "status": "CURRENT_IDENTITY_RECORDED_NOT_VALIDATED",
+    "status": "READY_FOR_VALIDATION",
     "updated_at": "2026-12-29",
     "updated_by": "KERNEL_BUILDER-WP012-MT198-20261229",
     "read_at_product_head": "1ee4d59da5d954e027a48c0e3b0453be2b5b5760",
@@ -667,7 +682,14 @@
         "observed": "Five scenes at three scales: the picture drawn on the MT-203 device equals the picture of the CPU painter.",
         "limits": "A run of the builder, not a verdict. kumihimo-vulkan still brings its own device owner into the dependency closure (AC213-1)."
       },
-      "newer_not_adopted": "Kumihimo 0.2.0 at 69c7c6054fdb902b41c1815e6b74ab045856356a is published. No host uses it, and its equality on the GPU is not proven.",
+      "qualification": {
+        "pin": "c8dcfe426094a7230b760f99e774829763af1d3e",
+        "packages": ["kumihimo-ui 0.3.0", "kumihimo-vulkan 0.3.0", "hsk-studio-ui-text 0.3.0", "kumihimo-text 0.1.0", "handshake_text_mechanics 0.1.1"],
+        "api": ["borrowed", "prepare_frame", "AuthorIdPolicy", "Design", "TextPort", "FontText", "CompositionEvent"],
+        "proof": "#/qualification_20261229",
+        "rollback": "Restore host manifests and locks to the pin above (95daa7d35). Prior Library release r5 at 69c7c605. Keep host policy and storage in Handshake."
+      },
+      "newer_not_adopted": "Portal r8 qualified in the isolated consumer. Host repository remains at the earlier pin. MT-199 owns adoption.",
       "rollback": {
         "action": "Revert acd0d45c1.",
         "returns_to_commit": "7118801aa14591322ebceb72d7bfae814f37b5b6",
@@ -793,8 +815,9 @@
           "MT-200",
           "MT-201"
         ],
-        "state": "OPEN",
-        "next_actor": "asset dev leader"
+        "state": "CLOSED",
+        "next_actor": null,
+        "closure_ref": "#/qualification_20261229"
       },
       {
         "id": "KG-02",
@@ -823,8 +846,9 @@
           "MT-217 S3",
           "MT-201"
         ],
-        "state": "OPEN",
-        "next_actor": "asset dev leader"
+        "state": "CLOSED",
+        "next_actor": null,
+        "closure_ref": "#/qualification_20261229"
       },
       {
         "id": "KG-04",
@@ -837,8 +861,9 @@
           "MT-213 S5",
           "MT-215 S2"
         ],
-        "state": "OPEN",
-        "next_actor": "asset dev leader"
+        "state": "CLOSED",
+        "next_actor": null,
+        "closure_ref": "#/qualification_20261229"
       },
       {
         "id": "KG-05",
@@ -850,8 +875,9 @@
         "blocks": [
           "MT-200 tokens and motion"
         ],
-        "state": "OPEN",
-        "next_actor": "asset dev leader"
+        "state": "CLOSED",
+        "next_actor": null,
+        "closure_ref": "#/qualification_20261229"
       },
       {
         "id": "KG-06",
@@ -2019,6 +2045,38 @@
     "inbox": "Handshake asset_updates reports update_available=true, no Portal project pin. Adoption remains separate.",
     "cleanup": "After independent publication readback, /root/kg03_owner removed only the two approved local refs named in #/kg03_qualification_20261229/owner and #/kg03_owner_proof_20261229/staged. First CRLF transaction changed neither ref. Rechecked tips and completed the LF transaction atomically. No remote copies. Clean detached c8dcfe42 with no local branches. Proposal c566d2d1 preserves both tips. Earlier sessions and retained stock proof checkout unchanged.",
     "cleanup_sha256": "ebd62bfe5c67d9c88c890d925d076d3d43ad6cd30728142f651c2d26cdd0a0fb"
+  },
+  "qualification_20261229": {
+    "recorded_at_utc": "2026-12-29T02:59:58Z",
+    "scope": "Standalone source qualification for MT-199 only. See #/kg03_qualification_20261229/pin_decision. The 20261224 condition table and December 17 S4 exception describe the prior input.",
+    "revision_ref": "#/kg03_publication_20261229/publication",
+    "pin": "c8dcfe426094a7230b760f99e774829763af1d3e",
+    "hardware": {
+      "root": "Handshake_Artifacts/WP-KERNEL-012/MT-198/kcv1/hw-01",
+      "validator": "/root/mt198_validator",
+      "command_ref": "#/kg03_consumer_20261229/hardware_admission",
+      "hashes_sha256": {
+        "result.json": "1f00bc65d681d335534eded0c63fe1a22d630b45b7829e0f4056c7c6378c4082",
+        "stdout.log": "1e59e59cf6cec54d85345ca4c9553981e4f6490545251893c78024b7e932a7f9",
+        "stderr.log": "1a3f376f0c696ebf686e38daca88ea6f0733f8c11a3807f07e10c0babbb19076",
+        "operator-samples.jsonl": "8f5a0bd5e2f34b973a40ac0ed55fb8f0040618ac1c43c3dfdd9aea53d6981bb8",
+        "probe-exit.json": "66e8e6897e980e892459ce2e1eb7d58384f9301502641069a5b92fd9dbbe51c3",
+        "private.json": "ba1df84465fa9705ae3fd042946ea1fbb6224f6d37376f9dc827c1477f6033fa"
+      },
+      "binary_sha256": "c83d8ba7bb9cd8ab91ca7e79363bfb6b9041accec6668b051478d14a389907fc",
+      "result": "PASS once, 1/1 on RTX 3090 Vulkan 1.4.357. All 15 draws of layer_row, slider, specimen, tab_row and toolbar at 1, 1.25, 2 matched CPU bytes. Khronos validation active, no validation errors. Loader warnings for explicit layer and older OW overlay/hook.",
+      "controls": "GP-111 cleared after foreign job exited. Exclusive C+D slots through drain. Two no-events results with AoAc disabled, private probe exit 0 in 0.756s. 306 unchanged operator samples, no owned operator windows. 10 processes, none terminated or active. Both slots released."
+    },
+    "condition_results": [
+      "1. Independent verdicts on SMB-UI-TREE-1 and SMB-VK-UI-PASS-1 per MT-213#/s4_canonical_kumihimo_two_lane_publication_20261206. /root/kg03_review verified owner proof and /root/kum_ticket independently approved the final candidate and registered consumer evidence.",
+      "2. Portal r8, Handforge immutable source and package versions independently reread. See #/kg03_publication_20261229.",
+      "3. Injected MT-203 lease and command recording through kumihimo-vulkan/src/borrowed.rs. handshake_shell_gate/src/kumihimo_frame.rs:171-220 submits and receives a Submission, waits before readback, then the test polls and settles with zero owned resources and released reservation. No timing or fault-path claim. See hardware above.",
+      "4. Host AuthorIdPolicy: 3/3 on the exact candidate including 937 distinct IDs. Asset default retained. See #/kg03_consumer_20261229.",
+      "5. Host Design palette, metrics, icon set, timing, easing and motion preference verified in owner tests. Studio defaults preserved across 648 renders.",
+      "6. FontText implements TextPort. Owner checks cover shaped paragraphs, breaks, bidi, CJK, Hebrew, Arabic, outline emoji, missing glyphs, caret, hit, selection, graphemes, CompositionEvent with cursor range, 100000 virtual rows and AccessKit text runs. Hosts supply ordered fonts and the platform adapter."
+    ],
+    "limits": "No shipping host, window, GPU owner or watcher changes. Host-neutral typed errors only. No new internal_diagnostics producer, Palmistry transport or crash-survival claim. Preserve existing adapter and egui paths. KG-02 remains open for its wider device, rebind and timeout requirements. All other unclosed rows remain with their asset owners. No other MT or PT verdict.",
+    "preparation": "kernel_builder before_submit against packet gameplan.yaml and 1ee4d59d. GP-023 passed, confirmed 265,275,369,370,371,560 from observed post-run records, consumer binaries, raw hashes and Git blobs, and guarded updates. Local kcv1/submit-confirmations.yaml f9b92828 retained. Aggregate 7/16 exit 1. Under CX-GP-003 and GP-PREP-003, 158,190,193,208,221,428,429,432,433 concern absent backend transaction, resolver, host Rust formatting, conditional refresh/export, schema inversion and merge work. No applicable failure."
   },
   "ac198_8_condition_results_20261224": {
     "schema_id": "hsk.adoption_condition_results@1",

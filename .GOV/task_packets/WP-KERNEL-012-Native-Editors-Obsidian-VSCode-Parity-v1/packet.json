@@ -3942,7 +3942,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "base_wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity",
   "created_at_utc": "2026-06-19T00:00:00Z",
-  "updated_at_utc": "2026-12-29T01:53:38Z",
+  "updated_at_utc": "2026-12-29T03:00:50.485406Z",
   "title": "Native Editors: Obsidian + VS Code parity + interconnection (Rust)",
   "authority_files": {
     "packet_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/packet.json",
@@ -4367,13 +4367,13 @@
       "host_pin": "33160511232f77be80ac66441fe6319418a1ce82",
       "host_version": "0.3.0",
       "library_entry": "5a6ad287-debd-53dc-9eab-41af6c74c18f",
-      "published_revision": 5,
-      "draft_revision": 6,
-      "publication_correction": "MT-198.json#/host_lead_20261229_kg03/portal_readback supersedes the earlier r6 publication label. The host above is historical.",
-      "published_source": "69c7c6054fdb902b41c1815e6b74ab045856356a",
-      "published_version": "0.2.0",
-      "development_generation": 30,
-      "status": "MT-213 AC213-1 open. Vulkan owner feature in unpublished development work. Production issuer returns NoDeviceAuthority."
+      "published_revision": 8,
+      "prior_draft_revision": 6,
+      "publication_correction": "MT-198.json#/kg03_publication_20261229 supersedes r5 publication and r6 draft in MT-198.json#/host_lead_20261229_kg03/portal_readback. Host and host pin above are historical.",
+      "published_source": "c8dcfe426094a7230b760f99e774829763af1d3e",
+      "published_version": "0.3.0",
+      "development_generation": 43,
+      "status": "Kumihimo published and independently read back. Host adoption and MT-213 AC213-1 remain separate. Earlier host observation at 222e6d3bd had unpublished Vulkan work and NoDeviceAuthority."
     }
   },
   "source_control_before_20261226": {
@@ -5121,7 +5121,7 @@
       "MT-195": "PASS_V1",
       "MT-196": "PENDING",
       "MT-197": "PASS_V1",
-      "MT-198": "BLOCKED",
+      "MT-198": "READY_FOR_VALIDATION",
       "MT-199": "BLOCKED",
       "MT-200": "PENDING",
       "MT-201": "PENDING",
@@ -5205,7 +5205,7 @@
       "MT-141": "KERNEL_BUILDER-20260901-MT141-ORCH"
     },
     "execution_split_ref": "MT-032.json#execution_split_20260929",
-    "next_action": "MT-198 only. KG-03 owner sessions recovered. Text mechanics 0.1.1 published. Continue Kumihimo KG-03/05 from MT-198.json#/kg03_text_mechanics_20261229. Stop after independent MT-198 PASS and synchronized bookkeeping.",
+    "next_action": "MT-198 only. Independent Integration Validator to judge the batch of one against MT-198.json. Keep host adoption separate. Stop after independent PASS and synchronized bookkeeping.",
     "next_id_before_mt164_20260929": "MT-160",
     "next_action_before_mt164_20260929": "Review MT-160 existing evidence within split contracts; no runtime dispatch authorized by the split. MT-162/163 retain scoped MT-154 document blocker.",
     "mt167_addition_20260930": {
@@ -6686,7 +6686,7 @@
       "MT-195": "PASS_V1",
       "MT-196": "PENDING",
       "MT-197": "PASS_V1",
-      "MT-198": "BLOCKED",
+      "MT-198": "READY_FOR_VALIDATION",
       "MT-199": "BLOCKED",
       "MT-200": "PENDING",
       "MT-201": "PENDING",
