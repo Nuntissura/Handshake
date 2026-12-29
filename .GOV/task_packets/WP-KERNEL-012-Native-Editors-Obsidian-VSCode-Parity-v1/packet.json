@@ -5205,7 +5205,7 @@
       "MT-141": "KERNEL_BUILDER-20260901-MT141-ORCH"
     },
     "execution_split_ref": "MT-032.json#execution_split_20260929",
-    "next_action": "MT-215 only. R3 independent batch of one at 3146b2c9c. Preserve prior evidence and limits. Separate admission for live proof and comparisons. Stop after independent acceptance and closeout.",
+    "next_action": "MT-215 only. R3 on 3146b2c9c held for Operator decision on additional crash and freeze quiet checks. No launch under spent allowances. Keep first D binaries in place until both cases and independent readback. Separate D comparison release required. Stop after independent acceptance and closeout.",
     "next_id_before_mt164_20260929": "MT-160",
     "next_action_before_mt164_20260929": "Review MT-160 existing evidence within split contracts; no runtime dispatch authorized by the split. MT-162/163 retain scoped MT-154 document blocker.",
     "mt167_addition_20260930": {

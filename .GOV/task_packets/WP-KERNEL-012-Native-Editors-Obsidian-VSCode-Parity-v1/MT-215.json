@@ -2452,7 +2452,7 @@
     "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
   },
   "created_at_utc": "2026-11-25T19:06:54Z",
-  "updated_at_utc": "2026-12-29T10:47:57Z",
+  "updated_at_utc": "2026-12-29T13:37:06Z",
   "host_lead_20261229": {
     "at": "2026-12-29T03:40:42Z",
     "authority": "Operator assignment MT-215 only, S5 first. packet.json#/operator_delegation_20261221 and HBR-VIS-005. Preserve all acceptance and proof.",
@@ -3187,6 +3187,20 @@
       "authority": "Host lead per packet operator_delegation_20261221/application, operator_decision_20261221_ssd, core_preparation_r3. Only retry 1 for backend-5. Replace the lead's 213050000000 entry threshold solely for the retained 50664042-byte singly held partial deps/handshake_core.pdb, ID 16888498610405421. Require verified full unique bytes <=213081867974, no additional allocation allowance at entry. Other bytes 213031203932 within prior threshold. Preserve full 216500000000 veto and 220000000000 absolute SSD cap.",
       "basis": "Independent /root/iv215 exact check at 12:44:39Z +51426187 vs 213030441787: partial PDB 50664042, 4 rcgu.o 1883/367692/250946/93445, output-bin 48179, saved marker +16 and bin marker -16. Independent /root/hygiene verified single PDB and reviewed allocation. Prior observed increase 2684786586 on top of current entry would be 215766654560, 733345440 below veto. Preserve monitoring and custody.",
       "hygiene": "C free 272458379264, D 3199680188416, no competing compiler observed 12:44:57Z. Before each release recheck live. No verified disposable output. Keep warm targets, both prior backups, rollback, scripts, 89 team-b store files, four unrelated D tmp directories, all stops and evidence. Signed test stores empty. No deletion."
+    },
+    "r3_hold": {
+      "product": "3146b2c9c1be09c36662e9476873d6964bc1e4ed",
+      "tree": "a5f4a69b33fb8874704580a3a209f4dfff6333c2",
+      "state": "HOLD during independent R3 batch of one, READY_FOR_VALIDATION. Last verdict FAIL_V1 retained. No new verdict, PT status or other MT assignment. Preserve all prior outcomes, budgets, both VAULT-STOPs and independent evidence.",
+      "diagnosis_id": "MT215-R3-QUIET",
+      "assertion": "Zero desktop changes during private observation, including the continuous 20s passive window before test launch. Full window equality in private_run_r3.py and private_run_r3_freeze.py. See private_hold_r3, freeze_hold_r3, validation/r3. Both allowances consumed prelaunch. No private retry authorized.",
+      "evidence": "#/validation/r3",
+      "decision_needed": "Operator decision pending on up to three further passive checks per case in separate quiet intervals. At most one actual launch each, unchanged 20s minimum, full desktop and custody checks, stop on any change. Await explicit decision before further admission. Ubuntu-only maintenance did not expand quiet limits.",
+      "custody": "Independent runtime specialist and lead verified second-r3.py:193-224 moves the entire 28-program set, including both app aliases and the test PE. private_run_r3.py:292-310,472 and the compiled CARGO_BIN_EXE require original paths. Leave D warm target and 30 first paths intact until quiet proof and readback. Separate D admission, renewed affected postfocus and final independent review still needed. No deletions.",
+      "at": "2026-12-29T13:37:06Z",
+      "checkpoint": "41ad8b38ded1a398c7b76d9e620c0ae3a62b2e94",
+      "core": "CX-VERIFY-007(a,d) retry 1 linked. Same manifest, 735 reused then library and binary regenerated. Raw comparator exit 1, all 24 differing bytes accounted for by four timestamps and RSDS GUID only. Preserve backend-4 failure and both retained builds. All watched identities retired, both slots handed back. No live timing claim.",
+      "cause": "Timing shift did not isolate a stable baseline. hw-18 gained a window 72ms after start at 02 UTC seconds. hw-17 lost two after 1.012s at 09 UTC seconds. No observed test process or created desktop in either run. No attribution or periodicity inferred. Independent privacy review confirms R1 quiet cases used different binaries, R2 matching binary runs had quiet=false. VPX-004 cannot combine these."
     }
   },
   "conditional_dependencies": [
