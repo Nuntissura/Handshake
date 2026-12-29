@@ -381,36 +381,81 @@ pub fn a_blocked_present_does_not_stall_another_windows_acquire(
     a: &dyn HostWindow,
     b: &dyn HostWindow,
 ) {
+    use handshake_vulkan_renderer::{
+        PresentResult, Submission, SubmissionObservation, SubmissionState,
+    };
+    use std::collections::VecDeque;
+
+    const PRESENTS: u64 = 120;
+    // Both producers share the host's 64 in-flight slots without locking each other.
+    const PER_WINDOW: usize = 64 / 2;
+
     let claim = display(client);
     let first = client.create_surface(&claim, a.target()).expect("surface");
     let other = client.create_surface(&claim, b.target()).expect("surface");
     ready(&first, a);
     ready(&other, b);
+    let send = |pending: &mut VecDeque<Submission>, frame: Frame, window: &dyn HostWindow| {
+        if pending.len() == PER_WINDOW {
+            let oldest = pending.pop_front().expect("full submission queue");
+            let mut state = oldest.state();
+            for _ in 0..TRIES {
+                if state != SubmissionState::Pending {
+                    break;
+                }
+                window.pump();
+                state = client
+                    .wait(&oldest, PAUSE)
+                    .expect("observe oldest submission");
+            }
+            assert_eq!(
+                state,
+                SubmissionState::Finished(SubmissionObservation::Completed)
+            );
+        }
+        let shown = client
+            .present(&claim, frame, |recording, frame| {
+                draw(recording, frame).map_err(|_| handshake_vulkan_renderer::RecordAborted)
+            })
+            .expect("presented");
+        assert!(
+            matches!(shown.result, PresentResult::Presented | PresentResult::Suboptimal),
+            "unexpected present result: {:?}",
+            shown.result
+        );
+        pending.push_back(shown.submission);
+    };
+    let progress = first.probe();
     let slowest = std::thread::scope(|scope| {
         let presenting = scope.spawn(|| {
-            for _ in 0..120 {
-                present(client, &claim, &first, a);
+            let mut pending = VecDeque::with_capacity(PER_WINDOW);
+            for _ in 0..PRESENTS {
+                send(&mut pending, acquire(&first, a), a);
+                a.pump();
             }
         });
+        let mut pending = VecDeque::with_capacity(PER_WINDOW);
         let mut slowest = Duration::ZERO;
+        let mut overlap = false;
         while !presenting.is_finished() {
+            let underway = progress.read().presented > 0;
             let start = Instant::now();
-            match other.acquire() {
-                Ok(frame) => {
-                    slowest = slowest.max(start.elapsed());
-                    client
-                        .present(&claim, frame, |recording, frame| {
-                            draw(recording, frame)
-                                .map_err(|_| handshake_vulkan_renderer::RecordAborted)
-                        })
-                        .expect("presented");
-                }
-                Err(PresentRefusal::NotReady) => slowest = slowest.max(start.elapsed()),
+            let acquired = other.acquire();
+            slowest = slowest.max(start.elapsed());
+            overlap |= underway && progress.read().presented < PRESENTS;
+            match acquired {
+                Ok(frame) => send(&mut pending, frame, b),
+                Err(PresentRefusal::NotReady) => {}
                 Err(refusal) => panic!("acquire: {}", refusal.key()),
             }
             b.pump();
         }
         presenting.join().expect("presents");
+        assert_eq!(progress.read().presented, PRESENTS);
+        assert!(
+            overlap,
+            "no acquire sampled between the first and last presents"
+        );
         slowest
     });
     // A vertical blank is at most about 33 ms at 30 Hz; an acquire that waited for one would show it.
