@@ -1279,6 +1279,9 @@ fn no_window_library_or_graphics_binding_in_the_crates_code() {
             "handshake_shell_input",
             "handshake_shell_accessibility",
             "ui_heartbeat",
+            "frame_capture",
+            "mcp_wire",
+            "semantic_snapshot",
             "handshake-diag-ring",
             "handshake_internal_diagnostics",
             "handshake-vulkan-renderer",
@@ -1348,7 +1351,7 @@ fn every_loop_of_a_test_runs_on_a_private_desktop() {
         assert!(direct.is_empty(), "{direct:#?}");
     }
     assert_eq!(loops, 2, "the scan sees both loops");
-    assert_eq!(program_loops, 4, "the scan sees the two default program loops, the ignored live watcher loop and the multiwindow loop");
+    assert_eq!(program_loops, 5, "the scan sees the two default program loops, the ignored live watcher loop, the multiwindow loop and the Argus runtime loop");
 }
 
 /// What leaves a test's ring file to chance: removing it by hand, which a failure skips, or making a ring without the
@@ -1375,9 +1378,9 @@ fn every_ring_file_of_a_test_is_removed_by_its_guard() {
         .iter()
         .filter(|test| !lines(std::slice::from_ref(test), RING_WRITERS).is_empty())
         .count();
-    // Three: the two heartbeat tests and tests/shell_program.rs, which keeps its own version 2 create (MT-214 S7 P2); the
+    // Four: the two heartbeat tests, tests/argus_runtime.rs and tests/shell_program.rs (MT-214 S7 P2). The
     // Palmistry tests make no ring by a create call here, they go through the shell's session (P4a).
-    assert_eq!(rings, 3, "the scan sees the three tests that make a ring");
+    assert_eq!(rings, 4, "the scan sees the four tests that make a ring");
 
     let by_hand = sample(
         "tests/sample.rs",

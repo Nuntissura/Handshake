@@ -85,6 +85,7 @@ use handshake_shell_window::{
 };
 use handshake_vulkan_renderer::{ModuleId, OwnerDiagnostics, OwnerEvent, PolicyRevision, QuotaPolicy};
 
+use crate::argus::Argus;
 use crate::authority::DeviceAuthority;
 use crate::heartbeat::{DeviceLossRing, RingHeartbeat, ShellHeartbeat};
 use crate::outcome::{conclude, may_acknowledge, shutdown_settled, ExitKind};
@@ -135,6 +136,8 @@ pub struct ProgramConfig {
     pub end_after: EndAfter,
     /// What the program does by itself after it starts: detached windows opened and closed, in order (AC214-8).
     pub plan: Vec<Action>,
+    /// Optional adapter of this program's windows to the caller's authorized Argus session.
+    pub argus: Option<Argus>,
 }
 
 impl ProgramConfig {
@@ -149,6 +152,7 @@ impl ProgramConfig {
             ring,
             end_after: EndAfter::default(),
             plan: Vec::new(),
+            argus: None,
         }
     }
 }
@@ -181,6 +185,8 @@ pub struct ProgramReport {
     pub inputs_typed: u64,
     /// Requests of assistive tools taken from the hub.
     pub access_requests: u64,
+    /// Argus observations lost to a full diagnostic queue.
+    pub argus_observations_dropped: u64,
     /// Windows whose tree could not be attached to the platform, and the first reason.
     pub attach_refused: u64,
     /// The first attach or frame refusal's code, when there was one.
@@ -358,6 +364,7 @@ struct Ended {
 struct Counts {
     inputs_typed: u64,
     access_requests: u64,
+    argus_observations_dropped: u64,
     attach_refused: u64,
     watch_refused: u64,
     plan_refused: u64,
@@ -376,6 +383,13 @@ impl OwnerDiagnostics for DeviceLossNotifications {
     }
 }
 
+#[derive(Clone, Copy, Default)]
+struct DeferredWakes {
+    notice: bool,
+    tick: bool,
+    argus: bool,
+}
+
 struct ProgramApp {
     config: Config,
     origin: Instant,
@@ -388,6 +402,8 @@ struct ProgramApp {
     recorded_device_losses: Cell<Option<u64>>,
     heartbeat: RefCell<Option<ShellHeartbeat<RingHeartbeat>>>,
     access: RefCell<Accessibility>,
+    argus: RefCell<Option<Argus>>,
+    deferred: Cell<DeferredWakes>,
     access_ready: Arc<AtomicBool>,
     input: RefCell<InputTracker>,
     notice: RefCell<Option<WakeLane>>,
@@ -435,6 +451,7 @@ impl ProgramApp {
             ring,
             end_after,
             plan,
+            argus,
         } = config;
         let origin = Instant::now();
         Self {
@@ -456,6 +473,8 @@ impl ProgramApp {
             recorded_device_losses: Cell::new(Some(0)),
             heartbeat: RefCell::new(None),
             access: RefCell::new(Accessibility::new()),
+            argus: RefCell::new(argus),
+            deferred: Cell::default(),
             access_ready: Arc::new(AtomicBool::new(false)),
             input: RefCell::new(InputTracker::new()),
             notice: RefCell::new(None),
@@ -565,6 +584,15 @@ impl ProgramApp {
         });
         *self.notice.borrow_mut() = Some(notice);
         *self.tick.borrow_mut() = Some(tick);
+        if let Some(adapter) = self.argus.borrow_mut().as_mut() {
+            match control.open_wake_lane() {
+                Ok(lane) => adapter.start(lane),
+                Err(refused) => {
+                    self.fail(shell, ExitKind::LoopFailed, refused.code());
+                    return;
+                }
+            }
+        }
         self.record_device_losses(false);
         self.arm_tick();
         self.open_root(shell);
@@ -667,6 +695,9 @@ impl ProgramApp {
     /// Close one detached window: its tree lets go, then the presenter releases its surface and claim and destroys it.
     /// The other windows are not touched.
     fn close_detached(&self, shell: &Shell<'_>, window: WindowKey) {
+        if let Some(adapter) = self.argus.borrow_mut().as_mut() {
+            adapter.close(window);
+        }
         self.access.borrow_mut().close(window);
         let _ = shell.close_window(window);
     }
@@ -782,9 +813,17 @@ impl ProgramApp {
             Some(kind) if kind != WindowKind::Root => format!("{SHELL_FRAME_NAME} {}", kind.name()),
             _ => SHELL_FRAME_NAME.to_owned(),
         };
-        let frame = SemanticFrame::named_group(&title, &group);
+        let frame = self
+            .argus
+            .borrow_mut()
+            .as_mut()
+            .and_then(|adapter| adapter.open(window, kind?, &title))
+            .unwrap_or_else(|| SemanticFrame::named_group(&title, &group));
         let given = self.access.borrow_mut().update(window, frame);
         if let Err(refusal) = given {
+            if let Some(adapter) = self.argus.borrow().as_ref() {
+                adapter.retire();
+            }
             self.access_code.set(self.access_code.get().or(Some(refusal.code())));
         }
         // The root of an Operator-launched product takes the focus once, with the launch authority; every other show
@@ -820,8 +859,13 @@ impl ProgramApp {
         }
     }
 
-    fn take_access_requests(&self, control: &Control) {
-        let taken = self.access.borrow_mut().take_requests(control.now());
+    fn take_access_requests(&self, shell: &Shell<'_>) {
+        let taken = self.access.borrow_mut().take_requests(shell.control().now());
+        if let Some(adapter) = self.argus.borrow_mut().as_mut() {
+            for request in &taken {
+                adapter.apply(shell, &mut self.access.borrow_mut(), request);
+            }
+        }
         let taken = u64::try_from(taken.len()).unwrap_or(u64::MAX);
         self.count(|counts| counts.access_requests = counts.access_requests.saturating_add(taken));
     }
@@ -908,6 +952,7 @@ impl ProgramApp {
             access,
             inputs_typed: counts.inputs_typed,
             access_requests: counts.access_requests,
+            argus_observations_dropped: counts.argus_observations_dropped,
             attach_refused: counts.attach_refused,
             access_code: self.access_code.get(),
             watch_refused: counts.watch_refused,
@@ -975,11 +1020,44 @@ impl ShellApp for ProgramApp {
                 event: WindowEvent::Destroyed,
             } => self.book.borrow_mut().closed(*window),
             Event::ShutdownBegan => {
+                if let Some(mut adapter) = self.argus.borrow_mut().take() {
+                    self.count(|counts| counts.argus_observations_dropped = adapter.shutdown());
+                    adapter.record(&self.recorder, self.device_loss_ring.borrow().as_ref(), self.origin);
+                }
                 self.closed_at_shutdown.set(self.book.borrow().closed_count());
                 self.access.borrow_mut().close_all();
             }
             Event::LoopEnding => self.ended(shell),
             _ => {}
+        }
+        if let Event::Window { window, event } = event {
+            if let Some(adapter) = self.argus.borrow_mut().as_mut() {
+                adapter.event(shell, &mut self.access.borrow_mut(), *window, event);
+            }
+            if matches!(event, WindowEvent::FrameDue { .. })
+                && self.argus.borrow().is_some()
+                && self.access_ready.swap(false, Ordering::AcqRel)
+            {
+                self.take_access_requests(shell);
+            }
+        }
+        // A modal content callback can dispatch wakes while the tree is borrowed. Re-arm each
+        // affected lane once after leaving the callback, including on an otherwise idle loop.
+        let pending = self.deferred.take();
+        if pending.notice {
+            if let Some(lane) = self.notice.borrow().as_ref() {
+                let _ = lane.request(NOTICE, Duration::ZERO);
+            }
+        }
+        if pending.tick {
+            if let Some(lane) = self.tick.borrow().as_ref() {
+                let _ = lane.request(TICK, Duration::ZERO);
+            }
+        }
+        if pending.argus {
+            if let Some(adapter) = self.argus.borrow().as_ref() {
+                adapter.rearm();
+            }
         }
     }
 
@@ -1006,14 +1084,36 @@ impl ShellApp for ProgramApp {
                 .as_ref()
                 .is_some_and(|lane| lane.id() == wake.lane())
         };
-        if on_lane(&self.notice) && wake.value() == NOTICE {
+        let notice = on_lane(&self.notice) && wake.value() == NOTICE;
+        let tick = on_lane(&self.tick) && wake.value() == TICK;
+        if wake.inside_host_call() {
+            let mut pending = self.deferred.get();
+            pending.notice |= notice;
+            pending.tick |= tick;
+            pending.argus |= !notice && !tick;
+            self.deferred.set(pending);
+            return;
+        }
+        if notice {
             self.device_loss_notice_requested.set(false);
-            if self.access_ready.swap(false, Ordering::AcqRel) {
-                self.take_access_requests(shell.control());
+            if self.argus.borrow().is_some() {
+                if self.access_ready.load(Ordering::Acquire) {
+                    // Owner callbacks run in the serialized event handler, never inside a wake.
+                    for key in self.book.borrow().live_keys() {
+                        let _ = shell.damage(key);
+                    }
+                }
+            } else if self.access_ready.swap(false, Ordering::AcqRel) {
+                self.take_access_requests(shell);
             }
             self.record_device_losses(false);
-        } else if on_lane(&self.tick) && wake.value() == TICK {
+        } else if tick {
             self.tick(shell);
+        } else if let Some(adapter) = self.argus.borrow_mut().as_mut() {
+            if adapter.owns(wake) {
+                adapter.turn(shell, &mut self.access.borrow_mut());
+                adapter.record(&self.recorder, self.device_loss_ring.borrow().as_ref(), self.origin);
+            }
         }
     }
 }

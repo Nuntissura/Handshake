@@ -30,7 +30,7 @@
 use std::sync::{Arc, Mutex, TryLockError};
 use std::time::Duration;
 
-use action_port::ActionChannel;
+use action_port::{ActionAttribution, ActionChannel};
 use frame_capture::{ScreenshotError, ScreenshotResult};
 use semantic_snapshot::UiTreeSnapshot;
 
@@ -116,6 +116,7 @@ pub struct McpSession<H: WireHost> {
     /// Per-acquire lease timeout (configurable so the concurrent test can force the timeout path).
     lease_timeout: Duration,
     window: Option<RegisteredWindow<H>>,
+    lifetime: Option<Arc<crate::argus::RegistryLifetime>>,
 }
 
 impl<H: WireHost> McpSession<H> {
@@ -144,6 +145,7 @@ impl<H: WireHost> McpSession<H> {
             log,
             lease_timeout: DEFAULT_LEASE_TIMEOUT,
             window: None,
+            lifetime: None,
         }
     }
 
@@ -170,6 +172,11 @@ impl<H: WireHost> McpSession<H> {
     #[doc(hidden)]
     pub fn agent_label(&self) -> &str {
         &self.agent_label
+    }
+
+    pub(crate) fn with_registry_scope(mut self, windows: Option<&WindowSnapshotRegistry<H>>) -> Self {
+        self.lifetime = windows.map(|registry| registry.lifetime.clone());
+        self
     }
 
     fn lease_resource(&self, target: &str) -> String {
@@ -277,6 +284,7 @@ impl<H: WireHost> McpSession<H> {
                         Err(e) => return Self::lease_timeout_response(request, e),
                     };
                 let response = dispatch_request(request, &self.token, snapshot, channel, capture);
+                self.bind_attribution(&response, channel);
                 self.attribute_and_stamp(response, request, &target)
                 // _guard drops here, releasing the exclusive widget lease for the next agent.
             }
@@ -466,11 +474,10 @@ impl<H: WireHost> McpSession<H> {
 
                     let response = match try_dispatch_mutation::<H>(
                         request,
-                        &self.token,
+                        self,
                         snapshot,
                         channel,
                         deadline,
-                        self.window.as_ref(),
                     ) {
                         MutationDispatchAttempt::SnapshotContended => {
                             tokio::time::sleep(CHANNEL_BUSY_RETRY_INTERVAL.min(remaining)).await;
@@ -520,6 +527,19 @@ impl<H: WireHost> McpSession<H> {
         e: LeaseError,
     ) -> McpResponse {
         McpResponse::error(request.id.clone(), McpError::lease_timeout(e.to_string()))
+    }
+
+    /// Bind under the enqueue lock. The loop can drain a new request before the wire reply is stamped.
+    fn bind_attribution(&self, response: &McpResponse, channel: &mut ActionChannel<H>) {
+        let Some(id) = response.result_ref().ok().and_then(|value| value["receipt_id"].as_u64()) else {
+            return;
+        };
+        if let Some(action) = channel.queue.back_mut().filter(|action| action.outcome.receipt_id == id) {
+            action.attribution = Some(ActionAttribution {
+                agent_id: self.agent_id.clone(),
+                agent_label: self.agent_label.clone(),
+            });
+        }
     }
 
     /// On a successful mutating enqueue: append the attributed action to the shared log AND rebuild the
@@ -584,11 +604,10 @@ enum MutationDispatchAttempt {
 
 fn try_dispatch_mutation<H: WireHost>(
     request: &McpRequest,
-    token: &SessionToken,
+    session: &McpSession<H>,
     snapshot: &Arc<Mutex<UiTreeSnapshot>>,
     channel: &Arc<Mutex<ActionChannel<H>>>,
     deadline: std::time::Instant,
-    window: Option<&RegisteredWindow<H>>,
 ) -> MutationDispatchAttempt {
     // Hold the snapshot guard through channel acquisition + dispatch. This makes the old-tree
     // resolution and enqueue one snapshot->channel critical section with the UI's post-render
@@ -605,7 +624,11 @@ fn try_dispatch_mutation<H: WireHost>(
         Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
         Err(TryLockError::WouldBlock) => return MutationDispatchAttempt::ChannelContended,
     };
-    if let Some(window) = window {
+    if session.lifetime.as_ref().is_some_and(|scope| scope.is_retired()) {
+        return MutationDispatchAttempt::Response(McpResponse::error(request.id.clone(),
+            McpError::general(crate::tools::ERR_UNAUTHORIZED, "Unauthorized")));
+    }
+    if let Some(window) = &session.window {
         let expected = request.params.get("expected_revision").and_then(|v| v.as_u64());
         if let Err(reason) = expected.ok_or_else(|| "expected_revision is required".to_owned()).and_then(|revision| window.validate(revision)) {
             return MutationDispatchAttempt::Response(McpResponse::error(request.id.clone(), McpError::general(crate::tools::ERR_INVALID_PARAMS, reason)));
@@ -616,13 +639,15 @@ fn try_dispatch_mutation<H: WireHost>(
     if std::time::Instant::now() >= deadline {
         return MutationDispatchAttempt::DeadlineElapsed;
     }
-    MutationDispatchAttempt::Response(dispatch_request(
+    let response = dispatch_request(
         request,
-        token,
+        &session.token,
         &current_snapshot,
         &mut ch,
         unreachable_capture,
-    ))
+    );
+    session.bind_attribution(&response, &mut ch);
+    MutationDispatchAttempt::Response(response)
 }
 
 /// Lock the shared channel for the minimum span, recovering a poisoned lock (a prior holder panicked

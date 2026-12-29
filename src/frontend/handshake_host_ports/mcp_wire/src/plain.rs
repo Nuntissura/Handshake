@@ -8,12 +8,14 @@
 
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
+use std::time::Instant;
 
 use action_port::{ActionHost, Reservations};
 use frame_capture::{CaptureSlot, ScreenshotError, ScreenshotResult};
 pub use semantic_snapshot::AuthorIdError;
-use semantic_snapshot::{check_author_ids, empty_snapshot, presented_snapshot, FrameState, WindowGeometry};
+use semantic_snapshot::{check_presented_ids, empty_snapshot, presented_snapshot, FrameState, WindowGeometry};
+use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::diagnostics::{ArgusOperation, ArgusOutcome};
@@ -39,9 +41,63 @@ pub struct PlainHost;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct PlainViewport(u64);
 
+/// Opaque labels for the shell's model-input route. Only the server grants access and acquires leases.
+pub struct AttributedRequest {
+    pub request: accesskit::ActionRequest,
+    pub actor: u64,
+    pub session: u64,
+    pub correlation: u64,
+    lifetime: Arc<crate::argus::RegistryLifetime>,
+    window: RegisteredWindow<PlainHost>,
+    receipt: u64,
+    deadline: Instant,
+}
+
+impl AttributedRequest {
+    pub fn is_live(&self) -> bool {
+        !self.lifetime.is_retired()
+            && self.window.live.load(Ordering::Acquire)
+            && self.window.is_published()
+            && lock(&self.window.channel).handler_tickets.contains_key(&self.receipt)
+            && Instant::now() < self.deadline
+    }
+
+    pub fn numeric_value(&self) -> Option<f64> {
+        match &self.request.data {
+            Some(accesskit::ActionData::NumericValue(value)) => Some(*value),
+            _ => None,
+        }
+    }
+
+    pub fn value(&self) -> Option<&str> {
+        match &self.request.data {
+            Some(accesskit::ActionData::Value(value)) => Some(value),
+            _ => None,
+        }
+    }
+
+    pub fn is_click(&self) -> bool {
+        self.request.action == accesskit::Action::Click
+    }
+
+    pub fn is_secret(&self, node: &accesskit::Node) -> bool {
+        self.request.action == accesskit::Action::SetValue
+            && (node.role() == accesskit::Role::PasswordInput
+                || node.author_id().is_some_and(semantic_snapshot::is_sensitive_author_id))
+    }
+}
+
+fn attribution_id(value: &str) -> u64 {
+    let mut bytes = [0; 8];
+    bytes.copy_from_slice(&Sha256::digest(value.as_bytes())[..8]);
+    u64::from_be_bytes(bytes)
+}
+
 /// What one [`PlainUi`] knows about the frames of its windows.
 #[derive(Default)]
 struct PlainContext {
+    /// Serialize publication and registration with retirement, including the final slot clear.
+    owner_fixed: Mutex<bool>,
     frames: Mutex<HashMap<PlainViewport, u64>>,
     /// The requests handed to the frame being built.
     delivered: Mutex<HashMap<PlainViewport, Vec<accesskit::ActionRequest>>>,
@@ -106,12 +162,19 @@ impl ActionHost for PlainHost {
 /// The signed-in account of a plain host. Revoking it fences every capture admitted under it.
 #[derive(Debug, Default)]
 pub struct PlainAccount {
-    revoked: AtomicBool,
+    revoked: Arc<AtomicBool>,
+    clients: Mutex<Vec<(Weak<PlainContext>, Weak<WindowSnapshotRegistry<PlainHost>>)>>,
 }
 
 impl PlainAccount {
     pub fn revoke(&self) {
         self.revoked.store(true, Ordering::Release);
+        let clients = std::mem::take(&mut *lock(&self.clients));
+        for (context, windows) in clients {
+            if let (Some(context), Some(windows)) = (context.upgrade(), windows.upgrade()) {
+                PlainUi { context, windows }.retire();
+            }
+        }
     }
 }
 
@@ -124,6 +187,7 @@ pub enum Unbound {}
 #[derive(Default)]
 pub struct PlainWindowState {
     captures: CaptureSlot,
+    presented_capture: std::sync::OnceLock<bool>,
     waker: Mutex<Option<Waker>>,
     geometry: Mutex<HashMap<String, WindowGeometry>>,
     observer: Mutex<Option<Observer>>,
@@ -138,6 +202,8 @@ impl WireHost for PlainHost {
     type ExtensionState = ();
     type DiagSession = OwnerFacts;
     type Watcher = ();
+
+    const EXTENSION_METHOD: Option<&'static str> = Some(crate::host::DIVIDER_WITNESS_METHOD);
 
     fn account_is_active(account: &PlainAccount) -> bool {
         !account.revoked.load(Ordering::Acquire)
@@ -191,8 +257,21 @@ impl WireHost for PlainHost {
         state.captures.capture(&window.descriptor.window_id)
     }
 
+    fn capture_admitted(
+        window: &RegisteredWindow<Self>,
+        state: &PlainWindowState,
+        main: &dyn Fn() -> Result<ScreenshotResult, ScreenshotError>,
+        attribution: frame_capture::CaptureAttribution,
+    ) -> Result<ScreenshotResult, ScreenshotError> {
+        if window.descriptor.window_id == MAIN_WINDOW_ID && state.presented_capture.get() != Some(&true) {
+            return main();
+        }
+        state.captures.capture_attributed(&window.descriptor.window_id, attribution)
+    }
+
     fn forget_window(window: &RegisteredWindow<Self>, state: &PlainWindowState) {
         lock(&state.geometry).remove(&window.descriptor.window_id);
+        state.captures.forget_window(&window.descriptor.window_id);
     }
 
     fn window_geometry(state: &PlainWindowState, window_id: &str) -> Option<WindowGeometry> {
@@ -238,7 +317,7 @@ impl WireHost for PlainHost {
 #[derive(Clone)]
 pub struct PlainUi {
     context: Arc<PlainContext>,
-    windows: WindowSnapshotRegistry<PlainHost>,
+    windows: Arc<WindowSnapshotRegistry<PlainHost>>,
 }
 
 impl Default for PlainUi {
@@ -254,22 +333,51 @@ impl PlainUi {
             Arc::new(Mutex::new(empty_snapshot())),
             Arc::new(Mutex::new(action_port::ActionChannel::new())),
         );
-        Self { context: Arc::default(), windows }
+        Self { context: Arc::default(), windows: Arc::new(windows) }
     }
 
-    /// Serve these windows. `capture` is the capture of the main window; it is called from a blocking worker, and may
-    /// be `ui.captures().capture("main")`. Must be awaited inside a tokio runtime, which then runs the server.
+    /// Serve the root and detached windows from the same attributed readback provider.
+    pub async fn serve_presented(&self) -> std::io::Result<SwarmMcpServer<PlainHost>> {
+        self.bind(None).await
+    }
+
+    /// Serve with an injected main-window capture on a blocking worker.
     pub async fn serve(
         &self,
         capture: Arc<dyn Fn() -> Result<ScreenshotResult, ScreenshotError> + Send + Sync>,
     ) -> std::io::Result<SwarmMcpServer<PlainHost>> {
+        self.bind(Some(capture)).await
+    }
+
+    async fn bind(
+        &self,
+        capture: Option<Arc<dyn Fn() -> Result<ScreenshotResult, ScreenshotError> + Send + Sync>>,
+    ) -> std::io::Result<SwarmMcpServer<PlainHost>> {
+        *lock(&self.context.owner_fixed) = true;
+        if self.is_retired() {
+            return Err(std::io::Error::other("Argus window context was retired"));
+        }
         let main = self.windows.get(MAIN_WINDOW_ID).map_err(std::io::Error::other)?;
+        let presented = self.windows.divider_witness.presented_capture.get_or_init(|| capture.is_none());
+        if *presented != capture.is_none() {
+            return Err(std::io::Error::other("Argus capture provider changed"));
+        }
+        // Keep this UI's revocation registration alive as long as a worker can run.
+        let ui = self.clone();
         SwarmMcpServer::bind_with_windows(
             SessionToken::generate(),
             main.snapshot.clone(),
             main.channel.clone(),
-            capture,
-            Arc::new(Mutex::new(self.windows.clone())),
+            Arc::new(move || {
+                if ui.is_retired() {
+                    return Err(frame_capture::CaptureFailure::Revoked.into());
+                }
+                match &capture {
+                    Some(injected) => injected(),
+                    None => PlainHost::capture_main_window(),
+                }
+            }),
+            Arc::new(Mutex::new((*self.windows).clone())),
         )
         .await
     }
@@ -296,6 +404,10 @@ impl PlainUi {
 
     /// Add a detached window. A window id is not used twice.
     pub fn register(&self, window_id: &str, title: &str) -> Result<(), String> {
+        let _scope = lock(&self.context.owner_fixed);
+        if self.is_retired() {
+            return Err("Argus window context was retired".to_owned());
+        }
         if window_id == MAIN_WINDOW_ID {
             return Ok(());
         }
@@ -315,7 +427,15 @@ impl PlainUi {
 
     /// A detached window closed. Its pending actions are settled as not observed.
     pub fn unregister(&self, window_id: &str) {
+        if window_id == MAIN_WINDOW_ID {
+            return;
+        }
+        let Ok(window) = self.windows.get(window_id) else { return };
         self.windows.unregister(window_id);
+        let viewport = window.descriptor.viewport_id;
+        lock(&self.context.frames).remove(&viewport);
+        lock(&self.context.delivered).remove(&viewport);
+        lock(&self.context.operator).remove(&viewport);
         lock(&self.context.states).remove(window_id);
     }
 
@@ -335,6 +455,10 @@ impl PlainUi {
 
     /// The model's actions for the frame about to be built, checked against the tree on screen.
     pub fn begin_frame(&self, window_id: &str) -> Vec<accesskit::ActionRequest> {
+        let _scope = lock(&self.context.owner_fixed);
+        if self.is_retired() {
+            return Vec::new();
+        }
         let Ok(window) = self.windows.get(window_id) else { return Vec::new() };
         let frame = self.frame(&window);
         let viewport = frame.viewport;
@@ -361,6 +485,31 @@ impl PlainUi {
         };
         lock(&self.context.operator).remove(&viewport);
         requests
+    }
+
+    /// Return only live, dispatched requests with an attributable wire enqueue and its original receipt.
+    pub fn begin_attributed_frame(&self, window_id: &str) -> Vec<AttributedRequest> {
+        let requests = self.begin_frame(window_id);
+        if requests.is_empty() {
+            return Vec::new();
+        }
+        let Ok(window) = self.windows.get(window_id) else { return Vec::new() };
+        let channel = lock(&window.channel);
+        requests.into_iter().filter_map(|request| {
+            let pending = channel.in_flight.iter().find(|item| item.outcome.request == request)?;
+            let who = pending.attribution.as_ref()?;
+            let receipt = channel.receipts.iter().find(|item| item.receipt_id == pending.outcome.receipt_id)?;
+            Some(AttributedRequest {
+                request,
+                actor: attribution_id(&who.agent_label),
+                session: attribution_id(&who.agent_id),
+                correlation: attribution_id(&receipt.action_id),
+                lifetime: self.windows.lifetime.clone(),
+                window: window.clone(),
+                receipt: receipt.receipt_id,
+                deadline: pending.enqueued_at + action_port::ACTION_LEASE_TIMEOUT,
+            })
+        }).collect()
     }
 
     /// The host carried out the request addressed to `author_id` in this frame. Without this a click is not observed.
@@ -394,16 +543,22 @@ impl PlainUi {
         update: &accesskit::TreeUpdate,
         geometry: WindowGeometry,
     ) -> Result<(), AuthorIdError> {
+        let scope = lock(&self.context.owner_fixed);
+        if self.is_retired() || !geometry.is_drawable() {
+            return Ok(());
+        }
         let Ok(window) = self.windows.get(window_id) else { return Ok(()) };
-        let Some(snapshot) = presented_snapshot(update, geometry) else { return Ok(()) };
-        if let Err(refused) = check_author_ids(&snapshot) {
+        if let Err(refused) = check_presented_ids(update) {
             self.windows.withdraw_publication(&window);
+            self.captures().forget_window(window_id);
             lock(&self.windows.divider_witness.geometry).remove(window_id);
             lock(&self.context.states).remove(window_id);
+            drop(scope);
             PlainHost::observed(
                 Some(&self.windows.divider_witness), ArgusOperation::Snapshot, ArgusOutcome::Rejected);
             return Err(refused);
         }
+        let Some(snapshot) = presented_snapshot(update, geometry) else { return Ok(()) };
         let frame = self.frame(&window);
         let number = {
             let mut frames = lock(&self.context.frames);
@@ -438,18 +593,60 @@ impl PlainUi {
         Ok(())
     }
 
-    /// Bind the signed-in account and the open workspace. A change withdraws what was presented and queued before it.
+    /// Bind before serving. Changing owner or workspace requires a fresh UI and token.
     pub fn bind_account(&self, account: Option<Arc<PlainAccount>>, workspace_id: &str) {
-        if self.windows.bind_capture_owner(account, workspace_id) {
-            self.withdraw_all();
+        let Some(account) = account.filter(|_| !workspace_id.trim().is_empty()) else {
+            return self.retire();
+        };
+        let mut fixed = lock(&self.context.owner_fixed);
+        if self.is_retired() {
+            return;
         }
+        let mut clients = lock(&account.clients);
+        if !PlainHost::account_is_active(&account)
+            || (*fixed && !lock(&self.windows.capture_context).matches_owner(Some(&account), workspace_id))
+        {
+            drop(clients);
+            return self.retire_locked(fixed);
+        }
+        if *fixed {
+            return;
+        }
+        if self.windows.lifetime.revoked.set(account.revoked.clone()).is_err() {
+            drop(clients);
+            return self.retire_locked(fixed);
+        }
+        self.windows.bind_capture_owner(Some(account.clone()), workspace_id);
+        *fixed = true;
+        clients.retain(|(context, _)| context.strong_count() > 0);
+        clients.push((Arc::downgrade(&self.context), Arc::downgrade(&self.windows)));
+        drop(clients);
+        self.withdraw_all();
     }
 
-    /// Sign-out or revocation: captures are fenced and every window has to present again before it is read.
+    /// Sign-out or revocation ends this UI, including any requests waiting for a lease.
     pub fn revoke(&self, account: &PlainAccount) {
         account.revoke();
+        self.retire();
+    }
+
+    pub fn is_retired(&self) -> bool {
+        self.windows.lifetime.is_retired()
+    }
+
+    pub fn retire(&self) {
+        self.retire_locked(lock(&self.context.owner_fixed));
+    }
+
+    fn retire_locked(&self, scope: MutexGuard<'_, bool>) {
+        if self.windows.lifetime.retired.swap(true, Ordering::AcqRel) {
+            return;
+        }
         self.windows.retire_capture_context();
+        self.captures().close();
         self.withdraw_all();
+        drop(scope);
+        PlainHost::action_queued(&self.windows.divider_witness, MAIN_WINDOW_ID);
     }
 
     /// No tree stays readable and no queued action is delivered until its window presents again. An inspect without a
@@ -458,8 +655,14 @@ impl PlainUi {
         for listing in self.windows.list() {
             if let Ok(window) = self.windows.get(&listing.window_id) {
                 self.windows.withdraw_publication(&window);
+                lock(&window.channel).receipts.clear();
+                self.unregister(&listing.window_id);
             }
         }
+        lock(&self.context.frames).clear();
+        lock(&self.context.delivered).clear();
+        lock(&self.context.operator).clear();
+        lock(&self.context.reservations).clear();
         lock(&self.windows.divider_witness.geometry).clear();
         lock(&self.context.states).clear();
         self.captures().clear();

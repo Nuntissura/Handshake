@@ -17,6 +17,9 @@ handshake_shell_surface = { path = "../surface" }
 handshake_shell_input = { path = "../input" }
 handshake_shell_accessibility = { path = "../accessibility" }
 ui_heartbeat = { path = "../../handshake_host_ports/ui_heartbeat" }
+frame_capture = { path = "../../handshake_host_ports/frame_capture" }
+mcp_wire = { path = "../../handshake_host_ports/mcp_wire" }
+semantic_snapshot = { path = "../../handshake_host_ports/semantic_snapshot" }
 # MT-214 S5: the program makes the ring's shutdown marker (the heartbeat's own ring writer comes from the caller), and
 # opens the GPU owner through the surface crate with the owner's own policy and module types.
 handshake-diag-ring = { path = "../../handshake_native/diag_ring" }
@@ -36,6 +39,8 @@ name = "handshake_shell"
 path = "src/main.rs"
 
 [target.'cfg(windows)'.dev-dependencies]
+tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "time"] }
+serde_json = "=1.0.151"
 # Tests only: the window crate's private desktop. The revision winit 0.30.13 binds, as in the window and surface
 # crates.
 windows-sys = { version = "=0.52.0", features = [

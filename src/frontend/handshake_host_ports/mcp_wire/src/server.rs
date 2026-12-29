@@ -40,7 +40,7 @@ use std::sync::{Arc, Mutex};
 use action_port::{ActionChannel, ActionReceiptStatus, ACTION_LEASE_TIMEOUT, DEFAULT_ACTION_CAPACITY};
 use frame_capture::{ScreenshotError, ScreenshotResult};
 use semantic_snapshot::UiTreeSnapshot;
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufReadExt, AsyncWrite, BufReader};
 use tokio::net::TcpListener;
 use tokio::sync::watch;
 
@@ -594,8 +594,30 @@ where
             "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32603,\"message\":\"serialize failed\"}}".to_owned()
         });
         out.push('\n');
-        write_half.write_all(out.as_bytes()).await?;
-        write_half.flush().await?;
+        // A slow reader may resume after sign-out, even part way through a large capture.
+        let denied = response_json.get("error").is_some_and(|error| error["code"] == ERR_UNAUTHORIZED);
+        let validate = || {
+            if !denied && retired(&state) {
+                Err(extension_connection_error("Argus window context was retired"))
+            } else {
+                Ok(())
+            }
+        };
+        let mut rest = out.as_bytes();
+        while !rest.is_empty() {
+            let written = std::future::poll_fn(|cx| {
+                validate()?;
+                std::pin::Pin::new(&mut write_half).poll_write(cx, rest)
+            }).await?;
+            if written == 0 {
+                return Err(std::io::ErrorKind::WriteZero.into());
+            }
+            rest = &rest[written..];
+        }
+        std::future::poll_fn(|cx| {
+            validate()?;
+            std::pin::Pin::new(&mut write_half).poll_flush(cx)
+        }).await?;
     }
     Ok(())
 }
@@ -625,6 +647,10 @@ pub async fn handle_line<H: WireHost>(
 enum ConnectionReply {
     Ordinary(serde_json::Value),
     Extension(Box<dyn ExtensionReply>),
+}
+
+fn retired<H: WireHost>(state: &ServerState<H>) -> bool {
+    state.safety.windows.as_ref().is_some_and(|windows| windows.lifetime.is_retired())
 }
 
 async fn wait_for_extension_deadline(deadline: Option<std::time::Instant>) {
@@ -674,6 +700,10 @@ async fn handle_connection_line<H: WireHost>(
         }
     };
 
+    let denied = || McpResponse::error(request.id.clone(), McpError::general(ERR_UNAUTHORIZED, "Unauthorized"));
+    if retired(state) {
+        return Ok(ConnectionReply::Ordinary(denied().to_json()));
+    }
     let attributed_session = match value.get("client_session_id") {
         None => None,
         Some(serde_json::Value::String(id))
@@ -712,7 +742,8 @@ async fn handle_connection_line<H: WireHost>(
         .as_ref()
         .unwrap_or(session)
         .clone()
-        .with_agent_label(agent_label);
+        .with_agent_label(agent_label)
+        .with_registry_scope(state.safety.windows.as_ref());
     if H::EXTENSION_METHOD == Some(request.method.as_str()) {
         let dispatched = tokio::select! {
             biased;
@@ -736,7 +767,8 @@ async fn handle_connection_line<H: WireHost>(
     if H::extension_armed(owned) {
         return Err(extension_connection_error("An armed connection accepts only the owning finish request"));
     }
-    Ok(ConnectionReply::Ordinary(dispatch_with_session(&request, &labeled_session, state).await.to_json()))
+    let response = dispatch_with_session(&request, &labeled_session, state).await;
+    Ok(ConnectionReply::Ordinary(if retired(state) { denied() } else { response }.to_json()))
 }
 
 /// The longest a capture request may take from admission to answer.
@@ -947,14 +979,24 @@ async fn dispatch_admitted<H: WireHost>(
             let capture = state.capture.clone();
             let target = window.descriptor.clone();
             let worker_capture_ticket = capture_ticket.clone();
+            let attribution = capture_ticket.as_ref().map(|_| {
+                use sha2::{Digest, Sha256};
+                frame_capture::CaptureAttribution {
+                    agent_label: scoped.agent_label().to_owned(),
+                    session: scoped.agent_id().to_owned(),
+                    correlation: format!("{:x}", Sha256::digest(request.id.to_string().as_bytes())),
+                    window_epoch: window.epoch,
+                    admitted_revision: expected,
+                }
+            });
             let capture_window = window.clone();
             let window_state = windows.divider_witness.clone();
             let result = scoped.dispatch_shared_async(request, &window.snapshot, &window.channel, move || {
                 let ticket = worker_capture_ticket.as_ref()
                     .ok_or_else(|| ScreenshotError("Argus capture was not admitted".to_owned()))?;
                 ticket.validate().map_err(ScreenshotError)?;
-                let result = if target.window_id == MAIN_WINDOW_ID { capture() }
-                else { H::capture_window(&capture_window, &window_state) };
+                let context = attribution.ok_or_else(|| ScreenshotError("Argus capture was not attributed".to_owned()))?;
+                let result = H::capture_admitted(&capture_window, &window_state, capture.as_ref(), context);
                 ticket.validate().map_err(ScreenshotError)?;
                 // The reply names the window it shows and the process that drew it.
                 result.map(|mut shot| {
@@ -1096,14 +1138,20 @@ async fn dispatch_admitted<H: WireHost>(
         }
     }
     let capture = state.capture.clone();
-    session
+    let response = session
         .dispatch_shared_async(
             request,
             &state.safety.snapshot,
             &state.safety.channel,
             move || capture(),
         )
-        .await
+        .await;
+    if let Some(windows) = &state.safety.windows {
+        if response.result_ref().is_ok_and(|value| value["queued"] == true) {
+            H::action_queued(&windows.divider_witness, MAIN_WINDOW_ID);
+        }
+    }
+    response
 }
 
 fn extension_connection_error(message: impl Into<String>) -> std::io::Error {

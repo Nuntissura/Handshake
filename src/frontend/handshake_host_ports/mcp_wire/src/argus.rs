@@ -293,8 +293,25 @@ impl<H: WireHost> SnapshotDemand<H> {
     }
 }
 
+/// The UI ends on owner change or on direct revocation, even while another client's
+/// retirement callback is still running.
+#[derive(Default)]
+pub(crate) struct RegistryLifetime {
+    pub(crate) retired: AtomicBool,
+    pub(crate) revoked: std::sync::OnceLock<Arc<AtomicBool>>,
+}
+
+impl RegistryLifetime {
+    pub(crate) fn is_retired(&self) -> bool {
+        self.retired.load(Ordering::Acquire)
+            || self.revoked.get().is_some_and(|flag| flag.load(Ordering::Acquire))
+    }
+}
+
 pub struct WindowSnapshotRegistry<H: WireHost> {
     inner: Arc<Mutex<WindowRegistryState<H>>>,
+    /// Once the plain host changes owners the old token and all its connections are permanently retired.
+    pub(crate) lifetime: Arc<RegistryLifetime>,
     next_revision: Arc<std::sync::atomic::AtomicU64>,
     #[doc(hidden)]
     pub capture_context: Arc<Mutex<CaptureContext<H>>>,
@@ -308,6 +325,7 @@ impl<H: WireHost> Clone for WindowSnapshotRegistry<H> {
     fn clone(&self) -> Self {
         Self {
             inner: self.inner.clone(),
+            lifetime: self.lifetime.clone(),
             next_revision: self.next_revision.clone(),
             capture_context: self.capture_context.clone(),
             divider_witness: self.divider_witness.clone(),
@@ -331,6 +349,14 @@ impl<H: WireHost> Default for CaptureContext<H> {
 }
 
 impl<H: WireHost> CaptureContext<H> {
+    pub(crate) fn matches_owner(&self, account: Option<&Arc<H::Account>>, workspace_id: &str) -> bool {
+        self.workspace_id == workspace_id && match (self.account.as_ref(), account) {
+            (Some(previous), Some(current)) => Arc::ptr_eq(previous, current),
+            (None, None) => true,
+            _ => false,
+        }
+    }
+
     fn retire(&mut self, state: &WindowRegistryState<H>) {
         self.activation_readback = None;
         let next = self.generation.checked_add(1);
@@ -354,7 +380,7 @@ impl<H: WireHost> WindowSnapshotRegistry<H> {
             epoch: 1, snapshot, channel, live: Arc::new(AtomicBool::new(true)),
             revision: Arc::new(std::sync::atomic::AtomicU64::new(0)), published: Arc::new(AtomicBool::new(false)), closing: Arc::new(AtomicBool::new(false)),
         };
-        Self { inner: Arc::new(Mutex::new(WindowRegistryState { windows: std::collections::HashMap::from([(MAIN_WINDOW_ID.to_owned(), root)]), next_epoch: 2 })), next_revision: Arc::new(std::sync::atomic::AtomicU64::new(1)), capture_context: Arc::new(Mutex::new(CaptureContext::default())), divider_witness: Arc::default(), demand: Arc::default() }
+        Self { inner: Arc::new(Mutex::new(WindowRegistryState { windows: std::collections::HashMap::from([(MAIN_WINDOW_ID.to_owned(), root)]), next_epoch: 2 })), lifetime: Arc::default(), next_revision: Arc::new(std::sync::atomic::AtomicU64::new(1)), capture_context: Arc::new(Mutex::new(CaptureContext::default())), divider_witness: Arc::default(), demand: Arc::default() }
     }
 
     /// Wait for a tree of the main window that was drawn after this call. An error never comes with an
@@ -493,12 +519,7 @@ impl<H: WireHost> WindowSnapshotRegistry<H> {
         &self, account: Option<Arc<H::Account>>, workspace_id: &str,
     ) -> bool {
         let mut context = self.capture_context.lock().unwrap_or_else(|e| e.into_inner());
-        let same_account = match (&context.account, &account) {
-            (Some(previous), Some(current)) => Arc::ptr_eq(previous, current),
-            (None, None) => true,
-            _ => false,
-        };
-        if same_account && context.workspace_id == workspace_id { return false; }
+        if context.matches_owner(account.as_ref(), workspace_id) { return false; }
         let state = self.inner.lock().unwrap_or_else(|e| e.into_inner());
         context.retire(&state);
         context.account = account;

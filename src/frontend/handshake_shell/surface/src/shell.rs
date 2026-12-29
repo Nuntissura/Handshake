@@ -304,6 +304,11 @@ impl<'a> Shell<'a> {
         Ok(())
     }
 
+    /// True until the requested readback is taken or the surface releases it.
+    pub fn capture_outstanding(&self, window: WindowKey) -> bool {
+        self.core.capture_outstanding(window)
+    }
+
     /// The capture of `window`, once it is there. Taken out.
     pub fn take_capture(&self, window: WindowKey) -> Option<Result<FrameReadback, ReadbackError>> {
         self.core.take_capture(window)

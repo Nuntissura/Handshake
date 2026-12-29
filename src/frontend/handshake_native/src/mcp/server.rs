@@ -27,7 +27,7 @@ type ServerState = mcp_wire::server::ServerState<EguiHost>;
 #[cfg(test)]
 type PendingDurableReceipt = mcp_wire::server::PendingDurableReceipt<EguiHost>;
 
-pub(crate) const DIVIDER_WITNESS_METHOD: &str = "argus.divider_witness";
+pub(crate) use mcp_wire::DIVIDER_WITNESS_METHOD;
 
 pub(crate) struct ConnectionDividerWitness {
     id: uuid::Uuid,
@@ -37,23 +37,6 @@ pub(crate) struct ConnectionDividerWitness {
     revision: u64,
     privacy: super::argus::WindowCaptureTicket,
     pub(crate) capture: super::screenshot::divider_frame::DividerWitness,
-}
-
-#[derive(serde::Deserialize)]
-#[serde(tag = "phase", rename_all = "snake_case", deny_unknown_fields)]
-enum DividerWitnessParams {
-    Arm {
-        window_id: String,
-        window_epoch: u64,
-        expected_revision: u64,
-        axis: String,
-    },
-    Finish {
-        window_id: String,
-        window_epoch: u64,
-        expected_revision: u64,
-        witness_id: uuid::Uuid,
-    },
 }
 
 struct DividerReply {
@@ -95,50 +78,24 @@ pub(crate) async fn dispatch_divider_witness(
 ) -> std::io::Result<ExtensionDispatch> {
     use super::argus::MAIN_WINDOW_ID;
     use super::screenshot::divider_frame::DividerAxis;
-    use super::tools::{McpError, ERR_UNAUTHORIZED};
+    use super::tools::McpError;
+    use mcp_wire::DividerAdmission;
 
     let reject = |code, message: String| Ok(ExtensionDispatch::Rejected(McpResponse::error(
         request.id.clone(), McpError::general(code, message),
     )));
-    if !safety.token.matches(&request.session_token) {
-        return reject(ERR_UNAUTHORIZED, "Unauthorized".to_owned());
-    }
-    let Some(windows) = &safety.windows else {
-        return reject(ERR_INVALID_PARAMS, "Divider witness requires a registered live window".to_owned());
-    };
-    let params = match serde::Deserialize::deserialize(&request.params) {
-        Ok(params) => params,
-        Err(error) => return reject(ERR_INVALID_PARAMS, format!("Invalid divider witness selectors: {error}")),
-    };
-    match params {
-        DividerWitnessParams::Arm { window_id, window_epoch, expected_revision, axis } => {
-            if owned.is_some() {
-                return Err(divider_connection_error("This connection already owns a divider witness"));
-            }
-            if window_id != MAIN_WINDOW_ID {
-                return reject(ERR_INVALID_PARAMS, "Divider witness requires the explicit main window".to_owned());
-            }
-            let axis = match axis.as_str() {
-                "horizontal" => DividerAxis::Horizontal,
-                "vertical" => DividerAxis::Vertical,
-                _ => return reject(ERR_INVALID_PARAMS, "Divider axis must be horizontal or vertical".to_owned()),
+    match mcp_wire::admit_divider_witness(request, safety, owned)? {
+        DividerAdmission::Rejected(response) => Ok(ExtensionDispatch::Rejected(response)),
+        DividerAdmission::Arm { window, privacy, window_epoch, expected_revision, axis } => {
+            let axis = match axis {
+                mcp_wire::DividerAxis::Horizontal => DividerAxis::Horizontal,
+                mcp_wire::DividerAxis::Vertical => DividerAxis::Vertical,
             };
-            let window = match windows.get(MAIN_WINDOW_ID) {
-                Ok(window) => window,
-                Err(error) => return reject(ERR_INVALID_PARAMS, error),
-            };
-            let privacy = match windows.admit_capture(&window, expected_revision) {
-                Ok(ticket) => ticket,
-                Err(error) => return reject(ERR_INVALID_PARAMS, error),
-            };
-            if let Err(error) = privacy.validate_main_window_epoch(window_epoch) {
-                return reject(ERR_INVALID_PARAMS, error);
-            }
             let ctx = match super::screenshot::divider_live_root_context(&window) {
                 Ok(ctx) => ctx,
                 Err(error) => return reject(ERR_INVALID_PARAMS, error),
             };
-            let mut capture = match windows.divider_witness.witness.arm(privacy.clone(), window_epoch, axis) {
+            let mut capture = match privacy.window_state().witness.arm(privacy.clone(), window_epoch, axis) {
                 Ok(capture) => capture,
                 Err(error) => return reject(ERR_INVALID_PARAMS, error),
             };
@@ -157,10 +114,7 @@ pub(crate) async fn dispatch_divider_witness(
             });
             Ok(ExtensionDispatch::Reply(Box::new(DividerReply { deadline, epoch: window_epoch, privacy, id: request.id.clone(), result })))
         }
-        DividerWitnessParams::Finish { window_id, window_epoch, expected_revision, witness_id } => {
-            let Some(witness) = owned.take() else {
-                return reject(ERR_INVALID_PARAMS, "This connection has no armed divider witness".to_owned());
-            };
+        DividerAdmission::Finish { witness, window_id, window_epoch, expected_revision, witness_id } => {
             if window_id != MAIN_WINDOW_ID || witness.epoch != window_epoch
                 || witness.revision != expected_revision || witness.id != witness_id
                 || witness.agent_id != session.agent_id() || witness.agent_label != session.agent_label()

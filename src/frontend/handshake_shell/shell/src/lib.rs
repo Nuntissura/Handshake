@@ -31,6 +31,8 @@
 #![deny(missing_docs)]
 #![forbid(unsafe_code)]
 
+#[cfg(windows)]
+mod argus;
 pub mod authority;
 pub mod outcome;
 #[cfg(windows)]
@@ -46,6 +48,8 @@ pub mod heartbeat;
 #[cfg(windows)]
 pub mod program;
 
+#[cfg(windows)]
+pub use argus::{Argus, ArgusContent};
 pub use authority::{
     resolve_product, run_product, DeviceAuthority, IssuedAuthority, StartupRefusal, TestBinary, CAPABILITY, MISSING,
 };

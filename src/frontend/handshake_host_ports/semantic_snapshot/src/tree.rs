@@ -368,7 +368,8 @@ pub fn is_sensitive_author_id(author_id: &str) -> bool {
 /// Build a leaf [`UiTreeNode`] (no children yet) from a live AccessKit node + its id.
 fn leaf_node(node_id: accesskit::NodeId, node: &accesskit::Node) -> UiTreeNode {
     let author_id = node.author_id().map(|a| a.to_owned());
-    let sensitive = author_id.as_deref().is_some_and(is_sensitive_author_id);
+    let sensitive = node.role() == accesskit::Role::PasswordInput
+        || author_id.as_deref().is_some_and(is_sensitive_author_id);
     let secret_set_value = author_id.as_deref() == Some("account.password");
     let id = author_id
         .clone()

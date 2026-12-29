@@ -152,7 +152,7 @@ impl EventLoopWake for LaneWake {
 /// The sole owner of the V2 writer while the heartbeat is live.
 pub(crate) struct RingHeartbeat(Rc<Option<DiagRingWriterV2>>);
 
-/// Loop-thread access for the exact typed device-loss event.
+/// Loop-thread access for exact typed device-loss and Argus events.
 pub(crate) struct DeviceLossRing(Weak<Option<DiagRingWriterV2>>);
 
 impl RingHeartbeat {
@@ -183,6 +183,14 @@ impl DeviceLossRing {
         if event != expected {
             return;
         }
+        self.ordinary(event);
+    }
+
+    pub(crate) fn publish_argus(&self, observation: crate::argus::Observation) {
+        self.ordinary(observation.event());
+    }
+
+    fn ordinary(&self, event: DiagEvent) {
         if let Some(owner) = self.0.upgrade() {
             if let (Some(ring), Some(event)) = (owner.as_ref(), DiagEventV2::ordinary(event)) {
                 let _ = ring.write(event);

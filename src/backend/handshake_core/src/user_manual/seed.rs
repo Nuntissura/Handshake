@@ -381,18 +381,32 @@ fn page_core_workflows() -> NewUserManualPage {
             section(
                 "workflows",
                 "Steer a native window with Argus",
-                "Use the local MCP binding and keep its session token private. Call argus.list_windows and wait for \
-                 snapshot_available. For argus.inspect, actions and screenshots on an explicit window_id, send the \
-                 current revision as expected_revision. An optional window_epoch must match the current window. \
-                 If either value is stale, list the windows again and inspect the target before retrying. \
-                 Read window_epoch, revision, internal_diagnostics and snapshot (root, captured_at_utc, widget_count, \
-                 viewport). When present, window_geometry gives physical dimensions and scale. Use the node author_id \
-                 as target for argus.click, argus.show_context_menu or argus.set_value. Read the receipt and inspect \
-                 again before acting on the new state. \
-                 argus.screenshot returns png_base64, width, height, captured_at_utc, sha256, viewport_id, title, pid, \
-                 admitted_revision and publication_revision. captured_revision is null because the image cannot be tied \
-                 to an exact tree revision. The native UI heartbeat advances at the start of an update, so a fresh beat \
-                 confirms UI thread activity. Check the image or snapshot separately to verify a visible effect.",
+                "Use the local MCP binding. Send session_token and agent_label at the top level and keep the token private. \
+                 Use a distinct client_session_id for each parallel client. Call argus.list_windows and choose a window \
+                 with closing false. Wait for snapshot_available before targeting it. In params send its window_id, \
+                 revision as expected_revision and optionally epoch as window_epoch. If stale, list again and inspect \
+                 the new state before retrying.\n\n\
+                 Read window_id, window_epoch, revision, internal_diagnostics and snapshot from argus.inspect. \
+                 The snapshot includes root, widget_count, captured_at_utc, action_receipts and the logical viewport. \
+                 Without a viewport, avoid inferring screen coordinates. When present, window_geometry gives physical_width, \
+                 physical_height and scale. Use a unique author_id as target for argus.click, argus.show_context_menu \
+                 or argus.set_value (also send value as a string). Check receipt status, before_revision and after_revision. \
+                 Inspect again to verify the effect, especially after a timeout or competing Operator input. Avoid replaying an action blindly.\n\n\
+                 argus.screenshot returns png_base64, width, height, captured_at_utc, viewport_id, title, pid, window_id \
+                 and window_epoch. Check sha256 against the decoded PNG bytes. admitted_revision identifies the tree \
+                 accepted for capture. publication_revision and revision report the tree at final validation. \
+                 captured_revision is null because the image has no exact tree binding. For Vulkan, find the local \
+                 record in ui.captures().records() by window_id and captured_at_utc. Compare its content_sha256 \
+                 with sha256 in the reply. Each record gives the renderer, presented frame number (revision) and \
+                 full region in physical pixels. If busy, wait for the pending capture to settle. \
+                 If access was revoked, restore the authorized session and list windows again before retrying.\n\n\
+                 The UI thread publishes a heartbeat counter and monotonic nanoseconds to the diagnostics ring. \
+                 Without a ring writer the heartbeat stays silent. \
+                 The Vulkan shell uses timer wakes independent of redraw and targets gaps of at most 250 ms. \
+                 The egui host publishes at the start of each update and requests idle repaints every 250 ms. \
+                 A stale counter means UI progress is unconfirmed. Palmistry checks for five seconds of staleness \
+                 and an unresponsive window before declaring a freeze. A fresh beat can accompany a stalled present. \
+                 Check the ring for presentation stalls and verify the visible effect in a new image or snapshot.",
             ),
             section(
                 "workflows",

@@ -1,0 +1,11 @@
+# WP-KERNEL-012 MT-215 AC215-8 — the focus audit over every shell, port, gate and test root. A test crate only.
+[package]
+name = "focus_audit"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Source audit: no crate of the desktop frontend takes the Operator's focus or injects input."
+
+[[test]]
+name = "focus_audit"
+path = "tests/focus_audit.rs"

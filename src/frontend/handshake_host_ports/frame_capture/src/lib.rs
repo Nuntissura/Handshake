@@ -2,7 +2,7 @@
 //!
 //! [`ScreenshotResult`] is the wire shape, unchanged from the egui host. A host that reads its own presented frame
 //! back uses [`CaptureSlot`]: a blocking worker asks for a window and waits at most [`CAPTURE_DEADLINE`]; the UI
-//! thread takes the order without blocking, reads the frame back and settles it. The PNG is encoded on the worker.
+//! thread drives a [`CapturePump`] over its [`CaptureProvider`]. The PNG is encoded on the worker.
 //! Each settled capture leaves a [`CaptureRecord`] (renderer identity, revision, region, content hash); the slot
 //! keeps the last [`MAX_RECORDS`]. No pixels are retained.
 
@@ -12,7 +12,50 @@ mod slot;
 pub use record::*;
 pub use slot::*;
 
+use std::task::Poll;
 use std::time::{SystemTime, UNIX_EPOCH};
+
+/// A host's UI-thread adapter. The pending value identifies the exact window and first successful
+/// presentation requested by `begin`. Neither method waits for the device.
+pub trait CaptureProvider {
+    type Pending;
+
+    fn begin(&self, window_id: &str) -> Result<Self::Pending, CaptureFailure>;
+    fn poll(&self, pending: &mut Self::Pending) -> Poll<Result<RawFrame, CaptureFailure>>;
+}
+
+/// Retain the host's readback until settlement, even if its worker timed out or lost access.
+pub struct CapturePump<P> {
+    pending: Option<(CaptureOrder, P)>,
+}
+
+impl<P> Default for CapturePump<P> {
+    fn default() -> Self {
+        Self { pending: None }
+    }
+}
+
+impl<P> CapturePump<P> {
+    /// Drive once per UI turn. A pending readback needs another wake even when no redraw is due.
+    pub fn drive(&mut self, slot: &CaptureSlot, provider: &impl CaptureProvider<Pending = P>) -> bool {
+        if let Some((order, mut pending)) = self.pending.take() {
+            match provider.poll(&mut pending) {
+                Poll::Pending => {
+                    self.pending = Some((order, pending));
+                    return true;
+                }
+                Poll::Ready(result) => order.finish(result),
+            }
+        }
+        if let Some(order) = slot.take_order() {
+            match provider.begin(order.window_id()) {
+                Ok(pending) => self.pending = Some((order, pending)),
+                Err(error) => order.finish(Err(error)),
+            }
+        }
+        self.pending.is_some()
+    }
+}
 
 /// A captured screenshot, ready to serialize to the `VisualCaptureResult`-compatible JSON shape.
 #[derive(Debug, Clone, PartialEq, Eq)]

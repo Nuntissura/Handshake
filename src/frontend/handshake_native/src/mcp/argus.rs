@@ -97,9 +97,11 @@ impl egui::Plugin for ArgusOutputPlugin {
         if !window.live.load(Ordering::Acquire) { return; }
         let Some(update) = output.platform_output.accesskit_update.as_ref() else { return; };
         let snapshot = crate::accessibility::collect_ui_tree_snapshot_with_viewport(update, Some(measured_viewport));
-        self.windows.divider_witness.report_duplicate_author_ids(&window.descriptor.window_id, &snapshot);
+        let duplicates = semantic_snapshot::presented_duplicates(update, &[]);
+        self.windows.divider_witness.report_duplicate_author_ids(&window.descriptor.window_id, &duplicates);
         let mut slot = window.snapshot.lock().unwrap_or_else(|e| e.into_inner());
         let mut channel = window.channel.lock().unwrap_or_else(|e| e.into_inner());
+        channel.publish_duplicate_ids(duplicates);
         channel.acknowledge_after_surface_render(&snapshot, &ctx, window.descriptor.viewport_id, window.epoch);
         *slot = snapshot;
         if !self.windows.publish_revision(&window) { channel.cancel_pending_actions(); }

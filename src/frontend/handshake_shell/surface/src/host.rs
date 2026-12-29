@@ -602,6 +602,10 @@ impl Core {
         Ok(())
     }
 
+    pub(crate) fn capture_outstanding(&self, key: WindowKey) -> bool {
+        self.slot(key).is_some_and(|slot| !matches!(slot.borrow().capture, Capture::None))
+    }
+
     pub(crate) fn take_capture(
         &self,
         key: WindowKey,

@@ -97,8 +97,8 @@ const MAX_REPORTED_DUPLICATE_SETS: usize = 32;
 impl EguiWindowState {
     /// Call for each tree a window publishes. A set of duplicate author ids not reported before for that window writes
     /// one typed event. The tree is published unchanged; an action on a duplicated id is refused when it is asked for.
-    pub(crate) fn report_duplicate_author_ids(&self, window_id: &str, snapshot: &crate::accessibility::UiTreeSnapshot) {
-        let duplicates = semantic_snapshot::duplicate_author_ids(snapshot);
+    pub(crate) fn report_duplicate_author_ids(&self, window_id: &str, counts: &std::collections::BTreeMap<String, usize>) {
+        let duplicates: BTreeSet<_> = counts.keys().cloned().collect();
         if duplicates.is_empty() {
             return;
         }

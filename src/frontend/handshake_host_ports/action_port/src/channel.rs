@@ -23,7 +23,7 @@
 //! in-process analog of the contract's `tokio::sync::mpsc` bounded channel; a future transport MT can
 //! feed this same queue from a socket/pipe without changing the steering semantics.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
@@ -998,12 +998,21 @@ pub struct ActionChannel<H: ActionHost> {
     pub handler_tickets: std::collections::HashMap<u64, std::sync::Arc<ActionEffectTicket<H>>>,
     /// The person's number of actions per frame; `None` is [`MAX_ACTIONS_PER_BURST`].
     burst_limit: Option<usize>,
+    duplicate_ids: BTreeMap<String, usize>,
+}
+
+#[derive(Clone)]
+#[doc(hidden)]
+pub struct ActionAttribution {
+    pub agent_id: String,
+    pub agent_label: String,
 }
 
 #[derive(Clone)]
 #[doc(hidden)]
 pub struct PendingAction {
     pub outcome: ActionOutcome,
+    pub attribution: Option<ActionAttribution>,
     pub author_id: String,
     pub expected_role: String,
     pub expected_action: String,
@@ -1128,7 +1137,33 @@ impl<H: ActionHost> ActionChannel<H> {
             next_receipt_id: 1,
             handler_tickets: std::collections::HashMap::new(),
             burst_limit: None,
+            duplicate_ids: BTreeMap::new(),
         }
+    }
+
+    /// Publish under the same lock as the next snapshot. An ambiguity outside the projection
+    /// invalidates an existing target or its completion observer as well as future enqueues.
+    pub fn publish_duplicate_ids(&mut self, duplicates: BTreeMap<String, usize>) -> bool {
+        let changed = self.duplicate_ids != duplicates;
+        if changed {
+            let mut rejected = Vec::new();
+            let mut keep = |pending: &PendingAction| {
+                if duplicates.keys().any(|id| pending.leases_author_id(id)) {
+                    rejected.push(pending.outcome.receipt_id);
+                    false
+                } else {
+                    true
+                }
+            };
+            self.queue.retain(&mut keep);
+            self.in_flight.retain(keep);
+            for id in rejected {
+                self.update_receipt(id, ActionReceiptStatus::Rejected, None,
+                    Some("action target or observer became ambiguous".to_owned()));
+            }
+            self.duplicate_ids = duplicates;
+        }
+        changed
     }
 
     /// Set how many actions one frame takes (Settings > Swarm).
@@ -1234,6 +1269,9 @@ impl<H: ActionHost> ActionChannel<H> {
         action: UiAction,
     ) -> Result<ActionOutcome, ActionError> {
         self.expire_stale_actions();
+        if let Some(&count) = self.duplicate_ids.get(author_id) {
+            return Err(ActionError::AmbiguousTarget { author_id: author_id.to_owned(), count });
+        }
         let node = resolve_node(snapshot, author_id, &action)?;
         validate_target_value::<H>(author_id, node, &action)?;
         let click_completion = pending_click_completion(snapshot, node, &action);
@@ -1247,6 +1285,11 @@ impl<H: ActionHost> ActionChannel<H> {
         let set_value_observer_author_id = set_value_completion
             .as_ref()
             .map(|completion| completion.observer_author_id.as_str());
+        if let Some((id, &count)) = observer_author_id.into_iter().chain(set_value_observer_author_id)
+            .find_map(|id| self.duplicate_ids.get(id).map(|count| (id, count)))
+        {
+            return Err(ActionError::AmbiguousTarget { author_id: id.to_owned(), count });
+        }
         let conflicting_lease =
             self.queue
                 .iter()
@@ -1288,6 +1331,7 @@ impl<H: ActionHost> ActionChannel<H> {
         self.trim_receipts();
         self.queue.push_back(PendingAction {
             outcome: outcome.clone(),
+            attribution: None,
             author_id: author_id.to_owned(),
             expected_role: node.role.clone(),
             expected_action,

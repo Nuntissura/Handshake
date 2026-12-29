@@ -36,8 +36,21 @@ pub struct Region {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CaptureAttribution {
+    pub agent_label: String,
+    /// The token-qualified participant or connection, never the token.
+    pub session: String,
+    /// SHA-256 of the JSON request id.
+    pub correlation: String,
+    /// The registration and publication admitted by the wire's window capture ticket.
+    pub window_epoch: u64,
+    pub admitted_revision: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CaptureRecord {
     pub window_id: String,
+    pub attribution: Option<CaptureAttribution>,
     pub renderer: String,
     pub revision: u64,
     pub region: Region,

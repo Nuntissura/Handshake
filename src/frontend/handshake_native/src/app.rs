@@ -13336,6 +13336,7 @@ impl HandshakeApp {
                 &update,
                 Some(declared_viewport),
             );
+            let original_children = snapshot.root.children.len();
             self.project_mt033_argus_completion(&mut snapshot);
             self.project_mt034_argus_completion(&mut snapshot);
             self.project_mt035_argus_completion(&mut snapshot);
@@ -13366,9 +13367,13 @@ impl HandshakeApp {
                 .lock()
                 .unwrap_or_else(|p| p.into_inner())
                 .clone();
+            let duplicates = semantic_snapshot::presented_duplicates(
+                &update,
+                &snapshot.root.children[original_children..],
+            );
             windows
                 .divider_witness
-                .report_duplicate_author_ids(crate::mcp::argus::MAIN_WINDOW_ID, &snapshot);
+                .report_duplicate_author_ids(crate::mcp::argus::MAIN_WINDOW_ID, &duplicates);
             let mut slot = self
                 .mcp_snapshot
                 .lock()
@@ -13379,7 +13384,8 @@ impl HandshakeApp {
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             // The capture time alone is no change. An action that finishes is one, even without a trace
             // in the tree: its receipt names the revision before and after it.
-            let changed = channel.pending() > 0
+            let changed = channel.publish_duplicate_ids(duplicates)
+                || channel.pending() > 0
                 || slot.root != snapshot.root
                 || slot.viewport != snapshot.viewport;
             channel.acknowledge_after_live_render(&snapshot, production_ctx);

@@ -9,11 +9,36 @@ pub use author_ids::AuthorIdError;
 /// Apply the host's author-id rule to one window's composed tree: two nodes with one address, or an id the rule
 /// refuses, make the tree unpublishable (AC215-7).
 pub fn check_author_ids(snapshot: &UiTreeSnapshot) -> Result<(), AuthorIdError> {
+    check_ids(snapshot.iter_nodes().filter_map(|node| node.author_id.as_deref()))
+}
+
+/// Check the complete presentation before the model's bounded snapshot is projected.
+pub fn check_presented_ids(update: &accesskit::TreeUpdate) -> Result<(), AuthorIdError> {
+    check_ids(update.nodes.iter().filter_map(|(_, node)| node.author_id()))
+}
+
+fn check_ids<'a>(ids: impl Iterator<Item = &'a str>) -> Result<(), AuthorIdError> {
     let mut composed = author_ids::ComposedIds::new();
-    for author_id in snapshot.iter_nodes().filter_map(|node| node.author_id.as_deref()) {
+    for author_id in ids {
         composed.insert(author_id)?;
     }
     Ok(())
+}
+
+/// Native adds completion observers after building the bounded tree. Count those once, alongside
+/// the original nodes (including any outside the snapshot), without changing the serialized tree.
+pub fn presented_duplicates(
+    update: &accesskit::TreeUpdate,
+    appended: &[UiTreeNode],
+) -> std::collections::BTreeMap<String, usize> {
+    let mut counts = std::collections::HashMap::new();
+    for id in update.nodes.iter().filter_map(|(_, node)| node.author_id())
+        .chain(appended.iter().filter_map(|node| node.author_id.as_deref()))
+    {
+        *counts.entry(id).or_insert(0usize) += 1;
+    }
+    counts.into_iter().filter(|(_, count)| *count > 1)
+        .map(|(id, count)| (id.to_owned(), count)).collect()
 }
 
 /// Every author id that more than one node of the tree carries.
