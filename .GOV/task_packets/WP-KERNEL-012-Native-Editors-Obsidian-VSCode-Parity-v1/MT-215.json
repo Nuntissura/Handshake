@@ -2010,6 +2010,23 @@
       "candidate": "33745b40046fc659d437391c4e4beab028a02ce6",
       "evidence": "MT-215/iv215-r2/aggregate.json 4cc09b63e1b0fef5b12c6d1820a268f848abda73b3e26794a7a0eb65b707e0bd. Shell and Native exited 0, 7987 unchanged, hashes match. A/t 27978650195 bytes. Independent static/aggregate.json f0e34bcad3d4c39ba9c03bd90c4e2ec8ded8f1ff4f32fc23aa07fc5b6250897b.",
       "limit": "Fresh admission before each command. External D Cargo 62952 during Native static, 64656 at shell completion, 68388 and 66768 during Native link. Separate targets. No exclusivity, scheduling or timing credit. Preserve first outputs for independent functional assessment and CX-VERIFY-007(d). No foreign intervention. Require fresh admission before next work."
+    },
+    "quiet_diagnosis_r2": {
+      "at": "2026-12-29T05:24:31Z",
+      "candidate": "33745b40046fc659d437391c4e4beab028a02ce6",
+      "tree": "eea3559d62daa84987a84308b655cfcf86a10f72",
+      "authority": "Host lead under packet.json#/operator_delegation_20261221/application, CX-EXEC-003/003A. R2 observation only. No count reset or changed oracle.",
+      "assertion": "A/MT-215/private-prep/private_run_r2.py:404-406 checks the entire desktop state against baseline. A/MT-215/iv215-r2/hw-*/operator-samples.jsonl and result.json retained.",
+      "observations": [
+        "hw-04 initial P8b prelaunch lost six external windows at 05:16:01.295 and .323 UTC, PIDs 70076 and 55812. No test launch. Fresh preflight then hw-14 passed. hw-05 and hw-06 passed.",
+        "hw-07 actual freeze test and worker exited 0. Sample 395 added one external PID 2772 window at 05:17:46.269. No quiet credit.",
+        "hw-08 after 429 stable samples over 12 seconds lost five windows from PIDs 70968 and 72128 at 05:22:00.027 before crash selector launched. All foreground, focus, active and clipboard values stayed unchanged. Jobs closed with no terminated member and no owned operator window."
+      ],
+      "cause": "Exact full-window equality failed on unrelated window creation or removal. Both prelaunch losses straddled minute rollover, even with 12s passive stability. No periodic cause established. All three accepted private intervals were within seconds 12 through 34.",
+      "diagnosis_id": "MT215-R2-QUIET",
+      "review": "Independent /root/precheck and /root/iv215. All lost handles predated each probe, changes outside the job and observer. No recurring cause assumed. Foreground, active, focus, clipboard and desktop remained unchanged.",
+      "change": "Private hold until separate GO. End other helper activity first. Use a single observer process for passive sampling before each case. Avoid the observed churn intervals by starting each after twelve continuous stable seconds between UTC seconds 02 and 16, launch at seconds 14 through 16. If the window is unstable, wait without launching. Do not edit the runtime monitor, its baseline, power checks, deadlines, ownership or full Z-order gate. No parallel helpers or operator intervention.",
+      "limit": "One changed probe hw-18 crash, then one confirmation hw-17 freeze under private_preparation_r2. Preserve every outcome. No further attempt on failed quiet admission. No acceptance on external changes."
     }
   },
   "conditional_dependencies": [
