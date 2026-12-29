@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-198",
   "created_at_utc": "2026-10-24T16:59:01.024Z",
-  "updated_at_utc": "2026-12-29T02:59:58Z",
+  "updated_at_utc": "2026-12-29T03:06:29Z",
   "identity": {
     "mt_id": "MT-198",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -265,17 +265,17 @@
     "generator": null
   },
   "lifecycle": {
-    "status": "READY_FOR_VALIDATION",
+    "status": "PASS_V1",
     "depends_on": [
       "MT-197"
     ],
     "blocks": [
       "MT-199"
     ],
-    "active": true,
-    "validator_verdict": "PENDING",
-    "claimed_by": "KERNEL_BUILDER-WP012-MT198-20261229",
-    "completed_by": null,
+    "active": false,
+    "validator_verdict": "PASS_V1",
+    "claimed_by": null,
+    "completed_by": "INTEGRATION_VALIDATOR /root/iv198",
     "blocked_on": null
   },
   "scope": {
@@ -306,7 +306,7 @@
       "basis": "Existing native Cargo/main/layout/search contracts; exact source files narrow under actual allocation.",
       "canonical_renderer_owner_until_20261224": "KUMIHIMO-ASSET-001, kumihimo-egui 0.2.0 at 8a97b9ae445872e4143fad1eb92f9ad082017595"
     },
-    "activation_state": "READY_FOR_VALIDATION",
+    "activation_state": "PASS_V1",
     "diagnostics_boundary": "Existing internal_diagnostics GUI event producers and canonical standalone Palmistry watcher/event transport. No new watcher/controller/automatic restart/OS remediation/model authority or blanket source lease."
   },
   "gui_obligation": {
@@ -474,7 +474,7 @@
     "coder_session": "/root/kg03_owner",
     "wp_validator_session": "/root/mt198_validator",
     "review_request_receipt_id": "WP012-MT198-R1-20261229",
-    "review_response_receipt_id": null,
+    "review_response_receipt_id": "WP012-MT198-R1-20261229-IV",
     "model_reports": [
       "observations",
       "blockers",
@@ -483,7 +483,7 @@
       "residual_risks",
       "proposed_followups"
     ],
-    "worker_final_status": "Single-MT batch ready for independent Integration Validator review. Hardware proof by /root/mt198_validator. No adoption."
+    "worker_final_status": "Independent single-MT PASS_V1. Standalone source qualified. No host adoption or further dispatch."
   },
   "red_team": {
     "required": true,
@@ -593,8 +593,35 @@
     ]
   },
   "validation": {
-    "review_verdict": "PENDING",
+    "review_verdict": "PASS_V1",
     "proof_records": [
+      {
+        "proof_id": "PR-WP012-MT198-HW01",
+        "command": "$WP012_SSD/team-a/target/debug/deps/kumihimo_display_list-a57fa4f533b63eb5.exe --ignored --exact gpu_readback_matches_the_cpu_painter --nocapture --test-threads=1",
+        "cwd": "../Handshake_Artifacts/WP-KERNEL-012/MT-198/kcv1/hw-01",
+        "commit": "1ee4d59da5d954e027a48c0e3b0453be2b5b5760",
+        "tree_clean": true,
+        "dirty_file_count": 0,
+        "executor_role": "WP_VALIDATOR",
+        "executor_session": "/root/mt198_validator",
+        "target_dir": "WP-KERNEL-012/MT-198/kcv1/hw-01",
+        "started_utc": "2026-12-29T02:56:51.8356825Z",
+        "finished_utc": "2026-12-29T02:56:53.2961617Z",
+        "exit_code": 0,
+        "result_line": "test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.41s",
+        "log_path": "WP-KERNEL-012/MT-198/kcv1/hw-01/stdout.log",
+        "env_knobs": {
+          "HANDSHAKE_REQUIRE_VULKAN_GPU": "1",
+          "VK_LOADER_DRIVERS_DISABLE": "dzn_icd*",
+          "VK_INSTANCE_LAYERS": "VK_LAYER_KHRONOS_validation",
+          "VK_LOADER_DEBUG": "layer"
+        },
+        "covers": [
+          "MT-198"
+        ]
+      }
+    ],
+    "submission_summaries": [
       {
         "check_id": "UI198-OWNING-PROOF",
         "executor_role": "asset owner /root/kg03_owner and consumer /root/text_consumer",
@@ -612,8 +639,50 @@
     ],
     "implementation_result": "Published and independently reread. Standalone source and consumer proof supplied for review."
   },
+  "validation_v1_20261229": {
+    "decision": "passed",
+    "verdict": "PASS_V1",
+    "validator": "INTEGRATION_VALIDATOR /root/iv198",
+    "request": "WP012-MT198-R1-20261229",
+    "response": "WP012-MT198-R1-20261229-IV",
+    "started_at": "2026-12-29T03:03:14Z",
+    "completed_at": "2026-12-29T03:06:29Z",
+    "ready_commit": "43228213e51ab550a70cb6800c3a384b880a8efc",
+    "candidate_commit": "1ee4d59da5d954e027a48c0e3b0453be2b5b5760",
+    "source_commit": "c8dcfe426094a7230b760f99e774829763af1d3e",
+    "proof_ids": [
+      "PR-WP012-MT198-HW01"
+    ],
+    "results_ref": [
+      "#/kg03_owner_proof_20261229",
+      "#/kg03_consumer_20261229",
+      "#/kg03_publication_20261229",
+      "#/qualification_20261229"
+    ],
+    "review": "Independent single-MT batch. Pinned 896f4e15, selective adoption 20261221, §15 v02.223, gameplan before_verdict 1/1. Product and Handforge remote heads matched clean checkouts. No host code change, integration verdict or merge.",
+    "reuse": "VPX-004: reviewed independent release decision, immutable readback, stock host check and WP validator hardware execution. All 29 cited evidence hashes matched. Owner source 73cbfa62826fb76d9a8941756d8cd9c782eefe4f and release c8dcfe42 match at Kumihimo and handshake_text_mechanics trees. Candidate dependency graphs, PE hashes and 1ee4d59d host inputs unchanged. Original four OwnerAlreadyOpen reds and sole serial rerun retained. PC-FAULT-001 acknowledged. This stage ships no final or daily-use program.",
+    "criteria": {
+      "AC198-1": "MT-197 decision resolved to MT-203 GpuOwner tree 454bd0b2 and Kumihimo UI/Vulkan 0.3.0. No second framework.",
+      "AC198-2": "WP-KUM-028 and owner session bind KG-03/05, sole writer and changed paths. Portal r8/g43 source.commit equals live Handforge. Parent text mechanics 0.1.1 is r4 at 6aa441c2. Both inventory blobs 2ead4b1e.",
+      "AC198-3": "Standalone package diff leaves host window, input, storage and platform lifecycle intact. Composition state, AccessKit runs and fallback included. Host supplies platform adapter and fonts. Outline emoji only.",
+      "AC198-4": "Qualification API and version set in renderer_capability.ui_layer.qualification. Four isolated host manifests and locks restored to 95daa7d35, Library fallback r5. Locked legacy URL points to r5, not the revision selector.",
+      "AC198-5": "PR-WP012-MT198-HW01 exercises borrowed recording through the real MT-203 lease. Submit returns a submission before host wait, readback and settlement. Zero outstanding owner resources, full reservation released and device destroyed. No pending-duration claim.",
+      "AC198-6": "Typed CompositionError, DesignError and MissingGlyph preserve host-neutral diagnostics and composition privacy. No watcher or host producer change. Existing Palmistry linkage remains host work.",
+      "AC198-7": "Verified four closed rows KG-01/03/04/05 against the released source, independent approvals and host checks. KG-02 and KG-06 through KG-11 remain OPEN with the asset owner.",
+      "AC198-8": "All six observations in qualification_20261229 confirmed on the immutable qualification input. Independent UI/Vulkan approval, Portal r8, 15 exact CPU/GPU matches, 937 distinct host IDs, configurable design with 648 unchanged defaults, and text port with real font shaping, grapheme editing, hit/selection, preedit cursor, missing glyph reporting, 100000 rows and accessibility runs. MT-199 owns separate host adoption.",
+      "AC198-9": "No adapter removal in the canonical diff. Shipping egui host and existing pins preserved."
+    },
+    "hbr_delta_20261221": {
+      "7,12": "PROVED scoped GPU claim, memory release and settlement. No scheduler or account changes.",
+      "15,16,17": "PROVED focused Cargo boundaries, matched warm artifacts, nonempty checks and unchanged-input reuse. No new host link unit.",
+      "18,19,20": "PROVED both MT checks, owner authority, exact released capability and dependency edges, host limitations and rollback.",
+      "3,21,23": "No new callable dispatch, shipping screen, Handshake semantic feature completion or specification change. Host design and roadmap acceptance remain separate."
+    },
+    "limits": "One supervised standalone fixture excluded. The independent physical Vulkan case passed separately with the validation layer loaded. Loader warnings concerned explicit layer selection and existing OW layers. All 306 operator samples agreed. No new adoption, whole-WP, GUI workflow or PT verdict.",
+    "command_binding": "WP012_SSD denotes the authorized WP build root on SSD. See kcv1/hw-01/test-launch.json for the native command, kcv1/hw-01/result.json for exact binary digest and job exit."
+  },
   "renderer_capability": {
-    "status": "READY_FOR_VALIDATION",
+    "status": "PASS_V1",
     "updated_at": "2026-12-29",
     "updated_by": "KERNEL_BUILDER-WP012-MT198-20261229",
     "read_at_product_head": "1ee4d59da5d954e027a48c0e3b0453be2b5b5760",

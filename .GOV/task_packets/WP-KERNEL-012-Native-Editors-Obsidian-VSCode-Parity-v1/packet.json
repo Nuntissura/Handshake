@@ -3942,7 +3942,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "base_wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity",
   "created_at_utc": "2026-06-19T00:00:00Z",
-  "updated_at_utc": "2026-12-29T03:00:50.485406Z",
+  "updated_at_utc": "2026-12-29T03:07:30.759236Z",
   "title": "Native Editors: Obsidian + VS Code parity + interconnection (Rust)",
   "authority_files": {
     "packet_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/packet.json",
@@ -4928,7 +4928,7 @@
       "MT-227",
       "MT-228"
     ],
-    "active_id": "MT-198",
+    "active_id": null,
     "next_id": null,
     "mt_status": {
       "MT-001": "PASS_V1",
@@ -5121,7 +5121,7 @@
       "MT-195": "PASS_V1",
       "MT-196": "PENDING",
       "MT-197": "PASS_V1",
-      "MT-198": "READY_FOR_VALIDATION",
+      "MT-198": "PASS_V1",
       "MT-199": "BLOCKED",
       "MT-200": "PENDING",
       "MT-201": "PENDING",
@@ -5205,7 +5205,7 @@
       "MT-141": "KERNEL_BUILDER-20260901-MT141-ORCH"
     },
     "execution_split_ref": "MT-032.json#execution_split_20260929",
-    "next_action": "MT-198 only. Independent Integration Validator to judge the batch of one against MT-198.json. Keep host adoption separate. Stop after independent PASS and synchronized bookkeeping.",
+    "next_action": "Stop. MT-198 passed independent review under MT-198.json#/validation_v1_20261229. No further MT is assigned. Host adoption and whole-WP acceptance remain separate.",
     "next_id_before_mt164_20260929": "MT-160",
     "next_action_before_mt164_20260929": "Review MT-160 existing evidence within split contracts; no runtime dispatch authorized by the split. MT-162/163 retain scoped MT-154 document blocker.",
     "mt167_addition_20260930": {
@@ -6686,7 +6686,7 @@
       "MT-195": "PASS_V1",
       "MT-196": "PENDING",
       "MT-197": "PASS_V1",
-      "MT-198": "READY_FOR_VALIDATION",
+      "MT-198": "PASS_V1",
       "MT-199": "BLOCKED",
       "MT-200": "PENDING",
       "MT-201": "PENDING",

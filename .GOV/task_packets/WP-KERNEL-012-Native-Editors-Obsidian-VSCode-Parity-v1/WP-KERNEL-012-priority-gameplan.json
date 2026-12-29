@@ -3,19 +3,18 @@
   "file_kind": "nonbinding_dispatch_guide",
   "updated_at": "2026-12-29",
   "basis": {
-    "kernel": "4fccfd95afd4fc5df0922622f941129cee1f6e86",
+    "kernel": "43228213e51ab550a70cb6800c3a384b880a8efc",
     "product": "1ee4d59da5d954e027a48c0e3b0453be2b5b5760",
     "purpose": "Operator-directed single-MT sequence and review workflow. No grants, new gates or preparation steps. Keep gameplan.yaml and assigned gameplans/ for preparation.",
     "read": ["WP-KERNEL-012-host-lead-successor-prompt-20261226.md", "packet.json#/host_lead_20261226_resume", "packet.json#/operator_decision_20261226_single_wp_branch", "packet.json#/operator_backend_crate_split_20261224_decision", "packet.json#/operator_vulkan_gui_refactor_20261125/order_and_gate", "packet.json#/operator_adaptive_delivery_delegation_20261014/operator_prechecker_codecheck_refresh_20261022"]
   },
   "dispatch": {
     "WP012-ORDER-001": "Refresh after each verdict or context change. Read exact MT-###.json contracts including MT-136, excluding its boundary file. Reconcile lifecycle.status against independent verdicts, latest attempts and effective amendments. Ignore stale tracker projections. Re-rank new or reopened gaps and skip independently passed work without losing PT obligations.",
-    "WP012-ORDER-002": "Start MT-198 with KG-03. Stop after independent MT-198 PASS and synchronized bookkeeping. Later groups retain their relative order for future assignments only. Compare lifecycle.depends_on, reverse blocks, blocked_on, execution.depends_on, start_precondition, both conditional_dependencies locations, PT routes, holds and file leases. A rank alone authorizes nothing. Resolve blockers with the specialists within the assigned MT and existing authority.",
+    "WP012-ORDER-002": "Stop. MT-198.json#/validation_v1_20261229 records independent PASS_V1 for standalone qualification. No further MT is assigned. Remaining groups retain their relative order for future assignments only. Compare lifecycle.depends_on, reverse blocks, blocked_on, execution.depends_on, start_precondition, both conditional_dependencies locations, PT routes, holds and file leases. A rank alone authorizes nothing. Resolve blockers with the specialists within the assigned MT and existing authority.",
     "WP012-ORDER-003": "Work on one MT at a time with fresh specialists for each MT. Review existing proof first. Preserve the releases for disjoint Notes, VS Code and Vulkan work including MT-216/217/218 without dispatching another MT. Retain HSKernel local and consented cloud access priority thereafter. Keep one writer per file, existing backend allocation limits and physical build custody. Report only genuinely active MT and PT IDs, separate from the queue.",
     "WP012-ORDER-004": "After MT-172, preserve equivalent external proof before scoped test reduction. Separate storage, then flight_recorder and kernel, then remaining parts individually before MT-168 and other unreleased implementation. Preserve behavior and exact approval boundaries."
   },
   "priority": [
-    {"focus": "Canonical Vulkan capability reuse, KG-03 first", "order": ["MT-198"]},
     {"focus": "Outstanding native and route decisions", "order": ["MT-153", "MT-154"]},
     {"focus": "Grant and navigation cost, code and Notes interoperability", "order": ["MT-168", "MT-167", "MT-008", "MT-034", "MT-068", "MT-116", "MT-064", "MT-074", "MT-143", "MT-117", "MT-065", "MT-079", "MT-033"]},
     {"focus": "Create latency, edit receipts and persistence", "order": ["MT-169", "MT-043", "MT-128", "MT-120", "MT-140"]},
