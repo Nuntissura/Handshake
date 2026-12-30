@@ -882,7 +882,7 @@
     "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
   },
   "created_at_utc": "2026-11-25T19:06:54Z",
-  "updated_at_utc": "2026-12-30T09:06:10.620261+00:00",
+  "updated_at_utc": "2026-12-30T09:09:44.194977+00:00",
   "conditional_dependencies": [
     {
       "mt_ref": "MT-219.json",
@@ -8686,7 +8686,22 @@
         "shell/README.md": "cba1195bcd4956e66de2a8d48474dc2666711cdf"
       },
       "review": "Sole /root/s7. /root/precheck verified 295 unaffected static inputs and 300 IV inputs. Nonauthor and /root/cutover /root/lifecycle /root/consumer Codechecks CLEAR. MT-197:4453, MT214 slice6 loss_rebind and recovery_surviving_windows_source_allocation_20261205. Lead matched diff, hashes and remote. No credit pending fresh proof.",
-      "static_admission": "packet operator_delegation_20261221. After direct GO only /root/hygiene Primary D root-hygiene-214 under host_lead_20261227_surface_static_conditional controls, limits, exclusions and evidence in MT-214/root-hygiene-214/d9cad84cf. SH214-STATIC. Reuse 0522638ec six graph checks if exact, recompute counts and signature inspection, workspace check --tests plus shell manifest check --test shell_program --features fault-seam. Locked offline --keep-going -j 2 per CX-VERIFY-006. No execution, repeats or other changes."
+      "static_admission": "packet operator_delegation_20261221. After direct GO only /root/hygiene Primary D root-hygiene-214 under host_lead_20261227_surface_static_conditional controls, limits, exclusions and evidence in MT-214/root-hygiene-214/d9cad84cf. SH214-STATIC. Reuse 0522638ec six graph checks if exact, recompute counts and signature inspection, workspace check --tests plus shell manifest check --test shell_program --features fault-seam. Locked offline --keep-going -j 2 per CX-VERIFY-006. No execution, repeats or other changes.",
+      "static_result": {
+        "path": "MT-214/root-hygiene-214/d9cad84cf",
+        "seals": {
+          "aggregate.json": "db8f0921f6d77c1e5ae0094be4d89abb162855c618e2c1b05ce590d0c72a12e7",
+          "inspection.json": "36b7f49cc18a18a42d0c7112accbe4e298a10f26069c5460bc9e0e8b249f37f9",
+          "trees.json": "7439610e96edd49a9a8a93249bf81bd2256be06370fefc0a27d7ce7575895e33",
+          "gates.json": "005f4daac938fa89674e197301eab3bfe7bc34b96120e9ffb6046413a888ef89",
+          "workspace.log": "099f3528697b652c3a3c519425a9e297d8a28b8e464e8cdd0a09a25a318ee4ac",
+          "supplemental.log": "3ab493a7324078b724c04313d3058b9eda3eff944fb88dda342deb6d0e3ce943"
+        },
+        "result": "SH214-STATIC clear. Six trees reverified, 764 signatures clean. PIDs 43512 and 42200 and six observed children exit 0. Five known warnings, two of those on feature test. 298 inputs and 12 hashes checked. LIMITS-214-d9cad84cf 3/26/60 clear. D marker absent after drain.",
+        "custody": "D released 09:09:04Z. KB separately saw rustc 43124/43272 at 09:08:40Z, absent at closure, lineage and numeric exits unproven. No attribution. IV verify static evidence and drain before link."
+      },
+      "iv_admission": "Under packet operator_delegation_20261221 for corrected product d9cad84cf only. After direct GO /root/iv203 sole IV with existing terminal.iv_admission custody, GP, PC-FAULT-001, deadlines, resources and monitoring. Fresh HBR-DEVICE-001 D warm functional link exception to avoid new SSD target under 220GB cap. No performance claim. Exclusive iv203-limits, evidence MT-214/iv203-limits. Preserve earlier PEs and results. From product root cargo test --locked --offline --no-run --no-fail-fast -j 2 --features fault-seam --message-format=json --manifest-path src/frontend/handshake_shell/<crate>/Cargo.toml --test source_scan and for surface add --lib --test frame_loop, for shell add --test shell_program. Exact listings. Adapt iv203-signed-loss and iv203-loss observer for paths, identities and selection only. No tests, probe, watcher, new triggers, crash or repeats in preparation.",
+      "selection": "AC203-5/7 changed scopes only. Surface recovery and host/loss tests, surface two source guards reading src, shell tests/README and guards reading surface src (signed_loss CPU except 06 shell-only API and 10 non-member closure). Required canaries count once. Separate physical decisions for corrected single loss redraw on changed recovery and signed third loss only. No P8c."
     }
   }
 }
