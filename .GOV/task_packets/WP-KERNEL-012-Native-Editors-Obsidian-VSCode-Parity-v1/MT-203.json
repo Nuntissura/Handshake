@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-30T14:08:13.060764+00:00",
+  "updated_at_utc": "2026-12-30T14:14:40.685086+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -4561,7 +4561,37 @@
           "inputs": 14,
           "bytes": 36417337
         },
-        "stock_admission": "GO /root/consumer for exclusive C with D mt203-kcv only per consumer_preparation.placement_waiver. Require fresh capacity, stale check, GP-077, authority, custody, inputs, scope and both markers. Stock handover separately to /root/asset_owner for a single bounded installed bind_checks using exact 14 inputs at r11/g63 on 2b2648da. Three real policy tests, graph and four-file rollback. No build, GPU or publication. Hold through verified disposal, post and natural drain. Release only matching slots after handback."
+        "stock_admission": "GO /root/consumer for exclusive C with D mt203-kcv only per consumer_preparation.placement_waiver. Require fresh capacity, stale check, GP-077, authority, custody, inputs, scope and both markers. Stock handover separately to /root/asset_owner for a single bounded installed bind_checks using exact 14 inputs at r11/g63 on 2b2648da. Three real policy tests, graph and four-file rollback. No build, GPU or publication. Hold through verified disposal, post and natural drain. Release only matching slots after handback.",
+        "stock": {
+          "at": "2026-12-30T14:12:15.823498+00:00",
+          "path": "stock-1798639919613015300",
+          "report": "51e9206d35dc50e77c5039fa7a4dcd2c7f754b701361be64d42654e2fe3a0b38",
+          "response": "e677ca98f12262f060eaa833643e82e42ad4f12b068c5be18904494788912a93",
+          "monitor": "70d684e12c528b482fbfd63be4c20c184292ae728b57ba3025bd4b4ec1f0c0d9",
+          "drain": "c7e8e88e3ae4ce7fe50a2b9c6d28b6cb774f918e37d0a11eea759b37bd44a27c",
+          "post": "ce46c4cb43f0565c41d08b2af1997254365f54e389ba702ce7200a2f1c1b352f",
+          "supervisor": "7d60986ae1a4cc4050219b7d47594c5f8e19374064136972624b356fb58de416",
+          "post_exits": 104,
+          "receipt": "Host check and consumption receipt sha256 4cc51d23b400428819235628e6905b835b0aef1ca7ade243c6cc05441a9fa911",
+          "generation": 64,
+          "ticket": "f615bdf833b44ed7de17907078ac762cac472400e6422539c00254640808211e",
+          "temporary_disposed": {
+            "host": "codex/asset-376c97800e2747008d1f255b7fc86dc1",
+            "source": "codex/asset-7e4872c560aa4e36b04e11c6489b121b"
+          },
+          "peak": 549765120,
+          "exits": 494,
+          "assessment": "Three author-ID policy cases passed, 899 declarations, 937 distinct IDs, 601 refused by default. Exact candidate and rollback graphs matched warm outputs, all four files restored, inventories unchanged, both temporary copies disposed. No GPU or adoption. Initial lead comparison used unique IDs as process count. Reconciled all 494 sequential start/exit pairs across 282 distinct numbers from 451 observations excluding header. Final active and terminated zero. Sentinel remains.",
+          "gp": "Dual custody GP-077 213030443823 B on 97033 file IDs at 14:09:24Z. Scoped 46/46 raw 46/100. Prior GP-077 line retained in stock3-confirm.json. No stale allocation shown. Both slots released after post.",
+          "evidence": {
+            "audit.json": "6ff4ff1a2a31526d873d0b507cb0fc2ff3285c134250b7731105824ea02933e6",
+            "admission.json": "873b486aee9e8196dd7faaabaceeade27f2b6466677e54f55cb3565933ef7f74",
+            "confirm.json": "296d2511c946edd6f718bffe20a2d286182aa6541cffab4311e544722afe6c3f",
+            "before_round.log": "2ca3e945ceeccbb78fef7dcf25b788f750b8ea3a1d3d17f55005c26a35529b32"
+          },
+          "release": "05db3b48e7ed44c173b3eba27a3a91a8edae09d0fb1009428ae609ee7a2233d7",
+          "release_utc": "2026-12-30T14:14:26.401424Z"
+        }
       }
     }
   }
