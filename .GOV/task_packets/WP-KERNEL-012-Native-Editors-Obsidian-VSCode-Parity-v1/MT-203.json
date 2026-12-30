@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-30T03:48:34.614521+00:00",
+  "updated_at_utc": "2026-12-30T03:55:24.153822+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -3354,7 +3354,14 @@
       },
       "review": "/root/precheck CLEAR, then Codecheck /root/cutover correctness and cfg, /root/diagnostics authorization and privacy, /root/lifecycle state and evidence all CLEAR. Existing lock and fields unchanged. Only measured owner readout and assertions on three existing selectors. GitHub feat/WP-KERNEL-012 remote equality and ancestry verified. The provisional KG-11 host consumer setup at 4a15218a is now stale. Bind current exact host before future checks.",
       "admission": "GO /root/hygiene on this clean pushed candidate only per static_admission owner, controls and conditional rules. Shared D root-hygiene-203 exclusive, t and t/tmp. Preserve prior checks and GP. Revalidate exact prior tree closure 20da28d4, refresh only if invalid. Run required locked offline tests compile and supplemental fault-seam --lib check -j 2, no tests. Capture both, non-fail-fast. No retries.",
-      "proof_selection": "Existing iv203 cpu-42 and gpu-65/66 assertions changed. No other selector changes. /root/iv203 retained exact ledger and resources PEs under MT-203/iv203-staging, original manifest SHA and three prior results reread. Observer SHA 8c43d1eaea63789aa29d0573b722257f490c0d0360376cd54c40eced9ac20938 differs from 74077713 only at D owner and evidence guard. Require separate clean static, validator preparation, CPU and physical admissions. No event 241 integration or host verdict."
+      "proof_selection": "Existing iv203 cpu-42 and gpu-65/66 assertions changed. No other selector changes. /root/iv203 retained exact ledger and resources PEs under MT-203/iv203-staging, original manifest SHA and three prior results reread. Observer SHA 8c43d1eaea63789aa29d0573b722257f490c0d0360376cd54c40eced9ac20938 differs from 74077713 only at D owner and evidence guard. Require separate clean static, validator preparation, CPU and physical admissions. No event 241 integration or host verdict.",
+      "static_result": {
+        "path": "MT-203/root-hygiene-203/a40eba159",
+        "aggregate": "cda6edc1d8824ef9a92c292363ab2502ecad526904549ff2d86a19bf7cb58e46",
+        "gates": "6cf8cf086f2113886b8d029f4fbb1f8adbb5e181ef668d0634e37da51a4ddad2",
+        "result": "Initial preflight deferred competing builds before checks. 3/24/61 gates clear. 86 confirmations scoped. UI203-SLICE1-IMPLEMENTER-COMPILE tests PID40196 and supplemental fault-seam --lib PID4536 exited 0 without warnings. Unchanged tree log 20da28d4. 67 unchanged inputs, 8 proof hashes independently rechecked. D released. No runtime."
+      },
+      "iv_admission": "Current operator assignment and packet.operator_delegation_20261221. GO /root/iv203 for clean a40eba159 only, as in validation_entrypoint. Scoped D functional-link exception, exclusive iv203-staging after handback, shared t and t/tmp, MT-203/iv203-staging. Fresh GP, resources, power, toolchain, supervision and open PC-FAULT-001. Cargo test --locked --offline --no-run --no-fail-fast -j 2 --message-format=json --test ledger --test resources from renderer. List verified PEs and private guarded preflight. Use proof_selection, no test execution until separate release. No automatic retry."
     }
   }
 }
