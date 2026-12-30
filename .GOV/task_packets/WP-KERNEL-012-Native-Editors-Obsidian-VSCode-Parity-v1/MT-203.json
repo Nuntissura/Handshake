@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-30T01:40:51.151629+00:00",
+  "updated_at_utc": "2026-12-30T01:56:11.835809+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -2439,7 +2439,7 @@
     "kg11": {
       "scope": "MT-203 AC203-1/2/6 and KG-02 require MT-198 standalone_source_gaps_20261125 row KG-11. No change to MT-198 verdict. Operator release per operator_decision, branch exception per asset_scope.",
       "finding": "Handforge 8d75d215 handshake-studio-assets/crates/hsk-studio-render-gpu/Cargo.toml requires wgpu 27.0.1. Historical 0a6640da client.rs f0c6c0f5 has a private DeviceLease. Preserve bounded lifecycle and address G203-A3/A4/A5 in registered owner with a real consumer.",
-      "state": "OPEN. CPU and build checks clear. Physical execution, Portal and host checks outstanding.",
+      "state": "OPEN. Shared-device suite RED. No staging. Remaining affected units held for shader correction.",
       "admission": {
         "basis": [
           "operator_delegation_20261221/application",
@@ -2660,7 +2660,44 @@
           "stdout_sha256": "7fe27af11f4e5091d1311d37d337910886cc7e93c12be9b29ac9a1415dea09de",
           "warnings": "Device API 1.4.357. Loader warns that OW_OVERLAY and OW_OBS_HOOK advertise 1.2. No machine settings changed."
         },
-        "execution": "GO /root/iv203 only. Exact sealed manifest. First independent standalone runs shared, both, default, faults and desktop, serial. Fresh GP and live conditions, existing WP012 D marker, fresh Studio disk and GPU custody, private desktop, per-unit power, hardware and quiet checks. No automatic retry. Stop on custody, identity or safety breach. Preserve every exit and strict NOT_PROVEN, zero failure tolerance. No shipping or Handshake runtime credit."
+        "execution": "GO /root/iv203 only. Exact sealed manifest. First independent standalone runs shared, both, default, faults and desktop, serial. Fresh GP and live conditions, existing WP012 D marker, fresh Studio disk and GPU custody, private desktop, per-unit power, hardware and quiet checks. No automatic retry. Stop on custody, identity or safety breach. Preserve every exit and strict NOT_PROVEN, zero failure tolerance. No shipping or Handshake runtime credit.",
+        "shared_hold": {
+          "evidence": "MT-203/kg11-device/shared-observer.log",
+          "sha256": "4bebdb95544913c5bc132a9e6f2a12bb7d872d6a2297e39181d2da0b0161ea21",
+          "outcome": "Observer exit 1 during verify_binding:366. No private worker, probe, GPU or test ran. Studio locks drained, D retained. Original artifacts preserved.",
+          "cause": "The manifest names the Cargo proxy. check_file:324 required a non-redirected path. Windows reports owned .cargo/bin/cargo.exe as SymbolicLink rustup.exe. Resolved path equals the sibling and samefile is true. Both SHA256 match the sealed binding 86478e53f769379d7f0ebfa7c9aa97cb76ca92233f79aa2cc0dbee2efaac73c7. All 157 other unit metadata/config and executable paths resolve identically. No JUnit exists for these units.",
+          "decision": "Under operator_delegation_20261221 and current assignment, lead /root and independent validator /root/iv203 concur on one corrected admission using the original CPU seal and a separately bound sibling observer. Require the exact relative sibling, real path, file identity and SHA. Preserve every other guard. Recheck diff and bindings before GO. No repetition of original probe-01 or CPU tests."
+        },
+        "corrected_admission": {
+          "observer": "MT-203/kg11-device-r2/private_run.py",
+          "sha256": "7046c8c5f1ea5ed5b54b5bd16116ebd3a314f27915b0c3ee8c68534ee526ad59",
+          "decision": "GO under shared_hold decision and execution limits. Diff verified. Require parent and worker observer SHA, original seal, exact Cargo proxy, 142 unchanged PEs and fresh JUnit destinations. Retain prior probe result and fresh prelaunch checks per suite."
+        }
+      },
+      "device_result_1": {
+        "at": "2026-12-30T01:53Z",
+        "reference": "MT-203/kg11-device-r2/shared",
+        "result": "73a0f94d4205a233beefbf71050a2ca059c8f71a062d3909f0d9b91e316997a7",
+        "cases": "f522a87b5406c61dbfd274d11c3c3d07200e07376c2103e3d13a0a28d1df4d94",
+        "junit": "0ed67588f6a43c1f181851306cb120ed7c113b23095d7844965efe58a4fbf288",
+        "exit": 100,
+        "worker_exit": 1,
+        "status": "RED. RTX 3090 Vulkan Khronos layers active. 88/89 passed, zero skipped and zero NOT_PROVEN. gpu_plan::ext_adjustment_layer_parity (47) threshold 128, pixel (129,0) black vs white, max_err 1 vs 2e-6. Separately 26 VUID-StandaloneSpirv-None-10684 in 13 JUnit cases, lengths 9 and 160 each. Worker rejected validation findings. No candidate release or credit.",
+        "quiet": "Observer RED preserved. First flag sample 414 matched bare PID 36704 to HWND_MESSAGE samples 16–26 before worker birth. Lead and IV independently replayed all 26846 samples including message deltas against Job membership immediately before and after each window enumeration. 36 cross-time collisions only, none simultaneous, no PID zero, no desktop/focus/active/foreground/clipboard/Z change. CX-VAL-004 forbids bare PID identity. HBR-QUIET-001 through 003 satisfied from raw evidence, closed desktop, 169 natural exits, no orphan. Subsequent observer must retain separate collision timelines per reviewed r3 918c8e31. No red test erased.",
+        "handback": "All reservations verified released 01:54:25Z. No additional launch."
+      },
+      "repair_1": {
+        "scope": "KG-11 owner proof only, mandatory renderer Vulkan and affected consumer verification blocked. Operator delegation, KG-11 grant, O7 and same r4 renderer scope. No other Studio lane, binding, dependency upgrade, tolerance, exemption, oracle, test or host change.",
+        "diagnosis": "kernel.wgsl 97ec7ef7 and gpu_plan.rs c6655700 unchanged at base. Historical F-R46-1 has same pixel and shader preimage. Use shader-only hunk of b954cb0f to preserve binary32 intermediate rounding with ext.rs:152 runtime zero. No 66c62129 tie exemption. Unconditional naga 27.0.3 back/spv/writer.rs:1442–1444 ArrayStride on local function arrays matches exact lengths in JUnit, kernel.wgsl:620 and filter.wgsl d4ab8fa5:178.",
+        "source": "https://github.com/KhronosGroup/SPIRV-Guide/blob/main/chapters/explicit_layout.md",
+        "action": "Keep range order with scalar switch and use exact signed IEEE total order vector rank selection over same premultiplied disc per pigment filter_math.rs:403–429. Omit local arrays. Validate original thresholds, selective colour, median and extended filters with actual Khronos checks. Preserve all earlier evidence.",
+        "admission": "Under Operator KG-11 release, MT-203 assignment, packet operator_delegation_20261221 and current_retry_policy, lead /root and distinct independent partner /root/iv203 agree to one corrected shared admission only after exact two-file remedy, independent review, fresh scoped owner checks, GP/resources, sealed identities and corrected quiet observer. Other four units not yet attempted. No numeric reset, automatic retry or authorization to begin proof yet.",
+        "owner": "/root/kg11_coder exclusively under original draft_4 renderer for src/kernel.wgsl and src/filter.wgsl only after coordinator sync. No host code or other Studio work.",
+        "preparation": {
+          "fresh": "Original sessions synchronized sequentially at 01:55:34Z, r4/g6 PROOF_REQUIRED and WATCHING. No proposal, conflict or checkout change.",
+          "observer_sha256": "f06c6ba5b770bfd1c06f8e45ce701c8d651e3823e6061dd471d76a04725d5300",
+          "readback": "Verified r3 per-enumeration ownership and retained cross-time history. B2 binds earlier observers and manifest and requires matched new seal. No build or test yet."
+        }
       }
     }
   }
