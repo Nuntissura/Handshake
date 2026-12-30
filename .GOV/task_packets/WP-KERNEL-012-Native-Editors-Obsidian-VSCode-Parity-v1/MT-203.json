@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-30T12:07:57.221618+00:00",
+  "updated_at_utc": "2026-12-30T12:11:33.913958+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -3756,9 +3756,29 @@
             "reviewer": "/root/kit_review",
             "decision": "approve",
             "note": "Reviewed 8d75d215..1f697d29. All 45 kit components preserved. Only renderer adds the dependency-free port. Owner proof matches all 1,868 inputs, with shared-device exclusions explicit. Host e895f3625 ledger passed issuer isolation, accounting and retained release without wgpu. Three files and dependency graph restored byte-for-byte. No blocking findings. Grouped source only. Adoption must reconcile retirement under the host ledger lock and prove physical integration."
+          },
+          "queue": {
+            "request": "f9e9528dce83660f952f280d501cdaa9963b89270a7e083d4050391d11e5a813",
+            "response": "f9385b2ff7fbc9d88047a344cc45101daf161164f9b236a713e7fef544d10563",
+            "generation": 12,
+            "head": "8dfdcbc7-18e0-4e06-830d-74033a3febb8",
+            "version": "0.1.0",
+            "source": "1f697d29003cf31be066325d31bf322dd467de55",
+            "review": "cd572c40-346e-423a-93b1-c1b020f016eb"
           }
         },
-        "queue_decision": "First capability version 0.1.0 per owner and lead. Both current capabilities empty, no earlier version. Workspace, renderer, native-memory and toolkit-free port all 0.1.0. GO relay only the exact returned kit review on matching ticket, input hashes, host check and r4/g10. Confirm only ready parent queue head. Then original renderer session may submit the existing SOURCE_STAGED SHA with fresh impact after unchanged paired source and proposal check. Same private branch exception. Require separate validation and independent review before any release_group. No early publication or adoption."
+        "queue_decision": "First capability version 0.1.0 per owner and lead. Both current capabilities empty, no earlier version. Workspace, renderer, native-memory and toolkit-free port all 0.1.0. GO relay only the exact returned kit review on matching ticket, input hashes, host check and r4/g10. Confirm only ready parent queue head. Then original renderer session may submit the existing SOURCE_STAGED SHA with fresh impact after unchanged paired source and proposal check. Same private branch exception. Require separate validation and independent review before any release_group. No early publication or adoption.",
+        "renderer": {
+          "session": "4baed70f-e637-4493-9ab5-638c668135af",
+          "receipt": "ba4e7dc397d6d96d3c64df5b5052f823877a6d2e15decfa4fca52583b4cba93d",
+          "generation": 9,
+          "impact": "0dc651ef61c18afde85758b1cfff9e305eb994c99e2b698e8e9673439b910fbb",
+          "proposal": "Preserve refs/portal/proposals/1f697d29003cf31be066325d31bf322dd467de55/fc70cd09947b6076400f3fa72e74b38fb5e98903 c8f8429952937ef696b9904e4816cf54544bd09f. RECONCILE ancestry. Lead and owner verified both parents and same staged tree, no renderer delta. Only the two approved kit files and two derived inventories differ from private.",
+          "result": "CHECKS_REQUIRED",
+          "branch": "codex/stage-6c337b21-b23d-4e50-b38c-ba11545a1aef",
+          "placement_waiver": "KG-11 only under packet operator_delegation_20261221 and continuation_20261230. Same specific WP012 grant exception as kit.stock_admission for the Portal connector automatic renderer temporary checkouts only at C:/.temp/WP-KERNEL-012/MT-203/kg11-consumer/t2. Exact D proof retained, no other temporary paths. At 12:11:06Z /root/hygiene verified only 501 B sentinel left in t1. 97032 unique IDs, 213030443322 B, free 249006432256, leaves 2674589382 after 2 GiB ceiling plus 2 GiB reserve. No cleanup warranted.",
+          "admission": "GO /root/consumer same e895f3625 host, exact 1f697d29 renderer source and new impact after verifying kit still sole ready. Protect all 11 kit bindings. Reuse earlier pack and warm PE with sealed original graphs, no build. Fresh applicable controller checks and capacity before D prepare and C stock. /root/asset_owner alone on lead handover after verifying renderer hashes and active custody under the same deadlines, monitoring, limits, and disposal checks as kit with fresh t2. No publication or adoption yet."
+        }
       }
     },
     "diagnostics_214": {
