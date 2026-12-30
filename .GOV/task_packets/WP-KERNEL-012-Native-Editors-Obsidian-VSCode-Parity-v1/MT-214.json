@@ -8238,6 +8238,26 @@
       "prepare": "Cargo 1.97.1 x64 MSVC, offline, incremental off, dev/test line-tables-only. From product root cargo test --locked --offline --no-run --no-fail-fast -j 2 --manifest-path src/frontend/handshake_shell/shell/Cargo.toml --lib --test source_scan --test beat_path_locks --test shell_program --test argus_runtime --message-format=json. Recheck exact PE and source digests, list names. No executions until separate GO.",
       "selection": "New gpu_diagnostics library cases, source_scan covering composition and metadata with exact Cargo, beat_path_locks for the changed writer. Separate private hardware release for both nonignored shell_program cases and quiet_argus_runtime (same ring and shutdown). Separate P8b decision. No prior result transferred to changed checks.",
       "observer": "CX-VAL-007 private isolation and observer for exact selection, 300s per case and original inner fuses, serial independent runs, full quiet monitoring, immutable inputs, child-only env, private desktop, job and natural drain. Adapt retained MT-203/iv203-staging and MT-215/private-prep observers for path, selection and ownership only under new evidence root. Inspect before use. Aggregate failures, no hidden skips, retries, product startup or crash. Preserve all prior outcomes."
-    }
+    },
+    "iv_preparation": {
+      "path": "MT-214/iv203-s7",
+      "seals": {
+        "gates.json": "e4f35384d965a502c582dec3487f39d596006c8a57f3b277dfca76456392cc40",
+        "start.json": "653683ef54e92f2ccd4d15b322310d6763c4fc95e4adfeafc310101683581f69",
+        "build.json": "edf6f99b56a9b353d706b1b4912fe5fb3e7a1c346c12ab268adfc8bd6f2110fd",
+        "private_run.py": "8142a5e02ce5e288a36cd82ca9cb14523756b6cebb4c40de708eaaf96d213ddf",
+        "manifest.json": "9404901a20b9ad82ca7b277487e41b19d8863d2a69b046131cfbe2ca3588132a",
+        "probe-01/result.json": "f92cef3836d767420df69516d3babfcccfb1d29364360ddcba5d98891415ee8a",
+        "probe-results.jsonl": "081401dbf8573578a6fcb0fc0b87b09e948392defb6d3e5be384b2a774cee787"
+      },
+      "review": "Independent /root/iv203 verified static checks. 16 Gameplan checks clear. No-run PID32444 and 14 known children exited 0 with five warnings on unchanged dependencies. VCTIP 42076 parent 42964 unobserved, no workspace file, map or Job ownership established. Preserve natural drain and quiet checks. Listing precondition corrected to read identity from start.json and exact P8b exclusion before launch. No repeats. Verified 48 names across five sealed PEs. Observer changes scoped to paths, slot, Cargo binding and Argus readback.",
+      "probe": "One private vulkaninfo --summary, RTX 3090 device API 1.4.357, Khronos layer listed 1.4.363, two Overwolf warnings retained. 68 quiet samples, 8 natural exits, 20 proof hashes verified.",
+      "cpu": "Lead GO once for 30 exact cases, cpu-01 all 37 rows counted once. Five gpu_diagnostics, 20 source_scan and five beat_path_locks. Separate hardware and signed watcher admission."
+    },
+    "cpu_result": {
+      "log": "d8a080656c4aaf814613cb726ea315c49b41a2303c761a0092a02f1f877d066f",
+      "assessment": "30/30 exact. Lead verified all 300 hashes, matcher identities, 656 quiet samples and 143 natural Job exits. No runtime or whole verdict."
+    },
+    "gpu_admission": "Conditional on direct GO, exact manifest, fresh readiness and unchanged custody. /root/iv203 only. One each gpu-01,02 shell_program normal and gpu-03 quiet_argus_runtime serial with prior canary counted once, Windows x64 RTX 3090, required real Vulkan, validation, power, private desktop, Argus readback in owned directory, HBR-QUIET-001, process deadlines and natural drain. No signed watcher, credentials, application, controlled loss, retry or other case."
   }
 }
