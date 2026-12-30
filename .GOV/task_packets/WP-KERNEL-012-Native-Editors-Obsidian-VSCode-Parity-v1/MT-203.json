@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-30T00:10:45.640195+00:00",
+  "updated_at_utc": "2026-12-30T00:17:05.879361+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -2125,6 +2125,46 @@
           "cpu_result": {
             "aggregate_sha256": "bc465d1e4b6d5d5b8ead5fe5787904b0ef20523c0c9d3b4e5078271120ac4ffd",
             "result": "All 5 commands exit 0. /root/precheck independently cleared corrected source and rechecked command outputs, original retained PEs and three deltas from 310-path metadata baseline. Limits test passed. Physical selector listed only, PE 7c47b60f190d80a2b63da1342b1f45440e03e6b9db1d7cf021f47cac4543566d. Same_slot custody remains."
+          },
+          "preflight": {
+            "observer": "6d0fc18daf523e6cd6e6c570abad53f075f726ce8d0e7624fb557494971f9d0d",
+            "manifest": "ca714e22cb0389a94ecc3ac59e5595c35264911eabd4a3ff9b1aad8c3d3324da",
+            "scope": "MT-203/kumihimo-gpu-r2. Owner and lead approve /root/precheck only, same_slot exact controls under hygiene custody. After scoped GP, stable identity, capacity, quiet baseline and fresh power checks, one probe-01 with private desktop and 15 second vulkaninfo. Verify hashes before and after, no GPU test until separate admission, no automatic retry.",
+            "gates_sha256": "c371839a288fbd7976f158378154224fc598d5c3db99feede179a90cefcede67",
+            "result_sha256": "39026d4909d8d1f5df7108eea53d33d4721c3997f251f2e04950019b7683f40d",
+            "observed": "Both power checks AoAc 0. RTX 3090 621.01. Quiet, 8 exits and desktop closed. 34200 separately watched.",
+            "device_admission": "GO one gpu-09 on bound wgpu Vulkan PE, prior gpu-08 reference b1d59875 only. Owner authorized. /root/precheck only, same_slot controls throughout, private desktop, fresh power, capacity, identity, quiet and drain checks. Require actual non-skipped validation and comparison. No host acceptance, retry, fallback or release."
+          },
+          "gpu09_abort": {
+            "result_sha256": "8243171b0410dfda5fc3ae82f1cf127b9f66a49041b65b3dd56c0c7b35c4362b",
+            "failure_sha256": "9ed6f93ee1adfcdef3e4662b67291c01f0d1e86668d6ec7bd7429ce248312e34",
+            "samples_sha256": "8e74de0c90287e541b53d62f5496d53ee1f24b2faf314ae06d54d5ae9072f8b8",
+            "diagnosis": "Quiet guard stopped before probe or test, after power1. Sample 10 of 0..19 added two nonowned windows PID 19924. All changes through 19 limited to this PID. No live PID on readback. Image unverified. Desktop closed, 4 natural exits, no owned operator windows. Worker exit 1, PE exit null. No test verdict.",
+            "admission": "Current Operator assignment, GUI request, packet operator_delegation_20261221/application. Technical lead /root and independent /root/precheck agree one corrected gpu-09 after fresh longer stable baseline and new separate GO. No other launch. Preserve failed probe sequence. Sibling kumihimo-gpu-r2a, only canonical path suffix a and observer hash updated. Require at least 300 consecutive stable samples after foreign window retirement. Fresh preconditions, power checks, private vulkaninfo and same_slot controls remain mandatory. No automatic retry."
+          },
+          "gpu09_admission": {
+            "at": "2026-12-30T00:16:05.321006+00:00",
+            "manifest": "b631a228b6c1d3cd765fada28abdc7f532d72ac852932446d2c3ad76ca332363",
+            "observer": "86a03092f79807edbb2d97006af4e5f3c9b3c828adaf0158131b9adac63a3c68",
+            "gates": "cdb2df0625e88e7c51fd4cb4f2662d82d10d7ecba8a8a76610e35f633f9f0249",
+            "baseline": "d7021db34107a28d8c3f928feaeccb7030a407d022f203f70aab76600999817a",
+            "scope": "Original guard and selector. Exact suffix and observer digest inverse verified. Owner grant and joint decision gpu09_abort. After 300 stable samples and 15 applicable checks GO one private gpu-09 in r2a, original same_slot and safety gates unchanged. No additional retry."
+          },
+          "gpu09_result": {
+            "result_sha256": "fe5d2f33326d75023783376964a5358e5b1f01ecbea160fc83c9afcacfd75c7c",
+            "scene_sha256": "e8c1c91f0f6507a80e1094c1abcd400b7c9fc5d50afed7e8985ea8f3d182670d",
+            "proof": {
+              "backend": "Vulkan",
+              "passes": 7,
+              "draws": 9,
+              "cpu_max_difference": 0,
+              "vulkan_max_difference": 0,
+              "actual_submission_settled": true,
+              "validation_errors": 0,
+              "fixture_resources_explicitly_destroyed": true
+            },
+            "readback": "a6924f7ea38fa566b83b49312341b1456d9f8603a10dad6a6fd0a2c882f83e2e",
+            "decision": "/root/precheck CLEAR local A4. RTX 3090 621.01 wgpu Vulkan, 1 passed 0 ignored. Rechecked equal 120000 byte RGBA readbacks vs direct gpu-08 and CPU and visually inspected 200x150 fixture. 73 stable samples, private desktop closed, 10 natural exits. VCTIP still observed separately. No Handshake acceptance credit. Owner may commit corrected source privately. Hold staging through final handback."
           }
         }
       }
