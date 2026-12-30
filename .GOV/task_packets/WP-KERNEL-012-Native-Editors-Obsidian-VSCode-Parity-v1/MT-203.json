@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-30T14:24:44.035334+00:00",
+  "updated_at_utc": "2026-12-30T14:52:12.457622+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -4657,6 +4657,93 @@
         },
         "host_obligations": "Host supplies device, budgets, synchronization, retirement, loss recovery, policy and containment for borrowed recording. Keep owner disabled on Handshake. Typed lease, original in-flight recording resources, release authorization and rebind must be demonstrated by the host. No private issuer or competing synchronization."
       }
+    },
+    "host_integration": {
+      "at": "2026-12-30T14:28:20.358668+00:00",
+      "base": "e895f362553e6fb98123e21203e45f23b9d93bbb",
+      "tree": "21db1ca666962dc1c0b9d6fb3918881a8250d1c7",
+      "scope": "MT-203 only, AC203-1/2/3/4/5/6/7. Current Operator directs team to finish actual host integration with no repeated green checks. Reuse earlier KG11 research, owner_readback, published KG11 and KG02, independent settlement_reuse and stock consumption above. No outside sources. No cutover, issuer bypass or whole-MT verdict.",
+      "pins": {
+        "hsk-studio-render-gpu-port": {
+          "revision": 5,
+          "version": "0.1.0",
+          "source": {
+            "commit": "1f697d29003cf31be066325d31bf322dd467de55",
+            "path": "handshake-studio-assets/crates/hsk-studio-render-gpu",
+            "repository_id": 10
+          },
+          "subpath": "port",
+          "tree": "cc4f80dd96a9c130d8ea8c0cba8d0cbd1abf0a7a",
+          "host": "Host owns rights, admission, budgets, device, queue, completion, settlement, retirement under lock and recovery. No host runtime grant."
+        },
+        "Kumihimo": {
+          "revision": 12,
+          "source": {
+            "commit": "2b2648da1c1a552cecc45f57d839856bd9c28a8c",
+            "path": "Kumihimo",
+            "repository_id": 10
+          },
+          "versions": {
+            "kumihimo-ui": "0.3.0",
+            "kumihimo-gui": "0.1.0",
+            "kumihimo-vulkan": "0.4.0"
+          },
+          "host": "Host supplies device, budgets, synchronization, retirement, loss recovery, policy and containment for borrowed recording. Keep owner disabled on Handshake. Typed lease, original in-flight recording resources, release authorization and rebind must be demonstrated by the host. No private issuer or competing synchronization."
+        }
+      },
+      "decision": "Per current Operator delegation and packet portal_build_access_20261217, /root/consumer alone owns both exact pins and ten files below. Missing local source permits dependency-free probe of each verified Portal commit via normal Cargo offline metadata then one locked noninteractive Git CLI fetch from that Portal repository only. Preserve global config. No host dependency edits until exact package provenance independently verified. Host Cargo dependency adoption separate from Portal project registration. Revert transaction to exact prior four trees, manifests and locks on rollback, preserve all original evidence.",
+      "ingress": "Necessary coupled files only for the MT-203 port and true borrowed renderer client. MT-214 shell lock consumes renderer transitively. MT-213 gate must admit only the pinned isolated port below the renderer and new GUI below Vulkan. Coordinate Kumihimo_new with MT-215 author_ids per packet. Gate previously draws through raw claim, forgets lease on pending release. No other MT assignment, changes to MT-215 proof, shipping Native or MT-212 files. Primary hands only listed config, dependency files, gate closure and gate manual to dependency steward for this integration.",
+      "before": {
+        ".cargo/config.toml": "4afa8ff51b1311497740450c5eb42153997a3114",
+        "src/frontend/handshake_host_ports/Cargo.lock": "c9d88819a58407a8bb54a2d9a5308e2014cfdcd9",
+        "src/frontend/handshake_host_ports/author_ids/Cargo.toml": "ce0cbae1d9b188a0f9a1e8c147a38c9f3594b718",
+        "src/frontend/handshake_native/vulkan-renderer/Cargo.lock": "137bed8ffaadeb76ae991d7496cb646e148bf25b",
+        "src/frontend/handshake_native/vulkan-renderer/Cargo.toml": "6b326c1dffafbacfb9040ab0c7211e5681d30514",
+        "src/frontend/handshake_shell/Cargo.lock": "bd6570c8f786bca4a5768133cccf8df285ff71c6",
+        "src/frontend/handshake_shell_gate/Cargo.lock": "3582c91edd42e19920492e2af0f94c77d74a51c0",
+        "src/frontend/handshake_shell_gate/Cargo.toml": "05ae61d3c04137a6d727e93020197fabf44d4e88",
+        "src/frontend/handshake_shell_gate/README.md": "46d35dfb67f80e83965031a9e4814f95179c64d3",
+        "src/frontend/handshake_shell_gate/tests/dependency_closure.rs": "b933001fd2bf6970f204578da795c1015230783d"
+      },
+      "source_trees": {
+        "renderer": "d8448aa8ac6040e1786c11a31017473b5190e241",
+        "shell": "1c2a0959965c73cfa305ed05d398f87c32ba4ee9",
+        "gate": "caee81cfca5c3e9dc0e7adaf7a2a77a701c89840",
+        "ports": "b67c0c86f01c8889c3e106c75fb1eeece7a3677d"
+      },
+      "provider": "/root/settlement only under handshake_native/vulkan-renderer src/lib.rs, src/owner.rs, src/owner/client.rs and focused port submodules, src/ledger.rs (Record), src/ledger/{settle,client,report,submit}.rs, src/diag.rs and existing tests/{selection,ledger,gpu_owner,device_loss}.rs. No manifest edits. Reuse actual owner ledger, checked attribution/issuer and full adapter key, generation, same-lock reconciliation only after confirmed retirement. Preserve typed redacted events. Preserve actual residency class and bytes before clearing on retirement. Support owner diagnostics only within existing codes.",
+      "proof": "Freeze affected files, independent precheck then Codecheck, scoped compile and independent x64 physical validation. Verify graph, real port operations, isolation, partial/cancel, in-flight, loss, rebind, exactly-once retirement, actual borrowed display-list pixels. No broad repeat of unaffected greens. Standalone source and gate are not shipping GUI acceptance.",
+      "gate": "/root/s7 only at handshake_shell_gate/src/kumihimo_frame.rs and tests/kumihimo_display_list.rs using the provider for the sole caller. AC203-1/2/4/5/6 via MT213 S4 per host_lead_decision_20261217_s4_precondition. Fix abandoned resources on refused release. Retain all comparisons. Allow /root/consumer only to forward existing fault-seam in gate Cargo.toml, disabled by default, for loss after real fence retirement. No shipping activation.",
+      "probe": {
+        "path": "MT-203/kg11-pin",
+        "sha256": {
+          "port-provenance.json": "6155b6321206b9ff1b2267d277dbd4fe82a2e9680cbf3cb66bc334fecaeceeae",
+          "ui-provenance.json": "2ed6834d65f5c40d9a2061ae942ab5e538d0113a088a003a7fe4955455d8a758",
+          "release.json": "df57a62b4bd67322b2cdb32dd9c6eac6a3160e10c8ea360b1999913e4056fb9b"
+        },
+        "result": "Current scoped waiver, D mt203-kcv. Initial wrapper guard referenced absent adapter before admission and was corrected to existing path. Offline 101 on both missing Git sources. One authorized Cargo fetch via Portal at 1f697d29 supplied both revisions. Subsequent locked offline metadata confirmed port and UI, 3/3 and 43/43 published files matched. All 170 processes exited. D released 14:30:26Z. Full combined host compilation and runtime not yet established."
+      },
+      "signed_refusals": {
+        "scope": "AC203-7 actual correlated refusal reasons. No new mapper or supervisor. Reuse MT214 host_lead_20261230_s7 and signed pre-loop staging case plus all its assertions. Original mapping V2 counters preserved. Independent actual post-exit tail and signature required.",
+        "before": {
+          "src/frontend/handshake_shell/shell/README.md": "f75db0b7925703b8bd2d161f2eec7356f5134fab",
+          "src/frontend/handshake_shell/shell/tests/palmistry_live_support/staging.rs": "c74433d121071361826e2096a2b5674a9355f729"
+        },
+        "admission": "Primary to /root/s7 alone for these two files on e895f3625 plus frozen port. Keep ignored existing staging selector. After original settlement check three refused admissions (8 canceled, 9 attribution, 10 device) and one refused rebind (11 canceled) through the same module 214 attachment, quota, unchanged grant and settlement. No execution. Include independent reviews and one joint compile batch with host changes."
+      },
+      "commit": "374d065930a0f01ac9a18fcc9bd260ea98e80935",
+      "tree_after": "367c887f89139beb3533fedc9ba5a53651e1ad83",
+      "postimage_sha256": "b9e44b89306dade12913551a4ba0e2f78dba1dc9998e516032b17899603bf35b",
+      "review": "Sorted blob/path LF. /root/precheck CLEAR initial 26 and signed pair. Codecheck /root/cutover correctness and cfg, /root/diagnostics authorization and privacy, /root/lifecycle state, race and proof CLEAR. ",
+      "static_admission": "Current operator_delegation_20261221. GO /root/hygiene only on this clean pushed candidate. Same owner/controls as static_admission, sole D root-hygiene-203 WP t and t/tmp, evidence MT-203/root-hygiene-203/374d06593. UI203-SLICE1-IMPLEMENTER-COMPILE, renderer fault lib, SH214-STATIC including staging, gate tests default and fault display list, ports author_ids tests. Six affected dependency queries with immutable normal gate tree stdout. Verify actual port/GUI pin edges, no wgpu or private owner, scoped API and source gates. Aggregate independent errors, no linking, execution or automatic retries. Reuse unchanged evidence only where inputs match.",
+      "rollback": "/root/consumer verified e895f3625..374d06593 binary patch 0762d4890f851b4c2f155a3756cc8906b84d23d51a5a16762dd0af4202ba95be reverse --check 0 and reversed hunks in memory from all 28 working blobs, exact 7990/7990 prior tree entries including 4 locks, old pins and config. Not applied.",
+      "static_result": "UI203 and coupled static CLEAR. 6 queries + 6 Cargo checks and 86 descendants exit 0. Reporting parent exit 1 for shell warnings. Compared diagnostics to e895f3625 workspace.log, 5 unchanged warnings and 2 summaries. No other warning. Exact gate graph has only published GPU port under renderer, GUI below Vulkan and no competing owner or wgpu. 315 inputs, 54 evidence hashes matched. D released 14:51:45Z.",
+      "static_proof": {
+        "path": "MT-203/root-hygiene-203/374d06593",
+        "aggregate": "979931803d6bdad590897eb208cbdcab31b99b3d13dbacf7dceb36dcb373c3ec",
+        "gate_tree": "e64a916ae85400b9169032d8a07e8e9910c9d7d6afffaa4ccc2910888015e75d"
+      },
+      "iv_admission": "MT-203 only. Current Operator and operator_delegation_20261221. After direct GO only /root/iv203 on clean host_integration commit. Fresh HBR-DEVICE-001 functional link exception. Exclusive D iv203-host WP t and t/tmp, MT-203/iv203-host proof. Same validation_entrypoint custody, GP, limits, deadlines, PC-FAULT-001, private job and full quiet checks. Six serial locked offline --no-run --no-fail-fast -j 2 JSON links for focused renderer, two shell selections incl staging, ports and Gate default plus gate fault only. Apply kg02.cpu_admission.same_slot controls across six links, observe identified VCTIP continuously at 50ms until natural drain before listing or testing. Isolate PE paths by feature. Prior iv203-retained observer and iv203-pressure signed watcher runner may adapt owner, case selection, job birth overlap attribution, guard paths and closure environment only. Preserve entire quiet audit. List PEs and private preflight/probe only until fresh direct release. No other MT, retries or product launch."
     }
   }
 }
