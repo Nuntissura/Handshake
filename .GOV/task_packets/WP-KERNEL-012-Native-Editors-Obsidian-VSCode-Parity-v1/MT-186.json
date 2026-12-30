@@ -546,7 +546,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-186",
   "created_at_utc": "2026-10-12T22:15:27.486745+00:00",
-  "updated_at_utc": "2026-12-30T07:28:33.427756+00:00",
+  "updated_at_utc": "2026-12-30T07:56:41.787622+00:00",
   "identity": {
     "mt_id": "MT-186",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -678,8 +678,8 @@
     "validator_verdict": "PENDING",
     "claimed_by": null,
     "completed_by": null,
-    "next_actor": "MT203 lead and /root/hygiene for affected Core precursor, /root/cutover independent preflight and terminal review. See host_lead_20261230.",
-    "blocked_on": "7c698e2ce original compiler floor satisfied for that candidate only. Current inventory requires fresh affected Core, separate Native stage decision, genuine deployment and authenticated context with persisted grants, policy, reviewer and five IDs."
+    "next_actor": "MT203 lead, /root/diagnostics preparation, /root/hygiene Primary and /root/cutover independent preflight and terminal review. See host_lead_20261230.native.",
+    "blocked_on": "Original Native check for f1e85eaf7, genuine deployment and authenticated context with persisted grants, policy, reviewer and five IDs. Retain prior 7c698e2ce compiler finding only for its pin."
   },
   "scope": {
     "summary": "Genuine native deployment and authenticated-context admission",
@@ -1411,6 +1411,52 @@
       "command": "cargo check --locked --manifest-path src/backend/handshake_core/Cargo.toml --lib --tests --features app-runtime,surreal-test-support,test-utils -j 4",
       "controls": "Only after direct lead GO following IV handback. /root/hygiene sole KERNEL_BUILDER. Product root MT-172/r52/app-next-1, Rust MSVC 1.97.1 verified shim and actual cargo ddfbad20, rustc and tool hashes, offline environment, current D WP t and t/tmp reused, Core-only dev/test debug 0 INC0, as check-core-7c698e2ce. Exclusive D root-hygiene-203, 32/5/2, live resource preflight, memory bounded CX-VERIFY-006, free >=53687091200, stop 175000000000 and cap 180000000000. No tuning. Fresh GP incl GP111, WP012-SWARM-COORD-007 changed APIs, lint, dependency, lock and test caller preflight. Freeze all inputs, owners and authority through postcapture and custody closure. No competing inventory or compiler.",
       "evidence": "Exclusive MT-172/r52/app-next-1-check-logs/check-core-f1e85eaf7{-start.json,.json,.log,-observations.jsonl}. Retain actual handle, image, PID + native birth, scheduling, numeric wait, hashes and logs, all diagnostics incl warning delta, owned process drain and release. Require identical pre/emitted/post MT013 v2 byte inventory. Recheck clean pushed product and frozen controls. No extra flags, metadata run, tests, links, runtime, proof transfer or automatic retry. Same independent reviewer for terminal readback."
+    },
+    "core_result": {
+      "kernel": "ad37550c1ed80666e173ae47f6a9afdaa71a7ddd",
+      "candidate": "f1e85eaf7cf9e71d9a473f23d33a6fb89e78203c",
+      "prefix": "MT-172/r52/app-next-1-check-logs/check-core-f1e85eaf7",
+      "sha256": {
+        "-start.json": "23880755f9cb3d016abc45d77158c9d361691694cc3f9f3d17db65d7d1a43eec",
+        ".log": "4546dce7ac6e930e042ae3a9d358ee198ab444967c4baa1f996a12c33ca30eb0",
+        "-observations.jsonl": "c928c63177dd92cb33f9397b6c3e74953b42cf0c6b6ae02d79a30061b28a6b3e",
+        ".json": "0074a784be852370daaae38b134331d33ce349e2d2670f6a4c23b1cf0e66e893"
+      },
+      "source": {
+        "head": "f1e85eaf7cf9e71d9a473f23d33a6fb89e78203c",
+        "tree": "ea51a9afe778e0504de275016906ec8ed305f4e5",
+        "status": "",
+        "files": 7989,
+        "mt013": "7bf505a9d66dcb454ca19a8a930e4a88dabdea61af05b9ec3757da206aff9fc5",
+        "lock": "18a5bf41b0c080bc5ebe3edea21c114d99947291c43cb648aee1401f0a3ce1a7",
+        "bytes": 1376492,
+        "filtered_diff": []
+      },
+      "finding": "2026-12-30 07:36:49–07:53:39Z exact Core check exit 0. Python 42228, shim 32500, actual Cargo 43116 birth 134430898091006803 ddfbad20 all 32/5/2, primary reports Python 0. All 168 observed descendants numeric 0, 488 samples without flags. PID 32796 birth 134430904771787243 retained exit 0 but image and priority UNPROVEN OSError(5). No inference for unsampled processes.",
+      "diagnostics": "831 warning bodies vs 809 at 7c698e2ce. Additional 18 unused items readable_rows.rs and 4 unused restore_shared_schema in schema.rs, 47 locations shifted. 139 summaries vs 140, deleted cloud_model_lane_policy_pg_tests had two duplicates. No errors. No test execution.",
+      "controls": "Pre/emitted/post MT013 identical. 18 controls unchanged. Gameplan 3/26/59, 84 same HEAD reobserved, GP-434 and GP-486 appended for MT186-core-f1e85eaf7. Post t 44561872582 bytes. D released 07:54:09Z.",
+      "review": "/root/cutover SAME-IV independently recreated MT013 bytes, reconciled actual invocation, configuration, numeric exits, custody and warning delta. CLEAR for affected MT-172 check[0] only. Unresolved child attributes retained, stricter Native proof separate. No runtime, PT or MT verdict."
+    },
+    "native": {
+      "decision": "WP012-ADAPT-007/008 evidenced continuation under packet.json#/operator_delegation_20261221/application, operator_adaptive_delivery_delegation_20261014 and MT-186 proof.native_compile_prerequisite. One affected original check for this exact changed candidate only, conditional on separate final GO. No automatic extension. Preserve stage04 3/3 SPENT, 13 failures, spent resolver actions, all prior counters, evidence, pins and PC-FAULT-001.",
+      "candidate": "f1e85eaf7cf9e71d9a473f23d33a6fb89e78203c",
+      "tree": "ea51a9afe778e0504de275016906ec8ed305f4e5",
+      "basis": "Retain mt186_current_host_20261226 and host_lead_20261226_resume/mt186_attempt3_terminal_7c698e2ce. Original floor satisfied only there. No matching deployment at current canonical root. 143 changed paths incl 59 Native and 14 backend, current root required by registry publication and MT013. Native lock 2187242b2416ccf778dbaaaa73f2c5cd66de8d5202c6bdbaffb125bbc02531c7. No transfer from old --keep-going binaries. Current affected Core prerequisite independently reviewed above.",
+      "method": "Lead, /root/hygiene Primary and /root/cutover independent partner agree on preparation method only. Prior outer 9e47ad38 RED caller.image null remains. QueryFullProcessImageNameW directly on retained live Python handle, verify PID, image SHA256, native GetProcessTimes once as decimal 100ns and 32/5/2. WaitForExit and persist actual numeric exit and errors even on identity failure. Exclusive durable UTF8 CreateNew. Missing observations stay unproven.",
+      "root": "MT-174/kb-phase02/mt186-native-original7-filehost01/f1e85eaf7",
+      "preparation": "After direct prep GO only /root/diagnostics writes exactly native-check-owner.py unchanged from attempt3 SHA256 8722c161f79ea825e0ecdfd66cc8d210077b3d37fd21d3ef84830e98091068c2, launch-config.json and launch-bindings.json in absent destination. Preserve all earlier evidence. Bind current product, locks, dependencies, caches, tools, configuration, PATH, authority and confirmations. No caller invocation in preparation.",
+      "controls": "Inherit mt186_current_host_20261226.attempt3_conditional_rebind_7c698e2ce and conditional_launch_dcbc0ff83 controls with these paths, roles, candidate and configuration. Default features from product root. Direct Cargo 1.97.1 SHA256 ddfbad20b31b918d3439d070945ec59bbfe037a6ec0ab5b584459e69c8b37d1b only. WP t and t/tmp, dev/test line-tables-only INC0 with explicit CARGO_NET_OFFLINE=true in cfg.profile. CX-VERIFY-006 -j 4, no extra arguments. 32/5/2, memory bounded and observed only. Sole D root-hygiene-203 through postclosure. 53687091200 free floor, 175000000000 stop and 180000000000 cap.",
+      "argv": [
+        "check",
+        "--locked",
+        "--manifest-path",
+        "src/frontend/handshake_native/Cargo.toml",
+        "--tests",
+        "-j",
+        "4"
+      ],
+      "release": "HOLD until changed APIs, lint, dependency and warm profile reconciliation, fresh Gameplan and live resources, clean pushed product, exact bindings and frozen kernel through SAME-IV terminal review. /root/cutover independently reviews full outer payload, inner lineage and final hashes before separate lead GO to /root/hygiene. PowerShell product root, unchanged PATH, GAMEPLAN_ROLE=kernel_builder, MT186_APPROVED reviewed binding SHA256, verified Python 3.14.0 -I -B absolute owner path only.",
+      "outputs": "Only eleven existing basenames under root above per swarm_changed_source_compile_admission_20261014.native_caller_preparation_repair_20261014.allowed_execution_outputs_after_separate_release, plus MT-172/r52/app-next-1-check-logs/native-owner-f1e85eaf7.json. Require absence, exclusive creation, identities, waits, both drains, postcapture, log integrity. Unsampled or unassessed remains so. No probe, metadata command, runtime, link, retry or source edits."
     }
   }
 }
