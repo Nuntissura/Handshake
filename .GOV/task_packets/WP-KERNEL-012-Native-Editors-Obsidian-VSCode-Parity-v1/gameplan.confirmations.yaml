@@ -13626,3 +13626,18 @@ confirmations:
 - {id: GP-639, at: '2026-12-30T14:47:45Z', head: 374d065930a0f01ac9a18fcc9bd260ea98e80935, by: builder, note: HOST-203-374d06593 D root-hygiene-203 28 frozen paths 6 trees 6 checks no Core GPU or link}
 - {id: GP-640, at: '2026-12-30T14:47:45Z', head: 374d065930a0f01ac9a18fcc9bd260ea98e80935, by: builder, note: HOST-203-374d06593 D root-hygiene-203 28 frozen paths 6 trees 6 checks no Core GPU or link}
 - {id: GP-650, at: '2026-12-30T14:47:45Z', head: 374d065930a0f01ac9a18fcc9bd260ea98e80935, by: builder, note: HOST-203-374d06593 D root-hygiene-203 28 frozen paths 6 trees 6 checks no Core GPU or link}
+- {id: GP-005, at: '2026-12-30T14:53:47Z', head: 374d065930a0f01ac9a18fcc9bd260ea98e80935, by: integration_validator, note: IV203-HOST-374d06593 154/221 D exclusive t 32/5/2 locked host links no Core 50GiB+}
+- {id: GP-010, at: '2026-12-30T14:53:47Z', head: 374d065930a0f01ac9a18fcc9bd260ea98e80935, by: integration_validator, note: IV203-HOST-374d06593 154/221 D exclusive t 32/5/2 locked host links no Core 50GiB+}
+- {id: GP-011, at: '2026-12-30T14:53:47Z', head: 374d065930a0f01ac9a18fcc9bd260ea98e80935, by: integration_validator, note: IV203-HOST-374d06593 154/221 D exclusive t 32/5/2 locked host links no Core 50GiB+}
+- {id: GP-012, at: '2026-12-30T14:53:47Z', head: 374d065930a0f01ac9a18fcc9bd260ea98e80935, by: integration_validator, note: IV203-HOST-374d06593 154/221 D exclusive t 32/5/2 locked host links no Core 50GiB+}
+- {id: GP-111, at: '2026-12-30T14:53:47Z', head: 374d065930a0f01ac9a18fcc9bd260ea98e80935, by: integration_validator, note: IV203-HOST-374d06593 154/221 D exclusive t 32/5/2 locked host links no Core 50GiB+}
+- {id: GP-149, at: '2026-12-30T14:53:47Z', head: 374d065930a0f01ac9a18fcc9bd260ea98e80935, by: integration_validator, note: IV203-HOST-374d06593 154/221 D exclusive t 32/5/2 locked host links no Core 50GiB+}
+- {id: GP-292, at: '2026-12-30T14:53:47Z', head: 374d065930a0f01ac9a18fcc9bd260ea98e80935, by: integration_validator, note: IV203-HOST-374d06593 154/221 D exclusive t 32/5/2 locked host links no Core 50GiB+}
+- {id: GP-368, at: '2026-12-30T14:53:47Z', head: 374d065930a0f01ac9a18fcc9bd260ea98e80935, by: integration_validator, note: IV203-HOST-374d06593 154/221 D exclusive t 32/5/2 locked host links no Core 50GiB+}
+- {id: GP-389, at: '2026-12-30T14:53:47Z', head: 374d065930a0f01ac9a18fcc9bd260ea98e80935, by: integration_validator, note: IV203-HOST-374d06593 154/221 D exclusive t 32/5/2 locked host links no Core 50GiB+}
+- {id: GP-402, at: '2026-12-30T14:53:47Z', head: 374d065930a0f01ac9a18fcc9bd260ea98e80935, by: integration_validator, note: IV203-HOST-374d06593 154/221 D exclusive t 32/5/2 locked host links no Core 50GiB+}
+- {id: GP-415, at: '2026-12-30T14:53:47Z', head: 374d065930a0f01ac9a18fcc9bd260ea98e80935, by: integration_validator, note: IV203-HOST-374d06593 154/221 D exclusive t 32/5/2 locked host links no Core 50GiB+}
+- {id: GP-419, at: '2026-12-30T14:53:47Z', head: 374d065930a0f01ac9a18fcc9bd260ea98e80935, by: integration_validator, note: IV203-HOST-374d06593 154/221 D exclusive t 32/5/2 locked host links no Core 50GiB+}
+- {id: GP-514, at: '2026-12-30T14:53:47Z', head: 374d065930a0f01ac9a18fcc9bd260ea98e80935, by: integration_validator, note: IV203-HOST-374d06593 154/221 D exclusive t 32/5/2 locked host links no Core 50GiB+}
+- {id: GP-519, at: '2026-12-30T14:53:47Z', head: 374d065930a0f01ac9a18fcc9bd260ea98e80935, by: integration_validator, note: IV203-HOST-374d06593 154/221 D exclusive t 32/5/2 locked host links no Core 50GiB+}
+- {id: GP-530, at: '2026-12-30T14:53:47Z', head: 374d065930a0f01ac9a18fcc9bd260ea98e80935, by: integration_validator, note: IV203-HOST-374d06593 154/221 D exclusive t 32/5/2 locked host links no Core 50GiB+}

@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-30T14:52:12.457622+00:00",
+  "updated_at_utc": "2026-12-30T15:32:03.980791+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -270,7 +270,7 @@
     "validator_verdict": "PENDING",
     "claimed_by": "/root",
     "completed_by": null,
-    "blocked_on": "AC203-1/2/6 port adoption, KG-02, MT-219 publication, MT-222 issuer and cutover. AC203-7 remaining host failure correlation and independent acceptance pending."
+    "blocked_on": "AC203-2/6 require mounted Vulkan clients and genuine joint application proof at MT-202. MT-213 gate, MT-219 registry and MT-222 issuer remain open. MT-199 switch follows candidate proof. Owner and scoped offscreen client accepted at 374d06593. Full independent acceptance pending."
   },
   "scope": {
     "summary": "Existing and future modules consume one authoritative shared GPU ownership/broker contract with accountable memory/lifecycle and focused typed clients, integrated without replacing adequate canonical components.",
@@ -4743,7 +4743,62 @@
         "aggregate": "979931803d6bdad590897eb208cbdcab31b99b3d13dbacf7dceb36dcb373c3ec",
         "gate_tree": "e64a916ae85400b9169032d8a07e8e9910c9d7d6afffaa4ccc2910888015e75d"
       },
-      "iv_admission": "MT-203 only. Current Operator and operator_delegation_20261221. After direct GO only /root/iv203 on clean host_integration commit. Fresh HBR-DEVICE-001 functional link exception. Exclusive D iv203-host WP t and t/tmp, MT-203/iv203-host proof. Same validation_entrypoint custody, GP, limits, deadlines, PC-FAULT-001, private job and full quiet checks. Six serial locked offline --no-run --no-fail-fast -j 2 JSON links for focused renderer, two shell selections incl staging, ports and Gate default plus gate fault only. Apply kg02.cpu_admission.same_slot controls across six links, observe identified VCTIP continuously at 50ms until natural drain before listing or testing. Isolate PE paths by feature. Prior iv203-retained observer and iv203-pressure signed watcher runner may adapt owner, case selection, job birth overlap attribution, guard paths and closure environment only. Preserve entire quiet audit. List PEs and private preflight/probe only until fresh direct release. No other MT, retries or product launch."
+      "iv_admission": "MT-203 only. Current Operator and operator_delegation_20261221. After direct GO only /root/iv203 on clean host_integration commit. Fresh HBR-DEVICE-001 functional link exception. Exclusive D iv203-host WP t and t/tmp, MT-203/iv203-host proof. Same validation_entrypoint custody, GP, limits, deadlines, PC-FAULT-001, private job and full quiet checks. Six serial locked offline --no-run --no-fail-fast -j 2 JSON links for focused renderer, two shell selections incl staging, ports and Gate default plus gate fault only. Apply kg02.cpu_admission.same_slot controls across six links, observe identified VCTIP continuously at 50ms until natural drain before listing or testing. Isolate PE paths by feature. Prior iv203-retained observer and iv203-pressure signed watcher runner may adapt owner, case selection, job birth overlap attribution, guard paths and closure environment only. Preserve entire quiet audit. List PEs and private preflight/probe only until fresh direct release. No other MT, retries or product launch.",
+      "validation": {
+        "dir": "MT-203/iv203-host",
+        "manifest": "65e11605d2777bce37f7b66807b92e2abe81ddf821caf54fb9be449ff935a7c4",
+        "build": "b76cc44da6eee86d2262275bb525a14f0ec4212bd97e1de03ee0c3def73df70e",
+        "probe": "6b50f341e7fea03b72367e7d6bfd9c9811c0745423fcc725938958ca98563130",
+        "readback": "Six links and 15 listings exited 0, PE seals and 586 inputs matched. 101/102 captured nonretained descendants exited 0. PID21232 exit 1 during proc-macro2 custom build, identity unproven, coupled link 50860 success, no compiler diagnostic. VCTIP41624 exit 0 before listing. Private probe 83 quiet samples, 8 exits.",
+        "cpu": "Adversarial GREEN after buddy review. GO /root/iv203 CPU 01–09 canaries then 10–29 once, unchanged limits, custody, permissions and deadlines. No retry. No device cases until separate release.",
+        "cpu_result": "29/29 exact. 694 quiet samples, 139 natural Job exits, 290 hashes. Post-run parent exit 1 parsing cpu-08 multiline survey. Actual test passed with 899 declarations, 937 IDs, 601 refused defaults. IV reconciled flags vs limits on readback. Lead independently checked results and hashes. No repeat. cpu-results.jsonl 71b65a910a1ac3215dc7d4d65e751b97aed963f6fe6be6b55add54393e6bda4a",
+        "gpu": "Adversarial conditional GREEN. GO iv203 GPU 01–04 per frozen manifest, same safety and physical custody after unchanged seals, real preflight and power. Once each. Controlled loss only after actual fence retirement. Signed remains held.",
+        "gpu_result": "4/4 physical RTX3090, 424 quiet samples, 42 natural job exits, 100 hashes, six Khronos insertions, no VUID or errors. Real owner and port queue/quota. S4 all 15 drawings exact. 8 resources and 5378368 staging bytes retained on cancellation. Controlled loss, 3 complete 1 lost, generation 1 to 2, 24 resources created and ended, 268435456 released, redraw exact. gpu-results.jsonl a505e441ebff2161cc75af7b0dabb66bc3eff73f9df8bfe1b5eb955671b4294b",
+        "signed": "Adversarial conditional GREEN. GO iv203 one staging signed case per existing admission after unchanged seals, retained watcher input and identity, fresh physical readiness, private supervisor, verify signature and exact 6 refusals plus 12 ordinary rows. No ACK. No retry.",
+        "signed_result": "One pre-loop signed staging test. 180 quiet samples, 12 jobs, 25 hashes. Parent 50912 birth 134431175479113669 exact launcher. Watcher 51940 birth 134431175479462970 from ready registration and independently verified signed metadata. 27 simultaneous Job samples. No separate watcher process handle or individual exit claim. Live ring and ordinary snapshot 12/12 exact rows including ordered 214 refusal pairs 7/2 33/2 5/8 5/9 5/10 12/11. OS0 no ACK, not crash proof. signed/gpu-results.jsonl 8c97d751674848e7947216d6b0f24408bd84bc4b9ca631efed65bee0f47f9a24",
+        "handback": "IV /root/iv203 accepts scoped host owner, pinned client admission, borrowed gate queue, quota, cancellation, retirement, controlled loss/rebind and staging diagnostics on 374d06593 under declared test authority. Postcheck PID50912 later birth unrelated. D released 15:21:22Z. No whole MT verdict."
+      },
+      "adoption": {
+        "project": "cc71916e-9605-509d-8c45-cf5fa4604d09",
+        "host": "374d065930a0f01ac9a18fcc9bd260ea98e80935",
+        "renderer": {
+          "rev": 5,
+          "test": "72e89eaf-cb97-4aa7-94af-b07e179014e8",
+          "adopt": "ade38369-0fea-4287-b009-2ba3ef4d898a",
+          "generation": 15
+        },
+        "Kumihimo": {
+          "rev": 12,
+          "test": "47ca615f-c01b-4b95-9a79-77bc1c3caa60",
+          "adopt": "e0ca8514-72cb-4420-ac54-cee929f98cf7",
+          "generation": 69
+        },
+        "result": "Separate guarded writes. Work project inbox reread confirmed both source commits and tests, pin generation 1 and no update available. No prior Portal pins or kit adoption. Host rollback above."
+      }
+    },
+    "window_client": {
+      "decision": "Operator 2026-12-30 expressly requests rapid specialist deliberation and parallel work. AC203-2/5/6 on one exact owner. MT-199 execution.source_adoption says whole MT203 not prerequisite, actual joint GPU and GUI acceptance MT-202. Per /root/cutover, /root/precheck and /root/lifecycle the Dec24 lead interpretation about legacy cutover cannot require a later installer switch first. Real mounted candidate and deployed issuer still mandatory. No change to switch or retirement gates.",
+      "base": "374d065930a0f01ac9a18fcc9bd260ea98e80935",
+      "why": "Existing surface Slot::draw at 206 clears. S4 only reads back offscreen. Bring real borrowed frames into the actual Display presentation and Argus capture path on the same per-window claim. MT214 S2 + MT213 S3/S4 only. No S5 or new credential. Research limited to repo and Portal per operator: donor 222e6d3bd surface/content.rs and gate quiet test, renderer Recording seat and frame checks, published 2b2648da borrowed.rs:94 limits RGBA8, presenter uses BGRA8. Reuse typed host hook and recording, not donor obsolete painter, private owner or CPU pixel recreation. Check blit support or fail explicitly. Keep original resources up to retirement even on failed handover, release before rebind.",
+      "before": {
+        "src/frontend/handshake_shell/surface/src/host.rs": "8d41f8d6dfcb4357e76636017c115d63f750ac60",
+        "src/frontend/handshake_shell/surface/src/host/ending.rs": "b92e9d64f9dcddf0d42707ef352efef48f8466e9",
+        "src/frontend/handshake_shell/surface/src/host/loss.rs": "dd671faa709485866a7838ad8b84b76ef1831fd3",
+        "src/frontend/handshake_shell/surface/src/lib.rs": "d819ffaa363c8807757d6ce904a612b894374c46",
+        "src/frontend/handshake_shell/surface/src/shell.rs": "304b9647987492f31043ea9c6586c16c1cbdf668",
+        "src/frontend/handshake_shell/surface/src/slot.rs": "80db2cb558ed966e844f9e06f2d9531f650beb2e",
+        "src/frontend/handshake_shell_gate/README.md": "c5547112a11557487e5d346d322fba9178821c77",
+        "src/frontend/handshake_shell_gate/src/kumihimo_frame.rs": "9bad6bc5876d92f445525c8e11afdbe7a3d897a6",
+        "src/frontend/handshake_shell_gate/tests/kumihimo_display_list.rs": "8b6e9596427987141bd55239f0a665d2334f9d62"
+      },
+      "release": "In-memory only at first. /root/settlement owns listed surface files plus content.rs if needed. /root/s7 gate kumihimo_frame.rs and its window recording submodule only. /root/consumer gate kumihimo_display_list.rs and README only. Before applying to app-next-1 require host IV handback, exact unchanged inputs, separate direct lead GO. No other writers. Independent source precheck, three Codechecks, affected locked static and private physical proof across root and detached, closure, real owner capture, typed rejection, retirement, no leak.",
+      "freeze": "eb0427269858df718077205d503f764a85f5d6117ee49e58656dc6bc97052aac",
+      "initial_freeze": "0b8bc7894b97886975afcb12dc2beb93b0d52d474e7be1c952bd5cd186056989",
+      "precheck": "Nonauthor /root/precheck identified seven unguarded Windows-only references. /root/s7 added cfg(windows) to those references only. Reconciled all 11 paths and both conditional branches. CLEAR after correction. Non-Windows build not run.",
+      "commit": "24f3b8ce383b8d0e5c44988050389249884da77e",
+      "tree": "6bd806b382aef957b3c998e177a666e914bc4594",
+      "before_loss_fix": "a0e1f692feea5d7607a4d5ddb12f2d407e752b965a0ed0cf7f14c74292e0e2b2",
+      "review": "Lifecycle HOLD on all-slot retirement waiting for an already recovered window. Corrected host/loss.rs to retire only lost content and visit all lost slots. Added final retry regression. Independent precheck, correctness, diagnostics and lifecycle CLEAR including delta. Adversarial GREEN. Exact 11 files committed and pushed. Compilation and private runtime pending. Capture samples swapchain at presentation, count is at retrieval. No authenticated Argus wire claim."
     }
   }
 }
