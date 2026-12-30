@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-30T13:30:43.966079+00:00",
+  "updated_at_utc": "2026-12-30T13:34:17.487214+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -4461,6 +4461,41 @@
         "gates": "17bcd6336482accee51e4e68be0c8b866661c5436e5dc52ce865b8013c05c825",
         "readback": "15 applicable IV checks. RTX 3090 2204 API1.4.357 NVIDIA621.01 validation 1.4.363 listed, both AoAc 0, prior loader warnings unchanged. 88 quiet samples and 8 natural exits, private desktop closed.",
         "decision": "GO /root/precheck only on kg02gpu203. Exact default GPU-01 through GPU-09 serial hidden observer fc39f5e5 manifest 57280711. Same power/driver probes, quiet desktop and process checks before each. 300s per test. Record independent outcomes. Isolate intentional messenger control, require active layer, actual CPU parity, and one controlled TIMEOUT with actual fence retirement. No automatic retry, stop on safety or identity failure. No host activation or adoption."
+      },
+      "device_result": {
+        "at": "2026-12-30T13:33:36.7348230Z",
+        "path": "MT-203/kg02-gpu",
+        "handback": "29e290969b9ee65a393c9ba24aef1f99665292d507c3d506d236291598a50227",
+        "checks": {
+          "samples": 1167,
+          "successful": 9,
+          "desktop_closed": 9,
+          "intentional_control": "gpu-02",
+          "retention": "1170daaefddd85ddc52505a1727f02c1a5bb416ea7deffaab7f101fef073e91a",
+          "cpu_gpu_rgba_equal": "a6924f7ea38fa566b83b49312341b1456d9f8603a10dad6a6fd0a2c882f83e2e",
+          "configuration": "default",
+          "natural_exits": 90
+        },
+        "results": {
+          "gpu-01": "97949d4bf19d45d6f65745e70905cfa608ac664af5c722f6332ce86a53344a8d",
+          "gpu-02": "8e9f4d51c38dd006f53d258cf30a6e9269e892763de12de424f9b008709ecb03",
+          "gpu-03": "6eace389f55a90cd03393b0d9245ff0bb266df5b937e608de3463a72e425950d",
+          "gpu-04": "1ece539f4016fdaaebd655445c2b21ddee93b16cdd942abd225c2601d9e6e35f",
+          "gpu-05": "92ed06fc37435b2df45344b9e1a4b133da2048ef067701095eaff8e1520f23d8",
+          "gpu-06": "aec098b7eb7fab402e861ffbc1db9e1cc818128f2538eca41de761eb5b8a7871",
+          "gpu-07": "92562fdd8cfcf80b040ea0bd268e694abeaa7bec866c74b4146ab109d475d0e1",
+          "gpu-08": "71eac62a2e7a65d9bd89875ee4df4630be84c05c2bf21cd3cd0aa984dcf3efb4",
+          "gpu-09": "f1b44810e3f7e38875e2028980df75b15837a1aab46fa6025a2ad39f6ec3a283"
+        },
+        "verdict": "/root/precheck KUM-TEAM-002 scoped pre-staging PASS only. Lead verified all 276 hashes, 9 exact selectors, private closure, quiet and drain, applied layers and actual 08 and 09 output. Intentional vkResetFences messenger control in 02 only. D released 13:33:45.924Z verified absent.",
+        "scene": "Both 200x150 previews and all 120000 RGBA bytes match. Seven passes, wrong generation, reuse, wrong release and access after destroy refused. All 17 panes, two buffers and one pass retired. No fallback.",
+        "retention": "Test-only one-shot TIMEOUT observation after actual queue submission. Staging and pane retained, read/write/release refused, no additional allocation or submission, original fence completed before one destruction. Clean validation and successful same-device reopen and readback. No real driver timeout, production authority, host pass, adoption or publication."
+      },
+      "consumer_preparation": {
+        "validator": "/root/consumer for Handshake GitHub 1123408483 only",
+        "host": "e895f362553e6fb98123e21203e45f23b9d93bbb",
+        "tree": "21db1ca666962dc1c0b9d6fb3918881a8250d1c7",
+        "scope": "Reuse verified detached pack MT-203/kcv/host-e895f362. Prepare isolated candidate checks under MT-203/kg02-consumer. Old check-r2.py requires unchanged Vulkan bytes. Need candidate 0.4.0, gate and author IDs compile, original three policy cases, emitted dependency check excluding legacy Vulkan owner with default features disabled, exact original graphs and four-file rollback. No actions on the canonical checkout. Placement and execution subject to current staged identity and separate admission."
       }
     }
   }
