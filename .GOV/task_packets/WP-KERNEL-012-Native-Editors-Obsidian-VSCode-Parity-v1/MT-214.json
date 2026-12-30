@@ -882,7 +882,7 @@
     "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
   },
   "created_at_utc": "2026-11-25T19:06:54Z",
-  "updated_at_utc": "2026-12-30T08:59:33.264162+00:00",
+  "updated_at_utc": "2026-12-30T09:00:45.309641+00:00",
   "conditional_dependencies": [
     {
       "mt_ref": "MT-219.json",
@@ -8664,7 +8664,8 @@
         "snapshot": "2d2fcaa35f7da6f9ca355669e8f26944f17521cad99fb3cb1bb72323ce9fef6b",
         "result": "Independent /root/iv203 and lead verified Ed25519 exit metadata using live identity, public verifier, scope, process UUID, nonce and time. OS 0, no ACK, unexpected_exit ParentDiedAbnormally, no dump. Ordinary unsigned survivor exactly matched all 31 V2 rows newest first, including 18 phase and loss events. One root presentation, 5 beats. Four controlled losses generations 1–4 with 3 same-adapter replacements, both windows moved each time. Fourth ended device.repeated_loss program 4. Eight targets released, two claims settled. Four RTX 3090 opens with Khronos validation, no VUID or skip. 344 quiet samples, 13 job exits and 25 hashes checked.",
         "interpretation": "Four module 214 row 15/3 submission refusals accompany distinct code 13 losses. Row 9/10 seq58 is initial Completed contradicted, slot.rs:375–403 settles with observed work, no claim or replacement outcome encoded by that refusal. Row 18 retirements 1–4 and row 14 terminal charge zero. Rows 240/241/242 report 268435456 reserved charge, zero staging, 65466368 estimated. No proof of hardware failure, post-rebind frame in this case, nonzero staging, production crash or whole MT."
-      }
+      },
+      "handback": "VCTIP33388 naturally exited 0 at 09:00:02Z. 178 observations vctip.jsonl 9e27cb590b5e0daad90d668758d680fb370d18c2a08618f8c7efe9e25d2873ec. Final check 303 inputs matched, 15 receipts, 175 hashes, 1272 quiet samples, 96 job processes drained. D released 09:00:12Z and absence verified. Superseding bound correction scoped at recovery_limits."
     },
     "recovery_limits": {
       "base": "0522638ecdd81109b55c2182fc960d106e847515",
