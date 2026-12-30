@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-30T13:34:17.487214+00:00",
+  "updated_at_utc": "2026-12-30T13:42:14.399007+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -4495,7 +4495,22 @@
         "validator": "/root/consumer for Handshake GitHub 1123408483 only",
         "host": "e895f362553e6fb98123e21203e45f23b9d93bbb",
         "tree": "21db1ca666962dc1c0b9d6fb3918881a8250d1c7",
-        "scope": "Reuse verified detached pack MT-203/kcv/host-e895f362. Prepare isolated candidate checks under MT-203/kg02-consumer. Old check-r2.py requires unchanged Vulkan bytes. Need candidate 0.4.0, gate and author IDs compile, original three policy cases, emitted dependency check excluding legacy Vulkan owner with default features disabled, exact original graphs and four-file rollback. No actions on the canonical checkout. Placement and execution subject to current staged identity and separate admission."
+        "scope": "Reuse verified detached pack MT-203/kcv/host-e895f362. Prepare isolated candidate checks under MT-203/kg02-consumer. Old check-r2.py requires unchanged Vulkan bytes. Need candidate 0.4.0, gate and author IDs compile, original three policy cases, emitted dependency check excluding legacy Vulkan owner with default features disabled, exact original graphs and four-file rollback. No actions on the canonical checkout. Placement and execution subject to current staged identity and separate admission.",
+        "adapter": "983d967724cb5be42a33a738e62b2e99e87ab80a46a9e763601b7f12cb49bd21",
+        "placement": "D MT-203/kg02-consumer h3/a3, packed host unchanged. Projected stock full host/source paths on D 293/294 versus 227/228 in approved WP proof area on C. Only t3 temporary stock check copies proposed, subject to separate current admission and dual custody."
+      },
+      "private_source": {
+        "commit": "11c5bce426ded3338507acd8b8e6d4212c0a0be8",
+        "parent": "1f697d29003cf31be066325d31bf322dd467de55",
+        "tree": "ad9d8d9a1649ebc006db128b47227b8e6bc2e9a8",
+        "Kumihimo": "8a3003f098729174c6fc319460e4419415abfa6f",
+        "product": "7a8ac8b0f023620e69e5b9a582de5a07eee4381a",
+        "vulkan": "5c1f23c90777b065d3058bf2fbcca02d49637865",
+        "review": "Independent /root/precheck and lead verified 13 product and 6 owner records only. Generation 5. Ordinal paths, Git OIDs joined LF SHA256 99d4dc2205c9b9db176c8df48dfd06097c00ccf6b99af48cf77bfd18177e34d0, raw hashes e66a41fb03fd37c9ba2fa34b9d767539f65afbcae639a1a64ec1355f15e861f2. Both reproduced after scoped private commit. Clean status and diff --check.",
+        "verifier_sha256": "5205625c76d39c56ffe5263f67c6ab8013c5db1c3d7fe6d75b9f672264c3cb8f",
+        "branch": "codex/asset-129c7daf28424588aa71ac499edaab47",
+        "stage_plan_sha256": "400ff237bfe34ec1599e3f9402d355c6834d65f259e5db97e7d875405f2ec0de",
+        "admission": "Work r11/g60. After confirmed fresh sync, applicable preparation and exclusive D through full drain, GO /root/asset_owner only for stock create-assets.cmd guarded stage_session. Same session, exact 19 approved paths plus generated inventory pair only, checked verifier and source sync. Stop on conflict, drift or failed proof. Reread exact staged and remote result with installed parity. Preserve both private refs through release. No consumer execution, release or adoption yet."
       }
     }
   }
