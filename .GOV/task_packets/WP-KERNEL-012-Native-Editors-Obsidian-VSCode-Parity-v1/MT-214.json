@@ -882,7 +882,7 @@
     "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
   },
   "created_at_utc": "2026-11-25T19:06:54Z",
-  "updated_at_utc": "2026-12-30T09:18:39.412689+00:00",
+  "updated_at_utc": "2026-12-30T09:21:00.791372+00:00",
   "conditional_dependencies": [
     {
       "mt_ref": "MT-219.json",
@@ -8715,7 +8715,23 @@
         },
         "review": "Both no-run links exited 0 with two existing lease warnings. Cargo 44756 and 38888, nine observed children exited 0. 303 product inputs, 40 watcher inputs, nine retained binaries and five lists compared. Scoped observers match prior controls. VCTIP 41172 tracked through drain."
       },
-      "focused_admission": "Under iv_admission after direct GO, sole /root/iv203. One fresh private x64 adapter and power probe. On clean probe only, 24 exact serial CPU in manifest order, mandatory cpu-01 and cpu-14 canaries counted once. SH214-UNIT 1800s, 300s per active case, original inner deadlines. Same strict job, quiet, child-only environment, power, disk and natural drain controls as prior signed_loss. No repeat, watcher or other execution. Separate physical releases required."
+      "focused_admission": "Under iv_admission after direct GO, sole /root/iv203. One fresh private x64 adapter and power probe. On clean probe only, 24 exact serial CPU in manifest order, mandatory cpu-01 and cpu-14 canaries counted once. SH214-UNIT 1800s, 300s per active case, original inner deadlines. Same strict job, quiet, child-only environment, power, disk and natural drain controls as prior signed_loss. No repeat, watcher or other execution. Separate physical releases required.",
+      "cpu_result": {
+        "probe": "41afe58b48153d83f40d719affd2726d53c4ec55226e506c40689f5843849d12",
+        "cpu": "90f7e1d6d8e09aaa3a011233615d289ed7afe83b0057e42fc0e59f1501d8a21a",
+        "assessment": "Preflight D busy 09:19:06–08 UTC no launch. Restored idle and queue before first dispatch. RTX 3090 API 1.4.357 driver 621.01 Khronos 1.4.363 available. Probe including two prior Overwolf warnings and power output matched signed_loss exactly. Probe 75 samples 8 jobs 20 hashes. 24/24 CPU incl both canaries passed with 498 quiet samples, 115 job exits and 240 file hashes verified. Recovery stops on the third loss and 24th refusal including mixed attempts. No production launch."
+      },
+      "gpu_admission": {
+        "case": "a_controlled_loss_moves_the_charged_claim_and_redraws_on_the_replacement",
+        "binary": "d401262ee49ecde5809114b004bf7a1ec329ba8ff8c4b2a7b6870091ba85b29d",
+        "decision": "Under packet operator_delegation_20261221 and recovery_limits.iv_admission. Lead /root and independent /root/iv203 agree on unchanged settlement interlock. After direct GO only /root/iv203 private x64 gpu-01 once. Sealed observer, fresh power, quiet, job, disk, 300s and inner deadlines, strict RTX 3090 Vulkan and Khronos validation. Presented and completed work required, no withholding until observed settlement. No alternative backend, driver interruption, watcher, repeat or skip credit."
+      },
+      "signed_admission": {
+        "case": "a_third_controlled_loss_ends_two_windows_without_shutdown",
+        "binary": "5472bf88de630e4bcd1ef2248c9adfcfdad7e9679ce7c555f4afb40f96d9095e",
+        "watcher": "a570962b5cb8d237e37af2cb2d8fd38373962bbc179ac6fb589ae6b96cf7c446",
+        "decision": "After verified gpu-01 and separate direct GO to /root/iv203 only under same controls. MT-214/iv203-limits/signed/gpu-02 once, original deadlines and 1800s check. Fresh MT-214/eval-agent/iv203-limits-d9cad84cf. Prior watcher build caveat PID68136 remains. Verify both live identities and birth, nonce, session, exit metadata signature, separate V2 loss/phase rows against ordinary survivor, OS 0 and program 4, no ACK. No crash, P8c, credential, product launch or repeat."
+      }
     }
   }
 }
