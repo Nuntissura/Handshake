@@ -855,7 +855,7 @@
     "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
   },
   "created_at_utc": "2026-11-25T19:06:54Z",
-  "updated_at_utc": "2026-12-30T08:37:06.281880+00:00",
+  "updated_at_utc": "2026-12-30T08:41:16.361116+00:00",
   "conditional_dependencies": [
     {
       "mt_ref": "MT-219.json",
@@ -8580,7 +8580,20 @@
         "tests/source_scan.rs": "507b67ca555bd1d7fffdbb6b0fa4e38db1088009"
       },
       "review": "Sole /root/s7. Nonauthor /root/precheck CLEAR, confirmed 67 renderer inputs plus 228 unaffected others. Codechecks /root/cutover types and guards, /root/lifecycle generation settlement and /root/consumer watcher correlation CLEAR. Four files and GitHub readback confirmed. Only cached shell_program PE 0aa6d33c38cdc528 lacks feature.",
-      "static_admission": "packet operator_delegation_20261221. After direct GO only /root/hygiene Primary D root-hygiene-214 under host_lead_20261227_surface_static_conditional controls, limits, exclusions and evidence in MT-214/root-hygiene-214/0522638ec. SH214-STATIC. Verify prior graph applicability. Renew shell normal tree and fault-seam variant, public signatures, line counts and workspace check --tests, plus shell manifest check --test shell_program --features fault-seam. Locked offline --keep-going -j 2 per CX-VERIFY-006. No execution, repeats or changes to source."
+      "static_admission": "packet operator_delegation_20261221. After direct GO only /root/hygiene Primary D root-hygiene-214 under host_lead_20261227_surface_static_conditional controls, limits, exclusions and evidence in MT-214/root-hygiene-214/0522638ec. SH214-STATIC. Verify prior graph applicability. Renew shell normal tree and fault-seam variant, public signatures, line counts and workspace check --tests, plus shell manifest check --test shell_program --features fault-seam. Locked offline --keep-going -j 2 per CX-VERIFY-006. No execution, repeats or changes to source.",
+      "static_result": {
+        "path": "MT-214/root-hygiene-214/0522638ec",
+        "seals": {
+          "aggregate.json": "4ac45276ffcc9eb02d47789e0a8828ab5035ca85b894f98dc1f373232c56b5cb",
+          "inspection.json": "8f879e75c1f7a827aea534ac1841a0906f7e05add0449cadb2cad6d537442906",
+          "trees.json": "7439610e96edd49a9a8a93249bf81bd2256be06370fefc0a27d7ce7575895e33",
+          "gates.json": "5db411c9007bda9f2679dc4586eaa7ee6d15411c27c5a14965d3b4cd46f40ca4",
+          "workspace.log": "38dc5118d7838fd567689becd5367d9c4f1808e8c99be6a6ded12911a4c20557",
+          "supplemental.log": "5ae9d62c0c9f216dcfb2930da82c459b5c436cbbf860ddc0961322645f9750d9"
+        },
+        "result": "SH214-STATIC clear. Both shell graphs identical with no banned packages. 764 signatures, zero rejected. Both checks exit 0, five unchanged workspace warnings, two of those in fault build. Four Cargo processes and 11 observed children exited 0. Lead confirmed 298 inputs, 18 hashes, six trees. LOSS-214-0522638ec 3/26/60 clear. D released 08:40:46Z."
+      },
+      "iv_admission": "packet operator_delegation_20261221. After direct GO only /root/iv203 on verified 0522638ec. Apply terminal.iv_admission custody, deadlines, PC-FAULT-001, gates and observer. Scoped HBR-DEVICE-001 D warm functional link exception to avoid a second target against 213030442821 of 220000000000 SSD bytes. No performance claim. Exclusive iv203-signed-loss and evidence MT-214/iv203-signed-loss. Preserve previous inputs and PEs. From product root cargo test --locked --offline --no-run --no-fail-fast -j 2 --manifest-path src/frontend/handshake_shell/shell/Cargo.toml --test source_scan --test shell_program --features fault-seam --message-format=json. Exact listing and PE binding, one mandatory impacted guard as canary. Only affected source_scan and new ignored case after separate GO. Adapt iv203-denial observer for paths, identities and selection only. No probe, test execution, watcher or repeat under preparation. P8c excluded."
     }
   }
 }
