@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-30T11:11:58.740263+00:00",
+  "updated_at_utc": "2026-12-30T11:14:44.834744+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -2590,7 +2590,7 @@
     "kg11": {
       "scope": "MT-203 AC203-1/2/6 and KG-02 require MT-198 standalone_source_gaps_20261125 row KG-11. No change to MT-198 verdict. Operator release per operator_decision, branch exception per asset_scope.",
       "finding": "Handforge 8d75d215 handshake-studio-assets/crates/hsk-studio-render-gpu/Cargo.toml requires wgpu 27.0.1. Historical 0a6640da client.rs f0c6c0f5 has a private DeviceLease. Preserve bounded lifecycle and address G203-A3/A4/A5 in registered owner with a real consumer.",
-      "state": "OPEN. Shared 89, default 87, faults 97 and desktop 4 quiet. Combined 92/100 quiet. Operator authorized a single eight-case both-03 recapture. Preserve both r4/g6 sessions and pins.",
+      "state": "OPEN. Owner runtime reconciled. Shared 89, default 87, faults 97, desktop 4 and combined 100 quiet. See repair_1.batch_result.both_03.recapture for current combined evidence. Preserve disabled-path NOT_PROVEN and expected controls. Group stage, consumer checks, review, publication and host adoption outstanding.",
       "admission": {
         "basis": [
           "operator_delegation_20261221/application",
@@ -3129,7 +3129,146 @@
                 "builder": "/root/hygiene D kg11-203 e895f3625 3/24/61 passed, PID44532 32/5/2 exit 0. D target 44649370232 B.",
                 "iv": "/root/iv203 3/0/13 passed, 15 unique identities, 1868 sources, 194/194 hashes, 142 PEs, 15 metadata. Lead verified ready, observer-only change, slot, 36 unchanged prior entries under -store. No Studio locks. Private 8fa5f548 manifest a376255a.",
                 "decision": "GO for /root/iv203 both-03 once per scope after current resource, power, lock and 300 sample preflight. Existing observations append-only. Preserve all prior evidence and negative controls. Full original quiet check and natural drain required."
-              }
+              },
+              "result": {
+                "units": {
+                  "both-01": [
+                    8,
+                    true,
+                    2514,
+                    26,
+                    0,
+                    1,
+                    2,
+                    0
+                  ],
+                  "both-02": [
+                    10,
+                    true,
+                    3056,
+                    30,
+                    0,
+                    0,
+                    0,
+                    0
+                  ],
+                  "both-03": [
+                    8,
+                    true,
+                    2940,
+                    28,
+                    0,
+                    0,
+                    0,
+                    0
+                  ],
+                  "both-04": [
+                    27,
+                    true,
+                    2723,
+                    45,
+                    0,
+                    0,
+                    0,
+                    0
+                  ],
+                  "both-05": [
+                    17,
+                    true,
+                    2814,
+                    39,
+                    0,
+                    0,
+                    0,
+                    0
+                  ],
+                  "both-06": [
+                    9,
+                    true,
+                    2638,
+                    27,
+                    0,
+                    0,
+                    0,
+                    0
+                  ],
+                  "both-07": [
+                    10,
+                    true,
+                    2784,
+                    28,
+                    0,
+                    1,
+                    3,
+                    0
+                  ],
+                  "both-08": [
+                    11,
+                    true,
+                    3052,
+                    27,
+                    0,
+                    0,
+                    0,
+                    0
+                  ]
+                },
+                "totals": {
+                  "cases": 100,
+                  "quiet": 100,
+                  "samples": 22521,
+                  "processes": 250,
+                  "devices": 11,
+                  "layer": 15,
+                  "controls": 5,
+                  "np": 0
+                },
+                "sha256_junit_result_cases": {
+                  "both-01": [
+                    "c07d9245d8149e9415ad87505ec9f4cd44551c2c8e1d45878244c07df2910936",
+                    "2b02b57231e00949e9ca84060541678a249b7b1fada7a34a36093cee8e905f2c",
+                    "635a81d27ce27ffff6901aa761bb963007a34672e545605acd9a53752ce9a126"
+                  ],
+                  "both-02": [
+                    "c1245bef39c2431fac2631cd2da437032131242aabeb2e5d25961a312ab84e69",
+                    "5f0115f8554c18799bd3314c2d969fa518ba42e625c9ae417343ae5235b3cc7f",
+                    "04a92266ee119d5c601ecbe3e190f195341142c1fcd75686ff9a60d786f15216"
+                  ],
+                  "both-03": [
+                    "83b00b79a9e5ce2b5844fba46e75be9531205bb34058962f05fac545c2b55bb6",
+                    "1d36fea85ecd4881d7e10ec90401ff6114d02a2644464817a985dfa12e157e9a",
+                    "4eddb02a058e573bfd68842dcb957968722f60acaab0d6853b13f5ddd3ee77f3"
+                  ],
+                  "both-04": [
+                    "c69f1b79e0df63338e200f46dacc5fcddec2e4d7a87303ebb842bbc504c2d2d9",
+                    "1c7123c573651c0585a4147974811aad5ad39c26bf449d7251e0551547a9bf40",
+                    "2d915afcd866d5783e10c91e124bd4846cccfb2b398faa921024c7e599f1c52e"
+                  ],
+                  "both-05": [
+                    "70ece6c3f333a66475b8411c7beb26dec746fa42d9903a35abccc4b4238bc229",
+                    "70a3d696718d2929b679027772b062a881da4be26dd3b9f8fe34e4bf68fd6867",
+                    "476d0c7d8762718e865fa898a2839b212c49c37cada8b5756bb6167136d2e9b9"
+                  ],
+                  "both-06": [
+                    "2ebc94289b4ab308f4d22eecf758186252ac14d46070eac1bd6b8de30150d40f",
+                    "c237aea3e10d2c2f57f5b6736c96aaee37969c51454b7217c982eda31fc98651",
+                    "49de1ae29ac7fe615e76dd55f290e0697bf0e990d441aec657c71159ec245f32"
+                  ],
+                  "both-07": [
+                    "365d393d459adc057d2b6e5790bea9b7392882fbf9b7e7ada1d5e0bad44ec169",
+                    "413f5ec851d99783460369350e4286c7e507777aa9cbfec23aa23c1126e90e22",
+                    "d88ffa151e70447fe203421e66af73d96b6faf4e2bc3e63ea0893434796d2d7a"
+                  ],
+                  "both-08": [
+                    "c60ab3c0b75f71b3565aaa8b6810855e3d1d219f1807b470975548d0b9a8bfdf",
+                    "bad617d4f3645186c817c0890e3943ea1533704e475a013b2487867cbffc7801",
+                    "d487bf0c7d248a44aa5b7153e8424a77b61e65e70e1c6b0636b8423cdfd24e50"
+                  ]
+                }
+              },
+              "samples_sha256": "3e84e13183fdaec15a30a588ec831addd89efd612341e1bf46d49e2659999b76",
+              "assessment": "Lead reconciled the five binaries, eight exact names and unchanged arguments. Test 57.089 s, zero filtered or skipped. Observer, worker, strict and test exits 0. No power events or sample gaps. Both cross-time PID matches were disjoint. 43620 visible 109–120 and 1735–1773, owned only 422. 37776 visible 696–715, owned 350–375. No window, clipboard, focus or Z change. All 28 processes exited naturally. Preserved original evidence with both-03-store prefix. Other seven units unchanged, five original expected controls on 01/07 strict 1, all 15 layer cases and 11 physical markers retained. No VUID. Studio owner compatibility only.",
+              "verdict": "Independent /root/iv203 CLEAR for these eight only at 11:13:52Z. text_render explicitly used RTX 3090 with both Khronos layers. No Vulkan-specific credit for the other seven. 194/194 hashes, 1868 sources, 142 PEs and 15 metadata checked after drain. Observer c77723af6ea4885abd6b39cab044a57d5b03a2ca627abce816805fda6f90a064. Studio locks released, /root/hygiene released D 11:14:27Z and lead confirmed absent."
             }
           },
           "default": {
@@ -3484,6 +3623,14 @@
             },
             "assessment": "Independent /root/iv203 verified 87/87 default quiet using original 01–07 with 08 replacement, 26916 samples, 237 natural exits. Preserve default-03 strict 73. Desktop 4/4 compatibility only, 887 samples, 18 natural exits, no direct Vulkan claim. Original six paths retained under -vctip with all bytes unchanged. No pending Studio locks. /root/hygiene released only kg11-203 D marker at 03:33:14Z after handback, lead verified absent."
           }
+        }
+      },
+      "stage": {
+        "basis": "ASSET-PORTAL-034. Combined kit 8fa5f548 only after source, private trees and review reconfirmed. Prepare grouped owner verifier at MT-203/kg11-stage for isolated exact proof reconciliation, no duplicate execution. Distinct authorization before staging and validation.",
+        "consumer": "Registered Handshake github 1123408483. Host e895f362553e6fb98123e21203e45f23b9d93bbb tree 21db1ca666962dc1c0b9d6fb3918881a8250d1c7 ledger bf51c5dd. Previous 4a15218a is stale across 12 renderer paths. /root/consumer updated only pre-adoption check under MT-203/kg11-consumer.",
+        "consumer_inputs": {
+          "check.py": "34d48525f38cca98797567ad81034f0f661988fbdd6e284e4917615fa67998e7",
+          "ledger.rs": "fe98ae559682629123a6c2e4fd7172722e1df2890dcc50147e28b36b74abcbd6"
         }
       }
     },
