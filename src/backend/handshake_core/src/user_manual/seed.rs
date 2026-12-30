@@ -219,6 +219,7 @@ fn seed_pages() -> Vec<NewUserManualPage> {
         page_microvm_sandbox(),
         page_legacy_bridge(),
         page_mcp_servers(),
+        page_gpu_owner_and_vulkan_shell(),
     ];
     pages.extend(quickstart_pages());
     pages
@@ -273,6 +274,7 @@ fn page_manual_toc() -> NewUserManualPage {
         "embedded-store-recovery",
         "surreal-swarm-concurrency-and-load",
         "mcp-servers-surface",
+        "gpu-owner-and-vulkan-shell",
     ];
     let mut anchors: Vec<NewManualAnchor> = all_slugs.iter().map(|s| page_link(s)).collect();
     anchors.push(route_anchor("GET", "/usermanual/pages"));
@@ -1890,6 +1892,353 @@ fn page_mcp_servers() -> NewUserManualPage {
             page_link("permissions-and-safety"),
             page_link("failure-modes-and-recovery"),
             spec_anchor("11.3.2.3"),
+        ],
+    }
+}
+
+fn page_gpu_owner_and_vulkan_shell() -> NewUserManualPage {
+    NewUserManualPage {
+        slug: "gpu-owner-and-vulkan-shell".into(),
+        title: "GPU Owner And Vulkan Shell".into(),
+        page_kind: "surface_guide",
+        audience: "model_and_operator",
+        spec_anchors: vec!["15".into(), "10.15.8".into()],
+        sections: vec![
+            section(
+                "purpose",
+                "What the GPU owner is",
+                "Handshake has one GPU owner per process: `GpuOwner`, in the crate \
+                 `handshake-vulkan-renderer` (`src/frontend/handshake_native/vulkan-renderer`). It alone \
+                 creates the Vulkan instance, device and queue, places the device memory of the images \
+                 and buffers it makes, and keeps the ledger through which every module's GPU work is \
+                 admitted, charged and settled. A second owner in the same process is refused with \
+                 `owner_already_open`.\n\n\
+                 The host keeps the owner: quota policy, attaching and revoking clients, recovery, \
+                 totals and shutdown. A module gets a `GpuClient` from the host. Its module and client \
+                 numbers are fixed when it is issued. It reaches only its own claims and cannot raise \
+                 the quota, act for another client or close the owner. No module opens a device, queue \
+                 or memory pool of its own, and no module sets its own byte limit. A `DeviceLease` hands \
+                 a client the device for its own objects only: work reaches the queue through the owner. \
+                 A module that uses the client port (crate `hsk-studio-render-gpu-port`) converts its \
+                 client with `into_port` after the host authorized it. It admits and settles through \
+                 the port and uses the grant of its admission for the lease, owner resources and \
+                 submission.\n\n\
+                 The life of a claim: admit (reserve bytes against the quota), lease the device or let \
+                 the owner make images, buffers and surfaces, submit, observe, settle once. The owner \
+                 observes the end of submitted work on its own queue; a client never reports it.\n\n\
+                 The Vulkan shell is a client of this owner. The shell program (crate `handshake_shell`) \
+                 opens the owner once, with presentation. Its presenter attaches one client for each \
+                 window under module number 214 (attribution only) and admits one display claim per \
+                 window, which reserves 256 MiB unless the host says otherwise. Every window has its own \
+                 claim, surface and swapchain; all windows share the one device and the one ledger.",
+            ),
+            section(
+                "run_commands",
+                "Run it and read its lines",
+                "Windows x64 only so far. Nothing on this page needs the backend, an account or a \
+                 workspace.\n\n\
+                 1. The product binary: \
+                 `cargo run --manifest-path src/frontend/handshake_shell/Cargo.toml -p handshake_shell --bin handshake_shell`. \
+                 Current behaviour: it refuses before it opens anything. It prints one line on standard \
+                 error, `HSK_SHELL_REFUSED code=startup.no_device_authority capability=device.gpu.shell missing=\"...\"`, \
+                 and exits with code 7. No device, window, ring or thread was made. NOT YET WIRED: the \
+                 product's device authority. Two things are missing and the line names both: the \
+                 capability `device.gpu.shell` in the capability registry, and the kernel issuer's \
+                 reviewed binding. Nothing a caller supplies can stand in for them, so this refusal is \
+                 the correct outcome today and not a fault to repair.\n\
+                 2. The shell program under test authority, for a person to look at by hand: \
+                 `cargo run --manifest-path src/frontend/handshake_shell/Cargo.toml -p handshake_shell --example shell_program -- --show-on-my-desktop --seconds 30`. \
+                 Add `--diag-ring <path>` to name the file of the version 2 diagnostics ring. Without \
+                 `--show-on-my-desktop` it prints its usage, opens nothing and exits with code 2. It \
+                 opens one quiet window and closes after the seconds given (30 when none are given) or \
+                 by its close button. Models and tests never run it.\n\
+                 3. A check that needs no device and opens nothing: \
+                 `cargo test --manifest-path src/frontend/handshake_shell/Cargo.toml -p handshake_shell --test startup_gate`. \
+                 The tests of the owner itself (`src/frontend/handshake_native/vulkan-renderer/tests`) \
+                 need a real Vulkan device and fail without one; `HANDSHAKE_REQUIRE_VULKAN_GPU=0` turns \
+                 that into a skip with one `HSK_GPU_SKIP` line per test.\n\n\
+                 Lines to expect, in this order:\n\
+                 - `HSK_SHELL_RECEIPT binary=test name=<name> product=false device_authority=none capability_required=device.gpu.shell`: \
+                 the first line a test or example binary prints. The run is not the product and \
+                 authorizes nothing.\n\
+                 - `HSK_SHELL_PALMISTRY state=<state> reason=<reason> session=<id> watched_from=first_heartbeat untold_on=<endings>`: \
+                 whether a watcher was started. States: `launched`, `handshake_unconfirmed`, `degraded`. Reasons of a degraded \
+                 start: `no_host_scope`, `no_lease`, `no_ring`, `exe_not_found`, `spawn_failed`. A \
+                 degraded start still runs the program, without a confirmed watcher.\n\
+                 - `HSK_SHELL_UNAVAILABLE kind=device_unavailable code=4 when=<at_start or after_loss> reason=<key> drawn=false drawn_waits_for=ui_layer fallback_renderer=none`: \
+                 only when no device is available. A sentence in plain words follows on standard error.\n\
+                 - `HSK_SHELL_END kind=<kind> code=<n> detail=<code or none>`, and when the loop ran the \
+                 counters `windows_created`, `windows_destroyed`, `quiet_broken`, `frames_presented`, \
+                 `frames_failed`, `beats`, `access_updates`, `attach_refused`, `settled`, `ring_marked`, \
+                 `watcher`, `windows_opened`, `key_reuse`, `device_losses`, `device_rebinds`, \
+                 `windows_rebound`, `windows_unrecovered`, `windows_left`, `finish_refused`. The exit \
+                 code of the process is `code`.\n\n\
+                 Exit codes: 0 `clean`, 2 `usage`, 3 `unsupported`, 4 `device_unavailable`, 5 `no_window`, \
+                 6 `loop_failed`, 7 `no_device_authority`, 8 `shutdown_unsettled`, \
+                 9 `watcher_not_acknowledged`, 10 `heartbeat_refused`.",
+            ),
+            section(
+                "inputs_outputs",
+                "States you can read, and where",
+                "The owner reports every change as one numbered event (`OwnerEvent`, numbers 1 to 37). \
+                 An event holds a closed code, up to three counters and the opaque numbers of whom it \
+                 concerns: module, client, claim, operation and device generation. It holds no text, \
+                 path or adapter name. An event proves no committed operation and grants nothing.\n\n\
+                 Events: 1 `Phase` (1 opening, 2 open, 3 device lost, 4 rebinding, 5 unavailable, \
+                 6 shutting down, 7 closed), 2 `VulkanDeviceLost`, 3 `Unavailable`, 4 `Admitted`, \
+                 5 `AdmissionDenied`, 6 `AuthorizeRefused`, 7 `ChargeRefused`, 8 `Settled`, \
+                 9 `SettleRefused`, 10 `RetainedReleased`, 11 `ClaimRebound`, 12 `ClaimRebindRefused`, \
+                 13 `ClientRevoked`, 14 `ShutdownOutstanding`, 15 `SubmitRefused`, \
+                 16 `SubmissionRefused`, 17 `DeviceFault`, 18 `GenerationRetired`, \
+                 19 `DeviceRebindRefused`, 20 `DeviceRetainedAtClose`, 21 `ClientAttached`, \
+                 22 `AttachRefused`, 23 `ClientDropped`, 24 `ClaimAbandoned`, 25 `ClaimReclaimed`, \
+                 26 `ClaimLeaked`, 27 `LostDeviceSetAside`, 28 `RetainedDeviceDestroyed`, \
+                 29 `DeviceLeaked`, 30 `DeviceCreatingAtClose`, 31 `ResourceMade`, 32 `ResourceEnded`, \
+                 33 `ResourceRefused`, 34 `SwapchainChanged`, 35 `SwapchainEnded`, 36 `PresentRefused`, \
+                 37 `AccessRefused`.\n\n\
+                 Where the shell program puts them:\n\
+                 - internal_diagnostics: each event 1 to 37 becomes one row in the typed recorder of \
+                 the program, which keeps the last 512 events of the process (row 0 counts the ones \
+                 that were discarded). The recorder is inside the process; no window or route of the \
+                 shell program shows it yet.\n\
+                 - The version 2 diagnostics ring, when the run has one: in a GPU row the high 32 bits of \
+                 `counter_a` are `0x47505500`, bits 16 to 31 are the event number and bits 0 to 15 the \
+                 module number (0 when the event concerns no module). `counter_b` is the one value of \
+                 the row. Event 2 has ring code 13 (`VulkanDeviceLost`) and the lost generation as its \
+                 value; every other row has ring code 65535. A refusal, loss or leak is written as \
+                 degraded with severity warn, normal progress as end with severity info. Events 4, 8, \
+                 10, 11, 21, 23, 25, 31, 32, 34 and 35 stay in the recorder only, so that the ring keeps \
+                 its history for the rarer rows.\n\
+                 - The value of a row is the first counter of its event, with these exceptions: events \
+                 8 and 14 give the third (bytes still retained, bytes still charged) and events 17, 20, \
+                 24 and 27 the second (fault number, holders, charged bytes, holders). The value of a \
+                 refusal is its reason number, listed under Typed outcomes.\n\
+                 - Row 0 counts observations that were discarded: the queue of 128 was full, or a \
+                 module number did not fit. A nonzero row 0 is a gap. Do not read the ring as complete \
+                 around it.\n\
+                 - Rows 240, 241 and 242 come after successful presentations, at most once a second and \
+                 only when the number changed: bytes charged against the quota (240), staging bytes of \
+                 clients and owner together (241), and the sum of the driver's usage estimates of all \
+                 heaps (242; no row when an estimate is missing, stale or incomplete). The three \
+                 overlap. Read them separately and never add them.\n\
+                 - Palmistry: a confirmed watcher reads the same ring from the first heartbeat on and \
+                 keeps its last 64 events in its record of the end of the process.\n\n\
+                 What the host reads from the owner itself, in the same process:\n\
+                 - `LedgerUsage`, the ledger now: `policy` (the quota in force), `charged_bytes`, \
+                 `reserved_bytes`, `retained_bytes`, `committed_bytes`, `staging_bytes`, `open_claims`, \
+                 `retained_claims`, `revoked_claims`, `in_flight`, `leases`, `attached_clients`, \
+                 `abandoned_claims`, `leaked_claims`, `owned_resources`, `owned_bytes`, \
+                 `owned_staging_bytes`, the device binding (generation, lost or not) and \
+                 `admission_open`.\n\
+                 - `LedgerCounters`, what happened so far: `admitted`, `denied`, `authorize_refused`, \
+                 `charge_refused`, `settled`, `settled_retaining`, `retained_released`, \
+                 `settle_refused`, `double_release`, `rebound`, `rebind_refused`, `attached`, `revoked`, \
+                 `abandoned`, `reclaimed`, `leaked`, `device_losses`, `generations`, `submitted`, \
+                 `completed`, `completed_lost`, `completed_no_effect`, `submission_refused`, \
+                 `retired_in_flight`, `resources_made`, `resources_ended`.\n\
+                 - `MemorySnapshot`, the device's own view: the generation, the budget source and one \
+                 `HeapSample` per heap (`size_bytes`, `device_local`, `placement`, `budget`, `usage`). \
+                 The budget source is `DriverEstimate` (estimates of the driver through \
+                 `VK_EXT_memory_budget`, which change with the load of the system) or `Unavailable` (the \
+                 device does not offer them: budget and usage are unknown). The placement of a heap is \
+                 `dedicated`, `shared` or `unknown`. An integrated or virtual device does not say which, \
+                 so its device-local heaps count as neither.\n\
+                 - Every byte number says how it is known (`ByteQuantity`): `Measured`, `Estimated` or \
+                 `Unknown`. The memory objects of the owner (`OwnerMemoryUse`) are measured. Budget and \
+                 usage of the driver are estimates. The bytes of swapchain images are an estimate and \
+                 are never charged to a claim. The charges of the ledger, the measured memory of the \
+                 owner and the estimates of the driver are three different observations and are never \
+                 merged.\n\
+                 - Staging (upload and readback buffers) is counted apart from committed device memory: \
+                 `staging_bytes` is what clients reported, `owned_staging_bytes` the measured part the \
+                 owner placed.\n\n\
+                 The quota source: the ledger admits against a `QuotaPolicy` that the host supplies. It \
+                 is `Unavailable`, which denies every admission, or `Configured` with `limit_bytes`, \
+                 `max_claims`, `max_in_flight_per_claim` and a revision. The owner invents no number. A \
+                 test or example binary runs under the test policy of the shell program: 4 claims, \
+                 1 GiB, 16 unfinished submissions per claim, revision 1. That is a test value, not a \
+                 product value.",
+            ),
+            section(
+                "failure_modes",
+                "Typed outcomes",
+                "Every refusal is a closed code with a stable key and number. None carries driver text \
+                 and none is answered by another renderer. A refused call changes nothing and charges \
+                 nothing.\n\n\
+                 - No device at the start (event 3, the value is the reason): 1 `vulkan_loader_missing`, \
+                 2 `vulkan_instance_refused`, 3 `api_below_baseline`, 4 `no_physical_device`, \
+                 5 `software_device_refused`, 6 `layered_driver_refused`, 7 `no_suitable_device`, \
+                 8 `required_device_missing`, 9 `device_creation_refused`, 10 `physical_device_lost`, \
+                 11 `out_of_memory`, 12 `owner_already_open`, 13 `vk_error`, 14 `feature_missing`, \
+                 15 `presentation_unsupported`. The shell program ends with `device_unavailable`, exit \
+                 code 4, and `when=at_start`.\n\
+                 - Admission denied (event 5): 1 `host_quota_unavailable` (no quota policy is \
+                 configured: the owner fails closed and never assumes an unlimited default), \
+                 2 `budget_exceeded` (the reservation does not fit what the quota has left), \
+                 3 `device_lost`, 4 `device_unavailable`, 5 `admission_closed` (the owner is shutting \
+                 down), 6 `claim_limit` (the ledger holds as many claims as the policy allows), \
+                 7 `client_detached` (the host revoked this client). Through the client port also 8 (the \
+                 caller canceled), 9 (module or client is not that of the handle) and 10 (another \
+                 device). A denial never says what other clients hold. In the shell program a refused \
+                 root window ends the run with `no_window`, exit code 5; a refused detached window \
+                 closes alone.\n\
+                 - Charge refused (event 7): 2 `reservation_exceeded` (more than the claim reserved at \
+                 admission), 3 `not_charged` (a discharge larger than what is charged).\n\
+                 - Staging or another owner resource refused (event 33): 2 the resource does not fit the \
+                 reservation, 6 `over_driver_budget` (a new memory object would take a heap past the \
+                 budget of the driver; it is never placed in another memory type instead), \
+                 7 `out_of_device_memory`, 8 `out_of_host_memory`. An upload buffer that does not fit \
+                 shows as event 7 reason 2, then event 33 reason 2: nothing was placed and nothing was \
+                 submitted.\n\
+                 - Work in flight: `in_flight_limit` (the claim already has as many unfinished \
+                 submissions as its policy allows), `settle_in_flight` (event 9 reason 4: work under the \
+                 claim may still run), `release_in_flight` (objects of a lease may still be in use).\n\
+                 - Settlement refused (event 9): 1 `double_release`, 2 `late_release`, 3 `stale_claim`, \
+                 4 `settle_in_flight`, 5 `retained_exceeds_reservation`, 6 `not_settled`, \
+                 7 `already_settled`, 8 `settle_lease_outstanding`, 9 `retained_below_charged`, \
+                 10 `outcome_contradicted`, 11 `settle_resources_outstanding`.\n\
+                 - Memory that stays charged: a settlement that reports retained memory keeps those \
+                 bytes charged until its own release. A claim that was dropped without a settlement \
+                 (event 24) releases nothing. The owner closes it only after it observed the end of its \
+                 work and no lease or reported memory is left (event 25); until then it stays charged, \
+                 and is reported once as leaked (event 26) when that cannot be known.\n\
+                 - Device loss: event 2 once per generation, ring code 13. A lost device completes \
+                 nothing any more. Claims keep their charge.\n\
+                 - Rebind refused. For the device (event 19): 1 `device_not_lost`, 2 `owner_closed`, \
+                 3 `device_held`, 4 `device_not_quiescent`, 5 no successor device (the reason is one of \
+                 the keys of event 3), 6 `rebind_in_progress`. For a claim (event 12): 1 `claim_not_lost`, \
+                 2 `device_lost`, 3 `device_unavailable`, 4 `device_changed`, 5 `claim_not_open`, \
+                 6 `claim_unknown`, 7 `rebind_in_flight`, 8 `rebind_lease_outstanding`, \
+                 9 `rebind_memory_held`, 10 `rebind_resources_held`, 11 canceled through the client port.\n\
+                 - No device after a loss: the shell program ends with `device_unavailable`, exit code \
+                 4, `when=after_loss`, and the reason `device.repeated_loss` (three losses in a row with \
+                 no presented frame in between) or the key of the refusal that did not pass.\n\
+                 - Unsettled shutdown: `shutdown_unsettled`, exit code 8. The owner closed and still \
+                 held claims, charged bytes, work in flight, leases or a device, or a window claim was \
+                 let go unsettled, or a window was not destroyed. Event 14 gives the bytes still \
+                 charged; event 20 the holders of a device that was kept (0: it did not confirm in time \
+                 that its work has ended). The ring gets no shutdown marker and the watcher is not \
+                 asked: `settled=false ring_marked=false watcher=not_asked`.",
+            ),
+            section(
+                "recovery",
+                "Recovery, per outcome",
+                "- `startup.no_device_authority` (exit code 7): nothing on this machine repairs it. Use \
+                 a test or example binary to exercise the owner. The product starts once the capability \
+                 is registered and the issuer exists.\n\
+                 - `device_unavailable` at the start (exit code 4): read `reason`, then fix the driver \
+                 or the hardware and start again. \
+                 `software_device_refused`, `layered_driver_refused` and `no_suitable_device` mean that \
+                 the machine offers only a CPU renderer, a driver layered over Direct3D 12 or a device \
+                 without a graphics queue: a hardware Vulkan driver is required and nothing else is \
+                 tried. `owner_already_open`: the process has its owner already; use that one.\n\
+                 - `host_quota_unavailable`: the host supplies its real policy (`set_policy`). A client \
+                 cannot repair it and should not retry in a loop.\n\
+                 - `budget_exceeded`, `claim_limit`: settle or release other claims, close a window, or \
+                 ask for less. In a test binary the fifth window is refused because the test policy \
+                 holds 4 claims.\n\
+                 - `client_detached`: the host attaches the client anew (`attach_client`). The old handle \
+                 is never admitted again.\n\
+                 - `reservation_exceeded`, `over_driver_budget`: ask for a smaller resource, admit a \
+                 larger claim or release resources first. Nothing was placed, so nothing needs cleaning \
+                 up.\n\
+                 - `in_flight_limit`, `settle_in_flight`, `release_in_flight`: observe the submissions, \
+                 or wait for them with a bound, then try again. The owner decides when work has ended.\n\
+                 - `settle_lease_outstanding`, `settle_resources_outstanding`: destroy the objects made \
+                 from the lease, drop the lease, drop the owner resources, then settle again.\n\
+                 - `retained_below_charged`, `outcome_contradicted`: discharge what was freed, and \
+                 settle with the outcome that happened. `double_release` needs nothing: nothing was \
+                 released twice.\n\
+                 - Retained memory: free it, drop the lease, then call `release_retained`. A dropped \
+                 claim that still holds a lease stays charged until that lease is returned.\n\
+                 - Device loss in the shell program: the presenter recovers by itself. It releases the \
+                 surface of every window, the owner replaces the device on the same adapter (the \
+                 generation number goes up by one), every claim moves to it and every window draws \
+                 again. Check `device_losses`, `device_rebinds`, `windows_rebound` and \
+                 `windows_unrecovered` in the last line. Another host does the same by hand: \
+                 `rebind_device`, every client drops its leases, then `rebind_claim` for each claim.\n\
+                 - Rebind refused: `device_held` (too many lost devices are still held by clients; \
+                 return one, then rebind again), `device_not_quiescent` (rebind again later), \
+                 `rebind_memory_held`, `rebind_lease_outstanding`, `rebind_resources_held` (free and \
+                 discharge the memory, drop the leases and resources, then rebind).\n\
+                 - No device after a loss (exit code 4, `when=after_loss`): start the program again. \
+                 When it repeats, the driver or the hardware is at fault; no other renderer is tried.\n\
+                 - `shutdown_unsettled` (exit code 8): read events 14 and 20 and `windows_left` and \
+                 `finish_refused` in the last line, and find the client that did not settle or did not \
+                 return its lease. The watcher records this end as unexpected; that record is correct.",
+            ),
+            section(
+                "safety",
+                "Safety constraints",
+                "- Vulkan only. The owner takes a discrete, integrated or virtual GPU with a graphics \
+                 queue. It refuses CPU devices and drivers layered over Direct3D 12. No CPU, Direct3D \
+                 or OpenGL path counts as Vulkan and none is tried: the unavailable line says \
+                 `fallback_renderer=none`.\n\
+                 - Nothing is refunded without a settlement. A device loss, a new generation, a policy \
+                 change, a revoked client or a dropped claim refund nothing.\n\
+                 - Cancellation never frees before settlement. Canceled work is settled like any other \
+                 work (outcome `canceled`), and a settlement is refused with `settle_in_flight` while \
+                 work may still run.\n\
+                 - Each reservation is released exactly once. A second settlement is refused with \
+                 `double_release`. A dropped claim is reclaimed once, by the owner, after it observed \
+                 the end of its work.\n\
+                 - A settled outcome never contradicts what the owner observed \
+                 (`outcome_contradicted`).\n\
+                 - No device is destroyed under a client. A device that clients hold is kept and \
+                 destroyed with its last holder. At most 2 lost devices are set aside.\n\
+                 - Every wait of the owner is bounded, by 5 seconds at most.\n\
+                 - Diagnostics hold no content: no text, path or adapter name reaches the ring.\n\
+                 - The windows of test and example binaries are quiet: they do not take the foreground \
+                 or the keyboard. `quiet_broken` in the last line counts activations from outside and \
+                 has to be 0.\n\
+                 - Test authority authorizes nothing: `product=false device_authority=none`.",
+            ),
+            section(
+                "hooks",
+                "HBR-INT-009 diagnostic posture",
+                "- Tier 1 Flight Recorder / EventLedger: DEFERRED-with-reason. Nothing of the GPU owner \
+                 or the shell program is written to the Flight Recorder or the EventLedger: neither \
+                 crate has a backend session or a ledger writer, and an owner event is a mechanical \
+                 observation that proves no committed operation. Do not look for GPU rows there. \
+                 Neither the product's device authority nor the quota of the installation exists yet, \
+                 so there are no receipts of them either.\n\
+                 - Tier 2 internal_diagnostics: WIRED in the shell program. Events 1 to 37 and rows 0, \
+                 240, 241 and 242 reach its typed recorder, and the rows named above reach the version \
+                 2 ring when the run has one. Limits: the recorder is read inside the process only, and \
+                 the product binary records nothing because it refuses before it opens the device.\n\
+                 - Tier 3 Palmistry: WIRED for a run with a ring and a confirmed watcher: the watcher \
+                 reads the GPU rows from the same ring (a device loss as code 13) and keeps its last 64 \
+                 events. It watches from the first heartbeat on, so the opening of the device before \
+                 the loop starts is not watched. DEFERRED-with-reason: that a watcher survives a real \
+                 freeze or crash of the Handshake application with these records, and the acknowledged \
+                 clean shutdown of the product binary. Both need the product to start and belong to the \
+                 joint runtime acceptance (MT-202).",
+            ),
+            section(
+                "purpose",
+                "Limits: what this page does not cover",
+                "- Test authority only. Every run that opens a device today is a test or example binary \
+                 and its receipt line says so.\n\
+                 - The test quota (4 claims, 1 GiB) is the test policy of the shell program and not a \
+                 product value. The quota of the installation, kept across processes and restarts, is \
+                 not built: the ledger of the owner accounts for one process.\n\
+                 - Issued product authority is not built: the product binary exits with code 7.\n\
+                 - No application pane. The shell program shows a cleared frame in a quiet window \
+                 unless its host installed a drawing provider for that window, which only test \
+                 binaries do today; it holds no widget, pane or layout of its own. The application \
+                 people work in today is the egui host (crate `handshake-native`), which does not \
+                 draw through this owner.\n\
+                 - Survival of a crash or freeze is not shown here; see the posture above.\n\n\
+                 For steering a native window and for the heartbeat see [[core-workflows]]. For the \
+                 Palmistry watcher of the egui host see [[model-lane-diagnostics]].",
+            ),
+        ],
+        anchors: vec![
+            page_link("core-workflows"),
+            page_link("model-lane-diagnostics"),
+            page_link("failure-modes-and-recovery"),
+            spec_anchor("15"),
+            spec_anchor("10.15.8"),
         ],
     }
 }

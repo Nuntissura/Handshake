@@ -2112,6 +2112,137 @@ fn swarm_budget_rejection_and_recovery_is_documented_and_toc_reachable() {
     );
 }
 
+/// The `Self::Variant => value,` arms of the method `method` of `impl owner` in `source`, as
+/// (variant, value), with the quotes of a string value removed.
+fn source_match_arms(source: &str, owner: &str, method: &str) -> Vec<(String, String)> {
+    let source = source.replace("\r\n", "\n");
+    let in_impl = source
+        .split_once(&format!("impl {owner} {{"))
+        .unwrap_or_else(|| panic!("no impl {owner}"))
+        .1;
+    let after = in_impl
+        .split_once(&format!("fn {method}(self)"))
+        .unwrap_or_else(|| panic!("{owner} has no {method}"))
+        .1;
+    let body = after
+        .split_once("\n    }\n")
+        .unwrap_or_else(|| panic!("{owner}::{method} has no end"))
+        .0;
+    body.lines()
+        .filter_map(|line| {
+            let (pattern, value) = line
+                .trim()
+                .strip_prefix("Self::")?
+                .strip_suffix(',')?
+                .split_once(" => ")?;
+            let variant: String = pattern
+                .chars()
+                .take_while(|c| c.is_ascii_alphanumeric())
+                .collect();
+            Some((variant, value.trim_matches('"').to_owned()))
+        })
+        .collect()
+}
+
+/// MT-203: the page of the GPU owner and the Vulkan shell says what their own sources say. Its
+/// numbered tables are read from the tables of the owner and of the shell program, so a renamed or
+/// renumbered event, denial or exit code fails here (HBR-MAN-003), and the page is reachable from the
+/// table of contents. The crates of the owner and the shell are no dependency of this one, so their
+/// source files are read, as `product_source_text` does.
+#[test]
+fn gpu_owner_and_vulkan_shell_page_matches_the_owner_and_shell_sources() {
+    let corpus = seed_corpus();
+    let body = scanned_body(&corpus, "gpu-owner-and-vulkan-shell");
+    let frontend = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../frontend");
+    let read = |path: &str| -> String {
+        std::fs::read_to_string(frontend.join(path))
+            .unwrap_or_else(|error| panic!("read {path}: {error}"))
+    };
+    let owner_events = read("handshake_native/vulkan-renderer/src/diag.rs");
+    let owner_outcomes = read("handshake_native/vulkan-renderer/src/outcome.rs");
+    let shell_outcomes = read("handshake_shell/shell/src/outcome.rs");
+    let shell_authority = read("handshake_shell/shell/src/authority.rs");
+
+    // (type, its source, the method that numbers it, the method that names it, how many it has).
+    // Without a naming method the page shows the variant's own name.
+    for (owner, source, number, name, expected) in [
+        ("OwnerEvent", &owner_events, "code", None, 37usize),
+        ("Unavailable", &owner_outcomes, "number", Some("key"), 15),
+        ("AdmissionDenial", &owner_outcomes, "number", Some("key"), 7),
+        ("SettleRefusal", &owner_outcomes, "number", Some("key"), 11),
+        ("ExitKind", &shell_outcomes, "code", Some("name"), 10),
+    ] {
+        let numbers = source_match_arms(source, owner, number);
+        assert_eq!(numbers.len(), expected, "{owner}::{number}: {numbers:?}");
+        let names = name.map(|name| source_match_arms(source, owner, name));
+        for (variant, number) in &numbers {
+            let shown = match &names {
+                Some(names) => names
+                    .iter()
+                    .find(|(named, _)| named == variant)
+                    .map(|(_, shown)| shown.clone())
+                    .unwrap_or_else(|| panic!("{owner}::{variant} has no name")),
+                None => variant.clone(),
+            };
+            let claim = format!(" {number} `{shown}`");
+            assert!(
+                body.contains(&claim),
+                "gpu-owner-and-vulkan-shell does not say `{}` for {owner}::{variant}",
+                claim.trim()
+            );
+        }
+    }
+
+    // What the product binary prints today, and what a test binary prints first.
+    for literal in [
+        "startup.no_device_authority",
+        "HSK_SHELL_REFUSED code=",
+        "device.gpu.shell",
+        "HSK_SHELL_RECEIPT binary=test name=",
+        "product=false device_authority=none",
+    ] {
+        assert!(
+            shell_authority.contains(literal),
+            "the shell's authority.rs no longer says `{literal}`; update gpu-owner-and-vulkan-shell"
+        );
+        assert!(
+            body.contains(literal),
+            "gpu-owner-and-vulkan-shell must document `{literal}`"
+        );
+    }
+
+    for required in [
+        "exits with code 7",
+        "NOT YET WIRED",
+        "fallback_renderer=none",
+        "host_quota_unavailable",
+        "device.repeated_loss",
+        "shutdown_unsettled",
+        // HBR-INT-009: all three tiers stated, none silently skipped.
+        "Tier 1 Flight Recorder",
+        "Tier 2 internal_diagnostics",
+        "Tier 3 Palmistry",
+    ] {
+        assert!(
+            body.contains(required),
+            "gpu-owner-and-vulkan-shell must document `{required}`"
+        );
+    }
+
+    let toc = corpus
+        .pages
+        .iter()
+        .find(|page| page.slug == "manual-toc")
+        .expect("manual-toc page");
+    assert!(
+        toc.anchors.iter().any(|anchor| {
+            anchor.anchor_kind == "page_link"
+                && anchor.anchor_value == "gpu-owner-and-vulkan-shell"
+        }),
+        "the page must be reachable from the UserManual table of contents"
+    );
+}
+
 // ---------------------------------------------------------------------------
 // MT-011 remediation (validator FAIL_V5): the three-tier diagnostic model binds
 // each tier to ONE evidence URI scheme, and cross-tier substitution is rejected.
