@@ -8365,6 +8365,21 @@
         },
         "result": "SH214-STATIC clear. Verified 298 inputs before and after, nine scoped changes vs 6a9f9e29e. All 12 hashes and five prior tree logs match. Zero exclusions or forbidden public types in 764 signatures. Workspace PID36608 and supplemental PID37340 exit 0 with nine child exits 0. Only five existing dead-code warnings at lease.rs 168/170 and conformance.rs 33/52/58. No runtime verdict.",
         "controls": "TERM-214-0cb1797cc GP 3/26/60 clear. 87 new confirmations. 32/5/2, SSD 213030442821 bytes, target 44431744921 after checks. D released 05:03:44Z."
+      },
+      "iv_preparation": {
+        "path": "MT-214/iv203-term",
+        "seals": {
+          "gates.json": "b794bdf2bfc26a8d10340a1f79bdc7de233b7ef1597cada965237457af875f70",
+          "start.json": "13170380e41813ad0f5aa8a854e6e23659296022c66c9d7b4f332c950f032548",
+          "build.json": "700af84aa13ff4b21d3cea0e03c4ae4e891d64e7cc5cec42f0e3112d42069084",
+          "private_run.py": "21017c309450b8edb72a9511206ff268fe304144af6418181bbc0ff4f28ed2d9",
+          "manifest.json": "105220e97c2f12b1fe51e4be5e3a04e5047fef4184a469873cf6be755b66b839",
+          "probe-01/result.json": "635739a53b24bc39e1186a483382022ef0ed8437e0aa7baf75d0884f5602537b",
+          "probe-results.jsonl": "e6cc6668f9a9aba2beb8c6daf6171f367ee2b7f02c3a1d47fb13fcf6f47bc537"
+        },
+        "review": "/root/iv203 confirmed static proof. 16 Gameplan checks clear. 303 inputs, 4 earlier PEs preserved. Three links (39484,41208,39888) and 15 observed children exit 0. Five earlier warnings unchanged. VCTIP32444 birth134430808803499457 parent30168 unsampled, no overlap observed. Hold D for natural drain. Verified 53 listing identities in 10 binaries and revised observer paths, duplicate names, CARGO and custody. Five isolated shell scans retain exact iv203-s7 evidence, signed launch excluded.",
+        "probe": "RTX 3090 driver 621.01 API 1.4.357 layer listed 1.4.363, quiet 78 samples, 8 exits and 20 hashes verified.",
+        "cpu": "Only after direct GO, once each serial cpu-01..37. First three package canaries count once. 35 non-window and two private Win32 cases. Same quiet, isolation, live and deadline gates. Separate direct GPU decision."
       }
     }
   }
