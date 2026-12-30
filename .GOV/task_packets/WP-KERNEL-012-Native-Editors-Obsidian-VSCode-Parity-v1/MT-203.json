@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-30T09:34:04.043260+00:00",
+  "updated_at_utc": "2026-12-30T10:03:30.799091+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -3808,6 +3808,40 @@
         "writer": "/root/s7 alone after GO. D t and t/tmp only on later independent admission. No builds or Git writes by writer.",
         "proof": "Private cfg(test) ignored unit under scanned tests. One test host, one real GPU owner, 1-byte Upload reservation, 4096-byte transfer source. Actual refusal ReservationExceeded, no placement or submission, NoEffect and clean ledger. Compare ordered module 214 7 then 33 reason 2 in TypedRecorder, ordinary V2 and separately correlated survivor. Deliberate pre-loop no ACK, not evidence that pressure causes process exit. Four source reviews, affected static and separate independent physical proof. No public or shipping changes."
       }
+    },
+    "settlement_reuse": {
+      "scope": "AC203-1/4/5/7. VPX-004 readback by /root/iv203 and lead on 1f3bbf1b6, unchanged d8448aa8ac6040e1786c11a31017473b5190e241 renderer. Existing independent results only. MT-222 execution.start_precondition and BOOT-008 still require accepted owner semantics and separately published registry. No activation or verdict.",
+      "inputs": [
+        {
+          "path": "MT-203/iv203",
+          "commit": "2ab6a9b2bca580803a5ff5de419ccf11bfcccc55",
+          "manifest_sha256": "1111c59e70d356324365a1657aeff0572d2c3ce1ae78bb3b9166502b65086d02",
+          "labels": [
+            "cpu-10",
+            "cpu-11",
+            "gpu-06",
+            "gpu-28",
+            "gpu-29",
+            "gpu-33",
+            "gpu-38",
+            "gpu-54"
+          ]
+        },
+        {
+          "path": "MT-203/iv203-precharge",
+          "commit": "f1e85eaf7cf9e71d9a473f23d33a6fb89e78203c",
+          "manifest_sha256": "79dfb3b78c216737df457f6c5a683e15ad45516192907118e38de996094c3f7d",
+          "labels": [
+            "cpu-49",
+            "gpu-09",
+            "gpu-45",
+            "gpu-49",
+            "gpu-50",
+            "gpu-51"
+          ]
+        }
+      ],
+      "findings": "14 exact checks, exits, digests and quiet job drains reconciled. Use 2ab6a9b2b only for unchanged queue, revocation, lease and reclamation with no placement. src/ledger.rs:189,224,241 and src/ledger/settle.rs:89–95 change pending placement and its accounting. Use f1e85eaf7 for placement and affected settlement, including actual image retirement. tests/gpu_owner.rs:226 and src/owner/stall_tests.rs:161 revoke during recording, before queue submission. Existing tests/clients.rs:155 uses ledger submissions. None proves signed post-submit revocation and held shutdown. No MT-222 issuer evidence."
     }
   }
 }
