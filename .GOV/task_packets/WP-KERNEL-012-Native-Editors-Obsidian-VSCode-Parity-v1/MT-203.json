@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-30T03:33:49.415808+00:00",
+  "updated_at_utc": "2026-12-30T03:48:34.614521+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -3314,6 +3314,47 @@
           }
         }
       }
+    },
+    "diagnostics_214": {
+      "scope": "Sequential dependency for AC203-7 only while KG-11 awaits explicit both-03 authority, its proof custody released. Return immediately to MT-203 after this dependency. No full MT-214 activation, S5 startup, MT-212 ownership changes or transfer of MT-215 proof.",
+      "basis": "MT-197.json#/design_result/diagnostics_binding/gpu_events (WP012-DIAGNOSTICS-BINDING-20261224), AC214-11, S7, MT-203 AC203-7. 4a15218a3742076121b5645784404aadca530de9 shell/src/program.rs:375–384,605–641 counts only VulkanDeviceLost. MT-203 src/diag.rs:296–336 has 37 events. Preserve the existing loop-owned heartbeat ring, recorder and signed watcher. The earlier code 13 proof does not cover the other 36, saturation, memory samples, or their correlation.",
+      "scope_check": "Ground exact mechanical mapping and publisher with MT-214 shell owner. Check code 13 counters and severity against MT-197 and retained obligations. Confirm real measured memory sources and privacy, no fake zero or duplicate watcher. Separate release and review before any write. No running or spending proof attempts.",
+      "review": "Read-only /root/diagnostics and lead checked MT-197 December 24 binding and 4a15218a. One host queue of 128, typed loop drain before marker, no second writer. Preserve GPU row 2 code 13 with binding severity and generation, no legacy duplication. Active frame samples only. Row 241 requires owner staging readout. Return to MT-203 AC203-3 before consumer. No MT-214 write, startup or verdict.",
+      "research": {
+        "sources": [
+          "https://raw.githubusercontent.com/tokio-rs/tracing/master/tracing-appender/src/non_blocking.rs",
+          "https://doc.rust-lang.org/std/sync/mpsc/struct.SyncSender.html",
+          "https://opentelemetry.io/docs/specs/otel/logs/sdk/",
+          "https://docs.vulkan.org/refpages/latest/refpages/source/VkPhysicalDeviceMemoryBudgetPropertiesEXT.html",
+          "https://gpuopen-librariesandsdks.github.io/VulkanMemoryAllocator/html/statistics.html",
+          "https://raw.githubusercontent.com/GPUOpen-LibrariesAndSDKs/VulkanMemoryAllocator/master/include/vk_mem_alloc.h"
+        ],
+        "owner": "Work 106 records complete match. handshake-palmistry-lifecycle r2 v0.1.0 (no independent source pin), HSKernel r4 1c7bd191. Lifecycle subtree 06990c4a unchanged through 8d75d215, both skills IN_SYNC. These watch parent life, not host-specific GPU records. Reuse shell/Argus, recorder and live ledger. No new asset.",
+        "decision": "Bounded nonblocking try_send and dropped-count pattern. Keep owner callbacks independent of loop and IPC. Driver usage is an estimate or unavailable, never combined with staging or reservations. VMA separates raw blocks and actual allocations. Use existing classified ledger blocks, not logical buffer lengths, capture under same lock. Check class isolation, reclaim and no double debit in existing cases, then queue saturation, unknown values and actual nonce-bound watcher retention separately."
+      }
+    },
+    "staging_readout": {
+      "scope": "AC203-3/7. MT-197 staging and GPU row 241. src/ledger/report.rs:51 sums only client staging. ledger.rs:365 and ledger/owned.rs:143 maintain independent owned_staging for actual Upload/Readback allocations. owned_bytes merges both classes, and retained owner resources can outlive settlement. Do not overload reported fields or alter admission. Expose measured owner staging separately on the same ledger snapshot. Preserve existing client semantics and quota.",
+      "base": "4a15218a3742076121b5645784404aadca530de9",
+      "writer": "/root/settlement only under src/frontend/handshake_native/vulkan-renderer. No overlap, builds, tests, slots, Git changes or other paths. Extend existing tests only. Separate nonauthor review and fresh proof admission required.",
+      "preimages": {
+        "src/records.rs": "707db8f47d3883cbf6757b7aaba5b9f5aee7613c",
+        "src/ledger/report.rs": "5dc7203d6131c4e35abf3432de0f38e56a06149a",
+        "tests/resources.rs": "6f8f0b5c2cc4d978e0e8d4501838ae5569bcaeb4",
+        "tests/ledger.rs": "33cec5ef2173e31c840ca696b2c2487888ebdfa4"
+      },
+      "commit": "a40eba1592b7986e852ef952ea7a20013ffae107",
+      "tree": "d8f299905f53c2c387ad3369c0116a44ef561988",
+      "renderer": "d652783ad7fba46408877391168a4ac6863afd0d",
+      "postimages": {
+        "src/records.rs": "ff3c369c64917ad0742fe8e94414b1f50ad0faed",
+        "src/ledger/report.rs": "96a2061f1788f681787fc702105bd3f95c53eaf8",
+        "tests/resources.rs": "4fdba7396efb7e954f1367c148ade59c0180132d",
+        "tests/ledger.rs": "bf51c5dd7394a9e50465ec8aa519f6b2e9bae497"
+      },
+      "review": "/root/precheck CLEAR, then Codecheck /root/cutover correctness and cfg, /root/diagnostics authorization and privacy, /root/lifecycle state and evidence all CLEAR. Existing lock and fields unchanged. Only measured owner readout and assertions on three existing selectors. GitHub feat/WP-KERNEL-012 remote equality and ancestry verified. The provisional KG-11 host consumer setup at 4a15218a is now stale. Bind current exact host before future checks.",
+      "admission": "GO /root/hygiene on this clean pushed candidate only per static_admission owner, controls and conditional rules. Shared D root-hygiene-203 exclusive, t and t/tmp. Preserve prior checks and GP. Revalidate exact prior tree closure 20da28d4, refresh only if invalid. Run required locked offline tests compile and supplemental fault-seam --lib check -j 2, no tests. Capture both, non-fail-fast. No retries.",
+      "proof_selection": "Existing iv203 cpu-42 and gpu-65/66 assertions changed. No other selector changes. /root/iv203 retained exact ledger and resources PEs under MT-203/iv203-staging, original manifest SHA and three prior results reread. Observer SHA 8c43d1eaea63789aa29d0573b722257f490c0d0360376cd54c40eced9ac20938 differs from 74077713 only at D owner and evidence guard. Require separate clean static, validator preparation, CPU and physical admissions. No event 241 integration or host verdict."
     }
   }
 }
