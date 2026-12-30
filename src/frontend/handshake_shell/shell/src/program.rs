@@ -17,9 +17,9 @@
 //!
 //! - `LoopStarted`: the heartbeat opens on the ring (if the caller gave one) and starts, a wake lane takes the
 //!   accessibility notices, and the root window is asked for, hidden.
-//! - `Created`: the window's accessibility adapter is attached before the window is first shown, the shell frame's tree
-//!   is given to it, and the window is shown without activation. The presenter has already given the window its
-//!   surface and swapchain; frames are drawn only on damage (the surface crate's table).
+//! - `Created`: a window without a presenter slot stays hidden. A refused root ends the run. A refused detached
+//!   window closes alone. A window with a slot can retry configuration on its first frame. Its accessibility tree
+//!   is attached before the first show.
 //! - Every event: the input tracker and the accessibility hub follow it, the heartbeat takes a turn. Input has no
 //!   consumer yet (no pane); the tracker's requests to the window (input method on or off, candidate area) are carried
 //!   out.
@@ -79,7 +79,7 @@ use handshake_shell_surface::{
 };
 use handshake_shell_window::{
     CommandSource, Control, DispatchedWake, Event, LogicalSize, LoopConfig, LoopError, Placement,
-    RunReport, WakeLane, WindowClass, WindowCommand, WindowEvent, WindowKey, WindowSpec,
+    Refusal, RunReport, WakeLane, WindowClass, WindowCommand, WindowEvent, WindowKey, WindowSpec,
 };
 use handshake_vulkan_renderer::{LedgerCounters, ModuleId, PolicyRevision, QuotaPolicy};
 
@@ -214,7 +214,7 @@ pub struct ProgramReport {
     /// Whether every window that was open when the plan's last close ran presented a frame after it; `None` when no
     /// [`Action::AwaitSurvivors`] finished.
     pub survivors_presented: Option<bool>,
-    /// Steps of the plan that named a window or a baseline that did not exist.
+    /// Detached windows refused by the presenter and steps naming a missing window or baseline.
     pub plan_refused: u64,
     /// Whether every step of the plan ran.
     pub plan_done: bool,
@@ -411,9 +411,9 @@ struct ProgramApp {
     counts: Cell<Counts>,
     ended: Cell<Option<Ended>>,
     book: RefCell<WindowBook>,
-    /// Each window's title, which is its accessibility name.
-    titles: RefCell<BTreeMap<WindowKey, String>>,
-    /// Windows the presenter has created: a close of one waits for it.
+    /// Opens awaiting attachment or retirement, with each window's title for its accessibility tree.
+    pending: RefCell<BTreeMap<WindowKey, String>>,
+    /// Windows the presenter has created with a surface.
     created: RefCell<Vec<WindowKey>>,
     plan: RefCell<VecDeque<Action>>,
     /// (window number, frames the queue took) of the windows that stayed open at the last close of the plan.
@@ -481,7 +481,7 @@ impl ProgramApp {
             counts: Cell::new(Counts::default()),
             ended: Cell::new(None),
             book: RefCell::new(WindowBook::default()),
-            titles: RefCell::new(BTreeMap::new()),
+            pending: RefCell::new(BTreeMap::new()),
             created: RefCell::new(Vec::new()),
             plan: RefCell::new(plan.into()),
             baseline: RefCell::new(None),
@@ -640,7 +640,7 @@ impl ProgramApp {
         match shell.open_window(&self.source(), spec) {
             Ok(window) => {
                 if self.book.borrow_mut().opened(window, kind) {
-                    self.titles.borrow_mut().insert(window, title);
+                    self.pending.borrow_mut().insert(window, title);
                     Some(window)
                 } else {
                     self.fail(shell, ExitKind::LoopFailed, "window.key_reused");
@@ -667,12 +667,12 @@ impl ProgramApp {
 
     /// Close one detached window: its tree lets go, then the presenter releases its surface and claim and destroys it.
     /// The other windows are not touched.
-    fn close_detached(&self, shell: &Shell<'_>, window: WindowKey) {
+    fn close_detached(&self, shell: &Shell<'_>, window: WindowKey) -> Result<(), Refusal> {
         if let Some(adapter) = self.argus.borrow_mut().as_mut() {
             adapter.close(window);
         }
         self.access.borrow_mut().close(window);
-        let _ = shell.close_window(window);
+        shell.close_window(window)
     }
 
     /// The (window number, frames the queue took) of every open window the presenter is not closing.
@@ -702,19 +702,20 @@ impl ProgramApp {
                     self.count(|counts| counts.plan_refused += 1);
                     return true;
                 };
-                if !self.book.borrow().live_keys().contains(&window) {
+                // A close must not free a claim ahead of an earlier open still queued for admission.
+                if !self.pending.borrow().is_empty() {
+                    return false;
+                }
+                if !self.book.borrow().live_keys().contains(&window) || !self.created.borrow().contains(&window) {
                     self.count(|counts| counts.plan_refused += 1);
                     return true;
-                }
-                if !self.created.borrow().contains(&window) {
-                    return false;
                 }
                 let others: Vec<(u64, u64)> = self
                     .presenting(shell)
                     .into_iter()
                     .filter(|(number, _)| *number != window.number())
                     .collect();
-                self.close_detached(shell, window);
+                let _ = self.close_detached(shell, window);
                 // The windows that stay are asked for a frame: idle windows draw nothing, so this is what shows that the
                 // close did not take their surfaces, claims or the device with it.
                 for (number, _) in &others {
@@ -766,6 +767,22 @@ impl ProgramApp {
     /// A window exists, hidden: its tree reaches the platform before it is first shown, then it is shown without
     /// activation.
     fn created(&self, shell: &Shell<'_>, window: WindowKey) {
+        // The presenter just attempted attachment. A slot survives a retryable configure refusal.
+        if shell.presentation(window).is_none() {
+            if self.root.get() == Some(window) {
+                let detail = shell.report().last_error.map_or("surface.attach", |error| error.code());
+                self.fail(shell, ExitKind::NoWindow, detail);
+            } else {
+                self.count(|counts| counts.plan_refused += 1);
+                // Without a slot the presenter requests destruction directly. Only Destroyed confirms it.
+                if let Err(refusal) = self.close_detached(shell, window) {
+                    self.pending.borrow_mut().remove(&window);
+                    self.fail(shell, ExitKind::NoWindow, refusal.code());
+                }
+            }
+            return;
+        }
+        let title = self.pending.borrow_mut().remove(&window);
         let control = shell.control();
         let attached = self.access.borrow_mut().attach(control, window);
         if let Err(refusal) = attached {
@@ -776,12 +793,7 @@ impl ProgramApp {
         self.created.borrow_mut().push(window);
         let usage = shell.owner().usage();
         self.count(|counts| counts.claims_peak = counts.claims_peak.max(usage.open_claims));
-        let title = self
-            .titles
-            .borrow()
-            .get(&window)
-            .cloned()
-            .unwrap_or_else(|| self.config.title.clone());
+        let title = title.unwrap_or_else(|| self.config.title.clone());
         let group = match kind {
             Some(kind) if kind != WindowKind::Root => format!("{SHELL_FRAME_NAME} {}", kind.name()),
             _ => SHELL_FRAME_NAME.to_owned(),
@@ -818,7 +830,7 @@ impl ProgramApp {
             self.end(shell, 0);
         } else {
             // Another window of the program: its tree lets go first, then the presenter closes it.
-            self.close_detached(shell, window);
+            let _ = self.close_detached(shell, window);
         }
     }
 
@@ -990,8 +1002,11 @@ impl ShellApp for ProgramApp {
             Event::Window {
                 window,
                 event: WindowEvent::CreateFailed { failure, .. },
-            } if self.root.get() == Some(*window) => {
-                self.fail(shell, ExitKind::NoWindow, failure.code());
+            } => {
+                self.pending.borrow_mut().remove(window);
+                if self.root.get() == Some(*window) {
+                    self.fail(shell, ExitKind::NoWindow, failure.code());
+                }
             }
             Event::Window {
                 window,
@@ -1000,7 +1015,10 @@ impl ShellApp for ProgramApp {
             Event::Window {
                 window,
                 event: WindowEvent::Destroyed,
-            } => self.book.borrow_mut().closed(*window),
+            } => {
+                self.pending.borrow_mut().remove(window);
+                self.book.borrow_mut().closed(*window);
+            }
             Event::ShutdownBegan => {
                 if let Some(mut adapter) = self.argus.borrow_mut().take() {
                     self.count(|counts| counts.argus_observations_dropped = adapter.shutdown());

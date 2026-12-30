@@ -20,8 +20,8 @@ beat path waits for, failure modes.
 | `tests/heartbeat_present.rs` | the presenter on this machine's device: a revoked claim stalls the present while beats go on, one stall event, minimising recovers |
 | `tests/source_scan.rs` | over every workspace member read from the manifests: one heartbeat publisher, one port, one ring writer; the crate's dependencies, the focus ban, loops on private desktops, ring files removed by their guard |
 
-Every test keeps its own time limit and removes its ring file however it ends, through the port's shared test limits
-(`../../handshake_host_ports/ui_heartbeat/tests/support/limits.rs`).
+Default tests guard their ring files and time limits through the port's shared test limits
+(`../../handshake_host_ports/ui_heartbeat/tests/support/limits.rs`). Signed live cases retain the session ring for independent inspection.
 
 ## Proof that needs native x64 and a real desktop
 
@@ -40,6 +40,7 @@ no canonical product name is verified). Test binary for a manual run: `examples/
 | The device opens only under `device.gpu.shell` and the kernel issuer; without them a typed refusal, exit code 7, nothing opened | `src/authority.rs` (`run_product`), `src/main.rs` |
 | A test or example binary says `product=false device_authority=none` in its first line | `DeviceAuthority::receipt`, `examples/shell_program.rs` |
 | Missing or rejected device: typed end `device_unavailable` (4) with the owner's key | `src/program.rs` (`run_program`) |
+| A missing presenter slot at creation keeps the window hidden. The root ends with `no_window` (5). A detached window closes alone and increments `plan_refused`. A slot with a retryable configuration error can still present | `ProgramApp::created` |
 | Shutdown drains (the heartbeat beats through it), settles claims, and only a settled one of a run with no typed failure is marked in the ring and acknowledged by the watcher | `ProgramApp::ended`, `src/outcome.rs` (`shutdown_settled`, `may_acknowledge`, `conclude`) |
 | Crash behaviour untouched: no panic hook, exception filter or process exit in this crate | `tests/source_scan.rs` |
 
@@ -87,6 +88,15 @@ estimates produce no row. These three measures overlap and must be read separate
 Proof here is shape and fakes: the mapping, the order and the one-launch rules are tested without a process
 (`tests/palmistry_watcher.rs`, `tests/palmistry_session.rs`, `tests/source_scan.rs`). The real handshake, acknowledgement
 and the orphan check are live proofs by a separate agent (P8) and are not supplied by these tests.
+
+The separate ignored denial case in `tests/shell_program.rs` needs the live evaluator's fresh proof root, survivor
+store, required GPU and pinned signed watcher. The evaluator observes `denial/ready.json` for both process identities
+and the public verifier. The fifth window exceeds the test policy's four claims. After a separate pane close and
+survivor presentations, invalid geometry ends the program with code 5 and no shutdown acknowledgement. The test
+process returns normally. Compare the `HSK_GPU_MT214_DENIAL` event with the nonce-bound `denial/watcher.ring`
+and the ordinary event in `survivor-crash-<session>.json` after process exit. Expect row 5 for module 214 with
+reason 6 (`claim_limit`). Verify identity and exit metadata separately in the indexed signed report. Its signature
+does not cover the event list.
 
 Root window (WP012-SHELL-ROOT-WINDOW-20261127, "Operator window, closes app"): the product binary opens its root with
 `ProgramConfig::operator_root`: `WindowClass::Operator`, activated once with the launch authority (`Authority::Launch`)

@@ -266,3 +266,153 @@ fn the_private_desktop_program_marks_the_ring_and_waits_for_a_real_watcher() {
         published.timestamp_nanos,
     );
 }
+
+#[test]
+#[ignore = "GPU claim denial: named x64 host, required Vulkan GPU, private desktop and standalone signed watcher"]
+fn a_denied_fifth_window_leaves_survivors_and_a_signed_session_without_shutdown() {
+    use handshake_shell::palmistry::{self, PalmistryWatcher, Seams};
+    use handshake_shell::{Action, DetachedSpec, WindowKind};
+    use handshake_shell_surface::PresentError;
+    use handshake_vulkan_renderer::AdmissionDenial;
+    use serde_json::json;
+
+    in_own_process!();
+    let _limit = TimeLimit::new(TIME_LIMIT);
+    assert!(is_required(std::env::var_os(REQUIRE_GPU).as_deref()));
+    let directory = live::proof_dir("denial", "HANDSHAKE_PALMISTRY_EXE");
+    let ring = directory.join("watcher.ring");
+    let path = ring.clone();
+    let (outcome, session, nonce) = on_private_desktop(LIMIT, move || {
+        let prepared = palmistry::prepare(Some(&path), &Seams::production());
+        assert_eq!(prepared.degrade, None);
+        let lease = prepared.lease.expect("the shell holds the lease");
+        let inputs = prepared.inputs;
+        let mut handle = palmistry_launch::launch_palmistry_signed_at(
+            &palmistry_launch::resolve_palmistry_exe().expect("built watcher"),
+            &inputs.session,
+            &path,
+            &inputs.control_socket,
+            &lease,
+            inputs.process_instance_id,
+            inputs.launch_nonce,
+            inputs.signing_seed(),
+            inputs.transport_public_key,
+        )
+        .expect("signed launch");
+        let registration = handle
+            .registration_ready()
+            .map(|(ready, birth)| (ready.identity.clone(), ready.public_verifier, birth));
+        let watcher = PalmistryWatcher::from_handle(handle);
+        let (id, public_verifier, birth) = registration.expect("authenticated live watcher");
+        assert!(watcher.confirmed() && watcher.holds_watcher());
+        assert_eq!(id.parent_pid, std::process::id());
+        assert_eq!(id.session_id.to_string(), inputs.session.session_id);
+        assert_eq!(id.process_instance_id, inputs.process_instance_id);
+        assert_eq!(id.launch_nonce, inputs.launch_nonce);
+        assert_eq!((id.ring_version, id.record_size), (2, 120));
+        // Let the independent observer bind both live processes and verify the later survivor.
+        let receipt = json!({
+            "session_id": id.session_id.to_string(),
+            "process_instance_id": id.process_instance_id.to_string(),
+            "parent_pid": id.parent_pid,
+            "parent_os_creation_time_100ns": id.parent_os_creation_time_100ns,
+            "watcher_pid": id.watcher_pid,
+            "watcher_os_creation_time_100ns": birth.get(),
+            "launch_nonce": id.launch_nonce,
+            "public_verifier": public_verifier,
+        });
+        let temporary = directory.join("ready.tmp");
+        std::fs::write(&temporary, receipt.to_string()).expect("write observer identity");
+        std::fs::rename(temporary, directory.join("ready.json")).expect("publish observer identity");
+
+        let mut config = config(Some(prepared.ring.expect("the launcher's V2 ring")));
+        config.end_after.time = Some(Duration::from_secs(6));
+        let pane = |title, width| {
+            let size = LogicalSize::new(width, 120.0);
+            Action::Open(DetachedSpec::new(WindowKind::DetachedPane, title, size).expect("detached pane"))
+        };
+        config.plan = vec![
+            pane("first", 200.0),
+            pane("second", 200.0),
+            pane("third", 200.0),
+            Action::AwaitCreated(4),
+            Action::AwaitPresented(4),
+            pane("over quota", 200.0),
+            Action::CloseDetached(0),
+            Action::AwaitSurvivors,
+            // A distinct typed failure ends the loop only after the remaining windows presented.
+            pane("invalid geometry", 0.0),
+        ];
+        let authority = DeviceAuthority::Test(TestBinary::declare("shell_program_test"));
+        assert!(authority.receipt().contains("product=false"));
+        let outcome = run_program(config, authority, Box::new(watcher));
+        drop(lease);
+        (outcome, inputs.session.session_id, inputs.launch_nonce)
+    });
+
+    assert_eq!(outcome.kind, ExitKind::NoWindow, "{}", outcome.line());
+    assert_eq!(outcome.detail, Some(handshake_shell_window::Refusal::InvalidGeometry.code()));
+    let report = outcome.report.expect("the loop ran");
+    assert_eq!(report.run.exit_code, i32::from(ExitKind::NoWindow.code()));
+    assert!(report.plan_done && report.settled, "{report:?}");
+    assert_eq!(report.plan_refused, 1);
+    assert_eq!(report.run.windows_created, 5);
+    assert_eq!(report.run.windows_destroyed, 5);
+    assert_eq!(report.run.windows_left, 0);
+    assert_eq!(report.run.quiet_broken, 0);
+    assert_eq!(report.key_reuse, 0);
+    assert_eq!(report.ledger_generations, 1);
+    assert_eq!(report.claims_peak, 4);
+    assert_eq!(report.ledger_admitted, 4);
+    assert_eq!(report.present.surfaces_made, 4);
+    assert_eq!(report.present.surfaces_released, 4);
+    assert_eq!(report.present.claims_settled, 4);
+    assert_eq!(report.present.errors, 1);
+    let denial = AdmissionDenial::ClaimLimit { max_claims: 4 };
+    assert_eq!(report.present.last_error, Some(PresentError::Admission(denial)));
+    assert_eq!(report.access.frames, 4, "no tree for the refused window");
+    assert_eq!(report.access.frames_refused, 0);
+    assert_eq!(report.attach_refused, 0);
+    assert_eq!(report.watch_refused, 0);
+    // The unsurfaced window closes immediately. The first pane's separate proof can finish during drain.
+    assert!((1..=2).contains(&report.windows_closed_early));
+    assert_eq!(report.survivors_presented, Some(true));
+    assert!(report.present.frames_presented >= 7);
+    support::assert_shutdown_proved(&report.present, 3);
+    assert!(!report.ring_marked);
+    assert!(report.shutdown_event.is_none() && report.watcher.is_none());
+
+    let reader = DiagRingReaderV2::open(&ring, nonce).expect("signed session's V2 ring");
+    assert!(report.beats > 0);
+    assert_eq!(reader.read_heartbeat().expect("real loop heartbeat").counter, report.beats);
+    let events = reader.read_last_n(reader.capacity());
+    assert!(!events.iter().any(|row| row.event.event_code == DiagEventCode::Shutdown.as_u16()));
+    let mut denied = events.iter().enumerate().filter(|(_, row)| row.event.counter_a == 0x4750_5500_0005_00d6);
+    let (index, row) = denied.next().expect("AdmissionDenied for module 214");
+    assert!(denied.next().is_none() && index < 64, "one denial in the watcher tail");
+    let event = row.event;
+    assert_eq!(event.event_code, DiagEventCode::Other.as_u16());
+    assert_eq!(event.phase_marker, DiagPhase::Degraded.as_u8());
+    assert_eq!(event.severity, DiagSeverity::Warn.as_u8());
+    assert_eq!(event.counter_b, u64::from(denial.number()));
+    assert_eq!(event.metric_micros, 0);
+    assert!(event.sequence_id > 0 && event.timestamp_nanos > 0);
+    assert!(event.is_survivable_ordinary() && DiagEventV2::ordinary(event) == Some(*row));
+
+    // The test returns normally. Only the external observer can check the survivor after this process exits.
+    println!("HSK_GPU_MT214_DENIAL {}", json!({
+        "session_id": session,
+        "parent_pid": std::process::id(),
+        "program_exit": report.run.exit_code,
+        "windows_closed_early": report.windows_closed_early,
+        "frames_presented": report.present.frames_presented,
+        "beats": report.beats,
+        "event": {
+            "event_code": event.event_code, "phase_marker": event.phase_marker,
+            "severity": event.severity, "_reserved": event._reserved,
+            "thread_id": event.thread_id, "sequence_id": event.sequence_id,
+            "counter_a": event.counter_a, "counter_b": event.counter_b,
+            "metric_micros": event.metric_micros, "timestamp_nanos": event.timestamp_nanos,
+        },
+    }));
+}
