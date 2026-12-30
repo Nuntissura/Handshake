@@ -8202,5 +8202,23 @@
     ],
     "acceptance_ref": "#/closure_unit/acceptance_refs",
     "proof_ref": "#/proof/checks"
+  },
+  "host_lead_20261230_s7": {
+    "scope": "MT-203.json#/host_lead_20261229/diagnostics_214/s7_release. AC203-7 sequential prerequisite only. No S5 or host activation, no MT verdict.",
+    "base": "a40eba1592b7986e852ef952ea7a20013ffae107",
+    "commit": "6a9f9e29ecd09ce5db30259a2b6403bcb7989716",
+    "tree": "756e8d0f066d9972c1432c6190a29e2a7988cc4b",
+    "shell": "822f2d1a045ce7b4b06bd1c22e45e1467fea0808",
+    "postimages": {
+      "src/program.rs": "20ecb33fe667dd8a06b887ed5767f428ceb8ee51",
+      "src/heartbeat.rs": "91a574ea0d2640b79c449b24f4e1c600f9b8f22b",
+      "src/lib.rs": "c53aeabbbe1e47a1b9c31e8e27ccfb89c7cef164",
+      "src/gpu_diagnostics.rs": "dfd6da67cf8309ea83e8d495c225a18edb56f50d",
+      "src/gpu_diagnostics/tests.rs": "f95341cea6624c1adf0b5ac7a7024649f485af2c",
+      "README.md": "b6c4bcbe5ebd5639e5f55ac14d99c7501495363e"
+    },
+    "review": "/root/s7 handed back. /root/precheck CLEAR followed by independent /root/cutover correctness and types, /root/diagnostics privacy and lineage, /root/lifecycle state and proof fit, all CLEAR on these exact six files. Reviewed event numbers 1–37, checked module and counter mapping, recorder and V2 allowlist, drop accounting, single writer, sampling 240–242 after presentation, final drain before conditional Shutdown. GitHub feat/WP-KERNEL-012 exact head and ancestry verified.",
+    "static_admission": "Under packet.json#/operator_delegation_20261221 conditional on fresh lead GO for clean exact candidate. /root/hygiene sole Primary for SH214-STATIC. Apply #/host_lead_20261227_surface_static_conditional controls, trees, exclusions, inspection and evidence with D owner root-hygiene-214, path MT-214/root-hygiene-214/6a9f9e29e, existing WP t and t/tmp, -j 2 per CX-VERIFY-006. Refresh all five trees due to lock and manifest changes since prior proof. Default workspace --tests --locked --offline --keep-going only. No supplemental surface change. No tests, runtime, adoption or automatic retry.",
+    "next": "Independent readback and separate affected unit proof. Actual signed Shutdown and Argus coexistence require separate quiet runtime admission. MT-197 diagnostics_binding.later_proof and AC202-7 require separately admitted real product crash retention. No transfer from MT-215."
   }
 }
