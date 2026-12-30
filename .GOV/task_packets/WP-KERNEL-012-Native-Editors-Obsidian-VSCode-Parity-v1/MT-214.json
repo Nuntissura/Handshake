@@ -882,7 +882,7 @@
     "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
   },
   "created_at_utc": "2026-11-25T19:06:54Z",
-  "updated_at_utc": "2026-12-30T10:14:05.285354+00:00",
+  "updated_at_utc": "2026-12-30T10:22:01.596675+00:00",
   "conditional_dependencies": [
     {
       "mt_ref": "MT-219.json",
@@ -8842,6 +8842,20 @@
       "handback": {
         "result": "20 receipts, 653 quiet samples, 111 job members drained and 225 hashes checked. 304 inputs, 40 watcher pins and six preserved binaries unchanged. No repeat. D released 10:13:45 UTC and absence verified."
       }
+    },
+    "retained_shutdown": {
+      "ref": "MT-203.json#/host_lead_20261229/retained_shutdown",
+      "root": "src/frontend/handshake_shell/shell",
+      "base": "1f3bbf1b6b0b5bd715f95a0e1463f91c019c91df",
+      "commit": "e895f362553e6fb98123e21203e45f23b9d93bbb",
+      "tree": "21db1ca666962dc1c0b9d6fb3918881a8250d1c7",
+      "shell_workspace": "1c2a0959965c73cfa305ed05d398f87c32ba4ee9",
+      "postimages": {
+        "tests/palmistry_live_support/staging.rs": "c74433d121071361826e2096a2b5674a9355f729",
+        "README.md": "f75db0b7925703b8bd2d161f2eec7356f5134fab"
+      },
+      "review": "Sole /root/s7. /root/precheck CLEAR, 297 static and 302 IV unaffected inputs. Three Codechecks /root/cutover types and source guards, /root/lifecycle shutdown and /root/consumer watcher CLEAR. Lead verified two blobs, unchanged staging case, exact committed diff and GitHub head. No production changes.",
+      "static_admission": "packet operator_delegation_20261221. After direct GO only /root/hygiene Primary D root-hygiene-214 under host_lead_20261227_surface_static_conditional controls, limits, exclusions and evidence in MT-214/root-hygiene-214/e895f3625. SH214-STATIC. Reuse 1f3bbf1b6 six graph checks if exact, recompute counts and signature inspection, workspace check --tests. Locked offline --keep-going -j 2 per CX-VERIFY-006. No supplemental rebuild of unaffected shell_program integration test. No execution, repeats or other changes."
     }
   }
 }
