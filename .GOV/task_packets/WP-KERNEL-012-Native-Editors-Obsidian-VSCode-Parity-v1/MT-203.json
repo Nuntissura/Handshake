@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-30T01:24:15.769185+00:00",
+  "updated_at_utc": "2026-12-30T01:37:23.900379+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -2439,7 +2439,7 @@
     "kg11": {
       "scope": "MT-203 AC203-1/2/6 and KG-02 require MT-198 standalone_source_gaps_20261125 row KG-11. No change to MT-198 verdict. Operator release per operator_decision, branch exception per asset_scope.",
       "finding": "Handforge 8d75d215 handshake-studio-assets/crates/hsk-studio-render-gpu/Cargo.toml requires wgpu 27.0.1. Historical 0a6640da client.rs f0c6c0f5 has a private DeviceLease. Preserve bounded lifecycle and address G203-A3/A4/A5 in registered owner with a real consumer.",
-      "state": "OPEN. Independent dependency graph verified. CPU proof underway.",
+      "state": "OPEN. CPU and build checks clear. Physical execution, Portal and host checks outstanding.",
       "admission": {
         "basis": [
           "operator_delegation_20261221/application",
@@ -2609,6 +2609,28 @@
         ],
         "metadata_sha256": "5f132bd890c75abb1a3895f2bb91310286c88c9e1928d248221b804d5a0a2ae8",
         "result": "Verified frozen 39564a11, 12634000. 47 Cargo members. Locked offline metadata and normal/build trees show zero dependencies for hsk-studio-render-gpu-port. Renderer consumes port and retains its own existing wgpu edge. Registry and step 0 clean including separate nested coverage. Native memory selector passed 9 self-tests. No hardware or host credit."
+      },
+      "build_result": {
+        "owner": "/root/hygiene",
+        "at": "2026-12-30T01:36:29.786391+00:00",
+        "aggregate": "MT-203/kg11/aggregate.json",
+        "sha256": "5ee81d561b6ae450bc6c53a2f79dd219b4b0428e708f016a4ff99a108342ac6e",
+        "manifest_sha256": "da9b7bc586897a2a9b8708b0293e4a0e234caed0204e9aa680eb95bdc0ce8097",
+        "checked_evidence": 115,
+        "commands": 33,
+        "target": {
+          "bytes": 44405176876,
+          "files": 66800,
+          "free": 3176147148800
+        },
+        "result": "All 33 commands exited 0. Preserved child 23332 exit 1 during default compile_fail doctests. Rustdoc reported all six expected compilation failures as passing. Lead matched all 115 evidence hashes. 1/1 issuer, 3/3 headless viewer, 6/6 doctests for each default and shared-device. No examples for port or faults configurations. Dependency warnings retained. None attributed to changed Rust files. Four renderer units each have 35 binaries, desktop has 2. Device suites not run. PID 28160 and both disk reservations gone, source clean."
+      },
+      "device_admission": {
+        "owner": "/root/iv203",
+        "authority": "Operator assignment, KG-11 release, packet operator_delegation_20261221/application and proof_selection. Standalone Studio owner validation only.",
+        "observer": "58bd87486678865e19d225bac5739d7c355d60d387b349fc0eab221c7e5f54c4",
+        "manifest": "da9b7bc586897a2a9b8708b0293e4a0e234caed0204e9aa680eb95bdc0ce8097",
+        "scope": "GO first preparation and private probe-01 only. Require new resource measurements including SSD aggregate, clean inputs, same target, GP, WP012 D kg11-203, Studio disk and GPU locks, isolated process environment, private desktop, quiet sampling, power and x64 device proof. No fallback, automatic retry or visible launch. Test runs require separate GO."
       }
     }
   }
