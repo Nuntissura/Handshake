@@ -882,7 +882,7 @@
     "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
   },
   "created_at_utc": "2026-11-25T19:06:54Z",
-  "updated_at_utc": "2026-12-30T09:48:13.592592+00:00",
+  "updated_at_utc": "2026-12-30T09:51:16.290879+00:00",
   "conditional_dependencies": [
     {
       "mt_ref": "MT-219.json",
@@ -8781,7 +8781,21 @@
         "README.md": "89ccc2071a2120518577ae5bf400dc985c3dd843"
       },
       "review": "Sole /root/s7. /root/precheck CLEAR 294 static and 299 IV unaffected inputs. Codechecks /root/cutover types, /root/lifecycle allocation and /root/consumer watcher CLEAR. Live launch confined to ignored test. No production changes. Add staging.rs to both inventories. Lead verified all five files, commit and matching GitHub branch.",
-      "static_admission": "packet operator_delegation_20261221. After direct GO only /root/hygiene Primary D root-hygiene-214 under host_lead_20261227_surface_static_conditional controls, limits, exclusions and evidence in MT-214/root-hygiene-214/1f3bbf1b6. SH214-STATIC. Reuse d9cad84cf six graph checks if exact, recompute counts and signature inspection, workspace check --tests plus shell manifest check --test shell_program --features fault-seam. Locked offline --keep-going -j 2 per CX-VERIFY-006. No execution, repeats or other changes."
+      "static_admission": "packet operator_delegation_20261221. After direct GO only /root/hygiene Primary D root-hygiene-214 under host_lead_20261227_surface_static_conditional controls, limits, exclusions and evidence in MT-214/root-hygiene-214/1f3bbf1b6. SH214-STATIC. Reuse d9cad84cf six graph checks if exact, recompute counts and signature inspection, workspace check --tests plus shell manifest check --test shell_program --features fault-seam. Locked offline --keep-going -j 2 per CX-VERIFY-006. No execution, repeats or other changes.",
+      "static_result": {
+        "path": "MT-214/root-hygiene-214/1f3bbf1b6",
+        "seals": {
+          "aggregate.json": "bbda60e164fcdf9d061fa1631d647985bf84031c26bfddb23ad3ff18c6b02532",
+          "inspection.json": "dda665c723383947523d5e5a4649d030603568125d76d480edd0297ba256f0ba",
+          "trees.json": "7439610e96edd49a9a8a93249bf81bd2256be06370fefc0a27d7ce7575895e33",
+          "gates.json": "88a0695e4eb53e80f0188b1fc52b7755230a4a4c434fdcd51396c8763d2596b8",
+          "workspace.log": "533da50cfbfc2594e8e3f033f94fe33bf3fac94f69bd2aa09005f95e79ef4129",
+          "supplemental.log": "7868a5266a3404f87a8f7a6efee6d66b0c712d410e634691d898b9ff90fc45dd"
+        },
+        "result": "SH214-STATIC clear. Six trees reverified, 764 signatures, 299 inputs, 12 hashes. Workspace 44204, fault-seam 26088 and 21 observed children exited 0. Existing five workspace and two supplemental warnings unchanged. 50 ms observation interval. GP STAGING-214-1f3bbf1b6 3/26/60 clear. D released 09:50:50 UTC, absence verified."
+      },
+      "iv_admission": "Packet operator_delegation_20261221 for reviewed 1f3bbf1b6. After direct GO only /root/iv203 with existing S7 iv_admission controls. Exclusive iv203-pressure, evidence MT-214/iv203-pressure. HBR-DEVICE-001 warm functional D link to avoid extra SSD target. No timing claims. Preserve prior PEs. From product root cargo test --locked --offline --no-run --no-fail-fast -j 2 --manifest-path src/frontend/handshake_shell/shell/Cargo.toml --lib --test source_scan --message-format=json. Listings only. Bind staging.rs in addition to prior inventory, observers from iv203-limits for identity and case only. No probe, test or watcher yet.",
+      "selection": "One mandatory affected canary from shell libtest (all_owner_rows_have_exact_counters_severity_and_only_the_selected_v2_records) and 17 affected shell source_scan guards. Reuse unchanged nonmember path closure, alias self-test and palmistry adapter-only assertions. No repeat of prior denial and loss for mechanical test helper move. Physical decision separate for only the new ignored program::staging library case, direct watcher child. No window loop, unusual exit, injection or P8c."
     }
   }
 }
