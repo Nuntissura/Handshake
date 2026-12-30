@@ -12418,7 +12418,6 @@ confirmations:
 - {id: GP-394, at: '2026-12-29T23:23:43Z', head: 4a15218a3742076121b5645784404aadca530de9, by: wp_validator, note: MT203-KCV-f04df5a2 D mt203-kcv 4a15218a3 no-run sha/adapter/closure verified 154/221 no Core no SSD}
 - {id: GP-395, at: '2026-12-29T23:23:43Z', head: 4a15218a3742076121b5645784404aadca530de9, by: wp_validator, note: MT203-KCV-f04df5a2 D mt203-kcv 4a15218a3 no-run sha/adapter/closure verified 154/221 no Core no SSD}
 - {id: GP-405, at: '2026-12-29T23:23:43Z', head: 4a15218a3742076121b5645784404aadca530de9, by: wp_validator, note: MT203-KCV-f04df5a2 D mt203-kcv 4a15218a3 no-run sha/adapter/closure verified 154/221 no Core no SSD}
-- {id: GP-077, at: '2026-12-29T23:25:57Z', head: 4a15218a3742076121b5645784404aadca530de9, by: wp_validator, note: 'MT203-KCV-stock-f04df5a2 C+D mt203-kcv 213030441819 B unique, 2GiB stock cap +2GiB reserve'}
 - {id: GP-010, at: '2026-12-30T00:14:59Z', head: 4a15218a3742076121b5645784404aadca530de9, by: integration_validator, note: MT203 WP029 R2a 4a15218a3 b631a228 154/221 D kumihimo203 8e61e2ff retained CPU sealed no compile gpu-09 only}
 - {id: GP-011, at: '2026-12-30T00:14:59Z', head: 4a15218a3742076121b5645784404aadca530de9, by: integration_validator, note: MT203 WP029 R2a 4a15218a3 b631a228 154/221 D kumihimo203 8e61e2ff retained CPU sealed no compile gpu-09 only}
 - {id: GP-012, at: '2026-12-30T00:14:59Z', head: 4a15218a3742076121b5645784404aadca530de9, by: integration_validator, note: MT203 WP029 R2a 4a15218a3 b631a228 154/221 D kumihimo203 8e61e2ff retained CPU sealed no compile gpu-09 only}
@@ -12433,3 +12432,4 @@ confirmations:
 - {id: GP-514, at: '2026-12-30T00:14:59Z', head: 4a15218a3742076121b5645784404aadca530de9, by: integration_validator, note: MT203 WP029 R2a 4a15218a3 b631a228 154/221 D kumihimo203 8e61e2ff retained CPU sealed no compile gpu-09 only}
 - {id: GP-519, at: '2026-12-30T00:14:59Z', head: 4a15218a3742076121b5645784404aadca530de9, by: integration_validator, note: MT203 WP029 R2a 4a15218a3 b631a228 154/221 D kumihimo203 8e61e2ff retained CPU sealed no compile gpu-09 only}
 - {id: GP-530, at: '2026-12-30T00:14:59Z', head: 4a15218a3742076121b5645784404aadca530de9, by: integration_validator, note: MT203 WP029 R2a 4a15218a3 b631a228 154/221 D kumihimo203 8e61e2ff retained CPU sealed no compile gpu-09 only}
+- {id: GP-077, at: '2026-12-30T00:27:39Z', head: 4a15218a3742076121b5645784404aadca530de9, by: wp_validator, note: MT203-KCV-8d75d215 C+D mt203-kcv 213030442320 B unique 2GiB stock cap +2GiB reserve}

@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-30T00:23:41.012209+00:00",
+  "updated_at_utc": "2026-12-30T00:30:13.678464+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -1942,7 +1942,7 @@
         "branch": "codex/asset-914f115d64f74b3d9d57a9c5eee6f0d5",
         "base": "c8dcfe426094a7230b760f99e774829763af1d3e",
         "base_tree_Kumihimo": "6ad25724b64fc98dd4c15e696ab4642ef110de44",
-        "status": "Work r9 g54 CHECKS_REQUIRED, no publication or adoption.",
+        "status": "Work r9 g55 INDEPENDENT_REVIEW_REQUIRED for corrected 8d75d215. No publication or adoption.",
         "work": "WP-KUM-029-gui-renderer-crates-v1 in existing isolated session. Dependencies FIT /root/cutover, diagnostic analysis /root/diagnostics and cases /root/precheck. Scope shared kumihimo-gui, preserved kumihimo-vulkan, separate kumihimo-wgpu, manifests, tests and manual. Coder /root/gui_coder. Owner verified WORKING g45 after restart.",
         "ff": "Private branch only. Stock workspace_source requires current canonical source ancestor. Approved --ff-only from published r8 base to 2f5389b1f0a2d5236abe353fc97c56f71d02bcba after handback, before build. Intervening paths outside Kumihimo. Verify scoped bytes and current board.",
         "ff_readback": "2f5389b1f0a2d5236abe353fc97c56f71d02bcba verified in private checkout. Owner verified unchanged status and contents of 33 paths before and after (d488fce045378fe0ea5d0e3c7087e76d30d7348f5503914bcaa9edb3fd90b57f). Kumihimo base tree unchanged.",
@@ -2185,7 +2185,36 @@
           },
           "consumer": {
             "adapter_sha256": "63c731291ad678c29a26504f1e9c0bf54b5ee7033c8ec45ce015580612d741ec",
-            "admission": "GO /root/consumer prepare only after stock handback, parity, identity, capacity and applicable GP. D mt203-kcv only. Reprove exact UI, GUI, Vulkan and host bytes, paths and prior encodings before reusing original 4a15218a and f04df5a2 binaries and detached packed host. Ensure updated check binds actual staged 8d75d215 and 14 inputs. No build, test, C or bind without later separate GO. Same stock placement decision for equivalent new sibling t2 under SSD grant only with fresh clearance."
+            "admission": "GO /root/consumer prepare only after stock handback, parity, identity, capacity and applicable GP. D mt203-kcv only. Reprove exact UI, GUI, Vulkan and host bytes, paths and prior encodings before reusing original 4a15218a and f04df5a2 binaries and detached packed host. Ensure updated check binds actual staged 8d75d215 and 14 inputs. No build, test, C or bind without later separate GO. Same stock placement decision for equivalent new sibling t2 under SSD grant only with fresh clearance.",
+            "prepare": "df1499483f9f5b32926c1f6b5a87a643f915d2bb37602e25350dac34fe982a51",
+            "bind": "5be0ffe775fb5927edd2e2f3f028103575531f6522259b85a169832213f7ba0e",
+            "tools": "b880f3542bdcae90cff8b19de33f251f38c3a92eea26e9769858caa480c3a74f",
+            "gates": "df148bf512a2c50892356728ad12c8f7724da111677eb2d22fb0eae791d2608a",
+            "reuse": "Independently matched 14/14 bound inputs, 518 host and 81 selected Kumihimo files against original warm build. Sole wgpu source change outside selected trees. UI, GUI, Vulkan and host unchanged.",
+            "space": "Hygiene 00:25:55Z measured C 213030442320 unique bytes, free 258183987200. Current source and host 550150144 rounded. 2 GiB ceiling plus 2 GiB reserve leave 2674590384 bytes. No cleanup justified.",
+            "stock": "GO one verified r9/g54 8d75d215 bind-r2 via existing stock_admission controls applied afresh, t2 only. /root/consumer assumes C alongside held D mt203-kcv after readiness, /root/asset_owner transports reviewed binding. Post and natural drain before release. No GPU or publication.",
+            "sha256": {
+              "stock-before_round-r2.log": "0817d3dfa0afa6802c291eb0eccd110ac3dd78417a00bd4db097771e385d10b5",
+              "gp077-r2-preimage.log": "f2d3a6c64b3a1aba29db34ba7fa6971c4043278e507f4f5fffce045fddc9c5c9",
+              "bind-r2-response.json": "85c90e1889279472bf70fb729f0d4a32f900ddeacfac9f24a68b2a2fca3d6043",
+              "bind-r2-drain.json": "288280b25191039b7333eafcebe2c6b57c47014d5bd819dcef94ee50f1e4bfa2",
+              "stock-r2-1798590531392126900/report.json": "b4fa8cf385ce125185368bd505b9fbd0b6e87a6c9c09cb367fc6708ec1ec5191",
+              "post-r2-1798590556939896300/report.json": "39295dd35dc2e8efaead14db2bd3c2556cd2326bb41800225a6e9b6a7772d182"
+            },
+            "review_ticket": "c343ef2ff8bd69287c354bd22bd5071510b32b86d4fc3ca5774af6b46e924428",
+            "receipt": "Host check and consumption receipt sha256 6ef642900d644c230ff056a1b2ca8d8e7439014740d8cd9e640ab14aa417513a",
+            "checks": "GP 45/45 applicable. 31776 preexisting after preparation exit, no shared handles, left untouched. Recomputed live g55 receipt. All three ID tests passed, 937 distinct IDs. All 4 graph outputs byte-identical to prior proof, no wgpu. Both prior graphs and 4 exact files restored. No adoption or GPU.",
+            "sandboxes": {
+              "host": {
+                "branch": "codex/asset-94ecd6f6e6b44c619aa01a7650e3f4da",
+                "head": "4a15218a3742076121b5645784404aadca530de9"
+              },
+              "source": {
+                "branch": "codex/asset-8d543ff0c54647398697f97ebe1b2fa9",
+                "head": "8d75d2159342a2ef4befa6b1397330b704228dde"
+              }
+            },
+            "disposition": "Both automatic Portal checkouts removed and independently verified. 495 natural exits. Sampled C peak 549347328 bytes. Both slots released 00:29:24Z after post. 501-byte git credential manager suggestion sentinel preserved for t2."
           }
         }
       }
