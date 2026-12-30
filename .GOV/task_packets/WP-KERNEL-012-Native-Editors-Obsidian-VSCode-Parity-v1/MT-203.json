@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-30T11:57:39.599195+00:00",
+  "updated_at_utc": "2026-12-30T12:04:17.466214+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -3728,6 +3728,28 @@
             "basis": "Portal-managed temporary check only per asset_scope.exception. No other connector, search, store, build or trigger. Rechecked 11:51:03Z by /root/hygiene. WP allocation 97031 unique file IDs 213030442821 bytes. One 2 GiB ceiling plus 2 GiB reserve leaves 2674589883 B under grant. Paths absent, no reparse.",
             "decision": "GO for kit only on matching r4/g9 impact and 11 exact inputs. /root/consumer holds D and takes C mt203-kg11-consumer after GP-077 and live bounds, exclusive temporary Portal kg11-consumer/t1 only. /root/asset_owner runs one bounded stock bind_checks on explicit custody handover under fresh Portal checks. Preserve raw receipts, temporary branch names, monitor and verify disposal. /root/consumer verifies post, original graphs, no mutation and natural drain. Release only matching slots after evidence handback. No publication or renderer under this admission.",
             "placement_waiver": "KG-11 only under packet operator_delegation_20261221 and continuation_20261230. Exception to the WP012 C grant exclusion of temporary copies solely for the Portal connector automatic, disposable kit checkouts under C:/.temp/WP-KERNEL-012/MT-203/kg11-consumer/t1. D stock path exceeded Windows path limits per asset_scope.portal.consumer_preparation. Remain inside Portal and the governed WP allocation. No D paths outside Handshake_Artifacts, no retained C outputs, no extra repo, no links. Keep all evidence on D. No overlap, separate renderer decision. No stale material found in this scope."
+          },
+          "stock": {
+            "at": "2026-12-30T12:03:12.197027+00:00",
+            "candidate": "1f697d29003cf31be066325d31bf322dd467de55",
+            "generation": 10,
+            "report": "ed827224a49b46ec877deb58131b612428ba701a21137556a2e33da8d7bb9ece",
+            "response": "a0f3ced6a619145a31e7486d6d6deda48ebc7ac62b9a35e2e7306df3d1b0b9bf",
+            "monitor": "ccb7799c28f5d86fd5b3f1bd35a50fddab5f55bbd95f84f2a43b759d67bdcca5",
+            "drain": "662536a23ccb61542d3cef14eca23afa6ea2c241d1370d5422d97ad6de5db7d2",
+            "post": "276ad69882638e50583931fdc52112f3c6341a32fe3ae167b177d1a7b5ae96c3",
+            "release": "1f11aea671d933d65f0cc456aec1593a387631bf7753f18e77a2988128e8ad28",
+            "receipt": "Host check and consumption receipt sha256 982d8a3c4e24402ea6107ee489d3ca3867d6cbbd4ae2ccad363ab78fd55c8fcf",
+            "ticket": "9d86e521fbb6ca8393ded4b663e64ddf4cca677c04e4357c3d7c6a7e37e645d6",
+            "temporary_disposed": {
+              "host": "codex/asset-11a66099c31e41ad9fc8e286c429e087",
+              "source": "codex/asset-2d16fdb9b8c94504815c4fd42e7eb56d"
+            },
+            "peak": 549711872,
+            "exits": 473,
+            "release_utc": "2026-12-30T12:03:51.642280+00:00",
+            "assessment": "One exact real host ledger integration test passed with the staged port and no wgpu. Original three files restored, graph byte-identical and inventories unchanged. Both Portal checkouts disposed, only stock sentinel retained. Natural drain, both slots released. Pre-adoption compatibility, no physical run, authority grant, publication or pin change.",
+            "gp": "46/46 scoped (raw 46/100) after GP-077 at 213030442821 B, exact earlier exclusions minus GP-077. Post 122/0/0. /root/kit_review assigned independent ticket after validation."
           }
         }
       }
