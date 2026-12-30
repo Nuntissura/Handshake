@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-30T06:55:24.344622+00:00",
+  "updated_at_utc": "2026-12-30T07:09:05.958116+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -3529,7 +3529,7 @@
     "precharge": {
       "base": "677b02b4a5e16a9b177b71fd5b37d4c92e7f6df4",
       "root": "src/frontend/handshake_native/vulkan-renderer",
-      "renderer": "d652783ad7fba46408877391168a4ac6863afd0d",
+      "renderer": "d8448aa8ac6040e1786c11a31017473b5190e241",
       "finding": "AC203-3/4. MT-197 design_result.central_gpu_ownership_and_memory_contract.contract.allocation requires charging before existence. Lead and /root/lifecycle verified owner/resources.rs:91–98,152–163 calls vulkan/resources.rs:273–302,344–362 create, place, bind before ledger/owned.rs:26. Existing gpu-63 checks only eventual cleanup, gpu-09 allows Unknown with a driver budget. Preserve both prior results within scope.",
       "references": [
         "https://docs.vulkan.org/refpages/latest/refpages/source/vkGetDeviceBufferMemoryRequirements.html",
@@ -3553,7 +3553,23 @@
         "tests/gpu_owner.rs": "82ceaeee19c492ece0a4be6537704e70fad2ea12"
       },
       "writer": "/root/settlement only after direct GO and final prior freeze handback. No other paths, Git, builds or execution. Provisional holds count against held_bytes but never measured owned bytes. Block premature retained settlement. Release on every error without setting touched. Reauthorize and convert to actual block charge on success.",
-      "readback": "Before this correction, gpu-09 compared real heaps and placement only, gpu-45 used injected budget refusal. Shell test identity from PresentConfig, no production authority. /root/diagnostics found no missing S7 producer code. AC203-7 mounted adoption must use one recorder, apply MT197 labels and correlate actual failures. Signed denial only covers ClaimLimit and normal staging 0. No repeated unmounted suite for panel acceptance."
+      "readback": "Before this correction, gpu-09 compared real heaps and placement only, gpu-45 used injected budget refusal. Shell test identity from PresentConfig, no production authority. /root/diagnostics found no missing S7 producer code. AC203-7 mounted adoption must use one recorder, apply MT197 labels and correlate actual failures. Signed denial only covers ClaimLimit and normal staging 0. No repeated unmounted suite for panel acceptance.",
+      "commit": "f1e85eaf7cf9e71d9a473f23d33a6fb89e78203c",
+      "tree": "ea51a9afe778e0504de275016906ec8ed305f4e5",
+      "postimages": {
+        "src/ledger.rs": "bc23c127dbe488a7393164cdcf32a3670a19cb72",
+        "src/ledger/owned.rs": "4a9fcd8e7be0fe6f26b8e8ae5ea111d54eec54c8",
+        "src/ledger/settle.rs": "63edf0be092f034c684af1cb1c12b0d8aae4eb95",
+        "src/owner/resources.rs": "cc4e664f756dc8e29820f023c726e8eea4a3e9e0",
+        "src/vulkan/resources.rs": "b9d614daa8d09ad7eecff53c4f94a360d3b180df",
+        "src/vulkan/memory.rs": "d94123e5b590ab471ff8ef6d0ee37bdd786e79c6",
+        "src/owner/resource_tests.rs": "292ab28e5061403947022e717fedf788928df135",
+        "tests/gpu_owner.rs": "680cdfac3b40ff97b4c34ba4ce36166d57383bbe"
+      },
+      "review": "Nonauthor /root/precheck CLEAR, then Codecheck /root/cutover correctness and cfg, /root/diagnostics authorization and accuracy, /root/lifecycle state, concurrency and proof CLEAR on eight exact postimages. +411/-178. Clean pushed feat/WP-KERNEL-012 equality and ancestry verified. The provisional buddy bound may exceed the final block on a tiny heap with a lower dedicated threshold. Only actual committed blocks measured. Source order proves precreation charge. A physical denial test checks whether the memory allocator was reached.",
+      "admission": "GO /root/hygiene here only per static_admission owner, controls and resource limits. D exclusive root-hygiene-203 on WP t + t/tmp. Verify current source and reuse prior tree log 20da28d4 only on exact dependency closure. UI203-SLICE1-IMPLEMENTER-COMPILE and supplemental fault-seam --lib check -j 2. Aggregate independent failures, no execution, repeats or other targets. Release on verified drain.",
+      "proof_selection": "CPU ledger cpu-32/37/40/42/44/46/49 (canary 32), tests/selection.rs only_a_discrete_device_has_memory_that_is_known_to_be_its_own (missing exact proof). Physical gpu-45 first on renderer, 09, 43–44, 47–51 and 62–66 (both changed selectors, resource lifetime, genuine allocation, settlement, driver classifications, staging, loss, rebind, use and reclamation). Surface gpu-01 only to exercise zero-byte own via present.rs:58. Use prior MT-203/iv203/manifest.json names, reconcile exact PEs, one canary per package counts once. No unrelated release, injected WSI, presentation capability or loader checks.",
+      "base_renderer": "d652783ad7fba46408877391168a4ac6863afd0d"
     }
   }
 }
