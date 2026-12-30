@@ -26,6 +26,7 @@ impl ClaimLedger {
             leaked_claims: 0,
             owned_resources: 0,
             owned_bytes: 0,
+            owned_staging_bytes: 0,
             device: state.device,
             admission_open: state.admission_open,
         };
@@ -35,6 +36,9 @@ impl ClaimLedger {
                 .owned_resources
                 .saturating_add(u64::from(record.owned));
             usage.owned_bytes = usage.owned_bytes.saturating_add(record.owned_bytes());
+            usage.owned_staging_bytes = usage
+                .owned_staging_bytes
+                .saturating_add(record.owned_staging);
             usage.abandoned_claims = usage
                 .abandoned_claims
                 .saturating_add(u64::from(record.abandoned));

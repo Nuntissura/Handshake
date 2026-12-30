@@ -9,9 +9,9 @@ mod support;
 
 use handshake_vulkan_renderer::{
     AccessRefusal, AttachmentFormat, AuthorizeRefusal, BufferMemory, BufferRequest, BufferUsage,
-    ChargeRefusal, ClientId, Extent, GpuClient, GpuOwner, ImageLayout, ImageRequest, ImageUsage,
-    ModuleId, NativeWindow, OwnerEvent, OwnerOptions, RecordAborted, RecordRefusal,
-    ResourceRefusal, SettleOutcome, SettleRefusal, Settlement, SubmissionObservation,
+    ByteQuantity, ChargeClass, ChargeRefusal, ClientId, Extent, GpuClient, GpuOwner, ImageLayout,
+    ImageRequest, ImageUsage, ModuleId, NativeWindow, OwnerEvent, OwnerOptions, RecordAborted,
+    RecordRefusal, ResourceRefusal, SettleOutcome, SettleRefusal, Settlement, SubmissionObservation,
     SubmissionState, SurfaceTarget, Unavailable, DESCRIPTOR, MAX_WAIT,
 };
 use std::num::NonZeroIsize;
@@ -145,6 +145,7 @@ fn an_offscreen_image_reads_back_the_colour_it_was_cleared_to() {
         );
         // The host's reach ends with the buffer, not with its block: `gpu-alloc` rounds the block up to a power of two.
         assert!(buffer.bytes() > bytes, "{} {bytes}", buffer.bytes());
+        assert_eq!(owner.usage().owned_staging_bytes, buffer.bytes());
         let mut two = [0u8; 2];
         assert_eq!(
             buffer.read(bytes - 1, &mut two),
@@ -347,6 +348,44 @@ fn buffers_round_trip_through_the_host_and_stay_with_their_client() {
         ..upload
     };
     let local = client.create_buffer(&claim, &device).expect("made");
+    client
+        .charge(&claim, ChargeClass::Staging, 17)
+        .expect("fits");
+    let usage = owner.usage();
+    assert_eq!(usage.charged_bytes, claim.reserved_bytes());
+    assert_eq!(usage.owned_bytes, staging.bytes() + local.bytes());
+    assert_eq!(usage.owned_staging_bytes, staging.bytes());
+    assert_eq!(usage.staging_bytes, 17);
+    client
+        .discharge(&claim, ChargeClass::Staging, 17)
+        .expect("charged");
+
+    // A settled claim can still hold a staging block alongside an open claim's upload.
+    let held = other.admit(&request(16 << 20)).expect("fits");
+    let buffer = other
+        .create_buffer(&held, &readback(2 * size))
+        .expect("made");
+    let retained = buffer.bytes();
+    other
+        .settle(
+            &held,
+            Settlement {
+                retained: ByteQuantity::Measured(retained),
+                ..Settlement::clean(SettleOutcome::Completed)
+            },
+        )
+        .expect("retains the readback block");
+    let usage = owner.usage();
+    assert_eq!(usage.retained_bytes, retained);
+    assert_eq!(usage.owned_staging_bytes, staging.bytes() + retained);
+    assert_eq!(usage.staging_bytes, 0);
+    drop(buffer);
+    assert_eq!(other.poll(), Ok(()));
+    let usage = owner.usage();
+    assert_eq!(usage.owned_staging_bytes, staging.bytes());
+    assert_eq!(usage.retained_bytes, retained);
+    other.release_retained(&held).expect("block destroyed");
+
     // Device memory may or may not be visible to the host (it is on unified-memory devices); never silently both.
     assert!(matches!(
         local.read(0, &mut read[..16]),
@@ -374,7 +413,9 @@ fn buffers_round_trip_through_the_host_and_stay_with_their_client() {
     assert_eq!(client.wait(&submission, MAX_WAIT), Ok(COMPLETED));
     drop((staging, local, foreign));
     assert_eq!(client.poll(), Ok(()));
-    assert_eq!(owner.usage().owned_resources, 0);
+    let usage = owner.usage();
+    assert_eq!(usage.owned_resources, 0);
+    assert_eq!(usage.owned_staging_bytes, 0);
     client
         .settle(&claim, Settlement::clean(SettleOutcome::Completed))
         .expect("settles");

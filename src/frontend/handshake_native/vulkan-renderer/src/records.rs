@@ -282,7 +282,7 @@ pub struct LedgerUsage {
     pub retained_bytes: u64,
     /// Committed memory reported inside open reservations.
     pub committed_bytes: u64,
-    /// Staging memory reported inside open reservations.
+    /// Staging memory reported by clients inside open reservations.
     pub staging_bytes: u64,
     pub open_claims: u64,
     pub retained_claims: u64,
@@ -303,6 +303,8 @@ pub struct LedgerUsage {
     /// Device memory the owner placed for those resources, inside their claims' reservations. Measured: it is the size
     /// of every block the allocator gave them.
     pub owned_bytes: u64,
+    /// Measured part of `owned_bytes` used for upload and readback blocks across open and retained claims.
+    pub owned_staging_bytes: u64,
     pub device: Option<DeviceBinding>,
     pub admission_open: bool,
 }

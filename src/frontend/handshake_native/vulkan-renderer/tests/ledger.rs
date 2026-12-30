@@ -229,6 +229,8 @@ fn charges_stay_inside_their_reservation_and_class() {
     let held = bench.claim(100);
     assert_eq!(client.charge(&held, ChargeClass::Committed, 70), Ok(()));
     assert_eq!(client.charge(&held, ChargeClass::Staging, 30), Ok(()));
+    let usage = bench.ledger.usage();
+    assert_eq!((usage.staging_bytes, usage.owned_staging_bytes), (30, 0));
     let full = ChargeRefusal::ReservationExceeded {
         reserved_bytes: 100,
         charged_bytes: 100,
