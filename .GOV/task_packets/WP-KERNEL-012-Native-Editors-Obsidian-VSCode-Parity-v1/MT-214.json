@@ -882,7 +882,7 @@
     "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
   },
   "created_at_utc": "2026-11-25T19:06:54Z",
-  "updated_at_utc": "2026-12-30T09:29:31.530655+00:00",
+  "updated_at_utc": "2026-12-30T09:48:13.592592+00:00",
   "conditional_dependencies": [
     {
       "mt_ref": "MT-219.json",
@@ -8765,6 +8765,23 @@
         "vctip": "b9d42bc95e69c08d7aa9d53dc702ea44abf7cc9086ad55dfdcb3ebae1b47d24d",
         "result": "178 observations, same PID 41172 and birth 134430956039794429. Natural exit 0 at 09:28:32 UTC. Parent 42260 unobserved, earlier static 43124/43272 lineage and exits unproven, watcher build PID68136 caveat retained. 27 receipts, 967 quiet samples, 147 drained job members and 310 hashes checked. 303 sources, 40 watcher inputs, nine retained binaries unchanged. D released 09:28:46 UTC, absence verified."
       }
+    },
+    "staging_failure": {
+      "ref": "MT-203.json#/host_lead_20261229/staging_failure",
+      "root": "src/frontend/handshake_shell/shell",
+      "base": "d9cad84cf93e0657ef48695e71eda32f23d81063",
+      "commit": "1f3bbf1b6b0b5bd715f95a0e1463f91c019c91df",
+      "tree": "95eef74b4b7449c847076dd1957217926eebc5cc",
+      "shell_workspace": "1e285f3043f38ef7899441ed69718e80f59a3c23",
+      "postimages": {
+        "src/program.rs": "915619ccce5993b892bd673c44f45c403d488cc0",
+        "tests/palmistry_live_support/staging.rs": "8afe16c3383285a8bad2c9290a0fd14996cf54b3",
+        "tests/palmistry_live_support/mod.rs": "c71701aa6755d72e8ecfc342bd5c5cfde83e8e7d",
+        "tests/shell_program.rs": "43e629214752ad232dd80ac0aefe5c2347ebc4db",
+        "README.md": "89ccc2071a2120518577ae5bf400dc985c3dd843"
+      },
+      "review": "Sole /root/s7. /root/precheck CLEAR 294 static and 299 IV unaffected inputs. Codechecks /root/cutover types, /root/lifecycle allocation and /root/consumer watcher CLEAR. Live launch confined to ignored test. No production changes. Add staging.rs to both inventories. Lead verified all five files, commit and matching GitHub branch.",
+      "static_admission": "packet operator_delegation_20261221. After direct GO only /root/hygiene Primary D root-hygiene-214 under host_lead_20261227_surface_static_conditional controls, limits, exclusions and evidence in MT-214/root-hygiene-214/1f3bbf1b6. SH214-STATIC. Reuse d9cad84cf six graph checks if exact, recompute counts and signature inspection, workspace check --tests plus shell manifest check --test shell_program --features fault-seam. Locked offline --keep-going -j 2 per CX-VERIFY-006. No execution, repeats or other changes."
     }
   }
 }
