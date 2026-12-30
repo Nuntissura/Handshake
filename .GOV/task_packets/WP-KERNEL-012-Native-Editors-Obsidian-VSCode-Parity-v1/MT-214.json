@@ -8540,6 +8540,29 @@
         "observer": "24dcaabfb01da3c6d33b89c8e22669d2ad535cfb217416fbf571585fa747e63c",
         "watcher": "a570962b5cb8d237e37af2cb2d8fd38373962bbc179ac6fb589ae6b96cf7c446",
         "proof": "Verified retained MT-214/eval-agent/mt215-iv215-r2/palmistry.exe 40/40 current inputs. Preserve PID68136 caveat from p8b_admission. Guard adapted only for owner, identity, exact denial selection and fresh paths. MT-214/eval-agent/iv203-denial-677b02b4a. No P8b shutdown receipt. Require authenticated public verifier, actual session and live PID/birth pairs, launch nonce, process UUID, normal test exit distinct from program 5, no ACK. Match exact V2 row 5/module 214/reason 6 to durable ordinary survivor, independently verify signed metadata only."
+      },
+      "gpu_result": {
+        "log": "6f91fd7cff08994eabdf8ead7e930fef41fee810b456a36c6122f1e58f85506a",
+        "result": "/root/iv203 and lead checked four exact RTX 3090 cases, 1538 samples, 52 processes drained, 101 hashes. Watcher refusal, clean path, multiwindow and Argus. Argus 23 conformance actions, 8 expected errors, 6 markers, 2 windows, 33 frames, 137 beats. MT-215/iv203-denial-677b02b4a/readback three PNGs inspected, cleared frames only. No skip, VUID or product verdict.",
+        "observer_red": "gpu-03 observer exit 1 preserved, test and worker 0. First failure 7003e42b03879790daeff3e5bb5e9c01ee33427f828be8a1e9cee89e09146191. IV and lead replayed all 375 samples against bracketing Job membership per CX-VAL-004. Probe PID 41928 birth 134430863091736614 owned samples 29-51, drained before power2 at 134430863096904285 and test at 134430863101757092. HWND_MESSAGE 14748412 first appears at 134430863155959860 in 319-354. All 56 cumulative flags disjoint in time. No PID 0 or contemporary overlap. All 11 drained. No foreground, focus, active, clipboard, Z or desktop change. HBR-QUIET-001..003 independently met from raw evidence, no rerun.",
+        "audit": "e0381a05e18dbbb28ba64e9f48347ed0e0b96f34c0ea82a53f91116c6fbf386c"
+      },
+      "signed_result": {
+        "log": "791c0af6b48ed5af709d5fb93a1f8708f1f82b12fe2d2390d42a5cb59fa3cd53",
+        "session": "01a2c5af-4667-7a82-9271-80a46dcc5ba8",
+        "parent": [
+          38728,
+          134430865280884348
+        ],
+        "watcher": [
+          30808,
+          134430865281076524
+        ],
+        "report": "ddd151ea66a4641d78e47609ab036ed91739fd5226f40670dfc197513867539a",
+        "canonical_sha256": "2c61854f0eff263ec5d7c0a546ac964b20ab4cfe5e6bf7da8d33632f717d63bb",
+        "ring": "102a42b6ba0e6afd3ba62217089da4bff2d5c72eb777f5706f9a65203a328147",
+        "snapshot": "ca5f97461f6d048c770c3fd51c20e83ba48b74d8abe75d0cb39142e6c2bc64da",
+        "result": "gpu-05 /root/iv203 and lead independently verified Ed25519 against live public verifier and matched scope, UUID, nonce, session, both identities and timestamp. Unexpected exit without ACK, OS 0, no dump. Ordinary unsigned snapshot matched all 10 V2 events in reverse, including sole row 5 module 214 ClaimLimit reason 6 serial 23 Degraded Warn metric 0 equal to marker. Five windows, fifth denied before show, first closed, survivors presented again. 7 frames, 5 beats. Four claims settled. Separate zero width NoWindow program code 5. RTX 3090 with validation, 195 quiet samples, 13 processes drained, 25 hashes. Test policy only. No production, panic, AC202-7 or MT verdict."
       }
     }
   }

@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-30T06:26:28.058472+00:00",
+  "updated_at_utc": "2026-12-30T06:47:59.264569+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -270,7 +270,7 @@
     "validator_verdict": "PENDING",
     "claimed_by": "/root",
     "completed_by": null,
-    "blocked_on": "AC203-7 signed standalone GPU failure retention. AC203-1/2/6 KG-11, KG-02, MT-219 publication, MT-222 issuer and cutover. MT-203 independent acceptance pending."
+    "blocked_on": "AC203-1/2/6 KG-11, KG-02, MT-219 publication, MT-222 issuer and cutover. AC203-7 remaining host failure correlation and independent acceptance pending."
   },
   "scope": {
     "summary": "Existing and future modules consume one authoritative shared GPU ownership/broker contract with accountable memory/lifecycle and focused typed clients, integrated without replacing adequate canonical components.",
@@ -3523,7 +3523,7 @@
       "source": {
         "commit": "677b02b4a5e16a9b177b71fd5b37d4c92e7f6df4",
         "ref": "MT-214.json#/host_lead_20261230_s7/denial",
-        "state": "Refuse a slotless root, destroy only the denied detached window before showing, preserve retryable configuration and wait for pending reservations ahead of plan close. Independent precheck and three Codechecks CLEAR after one correction. Runtime pending."
+        "state": "Refuse a slotless root, destroy only the denied detached window before showing, preserve retryable configuration and wait for pending reservations ahead of plan close. Independent precheck and three Codechecks CLEAR after one correction. SH214-STATIC, 18 CPU, two reused and five physical tests independently checked including signed unexpected exit. GPU-03 observer RED preserved and contemporaneous ownership reconciled. GPU denial retained in the ordinary snapshot, signature covers the survivor metadata. No shipping runtime verdict."
       }
     }
   }
