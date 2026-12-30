@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-30T11:21:40.944428+00:00",
+  "updated_at_utc": "2026-12-30T11:30:19.291614+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -2590,7 +2590,7 @@
     "kg11": {
       "scope": "MT-203 AC203-1/2/6 and KG-02 require MT-198 standalone_source_gaps_20261125 row KG-11. No change to MT-198 verdict. Operator release per operator_decision, branch exception per asset_scope.",
       "finding": "Handforge 8d75d215 handshake-studio-assets/crates/hsk-studio-render-gpu/Cargo.toml requires wgpu 27.0.1. Historical 0a6640da client.rs f0c6c0f5 has a private DeviceLease. Preserve bounded lifecycle and address G203-A3/A4/A5 in registered owner with a real consumer.",
-      "state": "OPEN. Owner runtime reconciled. Shared 89, default 87, faults 97, desktop 4 and combined 100 quiet. See repair_1.batch_result.both_03.recapture for current combined evidence. Preserve disabled-path NOT_PROVEN and expected controls. Group stage, consumer checks, review, publication and host adoption outstanding.",
+      "state": "OPEN. Standalone owner runtime reconciled. Grouped source 1f697d29 staged, both owner checks passed. Handshake checks, review, publication and host adoption outstanding. Preserve original failures and feature exclusions under repair_1.",
       "admission": {
         "basis": [
           "operator_delegation_20261221/application",
@@ -3638,7 +3638,52 @@
           "verifier": "20d60225435c685df984a7aec7efd5168eee4c9af526dc7e9052a9d73a0c35c8",
           "review": "a61264fd7a14c089c8e84d25bdb1dfdd017a6c90cbaed058cfe10e61fb7b4efa",
           "scope": "GO /root/asset_owner only. Stock bundled Python isolated asset_sync stage-source per ASSET-PORTAL-034. Approved r4 g6 kit 2 and renderer 12 paths matched private 8fa5f548 tree and exact 26 evidence triples. Both owners in a single plan. Fresh before-use and sync same sessions after GP, exclusive D kg11stage203 through complete drain. Stop on identity drift, conflicts, failed proof or remote movement. Require SOURCE_STAGED, fresh before-use, exact remote tree and installed parity. No C, compilation, physical execution, submission, review, release or adoption in this admission."
-        }
+        },
+        "preparation": {
+          "GP": "Seven new GP-265/275/369/370/371/432/560 confirmations, GP-023. Raw controller 8/16. Per CX-GP-003 no edge txn, resolver capture, formatter, changed iterator, export, replacement, inverse schema or pinned merge-base reads here. GP-158/190/193/208/221/428/429/433 remain unconfirmed.",
+          "source": "Both private trees have the same committed LF port manifest. One CRLF in the renderer-only working copy ca83089f normalizes to 97248ab5. All 14 combined files match their exact committed bytes. Consumer remains unvalidated."
+        },
+        "result": {
+          "status": "SOURCE_STAGED",
+          "revision": "1f697d29003cf31be066325d31bf322dd467de55",
+          "tree": "685f74a04ee6b2fcd83bb675c086e1bbb333c34f",
+          "checks_passed": 2,
+          "drafts": [
+            {
+              "id": "f3f0d476-3786-51f4-a8df-463bd9bdcedd",
+              "revision": 4,
+              "library_id": "85499b12-cc9c-5a61-a1cc-0c6f054709fb"
+            },
+            {
+              "id": "0b9f9bd7-dbd5-5c3d-bc57-307d2b6743b5",
+              "revision": 4,
+              "library_id": "85499b12-cc9c-5a61-a1cc-0c6f054709fb"
+            }
+          ],
+          "paths": [
+            "assets-index.yaml",
+            "handshake-studio-assets/Cargo.lock",
+            "handshake-studio-assets/Cargo.toml",
+            "handshake-studio-assets/crates/hsk-studio-render-gpu/Cargo.toml",
+            "handshake-studio-assets/crates/hsk-studio-render-gpu/README.md",
+            "handshake-studio-assets/crates/hsk-studio-render-gpu/port/Cargo.toml",
+            "handshake-studio-assets/crates/hsk-studio-render-gpu/port/src/lib.rs",
+            "handshake-studio-assets/crates/hsk-studio-render-gpu/port/tests/issuer.rs",
+            "handshake-studio-assets/crates/hsk-studio-render-gpu/src/filter.wgsl",
+            "handshake-studio-assets/crates/hsk-studio-render-gpu/src/kernel.wgsl",
+            "handshake-studio-assets/crates/hsk-studio-render-gpu/src/lib.rs",
+            "handshake-studio-assets/crates/hsk-studio-render-gpu/src/report.rs",
+            "handshake-studio-assets/crates/hsk-studio-render-gpu/src/residency.rs",
+            "handshake-studio-assets/crates/hsk-studio-render-gpu/src/residency/granted.rs",
+            "handshake-studio-assets/crates/hsk-studio-render-gpu/tests/client_port.rs",
+            "repo-governance/skills/create-assets/references/assets-index.yaml"
+          ],
+          "receipt": "7949178305bc25f56967150ad0fb7881368dd56af6e07d302bddcd876b993e87",
+          "readback": "Lead verified remote codex/handpick and clean detached proof. Sole parent 8d75d215, kit 8c259a91, renderer e865d35e and port cc4f80dd match the private reviewed source. Only two derived inventories beyond the 14 paths, same blob 2fe61aab. Keep detached proof through publication.",
+          "drain": "Bundled stock PID44316 exit 0. Agent observed natural drain, watchers separate. D released 11:28:09Z, lead verified absent.",
+          "parity": "Canonical and both installed inventories 05b0068f. Independent catalog parity at 11:30:11Z IN_SYNC, no draft work or findings. No release or adoption."
+        },
+        "submission": "GO original kit session first, step submit using existing grouped SOURCE_STAGED receipt and exact 1f697d29. One private stock stage ref per asset_scope.exception. Refresh Work identity, unchanged r4/g6 and linkage before submission. Actual Handshake checks and independent review before queue. Hold renderer for parent and atomic release_group. No early publication."
       }
     },
     "diagnostics_214": {

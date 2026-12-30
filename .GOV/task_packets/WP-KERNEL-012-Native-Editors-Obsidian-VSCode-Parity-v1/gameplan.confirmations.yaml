@@ -13462,3 +13462,10 @@ confirmations:
 - {id: GP-519, at: '2026-12-30T10:27:40Z', head: e895f362553e6fb98123e21203e45f23b9d93bbb, by: integration_validator, note: IV203-RETAINED-e895f3625 154/221 D exclusive t 32/5/2 locked shell retained shutdown no Core 50GiB+}
 - {id: GP-530, at: '2026-12-30T10:27:40Z', head: e895f362553e6fb98123e21203e45f23b9d93bbb, by: integration_validator, note: IV203-RETAINED-e895f3625 154/221 D exclusive t 32/5/2 locked shell retained shutdown no Core 50GiB+}
 - {id: GP-597, at: '2026-12-30T11:06:31Z', head: e895f362553e6fb98123e21203e45f23b9d93bbb, by: builder, note: MT203-KG11-BOTH03-e895f3625 D kg11-203 8fa5f548 a376255a one supervised both-03 IV only no builds}
+- {id: GP-265, at: '2026-12-30T11:24:29Z', head: e895f362553e6fb98123e21203e45f23b9d93bbb, by: builder, note: 'MT203 KG11-stage-8fa5f548 Portal r4g6 exact source guarded, staged consumers UNVALIDATED'}
+- {id: GP-275, at: '2026-12-30T11:24:29Z', head: e895f362553e6fb98123e21203e45f23b9d93bbb, by: builder, note: 'MT203 KG11-stage-8fa5f548 Portal r4g6 exact source guarded, staged consumers UNVALIDATED'}
+- {id: GP-369, at: '2026-12-30T11:24:29Z', head: e895f362553e6fb98123e21203e45f23b9d93bbb, by: builder, note: 'MT203 KG11-stage-8fa5f548 Portal r4g6 exact source guarded, staged consumers UNVALIDATED'}
+- {id: GP-370, at: '2026-12-30T11:24:29Z', head: e895f362553e6fb98123e21203e45f23b9d93bbb, by: builder, note: 'MT203 KG11-stage-8fa5f548 Portal r4g6 exact source guarded, staged consumers UNVALIDATED'}
+- {id: GP-371, at: '2026-12-30T11:24:29Z', head: e895f362553e6fb98123e21203e45f23b9d93bbb, by: builder, note: 'MT203 KG11-stage-8fa5f548 Portal r4g6 exact source guarded, staged consumers UNVALIDATED'}
+- {id: GP-432, at: '2026-12-30T11:24:29Z', head: e895f362553e6fb98123e21203e45f23b9d93bbb, by: builder, note: 'MT203 KG11-stage-8fa5f548 Portal r4g6 exact source guarded, staged consumers UNVALIDATED'}
+- {id: GP-560, at: '2026-12-30T11:24:29Z', head: e895f362553e6fb98123e21203e45f23b9d93bbb, by: builder, note: 'MT203 KG11-stage-8fa5f548 Portal r4g6 exact source guarded, staged consumers UNVALIDATED'}
