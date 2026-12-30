@@ -118,6 +118,16 @@ both reason 2. Verify signed identity and exit metadata separately. The test ret
 loop, deliberately leaving the watcher without a heartbeat or shutdown acknowledgement to check retention.
 This case makes no claim of physical memory exhaustion or that a refusal ends the process.
 
+The ignored library case `program::staging::a_revoked_submission_drains_before_the_retained_device_is_released`
+uses the same independent pre-loop setup with a fresh root and `retained/ready.json`. After a real empty Vulkan
+submission, the owner revokes the client before polling. Pending describes the ledger only. The dropped claim
+stays charged 4096 bytes while close drains the submission and reports one held lease. Returning the lease
+reclaims the claim and destroys the retained device. Compare the 12 chronological `HSK_GPU_MT214_RETAINED`
+events with `retained/watcher.ring` and the ordinary survivor records in reverse order. Of 15 recorder events,
+attachment (21), admission (4) and reclamation (25) stay local. Verify signed identity and exit separately.
+The case checks owner revocation and retention without a shutdown acknowledgement. It exercises no logout or
+production grant.
+
 Root window (WP012-SHELL-ROOT-WINDOW-20261127, "Operator window, closes app"): the product binary opens its root with
 `ProgramConfig::operator_root`: `WindowClass::Operator`, activated once with the launch authority (`Authority::Launch`)
 when first shown, and closing it ends the process. Detached panes and Settings stay quiet. Tests and examples keep the
