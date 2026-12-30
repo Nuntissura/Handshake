@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-30T07:09:05.958116+00:00",
+  "updated_at_utc": "2026-12-30T07:12:39.948544+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -3569,7 +3569,14 @@
       "review": "Nonauthor /root/precheck CLEAR, then Codecheck /root/cutover correctness and cfg, /root/diagnostics authorization and accuracy, /root/lifecycle state, concurrency and proof CLEAR on eight exact postimages. +411/-178. Clean pushed feat/WP-KERNEL-012 equality and ancestry verified. The provisional buddy bound may exceed the final block on a tiny heap with a lower dedicated threshold. Only actual committed blocks measured. Source order proves precreation charge. A physical denial test checks whether the memory allocator was reached.",
       "admission": "GO /root/hygiene here only per static_admission owner, controls and resource limits. D exclusive root-hygiene-203 on WP t + t/tmp. Verify current source and reuse prior tree log 20da28d4 only on exact dependency closure. UI203-SLICE1-IMPLEMENTER-COMPILE and supplemental fault-seam --lib check -j 2. Aggregate independent failures, no execution, repeats or other targets. Release on verified drain.",
       "proof_selection": "CPU ledger cpu-32/37/40/42/44/46/49 (canary 32), tests/selection.rs only_a_discrete_device_has_memory_that_is_known_to_be_its_own (missing exact proof). Physical gpu-45 first on renderer, 09, 43–44, 47–51 and 62–66 (both changed selectors, resource lifetime, genuine allocation, settlement, driver classifications, staging, loss, rebind, use and reclamation). Surface gpu-01 only to exercise zero-byte own via present.rs:58. Use prior MT-203/iv203/manifest.json names, reconcile exact PEs, one canary per package counts once. No unrelated release, injected WSI, presentation capability or loader checks.",
-      "base_renderer": "d652783ad7fba46408877391168a4ac6863afd0d"
+      "base_renderer": "d652783ad7fba46408877391168a4ac6863afd0d",
+      "static_result": {
+        "path": "MT-203/root-hygiene-203/f1e85eaf7",
+        "aggregate": "3ca21fd5e65aa1153378a2fe7e953c58cd0deef2ecd4eda5e193007ad2881ca1",
+        "gates": "d5c82789d36cd50320713be9f414aec6d30b0702713a70ee2e600cdca731855e",
+        "result": "GP 3/24/61 passed. UI203-SLICE1-IMPLEMENTER-COMPILE tests PID43080 and supplemental fault-seam --lib PID40600 exited 0 with no warnings. Tree 2ab6a9b2b/20da28d4 reverified unchanged closure. All 67 inputs and eight hashes checked, 5 observed descendants exited 0. D released 07:12:10Z."
+      },
+      "iv_admission": "Current assignment and packet.operator_delegation_20261221. GO /root/iv203 clean f1e85eaf7 only per validation_entrypoint custody, job, quiet, no-retry, deadlines, resources, GP and PC-FAULT-001. Fresh HBR-DEVICE-001 D functional-link exception for existing WP t + t/tmp only. Exclusive iv203-precharge, evidence MT-203/iv203-precharge. Retain prior binaries and proofs. From renderer use cargo test --locked --offline --no-run --no-fail-fast -j 2 --message-format=json --lib --test ledger --test selection --test resources --test gpu_owner and from handshake_shell same flags through json with -p handshake_shell_surface --test present_cases. Adapt same iv203-staging private observer only for owner, listings and proof path. Verify PEs, list, private power and adapter probe. No tests until separate release. Preserve earlier results, no extra privileges, no performance claim."
     }
   }
 }
