@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-30T11:37:45.967496+00:00",
+  "updated_at_utc": "2026-12-30T11:57:39.599195+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -3702,6 +3702,32 @@
             "drain": "2026-12-30T11:36:59.323768+00:00",
             "gp": "68 WPV confirmations at e895f3625. Controller raw 3/3 21/37 45/100. Applicable 3/3 21/21 45/45, other exclusions match prior consumer except GP-350 now included. No C yet.",
             "gp_sha256": "06f6651329da4aa23317ad079362a7a6dbc03a88a9a9845c7c24caab2143ff8a"
+          },
+          "warm": {
+            "path": "warm-kit-1798630680405110000",
+            "sha256": "e96d33579cec87e0f5a0bc11564b0050448108175546eed8b655b439b7240cfe",
+            "baseline_rollback": "e390751ca8ee922f32676617c8828c9fc0f59b8bc443d5357fd420b9dc485091",
+            "executable": "996e071648ab52e8878e334f256ca11d8ab97d370f098dd76a894ced8a9f2417",
+            "supervisor": "ae5e486cad0c39eca07a5b81cb26cfd86a7e7f6f3fe1907e013f59941a26a525",
+            "drained": "2026-12-30T11:53:14.229282+00:00",
+            "natural": 281,
+            "samples": 16300,
+            "result": "4.09 s x64 locked offline ledger --no-run. Only staged port added, no wgpu. Three files restored and dependency graph byte-identical after compile. No actual test execution at this step. VCTIP 16952 tracked to retirement.",
+            "observation": "Two lead log reads and a status command paused, then exited 0 at 11:54:47Z. Separate verification completed 11:56:05Z. No diagnosed cause. All 16300 observations present, maximum intersample gap 1.341s rounded up. Four scoped reads 7/0/0/0 ms at 11:56:11Z. No repeated build."
+          },
+          "prepared": {
+            "bind": "bf0cd3244bdc735198a7d7cdf03c704f9ed6c90f26438274c51adb4010646e44",
+            "before": "980287b7719c4a5a6c2e9d5fc8703bffd4befc06f78fefe548a0fab6fda79396",
+            "report": "a4cfd14f1165e052a7b5c9492a22c11ad10d4e5e25b2a34148a9a82f0733f3cf",
+            "supervisor": "8ab5f3b2f097fc03058fa80f65b9b56fd40f240963c19ca3eabc349fade72310",
+            "inputs": 11,
+            "drained": "2026-12-30T11:56:27.865832+00:00",
+            "natural": 239
+          },
+          "stock_admission": {
+            "basis": "Portal-managed temporary check only per asset_scope.exception. No other connector, search, store, build or trigger. Rechecked 11:51:03Z by /root/hygiene. WP allocation 97031 unique file IDs 213030442821 bytes. One 2 GiB ceiling plus 2 GiB reserve leaves 2674589883 B under grant. Paths absent, no reparse.",
+            "decision": "GO for kit only on matching r4/g9 impact and 11 exact inputs. /root/consumer holds D and takes C mt203-kg11-consumer after GP-077 and live bounds, exclusive temporary Portal kg11-consumer/t1 only. /root/asset_owner runs one bounded stock bind_checks on explicit custody handover under fresh Portal checks. Preserve raw receipts, temporary branch names, monitor and verify disposal. /root/consumer verifies post, original graphs, no mutation and natural drain. Release only matching slots after evidence handback. No publication or renderer under this admission.",
+            "placement_waiver": "KG-11 only under packet operator_delegation_20261221 and continuation_20261230. Exception to the WP012 C grant exclusion of temporary copies solely for the Portal connector automatic, disposable kit checkouts under C:/.temp/WP-KERNEL-012/MT-203/kg11-consumer/t1. D stock path exceeded Windows path limits per asset_scope.portal.consumer_preparation. Remain inside Portal and the governed WP allocation. No D paths outside Handshake_Artifacts, no retained C outputs, no extra repo, no links. Keep all evidence on D. No overlap, separate renderer decision. No stale material found in this scope."
           }
         }
       }
@@ -3890,7 +3916,13 @@
         "scope": "MT-186 prerequisite only for AC203-2/6. MT-219 requires a real 39-entry baseline before extraction. MT-185 requires authenticated deployment. No bypass via current 37-entry registry or test shell. MT-184 PASS_V1. Preserve all prior stage04 history. Return to MT-203 after this dependency.",
         "decision": "WP012-ADAPT-007/008 and operator_delegation_20261221. Prepare current affected Core and Native binding and changed observer method for review. MT-172 proof.checks[0] only per packet mt186_current_host_20261226.core_predecessor on changed MT013 inventory. Original MT-175 proof.checks[0] seven arguments only. No compiler, renewed execution allowance, link, launch, credentials, data access, registry edits or additional MT under this preparation."
       },
-      "readback_186": "MT-186.json#/host_lead_20261230. Core and original seven-argument Native compiler floor independently cleared at f1e85eaf7. Genuine deployment requires real private sign-in. Original external registry files requested. No launch, publication, verdict or authority transfer. Returning to MT203 AC7 independently."
+      "readback_186": "MT-186.json#/host_lead_20261230. Core and original seven-argument Native compiler floor independently cleared at f1e85eaf7. Genuine deployment requires real private sign-in. Original external registry files requested. No launch, publication, verdict or authority transfer. Returning to MT203 AC7 independently.",
+      "repository_recovery_20261230": {
+        "scope": "MT-203 AC203-6 registry predecessor only. MT-174 custody and MT-186 approvals unchanged. See MT-186.json#/host_lead_20261230/deployment_readback, phase02 successor v3:6290–6306, v4:232–253, MT-174 round41 and packet.json:3132–3138.",
+        "decision": "No original recovered. Read-only /root/cutover reconciled exact names in 69880 project trees after a prior incomplete bounded stream and a nonreconciling prefix. Direct unique inventory covered loose plus indexed packed trees. Only draft 797051e2 and diff b582e1aa found. Both wrong. No approved bytes substituted.",
+        "hashes": "Final raw SHA256 check covered all 106068 unique Git blobs including otherwise unreachable and renamed blobs. 74893 loose, 31175 packed-only, 22083114811 bytes at inventory in app-next-1, app-front-1, c2 and wt-gov-kernel. Zero matches for draft, diff, static validation, server config, approved packet or source-exports. No claim about embedded items. No relevant archive paths found in the two HEAD histories. All scan jobs drained.",
+        "resolution": "Lead and /root/precheck verified product e895f3625 workflows.rs:13079–13115, capability_registry_workflow/extraction.rs:883–934 and capability_registry_workflow.rs:804–863. No deterministic approved re-export found. Select genuine authenticated stage=extract after MT-186 admission. Only actual matching human approval permits publication. Different bytes require review of the real diff and an explicit new recorded hash binding. Retain the original packet obligations. No replacement data store, synthetic identity or manual registry edit. Per OD-3 and MT-219.od3_review_20261226, MT-185 publishes 37 to 39 first with real Flight Recorder readback, then extract for separate MT-219 review. No runtime permission beyond repo and Portal scope."
+      }
     },
     "denial": {
       "blocks": "AC203-2/3/7. MT214 AC214-8/11 S7 only. /root and /root/diagnostics confirmed surface/src/host.rs:73,289–318 leaves denied windows without slots but shell/src/program.rs:768–813 shows them. No credited signed GPU refusal retention. P8b proves only shutdown. No prior run of this new case.",
