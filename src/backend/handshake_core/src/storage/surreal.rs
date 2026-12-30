@@ -3325,6 +3325,7 @@ enum TransactionSettlementMode {
 }
 
 struct SurrealStorageInner {
+    native_logins: local_accounts::NativeLogins,
     work_profile_authority_gate: keyed_lock::KeyedLockRegistry,
     recovery_run_gate: keyed_lock::KeyedLockRegistry,
     atelier_locks: keyed_lock::KeyedLockRegistry,
@@ -4054,6 +4055,7 @@ impl SurrealStorage {
     fn from_open_client(config: SurrealStorageConfig, guard: Arc<dyn StorageGuard>, client: SurrealClient) -> Self {
         Self {
             inner: Arc::new(SurrealStorageInner {
+                native_logins: local_accounts::NativeLogins::default(),
                 work_profile_authority_gate: keyed_lock::KeyedLockRegistry::keyed(),
                 recovery_run_gate: keyed_lock::KeyedLockRegistry::keyed(),
                 atelier_locks: keyed_lock::KeyedLockRegistry::keyed(),
@@ -4341,6 +4343,10 @@ impl SurrealStorage {
             }
             // The outer controller owns cancellation, settlement, and the lifecycle
             // lease. Dropping a nested timeout must not drop that transaction.
+            self.inner.native_logins.check(
+                &hex::encode(sha2::Sha256::digest(scope.session_token.as_bytes())),
+                scope.channel_binding_hash.as_deref(),
+            )?;
             return operation(SurrealDataContext {
                 client: &protected.client, transaction: Some(&protected.transaction),
             }).await;
@@ -4374,7 +4380,7 @@ impl SurrealStorage {
                                         scope.session_token.as_bytes(),
                                     )),
                                     channel_binding_hash: scope.channel_binding_hash,
-                                },
+                                }.checked(self)?,
                             }),
                         )
                         .await?;
@@ -5697,6 +5703,14 @@ impl SurrealStorage {
                             TransactionSettlementMode::WorkspaceArtifactCanonicalRead(snapshot) => snapshot.as_ref().clone(),
                             _ => (*client).clone(),
                         };
+                        if let (TransactionSettlementMode::WorkspaceArtifactCanonicalRead(_),
+                            TransactionInvocation::Authenticated { scope, .. }) = (&worker_settlement_mode, &worker_invocation)
+                        {
+                            transaction_storage.inner.native_logins.check(
+                                &hex::encode(sha2::Sha256::digest(scope.session_token.as_bytes())),
+                                scope.channel_binding_hash.as_deref(),
+                            )?;
+                        }
                         if !matches!(&worker_settlement_mode, TransactionSettlementMode::WorkspaceArtifactCanonicalRead(_)) {
                         if let TransactionInvocation::Authenticated { scope, .. }
                             | TransactionInvocation::WatcherAdmission { scope, .. } = &worker_invocation {
@@ -5710,7 +5724,7 @@ impl SurrealStorage {
                                 params: resource_authority::SigninParams {
                                     token_hash: hex::encode(sha2::Sha256::digest(scope.session_token.as_bytes())),
                                     channel_binding_hash: scope.channel_binding_hash.clone(),
-                                },
+                                }.checked(&transaction_storage)?,
                             })).await?;
                         }
                         if read_window.is_some_and(|(deadline, _)| Instant::now() >= deadline) {

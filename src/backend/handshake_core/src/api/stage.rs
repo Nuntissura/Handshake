@@ -167,7 +167,7 @@ pub struct AuthenticatedNativeSession {
     pub session_run_id: String,
 }
 
-#[derive(Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 enum ProcessBirthIdentity {
     Windows {
@@ -188,6 +188,12 @@ struct NativeMcpBinding {
     token: String,
     pid: u32,
     process_birth: ProcessBirthIdentity,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct NativeProcessIdentity {
+    pid: u32,
+    birth: ProcessBirthIdentity,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -462,22 +468,45 @@ pub(crate) fn capture_context(
     capture_context_for_token(presented)
 }
 
-pub(crate) fn capture_channel_binding(
-    headers: &HeaderMap,
-) -> Result<ChannelBindingContext, CaptureContextFailure> {
-    let presented = header_str(headers, HSK_HEADER_CHANNEL_BINDING_TOKEN)
-        .filter(|value| value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit()))
-        .ok_or(CaptureContextFailure::InvalidSession)?;
+fn read_native_binding() -> Result<NativeMcpBinding, CaptureContextFailure> {
     let binding_bytes = std::fs::read(native_mcp_binding_path())
         .map_err(|_| CaptureContextFailure::InvalidSession)?;
-    let binding: NativeMcpBinding = serde_json::from_slice(&binding_bytes)
-        .map_err(|_| CaptureContextFailure::InvalidSession)?;
+    serde_json::from_slice(&binding_bytes).map_err(|_| CaptureContextFailure::InvalidSession)
+}
+
+pub(crate) fn verified_native_binding(channel_hash: &str) -> Option<NativeProcessIdentity> {
+    let binding = read_native_binding().ok()?;
+    if binding.token.len() != 64
+        || !binding.token.bytes().all(|b| b.is_ascii_hexdigit())
+        || hex::encode(Sha256::digest(binding.token.as_bytes())) != channel_hash
+        || process_birth_identity(binding.pid)? != binding.process_birth
+    {
+        return None;
+    }
+    Some(NativeProcessIdentity {
+        pid: binding.pid,
+        birth: binding.process_birth,
+    })
+}
+
+fn presented_native_binding(presented: &str) -> Result<NativeMcpBinding, CaptureContextFailure> {
+    let binding = read_native_binding()?;
     if binding.token.len() != 64 || !token_matches(&binding.token, presented) {
         return Err(CaptureContextFailure::InvalidSession);
     }
     if process_birth_identity(binding.pid).as_ref() != Some(&binding.process_birth) {
         return Err(CaptureContextFailure::StaleBinding);
     }
+    Ok(binding)
+}
+
+pub(crate) fn capture_channel_binding(
+    headers: &HeaderMap,
+) -> Result<ChannelBindingContext, CaptureContextFailure> {
+    let presented = header_str(headers, HSK_HEADER_CHANNEL_BINDING_TOKEN)
+        .filter(|value| value.len() == 64 && value.bytes().all(|b| b.is_ascii_hexdigit()))
+        .ok_or(CaptureContextFailure::InvalidSession)?;
+    let binding = presented_native_binding(presented)?;
     let binding_hash = hex::encode(Sha256::digest(binding.token.as_bytes()));
     Ok(ChannelBindingContext {
         limiter_principal: binding_hash.clone(),
@@ -486,16 +515,7 @@ pub(crate) fn capture_channel_binding(
 }
 
 fn capture_context_for_token(presented: &str) -> Result<CaptureContext, CaptureContextFailure> {
-    let binding_bytes = std::fs::read(native_mcp_binding_path())
-        .map_err(|_| CaptureContextFailure::InvalidSession)?;
-    let binding: NativeMcpBinding = serde_json::from_slice(&binding_bytes)
-        .map_err(|_| CaptureContextFailure::InvalidSession)?;
-    if binding.token.len() != 64 || !token_matches(&binding.token, presented) {
-        return Err(CaptureContextFailure::InvalidSession);
-    }
-    if process_birth_identity(binding.pid).as_ref() != Some(&binding.process_birth) {
-        return Err(CaptureContextFailure::StaleBinding);
-    }
+    let binding = presented_native_binding(presented)?;
     let birth_fingerprint = hex::encode(Sha256::digest(
         serde_json::to_vec(&binding.process_birth)
             .map_err(|_| CaptureContextFailure::InvalidSession)?,

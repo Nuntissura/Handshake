@@ -12,6 +12,11 @@ use std::time::Duration;
 use surrealdb::types::{RecordId, RecordIdKey, SurrealValue};
 use uuid::Uuid;
 
+mod lifetime;
+mod process_binding;
+pub(crate) use lifetime::LocalSessionLifetime;
+pub(super) use lifetime::NativeLogins;
+
 const PASSWORD_MEMORY_KIB: u32 = 19 * 1024;
 const PASSWORD_ITERATIONS: u32 = 2;
 const MAX_PASSWORD_BYTES: usize = 1024;
@@ -267,6 +272,7 @@ impl SurrealStorage {
         super::authority_mutation_submitted();
         self.resource_access_lifecycle().invalidate_session(&context.session_id)
             .map_err(|_| ResourceAuthorityError::InvalidInput("lifecycle authority unavailable"))?;
+        self.inner.native_logins.forget_session(&context.session_id)?;
         super::authority_mutation_settled();
         Ok(())
     }
@@ -361,16 +367,18 @@ impl SurrealStorage {
         token: &str,
         channel_hash: &str,
     ) -> Result<LocalSessionContext, ResourceAuthorityError> {
+        self.prepare_native_session(token, channel_hash).await?;
         use super::resource_authority::{SigninParams, AUTHORITY_ACCESS_METHOD};
         use surrealdb::opt::auth::Record;
         let namespace = self.config().namespace().to_owned();
         let database = self.config().database().to_owned();
         let token_hash = hex::encode(Sha256::digest(token.as_bytes()));
         let channel_binding_hash = Some(channel_hash.to_owned());
+        let storage = self.clone();
         let row = self.with_lease(move |client| Box::pin(async move {
             let ordinary = client.clone();
             ordinary.signin(Record { namespace, database, access: AUTHORITY_ACCESS_METHOD.to_owned(),
-                params: SigninParams { token_hash, channel_binding_hash } }).await
+                params: SigninParams { token_hash, channel_binding_hash }.checked(&storage)? }).await
                 .map_err(|error| session_authentication_error("signin", error))?;
             let response = ordinary.query("SELECT account_id, principal_id, access_space_id, id AS session_id, principal_id.actor_id AS actor_id, principal_id.principal_kind AS principal_kind, principal_id.actor_kind AS actor_kind, policy_version, delegation_chain, delegated_capabilities FROM $auth WHERE id = $auth.id LIMIT 1;").await
                 .map_err(|error| session_authentication_error("session_query", error))?;
@@ -420,10 +428,11 @@ impl SurrealStorage {
         let database = self.config().database().to_owned();
         let token_hash = hex::encode(Sha256::digest(token.as_bytes()));
         let channel_binding_hash = Some(channel_hash.to_owned());
+        let storage = self.clone();
         let rows = self.with_lease(move |client| Box::pin(async move {
             let ordinary = client.clone();
             ordinary.signin(Record { namespace, database, access: AUTHORITY_ACCESS_METHOD.to_owned(),
-                params: SigninParams { token_hash, channel_binding_hash } }).await?;
+                params: SigninParams { token_hash, channel_binding_hash }.checked(&storage)? }).await?;
             let mut response = ordinary.query("SELECT VALUE external_resource_id FROM protected_resources WHERE resource_kind = 'account_administration' LIMIT 2;").await?.check()?;
             let rows: Vec<Option<String>> = response.take(0)?;
             Ok(rows)
@@ -742,6 +751,7 @@ mod tests {
             KernelEventType::LocalAccountLogin,
             KernelEventType::LocalAccountLoginDenied,
             KernelEventType::LocalAccountLogout,
+            KernelEventType::SessionRenewed,
         ] {
             assert_eq!(
                 KernelEventType::try_from(event_type.as_str()).expect("known local account event"),

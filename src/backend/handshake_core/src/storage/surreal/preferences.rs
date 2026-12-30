@@ -1,3 +1,5 @@
+pub(super) mod account_session;
+
 use std::future::{Future, IntoFuture};
 use chrono::Utc;
 use serde_json::Value;
@@ -562,12 +564,20 @@ fn preference_write_operation(
     }
 }
 
+fn reject_account_preference(id: &str) -> StorageResult<()> {
+    if id == crate::preferences::PREF_ACCOUNT_SESSION_DURATION {
+        return Err(StorageError::Validation("account duration requires the session broker"));
+    }
+    Ok(())
+}
+
 impl SurrealStorage {
     pub async fn preference_get(
         &self,
         scope: &PreferenceScope,
         entry: &PreferenceSchemaEntry,
     ) -> StorageResult<PreferenceRecord> {
+        reject_account_preference(entry.preference_id)?;
         let scope = scope.clone();
         let entry = entry.clone();
         let scope_for_query = scope.clone();
@@ -597,6 +607,7 @@ impl SurrealStorage {
         source: PreferenceSource, actor: &str, expected_revision: Option<i64>,
     ) -> StorageResult<(PreferenceRecord, PreferenceChangeReceipt)> {
         use crate::preferences::{is_work_profile_preference, work_profile_preference_entry};
+        reject_account_preference(entry.preference_id)?;
         let special = is_work_profile_preference(entry.preference_id);
         let canonical_entry = if special { work_profile_preference_entry(entry.preference_id).unwrap() } else { entry.clone() };
         let entry = &canonical_entry;
@@ -664,6 +675,7 @@ impl SurrealStorage {
         scope: &PreferenceScope,
         preference_id: &str,
     ) -> StorageResult<Vec<PreferenceChangeReceipt>> {
+        reject_account_preference(preference_id)?;
         let scope = scope.clone();
         let preference_id = preference_id.to_owned();
         self.with_data_operation(move |database| {

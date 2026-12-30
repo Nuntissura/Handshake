@@ -6002,6 +6002,13 @@ pub(crate) struct SigninParams {
     pub(crate) channel_binding_hash: Option<String>,
 }
 
+impl SigninParams {
+    pub(super) fn checked(self, storage: &SurrealStorage) -> Result<Self, SurrealStorageError> {
+        storage.inner.native_logins.check(&self.token_hash, self.channel_binding_hash.as_deref())?;
+        Ok(self)
+    }
+}
+
 fn resource_authority_test_base_schema() -> [&'static str; 3] {
     let schema = include_str!("schema.surql");
     [
@@ -7296,6 +7303,9 @@ impl SurrealStorage {
         request: AuthorizationRequest,
         registry: Option<&crate::capabilities::CapabilityRegistry>,
     ) -> Result<AuthorizationDecision, ResourceAuthorityError> {
+        if let Some(channel) = request.channel_binding_hash.as_deref() {
+            self.prepare_native_session(&request.session_token, channel).await?;
+        }
         let decision_id = Uuid::now_v7().to_string();
         if request.session_token.is_empty()
             || request.capability_id.is_empty()
@@ -7338,6 +7348,7 @@ impl SurrealStorage {
             None
         };
 
+        let storage = self.clone();
         let row = self
             .with_lease(move |client| {
                 Box::pin(async move {
@@ -7350,7 +7361,7 @@ impl SurrealStorage {
                             params: SigninParams {
                                 token_hash,
                                 channel_binding_hash,
-                            },
+                            }.checked(&storage)?,
                         }))
                         .await
                         .is_err()
@@ -7531,7 +7542,7 @@ impl SurrealStorage {
         }).await?
     }
 
-    async fn revoke_session_unfenced(&self, session_id: &str) -> Result<(), ResourceAuthorityError> {
+    pub(super) async fn revoke_session_unfenced(&self, session_id: &str) -> Result<(), ResourceAuthorityError> {
         self.update_authority_record(
             "authenticated_sessions",
             session_id,
@@ -7541,6 +7552,7 @@ impl SurrealStorage {
         super::authority_mutation_submitted();
         let result = self.resource_access_lifecycle().invalidate_session(session_id)
             .map_err(|_| ResourceAuthorityError::InvalidInput("lifecycle authority unavailable"));
+        self.inner.native_logins.forget_session(session_id)?;
         if result.is_ok() { super::authority_mutation_settled(); }
         result
     }
@@ -7585,6 +7597,7 @@ impl SurrealStorage {
         super::authority_mutation_submitted();
         let result = self.resource_access_lifecycle().invalidate_account(account_id)
             .map_err(|_| ResourceAuthorityError::InvalidInput("lifecycle authority unavailable"));
+        self.inner.native_logins.forget_account(account_id)?;
         if result.is_ok() { super::authority_mutation_settled(); }
         result
     }
@@ -12650,18 +12663,20 @@ mod member_invitation_issuer_delivery {
         ) -> Result<IssuerOriginal, invitation::AccountError> {
             use surrealdb::opt::auth::Record;
             live(deadline)?;
+            self.prepare_native_session(&credentials.session_token, &credentials.channel_binding_hash).await?;
             let namespace = self.config().namespace().to_owned();
             let database = self.config().database().to_owned();
             let token_hash = hex::encode(Sha256::digest(credentials.session_token.as_bytes()));
             let channel_binding_hash = Some(credentials.channel_binding_hash.clone());
             let lookup = Lookup { original: RecordId::new("member_enrollments", operation.to_string()) };
+            let storage = self.clone();
             let rows: Vec<IssuerOriginal> = tokio::time::timeout_at(deadline,
                 self.with_lease(move |client| Box::pin(async move {
                     let ordinary = client.clone();
                     ordinary.use_ns(namespace.clone()).use_db(database.clone()).await?;
                     ordinary.signin(Record {
                         namespace, database, access: AUTHORITY_ACCESS_METHOD.to_owned(),
-                        params: SigninParams { token_hash, channel_binding_hash },
+                        params: SigninParams { token_hash, channel_binding_hash }.checked(&storage)?,
                     }).await?;
                     let mut response = ordinary.query(READ).bind(lookup.into_value()).await?.check()?;
                     response.take(0).map_err(Into::into)
@@ -13993,7 +14008,7 @@ impl SurrealStorage {
 
 
 #[derive(Clone, PartialEq, Eq, SurrealValue)]
-struct AdministratorPasswordLoginBinding {
+pub(super) struct AdministratorPasswordLoginBinding {
     origin: surrealdb::types::Object,
     administration: surrealdb::types::Object,
     parent: surrealdb::types::Object,
@@ -14006,7 +14021,7 @@ struct AdministratorPasswordLoginBinding {
     account_policy: i64, principal_policy: i64, space_policy: i64,
     profile: String, capabilities: Vec<String>,
 }
-fn administrator_binding_expiry(
+pub(super) fn administrator_binding_expiry(
     binding: &AdministratorPasswordLoginBinding, requested: DateTime<Utc>,
 ) -> Result<DateTime<Utc>, ResourceAuthorityError> {
     let denied = || ResourceAuthorityError::InvalidInput("authentication denied");

@@ -17,6 +17,11 @@
 //! `crate::api::preferences`. SurrealDB is the sole canonical store for this domain
 //! (§10.17.2 SET-STORE-002).
 
+mod account_session;
+pub(crate) use account_session::{
+    account_duration_entry, AccountSessionDuration, PREF_ACCOUNT_SESSION_DURATION,
+};
+
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
 
@@ -208,6 +213,7 @@ pub enum PreferenceConstraint {
     SyntaxColorMap(&'static [&'static str]),
     /// Accepts a JSON object mapping a non-empty action id string to a non-empty chord string.
     ChordMap,
+    AccountSessionDuration,
     WorkProfileRegistry,
     WorkProfileSelection,
     /// Accepts the window layout of the native app, see [`validate_native_worksurface_layout`].
@@ -223,6 +229,7 @@ impl PreferenceConstraint {
             PreferenceConstraint::FloatRange { .. } => PreferenceValueType::Float,
             PreferenceConstraint::Enum(_) => PreferenceValueType::Enum,
             PreferenceConstraint::SyntaxColorMap(_) | PreferenceConstraint::ChordMap
+            | PreferenceConstraint::AccountSessionDuration
             | PreferenceConstraint::WorkProfileRegistry | PreferenceConstraint::WorkProfileSelection
             | PreferenceConstraint::NativeWorksurfaceLayout => {
                 PreferenceValueType::JsonObject
@@ -288,6 +295,10 @@ impl PreferenceSchemaEntry {
             message,
         };
         match &self.constraint {
+            PreferenceConstraint::AccountSessionDuration => {
+                serde_json::from_value::<AccountSessionDuration>(value.clone())
+                    .map_err(|error| err("invalid_session_duration", error.to_string()))?;
+            }
             PreferenceConstraint::NativeWorksurfaceLayout => validate_native_worksurface_layout(value)
                 .map_err(|message| err("invalid_native_worksurface_layout", message.into()))?,
             PreferenceConstraint::WorkProfileRegistry => validate_work_profile_registry_value(value)
@@ -880,7 +891,8 @@ impl PreferenceSchemaEntry {
     /// window, so its receipts name the two layouts by hash; only the record itself holds a layout.
     pub(crate) fn receipt_value(&self, value: Value) -> Value {
         match self.constraint {
-            PreferenceConstraint::NativeWorksurfaceLayout => json!({ "value_ref": value_hash_ref(&value) }),
+            PreferenceConstraint::AccountSessionDuration
+            | PreferenceConstraint::NativeWorksurfaceLayout => json!({ "value_ref": value_hash_ref(&value) }),
             _ => value,
         }
     }

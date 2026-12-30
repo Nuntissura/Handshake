@@ -2428,6 +2428,7 @@ const NON_REGISTRY_DOCUMENTED_ROUTES: &[(&str, &str, &str)] = &[
     ("POST", "/authority/login", SIGN_IN_ROUTE),
     ("GET", "/authority/session", SIGN_IN_ROUTE),
     ("POST", "/authority/session", SIGN_IN_ROUTE),
+    ("PUT", "/authority/session/lifetime", SIGN_IN_ROUTE),
     ("POST", "/authority/logout", SIGN_IN_ROUTE),
     (
         "GET",

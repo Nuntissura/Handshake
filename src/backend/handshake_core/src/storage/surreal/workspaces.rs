@@ -603,6 +603,7 @@ COMMIT TRANSACTION;
         let database = self.config().database().to_owned();
         let token_hash = hex::encode(Sha256::digest(token.as_bytes()));
         let channel_binding_hash = Some(channel_hash.to_owned());
+        let storage = self.clone();
         let candidates: Vec<Workspace> = self
             .with_lease(move |client| {
                 Box::pin(async move {
@@ -615,7 +616,7 @@ COMMIT TRANSACTION;
                             params: SigninParams {
                                 token_hash,
                                 channel_binding_hash,
-                            },
+                            }.checked(&storage)?,
                         })
                         .await?;
                     // Table RLS evaluates grants with permission-predicate visibility. A normal WHERE

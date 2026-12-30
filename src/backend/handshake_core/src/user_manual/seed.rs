@@ -646,6 +646,16 @@ fn page_startup_and_run_commands() -> NewUserManualPage {
                  (`account.submit`) is \"Create the first account\", otherwise \"Log in\". Creating the account \
                  does not sign in, so log in after it. The first login after the start of the app begins at the \
                  click. A later one asks first, because it discards unsaved edits.\n\n\
+                 By default, you stay signed in for 12 hours from sign-in. In Settings > Account, under \
+                 \"Stay signed in\", choose \"For a set time\" and enter whole hours and minutes (0–59 in \
+                 Minutes). The total must be 1 minute to 365 days (8,760 hours or 525,600 minutes). \
+                 To stay signed in without a timer, choose \"Until Handshake closes\". Select \"Apply\" \
+                 and check \"Current setting\". If the change is unconfirmed, check your connection and retry. \
+                 Only the person at this computer may change this setting. A model must leave it to them.\n\n\
+                 The choice applies to this sign-in and future sign-ins on this account. Time runs from the \
+                 original sign-in. If the new duration has already passed, Apply signs you out immediately. \
+                 Closing Handshake ends the session. On restart, sign in again. You can still log out at \
+                 any time. Revocation and earlier administrator limits still apply.\n\n\
                  While no workspace is open, the middle of the window says in one line what to do next \
                  (`workspace-choice.line`): log in, create the first workspace there, or choose a workspace \
                  above. When the list of the workspaces was read and none is open, the app opens the first one \
@@ -661,9 +671,12 @@ fn page_startup_and_run_commands() -> NewUserManualPage {
                  3. `POST /authority/login` {account_name, password} — returns `token`, `account_id`, \
                  `principal_id` and `access_space_id`. The token is valid for 60 seconds and works once.\n\
                  4. `POST /authority/session` {account_id, principal_id, access_space_id, \
-                 authentication_token} with that token — returns `session_token` and `expires_at`. Send \
+                 authentication_token} with that token — returns `session_token`, `lifetime`, `issued_at` and `expires_at`. Send \
                  the session token as `x-hsk-session-token` with every later call, together with the \
-                 header above.\n\
+                 header above. The person's Apply action uses `PUT /authority/session/lifetime` with both \
+                 headers and a duration in whole minutes such as `{\"mode\":\"fixed\",\"minutes\":720}` or \
+                 `{\"mode\":\"until_close\"}`. The reply keeps the original `issued_at` and reports `ended` \
+                 without returning a new token. A 400 response means the duration is invalid.\n\
                  5. `GET /workspaces` lists the workspaces, `POST /workspaces` {name} creates one.\n\
                  6. `POST /authority/session` {workspace_id, operation_id} — mounts the workspace; \
                  `operation_id` is a new UUID. After 503 `activation_unavailable` it is open whether the \

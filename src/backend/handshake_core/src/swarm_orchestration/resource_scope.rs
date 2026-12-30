@@ -43,9 +43,11 @@
 use std::{
     collections::BTreeMap,
     fmt,
-    sync::{Arc, RwLock},
+    sync::{Arc, RwLock, atomic::{AtomicBool, Ordering}},
+    time::Instant,
 };
 
+use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 
 pub use handshake_resource_scope::{
@@ -247,11 +249,56 @@ pub(crate) struct ResourceAccessGrantAssociation {
     pub purpose: String,
 }
 
+/// A cache may only narrow the durable lease. A missed monitor tick must not
+/// let a dead Native binding publish through an already captured grant.
+struct LocalSessionLease {
+    account: OwnerAccountId,
+    channel_hash: String,
+    live: Box<dyn Fn(&str) -> bool + Send + Sync>,
+    disconnected: AtomicBool,
+    expires_at: DateTime<Utc>,
+    deadline: Instant,
+}
+
+impl fmt::Debug for LocalSessionLease {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("LocalSessionLease")
+    }
+}
+
+impl LocalSessionLease {
+    fn connected(&self) -> bool {
+        if self.disconnected.load(Ordering::Acquire) {
+            return false;
+        }
+        if !(self.live)(&self.channel_hash) {
+            self.disconnected.store(true, Ordering::Release);
+            return false;
+        }
+        !self.disconnected.load(Ordering::Acquire)
+    }
+
+    fn current(&self, account: OwnerAccountId) -> bool {
+        self.account == account && self.connected()
+            && Utc::now() < self.expires_at && Instant::now() < self.deadline
+    }
+}
+
 #[derive(Debug, Default)]
 struct ResourceAccessLifecycleRegistryState {
     entries: BTreeMap<ExactResourceScopeAttribution, ResourceAccessLifecycleEntry>,
     grants: BTreeMap<ResourceAccessGrantAssociation, bool>,
+    // Absent for unrelated authorities. A tombstone prevents late renewals after revocation.
+    local_sessions: BTreeMap<AuthenticatedSessionRef, Option<LocalSessionLease>>,
     next_transition_sequence: u64,
+}
+
+impl ResourceAccessLifecycleRegistryState {
+    fn session_current(&self, exact: &ExactResourceScopeAttribution) -> bool {
+        self.local_sessions.get(&exact.authenticated_session_id).is_none_or(|session| {
+            session.as_ref().is_some_and(|lease| lease.current(exact.owner_account_id))
+        })
+    }
 }
 
 /// Central in-process authentication/session authority shared by every store
@@ -287,6 +334,62 @@ impl ResourceAccessLifecycleRegistry {
         Self::default()
     }
 
+    /// Called under the storage writer gate only after issuance or a successful
+    /// durable renewal. Reuse the original PID and birth proof across renewals.
+    pub(crate) fn set_local_session_deadline(
+        &self,
+        session_id: &str,
+        account_id: &str,
+        channel_hash: &str,
+        process: &crate::api::stage::NativeProcessIdentity,
+        expires_at: DateTime<Utc>,
+    ) -> Result<(), ResourceAccessLifecycleTransitionError> {
+        use ResourceAccessLifecycleTransitionError::UnknownContext;
+        let session = AuthenticatedSessionRef::from_uuid(session_id.parse().map_err(|_| UnknownContext)?);
+        let account = OwnerAccountId::from_uuid(account_id.parse().map_err(|_| UnknownContext)?);
+        let original = process.clone();
+        self.install_local_lease(session, account, channel_hash, expires_at, move |hash| {
+            crate::api::stage::verified_native_binding(hash).as_ref() == Some(&original)
+        })
+    }
+
+    fn install_local_lease(
+        &self,
+        session: AuthenticatedSessionRef,
+        account: OwnerAccountId,
+        channel_hash: &str,
+        expires_at: DateTime<Utc>,
+        live: impl Fn(&str) -> bool + Send + Sync + 'static,
+    ) -> Result<(), ResourceAccessLifecycleTransitionError> {
+        use ResourceAccessLifecycleTransitionError::{AuthorityUnavailable, TerminalContext};
+        let mut state = self.state.write().map_err(|_| AuthorityUnavailable)?;
+        let now = Instant::now();
+        let Some(deadline) = (expires_at - Utc::now()).to_std().ok().and_then(|left| now.checked_add(left))
+            .filter(|deadline| *deadline > now && live(channel_hash)) else {
+            state.local_sessions.insert(session, None);
+            return Err(TerminalContext);
+        };
+        if let Some(entry) = state.local_sessions.get_mut(&session) {
+            let lease = entry.as_mut().ok_or(TerminalContext)?;
+            if lease.account != account || lease.channel_hash != channel_hash || !lease.connected() {
+                *entry = None;
+                return Err(TerminalContext);
+            }
+            lease.expires_at = expires_at;
+            lease.deadline = deadline;
+        } else {
+            state.local_sessions.insert(session, Some(LocalSessionLease {
+                account,
+                channel_hash: channel_hash.to_owned(),
+                live: Box::new(live),
+                disconnected: AtomicBool::new(false),
+                expires_at,
+                deadline,
+            }));
+        }
+        Ok(())
+    }
+
     /// Register a newly authenticated exact context. Repeating registration
     /// while it is active is idempotent; stale/revoked identities cannot be
     /// reactivated and require a newly minted session identity.
@@ -298,6 +401,9 @@ impl ResourceAccessLifecycleRegistry {
             .state
             .write()
             .map_err(|_| ResourceAccessLifecycleTransitionError::AuthorityUnavailable)?;
+        if !state.session_current(&exact) {
+            return Err(ResourceAccessLifecycleTransitionError::TerminalContext);
+        }
         if let Some(entry) = state.entries.get(&exact).copied() {
             return match entry.state {
                 ResourceAccessLifecycleState::Active => {
@@ -328,7 +434,8 @@ impl ResourceAccessLifecycleRegistry {
     ) -> Result<(), ResourceAccessLifecycleTransitionError> {
         let mut state = self.state.write().map_err(|_| ResourceAccessLifecycleTransitionError::AuthorityUnavailable)?;
         if matches!(state.entries.get(&association.exact), Some(entry) if entry.state != ResourceAccessLifecycleState::Active)
-            || state.grants.get(&association) == Some(&false) {
+            || state.grants.get(&association) == Some(&false)
+            || !state.session_current(&association.exact) {
             return Err(ResourceAccessLifecycleTransitionError::TerminalContext);
         }
         if !state.entries.contains_key(&association.exact) {
@@ -354,7 +461,8 @@ impl ResourceAccessLifecycleRegistry {
     ) -> Result<T, ScopeDenied> {
         let state = self.state.read().map_err(|_| ScopeDenied::LifecycleAuthorityUnavailable)?;
         if matches!(state.entries.get(&association.exact), Some(entry) if entry.state == ResourceAccessLifecycleState::Active)
-            && state.grants.get(association) == Some(&true) {
+            && state.grants.get(association) == Some(&true)
+            && state.session_current(&association.exact) {
             let published = publication();
             drop(state);
             Ok(published)
@@ -394,19 +502,34 @@ impl ResourceAccessLifecycleRegistry {
     }
 
     pub(crate) fn invalidate_session(&self, session_id: &str) -> Result<(), ResourceAccessLifecycleTransitionError> {
-        self.invalidate_matching(|exact| exact.authenticated_session_id.to_string() == session_id)
+        self.invalidate_matching(
+            |exact| exact.authenticated_session_id.to_string() == session_id,
+            |id, _| id.to_string() == session_id,
+        )
     }
 
     pub(crate) fn invalidate_account(&self, account_id: &str) -> Result<(), ResourceAccessLifecycleTransitionError> {
-        self.invalidate_matching(|exact| exact.owner_account_id.to_string() == account_id)
+        self.invalidate_matching(
+            |exact| exact.owner_account_id.to_string() == account_id,
+            |_, lease| lease.account.to_string() == account_id,
+        )
     }
 
     pub(crate) fn invalidate_workspace(&self, workspace_id: &str) -> Result<(), ResourceAccessLifecycleTransitionError> {
-        self.invalidate_matching(|exact| exact.workspace_id.as_str() == workspace_id)
+        self.invalidate_matching(|exact| exact.workspace_id.as_str() == workspace_id, |_, _| false)
     }
 
-    fn invalidate_matching(&self, matches: impl Fn(&ExactResourceScopeAttribution) -> bool) -> Result<(), ResourceAccessLifecycleTransitionError> {
+    fn invalidate_matching(
+        &self,
+        matches: impl Fn(&ExactResourceScopeAttribution) -> bool,
+        revoke_session: impl Fn(AuthenticatedSessionRef, &LocalSessionLease) -> bool,
+    ) -> Result<(), ResourceAccessLifecycleTransitionError> {
         let mut state = self.state.write().map_err(|_| ResourceAccessLifecycleTransitionError::AuthorityUnavailable)?;
+        for (id, session) in &mut state.local_sessions {
+            if session.as_ref().is_some_and(|lease| revoke_session(*id, lease)) {
+                *session = None;
+            }
+        }
         let exacts: Vec<_> = state.entries.keys().filter(|exact| matches(exact)).cloned().collect();
         for exact in exacts {
             state.next_transition_sequence = state.next_transition_sequence.saturating_add(1);
@@ -475,7 +598,16 @@ impl ResourceAccessLifecycleRegistry {
             .state
             .read()
             .map_err(|_| ResourceAccessLifecycleTransitionError::AuthorityUnavailable)?;
-        Ok(match state.entries.get(exact) {
+        let entry = state.entries.get(exact);
+        if entry.is_none_or(|e| e.state == ResourceAccessLifecycleState::Active)
+            && !state.session_current(exact)
+        {
+            return Ok(ResourceAccessLifecycleDecision::Known {
+                state: ResourceAccessLifecycleState::Revoked,
+                transition_sequence: entry.map_or(state.next_transition_sequence, |e| e.transition_sequence),
+            });
+        }
+        Ok(match entry {
             Some(entry) => ResourceAccessLifecycleDecision::Known {
                 state: entry.state,
                 transition_sequence: entry.transition_sequence,
@@ -1029,5 +1161,84 @@ mod tests {
         assert!(!denied
             .to_string()
             .contains(&exact.authenticated_session_id.to_string()));
+    }
+
+    fn local_lease(
+        lifecycle: &ResourceAccessLifecycleRegistry,
+        exact: &ExactResourceScopeAttribution,
+    ) -> Arc<AtomicBool> {
+        let connected = Arc::new(AtomicBool::new(true));
+        let probe = Arc::clone(&connected);
+        lifecycle.install_local_lease(
+            exact.authenticated_session_id, exact.owner_account_id, "private-binding",
+            Utc::now() + chrono::Duration::minutes(1), move |_| probe.load(Ordering::Acquire),
+        ).unwrap();
+        connected
+    }
+
+    #[test]
+    fn cached_publication_rechecks_deadline_and_native_binding_without_a_monitor_tick() {
+        for disconnect in [true, false] {
+            let lifecycle = ResourceAccessLifecycleRegistry::new();
+            let scope = exact_scope("ws-cached");
+            let exact = ExactResourceScopeAttribution::try_from_resource_scope(&scope).unwrap();
+            let connected = local_lease(&lifecycle, &exact);
+            let grant = ResourceAccessGrantAssociation {
+                exact: exact.clone(), resource_id: "resource".into(), grant_id: "read".into(),
+                grant_version: 1, policy_version: 1, capability_id: "model_lane.navigation.read".into(),
+                action: "read".into(), purpose: "navigation_read".into(),
+            };
+            let other = ResourceAccessGrantAssociation { grant_id: "other".into(), ..grant.clone() };
+            lifecycle.register_authorization(grant.clone()).unwrap();
+            lifecycle.register_authorization(other.clone()).unwrap();
+            let access = ResourceAccessContext::for_account_with_lifecycle(scope, lifecycle.clone());
+            lifecycle.invalidate_grant(&other.grant_id).unwrap();
+            assert!(lifecycle.authorize_association(&other).is_err());
+            lifecycle.authorize_association(&grant).unwrap();
+            access.require_active().unwrap();
+            if disconnect {
+                connected.store(false, Ordering::Release);
+            } else {
+                let mut state = lifecycle.state.write().unwrap();
+                let lease = state.local_sessions.get_mut(&exact.authenticated_session_id).unwrap();
+                lease.as_mut().unwrap().expires_at = Utc::now();
+            }
+            assert!(matches!(
+                lifecycle.with_authorized_association(&grant, || panic!("published after invalidation")),
+                Err(ScopeDenied::LifecycleRevoked)
+            ));
+            connected.store(true, Ordering::Release);
+            assert!(access.write_scope().is_none() && access.exact_read_scope().is_none());
+            assert!(lifecycle.register_active(exact).is_err());
+            assert!(lifecycle.register_authorization(grant).is_err());
+            assert!(!format!("{lifecycle:?}").contains("private-binding"));
+        }
+    }
+
+    #[test]
+    fn logout_and_account_revocation_fence_late_registrations_and_renewals() {
+        let lifecycle = ResourceAccessLifecycleRegistry::new();
+        let exact = ExactResourceScopeAttribution::try_from_resource_scope(&exact_scope("ws-first")).unwrap();
+        let second = ExactResourceScopeAttribution {
+            authenticated_session_id: AuthenticatedSessionRef::mint(), ..exact.clone()
+        };
+        let other = ExactResourceScopeAttribution::try_from_resource_scope(&exact_scope("ws-other")).unwrap();
+        for context in [&exact, &second, &other] {
+            local_lease(&lifecycle, context);
+        }
+        let renew = |context: &ExactResourceScopeAttribution| lifecycle.install_local_lease(
+            context.authenticated_session_id, context.owner_account_id,
+            "private-binding", Utc::now() + chrono::Duration::minutes(2), |_| true,
+        );
+        lifecycle.invalidate_session(&exact.authenticated_session_id.to_string()).unwrap();
+        assert!(lifecycle.register_active(exact.clone()).is_err());
+        assert_eq!(renew(&exact), Err(ResourceAccessLifecycleTransitionError::TerminalContext));
+        lifecycle.register_active(second.clone()).unwrap();
+        renew(&second).unwrap();
+        lifecycle.invalidate_account(&second.owner_account_id.to_string()).unwrap();
+        assert!(lifecycle.authorize(&second).is_err());
+        assert!(renew(&second).is_err());
+        lifecycle.register_active(other.clone()).unwrap();
+        lifecycle.authorize(&other).unwrap();
     }
 }

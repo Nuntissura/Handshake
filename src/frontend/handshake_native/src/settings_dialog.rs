@@ -55,6 +55,7 @@
 
 use egui::accesskit;
 
+use crate::local_account::{SignInLifetime, SignInSettings, SignInStatus, DEFAULT_SIGN_IN_MINUTES};
 use crate::module_switcher::{ModuleId, MODULE_DEFINITIONS, pane_type_tab_id};
 use crate::pane_registry::PaneType;
 
@@ -665,6 +666,7 @@ pub enum SettingsPersistenceOperation {
 /// compares with `==` (which `PartialEq` satisfies); no `Eq`-requiring use exists.
 #[derive(Debug, Clone, PartialEq)]
 pub enum SettingsOutcome {
+    SignInLifetimeChanged(SignInLifetime),
     EngineProfilesRefreshRequested,
     EngineProfileMutationRequested {
         token: EngineProfileUiToken,
@@ -769,6 +771,7 @@ pub struct SwarmModelSessionsSettingsState {
 /// borrows `&mut HandshakeApp`; the shell applies the returned [`SettingsOutcome`].
 pub struct SettingsView<'a> {
     pub engine_profiles: &'a mut EngineProfilesSettingsState,
+    pub sign_in: SignInSettings,
     pub registered_features: &'a [PaneType],
     pub cloud: &'a mut CloudModelsSettingsState,
     pub swarm_model_sessions: &'a SwarmModelSessionsSettingsState,
@@ -1235,6 +1238,9 @@ fn show_host(
                                     set_author_id_and_label(ui, response.id, "settings.search.empty", label);
                                 }
                             }
+                            EngineProfilesTab::Account if outcome == SettingsOutcome::None => {
+                                outcome = render_account_tab(ui, view.sign_in, &mut view.engine_profiles.sign_in);
+                            }
                             EngineProfilesTab::EngineProfiles if outcome == SettingsOutcome::None => {
                                 outcome = render_engine_profiles_tab(ui, view.engine_profiles);
                             }
@@ -1329,10 +1335,124 @@ fn record_settings_navigation(ui: &egui::Ui, unchanged_general_posture: bool) {
     ui.ctx().request_repaint();
 }
 
+#[derive(Clone, Debug)]
+struct SignInDraft {
+    applied: SignInLifetime,
+    until_close: bool,
+    hours: String,
+    minutes: String,
+}
+
+impl SignInDraft {
+    fn new(applied: SignInLifetime) -> Self {
+        let total = match applied {
+            SignInLifetime::Minutes(total) => total,
+            SignInLifetime::UntilClose => DEFAULT_SIGN_IN_MINUTES,
+        };
+        Self {
+            applied,
+            until_close: applied == SignInLifetime::UntilClose,
+            hours: (total / 60).to_string(),
+            minutes: (total % 60).to_string(),
+        }
+    }
+
+    fn choice(&self, max_minutes: u32) -> Option<SignInLifetime> {
+        if self.until_close {
+            return Some(SignInLifetime::UntilClose);
+        }
+        let number = |s: &str| {
+            if s.bytes().all(|b| b.is_ascii_digit()) { s.parse::<u32>().ok() } else { None }
+        };
+        let minutes = number(&self.minutes).filter(|n| *n < 60)?;
+        let total = number(&self.hours)?.checked_mul(60)?.checked_add(minutes)?;
+        (1..=max_minutes).contains(&total).then_some(SignInLifetime::Minutes(total))
+    }
+}
+
+fn render_account_tab(
+    ui: &mut egui::Ui,
+    settings: SignInSettings,
+    draft: &mut Option<SignInDraft>,
+) -> SettingsOutcome {
+    ui.heading("Stay signed in");
+    let status = match (settings.status, settings.lifetime) {
+        (SignInStatus::Expired, _) => "Your session ended. Log in again.".to_owned(),
+        (SignInStatus::Unavailable, _) | (_, None) =>
+            "Sign in with a local account to change this setting.".to_owned(),
+        (SignInStatus::Pending, _) => "Waiting for the account service…".to_owned(),
+        (SignInStatus::Failed, _) => "Could not confirm the change. Check your connection and try again.".to_owned(),
+        (SignInStatus::Ready, Some(SignInLifetime::UntilClose)) =>
+            "Current setting — until Handshake closes".to_owned(),
+        (SignInStatus::Ready, Some(SignInLifetime::Minutes(n))) =>
+            format!("Current setting — {} h {} min from sign-in", n / 60, n % 60),
+    };
+    let line = ui.label(&status);
+    set_author_id_and_label(ui, line.id, "settings.account.status", &status);
+    let Some(applied) = settings.lifetime.filter(|_| {
+        !matches!(settings.status, SignInStatus::Unavailable | SignInStatus::Expired)
+    }) else {
+        *draft = None;
+        return SettingsOutcome::None;
+    };
+    let draft = draft.get_or_insert_with(|| SignInDraft::new(applied));
+    if draft.applied != applied {
+        *draft = SignInDraft::new(applied);
+    }
+
+    let by_model = crate::app::model_is_acting(ui.ctx());
+    let editable = settings.status != SignInStatus::Pending && !by_model;
+    let mut outcome = SettingsOutcome::None;
+    ui.add_enabled_ui(editable, |ui| {
+        let timed = ui.radio_value(&mut draft.until_close, false, "For a set time");
+        set_author_id(ui, timed.id, "settings.account.timed");
+        ui.add_enabled_ui(!draft.until_close, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                for (value, label, author) in [
+                    (&mut draft.hours, "Hours", "settings.account.hours"),
+                    (&mut draft.minutes, "Minutes", "settings.account.minutes"),
+                ] {
+                    ui.label(label);
+                    let mut field = ui.add(egui::TextEdit::singleline(value).desired_width(64.0));
+                    crate::mcp::accesskit_text_field(ui, &mut field, value);
+                    set_author_id_and_label(ui, field.id, author, label);
+                }
+            });
+        });
+        let until = ui.radio_value(&mut draft.until_close, true, "Until Handshake closes");
+        set_author_id(ui, until.id, "settings.account.until-close");
+        ui.label("The default is 12 hours. Changes apply to this sign-in and future sign-ins on this account.");
+        if draft.until_close {
+            ui.label("You can still log out. Revocation and administrator limits still apply.");
+        } else {
+            ui.label("Time starts at sign-in. If it has already passed, applying the change signs you out now.");
+        }
+        let choice = draft.choice(settings.max_minutes);
+        if choice.is_none() {
+            let warning = format!(
+                "Enter whole hours and 0–59 minutes. Choose at least 1 minute and at most {} h {} min.",
+                settings.max_minutes / 60, settings.max_minutes % 60,
+            );
+            let line = ui.label(&warning);
+            set_author_id_and_label(ui, line.id, "settings.account.invalid", &warning);
+        }
+        let apply = ui.add_enabled(choice.is_some_and(|c| c != applied), egui::Button::new("Apply"));
+        set_author_id(ui, apply.id, "settings.account.apply");
+        if let Some(choice) = choice.filter(|_| editable && apply.clicked()) {
+            outcome = SettingsOutcome::SignInLifetimeChanged(choice);
+        }
+    });
+    if by_model {
+        ui.label("Only the person at this computer can change the sign-in duration.");
+    }
+    outcome
+}
+
 fn render_settings_tabs(ui: &mut egui::Ui, state: &mut EngineProfilesSettingsState) {
     ui.horizontal_wrapped(|ui| {
         for (tab, label, author) in [
             (EngineProfilesTab::General, "General", "settings.tab.general"),
+            (EngineProfilesTab::Account, "Account", "settings.tab.account"),
             (EngineProfilesTab::EngineProfiles, "Engine Profiles", "settings.tab.engine-profiles"),
         ] {
             let selected = state.tab == tab && (tab != EngineProfilesTab::General || state.section.is_none());
@@ -3178,6 +3298,115 @@ mod tests {
     }
 
     #[test]
+    fn sign_in_duration_requires_whole_minutes_inside_the_session_limit() {
+        let mut draft = SignInDraft::new(SignInLifetime::Minutes(DEFAULT_SIGN_IN_MINUTES));
+        assert_eq!(draft.choice(720), Some(SignInLifetime::Minutes(720)));
+        assert_eq!(draft.choice(719), None);
+        for (hours, minutes) in [
+            ("0", "0"), ("1", "60"), ("", "4"), ("0", "-1"), ("0.1", "0"),
+            ("4294967295", "1"), ("71582788", "16"),
+        ] {
+            draft.hours = hours.into();
+            draft.minutes = minutes.into();
+            assert_eq!(draft.choice(u32::MAX), None);
+        }
+        draft.hours = "0".into();
+        draft.minutes = "1".into();
+        assert_eq!(draft.choice(1), Some(SignInLifetime::Minutes(1)));
+    }
+
+    #[test]
+    fn account_tab_applies_only_explicit_changes_and_reopens_with_confirmed_values() {
+        use egui_kittest::kittest::{AccessKitNode, NodeT, Queryable};
+        use egui_kittest::Harness;
+
+        let settings = crate::workspace_settings::default_workspace_settings_state();
+        let swarm = SwarmModelSessionsSettingsState::default();
+        let diagnostics = crate::diagnostics::DiagnosticsView::default();
+        let palette = crate::theme::HsTheme::Dark.palette();
+        let provenance = crate::settings_editor_section::EditorPreferenceProvenance::default();
+        let id = |expected: &'static str| move |node: &AccessKitNode<'_>| node.author_id() == Some(expected);
+        for detached in [false, true] {
+            let sign_in = SignInSettings {
+                lifetime: Some(SignInLifetime::Minutes(720)),
+                status: SignInStatus::Ready,
+                max_minutes: 1440,
+            };
+            let mut harness = Harness::builder().with_size(egui::vec2(900.0, 760.0)).build_ui_state(
+                |ui, (profiles, cloud, account, sent, generation)| {
+                    let view = SettingsView {
+                        engine_profiles: profiles,
+                        sign_in: *account,
+                        registered_features: &[],
+                        cloud,
+                        swarm_model_sessions: &swarm,
+                        open_count: *generation,
+                        settings: &settings,
+                        persist_error: None,
+                        persist_retry_operation: None,
+                        diagnostics: &diagnostics,
+                        diagnostics_force_open: false,
+                        palette: &palette,
+                        worksurface_inspector_last_dump: None,
+                        preference_provenance: &provenance,
+                    };
+                    let frame = if detached { show_in_ui(ui, view, true) } else { show(ui.ctx(), view) };
+                    if let SettingsOutcome::SignInLifetimeChanged(choice) = frame.outcome {
+                        sent.push(choice);
+                    }
+                },
+                (EngineProfilesSettingsState::default(), CloudModelsSettingsState::default(),
+                 sign_in, Vec::<SignInLifetime>::new(), 1_u64),
+            );
+            harness.run_steps(3);
+            harness.get_by(id("settings.tab.account")).click();
+            harness.run_steps(3);
+            assert!(harness.query_by_label("Current setting — 12 h 0 min from sign-in").is_some());
+            for (field, value) in [("settings.account.hours", "1"), ("settings.account.minutes", "30")] {
+                harness.get_by(id(field)).focus();
+                harness.run_steps(3);
+                harness.key_press_modifiers(egui::Modifiers::COMMAND, egui::Key::A);
+                harness.get_by(id(field)).type_text(value);
+                harness.run_steps(3);
+            }
+            assert!(harness.state().3.is_empty());
+            harness.get_by(id("settings.account.apply")).click();
+            harness.run_steps(3);
+            assert_eq!(harness.state().3, [SignInLifetime::Minutes(90)]);
+            harness.state_mut().2.status = SignInStatus::Pending;
+            harness.run_steps(3);
+            assert!(harness.get_by(id("settings.account.apply")).accesskit_node().is_disabled());
+            assert_eq!(harness.state().3.len(), 1);
+            harness.state_mut().2.status = SignInStatus::Failed;
+            harness.run_steps(3);
+            assert!(harness.query_by_label("Could not confirm the change. Check your connection and try again.").is_some());
+            harness.get_by(id("settings.account.apply")).click();
+            harness.run_steps(3);
+            assert_eq!(harness.state().3, [SignInLifetime::Minutes(90); 2]);
+            harness.state_mut().2 = SignInSettings { lifetime: Some(SignInLifetime::Minutes(90)), ..sign_in };
+            harness.run_steps(3);
+            assert!(harness.query_by_label("Current setting — 1 h 30 min from sign-in").is_some());
+            harness.get_by(id("settings.account.until-close")).click();
+            harness.run_steps(3);
+            harness.get_by(id("settings.account.apply")).click();
+            harness.run_steps(3);
+            assert_eq!(harness.state().3, [
+                SignInLifetime::Minutes(90), SignInLifetime::Minutes(90), SignInLifetime::UntilClose,
+            ]);
+            harness.state_mut().2.lifetime = Some(SignInLifetime::UntilClose);
+            harness.state_mut().4 += 1;
+            harness.run_steps(3);
+            harness.get_by(id("settings.tab.account")).click();
+            harness.run_steps(3);
+            assert!(harness.query_by_label("Current setting — until Handshake closes").is_some());
+            harness.state_mut().2.status = SignInStatus::Expired;
+            harness.run_steps(3);
+            assert!(harness.query_by_label("Your session ended. Log in again.").is_some());
+            assert!(harness.query_by(id("settings.account.apply")).is_none());
+        }
+    }
+
+    #[test]
     fn settings_search_reports_empty_only_for_active_unmatched_queries() {
         use egui_kittest::kittest::{AccessKitNode, NodeT, Queryable};
         use egui_kittest::Harness;
@@ -3196,6 +3425,7 @@ mod tests {
                         ui,
                         SettingsView {
                             engine_profiles,
+                            sign_in: SignInSettings::default(),
                             registered_features: &registered,
                             cloud,
                             swarm_model_sessions: &swarm_model_sessions,
@@ -3449,6 +3679,7 @@ pub struct EngineProfileUiToken {
 enum EngineProfilesTab {
     #[default]
     General,
+    Account,
     EngineProfiles,
     SharedFeature,
     Module(ModuleId),
@@ -3640,6 +3871,7 @@ impl ModelFolderState {
 #[derive(Debug, Clone, Default)]
 pub struct EngineProfilesSettingsState {
     models: ModelFolderState,
+    sign_in: Option<SignInDraft>,
     scope: Option<EngineProfilesScope>,
     open_count: u64,
     editor_generation: u64,
@@ -3732,6 +3964,7 @@ impl EngineProfilesSettingsState {
     }
 
     pub fn exit(&mut self) {
+        self.sign_in = None;
         if let Some((token, _)) = self.pending.take() { self.orphaned.push(token); }
         self.models.saving = None;
         self.editor = None;

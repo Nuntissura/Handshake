@@ -23707,6 +23707,21 @@ impl HandshakeApp {
         );
         let changed = match outcome {
             O::None => false,
+            O::SignInLifetimeChanged(choice) => {
+                let Some(ctx) = self.settings_effect_context.as_ref() else { return false };
+                if self.capturing_snapshot || model_is_acting(ctx) {
+                    return false;
+                }
+                let dispatched = self.local_account.set_sign_in_lifetime(
+                    choice, &self.rich_doc_base_url, self.runtime_handle.as_ref(), ctx,
+                );
+                use crate::diagnostics::gui_events::{GuiDiagnosticOperation, GuiDiagnosticPhase};
+                crate::diagnostics::gui_events::record_gui_observation(
+                    GuiDiagnosticOperation::SettingsOutcome,
+                    if dispatched { GuiDiagnosticPhase::Accepted } else { GuiDiagnosticPhase::Rejected },
+                );
+                dispatched
+            }
             O::EngineProfilesRefreshRequested => {
                 self.request_engine_profile_refresh();
                 true
@@ -24653,6 +24668,7 @@ impl HandshakeApp {
         registered_features.sort_by_key(|feature| feature.label());
         let view = crate::settings_dialog::SettingsView {
             engine_profiles,
+            sign_in: self.local_account.sign_in_settings(),
             registered_features: &registered_features,
             open_count: self.settings_open_count,
             swarm_model_sessions: &self.swarm_model_sessions,
@@ -38024,10 +38040,16 @@ impl HandshakeApp {
 
     fn shutdown_runtime_once(&mut self) {
         if self.rt.is_none() {
+            self.shutdown_mcp_server();
             return;
         }
         let runtime_deadline = std::time::Instant::now() + self.background_runtime_shutdown_timeout;
         self.shutdown_background_runtime_tasks(runtime_deadline);
+        // The backend needs the live native channel to authenticate this last request.
+        if let Some(rt) = self.rt.as_ref() {
+            self.local_account.end_owned_session(&self.rich_doc_base_url, rt, runtime_deadline);
+        }
+        self.shutdown_mcp_server();
         if let Some(rt) = self.rt.take() {
             // Consuming the runtime is essential: Runtime's ordinary Drop waits indefinitely for
             // `spawn_blocking` tasks. Use the SAME aggregate deadline as every preceding drain.
@@ -40079,6 +40101,9 @@ impl HandshakeApp {
         self.local_account.backend_unanswered =
             self.runtime_handle.is_some() && !matches!(self.health_status, HealthDisplayState::Ok(_));
         let account_frame = self.local_account.prepare_frame(self.runtime_handle.as_ref(), !self.capturing_snapshot);
+        if !self.capturing_snapshot {
+            self.local_account.schedule_expiry(ctx);
+        }
         let mut menu_row = None;
         let mut login = None;
         if self.local_account.context.is_some() {
@@ -44605,7 +44630,6 @@ impl eframe::App for HandshakeApp {
         self.store_unsaved_text_before_exit();
         self.store_layout_before_exit();
         self.shutdown_kumihimo();
-        self.shutdown_mcp_server();
         self.shutdown_runtime_once();
         if let Some(handle) = self.palmistry.take() {
             let diagnostic_session_id = self.diag_session.as_ref().map(|session| session.session_id.as_str());
@@ -44772,7 +44796,6 @@ impl Drop for HandshakeApp {
         // transport explicitly while the runtime is live; the operation de-duplicates shared clients,
         // is idempotent, and later Arc drops see no child.
         self.editor_mounts.code_documents.shutdown_all_lsp_clients();
-        self.shutdown_mcp_server();
         self.shutdown_runtime_once();
     }
 }

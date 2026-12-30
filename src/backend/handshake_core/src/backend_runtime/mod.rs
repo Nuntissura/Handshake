@@ -318,6 +318,7 @@ async fn run(
             }
         };
     }
+    retain_on_error!(control_plane.surreal.retire_previous_native_logins().await);
     if let Some((reclaim_resource_scope, runtime_host_scope_id)) = recovery_only_scope {
         let sandboxes = ProbedSandboxes::probe().await;
         let restart_report = retain_on_error!(perform_startup_recovery(
@@ -455,12 +456,32 @@ async fn run(
         shutdown_rx.clone(),
     ));
     let server_shutdown_rx = shutdown_rx.clone();
+    let login_storage = control_plane.surreal.clone();
     #[cfg(feature = "os-keychain")]
     let server_enrollment_owners = (Arc::clone(&recipient_lifecycle), Arc::clone(&invitation_lifecycle), Arc::clone(&revocation_lifecycle), Arc::clone(&member_enrollment_http_lifecycle));
     let mut server = tokio::spawn(async move {
         axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>())
             .with_graceful_shutdown(async move {
-                wait_for_shutdown_request(server_shutdown_rx).await;
+                let shutdown = wait_for_shutdown_request(server_shutdown_rx);
+                tokio::pin!(shutdown);
+                let mut refresh_failed = false;
+                loop {
+                    tokio::select! {
+                        biased;
+                        _ = &mut shutdown => break,
+                        _ = async {
+                            login_storage.wait_for_native_login().await;
+                            tokio::time::sleep(Duration::from_secs(1)).await;
+                        } => {}
+                    }
+                    // Finish any fenced write before draining. Access checks still enforce
+                    // process identity and expiry while a durable revocation is pending.
+                    let failed = login_storage.refresh_native_logins().await.is_err();
+                    if failed && !refresh_failed {
+                        tracing::warn!("native login refresh failed, retaining session guards");
+                    }
+                    refresh_failed = failed;
+                }
                 #[cfg(feature = "os-keychain")]
                 {
                     server_enrollment_owners.3.begin_shutdown();

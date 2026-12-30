@@ -2,6 +2,9 @@
 
 use serde::Deserialize;
 
+mod session;
+pub use session::{DEFAULT_SIGN_IN_MINUTES, SignInLifetime, SignInSettings, SignInStatus};
+
 #[derive(Clone, Deserialize)]
 pub struct AuthenticatedContext {
     pub account_id: String,
@@ -17,6 +20,8 @@ pub struct AuthenticatedContext {
     invalidated: std::sync::Arc<std::sync::atomic::AtomicBool>,
     #[serde(skip)]
     rejected: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    #[serde(skip)]
+    clock: session::SessionClock,
 }
 
 impl std::fmt::Debug for AuthenticatedContext {
@@ -35,6 +40,9 @@ impl AuthenticatedContext {
             .store(true, std::sync::atomic::Ordering::Release);
     }
     pub fn is_active(&self) -> bool {
+        if self.clock.expired() {
+            self.invalidate();
+        }
         !self.invalidated.load(std::sync::atomic::Ordering::Acquire)
     }
     pub fn observe_status(&self, status: reqwest::StatusCode) {
@@ -278,9 +286,7 @@ pub async fn login(
     if !response.status().is_success() {
         eprintln!("NATIVE_AUTH_PROOF phase=session-exchange status={}", response.status());
     }
-    let context: AuthenticatedContext = serde_json::from_value(checked_json(response).await?)
-        .map_err(|_| "Invalid session response")?;
-    context.bind(backend, channel)
+    session::exchange(checked_json(response).await?, backend, channel)
 }
 
 pub async fn logout(
@@ -557,6 +563,7 @@ pub struct AccountUi {
     waiting_sign_in: Option<u8>,
     /// A session was there since the window started.
     session_seen: bool,
+    session: session::SessionUi,
     error: Option<String>,
     pending: Option<std::sync::mpsc::Receiver<Result<AccountResult, String>>>,
 }
@@ -567,6 +574,7 @@ enum AccountResult {
     Login(AuthenticatedContext),
     Logout,
     Current(bool),
+    Lifetime(session::Update),
     WorkspaceCreated,
 }
 
@@ -678,6 +686,9 @@ impl AccountUi {
         allow_actions: bool,
     ) {
         let frame = self.prepare_frame(runtime, allow_actions);
+        if allow_actions {
+            self.schedule_expiry(ctx);
+        }
         egui::TopBottomPanel::top("local-account").show(ctx, |ui| {
             self.show_frame(ui, backend, channel, runtime, allow_actions, frame);
             self.show_menu_error(ui);
@@ -709,6 +720,7 @@ impl AccountUi {
                 };
                 if let Some(result) = result {
                     self.pending = None;
+                    self.session.changing_login = false;
                     match result {
                         Ok(AccountResult::Status(required)) => self.setup_required = Some(required),
                         Ok(AccountResult::Setup) => {
@@ -716,7 +728,9 @@ impl AccountUi {
                             self.account_created = true;
                         }
                         Ok(AccountResult::Login(context)) => {
-                            self.context = Some(std::sync::Arc::new(context));
+                            let context = std::sync::Arc::new(context);
+                            self.session = session::SessionUi::owned(&context);
+                            self.context = Some(context);
                             self.reset_requested = true;
                             self.confirm_discard = false;
                             self.account_created = false;
@@ -729,6 +743,7 @@ impl AccountUi {
                             self.error = Some("Session rejected. Log in again.".into());
                         }
                         Ok(AccountResult::Current(true)) => {}
+                        Ok(AccountResult::Lifetime(update)) => self.finish_lifetime_update(update),
                         Ok(AccountResult::WorkspaceCreated) => {
                             self.workspace_created = true;
                             self.workspace_name.clear();
@@ -738,6 +753,9 @@ impl AccountUi {
                     }
                 }
             }
+        }
+        if allow_actions {
+            self.lock_ended_session();
         }
         self.session_seen |= self.context.is_some();
         self.refresh_text_completions();
@@ -991,6 +1009,7 @@ impl AccountUi {
             let repaint = ctx.clone();
             let (sender, receiver) = std::sync::mpsc::channel();
             self.pending = Some(receiver);
+            self.session.changing_login = matches!(action, 2 | 3);
             self.error = None;
             runtime.spawn(async move {
                 let result = match action {

@@ -7,7 +7,7 @@
 use axum::{
     extract::{Path, State},
     http::{HeaderMap, StatusCode},
-    routing::{get, post},
+    routing::{get, post, put},
     Json, Router,
 };
 use chrono::Duration;
@@ -19,6 +19,8 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 
 use crate::kernel::KernelActor;
+use crate::preferences::AccountSessionDuration;
+use crate::storage::surreal::local_accounts::LocalSessionLifetime;
 use crate::storage::surreal::resource_authority::{
     AuthorizationRequest, IssuedSession, ProvisionedPrincipal, RecordUserScope, ResourceAction,
     ResourceAuthorityError, ResourceGrantSpec, ResourceKind,
@@ -223,13 +225,20 @@ impl AuthorizedResourceContext {
 
 #[derive(Serialize)]
 struct LocalSessionResponse {
-    schema_version: &'static str,
     session_token: String,
+    #[serde(flatten)]
+    metadata: SessionMetadata,
+}
+
+#[derive(Serialize)]
+struct SessionMetadata {
+    schema_version: &'static str,
     account_id: String,
     principal_id: String,
     session_id: String,
     access_space_id: String,
-    expires_at: chrono::DateTime<chrono::Utc>,
+    #[serde(flatten)]
+    timing: LocalSessionLifetime,
 }
 
 #[derive(Deserialize)]
@@ -737,6 +746,7 @@ fn account_routes(
         .route("/authority/setup", get(setup_status).post(setup_owner))
         .route("/authority/login", post(login_owner))
         .route("/authority/session", get(current_session).post(session_operation))
+        .route("/authority/session/lifetime", put(set_session_lifetime))
         .route("/authority/workspaces/:workspace_id/activation/:operation_id", get(workspace_activation_observation))
         .route("/authority/logout", post(logout))
         ;
@@ -1529,13 +1539,14 @@ async fn revoke_member_enrollment(
     }
 }
 
-#[cfg(all(any(test, feature = "test-utils"), feature = "os-keychain"))]
+#[cfg(any(test, all(feature = "test-utils", feature = "os-keychain")))]
 pub mod local_account_http_test_support {
     use super::*;
     use crate::api::MountedRequestExt;
     use axum::{body::{to_bytes, Body}, http::Request};
-    use serde_json::{json, Value};
+    #[cfg(feature = "os-keychain")]
     use sha2::{Digest, Sha256};
+    #[cfg(feature = "os-keychain")]
     use std::sync::Arc;
 
 // Move the existing BindingFile and request helper declarations here exactly once; visibility
@@ -1568,6 +1579,12 @@ pub mod local_account_http_test_support {
                 previous,
                 channel,
             }
+        }
+
+        #[cfg(all(test, not(feature = "os-keychain")))]
+        pub(in crate::api::authority) fn simulate_exit(&self) {
+            // Keep the environment lock and point only inside this fixture until Drop.
+            std::env::set_var("HANDSHAKE_STAGE_BINDING_FILE", self._directory.path().join("closed.json"));
         }
     }
     impl Drop for BindingFile {
@@ -1612,6 +1629,7 @@ pub mod local_account_http_test_support {
     }
 
     // Shared runner copied from the original test; body unchanged, only test attr/name removed.
+    #[cfg(feature = "os-keychain")]
     pub async fn run_local_account_http_setup_login_vault_logout_and_constant_denials() {
         let binding = BindingFile::new();
         let backend = crate::storage::tests::embedded_test_backend()
@@ -1900,6 +1918,133 @@ mod store_fault_tests {
         assert_eq!(ask(&headers, &healthy).await, Err(outage()));
         assert_eq!(ask(&headers, &unknown).await, Err(outage()));
         Ok(())
+    }
+}
+
+#[cfg(all(test, not(feature = "os-keychain")))]
+mod session_lifetime_tests {
+    use super::*;
+    use std::sync::Arc;
+    use super::local_account_http_test_support::{request, BindingFile};
+
+    #[tokio::test]
+    async fn session_lifetime_uses_the_bound_login_and_survives_logout() {
+        async fn login(router: &Router, channel: &str, password: &Value) -> Value {
+            let (status, credential) = request(
+                router, "POST", "/authority/login", Some(channel), None, password.clone(),
+            ).await;
+            assert_eq!(status, StatusCode::OK);
+            let (status, session) = request(
+                router, "POST", "/authority/session", Some(channel), None,
+                json!({
+                    "account_id": credential["account_id"],
+                    "principal_id": credential["principal_id"],
+                    "access_space_id": credential["access_space_id"],
+                    "authentication_token": credential["token"],
+                }),
+            ).await;
+            assert_eq!(status, StatusCode::OK);
+            assert_eq!(session["schema_version"], "hsk.authenticated_session@1");
+            assert_eq!(session["ended"], false);
+            session
+        }
+
+        fn timestamp(value: &Value) -> chrono::DateTime<chrono::Utc> {
+            value.as_str().unwrap().parse().unwrap()
+        }
+
+        let binding = BindingFile::new();
+        let backend = crate::storage::tests::embedded_test_backend().await.unwrap();
+        let state = AccountBootstrapState::new(
+            backend.database.clone(), backend.storage.clone(),
+            Arc::new(crate::capabilities::CapabilityRegistry::new()),
+        );
+        let (activation, _receiver) = tokio::sync::mpsc::channel(16);
+        let router = bootstrap_routes(state, activation);
+        let channel = Some(binding.channel.as_str());
+        let password = json!({"account_name":"Owner","password":"correct horse battery staple"});
+        assert_eq!(request(
+            &router, "POST", "/authority/setup", channel, None, password.clone(),
+        ).await.0, StatusCode::OK);
+        let first = login(&router, &binding.channel, &password).await;
+        let bearer = first["session_token"].as_str().unwrap();
+        let token = Some(bearer);
+        let issued = timestamp(&first["issued_at"]);
+        assert_eq!(first["lifetime"], json!({"mode":"fixed","minutes":720}));
+        assert_eq!(timestamp(&first["expires_at"]), issued + Duration::hours(12));
+
+        const PATH: &str = "/authority/session/lifetime";
+        let change = json!({"mode":"fixed","minutes":30});
+        let denial = (StatusCode::FORBIDDEN, json!({"error":"HSK-403-PROTECTED-RESOURCE"}));
+        let forged = "f4".repeat(32);
+        for (binding, bearer) in [
+            (None, token), (channel, None), (Some(forged.as_str()), token), (channel, Some(forged.as_str())),
+        ] {
+            assert_eq!(request(&router, "PUT", PATH, binding, bearer, change.clone()).await, denial);
+        }
+        for invalid in [
+            json!({"mode":"fixed","minutes":0}),
+            json!({"mode":"fixed","minutes":u32::MAX}),
+            json!({"mode":"until_close","minutes":30}),
+            json!({"mode":"fixed","minutes":30,"account_id":first["account_id"]}),
+        ] {
+            assert_eq!(request(&router, "PUT", PATH, channel, token, invalid).await.0, StatusCode::BAD_REQUEST);
+        }
+        for lifetime in [change, json!({"mode":"until_close"})] {
+            let (status, saved) = request(&router, "PUT", PATH, channel, token, lifetime.clone()).await;
+            assert_eq!(status, StatusCode::OK);
+            assert_eq!(saved["schema_version"], "hsk.session_lifetime@1");
+            assert!(saved.get("session_token").is_none());
+            for key in ["account_id", "principal_id", "access_space_id", "session_id", "issued_at"] {
+                assert_eq!(saved[key], first[key]);
+            }
+            assert_eq!(saved["lifetime"], lifetime);
+            assert_eq!(saved["ended"], false);
+            if lifetime["mode"] == "fixed" {
+                assert_eq!(timestamp(&saved["expires_at"]), issued + Duration::minutes(30));
+            } else {
+                assert!(timestamp(&saved["expires_at"]) > timestamp(&first["expires_at"]));
+            }
+        }
+        backend.storage.elapse_native_lease_for_test(bearer).await;
+        let (status, resumed) = request(&router, "GET", "/authority/session", channel, token, Value::Null).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(resumed["session_id"], first["session_id"]);
+        assert_eq!(request(&router, "POST", "/authority/logout", channel, token, Value::Null).await.0, StatusCode::OK);
+        assert_eq!(request(&router, "PUT", PATH, channel, token, first["lifetime"].clone()).await, denial);
+        let next = login(&router, &binding.channel, &password).await;
+        assert_ne!(first["session_id"], next["session_id"]);
+        assert_eq!(next["lifetime"], json!({"mode":"until_close"}));
+        let next_token = next["session_token"].as_str().unwrap();
+        backend.storage.age_native_login_for_test(next_token).await;
+        let shorter = json!({"mode":"fixed","minutes":1});
+        let (status, ended) = request(&router, "PUT", PATH, channel, Some(next_token), shorter.clone()).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(ended["ended"], true);
+        assert_eq!(ended["session_id"], next["session_id"]);
+        assert_eq!(timestamp(&ended["expires_at"]), timestamp(&ended["issued_at"]) + Duration::minutes(1));
+        assert_eq!(request(&router, "GET", "/authority/session", channel, Some(next_token), Value::Null).await, denial);
+
+        let last = login(&router, &binding.channel, &password).await;
+        assert_eq!(last["lifetime"], shorter);
+        let last_token = last["session_token"].as_str().unwrap();
+        let id = uuid::Uuid::parse_str(last["session_id"].as_str().unwrap()).unwrap();
+        let channel_hash = hex::encode(Sha256::digest(binding.channel.as_bytes()));
+        assert!(backend.storage.list_account_workspaces(last_token, &channel_hash).await.is_ok());
+        binding.simulate_exit();
+        assert!(matches!(
+            backend.storage.list_account_workspaces(last_token, &channel_hash).await,
+            Err(ResourceAuthorityError::Storage(
+                crate::storage::surreal::SurrealStorageError::TransactionAuthorityRequired
+            ))
+        ));
+        backend.storage.refresh_native_logins().await.unwrap();
+        assert!(backend.storage.authenticate_local_session(last_token, &channel_hash).await.is_err());
+        let mut rows = backend.storage.test_admin_query(format!(
+            "RETURN array::len(SELECT VALUE id FROM authenticated_sessions WHERE id = type::record('authenticated_sessions', '{id}') AND revoked_at != NONE);"
+        )).await.unwrap();
+        assert_eq!(rows.take::<Option<i64>>(0).unwrap(), Some(1));
+        backend.storage.shutdown().await.unwrap();
     }
 }
 
@@ -3057,6 +3202,43 @@ pub(crate) async fn authorize_account_session(
     })
 }
 
+fn invalid_session_lifetime() -> (StatusCode, Json<Value>) {
+    (StatusCode::BAD_REQUEST, Json(json!({"error": "invalid_session_lifetime"})))
+}
+
+async fn set_session_lifetime(
+    State(state): State<AccountBootstrapState>,
+    headers: HeaderMap,
+    request: Result<Json<AccountSessionDuration>, axum::extract::rejection::JsonRejection>,
+) -> Result<Json<SessionMetadata>, (StatusCode, Json<Value>)> {
+    let session = authenticated_session_credentials_bootstrap(&state, &headers).await?;
+    let Json(lifetime) = request.map_err(|_| invalid_session_lifetime())?;
+    // A shorter limit can end this login. Own the write and cleanup even if the caller disconnects.
+    tokio::spawn(async move {
+        let timing = state.surreal.apply_local_session_lifetime(
+            &session.session_token, &session.channel_binding_hash, Some(lifetime),
+        ).await.map_err(|error| match error {
+            ResourceAuthorityError::InvalidInput("invalid session lifetime") => invalid_session_lifetime(),
+            error if login_refused(&error) => constant_denial(),
+            error => store_unavailable("session_lifetime", super::workspaces::workspace_store_cause(&error).1),
+        })?;
+        let context = session.context;
+        if timing.ended {
+            delete_session_secret_with_retry(&state, &context.session_id).await?;
+        }
+        Ok(Json(SessionMetadata {
+            schema_version: "hsk.session_lifetime@1",
+            account_id: context.identity.account_id,
+            principal_id: context.identity.principal_id,
+            session_id: context.session_id,
+            access_space_id: context.identity.access_space_id,
+            timing,
+        }))
+    })
+    .await
+    .map_err(|_| constant_denial())?
+}
+
 async fn logout(
     State(state): State<AccountBootstrapState>,
     headers: HeaderMap,
@@ -3692,18 +3874,29 @@ async fn exchange_local_session(
             })?;
         #[cfg(test)]
         account_lifecycle_probe(&state, "post_session").await?;
+        let timing = match state.surreal.apply_local_session_lifetime(
+            &session.token, &channel.binding_hash, None,
+        ).await {
+            Ok(timing) if !timing.ended => timing,
+            _ => {
+                let _ = state.surreal.revoke_session(&session.session_id).await;
+                return Err(constant_denial());
+            }
+        };
         if let Err(error) = record_login_event(&state, &session, &channel.binding_hash).await {
             let _ = state.surreal.revoke_session(&session.session_id).await;
             return Err(error);
         }
         Ok(Json(LocalSessionResponse {
-            schema_version: "hsk.authenticated_session@1",
             session_token: session.token,
-            account_id: session.account_id,
-            principal_id: session.principal_id,
-            session_id: session.session_id,
-            access_space_id: session.access_space_id,
-            expires_at: session.expires_at,
+            metadata: SessionMetadata {
+                schema_version: "hsk.authenticated_session@1",
+                account_id: session.account_id,
+                principal_id: session.principal_id,
+                session_id: session.session_id,
+                access_space_id: session.access_space_id,
+                timing,
+            },
         }))
     })
     .await

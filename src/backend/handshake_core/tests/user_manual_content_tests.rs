@@ -130,6 +130,36 @@ async fn mt196_kernel002_manual_topics_are_seeded_as_pages_proof(kpg: &ManualTes
     }
 }
 
+#[test]
+fn startup_manual_explains_account_duration_and_session_end() {
+    let corpus = seed_corpus();
+    let section = corpus
+        .pages
+        .iter()
+        .find(|page| page.slug == "startup-and-run-commands")
+        .expect("startup page")
+        .sections
+        .iter()
+        .find(|section| section.title == "Set up the owner, sign in, mount a workspace")
+        .expect("sign-in instructions");
+    for instruction in [
+        "12 hours from sign-in",
+        "Settings > Account",
+        "For a set time",
+        "1 minute to 365 days (8,760 hours or 525,600 minutes)",
+        "Until Handshake closes",
+        "Only the person at this computer",
+        "future sign-ins on this account",
+        "Apply signs you out immediately",
+        "On restart, sign in again",
+        "PUT /authority/session/lifetime",
+        r#"{"mode":"fixed","minutes":720}"#,
+        r#"{"mode":"until_close"}"#,
+    ] {
+        assert!(section.body_md.contains(instruction), "missing {instruction}");
+    }
+}
+
 /// MT-196: the documented startup constants (bind address and embedded-store
 /// data directory) match the product. The default bind address is private to
 /// `backend_runtime/configuration.rs` and the `/api` mounts to

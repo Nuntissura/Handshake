@@ -1385,6 +1385,7 @@ impl SurrealStorage {
         let database = self.config().database().to_owned();
         let token_hash = hex::encode(Sha256::digest(token.as_bytes()));
         let channel_binding_hash = Some(channel_hash.to_owned());
+        let storage = self.clone();
         let aggregate_type = aggregate_type.to_owned();
         let aggregate_id = aggregate_id.to_owned();
         let operation_bindings = super::original_operation_bindings(
@@ -1400,7 +1401,7 @@ impl SurrealStorage {
                             namespace,
                             database,
                             access: AUTHORITY_ACCESS_METHOD.to_owned(),
-                            params: SigninParams { token_hash, channel_binding_hash },
+                            params: SigninParams { token_hash, channel_binding_hash }.checked(&storage)?,
                         })
                         .await?;
                     let mut result = account
