@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-30T02:09:43.508932+00:00",
+  "updated_at_utc": "2026-12-30T02:18:31.295055+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -2439,7 +2439,7 @@
     "kg11": {
       "scope": "MT-203 AC203-1/2/6 and KG-02 require MT-198 standalone_source_gaps_20261125 row KG-11. No change to MT-198 verdict. Operator release per operator_decision, branch exception per asset_scope.",
       "finding": "Handforge 8d75d215 handshake-studio-assets/crates/hsk-studio-render-gpu/Cargo.toml requires wgpu 27.0.1. Historical 0a6640da client.rs f0c6c0f5 has a private DeviceLease. Preserve bounded lifecycle and address G203-A3/A4/A5 in registered owner with a real consumer.",
-      "state": "OPEN. Both reviewers cleared shader correction. Shared RED outstanding pending new proof.",
+      "state": "OPEN. Corrected shared-device clear. Other feature units, Portal and host pending.",
       "admission": {
         "basis": [
           "operator_delegation_20261221/application",
@@ -2751,7 +2751,22 @@
           "marker_sha256": "505da8766c6ad1885791f19e3525a96c10d9bc3004d23c0f0545afec185d9533",
           "observation": "VCTIP 36324 FILETIME 134430698786067386 MSVC 14.44.35207 VCTIP.EXE SHA 3ddd0f464ae6cf93b1d42eba6bf49e7c862f7836bfba3fdc66402a885ab6d75a, parent 33376 unconfirmed. No children, 13 observed files, 106 maps, none in WP or kit. Stable I/O. Known CPU processes retired. /root/hygiene retains D marker and observes until both natural retirement and IV handback."
         },
-        "device_admission": "GO /root/iv203 only with build_result manifest and preparation observer. One corrected shared run under admission. Only after shared is clear, first attempts both, default, faults, desktop. Capture exact hardware, active Khronos and validation findings on renderer, desktop compatibility only. Preserve strict exits and missing feature markers. Same full D marker, fresh GP and resources, dual Studio locks, isolated MT-203/kg11-device-b2 and only five fresh JUnit destinations, no builds. Original quiet, per-unit hardware and power checks. Stop new admissions on drift, custody, safety or shared failure. No automatic retries."
+        "device_admission": "GO /root/iv203 only with build_result manifest and preparation observer. One corrected shared run under admission. Only after shared is clear, first attempts both, default, faults, desktop. Capture exact hardware, active Khronos and validation findings on renderer, desktop compatibility only. Preserve strict exits and missing feature markers. Same full D marker, fresh GP and resources, dual Studio locks, isolated MT-203/kg11-device-b2 and only five fresh JUnit destinations, no builds. Original quiet, per-unit hardware and power checks. Stop new admissions on drift, custody, safety or shared failure. No automatic retries.",
+        "runtime": {
+          "shared": {
+            "result": "a31fcff74c4953696676b6304ccdce15501469ed79a2444a036a0d1ade0846e7",
+            "cases": "dab58ee67185db68efb794ed3c24c0755d96dc4ef2304017650b675e8c570398",
+            "junit": "783aac6423e1c77dbcf1cabef32e5805cc05f3f79a88b920d8d65a051ade35d3",
+            "tests": 89,
+            "not_proven": 0,
+            "strict_exit": 0,
+            "test_exit": 0,
+            "samples": 18891,
+            "cross_time_only": 3,
+            "drained": 169,
+            "finding": "89 unique, zero skipped. Threshold 128 max_err 0 vs 2e-6. Median r2 max 5.96e-8, r7 zero. Exact 13 former error cases have active Khronos instance and device layers. Eleven Vulkan RTX 3090 markers. Zero VUID or validation findings. No focus or ownership violation. Evidence under MT-203/kg11-device-b2/shared and kg11-b2/shared/store/default."
+          }
+        }
       }
     }
   }
