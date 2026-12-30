@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-30T07:12:39.948544+00:00",
+  "updated_at_utc": "2026-12-30T07:19:53.738963+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -3576,7 +3576,25 @@
         "gates": "d5c82789d36cd50320713be9f414aec6d30b0702713a70ee2e600cdca731855e",
         "result": "GP 3/24/61 passed. UI203-SLICE1-IMPLEMENTER-COMPILE tests PID43080 and supplemental fault-seam --lib PID40600 exited 0 with no warnings. Tree 2ab6a9b2b/20da28d4 reverified unchanged closure. All 67 inputs and eight hashes checked, 5 observed descendants exited 0. D released 07:12:10Z."
       },
-      "iv_admission": "Current assignment and packet.operator_delegation_20261221. GO /root/iv203 clean f1e85eaf7 only per validation_entrypoint custody, job, quiet, no-retry, deadlines, resources, GP and PC-FAULT-001. Fresh HBR-DEVICE-001 D functional-link exception for existing WP t + t/tmp only. Exclusive iv203-precharge, evidence MT-203/iv203-precharge. Retain prior binaries and proofs. From renderer use cargo test --locked --offline --no-run --no-fail-fast -j 2 --message-format=json --lib --test ledger --test selection --test resources --test gpu_owner and from handshake_shell same flags through json with -p handshake_shell_surface --test present_cases. Adapt same iv203-staging private observer only for owner, listings and proof path. Verify PEs, list, private power and adapter probe. No tests until separate release. Preserve earlier results, no extra privileges, no performance claim."
+      "iv_admission": "Current assignment and packet.operator_delegation_20261221. GO /root/iv203 clean f1e85eaf7 only per validation_entrypoint custody, job, quiet, no-retry, deadlines, resources, GP and PC-FAULT-001. Fresh HBR-DEVICE-001 D functional-link exception for existing WP t + t/tmp only. Exclusive iv203-precharge, evidence MT-203/iv203-precharge. Retain prior binaries and proofs. From renderer use cargo test --locked --offline --no-run --no-fail-fast -j 2 --message-format=json --lib --test ledger --test selection --test resources --test gpu_owner and from handshake_shell same flags through json with -p handshake_shell_surface --test present_cases. Adapt same iv203-staging private observer only for owner, listings and proof path. Verify PEs, list, private power and adapter probe. No tests until separate release. Preserve earlier results, no extra privileges, no performance claim.",
+      "preparation": {
+        "path": "MT-203/iv203-precharge",
+        "seals": {
+          "gates.json": "1b8de9147813724af8be4cea813decafa5894f2489f7862678bbbfcdf329b9bb",
+          "start.json": "0d49eeb985f36f2dadbade4ecce1de83efbbe888741a623734bd96f85666d147",
+          "private_run.py": "6deaa21d62e18e567fd38e40015abf9ace6d691bc2e2ebc943feab00f4d62f8b",
+          "build.json": "2d16d57173488469e735a466cf4a9575563f2d42946c8875755c7f60609547e7",
+          "manifest.json": "79dfb3b78c216737df457f6c5a683e15ad45516192907118e38de996094c3f7d",
+          "probe-01/result.json": "03073340670ff4de4d131d73090357db6faf37c3df21d8ee586944fc99d3475a",
+          "probe-results.jsonl": "949ebfe0dfa18b80690fc605cbf70554a83fb82460f2eeab6f50ae7b11e64503"
+        },
+        "result": "IV 16 checks passed. Renderer PID36908 and surface PID42776 exited 0, no warnings, 11 observed descendants exited 0, VCTIP43564 birth134430885632594940 parent unobserved, monitored separately until natural exit. 245 source inputs, five retained binaries, 6 fresh listings and 23 exact names independently checked. Observer differs from iv203-staging only by owner and guard path. 74 quiet probe samples, 8 exits, 20 hashes, RTX 3090 621.01 API 1.4.357 Khronos 1.4.363 available. Two older Overwolf layer warnings retained.",
+        "decision": "GO /root/iv203 cpu-32 canary then 7 remaining CPU only per manifest. Only after clear CPU, same inputs, custody, power, private guards, fresh explicit GPU release, run 15 physical selectors as listed. Controlled faults inside existing tests only. No product application, no retry. Observe all evidence and drain."
+      },
+      "cpu_result": {
+        "log": "15d51df8899620678e4134d9d8ec046351b768c94621b68482a037014822e462",
+        "result": "8/8 including canary and discrete placement. 81 quiet samples, 32 natural exits, 80 hashes, seven preparation seals intact. GO /root/iv203 only under preparation decision for the same 15 exact physical selectors. Renderer gpu-45 first, surface gpu-01 last, fresh power and device controls, serial no repeat. No handoff of D until natural drain."
+      }
     }
   }
 }
