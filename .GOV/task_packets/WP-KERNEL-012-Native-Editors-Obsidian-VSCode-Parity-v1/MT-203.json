@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-30T15:32:03.980791+00:00",
+  "updated_at_utc": "2026-12-30T16:37:29.475304+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -270,7 +270,7 @@
     "validator_verdict": "PENDING",
     "claimed_by": "/root",
     "completed_by": null,
-    "blocked_on": "AC203-2/6 require mounted Vulkan clients and genuine joint application proof at MT-202. MT-213 gate, MT-219 registry and MT-222 issuer remain open. MT-199 switch follows candidate proof. Owner and scoped offscreen client accepted at 374d06593. Full independent acceptance pending."
+    "blocked_on": "AC203-2/6 require mounted Vulkan clients and genuine joint application proof at MT-202. Scoped owner accepted at 374d06593 and installed presentation and controlled rebind at a5411dd8d per host_lead_20261229.window_client.rebind. MT-186 genuine store and session, MT-174 approved registry inputs, MT-185 baseline then MT-219 human diff review and publication, MT-222 issuer and MT-213 gate remain open. MT-199 switch follows candidate proof. Full independent acceptance pending."
   },
   "scope": {
     "summary": "Existing and future modules consume one authoritative shared GPU ownership/broker contract with accountable memory/lifecycle and focused typed clients, integrated without replacing adequate canonical components.",
@@ -4798,7 +4798,42 @@
       "commit": "24f3b8ce383b8d0e5c44988050389249884da77e",
       "tree": "6bd806b382aef957b3c998e177a666e914bc4594",
       "before_loss_fix": "a0e1f692feea5d7607a4d5ddb12f2d407e752b965a0ed0cf7f14c74292e0e2b2",
-      "review": "Lifecycle HOLD on all-slot retirement waiting for an already recovered window. Corrected host/loss.rs to retire only lost content and visit all lost slots. Added final retry regression. Independent precheck, correctness, diagnostics and lifecycle CLEAR including delta. Adversarial GREEN. Exact 11 files committed and pushed. Compilation and private runtime pending. Capture samples swapchain at presentation, count is at retrieval. No authenticated Argus wire claim."
+      "review": "Lifecycle HOLD on all-slot retirement waiting for an already recovered window. Corrected host/loss.rs to retire only lost content and visit all lost slots. Added final retry regression. Independent precheck, correctness, diagnostics and lifecycle CLEAR including delta. Adversarial GREEN. Exact 11 files committed and pushed. Compilation and private runtime pending. Capture samples swapchain at presentation, count is at retrieval. No authenticated Argus wire claim.",
+      "static_admission": "Current operator delegation and adversarial GREEN. GO /root/hygiene one SH214-STATIC + SG213-STATIC at exact 24f3b8ce3 under host_integration.static_admission custody, D root-hygiene-203, 24f3b8ce3 proof folder. Changed public signatures, shell workspace tests, gate default and fault display-list tests compile. Reuse 374d06593 trees if unchanged inputs/config/features. No runtime, other builds or repeats.",
+      "static_result": "SH214-STATIC + SG213-STATIC GREEN. MT-203/root-hygiene-203/24f3b8ce3/aggregate.json d588acf14d908acdf79326e02b7fe569f51fca3b9acb754cc9f20d39c4689478. Three checks, all 39 child exits 0. 317 inputs, 17 seals matched. Same five shell warnings, 6 dependency queries reused. D released 15:37:03Z.",
+      "iv_admission": "Adversarial GREEN. Lead GO /root/iv203 on clean 24f3b8ce3, exclusive D iv203-window, proof MT-203/iv203-window. Same host_integration.iv_admission limits and placement, fresh HBR-DEVICE-001 functional link exception. Five serial locked offline no-run commands surface default lib+source_scan+frame_loop, fault frame_loop, shell source_scan+argus_runtime, gate default dependency_closure+quiet_window_swapchain+kumihimo_display_list, fault display-list. One monitored VCTIP custody and natural drain before listing and private probe. Same observer only adapted case binding, paths, feature IDs and fresh HSK_SHELL_GATE_CAPTURES in new window case only. Preserve all prior evidence and full quiet checks. No tests until separate release.",
+      "iv": {
+        "dir": "MT-203/iv203-window",
+        "manifest": "d88d05b81191ae273a1f90d82bff26ebe5182696fb52361bccbb1161fb3b6ad4",
+        "preflight": "Five links, 45 descendants, VCTIP37340 and ten listings exited 0. Seals verified. Private probe 73 quiet samples 8 exits 20 hashes. Adversarial GREEN. Lead GO cpu-01..03 canaries once then 04..10 under same custody. No retries.",
+        "cpu": "10/10 including final recovery look, 502 quiet samples, 59 natural exits, 100 hashes. 5d7d7b4f0568e8a4cb15d8ffd3e3e601763f63d56c26ceef031474f671b7d639",
+        "physical": "Adversarial conditional GREEN + lead GO GPU 01–07 only after unchanged seals, fresh private readiness. GPU04 and GPU06 controlled loss only after real work retired. No retries. Verify three actual captures, postcheck and handback.",
+        "first": "gpu-results.jsonl 1998d3295a677c721683e23ab91ec8fdf6846c14e8baa357336cb947520b3b7d. 01–06 passed, 1574 quiet samples 62 natural exits 153 hashes. Three swapchain frames inspected: root toolbar 360x120, detached layers 400x160 and root slider 360x120 exact to CPU. BoxText placeholders only. Both claims settled, 37 of 37 resources retired. 07 RED wait at argus_runtime.rs:202,304. No conformance output. Clean shutdown 2 frames, 85 beats. 794 quiet samples and 19 exits. Released 16:00:59Z.",
+        "retry": "Standing Operator waiver to unblock decisions, packet operator_delegation_20261221, CX-VERIFY-007. Lead with independent /root/iv203 concurrence and adversarial GREEN. Inner 15.77s, 15s end_after from LoopStarted rules out 4s preloop. Hypothesis transient UI-loop stall after startup (85 beats at scheduled 100ms vs 137 earlier), versus repeatable missing detached publication. No exact frame timestamp. GO iv203 one isolated quiet_argus_runtime only after fresh guards on unchanged 24f3b8ce3 and sealed executable. Same deadlines 4s/15s, custody, power, private desktop and GP, D iv203-window, fresh case and MT215 readback paths. Preserve first RED. Record available timings, actual conformance, images and drain. No other attempts, no build. Success cannot identify original cause.",
+        "argus_result": {
+          "path": "argus-r2-bound/gpu-results.jsonl",
+          "sha256": "4dc3cfe32a0c5375c1d125a9c44b3b0cfd4c8a01bb16d4693690f871d823e371",
+          "result": "One isolated retry passed on same PE and deadlines. Original detached publication timeout remains unexplained. argus-r2 observer rejected wrong owner depth before launch. Corrected binding. 25 hashes checked, 815 quiet samples, 19 exits, handback 16:06:59Z. RTX 3090 one instance/device and two windows. 33 frames, 136 beats, 23 conformance records including 8 expected errors. Six receipts 3 applied, 2 indeterminate, 1 rejected. Inspected clear-only main 15/16 and detached 12 readbacks. No durable binding or installed painter claim."
+        }
+      },
+      "rebind": {
+        "base": "24f3b8ce383b8d0e5c44988050389249884da77e",
+        "freeze": "0437b23e5ad7ff7e84655950bd748b0b12461d2543ccb2fbf60c5f11b91eff8b",
+        "scope": "AC203-5 Windows gate only. Forward surface fault seam. After detached close and real retirement induce controlled loss, assert original attribution, new grant and generation, survivor pixels, final settlement. No driver-failure or mounted claim. /root/s7 author, /root/precheck CLEAR.",
+        "commit": "a5411dd8dcf0683b9902d100f2a37b968d24e58d",
+        "tree": "37b0b163a9c5b2dfab5e60e0b08d469022040e78",
+        "review": "cutover correctness, lifecycle state, diagnostics isolation CLEAR exact freeze. Remote matched.",
+        "static_admission": "Adversarial GREEN. Lead GO /root/hygiene only SG213-STATIC at a5411dd8d. Same D custody and guards as window_client.static_admission. Default gate tests plus fault display-list compilation locked offline -j2, verify unchanged normal tree and fault forwarding. No retries or runtime.",
+        "static_result": "SG213-STATIC GREEN MT-203/root-hygiene-203/a5411dd8d/aggregate.json cb7e93a60f74039d71a06a30ee961e2ec4765e636625176cf527ac75c1bc0c10. 317 inputs, 17/17 hashes, 11 children all zero. Normal tree unchanged e64a916a. Distinct fault surface fingerprint 4412b955469f5884. D clear 16:14:52Z.",
+        "iv_admission": "Adversarial GREEN. Lead GO /root/iv203 on clean a5411dd8d, D iv203-rebind, MT-203/iv203-rebind, fresh HBR-DEVICE-001 functional link exception with window_client.iv_admission custody, limits and quiet guards. Two gate links default and fault display-list, dependency_closure only if required nonignored canary. Distinct private captures for default and installed fault case. Same deadlines. Verify retirement before listing and private probe. No tests until separate release. Reuse unchanged Argus and offscreen cases.",
+        "manifest": "40a50aee084cf38bbfded9cd303915429b0cc9a56f1837c4107e7fa689d14994",
+        "probe": "0f339f0c5e2ab17ca98cfe329095af7fc536674f4fcf9d5712a9adcad92036d2",
+        "cpu_admission": "Both links zero, VCTIP 46948 natural exit zero. Three PE seals and 20 probe hashes verified. Adversarial GREEN after IV confirms seals and guards. Lead GO cpu-01 only required package canary with exact tree, same custody. No runtime release for GPU.",
+        "cpu": "bca19c29f94b8fde8e891af749acaf299556ec9d39ca887bb73af1986ca042f0 1/1 canary, 12 quiet samples, 4 exits, 10 seals. Probe RTX3090, two prior OW loader version warnings.",
+        "gpu_admission": "Adversarial GREEN. Lead GO /root/iv203 gpu-01 default root_and_detached_present_and_release and gpu-02 fault installed_painter_rebinds_and_redraws only. Serial under unchanged seals, fresh physical/quiet guards, same D custody, distinct confined captures. Inspect actual pixels, retirement, successor attribution, redraw and final reclamation. No retries. Hold D for handback.",
+        "gpu": "4e56533bd4c96b175dce4d62dd8e570810f4e960cfd3b16fc29fe51b5190752e 2/2 on RTX 3090. 389 quiet samples, 20 natural exits, 56 hashes. All six frames inspected. Toolbar 12b725fc, two layer rows bc58a1a8, slider 158ea7dd byte-identical across default and controlled loss. Box glyph fixtures only. Loss after retirement: claim 1 to 3, generation 1 to 2, same client 4294967297, charge 268435456 retained. One lost completion and one surviving window rebound. Corrected offline target count for recreated surface without rerun. Two claims settled, 2/3 targets released respectively, 37/37 and 44/44 resources ended. No held lost device, charges, leases, open claims or flights.",
+        "verdict": "/root/iv203 CLEAR scoped AC203-5 only. D released 16:37:11Z after 588 inputs and 86 output hashes checked. Configured policy and NullDiagnostics. No driver-failure, production issuance, mounted Argus or full MT acceptance. Preserve earlier timeout and isolated retry outcome."
+      }
     }
   }
 }
