@@ -350,6 +350,97 @@ fn a_claim_is_not_rebound_while_it_reports_memory_on_the_lost_device() {
 }
 
 #[test]
+fn residency_after_retirement_requires_the_last_measured_class() {
+    use handshake_vulkan_renderer::{
+        ByteQuantity::*, ChargeClass::*, ChargeRefusal, ClaimDisposition,
+    };
+    let b = bench(policy(512));
+    let client = &b.client;
+    let report = Settlement {
+        retained: Measured(12),
+        peak: Measured(17),
+        ..lost()
+    };
+    let claim = b.claim(64);
+    let still_live = b.claim(64);
+    let negatives = [
+        (Committed, Measured(12)),
+        (Staging, Measured(13)),
+        (Staging, Estimated(12)),
+        (Staging, Unknown),
+    ]
+    .map(|(class, retained)| (b.claim(64), class, retained));
+    for c in [&claim, &still_live]
+        .into_iter()
+        .chain(negatives.iter().map(|t| &t.0))
+    {
+        client.charge(c, Staging, 12).unwrap();
+    }
+    let hold = client.hold(&claim).unwrap();
+    assert!(b.ledger.mark_device_lost(1));
+    let settle =
+        |c: &handshake_vulkan_renderer::Claim, class, s| client.settle_residency(c, class, s);
+    let live = settle(&still_live, Staging, report).unwrap();
+    assert_eq!(
+        live.disposition,
+        ClaimDisposition::Retained { charged_bytes: 12 }
+    );
+    client.release_retained(&still_live).unwrap();
+    assert_eq!(b.ledger.bind_device(KEY), 2);
+    b.ledger.generation_retired(1);
+    b.ledger.generation_retired(1);
+    assert_eq!(
+        client.discharge(&claim, Staging, 12),
+        Err(ChargeRefusal::NotCharged {
+            charged_bytes: 0,
+            requested_bytes: 12,
+        })
+    );
+    assert_eq!(
+        settle(
+            &claim,
+            Staging,
+            Settlement {
+                in_flight: 1,
+                ..report
+            }
+        ),
+        Err(SettleRefusal::InFlight { in_flight: 1 })
+    );
+    assert_eq!(
+        settle(&claim, Staging, report),
+        Err(SettleRefusal::LeaseOutstanding { leases: 1 })
+    );
+    drop(hold);
+    let receipt = settle(&claim, Staging, report).unwrap();
+    assert_eq!(
+        receipt.settlement,
+        Settlement {
+            retained: Measured(0),
+            ..report
+        }
+    );
+    assert_eq!(receipt.disposition, ClaimDisposition::Closed);
+    assert_eq!(receipt.released_bytes, 64);
+    assert_eq!(
+        settle(&claim, Staging, report),
+        Err(SettleRefusal::DoubleRelease)
+    );
+    for (c, class, retained) in negatives {
+        let kept = settle(&c, class, Settlement { retained, ..report }).unwrap();
+        assert_eq!(kept.settlement.retained, retained);
+        assert_eq!(
+            kept.disposition,
+            ClaimDisposition::Retained {
+                charged_bytes: retained.measured().unwrap_or(64)
+            }
+        );
+        client.release_retained(&c).unwrap();
+    }
+    assert_eq!(b.ledger.usage().charged_bytes, 0);
+}
+
+#[test]
 fn a_destroyed_device_ends_what_was_in_flight_on_it() {
     let bench = bench(policy(100));
     let (ledger, client) = (&bench.ledger, &bench.client);

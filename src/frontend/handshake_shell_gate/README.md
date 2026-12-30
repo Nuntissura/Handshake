@@ -32,7 +32,11 @@ In a governed run, capture stdout from this exact normal-dependency query on the
 cargo +1.97.1-x86_64-pc-windows-msvc tree --locked --offline -e normal --target x86_64-pc-windows-msvc --manifest-path src/frontend/handshake_shell_gate/Cargo.toml --prefix depth --format ':{p}' --no-dedupe
 ```
 
-The normal closure must contain seven direct packages: locked `ash` and `serde_json`, the pinned renderer, window and surface paths, and `kumihimo-ui` and `kumihimo-vulkan` from one Kumihimo revision. The window and renderer also appear beneath the surface crate, and `kumihimo-ui` beneath `kumihimo-vulkan`. All other dependencies must come from the locked registry, and the toolkit ban applies at every depth.
+The seven direct packages are locked `ash` and `serde_json`, the renderer, window and surface paths, and the two public Kumihimo dependencies, `kumihimo-ui` and `kumihimo-vulkan`. The surface uses the same window and renderer. Each renderer path must reach the dependency-free `hsk-studio-render-gpu-port` at Studio release `1f697d29`. The renderer owns the device, queue, allocations and retirement.
+
+Kumihimo release `2b2648da` provides UI 0.3.0, Vulkan 0.4.0 and GUI 0.1.0. Vulkan depends on GUI and UI, and GUI uses that same UI. Default features are disabled so the gate records borrowed commands without the asset's device owner or presenter. The gate's `fault-seam` feature forwards controlled loss injection to the renderer only when explicitly selected for testing. All other packages come from the locked registry. The toolkit ban applies at every depth.
+
+A fresh build environment needs Git credential access to the private Handforge software-assets repository to cache the two revisions. Cargo uses the Git CLI via the product's `.cargo/config.toml`. Keep credentials out of manifests, locks and logs. If a revision is unavailable offline, stop and verify the Portal source and approved cache preparation before running the locked query.
 
 ## Prove the offscreen owner lifecycle
 

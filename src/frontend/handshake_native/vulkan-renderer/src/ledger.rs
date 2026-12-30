@@ -173,6 +173,8 @@ struct Record {
     device_lost: bool,
     /// The device of its generation was destroyed, and the memory on it with it.
     device_gone: bool,
+    /// Exclusive client residency destroyed with this generation, never a live charge.
+    retired_residency: Option<(crate::records::ChargeClass, u64)>,
     /// It took a lease or reported memory.
     touched: bool,
     /// It replaces a claim on a lost generation.
@@ -213,6 +215,7 @@ impl Record {
             leak_reported: false,
             device_lost: false,
             device_gone: false,
+            retired_residency: None,
             touched: false,
             rebound: false,
             charged_bytes,

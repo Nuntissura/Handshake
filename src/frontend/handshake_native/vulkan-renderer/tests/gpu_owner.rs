@@ -144,6 +144,217 @@ fn a_device_without_a_quota_admits_nothing() {
 }
 
 #[test]
+fn studio_grants_drive_the_owners_real_queue_and_quota() {
+    use handshake_vulkan_renderer::{
+        port::{self as p, ClientRefusal::Denied, DenialCode, GpuClientPort},
+        AttachmentFormat, BufferMemory, BufferRequest, BufferUsage, Extent, ImageLayout,
+        ImageRequest, ImageUsage,
+    };
+    in_own_process!();
+    let Some((owner, log)) = open(policy(QUOTA)) else {
+        return;
+    };
+    let client = attach(&owner, 1, 1).into_port();
+    let other = attach(&owner, 1, 2).into_port();
+    let device_id = client.device_id();
+    assert_eq!(device_id, other.device_id());
+    let ask = p::AdmissionRequest {
+        operation: p::GpuOperation::Render,
+        operation_id: u128::from(u64::MAX) + 77,
+        module: p::ModuleRef(1),
+        client: p::ClientRef(1),
+        device: p::DeviceRef::Id(device_id),
+        requested_bytes: QUOTA,
+        provenance: [9; 32],
+    };
+    let ready = || false;
+    assert_eq!(
+        client.admit(&ask, &|| true).err(),
+        Some(p::ClientRefusal::Canceled)
+    );
+    assert_eq!(
+        other.admit(&ask, &ready).err(),
+        Some(Denied(DenialCode::AttributionMismatch))
+    );
+    let wrong = p::AdmissionRequest {
+        device: p::DeviceRef::Id(device_id ^ 1),
+        ..ask
+    };
+    assert_eq!(
+        client.admit(&wrong, &ready).err(),
+        Some(Denied(DenialCode::DeviceMismatch))
+    );
+    assert_eq!(owner.usage().charged_bytes, 0);
+    assert!(log
+        .events()
+        .iter()
+        .any(|e| matches!(e, OwnerEvent::AdmissionDenied { reason: 10, .. })));
+
+    let grant = client.admit(&ask, &ready).unwrap();
+    let info = grant.info();
+    assert_eq!(
+        (info.backend, info.issuer),
+        (p::Backend::Vulkan, p::GrantIssuer::Host)
+    );
+    assert_eq!(
+        (info.device_id, info.operation_id),
+        (device_id, ask.operation_id)
+    );
+    assert_eq!((info.policy_revision, info.budget_bytes), (7, QUOTA));
+    assert_eq!(
+        other.lease(&grant).err(),
+        Some(Denied(DenialCode::StaleGrant))
+    );
+    assert_eq!(
+        other
+            .submit(&grant, |_| panic!("foreign grant recorded"))
+            .err(),
+        Some(SubmitRefusal::NotAuthorized(AuthorizeRefusal::Unknown))
+    );
+    assert_eq!(
+        client.admit(&ask, &ready).err(),
+        Some(Denied(DenialCode::BudgetExceeded {
+            requested_bytes: QUOTA
+        }))
+    );
+    assert_eq!(
+        client.rebind(&grant, &|| true).err(),
+        Some(p::RebindRefusal::Canceled)
+    );
+    let lease = client.lease(&grant).unwrap();
+    assert_eq!(
+        (lease.claim().get(), lease.generation()),
+        (info.id, info.generation)
+    );
+    let image = client
+        .create_image(
+            &grant,
+            &ImageRequest {
+                format: AttachmentFormat::Rgba8Unorm,
+                extent: Extent {
+                    width: 1,
+                    height: 1,
+                },
+                usage: ImageUsage::OFFSCREEN,
+            },
+        )
+        .unwrap();
+    let buffer = client
+        .create_buffer(
+            &grant,
+            &BufferRequest {
+                size: 4,
+                usage: BufferUsage::READBACK,
+                memory: BufferMemory::Readback,
+            },
+        )
+        .unwrap();
+    let usage = owner.usage();
+    assert!(usage.owned_bytes > usage.owned_staging_bytes && usage.owned_staging_bytes >= 4);
+    let submitted = client
+        .submit(&grant, |recording| {
+            recording
+                .clear(
+                    &image,
+                    ImageLayout::Undefined,
+                    [1.0, 0.0, 1.0, 1.0],
+                    ImageLayout::TransferSrc,
+                )
+                .map_err(|_| RecordAborted)?;
+            recording
+                .read_back(
+                    &image,
+                    ImageLayout::TransferSrc,
+                    &buffer,
+                    ImageLayout::ShaderRead,
+                )
+                .map_err(|_| RecordAborted)
+        })
+        .unwrap();
+    let claim = submitted.claim_info();
+    assert_eq!(
+        (claim.id.get(), claim.device),
+        (info.id, owner.identity().key)
+    );
+    assert!(claim.provenance.0 == ask.provenance && claim.operation_id.0 == ask.operation_id);
+    assert_eq!(
+        (client.counters().in_flight, other.counters().in_flight),
+        (1, 0)
+    );
+    let done = p::Settlement {
+        in_flight: 0,
+        retained: p::ByteQuantity::Measured(0),
+        peak: p::ByteQuantity::Measured(usage.owned_bytes),
+        evictions: 0,
+        native_driver: p::ByteQuantity::Unknown,
+        outcome: p::SettleOutcome::Completed,
+    };
+    assert_eq!(
+        client.settle(&grant, done),
+        Err(p::SettleError::InFlight { in_flight: 1 })
+    );
+    assert_eq!(client.wait(&submitted, MAX_WAIT), Ok(COMPLETED));
+    let mut pixel = [0; 4];
+    buffer.read(0, &mut pixel).unwrap();
+    assert_eq!(pixel, [255, 0, 255, 255]);
+    drop((image, buffer, lease));
+    client.poll().unwrap();
+    assert_eq!(other.settle(&grant, done), Err(p::SettleError::StaleGrant));
+    let receipt = client.settle(&grant, done).unwrap();
+    assert_eq!((receipt.grant, receipt.settlement), (info, done));
+    assert_eq!(
+        (receipt.observed.completed, receipt.released_bytes),
+        (1, QUOTA)
+    );
+    assert_eq!(
+        client.settle(&grant, done),
+        Err(p::SettleError::DoubleRelease)
+    );
+    let retained = client.admit(&ask, &ready).unwrap();
+    let class = p::ChargeClass::Staging;
+    client.charge(&retained, class, 12).unwrap();
+    owner.revoke_client(ModuleId(1), ClientId(1));
+    assert_eq!(
+        client.authorize(&retained),
+        Err(Denied(DenialCode::Revoked))
+    );
+    client.discharge(&retained, class, 4).unwrap();
+    let kept = client
+        .settle_residency(
+            &retained,
+            class,
+            p::Settlement {
+                outcome: p::SettleOutcome::Canceled,
+                retained: p::ByteQuantity::Measured(8),
+                peak: p::ByteQuantity::Measured(12),
+                ..done
+            },
+        )
+        .unwrap();
+    assert_eq!(kept.released_bytes, QUOTA - 8);
+    assert_eq!(owner.usage().charged_bytes, 8);
+    assert_eq!(
+        client.release_retained(&retained).unwrap().released_bytes,
+        8
+    );
+    let counts = client.counters();
+    assert_eq!(
+        (counts.admitted, counts.settled, counts.retained_released),
+        (2, 2, 1)
+    );
+    assert_eq!(
+        (counts.outstanding, counts.in_flight, counts.double_release),
+        (0, 0, 1)
+    );
+    assert_eq!(
+        (other.counters().stale_grant, other.counters().admitted),
+        (3, 0)
+    );
+    assert_eq!(owner.usage().charged_bytes, 0);
+    assert!(owner.close().is_settled());
+}
+
+#[test]
 fn real_work_is_observed_complete_only_when_the_gpu_did_it() {
     in_own_process!();
     let Some((owner, log)) = open(policy(QUOTA)) else {

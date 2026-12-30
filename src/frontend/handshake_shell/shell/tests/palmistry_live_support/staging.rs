@@ -14,7 +14,11 @@ fn refusals(app: &ProgramApp, reader: &DiagRingReaderV2) -> Vec<DiagEvent> {
     let recorded = app.recorder.snapshot_last_n(handshake_internal_diagnostics::BUFFER_CAP);
     assert_eq!(app.recorder.dropped_count(), 0);
     let events = reader.read_last_n(reader.capacity());
-    let is_refusal = |event: &DiagEvent| matches!(event.counter_a >> 16, 0x4750_5500_0007 | 0x4750_5500_0021);
+    assert_eq!(events.len(), 12);
+    let is_refusal = |event: &DiagEvent| matches!(
+        event.counter_a >> 16,
+        0x4750_5500_0007 | 0x4750_5500_0021 | 0x4750_5500_0005 | 0x4750_5500_000c
+    );
     let ordinary: Vec<_> = recorded.iter().copied().filter(is_refusal).collect();
     let retained: Vec<_> = events
         .iter()
@@ -22,12 +26,20 @@ fn refusals(app: &ProgramApp, reader: &DiagRingReaderV2) -> Vec<DiagEvent> {
         .rev()
         .filter(|(_, row)| is_refusal(&row.event))
         .collect();
-    assert_eq!((ordinary.len(), retained.len()), (2, 2));
-    assert!(ordinary[0].sequence_id > 0 && ordinary[0].sequence_id < ordinary[1].sequence_id);
-    let expected = [0x4750_5500_0007_00d6, 0x4750_5500_0021_00d6];
-    for ((event, (index, row)), key) in ordinary.iter().zip(retained).zip(expected) {
+    assert_eq!((ordinary.len(), retained.len()), (6, 6));
+    assert!(ordinary[0].sequence_id > 0);
+    assert!(ordinary.windows(2).all(|pair| pair[0].sequence_id < pair[1].sequence_id));
+    let expected = [
+        (0x4750_5500_0007_00d6, 2),
+        (0x4750_5500_0021_00d6, 2),
+        (0x4750_5500_0005_00d6, 8),
+        (0x4750_5500_0005_00d6, 9),
+        (0x4750_5500_0005_00d6, 10),
+        (0x4750_5500_000c_00d6, 11),
+    ];
+    for ((event, (index, row)), counters) in ordinary.iter().zip(retained).zip(expected) {
         assert!(index < 64, "outside the watcher tail");
-        assert_eq!((event.counter_a, event.counter_b), (key, 2));
+        assert_eq!((event.counter_a, event.counter_b), counters);
         assert_eq!(event.event_code, DiagEventCode::Other.as_u16());
         assert_eq!(event.phase_marker, DiagPhase::Degraded.as_u8());
         assert_eq!(event.severity, DiagSeverity::Warn.as_u8());
@@ -40,6 +52,62 @@ fn refusals(app: &ProgramApp, reader: &DiagRingReaderV2) -> Vec<DiagEvent> {
         assert_ne!(event.counter_a, 0x4750_5500_0000_0000, "missing GPU observations");
     }
     ordinary
+}
+
+fn port_refusals(owner: &handshake_vulkan_renderer::GpuOwner, client: handshake_vulkan_renderer::PortClient) {
+    use handshake_vulkan_renderer::port::{self, ByteQuantity, ClientRefusal, DenialCode, GpuClientPort};
+
+    let request = port::AdmissionRequest {
+        operation: port::GpuOperation::Upload,
+        operation_id: 2,
+        module: port::ModuleRef(MODULE.0),
+        client: port::ClientRef(1),
+        device: port::DeviceRef::Id(client.device_id()),
+        requested_bytes: 1,
+        provenance: [0; 32],
+    };
+    let before = owner.usage();
+    assert_eq!((before.attached_clients, before.open_claims, before.charged_bytes), (1, 0, 0));
+    assert_eq!(client.admit(&request, &|| true).err(), Some(ClientRefusal::Canceled));
+    let foreign = port::AdmissionRequest { module: port::ModuleRef(215), ..request };
+    assert_eq!(
+        client.admit(&foreign, &|| false).err(),
+        Some(ClientRefusal::Denied(DenialCode::AttributionMismatch))
+    );
+    let wrong = port::AdmissionRequest { device: port::DeviceRef::Id(client.device_id() ^ 1), ..request };
+    assert_eq!(
+        client.admit(&wrong, &|| false).err(),
+        Some(ClientRefusal::Denied(DenialCode::DeviceMismatch))
+    );
+    assert_eq!(owner.usage(), before);
+
+    let grant = client.admit(&request, &|| false).expect("same attachment");
+    let info = grant.info();
+    assert_eq!((info.module, info.client, info.operation_id), (request.module, request.client, request.operation_id));
+    assert_eq!((info.generation, info.budget_bytes), (1, 1));
+    let held = owner.usage();
+    assert_eq!((held.open_claims, held.charged_bytes), (1, 1));
+    assert_eq!(client.rebind(&grant, &|| true).err(), Some(port::RebindRefusal::Canceled));
+    assert_eq!(owner.usage(), held);
+    assert_eq!(grant.info(), info);
+    client.authorize(&grant).expect("original grant still live");
+    let no_effect = port::Settlement {
+        in_flight: 0,
+        retained: ByteQuantity::Measured(0),
+        peak: ByteQuantity::Measured(0),
+        evictions: 0,
+        native_driver: ByteQuantity::Unknown,
+        outcome: port::SettleOutcome::NoEffect,
+    };
+    let receipt = client.settle(&grant, no_effect).expect("release unchanged reservation");
+    assert_eq!((receipt.grant, receipt.settlement), (info, no_effect));
+    assert_eq!(receipt.observed, port::WorkObserved::default());
+    assert_eq!(receipt.disposition, port::ClaimDisposition::Closed);
+    assert_eq!(receipt.released_bytes, 1);
+    assert_eq!(owner.usage(), before);
+    let counts = client.counters();
+    assert_eq!((counts.denied, counts.canceled, counts.rebound), (2, 2, 0));
+    assert_eq!((counts.admitted, counts.settled, counts.outstanding), (1, 1, 0));
 }
 
 #[test]
@@ -143,10 +211,12 @@ fn a_refused_upload_reaches_the_pre_loop_recorder_and_signed_session() {
     assert_eq!(settled.observed, WorkObserved::default());
     assert_eq!(settled.disposition, ClaimDisposition::Closed);
     assert_eq!(settled.released_bytes, 1);
-    drop((claim, client));
+    drop(claim);
     let counters = owner.counters();
     assert_eq!((counters.admitted, counters.charge_refused, counters.settled), (1, 1, 1));
     assert_eq!((counters.resources_made, counters.resources_ended, counters.submitted), (0, 0, 0));
+    port_refusals(owner, client.into_port());
+    assert_eq!((owner.counters().attached, owner.counters().settled), (1, 2));
     let closed = owner.close();
     assert!(closed.is_settled(), "{closed:?}");
     assert_eq!(closed.device, DeviceFate::Destroyed);

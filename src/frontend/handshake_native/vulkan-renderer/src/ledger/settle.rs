@@ -5,8 +5,8 @@ use super::{bump, Claim, ClaimState, LedgerClient, Located, Record, Shared, Stat
 use crate::diag::{OwnerEvent, Subject};
 use crate::outcome::SettleRefusal;
 use crate::records::{
-    ByteQuantity, ClaimDisposition, ReleaseReceipt, SettleOutcome, SettleReceipt, Settlement,
-    WorkObserved,
+    ByteQuantity, ChargeClass, ClaimDisposition, ReleaseReceipt, SettleOutcome, SettleReceipt,
+    Settlement, WorkObserved,
 };
 use std::sync::atomic::Ordering;
 
@@ -38,7 +38,7 @@ fn contradicts(record: &Record, outcome: SettleOutcome) -> bool {
 impl Claim {
     /// Settle the work of this claim: [`LedgerClient::settle`], also when the client's handle is gone.
     pub fn settle(&self, settlement: Settlement) -> Result<SettleReceipt, SettleRefusal> {
-        self.ledger.settle(self, self.holder(), settlement)
+        self.ledger.settle(self, self.holder(), settlement, None)
     }
 
     /// Release the retained memory of this claim: [`LedgerClient::release_retained`], also when the client's handle
@@ -56,7 +56,20 @@ impl LedgerClient {
         claim: &Claim,
         settlement: Settlement,
     ) -> Result<SettleReceipt, SettleRefusal> {
-        self.shared.settle(claim, self.actor(claim), settlement)
+        self.shared
+            .settle(claim, self.actor(claim), settlement, None)
+    }
+
+    /// Reconcile the client's last measured single-class residency only if this
+    /// very generation was destroyed with exactly that charge still on it.
+    pub fn settle_residency(
+        &self,
+        claim: &Claim,
+        class: ChargeClass,
+        settlement: Settlement,
+    ) -> Result<SettleReceipt, SettleRefusal> {
+        self.shared
+            .settle(claim, self.actor(claim), settlement, Some(class))
     }
 
     /// Release the retained memory of a settled claim exactly once. Refused before settlement and while a
@@ -71,7 +84,8 @@ impl Shared {
         state: &mut State,
         claim: &Claim,
         actor: Actor,
-        settlement: Settlement,
+        mut settlement: Settlement,
+        residency: Option<ChargeClass>,
     ) -> Result<SettleReceipt, SettleRefusal> {
         match locate(state, claim, actor) {
             Located::Foreign => return Err(SettleRefusal::StaleClaim),
@@ -85,6 +99,11 @@ impl Shared {
         };
         if record.state == ClaimState::Retained {
             return Err(SettleRefusal::AlreadySettled);
+        }
+        if let (Some(class), ByteQuantity::Measured(bytes)) = (residency, settlement.retained) {
+            if record.device_gone && record.retired_residency == Some((class, bytes)) {
+                settlement.retained = ByteQuantity::Measured(0);
+            }
         }
         // Even a retaining settlement must wait for the actual size or rollback.
         if record.placing > 0 {
@@ -170,11 +189,12 @@ impl Shared {
         claim: &Claim,
         actor: Actor,
         settlement: Settlement,
+        residency: Option<ChargeClass>,
     ) -> Result<SettleReceipt, SettleRefusal> {
         let result = {
             let mut guard = self.lock();
             let state = &mut *guard;
-            let result = Self::settle_locked(state, claim, actor, settlement);
+            let result = Self::settle_locked(state, claim, actor, settlement, residency);
             match &result {
                 Ok(receipt) => {
                     bump(&mut state.counters.settled);

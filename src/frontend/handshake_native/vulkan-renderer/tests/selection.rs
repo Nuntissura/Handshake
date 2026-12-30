@@ -177,7 +177,16 @@ fn the_descriptor_lists_what_the_code_and_the_lock_have() {
         .filter_map(|line| line.strip_prefix("name = \"")?.strip_suffix('"'))
         .collect();
     assert_eq!(listed("locked_crates"), locked);
-    for forbidden in ["wgpu", "wgpu-core", "wgpu-hal", "egui", "eframe", "winit"] {
+    assert!(locked.contains("hsk-studio-render-gpu-port"));
+    for forbidden in [
+        "hsk-studio-render-gpu",
+        "wgpu",
+        "wgpu-core",
+        "wgpu-hal",
+        "egui",
+        "eframe",
+        "winit",
+    ] {
         assert!(!locked.contains(forbidden), "{forbidden}");
     }
 }

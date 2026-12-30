@@ -11,9 +11,26 @@ const SERDE_JSON: &str = "serde_json";
 const ASH: &str = "ash";
 const KUMIHIMO_UI: &str = "kumihimo-ui";
 const KUMIHIMO_VULKAN: &str = "kumihimo-vulkan";
-/// How Cargo.lock and `cargo tree` name the one Kumihimo revision of this gate.
-const KUMIHIMO_LOCKED: &str = "git+https://github.com/Nuntissura/assets.git?rev=95daa7d352ec9ceebe31513f351bff0132712953#95daa7d352ec9ceebe31513f351bff0132712953";
-const KUMIHIMO_TREE: &str = "(https://github.com/Nuntissura/assets.git?rev=95daa7d352ec9ceebe31513f351bff0132712953#95daa7d3)";
+const KUMIHIMO_GUI: &str = "kumihimo-gui";
+const PORT: &str = "hsk-studio-render-gpu-port";
+const ASSETS: &str = "https://handshake-portal.com/git/kk-292617b031e44c67b6c2164f464e9fd7/software-assets.git";
+const STUDIO: &str = "1f697d29003cf31be066325d31bf322dd467de55";
+const KUMIHIMO: &str = "2b2648da1c1a552cecc45f57d839856bd9c28a8c";
+
+// Every path occurs once in the normal tree captured with --no-dedupe.
+const PINNED_PATHS: &[(&[&str], &str, &str)] = &[
+    (&[RENDERER, PORT], "0.1.0", STUDIO),
+    (&[SURFACE, RENDERER, PORT], "0.1.0", STUDIO),
+    (&[KUMIHIMO_UI], "0.3.0", KUMIHIMO),
+    (&[KUMIHIMO_VULKAN], "0.4.0", KUMIHIMO),
+    (&[KUMIHIMO_VULKAN, KUMIHIMO_UI], "0.3.0", KUMIHIMO),
+    (&[KUMIHIMO_VULKAN, KUMIHIMO_GUI], "0.1.0", KUMIHIMO),
+    (
+        &[KUMIHIMO_VULKAN, KUMIHIMO_GUI, KUMIHIMO_UI],
+        "0.3.0",
+        KUMIHIMO,
+    ),
+];
 const LOCAL_PACKAGES: &[(&str, &str)] = &[
     (RENDERER, "../handshake_native/vulkan-renderer"),
     (SURFACE, "../handshake_shell/surface"),
@@ -60,11 +77,14 @@ fn locked_normal_dependency_closure_excludes_toolkits() {
     let window = local(LOCAL_PACKAGES[2]);
     let serde = "1:serde_json v1.0.151";
     let ash = "1:ash v0.38.0+1.3.281";
-    let ui = format!("{KUMIHIMO_UI} v0.1.0 {KUMIHIMO_TREE}");
-    let vulkan = format!("{KUMIHIMO_VULKAN} v0.1.0 {KUMIHIMO_TREE}");
-    let others = format!("{ash}\n1:{ui}\n1:{vulkan}\n2:{ui}\n{serde}");
-    let allowed =
-        format!("1:{renderer}\n1:{window}\n1:{surface}\n2:{renderer}\n2:{window}\n{others}");
+    let port = format!("{PORT} v0.1.0 {}", tree_source(STUDIO));
+    let ui = format!("{KUMIHIMO_UI} v0.3.0 {}", tree_source(KUMIHIMO));
+    let gui = format!("{KUMIHIMO_GUI} v0.1.0 {}", tree_source(KUMIHIMO));
+    let vulkan = format!("{KUMIHIMO_VULKAN} v0.4.0 {}", tree_source(KUMIHIMO));
+    let others = format!("{ash}\n1:{ui}\n1:{vulkan}\n2:{gui}\n3:{ui}\n2:{ui}\n{serde}");
+    let allowed = format!(
+        "1:{renderer}\n2:{port}\n1:{window}\n1:{surface}\n2:{renderer}\n3:{port}\n2:{window}\n{others}"
+    );
     assert!(check_closure(&format!("{root_line}\n{allowed}"), root).is_ok());
     for invalid in [
         allowed.replacen(&format!("1:{renderer}\n"), "", 1),
@@ -80,8 +100,20 @@ fn locked_normal_dependency_closure_excludes_toolkits() {
         allowed.replacen(&window, &format!("{WINDOW} v0.1.0 ({})", root.display()), 1),
         allowed.replacen(&window, &window.replace("v0.1.0", "v0.0.0"), 1),
         format!("{allowed}\n2:itoa v1.0.18 ({})", root.display()),
-        allowed.replacen(&format!("1:{vulkan}\n2:{ui}\n"), "", 1),
-        allowed.replacen(&ui, &ui.replace("95daa7d3)", "022f055d)"), 1),
+        allowed.replacen(&format!("1:{vulkan}\n2:{gui}\n3:{ui}\n2:{ui}\n"), "", 1),
+        allowed.replacen(&format!("2:{port}\n"), "", 1),
+        allowed.replacen(&format!("2:{port}"), &format!("2:{port}\n2:{port}"), 1),
+        allowed.replacen(&format!("2:{port}"), &format!("2:{port}\n3:itoa v1.0.18"), 1),
+        allowed.replacen(&format!("3:{port}\n"), "", 1),
+        allowed.replacen(&format!("2:{gui}\n3:{ui}\n"), "", 1),
+        allowed.replacen(&format!("3:{ui}\n"), "", 1),
+        allowed.replacen(&format!("2:{ui}\n"), "", 1),
+        allowed.replacen(&ui, &ui.replace("v0.3.0", "v0.1.0"), 1),
+        allowed.replacen(&tree_source(KUMIHIMO), &tree_source(STUDIO), 1),
+        allowed.replacen(&tree_source(STUDIO), &tree_source(KUMIHIMO), 1),
+        format!("{allowed}\n1:{port}"),
+        format!("{allowed}\n2:{gui}"),
+        format!("{allowed}\n2:{port}"),
         format!("{allowed}\n2:{vulkan}"),
     ] {
         assert!(check_closure(&format!("{root_line}\n{invalid}"), root).is_err());
@@ -111,9 +143,10 @@ fn locked_normal_dependency_closure_excludes_toolkits() {
 }
 
 fn check_closure(tree: &str, root: &Path) -> Result<(), String> {
-    let mut ancestry = Vec::new();
+    let mut ancestry: Vec<&str> = Vec::new();
     let mut direct = BTreeSet::new();
     let mut surface_children = BTreeSet::new();
+    let mut missing = PINNED_PATHS.to_vec();
     for line in tree.lines() {
         let (depth, package) = line
             .split_once(':')
@@ -160,16 +193,30 @@ fn check_closure(tree: &str, root: &Path) -> Result<(), String> {
                 {
                     return Err(format!("unexpected local dependency edge: {name}"));
                 }
-            } else if matches!(name, KUMIHIMO_UI | KUMIHIMO_VULKAN) {
-                if source != Some(KUMIHIMO_TREE) || !is_locked_kumihimo(name, version) {
-                    return Err(format!("not the pinned Kumihimo revision: {name}"));
-                }
-                if depth != 1
-                    && !(depth == 2 && ancestry[1] == KUMIHIMO_VULKAN && name == KUMIHIMO_UI)
+            } else if matches!(name, PORT | KUMIHIMO_UI | KUMIHIMO_GUI | KUMIHIMO_VULKAN) {
+                let mut path = ancestry[1..depth].to_vec();
+                path.push(name);
+                let index = missing
+                    .iter()
+                    .position(|(names, _, _)| *names == path.as_slice())
+                    .ok_or_else(|| format!("unexpected or duplicate asset path: {path:?}"))?;
+                let (_, expected, revision) = missing.swap_remove(index);
+                if version != expected
+                    || source != Some(tree_source(revision).as_str())
+                    || !is_locked_asset(name, version, revision)
                 {
-                    return Err(format!("unexpected Kumihimo dependency edge: {name}"));
+                    return Err(format!("wrong pinned dependency: {name}"));
                 }
             } else {
+                match ancestry[depth - 1] {
+                    PORT | KUMIHIMO_UI | KUMIHIMO_GUI => {
+                        return Err(format!("unexpected registry child: {name}"));
+                    }
+                    KUMIHIMO_VULKAN if name != ASH => {
+                        return Err(format!("unexpected Vulkan dependency: {name}"));
+                    }
+                    _ => {}
+                }
                 if source.is_some() || !is_locked_package(name, version, true) {
                     return Err("dependency does not match a locked registry package".into());
                 }
@@ -185,6 +232,9 @@ fn check_closure(tree: &str, root: &Path) -> Result<(), String> {
         ancestry.push(name);
     }
 
+    if !missing.is_empty() {
+        return Err(format!("missing pinned dependencies: {missing:?}"));
+    }
     if direct
         != BTreeSet::from([
             RENDERER,
@@ -213,11 +263,15 @@ fn matches_local_path(source: Option<&str>, expected: &Path) -> bool {
     })
 }
 
-fn is_locked_kumihimo(name: &str, version: &str) -> bool {
+fn tree_source(revision: &str) -> String {
+    format!("({ASSETS}?rev={revision}#{})", &revision[..8])
+}
+
+fn is_locked_asset(name: &str, version: &str, revision: &str) -> bool {
     let locked = [
         format!("name = \"{name}\""),
         format!("version = \"{version}\""),
-        format!("source = \"{KUMIHIMO_LOCKED}\""),
+        format!("source = \"git+{ASSETS}?rev={revision}#{revision}\""),
     ];
     LOCKFILE
         .split("[[package]]")

@@ -292,7 +292,13 @@ impl ClaimLedger {
                 return 0;
             }
             for record in state.live.values_mut() {
-                if record.info.generation == generation {
+                if record.info.generation == generation && !record.device_gone {
+                    use crate::records::ChargeClass;
+                    record.retired_residency = match (record.committed_bytes, record.staging_bytes) {
+                        (bytes, 0) if bytes > 0 => Some((ChargeClass::Committed, bytes)),
+                        (0, bytes) if bytes > 0 => Some((ChargeClass::Staging, bytes)),
+                        _ => None,
+                    };
                     record.device_gone = true;
                     record.committed_bytes = 0;
                     record.staging_bytes = 0;

@@ -1,5 +1,8 @@
 //! What one module client holds: its own claims, and nothing of the owner's authority.
 
+mod port;
+pub use port::{PortClaim, PortClient, PortGrant};
+
 use super::OwnerShared;
 use crate::device::{DeviceIdentity, DeviceLease, Recording};
 use crate::ids::{ClientId, ModuleId};

@@ -14,4 +14,4 @@ description = "Toolkit-free author-id policy of the Handshake host: grammar, nod
 [dev-dependencies]
 # The published policy contract this crate must satisfy. Tests only: the product pin of Kumihimo is chosen once
 # for the whole shell gate (MT-213), not here.
-kumihimo-ui = { git = "https://github.com/Nuntissura/assets.git", rev = "95daa7d352ec9ceebe31513f351bff0132712953" }
+kumihimo-ui = { git = "https://handshake-portal.com/git/kk-292617b031e44c67b6c2164f464e9fd7/software-assets.git", rev = "2b2648da1c1a552cecc45f57d839856bd9c28a8c", version = "=0.3.0", default-features = false }

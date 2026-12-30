@@ -119,7 +119,7 @@ pub enum OwnerEvent {
         subject: Subject,
         reserved_bytes: u64,
     },
-    /// `reason` is `AdmissionDenial::number()`.
+    /// `reason` is `AdmissionDenial::number()` or port cancellation (8), attribution (9), device (10).
     AdmissionDenied {
         subject: Subject,
         reason: u16,
@@ -155,7 +155,7 @@ pub enum OwnerEvent {
         subject: Subject,
         superseded: ClaimId,
     },
-    /// `reason` is `RebindRefusal::number()`.
+    /// `reason` is `RebindRefusal::number()` or port cancellation (11).
     ClaimRebindRefused {
         subject: Subject,
         reason: u16,

@@ -114,7 +114,10 @@ launches only the signed watcher and publishes `staging/ready.json` before openi
 source exceeds a one-byte upload reservation. The owner refuses placement, submits nothing and releases the byte
 with `NoEffect`. Compare the chronological `HSK_GPU_MT214_STAGING` events with `staging/watcher.ring` and the
 ordinary records in `survivor-crash-<session>.json` in newest-first order. Expect module 214 rows 7 then 33,
-both reason 2. Verify signed identity and exit metadata separately. The test returns normally before the window
+both reason 2. The same client then requests admission through the Studio port. Expect row 5 for cancellation
+(8), mismatched module (9) and wrong device (10), followed by row 12 for canceled rebind (11). All six
+refusals identify module 214. Rebind cancellation leaves the new one-byte grant authorized until settlement.
+Verify signed identity and exit metadata separately. The test returns normally before the window
 loop, deliberately leaving the watcher without a heartbeat or shutdown acknowledgement to check retention.
 This case makes no claim of physical memory exhaustion or that a refusal ends the process.
 

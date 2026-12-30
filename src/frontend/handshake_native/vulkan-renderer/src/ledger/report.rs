@@ -6,6 +6,29 @@ use crate::ids::ModuleId;
 use crate::records::{LedgerCounters, LedgerUsage, ModuleUsage};
 use std::collections::BTreeMap;
 
+impl super::LedgerClient {
+    pub(crate) fn port_usage(&self) -> (u64, u64) {
+        let state = self.shared.lock();
+        let mut outstanding = 0u64;
+        let mut in_flight = 0u64;
+        for record in state
+            .live
+            .values()
+            .filter(|record| record.seat == self.seat)
+        {
+            outstanding += 1;
+            in_flight = in_flight.saturating_add(u64::from(record.in_flight));
+        }
+        (outstanding, in_flight)
+    }
+}
+
+impl super::Claim {
+    pub(crate) fn will_abandon(&self) -> bool {
+        self.tomb.load(std::sync::atomic::Ordering::Acquire) == super::TOMB_LIVE
+    }
+}
+
 impl ClaimLedger {
     pub fn usage(&self) -> LedgerUsage {
         let state = self.lock();

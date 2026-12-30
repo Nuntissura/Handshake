@@ -51,7 +51,7 @@ mod resources;
 #[cfg(test)]
 mod stall_tests;
 
-pub use client::GpuClient;
+pub use client::{GpuClient, PortClaim, PortClient, PortGrant};
 pub use lifecycle::MAX_HELD_LOST_DEVICES;
 pub use queue::MAX_WAIT;
 

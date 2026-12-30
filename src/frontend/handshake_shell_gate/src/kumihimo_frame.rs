@@ -3,12 +3,16 @@
 //! The MT-203 owner supplies the device, the memory, the command buffer, the submission and its settlement.
 //! Kumihimo supplies a pipeline and recorded commands only.
 
+use std::sync::Mutex;
+use std::time::Duration;
+
 use ash::vk::{self, Handle};
 use handshake_vulkan_renderer::{
     AccessRefusal, AttachmentFormat, AuthorizeRefusal, BufferMemory, BufferRequest, BufferUsage,
-    Claim, DeviceHandles, DeviceLease, Extent, GpuClient, ImageLayout, ImageRequest, ImageUsage,
-    MAX_WAIT, OwnerBuffer, OwnerImage, RecordAborted, ResourceRefusal, SubmissionObservation,
-    SubmissionRefusal, SubmissionState, SubmitRefusal,
+    DeviceHandles, DeviceLease, Extent, ImageLayout, ImageRequest, ImageUsage, MAX_WAIT, OwnerBuffer,
+    OwnerImage, PortClient, PortGrant, RecordAborted, Recording, ReleaseRefusal, ResourceRefusal,
+    Submission, SubmissionObservation, SubmissionRefusal, SubmissionState, SubmitRefusal,
+    port::{ClientRefusal, GpuClientPort},
 };
 use kumihimo_vulkan::borrowed::{
     Bindings, BorrowError, BorrowedDevice, BorrowedLimits, BufferBinding, ImageBinding,
@@ -18,6 +22,9 @@ use kumihimo_vulkan::prepare::{FrameCaps, PreparedFrame};
 
 #[derive(Debug)]
 pub enum DrawError {
+    Occupied,
+    Grant(ClientRefusal),
+    Release(ReleaseRefusal),
     NotAuthorized(AuthorizeRefusal),
     Resource(ResourceRefusal),
     Access(AccessRefusal),
@@ -43,48 +50,152 @@ pub struct DrawnFrame {
     pub recorded: RecordedOnly,
 }
 
-/// The asset's objects and the lease they were made from. They are destroyed once the owner says that no work
-/// uses them, and before the lease returns. If that never becomes true, both are kept: the owner then keeps the
-/// device too, and reports it at its close.
-struct HeldPass {
-    objects: Option<PassObjects>,
-    lease: Option<DeviceLease>,
-    device: BorrowedDevice,
+/// One fixed slot per gate client. Its caller supplies storage lasting through shutdown so even
+/// cancellation or unwinding cannot discard a submitted pass. No owner points back to this slot.
+pub struct FrameSlot(Mutex<Slot>);
+
+enum Slot {
+    Empty,
+    Busy,
+    Held(Box<HeldPass>),
 }
 
-impl Drop for HeldPass {
-    fn drop(&mut self) {
-        let (Some(mut objects), Some(lease)) = (self.objects.take(), self.lease.take()) else {
-            return;
-        };
-        if lease.wait_release(MAX_WAIT).is_err() {
-            std::mem::forget(lease);
-            return;
+struct HeldPass {
+    objects: PassObjects,
+    submission: Option<Submission>,
+    target: OwnerImage,
+    textures: Vec<OwnerImage>,
+    upload: OwnerBuffer,
+    instances: OwnerBuffer,
+    readback: OwnerBuffer,
+    capabilities: Capabilities,
+    // Last to drop, after explicit pass destruction and every binding.
+    lease: DeviceLease,
+}
+
+impl HeldPass {
+    fn record(&mut self, recording: &Recording<'_>, clear: [u8; 4]) -> Result<RecordedOnly, DrawError> {
+        self.upload.handles().map_err(DrawError::NotAuthorized)?;
+        self.instances.handles().map_err(DrawError::NotAuthorized)?;
+        for texture in &self.textures {
+            texture.attachment().map_err(DrawError::NotAuthorized)?;
         }
-        let generation = self.device.generation;
-        let authorization = if lease.handles().is_ok() {
-            ReleaseAuthorization::Retired { generation }
-        } else {
-            ReleaseAuthorization::HandlesToReleaseAfterLoss { generation }
-        };
-        // SAFETY: the owner just confirmed that no work of this client runs on the leased device, and the lease
-        // keeps that device alive until it is dropped below.
-        let destroyed = unsafe { objects.destroy(self.device, authorization) };
-        debug_assert_eq!(destroyed, Ok(()));
-        drop(lease);
+        let handles = self.lease.handles().map_err(DrawError::NotAuthorized)?;
+        let device = borrowed_device(handles, self.capabilities);
+        let target = image_binding(&self.target, device)?;
+        if recording.generation() != device.generation {
+            return Err(DrawError::Asset(BorrowError::DeviceMismatch));
+        }
+        // SAFETY: the owner authorized this command buffer and the original bindings on this
+        // generation. The transitions in draw_offscreen established the required layouts.
+        unsafe { self.objects.record(device, recording.command_buffer(), target, clear) }
+            .map_err(DrawError::Asset)
     }
 }
 
-/// Draws `frame` over `clear` under `claim` and returns its texels. Waits for the device, so it is not for a
-/// frame loop.
-pub fn draw_offscreen(
-    client: &GpuClient,
-    claim: &Claim,
+struct Checkout {
+    slot: &'static FrameSlot,
+    pass: Option<Box<HeldPass>>,
+}
+
+impl Drop for Checkout {
+    fn drop(&mut self) {
+        let next = self.pass.take().map_or(Slot::Empty, Slot::Held);
+        *self.slot.0.lock().unwrap_or_else(|e| e.into_inner()) = next;
+    }
+}
+
+#[derive(Debug)]
+pub struct Retirement {
+    pub generation: u64,
+    pub submission: Option<SubmissionState>,
+    pub authorization: ReleaseAuthorization,
+}
+
+impl FrameSlot {
+    pub const fn new() -> Self {
+        Self(Mutex::new(Slot::Empty))
+    }
+
+    // Only the state transfer takes the lock. The owner and callbacks run outside it.
+    fn checkout(&'static self) -> Result<Checkout, DrawError> {
+        let mut slot = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let pass = match std::mem::replace(&mut *slot, Slot::Busy) {
+            Slot::Busy => return Err(DrawError::Occupied),
+            Slot::Empty => None,
+            Slot::Held(pass) => Some(pass),
+        };
+        Ok(Checkout { slot: self, pass })
+    }
+
+    /// Call after each frame, cancellation or error and before shutdown. A refusal leaves this
+    /// exact pass in the slot for the next drain, including after loss or client revocation.
+    pub fn drain(&'static self, timeout: Duration) -> Result<Option<Retirement>, DrawError> {
+        let mut checkout = self.checkout()?;
+        let Some(pass) = checkout.pass.as_mut() else {
+            return Ok(None);
+        };
+        pass.lease.wait_release(timeout).map_err(DrawError::Release)?;
+        let generation = pass.lease.generation();
+        let submission = pass.submission.as_ref().map(Submission::state);
+        if submission == Some(SubmissionState::Pending) {
+            return Err(DrawError::Unfinished(SubmissionState::Pending));
+        }
+        let (handles, authorization) = match pass.lease.handles() {
+            Ok(handles) => (handles, ReleaseAuthorization::Retired { generation }),
+            Err(_) => (
+                pass.lease.handles_to_release(),
+                ReleaseAuthorization::HandlesToReleaseAfterLoss { generation },
+            ),
+        };
+        let device = borrowed_device(handles, pass.capabilities);
+        // SAFETY: the owner confirmed retirement of this client's work on the original leased
+        // generation. Every binding remains live until destroy succeeds.
+        unsafe { pass.objects.destroy(device, authorization) }.map_err(DrawError::Asset)?;
+        drop(checkout.pass.take());
+        Ok(Some(Retirement { generation, submission, authorization }))
+    }
+}
+
+/// Dropping this handle cancels readback. The slot still owns all work until an explicit drain.
+#[must_use = "read the frame or cancel it, then drain the frame slot"]
+pub struct Submitted<'a> {
+    checkout: Checkout,
+    client: &'a PortClient,
+    recorded: RecordedOnly,
+    texels: usize,
+}
+
+impl Submitted<'_> {
+    pub fn submission(&self) -> &Submission {
+        self.checkout.pass.as_ref().unwrap().submission.as_ref().unwrap()
+    }
+
+    pub fn read(self) -> Result<DrawnFrame, DrawError> {
+        match self.client.wait(self.submission(), MAX_WAIT).map_err(DrawError::Observe)? {
+            SubmissionState::Finished(SubmissionObservation::Completed) => {}
+            unfinished => return Err(DrawError::Unfinished(unfinished)),
+        }
+        let mut rgba = vec![0; self.texels];
+        self.checkout.pass.as_ref().unwrap().readback.read(0, &mut rgba).map_err(DrawError::Access)?;
+        Ok(DrawnFrame { rgba, recorded: self.recorded })
+    }
+}
+
+/// Draw into a host-owned target without waiting. The next draw requires a drained slot.
+pub fn draw_offscreen<'a>(
+    slot: &'static FrameSlot,
+    client: &'a PortClient,
+    claim: &PortGrant,
     frame: PreparedFrame,
     clear: [u8; 4],
-) -> Result<DrawnFrame, DrawError> {
-    let lease = client.lease(claim).map_err(DrawError::NotAuthorized)?;
-    let device = borrowed_device(lease.handles().map_err(DrawError::NotAuthorized)?);
+) -> Result<Submitted<'a>, DrawError> {
+    let mut checkout = slot.checkout()?;
+    if checkout.pass.is_some() {
+        return Err(DrawError::Occupied);
+    }
+    let lease = client.lease(claim).map_err(DrawError::Grant)?;
+    let capabilities = capabilities(lease.handles().map_err(DrawError::NotAuthorized)?);
 
     let (width, height) = frame.extent();
     let target = image(
@@ -139,9 +250,9 @@ pub fn draw_offscreen(
         )
         .map_err(DrawError::Resource)?;
 
-    let target_binding = image_binding(&target, device)?;
+    let device = borrowed_device(lease.handles().map_err(DrawError::NotAuthorized)?, capabilities);
     let bindings = Bindings {
-        target: target_binding,
+        target: image_binding(&target, device)?,
         upload: buffer_binding(&upload, device)?,
         instances: buffer_binding(&instances, device)?,
         textures: frame
@@ -156,37 +267,33 @@ pub fn draw_offscreen(
             })
             .collect::<Result<_, DrawError>>()?,
     };
-    // SAFETY: the lease just confirmed the live device, every binding is an owner resource of the same claim and
-    // generation with the stated usage, and the two buffers hold the frame's exact bytes. All of them outlive the
-    // objects: locals drop in reverse order, so `held` goes first.
-    let objects =
-        unsafe { PassObjects::create(device, frame, bindings) }.map_err(DrawError::Asset)?;
-    let mut held = HeldPass {
-        objects: Some(objects),
-        lease: Some(lease),
-        device,
-    };
+    let device = borrowed_device(lease.handles().map_err(DrawError::NotAuthorized)?, capabilities);
+    // SAFETY: fresh live lease, matching owner resources and the exact immutable prepared bytes.
+    // The slot takes every binding before any command can reference the pass.
+    let objects = unsafe { PassObjects::create(device, frame, bindings) }.map_err(DrawError::Asset)?;
+    let held = checkout.pass.insert(Box::new(HeldPass {
+        objects,
+        submission: None,
+        target,
+        textures,
+        upload,
+        instances,
+        readback,
+        capabilities,
+        lease,
+    }));
 
     let mut recorded = None;
     let submission = client.submit(claim, |recording| {
-        for texture in &textures {
+        for texture in &held.textures {
             recording
                 .transition(texture, ImageLayout::Undefined, ImageLayout::ShaderRead)
                 .map_err(|_| RecordAborted)?;
         }
         recording
-            .transition(
-                &target,
-                ImageLayout::Undefined,
-                ImageLayout::ColorAttachment,
-            )
+            .transition(&held.target, ImageLayout::Undefined, ImageLayout::ColorAttachment)
             .map_err(|_| RecordAborted)?;
-        let objects = held.objects.as_mut().expect("held until the end");
-        // SAFETY: the owner's command buffer of the same generation is recording, no rendering is active, and
-        // the transitions above put every image in the layout the asset asks for. The owner makes the host's
-        // buffer writes visible by submitting after them.
-        let outcome =
-            unsafe { objects.record(device, recording.command_buffer(), target_binding, clear) };
+        let outcome = held.record(recording, clear);
         let succeeded = outcome.is_ok();
         recorded = Some(outcome);
         if !succeeded {
@@ -194,37 +301,24 @@ pub fn draw_offscreen(
         }
         recording
             .read_back(
-                &target,
+                &held.target,
                 ImageLayout::ColorAttachment,
-                &readback,
+                &held.readback,
                 ImageLayout::TransferSrc,
             )
             .map_err(|_| RecordAborted)
     });
-    let submission = match (submission, recorded) {
-        (_, Some(Err(refused))) => return Err(DrawError::Asset(refused)),
-        (submission, _) => submission.map_err(DrawError::Submit)?,
-    };
-    match client
-        .wait(&submission, MAX_WAIT)
-        .map_err(DrawError::Observe)?
-    {
-        SubmissionState::Finished(SubmissionObservation::Completed) => {}
-        unfinished => return Err(DrawError::Unfinished(unfinished)),
+    if let Some(Err(refusal)) = recorded {
+        return Err(refusal);
     }
-    let mut rgba = vec![0; texels as usize];
-    readback.read(0, &mut rgba).map_err(DrawError::Access)?;
-    Ok(DrawnFrame {
-        rgba,
-        recorded: recorded
-            .and_then(Result::ok)
-            .expect("a finished submission was recorded"),
-    })
+    held.submission = Some(submission.map_err(DrawError::Submit)?);
+    let recorded = recorded.and_then(Result::ok).expect("a submitted pass was recorded");
+    Ok(Submitted { checkout, client, recorded, texels: texels as usize })
 }
 
 fn image(
-    client: &GpuClient,
-    claim: &Claim,
+    client: &PortClient,
+    claim: &PortGrant,
     (width, height): (u32, u32),
     usage: ImageUsage,
 ) -> Result<OwnerImage, DrawError> {
@@ -241,8 +335,8 @@ fn image(
 }
 
 fn upload_buffer(
-    client: &GpuClient,
-    claim: &Claim,
+    client: &PortClient,
+    claim: &PortGrant,
     bytes: &[u8],
     usage: BufferUsage,
 ) -> Result<OwnerBuffer, DrawError> {
@@ -296,7 +390,13 @@ fn buffer_binding(
 }
 
 /// What the asset needs to know of the leased device, as the driver answers it.
-fn borrowed_device(handles: &DeviceHandles) -> BorrowedDevice {
+#[derive(Clone, Copy)]
+struct Capabilities {
+    rgba8_recipe_supported: bool,
+    limits: BorrowedLimits,
+}
+
+fn capabilities(handles: &DeviceHandles) -> Capabilities {
     let physical = vk::PhysicalDevice::from_raw(handles.physical_device);
     // SAFETY: the caller's lease keeps the instance and device alive, the address is the loader's
     // `vkGetInstanceProcAddr`, and both calls only read properties.
@@ -321,14 +421,7 @@ fn borrowed_device(handles: &DeviceHandles) -> BorrowedDevice {
     let recipe = vk::FormatFeatureFlags::COLOR_ATTACHMENT_BLEND
         | vk::FormatFeatureFlags::SAMPLED_IMAGE
         | vk::FormatFeatureFlags::TRANSFER_DST;
-    BorrowedDevice {
-        get_instance_proc_addr: handles.get_instance_proc_addr,
-        instance: handles.instance,
-        physical_device: handles.physical_device,
-        device: handles.device,
-        generation: handles.generation,
-        api_version: handles.api_version,
-        dynamic_rendering_enabled: handles.features.contains(&"dynamicRendering"),
+    Capabilities {
         rgba8_recipe_supported: format.contains(recipe)
             && limits.max_push_constants_size >= 8
             && limits.max_per_stage_descriptor_sampled_images >= 3
@@ -344,5 +437,19 @@ fn borrowed_device(handles: &DeviceHandles) -> BorrowedDevice {
             buffer_bytes: usize::try_from(max_buffer).unwrap_or(usize::MAX),
             descriptor_sets: FrameCaps::default().max_descriptors,
         },
+    }
+}
+
+fn borrowed_device(handles: &DeviceHandles, capabilities: Capabilities) -> BorrowedDevice {
+    BorrowedDevice {
+        get_instance_proc_addr: handles.get_instance_proc_addr,
+        instance: handles.instance,
+        physical_device: handles.physical_device,
+        device: handles.device,
+        generation: handles.generation,
+        api_version: handles.api_version,
+        dynamic_rendering_enabled: handles.features.contains(&"dynamicRendering"),
+        rgba8_recipe_supported: capabilities.rgba8_recipe_supported,
+        limits: capabilities.limits,
     }
 }

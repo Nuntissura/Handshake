@@ -8,3 +8,7 @@ target-dir = "../Handshake_Artifacts/handshake-cargo-target"
 # its supported prebuilt assembly objects while allowing explicit build
 # environments to override the setting when needed.
 AWS_LC_SYS_PREBUILT_NASM = { value = "1", force = false }
+
+[net]
+# Handforge authenticates private source through the Git credential helper.
+git-fetch-with-cli = true

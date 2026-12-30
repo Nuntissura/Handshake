@@ -28,6 +28,7 @@ path = "src/lib.rs"
 fault-seam = []
 
 [dependencies]
+hsk-studio-render-gpu-port = { git = "https://handshake-portal.com/git/kk-292617b031e44c67b6c2164f464e9fd7/software-assets.git", rev = "1f697d29003cf31be066325d31bf322dd467de55", version = "=0.1.0", default-features = false }
 ash = { version = "=0.38.0", default-features = false, features = ["loaded", "std"] }
 # Device-memory sub-allocation (buddy blocks and dedicated objects) for owner buffers and images (MT-203 slice 2,
 # G203-H1). Pure Rust, no proc macro, backend-agnostic: the owner supplies the ash calls itself

@@ -625,6 +625,7 @@ version = "0.1.0"
 dependencies = [
  "ash",
  "gpu-alloc",
+ "hsk-studio-render-gpu-port",
  "libloading",
 ]
 
@@ -746,6 +747,11 @@ checksum = "6c49c37c09c17a53d937dfbb742eb3a961d65a994e6bcdcf37e7399d0cc8ab5e"
 dependencies = [
  "digest 0.10.7",
 ]
+
+[[package]]
+name = "hsk-studio-render-gpu-port"
+version = "0.1.0"
+source = "git+https://handshake-portal.com/git/kk-292617b031e44c67b6c2164f464e9fd7/software-assets.git?rev=1f697d29003cf31be066325d31bf322dd467de55#1f697d29003cf31be066325d31bf322dd467de55"
 
 [[package]]
 name = "hybrid-array"
