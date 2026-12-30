@@ -882,7 +882,7 @@
     "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
   },
   "created_at_utc": "2026-11-25T19:06:54Z",
-  "updated_at_utc": "2026-12-30T10:12:07.657941+00:00",
+  "updated_at_utc": "2026-12-30T10:14:05.285354+00:00",
   "conditional_dependencies": [
     {
       "mt_ref": "MT-219.json",
@@ -8821,6 +8821,26 @@
         "binary": "7aa11154303716a138f2d61228f27609e8718d14d5f4a216edaf66f33bf71bd3",
         "watcher": "a570962b5cb8d237e37af2cb2d8fd38373962bbc179ac6fb589ae6b96cf7c446",
         "decision": "Packet operator_delegation_20261221 under iv_admission after separate direct GO only to /root/iv203. Exact private x64 signed/gpu-01 once under same custody, immutable inputs, child-only environment, power, disk, quiet controls, inner deadlines, SH214 1800s check and 300s active case. Fresh MT-214/eval-agent/iv203-pressure-1f3bbf1b6. Retain original watcher PID68136 caveat. Verify both live identities and birth, nonce, session, exit metadata signature, separate V2 and ordinary survivor. OS 0 no ACK. No crash, P8c, credential, product launch or repeat."
+      },
+      "signed_result": {
+        "log": "0a5e9beae2c262e9dec6c08db484333d314936f85f5732107244854abc3b8001",
+        "session": "01a2c670-30ae-7b73-8beb-1723803bd87e",
+        "parent": [
+          32400,
+          134430991709700846
+        ],
+        "watcher": [
+          18852,
+          134430991710227113
+        ],
+        "report": "cc63fee8ffc4a1964d4c36883a51684ccc56b95058eef4c6853e8784bb50fda4",
+        "canonical_sha256": "a8bea12a1b69d4615b7b31f1679a50d9791d57eebf17b42ee8ed1a55e526c468",
+        "ring": "4985d45757a0137646ec4d8fd311c602d054c1da0a1407f3524b3221ad4956fe",
+        "snapshot": "6bb24da90b99b66fb8920e9119b86562b0486d3177de7d3f570d0ea09bc18edd",
+        "result": "Independent /root/iv203 and lead. RTX 3090 one validated instance and device, no VUID, error or skip. One byte reserved, 4096 requested, ReservationExceeded. Zero placed or submitted, NoEffect released one byte, no charges or open claims. Module 214 events 7 and 33 both reason 2 at sequences 5 and 6. Eight of eight raw V2 rows matched the unsigned snapshot. Ed25519 verified separately on identity and exit metadata. Nonce, parent, watcher births, scope, process UUID and session match. No heartbeat or ACK, unexpected_exit ParentDiedAbnormally, OS 0, no dump. 129 quiet samples, 12 natural job exits, 25 hashes checked. Pre-loop test only."
+      },
+      "handback": {
+        "result": "20 receipts, 653 quiet samples, 111 job members drained and 225 hashes checked. 304 inputs, 40 watcher pins and six preserved binaries unchanged. No repeat. D released 10:13:45 UTC and absence verified."
       }
     }
   }

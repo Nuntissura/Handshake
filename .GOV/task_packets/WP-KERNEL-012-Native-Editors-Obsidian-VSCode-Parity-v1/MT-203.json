@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-30T10:03:30.799091+00:00",
+  "updated_at_utc": "2026-12-30T10:14:05.807172+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -869,6 +869,26 @@
         "signed_gpu_sha256": "af321a5f9a30cdaade6273dd97a486793263c3c05116017ed190248a4ddd6027",
         "result": "Independent /root/iv203 cleared d9cad84cf. 24/24 CPU including the 24th refusal, one controlled loss with replacement presentation and completion, and separate signed third-loss termination with two windows, two rebinds, four moves, six targets released and both claims settled. 25/25 V2 rows matched the unsigned snapshot. Ed25519 verified separately on exit metadata. Prior four-loss evidence retained as superseded. No whole MT acceptance.",
         "limits": "Controlled loss only. Preserve historical process caveats and hardware limits. No production, crash or full acceptance."
+      },
+      {
+        "record_id": "UI203-OWNING-GPU-MEMORY-LIFECYCLE-20261230-04",
+        "check_id": "UI203-OWNING-GPU-MEMORY-LIFECYCLE",
+        "executor_role": "INTEGRATION_VALIDATOR",
+        "executor": "/root/iv203",
+        "evidence_kind": "focused_component_runtime_not_whole_verdict",
+        "covers": [
+          "MT-203"
+        ],
+        "commit": "1f3bbf1b6b0b5bd715f95a0e1463f91c019c91df",
+        "tree": "95eef74b4b7449c847076dd1957217926eebc5cc",
+        "method_ref": "MT-214.json#/host_lead_20261230_s7/staging_failure",
+        "path": "MT-214/iv203-pressure",
+        "manifest_sha256": "146a5e0662ed312bc82a2530dd3e2f95058bebaaebdab02139dc35d83274697c",
+        "signed_manifest_sha256": "9c7f5169b5f8b9d10c05393ce37910a1684dce7662555a0ecab82fd1914b85bd",
+        "cpu_sha256": "3629a3a58d6be4610ae4520c0916292a5cd51ff70cc3b004244d040d4190af4c",
+        "signed_gpu_sha256": "0a5e9beae2c262e9dec6c08db484333d314936f85f5732107244854abc3b8001",
+        "result": "Independent /root/iv203 verified 18/18 CPU and the private x64 Vulkan staging refusal with the real signed watcher. The owner refused 4096 bytes against a one-byte reservation. No placement or submission. NoEffect released one byte. Both reason 2 records matched the recorder and V2. All eight V2 events matched the ordinary snapshot. Signature verified on separate exit metadata.",
+        "limits": "No physical OOM, user process crash, production startup, host adoption or whole acceptance. Test parent deliberately left watcher without ACK. Prior watcher PID68136 build caveat preserved."
       }
     ],
     "implementation_result": "NOT_IMPLEMENTED_NOT_RUN"
@@ -3807,6 +3827,11 @@
         },
         "writer": "/root/s7 alone after GO. D t and t/tmp only on later independent admission. No builds or Git writes by writer.",
         "proof": "Private cfg(test) ignored unit under scanned tests. One test host, one real GPU owner, 1-byte Upload reservation, 4096-byte transfer source. Actual refusal ReservationExceeded, no placement or submission, NoEffect and clean ledger. Compare ordered module 214 7 then 33 reason 2 in TypedRecorder, ordinary V2 and separately correlated survivor. Deliberate pre-loop no ACK, not evidence that pressure causes process exit. Four source reviews, affected static and separate independent physical proof. No public or shipping changes."
+      },
+      "source": {
+        "commit": "1f3bbf1b6b0b5bd715f95a0e1463f91c019c91df",
+        "proof_ref": "MT-214.json#/host_lead_20261230_s7/staging_failure",
+        "state": "Independent /root/iv203 verified 18/18 CPU and the private x64 Vulkan staging refusal with the real signed watcher. The owner refused 4096 bytes against a one-byte reservation. No placement or submission. NoEffect released one byte. Both reason 2 records matched the recorder and V2. All eight V2 events matched the ordinary snapshot. Signature verified on separate exit metadata."
       }
     },
     "settlement_reuse": {
@@ -3842,6 +3867,30 @@
         }
       ],
       "findings": "14 exact checks, exits, digests and quiet job drains reconciled. Use 2ab6a9b2b only for unchanged queue, revocation, lease and reclamation with no placement. src/ledger.rs:189,224,241 and src/ledger/settle.rs:89–95 change pending placement and its accounting. Use f1e85eaf7 for placement and affected settlement, including actual image retirement. tests/gpu_owner.rs:226 and src/owner/stall_tests.rs:161 revoke during recording, before queue submission. Existing tests/clients.rs:155 uses ledger submissions. None proves signed post-submit revocation and held shutdown. No MT-222 issuer evidence."
+    },
+    "retained_shutdown": {
+      "blocks": "AC203-4/5/7. MT214 S7 shell only. Five prior signed sessions iv203-denial, -limits, -s7, -signed-loss and -term report 14/0. None includes 9/4, 20, 24 or 28. Staging proves refusal before submission. Renderer tests/clients.rs:155, tests/gpu_owner.rs:318,390 and GPU50 separate ledger revocation, actual reclamation, held close and gated image lifetime. No observed post-submit revoke, in-flight refusal and accountable held close in a single watcher session.",
+      "research": {
+        "sources": [
+          "#/host_lead_20261229/staging_failure/research",
+          "#/host_lead_20261229/controlled_loss/research",
+          "https://docs.vulkan.org/refpages/latest/refpages/source/vkQueueSubmit.html",
+          "https://docs.vulkan.org/refpages/latest/refpages/source/vkGetFenceStatus.html",
+          "https://docs.vulkan.org/refpages/latest/refpages/source/vkDestroyDevice.html",
+          "https://raw.githubusercontent.com/gfx-rs/wgpu/trunk/wgpu-core/src/device/life.rs"
+        ],
+        "decision": "Khronos separates queue submission and completed execution. Track resource lifetime through completion as in life.rs. Use only the canonical Vulkan owner. src/owner/queue.rs:204–229 submits, release.rs:20 checks retained generations only. Keep an actual lease until close drains, verify completion before dropping it (device.rs:162–166). No timing guess, hang, fault, pause, simulated work or device stop. Ledger Pending before observation says nothing about instantaneous hardware occupancy. Keep one independent signed parent and child. No issuer, grant retirement, logout, mounted GUI, hardware speed or production crash inference."
+      },
+      "release": {
+        "base": "1f3bbf1b6b0b5bd715f95a0e1463f91c019c91df",
+        "root": "src/frontend/handshake_shell/shell",
+        "preimages": {
+          "tests/palmistry_live_support/staging.rs": "8afe16c3383285a8bad2c9290a0fd14996cf54b3",
+          "README.md": "89ccc2071a2120518577ae5bf400dc985c3dd843"
+        },
+        "writer": "/root/s7 alone after GO, D t and t/tmp on later admission only. No Git writes or execution. No new hooks, scanner change, other files or altered prior staging behavior.",
+        "proof": "One additional ignored pre-loop case. /root/iv203 and lead concur on real leased submission, revoke and actual refusals before any poll, dropped claim still charged, closure drains yet reports held, final release reclaims once. Exact ordered recorder 13,6,5,9,24,20,14,25,28 with V2 excluding 25. No overflow or leak. Compare survivor to raw ring, separately verify signed exit identity. No ACK. Reuse shared helpers, keep guarded calls in ignored test per source_scan.rs:897–909,991–1010. Precheck, three Codechecks, SH214-STATIC and separate independent unit and physical release."
+      }
     }
   }
 }
