@@ -546,7 +546,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-186",
   "created_at_utc": "2026-10-12T22:15:27.486745+00:00",
-  "updated_at_utc": "2026-10-12T22:15:27.486745+00:00",
+  "updated_at_utc": "2026-12-30T07:28:33.427756+00:00",
   "identity": {
     "mt_id": "MT-186",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -678,8 +678,8 @@
     "validator_verdict": "PENDING",
     "claimed_by": null,
     "completed_by": null,
-    "next_actor": "Fresh source teams/integrator implement batch; independent validator original compiler/runtime proof after assembly",
-    "blocked_on": "Original native seven-argument command remains unproven after diagnostic0; genuine deployment/auth/grants binding remains unavailable"
+    "next_actor": "MT203 lead and /root/hygiene for affected Core precursor, /root/cutover independent preflight and terminal review. See host_lead_20261230.",
+    "blocked_on": "7c698e2ce original compiler floor satisfied for that candidate only. Current inventory requires fresh affected Core, separate Native stage decision, genuine deployment and authenticated context with persisted grants, policy, reviewer and five IDs."
   },
   "scope": {
     "summary": "Genuine native deployment and authenticated-context admission",
@@ -1396,5 +1396,21 @@
     ],
     "acceptance_ref": "#/closure_unit/acceptance_refs",
     "proof_ref": "#/proof/checks"
+  },
+  "host_lead_20261230": {
+    "core": {
+      "ref": "MT-203.json#/host_lead_20261229/startup_readback/continuation",
+      "candidate": "f1e85eaf7cf9e71d9a473f23d33a6fb89e78203c",
+      "tree": "ea51a9afe778e0504de275016906ec8ed305f4e5",
+      "scope": "MT-186 only, prerequisite to authentic MT-185 publication, MT-219 baseline and MT-203 AC2/6. MT-184 PASS_V1. Original deployment and live authenticated context remain required. No MT-172 or other verdict or activation.",
+      "authority": "packet.json operator_delegation_20261221/application, operator_adaptive_delivery_delegation_20261014 WP012-ADAPT-001/005/006/007/008 and operator_delegation_20261221/decisions_by_host_lead/mt186_current_host_20261226.core_predecessor. Only the exact affected MT-172 proof.checks[0] under swarm_changed_source_compile_admission_20261014.conditions[4].",
+      "history": "Preserve 38 prior Core failed launches, dcbc0ff83 ICE and unchanged repeat 1, all other counters and PC-FAULT-001. Previous affected check 7c698e2ce passed. Stage04 3/3 spent, 13 Native failures, resolver budgets, SAME-IV 7c698e2ce compiler finding and outer observer RED retained. No reissue, refill or Native launch.",
+      "need": "143 changed paths from 7c698e2ce including 13 Core, one other backend and 59 Native. Current 7989 tracked. build.rs:22–32,44–52,222–254 binds tracked and nonignored inventory. No transfer from MT-215, --keep-going, metadata or subdirectory builds. Core lock 18a5bf41, Native lock 2187242b.",
+      "predecessors": "Lead, /root/hygiene and /root/precheck checked 21 paths at MT-172 dependency_matrix/1–5,38 against 7c698e2ce, unchanged PT002/004 composed and PT005/006 source. PT003 storage/surreal/schema.rs 7d7c692a and schema.surql eb03ab61 under MT-121 host_lead_20261228_v14_pin_confirm_admission and v14_core_conditional_release. PT039 storage/surreal/workspaces.rs 8aa55c19 verified at 931358704 v13_core_conditional_release. All 21 identical from 3bf50655b. git ls-tree HEAD -- 21 paths with LF SHA256 01f92d60962c3a826799c52b0257cb8355d328ddce5b16cd3b79bf3c1ca9e63d. Preserve prior unavailable evidence, no PT verdict.",
+      "review": "Nonauthor /root/precheck CLEAR all affected backend paths including changed API and test callers, 3 prior Core hashes and 7 schema hashes, 7/7 confirm +1/1 upgrade. No backend source changes from 3146b2c9c. /root/hygiene primary proposal, /root/cutover independent IV agreement CLEAR on current Core method only. Lead authorizes one affected check on this exact new inventory only after prior custody ends and fresh direct GO.",
+      "command": "cargo check --locked --manifest-path src/backend/handshake_core/Cargo.toml --lib --tests --features app-runtime,surreal-test-support,test-utils -j 4",
+      "controls": "Only after direct lead GO following IV handback. /root/hygiene sole KERNEL_BUILDER. Product root MT-172/r52/app-next-1, Rust MSVC 1.97.1 verified shim and actual cargo ddfbad20, rustc and tool hashes, offline environment, current D WP t and t/tmp reused, Core-only dev/test debug 0 INC0, as check-core-7c698e2ce. Exclusive D root-hygiene-203, 32/5/2, live resource preflight, memory bounded CX-VERIFY-006, free >=53687091200, stop 175000000000 and cap 180000000000. No tuning. Fresh GP incl GP111, WP012-SWARM-COORD-007 changed APIs, lint, dependency, lock and test caller preflight. Freeze all inputs, owners and authority through postcapture and custody closure. No competing inventory or compiler.",
+      "evidence": "Exclusive MT-172/r52/app-next-1-check-logs/check-core-f1e85eaf7{-start.json,.json,.log,-observations.jsonl}. Retain actual handle, image, PID + native birth, scheduling, numeric wait, hashes and logs, all diagnostics incl warning delta, owned process drain and release. Require identical pre/emitted/post MT013 v2 byte inventory. Recheck clean pushed product and frozen controls. No extra flags, metadata run, tests, links, runtime, proof transfer or automatic retry. Same independent reviewer for terminal readback."
+    }
   }
 }
