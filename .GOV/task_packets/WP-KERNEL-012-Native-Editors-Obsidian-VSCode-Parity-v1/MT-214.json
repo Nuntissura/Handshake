@@ -8474,6 +8474,16 @@
         "case": "a_controlled_loss_moves_the_charged_claim_and_redraws_on_the_replacement",
         "sha256": "da6c454a983dcb48231ba2ff69e804c4329e0cdd8a4ae1891378370c79271343",
         "limits": "Same sealed 3801b263 manifest and dfbe2a20 observer. Fresh live gates, exact PE, real RTX 3090 Vulkan and Khronos validation, original job, deadlines, quiet and power controls. Existing presenter only, no request before presented and completed work, no withholding until observed settlement. Verify source and process closure."
+      },
+      "gpu_result": {
+        "log": "67fa9678381d744309f6b984ad4a6f829e7d52b912e6a8a490228cb652fbcb1d",
+        "seals": {
+          "result.json": "b90cc61fcbcee22b670d19cad822ce5b751eeb01c273522b7e6a241b3d850261",
+          "stdout.log": "644b6ed6d317d05ec0e603697cff6b4abdce4b95a2dee44d47ea63ac2c52daa8",
+          "stderr.log": "e2afde2867eae550770ccb7a0426567abf43656d4388d33617e6da7b43920a9c"
+        },
+        "result": "Independent /root/iv203 first launch passed, 11.41s libtest. Two RTX 3090 opens with two active Khronos instance and device insertions. Required GPU 1, no skip, error or VUID. Validation-enable and existing Overwolf loader warnings retained. One typed controlled loss and same-key rebind, successor retained attribution and reservation, fresh frame presented and completed after rebound, both targets released, one completed claim settled. Two affected guards and one physical test, 615 quiet samples, 19 exits and 45 hashes verified excluding probe. No real driver failure, alternate present mode, mounted shell, repeated loss or Palmistry retention claim.",
+        "handback": "303 inputs unchanged. /root/iv203 released D 05:58:35Z after natural drain. Lead verified absent. Return to MT-203. No whole MT verdict."
       }
     }
   }
