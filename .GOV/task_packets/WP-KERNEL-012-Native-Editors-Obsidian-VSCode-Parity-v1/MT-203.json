@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-30T08:24:41.789939+00:00",
+  "updated_at_utc": "2026-12-30T08:37:06.798203+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -3632,6 +3632,11 @@
         "writer": "/root/s7 alone after GO. No launch or Git mutation.",
         "proof": "One ignored private desktop case after real root presentation. Test-only detached content arms four consecutive controlled losses once, three two-window rebinds then RepeatedLoss without ACK. Require complete settlement and signed watcher identity plus corresponding V2 loss records. Independent precheck, three Codechecks, static and focused IV separately.",
         "boundary": "Preserve held P8c, existing controls and default behavior. No panic, forced crash, real device fault or nonzero staging inference."
+      },
+      "source": {
+        "commit": "0522638ecdd81109b55c2182fc960d106e847515",
+        "ref": "MT-214.json#/host_lead_20261230_s7/signed_loss",
+        "state": "Nonauthor precheck and three Codechecks CLEAR. Ignored opt-in test only. Runtime pending."
       }
     }
   }

@@ -855,7 +855,7 @@
     "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
   },
   "created_at_utc": "2026-11-25T19:06:54Z",
-  "updated_at_utc": "2026-12-30T08:24:42.300804+00:00",
+  "updated_at_utc": "2026-12-30T08:37:06.281880+00:00",
   "conditional_dependencies": [
     {
       "mt_ref": "MT-219.json",
@@ -8569,7 +8569,18 @@
     "signed_loss": {
       "ref": "MT-203.json#/host_lead_20261229/signed_loss",
       "scope": "Only AC214-9/11 for AC203-5/7. Test-only controlled repeated loss and signed correlation. Source after direct GO only. Keep P8c held. No MT verdict or runtime permission.",
-      "base": "f1e85eaf7cf9e71d9a473f23d33a6fb89e78203c"
+      "base": "f1e85eaf7cf9e71d9a473f23d33a6fb89e78203c",
+      "commit": "0522638ecdd81109b55c2182fc960d106e847515",
+      "tree": "06d4c9cbef27fb36477277a13b65f145fab5daff",
+      "shell": "4bfaf540947f78fbeb6b153a2ee52cf651295017",
+      "postimages": {
+        "Cargo.toml": "9ee9e921c624119d28cdaf563ef653d4a4c71288",
+        "README.md": "5e85b684ee1d580fbd33d3b0b6c66d0ce4de42b6",
+        "tests/shell_program.rs": "b4fc210edf06e9e7b1d1de538a91b27dfe013630",
+        "tests/source_scan.rs": "507b67ca555bd1d7fffdbb6b0fa4e38db1088009"
+      },
+      "review": "Sole /root/s7. Nonauthor /root/precheck CLEAR, confirmed 67 renderer inputs plus 228 unaffected others. Codechecks /root/cutover types and guards, /root/lifecycle generation settlement and /root/consumer watcher correlation CLEAR. Four files and GitHub readback confirmed. Only cached shell_program PE 0aa6d33c38cdc528 lacks feature.",
+      "static_admission": "packet operator_delegation_20261221. After direct GO only /root/hygiene Primary D root-hygiene-214 under host_lead_20261227_surface_static_conditional controls, limits, exclusions and evidence in MT-214/root-hygiene-214/0522638ec. SH214-STATIC. Verify prior graph applicability. Renew shell normal tree and fault-seam variant, public signatures, line counts and workspace check --tests, plus shell manifest check --test shell_program --features fault-seam. Locked offline --keep-going -j 2 per CX-VERIFY-006. No execution, repeats or changes to source."
     }
   }
 }
