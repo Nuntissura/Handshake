@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-30T05:59:01.406075+00:00",
+  "updated_at_utc": "2026-12-30T06:10:32.167600+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -270,7 +270,7 @@
     "validator_verdict": "PENDING",
     "claimed_by": "/root",
     "completed_by": null,
-    "blocked_on": "AC203-7 MT-214 shell diagnostics and terminal shutdown. AC203-1/2/6 KG-11, KG-02, MT-219 registered capability, MT-222 issuer and cutover. Independent MT-203 runtime acceptance pending."
+    "blocked_on": "AC203-7 signed standalone GPU failure retention. AC203-1/2/6 KG-11, KG-02, MT-219 publication, MT-222 issuer and cutover. MT-203 independent acceptance pending."
   },
   "scope": {
     "summary": "Existing and future modules consume one authoritative shared GPU ownership/broker contract with accountable memory/lifecycle and focused typed clients, integrated without replacing adequate canonical components.",
@@ -3484,6 +3484,41 @@
         "commit": "62f58fb8f60141d5dee3e4960f07861af1888a23",
         "proof_ref": "MT-214.json#/host_lead_20261230_s7/controlled_loss",
         "state": "Precheck, Codechecks, SH214-STATIC and three independent checks passed. Verified direct controlled loss recovery on the RTX 3090 and fresh presentation with preserved charges. No actual driver fault or mounted product acceptance transferred."
+      }
+    },
+    "startup_readback": {
+      "base": "62f58fb8f",
+      "scope": "AC203-2/6. MT-184 PASS_V1, then MT-186, MT-185 under MT-174 custody, MT-174 completion and actual Operator extraction review in MT-219, MT-222 plus accepted owner semantics and MT-214 handover. No whole MT-175 prerequisite to MT-186. No issuer or registry edits.",
+      "identity": "Both registry blobs b94df7441 SHA256 75a43ff027231f517bc3263aed2ba9aa8b1db51c9dc72e7f7ddf8feec3e91af2. /root/cutover verified 37, no device.gpu.shell. jobs.rs:1066 resolves the canonical writable registry from the compiled manifest via capability_registry_workflow.rs:322,847. A detached trial copy alone cannot qualify.",
+      "proof": "packet host_lead_20261226_resume mt186_attempt3_terminal_7c698e2ce and mt186_runtime_custody_7c698e2ce. Original SAME-IV limited proof retained, outer RED, 13 earlier failures, stage04 3/3 spent. /root/hygiene verified 12 captures. 66 Native and backend paths changed, including lock, schema and account. MT215 Native and Core at 3146b2c9c cannot transfer.",
+      "selectors": "2026-12-30 06:04 UTC approved selectors only. Default store directory present, binding absent, no named native or Core processes, TCP 37501 free and 3 overrides absent in each scope. Preserve existing data. No database or credentials accessed.",
+      "capacity": "C 213030442821 of 220000000000 at 06:07 UTC. Headroom 6969557179 below prior comparator 7103667414. No automatic release. Reassess serial use with independent review under WP012-ADAPT-007 and before writes. No execution decision."
+    },
+    "denial": {
+      "blocks": "AC203-2/3/7. MT214 AC214-8/11 S7 only. /root and /root/diagnostics confirmed surface/src/host.rs:73,289–318 leaves denied windows without slots but shell/src/program.rs:768–813 shows them. No credited signed GPU refusal retention. P8b proves only shutdown. No prior run of this new case.",
+      "research": {
+        "sources": [
+          "https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-createwindowexw",
+          "https://docs.rs/winit/latest/winit/window/struct.WindowAttributes.html#method.with_visible",
+          "https://docs.vulkan.org/refpages/latest/refpages/source/vkCreateSwapchainKHR.html",
+          "https://raw.githubusercontent.com/chromium/crashpad/main/handler/win/crash_report_exception_handler.cc"
+        ],
+        "decision": "Separate creation and show. Handle terminal attach failure before showing any unrenderable window. Preserve recoverable swapchain states, other clients and OS exception handling. Reuse standalone Palmistry process and ordinary events, no snapshot injection, artificial quota or process suspension."
+      },
+      "release": {
+        "base": "62f58fb8f60141d5dee3e4960f07861af1888a23",
+        "root": "src/frontend/handshake_shell/shell",
+        "preimages": {
+          "src/program.rs": "409f4cd6f1f1644ae1330bb701cf22eeca92aff1",
+          "README.md": "f34936e20b0142a2c41ff44831d3a9c6da9b2849",
+          "tests/source_scan.rs": "4d5e2fe9e6ba3a26ef1e4caa6e6866d525987293",
+          "tests/palmistry_live_support/mod.rs": "e942ac67f8f4996190ba47c0bdbd28045750aa89",
+          "tests/palmistry_live_support/denial.rs": null,
+          "tests/shell_program.rs": "3272bfb40c6cab17825d98ea89b94d470d2a4fa4"
+        },
+        "writer": "/root/s7 alone after GO, minimal subset. No other changes, launch or Git.",
+        "proof": "Real fifth claim denial under unchanged four-claim test policy. Retire only the denied detached window, prove surviving presentations. Distinct refused geometry ends the owned test with NoWindow without ACK. Verify actual signed launch, bounded watcher survivor and exact V2 GPU denial including reason. No panic or forced stop. Preserve AC202-7 and production, prior gates, controls and approvals. Independent precheck, three Codechecks, static and fresh focused IV custody separately.",
+        "boundary": "Separate new nonpanic denial in tests/shell_program.rs only. Preserve MT214 s7_p8c_launcher_review_rejected_20261130. Do not edit, invoke, repurpose or reroute the held panic case or its launcher. Existing private desktop, no forced exit, no production or crash proof."
       }
     }
   }

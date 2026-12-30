@@ -8485,6 +8485,10 @@
         "result": "Independent /root/iv203 first launch passed, 11.41s libtest. Two RTX 3090 opens with two active Khronos instance and device insertions. Required GPU 1, no skip, error or VUID. Validation-enable and existing Overwolf loader warnings retained. One typed controlled loss and same-key rebind, successor retained attribution and reservation, fresh frame presented and completed after rebound, both targets released, one completed claim settled. Two affected guards and one physical test, 615 quiet samples, 19 exits and 45 hashes verified excluding probe. No real driver failure, alternate present mode, mounted shell, repeated loss or Palmistry retention claim.",
         "handback": "303 inputs unchanged. /root/iv203 released D 05:58:35Z after natural drain. Lead verified absent. Return to MT-203. No whole MT verdict."
       }
+    },
+    "denial": {
+      "ref": "MT-203.json#/host_lead_20261229/denial",
+      "scope": "MT214 AC214-8/11 only for AC203-2/3/7. No whole MT verdict. Source preparation only, no execution. Preserve held P8c."
     }
   }
 }
