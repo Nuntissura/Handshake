@@ -882,7 +882,7 @@
     "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
   },
   "created_at_utc": "2026-11-25T19:06:54Z",
-  "updated_at_utc": "2026-12-30T09:09:44.194977+00:00",
+  "updated_at_utc": "2026-12-30T09:18:39.412689+00:00",
   "conditional_dependencies": [
     {
       "mt_ref": "MT-219.json",
@@ -8701,7 +8701,21 @@
         "custody": "D released 09:09:04Z. KB separately saw rustc 43124/43272 at 09:08:40Z, absent at closure, lineage and numeric exits unproven. No attribution. IV verify static evidence and drain before link."
       },
       "iv_admission": "Under packet operator_delegation_20261221 for corrected product d9cad84cf only. After direct GO /root/iv203 sole IV with existing terminal.iv_admission custody, GP, PC-FAULT-001, deadlines, resources and monitoring. Fresh HBR-DEVICE-001 D warm functional link exception to avoid new SSD target under 220GB cap. No performance claim. Exclusive iv203-limits, evidence MT-214/iv203-limits. Preserve earlier PEs and results. From product root cargo test --locked --offline --no-run --no-fail-fast -j 2 --features fault-seam --message-format=json --manifest-path src/frontend/handshake_shell/<crate>/Cargo.toml --test source_scan and for surface add --lib --test frame_loop, for shell add --test shell_program. Exact listings. Adapt iv203-signed-loss and iv203-loss observer for paths, identities and selection only. No tests, probe, watcher, new triggers, crash or repeats in preparation.",
-      "selection": "AC203-5/7 changed scopes only. Surface recovery and host/loss tests, surface two source guards reading src, shell tests/README and guards reading surface src (signed_loss CPU except 06 shell-only API and 10 non-member closure). Required canaries count once. Separate physical decisions for corrected single loss redraw on changed recovery and signed third loss only. No P8c."
+      "selection": "AC203-5/7 changed scopes only. Surface recovery and host/loss tests, surface two source guards reading src, shell tests/README and guards reading surface src (signed_loss CPU except 06 shell-only API and 10 non-member closure). Required canaries count once. Separate physical decisions for corrected single loss redraw on changed recovery and signed third loss only. No P8c.",
+      "iv_preparation": {
+        "path": "MT-214/iv203-limits",
+        "seals": {
+          "gates.json": "46648f2ebda511af921dc4fa65dbb8cbe2d824da96a8cf74847ad1b670eb8e36",
+          "start.json": "d88b3a4bfb065e866f77a2e88da03b89210461ec645d4264416d0fb0f487bd13",
+          "build.json": "d15a0708b38546c45d3d320581b67428f1e085d60f11c038d1d72a8d4b428783",
+          "private_run.py": "bc52d28d9f6e4a28de0bfcb241b154e660d1ee66cc496a37d5807dffce2b9054",
+          "manifest.json": "4b2ae268cfebda78d708b2628bbf4374f6d5b7612b2793ba18dc4980671f40d1",
+          "signed/private_run.py": "ba810e537c94b7a4fbe913ae66c51fb552f520d6e33840d9e0dada4284d43694",
+          "signed/manifest.json": "8071470f9f2cd8e1fa6242cd277fba8dbc5c3598d3c6a79436f5a30c38936737"
+        },
+        "review": "Both no-run links exited 0 with two existing lease warnings. Cargo 44756 and 38888, nine observed children exited 0. 303 product inputs, 40 watcher inputs, nine retained binaries and five lists compared. Scoped observers match prior controls. VCTIP 41172 tracked through drain."
+      },
+      "focused_admission": "Under iv_admission after direct GO, sole /root/iv203. One fresh private x64 adapter and power probe. On clean probe only, 24 exact serial CPU in manifest order, mandatory cpu-01 and cpu-14 canaries counted once. SH214-UNIT 1800s, 300s per active case, original inner deadlines. Same strict job, quiet, child-only environment, power, disk and natural drain controls as prior signed_loss. No repeat, watcher or other execution. Separate physical releases required."
     }
   }
 }
