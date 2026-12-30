@@ -8380,7 +8380,12 @@
         "review": "/root/iv203 confirmed static proof. 16 Gameplan checks clear. 303 inputs, 4 earlier PEs preserved. Three links (39484,41208,39888) and 15 observed children exit 0. Five earlier warnings unchanged. VCTIP32444 birth134430808803499457 parent30168 unsampled, no overlap observed. Hold D for natural drain. Verified 53 listing identities in 10 binaries and revised observer paths, duplicate names, CARGO and custody. Five isolated shell scans retain exact iv203-s7 evidence, signed launch excluded.",
         "probe": "RTX 3090 driver 621.01 API 1.4.357 layer listed 1.4.363, quiet 78 samples, 8 exits and 20 hashes verified.",
         "cpu": "Only after direct GO, once each serial cpu-01..37. First three package canaries count once. 35 non-window and two private Win32 cases. Same quiet, isolation, live and deadline gates. Separate direct GPU decision."
-      }
+      },
+      "cpu_result": {
+        "log": "34c70bee9227b0caa1185b5465b8c76941c0b1e75ae411d1a27d57ef2369dc33",
+        "assessment": "Independent 37/37 active affected cases. Lead confirmed exact PE and selector, 2447 quiet samples, 171 exits, 370 hashes. Includes both private Win32 cases. No skips or retries."
+      },
+      "gpu_admission": "Direct GO required. /root/iv203 only with same sealed manifest 105220e97 and observer 21017c309. Once each serial gpu-01..10 per selection, fresh x64 RTX 3090, required real Vulkan validation, power, private desktop, quiet audit and natural exits. No skipped case counts. Preserve zero-proof, two shutdown controls, multiwindow and Argus. No signed watcher, credentials, application, controlled loss, retry or other case."
     }
   }
 }
