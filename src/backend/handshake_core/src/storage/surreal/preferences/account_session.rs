@@ -241,11 +241,13 @@ IF $account != $session_pref.account
 "#;
 
 pub(crate) const WRITE_SQL: &str = r#"
-IF $principal != $session_pref.principal OR $principal.account_id != $account {
-    THROW 'HSK-403-PROTECTED-RESOURCE';
-};
-IF array::len((CREATE $session_pref.new_event CONTENT $session_pref.content RETURN VALUE id)) != 1 {
-    THROW 'HSK-403-PROTECTED-RESOURCE';
+{
+    IF $principal != $session_pref.principal OR $principal.account_id != $account {
+        THROW 'HSK-403-PROTECTED-RESOURCE';
+    };
+    IF array::len((CREATE $session_pref.new_event CONTENT $session_pref.content RETURN VALUE id)) != 1 {
+        THROW 'HSK-403-PROTECTED-RESOURCE';
+    };
 };
 IF $duration_before = NONE {
     IF array::len((CREATE $session_pref.record SET

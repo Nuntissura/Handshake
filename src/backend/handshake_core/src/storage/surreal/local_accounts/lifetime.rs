@@ -431,22 +431,26 @@ impl SurrealStorage {
         // Even a valid channel and bearer cannot restore a login without its volatile parent.
         assert!(self.authenticate_local_session(token, &channel).await.is_err());
         assert!(self.list_account_workspaces(token, &channel).await.is_err());
+        let current = parent.as_ref().unwrap();
+        let principal = RecordId::new("principals", current.context.identity.principal_id.clone());
+        let expired = current.lease;
         self.inner.native_logins.by_digest.lock().unwrap().insert(digest, parent);
         // Make a policy check fail after the provisional lease write. The transaction
         // must roll it back, leaving the same parent eligible once the fault clears.
         let login = RecordId::new("authenticated_sessions", id);
-        let lookup = login.clone();
+        let lookup = principal.clone();
         self.with_lease(move |client| Box::pin(async move {
-            client.clone().query("LET $who = $login.principal_id; UPDATE $who SET status = 'disabled';")
-                .bind(("login", lookup)).await?.check()?;
+            client.clone().query("UPDATE $principal SET status = 'disabled';")
+                .bind(("principal", lookup)).await?.check()?;
             Ok(())
         })).await.unwrap();
         assert!(self.prepare_native_session(token, &channel).await.is_err());
         self.with_lease(move |client| Box::pin(async move {
             let mut rows = client.clone().query(
-                "LET $who = $login.principal_id; UPDATE $who SET status = 'enabled'; RETURN $login.expires_at <= time::now();"
-            ).bind(("login", login)).await?.check()?;
-            assert_eq!(rows.take::<Option<bool>>(2)?, Some(true));
+                "UPDATE $principal SET status = 'enabled'; SELECT VALUE expires_at FROM $login;"
+            ).bind(("principal", principal)).bind(("login", login)).await?.check()?;
+            assert_eq!(rows.take::<Vec<Datetime>>(1)?, [Datetime::from(expired)]);
+            assert!(expired <= Utc::now());
             Ok(())
         })).await.unwrap();
     }
