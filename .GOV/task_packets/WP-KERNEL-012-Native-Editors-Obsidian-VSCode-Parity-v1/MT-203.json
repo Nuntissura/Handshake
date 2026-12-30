@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-30T11:30:19.291614+00:00",
+  "updated_at_utc": "2026-12-30T11:33:25.774560+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -3683,7 +3683,16 @@
           "drain": "Bundled stock PID44316 exit 0. Agent observed natural drain, watchers separate. D released 11:28:09Z, lead verified absent.",
           "parity": "Canonical and both installed inventories 05b0068f. Independent catalog parity at 11:30:11Z IN_SYNC, no draft work or findings. No release or adoption."
         },
-        "submission": "GO original kit session first, step submit using existing grouped SOURCE_STAGED receipt and exact 1f697d29. One private stock stage ref per asset_scope.exception. Refresh Work identity, unchanged r4/g6 and linkage before submission. Actual Handshake checks and independent review before queue. Hold renderer for parent and atomic release_group. No early publication."
+        "submission": "GO original kit session first, step submit using existing grouped SOURCE_STAGED receipt and exact 1f697d29. One private stock stage ref per asset_scope.exception. Refresh Work identity, unchanged r4/g6 and linkage before submission. Actual Handshake checks and independent review before queue. Hold renderer for parent and atomic release_group. No early publication.",
+        "kit": {
+          "session": "4ae985a1-ec47-4252-a50f-957b5210835f",
+          "receipt": "84eb81ecb9a485f73583293ca37f7c52b29eeec9eb1b478a0a9a44ba5013f2ec",
+          "impact": "b91d5a9a9129f902c309d290afca98a7f319ab550314de22a2dec3c9bee92554",
+          "proposal": "Preserve refs/portal/proposals/1f697d29003cf31be066325d31bf322dd467de55/8fa5f548f6a5df13d220a006c96041b69beaa068 e8011061 with both parents. Sync RECONCILE due to separate history. Lead and owner verified tree identical to staged and only inventories vs private. Submitted staged SHA via original session.",
+          "branch": "codex/stage-8093e50a-7e1a-4a3a-8078-9f16168ee89e",
+          "result": "Work r4/g9 CHECKS_REQUIRED, no validator configured yet. Sole project Handshake github 1123408483. No host test launched.",
+          "validation_admission": "GO /root/consumer only after verified owner handback, fresh WPV GP, matching identity, no competition and D mt203-kg11-consumer custody. e895f3625 host via verified GitHub, fully packed detached no branches, no alternates, kcv/host-e895f362. Preserve previous pack. Reuse MT-203/kcv/prepack.json argv with revision and destination only changed. Warm kit then prepare on exact staged and reviewed inputs at kg11-consumer, A/t and t/tmp locked offline x64 -j2 zero incremental, no GPU. Existing external VCTIP 40104 born 11:20:10Z excluded. Hold D until natural drain. No C or stock execution under this admission."
+        }
       }
     },
     "diagnostics_214": {
