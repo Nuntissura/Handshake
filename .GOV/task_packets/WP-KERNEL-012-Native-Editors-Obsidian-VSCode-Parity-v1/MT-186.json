@@ -546,7 +546,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-186",
   "created_at_utc": "2026-10-12T22:15:27.486745+00:00",
-  "updated_at_utc": "2026-12-30T08:07:49.917551+00:00",
+  "updated_at_utc": "2026-12-30T08:16:26.852704+00:00",
   "identity": {
     "mt_id": "MT-186",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -678,8 +678,8 @@
     "validator_verdict": "PENDING",
     "claimed_by": null,
     "completed_by": null,
-    "next_actor": "MT203 lead and specialists for genuine MT186 deployment and authenticated context. See host_lead_20261230.native_result.",
-    "blocked_on": "Original compiler floor satisfied for f1e85eaf7 only. Actual deployment, authenticated context, persisted grants, policy, reviewer and five IDs remain unverified."
+    "next_actor": "MT203 lead to resume MT186 only on genuine admission. See host_lead_20261230.deployment_readback.",
+    "blocked_on": "Original compiler floor satisfied for f1e85eaf7 only. Need genuine deployment and authenticated context, persisted grants, policy, reviewer and five IDs. Private sign-in pending. Recover server inputs for original publication."
   },
   "scope": {
     "summary": "Genuine native deployment and authenticated-context admission",
@@ -1478,6 +1478,21 @@
       "review": "SAME-IV /root/cutover CLEAR for original compiler floor only. 13/13 fields match pre/post and binding, 82 successful captures. Exact 14 inner files, 12 referenced hashes verified. Both drains empty. OBSERVED_OWNED_CLOSED only. Unsampled processes and target coverage NOT_ASSESSED. Keep 7c698e2ce outer RED and all spent history.",
       "custody": "D root-hygiene-203 marker 9e8e87a7, 9 readings max upper bound 47872922929, min free 3171670405120. Matching handback 08:07:09Z verified absent.",
       "remaining": "Assess actual supported deployment, executable reuse and link placement under separate resource and runtime authority. Preserve the existing store. No deployment, data access, launch, credentials, provisioning, registry write or MT verdict under compiler admission."
+    },
+    "deployment_readback": {
+      "state": "HOLD. Return to independent MT203 work. Compiler proof retained only. No link, launch, setup, credentials, data access, grant or publication.",
+      "selection": "At f1e85eaf7 /root/hygiene and lead verified both PE pairs from MT-215/iv215-r3/second/pairs.json, 23 and 24 changed timestamp and GUID bytes. Native 676683fd and Palmistry 313e99ca are reuse candidates pending independent proof of identical effective inputs. No proof transfer to backend-5 Core. MT013 1f4ff5ea differs from 7bf505a9. Need separately admitted Core link and comparison under CX-VERIFY-007(d). Prior WP SSD 213030442821 of 220000000000 and team-b comparison only. Recheck live limits and prior custody before linking.",
+      "startup": "own_backend.rs:184–310 uses adjacent handshake_core.exe and default data folder unless overridden, creates files including startup log. Refuse unbound listener. main.rs:642–649,762–770 makes a quiet test window nonactivating but visible. HBR-QUIET-004 needs bounded human step, declaration and warning before any foreground use. Requested one private sign-in window pending operator reply. Never request credentials in chat.",
+      "auth": "Per /root/precheck and lead, only authenticated channel setup status establishes whether normal first Owner setup is needed. See storage/surreal/local_accounts.rs:439 and Native local_account.rs:209–273. Real holder signs in through Native. Argus inspect include_workspace_activation_readback and workspace_activation_observation.rs:103–192 bind fresh canonical five-ID readback. Navigation grant alone cannot prove Jobs fs.write, policy or reviewer. MT185 separate.",
+      "inputs": "workflows.rs:13079–13168 and capability_registry_workflow.rs:248–285,782–847 need server configuration for later registry publication. HANDSHAKE_CAPABILITY_REGISTRY_APPROVAL_CONFIG absent in Process/User/Machine at 08:12Z. MT174.round41_reviewed_source_release_20261012.runtime_config supersedes round36. No current external configuration at recorded path. This blocks configuration for publication, not evidence that the account is absent.",
+      "recovery": "WP-KERNEL-012-phase02-successor-handoff-v3.json:6290–6305 and v4:232–253. Neither MT-174/phase02-auth-mapping-proposal nor MT-174/kb-phase02/registry-approved-inputs present. /root/hygiene checked scoped local retention, prior artifact locations and backup inventories. Lead checked 20261226-010830Z-wp012-seven-refs in configured NAS, no matching names in six ZIP directories or references in ten manifests. 27e71eec2 has exact raw pointer, manifest and all 16 v02.216 modules. Approved packet digest absent in 20 scoped revisions Oct 11–15 raw or CRLF. Old bcb958bf7 parent draft/diff 797051e2/b582e1aa do not match approved 3c41121d/dbb7531d. Operator decision preserved. Requested original folders or backup path. No replacement bytes or change to approved hashes.",
+      "config_ref": {
+        "path": "../Handshake_Artifacts/WP-KERNEL-012/MT-174/kb-phase02/registry-approved-inputs/registry-server-config.json",
+        "sha256": "71700f65e37ccc0db1b6465035a033d3228ea441b295aada1b38b274f070ac17",
+        "exports_sha256": "60917003b7d42db847942450dea8d7954b6e093fa11872de221c8e148a768955",
+        "original_exports_byte_exact": 19,
+        "approval_sha256": "e8c13358c9381011c40a9719d0eeb48a944df68c83c4eb9b36d7c87a503456e2"
+      }
     }
   }
 }
