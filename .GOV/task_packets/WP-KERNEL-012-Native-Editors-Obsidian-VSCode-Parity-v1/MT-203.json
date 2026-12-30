@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-30T00:30:13.678464+00:00",
+  "updated_at_utc": "2026-12-30T00:35:26.937170+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -1942,7 +1942,7 @@
         "branch": "codex/asset-914f115d64f74b3d9d57a9c5eee6f0d5",
         "base": "c8dcfe426094a7230b760f99e774829763af1d3e",
         "base_tree_Kumihimo": "6ad25724b64fc98dd4c15e696ab4642ef110de44",
-        "status": "Work r9 g55 INDEPENDENT_REVIEW_REQUIRED for corrected 8d75d215. No publication or adoption.",
+        "status": "Work r9 g57 READY. Reviewed 8d75d215, no publication or adoption yet.",
         "work": "WP-KUM-029-gui-renderer-crates-v1 in existing isolated session. Dependencies FIT /root/cutover, diagnostic analysis /root/diagnostics and cases /root/precheck. Scope shared kumihimo-gui, preserved kumihimo-vulkan, separate kumihimo-wgpu, manifests, tests and manual. Coder /root/gui_coder. Owner verified WORKING g45 after restart.",
         "ff": "Private branch only. Stock workspace_source requires current canonical source ancestor. Approved --ff-only from published r8 base to 2f5389b1f0a2d5236abe353fc97c56f71d02bcba after handback, before build. Intervening paths outside Kumihimo. Verify scoped bytes and current board.",
         "ff_readback": "2f5389b1f0a2d5236abe353fc97c56f71d02bcba verified in private checkout. Owner verified unchanged status and contents of 33 paths before and after (d488fce045378fe0ea5d0e3c7087e76d30d7348f5503914bcaa9edb3fd90b57f). Kumihimo base tree unchanged.",
@@ -2216,6 +2216,18 @@
             },
             "disposition": "Both automatic Portal checkouts removed and independently verified. 495 natural exits. Sampled C peak 549347328 bytes. Both slots released 00:29:24Z after post. 501-byte git credential manager suggestion sentinel preserved for t2."
           }
+        },
+        "review_2": {
+          "ticket": "c343ef2ff8bd69287c354bd22bd5071510b32b86d4fc3ca5774af6b46e924428",
+          "reviewer": "/root/review_r2",
+          "decision": "approve",
+          "note": "Reviewed 8d75d215 and full WP029. A4 now rejects all 11 limit shortfalls before pipeline creation. Separate dependency graphs preserve direct Vulkan imports and exclude wgpu from Handshake. Direct Vulkan, wgpu over Vulkan and CPU captures match byte-for-byte. Host 4a15218a reused unchanged compiled inputs, passed three ID policy tests and restored all four files and prior dependency graphs. Host GPU execution and adoption remain separate."
+        },
+        "queue": {
+          "reviewer_request": "36888a45-66ca-45a5-8dc2-0cc74812b59a",
+          "review_result_sha256": "42b1ba4585f32f7a4a619eb1318e0be21da564fbd1cfcb2be539bf9482f48164",
+          "request_sha256": "0284575415e3c86c2cc38a7612db078a1decee4e908efbabd6704400db4963a4",
+          "admission": "Work r9 g57 independent live read. Sole nonstale ready head 31b966cf-db33-4ffc-ab3c-1ae2f59d5307 at 8d75d215. Original session only, exact step release after unmodified evidence and final identity checks. Capability 0.4.0. No adoption or branch removal until release independently verified."
         }
       }
     },
