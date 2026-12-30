@@ -8385,7 +8385,13 @@
         "log": "34c70bee9227b0caa1185b5465b8c76941c0b1e75ae411d1a27d57ef2369dc33",
         "assessment": "Independent 37/37 active affected cases. Lead confirmed exact PE and selector, 2447 quiet samples, 171 exits, 370 hashes. Includes both private Win32 cases. No skips or retries."
       },
-      "gpu_admission": "Direct GO required. /root/iv203 only with same sealed manifest 105220e97 and observer 21017c309. Once each serial gpu-01..10 per selection, fresh x64 RTX 3090, required real Vulkan validation, power, private desktop, quiet audit and natural exits. No skipped case counts. Preserve zero-proof, two shutdown controls, multiwindow and Argus. No signed watcher, credentials, application, controlled loss, retry or other case."
+      "gpu_admission": "Direct GO required. /root/iv203 only with same sealed manifest 105220e97 and observer 21017c309. Once each serial gpu-01..10 per selection, fresh x64 RTX 3090, required real Vulkan validation, power, private desktop, quiet audit and natural exits. No skipped case counts. Preserve zero-proof, two shutdown controls, multiwindow and Argus. No signed watcher, credentials, application, controlled loss, retry or other case.",
+      "gpu_result": {
+        "log": "3ed4d9098bd9762d745e777db0f171ff2a932ecd7fe161245bd2f1a5b76b8c29",
+        "assessment": "9 proven of 10 independent physical cases. All 10 exit 0 on RTX 3090 with instance and device Khronos validation, 3009 quiet samples, 118 natural exits and 250 hashes verified. gpu-01 presented a real window, refused 24 times, ended unsuccessfully in 14.07s without LoopEnding, left one hidden intact window and token. No simulated WSI error or product exit 8 claim. Idle, close, resize, cycles, two watcher controls, multiwindow and Argus passed.",
+        "skip": "gpu-02 explicitly HSK_GPU_SKIP reason=present_fences_prove_nothing. No zero-time proof or automatic retry. open.rs:257 selects maintenance1 when supported. ending.rs:197 bypasses that proof window on this device. frame_loop.rs:832 returns before the negative assertions. Historical non-maintenance evidence is not transferred.",
+        "argus": "MT-215/iv203-term-0cb1797cc/readback 31/33 fbe367d6 and 43 28e01946 hashes checked and inspected. Two 300x180 and one 240x140 clear only. Two windows opened and destroyed, zero left, 33 presented, 131 beats. All 23 HP215_CASES match iv203-s7 including eight deliberate RPC errors. No widget or device loss proof."
+      }
     }
   }
 }
