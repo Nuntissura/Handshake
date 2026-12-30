@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-30T05:17:47.053461+00:00",
+  "updated_at_utc": "2026-12-30T05:21:41.943930+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -3454,6 +3454,31 @@
         "commit": "0cb1797cc2e96d8209ef95f2a73dc29b953e9ed7",
         "proof_ref": "MT-214.json#/host_lead_20261230_s7/terminal",
         "state": "Precheck, three Codechecks and SH214-STATIC clear. Independent 37 CPU and Win32, nine physical and one signed watcher check passed. Five reused scans. One zero-time assertion skipped with present fences. The bounded hidden target is proven for the held-token path only. No injected WSI failure, actual shell exit 8 or GPU failure retention claim."
+      }
+    },
+    "controlled_loss": {
+      "basis": "Return to MT203 after bounded drain proof. AC203-4/5 needs MT214 AC214-9 current loss and redraw through the physical owner. No frontend caller of lose_next_submissions at 0cb1797cc. No transfer from MT213 R4 isolated SG213-STATIC, no gate adoption or S5 startup. Renderer tree d652783ad7fba46408877391168a4ac6863afd0d. No reusable functionality change, use existing owner, surface and private frame_loop test.",
+      "research": {
+        "sources": [
+          "https://docs.vulkan.org/spec/latest/chapters/devsandqueues.html#devsandqueues-lost-device",
+          "https://docs.vulkan.org/refpages/latest/refpages/source/VkSwapchainPresentFenceInfoKHR.html",
+          "https://docs.vulkan.org/guide/latest/swapchain_semaphore_reuse.html",
+          "https://raw.githubusercontent.com/KhronosGroup/Vulkan-Samples/main/samples/api/swapchain_recreation/swapchain_recreation.cpp",
+          "https://github.com/gfx-rs/wgpu/blob/trunk/wgpu-core/src/device/mod.rs"
+        ],
+        "decision": "Separate submission from presentation retirement. Khronos sample tracks present history and fences. Device loss cannot establish successful pending execution. Observe typed notifications outside owner locks. Avoid queue idle as WSI proof, fake driver errors, production triggers and real driver interruption. Reuse MT214 real private loop and its original process, proof and quiet limits."
+      },
+      "safety": "/root and /root/lifecycle read surface host.rs:693–818, owner/queue.rs:191–201, vulkan/queue.rs:364–373 and present/retire.rs:125–149. Only the designated empty submission can be withheld with lane and WSI exclusion, no real pending/submitting work and all current and retired surfaces proven. Deadline rechecked fault.rs:217–225. Expiry or refusal cannot consume the request. A presentation counter alone is not proof.",
+      "release": {
+        "base": "0cb1797cc2e96d8209ef95f2a73dc29b953e9ed7",
+        "root": "src/frontend/handshake_shell/surface",
+        "preimages": {
+          "tests/frame_loop.rs": "647eb8b5b85426bc148d97677c88d5ebba375efe",
+          "README.md": "b7e1765a8ca0b599e918a8bc039306812c9971ce"
+        },
+        "writer": "/root/s7 alone only after terminal handback and explicit lead GO. No manifest, production, renderer, gate, Git or execution rights.",
+        "intent": "Exactly one feature-only private controlled-loss test using the real presenter after actual frames, observation of settlement, one typed loss, rebind, redraw on the new generation, preserved ownership, charges and final settlement. No direct try_loss. No genuine hardware failure claim. Update the test table. No unrelated changes.",
+        "proof": "Precheck, three Codechecks, static and focused feature compile, separate IV link and private physical admission. Preserve runtime requirements, bans, prior spent attempts, source identity and independent verdicts. No previous runtime permission transfers."
       }
     }
   }
