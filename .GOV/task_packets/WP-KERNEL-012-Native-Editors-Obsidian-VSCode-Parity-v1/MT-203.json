@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-30T03:01:32.229362+00:00",
+  "updated_at_utc": "2026-12-30T03:14:17.707052+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -2439,7 +2439,7 @@
     "kg11": {
       "scope": "MT-203 AC203-1/2/6 and KG-02 require MT-198 standalone_source_gaps_20261125 row KG-11. No change to MT-198 verdict. Operator release per operator_decision, branch exception per asset_scope.",
       "finding": "Handforge 8d75d215 handshake-studio-assets/crates/hsk-studio-render-gpu/Cargo.toml requires wgpu 27.0.1. Historical 0a6640da client.rs f0c6c0f5 has a private DeviceLease. Preserve bounded lifecycle and address G203-A3/A4/A5 in registered owner with a real consumer.",
-      "state": "OPEN. Shared clear. Combined 92/100 quiet. See repair_1.batch_result. Other configurations, publication and host pending.",
+      "state": "OPEN. Shared clear. Combined 92/100 and default 76/87 quiet. See repair_1.batch_result. Faults, desktop, publication and host pending.",
       "admission": {
         "basis": [
           "operator_delegation_20261221/application",
@@ -2958,6 +2958,149 @@
             "failure": "b8c3003dc0add97bba7821ba9804ae34b84988d18ec6f58accfd72a2132ac9e8",
             "partner": "/root and /root/iv203 agree on a single unchanged both-03 with fresh output after explicit Operator authority and live stability. Preserve all prior outcomes, no automatic rerun.",
             "other_units": "After natural drain and release, GO only for remaining untouched units under batch_preparation with fresh admissions."
+          },
+          "default": {
+            "units": {
+              "default-01": [
+                5,
+                true,
+                2519,
+                23,
+                0,
+                0,
+                0,
+                0
+              ],
+              "default-02": [
+                10,
+                true,
+                3917,
+                30,
+                0,
+                0,
+                0,
+                0
+              ],
+              "default-03": [
+                8,
+                true,
+                3038,
+                28,
+                73,
+                73,
+                0,
+                1
+              ],
+              "default-04": [
+                24,
+                true,
+                3428,
+                42,
+                0,
+                0,
+                0,
+                0
+              ],
+              "default-05": [
+                17,
+                true,
+                4501,
+                39,
+                0,
+                0,
+                0,
+                0
+              ],
+              "default-06": [
+                9,
+                true,
+                3527,
+                27,
+                0,
+                0,
+                0,
+                0
+              ],
+              "default-07": [
+                3,
+                true,
+                2572,
+                21,
+                0,
+                0,
+                0,
+                0
+              ],
+              "default-08": [
+                11,
+                false,
+                5038,
+                27,
+                0,
+                0,
+                0,
+                0
+              ]
+            },
+            "totals": {
+              "cases": 87,
+              "quiet": 76,
+              "samples": 28540,
+              "processes": 237,
+              "devices": 11,
+              "layer": 13,
+              "controls": 0,
+              "np": 1
+            },
+            "sha256_junit_result_cases": {
+              "default-01": [
+                "cce67eee2e6b8e3fb719ff37499968119cf568444190057b05cba79138172ba7",
+                "dc5ce5db03710f0c9d7f68a26e80e88ca7c4762ff381b902814f3612a0ec437f",
+                "c668af4bce3d440c14664d90f9ff98907c38c4ddfeedd9af768e8c5dd3bd11a8"
+              ],
+              "default-02": [
+                "d587388886bf2784347112228936f243c9b717468d3c2657e412a158977ba3b6",
+                "b0ee2cddc177b1f1ff815d2a797dacc4d5b14e256d13d20a60eb6779ca5abe67",
+                "90e780b7d078c0bfe054b029f8b83938b736b78f3e0e28ff8479c9876f9b1131"
+              ],
+              "default-03": [
+                "df2349f28bba08956b2bb2d50a5b0615930add608d2419155eac2c149622db13",
+                "e5dc98bc774bffbb046b24fa3f9186332761641a605653f98c4d05d737fd3e8a",
+                "9d29de041e663d510742a1bbf9c2164559779c201979d63e8f8d2066363d0644"
+              ],
+              "default-04": [
+                "87f463cf11103e35d2451660e9c5b2222c3b1fc2efdc306b09ca1ce17fdfc4d9",
+                "a0a6972cded3d8a237eed870a8ab623c8ba7a7c6ad43195d571a7297f6f2a903",
+                "b260087d90eaa4d0a80e81a44aae57b9509995c6195cf3b1f4155ca571ed0c3b"
+              ],
+              "default-05": [
+                "565bb108afad33c2ec4a13b0240b00066dd1767d619bdd32857370401a39ce7e",
+                "278bc792d151b9d3671fcdec514b7c4cf990d70370e5510cf4b1cf4f204edc37",
+                "eb1d93395e9d3579679bc4be27c9445a1bf2d1f7035555ae8264b941a1da6a34"
+              ],
+              "default-06": [
+                "b440cabf958bd9e45a7189a37a7c206c3b55f3dfdefb774110ea22f9d7c98f6d",
+                "895e05a61b05b05198dc712c98dd64e4515adf14257c17d3db40442ba4cde052",
+                "d01faa52f12b7d712ce4e54f1fea10c2a14867612c127f8c32bf67b92ba13ff8"
+              ],
+              "default-07": [
+                "e46f54af5f30e4f0f2c9959a6a7fb16560fd520b8685cc672be54f7537cbfca3",
+                "ab0d0a01cf570edc2ec014dbcb9372cf68ee9d1e3e885b855b95e4ff5b652891",
+                "717d3ef3aaf82c955ecf7a5bb830a50509de0e57a01bd08511205217a5eae60f"
+              ],
+              "default-08": [
+                "c671095a91bf87571a9cd2bcdb629586089b17c7f49f20dad66034df688b163b",
+                "a87d485a5b532c21542df60faf5e87efd8d7de519d3c37854a615680b9ffa431",
+                "23f50b399b4ca2962fc12c6b4ed1ad8572eab95a09618cbdf9619cef1ac2c24f"
+              ]
+            }
+          },
+          "default_assessment": "Independent /root/iv203 and lead reconciled all 87 distinct cases in 32 nonempty binaries from 35 selections, zero skipped. All 13 expected instance and device-layer cases, 11 Vulkan RTX 3090 markers, zero VUID and other findings. Replayed 5 cross-time PID matches, none simultaneous. Strict and observer 73 on 03 only for gpu_extended_envelope.rs:354 shared-texture overflow without shared-device. No disabled-path credit. Enabled test passed in runtime.shared, JUnit 783aac64. Observer 1 on 08. Seven units accepted only in scope.",
+          "default_08": {
+            "finding": "HOLD. Sample 3579 at 03:12:56.509656Z added HWNDs 4131470,12389058,4983512,9964182. MSVC VCTIP 40572 birth 03:12:56.239291Z, no ownership overlap, parent 41356 absent at inspection. No cause attributed to parent or hardware. One transition, 1459 changed of 5038, no other drift, no quiet credit for 11, all 27 drained. Both locks released. /root/hygiene confirms same D marker and no competing build.",
+            "audit": "338c1ab05aeca43c212499511006e091f48f7adac61843ba6569ff2811c4e11e",
+            "failure": "e7c8361ad49099b3288964954a42933e88650cb8c9a89393445cbc850fbc9aea",
+            "decision": "Per packet.operator_delegation_20261221.application, current_retry_policy and CX-VERIFY-007 first isolated repeat, /root and independent /root/iv203 concur on one fresh default-08 only after natural retirement of this VCTIP, stable input and fresh admission. Unchanged guard, binaries, lock and proof requirements. Separate output. No automatic GO or other repeats. Prior outcomes retained. Untouched faults and desktop continue under batch_preparation."
           }
         }
       }
