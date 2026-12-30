@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-30T12:37:35.230025+00:00",
+  "updated_at_utc": "2026-12-30T12:48:46.023136+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -4391,6 +4391,36 @@
         "tree": "73072d13f78185f4fe104db6b5de70455f85c216",
         "vulkan": "70a2c80aea2aa343f0c776cf99cc6ac990e20be9",
         "decision": "Lead verified r11 draft and sole active session, clean original HEAD. GO /root/asset_owner for guarded private fast-forward only to 1f697d29003cf31be066325d31bf322dd467de55. Single child, Studio plus two inventories only. Verify trees and sync. Author WP-KUM-030 bounded contract, state and required owner coordination only, preserve WP028 and historical WP029. Reconcile published predecessor. Require explicit coding handback. No other branch, product or build grant."
+      },
+      "frozen": {
+        "at": "2026-12-30T12:47:06Z",
+        "base": "1f697d29003cf31be066325d31bf322dd467de55",
+        "sync": "Verified actual private fast-forward from r10 base. Owner and Vulkan source subtrees unchanged before edits, stock WORKING at g60.",
+        "wp": "WP-KUM-030-vulkan-owner-isolation-v1",
+        "contract": "fd80e9364c76c8fa91d65b0fa83f952ef816b75208f68fe186099d0577eeef06",
+        "lock_before": "46f910b4e0739634216b6cc2a1dcb0883865a7cfa9e0186ffcaae2e5c8fbf4bd",
+        "hashes": {
+          "product/Cargo.lock": "37b567ec1c546a18ac227e0b0a4e39b3fa5206f5b2478ffa32e8b6d6ab512bde",
+          "product/INTERNAL-MANUAL.md": "f532ded0b4a3d20ad40d65741c2be04cedbf14be04036b88c9dec084f85ecdcb",
+          "product/kumihimo-vulkan/Cargo.toml": "aeb426e817f6609ef34fb310b4b8ac742c245f720a07f4037829eab5715a82e3",
+          "product/kumihimo-vulkan/src/borrowed.rs": "e6f6a0a8fbe99716f5085c0152521fa2766a569812b10ca00c2aa93263273abe",
+          "product/kumihimo-vulkan/src/convert.rs": "d5b7acee4f3d96d06d8a88fd4149aea3e7e5831b2a9c93f825ab10d91d3c64ad",
+          "product/kumihimo-vulkan/src/lib.rs": "923201df541e22097c94a67e45d518dfc82916b7ca0362d6ecbc40c9d0d35f4a",
+          "product/kumihimo-vulkan/src/owner.rs": "d33c0febcebdea6dea88da01aa784d00d04078b2c85defccdfd05b430eff842e",
+          "product/kumihimo-vulkan/src/pipeline.rs": "ace39ae6a3ab8cbd31b46e9905da4c392793b1cfd1446c2b18a1a40787b41be1",
+          "product/kumihimo-vulkan/src/ui.rs": "7e65ccd0f39797351ed7d04622cf045479880877f1a07f2263188b1d22d535b4",
+          "product/kumihimo-vulkan/tests/descriptor.rs": "57ac2f0b23d69b7f76309746f9fba80f6019e58fb02ee597f49c0afe30663b3f",
+          "product/kumihimo-vulkan/tests/support/mod.rs": "3d91059f8f308698fdb7b929f48d219915a97cabb52f858b6daff9cafffee014",
+          "product/kumihimo-vulkan/tests/ui_borrowed.rs": "5ffd930dc6749bf04a88d697887b3982e3cf3bc545a1fb5358c897ebfdb5baad",
+          "product/kumihimo-vulkan/tests/ui_prepare.rs": "532cdb8dd26b4e78f70a86735dbd7dce2639db84a64abdd5d7e137ad60d2f5e8"
+        }
+      },
+      "cpu_admission": {
+        "at": "2026-12-30T12:48:46.023120+00:00",
+        "decision": "GO /root/hygiene for WP030 A1 and affected CPU selectors A2–A4 only. Exclusive D kumihimo203 slot, WP t and t/tmp, evidence MT-203/kg02-cpu. No other claim, fetch, device or host execution.",
+        "why": "Prior 0.3.0 cannot prove the three feature sets, versioned exports, owner-free helper fix or typed stale/fresh cases. Reuse unchanged GUI and wgpu proofs only. No repeated run of the failed historical donor.",
+        "checks": "Fresh kernel_builder GP on_resume, before_dispatch, before_round. Bind frozen product paths and unchanged dependency inputs. Locked offline 1.97.1 MSVC x64 -j 2 line-tables-only INC0. Guard 32/5/2, live disk limits, serial custody until natural drain. Three isolated consumer trees and compiles, inspect actual creator closure, three exact no-run sets per WP030 allowing Cargo JSON output, verify PE identity, list and classify before CPU tests. No automatic retry. Keep ignored hardware cases and messenger negative control for separate approval.",
+        "precheck": "Asset owner and /root/precheck independently clear for scoped compilation. Lead checked 13 frozen hashes and changed inputs. Independent observed evaluation pending after execution."
       }
     }
   }
