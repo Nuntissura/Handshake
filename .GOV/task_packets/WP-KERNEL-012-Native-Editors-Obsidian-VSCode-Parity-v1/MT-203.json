@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-30T12:48:46.023136+00:00",
+  "updated_at_utc": "2026-12-30T12:55:36.809522+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -4420,7 +4420,18 @@
         "decision": "GO /root/hygiene for WP030 A1 and affected CPU selectors A2–A4 only. Exclusive D kumihimo203 slot, WP t and t/tmp, evidence MT-203/kg02-cpu. No other claim, fetch, device or host execution.",
         "why": "Prior 0.3.0 cannot prove the three feature sets, versioned exports, owner-free helper fix or typed stale/fresh cases. Reuse unchanged GUI and wgpu proofs only. No repeated run of the failed historical donor.",
         "checks": "Fresh kernel_builder GP on_resume, before_dispatch, before_round. Bind frozen product paths and unchanged dependency inputs. Locked offline 1.97.1 MSVC x64 -j 2 line-tables-only INC0. Guard 32/5/2, live disk limits, serial custody until natural drain. Three isolated consumer trees and compiles, inspect actual creator closure, three exact no-run sets per WP030 allowing Cargo JSON output, verify PE identity, list and classify before CPU tests. No automatic retry. Keep ignored hardware cases and messenger negative control for separate approval.",
-        "precheck": "Asset owner and /root/precheck independently clear for scoped compilation. Lead checked 13 frozen hashes and changed inputs. Independent observed evaluation pending after execution."
+        "precheck": "Asset owner and /root/precheck independently clear for scoped compilation. Lead checked 13 frozen hashes and changed inputs. Independent observed evaluation pending after execution.",
+        "preparation": {
+          "gates": "13c08553d2308f144eb0d308a60b41d26a976499b2bb4b9f5f73d47e4ca66dda",
+          "start": "1528832dfc8b783fd1ce24550622fb822298fe36498998c2d407830e94443d4d",
+          "passed": {
+            "on_resume": 3,
+            "before_dispatch": 24,
+            "before_round": 61
+          },
+          "observed": "D kumihimo203. 310 inputs including 13/13 frozen. Confirmations b6307e79 unchanged. Default tree Cargo 43696 exit 0 f9cf2d05. Console cp1252 echo failed after saving the full UTF-8 output. Verified saved bytes independently, skipped echo, no rerun. Three trees and default and borrowed compile logs verified. Hold check-borrowed through VCTIP 45268 natural drain."
+        },
+        "same_slot": "Remaining three Cargo --no-run commands may retain only identified VCTIP handles across the serial batch in the same slot. Preserve original monitoring interval, exact process births, attribution, limits and exits. No other child overlap. Require natural drain before CPU tests, handoff and verdict. Hardware checks remain separate."
       }
     }
   }
