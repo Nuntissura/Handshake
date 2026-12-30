@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-30T12:55:36.809522+00:00",
+  "updated_at_utc": "2026-12-30T13:27:08.893614+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -4379,7 +4379,13 @@
         "dependency": "/root/kg11_deps READY on SPEC-KUMIHIMO-v1 rev29 tree 83bc782c, WP029 tree a727ea7a and WP026 tree 6191e638 at r10 and unchanged at 1f697d29. WP029 snapshot predates its verified publication. WP028 separate.",
         "actors": "Asset dev lead /root/asset_owner, assigned coder /root/kg11_coder, diagnostics /root/diagnostics, evaluation /root/precheck, serial build and lock /root/hygiene. Under the standing Operator decision waiver, allow this one KG-02 assignment with an unverified coder profile (KUM-TEAM-003). No claim of model match. Preserve rotation and independent roles.",
         "compatibility": "WP029 MT-203/kumihimo/consumer-kumihimo-vulkan/lib.rs:6 uses Owner and UiPass with defaults off on =0.3.0. Preserve that version and fixture. Require versioned opt-out change, default retains prior API. Separately test explicit owner and no-default imports for actual gate consumers. Keep existing CPU targets including ui_atlas and ui_shaders under no-default.",
-        "evaluation": "A1 feature isolation and API. A2 prepared data, real borrowed recording vs CPU, stale binding and release refusal, distinct rebind. A3 actual tiny pane, successful read_pane submission, one test-only refused wait (TIMEOUT), no simulated completion. Observe poison, refused resubmit and release, same staging through real fence drain then one destruction, clean validation and healthy reopen. No deliberate driver stall or physical timeout claim. A4 typed diagnostics, manual and descriptor, staged consumer with rollback and independent review. Historical state tests alone cannot prove A3."
+        "evaluation": "A1 feature isolation and API. A2 prepared data, real borrowed recording vs CPU, stale binding and release refusal, distinct rebind. A3 actual tiny pane, successful read_pane submission, one test-only refused wait (TIMEOUT), no simulated completion. Observe poison, refused resubmit and release, same staging through real fence drain then one destruction, clean validation and healthy reopen. No deliberate driver stall or physical timeout claim. A4 typed diagnostics, manual and descriptor, staged consumer with rollback and independent review. Historical state tests alone cannot prove A3.",
+        "physical": {
+          "path": "MT-203/kg02-gpu",
+          "observer": "fc39f5e53c7ccc221e90ec3a7a947385d52f910083575c895285a6c1580ba497",
+          "manifest": "572807119a0437d522626cb6e834e763be069ee8cff03fd04afdf8fe3304ef00",
+          "decision": "Owner grant and independent CPU evaluation verified. GO /root/precheck only on exclusive D kg02gpu203 for fresh applicable GP, capacity, process and custody, private inactive desktop, baseline and original 15s approved postboot Vulkan and power probes. Nine default selectors bound, no test execution until preflight readback and separate GO. No automatic retries."
+        }
       },
       "portal": {
         "revision": 11,
@@ -4432,6 +4438,21 @@
           "observed": "D kumihimo203. 310 inputs including 13/13 frozen. Confirmations b6307e79 unchanged. Default tree Cargo 43696 exit 0 f9cf2d05. Console cp1252 echo failed after saving the full UTF-8 output. Verified saved bytes independently, skipped echo, no rerun. Three trees and default and borrowed compile logs verified. Hold check-borrowed through VCTIP 45268 natural drain."
         },
         "same_slot": "Remaining three Cargo --no-run commands may retain only identified VCTIP handles across the serial batch in the same slot. Preserve original monitoring interval, exact process births, attribution, limits and exits. No other child overlap. Require natural drain before CPU tests, handoff and verdict. Hardware checks remain separate."
+      },
+      "cpu_result": {
+        "at": "2026-12-30T13:23:14.724618+00:00",
+        "path": "MT-203/kg02-cpu",
+        "sha256": {
+          "aggregate.json": "b0f8681a8202e8f2d5d38bc406025fa1dc03065b32b045f7ec713497ccff6af1",
+          "build.json": "3894f70edffce64426884a3f39443960e9ca0e413c06c5f3d2d5c0dd265d249f",
+          "consumers.json": "02cb648b61946fd86638369d7f9c69c5db919341156f31ebc878a3586dbc875d",
+          "isolation.json": "1f774501f967bfe32c552f72fae2ebda8aeb87211e088080d04068bf3c5bbea7",
+          "cpu.json": "8b71ce27a1e7789ef43a7f2cafd83fed9ad0f5bc07871264d93a8539118a2721",
+          "retained.json": "e72d979f3c3f80210a564bab82238d87ca3f1d406526c2553d84e0784155d9ff",
+          "observations.jsonl": "d7b2b22979ea0a16a25afd801b3e5d753b41694969be385ccc1438b2a0b0f754"
+        },
+        "proof": "Lead verified 142 proof hashes, 310/310 unchanged product inputs, 28 executable hashes and lists, feature sets and exact test output against CPU inventory. Default 41/41, borrowed 37/37, explicit owner 41/41. Six isolated checks passed. Borrowed-only uses ash std, excludes owner.rs, present.rs and legacy ui.rs. Owner modes use ash loaded. No wgpu. Three no-run sets 10/8/10 binaries, no warnings. Hardware reserved separately.",
+        "reconciliation": "Default tree reporting echo error as recorded. Listing parent exit 1 during post-list launcher assertion after variable re-use. Verified all saved commands, argv and exact binaries and logs without rerun. No false process credit. 61 command and 130 recorded child exits zero plus retained VCTIP 5976 exit 0 with 18293 samples. Earlier 45268 also exited 0. No active jobs. D released 13:23:37Z, verified absent."
       }
     }
   }
