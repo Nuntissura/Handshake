@@ -546,7 +546,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-186",
   "created_at_utc": "2026-10-12T22:15:27.486745+00:00",
-  "updated_at_utc": "2026-12-30T07:56:41.787622+00:00",
+  "updated_at_utc": "2026-12-30T08:07:49.917551+00:00",
   "identity": {
     "mt_id": "MT-186",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -678,8 +678,8 @@
     "validator_verdict": "PENDING",
     "claimed_by": null,
     "completed_by": null,
-    "next_actor": "MT203 lead, /root/diagnostics preparation, /root/hygiene Primary and /root/cutover independent preflight and terminal review. See host_lead_20261230.native.",
-    "blocked_on": "Original Native check for f1e85eaf7, genuine deployment and authenticated context with persisted grants, policy, reviewer and five IDs. Retain prior 7c698e2ce compiler finding only for its pin."
+    "next_actor": "MT203 lead and specialists for genuine MT186 deployment and authenticated context. See host_lead_20261230.native_result.",
+    "blocked_on": "Original compiler floor satisfied for f1e85eaf7 only. Actual deployment, authenticated context, persisted grants, policy, reviewer and five IDs remain unverified."
   },
   "scope": {
     "summary": "Genuine native deployment and authenticated-context admission",
@@ -1457,6 +1457,27 @@
       ],
       "release": "HOLD until changed APIs, lint, dependency and warm profile reconciliation, fresh Gameplan and live resources, clean pushed product, exact bindings and frozen kernel through SAME-IV terminal review. /root/cutover independently reviews full outer payload, inner lineage and final hashes before separate lead GO to /root/hygiene. PowerShell product root, unchanged PATH, GAMEPLAN_ROLE=kernel_builder, MT186_APPROVED reviewed binding SHA256, verified Python 3.14.0 -I -B absolute owner path only.",
       "outputs": "Only eleven existing basenames under root above per swarm_changed_source_compile_admission_20261014.native_caller_preparation_repair_20261014.allowed_execution_outputs_after_separate_release, plus MT-172/r52/app-next-1-check-logs/native-owner-f1e85eaf7.json. Require absence, exclusive creation, identities, waits, both drains, postcapture, log integrity. Unsampled or unassessed remains so. No probe, metadata command, runtime, link, retry or source edits."
+    },
+    "native_result": {
+      "candidate": "f1e85eaf7cf9e71d9a473f23d33a6fb89e78203c",
+      "tree": "ea51a9afe778e0504de275016906ec8ed305f4e5",
+      "kernel": "93508ef689a2f45265e77cfe8f7a5a76063db762",
+      "admission": "Primary /root/hygiene, lead and independent /root/cutover exact preflight CLEAR. 143 product changes, six added local crates. 32/32 local, 587 registry and 17 Git cache inputs, 9 tools, 28 authorities, psutil and environment matched. Cargo shim link verified as rustup provenance only after initial flag. GP 3/26/68 including 87 prior keys reobserved, 8 additions MT186-native-f1e85eaf7. Lead GO after final review and live checks 08:04:22Z. Continuation used once, no retry.",
+      "outer_payload_sha256": "7737d5b58ff4bcbdaaae3cb223dd5ae8f21cfb401efaa2c809ee26a059a00921",
+      "outer": "MT-172/r52/app-next-1-check-logs/native-owner-f1e85eaf7.json",
+      "outer_sha256": "479df1086d95e2878c8b287c39d0dc2f1fd992ed11516138951d2c804e963003",
+      "sha256": {
+        "native-check-owner.py": "8722c161f79ea825e0ecdfd66cc8d210077b3d37fd21d3ef84830e98091068c2",
+        "launch-config.json": "28ff7c706701e88d58a9cd15a3efb0c33e540220a737c4fe5d21dc1f14ccc2db",
+        "launch-bindings.json": "9e118d18e49c6dd6fc022e462948b0c28c5bdd8042f94f1cf5b61668e08ca738",
+        "compile-evidence.json": "8aabc9f16f2603e946447ea1954841c7725cc37325a7f810cf4893c7afebd79c",
+        "caller-result.json": "97d0b0b125dad42a816d1277edd07915f02f112a5517234355598c633420826c",
+        "compile.stderr.log": "d533450383b175141d25e2daf975f7e44a32f049c9bfac32244fc3d4ff7858f7"
+      },
+      "observed": "2026-12-30 08:04:53–08:05:26Z. Primary reports PowerShell 40916 exit 0. Python 26052 birth 134430914931604055 image and wait 0 verified, outer proven true. Direct pinned Cargo 45004 birth 134430915042595521 exact seven arguments, 10.40s exit 0 before postcapture. Conhost 42820 exit 0. All 32/5/2. 36 warnings and nine summaries, same messages as 7c698e2ce, three app.rs line shifts. No errors. No tests run.",
+      "review": "SAME-IV /root/cutover CLEAR for original compiler floor only. 13/13 fields match pre/post and binding, 82 successful captures. Exact 14 inner files, 12 referenced hashes verified. Both drains empty. OBSERVED_OWNED_CLOSED only. Unsampled processes and target coverage NOT_ASSESSED. Keep 7c698e2ce outer RED and all spent history.",
+      "custody": "D root-hygiene-203 marker 9e8e87a7, 9 readings max upper bound 47872922929, min free 3171670405120. Matching handback 08:07:09Z verified absent.",
+      "remaining": "Assess actual supported deployment, executable reuse and link placement under separate resource and runtime authority. Preserve the existing store. No deployment, data access, launch, credentials, provisioning, registry write or MT verdict under compiler admission."
     }
   }
 }
