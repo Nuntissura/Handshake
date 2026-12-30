@@ -8488,7 +8488,20 @@
     },
     "denial": {
       "ref": "MT-203.json#/host_lead_20261229/denial",
-      "scope": "MT214 AC214-8/11 only for AC203-2/3/7. No whole MT verdict. Source preparation only, no execution. Preserve held P8c."
+      "scope": "MT214 AC214-8/11 only for AC203-2/3/7. No whole MT verdict. Source grant alone permits no execution. Each admission requires a separate direct GO. Preserve held P8c.",
+      "base": "62f58fb8f60141d5dee3e4960f07861af1888a23",
+      "commit": "677b02b4a5e16a9b177b71fd5b37d4c92e7f6df4",
+      "tree": "07dd4400b12b97b7439902ceaddae7edc2a89598",
+      "shell": "ad8bed3b4c8c007a875b7f00d9f20e756b7170c4",
+      "postimages": {
+        "src/program.rs": "8e7304631c6aa2a33daa2b12b5e6b785faf04112",
+        "README.md": "ed4f80e4c58b0c8d4257a0ea853689ad76507b28",
+        "tests/source_scan.rs": "3525157fc17ab7841302dac3f9171400328cd753",
+        "tests/shell_program.rs": "0511c69d48544cd54e6bdb6684ef2320dbb1e949"
+      },
+      "review": "Sole /root/s7. /root/precheck HOLD dd46bab25 on raw handle drop before assertion. Rechecked 0511c69d4 adopting the handle before readiness checks CLEAR. /root/cutover types, /root/lifecycle state, /root/diagnostics standalone watcher Codechecks CLEAR. Lead confirmed all postimages and GitHub readback. Four paths only. No credit for runtime.",
+      "static_admission": "Under packet operator_delegation_20261221 conditional on direct GO, /root/hygiene sole D root-hygiene-214 Primary. SH214-STATIC for denial only after exact review and GitHub readback. Apply #/host_lead_20261227_surface_static_conditional controls, exclusions and evidence in MT-214/root-hygiene-214/<shortHEAD>. Reuse 62f58fb8f unchanged five dependency trees and supplemental surface proof after identity verification. Recompute signatures, line counts and workspace --tests --offline --locked --keep-going -j 2 per CX-VERIFY-006. No execution or implicit repetition.",
+      "iv_admission": "Current delegation as for terminal.iv_admission. Only after static pass and direct GO, scoped HBR-DEVICE-001 D functional link on existing target for /root/iv203 sole IV. Same controls, profile, admission, custody, deadlines and observer requirements as terminal.iv_admission with exclusive iv203-denial, new MT-214/iv203-denial. Preserve old proofs and binary images. Select changed shell source_scan, shell_program, multiwindow and argus_runtime with separate retained MT-215/iv203-denial-<shortHEAD>/readback. Retain unaffected source scans. Only serial focused checks and mandatory first canary counted once, no time claim. Prior GPU and signed grants do not transfer. P8c excluded. No product, credentials, panic or repeat."
     }
   }
 }
