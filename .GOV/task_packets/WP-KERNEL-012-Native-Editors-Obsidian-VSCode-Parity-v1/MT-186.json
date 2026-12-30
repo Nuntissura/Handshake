@@ -546,7 +546,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-186",
   "created_at_utc": "2026-10-12T22:15:27.486745+00:00",
-  "updated_at_utc": "2026-12-30T22:22:50.192813+00:00",
+  "updated_at_utc": "2026-12-30T22:26:58.057161+00:00",
   "identity": {
     "mt_id": "MT-186",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -1533,6 +1533,34 @@
       "custody": "D released 2026-12-30T22:02:32Z by root-hygiene-203 as closure for MT186-core-e36d33753, verified absent.",
       "deployment": "Sequenced after the floors on the same commit. Validator reads AC1 as met by a new empty data folder named in the runtime admission, the product first-run account screen and sign-in through Argus with the governed test account, five-ID readback and one same-store reopen. Open point: persisted policy and reviewer for a fresh Owner are unverified. Nothing synthetic. No Operator sign-in and no existing store required.",
       "adversarial": "GREEN batch 3."
+    },
+    "core_d2b328977": {
+      "candidate": "d2b3289779b31ad5ed61d76d99bf965aaa940558",
+      "tree": "9e744050c5a02274ce6567f6fc6a27c9b7457891",
+      "scope": "MT-186 only, original deployment prerequisite on the final MT-203 joint candidate. Also the compile proof for the user manual change ee44c023f. No deployment access.",
+      "command": "cargo check --locked --manifest-path src/backend/handshake_core/Cargo.toml --lib --tests --features app-runtime,surreal-test-support,test-utils -j 4",
+      "review": "Apply core.authority ADAPT and current delegation to changed inputs only. Preserve core.history, all results, spent attempts and controls. Same original MT172 check 0, then original MT175 Native only after independent Core clearance. Build owner root-hygiene-203 is KERNEL_BUILDER. The fresh independent validator does the terminal review. Lead release recorded here: one run on this exact candidate after the SH214 and SG213 static checks, under one D slot hold.",
+      "predecessors": "vs e36d33753 8003 tracked, 12 changed: 3 Core user_manual mod.rs, seed.rs and tests/user_manual_behavior_coverage_tests.rs, 9 under handshake_shell/shell and handshake_shell_gate. Core and Native locks unchanged. No file under handshake_native changed. No production SQL or schema change, PT verdict or runtime waiver.",
+      "source_error": "A compile error is a product defect for the owning developer and a new candidate. Only a compiler crash without a source error repeats unchanged, at most three times, CX-VERIFY-007.",
+      "recorded_at_utc": "2026-12-30T22:26:58.057161+00:00"
+    },
+    "native_d2b328977": {
+      "candidate": "d2b3289779b31ad5ed61d76d99bf965aaa940558",
+      "tree": "9e744050c5a02274ce6567f6fc6a27c9b7457891",
+      "decision": "One original Native check on this exact candidate after independent Core clearance and after the Core result is committed. Continuation under operator_delegation_20261221 application and floor_final_candidate_20261230. Preserve stage04 3/3 SPENT, 13 failures, all prior counters, evidence, pins and PC-FAULT-001.",
+      "argv": [
+        "check",
+        "--locked",
+        "--manifest-path",
+        "src/frontend/handshake_native/Cargo.toml",
+        "--tests",
+        "-j",
+        "4"
+      ],
+      "root": "MT-174/kb-phase02/mt186-native-original7-filehost01/d2b328977",
+      "method": "As native.method and native.controls. Owner native-check-owner.py byte-identical 8722c161f79ea825e0ecdfd66cc8d210077b3d37fd21d3ef84830e98091068c2. Config and bindings from MT-203/root-hygiene-203/final/native-prepare.py, outer from native-outer.ps1. Independent validator diff-only preflight against the f1e85eaf7 copies, then terminal review.",
+      "outputs": "Eleven recorded inner basenames under root plus MT-172/r52/app-next-1-check-logs/native-owner-d2b328977.json and native-inputs record for later reuse.",
+      "recorded_at_utc": "2026-12-30T22:26:58.057161+00:00"
     }
   }
 }
