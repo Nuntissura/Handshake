@@ -8308,6 +8308,26 @@
       "result": "One explicit P8b passed, quiet 148, 13 natural exits. Session 01a2c540-41f8-7ac2-85b0-9e6a5ef045be. Exact parent 31516/134430792524574359 and standalone watcher 21228/134430792525018952. CleanShutdown and 10 matching fields in the child receipt, parent marker and V2 final row. Independent and lead readback of nine GPU rows on real device. Row 240 charged 268435456 bytes, 241 staging 0, 242 driver estimate 65466368. No watcher receipt of GPU rows, crash, loss or recovery inferred.",
       "summary": "30 CPU and 4 physical selectors after one corrected Argus retry. 1937 quiet samples, 197 natural exits, 400 hashes. Preserve red and probe separately, Vulkan layer and overlay warnings. No whole MT verdict. D awaits VCTIP retirement."
     },
-    "handback": "VCTIP 42076 birth 134430784965117429 exited naturally at 04:43:37 UTC, code 0 per /root/iv203. All scoped validation processes drained and D released 04:43:43 UTC. Confirmed absence, no parent attribution. Returned to MT-203."
+    "handback": "VCTIP 42076 birth 134430784965117429 exited naturally at 04:43:37 UTC, code 0 per /root/iv203. All scoped validation processes drained and D released 04:43:43 UTC. Confirmed absence, no parent attribution. Returned to MT-203.",
+    "terminal": {
+      "base": "6a9f9e29ecd09ce5db30259a2b6403bcb7989716",
+      "commit": "0cb1797cc2e96d8209ef95f2a73dc29b953e9ed7",
+      "tree": "9d03af7d19c931103279df31baa57ffe97db96e2",
+      "shell": "1d2891f63102975b566c7c7f6e7a680a7d70588f",
+      "postimages": {
+        "shell/README.md": "f34936e20b0142a2c41ff44831d3a9c6da9b2849",
+        "shell/src/program.rs": "409f4cd6f1f1644ae1330bb701cf22eeca92aff1",
+        "surface/README.md": "b7e1765a8ca0b599e918a8bc039306812c9971ce",
+        "surface/src/host.rs": "8d41f8d6dfcb4357e76636017c115d63f750ac60",
+        "surface/src/host/ending.rs": "b92e9d64f9dcddf0d42707ef352efef48f8466e9",
+        "surface/src/lib.rs": "d819ffaa363c8807757d6ce904a612b894374c46",
+        "surface/tests/frame_loop.rs": "647eb8b5b85426bc148d97677c88d5ebba375efe",
+        "window/src/host.rs": "1b77b0abce7f9064217a9528a35fcee915724261",
+        "window/src/platform/loop_core.rs": "b9cc682286a812f0b46967f661b8a0033c0ccec5"
+      },
+      "scope": "MT-203 AC203-4/5 only per MT-203.json#/host_lead_20261229/terminal. Last poll and ordinary finish recheck after at most 24 refusals or unavailable wake. Held native token ends the drain unsuccessfully, suppressing LoopEnding and clean acknowledgement. Keep the heartbeat and final fault report available through shutdown.",
+      "review": "/root/s7 handed back nine frozen files. /root/precheck CLEAR, then independent /root/cutover types and cfg, /root/diagnostics privacy and lineage, /root/lifecycle state, lifetime and test coverage CLEAR. Lead verified postimages, exact GitHub tip and containment. Static review only.",
+      "static_admission": "Under packet.json#/operator_delegation_20261221 conditional on direct GO. /root/hygiene sole Primary SH214-STATIC. Follow #/host_lead_20261227_surface_static_conditional controls, exclusions, inspection and evidence. D root-hygiene-214 only, MT-214/root-hygiene-214/0cb1797cc, existing t and t/tmp, -j 2 per CX-VERIFY-006. Reuse 6a9f9e29e five normal trees after verifying identical graph inputs. Check workspace tests offline plus supplemental surface fault-seam library. No executions, adoption or automatic retry."
+    }
   }
 }

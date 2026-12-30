@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-30T04:47:42.091050+00:00",
+  "updated_at_utc": "2026-12-30T05:00:14.076692+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -3449,6 +3449,11 @@
         "writer": "/root/s7 alone, minimum necessary subset, no Git or execution rights. Sequential MT-214 terminal prerequisite only. No MT-213 fault activation, startup, renderer, manifests, port or watcher changes.",
         "intent": "Keep normal finish refusal and LoopEnding semantics. Bound after-close attempts, include last poll and recheck, handle unavailable wakes, do not extend existing proof windows. Only draining failure may return unsettled with held windows left hidden, no invented destroy, no marker or watcher ACK. Reclaim heartbeat writer and report residual counters. No process stop or panic. Maintain normal markers and clean path.",
         "proof": "Add real private desktop held token negative with bounded natural return, intact hidden token, windows_left and no clean LoopEnding. Preserve zero-proof, late release, private controls and source guards. Independent precheck, three Codechecks, SH214-STATIC and focused unit, physical and S7 regression revalidation after exact handback."
+      },
+      "source": {
+        "commit": "0cb1797cc2e96d8209ef95f2a73dc29b953e9ed7",
+        "proof_ref": "MT-214.json#/host_lead_20261230_s7/terminal",
+        "state": "Nine reviewed paths pushed, precheck and three Codechecks CLEAR. SH214-STATIC, affected independent regression and physical held-token proof pending. Retained-token test does not inject a WSI failure or prove product exit."
       }
     }
   }
