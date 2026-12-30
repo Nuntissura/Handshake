@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-30T12:04:17.466214+00:00",
+  "updated_at_utc": "2026-12-30T12:07:57.221618+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -3750,8 +3750,15 @@
             "release_utc": "2026-12-30T12:03:51.642280+00:00",
             "assessment": "One exact real host ledger integration test passed with the staged port and no wgpu. Original three files restored, graph byte-identical and inventories unchanged. Both Portal checkouts disposed, only stock sentinel retained. Natural drain, both slots released. Pre-adoption compatibility, no physical run, authority grant, publication or pin change.",
             "gp": "46/46 scoped (raw 46/100) after GP-077 at 213030442821 B, exact earlier exclusions minus GP-077. Post 122/0/0. /root/kit_review assigned independent ticket after validation."
+          },
+          "review": {
+            "ticket": "9d86e521fbb6ca8393ded4b663e64ddf4cca677c04e4357c3d7c6a7e37e645d6",
+            "reviewer": "/root/kit_review",
+            "decision": "approve",
+            "note": "Reviewed 8d75d215..1f697d29. All 45 kit components preserved. Only renderer adds the dependency-free port. Owner proof matches all 1,868 inputs, with shared-device exclusions explicit. Host e895f3625 ledger passed issuer isolation, accounting and retained release without wgpu. Three files and dependency graph restored byte-for-byte. No blocking findings. Grouped source only. Adoption must reconcile retirement under the host ledger lock and prove physical integration."
           }
-        }
+        },
+        "queue_decision": "First capability version 0.1.0 per owner and lead. Both current capabilities empty, no earlier version. Workspace, renderer, native-memory and toolkit-free port all 0.1.0. GO relay only the exact returned kit review on matching ticket, input hashes, host check and r4/g10. Confirm only ready parent queue head. Then original renderer session may submit the existing SOURCE_STAGED SHA with fresh impact after unchanged paired source and proposal check. Same private branch exception. Require separate validation and independent review before any release_group. No early publication or adoption."
       }
     },
     "diagnostics_214": {
