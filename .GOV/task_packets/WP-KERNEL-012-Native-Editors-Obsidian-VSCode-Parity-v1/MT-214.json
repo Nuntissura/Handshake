@@ -8307,6 +8307,7 @@
       "lifecycle": "d09d1d54acc05b64d8079c2feec5c833f9e180998323e305261fa209fa5eefda",
       "result": "One explicit P8b passed, quiet 148, 13 natural exits. Session 01a2c540-41f8-7ac2-85b0-9e6a5ef045be. Exact parent 31516/134430792524574359 and standalone watcher 21228/134430792525018952. CleanShutdown and 10 matching fields in the child receipt, parent marker and V2 final row. Independent and lead readback of nine GPU rows on real device. Row 240 charged 268435456 bytes, 241 staging 0, 242 driver estimate 65466368. No watcher receipt of GPU rows, crash, loss or recovery inferred.",
       "summary": "30 CPU and 4 physical selectors after one corrected Argus retry. 1937 quiet samples, 197 natural exits, 400 hashes. Preserve red and probe separately, Vulkan layer and overlay warnings. No whole MT verdict. D awaits VCTIP retirement."
-    }
+    },
+    "handback": "VCTIP 42076 birth 134430784965117429 exited naturally at 04:43:37 UTC, code 0 per /root/iv203. All scoped validation processes drained and D released 04:43:43 UTC. Confirmed absence, no parent attribution. Returned to MT-203."
   }
 }

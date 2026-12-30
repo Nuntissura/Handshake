@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-30T04:42:34.482089+00:00",
+  "updated_at_utc": "2026-12-30T04:47:42.091050+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -3412,6 +3412,43 @@
           ]
         },
         "observed": "/root/iv203 3/3 including both required physical RTX 3090 cases. Active Khronos instance and device layers. No VUID, validation error, skip, retry, quiet or drain failure. Retain overlay and forced-layer warnings. Rechecked 80 evidence hashes. D released 04:01:51Z. Scoped proof of owner readout only. No shell, watcher, asset, MT or PT verdict."
+      }
+    },
+    "terminal": {
+      "basis": "Return to MT-203 after S7. AC203-4/5 needs MT-214 terminal handback only. MT-197 design_result.central_gpu_ownership_and_memory_contract shutdown and GUI-DESKTOP-033/035/055 require preserving unresolved ownership and ending without a clean acknowledgement. Keep ordinary shutdown and existing holds.",
+      "finding": "/root and /root/lifecycle confirmed a healthy queue with outstanding WSI can close Unconfirmed. frames.rs:412–435 SurfaceLost or retire.rs:177–190 close_failed may prevent later reacquisition. owner.close and poll retain the target. surface/src/host/ending.rs:316–332 rearms forever on window/src/platform/loop_core.rs:565–584 NativeTokensHeld. Hiding or destroying prematurely is not retirement.",
+      "research": {
+        "sources": [
+          "https://docs.vulkan.org/samples/latest/samples/api/swapchain_recreation/README.html",
+          "https://docs.vulkan.org/guide/latest/swapchain_semaphore_reuse.html",
+          "https://docs.vulkan.org/refpages/latest/refpages/source/vkDestroySwapchainKHR.html",
+          "https://docs.vulkan.org/refpages/latest/refpages/source/vkDestroySurfaceKHR.html",
+          "https://raw.githubusercontent.com/rust-windowing/winit/v0.30.13/src/platform_impl/windows/event_loop.rs",
+          "https://raw.githubusercontent.com/rust-windowing/winit/v0.30.13/src/platform_impl/windows/window.rs",
+          "https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-destroywindow"
+        ],
+        "decision": "Khronos presentation proof is independent of renderer fences. Preserve real proof, never infer completion from timeout. Winit loop exit and Win32 owner-thread destruction are distinct. Reuse existing hide, leave and windows_left on failure. Work Library 106 records scanned, no native window token, swapchain retirement or window shutdown owner. Palmistry lifecycle r2 and hskernel r4 watch parent life only. Handforge 8d75d215 and both skill projections IN_SYNC. No new asset."
+      },
+      "release": {
+        "base": "6a9f9e29ecd09ce5db30259a2b6403bcb7989716",
+        "root": "src/frontend/handshake_shell",
+        "preimages": {
+          "window/src/host.rs": "2de2df4b25a3be742695f70871e12c4363fcf8fa",
+          "window/src/platform/loop_core.rs": "28ea66428bdba74e47ef31721477f5fd590106a2",
+          "surface/src/host/ending.rs": "046c137be4e74a9ebe488a3c07c6b6bb9aebdfdd",
+          "surface/src/host.rs": "322b6b045a18c900d614592b35f18afdb221e73a",
+          "surface/src/decide.rs": "c8e3c8f9e4c7d84b7fe9ef9a932fbce4e19b4a8f",
+          "surface/src/lib.rs": "af5255c0cb43084b6c5c8f398b11e201e16e1dfe",
+          "surface/tests/frame_loop.rs": "3d7b7f46b7aa4d4db52bdd556d40fe2ca575f154",
+          "shell/src/program.rs": "20ecb33fe667dd8a06b887ed5767f428ceb8ee51",
+          "shell/README.md": "b6c4bcbe5ebd5639e5f55ac14d99c7501495363e",
+          "window/README.md": "6f0c20f797d94b46bd4cfabc631736eb2125891c",
+          "surface/README.md": "81a01fa3e5002982ffdb695eae0f64b1ce737edb",
+          "shell/src/heartbeat.rs": "91a574ea0d2640b79c449b24f4e1c600f9b8f22b"
+        },
+        "writer": "/root/s7 alone, minimum necessary subset, no Git or execution rights. Sequential MT-214 terminal prerequisite only. No MT-213 fault activation, startup, renderer, manifests, port or watcher changes.",
+        "intent": "Keep normal finish refusal and LoopEnding semantics. Bound after-close attempts, include last poll and recheck, handle unavailable wakes, do not extend existing proof windows. Only draining failure may return unsettled with held windows left hidden, no invented destroy, no marker or watcher ACK. Reclaim heartbeat writer and report residual counters. No process stop or panic. Maintain normal markers and clean path.",
+        "proof": "Add real private desktop held token negative with bounded natural return, intact hidden token, windows_left and no clean LoopEnding. Preserve zero-proof, late release, private controls and source guards. Independent precheck, three Codechecks, SH214-STATIC and focused unit, physical and S7 regression revalidation after exact handback."
       }
     }
   }
