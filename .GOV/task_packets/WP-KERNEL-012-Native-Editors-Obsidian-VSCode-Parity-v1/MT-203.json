@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-30T11:14:44.834744+00:00",
+  "updated_at_utc": "2026-12-30T11:21:40.944428+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -3631,6 +3631,13 @@
         "consumer_inputs": {
           "check.py": "34d48525f38cca98797567ad81034f0f661988fbdd6e284e4917615fa67998e7",
           "ledger.rs": "fe98ae559682629123a6c2e4fd7172722e1df2890dcc50147e28b36b74abcbd6"
+        },
+        "admission": {
+          "at": "2026-12-30T11:21:40.944134+00:00",
+          "plan": "4365d28c69bd1c114b7a0ad471bf5e099a8c14cee4f87966018d08a46ea4d590",
+          "verifier": "20d60225435c685df984a7aec7efd5168eee4c9af526dc7e9052a9d73a0c35c8",
+          "review": "a61264fd7a14c089c8e84d25bdb1dfdd017a6c90cbaed058cfe10e61fb7b4efa",
+          "scope": "GO /root/asset_owner only. Stock bundled Python isolated asset_sync stage-source per ASSET-PORTAL-034. Approved r4 g6 kit 2 and renderer 12 paths matched private 8fa5f548 tree and exact 26 evidence triples. Both owners in a single plan. Fresh before-use and sync same sessions after GP, exclusive D kg11stage203 through complete drain. Stop on identity drift, conflicts, failed proof or remote movement. Require SOURCE_STAGED, fresh before-use, exact remote tree and installed parity. No C, compilation, physical execution, submission, review, release or adoption in this admission."
         }
       }
     },
