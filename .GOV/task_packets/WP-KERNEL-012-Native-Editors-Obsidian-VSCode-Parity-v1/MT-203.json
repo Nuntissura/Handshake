@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-30T14:17:07.474596+00:00",
+  "updated_at_utc": "2026-12-30T14:19:53.563562+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -4603,7 +4603,18 @@
           "release-entry": "d55bdf31a0baeea752c576e575135162bf6f7cef34c47a22bfc7b4dcaa8c1af6",
           "release-request": "96759abd455abd255ef5dfb552110e2483069bbc56dd08379a3108a094c07697"
         },
-        "review_action": "GO /root/asset_owner for exact returned review only using session advance at verified Work r11/g64. Lead independently compared draft with proposed release. Historical description and source_url preserved by reviewed() requirement. Evidence gives authoritative source.commit and manifest versions. Verify ready queue, freshness, check and identical intent before separate release."
+        "review_action": "GO /root/asset_owner for exact returned review only using session advance at verified Work r11/g64. Lead independently compared draft with proposed release. Historical description and source_url preserved by reviewed() requirement. Evidence gives authoritative source.commit and manifest versions. Verify ready queue, freshness, check and identical intent before separate release.",
+        "queue": {
+          "at": "2026-12-30T14:19:53.563371+00:00",
+          "request": "ee60d5c85c22781db72c9010e4195fb2d0e3da3b7b0c25c3be60932237ecdf3e",
+          "result": "b27c59124f6ba03ae1d6cef224967b9c724266c3bcf4e2bd73d13fb68dadc68c",
+          "review_request": "95a273e0-e44e-4f8e-8249-16c701c273ce",
+          "revision": 11,
+          "generation": 66,
+          "intent": "83ef8bd8-a981-468f-b36b-d26281ec9aec",
+          "check": "3548f57d-253c-5dde-b16f-1bef7d939ca6",
+          "admission": "Lead verified exact g65 approval, sole g66 ready head and live matching impact at 14:19:42Z. GO /root/asset_owner for installed Portal session release only of the reviewed r11 0.5.0 request at 2b2648da subject to fresh identity, workspace, generation, impact, owner and consumer proof, queue and source checks. Verify saved release, consumption status and automatic cleanup. Preserve private refs until separate confirmation. No adoption."
+        }
       }
     }
   }
