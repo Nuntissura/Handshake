@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-30T04:00:16.163359+00:00",
+  "updated_at_utc": "2026-12-30T04:02:54.678731+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -3331,6 +3331,22 @@
         ],
         "owner": "Work 106 records complete match. handshake-palmistry-lifecycle r2 v0.1.0 (no independent source pin), HSKernel r4 1c7bd191. Lifecycle subtree 06990c4a unchanged through 8d75d215, both skills IN_SYNC. These watch parent life, not host-specific GPU records. Reuse shell/Argus, recorder and live ledger. No new asset.",
         "decision": "Bounded nonblocking try_send and dropped-count pattern. Keep owner callbacks independent of loop and IPC. Driver usage is an estimate or unavailable, never combined with staging or reservations. VMA separates raw blocks and actual allocations. Use existing classified ledger blocks, not logical buffer lengths, capture under same lock. Check class isolation, reclaim and no double debit in existing cases, then queue saturation, unknown values and actual nonce-bound watcher retention separately."
+      },
+      "s7_release": {
+        "scope": "After renderer handback resume sole sequential MT-214 S7 prerequisite to AC203-7. Host shell only. MT-212 references program.rs as a source anchor only. No live MT-215 handover or overlapping writer found. Preserve heartbeat and shutdown guards. S5 and startup excluded. No prior proof transferred.",
+        "base": "a40eba1592b7986e852ef952ea7a20013ffae107",
+        "root": "src/frontend/handshake_shell/shell",
+        "writer": "/root/s7 only until exact handback, no builds, slots, tests or Git writes. Shell composition only. In-module tests for missing table, overload, sampling and typed ring coverage. No schema, watcher, launcher, manifest, port, surface or renderer changes.",
+        "paths": {
+          "src/program.rs": "5cd15274f12110a82ac6799da8f5df1dc35f23e8",
+          "src/heartbeat.rs": "bc3d54de095f26c90c118ff4b00f556bd381dbe7",
+          "src/lib.rs": "05db933806484940144c3a2e83b37cc838cf7fdb",
+          "src/gpu_diagnostics.rs": null,
+          "src/gpu_diagnostics/tests.rs": null,
+          "README.md": "8a4c22412e052a4b706496228e25fa4456775ba1"
+        },
+        "binding": "MT-197 diagnostics_binding.gpu_events all 37 rows. Queue 128. Use code 13 for loss with approved packed counters, Warn/Degraded, no duplicate legacy notification. Reject unrepresentable module numbers without alias. Other/GPU prefix with number and module zero is the non-event drop summary, Degraded/Warn counter_b actual count. Preserve latest loss even on overflow. 240/241/242 changes at most once per second while presenting only. 241 client plus owner staging once. 242 complete checked driver estimates only, omit unknown. Preserve recorder-only rows, single-loop weak writer, bounded drain, heartbeat isolation and final flush before conditional Shutdown. No user or authorization data.",
+        "verification": "Nonauthor precheck and independent Codecheck, SH214-STATIC, affected unit and existing source_scan/beat_path_locks tests. Separate exact runtime, signed survivor retention and host proof remain due."
       }
     },
     "staging_readout": {
@@ -3374,6 +3390,26 @@
         },
         "result": "16 applicable gates passed. No-run 24960 exit 0 with seven observed descendants exit 0. Fresh ledger/resources 18+6 names, exact three affected selectors. RTX 3090 driver 621.01 device API 1.4.357, Khronos layer 1.4.363 listed. Retain prior overlay warnings. Probe 8 natural exits, 77 quiet samples.",
         "decision": "GO /root/iv203 exact cpu-42 once, then separate physical GO only after clean CPU and fresh unchanged admission for gpu-65, gpu-66 once each in order. Existing validation_entrypoint custody and quiet controls, standalone PE exact flags, one canary counted once, actual mandatory Vulkan, matching power, 15s probe and owned natural drain. No hardware run on drift, no new startup, no fault injection. Aggregate independent failures, no repeat. Release after readback."
+      },
+      "iv_result": {
+        "result_sha256_quiet_samples_drained": {
+          "cpu-42": [
+            "031b5621dd88f9e8260743e8a6f5710de6451da003143f84ce33cb489ac48227",
+            10,
+            4
+          ],
+          "gpu-65": [
+            "d3c3f884c6307c01aff5dee6a7c58cc75bff52ea0478f2742a018e2fd26de8aa",
+            81,
+            11
+          ],
+          "gpu-66": [
+            "7b0377e5a9f7cfe637f3ece5e3794a0e4b87807709f03aa63c8ff3605a8743af",
+            80,
+            11
+          ]
+        },
+        "observed": "/root/iv203 3/3 including both required physical RTX 3090 cases. Active Khronos instance and device layers. No VUID, validation error, skip, retry, quiet or drain failure. Retain overlay and forced-layer warnings. Rechecked 80 evidence hashes. D released 04:01:51Z. Scoped proof of owner readout only. No shell, watcher, asset, MT or PT verdict."
       }
     }
   }
