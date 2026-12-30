@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-30T13:42:14.399007+00:00",
+  "updated_at_utc": "2026-12-30T13:49:31.661757+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -4497,7 +4497,12 @@
         "tree": "21db1ca666962dc1c0b9d6fb3918881a8250d1c7",
         "scope": "Reuse verified detached pack MT-203/kcv/host-e895f362. Prepare isolated candidate checks under MT-203/kg02-consumer. Old check-r2.py requires unchanged Vulkan bytes. Need candidate 0.4.0, gate and author IDs compile, original three policy cases, emitted dependency check excluding legacy Vulkan owner with default features disabled, exact original graphs and four-file rollback. No actions on the canonical checkout. Placement and execution subject to current staged identity and separate admission.",
         "adapter": "983d967724cb5be42a33a738e62b2e99e87ab80a46a9e763601b7f12cb49bd21",
-        "placement": "D MT-203/kg02-consumer h3/a3, packed host unchanged. Projected stock full host/source paths on D 293/294 versus 227/228 in approved WP proof area on C. Only t3 temporary stock check copies proposed, subject to separate current admission and dual custody."
+        "placement": "D MT-203/kg02-consumer h3/a3, packed host unchanged. Projected stock full host/source paths on D 293/294 versus 227/228 in approved WP proof area on C. Only t3 temporary stock check copies proposed, subject to separate current admission and dual custody.",
+        "placement_waiver": {
+          "authority": "KG-02 only. Standing Operator decision waiver, packet operator_delegation_20261221/application, operator_decision_20261221_ssd, continuation_20261230 and approved isolated Portal branches and automatic check disposal. Lead with /root/hygiene and /root/consumer.",
+          "decision": "Allow only Portal automatic check copies at C:/.temp/WP-KERNEL-012/MT-203/kcv/t3 as a bounded exception to the grant exclusion of temporary checkouts. D projected 293/294 with prior actual failure at D depth. C 227/228. No links, other service, alternate root, retained clones or extra source. Keep all proof on D in Handshake_Artifacts. Exclusive C with D, live GP-077 and fresh deduplicated capacity under both slots before use, no reparse or unreadable entries. Supervise through stock disposal. No consumer execution without separate admission.",
+          "measurement": "13:42:01.859509Z. /root/hygiene found 97033 unique of 98578 names, 213030443823 B unique, 248123113472 B free, no active tickets, redirect, t3 directory or justified stale deletion. Prior four approved stock checks peaked at most 549711872 B. Hard 2 GiB ceiling plus 2 GiB reserve leaves 2674588881 B under 220 GB aggregate cap. Reuse D build target."
+        }
       },
       "private_source": {
         "commit": "11c5bce426ded3338507acd8b8e6d4212c0a0be8",
@@ -4511,6 +4516,25 @@
         "branch": "codex/asset-129c7daf28424588aa71ac499edaab47",
         "stage_plan_sha256": "400ff237bfe34ec1599e3f9402d355c6834d65f259e5db97e7d875405f2ec0de",
         "admission": "Work r11/g60. After confirmed fresh sync, applicable preparation and exclusive D through full drain, GO /root/asset_owner only for stock create-assets.cmd guarded stage_session. Same session, exact 19 approved paths plus generated inventory pair only, checked verifier and source sync. Stop on conflict, drift or failed proof. Reread exact staged and remote result with installed parity. Preserve both private refs through release. No consumer execution, release or adoption yet."
+      },
+      "stage": {
+        "generation": 63,
+        "source": "2b2648da1c1a552cecc45f57d839856bd9c28a8c",
+        "tree": "224ecc5f27bf684606a697e03f87f5a8b0b4ac07",
+        "impact": "a91c4dd1b15f492d8cf3d2d7f0d00f11d6fca280134adebb6e12adf1f5f7d877",
+        "checks_passed": 2,
+        "response_sha256": "2cffda24151905a6d78b6bd5bc09c63a1fbc867917f4cd1e18a65ada7f494c84",
+        "inventory": "deafe0c137fcf83700e96a4a8af2107004f33725",
+        "proof": "candidate-91gbkuhk",
+        "pin_generation": 0,
+        "status": "CHECKS_REQUIRED",
+        "at": "2026-12-30T13:49:31.661746+00:00",
+        "branch": "codex/stage-a294db0a-8dc4-4ed9-b1dc-80c6ef252af1",
+        "proposal": "62d42afca08f387fb3cebc5a92208f720e0727bc",
+        "preparation": "on_resume 3/3, before_submit 8/16 original, scoped 8/8 per CX-GP-003. The rest concern MT153, MT170, formatting, export, schema or Argus operations outside this stage.",
+        "verification": "Lead first expected private HEAD. Stock switches to stage branch. Reconciled exact named private and stage refs, common parent and all 19 identical paths plus only two generated inventories. Verified detached proof, remote source and Handshake GitHub e895f3625. Installed inventory 168f70af37ab484bb20f6597cfd27069f60ec1d8d2eae47dc6055fdcdf189964, skill 9092277d034e91ef548f4d870bacfff4794bef38cbe2d400ff1f8337099a3d61 on both installations. Sole delegated check unavailable pending execution. No publication or adoption.",
+        "validation_admission": "GO /root/consumer only after D handback, fresh WPV GP, matching identity and staged delegation, no competition and D mt203-kcv custody. Reuse verified detached packed GitHub snapshot e895f3625. Use exact sealed adapter and new D exports h3/a3, A/t and t/tmp locked offline x64 -j2 zero incremental. Compile gate and author IDs, check emitted Vulkan files, prepare binding. No C, tests, GPU or stock execution under this admission. Supervise through natural drain.",
+        "parity": "Owner released D 13:48:15Z. Lead verified 62d42afc parents and tree. Fresh before-use and independent parity 13:49:26Z IN_SYNC at exact staged source, no draft work or findings."
       }
     }
   }
