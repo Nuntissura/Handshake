@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-30T02:18:31.295055+00:00",
+  "updated_at_utc": "2026-12-30T02:49:22.630198+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -2766,6 +2766,42 @@
             "drained": 169,
             "finding": "89 unique, zero skipped. Threshold 128 max_err 0 vs 2e-6. Median r2 max 5.96e-8, r7 zero. Exact 13 former error cases have active Khronos instance and device layers. Eleven Vulkan RTX 3090 markers. Zero VUID or validation findings. No focus or ownership violation. Evidence under MT-203/kg11-device-b2/shared and kg11-b2/shared/store/default."
           }
+        },
+        "both_hold": {
+          "result": "b257ab79dce66293717bc919047df4d89396ec7811032e7689980954ba95cc48",
+          "cases": "42c0d5fe088997835f4e6ca82a4abb67931243132187880632a49cb9f35b13f5",
+          "junit": "a692befd54e294737328ed8cd63daf33e7dc272018c09482d9ff0792cdb35dfb",
+          "samples": 25981,
+          "audit": "94969668a7a655f2a6b4361758aede3873b4988c1087d5c5bba891288c62a2b4",
+          "outcome": "No quiet credit under HBR-QUIET-001. Original nextest 100/100, no skipped or NOT_PROVEN, zero VUID, worker and observer red. Desktop closed, 180 natural exits. No simultaneous job/window overlap.",
+          "diagnosis": "At 02:23:00.296424Z retained VCTIP 36324 exited 0 naturally. First Z difference sample 11100 removed exactly four windows for that PID. Further external window changes from sample 24130. No focus intervention. New independent baseline required.",
+          "faults": "Five regex findings match intentional test diagnostics. gpu_pipeline_fault FXC rejection and probe D3DCompile X3500. gpu_submit_fault readback destroyed, 3 bindings vs 2 and 1040 vs 1024 overrun. Require exact typed test attribution, independent full JUnit check even after worker abort, strict exits retained, no generic exclusion.",
+          "authority": "Operator assignment, operator_delegation_20261221 and current_retry_policy. /root and distinct partner /root/iv203 concur on one fresh both-only capture for invalidated quiet proof with unchanged guards and sealed binaries after confirmed VCTIP retirement. No repetition of shared or CPU. Preserve prior evidence by verified same-parent archive of both, both-observer.log, both-ready.json and JUnit using -vctip suffix before launch. New baseline, resource and GP checks and same exclusive D, Studio locks, safety conditions. No other retries.",
+          "archive": "both-vctip/, both-observer-vctip.log, both-ready-vctip.json and kg11-b2/both/store/default/junit-vctip.xml. Lead matched original JUnit, cases, result and operator sample hashes after archive."
+        },
+        "both_recapture": {
+          "finding": "Second observer rejected Z-order change. Removed HWNDs 30280024 and 2492952 at sample 5742 (PID 42928), later transitions include 28668/29008. No third unchanged run.",
+          "operator_question": "Both combined-feature captures failed the zero Z-order-change rule when other processes opened or closed windows. The first run passed all 100 tests. CX-VERIFY-007 and MT-203’s retry policy prevent another automatic attempt. May I make one fresh KG-11 capture in shorter batches, keeping every test, the same binaries and the full quiet check on each batch? I’ll continue the other configurations independently.",
+          "operator_answer": "Approve one batched recapture",
+          "scope": "Combined features only. Require all 100 identities exactly once on original 8fa5f548 binaries, unconditional quiet gate per batch, no changes to attribution, active Vulkan layer or tolerances. No other retry. Fresh joint admission before launch.",
+          "test_exit": 0,
+          "junit": "509f03964919bf764af71fc70d9ef7d67e1c474e773078ef969a6564fc548d1a",
+          "cases": "7ead75fec12b20f9098f81b245e8aa7a5ec630e7a6c56352ec5418fa4cd3a15b",
+          "obs": "7d9ecff1cd0861c3134d3a40b461f187134cdc61f0ea8fb90b8fd4696193b897",
+          "audit": "beb55c08bfc9fe963104ea1fe91ad5081ce7467171afd5e50e742e35b9581bb2",
+          "outcome": "HOLD. 100/100, 5 identical injected diagnostics, no VUID. 13752 Z differences, sample 10936 incomplete job list, final sample 19494 empty. Observer exit 1 during post-drain replay (missing owned field). No result.json and no reconstructed drain count. Both Studio locks released. No acceptance credit."
+        },
+        "batch_preparation": {
+          "basis": "Operator approval in both_recapture and operator_delegation_20261221 for unchanged first attempts. Technical lead /root and separate /root/iv203 agree on exact disjoint whole-binary grouping with -E binary_id from tools/run-round.sh:472. Same executables, seal, isolation and proofs. Separate fresh output folders. Retain every raw selector, skip, typed negative, marker and error. Incomplete samples fail and must not hide drain status. No unapproved retry.",
+          "scope": "MT-203/kg11-device-batches. 8 groups with original combined 100 distinct case identities exactly once. Independently first default and faults units use feature-specific groups. Desktop single. No repetition of shared. Review and GO before launch.",
+          "guard": {
+            "sha256": "7528a427eb6a0468f465811b3cfed9d6cfa9ee0636a2d070c4bb22bf69560dfb",
+            "review": "Lead read exact diff vs B2 including all custody controls, two matching original JUnit sets, disjoint binary coverage, expected negative causes and feature gates. 35/35 sealed binaries, combined groups 8+10+8+27+17+9+10+11=100. Original shared-device-only 89 unaffected. Default 87 excludes 2 gated tests, faults 97 excludes 3, desktop 4. Extra read-only /root/precheck review requested.",
+            "IV": "/root/iv203 agrees. At 02:46:40Z fresh 16/16, 1868 sources, 142 PEs, 15 metadata, D owner unchanged, private 8fa5f548 and a376255a seal. C 213030442821 B, D target 44419623436 B, free 3172975595520 B. No competing build or Studio markers."
+          },
+          "decision": "GO /root/iv203 first combined group under both_recapture decision and fresh guard review. No other launch until first exact selector output checked. Preserve any extra reviewer findings and stop new admissions on safety or identity issues. Same sealed 8fa5f548, 300-sample stable prebaseline, Job and private desktop, fresh power, hardware and Studio locks, same D marker and active checks. No retries.",
+          "review": "Extra /root/precheck CLEAR 7528a427. Independently verified 142 executables, selected 35 unique binary IDs, 100 original combined cases, 87/97/4 first attempts and five typed negative controls. First actual JUnit both-01 contained only 8 expected cases from four binaries, no skipped rows. Verified exact two D3DCompile X3500 diagnostics, strict 1, actual observer/worker/test exits 0. No Vulkan credit from this group.",
+          "continued": "GO /root/iv203 under same marker and controls. Combined groups 02–08 only then default and faults 01–08 each as first attempts, desktop once. No other repeats. Require exact identity, quiet, no partial safety credit, separated strict, process and adjudication results. Preserve every hold. Stop admissions on safety or identity issues."
         }
       }
     }
