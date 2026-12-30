@@ -882,7 +882,7 @@
     "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
   },
   "created_at_utc": "2026-11-25T19:06:54Z",
-  "updated_at_utc": "2026-12-30T09:23:59.519437+00:00",
+  "updated_at_utc": "2026-12-30T09:29:31.530655+00:00",
   "conditional_dependencies": [
     {
       "mt_ref": "MT-219.json",
@@ -8760,7 +8760,11 @@
         "time": "Lead initially compared two different clock reads. control.rs:873 binds signed observed_at_unix_ms exactly to survivor captured_at_unix_ms 1798622573917. Separate crash and watcher recorded_at_unix_ms 1798622573916. Verified original files without relaunch.",
         "interpretation": "Module 214 row 15/3 at sequences 16/30/42 accompanied three code 13 losses. Initial Completed contradicted at 46 (9/10), slot.rs:375–403 uses observed work to settle. No claim identity or corrected outcome encoded on that refusal. Three row 18 retirements. Row 14 terminal charge zero. Rows 240/241/242 report 268435456 reserved charge, zero staging, 65466368 estimated. No real driver failure, mounted GUI, nonzero staging or production crash claim."
       },
-      "decision": "Scoped independent clearance at d9cad84cf for AC203-5/7 recovery limits only. Corrected consecutive loss and refusal bounds. Return to MT-203. No whole MT verdict."
+      "decision": "Scoped independent clearance at d9cad84cf for AC203-5/7 recovery limits only. Corrected consecutive loss and refusal bounds. Return to MT-203. No whole MT verdict.",
+      "handback": {
+        "vctip": "b9d42bc95e69c08d7aa9d53dc702ea44abf7cc9086ad55dfdcb3ebae1b47d24d",
+        "result": "178 observations, same PID 41172 and birth 134430956039794429. Natural exit 0 at 09:28:32 UTC. Parent 42260 unobserved, earlier static 43124/43272 lineage and exits unproven, watcher build PID68136 caveat retained. 27 receipts, 967 quiet samples, 147 drained job members and 310 hashes checked. 303 sources, 40 watcher inputs, nine retained binaries unchanged. D released 09:28:46 UTC, absence verified."
+      }
     }
   }
 }
