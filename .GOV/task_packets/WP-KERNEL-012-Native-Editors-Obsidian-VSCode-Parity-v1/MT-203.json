@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-30T14:19:53.563562+00:00",
+  "updated_at_utc": "2026-12-30T14:24:44.035334+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -4614,7 +4614,48 @@
           "intent": "83ef8bd8-a981-468f-b36b-d26281ec9aec",
           "check": "3548f57d-253c-5dde-b16f-1bef7d939ca6",
           "admission": "Lead verified exact g65 approval, sole g66 ready head and live matching impact at 14:19:42Z. GO /root/asset_owner for installed Portal session release only of the reviewed r11 0.5.0 request at 2b2648da subject to fresh identity, workspace, generation, impact, owner and consumer proof, queue and source checks. Verify saved release, consumption status and automatic cleanup. Preserve private refs until separate confirmation. No adoption."
-        }
+        },
+        "publication": {
+          "at": "2026-12-30T14:21:10.008661731+00:00",
+          "receipt": {
+            "items": [
+              {
+                "commit": "2b2648da1c1a552cecc45f57d839856bd9c28a8c",
+                "generation": 67,
+                "id": "5a6ad287-debd-53dc-9eab-41af6c74c18f",
+                "revision": 12
+              }
+            ],
+            "request": "f8307463-1e47-47b3-b887-f56aa7ae51ad",
+            "cleanup": [
+              {
+                "status": "REMOVED",
+                "evidence": null
+              }
+            ]
+          },
+          "source": {
+            "commit": "2b2648da1c1a552cecc45f57d839856bd9c28a8c",
+            "path": "Kumihimo",
+            "repository_id": 10
+          },
+          "version": "0.5.0",
+          "evidence": "MT-203/kg02-stage",
+          "sha256": {
+            "release-result": "32a6c37db64170c481c0a02f0626ac396efd79d895903bc3f15dbdc795d73792",
+            "resolve-r12": "e59a56f050d99bdd4901ffa8fca6a2d6eb201c955c60dd255c26b47394ca75e4",
+            "select-r12": "55a41a953e02712f70a752e39d722c5a455280fb5ff9e18a05bfb4da219b269c",
+            "updates-r12": "aa772a86df8328e1378b30c8cebfe4d38e95cdf72b9876cbed1671491351dc2e"
+          },
+          "readback": "Lead and owner independently resolved r12/g67, matching all reviewed fields and all 13 selection groups. Merged, queue empty, no missing consumers. Handforge codex/handpick and both installed skills verified IN_SYNC at 14:23:07Z with no draft work or findings. Use source.commit and actual manifests. Immutable description list and values.source_url at 69c7c605 are historical.",
+          "project": "Handshake GitHub 1123408483. No pin, adoptions empty. Project board update_available false. asset_updates true for unpinned published entries by library_session.py:100–110. Neither indicates adoption. Host still at 95daa7d35.",
+          "cleanup": "Portal automatically removed candidate-91gbkuhk. Private checkout clean and detached at 2b2648da. Only proposal 62d42afc retained, both parents and exact tree verified. No private remote or corresponding canonical or Handforge remote heads.",
+          "removed_private_heads": {
+            "codex/asset-129c7daf28424588aa71ac499edaab47": "11c5bce426ded3338507acd8b8e6d4212c0a0be8",
+            "codex/stage-a294db0a-8dc4-4ed9-b1dc-80c6ef252af1": "2b2648da1c1a552cecc45f57d839856bd9c28a8c"
+          }
+        },
+        "host_obligations": "Host supplies device, budgets, synchronization, retirement, loss recovery, policy and containment for borrowed recording. Keep owner disabled on Handshake. Typed lease, original in-flight recording resources, release authorization and rebind must be demonstrated by the host. No private issuer or competing synchronization."
       }
     }
   }

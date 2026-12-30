@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-198",
   "created_at_utc": "2026-10-24T16:59:01.024Z",
-  "updated_at_utc": "2026-12-30T12:30:36.194635+00:00",
+  "updated_at_utc": "2026-12-30T14:24:43.802682+00:00",
   "identity": {
     "mt_id": "MT-198",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -900,7 +900,8 @@
           "MT-214 S2 boundary"
         ],
         "state": "OPEN",
-        "next_actor": "asset dev leader"
+        "next_actor": "MT-203 host lead",
+        "source_ref": "#/kg02_publication_20261230"
       },
       {
         "id": "KG-03",
@@ -2240,5 +2241,16 @@
     "path": "handshake-studio-assets/crates/hsk-studio-render-gpu/port",
     "proof": "MT-203.json#/host_lead_20261229/kg11/stage/publication",
     "decision": "Paired Work Library kit and renderer release. hsk-studio-render-gpu-port has no GPU backend dependency. Both exact Handshake consumer checks used the actual owner ledger without wgpu and restored the original graph. Close the standalone source row only. Host adapter, pin and KG-02 are separate. Preserve historical PASS_V1 and its reviewed open count."
+  },
+  "kg02_publication_20261230": {
+    "at": "2026-12-30T14:24:43.802682+00:00",
+    "source": "2b2648da1c1a552cecc45f57d839856bd9c28a8c",
+    "version": "0.5.0",
+    "revision": 12,
+    "owner": "KUMIHIMO-ASSET-001",
+    "path": "Kumihimo/product/kumihimo-vulkan",
+    "package": "0.4.0",
+    "proof": "MT-203.json#/host_lead_20261229/kg02/stage/publication",
+    "decision": "Standalone source published, verified and available. Command-only build excludes transient ownership. Borrowed pass matched CPU on device. Controlled wait refusal after actual read_pane submit retained staging through original fence retirement. Keep KG-02 open for MT-203 injection, asynchronous settlement, loss and rebind against actual Handshake ownership. Preserve historical PASS_V1."
   }
 }
