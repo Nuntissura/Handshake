@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-30T00:35:26.937170+00:00",
+  "updated_at_utc": "2026-12-30T00:53:08.191404+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -1942,7 +1942,7 @@
         "branch": "codex/asset-914f115d64f74b3d9d57a9c5eee6f0d5",
         "base": "c8dcfe426094a7230b760f99e774829763af1d3e",
         "base_tree_Kumihimo": "6ad25724b64fc98dd4c15e696ab4642ef110de44",
-        "status": "Work r9 g57 READY. Reviewed 8d75d215, no publication or adoption yet.",
+        "status": "Work PUBLISHED r10 g58 v0.4.0, independently resolved. No Handshake adoption.",
         "work": "WP-KUM-029-gui-renderer-crates-v1 in existing isolated session. Dependencies FIT /root/cutover, diagnostic analysis /root/diagnostics and cases /root/precheck. Scope shared kumihimo-gui, preserved kumihimo-vulkan, separate kumihimo-wgpu, manifests, tests and manual. Coder /root/gui_coder. Owner verified WORKING g45 after restart.",
         "ff": "Private branch only. Stock workspace_source requires current canonical source ancestor. Approved --ff-only from published r8 base to 2f5389b1f0a2d5236abe353fc97c56f71d02bcba after handback, before build. Intervening paths outside Kumihimo. Verify scoped bytes and current board.",
         "ff_readback": "2f5389b1f0a2d5236abe353fc97c56f71d02bcba verified in private checkout. Owner verified unchanged status and contents of 33 paths before and after (d488fce045378fe0ea5d0e3c7087e76d30d7348f5503914bcaa9edb3fd90b57f). Kumihimo base tree unchanged.",
@@ -2228,6 +2228,47 @@
           "review_result_sha256": "42b1ba4585f32f7a4a619eb1318e0be21da564fbd1cfcb2be539bf9482f48164",
           "request_sha256": "0284575415e3c86c2cc38a7612db078a1decee4e908efbabd6704400db4963a4",
           "admission": "Work r9 g57 independent live read. Sole nonstale ready head 31b966cf-db33-4ffc-ab3c-1ae2f59d5307 at 8d75d215. Original session only, exact step release after unmodified evidence and final identity checks. Capability 0.4.0. No adoption or branch removal until release independently verified."
+        },
+        "publication": {
+          "receipt": {
+            "items": [
+              {
+                "commit": "8d75d2159342a2ef4befa6b1397330b704228dde",
+                "generation": 58,
+                "id": "5a6ad287-debd-53dc-9eab-41af6c74c18f",
+                "revision": 10
+              }
+            ],
+            "request": "a4849122-d504-4006-8a9c-a0ad0de27a95",
+            "cleanup": [
+              {
+                "status": "REMOVED",
+                "evidence": null
+              }
+            ]
+          },
+          "source": {
+            "commit": "8d75d2159342a2ef4befa6b1397330b704228dde",
+            "path": "Kumihimo",
+            "repository_id": 10
+          },
+          "root": "d07cff0c4ffdb08f3928310c74589b8b7cb9a33f",
+          "Kumihimo": "73072d13f78185f4fe104db6b5de70455f85c216",
+          "product": "ac0b18e89a53870e47175a1e52d60a97d3bc3fa5",
+          "evidence": "MT-203/kumihimo-stage-r2",
+          "sha256": {
+            "release-result.json": "0420fcb4a1488ab5476c92a77406397db245fc27eaf8172baa473ffaf781c82d",
+            "resolve-r10.json": "5a2be429d460a3846f95c53ade50794a8ee298379c2dc9f3c72479673fa9c771",
+            "select-r10.json": "7415f77b89bfac37b86eed27ad12055525d3c2d4f39a27332e5853e563fad52c",
+            "updates-r10.json": "782f111ffe945187c7a7e6da5af8e67e37ffe29c6c1b26ea0c05c4e7492f169d"
+          },
+          "readback": "Merged, queue empty, available to project, unpinned. Use source.commit because legacy source_url is stale. Fresh before-use and both installed skill parity IN_SYNC 2026-12-30T00:52:38Z at released source, no draft work or findings.",
+          "removed_private_heads": {
+            "codex/asset-914f115d64f74b3d9d57a9c5eee6f0d5": "1d96516f98c89a62808cd3f913ea182d6c12dd06",
+            "codex/stage-6daa4a79-5512-455e-bfb6-541eff4be817": "c26d53f866181077df87b0cf7211cfbb01aaa91a",
+            "codex/stage-c5530988-e965-4623-aba4-8a29b46b5595": "8d75d2159342a2ef4befa6b1397330b704228dde"
+          },
+          "cleanup": "After readback, session detached clean at released source. Only proposal refs 5b8cbd4b and 8920b4d3 retained with parents, no session remote or corresponding canonical or origin heads. Canonical and origin codex/handpick match release."
         }
       }
     },
@@ -2394,6 +2435,11 @@
         "finish": "2026-12-29T23:07:30.543400+00:00",
         "result": "One exact revised selector exited 0 on RTX 3090 with Khronos validation. 120 successful presents, overlap and original strict <10 ms assertions passed. No exact latency reported. 201 quiet samples, 11 natural exits. D released 23:07:51Z. No repeat."
       }
+    },
+    "kg11": {
+      "scope": "MT-203 AC203-1/2/6 and KG-02 require MT-198 standalone_source_gaps_20261125 row KG-11. No change to MT-198 verdict. Operator release per operator_decision, branch exception per asset_scope.",
+      "finding": "Handforge 8d75d215 handshake-studio-assets/crates/hsk-studio-render-gpu/Cargo.toml requires wgpu 27.0.1. Historical 0a6640da client.rs f0c6c0f5 has a private DeviceLease. Preserve bounded lifecycle and address G203-A3/A4/A5 in registered owner with a real consumer.",
+      "state": "OPEN, verifying renderer and kit ownership. No host adoption or runtime grant."
     }
   }
 }
