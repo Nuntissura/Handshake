@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-30T03:28:52.869192+00:00",
+  "updated_at_utc": "2026-12-30T03:33:49.415808+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -2439,7 +2439,7 @@
     "kg11": {
       "scope": "MT-203 AC203-1/2/6 and KG-02 require MT-198 standalone_source_gaps_20261125 row KG-11. No change to MT-198 verdict. Operator release per operator_decision, branch exception per asset_scope.",
       "finding": "Handforge 8d75d215 handshake-studio-assets/crates/hsk-studio-render-gpu/Cargo.toml requires wgpu 27.0.1. Historical 0a6640da client.rs f0c6c0f5 has a private DeviceLease. Preserve bounded lifecycle and address G203-A3/A4/A5 in registered owner with a real consumer.",
-      "state": "OPEN. Shared clear. Combined 92/100, default 76/87 and faults 97/97 quiet. See repair_1.batch_result. Desktop, publication and host pending.",
+      "state": "OPEN. Shared 89, default 87, faults 97 and desktop 4 quiet. Strict results in repair_1.batch_result. Combined 92/100 quiet. No approval yet to repeat both-03. No staging, publication or host adoption. Preserve r4/g6 sessions and pins.",
       "admission": {
         "basis": [
           "operator_delegation_20261221/application",
@@ -2957,7 +2957,8 @@
             "audit": "964380525884440cff42657c7ed2f915b31ae4eea3d7453dd1cca2875c84054c",
             "failure": "b8c3003dc0add97bba7821ba9804ae34b84988d18ec6f58accfd72a2132ac9e8",
             "partner": "/root and /root/iv203 agree on a single unchanged both-03 with fresh output after explicit Operator authority and live stability. Preserve all prior outcomes, no automatic rerun.",
-            "other_units": "After natural drain and release, GO only for remaining untouched units under batch_preparation with fresh admissions."
+            "other_units": "After natural drain and release, GO only for remaining untouched units under batch_preparation with fresh admissions.",
+            "operator_request": "All 100 combined tests passed. Seven batches cleared the quiet check. During `both-03`, Windows StoreDesktopExtension opened two windows. The eight tests passed, but the observer rejected that batch. The previous approval covered only one pass. May I recapture just those eight tests once after stability returns, keeping the same binaries and full quiet checks?"
           },
           "default": {
             "units": {
@@ -3246,7 +3247,70 @@
           },
           "vctip_recovery": {
             "scope": "GO per default_08 decision and operator_delegation_20261221. Lead and independent /root/iv203 agree. Only desktop first launch after preflight stop, then one default-08 retry. No combined retry. Fresh 300 stable samples and admissions each under batch_preparation. Same sealed 8fa5f548, 7528a427 observer, zero drift and full custody. Preserve failures.",
-            "evidence": "Observer pins parent and label. Preserve originals by append -vctip to each of desktop and default-08 labels in directory and respective -ready.json and -observer.log names in same parent, absent destinations only. Require byte parity. Original evidence references use these preserved paths."
+            "evidence": "Observer pins parent and label. Preserve originals by append -vctip to each of desktop and default-08 labels in directory and respective -ready.json and -observer.log names in same parent, absent destinations only. Require byte parity. Original evidence references use these preserved paths.",
+            "default_08": {
+              "units": {
+                "default-08": [
+                  11,
+                  true,
+                  3414,
+                  27,
+                  0,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "totals": {
+                "cases": 11,
+                "quiet": 11,
+                "samples": 3414,
+                "processes": 27,
+                "devices": 0,
+                "layer": 0,
+                "controls": 0,
+                "np": 0
+              },
+              "sha256_junit_result_cases": {
+                "default-08": [
+                  "c7f3ec734ecf510d8a1bf0bb626d476dda552c156ef78a5b7074dde7c4f11080",
+                  "aef0f445533a52c5d735bcec63c0403e49cb3cadc3033b1f66b197eb919c6c3c",
+                  "88b463989e5c42d7bd9397a6fd69074498b8a50851df8b156aad6542b2a6df50"
+                ]
+              }
+            },
+            "desktop": {
+              "units": {
+                "desktop": [
+                  4,
+                  true,
+                  887,
+                  18,
+                  0,
+                  0,
+                  0,
+                  0
+                ]
+              },
+              "totals": {
+                "cases": 4,
+                "quiet": 4,
+                "samples": 887,
+                "processes": 18,
+                "devices": 0,
+                "layer": 0,
+                "controls": 0,
+                "np": 0
+              },
+              "sha256_junit_result_cases": {
+                "desktop": [
+                  "47771028e2d6eda8eb48ad73660e0f6e404ea96714412abcc59a4a62a830ad9f",
+                  "971efc127358d8d912ec7f9049bfade3508e487124ed3d2670575aad0c939349",
+                  "d20df6426c7a036c9585f4aa25ba2de98e9e7b1b7dd0a629b0a09a848dd1f0cc"
+                ]
+              }
+            },
+            "assessment": "Independent /root/iv203 verified 87/87 default quiet using original 01–07 with 08 replacement, 26916 samples, 237 natural exits. Preserve default-03 strict 73. Desktop 4/4 compatibility only, 887 samples, 18 natural exits, no direct Vulkan claim. Original six paths retained under -vctip with all bytes unchanged. No pending Studio locks. /root/hygiene released only kg11-203 D marker at 03:33:14Z after handback, lead verified absent."
           }
         }
       }
