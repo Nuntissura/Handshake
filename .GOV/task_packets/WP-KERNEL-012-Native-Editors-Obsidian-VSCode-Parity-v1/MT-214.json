@@ -882,7 +882,7 @@
     "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
   },
   "created_at_utc": "2026-11-25T19:06:54Z",
-  "updated_at_utc": "2026-12-30T09:21:00.791372+00:00",
+  "updated_at_utc": "2026-12-30T09:22:09.876300+00:00",
   "conditional_dependencies": [
     {
       "mt_ref": "MT-219.json",
@@ -8731,6 +8731,15 @@
         "binary": "5472bf88de630e4bcd1ef2248c9adfcfdad7e9679ce7c555f4afb40f96d9095e",
         "watcher": "a570962b5cb8d237e37af2cb2d8fd38373962bbc179ac6fb589ae6b96cf7c446",
         "decision": "After verified gpu-01 and separate direct GO to /root/iv203 only under same controls. MT-214/iv203-limits/signed/gpu-02 once, original deadlines and 1800s check. Fresh MT-214/eval-agent/iv203-limits-d9cad84cf. Prior watcher build caveat PID68136 remains. Verify both live identities and birth, nonce, session, exit metadata signature, separate V2 loss/phase rows against ordinary survivor, OS 0 and program 4, no ACK. No crash, P8c, credential, product launch or repeat."
+      },
+      "gpu_result": {
+        "log": "b0dc3e22ead11ee6cb953e4d002302b5b5dda32f7c4306dad755f75229f62630",
+        "seals": {
+          "result.json": "47bd6d2e4bf0ab3f8ef87df7db4e473a9d7b48935c78fee88cdc75f57e7c225a",
+          "stdout.log": "00509156ba94920713b13a5b6f458d80c3c2a58011ea08a29657d99c0fac5eef",
+          "stderr.log": "e2afde2867eae550770ccb7a0426567abf43656d4388d33617e6da7b43920a9c"
+        },
+        "result": "Independent /root/iv203 verified first launch, 2.78s libtest. Two RTX 3090 opens with Khronos validation, no skip or VUID. Single controlled loss, superseded claim moved with attribution and charge intact. Fresh presentation and completion after rebind. Both targets released and claim settled. 196 quiet samples, 11 natural job exits, 25 hashes checked."
       }
     }
   }
