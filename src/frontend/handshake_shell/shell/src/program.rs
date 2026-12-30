@@ -1126,6 +1126,10 @@ impl ShellApp for ProgramApp {
 }
 
 #[cfg(test)]
+#[path = "../tests/palmistry_live_support/staging.rs"]
+mod staging;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     /// MT-214 E9-F1: the test quota admits the four windows AC214-8 asks for, each with the reservation the presenter

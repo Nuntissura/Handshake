@@ -108,6 +108,16 @@ with `loss/watcher.ring` and the ordinary survivor events in newest-first order.
 three code 13 generations and 11 owner phases. Verify the separate signed report's identity and exit metadata
 as above. This case uses controlled submission withholding and makes no hardware-fault or production-crash claim.
 
+Run the ignored library case `program::staging::a_refused_upload_reaches_the_pre_loop_recorder_and_signed_session`
+alone under the bounded private desktop evaluator with a fresh proof root and survivor store. The test process
+launches only the signed watcher and publishes `staging/ready.json` before opening Vulkan. A 4096-byte transfer
+source exceeds a one-byte upload reservation. The owner refuses placement, submits nothing and releases the byte
+with `NoEffect`. Compare the chronological `HSK_GPU_MT214_STAGING` events with `staging/watcher.ring` and the
+ordinary records in `survivor-crash-<session>.json` in newest-first order. Expect module 214 rows 7 then 33,
+both reason 2. Verify signed identity and exit metadata separately. The test returns normally before the window
+loop, deliberately leaving the watcher without a heartbeat or shutdown acknowledgement to check retention.
+This case makes no claim of physical memory exhaustion or that a refusal ends the process.
+
 Root window (WP012-SHELL-ROOT-WINDOW-20261127, "Operator window, closes app"): the product binary opens its root with
 `ProgramConfig::operator_root`: `WindowClass::Operator`, activated once with the launch authority (`Authority::Launch`)
 when first shown, and closing it ends the process. Detached panes and Settings stay quiet. Tests and examples keep the

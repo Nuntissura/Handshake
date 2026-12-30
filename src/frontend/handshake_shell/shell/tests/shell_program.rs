@@ -11,6 +11,8 @@
 #[path = "palmistry_live_support/mod.rs"]
 mod live;
 
+use live::{event_fields, publish_identity};
+
 #[path = "../../surface/tests/support/mod.rs"]
 mod support;
 
@@ -267,52 +269,12 @@ fn the_private_desktop_program_marks_the_ring_and_waits_for_a_real_watcher() {
     );
 }
 
-fn publish_identity(
-    directory: &std::path::Path,
-    inputs: &handshake_shell::palmistry::LaunchInputs,
-    id: &palmistry_launch::SignedWatcherIdentity,
-    public_verifier: [u8; 32],
-    birth: std::num::NonZeroU64,
-) {
-    use serde_json::json;
-
-    assert_eq!(id.parent_pid, std::process::id());
-    assert_eq!(id.session_id.to_string(), inputs.session.session_id);
-    assert_eq!(id.process_instance_id, inputs.process_instance_id);
-    assert_eq!(id.launch_nonce, inputs.launch_nonce);
-    assert_eq!((id.ring_version, id.record_size), (2, 120));
-    // Let the independent observer bind both live processes and verify the later survivor.
-    let receipt = json!({
-        "session_id": id.session_id.to_string(),
-        "process_instance_id": id.process_instance_id.to_string(),
-        "parent_pid": id.parent_pid,
-        "parent_os_creation_time_100ns": id.parent_os_creation_time_100ns,
-        "watcher_pid": id.watcher_pid,
-        "watcher_os_creation_time_100ns": birth.get(),
-        "launch_nonce": id.launch_nonce,
-        "public_verifier": public_verifier,
-    });
-    let temporary = directory.join("ready.tmp");
-    std::fs::write(&temporary, receipt.to_string()).expect("write observer identity");
-    std::fs::rename(temporary, directory.join("ready.json")).expect("publish observer identity");
-}
-
 fn unacknowledged_events(reader: &DiagRingReaderV2, report: &handshake_shell::ProgramReport) -> Vec<DiagEventV2> {
     assert!(report.beats > 0);
     assert_eq!(reader.read_heartbeat().expect("real loop heartbeat").counter, report.beats);
     let events = reader.read_last_n(reader.capacity());
     assert!(!events.iter().any(|row| row.event.event_code == DiagEventCode::Shutdown.as_u16()));
     events
-}
-
-fn event_fields(event: handshake_diag_ring::DiagEvent) -> serde_json::Value {
-    serde_json::json!({
-        "event_code": event.event_code, "phase_marker": event.phase_marker,
-        "severity": event.severity, "_reserved": event._reserved,
-        "thread_id": event.thread_id, "sequence_id": event.sequence_id,
-        "counter_a": event.counter_a, "counter_b": event.counter_b,
-        "metric_micros": event.metric_micros, "timestamp_nanos": event.timestamp_nanos,
-    })
 }
 
 #[test]
@@ -353,7 +315,13 @@ fn a_denied_fifth_window_leaves_survivors_and_a_signed_session_without_shutdown(
         let watcher = PalmistryWatcher::from_handle(handle);
         let (id, public_verifier, birth) = registration.expect("authenticated live watcher");
         assert!(watcher.confirmed() && watcher.holds_watcher());
-        publish_identity(&directory, &inputs, &id, public_verifier, birth);
+        publish_identity(
+            &directory,
+            (&inputs.session.session_id, inputs.process_instance_id, inputs.launch_nonce),
+            &id,
+            public_verifier,
+            birth,
+        );
 
         let mut config = config(Some(prepared.ring.expect("the launcher's V2 ring")));
         config.end_after.time = Some(Duration::from_secs(6));
@@ -551,7 +519,13 @@ fn a_third_controlled_loss_ends_two_windows_without_shutdown() {
         let watcher = PalmistryWatcher::from_handle(handle);
         let (id, public_verifier, birth) = registration.expect("authenticated live watcher");
         assert!(watcher.confirmed() && watcher.holds_watcher());
-        publish_identity(&directory, &inputs, &id, public_verifier, birth);
+        publish_identity(
+            &directory,
+            (&inputs.session.session_id, inputs.process_instance_id, inputs.launch_nonce),
+            &id,
+            public_verifier,
+            birth,
+        );
 
         let mut config = config(Some(prepared.ring.expect("the launcher's V2 ring")));
         config.end_after = EndAfter {

@@ -53,6 +53,48 @@ pub fn proof_dir(case: &str, watcher_variable: &str) -> PathBuf {
     directory
 }
 
+#[allow(dead_code)]
+pub(super) fn publish_identity(
+    directory: &Path,
+    (session, instance, nonce): (&str, uuid::Uuid, [u8; 16]),
+    id: &palmistry_launch::SignedWatcherIdentity,
+    public_verifier: [u8; 32],
+    birth: std::num::NonZeroU64,
+) {
+    use serde_json::json;
+
+    assert_eq!(id.parent_pid, std::process::id());
+    assert_eq!(id.session_id.to_string(), session);
+    assert_eq!(id.process_instance_id, instance);
+    assert_eq!(id.launch_nonce, nonce);
+    assert_eq!((id.ring_version, id.record_size), (2, 120));
+    // Let the independent observer bind both live processes and verify the later survivor.
+    let receipt = json!({
+        "session_id": id.session_id.to_string(),
+        "process_instance_id": id.process_instance_id.to_string(),
+        "parent_pid": id.parent_pid,
+        "parent_os_creation_time_100ns": id.parent_os_creation_time_100ns,
+        "watcher_pid": id.watcher_pid,
+        "watcher_os_creation_time_100ns": birth.get(),
+        "launch_nonce": id.launch_nonce,
+        "public_verifier": public_verifier,
+    });
+    let temporary = directory.join("ready.tmp");
+    std::fs::write(&temporary, receipt.to_string()).expect("write observer identity");
+    std::fs::rename(temporary, directory.join("ready.json")).expect("publish observer identity");
+}
+
+#[allow(dead_code)]
+pub(super) fn event_fields(event: handshake_diag_ring::DiagEvent) -> serde_json::Value {
+    serde_json::json!({
+        "event_code": event.event_code, "phase_marker": event.phase_marker,
+        "severity": event.severity, "_reserved": event._reserved,
+        "thread_id": event.thread_id, "sequence_id": event.sequence_id,
+        "counter_a": event.counter_a, "counter_b": event.counter_b,
+        "metric_micros": event.metric_micros, "timestamp_nanos": event.timestamp_nanos,
+    })
+}
+
 pub fn lifecycle(directory: &Path, session: &str, parent: u32, shutdown: bool) {
     let path = directory.join(format!("palmistry-survivor-{session}.json"));
     let record = std::fs::read_to_string(&path).expect("watcher's lifecycle record");
