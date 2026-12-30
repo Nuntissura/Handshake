@@ -546,7 +546,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-186",
   "created_at_utc": "2026-10-12T22:15:27.486745+00:00",
-  "updated_at_utc": "2026-12-30T08:16:26.852704+00:00",
+  "updated_at_utc": "2026-12-30T21:43:49.646615+00:00",
   "identity": {
     "mt_id": "MT-186",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -1493,6 +1493,37 @@
         "original_exports_byte_exact": 19,
         "approval_sha256": "e8c13358c9381011c40a9719d0eeb48a944df68c83c4eb9b36d7c87a503456e2"
       }
+    },
+    "core_e36d33753": {
+      "candidate": "e36d337534ef6524fd61136f843d6f42f63932ce",
+      "tree": "8a591d712f93681997af9b27dfad6f46beea9e46",
+      "scope": "MT-186 only, original deployment prerequisite for MT-203. Operator account addition and test account correction, see MT-203.json#/host_lead_20261229/account_duration_20261230. No deployment access.",
+      "command": "cargo check --locked --manifest-path src/backend/handshake_core/Cargo.toml --lib --tests --features app-runtime,surreal-test-support,test-utils -j 4",
+      "review": "Apply core.authority ADAPT and current delegation to changed inputs only. Preserve core.history, core_result and native_result, spent attempts and controls. Same original MT172 check 0 then original MT175 Native only after independent Core clearance. /root/hygiene KB. /root/review_r2 independent SAME-IV preflight and terminal for this pair replaces /root/cutover who contributed to the account API. Method agreement only. No execution before specific release.",
+      "predecessors": "vs f1e85eaf7 8001 tracked, 72 changed incl 22 Core, 7 Native outside renderer. Both locks unchanged. /root/precheck and /root/hygiene reconcile MT172 21-path LF ls-tree 01f92d60962c3a826799c52b0257cb8355d328ddce5b16cd3b79bf3c1ca9e63d to 9ad5b46777a5160cdcb33c136a905fbc5f2a19b2353ba150713b8e806052793f. Fourteen unchanged. PT002/004 composed, PT003/005/006 source-ready, PT039 compile-bound only. Changes PT002 api/authority, storage/surreal (also PT006), event_ledger, model_lane, resource_authority. PT003 schema.rs 7d7c692a8 to 3fbb18975 bounded fixture helper only, prior v14 model_lane_schema.surql aa80f3445 and schema.surql eb03ab619 unchanged. PT039 workspaces.rs 8aa55c19c to c86bbaa5e adds checked login before workspace sign-in. No production SQL change, PT verdict or runtime waiver."
+    },
+    "core_e36d33753_result": {
+      "candidate": "e36d337534ef6524fd61136f843d6f42f63932ce",
+      "tree": "8a591d712f93681997af9b27dfad6f46beea9e46",
+      "prefix": "MT-172/r52/app-next-1-check-logs/check-core-e36d33753",
+      "sha256": {
+        "-start.json": "a6fe5cb92b7594bd839c4b0b02552288eedf548036825be1b7b4d86506e9a098",
+        ".log": "6e932214cc6d91a592c45e2d7865b32b52f63bf9dc2a4bac1507d41622529bd5",
+        "-observations.jsonl": "b40d818032f7f2a1da63d643df1ae6b40721e2fbff66fb74839d54f8d3fa1e60",
+        ".json": "38da562b68c84ba9e2317ca27ae69f7a17e6c326e2bfe5734f731e65f3cdfcad",
+        "-payload.txt": "c78ce3c1cce3dcc644cf849622fd9e334ca8371c4fb7cbbc0e14772e4b1e3241"
+      },
+      "finding": "2026-12-30 21:03:16-21:19:47Z exact Core check exit 0, failures empty, nine statuses true. Pre, emitted and post MT013 ffe580ae identical, 8001 files, Core lock 18a5bf41. 18 controls unchanged. Warnings 970 to 971, one new dead-code validate in preferences/account_session.rs:57. No errors. No test execution.",
+      "release": "The specific release and the /root/review_r2 preflight happened in the interrupted session and were never recorded. Not reconstructed.",
+      "succession": "Operator paused the previous lead after the check. New development lead session 2026-12-30. Fresh agents hold the roles. Build owner continues identity root-hygiene-203 and the existing D marker, not released or retaken.",
+      "review": "Fresh independent validator replaces /root/review_r2 for the terminal review. One pass over existing evidence, no recompile. CLEAR for the affected MT-172 check 0 Core compiler prerequisite on e36d33753 only. Own rebuild of the MT013 manifest byte-identical, live ls-remote e36d33753. No runtime, PT or MT verdict.",
+      "review_file": "MT-186/iv-core-e36d33753/terminal-review.json",
+      "review_sha256": "772d020ff5c0ef57dd3f517376fe79175d843ff836280eb534788d0663c5f930",
+      "inventory_sha256": "7786168d59294988cda687c82e74d30c43ff3cf99d893c25bc433303a44a5721",
+      "unproven": "See review file U1-U11: descendants shorter than the 2 s poll, no child command lines, levels read once, payload not digest-bound, single pass under open PC-FAULT-001.",
+      "adversarial": "Conditional GREEN for review, Native continuation with unchanged owner and diff-only preflight, and two kernel commits.",
+      "next": "One original Native check on e36d33753 per native method and controls, then terminal review and D release. Deployment stays on HOLD.",
+      "recorded_at_utc": "2026-12-30T21:43:49.646615+00:00"
     }
   }
 }

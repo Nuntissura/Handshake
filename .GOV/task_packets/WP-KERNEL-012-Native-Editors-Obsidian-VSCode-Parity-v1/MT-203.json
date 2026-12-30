@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-30T16:37:29.475304+00:00",
+  "updated_at_utc": "2026-12-30T20:51:40.610695+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -2421,6 +2421,23 @@
           },
           "cleanup": "After readback, session detached clean at released source. Only proposal refs 5b8cbd4b and 8920b4d3 retained with parents, no session remote or corresponding canonical or origin heads. Canonical and origin codex/handpick match release."
         }
+      },
+      "selection_guide": {
+        "authority": "Operator requests clarity on Kumihimo split in Library, asset skill and Portal. Prior branch exception for same split. Preserve pin.",
+        "skill": "4.12.0 eaea05af22eec70b187e37134a27bef97437dcb4 both installs IN_SYNC. No ZIP deployment.",
+        "session": "8f1b61d5-62bf-45c7-9757-03d505a164eb",
+        "branch": "codex/asset-a14e4b76dba145cbb19ae9c87c933a4f",
+        "draft": "13/71, previous pin 12. Lead verified conditional renderer and version guidance. Historical values.source_url retained. Resolve source.commit.",
+        "proof": "README 6c3c2ae82b38a525cdb3b024ccc585ff174e1baa over eaea05af, 14 links and manifests, product tree 7a8ac8b0f023620e69e5b9a582de5a07eee4381a unchanged, precheck CLEAR. Stock isolated stage kumiguide203.",
+        "stage": "codex/stage-9e5f2d4b-3502-4fbe-b74e-c3ab6aeb5496",
+        "private": "36bfc0b5f1a5925cfe0fe07109ad3fed0563f570",
+        "attempt": "Initial pre-push ValueError. Retained a648629e, sync.py -I could not import sibling spec_check. Corrected only sync argv per prior KG02, both guards passed on identical tree.",
+        "candidate": "108971685f2c3ec36cae19cbf29de056a41ef098",
+        "tree": "bd503a9bcce1352928a75aa6f073c632416ff3b9",
+        "receipt": "kumihimo-guide/stage-response-r2.json ee9e65b21013db31a54457add270b7d9ea25e938bf6c049dab4068ee2b2d9293. r13/g74 impact 86cc4b4ff73dba482631ca3b8dd31e834ac427a60fa1d1e41b93801ed7ec99d1. Only README plus paired equal inventory. Unchanged product.",
+        "warm": "Conditional /root/consumer only on GP077 capacity, GP, staged proof and exclusive D handback. kcv4/check.py e96d1747372627d46e2d75ac38177e8fafa31bf11e38aea759126bf4498447ea. Same controls as kg02.stage.validation_admission, detached host-e36d3375, D h4/a4. Compare Gate and Ports graphs + rollback, compile existing_ids only, no execution.",
+        "prepared": "kcv4 warm d637e48190e153bb5ef76b989b4fd3a3512ed7267ec30a278984950dbc64c127, drain e84077f452435ffc93422de657f7b7341ae44033e348bc02a9c9c0002497a245, prepare 57aae9e9c21e7bd96aa429c3c6bfd2817b57f362d5c5f424cfae921c23d2e358. Ports 826fc081 and Gate 41e0e33b candidate and rollback equal. 11 inputs bind e35234ca8c9389241218d3cbb6a7440d1821c50730791a5adbd55e9fb9a84e0e.",
+        "stock_admission": "Lead /root/consumer with adversarial GREEN. Apply standing operator scope exception and packet 220GB cap for the same Portal split only. Same placement conditions as kg02.consumer_preparation.placement_waiver for approved automatic short check copies only at C:/.temp/WP-KERNEL-012/MT-203/kcv/t4. Fresh GP077 and dual mt203-kcv custody. No other C use. D kcv4 proofs. Separate direct GO to /root/asset_owner for one bind_checks. No release before post, rollback, disposal, drain, independent review and queue."
       }
     },
     "precheck": {
@@ -4833,6 +4850,68 @@
         "gpu_admission": "Adversarial GREEN. Lead GO /root/iv203 gpu-01 default root_and_detached_present_and_release and gpu-02 fault installed_painter_rebinds_and_redraws only. Serial under unchanged seals, fresh physical/quiet guards, same D custody, distinct confined captures. Inspect actual pixels, retirement, successor attribution, redraw and final reclamation. No retries. Hold D for handback.",
         "gpu": "4e56533bd4c96b175dce4d62dd8e570810f4e960cfd3b16fc29fe51b5190752e 2/2 on RTX 3090. 389 quiet samples, 20 natural exits, 56 hashes. All six frames inspected. Toolbar 12b725fc, two layer rows bc58a1a8, slider 158ea7dd byte-identical across default and controlled loss. Box glyph fixtures only. Loss after retirement: claim 1 to 3, generation 1 to 2, same client 4294967297, charge 268435456 retained. One lost completion and one surviving window rebound. Corrected offline target count for recreated surface without rerun. Two claims settled, 2/3 targets released respectively, 37/37 and 44/44 resources ended. No held lost device, charges, leases, open claims or flights.",
         "verdict": "/root/iv203 CLEAR scoped AC203-5 only. D released 16:37:11Z after 588 inputs and 86 output hashes checked. Configured policy and NullDiagnostics. No driver-failure, production issuance, mounted Argus or full MT acceptance. Preserve earlier timeout and isolated retry outcome."
+      }
+    },
+    "account_duration_20261230": {
+      "operator": "i also want a change in how long an accoutn stays signed in. make the default 12h. but make insi!de settings in the account sub tab a n optuion to set the time. or set never log out until app closure. what does not exist add and create, this is added scop i waiver. use a sub agent to build what not exist",
+      "scope": "Operator adds this account change to active MT-203. Narrow WP012-LEAD-025 exception for current Native Settings > Account and session behavior. Preserve this parity requirement at Vulkan Settings migration. No other freeze, issuer, publication or cutover change. Existing acceptance stays.",
+      "basis": "Repo/Portal-only research on a5411dd8d. v02.232 sections 2.3.13, 7, 15 GUI-DESKTOP-017, AUTH-R2-007. Core api/authority.rs:41,3680 already issues 12h. Native local_account.rs ignores expiry. Reuse shared settings_dialog and account controls for embedded/detached UI. Preserve bounded server authority, live channel and revocation. Absolute elapsed since login, default 12h, configurable per account or until process closes. Preserve memory-only sign-in and explicit logout. No credentials in preferences. Test typed bounds, close, expiry, negative authorization, persistence and both UI paths.",
+      "release": "Adversarial GREEN. /root/consumer settings_dialog.rs, manual_content_editors.rs, sole app.rs writer for settings and coordinated session hooks. /root/lifecycle local_account.rs and focused session submodule. Hold renewal and backend edits for Core decision. No launches.",
+      "test_account": "Correction: both MT-172/trial and MT-172/trial-bf58c9ae have TEST-ACCOUNT.txt and a persistent installation, presence only. r52/el10/attach/run.py targets trial-bf58c9ae. Do not mix. Current live_socket.rs needs authentic workspace ID and current executable proof. No personal sign-in assumption. No credentials read.",
+      "core": "Adversarial GREEN preparatory edits by /root/asset_owner typed preferences, /root/cutover API and behavior_coverage sign-in route, /root/settlement local_accounts and resource_authority storage. Require live authenticated Native channel and atomic guards across direct and cached authorization. HOLD effective extension beyond original policy pending indirect consumer guard. No execution.",
+      "core_guard": "Adversarial release. Core bounded DB leases with original authenticated volatile parent, live PID, process birth and channel, no persisted long bearer or refresh from expired credentials alone. /root/buddy targeted startup and binding loss monitor, /root/s7 synchronous resource registry, /root/settlement storage + typed session events, /root/diagnostics startup manual and focused test. Preserve admin and grant limits. Require independent guard review. Native 6 paths 4d23ebaebea06318ddcdd79ef05676c1e93d151110a5547c8af48d67907fcd9d over a5411dd8d in precheck.",
+      "commit": "79a5ac51f283d211ff8aae5d5c5563698d2505f0",
+      "tree": "5841b6a0ffe27c16118dc7a0be83657f68d1db6d",
+      "freeze": [
+        "453228b1ae7a96669848c65269280c15db4c6aeb7f1bf9646091b44a82aa44ff",
+        "784dcfede550f2849f6e5b7331a53d34ef1ec291b567a7d056b550c7e61ca439"
+      ],
+      "review": "precheck, kg11_deps correctness, review_r2 lifecycle and kg11_coder isolation CLEAR after fixing deferred record access before monitor, elapsed administrator shortening and later-login lockout at representation ceiling. Product choice 1–525600 minutes or Until Handshake closes. Earlier credential, grant and policy limits preserved. Core live guard and bounded DB lease approved. Source only.",
+      "iv_admission": "Operator scope waiver and operator_delegation_20261221. Adversarial GREEN. Lead GO /root/iv203 only exact clean 79a5ac51f; HBR-DEVICE-001 functional link exception D iv203-account, WP t/t/tmp, evidence MT-203/iv203-account. Same validation_entrypoint custody, GP, live capacity, 32/5/2, deadlines and VCTIP controls as window_client.rebind. Serial cargo test --no-run --locked --offline --no-fail-fast -j 2 Native default --lib line-tables-only and Core --no-default-features --features app-runtime,test-utils,surreal-test-support --lib --test user_manual_content_tests --test user_manual_behavior_coverage_tests debug 0. No fetch. Record incidental builds, never launch them. Aggregate independent errors, no retries. Same observer limited to selected binaries, owned store and binding isolation. Only list intended four test PEs after natural drain and seals, no runtime tests or app launch without GO. No vault, trial or credential access.",
+      "build": "MT-203/iv203-account/build.json 92ba3dbfed7e21dcd6ad2958907bc7419caadf0efd11965dab3955f49c627009. Cargo links exited 0, 2149 source pins unchanged. Four PE seals and listings verified. 22 Native and 1103 Core warnings including test-only validate unused in production. 603/607 Native child exits zero, four unclassified exits 1/1/1/2. Core 150/150 zero. Both VCTIPs exited naturally zero. Sampling gaps 35.66s Core and 32.99s Native helper. Same five handles/birth across Core gap, CPU advanced, no limit flags. Short-lived descendants not excluded. No uninterrupted coverage claim.",
+      "manifest": "94aeec0ca088b2024b8b3aa6db02f2e8df556a35dd40101b0b956a7a909c4ba6",
+      "cpu_admission": "Lead GO /root/iv203 only under adversarial GREEN. Exact 31 sealed CPU cases once. 01/02 first count once. Maintain same custody, prerequisites and quiet safeguards, fresh per-case confined storage/binding/temp. Aggregate independent failures, retain first diagnostics, no retry. No trial, account files, vault, physical launch or other execution.",
+      "cpu_first": {
+        "file": "iv203-account/cpu-results.jsonl",
+        "sha256": "f1ede4b66561125281cce386676c852a252b7e533845700d09bec02a77516627",
+        "observed": "25/31 passed. 10574 quiet samples, 124 exits and 317 seals. D released 18:08:12Z. Preserve first failures, no repeat yet.",
+        "23": "HBR-MAN-003 nine mentions of eight verified non-WP009 DCC, workspace and MCP mounts absent from manual coverage. Bind exact methods with ownership reasons.",
+        "24": "HBR-MAN-003 ResourceLimitRefused emitted through serde snake_case. Explicit equivalent wire name and real event assertion.",
+        "25": "Setup, default 12h and negative controls succeeded. Valid PUT in 30-minute or until-close loop returned 503. Exact cause unverified. Add redacted phase and statement diagnostics to owned test only.",
+        "27": "0xC00000FD stack overflow in production schema owner test. Original stack unverified. MT172:19076 test profile uses RUST_MIN_STACK=33554432, bind and record explicitly at next admission.",
+        "29_31": "Both storage failures report missing wp012_artifact_resource_create. Bounded bootstrap omits canonical functions called by field permissions. Install precise compiled schema function dependencies only in that fixture. Preserve production enforcement."
+      },
+      "repair": {
+        "commit": "70c72932ba0c6c3b4020231784c153ef27ee0c94",
+        "tree": "e605a60dafda6f18b36f0b4caf758acc046c9c1e",
+        "freeze": "b15730eefa7356f61dc2905e51d20b3dd3c3cf88e24431144d757fa6fd10d42a",
+        "review": "Same independent precheck and three Codechecks CLEAR. CPU25 diagnosis only, no 503 resolution claim.",
+        "iv_admission": "Adversarial GREEN. Lead GO /root/iv203 only exact 70c72932b. Same authority, HBR-DEVICE-001 exception, D custody, GP, placement, link limits and safety as iv_admission, fresh owner iv203-duration and MT-203/iv203-duration. Preserve earlier proof. Serial locked offline -j2 --no-run Core --lib --test user_manual_behavior_coverage_tests exact previous profile and features, then Native --lib same previous profile and features. Only list three intended PEs after natural drain and seals. Same observer adapted only for paths, eight selectors and later Core-only test RUST_MIN_STACK=33554432. No test execution until separate release.",
+        "manifest": "4b0b42872329a6a0bb5bd7cf72534d4ac03e9b2de86b3680dc2e72797a84ba35",
+        "build": "iv203-duration/build.json 1ac1824a15b4e0578ad53434ae872ef03dfd414db0bfe5df081a13bf0a4622ee. Prelaunch prior copy basename collision, retained originals by relative source and SHA256. Both links and 55 child exits 0, VCTIP54392 natural exit 0. 2153 inputs, 45 prior binaries preserved. Three tests binaries and lists verified.",
+        "cpu_admission": "Lead GO /root/iv203 after adversarial GREEN. Same D custody and guards. Eight cases once. New wire assertion and changed bounded-fixture 30 canaries first, then 23/24 manual, 25 diagnostic for repeated 503 only, 27 stack, 29/31 fixture. Explicit RUST_MIN_STACK=33554432 for Core test only. Preserve all earlier outcomes. No further retries. Reconcile and release on full drain.",
+        "cpu_result": {
+          "file": "iv203-duration/cpu-results.jsonl",
+          "sha256": "65f953c47a96e7cc99b712ad12af7fc2c7160b2d905871172b2f5cbd70cb54ba",
+          "observed": "6/8 accepted. 81 seals, 32 exits, 7173 quiet samples. 01, 02, 03, 06, 07, 08 passed. D released.",
+          "04": "Manual scan green assertions but 5/3392 Z samples changed, no owned overlap. Rejected.",
+          "05": "Second 503 on first fixed 30-minute PUT. Masked Validation index 8. Surreal 3.2 standalone record dereference at principal.account_id. Compare knowledge.rs:2044-53. No claim until runtime."
+        }
+      },
+      "third": {
+        "commit": "e36d337534ef6524fd61136f843d6f42f63932ce",
+        "tree": "8a591d712f93681997af9b27dfad6f46beea9e46",
+        "freeze": "b48c0ca9bf5119eaad8ac4100dafe2e47f87d085c432454078ab27c893fe6ee1",
+        "review": "Independent precheck then correctness, lifecycle, isolation Codechecks CLEAR. Adversarial GREEN before changes and conditional publication. Two files, preserve guard and event in one DB block. Helper binds principal and reads persisted expiry for exact rollback.",
+        "iv_admission": "WP012-OPERATOR-AUTONOMY-20261221 and live waiver. Lead and independent IV agree on one new Core candidate. Adversarial GREEN after readback. Lead GO /root/iv203 only exact e36d337534ef6524fd61136f843d6f42f63932ce. D owner iv203-save and MT-203/iv203-save. Same controls as repair.iv_admission. Core only identical profile features and targets, preserve seals and prior images. Natural drain, list two intended test PEs only. No CPU cases until separate release.",
+        "build": "iv203-save/build.json 4f531a679c05cafd938edc92f323f27b9a5df5622d96b8a9df4d95cdfa7e0409. Core and 46 other exits 0. VCTIP55320 natural 0. Identical 1103 diagnostics. Prior original PE copies and 2153 source seals retained.",
+        "manifest": "e10235da841d1b9ccdc46e7370d888cd651a0b5385f700521ca1a68ee0025236",
+        "cpu_admission": "Lead decision under WP012-OPERATOR-AUTONOMY-20261221 and live instruction 'do not stop again, you have my waiver to unblock any decision. you must use your team to resolve blockers and decisions for me. finish the mt'. Independent IV concurrence and adversarial GREEN. Preserve both 503 failures and prior quiet rejection. One execution of changed inputs on e36d33753 only. /root/iv203 under unchanged D/strict quiet/binding isolation. cpu-01 prior 05 save as canary then cpu-02 prior 04 live source manual, RUST_MIN_STACK=33554432. No repeats, no app, no vault. Release on verified natural drain and postcheck.",
+        "result": {
+          "file": "iv203-save/cpu-results.jsonl",
+          "sha256": "17bc42b30f07ab0b55d3c8ec3bb79b17fbe58e7a10a5107d2c41082467a01f9c",
+          "scope": "IV CLEAR 2/2 e36d33753. Controlled denial at 7. Both PUTs, login reuse, logout, expiry, process exit, rollback and manual source literals passed. 4126 quiet samples, 8 exits, 20 hashes and 2153 source seals. D released 19:58:05Z. No installed app or vault claim."
+        }
       }
     }
   }
