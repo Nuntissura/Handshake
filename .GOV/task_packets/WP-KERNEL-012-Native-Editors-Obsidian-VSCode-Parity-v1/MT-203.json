@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-30T20:51:40.610695+00:00",
+  "updated_at_utc": "2026-12-30T22:22:50.192813+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -270,7 +270,7 @@
     "validator_verdict": "PENDING",
     "claimed_by": "/root",
     "completed_by": null,
-    "blocked_on": "AC203-2/6 require mounted Vulkan clients and genuine joint application proof at MT-202. Scoped owner accepted at 374d06593 and installed presentation and controlled rebind at a5411dd8d per host_lead_20261229.window_client.rebind. MT-186 genuine store and session, MT-174 approved registry inputs, MT-185 baseline then MT-219 human diff review and publication, MT-222 issuer and MT-213 gate remain open. MT-199 switch follows candidate proof. Full independent acceptance pending."
+    "blocked_on": "Joint shell-program candidate and built-in UserManual page are drafted, not yet committed. Then SH214 and SG213 static, Core and Native floors on the final candidate, closure round with the physical joint run, and the Stay signed in observation on the MT-186 deployment. See host_lead_20261229.takeover_20261230. Issuer and registry MT-222 and MT-219, mounted panes MT-199 and MT-212, joint real-app run MT-202 and egui removal MT-220 are carried forward, not prerequisites. Independent acceptance pending."
   },
   "scope": {
     "summary": "Existing and future modules consume one authoritative shared GPU ownership/broker contract with accountable memory/lifecycle and focused typed clients, integrated without replacing adequate canonical components.",
@@ -4913,6 +4913,48 @@
           "scope": "IV CLEAR 2/2 e36d33753. Controlled denial at 7. Both PUTs, login reuse, logout, expiry, process exit, rollback and manual source literals passed. 4126 quiet samples, 8 exits, 20 hashes and 2153 source seals. D released 19:58:05Z. No installed app or vault claim."
         }
       }
+    },
+    "takeover_20261230": {
+      "at": "2026-12-30T22:22:50.192813+00:00",
+      "lead": "New development lead session after the Operator pause. Fresh agents hold buddy, adversarial reviewer, build owner root-hygiene-203, independent validator, asset owner and two developers. Earlier /root agents are gone.",
+      "operator": "Takeover prompt 2026-12-30: complete MT-203 through legitimate independent PASS including strictly indispensable prerequisites, resolve the actual critical path through the current contracts, adversarial GREEN before each execution batch.",
+      "contract_path": "lifecycle and execution depends_on name MT-197 only, conditional MT-198, both PASS_V1. MT-202, MT-213, MT-214 and MT-222 depend on MT-203. MT-199 execution.source_adoption accepts combined GPU and GUI runtime evidence at MT-202. The earlier blocked_on chain through MT-186, MT-174, MT-185, MT-219, MT-222, MT-213 and MT-202 was lead text and partly cyclic.",
+      "scope_ruling": {
+        "file": "MT-203/iv-scope/scope-ruling.json",
+        "sha256": "8e05be8f36ec8e65d17b4e0fef59afb5314f7edc17f8af1d87783d5437d7f789",
+        "by": "Independent validator, advisory, not a verdict, waives no criterion text.",
+        "summary": "AC203-6 needs one joint run through run_program under Test authority with the pinned Kumihimo painter, Argus readback and signed watcher. Issued authority and the deployed application are not required here. The egui host is outside MT-203 per MT-197 no_bypass 2 and goes with MT-220. Installation quota is not required, fail-closed evidence only. A built-in UserManual page is required. The account duration scope needs one Argus observation of the Stay signed in control in the running Native app under the governed test account on the MT-186 deployment of the final candidate.",
+        "supersedes": "host_lead_decisions_20261224.basis_of_judgement reading that AC203-2 covers the old GUI and waits for cutover, and host_lead_20261229.window_client.decision that a deployed issuer is mandatory for MT-203.",
+        "carry_forward": "Issuer and registry to MT-222 and MT-219. Mounted application panes to MT-199, MT-200, MT-201 and MT-212. Joint real-app run and crash survival to MT-202 AC202-6 and AC202-7. egui removal to MT-220. An MT-203 verdict claims none of these and not GUI-DESKTOP-024.",
+        "operator_items": "Record conflict on the owner of installation GPU quota and persistence, MT-197 proof_boundaries.open 1 against MT-214 shell_gaps_ownership pieces 4. No owning MT. Non-blocking."
+      },
+      "account_duration": "Validator corrected its own request: the duration control is person-only by design, settings_dialog.rs:1403-1445. It observes the 12 h default and the refusal of a model-made change. Applying a change in the running app stays unobserved unless the Operator does it.",
+      "candidate_plan": {
+        "base": "e36d337534ef6524fd61136f843d6f42f63932ce",
+        "joint_patch": "MT-203/joint-candidate/draft.patch 0aa29b2fbd79eca77d84227628770d5eb7e41fe85caacf0c368f46a1b29ff346",
+        "manual_patch": "MT-203/manual-candidate/draft.patch 91c37e5d744c16fac29b52ccf2afa9396ede7c57a64fb9d86cea338b41d42511",
+        "allocation": "Lead allocation under operator_delegation_20261221 and the takeover prompt, precedent 24f3b8ce3. These files lie outside execution.allowed_write_paths. One writer per file. No renderer or surface change, no kumihimo, ash or vk in shell crates, resolve_product keeps refusing.",
+        "joint_writer_files": {
+          "src/frontend/handshake_shell/shell/src/program.rs": "915619ccce5993b892bd673c44f45c403d488cc0",
+          "src/frontend/handshake_shell/shell/src/lib.rs": "c53aeabbbe1e47a1b9c31e8e27ccfb89c7cef164",
+          "src/frontend/handshake_shell/shell/README.md": "0aaab44eee5477ef495731d4c66c83b64c30c7f9",
+          "src/frontend/handshake_shell_gate/Cargo.toml": "94928a60770c05b64b319c25c34fb322a795289b",
+          "src/frontend/handshake_shell_gate/Cargo.lock": "727d293f46d4e8c5959664d2f17e5aab6ba047a4",
+          "src/frontend/handshake_shell_gate/README.md": "380480503df5b29e7689a42ab49cf21f71f202c2",
+          "src/frontend/handshake_shell_gate/tests/kumihimo_display_list.rs": "0c2fbd07e54e951331e34fba4690af068ba94d13",
+          "src/frontend/handshake_shell_gate/tests/support/mod.rs": "new",
+          "src/frontend/handshake_shell_gate/tests/joint_program_painter.rs": "new"
+        },
+        "manual_writer_files": {
+          "src/backend/handshake_core/src/user_manual/mod.rs": "084ddfa2c685919402c0d3e326d6731b69d14803",
+          "src/backend/handshake_core/src/user_manual/seed.rs": "7f28b1e5372732ad984f772381da4fa07a5d59dd",
+          "src/backend/handshake_core/tests/user_manual_behavior_coverage_tests.rs": "1284831d163eee105301cef29abe8747eaef6917"
+        },
+        "sequence": "Commit and push both patches. On that one HEAD, serial on D under one slot hold: SH214 and SG213 static, Core floor, Native floor. Then closure-round case list from the frozen diff, test links built twice, one closure round with the physical joint run, deployment links built twice, new empty governed data folder, first-run account through Argus with the governed test account, validator observation, verdict."
+      },
+      "adversarial": "Conditional GREEN on batches 1 to 3. Native floor on e36d33753 withdrawn after the build owner showed its binding covers the whole tree and needs up to an hour of frozen product and kernel.",
+      "kumihimo_guide": "Portal session 8f1b61d5 unchanged at r13 g75. One timing probe SLOW, checkout 186 s against the client 90 s limit, C: saturated by a process that is not ours. No attempt spent. Parked. The binding goes stale when the product HEAD moves and is prepared again at the final candidate.",
+      "host": "C: 0 percent idle with queue 5 to 20 from a non-team writer. Cargo cache hashing took 1284 s. No team process touched it."
     }
   }
 }
