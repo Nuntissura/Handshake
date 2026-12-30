@@ -5,14 +5,15 @@
 use super::fault_tests::support::gpu_env::{
     in_own_process, is_required, ran_in_its_own_process, REQUIRE_GPU,
 };
-use super::fault_tests::support::{claim_subject, policy, EventLog};
+use super::fault_tests::support::{attach, claim_subject, policy, request, EventLog};
 use super::fault_tests::{rig, Rig, COMPLETED, QUOTA};
 use super::{GpuOwner, MAX_WAIT};
 use crate::present::{PresentCounters, SurfaceOrigin};
 use crate::vulkan::Retirement;
 use crate::{
-    AccessRefusal, AttachmentFormat, BufferMemory, BufferRequest, BufferUsage, ByteQuantity, Claim,
-    Extent, Frame, ImageLayout, ImageRequest, ImageUsage, OwnerBuffer, OwnerEvent, OwnerImage,
+    AccessRefusal, AttachmentFormat, BufferMemory, BufferRequest, BufferUsage, ByteQuantity,
+    ChargeRefusal, Claim, Extent, Frame, ImageLayout, ImageRequest, ImageUsage, OwnerBuffer,
+    OwnerEvent, OwnerImage,
     OwnerOptions, RecordAborted, RecordRefusal, RenderAttachment, ResourceRefusal, SettleOutcome,
     SettleRefusal, Settlement, Submission,
 };
@@ -266,6 +267,61 @@ fn a_memory_object_over_the_drivers_budget_is_refused_and_placed_nowhere_else() 
     assert_eq!(owner_bytes(&rig), 0);
     // The driver's budget says no to the next memory object, whatever memory type it is of.
     rig.device(|device| device.faults().refuse_budget_once());
+    // Neither over-claim request may reach the allocator and consume that refusal.
+    let small = rig.claim(1);
+    let target = ImageRequest {
+        format: AttachmentFormat::Rgba8Unorm,
+        extent: Extent {
+            width: 32,
+            height: 32,
+        },
+        usage: ImageUsage::OFFSCREEN,
+    };
+    for refusal in [
+        rig.client.create_image(&small, &target).err(),
+        rig.client.create_buffer(&small, &upload).err(),
+    ] {
+        assert!(
+            matches!(
+                refusal,
+                Some(ResourceRefusal::Charge(ChargeRefusal::ReservationExceeded { .. }))
+            ),
+            "{refusal:?}"
+        );
+    }
+    rig.settle(&small, SettleOutcome::NoEffect).expect("untouched");
+
+    // A concurrent allocation and a retaining settlement both see the provisional hold.
+    let client = attach(rig.owner.shared.core.ledger(), 2, 1);
+    let shared = client.admit(&request(16 << 20)).expect("fits");
+    let mut hold = client.placement(&shared);
+    let bound = shared.reserved_bytes() - 1;
+    hold.reserve(bound).expect("first placement");
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            let refused = rig.owner.shared.create_buffer(&client, &shared, &upload);
+            assert!(matches!(
+                refused,
+                Err(ResourceRefusal::Charge(ChargeRefusal::ReservationExceeded {
+                    charged_bytes, ..
+                })) if charged_bytes == bound
+            ));
+        });
+    });
+    let retaining = Settlement {
+        retained: ByteQuantity::Measured(shared.reserved_bytes()),
+        ..Settlement::clean(SettleOutcome::NoEffect)
+    };
+    assert_eq!(
+        shared.settle(retaining),
+        Err(SettleRefusal::ResourcesOutstanding { resources: 1 })
+    );
+    assert_eq!(rig.owner.usage().owned_bytes, 0);
+    drop(hold);
+    shared
+        .settle(Settlement::clean(SettleOutcome::NoEffect))
+        .expect("rolled back");
+
     let refused = rig.client.create_buffer(&claim, &upload);
     let heap = match &refused {
         Err(ResourceRefusal::OverBudget { heap }) => *heap,
@@ -274,6 +330,12 @@ fn a_memory_object_over_the_drivers_budget_is_refused_and_placed_nowhere_else() 
     // Not moved to another memory type: nothing was allocated, nothing is charged, and the refusal is told.
     assert_eq!(owner_bytes(&rig), 0, "placed in another memory type");
     assert_eq!(rig.owner.usage().owned_resources, 0);
+    assert_eq!(rig.owner.counters().resources_made, 0);
+    assert_eq!(rig.owner.counters().resources_ended, 0);
+    assert!(matches!(
+        rig.settle(&claim, SettleOutcome::Completed),
+        Err(SettleRefusal::OutcomeContradicted { .. })
+    ));
     let subject = claim_subject(claim.info());
     let reason = ResourceRefusal::OverBudget { heap }.number();
     assert_eq!(
@@ -284,9 +346,12 @@ fn a_memory_object_over_the_drivers_budget_is_refused_and_placed_nowhere_else() 
     // The budget answered once: the same request is placed now.
     let placed = rig.client.create_buffer(&claim, &upload).expect("placed");
     assert!(owner_bytes(&rig) >= placed.bytes());
+    assert_eq!(rig.owner.usage().owned_staging_bytes, placed.bytes());
     drop(placed);
     assert_eq!(rig.owner.poll(), Ok(()));
     assert_eq!(owner_bytes(&rig), 0);
+    assert_eq!(rig.owner.counters().resources_made, 1);
+    assert_eq!(rig.owner.counters().resources_ended, 1);
     rig.settle(&claim, SettleOutcome::NoEffect)
         .expect("settles");
 }

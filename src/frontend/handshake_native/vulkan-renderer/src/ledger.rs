@@ -186,6 +186,9 @@ struct Record {
     /// Memory of those resources, as the owner placed it. The client's own reports never change it.
     owned_committed: u64,
     owned_staging: u64,
+    /// Blocks being placed. These hold reservation space but are not measured allocations yet.
+    placing: u64,
+    placing_bytes: u64,
     /// Submissions the owner counts as not finished.
     in_flight: u32,
     /// Bound on `in_flight`, from the policy the claim was admitted under.
@@ -218,6 +221,8 @@ impl Record {
             owned: 0,
             owned_committed: 0,
             owned_staging: 0,
+            placing: 0,
+            placing_bytes: 0,
             in_flight: 0,
             max_in_flight,
             leases: 0,
@@ -227,12 +232,13 @@ impl Record {
         }
     }
 
-    /// Memory the claim holds inside its reservation: what its client reported and what the owner placed for it.
+    /// The client's charges and the owner's blocks, including placements in progress.
     /// Never above `info.reserved_bytes`.
     fn held_bytes(&self) -> u64 {
         self.committed_bytes
             .saturating_add(self.staging_bytes)
             .saturating_add(self.owned_bytes())
+            .saturating_add(self.placing_bytes)
     }
 
     /// Memory the owner placed for the claim's resources.

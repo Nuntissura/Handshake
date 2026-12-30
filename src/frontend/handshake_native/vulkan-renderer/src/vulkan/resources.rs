@@ -23,10 +23,10 @@
 use super::memory::{Block, MemoryRefused, Placement, Use};
 use super::queue::QueueFault;
 use super::VulkanGeneration;
+use crate::outcome::ChargeRefusal;
 use crate::records::ChargeClass;
 use crate::resource::{BufferMemory, BufferRequest, ImageRequest};
 use ash::vk::{self, Handle};
-use gpu_alloc::Dedicated;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -84,6 +84,7 @@ pub(crate) enum ResourceFault {
     FormatUnsupported,
     /// The extent is zero or above what the device allows for the format and use.
     ExtentUnsupported,
+    Charge(ChargeRefusal),
     Memory(MemoryRefused),
     Device(QueueFault),
 }
@@ -223,9 +224,42 @@ impl VulkanGeneration {
         }
     }
 
+    // Without maintenance4 enabled, the pre-creation query and the object's actual
+    // requirements need not agree. Recheck the charge before placing either kind.
+    fn image_placement(
+        &self,
+        create: &vk::ImageCreateInfo<'_>,
+        image: Option<vk::Image>,
+        reserve: &mut impl FnMut(u64) -> Result<(), ChargeRefusal>,
+    ) -> Result<Placement, ResourceFault> {
+        let mut dedicated = vk::MemoryDedicatedRequirements::default();
+        let mut out = vk::MemoryRequirements2::default().push_next(&mut dedicated);
+        if let Some(image) = image {
+            let info = vk::ImageMemoryRequirementsInfo2::default().image(image);
+            // SAFETY: an image of this device; the output chain lives for the call.
+            unsafe { self.device.get_image_memory_requirements2(&info, &mut out) };
+        } else {
+            let info = vk::DeviceImageMemoryRequirements::default().create_info(create);
+            // SAFETY: Vulkan 1.3, the same validated, single-plane create info used below.
+            unsafe { self.device.get_device_image_memory_requirements(&info, &mut out) };
+        }
+        let requirements = out.memory_requirements;
+        let wants_own = dedicated.requires_dedicated_allocation == vk::TRUE
+            || dedicated.prefers_dedicated_allocation == vk::TRUE;
+        let placement = self
+            .plan_block(requirements, Use::Device, wants_own)
+            .map_err(ResourceFault::Memory)?;
+        reserve(placement.bound).map_err(ResourceFault::Charge)?;
+        Ok(placement)
+    }
+
     /// Create a 2D, optimally tiled, single-sampled image with its own memory and a color view of it, in the
     /// `UNDEFINED` layout.
-    pub(crate) fn make_image(&self, spec: ImageSpec) -> Result<Made, ResourceFault> {
+    pub(crate) fn make_image(
+        &self,
+        spec: ImageSpec,
+        mut reserve: impl FnMut(u64) -> Result<(), ChargeRefusal>,
+    ) -> Result<Made, ResourceFault> {
         if spec.extent.width == 0 || spec.extent.height == 0 {
             // VUID-VkImageCreateInfo-extent-00944/00945.
             return Err(ResourceFault::ExtentUnsupported);
@@ -269,30 +303,18 @@ impl VulkanGeneration {
             .usage(spec.usage)
             .sharing_mode(vk::SharingMode::EXCLUSIVE)
             .initial_layout(vk::ImageLayout::UNDEFINED);
+        self.image_placement(&create, None, &mut reserve)?;
         // SAFETY: the format, use and extent were checked above against what the device reports for them.
         let image = unsafe { self.device.create_image(&create, None) }.map_err(device_fault)?;
-        let mut dedicated = vk::MemoryDedicatedRequirements::default();
-        let requirements = {
-            let info = vk::ImageMemoryRequirementsInfo2::default().image(image);
-            let mut out = vk::MemoryRequirements2::default().push_next(&mut dedicated);
-            // SAFETY: core 1.1 query on an image of this device; the chain lives for the call.
-            unsafe { self.device.get_image_memory_requirements2(&info, &mut out) };
-            out.memory_requirements
-        };
-        let wants_own = dedicated.requires_dedicated_allocation == vk::TRUE
-            || dedicated.prefers_dedicated_allocation == vk::TRUE;
-        let placement = Placement {
-            requirements,
-            usage: Use::Device,
-            // VUID-vkBindImageMemory-image-01445: an image that requires it is bound to memory made for it alone.
-            image: wants_own.then_some((image, Dedicated::Required)),
-        };
-        let block = match self.place(&placement) {
+        let placed = self
+            .image_placement(&create, Some(image), &mut reserve)
+            .and_then(|plan| self.place(plan, Some(image)).map_err(ResourceFault::Memory));
+        let block = match placed {
             Ok(block) => block,
             Err(refused) => {
                 // SAFETY: the image was never bound, recorded or submitted.
                 unsafe { self.device.destroy_image(image, None) };
-                return Err(ResourceFault::Memory(refused));
+                return Err(refused);
             }
         };
         // SAFETY: unbound image (VUID-vkBindImageMemory-image-07460); memory of a type its requirements allow, at an
@@ -330,30 +352,43 @@ impl VulkanGeneration {
     }
 
     /// Create a buffer with memory for `spec.memory`.
-    pub(crate) fn make_buffer(&self, spec: BufferSpec) -> Result<Made, ResourceFault> {
-        if spec.size == 0 {
-            // VUID-VkBufferCreateInfo-size-00912.
+    pub(crate) fn make_buffer(
+        &self,
+        spec: BufferSpec,
+        mut reserve: impl FnMut(u64) -> Result<(), ChargeRefusal>,
+    ) -> Result<Made, ResourceFault> {
+        if spec.size == 0 || spec.size > self.memory.max_buffer_size {
+            // VUID-VkBufferCreateInfo-size-00912 and size-06409 also apply to the query.
             return Err(ResourceFault::ExtentUnsupported);
         }
         let create = vk::BufferCreateInfo::default()
             .size(spec.size)
             .usage(spec.usage)
             .sharing_mode(vk::SharingMode::EXCLUSIVE);
+        let mut plan = |requirements| -> Result<Placement, ResourceFault> {
+            let placement = self
+                .plan_block(requirements, spec.memory, false)
+                .map_err(ResourceFault::Memory)?;
+            reserve(placement.bound).map_err(ResourceFault::Charge)?;
+            Ok(placement)
+        };
+        let info = vk::DeviceBufferMemoryRequirements::default().create_info(&create);
+        let mut out = vk::MemoryRequirements2::default();
+        // SAFETY: Vulkan 1.3, the same validated create info used below.
+        unsafe { self.device.get_device_buffer_memory_requirements(&info, &mut out) };
+        plan(out.memory_requirements)?;
         // SAFETY: valid device; a non-zero size and a non-empty use (checked by the caller).
         let buffer = unsafe { self.device.create_buffer(&create, None) }.map_err(device_fault)?;
         // SAFETY: a buffer of this device.
         let requirements = unsafe { self.device.get_buffer_memory_requirements(buffer) };
-        let placement = Placement {
-            requirements,
-            usage: spec.memory,
-            image: None,
-        };
-        let block = match self.place(&placement) {
+        let placed = plan(requirements)
+            .and_then(|plan| self.place(plan, None).map_err(ResourceFault::Memory));
+        let block = match placed {
             Ok(block) => block,
             Err(refused) => {
                 // SAFETY: never bound, recorded or submitted.
                 unsafe { self.device.destroy_buffer(buffer, None) };
-                return Err(ResourceFault::Memory(refused));
+                return Err(refused);
             }
         };
         // SAFETY: as for the image in `make_image` (VUID-vkBindBufferMemory-buffer-07459).

@@ -8,8 +8,9 @@ mod support;
 
 use handshake_vulkan_renderer::{
     AdmissionDenial, AttachRefusal, AuthorizeRefusal, ByteQuantity, ClientId, DeviceClass,
-    DeviceFate, DeviceHealth, DeviceRebindRefusal, GpuClient, GpuOwner, ModuleId, NullDiagnostics,
-    OwnerEvent, QuotaPolicy, RecordAborted, SettleOutcome, SettleRefusal, Settlement,
+    DeviceFate, DeviceHealth, DeviceRebindRefusal, GpuClient, GpuOwner, MemoryBudgetSource,
+    ModuleId, NullDiagnostics, OwnerEvent, QuotaPolicy, RecordAborted, SettleOutcome,
+    SettleRefusal, Settlement,
     SubmissionObservation, SubmissionRefusal, SubmissionState, SubmitRefusal, Unavailable,
     DESCRIPTOR, MAX_WAIT,
 };
@@ -77,8 +78,23 @@ fn the_process_has_one_owner_on_a_hardware_device() {
         .map(|heap| (heap.size_bytes, heap.placement))
         .collect();
     assert_eq!(seen, expected);
+    let budget_enabled = identity.extensions.contains(&"VK_EXT_memory_budget");
+    assert_eq!(
+        memory.source,
+        if budget_enabled {
+            MemoryBudgetSource::DriverEstimate
+        } else {
+            MemoryBudgetSource::Unavailable
+        }
+    );
     for heap in &memory.heaps {
-        assert!(!matches!(heap.budget, ByteQuantity::Measured(_)));
+        for sample in [heap.budget, heap.usage] {
+            if budget_enabled {
+                assert!(matches!(sample, ByteQuantity::Estimated(_)), "{sample:?}");
+            } else {
+                assert_eq!(sample, ByteQuantity::Unknown);
+            }
+        }
     }
     drop(lease);
     let nothing = Settlement::clean(SettleOutcome::NoEffect);

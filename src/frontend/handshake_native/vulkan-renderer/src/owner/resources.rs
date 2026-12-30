@@ -1,4 +1,4 @@
-//! Owner images and buffers: made for a client's claim, charged when made, released by the client, destroyed by the
+//! Owner images and buffers: charged to a client's claim before creation, released by the client, destroyed by the
 //! owner once nothing that may use them runs (`vulkan/resources.rs`), and read or written by the host only when no
 //! submission of their client on their device is pending.
 
@@ -16,8 +16,20 @@ use crate::resource::{
 use crate::vulkan::{BufferSpec, ImageSpec, MemoryRefused, Owned, QueueFault, ResourceFault};
 use std::sync::Arc;
 
+enum ResourceSpec {
+    Image(ImageSpec),
+    Buffer(BufferSpec, ChargeClass),
+}
+
+struct Placed {
+    origin: Origin,
+    handles: (u64, u64),
+    bytes: u64,
+}
+
 fn refusal_of(fault: ResourceFault, generation: u64) -> ResourceRefusal {
     match fault {
+        ResourceFault::Charge(refusal) => ResourceRefusal::Charge(refusal),
         ResourceFault::FormatUnsupported => ResourceRefusal::FormatUnsupported,
         ResourceFault::ExtentUnsupported => ResourceRefusal::ExtentUnsupported,
         ResourceFault::Memory(refused) => match refused {
@@ -68,6 +80,62 @@ impl OwnerShared {
         refusal
     }
 
+    fn place_resource(
+        &self,
+        client: &LedgerClient,
+        claim: &Claim,
+        spec: ResourceSpec,
+    ) -> Result<Placed, ResourceRefusal> {
+        let live = self
+            .resource_device(client, claim)
+            .map_err(|refusal| self.resource_refused(client, claim, None, refusal))?;
+        let mut charge = client.placement(claim);
+        let reserve = |bytes| charge.reserve(bytes);
+        let (result, class) = match spec {
+            ResourceSpec::Image(image) => (
+                live.vulkan.make_image(image, reserve),
+                ChargeClass::Committed,
+            ),
+            ResourceSpec::Buffer(buffer, class) => (live.vulkan.make_buffer(buffer, reserve), class),
+        };
+        let made = match result {
+            Ok(made) => made,
+            Err(fault) => {
+                drop(charge);
+                let refusal = refusal_of(fault, live.number);
+                return Err(self.resource_refused(client, claim, Some(&live), refusal));
+            }
+        };
+        let bytes = made.bytes();
+        let handles = made.raw();
+        if let Err(refusal) = charge.commit(class, bytes) {
+            live.vulkan.discard(made);
+            drop(charge);
+            return Err(self.resource_refused(
+                client,
+                claim,
+                None,
+                ResourceRefusal::Charge(refusal),
+            ));
+        }
+        let owned = Owned {
+            claim: claim.id().get(),
+            class,
+            bytes,
+        };
+        let key = live.vulkan.keep(made, owned);
+        Ok(Placed {
+            handles,
+            bytes,
+            origin: Origin {
+                ledger: client.ledger_key(),
+                seat: client.seat(),
+                claim: claim.info(),
+                key,
+            },
+        })
+    }
+
     /// Make an owner image for `claim`.
     pub(super) fn create_image(
         self: &Arc<Self>,
@@ -83,49 +151,21 @@ impl OwnerShared {
                 ResourceRefusal::InvalidRequest,
             ));
         }
-        let live = self
-            .resource_device(client, claim)
-            .map_err(|refusal| self.resource_refused(client, claim, None, refusal))?;
-        let made = live
-            .vulkan
-            .make_image(ImageSpec::of(request))
-            .map_err(|fault| {
-                self.resource_refused(client, claim, Some(&live), refusal_of(fault, live.number))
-            })?;
-        let bytes = made.bytes();
-        let (image, view) = made.raw();
-        if let Err(refusal) = client.own(claim, ChargeClass::Committed, bytes) {
-            live.vulkan.discard(made);
-            return Err(self.resource_refused(
-                client,
-                claim,
-                None,
-                ResourceRefusal::Charge(refusal),
-            ));
-        }
-        let owned = Owned {
-            claim: claim.id().get(),
-            class: ChargeClass::Committed,
-            bytes,
-        };
-        let key = live.vulkan.keep(made, owned);
+        let spec = ResourceSpec::Image(ImageSpec::of(request));
+        let placed = self.place_resource(client, claim, spec)?;
+        let (image, view) = placed.handles;
         Ok(OwnerImage {
             owner: Arc::clone(self),
-            origin: Origin {
-                ledger: client.ledger_key(),
-                seat: client.seat(),
-                claim: claim.info(),
-                key,
-            },
+            origin: placed.origin,
             attachment: RenderAttachment {
                 image,
                 view,
                 format: request.format,
                 extent: request.extent,
                 usage: request.usage,
-                generation: live.number,
+                generation: claim.generation(),
             },
-            bytes,
+            bytes: placed.bytes,
         })
     }
 
@@ -144,52 +184,23 @@ impl OwnerShared {
                 ResourceRefusal::InvalidRequest,
             ));
         }
-        let live = self
-            .resource_device(client, claim)
-            .map_err(|refusal| self.resource_refused(client, claim, None, refusal))?;
-        let made = live
-            .vulkan
-            .make_buffer(BufferSpec::of(request))
-            .map_err(|fault| {
-                self.resource_refused(client, claim, Some(&live), refusal_of(fault, live.number))
-            })?;
         let class = match request.memory {
             BufferMemory::Device => ChargeClass::Committed,
             BufferMemory::Upload | BufferMemory::Readback => ChargeClass::Staging,
         };
-        let bytes = made.bytes();
-        let (buffer, _) = made.raw();
-        if let Err(refusal) = client.own(claim, class, bytes) {
-            live.vulkan.discard(made);
-            return Err(self.resource_refused(
-                client,
-                claim,
-                None,
-                ResourceRefusal::Charge(refusal),
-            ));
-        }
-        let owned = Owned {
-            claim: claim.id().get(),
-            class,
-            bytes,
-        };
-        let key = live.vulkan.keep(made, owned);
+        let spec = ResourceSpec::Buffer(BufferSpec::of(request), class);
+        let placed = self.place_resource(client, claim, spec)?;
         Ok(OwnerBuffer {
             owner: Arc::clone(self),
-            origin: Origin {
-                ledger: client.ledger_key(),
-                seat: client.seat(),
-                claim: claim.info(),
-                key,
-            },
+            origin: placed.origin,
             handles: BufferHandles {
-                buffer,
+                buffer: placed.handles.0,
                 size: request.size,
                 usage: request.usage,
                 memory: request.memory,
-                generation: live.number,
+                generation: claim.generation(),
             },
-            bytes,
+            bytes: placed.bytes,
         })
     }
 

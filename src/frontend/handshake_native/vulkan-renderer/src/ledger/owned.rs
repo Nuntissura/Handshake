@@ -1,4 +1,4 @@
-//! Resources the owner makes for a claim: charged when they are made, inside the claim's reservation, and released
+//! Images and buffers are charged before creation, inside the claim's reservation, and released
 //! exactly once, when the owner destroyed them after observing the end of every submission that may use them.
 //!
 //! A claim with such a resource neither closes nor rebinds, like one with a lease: settling it clean, releasing what it
@@ -7,7 +7,7 @@
 
 use super::client::Actor;
 use super::reclaim::reclaim;
-use super::{bump, slot_of_owned, standing, Claim, ClaimLedger, LedgerClient, Shared};
+use super::{bump, slot_of_owned, standing, Claim, ClaimLedger, LedgerClient, Record, Shared};
 use crate::diag::{OwnerEvent, Subject};
 use crate::outcome::{AuthorizeRefusal, ChargeRefusal};
 use crate::records::ChargeClass;
@@ -20,27 +20,53 @@ pub(crate) struct OwnedEnd {
     pub(crate) bytes: u64,
 }
 
-impl LedgerClient {
-    /// The owner made a resource of `bytes` for `claim`: charge it inside the claim's reservation, or refuse and change
-    /// nothing. A charge of 0 still counts the resource.
-    pub(crate) fn own(
-        &self,
-        claim: &Claim,
-        class: ChargeClass,
-        bytes: u64,
-    ) -> Result<(), ChargeRefusal> {
+/// Borrows the claim until the resource exists or the owner has undone the attempt.
+pub(crate) struct PlacementCharge<'a> {
+    client: &'a LedgerClient,
+    claim: &'a Claim,
+    bytes: u64,
+}
+
+impl PlacementCharge<'_> {
+    fn release(&mut self, record: &mut Record) {
+        if self.bytes != 0 {
+            record.placing_bytes -= self.bytes;
+            record.placing -= 1;
+            self.bytes = 0;
+        }
+    }
+
+    /// Replace this placement's bound atomically, leaving every other placement charged.
+    pub(crate) fn reserve(&mut self, bytes: u64) -> Result<(), ChargeRefusal> {
+        self.update(bytes, None)
+    }
+
+    pub(crate) fn commit(&mut self, class: ChargeClass, bytes: u64) -> Result<(), ChargeRefusal> {
+        self.update(bytes, Some(class))
+    }
+
+    fn update(&mut self, bytes: u64, made: Option<ChargeClass>) -> Result<(), ChargeRefusal> {
+        let client = self.client;
+        let claim = self.claim;
         let result = {
-            let mut state = self.shared.lock();
-            match self.authorized(&mut state, claim) {
+            let mut state = client.shared.lock();
+            match client.authorized(&mut state, claim) {
                 Err(refusal) => Err(ChargeRefusal::NotAuthorized(refusal)),
                 Ok(record) => {
-                    let held = record.held_bytes();
+                    let held = record.held_bytes() - self.bytes;
                     match held.checked_add(bytes) {
                         Some(total) if total <= record.info.reserved_bytes => {
-                            let slot = slot_of_owned(record, class);
-                            *slot = slot.saturating_add(bytes);
-                            record.owned = record.owned.saturating_add(1);
-                            record.touched = true;
+                            self.release(record);
+                            if let Some(class) = made {
+                                *slot_of_owned(record, class) += bytes;
+                                record.owned = record.owned.saturating_add(1);
+                                record.touched = true;
+                                bump(&mut state.counters.resources_made);
+                            } else if bytes != 0 {
+                                record.placing_bytes += bytes;
+                                record.placing += 1;
+                                self.bytes = bytes;
+                            }
                             Ok(())
                         }
                         _ => Err(ChargeRefusal::ReservationExceeded {
@@ -52,15 +78,46 @@ impl LedgerClient {
                 }
             }
         };
-        let actor = self.actor(claim);
-        if result.is_ok() {
-            bump(&mut self.shared.lock().counters.resources_made);
-            self.shared.emit(OwnerEvent::ResourceMade {
+        let actor = client.actor(claim);
+        if result.is_ok() && made.is_some() {
+            client.shared.emit(OwnerEvent::ResourceMade {
                 subject: actor.subject,
                 bytes,
             });
         }
-        self.shared.report_owned_charge(actor, result)
+        client.shared.report_owned_charge(actor, result)
+    }
+}
+
+impl Drop for PlacementCharge<'_> {
+    fn drop(&mut self) {
+        if self.bytes != 0 {
+            let client = self.client;
+            let mut state = client.shared.lock();
+            if let Some(record) = state.live.get_mut(&self.claim.info.id.0) {
+                self.release(record);
+            }
+        }
+    }
+}
+
+impl LedgerClient {
+    pub(crate) fn placement<'a>(&'a self, claim: &'a Claim) -> PlacementCharge<'a> {
+        PlacementCharge {
+            client: self,
+            claim,
+            bytes: 0,
+        }
+    }
+
+    /// Surfaces count as resources even though they have no allocator block.
+    pub(crate) fn own(
+        &self,
+        claim: &Claim,
+        class: ChargeClass,
+        bytes: u64,
+    ) -> Result<(), ChargeRefusal> {
+        self.placement(claim).commit(class, bytes)
     }
 
     /// Identity of the ledger that issued this handle.

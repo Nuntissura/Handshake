@@ -86,6 +86,13 @@ impl Shared {
         if record.state == ClaimState::Retained {
             return Err(SettleRefusal::AlreadySettled);
         }
+        // Even a retaining settlement must wait for the actual size or rollback.
+        if record.placing > 0 {
+            let placing = u32::try_from(record.placing).unwrap_or(u32::MAX);
+            return Err(SettleRefusal::ResourcesOutstanding {
+                resources: record.owned.saturating_add(placing),
+            });
+        }
         // The owner's own count wins over what the client reports: a submission the owner has not seen
         // finish keeps the claim unsettled (GUI-DESKTOP-033).
         let in_flight = record.in_flight.max(settlement.in_flight);

@@ -108,17 +108,18 @@ impl Books {
     }
 }
 
-/// The allocator and the rules every placement keeps to.
+/// The allocator and its device memory types.
 struct MemoryPool {
     allocator: GpuAllocator<vk::DeviceMemory>,
     /// Heap of each memory type.
     type_heaps: Vec<usize>,
-    rules: Rules,
     budget: bool,
 }
 
 /// The owner's memory on one generation: see the module documentation for its locks.
 pub(crate) struct Memory {
+    rules: Rules,
+    pub(super) max_buffer_size: u64,
     pool: Mutex<MemoryPool>,
     books: Mutex<Books>,
     returned: Mutex<Vec<Block>>,
@@ -288,16 +289,23 @@ impl Memory {
         budget: bool,
     ) -> Self {
         // SAFETY: `physical` was enumerated from `instance`; read-only queries of a 1.3 device.
-        let (memory, limits, max_allocation) = unsafe {
+        let (memory, limits, max_allocation, max_buffer_size) = unsafe {
             let memory = instance.get_physical_device_memory_properties(physical);
             let mut vulkan11 = vk::PhysicalDeviceVulkan11Properties::default();
+            let mut vulkan13 = vk::PhysicalDeviceVulkan13Properties::default();
             let limits = {
-                let mut properties =
-                    vk::PhysicalDeviceProperties2::default().push_next(&mut vulkan11);
+                let mut properties = vk::PhysicalDeviceProperties2::default()
+                    .push_next(&mut vulkan11)
+                    .push_next(&mut vulkan13);
                 instance.get_physical_device_properties2(physical, &mut properties);
                 properties.properties.limits
             };
-            (memory, limits, vulkan11.max_memory_allocation_size)
+            (
+                memory,
+                limits,
+                vulkan11.max_memory_allocation_size,
+                vulkan13.max_buffer_size,
+            )
         };
         let types = memory
             .memory_types
@@ -336,14 +344,15 @@ impl Memory {
             buffer_device_address: false,
         };
         Self {
+            rules: Rules {
+                usable,
+                granularity: limits.buffer_image_granularity.max(1).next_power_of_two(),
+                atom,
+            },
+            max_buffer_size,
             pool: Mutex::new(MemoryPool {
                 allocator: GpuAllocator::new(config(), properties),
                 type_heaps,
-                rules: Rules {
-                    usable,
-                    granularity: limits.buffer_image_granularity.max(1).next_power_of_two(),
-                    atom,
-                },
                 budget,
             }),
             books: Mutex::new(Books {
@@ -384,12 +393,11 @@ impl Use {
     }
 }
 
-/// One placement request: the resource's own memory requirements and its use.
-pub(crate) struct Placement {
-    pub(crate) requirements: vk::MemoryRequirements,
-    pub(crate) usage: Use,
-    /// The image the memory is for, when it must or should have an object of its own.
-    pub(crate) image: Option<(vk::Image, Dedicated)>,
+/// The request to be placed and the reservation it needs.
+pub(super) struct Placement {
+    request: Request,
+    pub(super) bound: u64,
+    dedicated: bool,
 }
 
 fn refused_by(error: AllocationError, refused: Option<MemoryRefused>) -> MemoryRefused {
@@ -408,13 +416,12 @@ impl VulkanGeneration {
         &self,
         pool: MutexGuard<'_, MemoryPool>,
         dedicated: Option<vk::Image>,
-        call: impl FnOnce(&mut GpuAllocator<vk::DeviceMemory>, &Calls<'_>, Rules) -> T,
+        call: impl FnOnce(&mut GpuAllocator<vk::DeviceMemory>, &Calls<'_>) -> T,
     ) -> (T, Option<MemoryRefused>) {
         let mut pool = pool;
         let MemoryPool {
             allocator,
             type_heaps,
-            rules,
             budget,
         } = &mut *pool;
         let calls = Calls {
@@ -424,7 +431,7 @@ impl VulkanGeneration {
             dedicated,
             refused: Cell::new(None),
         };
-        let result = call(allocator, &calls, *rules);
+        let result = call(allocator, &calls);
         let refused = calls.refused.get();
         let returned = std::mem::take(&mut *self.memory.lock_returned());
         for block in returned {
@@ -442,42 +449,71 @@ impl VulkanGeneration {
             .unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// Use the same non-transient request for the preflight and the real placement.
+    pub(super) fn plan_block(
+        &self,
+        requirements: vk::MemoryRequirements,
+        usage: Use,
+        dedicated: bool,
+    ) -> Result<Placement, MemoryRefused> {
+        let rules = self.memory.rules;
+        let alignment = requirements.alignment.max(1);
+        let memory_types = requirements.memory_type_bits & rules.usable;
+        if !alignment.is_power_of_two() || memory_types == 0 {
+            return Err(MemoryRefused::NoMemoryType);
+        }
+        let size = requirements
+            .size
+            .checked_next_multiple_of(rules.atom)
+            .filter(|&size| size > 0)
+            .ok_or(MemoryRefused::OutOfDeviceMemory)?;
+        let alignment = alignment.max(rules.granularity);
+        let request = Request {
+            size,
+            align_mask: alignment - 1,
+            usage: usage.flags(),
+            memory_types,
+        };
+        // gpu-alloc 0.6.2: dedicated blocks use the request size. A smaller heap can
+        // lower the dedicated threshold, so the buddy size is a bound, not a measurement.
+        let config = config();
+        let bound = if dedicated || size >= config.dedicated_threshold {
+            size
+        } else {
+            size.max(alignment)
+                .max(config.minimal_buddy_size)
+                .checked_next_power_of_two()
+                .ok_or(MemoryRefused::OutOfDeviceMemory)?
+        };
+        Ok(Placement {
+            request,
+            bound,
+            dedicated,
+        })
+    }
+
     /// Place memory for one resource. The block is the caller's until it gives it back with [`Self::free_block`].
-    pub(crate) fn place(&self, placement: &Placement) -> Result<Block, MemoryRefused> {
-        let requirements = placement.requirements;
-        let dedicated = placement.image.map(|(image, _)| image);
-        let (result, refused) =
-            self.with_pool(self.lock_pool(), dedicated, |allocator, calls, rules| {
-                let alignment = requirements.alignment.max(1);
-                if !alignment.is_power_of_two() {
-                    return Err(AllocationError::NoCompatibleMemoryTypes);
+    pub(super) fn place(
+        &self,
+        placement: Placement,
+        image: Option<vk::Image>,
+    ) -> Result<Block, MemoryRefused> {
+        let dedicated = if placement.dedicated {
+            Some(image.ok_or(MemoryRefused::NoMemoryType)?)
+        } else {
+            None
+        };
+        let request = placement.request;
+        let (result, refused) = self.with_pool(self.lock_pool(), dedicated, |allocator, calls| {
+            // SAFETY: the calls are those of this generation's device, and every block placed here is given back to
+            // this allocator only (`free_block`, also at the end of the generation).
+            unsafe {
+                match dedicated {
+                    Some(_) => allocator.alloc_with_dedicated(calls, request, Dedicated::Required),
+                    None => allocator.alloc(calls, request),
                 }
-                // At least the required size (VUID-VkMemoryDedicatedAllocateInfo-image-02964 allows more).
-                let size = requirements
-                    .size
-                    .checked_next_multiple_of(rules.atom)
-                    .ok_or(AllocationError::OutOfDeviceMemory)?;
-                let request = Request {
-                    size,
-                    // Buddy blocks are powers of two at least this large, so whole granularity pages.
-                    align_mask: alignment.max(rules.granularity) - 1,
-                    usage: placement.usage.flags(),
-                    memory_types: requirements.memory_type_bits & rules.usable,
-                };
-                if request.memory_types == 0 {
-                    return Err(AllocationError::NoCompatibleMemoryTypes);
-                }
-                // SAFETY: the calls are those of this generation's device, and every block placed here is given back to
-                // this allocator only (`free_block`, also at the end of the generation).
-                unsafe {
-                    match placement.image {
-                        Some((_, dedicated)) => {
-                            allocator.alloc_with_dedicated(calls, request, dedicated)
-                        }
-                        None => allocator.alloc(calls, request),
-                    }
-                }
-            });
+            }
+        });
         self.give_back_returned();
         result.map_err(|error| refused_by(error, refused))
     }
@@ -504,7 +540,7 @@ impl VulkanGeneration {
             // Its holder gives them back when it is done.
             Err(TryLockError::WouldBlock) => return,
         };
-        let ((), _) = self.with_pool(pool, None, |_, _, _| ());
+        let ((), _) = self.with_pool(pool, None, |_, _| ());
     }
 
     /// Leave the blocks that wait in `returned` alive with a device that is left alive, as its resources are.
@@ -529,7 +565,7 @@ impl VulkanGeneration {
     /// # Safety
     /// `&mut self` at the destruction of the generation, after every resource was destroyed and its block returned.
     pub(super) unsafe fn free_memory_leftovers(&mut self) {
-        let ((), _) = self.with_pool(self.lock_pool(), None, |_, _, _| ());
+        let ((), _) = self.with_pool(self.lock_pool(), None, |_, _| ());
         let books = self
             .memory
             .books
