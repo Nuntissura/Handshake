@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-30T08:37:06.798203+00:00",
+  "updated_at_utc": "2026-12-30T08:54:41.515310+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -3636,7 +3636,7 @@
       "source": {
         "commit": "0522638ecdd81109b55c2182fc960d106e847515",
         "ref": "MT-214.json#/host_lead_20261230_s7/signed_loss",
-        "state": "Nonauthor precheck and three Codechecks CLEAR. Ignored opt-in test only. Runtime pending."
+        "state": "Reviewed and compiled both configurations. /root/iv203 13 affected guards and one signed private Vulkan case passed. Four controlled losses, three two-window rebinds, terminal RepeatedLoss without ACK. Signed metadata separately verified against live identities. All 31 ordinary rows match. No whole MT verdict. D held until natural drain."
       }
     }
   }

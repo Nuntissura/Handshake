@@ -855,7 +855,7 @@
     "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
   },
   "created_at_utc": "2026-11-25T19:06:54Z",
-  "updated_at_utc": "2026-12-30T08:50:50.190386+00:00",
+  "updated_at_utc": "2026-12-30T08:54:41.001144+00:00",
   "conditional_dependencies": [
     {
       "mt_ref": "MT-219.json",
@@ -8619,6 +8619,24 @@
         "binary": "6b29c107916cfa1fd2ada84e6841e5c826f3d162e7bac88c365c8ff0cd6d2308",
         "watcher": "a570962b5cb8d237e37af2cb2d8fd38373962bbc179ac6fb589ae6b96cf7c446",
         "decision": "Only after direct GO to /root/iv203. Same iv_admission controls. MT-214/iv203-signed-loss/signed/gpu-01 once under sealed manifest and observer, exclusive private desktop, fresh power, 300s with original inner deadlines and 1800s check. Fresh MT-214/eval-agent/iv203-signed-loss-0522638ec, prior watcher build caveat PID68136 remains. Verify both live identities and birth, nonce, session, signature on exit metadata, separate V2 loss/phase rows against ordinary survivor, OS 0 and program 4, no ACK. No crash, P8c, credential, product launch, alternative backend or automatic repeat."
+      },
+      "signed_result": {
+        "log": "b7c01b8dce3beab25974c4d508eddd34e6ed94f59fd10ccdc3a153a14d07f3bc",
+        "session": "01a2c626-22a3-7393-83b1-71db87e1af6c",
+        "parent": [
+          43276,
+          134430943177146438
+        ],
+        "watcher": [
+          44116,
+          134430943177367327
+        ],
+        "report": "5da35483994cb4771ab4ba85e6716f2d6178ee1dd1aa7a02df9957a278cf92cc",
+        "canonical_sha256": "9753e134c548cf8b649667f2bda6500dadbdbd96081a1c08e35733bed1ba3c09",
+        "ring": "9b1bfab08ec58837d4654dbd5b7c3e6204ef6e023b49b21012417ba169326881",
+        "snapshot": "2d2fcaa35f7da6f9ca355669e8f26944f17521cad99fb3cb1bb72323ce9fef6b",
+        "result": "Independent /root/iv203 and lead verified Ed25519 exit metadata using live identity, public verifier, scope, process UUID, nonce and time. OS 0, no ACK, unexpected_exit ParentDiedAbnormally, no dump. Ordinary unsigned survivor exactly matched all 31 V2 rows newest first, including 18 phase and loss events. One root presentation, 5 beats. Four controlled losses generations 1–4 with 3 same-adapter replacements, both windows moved each time. Fourth ended device.repeated_loss program 4. Eight targets released, two claims settled. Four RTX 3090 opens with Khronos validation, no VUID or skip. 344 quiet samples, 13 job exits and 25 hashes checked.",
+        "interpretation": "Four module 214 row 15/3 submission refusals accompany distinct code 13 losses. Row 9/10 seq58 is initial Completed contradicted, slot.rs:375–403 settles with observed work, no claim or replacement outcome encoded by that refusal. Row 18 retirements 1–4 and row 14 terminal charge zero. Rows 240/241/242 report 268435456 reserved charge, zero staging, 65466368 estimated. No proof of hardware failure, post-rebind frame in this case, nonzero staging, production crash or whole MT."
       }
     }
   }
