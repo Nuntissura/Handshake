@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-30T11:33:25.774560+00:00",
+  "updated_at_utc": "2026-12-30T11:37:45.967496+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -3691,7 +3691,18 @@
           "proposal": "Preserve refs/portal/proposals/1f697d29003cf31be066325d31bf322dd467de55/8fa5f548f6a5df13d220a006c96041b69beaa068 e8011061 with both parents. Sync RECONCILE due to separate history. Lead and owner verified tree identical to staged and only inventories vs private. Submitted staged SHA via original session.",
           "branch": "codex/stage-8093e50a-7e1a-4a3a-8078-9f16168ee89e",
           "result": "Work r4/g9 CHECKS_REQUIRED, no validator configured yet. Sole project Handshake github 1123408483. No host test launched.",
-          "validation_admission": "GO /root/consumer only after verified owner handback, fresh WPV GP, matching identity, no competition and D mt203-kg11-consumer custody. e895f3625 host via verified GitHub, fully packed detached no branches, no alternates, kcv/host-e895f362. Preserve previous pack. Reuse MT-203/kcv/prepack.json argv with revision and destination only changed. Warm kit then prepare on exact staged and reviewed inputs at kg11-consumer, A/t and t/tmp locked offline x64 -j2 zero incremental, no GPU. Existing external VCTIP 40104 born 11:20:10Z excluded. Hold D until natural drain. No C or stock execution under this admission."
+          "validation_admission": "GO /root/consumer only after verified owner handback, fresh WPV GP, matching identity, no competition and D mt203-kg11-consumer custody. e895f3625 host via verified GitHub, fully packed detached no branches, no alternates, kcv/host-e895f362. Preserve previous pack. Reuse MT-203/kcv/prepack.json argv with revision and destination only changed. Warm kit then prepare on exact staged and reviewed inputs at kg11-consumer, A/t and t/tmp locked offline x64 -j2 zero incremental, no GPU. Existing external VCTIP 40104 born 11:20:10Z excluded. Hold D until natural drain. No C or stock execution under this admission.",
+          "prepack": {
+            "status": "Completed before resumption, no repeat. D held by mt203-kg11-consumer. Lead verified detached exact host and tree, no refs or alternates, full history, one pack.",
+            "host": "e895f362553e6fb98123e21203e45f23b9d93bbb",
+            "tree": "21db1ca666962dc1c0b9d6fb3918881a8250d1c7",
+            "prepack_sha256": "189aff42d1c8bf2b5fa3211ebbff72d7684f75203ab32b597bc23aaeb3fe78c1",
+            "samples": 312,
+            "natural_exits": 36,
+            "drain": "2026-12-30T11:36:59.323768+00:00",
+            "gp": "68 WPV confirmations at e895f3625. Controller raw 3/3 21/37 45/100. Applicable 3/3 21/21 45/45, other exclusions match prior consumer except GP-350 now included. No C yet.",
+            "gp_sha256": "06f6651329da4aa23317ad079362a7a6dbc03a88a9a9845c7c24caab2143ff8a"
+          }
         }
       }
     },
@@ -4162,7 +4173,12 @@
         "Approve one recapture of the 8 KG-11 tests and the Native sign-in window. Find the MT-174 approval files or recover them from backup. Keep working on MT-203.",
         "do not stop again, you have my waiver to unblock any decision. you must use your team to resolve blockers and decisions for me. finish the mt"
       ],
-      "application": "Lead and specialist team resolve MT-203 decisions, including necessary dependency work, under this standing human waiver. Preserve identity, acceptance, proof gates, spent outcomes and single-MT sequence. Native bounded sign-in window approved with notice, no credentials in chat. Restore only independently verified approved registry inputs or use the applicable governed recovery workflow. No inferred verdict."
+      "application": "Lead and specialist team resolve MT-203 decisions, including necessary dependency work, under this standing human waiver. Preserve identity, acceptance, proof gates, spent outcomes and single-MT sequence. Native bounded sign-in window approved with notice, no credentials in chat. Restore only independently verified approved registry inputs or use the applicable governed recovery workflow. No inferred verdict.",
+      "scope_correction": {
+        "at": "2026-12-30T11:37:45.966829+00:00",
+        "operator": "stay within the repo and portal connector only. use your team to resolve the blockers and finish MT-203. do not stop again",
+        "boundary": "Only Handshake repository work including governed worktrees and proof roots, and the authorized Portal connector and its managed workspaces. No outside searches. Prior search reached Drive metadata without explicit scope. No Drive file content opened or changed. Team notified, use only repository evidence and Portal."
+      }
     }
   }
 }
