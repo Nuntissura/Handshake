@@ -82,7 +82,7 @@
 //! | [`DeviceEvent::Rebound`] | the owner replaced the device; each window has a surface on it and draws again | none |
 //! | [`DeviceEvent::GaveUp`] | the owner or a claim kept refusing, or the device was lost again and again | the host shows the typed reason; no other renderer exists |
 //! | [`PresentError::Rebind`] | one window's claim could not be moved or its surface not made on the new device | the window stays without frames; the others are unaffected |
-//! | [`PresentReport::finish_refused`] grows | a window target is still held at the end | the owner's device is held or still runs work; the process may end itself |
+//! | [`PresentReport::finish_refused`] grows | a window target is still held at the end | check `RunReport::windows_left` after the bounded drain and keep outstanding ownership recorded |
 //! | [`PresentReading::never_presents`] | frames are wanted and none is presented | the renderer's or the GPU's failure, or the loop stopped |
 
 #![deny(missing_docs)]

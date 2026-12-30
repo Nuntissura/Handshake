@@ -65,8 +65,11 @@ while old swapchains, captures or closing windows wait for it: 8 ms doubling to 
   (2 s) hides the window and releases the surface all the same, which then keeps its last swapchain, target and window
   until the owner closes, counted in `PresentReport::closes_unproven`.
 - Shutdown (`Shell::shutdown`): after the application heard `ShutdownBegan`, every surface is released, claims settled,
-  the owner closed (bounded by its own deadline), claims still open let go, and `Control::finish` tried until no target
-  is held. Without `VK_EXT_swapchain_maintenance1` the presents of every window with a surface are proven ended first
+  the owner closed under its own deadline, and claims still open let go. After a refused `Control::finish`, the
+  presenter allows at most 24 owner polls. The last poll and recheck also run if a wake cannot be scheduled.
+  If a native token still prevents destruction, the loop returns a nonzero code without `LoopEnding`. Read
+  `RunReport::windows_left` for the hidden windows and `PresentReport::shutdown` for outstanding ownership.
+  Without `VK_EXT_swapchain_maintenance1` the presents of every window with a surface are proven ended first
   (MT-214 E9-F1), under one deadline (`PresentConfig::shutdown_prove_window`, 1 s by default, capped at 30 s) that
   starts before the first swapchain is made. The deadline bounds the pauses between looks, not each call: a swapchain
   creation or a look at the owner that blocks is not interrupted, so a shutdown can end later than the deadline by that

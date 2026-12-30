@@ -277,7 +277,8 @@ impl Core {
         // The clients go with the slots, before the loop ends.
         self.slots.borrow_mut().clear();
         drop(slots);
-        self.schedule.borrow_mut().cancel(Need::Poll);
+        // No frames, recovery or pre-close polls may compete with the final drain.
+        self.schedule.take();
         self.try_finish(control);
     }
 
@@ -313,17 +314,25 @@ impl Core {
         waiting
     }
 
+    pub(super) fn last_finish(&self, control: &Control) {
+        let _ = self.owner.poll();
+        let _ = control.finish_after_drain(self.exit_code.get().unwrap_or(0));
+    }
+
     pub(super) fn try_finish(&self, control: &Control) {
         let code = self.exit_code.get().unwrap_or(0);
         match control.finish(code) {
             Ok(()) => {}
             Err(Refusal::NativeTokensHeld) => {
                 self.count(|report| report.finish_refused += 1);
-                // A device that was held or still ran work at the close is destroyed by a later look, with the
-                // targets of its surfaces.
-                let _ = self.owner.poll();
                 let tries = self.finish_tries.get().saturating_add(1);
                 self.finish_tries.set(tries);
+                if tries >= decide::POLL_LOOKS {
+                    self.last_finish(control);
+                    return;
+                }
+                // A late release can still free the target. An unprovable present cannot.
+                let _ = self.owner.poll();
                 let delay = decide::poll_delay(tries).max(Duration::from_millis(10));
                 self.schedule
                     .borrow_mut()

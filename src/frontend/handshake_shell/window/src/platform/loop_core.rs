@@ -44,7 +44,7 @@ enum Phase {
     Draining,
     /// Windows are being destroyed.
     Finishing,
-    /// The host was told that the loop ends, or panicked.
+    /// The host received LoopEnding, panicked, or exhausted the drain with a held window.
     Ended,
 }
 
@@ -560,6 +560,20 @@ impl Core {
         }
         self.push(Event::ShutdownBegan);
         Ok(())
+    }
+
+    pub(crate) fn finish_after_drain(&self, exit_code: i32) -> Result<(), Refusal> {
+        // Recheck on the loop thread. Only a draining loop with a still-held token may take
+        // the failure path. The library's exit and Running::drop hide and leave those windows.
+        match self.finish(exit_code) {
+            Err(Refusal::NativeTokensHeld) => {
+                self.update_report(|report| report.exit_code = if exit_code == 0 { 1 } else { exit_code });
+                self.phase.set(Phase::Ended);
+                self.prompt_library();
+                Ok(())
+            }
+            result => result,
+        }
     }
 
     pub(crate) fn finish(&self, exit_code: i32) -> Result<(), Refusal> {

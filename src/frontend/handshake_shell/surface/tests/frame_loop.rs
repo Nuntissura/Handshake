@@ -29,14 +29,14 @@ use handshake_shell_surface::{
 };
 use handshake_shell_window::{
     CommandSource, DispatchedWake, Display, Event, FrameCause, LogicalSize, LoopConfig,
-    PhysicalPosition, Placement, Refusal, RunReport, ShellHost, WakeLane, WindowClass, WindowCommand,
-    WindowEvent, WindowKey, WindowSpec,
+    NativeWindowToken, PhysicalPosition, Placement, Refusal, RunReport, ShellHost, WakeLane,
+    WindowClass, WindowCommand, WindowEvent, WindowKey, WindowSpec,
 };
 use handshake_vulkan_renderer::ModuleId;
 use windows_sys::Win32::Foundation::{HWND, LPARAM, RECT, WPARAM};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GetWindowRect, PostMessageW, SendMessageW, WM_DPICHANGED, WM_KEYDOWN, WM_KEYUP, WM_KILLFOCUS,
-    WM_MOUSEMOVE, WM_SETFOCUS,
+    GetWindowRect, IsWindow, IsWindowVisible, PostMessageW, SendMessageW, WM_DPICHANGED, WM_KEYDOWN,
+    WM_KEYUP, WM_KILLFOCUS, WM_MOUSEMOVE, WM_SETFOCUS,
 };
 
 use support::desktop::{must_stay_inactive, on_private_desktop, run_script, stop_watching};
@@ -129,6 +129,8 @@ struct App {
     destroyed: RefCell<BTreeSet<WindowKey>>,
     seen: Cell<Seen>,
     shut: Cell<bool>,
+    loop_ended: Cell<bool>,
+    held: RefCell<Option<NativeWindowToken>>,
 }
 
 impl App {
@@ -169,6 +171,10 @@ impl ShellApp for App {
                 self.seen.set(seen);
                 self.window_event(shell, window, event);
             }
+            Event::ShutdownBegan if self.held.borrow().is_some() => {
+                assert_eq!(shell.control().finish(0), Err(Refusal::NativeTokensHeld));
+            }
+            Event::LoopEnding => self.loop_ended.set(true),
             _ => {}
         }
     }
@@ -261,6 +267,18 @@ fn present_loop_with(
     windows: usize,
     steps: impl FnOnce() -> Vec<Step> + Send + 'static,
 ) -> Option<Ended> {
+    present_loop_checked(shutdown_prove_window, windows, steps, |app, run| {
+        assert_eq!(run.windows_created, run.windows_destroyed);
+        assert!(app.loop_ended.get());
+    })
+}
+
+fn present_loop_checked(
+    shutdown_prove_window: Option<Duration>,
+    windows: usize,
+    steps: impl FnOnce() -> Vec<Step> + Send + 'static,
+    check_end: impl FnOnce(&App, &RunReport) + Send + 'static,
+) -> Option<Ended> {
     on_private_desktop(LIMIT, move || {
         let app = Rc::new(App {
             wanted: windows,
@@ -272,6 +290,8 @@ fn present_loop_with(
             destroyed: RefCell::default(),
             seen: Cell::default(),
             shut: Cell::new(false),
+            loop_ended: Cell::new(false),
+            held: RefCell::default(),
         });
         let mut config = PresentConfig::new(support::policy(), ModuleId(214));
         if let Some(window) = shutdown_prove_window {
@@ -295,7 +315,7 @@ fn present_loop_with(
         .expect("the loop ran");
         assert!(app.steps.borrow().is_empty(), "every step ran");
         assert_eq!(run.quiet_broken, 0);
-        assert_eq!(run.windows_created, run.windows_destroyed);
+        check_end(&app, &run);
         Some(Ended {
             report: host.report(),
             run,
@@ -745,6 +765,54 @@ fn windows_opened_and_closed_one_after_another_leave_no_swapchain_behind() {
     assert_eq!(report.closes_unproven, 0, "{report:?}");
     assert_eq!(ended.run.windows_destroyed, CYCLES as u64 + 1);
     assert_eq!(report.errors, 0, "{:?}", report.last_error);
+}
+
+#[test]
+fn an_unreleased_native_token_ends_the_drain_with_the_real_window_intact_and_hidden() {
+    in_own_process!();
+    let Some(ended) = present_loop_checked(
+        None,
+        1,
+        || vec![step("hold a presented window through shutdown", |shell, app| {
+            let key = app.window(0);
+            if !settled(shell, key, 0) {
+                return false;
+            }
+            let control = shell.control();
+            assert_eq!(control.finish_after_drain(0), Err(Refusal::ShutdownNotBegun));
+            let token = control.native_window(key).expect("a live target");
+            assert_eq!(token.win32().hwnd.get(), app.hwnd(0));
+            // SAFETY: query only, on the loop thread with a live token.
+            assert_ne!(unsafe { IsWindowVisible(app.hwnd(0)) }, 0);
+            *app.held.borrow_mut() = Some(token);
+            true
+        })],
+        |app, run| {
+            assert!(app.shut.get());
+            assert!(app.started.get().elapsed() < Duration::from_secs(30), "{run:?}");
+            assert_eq!(run.windows_created, 1);
+            assert_eq!(run.windows_destroyed, 0);
+            assert_eq!(run.windows_left, 1);
+            assert_eq!(run.exit_code, 1);
+            assert!(!app.loop_ended.get());
+            assert!(!app.destroyed(app.window(0)));
+            let held = app.held.borrow();
+            let token = held.as_ref().expect("the same token is still held");
+            assert_eq!(token.window(), app.window(0));
+            let hwnd = token.win32().hwnd.get();
+            assert_eq!(hwnd, app.hwnd(0));
+            // SAFETY: query only, before releasing the token or ending the private desktop thread.
+            unsafe {
+                assert_ne!(IsWindow(hwnd), 0);
+                assert_eq!(IsWindowVisible(hwnd), 0);
+            }
+        },
+    ) else {
+        return;
+    };
+    assert!(ended.report.frames_presented > 0);
+    assert!(ended.report.shutdown.is_some());
+    assert_eq!(ended.report.finish_refused, 24, "{:?}", ended.report);
 }
 
 /// MT-214 E9-F1, the negative case: a shutdown whose proof window is zero gives every proof one look only, so the

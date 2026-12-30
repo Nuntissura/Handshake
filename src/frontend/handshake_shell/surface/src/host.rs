@@ -85,7 +85,7 @@ impl ShellHost for PresentHost {
             self.core.tear_down(control);
         }
         self.tell_device(control);
-        self.core.rearm();
+        self.core.rearm(control);
     }
 
     fn on_wake(&self, control: &Control, wake: &DispatchedWake<'_>) {
@@ -99,7 +99,7 @@ impl ShellHost for PresentHost {
             self.app.on_wake(&shell, wake);
         }
         self.tell_device(control);
-        self.core.rearm();
+        self.core.rearm(control);
     }
 }
 
@@ -654,7 +654,7 @@ impl Core {
     }
 
     /// Ask the lane for the earliest need, when that is not what it was asked for already.
-    fn rearm(&self) {
+    fn rearm(&self, control: &Control) {
         #[cfg(feature = "fault-seam")]
         if !handshake_vulkan_renderer::loss_requested() {
             let _ = self.loss_proof.take();
@@ -667,23 +667,18 @@ impl Core {
         if next == self.armed.get() {
             return;
         }
-        let lane = self.lane.borrow();
-        let Some(lane) = lane.as_ref() else {
-            return;
-        };
-        match next {
-            Some(at) => {
-                if lane
-                    .request(0, at.saturating_duration_since(Instant::now()))
-                    .is_ok()
-                {
-                    self.armed.set(Some(at));
-                }
+        if let Some(at) = next {
+            let delay = at.saturating_duration_since(Instant::now());
+            if self.lane.borrow().as_ref().is_some_and(|lane| lane.request(0, delay).is_ok()) {
+                self.armed.set(Some(at));
+            } else if self.finish_tries.get() != 0 {
+                // A refused or unavailable lane cannot deliver another finish attempt.
+                self.schedule.borrow_mut().cancel(Need::Finish);
+                self.last_finish(control);
             }
-            None => {
-                lane.cancel();
-                self.armed.set(None);
-            }
+        } else if let Some(lane) = self.lane.borrow().as_ref() {
+            lane.cancel();
+            self.armed.set(None);
         }
     }
 }

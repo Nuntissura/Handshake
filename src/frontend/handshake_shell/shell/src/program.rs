@@ -81,7 +81,7 @@ use handshake_shell_window::{
     CommandSource, Control, DispatchedWake, Event, LogicalSize, LoopConfig, LoopError, Placement,
     RunReport, WakeLane, WindowClass, WindowCommand, WindowEvent, WindowKey, WindowSpec,
 };
-use handshake_vulkan_renderer::{ModuleId, PolicyRevision, QuotaPolicy};
+use handshake_vulkan_renderer::{LedgerCounters, ModuleId, PolicyRevision, QuotaPolicy};
 
 use crate::argus::Argus;
 use crate::authority::DeviceAuthority;
@@ -261,7 +261,7 @@ impl ProgramOutcome {
             line.push_str(&format!(
                 " windows_created={} windows_destroyed={} quiet_broken={} frames_presented={} frames_failed={} beats={} \
                  access_updates={} attach_refused={} settled={} ring_marked={} watcher={} windows_opened={} key_reuse={} \
-                 device_losses={} device_rebinds={} windows_rebound={} windows_unrecovered={}",
+                 device_losses={} device_rebinds={} windows_rebound={} windows_unrecovered={} windows_left={} finish_refused={}",
                 report.run.windows_created,
                 report.run.windows_destroyed,
                 report.run.quiet_broken,
@@ -278,7 +278,9 @@ impl ProgramOutcome {
                 report.present.device_losses,
                 report.present.device_rebinds,
                 report.present.windows_rebound,
-                report.present.windows_unrecovered
+                report.present.windows_unrecovered,
+                report.run.windows_left,
+                report.present.finish_refused
             ));
         }
         line
@@ -340,9 +342,15 @@ pub fn run_program(
         ..LoopConfig::default()
     };
     let run = handshake_shell_window::run(loop_config, host.clone());
-    // A loop startup error may bypass LoopEnding.
+    let present = host.report();
+    // A failed drain or loop startup bypasses LoopEnding. Preserve counters and the writer
+    // without authorizing a clean marker. The owner's last drop can still report a device leak.
+    if app.ended.get().is_none() {
+        app.ended.set(Some(app.stop_heartbeat(host.owner().counters())));
+    }
+    drop(host);
     app.record_gpu(true);
-    app.outcome(run, host.report())
+    app.outcome(run, present)
 }
 
 /// What the program kept at the end of the loop, for its report.
@@ -401,7 +409,7 @@ struct ProgramApp {
     access_code: Cell<Option<&'static str>>,
     commands: Cell<u64>,
     counts: Cell<Counts>,
-    ended: Cell<Ended>,
+    ended: Cell<Option<Ended>>,
     book: RefCell<WindowBook>,
     /// Each window's title, which is its accessibility name.
     titles: RefCell<BTreeMap<WindowKey, String>>,
@@ -471,7 +479,7 @@ impl ProgramApp {
             access_code: Cell::new(None),
             commands: Cell::new(0),
             counts: Cell::new(Counts::default()),
-            ended: Cell::new(Ended::default()),
+            ended: Cell::new(None),
             book: RefCell::new(WindowBook::default()),
             titles: RefCell::new(BTreeMap::new()),
             created: RefCell::new(Vec::new()),
@@ -852,11 +860,14 @@ impl ProgramApp {
         }
     }
 
-    /// `LoopEnding`, after the heartbeat stops: a settled run without a typed failure records shutdown locally,
-    /// publishes to the reclaimed ring when available, and asks the watcher.
-    fn ended(&self, shell: &Shell<'_>) {
-        let mut ended = Ended::default();
+    fn stop_heartbeat(&self, ledger: LedgerCounters) -> Ended {
+        let mut ended = Ended {
+            ledger_admitted: ledger.admitted,
+            ledger_generations: ledger.generations,
+            ..Ended::default()
+        };
         if let Some(heartbeat) = self.heartbeat.borrow_mut().take() {
+            heartbeat.stop();
             let counters = heartbeat.counters();
             ended.beats = counters.beats;
             ended.overdue_beats = counters.overdue_beats;
@@ -864,12 +875,14 @@ impl ProgramApp {
             *self.ring.borrow_mut() = heartbeat.into_sink().into_ring();
         }
         self.observation_ring.borrow_mut().take();
-        self.record_gpu(true);
+        ended
+    }
+
+    /// Only LoopEnding may mark a clean shutdown and ask the watcher.
+    fn ended(&self, shell: &Shell<'_>) {
+        let mut ended = self.stop_heartbeat(shell.owner().counters());
         let present = shell.report();
         let run = shell.control().report();
-        let ledger = shell.owner().counters();
-        ended.ledger_admitted = ledger.admitted;
-        ended.ledger_generations = ledger.generations;
         ended.settled = shutdown_settled(
             present.shutdown.map(|report| report.is_settled()),
             present.claims_abandoned,
@@ -877,6 +890,7 @@ impl ProgramApp {
             run.windows_destroyed,
         );
         if may_acknowledge(ended.settled, self.failure.get()) {
+            self.record_gpu(true);
             let nanos = u64::try_from(self.origin.elapsed().as_nanos()).unwrap_or(u64::MAX);
             let marker = DiagEvent::generic(
                 DiagEventCode::Shutdown,
@@ -897,8 +911,11 @@ impl ProgramApp {
                 }
             }
             ended.watcher = Some(self.watcher.acknowledge_shutdown());
+        } else {
+            // Keep the receiver open for the owner's final retained-device report.
+            self.record_gpu(false);
         }
-        self.ended.set(ended);
+        self.ended.set(Some(ended));
     }
 
     fn outcome(&self, run: Result<RunReport, LoopError>, present: PresentReport) -> ProgramOutcome {
@@ -906,7 +923,7 @@ impl ProgramApp {
             Ok(run) => run,
             Err(error) => return ProgramOutcome::without_loop(ExitKind::LoopFailed, Some(error.code())),
         };
-        let ended = self.ended.get();
+        let ended = self.ended.get().unwrap_or_default();
         let counts = self.counts.get();
         let access = self.access.borrow().report();
         let input = self.input.borrow().report();

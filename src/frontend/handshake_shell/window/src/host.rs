@@ -64,11 +64,11 @@ impl LoopError {
 /// What a run of the loop was like. Mechanical numbers only, for the host's diagnostics.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct RunReport {
-    /// What [`Control::finish`] was given.
+    /// Requested finish code, or a nonzero failure if the drain ended with held tokens.
     pub exit_code: i32,
     /// Windows created.
     pub windows_created: u64,
-    /// Windows destroyed. The same number, unless something outside this crate interfered.
+    /// Windows actually destroyed. A window left hidden is excluded.
     pub windows_destroyed: u64,
     /// Wakes handed to the host.
     pub wakes: u64,
@@ -273,9 +273,20 @@ impl Control {
     pub fn finish(&self, exit_code: i32) -> Result<(), Refusal> {
         self.core.finish(exit_code)
     }
+
+    /// Final attempt after a bounded shutdown drain. If a native token still prevents destruction,
+    /// end with a nonzero code and leave held windows hidden. No [`Event::LoopEnding`] is sent on
+    /// that path. [`RunReport::windows_left`] counts the windows that remain at return.
+    ///
+    /// # Errors
+    ///
+    /// [`Refusal::ShutdownNotBegun`] before draining, [`Refusal::ShuttingDown`] after finish.
+    pub fn finish_after_drain(&self, exit_code: i32) -> Result<(), Refusal> {
+        self.core.finish_after_drain(exit_code)
+    }
 }
 
-/// Run the loop on this thread until [`Control::finish`]. One loop per process.
+/// Run until [`Control::finish`] or [`Control::finish_after_drain`]. One loop per process.
 ///
 /// A panic of the host ends the loop: its windows are destroyed, the host is not called again, and the panic continues
 /// from here. Panic hooks and the operating system's exception handlers are not touched.
