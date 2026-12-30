@@ -882,7 +882,7 @@
     "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
   },
   "created_at_utc": "2026-11-25T19:06:54Z",
-  "updated_at_utc": "2026-12-30T10:45:40.037089+00:00",
+  "updated_at_utc": "2026-12-30T10:47:51.689150+00:00",
   "conditional_dependencies": [
     {
       "mt_ref": "MT-219.json",
@@ -8894,6 +8894,26 @@
         "binary": "cb30cf7aabc4a56e79c9ae26b8877509ad734597016f0966351a6e3950ac32cf",
         "watcher": "a570962b5cb8d237e37af2cb2d8fd38373962bbc179ac6fb589ae6b96cf7c446",
         "decision": "Packet operator_delegation_20261221 under iv_admission after separate direct GO only to /root/iv203. Exact private x64 signed/gpu-01 once under same custody, immutable inputs, child-only environment, power, disk, quiet controls, inner deadlines, SH214 1800s check and 300s active case. Fresh MT-214/eval-agent/iv203-retained-e895f3625. Retain original watcher PID68136 caveat. Verify both live identities and birth, nonce, session, exit metadata signature, separate V2 and ordinary survivor. OS 0 no ACK. No crash, P8c, credential, product launch or repeat."
+      },
+      "signed_result": {
+        "log": "721d2a6b82b5fff97db7df824b42a9a406d54a3aae9c3ae49d22d1d6f82983cd",
+        "session": "01a2c68e-e405-7c43-a372-d6e93e628d23",
+        "parent": [
+          40132,
+          134431011829603190
+        ],
+        "watcher": [
+          40900,
+          134431011830067321
+        ],
+        "report": "287a2354b5c1bb75c128a7046a02e620866fbcd721a098b1c85c733534d8f407",
+        "canonical_sha256": "c34c6f7dc17abcb70a39c5d9968b0eba2ac670c4410b1a57ba583e2465782f1e",
+        "ring": "fe25947e21fcc5e07e4efe85b1178d30c2a3c6e2bf38a03a169a2c5d8df1dfba",
+        "snapshot": "1edf546ab96b8ee027074dc4fd96dc1ad976467554d8a42c9f88c25ed016da1d",
+        "result": "One validated RTX 3090 instance and device, no VUID, error or skip. One real empty command submission. Revocation blocked authorization and another admission. The ledger refused settlement before polling and held 4096 bytes after abandonment. Shutdown observed completion with one lease still holding the device. After lease release exactly one reclaim, no leak, charge, claim or lease left. Recorder rows 1,1,21,4,13,6,5,9,24,1,20,14,1,25,28. 21,4,25 stayed local. All 12 raw V2 rows matched the unsigned snapshot. Ed25519 verified separately on identity and exit metadata. Nonce, parent, watcher births, scope, process UUID and session match. No heartbeat or ACK, unexpected_exit ParentDiedAbnormally, OS 0, no dump. 127 quiet samples, 12 natural job exits and 25 hashes checked."
+      },
+      "handback": {
+        "result": "9 receipts, 298 quiet samples, 48 job members drained and 115 hashes checked. 304 inputs, 40 watcher pins and six preserved binaries unchanged. No repeat. D released 10:47:09 UTC and absence verified."
       }
     }
   }

@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-30T10:14:05.807172+00:00",
+  "updated_at_utc": "2026-12-30T10:48:18.710641+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -889,6 +889,26 @@
         "signed_gpu_sha256": "0a5e9beae2c262e9dec6c08db484333d314936f85f5732107244854abc3b8001",
         "result": "Independent /root/iv203 verified 18/18 CPU and the private x64 Vulkan staging refusal with the real signed watcher. The owner refused 4096 bytes against a one-byte reservation. No placement or submission. NoEffect released one byte. Both reason 2 records matched the recorder and V2. All eight V2 events matched the ordinary snapshot. Signature verified on separate exit metadata.",
         "limits": "No physical OOM, user process crash, production startup, host adoption or whole acceptance. Test parent deliberately left watcher without ACK. Prior watcher PID68136 build caveat preserved."
+      },
+      {
+        "record_id": "UI203-OWNING-GPU-MEMORY-LIFECYCLE-20261230-05",
+        "check_id": "UI203-OWNING-GPU-MEMORY-LIFECYCLE",
+        "executor_role": "INTEGRATION_VALIDATOR",
+        "executor": "/root/iv203",
+        "evidence_kind": "focused_component_runtime_not_whole_verdict",
+        "covers": [
+          "MT-203"
+        ],
+        "commit": "e895f362553e6fb98123e21203e45f23b9d93bbb",
+        "tree": "21db1ca666962dc1c0b9d6fb3918881a8250d1c7",
+        "method_ref": "MT-214.json#/host_lead_20261230_s7/retained_shutdown",
+        "path": "MT-214/iv203-retained",
+        "manifest_sha256": "b664c2495988f16b6bc4b8e91e57da6aad561d83432868dc18a90cdddcefe45e",
+        "signed_manifest_sha256": "c48ad7f7f53cbf5a6316aa965d50a266c015f15b6d931eb2ecee7883a17e2370",
+        "cpu_sha256": "f04788a7e0d09dee8a7a82770eb928b396d4496971a2e051d2ce68bf7eff9afe",
+        "signed_gpu_sha256": "721d2a6b82b5fff97db7df824b42a9a406d54a3aae9c3ae49d22d1d6f82983cd",
+        "result": "Independent /root/iv203 verified 7/7 CPU and one signed pre-loop Vulkan case. Revoking a client after submission refused new work and premature settlement. Close drained the submission but 4096 bytes remained charged until lease return. One reclamation, zero outstanding. 15 recorder rows, 12/12 expected V2 records matched the raw ring and ordinary snapshot. Signature verified on separate exit metadata.",
+        "limits": "Pending is owner-observed only. No timing, hardware occupancy, actual logout, grant retirement, mounted GUI, production shutdown or whole verdict. Preserve PID68136 build caveat. No watcher ACK."
       }
     ],
     "implementation_result": "NOT_IMPLEMENTED_NOT_RUN"
@@ -3890,7 +3910,22 @@
         },
         "writer": "/root/s7 alone after GO, D t and t/tmp on later admission only. No Git writes or execution. No new hooks, scanner change, other files or altered prior staging behavior.",
         "proof": "One additional ignored pre-loop case. /root/iv203 and lead concur on real leased submission, revoke and actual refusals before any poll, dropped claim still charged, closure drains yet reports held, final release reclaims once. Exact ordered recorder 13,6,5,9,24,20,14,25,28 with V2 excluding 25. No overflow or leak. Compare survivor to raw ring, separately verify signed exit identity. No ACK. Reuse shared helpers, keep guarded calls in ignored test per source_scan.rs:897–909,991–1010. Precheck, three Codechecks, SH214-STATIC and separate independent unit and physical release."
-      }
+      },
+      "source": {
+        "commit": "e895f362553e6fb98123e21203e45f23b9d93bbb",
+        "proof_ref": "MT-214.json#/host_lead_20261230_s7/retained_shutdown",
+        "state": "Independent /root/iv203 verified 7/7 CPU and one signed pre-loop Vulkan case. Revoking a client after submission refused new work and premature settlement. Close drained the submission but 4096 bytes remained charged until lease return. One reclamation, zero outstanding. 15 recorder rows, 12/12 expected V2 records matched the raw ring and ordinary snapshot. Signature verified on separate exit metadata."
+      },
+      "independent_assessment": {
+        "role": "INTEGRATION_VALIDATOR",
+        "executor": "/root/iv203",
+        "method": "VPX-004",
+        "product": "e895f362553e6fb98123e21203e45f23b9d93bbb",
+        "renderer": "d8448aa8ac6040e1786c11a31017473b5190e241",
+        "result": "Scoped acceptance of direct renderer owner and settlement semantics exercised on the unchanged f1e85eaf7 renderer and this MT-214 test host. No further unblocked gap identified in this unit. Supplement settlement_reuse with iv203 cpu-24/28 for zero-placement predecessor loss and earlier completion, iv203-precharge cpu-40/44 for outcome contradiction and retained lease. Receipts and hashes reconciled. Preserve actual gated image gpu-50 separately.",
+        "limits": "No whole MT verdict or MT-222 activation. Preserve non-maintenance skip, unexercised noncoherent path, actual WSI and product exit 8 limits, PC-FAULT-001, PID68136 and prior failures. No issuer, registry, logout, installation quota, mounted GUI, adoption, deployment, actual crash or P8c."
+      },
+      "return_to_203": "e895f3625. Registry b94df7441 remains 37 without device.gpu.shell. Shell authority.rs:120–121 refuses. Shipping main.rs:799 remains eframe Wgpu. See startup_readback and MT-186.json#/host_lead_20261230/deployment_readback. Existing external files absent and human login pending. Later changes require current MT013 before deployment. KG-11 r4/g6 renderer and kit sessions active and preserved, both-03 awaits separate authority. Kumihimo r10 source.commit 8d75d215 independently re-resolved, no pin change. Remain with MT-203."
     }
   }
 }
