@@ -8512,6 +8512,34 @@
           "workspace.log": "8e6a705611b1146c06488956e9efdd1d961abd5a029d9d8088d8b4e9491baefa"
         },
         "result": "SH214-STATIC clear. 298 inputs unchanged, nine hashes and five dependency trees verified. PID38640 and all four observed descendants exited 0. Five existing warnings, no banned types or packages. No runtime. DENIAL-214-677b02b4a Gameplan 3/26/60 clear. D released 06:29:41Z."
+      },
+      "iv_preparation": {
+        "path": "MT-214/iv203-denial",
+        "seals": {
+          "gates.json": "2316be0cd257fc7b0fa69105e9b99c45d92e4409aeb944cc4491667180e8b77f",
+          "start.json": "f7b8813475ac4029d15546a59ce31869b9c74526f95db6a38bc704440bea304e",
+          "build.json": "e84c9789afdb71ebea0657c4efaddd67b9dfda6c4ccb77f619848f8c5c8cd13c",
+          "private_run.py": "910e6e4040ac47991506853c41b01147f022b858a06b14502f69c0c3574e91b6",
+          "manifest.json": "e282077bc0b71b22e1992ab5d7c884a5b64ae7e1affb097343b9562729675886",
+          "probe-01/result.json": "5cc7ed42a3c0e7b88e29e56003f67fe1d495ea45f0eef36f50bd1467aedb1501",
+          "probe-results.jsonl": "6b85d7eea050ae7f7a8b2b4fbde8b02a510cd483e24baf47f265c9711fd14954"
+        },
+        "review": "/root/iv203 16 Gameplan checks clear. 303 inputs unchanged, five prior binaries preserved. Link PID31620 and nine observed children exited 0. Unchanged warnings. VCTIP38816 birth134430859514787923 parent39168 unobserved, no WP overlap. D retained under natural drain monitor. Lead verified all listings, 26 selectors, PE hashes and prior observer delta.",
+        "probe": "Separate GO. RTX 3090 driver 621.01 API 1.4.357, Khronos layer available, two existing Overwolf warnings. Verified 80 quiet samples, 8 exits, 20 hashes."
+      },
+      "cpu_result": {
+        "log": "56f288986d16850b7bd8aa01c385c88d6953eca34626dd84bf6e767d1a3a102e",
+        "assessment": "After GO 18/18 exact selectors including single canary, six private loops and no watcher in default tests. 723 quiet samples, 95 total processes naturally drained, 180 hashes verified. Reused two independent S7 guards cpu-06/15 after review."
+      },
+      "gpu_admission": "Direct GO only for gpu-01..04 once serial on sealed manifest e282077bc. Recheck live power, no overlap, 32/5/2, isolated private desktop and quiet sampling, mandatory real Vulkan RTX 3090 with validation. Argus output under MT-215/iv203-denial-677b02b4a/readback. No ignored selector.",
+      "signed_admission": {
+        "decision": "Separate direct GO required after ordinary outcomes. Same custody, guards, 300s per active case through natural retirement and inner deadlines under 1800s check. /root/iv203 only. Exact new ignored nonpanic denial once, no product startup, credential, synthetic event, force, crash, freeze, adoption, P8c or repeat. Independent in-memory reconciliation, no new launcher.",
+        "case": "a_denied_fifth_window_leaves_survivors_and_a_signed_session_without_shutdown",
+        "binary": "0e2d8bb43dc11c0c06f97dec43c0dc889fad0a9edf6f28bf023d226eac393063",
+        "manifest": "23f8423cc6b9781c589e82c6df34fae987bb683bd159f075e731096f399eebee",
+        "observer": "24dcaabfb01da3c6d33b89c8e22669d2ad535cfb217416fbf571585fa747e63c",
+        "watcher": "a570962b5cb8d237e37af2cb2d8fd38373962bbc179ac6fb589ae6b96cf7c446",
+        "proof": "Verified retained MT-214/eval-agent/mt215-iv215-r2/palmistry.exe 40/40 current inputs. Preserve PID68136 caveat from p8b_admission. Guard adapted only for owner, identity, exact denial selection and fresh paths. MT-214/eval-agent/iv203-denial-677b02b4a. No P8b shutdown receipt. Require authenticated public verifier, actual session and live PID/birth pairs, launch nonce, process UUID, normal test exit distinct from program 5, no ACK. Match exact V2 row 5/module 214/reason 6 to durable ordinary survivor, independently verify signed metadata only."
       }
     }
   }
