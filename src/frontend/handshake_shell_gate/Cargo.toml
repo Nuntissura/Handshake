@@ -11,7 +11,7 @@ name = "shell-gate"
 path = "src/main.rs"
 
 [features]
-fault-seam = ["handshake-vulkan-renderer/fault-seam"]
+fault-seam = ["handshake-vulkan-renderer/fault-seam", "handshake_shell_surface/fault-seam"]
 
 [dependencies]
 ash = { version = "=0.38.0", default-features = false, features = ["loaded", "std"] }

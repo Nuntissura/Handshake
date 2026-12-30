@@ -324,6 +324,10 @@ fn canceled_pass_retires_and_loss_rebinds_before_redraw() {
 mod window_client {
     use super::*;
     use handshake_shell_gate::kumihimo_frame::install_window_painter;
+    #[cfg(feature = "fault-seam")]
+    use handshake_shell_surface::DeviceEvent;
+    #[cfg(feature = "fault-seam")]
+    use handshake_vulkan_renderer::{DeviceBinding, lose_next_submissions, loss_requested};
     use handshake_shell_surface::{ContentRefusal, FrameReadback, PresentConfig, PresentHost, Shell, ShellApp};
     use handshake_shell_window::{
         CommandSource, DispatchedWake, Display, Event, LogicalSize, LoopConfig, PhysicalPosition,
@@ -355,7 +359,17 @@ mod window_client {
         (panel, text, scale)
     }
 
+    #[cfg(feature = "fault-seam")]
+    #[derive(Default)]
+    struct Recovery {
+        original: Cell<Option<ClaimInfo>>,
+        lost: Cell<bool>,
+        rebound: Cell<Option<(u64, u64)>>,
+    }
+
     struct Windows {
+        #[cfg(feature = "fault-seam")]
+        recovery: Option<Recovery>,
         keys: Cell<Option<[WindowKey; 2]>>,
         claims: [Rc<Cell<Option<ClaimInfo>>>; 2],
         survivor: Rc<Cell<bool>>,
@@ -411,6 +425,30 @@ mod window_client {
                     return false;
                 }
                 assert_eq!(shell.owner().usage().open_claims, 1);
+                #[cfg(feature = "fault-seam")]
+                if let Some(recovery) = &self.recovery {
+                    if recovery.original.get().is_some() {
+                        return false;
+                    }
+                    let owner = shell.owner();
+                    owner.poll().expect("observe the original presentation");
+                    let usage = owner.usage();
+                    if usage.in_flight != 0 || usage.leases != 0 {
+                        return false;
+                    }
+                    let old = self.claims[0].get().expect("original root claim");
+                    assert_eq!(usage.charged_bytes, old.reserved_bytes);
+                    assert_eq!(usage.device, Some(DeviceBinding {
+                        key: old.device, generation: old.generation, lost: false,
+                    }));
+                    for slot in [&ROOT, &DETACHED] {
+                        assert!(slot.drain(Duration::ZERO).expect("old pass retired").is_none());
+                    }
+                    assert!(!loss_requested());
+                    recovery.original.set(Some(old));
+                    lose_next_submissions(1);
+                    return false;
+                }
                 self.survivor.set(true);
             }
             let key = if index == 1 { detached } else { root };
@@ -433,6 +471,15 @@ mod window_client {
             assert!(progress.presented > before);
             assert_eq!(frame.extent, chain.extent);
             assert_eq!((frame.extent.width, frame.extent.height), (state.inner.width, state.inner.height));
+            #[cfg(feature = "fault-seam")]
+            if index == 2 && let Some(recovery) = &self.recovery {
+                let (frames, completed) = recovery.rebound.get().expect("replacement device");
+                assert!(shell.report().frames_presented > frames);
+                assert!(shell.owner().counters().completed > completed);
+                let usage = shell.owner().usage();
+                assert_eq!(usage.open_claims, 1);
+                assert_eq!(usage.charged_bytes, recovery.original.get().unwrap().reserved_bytes);
+            }
             captures.push((frame, progress.presented));
             self.requested_at.set(None);
             if index == 1 {
@@ -467,6 +514,33 @@ mod window_client {
             }
         }
 
+        #[cfg(feature = "fault-seam")]
+        fn on_device(&self, shell: &Shell<'_>, event: DeviceEvent) {
+            let recovery = self.recovery.as_ref().expect("unexpected device event");
+            let old = recovery.original.get().expect("controlled loss was armed");
+            let root = self.keys.get().unwrap()[0];
+            let usage = shell.owner().usage();
+            assert_eq!((usage.open_claims, usage.charged_bytes, usage.leases), (1, old.reserved_bytes, 0));
+            let presented = shell.presentation(root).unwrap().progress.map(|p| p.presented);
+            if !recovery.lost.replace(true) {
+                assert_eq!(event, DeviceEvent::Lost { generation: Some(old.generation) });
+                assert_eq!(usage.device, Some(DeviceBinding {
+                    key: old.device, generation: old.generation, lost: true,
+                }));
+                assert_eq!(presented, None);
+                return;
+            }
+            assert!(recovery.rebound.get().is_none() && !loss_requested());
+            let generation = old.generation + 1;
+            assert_eq!(event, DeviceEvent::Rebound { generation, windows: 1 });
+            assert_eq!(usage.device, Some(DeviceBinding { key: old.device, generation, lost: false }));
+            assert_eq!(presented, Some(0));
+            // Only a verified rebind permits a different claim in the installed painter.
+            assert_eq!(self.claims[0].take(), Some(old));
+            recovery.rebound.set(Some((shell.report().frames_presented, shell.owner().counters().completed)));
+            self.survivor.set(true);
+        }
+
         fn on_wake(&self, shell: &Shell<'_>, wake: &DispatchedWake<'_>) {
             let Some(lane) = self.lane.borrow_mut().take() else { return };
             assert_eq!(lane.id(), wake.lane());
@@ -497,6 +571,17 @@ mod window_client {
     #[test]
     #[ignore = "requires an attested private desktop, fresh capture path and Vulkan hardware preflight"]
     fn root_and_detached_present_and_release() {
+        exercise(false);
+    }
+
+    #[cfg(feature = "fault-seam")]
+    #[test]
+    #[ignore = "requires an attested private desktop, fresh capture path and Vulkan hardware preflight"]
+    fn installed_painter_rebinds_and_redraws() {
+        exercise(true);
+    }
+
+    fn exercise(with_loss: bool) {
         let dir = capture_directory();
         let _cleanup = [DrainOnExit(&ROOT), DrainOnExit(&DETACHED)];
         let config = PresentConfig::new(QuotaPolicy::Configured {
@@ -506,6 +591,8 @@ mod window_client {
             max_in_flight_per_claim: 64,
         }, ModuleId(214));
         let app = Rc::new(Windows {
+            #[cfg(feature = "fault-seam")]
+            recovery: with_loss.then(Recovery::default),
             keys: Cell::new(None),
             claims: Default::default(),
             survivor: Rc::default(),
@@ -524,9 +611,14 @@ mod window_client {
         let report = host.report();
         assert_eq!(run.exit_code, 0, "{} captures, {report:?}", app.captures.borrow().len());
         assert_eq!((run.windows_created, run.windows_destroyed, run.windows_left, run.quiet_broken), (2, 2, 0, 0));
-        assert_eq!((report.surfaces_made, report.surfaces_released, report.targets_released), (2, 2, 2));
+        let losses = u64::from(with_loss);
+        let surfaces = 2 + losses;
+        assert_eq!((report.surfaces_made, report.surfaces_released, report.targets_released),
+            (surfaces, surfaces, surfaces));
         assert_eq!((report.claims_settled, report.claims_abandoned, report.captures), (2, 0, 3));
-        assert_eq!((report.errors, report.device_losses, report.closes_unproven), (0, 0, 0));
+        assert_eq!((report.errors, report.device_losses, report.closes_unproven), (0, losses, 0));
+        assert_eq!((report.device_rebinds, report.windows_rebound, report.windows_unrecovered),
+            (losses, losses, 0));
         let shutdown = report.shutdown.expect("owner shutdown");
         assert!(shutdown.is_settled() && shutdown.device == DeviceFate::Destroyed, "{shutdown:?}");
         let counters = host.owner().counters();
@@ -541,19 +633,24 @@ mod window_client {
         assert_ne!(keys[0], keys[1]);
         assert_ne!(claims[0].id, claims[1].id);
         assert_ne!(claims[0].client, claims[1].client);
-        for (claim, key) in claims.iter().zip(keys) {
+        for (i, (claim, key)) in claims.iter().zip(keys).enumerate() {
             assert_eq!(claim.operation, OperationKind::Display);
             assert_eq!(claim.operation_id.0, u128::from(key.number()));
             assert_eq!(claim.client, ClientId(config.client_base + key.number()));
             assert_eq!((claim.module, claim.reserved_bytes), (config.module, config.reserve_per_window));
-            assert_eq!((claim.device, claim.generation), (binding.key, binding.generation));
+            let generation = binding.generation + u64::from(with_loss && i == 0);
+            assert_eq!((claim.device, claim.generation), (binding.key, generation));
         }
 
         let mut captures = app.captures.borrow_mut();
         assert_eq!(captures.len(), SHOTS.len());
         assert_ne!(captures[0].0.extent, captures[1].0.extent);
         assert_eq!(captures[0].0.extent, captures[2].0.extent);
-        assert!(captures[2].1 > captures[0].1);
+        if with_loss {
+            assert!(captures[2].1 > 0, "fresh presentation on the replacement probe");
+        } else {
+            assert!(captures[2].1 > captures[0].1);
+        }
         let mut evidence = Vec::new();
         for (i, ((capture, presented), (file, scene))) in captures.iter_mut().zip(SHOTS).enumerate() {
             assert_eq!(capture.format, AttachmentFormat::Bgra8Unorm);
@@ -578,13 +675,34 @@ mod window_client {
             }));
         }
         assert!(captures[0].0.texels != captures[2].0.texels, "stale survivor image");
-        println!("S4_KUMIHIMO_WINDOWS {}", json!({
+        let proof = json!({
             "vendor_id": device.key.vendor_id, "device_id": device.key.device_id,
             "generation": binding.generation, "captures": evidence, "claims_settled": report.claims_settled,
             "targets_released": report.targets_released, "open_claims": shutdown.open_claims,
             "charged_bytes": shutdown.charged_bytes, "in_flight": shutdown.in_flight,
             "leases": shutdown.leases, "quiet_broken": run.quiet_broken,
             "resources_made": counters.resources_made, "resources_ended": counters.resources_ended,
-        }));
+        });
+        #[cfg(feature = "fault-seam")]
+        if let Some(recovery) = &app.recovery {
+            let old = recovery.original.get().unwrap();
+            let next = claims[0];
+            assert_ne!(old.id, claims[1].id);
+            assert_ne!(old.id, next.id);
+            assert_eq!(next, ClaimInfo { id: next.id, generation: old.generation + 1, ..old });
+            assert_eq!((counters.admitted, counters.rebound, counters.device_losses), (2, 1, 1));
+            assert_eq!((counters.completed_lost, counters.abandoned, counters.leaked), (1, 0, 0));
+            assert_eq!(counters.submitted, counters.completed + counters.completed_lost + counters.completed_no_effect);
+            let mut proof = proof;
+            proof["recovery"] = json!({
+                "old_claim": old.id.get(), "new_claim": next.id.get(),
+                "generation": next.generation, "charged_during_rebind": old.reserved_bytes,
+                "device_losses": report.device_losses, "windows_rebound": report.windows_rebound,
+                "completed_lost": counters.completed_lost, "lost_devices_held": shutdown.lost_devices_held,
+            });
+            println!("S4_KUMIHIMO_WINDOW_LOSS {proof}");
+            return;
+        }
+        println!("S4_KUMIHIMO_WINDOWS {proof}");
     }
 }
