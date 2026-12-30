@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-30T22:22:50.192813+00:00",
+  "updated_at_utc": "2026-12-30T23:08:21.440439+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -259,7 +259,7 @@
     "generator": null
   },
   "lifecycle": {
-    "status": "BLOCKED",
+    "status": "READY_FOR_VALIDATION",
     "depends_on": [
       "MT-197"
     ],
@@ -270,7 +270,7 @@
     "validator_verdict": "PENDING",
     "claimed_by": "/root",
     "completed_by": null,
-    "blocked_on": "Joint shell-program candidate and built-in UserManual page are drafted, not yet committed. Then SH214 and SG213 static, Core and Native floors on the final candidate, closure round with the physical joint run, and the Stay signed in observation on the MT-186 deployment. See host_lead_20261229.takeover_20261230. Issuer and registry MT-222 and MT-219, mounted panes MT-199 and MT-212, joint real-app run MT-202 and egui removal MT-220 are carried forward, not prerequisites. Independent acceptance pending."
+    "blocked_on": null
   },
   "scope": {
     "summary": "Existing and future modules consume one authoritative shared GPU ownership/broker contract with accountable memory/lifecycle and focused typed clients, integrated without replacing adequate canonical components.",
@@ -909,6 +909,24 @@
         "signed_gpu_sha256": "721d2a6b82b5fff97db7df824b42a9a406d54a3aae9c3ae49d22d1d6f82983cd",
         "result": "Independent /root/iv203 verified 7/7 CPU and one signed pre-loop Vulkan case. Revoking a client after submission refused new work and premature settlement. Close drained the submission but 4096 bytes remained charged until lease return. One reclamation, zero outstanding. 15 recorder rows, 12/12 expected V2 records matched the raw ring and ordinary snapshot. Signature verified on separate exit metadata.",
         "limits": "Pending is owner-observed only. No timing, hardware occupancy, actual logout, grant retirement, mounted GUI, production shutdown or whole verdict. Preserve PID68136 build caveat. No watcher ACK."
+      },
+      {
+        "record_id": "UI203-JOINT-CANDIDATE-STATIC-20261230-06",
+        "check_id": "UI203-OWNING-GPU-MEMORY-LIFECYCLE",
+        "kind": "implementer_compile_static",
+        "executor_role": "KERNEL_BUILDER",
+        "executor": "build owner root-hygiene-203",
+        "covers": [
+          "MT-203"
+        ],
+        "commit": "d2b3289779b31ad5ed61d76d99bf965aaa940558",
+        "tree": "9e744050c5a02274ce6567f6fc6a27c9b7457891",
+        "commands": "Four recorded SH214 and SG213 commands: gate normal tree query, gate check --tests, gate check --features fault-seam --test kumihimo_display_list, shell check --tests. 1.97.1, --locked --offline, -j 2 --keep-going, target t.",
+        "result": "All four exit 0, no error. Gate normal tree sha256 e64a916a equals the 374d06593 reference. Product tree identical before and after, 8003 files.",
+        "path": "MT-203/root-hygiene-203/d2b328977",
+        "aggregate_sha256": "61d58658b26f065971fff8737c3eaecccfccd1649523772a63b61b90451c6e8e",
+        "core_compile": "MT-186.json#/host_lead_20261230/core_d2b328977_result",
+        "limits": "Merged stdout and stderr per command, no inspection.json. Compile evidence only, no test executed."
       }
     ],
     "implementation_result": "NOT_IMPLEMENTED_NOT_RUN"
@@ -4955,6 +4973,44 @@
       "adversarial": "Conditional GREEN on batches 1 to 3. Native floor on e36d33753 withdrawn after the build owner showed its binding covers the whole tree and needs up to an hour of frozen product and kernel.",
       "kumihimo_guide": "Portal session 8f1b61d5 unchanged at r13 g75. One timing probe SLOW, checkout 186 s against the client 90 s limit, C: saturated by a process that is not ours. No attempt spent. Parked. The binding goes stale when the product HEAD moves and is prepared again at the final candidate.",
       "host": "C: 0 percent idle with queue 5 to 20 from a non-team writer. Cargo cache hashing took 1284 s. No team process touched it."
+    },
+    "closure_round_20261230": {
+      "at": "2026-12-30T23:08:21.440439+00:00",
+      "submission": {
+        "by": "Development lead as KERNEL_BUILDER authority of the packet workflow. Implementation by two developer agents, compile evidence by the build owner.",
+        "candidate": "d2b3289779b31ad5ed61d76d99bf965aaa940558",
+        "tree": "9e744050c5a02274ce6567f6fc6a27c9b7457891",
+        "branch": "feat/WP-KERNEL-012, pushed and read back",
+        "commits": {
+          "ee44c023f568c4547f4fac67ec0f1a1303475fbd": "UserManual page gpu-owner-and-vulkan-shell, manual version 2.0.69, source-table test",
+          "d2b3289779b31ad5ed61d76d99bf965aaa940558": "ProgramConfig content installer, gate dev-dependency on the shell, joint_program_painter test with the refusal case"
+        },
+        "changed_vs_e36d33753": "12 paths. No renderer, surface, gate src or handshake_native change. Core and Native locks unchanged. Gate lock 154 to 248 packages for dev-dependencies, normal tree unchanged.",
+        "compile_evidence": "validation.proof_records UI203-JOINT-CANDIDATE-STATIC-20261230-06 and MT-186 core_d2b328977_result.",
+        "gameplan": "before_submit for kernel_builder PASS 16/16 at this HEAD.",
+        "developer_notes": "MT-203/joint-candidate/NOTES.md and MT-203/manual-candidate/NOTES.md",
+        "readiness": "READY_FOR_VALIDATION only. No runtime claim by the implementers."
+      },
+      "running_record": {
+        "round_id": "WP012-MT203-CLOSURE-20261230",
+        "candidate_commit": "d2b3289779b31ad5ed61d76d99bf965aaa940558",
+        "started_at": "2026-12-30T23:00:20+00:00",
+        "covered_mt_ids": [
+          "MT-203",
+          "MT-215",
+          "MT-223"
+        ],
+        "results_ref": "Handshake_Artifacts/WP-KERNEL-012/MT-203/iv-closure/",
+        "opened_by": "Independent validator of this lead session, fresh context, non-author. Serves the packet topology INTEGRATION_VALIDATOR_BATCH_MT_THEN_SPEC_V1 and performs the CX-VAL-010 round opening as the single independent validator, as /root/iv203 did before.",
+        "round_record": "MT-203/iv-closure/round-record.json 485ac96e7cc677345b2521cc739ec1d0ed7b263f1204ff2cd18cc2248706f8d1",
+        "closure_plan": "MT-203/iv-closure/closure-plan.json afee785c094bade566aaa5cdc659fe43846da9359bd8ec8e26bb9080873d59da",
+        "link_list": "MT-203/iv-closure/link-list.json af2629d54a8c72162f7573715342f78c0b4c680e33f0814309a3036a83df23be",
+        "selection": "263 cases to run, 20 class A, 37 test PEs of which 8 sealed. All test PEs and the deployed programs are built twice and compared, CX-VERIFY-007 d.",
+        "invalidated_pass_mts": "Validator returned MT-215 and MT-223 to READY_FOR_VALIDATION at freeze. Both were already invalid before this candidate. Neither holds the MT-203 verdict."
+      },
+      "links_first": "L4 gate five test PEs exit 0 in 104.6 s incl. joint_program_painter b7c13d6d, L5 gate fault-seam exit 0. No test run yet.",
+      "class_e": "MT-203/iv-closure/portal-pin-readback.json 813df390a6d6ab5caf7cb15efc150793e18a0c438609777610242c826f58aa43. Port r5 at 1f697d29 and Kumihimo r12 at 2b2648da published and pinned, 11 of 11 product pins match at the candidate. Portal pin records name host commit 374d06593.",
+      "host": "Another session starts cargo test on C: by itself. Recorded as observations, never touched."
     }
   }
 }

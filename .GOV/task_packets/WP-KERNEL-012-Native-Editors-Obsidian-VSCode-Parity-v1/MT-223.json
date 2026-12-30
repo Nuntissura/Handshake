@@ -307,7 +307,9 @@
     "microtask_projection": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-223.md"
   },
   "lifecycle": {
-    "status": "PASS_V1",
+    "status": "READY_FOR_VALIDATION",
+    "invalidated_by_commit": "e8c86cc40e0300a84b3afaf3839dbde415ce979d",
+    "invalidation_note": "Returned to READY_FOR_VALIDATION by the independent validator at the freeze of round WP012-MT203-CLOSURE-20261230, candidate d2b3289779b31ad5ed61d76d99bf965aaa940558. 10 of 28 recorded input paths changed since faf3d965, first at e8c86cc40 on 2026-12-24. PASS_V1 stays as history in validator_verdict. Intersection list in MT-203/iv-closure/round-record.json 485ac96e7cc677345b2521cc739ec1d0ed7b263f1204ff2cd18cc2248706f8d1.",
     "depends_on": [],
     "blocks": [],
     "active": false,

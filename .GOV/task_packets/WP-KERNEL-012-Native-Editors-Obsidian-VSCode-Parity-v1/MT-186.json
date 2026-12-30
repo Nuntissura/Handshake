@@ -546,7 +546,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-186",
   "created_at_utc": "2026-10-12T22:15:27.486745+00:00",
-  "updated_at_utc": "2026-12-30T22:26:58.057161+00:00",
+  "updated_at_utc": "2026-12-30T23:08:21.440439+00:00",
   "identity": {
     "mt_id": "MT-186",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -1561,6 +1561,28 @@
       "method": "As native.method and native.controls. Owner native-check-owner.py byte-identical 8722c161f79ea825e0ecdfd66cc8d210077b3d37fd21d3ef84830e98091068c2. Config and bindings from MT-203/root-hygiene-203/final/native-prepare.py, outer from native-outer.ps1. Independent validator diff-only preflight against the f1e85eaf7 copies, then terminal review.",
       "outputs": "Eleven recorded inner basenames under root plus MT-172/r52/app-next-1-check-logs/native-owner-d2b328977.json and native-inputs record for later reuse.",
       "recorded_at_utc": "2026-12-30T22:26:58.057161+00:00"
+    },
+    "core_d2b328977_result": {
+      "candidate": "d2b3289779b31ad5ed61d76d99bf965aaa940558",
+      "tree": "9e744050c5a02274ce6567f6fc6a27c9b7457891",
+      "prefix": "MT-172/r52/app-next-1-check-logs/check-core-d2b328977",
+      "sha256": {
+        ".log": "4f59944cb625482ee578ac89fb24bf86f9c01f8a0aa9529d497dd1aea4cbf101",
+        "-observations.jsonl": "1ed7517242d92674",
+        "-start.json": "e91051d050d60681",
+        "-params.json": "3b04fcd7957bfa84",
+        "-payload.txt": "07f3b7433424301388"
+      },
+      "sha256_note": "Last four are the prefixes reported by the build owner. Full digests are in the review file.",
+      "finding": "2026-12-30 22:36:30-22:54:11Z exact Core check, Cargo pid 74848 exit 0, Finished in 15m 18s, no error line, 971 warnings as at e36d33753. The harness final record check-core-d2b328977.json was NOT written: its post-run machine-wide compiler check raised on another session's cargo test on C: under .handshake/workspaces/1a007523. Not ours, not touched. No rerun.",
+      "postcapture": "MT-203/root-hygiene-203/d2b328977/core-postcapture.json 3909230bfd8ee2372faf6d95e94ff3d8fd5e534148655845f8fe4fec70e72260, read-only, 1 min 49 s after exit, labelled as not the payload record. MT013 cc83bbe4b4beedcaffd4be87bdca420fc734f9cfc45b33edc65cd244474648a4, 8003 files, pre equals post equals emitted manifest. 18 controls unchanged.",
+      "review": "Independent validator CLEAR for the affected Core compiler prerequisite on d2b328977 and as compile proof for the user manual page and its test. Own MT013 recreation byte-identical. No second run needed.",
+      "review_file": "MT-186/iv-core-d2b328977/terminal-review.json",
+      "review_sha256": "acaccf6b4035ea1eee054c5a62a06d3ad080c9217efc012df7c9d16d352b84a9",
+      "unproven": "See review U1-U8: the run did not record its own post state, exit codes of 171 descendants are lost, foreign compilers not scanned during the run, one child unidentified, single pass under open PC-FAULT-001.",
+      "static": "SH214 and SG213 static checks on the same candidate exited 0, MT-203/root-hygiene-203/d2b328977/aggregate.json 61d58658b26f065971fff8737c3eaecccfccd1649523772a63b61b90451c6e8e.",
+      "next": "Native check per native_d2b328977 between link jobs, bindings generated after this record is committed.",
+      "recorded_at_utc": "2026-12-30T23:08:21.440439+00:00"
     }
   }
 }
