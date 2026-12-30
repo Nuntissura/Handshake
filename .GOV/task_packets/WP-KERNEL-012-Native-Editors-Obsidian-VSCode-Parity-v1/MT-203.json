@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-30T05:04:17.391970+00:00",
+  "updated_at_utc": "2026-12-30T05:17:47.053461+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -3453,7 +3453,7 @@
       "source": {
         "commit": "0cb1797cc2e96d8209ef95f2a73dc29b953e9ed7",
         "proof_ref": "MT-214.json#/host_lead_20261230_s7/terminal",
-        "state": "Precheck, three Codechecks and SH214-STATIC clear. Affected independent regression and physical held-token proof pending. Retained-token test does not inject a WSI failure or prove product exit."
+        "state": "Precheck, three Codechecks and SH214-STATIC clear. Independent 37 CPU and Win32, nine physical and one signed watcher check passed. Five reused scans. One zero-time assertion skipped with present fences. The bounded hidden target is proven for the held-token path only. No injected WSI failure, actual shell exit 8 or GPU failure retention claim."
       }
     }
   }

@@ -8390,7 +8390,23 @@
         "log": "3ed4d9098bd9762d745e777db0f171ff2a932ecd7fe161245bd2f1a5b76b8c29",
         "assessment": "9 proven of 10 independent physical cases. All 10 exit 0 on RTX 3090 with instance and device Khronos validation, 3009 quiet samples, 118 natural exits and 250 hashes verified. gpu-01 presented a real window, refused 24 times, ended unsuccessfully in 14.07s without LoopEnding, left one hidden intact window and token. No simulated WSI error or product exit 8 claim. Idle, close, resize, cycles, two watcher controls, multiwindow and Argus passed.",
         "skip": "gpu-02 explicitly HSK_GPU_SKIP reason=present_fences_prove_nothing. No zero-time proof or automatic retry. open.rs:257 selects maintenance1 when supported. ending.rs:197 bypasses that proof window on this device. frame_loop.rs:832 returns before the negative assertions. Historical non-maintenance evidence is not transferred.",
-        "argus": "MT-215/iv203-term-0cb1797cc/readback 31/33 fbe367d6 and 43 28e01946 hashes checked and inspected. Two 300x180 and one 240x140 clear only. Two windows opened and destroyed, zero left, 33 presented, 131 beats. All 23 HP215_CASES match iv203-s7 including eight deliberate RPC errors. No widget or device loss proof."
+        "argus": "MT-215/iv203-term-0cb1797cc/readback 31/33 fbe367d6 and 43 28e01946 hashes checked and inspected. Two 300x180 and one 240x140 clear only. Two windows opened and destroyed, zero left, 33 presented, 131 beats. All 23 HP215_CASES match iv203-s7 including eight deliberate RPC errors. No widget or device loss proof.",
+        "idle": "gpu-03 shutdown assertions passed. No optional idle readback credit. frame_loop.rs:487–514 emits HSK_SHELL_CAPTURE or HSK_SHELL_SKIP, neither forwarded by gpu_env.rs:69–76."
+      },
+      "p8b_admission": {
+        "decision": "Current packet delegation, assignment and terminal.iv_admission for changed clean path independent of gpu-02. One isolated Windows x64 signed shutdown check only on explicit GO for /root/iv203. No application, credentials, watcher adoption, crash, freeze, injection or repeat. Earlier P8b permissions do not transfer. Same live resource, PC-FAULT-001, private desktop, quiet audit, Vulkan validation, power and job controls, 300s and inner fuses.",
+        "case": "MT-214/iv203-term/p8b gpu-11 shell_program 0cd0cb1f0ada7ad9cc527c563b7387df7e90a702c90e8e671caa71373cd9eec6 --ignored --exact the_private_desktop_program_marks_the_ring_and_waits_for_a_real_watcher --nocapture --test-threads=1",
+        "manifest": "d94cfe9d7792cd7c6d6389386bd010721cc55ad23c3de8ba1e3873c1bc440247",
+        "observer": "f80cb66213fed5df186b8298d2068909f162595ec7f3dc04b23449dbb7e3c836",
+        "watcher": "MT-214/eval-agent/mt215-iv215-r2/palmistry.exe a570962b5cb8d237e37af2cb2d8fd38373962bbc179ac6fb589ae6b96cf7c446. IV rechecked 40 inputs. Lead verified binary and MT-215/iv215/build-watcher.json, Cargo exit 0 and matching clean log. Historical observed child PID68136 exited 1 without image attribution or emitted diagnostic. Preserve caveat. Fresh eval-agent/iv203-term-0cb1797cc. Child scope wp012-mt214-iv203-term-0cb1797cc-p8b. Require exact shutdown receipt, V2 marker, lifecycle and watcher identity before credit. Raw GPU rows are writer evidence only."
+      },
+      "p8b_result": {
+        "log": "d3b25e670aed23e41f53047247c7e6da99845859a6379ca7792b6779053e2938",
+        "receipt": "5dfdf6017ba9b64bbf952ae47f3fa09c1dc28904f479f15ec44ab0e6cf36a29a",
+        "ring": "887b7ccfc395ab9b369d1ac952fcd96560d610283f994d0445dd1a11ddb6f2cf",
+        "lifecycle": "21f836c80839fc7738a6412e54b08e01eec67ec37926ecfa9ddef7629d85db40",
+        "result": "One successful signed launch. Windows rejected oversized helper arguments before process creation (206), no output, unused definitions omitted and exact pinned observer retained. Session 01a2c561-7600-7083-9a50-9b5b03d1efe8. Parent 10716/134430814284654238 and watcher 40724/134430814284852981. CleanShutdown with ten matching fields between parent, standalone receipt and final V2 marker. 158 quiet samples, 13 exits and 25 hashes. Nine GPU rows incl 240 charged 268435456 bytes, 241 staging 0 and 242 driver estimate 65466368. No inference of watcher GPU retention.",
+        "summary": "Independent /root/iv203 and lead reconciliation. 47 of 48 executions proved and five shell scan results reused. Preserve gpu-02 skip. 5614 quiet samples, 302 exits and 645 hashes excluding probe. No whole MT verdict. D held until VCTIP32444 natural retirement."
       }
     }
   }
