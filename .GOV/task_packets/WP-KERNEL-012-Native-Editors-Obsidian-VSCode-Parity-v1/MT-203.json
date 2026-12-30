@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-30T12:16:31.180922+00:00",
+  "updated_at_utc": "2026-12-30T12:21:24.147665+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -3812,7 +3812,14 @@
             "release_utc": "2026-12-30T12:16:12.147176+00:00",
             "assessment": "One exact real host ledger integration test passed with the staged port and no wgpu. Original three files restored, graph byte-identical and inventories unchanged. Both Portal checkouts disposed, only stock sentinel retained. Natural drain, both slots released. Pre-adoption compatibility, no physical run, authority grant, publication or pin change.",
             "review": "Independent /root/renderer_review assigned after 98/0/0 post verification. Both slots released, verified absent."
-          }
+          },
+          "review": {
+            "ticket": "fa793ae61d24973be7fe924575c6c9aea0228738ed570296e79781800888b639",
+            "reviewer": "/root/renderer_review",
+            "decision": "approve",
+            "note": "Reviewed 8d75d215..1f697d29. No standalone blocker. Dependency-free port preserves owner claims, scoped reservations, refusal and retirement semantics. Shader parity and 26 evidence sets reconciled, including expected controls and shared-only exclusions. Host e895f3625 ledger passed with byte-exact rollback. Production adapter, full device identity binding, atomic retirement settlement and physical host proof remain adoption work."
+          },
+          "decision": "GO exact renderer review relay at unchanged r4g10 through original session with selected 0.1.0, verify sole ready parent g12 and exact bindings first. Queue then hold release_group for lead checks. No early publication or adoption."
         }
       }
     },
