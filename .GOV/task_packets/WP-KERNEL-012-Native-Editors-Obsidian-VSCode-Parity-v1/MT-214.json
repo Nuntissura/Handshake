@@ -882,7 +882,7 @@
     "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
   },
   "created_at_utc": "2026-11-25T19:06:54Z",
-  "updated_at_utc": "2026-12-30T09:51:16.290879+00:00",
+  "updated_at_utc": "2026-12-30T10:10:43.672377+00:00",
   "conditional_dependencies": [
     {
       "mt_ref": "MT-219.json",
@@ -8795,7 +8795,22 @@
         "result": "SH214-STATIC clear. Six trees reverified, 764 signatures, 299 inputs, 12 hashes. Workspace 44204, fault-seam 26088 and 21 observed children exited 0. Existing five workspace and two supplemental warnings unchanged. 50 ms observation interval. GP STAGING-214-1f3bbf1b6 3/26/60 clear. D released 09:50:50 UTC, absence verified."
       },
       "iv_admission": "Packet operator_delegation_20261221 for reviewed 1f3bbf1b6. After direct GO only /root/iv203 with existing S7 iv_admission controls. Exclusive iv203-pressure, evidence MT-214/iv203-pressure. HBR-DEVICE-001 warm functional D link to avoid extra SSD target. No timing claims. Preserve prior PEs. From product root cargo test --locked --offline --no-run --no-fail-fast -j 2 --manifest-path src/frontend/handshake_shell/shell/Cargo.toml --lib --test source_scan --message-format=json. Listings only. Bind staging.rs in addition to prior inventory, observers from iv203-limits for identity and case only. No probe, test or watcher yet.",
-      "selection": "One mandatory affected canary from shell libtest (all_owner_rows_have_exact_counters_severity_and_only_the_selected_v2_records) and 17 affected shell source_scan guards. Reuse unchanged nonmember path closure, alias self-test and palmistry adapter-only assertions. No repeat of prior denial and loss for mechanical test helper move. Physical decision separate for only the new ignored program::staging library case, direct watcher child. No window loop, unusual exit, injection or P8c."
+      "selection": "One mandatory affected canary from shell libtest (all_owner_rows_have_exact_counters_severity_and_only_the_selected_v2_records) and 17 affected shell source_scan guards. Reuse unchanged nonmember path closure, alias self-test and palmistry adapter-only assertions. No repeat of prior denial and loss for mechanical test helper move. Physical decision separate for only the new ignored program::staging library case, direct watcher child. No window loop, unusual exit, injection or P8c.",
+      "iv_preparation": {
+        "path": "MT-214/iv203-pressure",
+        "seals": {
+          "gates.json": "4fe6a620c3519f4251a5a1d40f17c078bcfb3b598a4055d5b86326f6894cdd3e",
+          "start.json": "009bf089c64459cda9d04932dfaa1bd6ba2d56c1b94978efef5a9c171ae21520",
+          "build.json": "82d3c46947885170b39d635f78f14be0c78fd2e84e26ad9d1ab3eb697232189e",
+          "vctip.jsonl": "9649f0e7d803bc36438c08aeec9889b87df691894898d9ff499af6a89aa1da38",
+          "private_run.py": "d9e2305b001ebda34d9e8fc75f37e063206ca84a8ca88da4cffaf45a091327cf",
+          "manifest.json": "146a5e0662ed312bc82a2530dd3e2f95058bebaaebdab02139dc35d83274697c",
+          "signed/private_run.py": "feedd227449ede655f8cc87fd6b0822d72fc402bcf13f06d6c86d66525ee6dbb",
+          "signed/manifest.json": "9c7f5169b5f8b9d10c05393ce37910a1684dce7662555a0ecab82fd1914b85bd"
+        },
+        "review": "No-run Cargo 36052 and eight observed children exited 0. Two existing lease warnings. 304 inputs, six retained binaries, 40 watcher inputs. Separate same-slot listings 20+20 after Cargo success with only VCTIP live and zero overlap. VCTIP 16952 birth 134430980665036083 exited naturally 10:09:30 UTC, 172 observations. Supervisors 40980 and 31188. Compared isolated observers, PE hashes and selections after drain."
+      },
+      "focused_admission": "Under iv_admission after direct GO, sole /root/iv203. One fresh private x64 adapter and power probe. On clean probe only, 18 exact serial CPU in manifest order, mandatory library canary counted once. SH214-UNIT 1800s, 300s per active case, original inner deadlines. Same strict job, quiet, child-only environment, power, disk and natural drain controls as prior recovery_limits. No repeat, watcher or other execution. Separate physical release required."
     }
   }
 }
