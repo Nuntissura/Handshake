@@ -855,7 +855,7 @@
     "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
   },
   "created_at_utc": "2026-11-25T19:06:54Z",
-  "updated_at_utc": "2026-12-30T08:41:16.361116+00:00",
+  "updated_at_utc": "2026-12-30T08:48:24.409914+00:00",
   "conditional_dependencies": [
     {
       "mt_ref": "MT-219.json",
@@ -8593,7 +8593,22 @@
         },
         "result": "SH214-STATIC clear. Both shell graphs identical with no banned packages. 764 signatures, zero rejected. Both checks exit 0, five unchanged workspace warnings, two of those in fault build. Four Cargo processes and 11 observed children exited 0. Lead confirmed 298 inputs, 18 hashes, six trees. LOSS-214-0522638ec 3/26/60 clear. D released 08:40:46Z."
       },
-      "iv_admission": "packet operator_delegation_20261221. After direct GO only /root/iv203 on verified 0522638ec. Apply terminal.iv_admission custody, deadlines, PC-FAULT-001, gates and observer. Scoped HBR-DEVICE-001 D warm functional link exception to avoid a second target against 213030442821 of 220000000000 SSD bytes. No performance claim. Exclusive iv203-signed-loss and evidence MT-214/iv203-signed-loss. Preserve previous inputs and PEs. From product root cargo test --locked --offline --no-run --no-fail-fast -j 2 --manifest-path src/frontend/handshake_shell/shell/Cargo.toml --test source_scan --test shell_program --features fault-seam --message-format=json. Exact listing and PE binding, one mandatory impacted guard as canary. Only affected source_scan and new ignored case after separate GO. Adapt iv203-denial observer for paths, identities and selection only. No probe, test execution, watcher or repeat under preparation. P8c excluded."
+      "iv_admission": "packet operator_delegation_20261221. After direct GO only /root/iv203 on verified 0522638ec. Apply terminal.iv_admission custody, deadlines, PC-FAULT-001, gates and observer. Scoped HBR-DEVICE-001 D warm functional link exception to avoid a second target against 213030442821 of 220000000000 SSD bytes. No performance claim. Exclusive iv203-signed-loss and evidence MT-214/iv203-signed-loss. Preserve previous inputs and PEs. From product root cargo test --locked --offline --no-run --no-fail-fast -j 2 --manifest-path src/frontend/handshake_shell/shell/Cargo.toml --test source_scan --test shell_program --features fault-seam --message-format=json. Exact listing and PE binding, one mandatory impacted guard as canary. Only affected source_scan and new ignored case after separate GO. Adapt iv203-denial observer for paths, identities and selection only. No probe, test execution, watcher or repeat under preparation. P8c excluded.",
+      "iv_preparation": {
+        "path": "MT-214/iv203-signed-loss",
+        "seals": {
+          "gates.json": "b09fd1f38772d15e8cd48d4518ed6779c7a2a0dfa723d55244f403a3467eace4",
+          "start.json": "749a9fe2ac2170cb7e5f7ddb2fd4b957cb60849087e3a0a5cfb364b4f293cc3c",
+          "build.json": "3ae9ab1b42408fd90fd2d07ea91ec98365f9b92f46cea33503fb00b4726240da",
+          "private_run.py": "0f37db4cd225b53ff9bd11878d2b0ac65f476cfa235194f59e7a8ce7b39cf1c4",
+          "manifest-9-unexecuted.json": "bb10ca5f797cc69786180986bfd6b5ec50381c86bfcf990b88eef0eaefdfaa0f",
+          "manifest.json": "9e283d6fb1fc2912a07378f5d41725803a9f7a8f8bfc7cdcb9da6906333f7a5a",
+          "signed/private_run.py": "01af6b0e545b49106f26d26824c7ee2f34926e80471df7bc56fe161a726ccb64",
+          "signed/manifest.json": "167bfbf7ea22f923b43605afabcee87e57fe0f574475b2ac09c674ad874a5400"
+        },
+        "review": "16 GP checks clear. Independent /root/iv203 D warm link PID39036 and seven observed children exited 0. Two existing lease warnings. 303 inputs, 4 preserved binaries and both new PE lists verified. VCTIP33388 birth134430938949690888 parent39916 unobserved, monitored until natural drain. Prior 9-case draft unexecuted and preserved by same-parent rename. 13 selected including four guards reading seven changed renderer src files. Reuse 7 unchanged guards. Verified observer deltas, identities and all 40 retained Palmistry inputs."
+      },
+      "focused_admission": "Under iv_admission after direct GO, sole /root/iv203. One fresh private x64 adapter and power probe. On clean probe only, 13 exact serial source_scan selections in manifest order, mandatory cpu-01 canary once. SH214-UNIT 1800s, 300s per active case, original inner deadlines. Same strict job, quiet, child-only environment, power, disk and natural drain controls as prior denial. No repeat, watcher or other execution. Separate signed release required."
     }
   }
 }
