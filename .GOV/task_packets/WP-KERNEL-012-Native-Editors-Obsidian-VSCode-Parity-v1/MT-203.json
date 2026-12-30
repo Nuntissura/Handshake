@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-30T04:17:53.428869+00:00",
+  "updated_at_utc": "2026-12-30T04:42:34.482089+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -3348,7 +3348,8 @@
         "binding": "MT-197 diagnostics_binding.gpu_events all 37 rows. Queue 128. Use code 13 for loss with approved packed counters, Warn/Degraded, no duplicate legacy notification. Reject unrepresentable module numbers without alias. Other/GPU prefix with number and module zero is the non-event drop summary, Degraded/Warn counter_b actual count. Preserve latest loss even on overflow. 240/241/242 changes at most once per second while presenting only. 241 client plus owner staging once. 242 complete checked driver estimates only, omit unknown. Preserve recorder-only rows, single-loop weak writer, bounded drain, heartbeat isolation and final flush before conditional Shutdown. No user or authorization data.",
         "verification": "Nonauthor precheck and independent Codecheck, SH214-STATIC, affected unit and existing source_scan/beat_path_locks tests. Separate exact runtime, signed survivor retention and host proof remain due."
       },
-      "s7_checkpoint": "MT-214.json#/host_lead_20261230_s7"
+      "s7_checkpoint": "MT-214.json#/host_lead_20261230_s7",
+      "result": "MT-214.json#/host_lead_20261230_s7/p8b_result. Focused shell writer, Argus and signed shutdown passed at 6a9f9e29e. GPU failure retention, terminal settlement and host adoption remain open. No whole MT verdict."
     },
     "staging_readout": {
       "scope": "AC203-3/7. MT-197 staging and GPU row 241. src/ledger/report.rs:51 sums only client staging. ledger.rs:365 and ledger/owned.rs:143 maintain independent owned_staging for actual Upload/Readback allocations. owned_bytes merges both classes, and retained owner resources can outlive settlement. Do not overload reported fields or alter admission. Expose measured owner staging separately on the same ledger snapshot. Preserve existing client semantics and quota.",
