@@ -817,7 +817,29 @@
   },
   "submissions": [],
   "verdicts": [],
-  "blockers": [],
+  "blockers": [
+    {
+      "blocker_id": "MT214-S7-ARGUS-READBACK",
+      "kind": "scope",
+      "ref": "#/host_lead_20261230_s7/gpu_result",
+      "reason": "gpu-03 quiet_argus_runtime exit 101 before PNG readback.",
+      "failure_class": "MT214-S7-ARGUS-READBACK",
+      "failure_kind": "harness",
+      "diagnosis": {
+        "diagnosis_id": "MT214-S7-ARGUS-D1",
+        "cause": "private_run.py:351 used MT-214/iv203-s7/gpu-03/readback. mcp_wire/tests/support/conformance.rs:425–437 requires a fresh child of WP-KERNEL-012/MT-215. No computer fault attribution.",
+        "evidence_refs": [
+          "WP-KERNEL-012/MT-214/iv203-s7/gpu-03/stderr.log",
+          "WP-KERNEL-012/MT-214/iv203-s7/gpu-03/result.json"
+        ],
+        "distinct_from": [],
+        "recorded_at": "2026-12-30T04:35:47.532744+00:00"
+      },
+      "raised_by": "INTEGRATION_VALIDATOR /root/iv203",
+      "raised_at_utc": "2026-12-30T04:35:47.532744+00:00",
+      "resolved_at_utc": null
+    }
+  ],
   "handoff": {
     "next_actor": "GUI coding agent (S1 may start now); MT-203 GUI coding agent for present support",
     "coder_session": null,
@@ -8258,6 +8280,11 @@
       "log": "d8a080656c4aaf814613cb726ea315c49b41a2303c761a0092a02f1f877d066f",
       "assessment": "30/30 exact. Lead verified all 300 hashes, matcher identities, 656 quiet samples and 143 natural Job exits. No runtime or whole verdict."
     },
-    "gpu_admission": "Conditional on direct GO, exact manifest, fresh readiness and unchanged custody. /root/iv203 only. One each gpu-01,02 shell_program normal and gpu-03 quiet_argus_runtime serial with prior canary counted once, Windows x64 RTX 3090, required real Vulkan, validation, power, private desktop, Argus readback in owned directory, HBR-QUIET-001, process deadlines and natural drain. No signed watcher, credentials, application, controlled loss, retry or other case."
+    "gpu_admission": "Conditional on direct GO, exact manifest, fresh readiness and unchanged custody. /root/iv203 only. One each gpu-01,02 shell_program normal and gpu-03 quiet_argus_runtime serial with prior canary counted once, Windows x64 RTX 3090, required real Vulkan, validation, power, private desktop, Argus readback in owned directory, HBR-QUIET-001, process deadlines and natural drain. No signed watcher, credentials, application, controlled loss, retry or other case.",
+    "gpu_result": {
+      "log": "85c91f53a079c8182af96888769999d5fc4298663e9e9b9bad173a823ad59cd9",
+      "assessment": "RTX 3090 Khronos instance and device validation. gpu-01 and gpu-02 passed. gpu-03 RED after five receipts. Zero VUID, quiet samples 143/168/793, 11/11/19 natural exits. 75 hashes verified."
+    },
+    "argus_retry": "CX-VERIFY-007(b), packet current_retry_policy and delegation, MT-214 attempt_budget. Lead /root and independent /root/iv203 concur on only one isolated gpu-03 repeat with fresh observer under MT-214/iv203-s7/argus-r2. Change HANDSHAKE_MT215_READBACK_DIR to fresh MT-215/iv203-s7-6a9f9e29e/readback. Preserve prior run, exact PE 00cb96b592f5c189bbb3d14e08306abf29e9c2fb971fa273743805e7465432ca, same gates and quiet controls. Separate GO after observer review. No MT-215 activation or product edits."
   }
 }
