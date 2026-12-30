@@ -446,11 +446,11 @@ fn loss_history(events: &[DiagEventV2]) -> Vec<serde_json::Value> {
     const LOSS: u64 = 0x4750_5500_0002_0000;
     let phase = |value: OwnerPhase| (PHASE, u64::from(value.number()));
     let mut expected = vec![phase(OwnerPhase::Opening)];
-    for generation in 1..=4 {
+    for generation in 1..=3 {
         expected.push(phase(OwnerPhase::Open));
         expected.push((LOSS, generation));
         expected.push(phase(OwnerPhase::DeviceLost));
-        if generation < 4 {
+        if generation < 3 {
             expected.push(phase(OwnerPhase::Rebinding));
         }
     }
@@ -486,13 +486,14 @@ fn loss_history(events: &[DiagEventV2]) -> Vec<serde_json::Value> {
         history.push(event_fields(event));
     }
     assert_eq!(observed, expected);
+    assert_eq!(history.len(), 14);
     history
 }
 
 #[cfg(feature = "fault-seam")]
 #[test]
 #[ignore = "controlled loss: named x64 host, required Vulkan GPU, private desktop and standalone signed watcher"]
-fn a_fourth_controlled_loss_ends_two_windows_without_shutdown() {
+fn a_third_controlled_loss_ends_two_windows_without_shutdown() {
     use std::cell::Cell;
     use std::rc::Rc;
 
@@ -511,7 +512,7 @@ fn a_fourth_controlled_loss_ends_two_windows_without_shutdown() {
             // The detached window now has its own slot. Only the presenter can spend each
             // request after proving retirement across both slots on that generation.
             if id == "detached-1" && !self.0.replace(true) {
-                lose_next_submissions(4);
+                lose_next_submissions(3);
             }
             SemanticFrame::named_group(id, "shell frame")
         }
@@ -568,7 +569,7 @@ fn a_fourth_controlled_loss_ends_two_windows_without_shutdown() {
         assert!(!loss_requested());
         let outcome = run_program(config, authority, Box::new(watcher));
         drop(lease);
-        assert!(armed.get() && !loss_requested(), "the presenter must spend all four requests");
+        assert!(armed.get() && !loss_requested(), "the presenter must spend all three requests");
         (outcome, inputs.session.session_id, inputs.launch_nonce)
     });
 
@@ -583,14 +584,14 @@ fn a_fourth_controlled_loss_ends_two_windows_without_shutdown() {
     assert_eq!((report.run.windows_left, report.run.quiet_broken), (0, 0));
     assert_eq!((report.access.frames, report.access.frames_refused), (2, 0));
     assert_eq!((report.attach_refused, report.watch_refused, report.argus_observations_dropped), (0, 0, 0));
-    assert_eq!((report.claims_peak, report.ledger_admitted, report.ledger_generations), (2, 2, 4));
+    assert_eq!((report.claims_peak, report.ledger_admitted, report.ledger_generations), (2, 2, 3));
     let present = report.present;
     assert!(present.frames_presented > 0);
     assert_eq!(present.device, DeviceState::Failed(GaveUp::RepeatedLoss));
-    assert_eq!((present.device_losses, present.device_rebinds, present.windows_rebound), (4, 3, 6));
+    assert_eq!((present.device_losses, present.device_rebinds, present.windows_rebound), (3, 2, 4));
     assert_eq!((present.windows_unrecovered, present.errors), (0, 0), "{present:?}");
-    assert_eq!((present.surfaces_made, present.surfaces_remade), (8, 6));
-    assert_eq!((present.surfaces_released, present.targets_released, present.claims_settled), (8, 8, 2));
+    assert_eq!((present.surfaces_made, present.surfaces_remade), (6, 4));
+    assert_eq!((present.surfaces_released, present.targets_released, present.claims_settled), (6, 6, 2));
     support::assert_shutdown_proved(&present, 0);
     assert_eq!(present.shutdown.expect("owner shutdown").device, DeviceFate::Destroyed);
     assert!(!report.ring_marked && report.shutdown_event.is_none() && report.watcher.is_none());

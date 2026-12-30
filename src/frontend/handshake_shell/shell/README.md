@@ -99,14 +99,14 @@ reason 6 (`claim_limit`). Verify identity and exit metadata separately in the in
 does not cover the event list.
 
 The opt-in `fault-seam` feature forwards the surface crate's controlled loss support. The ignored
-`a_fourth_controlled_loss_ends_two_windows_without_shutdown` case uses a separate fresh live evaluation root.
-After the root presents, detached content requests four consecutive losses. The presenter first proves retirement
-for both windows on each generation. Three replacements move both windows each time. The fourth loss ends the
+`a_third_controlled_loss_ends_two_windows_without_shutdown` case uses a separate fresh live evaluation root.
+After the root presents, detached content requests three consecutive losses. The presenter first proves retirement
+for both windows on each generation. Two replacements move both windows each time. The third loss ends the
 program with `device.repeated_loss` (4) and no shutdown acknowledgement. The test process exits normally.
 Use `loss/ready.json` for identity and verifier, then compare the chronological `HSK_GPU_MT214_LOSS` events
-with `loss/watcher.ring` and the ordinary survivor events in newest-first order. Check four code 13 generations
-and the owner phases. Verify the separate signed report's identity and exit metadata as above. This case uses
-controlled submission withholding and makes no hardware-fault or production-crash claim.
+with `loss/watcher.ring` and the ordinary survivor events in newest-first order. Check all 14 records, including
+three code 13 generations and 11 owner phases. Verify the separate signed report's identity and exit metadata
+as above. This case uses controlled submission withholding and makes no hardware-fault or production-crash claim.
 
 Root window (WP012-SHELL-ROOT-WINDOW-20261127, "Operator window, closes app"): the product binary opens its root with
 `ProgramConfig::operator_root`: `WindowClass::Operator`, activated once with the launch authority (`Authority::Launch`)

@@ -12,10 +12,10 @@ use std::time::Duration;
 
 use crate::decide::poll_delay;
 
-/// Losses in a row, with no frame presented between them, before the presenter gives up.
+/// Consecutive loss that ends recovery. Only a healthy presentation resets the count.
 pub(crate) const MAX_LOSSES_IN_A_ROW: u32 = 3;
 
-/// Looks at the owner, in one recovery, while the owner or a claim still refuses to move (about 10 s).
+/// The final refused look in one recovery, shared by the owner and its claims.
 pub(crate) const MAX_REBIND_LOOKS: u32 = 24;
 
 /// Why the presenter stopped trying to recover.
@@ -142,7 +142,7 @@ impl Recovery {
             }
         }
         self.in_a_row = self.in_a_row.saturating_add(1);
-        if self.in_a_row > MAX_LOSSES_IN_A_ROW {
+        if self.in_a_row >= MAX_LOSSES_IN_A_ROW {
             let gave_up = GaveUp::RepeatedLoss;
             self.state = DeviceState::Failed(gave_up);
             return Loss::GaveUp(gave_up);
@@ -164,7 +164,7 @@ impl Recovery {
     fn retry_delay(&mut self) -> Option<Duration> {
         let look = self.looks;
         self.looks = self.looks.saturating_add(1);
-        (self.looks <= MAX_REBIND_LOOKS).then(|| poll_delay(look))
+        (self.looks < MAX_REBIND_LOOKS).then(|| poll_delay(look))
     }
 
     /// Delay pending claims within the retry budget, then count every live surface on this generation.
@@ -264,30 +264,24 @@ mod tests {
     #[test]
     fn repeated_loss_is_bounded_and_ends_without_a_device() {
         let mut recovery = Recovery::new();
-        let mut generation = 1;
-        for _ in 0..MAX_LOSSES_IN_A_ROW {
+        for generation in [1, 2] {
             assert_eq!(recovery.lost(Some(generation)), Loss::Begin);
-            generation += 1;
-            recovery.device_replaced(generation);
+            assert_eq!(recovery.lost(Some(generation)), Loss::Already);
+            recovery.device_replaced(generation + 1);
             recovery.recovered();
+            assert_eq!(recovery.lost(Some(generation)), Loss::Stale);
         }
-        assert_eq!(
-            recovery.lost(Some(generation)),
-            Loss::GaveUp(GaveUp::RepeatedLoss),
-            "the loss after the bound is the last"
-        );
+        assert_eq!(recovery.lost(Some(3)), Loss::GaveUp(GaveUp::RepeatedLoss));
         assert_eq!(recovery.state(), DeviceState::Failed(GaveUp::RepeatedLoss));
-        assert_eq!(recovery.lost(Some(generation + 1)), Loss::Already, "nothing starts again");
+        assert_eq!(recovery.lost(Some(4)), Loss::Already, "nothing starts again");
     }
 
     #[test]
     fn a_presented_frame_between_losses_starts_the_count_again() {
         let mut recovery = Recovery::new();
-        let mut generation = 1;
-        for _ in 0..(MAX_LOSSES_IN_A_ROW * 4) {
+        for generation in 1..=12 {
             assert_eq!(recovery.lost(Some(generation)), Loss::Begin);
-            generation += 1;
-            recovery.device_replaced(generation);
+            recovery.device_replaced(generation + 1);
             recovery.recovered();
             recovery.presented();
         }
@@ -302,6 +296,9 @@ mod tests {
         recovery.device_replaced(2);
         assert_eq!(recovery.lost(Some(2)), Loss::Begin);
         assert_eq!(recovery.in_a_row, 2);
+        recovery.device_replaced(3);
+        recovery.presented();
+        assert_eq!(recovery.lost(Some(3)), Loss::GaveUp(GaveUp::RepeatedLoss));
     }
 
     #[test]
@@ -309,7 +306,7 @@ mod tests {
         let mut recovery = Recovery::new();
         assert_eq!(recovery.lost(Some(1)), Loss::Begin);
         let mut previous = Duration::ZERO;
-        for _ in 0..MAX_REBIND_LOOKS {
+        for _ in 0..23 {
             match recovery.refused("device_not_quiescent") {
                 Next::Retry(delay) => {
                     assert!(delay >= previous, "{delay:?} after {previous:?}");
@@ -334,7 +331,7 @@ mod tests {
     fn the_looks_of_one_recovery_do_not_count_against_the_next() {
         let mut recovery = Recovery::new();
         assert_eq!(recovery.lost(Some(1)), Loss::Begin);
-        for _ in 0..MAX_REBIND_LOOKS {
+        for _ in 0..23 {
             assert!(matches!(recovery.refused("device_held"), Next::Retry(_)));
         }
         recovery.device_replaced(2);
@@ -360,15 +357,36 @@ mod tests {
         assert_eq!(recovery.lost(Some(1)), Loss::Begin);
         recovery.device_replaced(2);
         let waiting = [Ok(2), Err("resources_held")];
-        for _ in 0..MAX_REBIND_LOOKS {
+        for _ in 0..23 {
             assert!(recovery.finish_windows(2, waiting.into_iter(), Some("resources_held")).is_err());
         }
         assert_eq!(recovery.finish_windows(2, waiting.into_iter(), Some("resources_held")),
             Ok(DeviceEvent::Rebound { generation: 2, windows: 1 }));
+        assert_eq!(recovery.state(), DeviceState::Healthy);
         assert_eq!(recovery.lost(Some(2)), Loss::Begin);
         recovery.device_replaced(3);
         assert_eq!(recovery.finish_windows(3, [Err("surface.no_token"), Ok(2)].into_iter(), None),
             Ok(DeviceEvent::GaveUp(GaveUp::Rebind("surface.no_token"))));
+
+        // The 24th refusal ends the wait even if earlier refusals came from the owner.
+        for owner_looks in [0, 11, 23] {
+            let mut recovery = Recovery::new();
+            assert_eq!(recovery.lost(Some(1)), Loss::Begin);
+            for _ in 0..owner_looks {
+                assert!(matches!(recovery.refused("device_held"), Next::Retry(_)));
+            }
+            recovery.device_replaced(2);
+            let waiting = [Ok(1), Err("resources_held")];
+            for _ in owner_looks..23 {
+                assert!(recovery.finish_windows(2, waiting.into_iter(), Some("resources_held")).is_err());
+            }
+            let reason = GaveUp::Rebind("resources_held");
+            assert_eq!(
+                recovery.finish_windows(2, waiting.into_iter(), Some("resources_held")),
+                Ok(DeviceEvent::GaveUp(reason))
+            );
+            assert_eq!(recovery.state(), DeviceState::Failed(reason));
+        }
     }
 
     #[test]
