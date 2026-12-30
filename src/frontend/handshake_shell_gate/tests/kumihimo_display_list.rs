@@ -319,3 +319,272 @@ fn canceled_pass_retires_and_loss_rebinds_before_redraw() {
         "resources_made": counts.resources_made, "resources_ended": counts.resources_ended,
     }));
 }
+
+#[cfg(windows)]
+mod window_client {
+    use super::*;
+    use handshake_shell_gate::kumihimo_frame::install_window_painter;
+    use handshake_shell_surface::{ContentRefusal, FrameReadback, PresentConfig, PresentHost, Shell, ShellApp};
+    use handshake_shell_window::{
+        CommandSource, DispatchedWake, Display, Event, LogicalSize, LoopConfig, PhysicalPosition,
+        Placement, WakeLane, WindowClass, WindowCommand, WindowEvent, WindowKey, WindowSpec,
+    };
+    use handshake_vulkan_renderer::{AttachmentFormat, ClaimInfo, Extent, OperationKind, RecordAborted};
+    use kumihimo_ui::{geom::Rect, paint::paint};
+    use std::cell::{Cell, RefCell};
+    use std::io::Write;
+    use std::rc::Rc;
+    use std::time::Instant;
+
+    static ROOT: FrameSlot = FrameSlot::new();
+    static DETACHED: FrameSlot = FrameSlot::new();
+    const TICK: Duration = Duration::from_millis(10);
+    const SHOTS: [(&str, Scene); 3] = [
+        ("root.rgba", Scene::Toolbar),
+        ("detached.rgba", Scene::LayerRow),
+        ("survivor.rgba", Scene::Slider),
+    ];
+
+    fn panel(scene: Scene, size: Extent) -> (Panel, Text, Scale) {
+        let scale = Scale::new(1.0).unwrap();
+        let mut text = Text::new(Box::new(BoxText));
+        let mut panel = Panel::default();
+        let viewport = Rect::xywh(0.0, 0.0, size.width as f32, size.height as f32);
+        panel.update(1, &Interaction::default(), viewport, scale, Theme::Dark, &mut text,
+            |builder| scene.build(builder)).expect("build gallery scene");
+        (panel, text, scale)
+    }
+
+    struct Windows {
+        keys: Cell<Option<[WindowKey; 2]>>,
+        claims: [Rc<Cell<Option<ClaimInfo>>>; 2],
+        survivor: Rc<Cell<bool>>,
+        lane: RefCell<Option<WakeLane>>,
+        started: Instant,
+        requested_at: Cell<Option<u64>>,
+        captures: RefCell<Vec<(FrameReadback, u64)>>,
+    }
+
+    impl Windows {
+        fn install(&self, shell: &Shell<'_>, key: WindowKey) {
+            let state = shell.control().window_state(key).unwrap();
+            assert!(state.display == Display::Hidden && !state.focused);
+            assert!(shell.presentation(key).unwrap().swapchain.is_some());
+            let i = self.keys.get().unwrap().iter().position(|k| *k == key).unwrap();
+            let slot = [&ROOT, &DETACHED][i];
+            let claim = self.claims[i].clone();
+            let survivor = self.survivor.clone();
+            install_window_painter(shell, key, slot, move |info, extent| {
+                if claim.replace(Some(*info)).is_some_and(|prior| prior != *info) {
+                    return Err(RecordAborted);
+                }
+                let scene = SHOTS[if i == 0 && survivor.get() { 2 } else { i }].1;
+                let (panel, mut text, scale) = panel(scene, extent);
+                let frame = prepare_frame(
+                    (extent.width, extent.height), &[panel.display_list()], scale, &mut text,
+                    &mut GalleryIcons::default(), UiLimits::default(), FrameCaps::default(), false,
+                ).map_err(|_| RecordAborted)?;
+                let stats = frame.stats();
+                if stats.glyph_refusals != 0 || stats.missing_resources != 0 {
+                    return Err(RecordAborted);
+                }
+                let bg = ColorToken::SurfacePanel.resolve(Theme::Dark);
+                Ok((frame, [bg.r, bg.g, bg.b, bg.a]))
+            }).expect("install window painter");
+            assert!(matches!(
+                install_window_painter(shell, key, slot, |_, _| Err(RecordAborted)),
+                Err(ContentRefusal::AlreadyInstalled)
+            ));
+            shell.control().command(&CommandSource::host(213), key,
+                WindowCommand::Show { activate: false }).expect("show quietly");
+        }
+
+        fn advance(&self, shell: &Shell<'_>) -> bool {
+            let [root, detached] = self.keys.get().unwrap();
+            let mut captures = self.captures.borrow_mut();
+            let index = captures.len();
+            if index == 2 && !self.survivor.get() {
+                let report = shell.report();
+                if shell.control().window_state(detached).is_some()
+                    || report.targets_released != 1 || report.claims_settled != 1
+                {
+                    return false;
+                }
+                assert_eq!(shell.owner().usage().open_claims, 1);
+                self.survivor.set(true);
+            }
+            let key = if index == 1 { detached } else { root };
+            let Some(state) = shell.control().window_state(key) else { return false };
+            assert!(state.class == WindowClass::Quiet && !state.focused);
+            let Some(view) = shell.presentation(key) else { return false };
+            let (Some(chain), Some(progress)) = (view.swapchain, view.progress) else { return false };
+            if state.display != Display::Normal || view.suspended
+                || shell.control().frame_progress(key).unwrap().waiting.is_some()
+            {
+                return false;
+            }
+            let Some(before) = self.requested_at.get() else {
+                shell.capture_next(key).expect("capture the next presented image");
+                self.requested_at.set(Some(progress.presented));
+                return false;
+            };
+            let Some(result) = shell.take_capture(key) else { return false };
+            let frame = result.expect("read the swapchain image");
+            assert!(progress.presented > before);
+            assert_eq!(frame.extent, chain.extent);
+            assert_eq!((frame.extent.width, frame.extent.height), (state.inner.width, state.inner.height));
+            captures.push((frame, progress.presented));
+            self.requested_at.set(None);
+            if index == 1 {
+                assert_eq!(shell.owner().usage().open_claims, 2);
+                shell.close_window(detached).expect("close only the detached window");
+            }
+            captures.len() == SHOTS.len()
+        }
+    }
+
+    impl ShellApp for Windows {
+        fn on_event(&self, shell: &Shell<'_>, event: &Event) {
+            match event {
+                Event::LoopStarted => {
+                    let lane = shell.control().open_wake_lane().unwrap();
+                    lane.request(0, TICK).unwrap();
+                    self.lane.replace(Some(lane));
+                    let open = |name: &str, x, inner| shell.open_window(&CommandSource::host(213), WindowSpec {
+                        title: name.into(),
+                        inner,
+                        min_inner: None,
+                        placement: Placement::At(PhysicalPosition::new(x, 40)),
+                        class: WindowClass::Quiet,
+                    }).expect("request quiet window");
+                    self.keys.set(Some([
+                        open("Root", 40, LogicalSize::new(360.0, 120.0)),
+                        open("Detached", 480, LogicalSize::new(400.0, 160.0)),
+                    ]));
+                }
+                Event::Window { window, event: WindowEvent::Created { .. } } => self.install(shell, *window),
+                _ => {}
+            }
+        }
+
+        fn on_wake(&self, shell: &Shell<'_>, wake: &DispatchedWake<'_>) {
+            let Some(lane) = self.lane.borrow_mut().take() else { return };
+            assert_eq!(lane.id(), wake.lane());
+            let stop = self.started.elapsed() >= Duration::from_secs(15) || shell.report().errors != 0;
+            if stop || self.advance(shell) {
+                lane.cancel();
+                shell.shutdown(i32::from(stop)).expect("request shutdown");
+            } else {
+                lane.request(0, TICK).unwrap();
+                self.lane.replace(Some(lane));
+            }
+        }
+    }
+
+    fn capture_directory() -> std::path::PathBuf {
+        let path = |name: &str| std::path::PathBuf::from(std::env::var_os(name).expect(name));
+        let root = path("HANDSHAKE_ARTIFACTS_ROOT").canonicalize().unwrap().join("WP-KERNEL-012/MT-203");
+        let requested = path("HSK_SHELL_GATE_CAPTURES");
+        assert!(requested.is_absolute());
+        let parent = requested.parent().unwrap().canonicalize().expect("existing proof directory");
+        assert!(parent.starts_with(&root), "captures outside the MT proof directory");
+        let dir = parent.join(requested.file_name().unwrap());
+        std::fs::create_dir(&dir).expect("fresh capture directory");
+        assert_eq!(dir.canonicalize().unwrap(), dir);
+        dir
+    }
+
+    #[test]
+    #[ignore = "requires an attested private desktop, fresh capture path and Vulkan hardware preflight"]
+    fn root_and_detached_present_and_release() {
+        let dir = capture_directory();
+        let _cleanup = [DrainOnExit(&ROOT), DrainOnExit(&DETACHED)];
+        let config = PresentConfig::new(QuotaPolicy::Configured {
+            revision: PolicyRevision(214),
+            limit_bytes: 4 << 30,
+            max_claims: 2,
+            max_in_flight_per_claim: 64,
+        }, ModuleId(214));
+        let app = Rc::new(Windows {
+            keys: Cell::new(None),
+            claims: Default::default(),
+            survivor: Rc::default(),
+            lane: RefCell::new(None),
+            started: Instant::now(),
+            requested_at: Cell::new(None),
+            captures: RefCell::new(Vec::new()),
+        });
+        let host = PresentHost::open(config, Arc::new(NullDiagnostics), app.clone()).expect("open presenter");
+        let device = host.owner().identity();
+        let binding = host.owner().device().expect("live Vulkan device");
+        assert_eq!(binding.key, device.key);
+        assert!(!binding.lost && !matches!(device.class, DeviceClass::Cpu | DeviceClass::Other));
+
+        let run = handshake_shell_window::run(LoopConfig::default(), host.clone()).expect("quiet loop");
+        let report = host.report();
+        assert_eq!(run.exit_code, 0, "{} captures, {report:?}", app.captures.borrow().len());
+        assert_eq!((run.windows_created, run.windows_destroyed, run.windows_left, run.quiet_broken), (2, 2, 0, 0));
+        assert_eq!((report.surfaces_made, report.surfaces_released, report.targets_released), (2, 2, 2));
+        assert_eq!((report.claims_settled, report.claims_abandoned, report.captures), (2, 0, 3));
+        assert_eq!((report.errors, report.device_losses, report.closes_unproven), (0, 0, 0));
+        let shutdown = report.shutdown.expect("owner shutdown");
+        assert!(shutdown.is_settled() && shutdown.device == DeviceFate::Destroyed, "{shutdown:?}");
+        let counters = host.owner().counters();
+        assert_eq!(host.owner().usage().owned_resources, 0);
+        assert_eq!(counters.resources_made, counters.resources_ended);
+        for slot in [&ROOT, &DETACHED] {
+            assert!(slot.drain(Duration::ZERO).expect("window pass drained").is_none());
+        }
+
+        let keys = app.keys.get().unwrap();
+        let claims = app.claims.each_ref().map(|c| c.get().expect("window claim"));
+        assert_ne!(keys[0], keys[1]);
+        assert_ne!(claims[0].id, claims[1].id);
+        assert_ne!(claims[0].client, claims[1].client);
+        for (claim, key) in claims.iter().zip(keys) {
+            assert_eq!(claim.operation, OperationKind::Display);
+            assert_eq!(claim.operation_id.0, u128::from(key.number()));
+            assert_eq!(claim.client, ClientId(config.client_base + key.number()));
+            assert_eq!((claim.module, claim.reserved_bytes), (config.module, config.reserve_per_window));
+            assert_eq!((claim.device, claim.generation), (binding.key, binding.generation));
+        }
+
+        let mut captures = app.captures.borrow_mut();
+        assert_eq!(captures.len(), SHOTS.len());
+        assert_ne!(captures[0].0.extent, captures[1].0.extent);
+        assert_eq!(captures[0].0.extent, captures[2].0.extent);
+        assert!(captures[2].1 > captures[0].1);
+        let mut evidence = Vec::new();
+        for (i, ((capture, presented), (file, scene))) in captures.iter_mut().zip(SHOTS).enumerate() {
+            assert_eq!(capture.format, AttachmentFormat::Bgra8Unorm);
+            let size = capture.extent;
+            for pixel in capture.texels.chunks_exact_mut(4) {
+                pixel.swap(0, 2);
+            }
+            std::fs::File::create_new(dir.join(file)).expect("fresh image")
+                .write_all(&capture.texels).expect("save RGBA8");
+            let (panel, mut text, scale) = panel(scene, size);
+            let bg = ColorToken::SurfacePanel.resolve(Theme::Dark);
+            let mut cpu = Canvas::new(size.width, size.height, bg).unwrap();
+            paint(&mut cpu, panel.display_list(), scale, &mut text, &mut GalleryIcons::default());
+            let painted = capture.texels.chunks_exact(4).filter(|p| **p != [bg.r, bg.g, bg.b, bg.a]).count();
+            let delta = largest_difference(cpu.rgba(), &capture.texels);
+            assert!(painted > 0 && delta <= 1, "{file}: painted {painted}, difference {delta}");
+            let key = keys[i % 2];
+            evidence.push(json!({
+                "file": file, "scene": scene.name(), "extent": [size.width, size.height],
+                "window": key.number(), "client": claims[i % 2].client.0, "presented": *presented,
+                "painted_texels": painted, "largest_channel_difference": delta,
+            }));
+        }
+        assert!(captures[0].0.texels != captures[2].0.texels, "stale survivor image");
+        println!("S4_KUMIHIMO_WINDOWS {}", json!({
+            "vendor_id": device.key.vendor_id, "device_id": device.key.device_id,
+            "generation": binding.generation, "captures": evidence, "claims_settled": report.claims_settled,
+            "targets_released": report.targets_released, "open_claims": shutdown.open_claims,
+            "charged_bytes": shutdown.charged_bytes, "in_flight": shutdown.in_flight,
+            "leases": shutdown.leases, "quiet_broken": run.quiet_broken,
+            "resources_made": counters.resources_made, "resources_ended": counters.resources_ended,
+        }));
+    }
+}

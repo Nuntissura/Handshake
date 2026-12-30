@@ -73,3 +73,11 @@ Build the `kumihimo_display_list` test target the same way. Run Cargo's emitted 
 The test prepares Kumihimo's own toolbar, tab, slider, layer-row and type-specimen scenes at scales 1, 1.25 and 2. Each list is drawn into an owner image through one MT-203 claim and read back. Every color channel may differ by at most 1 from the CPU painting of the same list. The claim settles, no owner resource remains, and the owner closes with `Destroyed`. Retain the `S4_KUMIHIMO_DISPLAY_LIST` JSON line. It names the device and, per draw, the scene, scale, extent, painted texels, passes, draws, glyphs and the largest channel difference.
 
 The scenes use Kumihimo's box-glyph text port. This check says nothing about real fonts, shaping or fallback.
+
+With `--features fault-seam` on this target, run the exact selector `canceled_pass_retires_and_loss_rebinds_before_redraw` under the same controls. Cancellation returns the pass to the client's frame slot. Drain with a deadline after each deferred frame, before the next draw and at shutdown. A refused drain leaves that slot occupied. Keep the `S4_KUMIHIMO_RETIREMENT` line for the controlled loss and replacement generation.
+
+## Compare two presented windows with their CPU paintings
+
+Use the default `kumihimo_display_list` executable, the same private Windows desktop and the S3 hardware checks. Set `HANDSHAKE_ARTIFACTS_ROOT` to the artifact root and `HSK_SHELL_GATE_CAPTURES` to an absolute, new directory under an existing proof folder in `WP-KERNEL-012/MT-203`. Pass `--ignored --exact window_client::root_and_detached_present_and_release --nocapture --test-threads=1`. The test refuses to reuse a capture directory.
+
+The quiet root and detached windows draw a toolbar and two layer rows under distinct Display claims on one device. The root draws a slider after the detached window and its claim are gone. The test reads the presented swapchain images through the shell capture path, swaps blue and red, and compares every channel with Kumihimo's CPU painter within 1. Keep the `S4_KUMIHIMO_WINDOWS` line and inspect `root.rgba`, `detached.rgba` and `survivor.rgba` as tightly packed RGBA8 rows at the reported extents. On timeout, check the last presenter error and capture count. Require both slots drained, both claims settled, the device destroyed and the quiet desktop audit clean.

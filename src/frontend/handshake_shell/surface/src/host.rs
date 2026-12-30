@@ -20,6 +20,7 @@ use handshake_vulkan_renderer::{
     PresentResult, Unavailable,
 };
 
+use crate::content::{ContentRefusal, WindowContent};
 use crate::decide::{self, Again, Need, Schedule, Swap, Tried};
 use crate::error::PresentError;
 use crate::readback::{FrameReadback, ReadbackError};
@@ -450,7 +451,7 @@ impl Core {
         if after.new_surface {
             self.remake(control, &mut slot);
         }
-        if matches!(slot.capture, Capture::Pending(_)) {
+        if slot.content_pending || matches!(slot.capture, Capture::Pending(_)) {
             self.want_looks();
         }
         drop(slot);
@@ -558,6 +559,7 @@ impl Core {
                 self.count(|report| report.retire_frames += 1);
                 let _ = control.request_frame(slot.key);
             }
+            again |= !slot.retire_content();
             if matches!(slot.capture, Capture::Pending(_)) {
                 again |= slot.poll_capture();
                 if let Capture::Done(result) = &slot.capture {
@@ -586,6 +588,26 @@ impl Core {
         self.schedule
             .borrow_mut()
             .arm(Need::Poll, Instant::now() + delay);
+    }
+
+    pub(crate) fn set_content(
+        &self,
+        control: &Control,
+        key: WindowKey,
+        content: Box<dyn WindowContent>,
+    ) -> Result<(), ContentRefusal> {
+        let unavailable = ContentRefusal::Window(Refusal::UnknownWindow);
+        let slot = self.slot(key).ok_or(unavailable)?;
+        let mut slot = slot.borrow_mut();
+        if slot.closing || !slot.has_surface() {
+            return Err(unavailable);
+        }
+        if slot.content.is_some() {
+            return Err(ContentRefusal::AlreadyInstalled);
+        }
+        control.request_frame(key).map_err(ContentRefusal::Window)?;
+        slot.content = Some(content);
+        Ok(())
     }
 
     pub(crate) fn want_capture(&self, control: &Control, key: WindowKey) -> Result<(), Refusal> {
@@ -695,6 +717,9 @@ impl Core {
         if Instant::now() >= proof.deadline {
             return Err(PresentError::Failing);
         }
+        if !slot.retire_content() {
+            return Ok(false);
+        }
         if proof.begun.insert(slot.key) && !self.present_fences && slot.presented_on_current() {
             let size = control.window_state(slot.key).map(|w| w.inner).unwrap_or_default();
             self.configure(slot, size).map_err(PresentError::Configure)?;
@@ -713,7 +738,7 @@ impl Core {
                 if Instant::now() >= proof.deadline {
                     return Err(PresentError::Failing);
                 }
-                match slot.draw(&self.config.frame) {
+                match slot.draw_proof(&self.config.frame) {
                     Tried::Shown(PresentResult::Presented | PresentResult::Suboptimal) => {
                         self.count(|r| r.retire_frames += 1);
                     }

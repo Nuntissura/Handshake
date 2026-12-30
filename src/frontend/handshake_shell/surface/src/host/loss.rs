@@ -49,6 +49,11 @@ impl Moved {
     }
 }
 
+/// A window already on the replacement may be drawing while its peer retries.
+fn waiting_on_lost_content(lost: bool, retire: impl FnOnce() -> bool) -> bool {
+    lost && !retire()
+}
+
 impl Core {
     pub(crate) fn device_state(&self) -> DeviceState {
         self.recovery.get().state()
@@ -140,6 +145,15 @@ impl Core {
             if self.device_state() != DeviceState::Recovering {
                 return;
             }
+        }
+        // Check every lost slot, even if an earlier one is still waiting.
+        let mut waiting = false;
+        for entry in self.all_slots() {
+            let mut slot = entry.borrow_mut();
+            waiting |= waiting_on_lost_content(slot.lost, || slot.retire_content());
+        }
+        if waiting {
+            return self.retry("content_retirement");
         }
         let generation = match self.owner.rebind_device() {
             Ok(generation) => {
@@ -266,6 +280,31 @@ impl Core {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_rebound_windows_pending_frame_does_not_block_its_waiting_peer() {
+        let mut recovery = Recovery::new();
+        assert_eq!(recovery.lost(Some(1)), Loss::Begin);
+        recovery.device_replaced(2);
+        let mut peer_looks = 0;
+        for look in 1..=crate::recovery::MAX_REBIND_LOOKS {
+            let survivor = waiting_on_lost_content(false, || panic!("retired replacement frame"));
+            let peer = waiting_on_lost_content(true, || {
+                peer_looks += 1;
+                true
+            });
+            assert!(!survivor && !peer);
+            let windows = [Ok(2), Err("resources_held")];
+            let result = recovery.finish_windows(2, windows.into_iter(), Some("resources_held"));
+            if look < crate::recovery::MAX_REBIND_LOOKS {
+                assert!(result.is_err());
+            } else {
+                assert_eq!(result, Ok(DeviceEvent::Rebound { generation: 2, windows: 1 }));
+            }
+        }
+        assert_eq!(peer_looks, crate::recovery::MAX_REBIND_LOOKS);
+        assert_eq!(recovery.state(), DeviceState::Healthy);
+    }
 
     #[test]
     fn window_retries_propagate_device_loss_during_surface_recreation() {

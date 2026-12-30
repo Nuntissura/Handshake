@@ -155,7 +155,7 @@ impl Core {
         let proven = match slot.prove() {
             Ok(PresentsProof::Proven) => Some(true),
             Ok(PresentsProof::Waiting) => None,
-            Ok(PresentsProof::NeedsPresent) => match slot.draw(&self.config.frame) {
+            Ok(PresentsProof::NeedsPresent) => match slot.draw_proof(&self.config.frame) {
                 Tried::Shown(_) => {
                     self.count(|report| report.retire_frames += 1);
                     None

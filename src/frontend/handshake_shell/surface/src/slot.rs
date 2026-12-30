@@ -12,6 +12,7 @@ use handshake_vulkan_renderer::{
 use std::time::Instant;
 
 use crate::clear::ClearFrame;
+use crate::content::{WindowContent, WindowResources};
 use crate::decide::{Swap, Tried};
 use crate::error::PresentError;
 use crate::shell::PresentConfig;
@@ -44,6 +45,8 @@ pub(crate) struct Slot {
     pub(crate) key: WindowKey,
     client: GpuClient,
     claim: Option<Claim>,
+    pub(crate) content: Option<Box<dyn WindowContent>>,
+    pub(crate) content_pending: bool,
     surface: Option<OwnerSurface>,
     pub(crate) swap: Swap,
     info: Option<SwapchainInfo>,
@@ -94,6 +97,8 @@ impl Slot {
             key,
             client,
             claim: Some(claim),
+            content: None,
+            content_pending: false,
             surface: Some(surface),
             swap: Swap::None,
             info: None,
@@ -202,16 +207,36 @@ impl Slot {
         Ok(())
     }
 
-    /// Acquire without waiting, clear the image to the frame and present it; read it back too when a capture is wanted.
+    /// A presentation error can follow a queued submission. Only the original
+    /// lease can authorize destruction, even when present returned no submission.
+    pub(crate) fn retire_content(&mut self) -> bool {
+        if self.content_pending {
+            self.content_pending = self.content.as_mut().is_some_and(|content| !content.retire());
+        }
+        !self.content_pending
+    }
+
+    /// Proof frames neither invoke application drawing nor fulfill an application capture.
+    pub(crate) fn draw_proof(&mut self, frame: &ClearFrame) -> Tried {
+        self.draw_frame(frame, true)
+    }
+
     pub(crate) fn draw(&mut self, frame: &ClearFrame) -> Tried {
+        self.draw_frame(frame, false)
+    }
+
+    fn draw_frame(&mut self, frame: &ClearFrame, proof: bool) -> Tried {
+        if !self.retire_content() {
+            return Tried::Refused(PresentRefusal::NotReady);
+        }
         let (Some(surface), Some(claim)) = (self.surface.as_ref(), self.claim.as_ref()) else {
             return Tried::Refused(PresentRefusal::Released);
         };
         let Some(info) = self.info else {
             return Tried::Refused(PresentRefusal::NoSwapchain);
         };
-        // Checked before the acquire, so an image that could not be cleared is never shown.
-        if !info.usage.transfer_dst {
+        let mut content = self.content.as_mut().filter(|_| !proof);
+        if content.is_none() && !info.usage.transfer_dst {
             return Tried::NotClearable;
         }
         let image = match surface.acquire() {
@@ -219,7 +244,15 @@ impl Slot {
             Err(refusal) => return Tried::Refused(refusal),
         };
         let attachment = *image.attachment();
+        if let Some(draw) = &mut content {
+            self.content_pending = true;
+            let resources = WindowResources { client: &self.client, claim };
+            if draw.prepare(&resources, info).is_err() {
+                return Tried::Refused(PresentRefusal::RecordAborted);
+            }
+        }
         let capture = match self.capture {
+            Capture::Wanted if proof => None,
             Capture::Wanted if !attachment.usage.transfer_src => {
                 self.capture = Capture::Done(Err(ReadbackError::NotReadable));
                 None
@@ -237,32 +270,24 @@ impl Slot {
         };
         let presented = self.client.present(claim, image, |recording, image| {
             // Leaves the image in PRESENT_SRC_KHR (VUID-VkPresentInfoKHR-pImageIndices-01430).
-            let drawn = match &capture {
-                None => frame.record(
-                    recording,
-                    image,
-                    attachment.format,
-                    ImageLayout::Undefined,
-                    ImageLayout::Present,
-                ),
-                Some(buffer) => frame
-                    .record(
-                        recording,
-                        image,
-                        attachment.format,
-                        ImageLayout::Undefined,
-                        ImageLayout::TransferSrc,
-                    )
-                    .and_then(|()| {
-                        recording.read_back(
-                            image,
-                            ImageLayout::TransferSrc,
-                            buffer,
-                            ImageLayout::Present,
-                        )
-                    }),
+            let end = if capture.is_some() {
+                ImageLayout::TransferSrc
+            } else {
+                ImageLayout::Present
             };
-            drawn.map_err(|_| RecordAborted)
+            if let Some(draw) = content {
+                draw.record(recording, image, end)?;
+            } else {
+                frame
+                    .record(recording, image, attachment.format, ImageLayout::Undefined, end)
+                    .map_err(|_| RecordAborted)?;
+            }
+            if let Some(buffer) = &capture {
+                recording
+                    .read_back(image, end, buffer, ImageLayout::Present)
+                    .map_err(|_| RecordAborted)?;
+            }
+            Ok(())
         });
         match presented {
             Ok(Presented { submission, result }) => {
@@ -309,6 +334,9 @@ impl Slot {
     /// Release the surface: the owner destroys its swapchains and the surface once their work and presents ended, and
     /// then drops the window's target. Returns whether there was one.
     pub(crate) fn release_surface(&mut self) -> bool {
+        // The owner retains an outstanding surface independently. The slot keeps
+        // any unresolved pass and its lease through the later settlement attempts.
+        self.retire_content();
         self.proving = None;
         self.info = None;
         self.swap = Swap::None;
@@ -374,7 +402,7 @@ impl Slot {
     /// Settle the window's claim once, with what the owner observed, and release what it retains. Only after the
     /// surface was released.
     pub(crate) fn settle(&mut self) -> Settled {
-        if self.surface.is_some() {
+        if self.surface.is_some() || !self.retire_content() {
             return Settled::Waiting;
         }
         let Some(claim) = self.claim.as_ref() else {

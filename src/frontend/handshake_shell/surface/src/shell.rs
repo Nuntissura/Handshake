@@ -11,6 +11,7 @@ use handshake_vulkan_renderer::{
 };
 
 use crate::clear::{Background, ClearFrame};
+use crate::content::{ContentRefusal, WindowContent};
 use crate::decide;
 use crate::error::PresentError;
 use crate::host::Core;
@@ -262,6 +263,16 @@ impl<'a> Shell<'a> {
         let key = self.control.create_window(source, spec)?;
         self.core.expect_window(key);
         Ok(key)
+    }
+
+    /// Install one drawing provider on a created window and request a frame.
+    /// A second installation is refused without replacing the original.
+    pub fn set_content(
+        &self,
+        window: WindowKey,
+        content: Box<dyn WindowContent>,
+    ) -> Result<(), ContentRefusal> {
+        self.core.set_content(self.control, window, content)
     }
 
     /// Something shown in the window changed: ask for a frame. Frames asked for before one is drawn become one.

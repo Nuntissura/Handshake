@@ -12,7 +12,7 @@
 //! 1. Implement [`ShellApp`]. Make a [`PresentConfig`] with the host's real quota policy and module number.
 //! 2. [`PresentHost::open`] opens the owner with presentation; then `handshake_shell_window::run(loop_config, host)`.
 //! 3. Open windows with [`Shell::open_window`]. On `WindowEvent::Created` the window has its surface and swapchain;
-//!    show it with `WindowCommand::Show`.
+//!    optionally install [`WindowContent`] with [`Shell::set_content`], then show it with `WindowCommand::Show`.
 //! 4. When something shown changes, [`Shell::damage`]. The presenter answers the window's frames itself.
 //! 5. [`Shell::close_window`] to close one, [`Shell::shutdown`] to end the loop.
 //!
@@ -22,7 +22,7 @@
 //! system exposed the window, when the host or a window change here damaged it (the table in README.md), or when the
 //! presenter's own timer came due for a frame still owed: no image was free, or a replaced swapchain needs a
 //! later present to be proven ended. An idle window submits no GPU work. A frame is acquired with timeout 0
-//! (`PresentRefusal::NotReady` is retried on a timer, never waited for), cleared to the theme background and
+//! (`PresentRefusal::NotReady` is retried on a timer, never waited for), drawn by its provider or cleared and
 //! presented; nothing on the frame path waits for the device, and `vkDeviceWaitIdle` is never called (the owner calls
 //! no device-wide wait at all).
 //!
@@ -99,6 +99,8 @@ mod recovery;
 mod watch;
 
 #[cfg(windows)]
+mod content;
+#[cfg(windows)]
 mod host;
 #[cfg(windows)]
 mod shell;
@@ -116,6 +118,8 @@ pub use readback::{render_offscreen, FrameReadback, PendingReadback, ReadbackErr
 pub use recovery::{DeviceEvent, DeviceState, GaveUp};
 pub use watch::{PresentReading, PresentWatch};
 
+#[cfg(windows)]
+pub use content::{ContentRefusal, WindowContent, WindowResources};
 #[cfg(windows)]
 pub use host::PresentHost;
 #[cfg(windows)]
