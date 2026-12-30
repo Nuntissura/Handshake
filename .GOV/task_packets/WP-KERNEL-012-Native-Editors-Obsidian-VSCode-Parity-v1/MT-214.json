@@ -8219,6 +8219,25 @@
     },
     "review": "/root/s7 handed back. /root/precheck CLEAR followed by independent /root/cutover correctness and types, /root/diagnostics privacy and lineage, /root/lifecycle state and proof fit, all CLEAR on these exact six files. Reviewed event numbers 1–37, checked module and counter mapping, recorder and V2 allowlist, drop accounting, single writer, sampling 240–242 after presentation, final drain before conditional Shutdown. GitHub feat/WP-KERNEL-012 exact head and ancestry verified.",
     "static_admission": "Under packet.json#/operator_delegation_20261221 conditional on fresh lead GO for clean exact candidate. /root/hygiene sole Primary for SH214-STATIC. Apply #/host_lead_20261227_surface_static_conditional controls, trees, exclusions, inspection and evidence with D owner root-hygiene-214, path MT-214/root-hygiene-214/6a9f9e29e, existing WP t and t/tmp, -j 2 per CX-VERIFY-006. Refresh all five trees due to lock and manifest changes since prior proof. Default workspace --tests --locked --offline --keep-going only. No supplemental surface change. No tests, runtime, adoption or automatic retry.",
-    "next": "Independent readback and separate affected unit proof. Actual signed Shutdown and Argus coexistence require separate quiet runtime admission. MT-197 diagnostics_binding.later_proof and AC202-7 require separately admitted real product crash retention. No transfer from MT-215."
+    "next": "Independent readback and separate affected unit proof. Actual signed Shutdown and Argus coexistence require separate quiet runtime admission. MT-197 diagnostics_binding.later_proof and AC202-7 require separately admitted real product crash retention. No transfer from MT-215.",
+    "static_result": {
+      "path": "MT-214/root-hygiene-214/6a9f9e29e",
+      "seals": {
+        "aggregate.json": "771c7267a92c1855532155aac4999c22efdf4608e06e8274b9c86d0cb2bb6560",
+        "inspection.json": "166cd11db4b132469facf5cfcac37c136a5a9bedffe5b7cd02d45d074de827eb",
+        "trees.json": "e3018be14a10a33aff16422e3793aa357d9814d389c8e6e6a5a8e67547803739",
+        "gates.json": "e3b61cde9efbc0a524b6ed1fe8e6a901312f5d98b6861ee7b3abf7ec024bfa4b",
+        "workspace.log": "c66599464b04c2125246ebbe2ce99e1d18634093c3bfee675e757f74b5ac94e7"
+      },
+      "result": "SH214-STATIC clear. Lead independently checked 298 unchanged inputs, 24 proof hashes and six exits 0 plus 15 child exits 0. No exclusions in five normal trees, zero disallowed public signatures in 763. Workspace PID41136 checked tests, no execution. Unchanged lease.rs 168/170 and mcp_wire conformance.rs 33/52/58 gave five dead-code warnings. D released 04:24:17 UTC. No runtime or whole verdict.",
+      "controls": "S7-214-6a9f9e29e. Gameplan 3/26/60 clear, 87 new confirmations with maximum note 107/120. Initial absent evidence parent established before checks. 32/5/2, SSD 213030442821 bytes, target 44419908398 to 44419930215."
+    },
+    "iv_admission": {
+      "decision": "packet.json#/operator_delegation_20261221/application. MT-203 AC203-7 sequential MT-214 S7 proof only. Fresh scoped HBR-DEVICE-001 functional link on D for the reviewed candidate with SH214-STATIC clear and explicit GO. Bind the HBR entrypoint and one nonignored affected canary from the actual executable list counted once. No timing claims.",
+      "custody": "/root/iv203 after static handback, sole integration_validator Gameplan, live capacity and compiler preflight before dispatch and round, PC-FAULT-001, 32/5/2, existing t and t/tmp, exclusive iv203-s7. Evidence MT-214/iv203-s7. Preserve preceding inputs, PEs and results. Signed watcher, if separately admitted, stays under MT-214/eval-agent. No foreign credential, desktop or process changes.",
+      "prepare": "Cargo 1.97.1 x64 MSVC, offline, incremental off, dev/test line-tables-only. From product root cargo test --locked --offline --no-run --no-fail-fast -j 2 --manifest-path src/frontend/handshake_shell/shell/Cargo.toml --lib --test source_scan --test beat_path_locks --test shell_program --test argus_runtime --message-format=json. Recheck exact PE and source digests, list names. No executions until separate GO.",
+      "selection": "New gpu_diagnostics library cases, source_scan covering composition and metadata with exact Cargo, beat_path_locks for the changed writer. Separate private hardware release for both nonignored shell_program cases and quiet_argus_runtime (same ring and shutdown). Separate P8b decision. No prior result transferred to changed checks.",
+      "observer": "CX-VAL-007 private isolation and observer for exact selection, 300s per case and original inner fuses, serial independent runs, full quiet monitoring, immutable inputs, child-only env, private desktop, job and natural drain. Adapt retained MT-203/iv203-staging and MT-215/private-prep observers for path, selection and ownership only under new evidence root. Inspect before use. Aggregate failures, no hidden skips, retries, product startup or crash. Preserve all prior outcomes."
+    }
   }
 }
