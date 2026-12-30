@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-29T23:30:09.870185+00:00",
+  "updated_at_utc": "2026-12-30T00:10:45.640195+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -1942,7 +1942,7 @@
         "branch": "codex/asset-914f115d64f74b3d9d57a9c5eee6f0d5",
         "base": "c8dcfe426094a7230b760f99e774829763af1d3e",
         "base_tree_Kumihimo": "6ad25724b64fc98dd4c15e696ab4642ef110de44",
-        "status": "Work r9 g49 INDEPENDENT_REVIEW_REQUIRED. No publication or host adoption.",
+        "status": "Work r9 g50 CHANGES_REQUESTED. Same session revise g51 WORKING. Previous release plan invalid.",
         "work": "WP-KUM-029-gui-renderer-crates-v1 in existing isolated session. Dependencies FIT /root/cutover, diagnostic analysis /root/diagnostics and cases /root/precheck. Scope shared kumihimo-gui, preserved kumihimo-vulkan, separate kumihimo-wgpu, manifests, tests and manual. Coder /root/gui_coder. Owner verified WORKING g45 after restart.",
         "ff": "Private branch only. Stock workspace_source requires current canonical source ancestor. Approved --ff-only from published r8 base to 2f5389b1f0a2d5236abe353fc97c56f71d02bcba after handback, before build. Intervening paths outside Kumihimo. Verify scoped bytes and current board.",
         "ff_readback": "2f5389b1f0a2d5236abe353fc97c56f71d02bcba verified in private checkout. Owner verified unchanged status and contents of 33 paths before and after (d488fce045378fe0ea5d0e3c7087e76d30d7348f5503914bcaa9edb3fd90b57f). Kumihimo base tree unchanged.",
@@ -2096,6 +2096,36 @@
             }
           },
           "disposition": "Both automatic Portal checkouts removed and independently verified. 492 natural exits. Sampled C peak 549347328 bytes. Both slots released 23:29:27Z after post. 501-byte git credential manager suggestion sentinel preserved under C grant MT-203/kcv/t/system-commandline-sentinel-files."
+        },
+        "review_1": {
+          "ticket": "196851bde17c758bff05905d5c65e0238f8a5f0ceab44dba8cbfcff402107505",
+          "reviewer": "/root/kum_review",
+          "decision": "request_changes",
+          "note": "WP029 A4 gap at kumihimo-wgpu/src/lib.rs:203. A device with max_inter_stage_shader_components=15 or max_color_attachment_bytes_per_sample=4 passes preflight. The shader needs 16 and Rgba8Unorm costs 8. wgpu-core then rejects pipeline creation outside the promised typed refusal. Check both limits plus one bind group, vertex buffer, vertex-stage uniform and color attachment. Extend the limit test. Pixel parity, host graph, three policy cases and rollback verified."
+        },
+        "correction_1": {
+          "diagnosis": "A4 reduced device limits at f04df5a2. Verified VOut 2+2+4+4+4 and wgpu-types 27.0.1 Rgba8Unorm cost table, wgpu-core 27.0.3 validation.rs and device/resource.rs checks, omitted recipe limits ahead of pipeline creation.",
+          "decision": "Relay exact reviewer response and guarded revise only. Preserve previous receipts and private tips. Reprove affected inputs and require fresh staged consumer review.",
+          "admission": "Operator assignment and GUI split, packet operator_delegation_20261221/application. Technical lead /root and independent /root/precheck AGREE on narrow remediation after originating session returns WORKING and owner grants. /root/gui_coder exclusively product/kumihimo-wgpu/src/lib.rs. Validate all 11 limits at exact boundary and one below per limit including Rgba8Unorm cost 4 refusal. Existing default and typed result preserved. Rebuild only affected wgpu consumer, unit and physical PE, reprove gpu-09 against frozen gpu-08. Unchanged trees and previous unrelated evidence reusable after sealed comparison. Fresh staged consumer, binding and independent reviewer required. Separate build and device approvals.",
+          "review_sha256": "d6dfad0ad6b575577c8a2775b6b9cde98d15bfdc064e5c15d76c9728739fbb86",
+          "revise_sha256": "65ca9889cbcb63ad824d6dbb86835c6a1253532969198a4944da66c2459bdab3",
+          "before": "70eb50077ea85820090f10110148af39c806555721fdce1891abeefa45293705",
+          "after": "fb53c3a6a54e3b79a69b0e375c3d6e198c8dad2986f5864ea613fc82fbae0cf8",
+          "build": "Owner and lead inspected sole lib.rs diff. GO /root/hygiene after GP, capacity, exclusive D kumihimo203 and prior PE preservation. Same build_admission controls. Locked offline consumer check, unit and physical --features vulkan builds, selector discovery and exact strengthened limits CPU test. MT-203/kumihimo-r2 only. No GPU runtime until independent preflight GO.",
+          "same_slot": {
+            "at": "2026-12-30T00:09:40.697312+00:00",
+            "marker": "8e61e2ff83d2bbf3c1aa2cf94998d5e25ada931ab0931e5e693beb5291091c15",
+            "authority": "CX-984-002/015/016 and packet operator_delegation_20261221/application. /root, /root/hygiene and /root/precheck agree to one continued exclusive kumihimo203 D reservation with serial stages. No concurrent builds or mutable output sharing.",
+            "reason": "All 5 commands and 8 known children exited, both fixed PEs and command outputs verified. VCTIP 34200 birth 134430610368758439, parent 21620 not in samples, association unconfirmed. No observed WP handles, maps, children or current competing compiler. Keep observing this process separately through natural retirement without interrupting it.",
+            "conditions": "Hygiene owns marker through natural retirement AND validation drain. Seal CPU proof separately from final handback. /root/precheck may read sealed PE and use isolated kumihimo-gpu-r2 for one serial validation after separate preflight and GPU admission. Require exact full marker, stable PE, owner and process identity, no competing job, fresh GP. Hold on drift. No release or compiler launch.",
+            "build_sha256": "342fbf36a5bb207a4ca40e3d6dcd8cfdd2f248dc12a5068d1bd56048b3745764",
+            "cpu_sha256": "6c0fe4c5e13b9e0940e0d0dafc9f4e51764527881b05bf7ae65d87261362815e",
+            "vctip_sha256": "1c957ae317d519281fae00235694b3feaefedc042d379a8e980cc30dee81d0b1"
+          },
+          "cpu_result": {
+            "aggregate_sha256": "bc465d1e4b6d5d5b8ead5fe5787904b0ef20523c0c9d3b4e5078271120ac4ffd",
+            "result": "All 5 commands exit 0. /root/precheck independently cleared corrected source and rechecked command outputs, original retained PEs and three deltas from 310-path metadata baseline. Limits test passed. Physical selector listed only, PE 7c47b60f190d80a2b63da1342b1f45440e03e6b9db1d7cf021f47cac4543566d. Same_slot custody remains."
+          }
         }
       }
     },
