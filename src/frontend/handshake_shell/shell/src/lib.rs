@@ -34,6 +34,8 @@
 #[cfg(windows)]
 mod argus;
 pub mod authority;
+#[cfg(windows)]
+mod gpu_diagnostics;
 pub mod outcome;
 #[cfg(windows)]
 pub mod palmistry;

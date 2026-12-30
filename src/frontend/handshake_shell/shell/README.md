@@ -71,6 +71,18 @@ confirmed watcher, which is supplementary. `--diag-ring` now also names the ring
 | Crash | no panic hook, exception filter or crash client in this crate; the OS's handler stays; the watcher records the end without a Shutdown |
 | `ManuallyDrop` | an adapter dropped without a question never lets the launcher's handle send a clean Shutdown |
 
+The shell records GPU owner events 1–37 in `internal_diagnostics`. In the V2 ring, look for `counter_a` with high
+32 bits `0x47505500`. Bits 16–31 identify the row and bits 0–15 identify the module (zero without a subject).
+Row 2 is `VulkanDeviceLost` (code 13), with the generation in `counter_b`. Other rows use code 65535.
+Rows 4, 8, 10, 11, 21, 23, 25, 31, 32, 34 and 35 stay in the recorder to conserve ring history.
+
+The loop drains up to 128 queued events per notice and once before any `Shutdown` marker. If the queue fills, the loop
+saves the newest device-loss generation that could not fit. Row 0 counts discarded observations, including unrepresentable
+module numbers. Treat a nonzero count as a gap when correlating the recorder with the watcher's last 64 events.
+After successful presentations, at most once a second, changes in `counter_b` report charged bytes (240), combined
+client and owner staging bytes (241), and the sum of driver heap usage estimates (242). Missing, stale or incomplete
+estimates produce no row. These three measures overlap and must be read separately.
+
 Proof here is shape and fakes: the mapping, the order and the one-launch rules are tested without a process
 (`tests/palmistry_watcher.rs`, `tests/palmistry_session.rs`, `tests/source_scan.rs`). The real handshake, acknowledgement
 and the orphan check are live proofs by a separate agent (P8) and are not supplied by these tests.

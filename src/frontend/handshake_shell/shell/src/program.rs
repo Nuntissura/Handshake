@@ -62,11 +62,9 @@
 //! ([`crate::MISSING`]). The UI layer's requests to detach and close are not published; [`ProgramConfig::plan`] stands in.
 
 use std::cell::{Cell, RefCell};
-use std::collections::hash_map::DefaultHasher;
 use std::collections::{BTreeMap, VecDeque};
-use std::hash::{Hash, Hasher};
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -83,10 +81,11 @@ use handshake_shell_window::{
     CommandSource, Control, DispatchedWake, Event, LogicalSize, LoopConfig, LoopError, Placement,
     RunReport, WakeLane, WindowClass, WindowCommand, WindowEvent, WindowKey, WindowSpec,
 };
-use handshake_vulkan_renderer::{ModuleId, OwnerDiagnostics, OwnerEvent, PolicyRevision, QuotaPolicy};
+use handshake_vulkan_renderer::{ModuleId, PolicyRevision, QuotaPolicy};
 
 use crate::argus::Argus;
 use crate::authority::DeviceAuthority;
+use crate::gpu_diagnostics::{GpuDiagnostics, Observation};
 use crate::heartbeat::{DeviceLossRing, RingHeartbeat, ShellHeartbeat};
 use crate::outcome::{conclude, may_acknowledge, shutdown_settled, ExitKind};
 use crate::shutdown::{ShutdownWatcher, WatcherAck};
@@ -97,11 +96,10 @@ use crate::windows::{survivors_presented, Action, DetachedSpec, KindCounts, Wind
 const MODULE: ModuleId = ModuleId(214);
 /// The name of the one group of the shell frame, in the window's accessibility tree.
 const SHELL_FRAME_NAME: &str = "Handshake shell";
-/// A wake of the notice lane: an assistive tool queued a request.
+/// Accessibility requests and queued GPU observations share this wake.
 const NOTICE: u64 = 1;
 /// A wake of the tick lane: look at the end the caller asked for.
 const TICK: u64 = 2;
-const DEVICE_LOSS_BATCH: u64 = 16;
 /// How often the end the caller asked for is looked at. Armed only when one was asked for.
 const TICK_EVERY: Duration = Duration::from_millis(100);
 
@@ -327,10 +325,10 @@ pub fn run_program(
     let launched_by_operator = config.launched_by_operator && config.class == WindowClass::Operator;
     let present = PresentConfig::new(policy_of(&authority), MODULE);
     let app = Rc::new(ProgramApp::new(config, watcher));
-    let host = match PresentHost::open(present, app.owner_diagnostics.clone(), app.clone()) {
+    let host = match PresentHost::open(present, app.gpu.sink(), app.clone()) {
         Ok(host) => host,
         Err(reason) => {
-            app.record_device_losses(true);
+            app.record_gpu(true);
             return ProgramOutcome {
                 unavailable: Some(UnavailableState::at_start(reason)),
                 ..ProgramOutcome::without_loop(ExitKind::DeviceUnavailable, Some(reason.key()))
@@ -343,7 +341,7 @@ pub fn run_program(
     };
     let run = handshake_shell_window::run(loop_config, host.clone());
     // A loop startup error may bypass LoopEnding.
-    app.record_device_losses(true);
+    app.record_gpu(true);
     app.outcome(run, host.report())
 }
 
@@ -371,18 +369,6 @@ struct Counts {
     claims_peak: u64,
 }
 
-#[derive(Default)]
-struct DeviceLossNotifications(AtomicU64);
-
-impl OwnerDiagnostics for DeviceLossNotifications {
-    fn record(&self, event: OwnerEvent) {
-        if matches!(event, OwnerEvent::VulkanDeviceLost { .. }) {
-            // One notification per strictly increasing generation of this program's sole GPU owner.
-            self.0.fetch_add(1, Ordering::Release);
-        }
-    }
-}
-
 #[derive(Clone, Copy, Default)]
 struct DeferredWakes {
     notice: bool,
@@ -396,10 +382,9 @@ struct ProgramApp {
     watcher: Box<dyn ShutdownWatcher>,
     ring: RefCell<Option<DiagRingWriterV2>>,
     recorder: TypedRecorder,
-    owner_diagnostics: Arc<DeviceLossNotifications>,
-    device_loss_ring: RefCell<Option<DeviceLossRing>>,
-    device_loss_notice_requested: Cell<bool>,
-    recorded_device_losses: Cell<Option<u64>>,
+    gpu: GpuDiagnostics,
+    observation_ring: RefCell<Option<DeviceLossRing>>,
+    gpu_notice_requested: Cell<bool>,
     heartbeat: RefCell<Option<ShellHeartbeat<RingHeartbeat>>>,
     access: RefCell<Accessibility>,
     argus: RefCell<Option<Argus>>,
@@ -467,10 +452,9 @@ impl ProgramApp {
             watcher,
             ring: RefCell::new(ring),
             recorder: TypedRecorder::default(),
-            owner_diagnostics: Arc::new(DeviceLossNotifications::default()),
-            device_loss_ring: RefCell::new(None),
-            device_loss_notice_requested: Cell::new(false),
-            recorded_device_losses: Cell::new(Some(0)),
+            gpu: GpuDiagnostics::default(),
+            observation_ring: RefCell::new(None),
+            gpu_notice_requested: Cell::new(false),
             heartbeat: RefCell::new(None),
             access: RefCell::new(Accessibility::new()),
             argus: RefCell::new(argus),
@@ -549,12 +533,12 @@ impl ProgramApp {
         let control = shell.control();
         self.started.set(Some(Instant::now()));
         // The heartbeat first: a watcher must see the loop from its first turn.
-        let (sink, device_loss_ring) = RingHeartbeat::new(self.ring.borrow_mut().take());
+        let (sink, observation_ring) = RingHeartbeat::new(self.ring.borrow_mut().take());
         match ShellHeartbeat::open(control, self.origin, sink) {
             Ok(heartbeat) => match heartbeat.start() {
                 Ok(()) => {
                     *self.heartbeat.borrow_mut() = Some(heartbeat);
-                    *self.device_loss_ring.borrow_mut() = Some(device_loss_ring);
+                    *self.observation_ring.borrow_mut() = Some(observation_ring);
                 }
                 Err(_) => {
                     *self.ring.borrow_mut() = heartbeat.into_sink().into_ring();
@@ -568,7 +552,7 @@ impl ProgramApp {
                 return;
             }
         }
-        // The notice lane services independent accessibility requests and device-loss observations.
+        // The notice lane services independent accessibility requests and GPU observations.
         let (notice, tick) = match (control.open_wake_lane(), control.open_wake_lane()) {
             (Ok(notice), Ok(tick)) => (notice, tick),
             (Err(refused), _) | (_, Err(refused)) => {
@@ -593,50 +577,31 @@ impl ProgramApp {
                 }
             }
         }
-        self.record_device_losses(false);
+        self.record_gpu(false);
         self.arm_tick();
         self.open_root(shell);
     }
 
-    fn request_device_loss_notice(&self) {
-        let Some(recorded) = self.recorded_device_losses.get() else {
-            return;
-        };
-        if self.device_loss_notice_requested.get() || recorded == self.owner_diagnostics.0.load(Ordering::Acquire) {
+    fn request_gpu_notice(&self) {
+        if self.gpu_notice_requested.get() || !self.gpu.pending() {
             return;
         }
         if let Some(lane) = self.notice.borrow().as_ref() {
-            self.device_loss_notice_requested.set(lane.request(NOTICE, Duration::ZERO).is_ok());
+            self.gpu_notice_requested.set(lane.request(NOTICE, Duration::ZERO).is_ok());
         }
     }
 
-    fn record_device_losses(&self, close: bool) {
-        let Some(previous) = self.recorded_device_losses.get() else {
-            return;
-        };
-        let observed = self.owner_diagnostics.0.load(Ordering::Acquire);
-        self.recorded_device_losses.set((!close).then_some(observed));
-        if previous == observed {
-            return;
-        }
-        // Bound each drain, including teardown. Retain the newest ordinal so the batch shows any gap.
-        let prefix_end = previous.saturating_add(DEVICE_LOSS_BATCH - 1).min(observed);
-        let latest = (prefix_end < observed).then_some(observed);
-        let mut thread = DefaultHasher::new();
-        std::thread::current().id().hash(&mut thread);
-        let thread_id = thread.finish();
-        let mut recording = self.recorder.lock_recording();
-        for sequence in (previous + 1..=prefix_end).chain(latest) {
-            let nanos = u64::try_from(self.origin.elapsed().as_nanos()).unwrap_or(u64::MAX);
-            let event = DiagEvent::vulkan_device_lost(thread_id, sequence, nanos);
-            recording.append_ordinary(event);
-            if let Some(ring) = self.device_loss_ring.borrow().as_ref() {
-                ring.publish(event);
-            } else if let (Some(ring), Some(event)) =
-                (self.ring.borrow().as_ref(), DiagEventV2::ordinary(event))
-            {
-                let _ = ring.write(event);
-            }
+    fn record_gpu(&self, close: bool) {
+        self.gpu.drain(close, &self.recorder, self.origin, |row| self.publish_gpu(row));
+    }
+
+    fn publish_gpu(&self, row: Observation) {
+        if let Some(ring) = self.observation_ring.borrow().as_ref() {
+            ring.publish_gpu(row);
+        } else if let (Some(ring), Some(event)) =
+            (self.ring.borrow().as_ref(), DiagEventV2::ordinary(row.event()))
+        {
+            let _ = ring.write(event);
         }
     }
 
@@ -898,8 +863,8 @@ impl ProgramApp {
             ended.present_stalls = counters.present_stalls;
             *self.ring.borrow_mut() = heartbeat.into_sink().into_ring();
         }
-        self.device_loss_ring.borrow_mut().take();
-        self.record_device_losses(true);
+        self.observation_ring.borrow_mut().take();
+        self.record_gpu(true);
         let present = shell.report();
         let run = shell.control().report();
         let ledger = shell.owner().counters();
@@ -1022,7 +987,7 @@ impl ShellApp for ProgramApp {
             Event::ShutdownBegan => {
                 if let Some(mut adapter) = self.argus.borrow_mut().take() {
                     self.count(|counts| counts.argus_observations_dropped = adapter.shutdown());
-                    adapter.record(&self.recorder, self.device_loss_ring.borrow().as_ref(), self.origin);
+                    adapter.record(&self.recorder, self.observation_ring.borrow().as_ref(), self.origin);
                 }
                 self.closed_at_shutdown.set(self.book.borrow().closed_count());
                 self.access.borrow_mut().close_all();
@@ -1034,11 +999,18 @@ impl ShellApp for ProgramApp {
             if let Some(adapter) = self.argus.borrow_mut().as_mut() {
                 adapter.event(shell, &mut self.access.borrow_mut(), *window, event);
             }
-            if matches!(event, WindowEvent::FrameDue { .. })
-                && self.argus.borrow().is_some()
-                && self.access_ready.swap(false, Ordering::AcqRel)
-            {
-                self.take_access_requests(shell);
+            if matches!(event, WindowEvent::FrameDue { .. }) {
+                if self.argus.borrow().is_some() && self.access_ready.swap(false, Ordering::AcqRel) {
+                    self.take_access_requests(shell);
+                }
+                // The presenter has already handled this ticket. Never query the owner on a beat.
+                self.gpu.presented(
+                    shell.report().frames_presented,
+                    shell.owner(),
+                    &self.recorder,
+                    self.origin,
+                    |row| self.publish_gpu(row),
+                );
             }
         }
         // A modal content callback can dispatch wakes while the tree is borrowed. Re-arm each
@@ -1075,7 +1047,7 @@ impl ShellApp for ProgramApp {
     fn on_wake(&self, shell: &Shell<'_>, wake: &DispatchedWake<'_>) {
         if let Some(heartbeat) = self.heartbeat.borrow().as_ref() {
             if heartbeat.on_wake(wake).is_some() {
-                self.request_device_loss_notice();
+                self.request_gpu_notice();
                 return;
             }
         }
@@ -1095,7 +1067,7 @@ impl ShellApp for ProgramApp {
             return;
         }
         if notice {
-            self.device_loss_notice_requested.set(false);
+            self.gpu_notice_requested.set(false);
             if self.argus.borrow().is_some() {
                 if self.access_ready.load(Ordering::Acquire) {
                     // Owner callbacks run in the serialized event handler, never inside a wake.
@@ -1106,13 +1078,13 @@ impl ShellApp for ProgramApp {
             } else if self.access_ready.swap(false, Ordering::AcqRel) {
                 self.take_access_requests(shell);
             }
-            self.record_device_losses(false);
+            self.record_gpu(false);
         } else if tick {
             self.tick(shell);
         } else if let Some(adapter) = self.argus.borrow_mut().as_mut() {
             if adapter.owns(wake) {
                 adapter.turn(shell, &mut self.access.borrow_mut());
-                adapter.record(&self.recorder, self.device_loss_ring.borrow().as_ref(), self.origin);
+                adapter.record(&self.recorder, self.observation_ring.borrow().as_ref(), self.origin);
             }
         }
     }

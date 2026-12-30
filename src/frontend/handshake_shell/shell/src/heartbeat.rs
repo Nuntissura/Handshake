@@ -152,7 +152,7 @@ impl EventLoopWake for LaneWake {
 /// The sole owner of the V2 writer while the heartbeat is live.
 pub(crate) struct RingHeartbeat(Rc<Option<DiagRingWriterV2>>);
 
-/// Loop-thread access for exact typed device-loss and Argus events.
+/// Loop-thread access for typed GPU and Argus events.
 pub(crate) struct DeviceLossRing(Weak<Option<DiagRingWriterV2>>);
 
 impl RingHeartbeat {
@@ -178,12 +178,8 @@ impl HeartbeatSink for RingHeartbeat {
 }
 
 impl DeviceLossRing {
-    pub(crate) fn publish(&self, event: DiagEvent) {
-        let expected = DiagEvent::vulkan_device_lost(event.thread_id, event.sequence_id, event.timestamp_nanos);
-        if event != expected {
-            return;
-        }
-        self.ordinary(event);
+    pub(crate) fn publish_gpu(&self, observation: crate::gpu_diagnostics::Observation) {
+        self.ordinary(observation.event());
     }
 
     pub(crate) fn publish_argus(&self, observation: crate::argus::Observation) {
