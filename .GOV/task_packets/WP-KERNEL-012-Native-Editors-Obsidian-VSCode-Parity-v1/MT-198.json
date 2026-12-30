@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-198",
   "created_at_utc": "2026-10-24T16:59:01.024Z",
-  "updated_at_utc": "2026-12-29T03:06:29Z",
+  "updated_at_utc": "2026-12-30T12:30:36.194635+00:00",
   "identity": {
     "mt_id": "MT-198",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -1029,8 +1029,9 @@
           "MT-203 adapter",
           "KG-02"
         ],
-        "state": "OPEN",
-        "next_actor": "asset dev leader"
+        "state": "CLOSED",
+        "next_actor": null,
+        "closure_ref": "#/kg11_publication_20261230"
       }
     ],
     "no_gap_evidenced": "HANDPICK-ASSET-001 core is toolkit-free; MT-201 owns its native presentation and records a gap only if one is found.",
@@ -2229,5 +2230,15 @@
       "Take the dependency out of handshake_shell_gate until then.",
       "The Operator narrows AC198-8."
     ]
+  },
+  "kg11_publication_20261230": {
+    "at": "2026-12-30T12:30:36.194635+00:00",
+    "source": "1f697d29003cf31be066325d31bf322dd467de55",
+    "version": "0.1.0",
+    "revision": 5,
+    "owner": "HSK-STUDIO-RENDER-GPU-ASSET-001",
+    "path": "handshake-studio-assets/crates/hsk-studio-render-gpu/port",
+    "proof": "MT-203.json#/host_lead_20261229/kg11/stage/publication",
+    "decision": "Paired Work Library kit and renderer release. hsk-studio-render-gpu-port has no GPU backend dependency. Both exact Handshake consumer checks used the actual owner ledger without wgpu and restored the original graph. Close the standalone source row only. Host adapter, pin and KG-02 are separate. Preserve historical PASS_V1 and its reviewed open count."
   }
 }

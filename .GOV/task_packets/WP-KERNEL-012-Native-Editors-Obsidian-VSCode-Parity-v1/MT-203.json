@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-30T12:23:54.508847+00:00",
+  "updated_at_utc": "2026-12-30T12:30:36.210814+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -270,7 +270,7 @@
     "validator_verdict": "PENDING",
     "claimed_by": "/root",
     "completed_by": null,
-    "blocked_on": "AC203-1/2/6 KG-11, KG-02, MT-219 publication, MT-222 issuer and cutover. AC203-7 remaining host failure correlation and independent acceptance pending."
+    "blocked_on": "AC203-1/2/6 port adoption, KG-02, MT-219 publication, MT-222 issuer and cutover. AC203-7 remaining host failure correlation and independent acceptance pending."
   },
   "scope": {
     "summary": "Existing and future modules consume one authoritative shared GPU ownership/broker contract with accountable memory/lifecycle and focused typed clients, integrated without replacing adequate canonical components.",
@@ -2590,7 +2590,7 @@
     "kg11": {
       "scope": "MT-203 AC203-1/2/6 and KG-02 require MT-198 standalone_source_gaps_20261125 row KG-11. No change to MT-198 verdict. Operator release per operator_decision, branch exception per asset_scope.",
       "finding": "Handforge 8d75d215 handshake-studio-assets/crates/hsk-studio-render-gpu/Cargo.toml requires wgpu 27.0.1. Historical 0a6640da client.rs f0c6c0f5 has a private DeviceLease. Preserve bounded lifecycle and address G203-A3/A4/A5 in registered owner with a real consumer.",
-      "state": "Both stock checks and independent reviews approved. Approved for grouped publication only. Hold adoption until exact readback.",
+      "state": "CLOSED standalone KG-11 at paired r5. MT-203 adapter, actual host proof and KG-02 remain separate.",
       "admission": {
         "basis": [
           "operator_delegation_20261221/application",
@@ -3837,6 +3837,48 @@
           "path": "MT-203/kg11-stage/release-group-request.json",
           "source": "1f697d29003cf31be066325d31bf322dd467de55",
           "decision": "GO sole original /root/asset_owner for guarded atomic release_group, kit then renderer. Independent lead readback both r4/g12 sole READY at verified source with approvals and zero missing consumers. Recheck all bindings before sending. On uncertainty reconcile same UUID and bytes only. Verify each published release and stock proof cleanup. Keep legacy source_url unchanged per draft, rely on source.commit. No adoption, host change or other cleanup."
+        },
+        "publication": {
+          "at": "2026-12-30T12:25:01.399460100+00:00",
+          "receipt": {
+            "items": [
+              {
+                "commit": "1f697d29003cf31be066325d31bf322dd467de55",
+                "generation": 13,
+                "id": "f3f0d476-3786-51f4-a8df-463bd9bdcedd",
+                "revision": 5
+              },
+              {
+                "commit": "1f697d29003cf31be066325d31bf322dd467de55",
+                "generation": 13,
+                "id": "0b9f9bd7-dbd5-5c3d-bc57-307d2b6743b5",
+                "revision": 5
+              }
+            ],
+            "request": "c9e13242-daa9-4b12-88ae-809eb1d84835"
+          },
+          "version": "0.1.0",
+          "evidence": "MT-203/kg11-stage",
+          "sha256": {
+            "kit-resolve-r5.json": "3f91a6e8c87000b5ebaf657466ee1dc3f01fc32599dd47f9fb80584b7e0396ac",
+            "kit-select-r5.json": "51d951deb922023e6d5292a143ffcd40f36263e616a8edcb6c0498e21c39bb04",
+            "renderer-resolve-r5.json": "c69a146cabe71200d7e9ac12664b08493035a4ef8810adcc652f07725b9b1ddb",
+            "renderer-select-r5.json": "6cea81740221b07e8be6e4d1ec08d4088321328817d291ae8626d4d566a70df7",
+            "updates-r5.json": "01b7f009adedbc7035dc4721a418e92c61f384b8238700cd0fed9164fa1b906f",
+            "release-group-response.json": "f6389668af471380b41e33f45bb377996b925b59dd1535b80aa662bb8ae53d36"
+          },
+          "inbox": "5199b809e622473f4fb645227f1559447e9df7d76d60a389ef35bbc0fc72b493",
+          "readback": "Lead verified exact published content against both approved entries, each 13 groups via select including required contract, behavior and gpu. Both intents merged r5/g13, no missing consumers, queues empty, available to GitHub 1123408483, both unpinned. Use structured source.commit, legacy source_url still names e81834ad. Verified origin codex/handpick and independent catalog parity IN_SYNC at 12:28:32Z including both installed skills. No draft work or findings.",
+          "validation_copy": "Stock cleanup RETAINED candidate-6xfxlop9 for both entries. Fingerprint changed. Seal 11:26:52Z, proof/.git/index written 11:27:16Z. A status check may have refreshed the index, cause unproven. Independent no-optional-locks readback detached clean, same HEAD, tree, renderer and port. Preserve checkout and marker.",
+          "removed_private_heads": {
+            "codex/asset-90cd5616fe354346ae2405b52e42fbd5": "8d75d2159342a2ef4befa6b1397330b704228dde",
+            "codex/asset-6180216de08242378861ade4d2605025": "8fa5f548f6a5df13d220a006c96041b69beaa068",
+            "codex/stage-8093e50a-7e1a-4a3a-8078-9f16168ee89e": "1f697d29003cf31be066325d31bf322dd467de55",
+            "codex/asset-7b3b9738fe6147e09d97090a4c5b5955": "8d75d2159342a2ef4befa6b1397330b704228dde",
+            "codex/asset-ba6c362341b7438686c7c16c40da8e19": "fc70cd09947b6076400f3fa72e74b38fb5e98903",
+            "codex/stage-6c337b21-b23d-4e50-b38c-ba11545a1aef": "1f697d29003cf31be066325d31bf322dd467de55"
+          },
+          "cleanup": "After published readback and parity, four private sessions detached clean at original HEADs, 8d75d215 for r3 and 1f697d29 for r4, no local heads or private remotes. Proposal refs e8011061 and c8f84299 and parents retained. No canonical or origin-tracking refs changed. Validation copy retained separately."
         }
       }
     },
@@ -4319,6 +4361,19 @@
         "operator": "stay within the repo and portal connector only. use your team to resolve the blockers and finish MT-203. do not stop again",
         "boundary": "Only Handshake repository work including governed worktrees and proof roots, and the authorized Portal connector and its managed workspaces. No outside searches. Prior search reached Drive metadata without explicit scope. No Drive file content opened or changed. Team notified, use only repository evidence and Portal."
       }
+    },
+    "kg02": {
+      "at": "2026-12-30T12:30:36.194635+00:00",
+      "scope": "Only the missing KG-02 source and proof for MT-203 AC203-1/2/6. Operator release and private Portal branch exception per operator_decision and asset_scope. Keep all other Studio work paused.",
+      "base": "Work KUMIHIMO-ASSET-001 r10/g58 v0.4.0, 8d75d2159342a2ef4befa6b1397330b704228dde. Unchanged tree 73072d13f78185f4fe104db6b5de70455f85c216 at 1f697d29. Live resolve, select gpu/ui, registered Handshake only, no queue or missing consumers.",
+      "research": [
+        "Reuse asset_scope.design_basis and kg11.research under repo and Portal only. MT-198 row KG-02 and MT-213 integration_20261217_team_a_r02.asset_note. Kumihimo/product/kumihimo-vulkan/src/{lib,borrowed,owner}.rs, Cargo.toml, existing WP-KUM-026, WP-KUM-029.",
+        "MT-198/r01/h donor c91fcd54 features and helper extraction only. Historical logs/vk-off-green.log E0425 on validation helpers in ui_atlas and ui_shaders. No wholesale import or proof transfer.",
+        "At e895f3625 handshake_shell_gate uses default-features=false with borrowed, prepare, ui::UiLimits only. kumihimo_frame.rs:55–73,87,163,189,207 needs bounded ownership through pending work and fresh authorization. Host repair separate."
+      ],
+      "choice": "Keep one borrowed pass and the common GUI crates. Isolate the transient device, presentation and UiPass behind a default owner feature. Preserve original default API and no-default borrowed imports. Require compatible version and inspect registered consumers before committing. No issuer, device, memory pool or settlement loop added to the pass. Reject a duplicate pass and any Host dependence on a transient owner.",
+      "checks": "Real staging handoff through read_pane on a controlled timeout, poisoned reuse refused, staging held until observed retirement then released once. Owner-enabled regression, owner-disabled full applicable tests and creator closure, prepared data and borrowed recording, exact registered consumer plus rollback, independent release review. Reuse unchanged proof only. No wgpu backend modification.",
+      "admission": "GO /root/asset_owner for guarded discovery, contribution plan and isolated KG-02 session on exact clean inputs. No host write, pin change, build or launch. Report session before editing."
     }
   }
 }
