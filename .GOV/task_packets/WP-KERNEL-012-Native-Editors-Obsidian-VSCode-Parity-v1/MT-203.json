@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-30T03:55:24.153822+00:00",
+  "updated_at_utc": "2026-12-30T04:00:16.163359+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -3361,7 +3361,20 @@
         "gates": "6cf8cf086f2113886b8d029f4fbb1f8adbb5e181ef668d0634e37da51a4ddad2",
         "result": "Initial preflight deferred competing builds before checks. 3/24/61 gates clear. 86 confirmations scoped. UI203-SLICE1-IMPLEMENTER-COMPILE tests PID40196 and supplemental fault-seam --lib PID4536 exited 0 without warnings. Unchanged tree log 20da28d4. 67 unchanged inputs, 8 proof hashes independently rechecked. D released. No runtime."
       },
-      "iv_admission": "Current operator assignment and packet.operator_delegation_20261221. GO /root/iv203 for clean a40eba159 only, as in validation_entrypoint. Scoped D functional-link exception, exclusive iv203-staging after handback, shared t and t/tmp, MT-203/iv203-staging. Fresh GP, resources, power, toolchain, supervision and open PC-FAULT-001. Cargo test --locked --offline --no-run --no-fail-fast -j 2 --message-format=json --test ledger --test resources from renderer. List verified PEs and private guarded preflight. Use proof_selection, no test execution until separate release. No automatic retry."
+      "iv_admission": "Current operator assignment and packet.operator_delegation_20261221. GO /root/iv203 for clean a40eba159 only, as in validation_entrypoint. Scoped D functional-link exception, exclusive iv203-staging after handback, shared t and t/tmp, MT-203/iv203-staging. Fresh GP, resources, power, toolchain, supervision and open PC-FAULT-001. Cargo test --locked --offline --no-run --no-fail-fast -j 2 --message-format=json --test ledger --test resources from renderer. List verified PEs and private guarded preflight. Use proof_selection, no test execution until separate release. No automatic retry.",
+      "independent_preparation": {
+        "path": "MT-203/iv203-staging",
+        "seals": {
+          "private_run.py": "8c43d1eaea63789aa29d0573b722257f490c0d0360376cd54c40eced9ac20938",
+          "gates.json": "7d36d7ede249dda5c5169945674a7597faf6e5d909ca227c87efc6d9a04275b0",
+          "build.json": "9e0441d3d8c48ecce87feba4f78e79aa510f68b3200e8a7b79b1d47defb258b3",
+          "manifest.json": "9507ca9d0e10f82d70c04e903d5c357c107bc1d5bc37863578fc894de07fdb09",
+          "probe-01/result.json": "7cca6ba4f5759ae1a65ee19daaea7a821cfb212a415702124c79a5d80cfaa337",
+          "probe-results.jsonl": "2416c7be67a9a22941008a8fbd310a182035dcf3d1b7cc5f2841e18cdd28d88c"
+        },
+        "result": "16 applicable gates passed. No-run 24960 exit 0 with seven observed descendants exit 0. Fresh ledger/resources 18+6 names, exact three affected selectors. RTX 3090 driver 621.01 device API 1.4.357, Khronos layer 1.4.363 listed. Retain prior overlay warnings. Probe 8 natural exits, 77 quiet samples.",
+        "decision": "GO /root/iv203 exact cpu-42 once, then separate physical GO only after clean CPU and fresh unchanged admission for gpu-65, gpu-66 once each in order. Existing validation_entrypoint custody and quiet controls, standalone PE exact flags, one canary counted once, actual mandatory Vulkan, matching power, 15s probe and owned natural drain. No hardware run on drift, no new startup, no fault injection. Aggregate independent failures, no repeat. Release after readback."
+      }
     }
   }
 }
