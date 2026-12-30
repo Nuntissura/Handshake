@@ -8464,6 +8464,16 @@
         },
         "result": "16 Gameplan checks clear. Verified 303 inputs and retained two previous PEs. PID42076 and 7 observed children exit 0 including VCTIP34588 birth134430828350592302. Sealed after full drain. New surface and renderer fault-seam test PE da6c454a9, reused source_scan 9cacf4b6f, listings 8 and 7. Exact private observer scope. Probe exit 0, both AoAc 0, 70 quiet samples, 8 exits and 20 hashes. RTX 3090 API 1.4.357 driver 621.01 layer listed 1.4.363.",
         "cpu": "After explicit GO only once each cpu-01 canary and cpu-02. Check fresh guards and hashes. Separate physical admission after both pass."
+      },
+      "cpu_result": {
+        "log": "e83d39b07a40d48cfb33d7ef8735cd0968a581f97e4af2af90ade1dd7c4aadae",
+        "result": "Both affected guards passed. 25 quiet samples, 8 exits, 20 hashes verified."
+      },
+      "gpu_admission": {
+        "scope": "Under packet delegation and original MT203 safety and controlled_loss.iv_admission. Lead /root and independent /root/iv203 verified settlement interlock and agree. On direct GO only /root/iv203, private x64 gpu-01 exactly once. No other case, driver failure, watcher, startup, retry or credit on skip.",
+        "case": "a_controlled_loss_moves_the_charged_claim_and_redraws_on_the_replacement",
+        "sha256": "da6c454a983dcb48231ba2ff69e804c4329e0cdd8a4ae1891378370c79271343",
+        "limits": "Same sealed 3801b263 manifest and dfbe2a20 observer. Fresh live gates, exact PE, real RTX 3090 Vulkan and Khronos validation, original job, deadlines, quiet and power controls. Existing presenter only, no request before presented and completed work, no withholding until observed settlement. Verify source and process closure."
       }
     }
   }
