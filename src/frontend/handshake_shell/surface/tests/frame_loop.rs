@@ -118,6 +118,16 @@ fn quiet_window(at: i32) -> WindowSpec {
     }
 }
 
+#[cfg(feature = "fault-seam")]
+#[derive(Debug)]
+struct DeviceObservation {
+    event: handshake_shell_surface::DeviceEvent,
+    usage: handshake_vulkan_renderer::LedgerUsage,
+    completed: u64,
+    frames: u64,
+    presented: Option<u64>,
+}
+
 /// The application: it opens the windows, shows them, then runs the steps on its own lane.
 struct App {
     wanted: usize,
@@ -131,6 +141,10 @@ struct App {
     shut: Cell<bool>,
     loop_ended: Cell<bool>,
     held: RefCell<Option<NativeWindowToken>>,
+    #[cfg(feature = "fault-seam")]
+    device_events: RefCell<Vec<DeviceObservation>>,
+    #[cfg(feature = "fault-seam")]
+    owner_log: Arc<support::EventLog>,
 }
 
 impl App {
@@ -177,6 +191,24 @@ impl ShellApp for App {
             Event::LoopEnding => self.loop_ended.set(true),
             _ => {}
         }
+    }
+
+    #[cfg(feature = "fault-seam")]
+    fn on_device(&self, shell: &Shell<'_>, event: handshake_shell_surface::DeviceEvent) {
+        let presented = self
+            .windows
+            .borrow()
+            .first()
+            .and_then(|key| shell.presentation(*key))
+            .and_then(|window| window.progress)
+            .map(|progress| progress.presented);
+        self.device_events.borrow_mut().push(DeviceObservation {
+            event,
+            usage: shell.owner().usage(),
+            completed: shell.owner().counters().completed,
+            frames: shell.report().frames_presented,
+            presented,
+        });
     }
 
     fn on_wake(&self, shell: &Shell<'_>, _: &DispatchedWake<'_>) {
@@ -280,6 +312,7 @@ fn present_loop_checked(
     check_end: impl FnOnce(&App, &RunReport) + Send + 'static,
 ) -> Option<Ended> {
     on_private_desktop(LIMIT, move || {
+        let log = Arc::new(support::EventLog::default());
         let app = Rc::new(App {
             wanted: windows,
             lane: RefCell::default(),
@@ -292,12 +325,15 @@ fn present_loop_checked(
             shut: Cell::new(false),
             loop_ended: Cell::new(false),
             held: RefCell::default(),
+            #[cfg(feature = "fault-seam")]
+            device_events: RefCell::default(),
+            #[cfg(feature = "fault-seam")]
+            owner_log: Arc::clone(&log),
         });
         let mut config = PresentConfig::new(support::policy(), ModuleId(214));
         if let Some(window) = shutdown_prove_window {
             config.shutdown_prove_window = window;
         }
-        let log = Arc::new(support::EventLog::default());
         let host = match PresentHost::open(config, log, app.clone()) {
             Ok(host) => host,
             Err(reason) => {
@@ -765,6 +801,137 @@ fn windows_opened_and_closed_one_after_another_leave_no_swapchain_behind() {
     assert_eq!(report.closes_unproven, 0, "{report:?}");
     assert_eq!(ended.run.windows_destroyed, CYCLES as u64 + 1);
     assert_eq!(report.errors, 0, "{:?}", report.last_error);
+}
+
+/// AC214-9. Only the presenter may spend the request after proving presentation retirement.
+#[cfg(feature = "fault-seam")]
+#[test]
+fn a_controlled_loss_moves_the_charged_claim_and_redraws_on_the_replacement() {
+    use handshake_shell_surface::{DeviceEvent, DeviceState, DEFAULT_RESERVE_PER_WINDOW};
+    use handshake_vulkan_renderer::{
+        lose_next_submissions, loss_requested, DeviceBinding, OperationId, OwnerEvent, SettleOutcome,
+    };
+
+    in_own_process!();
+    let Some(ended) = present_loop_checked(
+        None,
+        1,
+        || {
+            let mut original: Option<DeviceBinding> = None;
+            vec![step("present, lose once, rebind and redraw", move |shell, app| {
+                let key = app.window(0);
+                let owner = shell.owner();
+                let events = app.device_events.borrow();
+                let Some(old) = original else {
+                    assert!(events.is_empty(), "unexpected loss before request: {events:?}");
+                    if !settled(shell, key, 0) {
+                        return false;
+                    }
+                    owner.poll().expect("observe the original submission");
+                    let usage = owner.usage();
+                    if usage.in_flight != 0 {
+                        return false;
+                    }
+                    let device = usage.device.expect("the first presentation device");
+                    assert!(!device.lost);
+                    assert_eq!(usage.open_claims, 1);
+                    assert_eq!(usage.charged_bytes, DEFAULT_RESERVE_PER_WINDOW);
+                    let counters = owner.counters();
+                    assert!(counters.completed > 0);
+                    assert_eq!(counters.completed_lost, 0);
+                    assert!(!loss_requested());
+                    original = Some(device);
+                    lose_next_submissions(1);
+                    return false;
+                };
+                if events.len() < 2 {
+                    return false;
+                }
+                let [lost, rebound] = events.as_slice() else {
+                    panic!("expected exactly one loss and replacement: {events:?}");
+                };
+                let new = DeviceBinding { generation: old.generation + 1, ..old };
+                assert_eq!(lost.event, DeviceEvent::Lost { generation: Some(old.generation) });
+                assert_eq!(lost.usage.device, Some(DeviceBinding { lost: true, ..old }));
+                assert_eq!(lost.presented, None);
+                assert_eq!(rebound.event, DeviceEvent::Rebound { generation: new.generation, windows: 1 });
+                assert_eq!(rebound.usage.device, Some(new));
+                assert_eq!(rebound.presented, Some(0));
+                assert!(!loss_requested());
+                // The old probe was discarded. Only count a real presentation after Rebound.
+                if !settled(shell, key, 0) || shell.report().frames_presented <= rebound.frames {
+                    return false;
+                }
+                owner.poll().expect("observe the replacement submission");
+                let usage = owner.usage();
+                if usage.in_flight != 0 {
+                    return false;
+                }
+                assert_eq!(usage.device, Some(new));
+                for snapshot in [lost.usage, rebound.usage, usage] {
+                    assert_eq!(snapshot.open_claims, 1);
+                    assert_eq!(snapshot.charged_bytes, DEFAULT_RESERVE_PER_WINDOW);
+                }
+                let counters = owner.counters();
+                assert_eq!((counters.admitted, counters.rebound, counters.device_losses), (1, 1, 1));
+                assert_eq!(counters.completed_lost, 1);
+                assert!(counters.completed > rebound.completed);
+                assert_eq!(
+                    counters.submitted,
+                    counters.completed + counters.completed_lost + counters.completed_no_effect
+                );
+                true
+            })]
+        },
+        |app, run| {
+            assert!(app.loop_ended.get());
+            assert_eq!((run.windows_created, run.windows_destroyed, run.windows_left), (1, 1, 0));
+            let events = app.device_events.borrow();
+            assert_eq!(events.len(), 2);
+            let chain: Vec<_> = app.owner_log.events().into_iter().filter(|event| {
+                matches!(
+                    event,
+                    OwnerEvent::Admitted { .. }
+                        | OwnerEvent::VulkanDeviceLost { .. }
+                        | OwnerEvent::ClaimRebound { .. }
+                        | OwnerEvent::Settled { .. }
+                        | OwnerEvent::ClaimAbandoned { .. }
+                        | OwnerEvent::ClaimLeaked { .. }
+                )
+            }).collect();
+            let [
+                OwnerEvent::Admitted { subject: first, reserved_bytes },
+                OwnerEvent::VulkanDeviceLost { generation },
+                OwnerEvent::ClaimRebound { subject: next, superseded },
+                OwnerEvent::Settled { subject, outcome, released_bytes, retained_bytes: 0 },
+            ] = chain.as_slice() else {
+                panic!("unexpected owner accounting: {chain:?}");
+            };
+            assert_eq!(*reserved_bytes, DEFAULT_RESERVE_PER_WINDOW);
+            assert_eq!(first.module, ModuleId(214));
+            assert_eq!(first.operation_id, Some(OperationId(u128::from(app.window(0).number()))));
+            assert_eq!(first.generation, *generation);
+            assert_eq!(events[0].event, DeviceEvent::Lost { generation: Some(*generation) });
+            assert_eq!(first.claim, Some(*superseded));
+            assert_ne!(next.claim.expect("successor"), *superseded);
+            assert_eq!(
+                (next.module, next.client, next.operation_id),
+                (first.module, first.client, first.operation_id)
+            );
+            assert_eq!(next.generation, first.generation + 1);
+            assert_eq!(subject, next);
+            assert_eq!(*outcome, SettleOutcome::Completed.number());
+            assert_eq!(released_bytes, reserved_bytes);
+        },
+    ) else {
+        return;
+    };
+    let report = ended.report;
+    assert_eq!(report.device, DeviceState::Healthy);
+    assert_eq!((report.device_losses, report.device_rebinds, report.windows_rebound), (1, 1, 1));
+    assert_eq!((report.windows_unrecovered, report.claims_abandoned, report.errors), (0, 0, 0));
+    assert_eq!((report.surfaces_remade, report.targets_released, report.claims_settled), (1, 2, 1));
+    assert!(report.shutdown.expect("owner shutdown").is_settled(), "{report:?}");
 }
 
 #[test]

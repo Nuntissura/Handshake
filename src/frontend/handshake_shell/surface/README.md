@@ -105,10 +105,11 @@ test touches the Operator's desktop, focus or clipboard, and none runs the examp
 | `headless` | the frame in every owner format at three sizes, read back and compared texel by texel; another background differs in every texel; the claim settles |
 | `present_cases` | the owner's eight presentation cases with real windows: present loop and counts, a resize ending the old swapchain once, minimise and restore, a dropped frame, a surface proven before release letting its window go before the close (SF-2), a released surface letting its window go once, multiwindow retirement, a FIFO-blocked present not stalling another window's acquire |
 | `frame_loop` | an idle window submits nothing for 500 ms, nor for 500 ms more while input, focus and move messages reach it on the real loop (SF-1), and one damage is one frame and one submission; the captured presented frame matches texel by texel; resize, minimise, restore and a scale change each recreate, nothing is drawn while minimised, every replaced swapchain ends; closing one of two windows releases its target once and destroys it before shutdown, the other keeps presenting; six windows opened and closed one after another leave no swapchain or target behind (SF-2) |
+| `frame_loop` with `fault-seam` | `a_controlled_loss_moves_the_charged_claim_and_redraws_on_the_replacement` uses one real window. The presenter proves retirement before the owner withholds an empty submission. The test checks the typed loss, same-adapter rebind, reservation transfer, new presentation and final settlement. |
 | `source_scan` | no window library, binding or `unsafe` in the code; no focus, cursor or input call anywhere; every loop on a private desktop; the example gated by its flag and never named by a test; no banned crate locked |
 
 Not provable here: presentation on a desktop the Operator sees (a private desktop is never composed on screen), real
-monitors and DPI, occlusion, device loss and rebind (AC214-9, a later slice), the unavailable-device screen, frame
+monitors and DPI, occlusion, a physical device failure, the unavailable-device screen, frame
 pacing under load. Those need native x64 and a real desktop.
 
 ## The example
