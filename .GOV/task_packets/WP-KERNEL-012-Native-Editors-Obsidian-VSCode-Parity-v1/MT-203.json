@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-30T00:53:08.191404+00:00",
+  "updated_at_utc": "2026-12-30T01:06:53.164795+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -2439,7 +2439,97 @@
     "kg11": {
       "scope": "MT-203 AC203-1/2/6 and KG-02 require MT-198 standalone_source_gaps_20261125 row KG-11. No change to MT-198 verdict. Operator release per operator_decision, branch exception per asset_scope.",
       "finding": "Handforge 8d75d215 handshake-studio-assets/crates/hsk-studio-render-gpu/Cargo.toml requires wgpu 27.0.1. Historical 0a6640da client.rs f0c6c0f5 has a private DeviceLease. Preserve bounded lifecycle and address G203-A3/A4/A5 in registered owner with a real consumer.",
-      "state": "OPEN, verifying renderer and kit ownership. No host adoption or runtime grant."
+      "state": "OPEN. Both r4 original session workspaces verified before assigning edits. No runtime, adoption or verdict.",
+      "admission": {
+        "basis": [
+          "operator_delegation_20261221/application",
+          "operator_decision",
+          "asset_scope/exception",
+          "MT-198#/kg11_renderer_client_port_owner_readback_20261205",
+          "STU-ARC-002/018/024/032",
+          "Studio ledger O7/O9 and research/blockers-20261107-vulkan-engineer.json:112-126,296-301",
+          "MT-203#/gpu_contract_result/gaps G203-A3 through A5"
+        ],
+        "owner": "HSK-STUDIO-RENDER-GPU-ASSET-001 via /root/asset_owner. Only related parent HANDSHAKE-STUDIO-ASSETS-ASSET-001 workspace metadata and lockfile. No other Studio development, MT-36248 activation or history edits.",
+        "snapshot": "8175f655400aad9597b53496b91270757ceebc105b9edd758980b0a481a4bd2c",
+        "plans": "Work r2/g0 renderer and kit source-present without source pins or registered consumers. Verified both directions, no unresolved entries, conflicts, queues or active intents. Same GitHub 1123408483 project.",
+        "base": "8d75d2159342a2ef4befa6b1397330b704228dde",
+        "kit_tree": "56021a5f99a959f79d8ce48695b8df13ac5f8225",
+        "renderer_tree": "ddf45beb43df63aca4753dc41b523ed9922314dd",
+        "Cargo.toml": "813d5be938d2b68fb8d1d379c7770b3a59349781",
+        "Cargo.lock": "bab6f0d3de35a60d5064d0d711952ba412840d0d",
+        "placement": "Use approved private Portal sessions instead of old Studio worktrees, GitHub branches and push route. Only clean isolated workspaces. ASSET-PORTAL-034 combined reviewed workspace for related sources, one proof-bound SHA, both sessions and atomic release_group. No direct publish or pin change.",
+        "preparation": "WP012 kernel_builder on_resume check 3/3 at 4a15218a. 154/221 unchanged. No build, device or retry grant."
+      },
+      "research": {
+        "sources": [
+          "https://docs.vulkan.org/spec/latest/chapters/devsandqueues.html",
+          "https://docs.vulkan.org/guide/latest/swapchain_semaphore_reuse.html",
+          "https://github.com/gfx-rs/wgpu/blob/trunk/wgpu-core/src/device/resource.rs",
+          "https://github.com/gfx-rs/wgpu/issues/5695",
+          "https://learn.microsoft.com/en-us/windows/desktop/direct3d12/fence-based-resource-management",
+          "https://gpuopen.com/vulkan-memory-allocator/",
+          "https://doc.rust-lang.org/cargo/reference/specifying-dependencies.html",
+          "0a6640da client.rs f0c6c0f5, Handshake 4a15218a src/{records,ids,outcome,owner/client,ledger/settle,ledger/rebind}.rs"
+        ],
+        "choice": "Keep plain hsk-studio-render-gpu-port under the renderer, re-export via client, no toolkit or graphics binding. Typed nonclone grant with owner-supplied claim, operation identity, authorization provenance, generation and separate scoped lease. Reuse actual owner state rather than shadowing its ledger. Real renderer operation consumes the port. No extra wgpu usage. Historical transient adapter cannot grant host access.",
+        "risks_and_checks": "Fence and presentation completion differ. Defer reclamation to owner, never settle on cancellation alone. Avoid locks over callbacks, stale generation reuse and double release. Check retained/charged contradictions, pressure, cancellation, rebind, device loss, attribution, proof by independent dependency graph, renderer consumer, exact source and rollback. Validate physical behavior separately. Preserve APIs and actual applicable Studio checks."
+      },
+      "draft_3": {
+        "revision": 3,
+        "generation": 3,
+        "snapshot_prefix": "4f801451",
+        "renderer": {
+          "entry": "0b9f9bd7-dbd5-5c3d-bc57-307d2b6743b5",
+          "session": "07958cc5-3d95-4542-8061-5b42d2c37da9",
+          "intent": "eeed8365-e539-4f74-96a5-629e15738a15",
+          "branch": "codex/asset-7b3b9738fe6147e09d97090a4c5b5955"
+        },
+        "kit": {
+          "entry": "f3f0d476-3786-51f4-a8df-463bd9bdcedd",
+          "session": "1984a370-fcb4-4a36-b5f5-b29eb1bbe8b2",
+          "intent": "f70c00a0-845e-4917-8888-29f6abe9118e",
+          "branch": "codex/asset-90cd5616fe354346ae2405b52e42fbd5"
+        },
+        "correction": "No edits at 8d75d215. Studio O7 suggested hsk-studio-gpu-port. Kit tools/workspace-probe.rs:745–752,1012,1076 requires package names derived from paths. Use hsk-studio-render-gpu-port nested in hsk-studio-render-gpu/port. Correct both draft descriptions through supported defer and new sessions. Retain both proposal histories and all private branches through verified publication.",
+        "deferred": {
+          "kit": "f19ebbe0-423c-40ea-9229-94cffb4ddd99",
+          "renderer": "5b6c3610-c8e0-4fc5-a7fc-354f90b12fcd",
+          "generation": 4
+        }
+      },
+      "draft_4": {
+        "revision": 4,
+        "generation": 6,
+        "membership_snapshot_prefix": "e8d57cfc",
+        "links": "45 members including renderer. Reverse link confirmed. Three description occurrences corrected before source. Both sessions registered against GitHub 1123408483, Work cc71916e-9605-509d-8c45-cf5fa4604d09 at 8d75d215.",
+        "renderer": {
+          "session": "4baed70f-e637-4493-9ab5-638c668135af",
+          "intent": "bae45b05-4789-4d3f-a0c3-60dd855d5ccf",
+          "branch": "codex/asset-ba6c362341b7438686c7c16c40da8e19",
+          "writer": "/root/kg11_coder",
+          "scope": "handshake-studio-assets/crates/hsk-studio-render-gpu/**, nested port, client re-export, grant-scoped Residency, consumer proof and manual only"
+        },
+        "kit": {
+          "session": "4ae985a1-ec47-4252-a50f-957b5210835f",
+          "intent": "8dfdcbc7-18e0-4e06-830d-74033a3febb8",
+          "branch": "codex/asset-6180216de08242378861ade4d2605025",
+          "writer": "/root/kg11_deps",
+          "scope": "handshake-studio-assets/Cargo.toml and Cargo.lock only, steward for internal path dependency and membership. No external package changes."
+        }
+      },
+      "steward": {
+        "writer": "/root/kg11_deps",
+        "manifest_blob": "b2d3e4abb0dfd95684dc36a577ce1a1e1bbc7c35",
+        "lock_blob": "51918ff3baccb3f15c44f7b958aa90b9e5153b1c",
+        "readback": "Parent +11/-1. Only port package and renderer edge in lock. Member and declared member, renderer allowance, zero dependencies. No registry delta. Independent checks pending integrated tree."
+      },
+      "proof_selection": {
+        "basis": "Operator KG-11 grant, WP012 delegation, Studio O7, wave-parity-2-common 4a-e, Studio handoff 10–13. No prior proof for new port. 8d75d215 predates historical adapter. No historical feature or custody transfer.",
+        "custody": "WP012 owner verification, no general Studio round. All 31 existing D Studio targets already bound to different trees. Preserve them. Authorize WP012/t and t/tmp on D only with WP012 slot then matching Studio disk lock, also machine GPU lock for GPU suites. Use proven owner observer under both locks in place of studio-env which forces Studio target creation/rebinding. No SSD allocation or old GitHub provenance assertion. No launch until dedicated GO.",
+        "checks": "After read-only code-check and red team, combined kit locked offline metadata, lane-check.sh --step0-only, verify nested port sources, normal/build trees, focused clippy including direct consumers, port and full changed renderer suites default, test-faults, shared-device, both and doctests. Affected harness viewer_headless and viewer_shared_display through viewer and desktop,viewer as applicable. Preserve failures, blocked, skipped and NOT_PROVEN, capture actual backend. Existing Studio DX12 paths have no direct Vulkan credit.",
+        "consumer": "/root/consumer prepares minimal asset-work local validator under MT-203/kg11-consumer, same verified GitHub project and 4a15218a. No pre-adoption shipping adapter. Two stock bindings against one exact staged candidate, use real host ClaimLedger and port grant, check kit linkage, isolation and rollback."
+      }
     }
   }
 }
