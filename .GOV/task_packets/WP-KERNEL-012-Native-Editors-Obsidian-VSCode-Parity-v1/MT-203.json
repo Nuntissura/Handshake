@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-30T06:47:59.264569+00:00",
+  "updated_at_utc": "2026-12-30T06:55:24.344622+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -3525,6 +3525,35 @@
         "ref": "MT-214.json#/host_lead_20261230_s7/denial",
         "state": "Refuse a slotless root, destroy only the denied detached window before showing, preserve retryable configuration and wait for pending reservations ahead of plan close. Independent precheck and three Codechecks CLEAR after one correction. SH214-STATIC, 18 CPU, two reused and five physical tests independently checked including signed unexpected exit. GPU-03 observer RED preserved and contemporaneous ownership reconciled. GPU denial retained in the ordinary snapshot, signature covers the survivor metadata. No shipping runtime verdict."
       }
+    },
+    "precharge": {
+      "base": "677b02b4a5e16a9b177b71fd5b37d4c92e7f6df4",
+      "root": "src/frontend/handshake_native/vulkan-renderer",
+      "renderer": "d652783ad7fba46408877391168a4ac6863afd0d",
+      "finding": "AC203-3/4. MT-197 design_result.central_gpu_ownership_and_memory_contract.contract.allocation requires charging before existence. Lead and /root/lifecycle verified owner/resources.rs:91–98,152–163 calls vulkan/resources.rs:273–302,344–362 create, place, bind before ledger/owned.rs:26. Existing gpu-63 checks only eventual cleanup, gpu-09 allows Unknown with a driver budget. Preserve both prior results within scope.",
+      "references": [
+        "https://docs.vulkan.org/refpages/latest/refpages/source/vkGetDeviceBufferMemoryRequirements.html",
+        "https://docs.vulkan.org/refpages/latest/refpages/source/vkGetDeviceImageMemoryRequirements.html",
+        "https://docs.vulkan.org/spec/latest/chapters/resources.html#resources-association",
+        "https://docs.vulkan.org/refpages/latest/refpages/source/VK_EXT_memory_budget.html",
+        "https://gpuopen-librariesandsdks.github.io/VulkanMemoryAllocator/html/staying_within_budget.html",
+        "Cargo.lock gpu-alloc 0.6.2 local src/allocator.rs:224–269,318–331 and buddy.rs:315–323",
+        "https://docs.vulkan.org/refpages/latest/refpages/source/VkBufferCreateInfo.html#VUID-VkBufferCreateInfo-size-06409"
+      ],
+      "decision": "Reuse Vulkan 1.3 precreation queries and existing GpuOwner allocator. Reconcile actual requirements before placement because the identical-query guarantee depends on maintenance4. Keep current features. Driver estimates and optional budget enforcement cannot replace claim accounting. Reserve against concurrent use before creation including buddy rounding. Roll back on failure, preserve actual class and size on success. Never hold the ledger across driver calls. Preserve settlement, loss, rebind, retirement and truthful diagnostics. Guard maxBufferSize before querying.",
+      "proof": "Use the next-budget refusal on a fresh allocator after oversized image and buffer refusal. Check no physical placement, false completion or spurious retirement, recovery after injected refusal, concurrent claims and driver estimate versus unavailable. Reuse unchanged coverage. Nonauthor precheck and three Codechecks before static, then separately admitted affected CPU and physical validation. No runtime grant.",
+      "preimages": {
+        "src/ledger.rs": "2a20fed0db2e057196d437ebaefad14d9013ed48",
+        "src/ledger/owned.rs": "344aa1585af8281b2814daf8cb1e8db9abf61ad2",
+        "src/ledger/settle.rs": "f5bdf199e1501995649723df00f4168930d92d7f",
+        "src/owner/resources.rs": "e572f78385ca3431a6c3ee4731d5ef4fae1f2190",
+        "src/vulkan/resources.rs": "d80cb7f3d1406b601aa70a72f887611324c45247",
+        "src/vulkan/memory.rs": "f8eb4d04c8e6bfd3acccbf6208a9586b75d3cec7",
+        "src/owner/resource_tests.rs": "22af9bda081a987c3bef6a06845a5149ee87c1ce",
+        "tests/gpu_owner.rs": "82ceaeee19c492ece0a4be6537704e70fad2ea12"
+      },
+      "writer": "/root/settlement only after direct GO and final prior freeze handback. No other paths, Git, builds or execution. Provisional holds count against held_bytes but never measured owned bytes. Block premature retained settlement. Release on every error without setting touched. Reauthorize and convert to actual block charge on success.",
+      "readback": "Before this correction, gpu-09 compared real heaps and placement only, gpu-45 used injected budget refusal. Shell test identity from PresentConfig, no production authority. /root/diagnostics found no missing S7 producer code. AC203-7 mounted adoption must use one recorder, apply MT197 labels and correlate actual failures. Signed denial only covers ClaimLimit and normal staging 0. No repeated unmounted suite for panel acceptance."
     }
   }
 }

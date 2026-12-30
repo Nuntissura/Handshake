@@ -8563,7 +8563,8 @@
         "ring": "102a42b6ba0e6afd3ba62217089da4bff2d5c72eb777f5706f9a65203a328147",
         "snapshot": "ca5f97461f6d048c770c3fd51c20e83ba48b74d8abe75d0cb39142e6c2bc64da",
         "result": "gpu-05 /root/iv203 and lead independently verified Ed25519 against live public verifier and matched scope, UUID, nonce, session, both identities and timestamp. Unexpected exit without ACK, OS 0, no dump. Ordinary unsigned snapshot matched all 10 V2 events in reverse, including sole row 5 module 214 ClaimLimit reason 6 serial 23 Degraded Warn metric 0 equal to marker. Five windows, fifth denied before show, first closed, survivors presented again. 7 frames, 5 beats. Four claims settled. Separate zero width NoWindow program code 5. RTX 3090 with validation, 195 quiet samples, 13 processes drained, 25 hashes. Test policy only. No production, panic, AC202-7 or MT verdict."
-      }
+      },
+      "handback": "06:55:52Z IV sealed 303 inputs, 40 watcher inputs, 4 postimages and 9 PEs on clean pushed 677b02b4a before new renderer edits. VCTIP38816 birth134430859514787923 naturally exited 0 at 06:59:32Z, unassigned parent, vctip.jsonl c96648f0aa7a3373a439713a757ef13cfd0046fa61864a0231a4875672caea59. D released 06:59:42Z and absence verified. Immutable 303/303 and 40/40 rechecked, 24 receipts including probe, 2536 samples, 168 job processes, 326 hashes. No proof transfer to subsequent edits. Returned to MT-203."
     }
   }
 }
