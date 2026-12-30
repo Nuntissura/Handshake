@@ -8421,7 +8421,36 @@
       },
       "scope": "AC214-9 as an MT-203 AC203-4/5 prerequisite per MT-203.json#/host_lead_20261229/controlled_loss. Only a default-off feature test and its table. No production loss activation or genuine hardware failure claim.",
       "review": "/root/s7 handed back two files. /root/precheck then /root/cutover types, /root/diagnostics ownership and /root/lifecycle state proof CLEAR for scoped source. Exact postimages and GitHub tip verified.",
-      "static_admission": "On direct GO per packet operator_delegation_20261221, /root/hygiene sole D root-hygiene-214, evidence MT-214/root-hygiene-214/62f58fb8f, t and t/tmp. Same checks, limits and custody as terminal.static_admission at 0cb1797cc, reuse unchanged graph and public API evidence after exact verification. Recompute line counts. Workspace default check --tests plus focused --manifest-path src/frontend/handshake_shell/surface/Cargo.toml --test frame_loop --features fault-seam both 1.97.1 x64 MSVC --locked --offline --keep-going -j 2. No runtime, retries or other change."
+      "static_admission": "On direct GO per packet operator_delegation_20261221, /root/hygiene sole D root-hygiene-214, evidence MT-214/root-hygiene-214/62f58fb8f, t and t/tmp. Same checks, limits and custody as terminal.static_admission at 0cb1797cc, reuse unchanged graph and public API evidence after exact verification. Recompute line counts. Workspace default check --tests plus focused --manifest-path src/frontend/handshake_shell/surface/Cargo.toml --test frame_loop --features fault-seam both 1.97.1 x64 MSVC --locked --offline --keep-going -j 2. No runtime, retries or other change.",
+      "iv_admission": {
+        "decision": "packet.json#/operator_delegation_20261221/application. MT-203 AC203-4/5 sequential MT-214 controlled loss proof only. Fresh scoped HBR-DEVICE-001 functional link on D for the reviewed candidate with SH214-STATIC clear and explicit GO. Bind the HBR entrypoint and one nonignored affected canary from the actual executable list counted once. No timing claims.",
+        "custody": "/root/iv203 after static handback, sole integration_validator Gameplan, live capacity and compiler preflight before dispatch and round, PC-FAULT-001, 32/5/2, existing t and t/tmp, exclusive iv203-loss. Evidence MT-214/iv203-loss. Preserve preceding inputs, PEs and results. No credentials, visible windows, shipping app or signed watcher.",
+        "prepare": "Use 1.97.1 x64 MSVC, offline, incremental disabled, dev/test line-tables-only with existing t and t/tmp. Verify and reuse the exact iv203-term surface-source_scan PE, Cargo and listing if input closure permits. cargo test --locked --offline --no-run --no-fail-fast -j 2 --manifest-path src/frontend/handshake_shell/surface/Cargo.toml --test frame_loop --features fault-seam --message-format=json. Retain all affected prior inputs and results. List, seal and inspect the new PE and observer. No test executions until explicit GO.",
+        "selection": {
+          "surface-source_scan": [
+            "nothing_moves_focus_or_cursor_or_injects_input",
+            "every_loop_of_a_test_runs_on_a_private_desktop"
+          ],
+          "frame_loop": [
+            "a_controlled_loss_moves_the_charged_claim_and_redraws_on_the_replacement"
+          ]
+        },
+        "observer": "Use iv203-term private observer with only path, selection and ownership changes. Recheck all seals, power, deadline, validation, hidden private desktop, quiet job and process guards. One isolated Vulkan probe. Physical request only after separate GO. No direct withholding, driver fault, synthetic device or new loss trigger outside this test. 300s per case and original inner fuses, 1800s check. No automatic retries.",
+        "focus": "Only two scans consume the changed surface test. The default fixture only moves EventLog construction before App initialization. New observations and controlled-loss case require fault-seam. No repeat of prior unaffected tests, no credit or repeat for the previous fallback skip."
+      },
+      "static_result": {
+        "path": "MT-214/root-hygiene-214/62f58fb8f",
+        "seals": {
+          "aggregate.json": "8eab0dd157d644e4cccf4501718b7c83d51a846c90e952fa6befd44ca7276876",
+          "inspection.json": "d5235f4f440f3f518bc9f9a3ee5cbaaccbb287036b17e1514ff33761a9780a81",
+          "trees.json": "f0130ca08da0e87a110fce5f096120baca37bbd57e1c4498aac150af9e333dbc",
+          "gates.json": "a644e86bacbab5d5a58e425531f6d98032e60a7f6cc586f477f9e37ee25e434c",
+          "workspace.log": "8eb082e66f34e8fe7460173afdda949c95cef8e45caf33f9a656ac92601ce642",
+          "supplemental.log": "8a248ec979ea5a78d579cdb44980d6d92e8e6b5bf91f5594cc9981acb8d063ac"
+        },
+        "result": "SH214-STATIC clear. Verified 298 inputs before and after, two scoped changes vs 0cb1797cc, all 12 proof hashes. Unchanged graphs and 764 public signatures. Workspace PID39780 and supplemental PID10584 exit 0 and two observed children exit 0. Only same five dead-code warnings. No test execution.",
+        "controls": "First idle gate hold 10 samples at zero idle time. No Cargo launched. Fresh preflight 99% idle queue 0 after 93/100/99%. LOSS-214-62f58fb8f GP 3/26/60 clear. 87 new confirmations. 32/5/2, SSD 213030442821 bytes, target 44516218915 after checks. D released 05:36:56Z."
+      }
     }
   }
 }

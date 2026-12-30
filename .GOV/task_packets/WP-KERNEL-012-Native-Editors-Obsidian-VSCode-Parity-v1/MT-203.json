@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-30T05:31:47.927700+00:00",
+  "updated_at_utc": "2026-12-30T05:37:15.765173+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -3483,7 +3483,7 @@
       "source": {
         "commit": "62f58fb8f60141d5dee3e4960f07861af1888a23",
         "proof_ref": "MT-214.json#/host_lead_20261230_s7/controlled_loss",
-        "state": "Precheck and all three Codechecks CLEAR. Compile and physical proof pending."
+        "state": "Precheck, all three Codechecks and SH214-STATIC clear. Independent runtime proof pending."
       }
     }
   }
