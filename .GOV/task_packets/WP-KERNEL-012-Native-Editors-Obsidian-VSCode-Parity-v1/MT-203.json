@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-30T07:19:53.738963+00:00",
+  "updated_at_utc": "2026-12-30T07:22:07.091141+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -3492,7 +3492,13 @@
       "identity": "Both registry blobs b94df7441 SHA256 75a43ff027231f517bc3263aed2ba9aa8b1db51c9dc72e7f7ddf8feec3e91af2. /root/cutover verified 37, no device.gpu.shell. jobs.rs:1066 resolves the canonical writable registry from the compiled manifest via capability_registry_workflow.rs:322,847. A detached trial copy alone cannot qualify.",
       "proof": "packet host_lead_20261226_resume mt186_attempt3_terminal_7c698e2ce and mt186_runtime_custody_7c698e2ce. Original SAME-IV limited proof retained, outer RED, 13 earlier failures, stage04 3/3 spent. /root/hygiene verified 12 captures. 66 Native and backend paths changed, including lock, schema and account. MT215 Native and Core at 3146b2c9c cannot transfer.",
       "selectors": "2026-12-30 06:04 UTC approved selectors only. Default store directory present, binding absent, no named native or Core processes, TCP 37501 free and 3 overrides absent in each scope. Preserve existing data. No database or credentials accessed.",
-      "capacity": "C 213030442821 of 220000000000 at 06:07 UTC. Headroom 6969557179 below prior comparator 7103667414. No automatic release. Reassess serial use with independent review under WP012-ADAPT-007 and before writes. No execution decision."
+      "capacity": "C 213030442821 of 220000000000 at 06:07 UTC. Headroom 6969557179 below prior comparator 7103667414. No automatic release. Reassess serial use with independent review under WP012-ADAPT-007 and before writes. No execution decision.",
+      "continuation": {
+        "candidate": "f1e85eaf7cf9e71d9a473f23d33a6fb89e78203c",
+        "tree": "ea51a9afe778e0504de275016906ec8ed305f4e5",
+        "scope": "MT-186 prerequisite only for AC203-2/6. MT-219 requires a real 39-entry baseline before extraction. MT-185 requires authenticated deployment. No bypass via current 37-entry registry or test shell. MT-184 PASS_V1. Preserve all prior stage04 history. Return to MT-203 after this dependency.",
+        "decision": "WP012-ADAPT-007/008 and operator_delegation_20261221. Prepare current affected Core and Native binding and changed observer method for review. MT-172 proof.checks[0] only per packet mt186_current_host_20261226.core_predecessor on changed MT013 inventory. Original MT-175 proof.checks[0] seven arguments only. No compiler, renewed execution allowance, link, launch, credentials, data access, registry edits or additional MT under this preparation."
+      }
     },
     "denial": {
       "blocks": "AC203-2/3/7. MT214 AC214-8/11 S7 only. /root and /root/diagnostics confirmed surface/src/host.rs:73,289–318 leaves denied windows without slots but shell/src/program.rs:768–813 shows them. No credited signed GPU refusal retention. P8b proves only shutdown. No prior run of this new case.",
@@ -3594,6 +3600,10 @@
       "cpu_result": {
         "log": "15d51df8899620678e4134d9d8ec046351b768c94621b68482a037014822e462",
         "result": "8/8 including canary and discrete placement. 81 quiet samples, 32 natural exits, 80 hashes, seven preparation seals intact. GO /root/iv203 only under preparation decision for the same 15 exact physical selectors. Renderer gpu-45 first, surface gpu-01 last, fresh power and device controls, serial no repeat. No handoff of D until natural drain."
+      },
+      "gpu_result": {
+        "log": "8e21acdcb99b4d9225a8c25b40668ca8faa000550c0517bd867109cd8d7aa932",
+        "result": "15/15 exact physical tests passed once, 1363 quiet samples, 165 natural exits, 375 hashes, 18 RTX 3090 opens with Khronos validation and no VUID. gpu-45 oversize image and upload, contention and retaining settlement refused before consuming the injected budget fault. Eligible request consumed it, rollback left no false completion, measured staging on success, released once. gpu-09 heap placement and estimates checked. gpu-47 host coherent, no noncoherent invalidation proof. No VRAM exhaustion or hardware fault claim. /root/iv203 sealed clean f1e85eaf7 at 07:21:34Z after 24 receipts including probe, 1518 samples, 205 job processes and 475 hashes. VCTIP43564 and D held to natural exit."
       }
     }
   }
