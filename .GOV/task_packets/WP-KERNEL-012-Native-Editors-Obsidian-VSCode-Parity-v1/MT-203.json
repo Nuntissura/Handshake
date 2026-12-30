@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-30T00:17:05.879361+00:00",
+  "updated_at_utc": "2026-12-30T00:23:41.012209+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -1942,7 +1942,7 @@
         "branch": "codex/asset-914f115d64f74b3d9d57a9c5eee6f0d5",
         "base": "c8dcfe426094a7230b760f99e774829763af1d3e",
         "base_tree_Kumihimo": "6ad25724b64fc98dd4c15e696ab4642ef110de44",
-        "status": "Work r9 g50 CHANGES_REQUESTED. Same session revise g51 WORKING. Previous release plan invalid.",
+        "status": "Work r9 g54 CHECKS_REQUIRED, no publication or adoption.",
         "work": "WP-KUM-029-gui-renderer-crates-v1 in existing isolated session. Dependencies FIT /root/cutover, diagnostic analysis /root/diagnostics and cases /root/precheck. Scope shared kumihimo-gui, preserved kumihimo-vulkan, separate kumihimo-wgpu, manifests, tests and manual. Coder /root/gui_coder. Owner verified WORKING g45 after restart.",
         "ff": "Private branch only. Stock workspace_source requires current canonical source ancestor. Approved --ff-only from published r8 base to 2f5389b1f0a2d5236abe353fc97c56f71d02bcba after handback, before build. Intervening paths outside Kumihimo. Verify scoped bytes and current board.",
         "ff_readback": "2f5389b1f0a2d5236abe353fc97c56f71d02bcba verified in private checkout. Owner verified unchanged status and contents of 33 paths before and after (d488fce045378fe0ea5d0e3c7087e76d30d7348f5503914bcaa9edb3fd90b57f). Kumihimo base tree unchanged.",
@@ -2165,6 +2165,27 @@
             },
             "readback": "a6924f7ea38fa566b83b49312341b1456d9f8603a10dad6a6fd0a2c882f83e2e",
             "decision": "/root/precheck CLEAR local A4. RTX 3090 621.01 wgpu Vulkan, 1 passed 0 ignored. Rechecked equal 120000 byte RGBA readbacks vs direct gpu-08 and CPU and visually inspected 200x150 fixture. 73 stable samples, private desktop closed, 10 natural exits. VCTIP still observed separately. No Handshake acceptance credit. Owner may commit corrected source privately. Hold staging through final handback."
+          },
+          "stage": {
+            "private_source": "c26d53f866181077df87b0cf7211cfbb01aaa91a",
+            "parent": "f04df5a25cecb0f9f299f058b0d1abc0ab1ce14a",
+            "tree": "d07cff0c4ffdb08f3928310c74589b8b7cb9a33f",
+            "Kumihimo": "73072d13f78185f4fe104db6b5de70455f85c216",
+            "product": "ac0b18e89a53870e47175a1e52d60a97d3bc3fa5",
+            "handback": "b48adec5f008577aaff7ad9c24916956b32ed37cfcb4e1bbf66c0306e0ee21f8",
+            "plan": "1045bdddc4bb9fa2ca14e4682265333c470bf91ad7e69a0f5984f7df071bd39c",
+            "verifier": "fde7e153055b31e105b540a667d5d33a34e627cf0a419ce88010861cbe2ea0a3",
+            "decision": "34200 exited 0 naturally at 00:20:07Z. D released 00:20:56Z, verified absent. All input and binary hashes match. Lead and owner checked exact sole file, stock plan, fresh and unchanged proof. GO stock bundled stage_session via original session after applicable GP, current permissions, fresh readiness and exclusive D only. New independent binding and review required. No publication yet.",
+            "response_sha256": "1f26c8c6fc4e472960cc5b4075ad986059433c47aa1bd98a84df37cd805d895e",
+            "source": "8d75d2159342a2ef4befa6b1397330b704228dde",
+            "checks_passed": 2,
+            "stage_branch": "codex/stage-c5530988-e965-4623-aba4-8a29b46b5595",
+            "impact": "a91c4dd1b15f492d8cf3d2d7f0d00f11d6fca280134adebb6e12adf1f5f7d877",
+            "result": "Work r9 g54. Fresh source tree and private correction identical. Earlier stage branch now at c26d53f8. Handshake 1123408483 sole consumer, new binding unavailable pending validation."
+          },
+          "consumer": {
+            "adapter_sha256": "63c731291ad678c29a26504f1e9c0bf54b5ee7033c8ec45ce015580612d741ec",
+            "admission": "GO /root/consumer prepare only after stock handback, parity, identity, capacity and applicable GP. D mt203-kcv only. Reprove exact UI, GUI, Vulkan and host bytes, paths and prior encodings before reusing original 4a15218a and f04df5a2 binaries and detached packed host. Ensure updated check binds actual staged 8d75d215 and 14 inputs. No build, test, C or bind without later separate GO. Same stock placement decision for equivalent new sibling t2 under SSD grant only with fresh clearance."
           }
         }
       }
