@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-30T13:27:08.893614+00:00",
+  "updated_at_utc": "2026-12-30T13:30:43.966079+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -4453,6 +4453,14 @@
         },
         "proof": "Lead verified 142 proof hashes, 310/310 unchanged product inputs, 28 executable hashes and lists, feature sets and exact test output against CPU inventory. Default 41/41, borrowed 37/37, explicit owner 41/41. Six isolated checks passed. Borrowed-only uses ash std, excludes owner.rs, present.rs and legacy ui.rs. Owner modes use ash loaded. No wgpu. Three no-run sets 10/8/10 binaries, no warnings. Hardware reserved separately.",
         "reconciliation": "Default tree reporting echo error as recorded. Listing parent exit 1 during post-list launcher assertion after variable re-use. Verified all saved commands, argv and exact binaries and logs without rerun. No false process credit. 61 command and 130 recorded child exits zero plus retained VCTIP 5976 exit 0 with 18293 samples. Earlier 45268 also exited 0. No active jobs. D released 13:23:37Z, verified absent."
+      },
+      "device_admission": {
+        "at": "2026-12-30T13:30:43.964941+00:00",
+        "probe": "791db498a9e611738378b78eb5bc8e4655ca0e8f6f904cf8fd43f9153ef55b7a",
+        "baseline": "0ad4e4d32240d7a4baee7d13e65057ebad221dbea4babea21ef668eda85d4198",
+        "gates": "17bcd6336482accee51e4e68be0c8b866661c5436e5dc52ce865b8013c05c825",
+        "readback": "15 applicable IV checks. RTX 3090 2204 API1.4.357 NVIDIA621.01 validation 1.4.363 listed, both AoAc 0, prior loader warnings unchanged. 88 quiet samples and 8 natural exits, private desktop closed.",
+        "decision": "GO /root/precheck only on kg02gpu203. Exact default GPU-01 through GPU-09 serial hidden observer fc39f5e5 manifest 57280711. Same power/driver probes, quiet desktop and process checks before each. 300s per test. Record independent outcomes. Isolate intentional messenger control, require active layer, actual CPU parity, and one controlled TIMEOUT with actual fence retirement. No automatic retry, stop on safety or identity failure. No host activation or adoption."
       }
     }
   }
