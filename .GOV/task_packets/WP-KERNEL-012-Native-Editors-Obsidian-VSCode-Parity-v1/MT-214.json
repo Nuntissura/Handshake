@@ -855,7 +855,7 @@
     "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
   },
   "created_at_utc": "2026-11-25T19:06:54Z",
-  "updated_at_utc": "2026-12-30T08:48:24.409914+00:00",
+  "updated_at_utc": "2026-12-30T08:50:50.190386+00:00",
   "conditional_dependencies": [
     {
       "mt_ref": "MT-219.json",
@@ -8608,7 +8608,18 @@
         },
         "review": "16 GP checks clear. Independent /root/iv203 D warm link PID39036 and seven observed children exited 0. Two existing lease warnings. 303 inputs, 4 preserved binaries and both new PE lists verified. VCTIP33388 birth134430938949690888 parent39916 unobserved, monitored until natural drain. Prior 9-case draft unexecuted and preserved by same-parent rename. 13 selected including four guards reading seven changed renderer src files. Reuse 7 unchanged guards. Verified observer deltas, identities and all 40 retained Palmistry inputs."
       },
-      "focused_admission": "Under iv_admission after direct GO, sole /root/iv203. One fresh private x64 adapter and power probe. On clean probe only, 13 exact serial source_scan selections in manifest order, mandatory cpu-01 canary once. SH214-UNIT 1800s, 300s per active case, original inner deadlines. Same strict job, quiet, child-only environment, power, disk and natural drain controls as prior denial. No repeat, watcher or other execution. Separate signed release required."
+      "focused_admission": "Under iv_admission after direct GO, sole /root/iv203. One fresh private x64 adapter and power probe. On clean probe only, 13 exact serial source_scan selections in manifest order, mandatory cpu-01 canary once. SH214-UNIT 1800s, 300s per active case, original inner deadlines. Same strict job, quiet, child-only environment, power, disk and natural drain controls as prior denial. No repeat, watcher or other execution. Separate signed release required.",
+      "cpu_result": {
+        "probe": "1d0bf6a05d7699710e3d0aa9d7ed7b68d49bc71f3c6cffa80d2b2e5e0ccddf93",
+        "cpu": "c9fe032f5574676e9fdc22ce4fd2f32953fed134b8e91b10d872b8b7fa620266",
+        "assessment": "Private probe RTX 3090 API 1.4.357 Khronos available. Two existing Overwolf warnings. IV postprocessor expected VK_ prefix, actual PHYSICAL_DEVICE_TYPE_DISCRETE_GPU. Reconciled unchanged raw stdout, stderr and both power pairs with prior denial, no rerun. 82 samples, 8 jobs, 20 hashes. 13/13 affected exact source guards including one canary passed, 846 quiet samples, 75 drained jobs and 130 hashes verified by lead."
+      },
+      "signed_admission": {
+        "case": "a_fourth_controlled_loss_ends_two_windows_without_shutdown",
+        "binary": "6b29c107916cfa1fd2ada84e6841e5c826f3d162e7bac88c365c8ff0cd6d2308",
+        "watcher": "a570962b5cb8d237e37af2cb2d8fd38373962bbc179ac6fb589ae6b96cf7c446",
+        "decision": "Only after direct GO to /root/iv203. Same iv_admission controls. MT-214/iv203-signed-loss/signed/gpu-01 once under sealed manifest and observer, exclusive private desktop, fresh power, 300s with original inner deadlines and 1800s check. Fresh MT-214/eval-agent/iv203-signed-loss-0522638ec, prior watcher build caveat PID68136 remains. Verify both live identities and birth, nonce, session, signature on exit metadata, separate V2 loss/phase rows against ordinary survivor, OS 0 and program 4, no ACK. No crash, P8c, credential, product launch, alternative backend or automatic repeat."
+      }
     }
   }
 }
