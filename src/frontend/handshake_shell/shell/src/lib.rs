@@ -59,7 +59,7 @@ pub use authority::{
 pub use heartbeat::{OpenRefused, ShellHeartbeat};
 pub use outcome::{conclude, may_acknowledge, shutdown_settled, ExitKind};
 #[cfg(windows)]
-pub use program::{run_program, EndAfter, ProgramConfig, ProgramOutcome, ProgramReport};
+pub use program::{run_program, ContentInstaller, EndAfter, ProgramConfig, ProgramOutcome, ProgramReport};
 #[cfg(windows)]
 pub use palmistry::{watcher_ack, OwnedWatcher, PalmistryWatcher};
 pub use shutdown::{NoWatcher, ShutdownWatcher, WatcherAck};

@@ -1,5 +1,7 @@
 //! S4: a Kumihimo display list drawn on the MT-203 device equals the asset's CPU painting of the same list.
 
+mod support;
+
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -19,20 +21,10 @@ use kumihimo_ui::tree::{Interaction, Panel};
 use kumihimo_vulkan::prepare::{FrameCaps, prepare_frame};
 use kumihimo_vulkan::ui::UiLimits;
 use serde_json::json;
+use support::{DrainOnExit, largest_difference};
 
 const RESERVE: u64 = 256 << 20;
 const COMPLETED: SubmissionState = SubmissionState::Finished(SubmissionObservation::Completed);
-
-// Keep the same bounded cleanup on an early test failure. A refused drain still keeps the slot.
-struct DrainOnExit(&'static FrameSlot);
-
-impl Drop for DrainOnExit {
-    fn drop(&mut self) {
-        if let Err(error) = self.0.drain(MAX_WAIT) {
-            eprintln!("Kumihimo pass still held at exit: {error}");
-        }
-    }
-}
 
 fn admit(client: &PortClient, operation_id: u128) -> PortGrant {
     let request = port::AdmissionRequest {
@@ -80,15 +72,6 @@ fn scenes(scale: Scale, text: &mut Text) -> Vec<(&'static str, Canvas, Panel)> {
     let (cpu, panel, _) = gallery::render_specimen(scale, Theme::Dark, text, 640.0, 360.0);
     scenes.push(("specimen", cpu, panel));
     scenes
-}
-
-fn largest_difference(a: &[u8], b: &[u8]) -> u8 {
-    assert_eq!(a.len(), b.len());
-    a.iter()
-        .zip(b)
-        .map(|(a, b)| a.abs_diff(*b))
-        .max()
-        .expect("texels")
 }
 
 fn open() -> (GpuOwner, PortClient) {
@@ -323,6 +306,7 @@ fn canceled_pass_retires_and_loss_rebinds_before_redraw() {
 #[cfg(windows)]
 mod window_client {
     use super::*;
+    use super::support::panel;
     use handshake_shell_gate::kumihimo_frame::install_window_painter;
     #[cfg(feature = "fault-seam")]
     use handshake_shell_surface::DeviceEvent;
@@ -333,8 +317,8 @@ mod window_client {
         CommandSource, DispatchedWake, Display, Event, LogicalSize, LoopConfig, PhysicalPosition,
         Placement, WakeLane, WindowClass, WindowCommand, WindowEvent, WindowKey, WindowSpec,
     };
-    use handshake_vulkan_renderer::{AttachmentFormat, ClaimInfo, Extent, OperationKind, RecordAborted};
-    use kumihimo_ui::{geom::Rect, paint::paint};
+    use handshake_vulkan_renderer::{AttachmentFormat, ClaimInfo, OperationKind, RecordAborted};
+    use kumihimo_ui::paint::paint;
     use std::cell::{Cell, RefCell};
     use std::io::Write;
     use std::rc::Rc;
@@ -348,16 +332,6 @@ mod window_client {
         ("detached.rgba", Scene::LayerRow),
         ("survivor.rgba", Scene::Slider),
     ];
-
-    fn panel(scene: Scene, size: Extent) -> (Panel, Text, Scale) {
-        let scale = Scale::new(1.0).unwrap();
-        let mut text = Text::new(Box::new(BoxText));
-        let mut panel = Panel::default();
-        let viewport = Rect::xywh(0.0, 0.0, size.width as f32, size.height as f32);
-        panel.update(1, &Interaction::default(), viewport, scale, Theme::Dark, &mut text,
-            |builder| scene.build(builder)).expect("build gallery scene");
-        (panel, text, scale)
-    }
 
     #[cfg(feature = "fault-seam")]
     #[derive(Default)]

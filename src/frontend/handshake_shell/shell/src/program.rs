@@ -56,6 +56,13 @@
 //! [`UnavailableState`], as it does when no device opened at the start. The state is typed and readable; the drawn
 //! presentation waits for the UI layer, and no other renderer is tried.
 //!
+//! # Window content
+//!
+//! The program draws only the presenter's cleared frame. A caller that draws gives [`ProgramConfig::content`]: for each
+//! window that has a presenter slot the program calls it once, before the window is first shown, and the caller installs
+//! its drawing provider there with [`Shell::set_content`], on that window's own Display claim. A refused installation
+//! ends the program with [`ExitKind::NoWindow`] and shows nothing. Without one every window stays the cleared frame.
+//!
 //! # Not here yet
 //!
 //! The product's authority and quota come from the kernel issuer and Core's ledger, which do not exist
@@ -75,7 +82,8 @@ use handshake_internal_diagnostics::TypedRecorder;
 use handshake_shell_accessibility::{AccessReport, Accessibility, SemanticFrame};
 use handshake_shell_input::{InputReport, InputTracker};
 use handshake_shell_surface::{
-    DeviceEvent, PresentConfig, PresentHost, PresentReport, Shell, ShellApp, DEFAULT_RESERVE_PER_WINDOW,
+    ContentRefusal, DeviceEvent, PresentConfig, PresentHost, PresentReport, Shell, ShellApp,
+    DEFAULT_RESERVE_PER_WINDOW,
 };
 use handshake_shell_window::{
     CommandSource, Control, DispatchedWake, Event, LogicalSize, LoopConfig, LoopError, Placement,
@@ -112,6 +120,10 @@ pub struct EndAfter {
     pub frames_presented: Option<u64>,
 }
 
+/// Installs the drawing provider of one window with [`Shell::set_content`]. Called on the loop's thread, once for each
+/// window that has a presenter slot, before that window is first shown.
+pub type ContentInstaller = Box<dyn FnMut(&Shell<'_>, WindowKey, WindowKind) -> Result<(), ContentRefusal>>;
+
 /// How to run the program.
 pub struct ProgramConfig {
     /// The window's title and its accessibility name.
@@ -136,6 +148,8 @@ pub struct ProgramConfig {
     pub plan: Vec<Action>,
     /// Optional adapter of this program's windows to the caller's authorized Argus session.
     pub argus: Option<Argus>,
+    /// What draws in the program's windows; every window stays the presenter's cleared frame when `None`.
+    pub content: Option<ContentInstaller>,
 }
 
 impl ProgramConfig {
@@ -151,6 +165,7 @@ impl ProgramConfig {
             end_after: EndAfter::default(),
             plan: Vec::new(),
             argus: None,
+            content: None,
         }
     }
 }
@@ -396,6 +411,7 @@ struct ProgramApp {
     heartbeat: RefCell<Option<ShellHeartbeat<RingHeartbeat>>>,
     access: RefCell<Accessibility>,
     argus: RefCell<Option<Argus>>,
+    content: RefCell<Option<ContentInstaller>>,
     deferred: Cell<DeferredWakes>,
     access_ready: Arc<AtomicBool>,
     input: RefCell<InputTracker>,
@@ -445,6 +461,7 @@ impl ProgramApp {
             end_after,
             plan,
             argus,
+            content,
         } = config;
         let origin = Instant::now();
         Self {
@@ -466,6 +483,7 @@ impl ProgramApp {
             heartbeat: RefCell::new(None),
             access: RefCell::new(Accessibility::new()),
             argus: RefCell::new(argus),
+            content: RefCell::new(content),
             deferred: Cell::default(),
             access_ready: Arc::new(AtomicBool::new(false)),
             input: RefCell::new(InputTracker::new()),
@@ -810,6 +828,17 @@ impl ProgramApp {
                 adapter.retire();
             }
             self.access_code.set(self.access_code.get().or(Some(refusal.code())));
+        }
+        // A window whose content was refused is never shown as the cleared frame in its place.
+        if let (Some(install), Some(kind)) = (self.content.borrow_mut().as_mut(), kind) {
+            if let Err(refusal) = install(shell, window, kind) {
+                let detail = match refusal {
+                    ContentRefusal::AlreadyInstalled => "content.already_installed",
+                    ContentRefusal::Window(refusal) => refusal.code(),
+                };
+                self.fail(shell, ExitKind::NoWindow, detail);
+                return;
+            }
         }
         // The root of an Operator-launched product takes the focus once, with the launch authority; every other show
         // is quiet. `take_launch_source` gives the launch once, so no second window can be activated by it.

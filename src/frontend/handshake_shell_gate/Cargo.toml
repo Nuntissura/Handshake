@@ -22,3 +22,23 @@ handshake_shell_window = { version = "=0.1.0", path = "../handshake_shell/window
 kumihimo-ui = { git = "https://handshake-portal.com/git/kk-292617b031e44c67b6c2164f464e9fd7/software-assets.git", rev = "2b2648da1c1a552cecc45f57d839856bd9c28a8c", version = "=0.3.0", default-features = false }
 kumihimo-vulkan = { git = "https://handshake-portal.com/git/kk-292617b031e44c67b6c2164f464e9fd7/software-assets.git", rev = "2b2648da1c1a552cecc45f57d839856bd9c28a8c", version = "=0.4.0", default-features = false }
 serde_json = "=1.0.151"
+
+# tests/joint_program_painter.rs only (MT-203): the shell program with the gate's window painter, the Argus wire and the
+# signed watcher in one process. Test targets only, so the normal closure that tests/dependency_closure.rs pins stays the
+# seven packages above. Every pin equals the shell workspace's.
+[target.'cfg(windows)'.dev-dependencies]
+handshake_shell = { version = "=0.1.0", path = "../handshake_shell/shell" }
+handshake_shell_accessibility = { version = "=0.1.0", path = "../handshake_shell/accessibility" }
+handshake-diag-ring = { version = "=0.1.0", path = "../handshake_native/diag_ring" }
+mcp_wire = { version = "=0.1.0", path = "../handshake_host_ports/mcp_wire" }
+semantic_snapshot = { version = "=0.1.0", path = "../handshake_host_ports/semantic_snapshot" }
+palmistry_launch = { version = "=0.1.0", path = "../handshake_host_ports/palmistry_launch" }
+tokio = { version = "1", features = ["rt-multi-thread"] }
+uuid = "=1.23.3"
+png = "=0.18.1"
+base64 = "=0.22.1"
+
+# The shell's accessibility crate builds against the Operator's asset copy of accesskit_windows 0.29.2, as in
+# ../handshake_shell/Cargo.toml. A path dependency does not bring its workspace's patch along.
+[patch.crates-io]
+accesskit_windows = { git = "https://github.com/Nuntissura/assets.git", rev = "8eadc5b57dc20d96bf29340f835505ad8ff7cbc8", version = "=0.29.2" }
