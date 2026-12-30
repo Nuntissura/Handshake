@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-30T14:14:40.685086+00:00",
+  "updated_at_utc": "2026-12-30T14:17:07.474596+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -4591,7 +4591,19 @@
           },
           "release": "05db3b48e7ed44c173b3eba27a3a91a8edae09d0fb1009428ae609ee7a2233d7",
           "release_utc": "2026-12-30T14:14:26.401424Z"
-        }
+        },
+        "review": {
+          "ticket": "f615bdf833b44ed7de17907078ac762cac472400e6422539c00254640808211e",
+          "reviewer": "/root/review_r2",
+          "decision": "approve",
+          "note": "Reviewed 2b2648da, release entry and request against Work r11/g64. Borrowed-only compilation excludes owner and presentation. Default API preserved. 119 CPU and nine Vulkan cases passed, including controlled timeout after real submission, original fence retirement and one staging destruction. Host e895f3625 compiled, passed three ID tests and restored all four files and pins. Evidence correctly identifies historical description/source_url. Host GPU execution and adoption remain separate."
+        },
+        "payload": {
+          "assessment": "d3518a21a9b0947fe98bf8c7ff27a10b1b6ac16d169a65ce1ad3719bfe417f46",
+          "release-entry": "d55bdf31a0baeea752c576e575135162bf6f7cef34c47a22bfc7b4dcaa8c1af6",
+          "release-request": "96759abd455abd255ef5dfb552110e2483069bbc56dd08379a3108a094c07697"
+        },
+        "review_action": "GO /root/asset_owner for exact returned review only using session advance at verified Work r11/g64. Lead independently compared draft with proposed release. Historical description and source_url preserved by reviewed() requirement. Evidence gives authoritative source.commit and manifest versions. Verify ready queue, freshness, check and identical intent before separate release."
       }
     }
   }
