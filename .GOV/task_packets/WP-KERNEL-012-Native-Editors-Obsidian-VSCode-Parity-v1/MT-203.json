@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-30T11:06:04.545669+00:00",
+  "updated_at_utc": "2026-12-30T11:11:58.740263+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -2590,7 +2590,7 @@
     "kg11": {
       "scope": "MT-203 AC203-1/2/6 and KG-02 require MT-198 standalone_source_gaps_20261125 row KG-11. No change to MT-198 verdict. Operator release per operator_decision, branch exception per asset_scope.",
       "finding": "Handforge 8d75d215 handshake-studio-assets/crates/hsk-studio-render-gpu/Cargo.toml requires wgpu 27.0.1. Historical 0a6640da client.rs f0c6c0f5 has a private DeviceLease. Preserve bounded lifecycle and address G203-A3/A4/A5 in registered owner with a real consumer.",
-      "state": "OPEN. Shared 89, default 87, faults 97 and desktop 4 quiet. Strict results in repair_1.batch_result. Combined 92/100 quiet. No approval yet to repeat both-03. No staging, publication or host adoption. Preserve r4/g6 sessions and pins.",
+      "state": "OPEN. Shared 89, default 87, faults 97 and desktop 4 quiet. Combined 92/100 quiet. Operator authorized a single eight-case both-03 recapture. Preserve both r4/g6 sessions and pins.",
       "admission": {
         "basis": [
           "operator_delegation_20261221/application",
@@ -3122,6 +3122,13 @@
                 "prior_items": 36,
                 "prior_sha256": "3a34ca773e192c94907f0d4a981cb543943c736b0973bf42f66540f1d8390bd7",
                 "decision": "After direct GO, sole /root/iv203 may prepare the new hash binding, validate inputs, preserve both-03 as both-03-store with exact original file suffixes per vctip_recovery, and prepare new target after all conflict checks. No launch until separate GO."
+              },
+              "admission": {
+                "at": "2026-12-30T11:11:58.740075+00:00",
+                "ready_sha256": "e15668bb5f234821b97945d58f79548d8c625fa0cff8e6a0b8c6730c690b48b8",
+                "builder": "/root/hygiene D kg11-203 e895f3625 3/24/61 passed, PID44532 32/5/2 exit 0. D target 44649370232 B.",
+                "iv": "/root/iv203 3/0/13 passed, 15 unique identities, 1868 sources, 194/194 hashes, 142 PEs, 15 metadata. Lead verified ready, observer-only change, slot, 36 unchanged prior entries under -store. No Studio locks. Private 8fa5f548 manifest a376255a.",
+                "decision": "GO for /root/iv203 both-03 once per scope after current resource, power, lock and 300 sample preflight. Existing observations append-only. Preserve all prior evidence and negative controls. Full original quiet check and natural drain required."
               }
             }
           },
