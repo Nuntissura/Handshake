@@ -13537,4 +13537,4 @@ confirmations:
 - {id: GP-415, at: '2026-12-30T11:34:30Z', head: e895f362553e6fb98123e21203e45f23b9d93bbb, by: wp_validator, note: MT203-KG11-CV-1f697d29 154/221 WPV D pack e895f3625 x64 staged kit -j2 job drain actual GP-004 no C GPU or stock}
 - {id: GP-419, at: '2026-12-30T11:34:30Z', head: e895f362553e6fb98123e21203e45f23b9d93bbb, by: wp_validator, note: MT203-KG11-CV-1f697d29 154/221 WPV D pack e895f3625 x64 staged kit -j2 job drain actual GP-004 no C GPU or stock}
 - {id: GP-350, at: '2026-12-30T11:34:30Z', head: e895f362553e6fb98123e21203e45f23b9d93bbb, by: wp_validator, note: MT203-KG11-CV-1f697d29 154/221 WPV D pack e895f3625 x64 staged kit -j2 job drain actual GP-004 no C GPU or stock}
-- {id: GP-077, at: '2026-12-30T11:57:59Z', head: e895f362553e6fb98123e21203e45f23b9d93bbb, by: wp_validator, note: 'MT203-KG11-CV-STOCK1 per-file 98576 names, 97031 unique, 213030442821 B in WP012, t1 absent, zero allocation'}
+- {id: GP-077, at: '2026-12-30T12:13:16Z', head: e895f362553e6fb98123e21203e45f23b9d93bbb, by: wp_validator, note: 'MT203-KG11-CV-STOCK2 per-file 98577 names, 97032 unique, 213030443322 B in WP012, t2 absent, zero allocation'}

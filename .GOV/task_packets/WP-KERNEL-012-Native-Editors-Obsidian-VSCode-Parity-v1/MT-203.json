@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-30T12:11:33.913958+00:00",
+  "updated_at_utc": "2026-12-30T12:16:31.180922+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -2590,7 +2590,7 @@
     "kg11": {
       "scope": "MT-203 AC203-1/2/6 and KG-02 require MT-198 standalone_source_gaps_20261125 row KG-11. No change to MT-198 verdict. Operator release per operator_decision, branch exception per asset_scope.",
       "finding": "Handforge 8d75d215 handshake-studio-assets/crates/hsk-studio-render-gpu/Cargo.toml requires wgpu 27.0.1. Historical 0a6640da client.rs f0c6c0f5 has a private DeviceLease. Preserve bounded lifecycle and address G203-A3/A4/A5 in registered owner with a real consumer.",
-      "state": "OPEN. Standalone owner runtime reconciled. Grouped source 1f697d29 staged, both owner checks passed. Handshake checks, review, publication and host adoption outstanding. Preserve original failures and feature exclusions under repair_1.",
+      "state": "OPEN. Both Studio consumers passed on registered Handshake e895f3625 with rollback. Kit r4/g12 sole ready. Renderer r4/g10 independent review pending. No publication or adoption yet.",
       "admission": {
         "basis": [
           "operator_delegation_20261221/application",
@@ -3777,7 +3777,42 @@
           "result": "CHECKS_REQUIRED",
           "branch": "codex/stage-6c337b21-b23d-4e50-b38c-ba11545a1aef",
           "placement_waiver": "KG-11 only under packet operator_delegation_20261221 and continuation_20261230. Same specific WP012 grant exception as kit.stock_admission for the Portal connector automatic renderer temporary checkouts only at C:/.temp/WP-KERNEL-012/MT-203/kg11-consumer/t2. Exact D proof retained, no other temporary paths. At 12:11:06Z /root/hygiene verified only 501 B sentinel left in t1. 97032 unique IDs, 213030443322 B, free 249006432256, leaves 2674589382 after 2 GiB ceiling plus 2 GiB reserve. No cleanup warranted.",
-          "admission": "GO /root/consumer same e895f3625 host, exact 1f697d29 renderer source and new impact after verifying kit still sole ready. Protect all 11 kit bindings. Reuse earlier pack and warm PE with sealed original graphs, no build. Fresh applicable controller checks and capacity before D prepare and C stock. /root/asset_owner alone on lead handover after verifying renderer hashes and active custody under the same deadlines, monitoring, limits, and disposal checks as kit with fresh t2. No publication or adoption yet."
+          "admission": "GO /root/consumer same e895f3625 host, exact 1f697d29 renderer source and new impact after verifying kit still sole ready. Protect all 11 kit bindings. Reuse earlier pack and warm PE with sealed original graphs, no build. Fresh applicable controller checks and capacity before D prepare and C stock. /root/asset_owner alone on lead handover after verifying renderer hashes and active custody under the same deadlines, monitoring, limits, and disposal checks as kit with fresh t2. No publication or adoption yet.",
+          "prepared": {
+            "bind": "5d74ddf5b644536789f0771f7c48aafd21ce43c55a76afccd41b91056f998da1",
+            "before": "b56956e5a9520be4283f070f50e23a4325ef4a5550f757af4c18a1e73396e012",
+            "report": "462b36c64cd9dc66348bfa15b538e6da2368d947abfdbe0e79a727096d3cb032",
+            "supervisor": "6b9143532d10003d601f6825dc0d1f6aacaeb8e5a20f51495dfc257d16d08615",
+            "inputs": 11,
+            "drained": "2026-12-30T12:12:55.043373+00:00",
+            "natural": 188,
+            "binding": "7cc5770f15f8344f8e75bedf3b5e53dd12304919f094250679a3c9400e1fb3e7",
+            "gp": "Controller refreshed GP-077 after kit disposal. Prior confirmation preserved in 23f5989db and stock2-confirm.json. 46/46 scoped, 46/100 raw with identical exclusions. Reused packed host, warm build and 10/11 identical input hashes, only renderer.json substituted. No recompile.",
+            "controller": "f5fdd9ce8fc24fb29263e962495bae993d2782bc411eb7425964d6d6661e5e4a",
+            "custody": "8f48e5a3c12077cf328de2d9d93c83b975ce57ee01a4c2291929a7fff9c090a3"
+          },
+          "stock": {
+            "at": "2026-12-30T12:15:41.409070+00:00",
+            "candidate": "1f697d29003cf31be066325d31bf322dd467de55",
+            "generation": 10,
+            "report": "f3308bf5213207c5372b069e56998ee89c6730480b001b6091c6b7ee922ab04f",
+            "response": "221cbada48a4cd892e91ab46a2825c20a3585888300aa01fbecc351a5f65f104",
+            "monitor": "10ab827333b2fa395eb84b81f450eb09546a66268722e56d890b832a49c49bcc",
+            "drain": "a5587ec7346373a4eb6706a63b8fd608ee6e7c3dbbdd90ef3d81cc4c48fe5a5c",
+            "post": "67285bad476f8b48d952925ed854c27d3defd11cc06e6452d1005ead01de68ca",
+            "release": "96c0be236a6a716576b783ed42abae055cdd33890f7e4195bfeee40665ef3052",
+            "receipt": "Host check and consumption receipt sha256 b7c2d4f2351898300294d9955b104d3ae4b2eb4a7f513d6378b835cad606a843",
+            "ticket": "fa793ae61d24973be7fe924575c6c9aea0228738ed570296e79781800888b639",
+            "temporary_disposed": {
+              "host": "codex/asset-f61a9ea6f64a4d788c8070457162e44d",
+              "source": "codex/asset-c9d5eab617a14836985f33b81b5510d7"
+            },
+            "peak": 549711872,
+            "exits": 473,
+            "release_utc": "2026-12-30T12:16:12.147176+00:00",
+            "assessment": "One exact real host ledger integration test passed with the staged port and no wgpu. Original three files restored, graph byte-identical and inventories unchanged. Both Portal checkouts disposed, only stock sentinel retained. Natural drain, both slots released. Pre-adoption compatibility, no physical run, authority grant, publication or pin change.",
+            "review": "Independent /root/renderer_review assigned after 98/0/0 post verification. Both slots released, verified absent."
+          }
         }
       }
     },
