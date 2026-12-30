@@ -8292,6 +8292,13 @@
       "observer": "ae2f35324c1f1498883ac5a7e3243f8a72f07568401039adcf80d24130f79947",
       "log": "64bff128802fb96ef13abcadd5b379d8ddcf26cfda7149aa58770af705dc0f5d",
       "result": "gpu-03 only passed with unchanged PE and corrected fresh fixture path. Lead rechecked all 25 hashes, instance and device validation, no VUID, 822 quiet samples and 19 natural exits. Two windows, 33 frames, 6 expected Argus ring observations, 1 Shutdown, no abandoned claims. Inspected decoded PNGs at MT-215/iv203-s7-6a9f9e29e/readback, request 31/33 300x180 and 43 240x140. Matched filenames and hashes, clear frames only. No widget, device-loss or watcher proof."
+    },
+    "p8b_admission": {
+      "decision": "Current packet delegation, assignment and S7.iv_admission. One isolated Windows x64 signed shutdown check only on explicit GO for /root/iv203. No application, credentials, watcher adoption, crash, freeze, injection or repeat. Earlier P8b permissions do not transfer. Same live resource, PC-FAULT-001, private desktop, quiet audit, Vulkan validation, power and job controls, 300s and inner fuses.",
+      "case": "MT-214/iv203-s7/p8b gpu-04 shell_program f31228f3e02d70b503a6cb32b56747b788111a63974203643ffbcaa99029b124 --ignored --exact the_private_desktop_program_marks_the_ring_and_waits_for_a_real_watcher --nocapture --test-threads=1",
+      "manifest": "9d983b7ece37bf9b5e9069cce12c8f2ed367a7885d212b869a77d05f7e339d02",
+      "observer": "aa088222f09e659ef00393f64a8151209c92f98e983af846dbc64695d8e8dc37",
+      "watcher": "MT-214/eval-agent/mt215-iv215-r2/palmistry.exe a570962b5cb8d237e37af2cb2d8fd38373962bbc179ac6fb589ae6b96cf7c446. IV rechecked 40 inputs. Lead verified binary and MT-215/iv215/build-watcher.json, Cargo exit 0 and matching clean log. Historical observed child PID68136 exited 1 without image attribution or emitted diagnostic. Preserve caveat. Fresh eval-agent/iv203-s7-6a9f9e29e. Child scope wp012-mt214-iv203-s7-6a9f9e29e-p8b. Require exact shutdown receipt, V2 marker, lifecycle and watcher identity before credit. Raw GPU rows are writer evidence only."
     }
   }
 }
