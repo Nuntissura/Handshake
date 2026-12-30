@@ -8409,6 +8409,19 @@
         "summary": "Independent /root/iv203 and lead reconciliation. 47 of 48 executions proved and five shell scan results reused. Preserve gpu-02 skip. 5614 quiet samples, 302 exits and 645 hashes excluding probe. No whole MT verdict. D held until VCTIP32444 natural retirement."
       },
       "handback": "VCTIP32444 birth134430808803499457 exited naturally 0 at 05:23:15Z per /root/iv203. Parent unobserved. 303 inputs unchanged at final replay. D released 05:23:25Z, marker absent. Return to MT-203."
+    },
+    "controlled_loss": {
+      "base": "0cb1797cc2e96d8209ef95f2a73dc29b953e9ed7",
+      "commit": "62f58fb8f60141d5dee3e4960f07861af1888a23",
+      "tree": "197cece62215f0acb6be5da1aeeeda673ad3ec50",
+      "surface": "6e9b7473df27f80e3b4c004a2dffaca4d8923809",
+      "postimages": {
+        "README.md": "5575cbf38dc533022ed93f6f10d4bf00ae2a1ed7",
+        "tests/frame_loop.rs": "5ddaded4168575455f3a065f76b1efc2a52e0ed0"
+      },
+      "scope": "AC214-9 as an MT-203 AC203-4/5 prerequisite per MT-203.json#/host_lead_20261229/controlled_loss. Only a default-off feature test and its table. No production loss activation or genuine hardware failure claim.",
+      "review": "/root/s7 handed back two files. /root/precheck then /root/cutover types, /root/diagnostics ownership and /root/lifecycle state proof CLEAR for scoped source. Exact postimages and GitHub tip verified.",
+      "static_admission": "On direct GO per packet operator_delegation_20261221, /root/hygiene sole D root-hygiene-214, evidence MT-214/root-hygiene-214/62f58fb8f, t and t/tmp. Same checks, limits and custody as terminal.static_admission at 0cb1797cc, reuse unchanged graph and public API evidence after exact verification. Recompute line counts. Workspace default check --tests plus focused --manifest-path src/frontend/handshake_shell/surface/Cargo.toml --test frame_loop --features fault-seam both 1.97.1 x64 MSVC --locked --offline --keep-going -j 2. No runtime, retries or other change."
     }
   }
 }

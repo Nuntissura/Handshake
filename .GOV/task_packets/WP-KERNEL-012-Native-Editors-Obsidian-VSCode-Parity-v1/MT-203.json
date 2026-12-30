@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-30T05:21:41.943930+00:00",
+  "updated_at_utc": "2026-12-30T05:31:47.927700+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -3479,6 +3479,11 @@
         "writer": "/root/s7 alone only after terminal handback and explicit lead GO. No manifest, production, renderer, gate, Git or execution rights.",
         "intent": "Exactly one feature-only private controlled-loss test using the real presenter after actual frames, observation of settlement, one typed loss, rebind, redraw on the new generation, preserved ownership, charges and final settlement. No direct try_loss. No genuine hardware failure claim. Update the test table. No unrelated changes.",
         "proof": "Precheck, three Codechecks, static and focused feature compile, separate IV link and private physical admission. Preserve runtime requirements, bans, prior spent attempts, source identity and independent verdicts. No previous runtime permission transfers."
+      },
+      "source": {
+        "commit": "62f58fb8f60141d5dee3e4960f07861af1888a23",
+        "proof_ref": "MT-214.json#/host_lead_20261230_s7/controlled_loss",
+        "state": "Precheck and all three Codechecks CLEAR. Compile and physical proof pending."
       }
     }
   }
