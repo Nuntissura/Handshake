@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-30T03:14:17.707052+00:00",
+  "updated_at_utc": "2026-12-30T03:28:52.869192+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -2439,7 +2439,7 @@
     "kg11": {
       "scope": "MT-203 AC203-1/2/6 and KG-02 require MT-198 standalone_source_gaps_20261125 row KG-11. No change to MT-198 verdict. Operator release per operator_decision, branch exception per asset_scope.",
       "finding": "Handforge 8d75d215 handshake-studio-assets/crates/hsk-studio-render-gpu/Cargo.toml requires wgpu 27.0.1. Historical 0a6640da client.rs f0c6c0f5 has a private DeviceLease. Preserve bounded lifecycle and address G203-A3/A4/A5 in registered owner with a real consumer.",
-      "state": "OPEN. Shared clear. Combined 92/100 and default 76/87 quiet. See repair_1.batch_result. Faults, desktop, publication and host pending.",
+      "state": "OPEN. Shared clear. Combined 92/100, default 76/87 and faults 97/97 quiet. See repair_1.batch_result. Desktop, publication and host pending.",
       "admission": {
         "basis": [
           "operator_delegation_20261221/application",
@@ -3101,6 +3101,152 @@
             "audit": "338c1ab05aeca43c212499511006e091f48f7adac61843ba6569ff2811c4e11e",
             "failure": "e7c8361ad49099b3288964954a42933e88650cb8c9a89393445cbc850fbc9aea",
             "decision": "Per packet.operator_delegation_20261221.application, current_retry_policy and CX-VERIFY-007 first isolated repeat, /root and independent /root/iv203 concur on one fresh default-08 only after natural retirement of this VCTIP, stable input and fresh admission. Unchanged guard, binaries, lock and proof requirements. Separate output. No automatic GO or other repeats. Prior outcomes retained. Untouched faults and desktop continue under batch_preparation."
+          },
+          "faults": {
+            "units": {
+              "faults-01": [
+                8,
+                true,
+                4140,
+                26,
+                0,
+                1,
+                2,
+                0
+              ],
+              "faults-02": [
+                10,
+                true,
+                4110,
+                30,
+                0,
+                0,
+                0,
+                0
+              ],
+              "faults-03": [
+                8,
+                true,
+                3892,
+                28,
+                73,
+                73,
+                0,
+                1
+              ],
+              "faults-04": [
+                27,
+                true,
+                3553,
+                45,
+                0,
+                0,
+                0,
+                0
+              ],
+              "faults-05": [
+                17,
+                true,
+                3648,
+                39,
+                0,
+                0,
+                0,
+                0
+              ],
+              "faults-06": [
+                9,
+                true,
+                3715,
+                27,
+                0,
+                0,
+                0,
+                0
+              ],
+              "faults-07": [
+                7,
+                true,
+                2846,
+                25,
+                0,
+                1,
+                2,
+                0
+              ],
+              "faults-08": [
+                11,
+                true,
+                3788,
+                27,
+                0,
+                0,
+                0,
+                0
+              ]
+            },
+            "totals": {
+              "cases": 97,
+              "quiet": 97,
+              "samples": 29692,
+              "processes": 247,
+              "devices": 11,
+              "layer": 15,
+              "controls": 4,
+              "np": 1
+            },
+            "sha256_junit_result_cases": {
+              "faults-01": [
+                "b2ee43868db452a4557df870e09f26d0647f639bbcca6b8e39617682bfbe1db6",
+                "448d3e223a055bce48edfaf9f7b6201f73d0d24f7ff69cd664dd85c2f426b074",
+                "e0f4930ff9150f73feff79c2bcb404706bfa6f9a648d44ac0c2b6ee462f49046"
+              ],
+              "faults-02": [
+                "0967aca767efb07fe8f7846a08fb8f830827ac69e7168ff3aea26fcf25b02814",
+                "3f6313fa4b76b39418ae7ec3b7bab84bc499294ccf4b6db24d645ddcf6e0ae8a",
+                "48d761727bcc26b31ef2455895d5647b39417ae26b4ebeb7871507919bf78805"
+              ],
+              "faults-03": [
+                "14eba7097e65d7d27139aa391af5c5399e1ef7fd0fc63b2bccd9d5e40e9e4c62",
+                "4487b0159fe501c353e3779558b66dbdd6cb9121cb6a9e2214a6abf34d10acbf",
+                "7b3616c512255c92544a5582792be51cf957524a2629a21fa45a20c695d0b108"
+              ],
+              "faults-04": [
+                "40887c7b69c19b84551ce1ad4ce939dcb278a35a8da083dbef464c45a4e4fb7e",
+                "54228dea36cb1a2892c1439d12299d53d0377ef2be3032983cd2bea406d39d11",
+                "a225cc6656483f9d9d4309835a5e4ae68eb1add941f5947c4e91d6b14c111930"
+              ],
+              "faults-05": [
+                "bc44834389a73bf0601fbdb2a1a8ae7437f54146914848d47aaf5f3f4f9063e9",
+                "2efac465c250194dd754bc86f8974254f034d4706da4cb7529a47ab0b17a0543",
+                "ec6d255b81f8ee51ce421d0c68ba8919f266f176c7e5ec1904d4304738193735"
+              ],
+              "faults-06": [
+                "f1d631a64cbafc5619819aab1c78d070e8d0d8647bee8517714b5824ee1577d5",
+                "482e1e5e7d2fc693a7bd6bebe2c941f84fd54ca3c642ac81948a585ef20112ae",
+                "286cd04424482ed9a46e3c3c39e750c9750a0f93e2b0c2a4f253413b34b428a5"
+              ],
+              "faults-07": [
+                "9066747a34c3ad5db73ad3c38db10b60735d93a68b7736e53ee59a2c8865e388",
+                "119564ea19f15262c578b0abb636419036061ae60dff262867482b8b8b074e84",
+                "bf5ffe2a467104dbebb25b6762a16e04b991e7f63c3e1fc728e1f2933aed1d12"
+              ],
+              "faults-08": [
+                "ea5557b2f7a240ccbdbcfc915c0a0cb5985e4e7aced292fe5ab763e302c65402",
+                "a8119ea8f2d97935cc6095a73704a7db07906fea2a7f80909dcdc1d52f8cbc48",
+                "209f13a1d71dad41f4a8ffbdfebc60a408fd478e89010e619668c9a7a9bd1383"
+              ]
+            }
+          },
+          "faults_assessment": "Independent /root/iv203 and lead reconciled 97 cases, all quiet, zero skipped. All 15 expected instance and device-layer cases, 11 Vulkan RTX 3090 markers, zero VUID. Replayed 9 PID matches, none simultaneous. Strict 1 on 01/07 solely for the four verified typed controls. Strict and observer 73 on 03 only for the same disabled feature as default. No credit for the disabled branch.",
+          "desktop_preflight": {
+            "finding": "HOLD sample 214 of 215 at 03:28:10.910535Z removed the four default-08 VCTIP HWNDs. PID 40572 retired naturally, verified by IV, lead and hygiene. No worker, probe, JUnit or test launch. Observer 1, locks drained. D owner unchanged.",
+            "audit": "f0609fc33b6a623e5d562f9d66b6cc2cbafec3c2f2b309f7fd628a265159cefe",
+            "failure": "72e6e89f3f7cbe6c440ab994cf0542d4b4f78b6af645617b0fadfcad20550076"
+          },
+          "vctip_recovery": {
+            "scope": "GO per default_08 decision and operator_delegation_20261221. Lead and independent /root/iv203 agree. Only desktop first launch after preflight stop, then one default-08 retry. No combined retry. Fresh 300 stable samples and admissions each under batch_preparation. Same sealed 8fa5f548, 7528a427 observer, zero drift and full custody. Preserve failures.",
+            "evidence": "Observer pins parent and label. Preserve originals by append -vctip to each of desktop and default-08 labels in directory and respective -ready.json and -observer.log names in same parent, absent destinations only. Require byte parity. Original evidence references use these preserved paths."
           }
         }
       }
