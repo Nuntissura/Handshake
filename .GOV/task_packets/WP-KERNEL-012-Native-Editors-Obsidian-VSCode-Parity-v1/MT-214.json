@@ -837,7 +837,7 @@
       },
       "raised_by": "INTEGRATION_VALIDATOR /root/iv203",
       "raised_at_utc": "2026-12-30T04:35:47.532744+00:00",
-      "resolved_at_utc": null
+      "resolved_at_utc": "2026-12-30T04:38:01.426539+00:00"
     }
   ],
   "handoff": {
@@ -8285,6 +8285,13 @@
       "log": "85c91f53a079c8182af96888769999d5fc4298663e9e9b9bad173a823ad59cd9",
       "assessment": "RTX 3090 Khronos instance and device validation. gpu-01 and gpu-02 passed. gpu-03 RED after five receipts. Zero VUID, quiet samples 143/168/793, 11/11/19 natural exits. 75 hashes verified."
     },
-    "argus_retry": "CX-VERIFY-007(b), packet current_retry_policy and delegation, MT-214 attempt_budget. Lead /root and independent /root/iv203 concur on only one isolated gpu-03 repeat with fresh observer under MT-214/iv203-s7/argus-r2. Change HANDSHAKE_MT215_READBACK_DIR to fresh MT-215/iv203-s7-6a9f9e29e/readback. Preserve prior run, exact PE 00cb96b592f5c189bbb3d14e08306abf29e9c2fb971fa273743805e7465432ca, same gates and quiet controls. Separate GO after observer review. No MT-215 activation or product edits."
+    "argus_retry": "CX-VERIFY-007(b), packet current_retry_policy and delegation, MT-214 attempt_budget. Lead /root and independent /root/iv203 concur on only one isolated gpu-03 repeat with fresh observer under MT-214/iv203-s7/argus-r2. Change HANDSHAKE_MT215_READBACK_DIR to fresh MT-215/iv203-s7-6a9f9e29e/readback. Preserve prior run, exact PE 00cb96b592f5c189bbb3d14e08306abf29e9c2fb971fa273743805e7465432ca, same gates and quiet controls. Separate GO after observer review. No MT-215 activation or product edits.",
+    "argus_result": {
+      "path": "MT-214/iv203-s7/argus-r2",
+      "manifest": "9018dc61599b270b65302c863572936d28d71df35b0863dfdb6256e61bbf9f1b",
+      "observer": "ae2f35324c1f1498883ac5a7e3243f8a72f07568401039adcf80d24130f79947",
+      "log": "64bff128802fb96ef13abcadd5b379d8ddcf26cfda7149aa58770af705dc0f5d",
+      "result": "gpu-03 only passed with unchanged PE and corrected fresh fixture path. Lead rechecked all 25 hashes, instance and device validation, no VUID, 822 quiet samples and 19 natural exits. Two windows, 33 frames, 6 expected Argus ring observations, 1 Shutdown, no abandoned claims. Inspected decoded PNGs at MT-215/iv203-s7-6a9f9e29e/readback, request 31/33 300x180 and 43 240x140. Matched filenames and hashes, clear frames only. No widget, device-loss or watcher proof."
+    }
   }
 }
