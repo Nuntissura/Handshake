@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-30T02:01:20.328975+00:00",
+  "updated_at_utc": "2026-12-30T02:09:43.508932+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -2703,7 +2703,55 @@
           "filter.wgsl": "f93e4509f095c918670d0c2991473e29e113d5b5",
           "first": "/root/cutover CLEAR. /root/lifecycle HOLD filter 7de5bd82, radius one extended median 165 taps exceeded plan_sink.rs:362–365 allowance 162.",
           "recheck": "Both CLEAR. Exact b954cb0f threshold shader hunk only, nine ordered ranges without local arrays. Signed IEEE order, original disc, per-channel premultiplication and rank. Overflow flag now folds into the first scan. Lead checked radii 1–7 totals 160/416/928/1568/2592/3616/4768 within 162/1250/4802/13122/29282/57122/101250 respectively. No test, dependency or budget change. Physical proof pending."
-        }
+        },
+        "private_integration": {
+          "renderer": "fc70cd09947b6076400f3fa72e74b38fb5e98903",
+          "kit": "8fa5f548f6a5df13d220a006c96041b69beaa068",
+          "renderer_tree": "e865d35eb6375d3354e19da7c62c12e91b8becf2",
+          "kit_tree": "8c259a917eb9f03978839391cb7b25a9286ca732",
+          "readback": "Verified direct parents, only two reviewed WGSL paths changed in both, unchanged port cc4f80dd, original blobs and steward metadata intact. Clean 12 and 14 paths vs 8d75d215."
+        },
+        "build_admission": {
+          "owner": "/root/hygiene",
+          "slot": "kg11-203",
+          "scope": "After clean sync, fresh GP and measurement with D and Studio disk locks as prior. MT-203/kg11-b2, WP012/t and t/tmp. Preserve prior evidence and affected binaries. No retries, test execution, C allocation or cleanup.",
+          "affected": "Step 0, HEAD-bound memory selector, four renderer Clippy units, four renderer and desktop viewer binary inventories. Embedded shader source changed. Reuse 22 original commands on verified equivalent inputs (no changed port, API/compile-fail, no-device viewer paths, memory example, nested rules or graph). New paired metadata seal for IV."
+        },
+        "build_result": {
+          "at": "2026-12-30T02:08:04.552117+00:00",
+          "checks": {
+            "step0": 0,
+            "selector": 0,
+            "default/clippy": 0,
+            "default/list": 0,
+            "faults/clippy": 0,
+            "faults/list": 0,
+            "shared/clippy": 0,
+            "shared/list": 0,
+            "both/clippy": 0,
+            "both/list": 0,
+            "desktop/list": 0
+          },
+          "prior_green": 22,
+          "preserved_binaries": 142,
+          "aggregate": "MT-203/kg11-b2/aggregate.json",
+          "sha256": "f9ee07bd6bc1abb35dafabc8af32f4a8330c3087e2f36f80f13fe7f864e15dce",
+          "manifest_sha256": "a376255a64259399f1aede50bb1c926612ae1037840da69a4a00e6eb6c57e570",
+          "checked_evidence": 194,
+          "gp_sha256": "b60705e5c8f7e646c624856902f146a6d13feb58e308fbc79ae5e80b616f06c9",
+          "target": {
+            "bytes": 44419623436,
+            "files": 66800,
+            "free": 3173230821376
+          },
+          "status": "Independent compilation checkpoint. Lead verified all 194 evidence hashes, clean known drain, 142 fresh PEs and no failures. Studio disk lock released. D reservation retained pending VCTIP retirement and device custody."
+        },
+        "same_slot": {
+          "decision": "/root, /root/hygiene and /root/iv203 agree to continued serial exclusive D custody under operator_delegation_20261221 and same_slot controls from asset_scope/portal/correction_1. No competing build.",
+          "marker_sha256": "505da8766c6ad1885791f19e3525a96c10d9bc3004d23c0f0545afec185d9533",
+          "observation": "VCTIP 36324 FILETIME 134430698786067386 MSVC 14.44.35207 VCTIP.EXE SHA 3ddd0f464ae6cf93b1d42eba6bf49e7c862f7836bfba3fdc66402a885ab6d75a, parent 33376 unconfirmed. No children, 13 observed files, 106 maps, none in WP or kit. Stable I/O. Known CPU processes retired. /root/hygiene retains D marker and observes until both natural retirement and IV handback."
+        },
+        "device_admission": "GO /root/iv203 only with build_result manifest and preparation observer. One corrected shared run under admission. Only after shared is clear, first attempts both, default, faults, desktop. Capture exact hardware, active Khronos and validation findings on renderer, desktop compatibility only. Preserve strict exits and missing feature markers. Same full D marker, fresh GP and resources, dual Studio locks, isolated MT-203/kg11-device-b2 and only five fresh JUnit destinations, no builds. Original quiet, per-unit hardware and power checks. Stop new admissions on drift, custody, safety or shared failure. No automatic retries."
       }
     }
   }
