@@ -864,7 +864,7 @@
       },
       "raised_by": "Host lead /root",
       "raised_at_utc": "2026-12-30T08:59:33.264145+00:00",
-      "resolved_at_utc": null
+      "resolved_at_utc": "2026-12-30T09:23:59.519424+00:00"
     }
   ],
   "handoff": {
@@ -882,7 +882,7 @@
     "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
   },
   "created_at_utc": "2026-11-25T19:06:54Z",
-  "updated_at_utc": "2026-12-30T09:22:09.876300+00:00",
+  "updated_at_utc": "2026-12-30T09:23:59.519437+00:00",
   "conditional_dependencies": [
     {
       "mt_ref": "MT-219.json",
@@ -8740,7 +8740,27 @@
           "stderr.log": "e2afde2867eae550770ccb7a0426567abf43656d4388d33617e6da7b43920a9c"
         },
         "result": "Independent /root/iv203 verified first launch, 2.78s libtest. Two RTX 3090 opens with Khronos validation, no skip or VUID. Single controlled loss, superseded claim moved with attribution and charge intact. Fresh presentation and completion after rebind. Both targets released and claim settled. 196 quiet samples, 11 natural job exits, 25 hashes checked."
-      }
+      },
+      "signed_result": {
+        "log": "af321a5f9a30cdaade6273dd97a486793263c3c05116017ed190248a4ddd6027",
+        "session": "01a2c642-6aaf-7ee3-bfbb-e8188b809a49",
+        "parent": [
+          10716,
+          134430961711666032
+        ],
+        "watcher": [
+          43984,
+          134430961712097532
+        ],
+        "report": "f64036bcbcff1d8b2b9d8765ab132a83b79d845f3771e8833352f33467b74cc6",
+        "canonical_sha256": "1a65fa5db9c4ea6a85ec8caf2390c06132036e78db119906798a9f3271c08fcc",
+        "ring": "2454d30006ad506e7c5774a66c00a9d8e7ff04dcac56b848a1160cb7638765c6",
+        "snapshot": "13702ccbd7a7aaed0c18556a57b7025628d8dd6203be6166fca8dedd950d4ecd",
+        "result": "Independent /root/iv203 and lead verified Ed25519 exit metadata, live identities, nonce, session, scope and process UUID. OS 0, unacknowledged, unexpected_exit ParentDiedAbnormally, no dump. Ordinary unsigned survivor matched all 25 V2 events newest first including 14 phase and loss events. One root presentation, five beats, three losses on generations 1–3. Two rebinds, four window moves, six surfaces and targets released, two claims settled. Third loss ended device.repeated_loss program 4. Three RTX 3090 opens with Khronos validation, no VUID or skip. 198 quiet samples, 13 job exits and 25 hashes checked.",
+        "time": "Lead initially compared two different clock reads. control.rs:873 binds signed observed_at_unix_ms exactly to survivor captured_at_unix_ms 1798622573917. Separate crash and watcher recorded_at_unix_ms 1798622573916. Verified original files without relaunch.",
+        "interpretation": "Module 214 row 15/3 at sequences 16/30/42 accompanied three code 13 losses. Initial Completed contradicted at 46 (9/10), slot.rs:375–403 uses observed work to settle. No claim identity or corrected outcome encoded on that refusal. Three row 18 retirements. Row 14 terminal charge zero. Rows 240/241/242 report 268435456 reserved charge, zero staging, 65466368 estimated. No real driver failure, mounted GUI, nonzero staging or production crash claim."
+      },
+      "decision": "Scoped independent clearance at d9cad84cf for AC203-5/7 recovery limits only. Corrected consecutive loss and refusal bounds. Return to MT-203. No whole MT verdict."
     }
   }
 }

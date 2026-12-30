@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-30T09:00:45.869115+00:00",
+  "updated_at_utc": "2026-12-30T09:24:00.196591+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -3640,7 +3640,8 @@
       },
       "bound_correction": {
         "ref": "MT-214.json#/host_lead_20261230_s7/recovery_limits",
-        "blocks": "AC203-5/7. The successful four-loss run establishes actual signed correlation but contradicts MT197 design_result.central_gpu_ownership_and_memory_contract.contract.device_loss and MT214 slice6_multiwindow_loss_20261127. Correct and independently prove the third consecutive loss and 24th refused look before credit. Preserve all earlier evidence within its original limits."
+        "blocks": "AC203-5/7. The successful four-loss run establishes actual signed correlation but contradicts MT197 design_result.central_gpu_ownership_and_memory_contract.contract.device_loss and MT214 slice6_multiwindow_loss_20261127. Correct and independently prove the third consecutive loss and 24th refused look before credit. Preserve all earlier evidence within its original limits.",
+        "result": "Independent /root/iv203 cleared d9cad84cf. 24/24 CPU including the 24th refusal, one controlled loss with replacement presentation and completion, and separate signed third-loss termination with two windows, two rebinds, four moves, six targets released and both claims settled. 25/25 V2 rows matched the unsigned snapshot. Ed25519 verified separately on exit metadata. Prior four-loss evidence retained as superseded. No whole MT acceptance."
       }
     }
   }
