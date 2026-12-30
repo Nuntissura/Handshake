@@ -546,7 +546,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-186",
   "created_at_utc": "2026-10-12T22:15:27.486745+00:00",
-  "updated_at_utc": "2026-12-30T23:29:00.571952+00:00",
+  "updated_at_utc": "2026-12-30T23:58:51.868057+00:00",
   "identity": {
     "mt_id": "MT-186",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -1633,6 +1633,33 @@
       "validator_agreement": "YES, CLEAR on those observations, and concurs with running it: exact argv, pinned cargo numeric exit 0, proven outer, candidate equals bindings equals post, closure OBSERVED_OWNED_CLOSED with caller exit 0 and no unresolved or dropped child. Diff-only preflight of the re-sealed root first. The CLEAR names run 1 as cold-compile evidence and run 2 as meeting the recorded proof floor.",
       "limits": "Run 1 is preserved whole and its two children stay unproven. No third run. If closure is unproven again it goes to the Operator. The proof floor is not relaxed. Runs alone on D after L6 and L9, no kernel write between seal and postcapture.",
       "recorded_at_utc": "2026-12-30T23:29:00.571952+00:00"
+    },
+    "native_d2b328977_r2_result": {
+      "candidate": "d2b3289779b31ad5ed61d76d99bf965aaa940558",
+      "kernel": "93325eea384e506c59dcd5fc24b1113ed37b2fc3",
+      "root": "MT-174/kb-phase02/mt186-native-original7-filehost01/d2b328977-r2",
+      "outer": "MT-172/r52/app-next-1-check-logs/native-owner-d2b328977-r2.json",
+      "outer_sha256": "8c70a95d4fda577c8d36ab45f9171bd4a5305cd99f2f143bab91b08f1bbf06a1",
+      "sha256": {
+        "native-check-owner.py": "8722c161f79ea825e0ecdfd66cc8d210077b3d37fd21d3ef84830e98091068c2",
+        "launch-config.json": "02f6b3c30446c164ff9bc57be2164f0ad95c2d831d7045c7138099cb07d16002",
+        "launch-bindings.json": "d590839124d328e8d9b6e4c16d59737c1c1fb3106dbe39e02d30bf64d17a0d07",
+        "compile-evidence.json": "682ad7f2688d8913c77e0b7ff81a99d14ee0f9f4aed3b4a947b8dd37a6835938"
+      },
+      "preflight": "Independent validator diff-only PRE-FLIGHT CLEAR. Outer script 1ee87d58 differs from the run 1 text in the one -Short validation line.",
+      "observed": "2026-12-30 23:55:35-23:56:03Z. Pinned Cargo pid 77360 exact seven arguments exit 0 in 5.12 s, nothing rebuilt, no error, 45 warning lines identical to run 1 and f1e85eaf7. Pre equals binding equals post. Outer proven true. Caller exit 2.",
+      "failure": "Owner closure UNPROVEN again. One child of Cargo, pid 67868, not attributed: Access is denied 5, then parent missing or changed. One conhost sampled and closed.",
+      "failure_kind": "infrastructure",
+      "failure_class": "MT186-NATIVE-OWNER-CLOSURE-SHORT-LIVED-CHILD",
+      "diagnosis": {
+        "id": "MT186-NATIVE-D2B-D2",
+        "cause": "Cargo rewrote t/.rustc_info.json at 23:55:52.98Z: compiler-info cache stale after rustup-shim link jobs, so a short rustc query ran.",
+        "evidence": "Build owner file time reading. Inference, not proven.",
+        "distinct_from": "MT186-NATIVE-D2B-D1 named cold-compile rustc children. The warm-target hypothesis was wrong on this point."
+      },
+      "attempt": "Counted. Second of two. No third run was made.",
+      "open": "Owned closure for the Native floor on d2b328977 is not proven by either run. Per the admission this goes to the Operator. The proof floor is not relaxed by the lead. Compile result stands: Cargo exit 0 twice with equal bindings.",
+      "recorded_at_utc": "2026-12-30T23:58:51.868057+00:00"
     }
   }
 }
