@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-30T08:54:41.515310+00:00",
+  "updated_at_utc": "2026-12-30T08:59:32.762402+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -3637,6 +3637,10 @@
         "commit": "0522638ecdd81109b55c2182fc960d106e847515",
         "ref": "MT-214.json#/host_lead_20261230_s7/signed_loss",
         "state": "Reviewed and compiled both configurations. /root/iv203 13 affected guards and one signed private Vulkan case passed. Four controlled losses, three two-window rebinds, terminal RepeatedLoss without ACK. Signed metadata separately verified against live identities. All 31 ordinary rows match. No whole MT verdict. D held until natural drain."
+      },
+      "bound_correction": {
+        "ref": "MT-214.json#/host_lead_20261230_s7/recovery_limits",
+        "blocks": "AC203-5/7. The successful four-loss run establishes actual signed correlation but contradicts MT197 design_result.central_gpu_ownership_and_memory_contract.contract.device_loss and MT214 slice6_multiwindow_loss_20261127. Correct and independently prove the third consecutive loss and 24th refused look before credit. Preserve all earlier evidence within its original limits."
       }
     }
   }

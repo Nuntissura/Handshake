@@ -808,7 +808,9 @@
     "status": "READY",
     "blocked_on": null,
     "rounds_without_output": 0,
-    "diagnosis_refs": [],
+    "diagnosis_refs": [
+      "#/blockers/1/diagnosis"
+    ],
     "invalidated_by_commit": null,
     "claim_ref": null,
     "last_submission_ref": null,
@@ -838,6 +840,31 @@
       "raised_by": "INTEGRATION_VALIDATOR /root/iv203",
       "raised_at_utc": "2026-12-30T04:35:47.532744+00:00",
       "resolved_at_utc": "2026-12-30T04:38:01.426539+00:00"
+    },
+    {
+      "blocker_id": "MT214-RECOVERY-LIMITS",
+      "kind": "scope",
+      "ref": "#/host_lead_20261230_s7/signed_loss/signed_result",
+      "reason": "No termination on third consecutive loss. At refusal 24 another look is scheduled.",
+      "failure_class": "MT214-RECOVERY-LIMITS",
+      "failure_kind": "product",
+      "diagnosis": {
+        "diagnosis_id": "MT214-RECOVERY-LIMITS-D1",
+        "cause": "0522638ec real four-loss observation and source reconciliation. recovery.rs:144–148 increments before >3. :164–167 increments before <=24. host/loss.rs:122 and :208 count each refusal. Old tests mirror both comparisons. No red harness, failed verdict or PC fault. Stop on >=3 and only reschedule before 24.",
+        "evidence_refs": [
+          "MT-197.json#/design_result/central_gpu_ownership_and_memory_contract/contract/device_loss",
+          "#/slice6_multiwindow_loss_20261127",
+          "#/multiwindow_rebind_survivors_component_pass_20261205",
+          "WP-KERNEL-012/MT-214/iv203-signed-loss/signed/gpu-01/stderr.log"
+        ],
+        "distinct_from": [
+          "MT214-S7-ARGUS-D1"
+        ],
+        "recorded_at": "2026-12-30T08:59:33.264145+00:00"
+      },
+      "raised_by": "Host lead /root",
+      "raised_at_utc": "2026-12-30T08:59:33.264145+00:00",
+      "resolved_at_utc": null
     }
   ],
   "handoff": {
@@ -855,7 +882,7 @@
     "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
   },
   "created_at_utc": "2026-11-25T19:06:54Z",
-  "updated_at_utc": "2026-12-30T08:54:41.001144+00:00",
+  "updated_at_utc": "2026-12-30T08:59:33.264162+00:00",
   "conditional_dependencies": [
     {
       "mt_ref": "MT-219.json",
@@ -8638,6 +8665,17 @@
         "result": "Independent /root/iv203 and lead verified Ed25519 exit metadata using live identity, public verifier, scope, process UUID, nonce and time. OS 0, no ACK, unexpected_exit ParentDiedAbnormally, no dump. Ordinary unsigned survivor exactly matched all 31 V2 rows newest first, including 18 phase and loss events. One root presentation, 5 beats. Four controlled losses generations 1–4 with 3 same-adapter replacements, both windows moved each time. Fourth ended device.repeated_loss program 4. Eight targets released, two claims settled. Four RTX 3090 opens with Khronos validation, no VUID or skip. 344 quiet samples, 13 job exits and 25 hashes checked.",
         "interpretation": "Four module 214 row 15/3 submission refusals accompany distinct code 13 losses. Row 9/10 seq58 is initial Completed contradicted, slot.rs:375–403 settles with observed work, no claim or replacement outcome encoded by that refusal. Row 18 retirements 1–4 and row 14 terminal charge zero. Rows 240/241/242 report 268435456 reserved charge, zero staging, 65466368 estimated. No proof of hardware failure, post-rebind frame in this case, nonzero staging, production crash or whole MT."
       }
+    },
+    "recovery_limits": {
+      "base": "0522638ecdd81109b55c2182fc960d106e847515",
+      "root": "src/frontend/handshake_shell",
+      "preimages": {
+        "surface/src/recovery.rs": "0fd2cf325262abc03d96221cf84998c31d09f402",
+        "shell/tests/shell_program.rs": "b4fc210edf06e9e7b1d1de538a91b27dfe013630",
+        "shell/README.md": "5e85b684ee1d580fbd33d3b0b6c66d0ce4de42b6"
+      },
+      "scope": "AC214-9 and 11 only for AC203-5/7 under packet operator_delegation_20261221. /root and independent /root/lifecycle concur. /root/s7 alone after prior IV handback and explicit GO. D t and t/tmp only by later named KB/IV release. No launches or other edits.",
+      "remediation": "Correct both comparisons. Preserve healthy presentation reset, stale and duplicate filtering, permanent refusals, shared wait budget and all partial survivors. Amend existing recovery tests to assert literal third loss, 23 delays then terminal 24th refusal including owner, windows, mixed and no survivor. Adjust existing signed case, selector and README for three controlled losses, two rebinds, four window moves, six surfaces and targets, two settlements, fourteen ordered events. No reduced retirement checks, retries, new hooks, P8c or fallback. New precheck, three Codechecks, focused static and independently admitted proof on changed inputs. Retain four-loss run as historical only."
     }
   }
 }
