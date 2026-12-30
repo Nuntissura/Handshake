@@ -267,6 +267,54 @@ fn the_private_desktop_program_marks_the_ring_and_waits_for_a_real_watcher() {
     );
 }
 
+fn publish_identity(
+    directory: &std::path::Path,
+    inputs: &handshake_shell::palmistry::LaunchInputs,
+    id: &palmistry_launch::SignedWatcherIdentity,
+    public_verifier: [u8; 32],
+    birth: std::num::NonZeroU64,
+) {
+    use serde_json::json;
+
+    assert_eq!(id.parent_pid, std::process::id());
+    assert_eq!(id.session_id.to_string(), inputs.session.session_id);
+    assert_eq!(id.process_instance_id, inputs.process_instance_id);
+    assert_eq!(id.launch_nonce, inputs.launch_nonce);
+    assert_eq!((id.ring_version, id.record_size), (2, 120));
+    // Let the independent observer bind both live processes and verify the later survivor.
+    let receipt = json!({
+        "session_id": id.session_id.to_string(),
+        "process_instance_id": id.process_instance_id.to_string(),
+        "parent_pid": id.parent_pid,
+        "parent_os_creation_time_100ns": id.parent_os_creation_time_100ns,
+        "watcher_pid": id.watcher_pid,
+        "watcher_os_creation_time_100ns": birth.get(),
+        "launch_nonce": id.launch_nonce,
+        "public_verifier": public_verifier,
+    });
+    let temporary = directory.join("ready.tmp");
+    std::fs::write(&temporary, receipt.to_string()).expect("write observer identity");
+    std::fs::rename(temporary, directory.join("ready.json")).expect("publish observer identity");
+}
+
+fn unacknowledged_events(reader: &DiagRingReaderV2, report: &handshake_shell::ProgramReport) -> Vec<DiagEventV2> {
+    assert!(report.beats > 0);
+    assert_eq!(reader.read_heartbeat().expect("real loop heartbeat").counter, report.beats);
+    let events = reader.read_last_n(reader.capacity());
+    assert!(!events.iter().any(|row| row.event.event_code == DiagEventCode::Shutdown.as_u16()));
+    events
+}
+
+fn event_fields(event: handshake_diag_ring::DiagEvent) -> serde_json::Value {
+    serde_json::json!({
+        "event_code": event.event_code, "phase_marker": event.phase_marker,
+        "severity": event.severity, "_reserved": event._reserved,
+        "thread_id": event.thread_id, "sequence_id": event.sequence_id,
+        "counter_a": event.counter_a, "counter_b": event.counter_b,
+        "metric_micros": event.metric_micros, "timestamp_nanos": event.timestamp_nanos,
+    })
+}
+
 #[test]
 #[ignore = "GPU claim denial: named x64 host, required Vulkan GPU, private desktop and standalone signed watcher"]
 fn a_denied_fifth_window_leaves_survivors_and_a_signed_session_without_shutdown() {
@@ -305,25 +353,7 @@ fn a_denied_fifth_window_leaves_survivors_and_a_signed_session_without_shutdown(
         let watcher = PalmistryWatcher::from_handle(handle);
         let (id, public_verifier, birth) = registration.expect("authenticated live watcher");
         assert!(watcher.confirmed() && watcher.holds_watcher());
-        assert_eq!(id.parent_pid, std::process::id());
-        assert_eq!(id.session_id.to_string(), inputs.session.session_id);
-        assert_eq!(id.process_instance_id, inputs.process_instance_id);
-        assert_eq!(id.launch_nonce, inputs.launch_nonce);
-        assert_eq!((id.ring_version, id.record_size), (2, 120));
-        // Let the independent observer bind both live processes and verify the later survivor.
-        let receipt = json!({
-            "session_id": id.session_id.to_string(),
-            "process_instance_id": id.process_instance_id.to_string(),
-            "parent_pid": id.parent_pid,
-            "parent_os_creation_time_100ns": id.parent_os_creation_time_100ns,
-            "watcher_pid": id.watcher_pid,
-            "watcher_os_creation_time_100ns": birth.get(),
-            "launch_nonce": id.launch_nonce,
-            "public_verifier": public_verifier,
-        });
-        let temporary = directory.join("ready.tmp");
-        std::fs::write(&temporary, receipt.to_string()).expect("write observer identity");
-        std::fs::rename(temporary, directory.join("ready.json")).expect("publish observer identity");
+        publish_identity(&directory, &inputs, &id, public_verifier, birth);
 
         let mut config = config(Some(prepared.ring.expect("the launcher's V2 ring")));
         config.end_after.time = Some(Duration::from_secs(6));
@@ -383,10 +413,7 @@ fn a_denied_fifth_window_leaves_survivors_and_a_signed_session_without_shutdown(
     assert!(report.shutdown_event.is_none() && report.watcher.is_none());
 
     let reader = DiagRingReaderV2::open(&ring, nonce).expect("signed session's V2 ring");
-    assert!(report.beats > 0);
-    assert_eq!(reader.read_heartbeat().expect("real loop heartbeat").counter, report.beats);
-    let events = reader.read_last_n(reader.capacity());
-    assert!(!events.iter().any(|row| row.event.event_code == DiagEventCode::Shutdown.as_u16()));
+    let events = unacknowledged_events(&reader, &report);
     let mut denied = events.iter().enumerate().filter(|(_, row)| row.event.counter_a == 0x4750_5500_0005_00d6);
     let (index, row) = denied.next().expect("AdmissionDenied for module 214");
     assert!(denied.next().is_none() && index < 64, "one denial in the watcher tail");
@@ -407,12 +434,182 @@ fn a_denied_fifth_window_leaves_survivors_and_a_signed_session_without_shutdown(
         "windows_closed_early": report.windows_closed_early,
         "frames_presented": report.present.frames_presented,
         "beats": report.beats,
-        "event": {
-            "event_code": event.event_code, "phase_marker": event.phase_marker,
-            "severity": event.severity, "_reserved": event._reserved,
-            "thread_id": event.thread_id, "sequence_id": event.sequence_id,
-            "counter_a": event.counter_a, "counter_b": event.counter_b,
-            "metric_micros": event.metric_micros, "timestamp_nanos": event.timestamp_nanos,
-        },
+        "event": event_fields(event),
+    }));
+}
+
+#[cfg(feature = "fault-seam")]
+fn loss_history(events: &[DiagEventV2]) -> Vec<serde_json::Value> {
+    use handshake_vulkan_renderer::OwnerPhase;
+
+    const PHASE: u64 = 0x4750_5500_0001_0000;
+    const LOSS: u64 = 0x4750_5500_0002_0000;
+    let phase = |value: OwnerPhase| (PHASE, u64::from(value.number()));
+    let mut expected = vec![phase(OwnerPhase::Opening)];
+    for generation in 1..=4 {
+        expected.push(phase(OwnerPhase::Open));
+        expected.push((LOSS, generation));
+        expected.push(phase(OwnerPhase::DeviceLost));
+        if generation < 4 {
+            expected.push(phase(OwnerPhase::Rebinding));
+        }
+    }
+    expected.extend([phase(OwnerPhase::ShuttingDown), phase(OwnerPhase::Closed)]);
+
+    let mut observed = Vec::new();
+    let mut history = Vec::new();
+    let mut sequence = 0;
+    for (index, row) in events.iter().enumerate().rev() {
+        let event = row.event;
+        let key = (event.counter_a, event.counter_b);
+        assert_ne!(event.counter_a, 0x4750_5500_0000_0000, "missing GPU observations");
+        let loss = event.event_code == DiagEventCode::VulkanDeviceLost.as_u16();
+        assert_eq!(loss, event.counter_a == LOSS, "loss code and packed generation row");
+        if !loss && event.counter_a != PHASE {
+            continue;
+        }
+        assert!(index < 64, "the entire recovery sequence must reach the watcher tail");
+        if !loss {
+            assert_eq!(event.event_code, DiagEventCode::Other.as_u16());
+        }
+        let (marker, severity) = if loss || key == phase(OwnerPhase::DeviceLost) {
+            (DiagPhase::Degraded, DiagSeverity::Warn)
+        } else {
+            (DiagPhase::End, DiagSeverity::Info)
+        };
+        assert_eq!((event.phase_marker, event.severity), (marker.as_u8(), severity.as_u8()));
+        assert_eq!(event.metric_micros, 0);
+        assert!(event.sequence_id > sequence && event.timestamp_nanos > 0);
+        assert!(event.is_survivable_ordinary() && DiagEventV2::ordinary(event) == Some(*row));
+        sequence = event.sequence_id;
+        observed.push(key);
+        history.push(event_fields(event));
+    }
+    assert_eq!(observed, expected);
+    history
+}
+
+#[cfg(feature = "fault-seam")]
+#[test]
+#[ignore = "controlled loss: named x64 host, required Vulkan GPU, private desktop and standalone signed watcher"]
+fn a_fourth_controlled_loss_ends_two_windows_without_shutdown() {
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    use handshake_shell::palmistry::{self, PalmistryWatcher, Seams};
+    use handshake_shell::{Action, Argus, ArgusContent, DetachedSpec, UnavailableState, WindowKind};
+    use handshake_shell_accessibility::{AccessRequest, SemanticFrame};
+    use handshake_shell_surface::{DeviceState, GaveUp};
+    use handshake_vulkan_renderer::{lose_next_submissions, loss_requested, DeviceFate};
+    use mcp_wire::plain::PlainUi;
+    use serde_json::json;
+
+    struct Content(Rc<Cell<bool>>);
+
+    impl ArgusContent for Content {
+        fn frame(&mut self, id: &str) -> SemanticFrame {
+            // The detached window now has its own slot. Only the presenter can spend each
+            // request after proving retirement across both slots on that generation.
+            if id == "detached-1" && !self.0.replace(true) {
+                lose_next_submissions(4);
+            }
+            SemanticFrame::named_group(id, "shell frame")
+        }
+
+        fn apply(&mut self, _: &str, _: &AccessRequest) -> bool {
+            false
+        }
+    }
+
+    in_own_process!();
+    let _limit = TimeLimit::new(TIME_LIMIT);
+    assert!(is_required(std::env::var_os(REQUIRE_GPU).as_deref()));
+    let directory = live::proof_dir("loss", "HANDSHAKE_PALMISTRY_EXE");
+    let ring = directory.join("watcher.ring");
+    let path = ring.clone();
+    let (outcome, session, nonce) = on_private_desktop(LIMIT, move || {
+        let prepared = palmistry::prepare(Some(&path), &Seams::production());
+        assert_eq!(prepared.degrade, None);
+        let lease = prepared.lease.expect("the shell holds the lease");
+        let inputs = prepared.inputs;
+        let mut handle = palmistry_launch::launch_palmistry_signed_at(
+            &palmistry_launch::resolve_palmistry_exe().expect("built watcher"),
+            &inputs.session,
+            &path,
+            &inputs.control_socket,
+            &lease,
+            inputs.process_instance_id,
+            inputs.launch_nonce,
+            inputs.signing_seed(),
+            inputs.transport_public_key,
+        )
+        .expect("signed launch");
+        let registration = handle
+            .registration_ready()
+            .map(|(ready, birth)| (ready.identity.clone(), ready.public_verifier, birth));
+        let watcher = PalmistryWatcher::from_handle(handle);
+        let (id, public_verifier, birth) = registration.expect("authenticated live watcher");
+        assert!(watcher.confirmed() && watcher.holds_watcher());
+        publish_identity(&directory, &inputs, &id, public_verifier, birth);
+
+        let mut config = config(Some(prepared.ring.expect("the launcher's V2 ring")));
+        config.end_after = EndAfter {
+            time: Some(Duration::from_secs(30)),
+            frames_presented: None,
+        };
+        let pane = DetachedSpec::new(WindowKind::DetachedPane, "second", LogicalSize::new(200.0, 120.0))
+            .expect("detached pane");
+        config.plan = vec![Action::AwaitPresented(1), Action::Open(pane)];
+        let armed = Rc::new(Cell::new(false));
+        let content = Content(Rc::clone(&armed));
+        config.argus = Some(Argus::new(PlainUi::new()).with_content(Box::new(content)));
+        let authority = DeviceAuthority::Test(TestBinary::declare("shell_program_test"));
+        assert!(authority.receipt().contains("product=false"));
+        assert!(!loss_requested());
+        let outcome = run_program(config, authority, Box::new(watcher));
+        drop(lease);
+        assert!(armed.get() && !loss_requested(), "the presenter must spend all four requests");
+        (outcome, inputs.session.session_id, inputs.launch_nonce)
+    });
+
+    assert_eq!(outcome.kind, ExitKind::DeviceUnavailable, "{}", outcome.line());
+    assert_eq!(outcome.unavailable, Some(UnavailableState::after_loss(GaveUp::RepeatedLoss)));
+    assert_eq!(outcome.detail, Some(GaveUp::RepeatedLoss.code()));
+    let report = outcome.report.expect("the loop ran");
+    assert_eq!(report.run.exit_code, 4);
+    assert!(report.plan_done && report.settled, "{report:?}");
+    assert_eq!((report.plan_refused, report.key_reuse, report.windows_closed_early), (0, 0, 0));
+    assert_eq!((report.run.windows_created, report.run.windows_destroyed), (2, 2));
+    assert_eq!((report.run.windows_left, report.run.quiet_broken), (0, 0));
+    assert_eq!((report.access.frames, report.access.frames_refused), (2, 0));
+    assert_eq!((report.attach_refused, report.watch_refused, report.argus_observations_dropped), (0, 0, 0));
+    assert_eq!((report.claims_peak, report.ledger_admitted, report.ledger_generations), (2, 2, 4));
+    let present = report.present;
+    assert!(present.frames_presented > 0);
+    assert_eq!(present.device, DeviceState::Failed(GaveUp::RepeatedLoss));
+    assert_eq!((present.device_losses, present.device_rebinds, present.windows_rebound), (4, 3, 6));
+    assert_eq!((present.windows_unrecovered, present.errors), (0, 0), "{present:?}");
+    assert_eq!((present.surfaces_made, present.surfaces_remade), (8, 6));
+    assert_eq!((present.surfaces_released, present.targets_released, present.claims_settled), (8, 8, 2));
+    support::assert_shutdown_proved(&present, 0);
+    assert_eq!(present.shutdown.expect("owner shutdown").device, DeviceFate::Destroyed);
+    assert!(!report.ring_marked && report.shutdown_event.is_none() && report.watcher.is_none());
+
+    let reader = DiagRingReaderV2::open(&ring, nonce).expect("signed session's V2 ring");
+    let history = loss_history(&unacknowledged_events(&reader, &report));
+    println!("HSK_GPU_MT214_LOSS {}", json!({
+        "session_id": session,
+        "parent_pid": std::process::id(),
+        "program_exit": report.run.exit_code,
+        "reason": outcome.detail,
+        "frames_presented": present.frames_presented,
+        "beats": report.beats,
+        "device_losses": present.device_losses,
+        "device_rebinds": present.device_rebinds,
+        "windows_rebound": present.windows_rebound,
+        "ledger_generations": report.ledger_generations,
+        "claims_settled": present.claims_settled,
+        "targets_released": present.targets_released,
+        "events": history,
     }));
 }

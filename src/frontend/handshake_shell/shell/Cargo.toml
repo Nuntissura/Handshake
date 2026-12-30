@@ -11,6 +11,9 @@ edition = "2021"
 publish = false
 description = "Composition of the kernel-owned shell: the shell program (startup gate, loop, presenter, input, accessibility, heartbeat, drained shutdown) and the UI heartbeat port bound to its event loop and present path."
 
+[features]
+fault-seam = ["handshake_shell_surface/fault-seam"]
+
 [dependencies]
 handshake_shell_window = { path = "../window" }
 handshake_shell_surface = { path = "../surface" }

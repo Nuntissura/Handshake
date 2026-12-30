@@ -1351,7 +1351,7 @@ fn every_loop_of_a_test_runs_on_a_private_desktop() {
         assert!(direct.is_empty(), "{direct:#?}");
     }
     assert_eq!(loops, 2, "the scan sees both loops");
-    assert_eq!(program_loops, 6, "the scan sees the two default program loops, both ignored live watcher loops, the multiwindow loop and the Argus runtime loop");
+    assert_eq!(program_loops, 7, "the scan sees two default program loops, three ignored live watcher loops including the feature case, the multiwindow loop and the Argus runtime loop");
 }
 
 /// What leaves a test's ring file to chance: removing it by hand, which a failure skips, or making a ring without the
