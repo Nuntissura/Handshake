@@ -2447,6 +2447,46 @@ const NON_REGISTRY_DOCUMENTED_ROUTES: &[(&str, &str, &str)] = &[
     ("GET", "/events", EVENT_LIST_ROUTE),
     (
         "GET",
+        "/kernel/dcc_projection",
+        "api/kernel.rs serves the account's DCC view. KernelEvents covers EventLedger reads only.",
+    ),
+    (
+        "POST",
+        "/kernel/session_spawn_tree_dcc_projection",
+        "api/kernel.rs projects the DCC spawn tree. No SurfaceGroup owns this session view.",
+    ),
+    (
+        "POST",
+        "/kernel/dcc_actions/trigger",
+        "api/kernel.rs triggers a governed DCC action outside the read-only KernelEvents group.",
+    ),
+    (
+        "GET",
+        "/kernel/parallel_swarm/dashboard_projection",
+        "api/kernel.rs reads the workspace swarm dashboard. No SurfaceGroup owns this projection.",
+    ),
+    (
+        "PUT",
+        "/workspaces/:workspace_id/settings",
+        "api/workspaces.rs saves workspace settings including operator-only run limits. No SurfaceGroup owns workspace settings.",
+    ),
+    (
+        "GET",
+        "/mcp/status",
+        "mcp/host.rs reports status on the optional production MCP host outside the base router.",
+    ),
+    (
+        "POST",
+        "/mcp/requests/{request_id}/cancel",
+        "mcp/host.rs cancels a call by MCP request ID. Jobs handles cancellation by job ID.",
+    ),
+    (
+        "POST",
+        "/mcp/servers/{server_id}/stop",
+        "mcp/host.rs stops the owner's server. No SurfaceGroup manages MCP server processes.",
+    ),
+    (
+        "GET",
         "/workspaces/{workspace_id}/preferences",
         PREFERENCE_ROUTE,
     ),

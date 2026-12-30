@@ -1990,9 +1990,9 @@ mod session_lifetime_tests {
         ] {
             assert_eq!(request(&router, "PUT", PATH, channel, token, invalid).await.0, StatusCode::BAD_REQUEST);
         }
-        for lifetime in [change, json!({"mode":"until_close"})] {
+        for (case, lifetime) in [("1/fixed", change), ("2/until_close", json!({"mode":"until_close"}))] {
             let (status, saved) = request(&router, "PUT", PATH, channel, token, lifetime.clone()).await;
-            assert_eq!(status, StatusCode::OK);
+            assert_eq!(status, StatusCode::OK, "session lifetime PUT {case}");
             assert_eq!(saved["schema_version"], "hsk.session_lifetime@1");
             assert!(saved.get("session_token").is_none());
             for key in ["account_id", "principal_id", "access_space_id", "session_id", "issued_at"] {
@@ -3439,6 +3439,10 @@ pub(crate) fn constant_denial() -> (StatusCode, Json<Value>) {
 /// native app ends its login on a 403 of `/authority/session`, and a fault must not do that. The text
 /// is fixed, and `operation` and `cause` in the log are fixed words.
 fn store_unavailable(operation: &'static str, cause: &'static str) -> (StatusCode, Json<Value>) {
+    #[cfg(all(test, not(feature = "os-keychain")))]
+    if matches!(operation, "login" | "session_lifetime") {
+        eprintln!("LOCAL_ACCOUNT_TEST_FAILURE phase={operation} cause={cause}");
+    }
     tracing::error!(target: "handshake_core::resource_authority", operation, cause,
         "protected_resource_store_failed");
     (

@@ -9114,6 +9114,34 @@ pub(super) fn resource_authority_schema_statements() -> String {
     )
 }
 
+/// The bounded grant query follows resource, session, account, principal and
+/// space links. Include their SELECT permission functions without installing
+/// the feature tables or changing the production upgrade statements.
+pub(super) fn bounded_resource_authority_schema_statements() -> String {
+    let mut statements = resource_authority_schema_statements();
+    statements.push_str(mt154_authority_function_block());
+    for name in [
+        "wp012_member_recipient_actor",
+        "wp012_member_recipient_auth_row",
+        "wp012_member_recipient_metadata",
+        "wp012_member_target_metadata",
+        "wp012_member_redemption_identity_read",
+        "wp012_member_redemption_password_read",
+        "wp012_member_revoke_read",
+        "wp012_member_revoke_metadata",
+        "wp012_member_admin_metadata",
+        "wp012_member_parent_metadata",
+        "wp012_artifact_workspace_create",
+        "wp012_artifact_resource_create",
+        "wp012_artifact_resource_read",
+        "wp012_resource_grant_holder_read",
+    ] {
+        statements.push_str(schema_function_definition(name));
+        statements.push('\n');
+    }
+    statements
+}
+
 /// The MT-154 authority block of the compiled SCHEMA (functions only, e.g. fn::mt154_workspace_receipt)
 /// that the C4 kernel_event_ledger / Atelier / job permissions call. Bounded authority schemas append it
 /// so a permission branch that reaches one of these functions evaluates instead of erroring.

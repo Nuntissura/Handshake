@@ -2787,6 +2787,8 @@ mod tests {
         let limits = event.limits.expect("limits");
         assert_eq!((limits.tokens_used, limits.cost_micros_used), (Some(40), None));
         let text = serde_json::to_string(&event).unwrap();
+        let wire: serde_json::Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(wire["code"], "resource_limit_refused");
         assert!(!text.contains("private") && !text.contains("429"), "{text}");
         let unanswered = super::launch_outcome_event(Some("operator-chat request transport failed"), None);
         assert_eq!(unanswered.outcome, Some(super::TerminalOutcome::Unknown));

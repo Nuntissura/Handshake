@@ -2360,6 +2360,9 @@ pub(crate) async fn query_with_document_stats(
     }))
 }
 
+#[cfg(test)]
+tokio::task_local! { static LOCAL_LOGIN_STATEMENT: (); }
+
 fn check_query_response(
     response: &mut ObservedQueryResults,
 ) -> Result<(), SurrealStorageError> {
@@ -2375,6 +2378,12 @@ fn check_query_response(
                     .contains("query was not executed due to a failed transaction")
             })
             .unwrap_or(0);
+        #[cfg(test)]
+        if LOCAL_LOGIN_STATEMENT.try_with(|_| ()).is_ok() {
+            let (index, error) = &errors[meaningful];
+            eprintln!("SESSION_LIFETIME phase=transaction index={index} kind={} cause={:?}",
+                error.kind_str(), masked_statement_cause(&errors));
+        }
         return Err(errors.swap_remove(meaningful).1.into());
     }
     Ok(())

@@ -196,8 +196,10 @@ impl SurrealStorage {
             let broker = client.clone();
             let mut rows = broker.query(GENERATION).bind(("login", lookup)).await?.check()?;
             let generation: Option<Object> = rows.take(0)?;
-            let pref = AccountSessionPreference::load(&broker, &owner).await?;
-            Ok((generation, pref))
+            let pref = AccountSessionPreference::load(&broker, &owner).await;
+            #[cfg(test)]
+            if pref.is_err() { eprintln!("SESSION_LIFETIME phase=preference_read"); }
+            Ok((generation, pref?))
         })).await?;
         let mut generation = generation.ok_or_else(denied)?;
         let row = LoginRow::from_value(surrealdb::types::Value::Object(generation.clone())).map_err(|_| denied())?;
@@ -226,7 +228,10 @@ impl SurrealStorage {
             return Err(denied());
         }
         let (binding, revision, write) = if matches!(operation, Operation::Change(..)) {
-            (pref.change(&context, lifetime)?, pref.revision.checked_add(1).ok_or_else(denied)?, WRITE_SQL)
+            let change = pref.change(&context, lifetime);
+            #[cfg(test)]
+            if change.is_err() { eprintln!("SESSION_LIFETIME phase=preference_bind"); }
+            (change?, pref.revision.checked_add(1).ok_or_else(denied)?, WRITE_SQL)
         } else {
             (pref.guard(), pref.revision, "")
         };
@@ -253,7 +258,15 @@ impl SurrealStorage {
                 .bind(("digest", issued_digest)).bind(("channel", bound_channel))
                 .bind(("old_lease", Datetime::from(old_lease))).bind(("new_lease", Datetime::from(lease)))
                 .bind(("renew", renew)).bind(("ended", ended)).bind(("session_pref", binding))
-                .bind(("event", event)).await?;
+                .bind(("event", event)).await;
+            #[cfg(test)]
+            if let Err(error) = &response {
+                eprintln!("SESSION_LIFETIME phase=submit kind={}", error.kind_str());
+            }
+            let response = response?;
+            #[cfg(test)]
+            return db::LOCAL_LOGIN_STATEMENT.scope((), async { db::check_authority_mutation(response) }).await;
+            #[cfg(not(test))]
             db::check_authority_mutation(response)
         })).await?;
         let parents = &self.inner.native_logins;

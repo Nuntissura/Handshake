@@ -47,6 +47,7 @@ pub enum DiagnosticCode {
     WatcherUnavailable,
     WatcherRecoveredRecord,
     /// A resource limit refused to start a model. Which limit is in the backend's Flight Recorder.
+    #[serde(rename = "resource_limit_refused")]
     ResourceLimitRefused,
 }
 
