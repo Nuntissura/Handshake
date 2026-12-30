@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-30T01:16:29.179187+00:00",
+  "updated_at_utc": "2026-12-30T01:24:15.769185+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -2439,7 +2439,7 @@
     "kg11": {
       "scope": "MT-203 AC203-1/2/6 and KG-02 require MT-198 standalone_source_gaps_20261125 row KG-11. No change to MT-198 verdict. Operator release per operator_decision, branch exception per asset_scope.",
       "finding": "Handforge 8d75d215 handshake-studio-assets/crates/hsk-studio-render-gpu/Cargo.toml requires wgpu 27.0.1. Historical 0a6640da client.rs f0c6c0f5 has a private DeviceLease. Preserve bounded lifecycle and address G203-A3/A4/A5 in registered owner with a real consumer.",
-      "state": "OPEN. Both source rechecks clear. Combined private integration authorized for owner verification only.",
+      "state": "OPEN. Independent dependency graph verified. CPU proof underway.",
       "admission": {
         "basis": [
           "operator_delegation_20261221/application",
@@ -2551,7 +2551,65 @@
           "scope": "Standalone source. README 793e129a, port/src/lib.rs dedcc73d, src/residency/granted.rs a5d4b115, tests/client_port.rs 6e1c2e65. Authority controls rebind. Refusal preserves entries. Only a successor resets scope and budget. Closed retirement requires owner reconciliation via settle_residency. Tests cover stale handles, cancellation, pending refusal, NotCharged and actual receipts.",
           "remaining": "Implement retirement reconciliation under the actual host ledger lock at adoption. Generic settle alone is insufficient. Neither source review proves runtime."
         }
-      ]
+      ],
+      "private_integration": {
+        "renderer": "ee968cbd4441f12ca7245a8cf5f8e1871d990755",
+        "kit": "39564a11424c1a2a42bad7d0c35492710660030f",
+        "kit_tree": "12634000d9944ace95f955e704e5473219f40899",
+        "renderer_tree": "6de0caf47acc785e72ea5bd4a49749ce461b5a82",
+        "port_tree": "cc4f80dd96a9c130d8ea8c0cba8d0cbd1abf0a7a",
+        "readback": "Lead verified both clean private commits, base ancestry, 10 and 12 exact paths respectively, diff --check, scoped blobs per reviews/1 and steward, identical renderer and port trees. No Portal staging or publication."
+      },
+      "build_admission": {
+        "owner": "/root/hygiene",
+        "slot": "kg11-203",
+        "source": "private_integration/kit",
+        "scope": "proof_selection CPU, component and compiled device inventory only. First attempt. Recheck live board, 220 GB aggregate, resources, slot and GP before execution. No GPU runtime, automatic retry, checkout mutation, C allocation or cleanup.",
+        "paths": "WP-KERNEL-012/t, t/tmp and MT-203/kg11",
+        "locks": "WP012 D exclusive then Studio disk-build-lock. Drain and hand back before any separate GPU admission.",
+        "board_readback": {
+          "kit": "PROOF_REQUIRED r4/g6 no conflict",
+          "renderer": "Post-commit sync PermissionError, source unchanged. Verified both direct boards r4/g6, active intents with pending null. Installed asset_device.py:22-28 and references/client/library_session.py:130-134,357-365,387 take nonblocking Windows locks. Contention possible, unconfirmed. No competing bootstrap visible at 01:19:06 UTC.",
+          "decision": "/root lead and independent /root/hygiene concur on isolated same-session renderer sync with concurrent bootstrap excluded under asset-work.md:16–19 and operator_delegation_20261221. Stop on repeated access failure, RECONCILE or drift. No proof retry or source action.",
+          "outcome": "Isolated renderer sync PROOF_REQUIRED r4/g6. Monitor WATCHING, active intent, no proposal or conflict. CPU permission released to hygiene subject to live preparation."
+        },
+        "preflight": {
+          "shape": "e625e286fec8b71ab7f0570f2723e411c107901e02505f98457424cfc22de2af",
+          "original": "4031243900637a7d562550ff6b27fe4a7d275eecc3db3f3a4d78760a13c73983",
+          "target_bytes": 29188462996,
+          "free_D": 3191407919104,
+          "aggregate_SSD": 213030442821,
+          "hold": "Preflight compared absolute and relative GP confirmation paths. Lead independently confirmed inequality, resolved equality and samefile for the assigned file. Only start.json created, no GP change, selector or product attempt. PID 26060 gone.",
+          "decision": "/root and independent asset validator /root/hygiene concur on resuming preparation with both paths resolved, same D marker, fresh live controls, Studio lock and original start preserved. No proof retry."
+        },
+        "gp_hold": "GP evaluation refused duplicate identities under gameplan.py:831–837. 86 appended 01:21:48Z MT203-KG11-39564a11 notes duplicate existing builder entries at host HEAD. No selector, build or test. Lead and independent asset validator hygiene verified exact suffix removal from 442c0407 yields original 1e8ddca3. Concur to retract only the malformed addition through controller, verify exact original, refresh actual observations for this candidate in gates.json, evaluate with existing applicable HEAD bindings per GP-CONFIRM-001/002. No release on drift or failed gates.",
+        "gp_result": {
+          "restored": "1e8ddca3f17162eeb18c46c3df357d1865b97f32609f4735d48f51b5db19e0d1",
+          "evidence": "MT-203/kg11/gates.json",
+          "sha256": "d46ad43926cd52f930cf6f34ca931411c034609b366a73d76d824a9c880637df",
+          "passed": {
+            "on_resume": 3,
+            "before_dispatch": 24,
+            "before_round": 61
+          },
+          "observed": "2026-12-30T01:23:33.494162+00:00",
+          "D_free": 3191407194112,
+          "available_RAM": 100405641216
+        }
+      },
+      "source_verification": {
+        "evidence": "MT-203/kg11/",
+        "exit_zero": [
+          "meta-default",
+          "step0",
+          "nested",
+          "tree-hsk-studio-render-gpu-port",
+          "tree-hsk-studio-render-gpu",
+          "selector"
+        ],
+        "metadata_sha256": "5f132bd890c75abb1a3895f2bb91310286c88c9e1928d248221b804d5a0a2ae8",
+        "result": "Verified frozen 39564a11, 12634000. 47 Cargo members. Locked offline metadata and normal/build trees show zero dependencies for hsk-studio-render-gpu-port. Renderer consumes port and retains its own existing wgpu edge. Registry and step 0 clean including separate nested coverage. Native memory selector passed 9 self-tests. No hardware or host credit."
+      }
     }
   }
 }
