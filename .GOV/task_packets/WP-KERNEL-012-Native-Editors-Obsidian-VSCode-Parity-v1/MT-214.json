@@ -882,7 +882,7 @@
     "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
   },
   "created_at_utc": "2026-11-25T19:06:54Z",
-  "updated_at_utc": "2026-12-30T10:44:23.229591+00:00",
+  "updated_at_utc": "2026-12-30T10:45:40.037089+00:00",
   "conditional_dependencies": [
     {
       "mt_ref": "MT-219.json",
@@ -8883,7 +8883,18 @@
         },
         "review": "No-run Cargo 42120 and five observed children exited 0. Two existing lease warnings. 304 inputs, six retained binaries, 40 watcher inputs. Separate same-slot listings 21+20 after Cargo success with only VCTIP live and zero overlap. VCTIP 43160 birth 134431001242179196 exited naturally 10:43:47 UTC, 175 observations. Supervisors 41344 and 32424. Compared isolated observers, PE hashes and selections after drain."
       },
-      "focused_admission": "Under iv_admission after direct GO, sole /root/iv203. One fresh private x64 adapter and power probe. On clean probe only, seven exact serial CPU in manifest order, mandatory library canary counted once. SH214-UNIT 1800s, 300s per active case, original inner deadlines. Same strict job, quiet, child-only environment, power, disk and natural drain controls as prior staging_failure. No repeat, watcher or other execution. Separate physical release required."
+      "focused_admission": "Under iv_admission after direct GO, sole /root/iv203. One fresh private x64 adapter and power probe. On clean probe only, seven exact serial CPU in manifest order, mandatory library canary counted once. SH214-UNIT 1800s, 300s per active case, original inner deadlines. Same strict job, quiet, child-only environment, power, disk and natural drain controls as prior staging_failure. No repeat, watcher or other execution. Separate physical release required.",
+      "cpu_result": {
+        "probe": "00056572d5b1a6e2fdc0522b0620ee1f9ac7536e3a4ede6330d40f7c6309e318",
+        "cpu": "f04788a7e0d09dee8a7a82770eb928b396d4496971a2e051d2ce68bf7eff9afe",
+        "result": "Probe RTX 3090 API 1.4.357 driver 621.01 validation 1.4.363 unchanged including two loader warnings. Both power checks clear. 7/7 CPU incl one library canary and six scans. 171 quiet samples, 36 natural job exits and 90 hashes verified including probe."
+      },
+      "signed_admission": {
+        "case": "program::staging::a_revoked_submission_drains_before_the_retained_device_is_released",
+        "binary": "cb30cf7aabc4a56e79c9ae26b8877509ad734597016f0966351a6e3950ac32cf",
+        "watcher": "a570962b5cb8d237e37af2cb2d8fd38373962bbc179ac6fb589ae6b96cf7c446",
+        "decision": "Packet operator_delegation_20261221 under iv_admission after separate direct GO only to /root/iv203. Exact private x64 signed/gpu-01 once under same custody, immutable inputs, child-only environment, power, disk, quiet controls, inner deadlines, SH214 1800s check and 300s active case. Fresh MT-214/eval-agent/iv203-retained-e895f3625. Retain original watcher PID68136 caveat. Verify both live identities and birth, nonce, session, exit metadata signature, separate V2 and ordinary survivor. OS 0 no ACK. No crash, P8c, credential, product launch or repeat."
+      }
     }
   }
 }
