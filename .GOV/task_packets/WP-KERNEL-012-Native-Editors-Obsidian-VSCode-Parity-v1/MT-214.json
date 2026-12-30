@@ -8327,7 +8327,45 @@
       },
       "scope": "MT-203 AC203-4/5 only per MT-203.json#/host_lead_20261229/terminal. Last poll and ordinary finish recheck after at most 24 refusals or unavailable wake. Held native token ends the drain unsuccessfully, suppressing LoopEnding and clean acknowledgement. Keep the heartbeat and final fault report available through shutdown.",
       "review": "/root/s7 handed back nine frozen files. /root/precheck CLEAR, then independent /root/cutover types and cfg, /root/diagnostics privacy and lineage, /root/lifecycle state, lifetime and test coverage CLEAR. Lead verified postimages, exact GitHub tip and containment. Static review only.",
-      "static_admission": "Under packet.json#/operator_delegation_20261221 conditional on direct GO. /root/hygiene sole Primary SH214-STATIC. Follow #/host_lead_20261227_surface_static_conditional controls, exclusions, inspection and evidence. D root-hygiene-214 only, MT-214/root-hygiene-214/0cb1797cc, existing t and t/tmp, -j 2 per CX-VERIFY-006. Reuse 6a9f9e29e five normal trees after verifying identical graph inputs. Check workspace tests offline plus supplemental surface fault-seam library. No executions, adoption or automatic retry."
+      "static_admission": "Under packet.json#/operator_delegation_20261221 conditional on direct GO. /root/hygiene sole Primary SH214-STATIC. Follow #/host_lead_20261227_surface_static_conditional controls, exclusions, inspection and evidence. D root-hygiene-214 only, MT-214/root-hygiene-214/0cb1797cc, existing t and t/tmp, -j 2 per CX-VERIFY-006. Reuse 6a9f9e29e five normal trees after verifying identical graph inputs. Check workspace tests offline plus supplemental surface fault-seam library. No executions, adoption or automatic retry.",
+      "iv_admission": {
+        "decision": "packet.json#/operator_delegation_20261221/application. MT-203 AC203-4/5 sequential MT-214 terminal proof only. Fresh scoped HBR-DEVICE-001 functional link on D for the reviewed candidate with SH214-STATIC clear and explicit GO. Bind the HBR entrypoint and one nonignored affected canary from the actual executable list counted once. No timing claims.",
+        "custody": "/root/iv203 after static handback, sole integration_validator Gameplan, live capacity and compiler preflight before dispatch and round, PC-FAULT-001, 32/5/2, existing t and t/tmp, exclusive iv203-term. Evidence MT-214/iv203-term. Preserve preceding inputs, PEs and results. Signed watcher, if separately admitted, stays under MT-214/eval-agent. No foreign credential, desktop or process changes.",
+        "prepare": "Cargo 1.97.1 x64 MSVC, offline, incremental disabled, dev/test line-tables-only. From product root cargo test --locked --offline --no-run --no-fail-fast -j 2 --manifest-path src/frontend/handshake_shell/<crate>/Cargo.toml --message-format=json with --test per target. Separate window, surface and shell. Distinguish both source_scan executables by package, PE, and listing. Preserve previous evidence before relinks. No test execution until explicit GO.",
+        "selection": {
+          "window": [
+            "test_public_surface",
+            "test_focus_ban",
+            "test_quiet_window",
+            "test_wakes"
+          ],
+          "surface": [
+            "source_scan",
+            "frame_loop"
+          ],
+          "shell": [
+            "source_scan",
+            "shell_program",
+            "multiwindow",
+            "argus_runtime"
+          ]
+        },
+        "observer": "Apply prior iv_admission observer controls. Adapt iv203-s7/argus-r2 for actual custody, paths and labels only. Exact CARGO for metadata. Argus output requires fresh MT-215/iv203-term-0cb1797cc/readback. One new private x64 Vulkan probe with fresh power, quiet and hardware checks before runtime. Preserve original inner deadlines. 300s per active case, 1800s SH214-UNIT limit. No direct operator desktop interaction, credentials, watcher, controlled loss, product startup or automatic retries.",
+        "focus": "Source guards affected by changed files, NativeTokensHeld, late release, wake liveness, frame_loop shared final checks including held-token and zero-proof, actual shell shutdown and watcher refusal, multiwindow and Argus. No changes to outcome.rs or heartbeat.rs predicates. Reuse unchanged assertions where valid. No ignored launches. Separate P8b decision."
+      },
+      "static_result": {
+        "path": "MT-214/root-hygiene-214/0cb1797cc",
+        "seals": {
+          "aggregate.json": "4db05c2908853de77548df2556d15b07137e375270c0aa959720122cf2523786",
+          "inspection.json": "120fad8dd33e3de2df9e831b25dc38e7aafe6b421c6ebb69d3d80fa096ee268c",
+          "trees.json": "f0130ca08da0e87a110fce5f096120baca37bbd57e1c4498aac150af9e333dbc",
+          "gates.json": "a496465690a44f2b57509e713d4cdca5c39f677436b345ec77ec7ed57d396b87",
+          "workspace.log": "122d5376dd4ed60acd49752a1af67a70c8872e5588d818cc601a519e9ff6309e",
+          "supplemental.log": "2f719b7f4671595fe1fc0141d1caa0a6071c190221fa576ea218b78e0548ac89"
+        },
+        "result": "SH214-STATIC clear. Verified 298 inputs before and after, nine scoped changes vs 6a9f9e29e. All 12 hashes and five prior tree logs match. Zero exclusions or forbidden public types in 764 signatures. Workspace PID36608 and supplemental PID37340 exit 0 with nine child exits 0. Only five existing dead-code warnings at lease.rs 168/170 and conformance.rs 33/52/58. No runtime verdict.",
+        "controls": "TERM-214-0cb1797cc GP 3/26/60 clear. 87 new confirmations. 32/5/2, SSD 213030442821 bytes, target 44431744921 after checks. D released 05:03:44Z."
+      }
     }
   }
 }
