@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-30T12:30:36.210814+00:00",
+  "updated_at_utc": "2026-12-30T12:37:35.230025+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -4373,7 +4373,25 @@
       ],
       "choice": "Keep one borrowed pass and the common GUI crates. Isolate the transient device, presentation and UiPass behind a default owner feature. Preserve original default API and no-default borrowed imports. Require compatible version and inspect registered consumers before committing. No issuer, device, memory pool or settlement loop added to the pass. Reject a duplicate pass and any Host dependence on a transient owner.",
       "checks": "Real staging handoff through read_pane on a controlled timeout, poisoned reuse refused, staging held until observed retirement then released once. Owner-enabled regression, owner-disabled full applicable tests and creator closure, prepared data and borrowed recording, exact registered consumer plus rollback, independent release review. Reuse unchanged proof only. No wgpu backend modification.",
-      "admission": "GO /root/asset_owner for guarded discovery, contribution plan and isolated KG-02 session on exact clean inputs. No host write, pin change, build or launch. Report session before editing."
+      "admission": "GO /root/asset_owner for guarded discovery, contribution plan and isolated KG-02 session on exact clean inputs. No host write, pin change, build or launch. Report session before editing.",
+      "preflight": {
+        "at": "2026-12-30T12:37:35.230011+00:00",
+        "dependency": "/root/kg11_deps READY on SPEC-KUMIHIMO-v1 rev29 tree 83bc782c, WP029 tree a727ea7a and WP026 tree 6191e638 at r10 and unchanged at 1f697d29. WP029 snapshot predates its verified publication. WP028 separate.",
+        "actors": "Asset dev lead /root/asset_owner, assigned coder /root/kg11_coder, diagnostics /root/diagnostics, evaluation /root/precheck, serial build and lock /root/hygiene. Under the standing Operator decision waiver, allow this one KG-02 assignment with an unverified coder profile (KUM-TEAM-003). No claim of model match. Preserve rotation and independent roles.",
+        "compatibility": "WP029 MT-203/kumihimo/consumer-kumihimo-vulkan/lib.rs:6 uses Owner and UiPass with defaults off on =0.3.0. Preserve that version and fixture. Require versioned opt-out change, default retains prior API. Separately test explicit owner and no-default imports for actual gate consumers. Keep existing CPU targets including ui_atlas and ui_shaders under no-default.",
+        "evaluation": "A1 feature isolation and API. A2 prepared data, real borrowed recording vs CPU, stale binding and release refusal, distinct rebind. A3 actual tiny pane, successful read_pane submission, one test-only refused wait (TIMEOUT), no simulated completion. Observe poison, refused resubmit and release, same staging through real fence drain then one destruction, clean validation and healthy reopen. No deliberate driver stall or physical timeout claim. A4 typed diagnostics, manual and descriptor, staged consumer with rollback and independent review. Historical state tests alone cannot prove A3."
+      },
+      "portal": {
+        "revision": 11,
+        "generation": 60,
+        "session": "4436bd91-d9ad-449e-9d62-d4b191c48840",
+        "intent": "83ef8bd8-a981-468f-b36b-d26281ec9aec",
+        "branch": "codex/asset-129c7daf28424588aa71ac499edaab47",
+        "base": "8d75d2159342a2ef4befa6b1397330b704228dde",
+        "tree": "73072d13f78185f4fe104db6b5de70455f85c216",
+        "vulkan": "70a2c80aea2aa343f0c776cf99cc6ac990e20be9",
+        "decision": "Lead verified r11 draft and sole active session, clean original HEAD. GO /root/asset_owner for guarded private fast-forward only to 1f697d29003cf31be066325d31bf322dd467de55. Single child, Studio plus two inventories only. Verify trees and sync. Author WP-KUM-030 bounded contract, state and required owner coordination only, preserve WP028 and historical WP029. Reconcile published predecessor. Require explicit coding handback. No other branch, product or build grant."
+      }
     }
   }
 }
