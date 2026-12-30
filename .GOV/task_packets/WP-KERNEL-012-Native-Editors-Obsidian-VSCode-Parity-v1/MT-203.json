@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-30T01:37:23.900379+00:00",
+  "updated_at_utc": "2026-12-30T01:40:51.151629+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -2630,7 +2630,37 @@
         "authority": "Operator assignment, KG-11 release, packet operator_delegation_20261221/application and proof_selection. Standalone Studio owner validation only.",
         "observer": "58bd87486678865e19d225bac5739d7c355d60d387b349fc0eab221c7e5f54c4",
         "manifest": "da9b7bc586897a2a9b8708b0293e4a0e234caed0204e9aa680eb95bdc0ce8097",
-        "scope": "GO first preparation and private probe-01 only. Require new resource measurements including SSD aggregate, clean inputs, same target, GP, WP012 D kg11-203, Studio disk and GPU locks, isolated process environment, private desktop, quiet sampling, power and x64 device proof. No fallback, automatic retry or visible launch. Test runs require separate GO."
+        "scope": "GO first preparation and private probe-01 only. Require new resource measurements including SSD aggregate, clean inputs, same target, GP, WP012 D kg11-203, Studio disk and GPU locks, isolated process environment, private desktop, quiet sampling, power and x64 device proof. No fallback, automatic retry or visible launch. Test runs require separate GO.",
+        "probe": {
+          "evidence": "MT-203/kg11-device/probe-01",
+          "result_sha256": "32895ba13b04a6c393cb558bde3b2d2c9082b8c7bdb1f84ef0880a69bd2d9bdf",
+          "gp": {
+            "on_resume": 3,
+            "before_dispatch": 0,
+            "before_round": 13
+          },
+          "sources": {
+            "sources": 1868,
+            "units": {
+              "shared": 35,
+              "both": 35,
+              "desktop": 2,
+              "default": 35,
+              "faults": 35
+            }
+          },
+          "ssd": {
+            "hygiene_at": "2026-12-30T01:39:06.977582Z",
+            "bytes": 213030442821,
+            "limit": 220000000000,
+            "alloc": 0
+          },
+          "observed": "x64 vulkaninfo 0 in 0.576s, RTX 3090 discrete only, driver 621.01, Khronos layer available, both power checks AoAc 0, 379 quiet samples, 8 processes drained, private desktop closed, Studio locks released. Availability only.",
+          "gates_sha256": "5a870898bb5841ce9dad94c85a8a5d24dd8091e43330fa03af47d125e7dba15a",
+          "stdout_sha256": "7fe27af11f4e5091d1311d37d337910886cc7e93c12be9b29ac9a1415dea09de",
+          "warnings": "Device API 1.4.357. Loader warns that OW_OVERLAY and OW_OBS_HOOK advertise 1.2. No machine settings changed."
+        },
+        "execution": "GO /root/iv203 only. Exact sealed manifest. First independent standalone runs shared, both, default, faults and desktop, serial. Fresh GP and live conditions, existing WP012 D marker, fresh Studio disk and GPU custody, private desktop, per-unit power, hardware and quiet checks. No automatic retry. Stop on custody, identity or safety breach. Preserve every exit and strict NOT_PROVEN, zero failure tolerance. No shipping or Handshake runtime credit."
       }
     }
   }
