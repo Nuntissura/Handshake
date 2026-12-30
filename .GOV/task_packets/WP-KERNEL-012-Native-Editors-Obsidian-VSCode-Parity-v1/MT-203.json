@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-30T01:06:53.164795+00:00",
+  "updated_at_utc": "2026-12-30T01:16:29.179187+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -2439,7 +2439,7 @@
     "kg11": {
       "scope": "MT-203 AC203-1/2/6 and KG-02 require MT-198 standalone_source_gaps_20261125 row KG-11. No change to MT-198 verdict. Operator release per operator_decision, branch exception per asset_scope.",
       "finding": "Handforge 8d75d215 handshake-studio-assets/crates/hsk-studio-render-gpu/Cargo.toml requires wgpu 27.0.1. Historical 0a6640da client.rs f0c6c0f5 has a private DeviceLease. Preserve bounded lifecycle and address G203-A3/A4/A5 in registered owner with a real consumer.",
-      "state": "OPEN. Both r4 original session workspaces verified before assigning edits. No runtime, adoption or verdict.",
+      "state": "OPEN. Both source rechecks clear. Combined private integration authorized for owner verification only.",
       "admission": {
         "basis": [
           "operator_delegation_20261221/application",
@@ -2528,8 +2528,30 @@
         "basis": "Operator KG-11 grant, WP012 delegation, Studio O7, wave-parity-2-common 4a-e, Studio handoff 10–13. No prior proof for new port. 8d75d215 predates historical adapter. No historical feature or custody transfer.",
         "custody": "WP012 owner verification, no general Studio round. All 31 existing D Studio targets already bound to different trees. Preserve them. Authorize WP012/t and t/tmp on D only with WP012 slot then matching Studio disk lock, also machine GPU lock for GPU suites. Use proven owner observer under both locks in place of studio-env which forces Studio target creation/rebinding. No SSD allocation or old GitHub provenance assertion. No launch until dedicated GO.",
         "checks": "After read-only code-check and red team, combined kit locked offline metadata, lane-check.sh --step0-only, verify nested port sources, normal/build trees, focused clippy including direct consumers, port and full changed renderer suites default, test-faults, shared-device, both and doctests. Affected harness viewer_headless and viewer_shared_display through viewer and desktop,viewer as applicable. Preserve failures, blocked, skipped and NOT_PROVEN, capture actual backend. Existing Studio DX12 paths have no direct Vulkan credit.",
-        "consumer": "/root/consumer prepares minimal asset-work local validator under MT-203/kg11-consumer, same verified GitHub project and 4a15218a. No pre-adoption shipping adapter. Two stock bindings against one exact staged candidate, use real host ClaimLedger and port grant, check kit linkage, isolation and rollback."
-      }
+        "consumer": "/root/consumer prepares minimal asset-work local validator under MT-203/kg11-consumer, same verified GitHub project and 4a15218a. No pre-adoption shipping adapter. Two stock bindings against one exact staged candidate, use real host ClaimLedger and port grant, check kit linkage, isolation and rollback.",
+        "selector": "Local committed renderer closure via kit tools/prove-native-memory.py. Legacy repository string matches the imported entry namespace (repo-governance/asset-catalog-policy.yaml:3–4), not current GitHub provenance. Verify Handforge ancestry, exact tree and package edges separately.",
+        "gpu": "Keep renderer flags unchanged. Scoped VK_INSTANCE_LAYERS and VK_LOADER_DEBUG for isolated Vulkan observations only. Require actual GPU_BACKEND plus active Khronos layer and no errors. Separate custody after CPU seal. Default and test-faults gpu_extended_envelope.rs:354 report NOT_PROVEN for missing shared-device. Preserve strict output, account separately for enabled suites as in Studio R58 SMB-GPU-CLIENT-PORT-1, no transfer or whole round verdict."
+      },
+      "reviews": [
+        {
+          "renderer_files": "Cargo.toml README.md src/{lib,report,residency,residency/granted}.rs tests/client_port.rs port/{Cargo.toml,src/lib.rs,tests/issuer.rs}",
+          "git_blobs_sha256_lf_no_terminator": "af042eab816448b85f86596013027a8c9795ae11c1bf290409fceb25e0c6743f",
+          "kit": "steward",
+          "code_check": "/root/cutover HOLD",
+          "red_team": "/root/lifecycle HOLD",
+          "finding": "GrantedResidency 7a986837 blocks rebind after generation_retired clears owner charges. Discharge then returns NotCharged. Terminal settlement can overstate retention. Confirmed against host ledger/submit.rs:286, ledger/rebind.rs:60, ledger/settle.rs:113, tests/device_loss.rs:324.",
+          "action": "Delegate rebind to authority and preserve entries on refusal. Reconcile actual retirement atomically during owner-accounted settlement. Release stale local entries only on owner-confirmed closure or successor. Exercise both cases. No execution before re-review."
+        },
+        {
+          "renderer_files": "Same order as reviews/0",
+          "git_blobs_sha256_lf_no_terminator": "ed59e72227051d1f1adb884e7390366ad72e51c3dc29923bffe5308d76bde1cc",
+          "kit": "steward",
+          "code_check": "/root/cutover CLEAR",
+          "red_team": "/root/lifecycle CLEAR",
+          "scope": "Standalone source. README 793e129a, port/src/lib.rs dedcc73d, src/residency/granted.rs a5d4b115, tests/client_port.rs 6e1c2e65. Authority controls rebind. Refusal preserves entries. Only a successor resets scope and budget. Closed retirement requires owner reconciliation via settle_residency. Tests cover stale handles, cancellation, pending refusal, NotCharged and actual receipts.",
+          "remaining": "Implement retirement reconciliation under the actual host ledger lock at adoption. Generic settle alone is insufficient. Neither source review proves runtime."
+        }
+      ]
     }
   }
 }
