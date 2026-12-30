@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-30T08:16:27.373004+00:00",
+  "updated_at_utc": "2026-12-30T08:24:41.789939+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -3607,6 +3607,32 @@
         "result": "15/15 exact physical tests passed once, 1363 quiet samples, 165 natural exits, 375 hashes, 18 RTX 3090 opens with Khronos validation and no VUID. gpu-45 oversize image and upload, contention and retaining settlement refused before consuming the injected budget fault. Eligible request consumed it, rollback left no false completion, measured staging on success, released once. gpu-09 heap placement and estimates checked. gpu-47 host coherent, no noncoherent invalidation proof. No VRAM exhaustion or hardware fault claim. /root/iv203 sealed clean f1e85eaf7 at 07:21:34Z after 24 receipts including probe, 1518 samples, 205 job processes and 475 hashes. VCTIP43564 and D held to natural exit."
       },
       "handback": "VCTIP43564 birth134430885632594940 retired naturally exit 0 at 07:31:18Z. 177 observations SHA256 7bd745226fff19f455a06b66c5b7bd85303eb729b8b828f92a0b193d951e8d61. Final IV 245/245 immutable and live inputs unchanged, 24 receipts intact, 475 hashes, 205 jobs, 1518 samples. D released 07:31:31Z and marker absence confirmed."
+    },
+    "signed_loss": {
+      "blocks": "AC203-5/7. MT214 S7 AC214-9/11 only. Earlier controlled_loss proves one surface loss and replacement presentation without watcher. Signed denial proves refusal only. Neither shows standalone survivor correlation to terminal GPU recovery failure. No credit for MT213 held work.",
+      "research": {
+        "sources": [
+          "controlled_loss.research",
+          "denial.research",
+          "https://doc.rust-lang.org/cargo/reference/features.html",
+          "https://doc.rust-lang.org/cargo/reference/cargo-targets.html",
+          "https://raw.githubusercontent.com/gfx-rs/wgpu/trunk/wgpu/Cargo.toml"
+        ],
+        "decision": "Forward existing test feature without defaults. Use real standalone watcher, preserve OS exit and ACK distinction. No new production hook or live driver interruption. Require settled_lane, presentation_settled and designated withholding after all proofs every time. Fail closed on skips, timeout, unresolved retirement or loss of identity."
+      },
+      "release": {
+        "base": "f1e85eaf7cf9e71d9a473f23d33a6fb89e78203c",
+        "root": "src/frontend/handshake_shell/shell",
+        "preimages": {
+          "Cargo.toml": "b0a3032ea404da779dfcae833ecf8326a97047b4",
+          "README.md": "ed4f80e4c58b0c8d4257a0ea853689ad76507b28",
+          "tests/shell_program.rs": "0511c69d48544cd54e6bdb6684ef2320dbb1e949",
+          "tests/source_scan.rs": "3525157fc17ab7841302dac3f9171400328cd753"
+        },
+        "writer": "/root/s7 alone after GO. No launch or Git mutation.",
+        "proof": "One ignored private desktop case after real root presentation. Test-only detached content arms four consecutive controlled losses once, three two-window rebinds then RepeatedLoss without ACK. Require complete settlement and signed watcher identity plus corresponding V2 loss records. Independent precheck, three Codechecks, static and focused IV separately.",
+        "boundary": "Preserve held P8c, existing controls and default behavior. No panic, forced crash, real device fault or nonzero staging inference."
+      }
     }
   }
 }

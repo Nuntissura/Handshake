@@ -855,7 +855,7 @@
     "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
   },
   "created_at_utc": "2026-11-25T19:06:54Z",
-  "updated_at_utc": null,
+  "updated_at_utc": "2026-12-30T08:24:42.300804+00:00",
   "conditional_dependencies": [
     {
       "mt_ref": "MT-219.json",
@@ -8565,6 +8565,11 @@
         "result": "gpu-05 /root/iv203 and lead independently verified Ed25519 against live public verifier and matched scope, UUID, nonce, session, both identities and timestamp. Unexpected exit without ACK, OS 0, no dump. Ordinary unsigned snapshot matched all 10 V2 events in reverse, including sole row 5 module 214 ClaimLimit reason 6 serial 23 Degraded Warn metric 0 equal to marker. Five windows, fifth denied before show, first closed, survivors presented again. 7 frames, 5 beats. Four claims settled. Separate zero width NoWindow program code 5. RTX 3090 with validation, 195 quiet samples, 13 processes drained, 25 hashes. Test policy only. No production, panic, AC202-7 or MT verdict."
       },
       "handback": "06:55:52Z IV sealed 303 inputs, 40 watcher inputs, 4 postimages and 9 PEs on clean pushed 677b02b4a before new renderer edits. VCTIP38816 birth134430859514787923 naturally exited 0 at 06:59:32Z, unassigned parent, vctip.jsonl c96648f0aa7a3373a439713a757ef13cfd0046fa61864a0231a4875672caea59. D released 06:59:42Z and absence verified. Immutable 303/303 and 40/40 rechecked, 24 receipts including probe, 2536 samples, 168 job processes, 326 hashes. No proof transfer to subsequent edits. Returned to MT-203."
+    },
+    "signed_loss": {
+      "ref": "MT-203.json#/host_lead_20261229/signed_loss",
+      "scope": "Only AC214-9/11 for AC203-5/7. Test-only controlled repeated loss and signed correlation. Source after direct GO only. Keep P8c held. No MT verdict or runtime permission.",
+      "base": "f1e85eaf7cf9e71d9a473f23d33a6fb89e78203c"
     }
   }
 }
