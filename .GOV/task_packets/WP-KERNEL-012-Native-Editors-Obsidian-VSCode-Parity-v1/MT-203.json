@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-30T01:56:11.835809+00:00",
+  "updated_at_utc": "2026-12-30T02:01:20.328975+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -2439,7 +2439,7 @@
     "kg11": {
       "scope": "MT-203 AC203-1/2/6 and KG-02 require MT-198 standalone_source_gaps_20261125 row KG-11. No change to MT-198 verdict. Operator release per operator_decision, branch exception per asset_scope.",
       "finding": "Handforge 8d75d215 handshake-studio-assets/crates/hsk-studio-render-gpu/Cargo.toml requires wgpu 27.0.1. Historical 0a6640da client.rs f0c6c0f5 has a private DeviceLease. Preserve bounded lifecycle and address G203-A3/A4/A5 in registered owner with a real consumer.",
-      "state": "OPEN. Shared-device suite RED. No staging. Remaining affected units held for shader correction.",
+      "state": "OPEN. Both reviewers cleared shader correction. Shared RED outstanding pending new proof.",
       "admission": {
         "basis": [
           "operator_delegation_20261221/application",
@@ -2697,6 +2697,12 @@
           "fresh": "Original sessions synchronized sequentially at 01:55:34Z, r4/g6 PROOF_REQUIRED and WATCHING. No proposal, conflict or checkout change.",
           "observer_sha256": "f06c6ba5b770bfd1c06f8e45ce701c8d651e3823e6061dd471d76a04725d5300",
           "readback": "Verified r3 per-enumeration ownership and retained cross-time history. B2 binds earlier observers and manifest and requires matched new seal. No build or test yet."
+        },
+        "review": {
+          "kernel.wgsl": "72fb92ca777a6eac2561dab33a023f7d03904abd",
+          "filter.wgsl": "f93e4509f095c918670d0c2991473e29e113d5b5",
+          "first": "/root/cutover CLEAR. /root/lifecycle HOLD filter 7de5bd82, radius one extended median 165 taps exceeded plan_sink.rs:362–365 allowance 162.",
+          "recheck": "Both CLEAR. Exact b954cb0f threshold shader hunk only, nine ordered ranges without local arrays. Signed IEEE order, original disc, per-channel premultiplication and rank. Overflow flag now folds into the first scan. Lead checked radii 1–7 totals 160/416/928/1568/2592/3616/4768 within 162/1250/4802/13122/29282/57122/101250 respectively. No test, dependency or budget change. Physical proof pending."
         }
       }
     }
