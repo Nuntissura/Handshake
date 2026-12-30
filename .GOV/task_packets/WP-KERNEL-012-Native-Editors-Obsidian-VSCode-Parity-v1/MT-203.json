@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-30T07:22:07.091141+00:00",
+  "updated_at_utc": "2026-12-30T07:31:58.935558+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -3604,7 +3604,8 @@
       "gpu_result": {
         "log": "8e21acdcb99b4d9225a8c25b40668ca8faa000550c0517bd867109cd8d7aa932",
         "result": "15/15 exact physical tests passed once, 1363 quiet samples, 165 natural exits, 375 hashes, 18 RTX 3090 opens with Khronos validation and no VUID. gpu-45 oversize image and upload, contention and retaining settlement refused before consuming the injected budget fault. Eligible request consumed it, rollback left no false completion, measured staging on success, released once. gpu-09 heap placement and estimates checked. gpu-47 host coherent, no noncoherent invalidation proof. No VRAM exhaustion or hardware fault claim. /root/iv203 sealed clean f1e85eaf7 at 07:21:34Z after 24 receipts including probe, 1518 samples, 205 job processes and 475 hashes. VCTIP43564 and D held to natural exit."
-      }
+      },
+      "handback": "VCTIP43564 birth134430885632594940 retired naturally exit 0 at 07:31:18Z. 177 observations SHA256 7bd745226fff19f455a06b66c5b7bd85303eb729b8b828f92a0b193d951e8d61. Final IV 245/245 immutable and live inputs unchanged, 24 receipts intact, 475 hashes, 205 jobs, 1518 samples. D released 07:31:31Z and marker absence confirmed."
     }
   }
 }
