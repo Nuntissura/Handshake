@@ -882,7 +882,7 @@
     "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
   },
   "created_at_utc": "2026-11-25T19:06:54Z",
-  "updated_at_utc": "2026-12-30T10:24:34.022172+00:00",
+  "updated_at_utc": "2026-12-30T10:44:23.229591+00:00",
   "conditional_dependencies": [
     {
       "mt_ref": "MT-219.json",
@@ -8868,7 +8868,22 @@
         "result": "SH214-STATIC clear. Six graphs verified, 764 signatures, 299 inputs, nine hashes. Workspace 44628 and four observed children exited 0. Five unchanged warnings. 50 ms poll. RETAINED-214-e895f3625 GP 3/26/60 clear. D released 10:24:14 UTC, absence verified."
       },
       "iv_admission": "Packet operator_delegation_20261221 for reviewed e895f3625. After direct GO only /root/iv203 with existing S7 iv_admission controls. Exclusive iv203-retained, evidence MT-214/iv203-retained. HBR-DEVICE-001 warm functional D link, no timing claims. Preserve prior PEs. From product root cargo test --locked --offline --no-run --no-fail-fast -j 2 --manifest-path src/frontend/handshake_shell/shell/Cargo.toml --lib --test source_scan --message-format=json. Same-slot listings only after Cargo success with drained processes or at most a monitored VCTIP child with no overlap. Preserve exact numeric exits and recheck all bindings before use. Adapt iv203-pressure observers for scope, paths, case and identity only. No probe, test or watcher yet.",
-      "selection": "One mandatory canary gpu_diagnostics::tests::all_owner_rows_have_exact_counters_severity_and_only_the_selected_v2_records on the new libtest and six source_scan cases. Five read tests (1080,1298,1306,1372,1498), plus 795 reading README at 827. iv203-pressure cpu-01/02/04/05/09/13/17. Reuse 14 other unaffected scans, unchanged staging refusal. Separate decision for only the new ignored program::staging::a_revoked_submission_drains_before_the_retained_device_is_released, with real standalone watcher, no loop or P8c."
+      "selection": "One mandatory canary gpu_diagnostics::tests::all_owner_rows_have_exact_counters_severity_and_only_the_selected_v2_records on the new libtest and six source_scan cases. Five read tests (1080,1298,1306,1372,1498), plus 795 reading README at 827. iv203-pressure cpu-01/02/04/05/09/13/17. Reuse 14 other unaffected scans, unchanged staging refusal. Separate decision for only the new ignored program::staging::a_revoked_submission_drains_before_the_retained_device_is_released, with real standalone watcher, no loop or P8c.",
+      "iv_preparation": {
+        "path": "MT-214/iv203-retained",
+        "seals": {
+          "gates.json": "03f5eda5ca1788b15bbffc619cbe4c46ffa94a1ffb53d35634e38f0baf1ad8ff",
+          "start.json": "90fcb55c62247e1eeb1351ec45cf236d891a51258e94ac7ea2ce84d3d5e04068",
+          "build.json": "ccc2c5b655aacaddfc03f3152734744ddbeecf0edae3a981dc27c45399c343f7",
+          "vctip.jsonl": "338778a234a0510e9b978cb6ff3709f867257374d30f8f50a4e7e28b1caef2a4",
+          "private_run.py": "11d72b476c6cba942996425792bb766ba5482d7c926d8e8d686b7d82499abdfc",
+          "manifest.json": "b664c2495988f16b6bc4b8e91e57da6aad561d83432868dc18a90cdddcefe45e",
+          "signed/private_run.py": "e21766ccaa9968a6242a74cc8e7eaf9be427841c27136ba56c150eaef296e852",
+          "signed/manifest.json": "c48ad7f7f53cbf5a6316aa965d50a266c015f15b6d931eb2ecee7883a17e2370"
+        },
+        "review": "No-run Cargo 42120 and five observed children exited 0. Two existing lease warnings. 304 inputs, six retained binaries, 40 watcher inputs. Separate same-slot listings 21+20 after Cargo success with only VCTIP live and zero overlap. VCTIP 43160 birth 134431001242179196 exited naturally 10:43:47 UTC, 175 observations. Supervisors 41344 and 32424. Compared isolated observers, PE hashes and selections after drain."
+      },
+      "focused_admission": "Under iv_admission after direct GO, sole /root/iv203. One fresh private x64 adapter and power probe. On clean probe only, seven exact serial CPU in manifest order, mandatory library canary counted once. SH214-UNIT 1800s, 300s per active case, original inner deadlines. Same strict job, quiet, child-only environment, power, disk and natural drain controls as prior staging_failure. No repeat, watcher or other execution. Separate physical release required."
     }
   }
 }
