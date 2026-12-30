@@ -882,7 +882,7 @@
     "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
   },
   "created_at_utc": "2026-11-25T19:06:54Z",
-  "updated_at_utc": "2026-12-30T10:22:01.596675+00:00",
+  "updated_at_utc": "2026-12-30T10:24:34.022172+00:00",
   "conditional_dependencies": [
     {
       "mt_ref": "MT-219.json",
@@ -8855,7 +8855,20 @@
         "README.md": "f75db0b7925703b8bd2d161f2eec7356f5134fab"
       },
       "review": "Sole /root/s7. /root/precheck CLEAR, 297 static and 302 IV unaffected inputs. Three Codechecks /root/cutover types and source guards, /root/lifecycle shutdown and /root/consumer watcher CLEAR. Lead verified two blobs, unchanged staging case, exact committed diff and GitHub head. No production changes.",
-      "static_admission": "packet operator_delegation_20261221. After direct GO only /root/hygiene Primary D root-hygiene-214 under host_lead_20261227_surface_static_conditional controls, limits, exclusions and evidence in MT-214/root-hygiene-214/e895f3625. SH214-STATIC. Reuse 1f3bbf1b6 six graph checks if exact, recompute counts and signature inspection, workspace check --tests. Locked offline --keep-going -j 2 per CX-VERIFY-006. No supplemental rebuild of unaffected shell_program integration test. No execution, repeats or other changes."
+      "static_admission": "packet operator_delegation_20261221. After direct GO only /root/hygiene Primary D root-hygiene-214 under host_lead_20261227_surface_static_conditional controls, limits, exclusions and evidence in MT-214/root-hygiene-214/e895f3625. SH214-STATIC. Reuse 1f3bbf1b6 six graph checks if exact, recompute counts and signature inspection, workspace check --tests. Locked offline --keep-going -j 2 per CX-VERIFY-006. No supplemental rebuild of unaffected shell_program integration test. No execution, repeats or other changes.",
+      "static_result": {
+        "path": "MT-214/root-hygiene-214/e895f3625",
+        "seals": {
+          "aggregate.json": "8bbabe60401c1d7de858468e67a190f2ebb81ce6ebce03775efe4e6e98c05607",
+          "inspection.json": "6bda6f617798566d6d82b637bb2fe95d2c251438310284b5dad44ed73bb2ba32",
+          "trees.json": "7439610e96edd49a9a8a93249bf81bd2256be06370fefc0a27d7ce7575895e33",
+          "gates.json": "d6b1ff916e0adde9203873296dff7e7442003a491e588bb9b47e0eb9564dc0f1",
+          "workspace.log": "c0b55015dd542556ba8aada182072ca8bb7cf33b97d15db5167e1ba32f23fbe7"
+        },
+        "result": "SH214-STATIC clear. Six graphs verified, 764 signatures, 299 inputs, nine hashes. Workspace 44628 and four observed children exited 0. Five unchanged warnings. 50 ms poll. RETAINED-214-e895f3625 GP 3/26/60 clear. D released 10:24:14 UTC, absence verified."
+      },
+      "iv_admission": "Packet operator_delegation_20261221 for reviewed e895f3625. After direct GO only /root/iv203 with existing S7 iv_admission controls. Exclusive iv203-retained, evidence MT-214/iv203-retained. HBR-DEVICE-001 warm functional D link, no timing claims. Preserve prior PEs. From product root cargo test --locked --offline --no-run --no-fail-fast -j 2 --manifest-path src/frontend/handshake_shell/shell/Cargo.toml --lib --test source_scan --message-format=json. Same-slot listings only after Cargo success with drained processes or at most a monitored VCTIP child with no overlap. Preserve exact numeric exits and recheck all bindings before use. Adapt iv203-pressure observers for scope, paths, case and identity only. No probe, test or watcher yet.",
+      "selection": "One mandatory canary gpu_diagnostics::tests::all_owner_rows_have_exact_counters_severity_and_only_the_selected_v2_records on the new libtest and six source_scan cases. Five read tests (1080,1298,1306,1372,1498), plus 795 reading README at 827. iv203-pressure cpu-01/02/04/05/09/13/17. Reuse 14 other unaffected scans, unchanged staging refusal. Separate decision for only the new ignored program::staging::a_revoked_submission_drains_before_the_retained_device_is_released, with real standalone watcher, no loop or P8c."
     }
   }
 }
