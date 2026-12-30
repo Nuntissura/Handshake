@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-30T09:29:19.043865+00:00",
+  "updated_at_utc": "2026-12-30T09:34:04.043260+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -3781,6 +3781,33 @@
         "handshake_native": "Cargo.toml:116–119,167,392,557 and src/main.rs:775,799 still select eframe/wgpu and old assets at 8eadc5b57dc20d96bf29340f835505ad8ff7cbc8. No cutover."
       },
       "remaining": "MT-197.json#/design_result/central_gpu_ownership_and_memory_contract/clients governs shell chrome, notes/code, graph/canvas and CastKit roles. Keep CKC MT-065 criterion with its owner. No evidence of those mounts, account logout, issued production authority or installation quota here. No CPU/NPU moves. Separate Kumihimo r10 publication at #/host_lead_20261229/asset_scope/portal/publication. Studio port subtree cc4f80dd96a9c130d8ea8c0cba8d0cbd1abf0a7a remains private at #/host_lead_20261229/kg11/repair_1. Neither is adopted. KG-11 then necessary KG-02 still open."
+    },
+    "staging_failure": {
+      "blocks": "AC203-7 staging allocation refusal correlation. MT-214 S7 shell only as sequential dependency. At d9cad84cf signed limits 25 rows include 241=0 and no 7 or 33. GPU45 checks real owner pressure alone. Argus successful frame captures have no signed refusal. shell/src/program.rs:303–331 preset and shell/src/argus.rs:86,99 prevent a bounded intentional over-reservation on this path. No mapping defect observed.",
+      "research": {
+        "sources": [
+          "#/host_lead_20261229/diagnostics_214/research",
+          "#/host_lead_20261229/signed_loss/research",
+          "#/host_lead_20261229/precharge/references",
+          "https://doc.rust-lang.org/book/ch11-03-test-organization.html",
+          "https://doc.rust-lang.org/reference/conditional-compilation.html",
+          "https://raw.githubusercontent.com/KhronosGroup/Vulkan-ValidationLayers/main/tests/unit/memory.cpp"
+        ],
+        "decision": "Private test compilation for actual owner and pre-loop shell diagnostics. Reuse existing reservation refusal in renderer src/owner/resource_tests.rs:268–291. Observe a typed owner refusal before placement. Reject oversized requests against physical memory, synthetic events, public hooks, new quotas and production grant changes. shell/src/lib.rs forbids unsafe, window/tests/support needs unsafe. No window loop. Use current independent private x64 supervisor and real signed watcher. Preserve the existing guarded launcher, no panic, credentials, P8c or driver faults."
+      },
+      "release": {
+        "base": "d9cad84cf93e0657ef48695e71eda32f23d81063",
+        "root": "src/frontend/handshake_shell/shell",
+        "preimages": {
+          "src/program.rs": "8e7304631c6aa2a33daa2b12b5e6b785faf04112",
+          "tests/palmistry_live_support/staging.rs": null,
+          "tests/palmistry_live_support/mod.rs": "e942ac67f8f4996190ba47c0bdbd28045750aa89",
+          "tests/shell_program.rs": "a8ae9987ffdcfd64d1dad1e74d23f32e0a19928b",
+          "README.md": "cba1195bcd4956e66de2a8d48474dc2666711cdf"
+        },
+        "writer": "/root/s7 alone after GO. D t and t/tmp only on later independent admission. No builds or Git writes by writer.",
+        "proof": "Private cfg(test) ignored unit under scanned tests. One test host, one real GPU owner, 1-byte Upload reservation, 4096-byte transfer source. Actual refusal ReservationExceeded, no placement or submission, NoEffect and clean ledger. Compare ordered module 214 7 then 33 reason 2 in TypedRecorder, ordinary V2 and separately correlated survivor. Deliberate pre-loop no ACK, not evidence that pressure causes process exit. Four source reviews, affected static and separate independent physical proof. No public or shipping changes."
+      }
     }
   }
 }
