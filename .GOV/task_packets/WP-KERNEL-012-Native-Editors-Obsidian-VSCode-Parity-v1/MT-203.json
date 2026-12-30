@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-30T12:21:24.147665+00:00",
+  "updated_at_utc": "2026-12-30T12:23:54.508847+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -2590,7 +2590,7 @@
     "kg11": {
       "scope": "MT-203 AC203-1/2/6 and KG-02 require MT-198 standalone_source_gaps_20261125 row KG-11. No change to MT-198 verdict. Operator release per operator_decision, branch exception per asset_scope.",
       "finding": "Handforge 8d75d215 handshake-studio-assets/crates/hsk-studio-render-gpu/Cargo.toml requires wgpu 27.0.1. Historical 0a6640da client.rs f0c6c0f5 has a private DeviceLease. Preserve bounded lifecycle and address G203-A3/A4/A5 in registered owner with a real consumer.",
-      "state": "OPEN. Both Studio consumers passed on registered Handshake e895f3625 with rollback. Kit r4/g12 sole ready. Renderer r4/g10 independent review pending. No publication or adoption yet.",
+      "state": "Both stock checks and independent reviews approved. Approved for grouped publication only. Hold adoption until exact readback.",
       "admission": {
         "basis": [
           "operator_delegation_20261221/application",
@@ -3819,7 +3819,24 @@
             "decision": "approve",
             "note": "Reviewed 8d75d215..1f697d29. No standalone blocker. Dependency-free port preserves owner claims, scoped reservations, refusal and retirement semantics. Shader parity and 26 evidence sets reconciled, including expected controls and shared-only exclusions. Host e895f3625 ledger passed with byte-exact rollback. Production adapter, full device identity binding, atomic retirement settlement and physical host proof remain adoption work."
           },
-          "decision": "GO exact renderer review relay at unchanged r4g10 through original session with selected 0.1.0, verify sole ready parent g12 and exact bindings first. Queue then hold release_group for lead checks. No early publication or adoption."
+          "decision": "GO exact renderer review relay at unchanged r4g10 through original session with selected 0.1.0, verify sole ready parent g12 and exact bindings first. Queue then hold release_group for lead checks. No early publication or adoption.",
+          "queue": {
+            "request": "7b0caae51cc43eff7f71258611dffabf694e4e66450cd081506dcbecf071ddd1",
+            "response": "d7e69beae21928841cb14e78a3b534674410b4df13872f6fe6c37469fcb541f1",
+            "generation": 12,
+            "head": "bae45b05-4789-4d3f-a0c3-60dd855d5ccf",
+            "version": "0.1.0",
+            "source": "1f697d29003cf31be066325d31bf322dd467de55",
+            "review": "022bbf83-b090-41c7-ae23-d93712b6ace6"
+          }
+        },
+        "release_admission": {
+          "at": "2026-12-30T12:23:54.508640+00:00",
+          "request": "c9e13242-daa9-4b12-88ae-809eb1d84835",
+          "sha256": "5aeda9e9feb508b7da907b59d48b7cb2820d038afd5638d89075a2f7e1f19615",
+          "path": "MT-203/kg11-stage/release-group-request.json",
+          "source": "1f697d29003cf31be066325d31bf322dd467de55",
+          "decision": "GO sole original /root/asset_owner for guarded atomic release_group, kit then renderer. Independent lead readback both r4/g12 sole READY at verified source with approvals and zero missing consumers. Recheck all bindings before sending. On uncertainty reconcile same UUID and bytes only. Verify each published release and stock proof cleanup. Keep legacy source_url unchanged per draft, rely on source.commit. No adoption, host change or other cleanup."
         }
       }
     },
