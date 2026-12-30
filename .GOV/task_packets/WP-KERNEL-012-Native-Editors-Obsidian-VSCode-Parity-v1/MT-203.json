@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-30T13:49:31.661757+00:00",
+  "updated_at_utc": "2026-12-30T14:08:13.060764+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -4534,7 +4534,34 @@
         "preparation": "on_resume 3/3, before_submit 8/16 original, scoped 8/8 per CX-GP-003. The rest concern MT153, MT170, formatting, export, schema or Argus operations outside this stage.",
         "verification": "Lead first expected private HEAD. Stock switches to stage branch. Reconciled exact named private and stage refs, common parent and all 19 identical paths plus only two generated inventories. Verified detached proof, remote source and Handshake GitHub e895f3625. Installed inventory 168f70af37ab484bb20f6597cfd27069f60ec1d8d2eae47dc6055fdcdf189964, skill 9092277d034e91ef548f4d870bacfff4794bef38cbe2d400ff1f8337099a3d61 on both installations. Sole delegated check unavailable pending execution. No publication or adoption.",
         "validation_admission": "GO /root/consumer only after D handback, fresh WPV GP, matching identity and staged delegation, no competition and D mt203-kcv custody. Reuse verified detached packed GitHub snapshot e895f3625. Use exact sealed adapter and new D exports h3/a3, A/t and t/tmp locked offline x64 -j2 zero incremental. Compile gate and author IDs, check emitted Vulkan files, prepare binding. No C, tests, GPU or stock execution under this admission. Supervise through natural drain.",
-        "parity": "Owner released D 13:48:15Z. Lead verified 62d42afc parents and tree. Fresh before-use and independent parity 13:49:26Z IN_SYNC at exact staged source, no draft work or findings."
+        "parity": "Owner released D 13:48:15Z. Lead verified 62d42afc parents and tree. Fresh before-use and independent parity 13:49:26Z IN_SYNC at exact staged source, no draft work or findings.",
+        "warm": {
+          "path": "warm-1798638708053154400",
+          "report": "9aa4efde0a0292711c5b3eb21d2f2f0c93f47196399f8086f9ee06408da1038e",
+          "supervisor": "2df158c3791232d1cb9a6d775109a9f64ed9113fab386ea59189581c52cf81c0",
+          "drained": "2026-12-30T14:07:01.733302+00:00",
+          "samples": 16192,
+          "natural": 308,
+          "gates": "cce1cb7207a588be70c84b9da1173e8f5468f53d22b5240e69b2c71789601298",
+          "tools": "beee696ae66a0c687b2f7edd988ae56332c5b4ebe09a50ae90da022244d08e0d",
+          "vk": "84f98427d1881677da3fa530600b13bc6ee19ed0829a3094f108f56a698cc329",
+          "dep": "d6f870a3866dcdc1731937ee9cf0c74378560362dc573943d79e8eacaee6d971",
+          "result": "WPV raw 3/3,21/37,46/100. Scoped 3/3,21/21,45/45. Both x64 locked offline no-run commands succeeded. Emitted Vulkan 0.4.0 excludes owner, present and legacy ui. Zero wgpu. Sole winit 0.30.13 parent handshake_shell_window per Cargo.toml:15. Both rollback graphs at 95daa7d35 and all 518 + 82 files restored. No tests yet. VCTIP 36184 natural exit.",
+          "readback": "Lead initial extra winit exclusion did not match the host window dependency. Corrected to actual gate policy and checked the sole importer. WPV original Git readback used Windows separators, exit 128. Forward slash blob inspection confirmed four original files. No build repeat."
+        },
+        "prepare": {
+          "path": "prepare-1798639631377554600",
+          "report": "af6973ed5af59dcfeba427da6e7102ee4d77358dfb467d627be03fbfd10d605f",
+          "supervisor": "4230442413b767faf0ef0d340536adde763c275605c6fd53bee60f3dc2a7c698",
+          "drained": "2026-12-30T14:07:13.374014+00:00",
+          "samples": 25,
+          "natural": 143,
+          "bind": "6d09de660446e5655f4aa650943a9fa8ea3b735790ef03009fe455176fe91ef0",
+          "before": "e4f7a1ec0d0c4b68b68a4702cfaec7b14fb372ff3487db8c9f8f5621d8630f2a",
+          "inputs": 14,
+          "bytes": 36417337
+        },
+        "stock_admission": "GO /root/consumer for exclusive C with D mt203-kcv only per consumer_preparation.placement_waiver. Require fresh capacity, stale check, GP-077, authority, custody, inputs, scope and both markers. Stock handover separately to /root/asset_owner for a single bounded installed bind_checks using exact 14 inputs at r11/g63 on 2b2648da. Three real policy tests, graph and four-file rollback. No build, GPU or publication. Hold through verified disposal, post and natural drain. Release only matching slots after handback."
       }
     }
   }
