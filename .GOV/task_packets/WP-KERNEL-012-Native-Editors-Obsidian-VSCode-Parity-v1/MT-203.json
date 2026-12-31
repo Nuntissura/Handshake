@@ -5031,6 +5031,36 @@
       "memory_fault": "L6 attempt 2 Core test link hit PC-FAULT-001, one flipped bit in libhandshake_core rlib. Damaged file kept, repeat 1 of 3 running. Twin comparison vouches for every executed PE before the verdict.",
       "runtime_admission": "Operator admitted the deployed-app launch for the Stay signed in observation for MT-203 only, MT-186.json#/host_lead_20261230/operator_decision_20261231_observer/q3.",
       "remaining": "Segment 2 Core cases, twin links and pair comparison, validator ring reads for the five other signed cases, deployment links and the R5 observation, verdict."
+    },
+    "closure_round_segment2_20261231": {
+      "at": "2026-12-31T07:42:14.278955+00:00",
+      "round_id": "WP012-MT203-CLOSURE-20261230",
+      "candidate": "d2b3289779b31ad5ed61d76d99bf965aaa940558",
+      "by": "Development lead, from the independent validator's and build owner's records. Not a verdict.",
+      "segment1": "240 of 240 cases have a passing final result, also under the observer gap rule. gpu-080 lost its quiet audit to a 0.34 s gap (16.1 % of its span); gpu-280 was refused before launch (program path), no test ran; gpu-281 is its one repeat and passed. MT-203/iv-closure/round/segment1-observer-gaps.json 2f6ea1bd2c160b2aa8df0045e066c85a0af1bc9d23871c9657637ddfc87f630a, segment1-gpu-080-repeat.json 1c0a548d526399a08f8e22d4a023f60564971b84da99460ded64a965dec932af.",
+      "segment2": "23 of 23 Core cases have a passing final result. 32 attempts, 30 test processes launched, all exit 0, no timeout, no product red. 15 cases passed at the first attempt, 8 needed a further run for infrastructure reasons (window changes, observer gaps, two refusals before launch). MT-203/iv-closure/round/segment2-summary.json b68fdc65b69c90addda8e92371f3e1d09bb6964d978fbadbf91cf57778ebfbe8.",
+      "validator_rulings": [
+        "Disk C idle no longer decides when a Core case may start; D idle, processor load, absence of compilers, a start-time probe and the window probe decide. Acceptance unchanged. MT-203/iv-closure/round/c-dependency-ruling-20261231.json 407a25e08a821745f8ed707b209b98d2072d54d1de49a17862f8b1ad1757c159. The repeats were started before the adversarial verdict on this rule; that verdict was GREEN and no result was counted before it.",
+        "Observer gaps: over 0.25 s listed as blind; one gap over 5 s or more than 10 % blind means quiet audit not established. MT-203/iv-closure/round/observer-gap-and-refusal-ruling-20261231.json 40a69e2f720c18d3452ba908843b345d4531cc0aaa7cc40402d3247792b6ace9. Applied to every attempt of both segments."
+      ],
+      "for_the_verdict": [
+        "cpu-222 keeps its pass with 6.23 s blind, 8.0 % of its span against the 10 % limit; cpu-221 1.63 s and cpu-320 0.34 s blind. To be stated openly.",
+        "Both programs of a twin pair share dependency files, so a damaged shared file would not be detected. The pairs are not fully separate builds.",
+        "L9a and L9b debug-environment deviation, still to be ruled."
+      ],
+      "l6_link": "Core test programs linked at attempt 4, exit 0. Attempt 1 stopped (wrong environment in the list), attempt 2 failed on a flipped bit in the Core rlib (PC-FAULT-001), attempt 3 failed on duplicate symbols without a source error (attributed to PC-FAULT-001, unproven). MT-203/root-hygiene-203/d2b328977/links/L6-r4/build.json cf0ac72e6ee1105d72d129d5fb1116dd170ea2fe7f6e8bc425f1a4e29c2f21d7, 37 test programs in links/link-table.json e0eeb59fd1dbfd0ef3082a52d7e77f1913de1a63d504e26ab00fcb0bc20ea351.",
+      "twins": "34 test programs and handshake-native are each built twice. 35 pairs compared: no error, no unexplained byte, none identical, 9 to 24 changed bytes per pair, all in timestamps and debug identifiers. MT-203/root-hygiene-203/d2b328977/twins/comparison/summary-20261231a.json 203d5efb989ed2c5. Not yet judged by the validator.",
+      "native_program": {
+        "build_1": "e0b7958f4ba73ed6f985d00ccb7b059aa365c6addae64c78b16679dd9991d329",
+        "build_2": "6b3c023ef63503e8e502e09bcae69b9eb6210d198310e1340702419d54978bcf",
+        "note": "Build 1's first start stopped before Cargo on a name clash in the runner; fixed and reviewed. In build 1 one leftover vctip.exe of our own job was stopped after Cargo had exited, recorded beside build.json."
+      },
+      "lead_rulings": [
+        "SSD work folder self-stop 217,500,000,000 bytes, below the 220,000,000,000 cap.",
+        "A Core build on C needs C mean idle of at least 20 % over 30 s.",
+        "vctip.exe of our own finished job may be stopped when under 0.1 s processor time in 2 minutes and no other process of the job is alive; recorded each time."
+      ],
+      "remaining": "L6 twin (3 programs) and its comparison, two handshake_core builds on C and their comparison, runtime admission record, the R5 Stay signed in observation, validator ring reads for the five other signed cases, verdict."
     }
   }
 }
