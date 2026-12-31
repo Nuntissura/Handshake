@@ -898,11 +898,360 @@
       ],
       "order": "New tests on the old code first, then the code. One commit on feat/WP-KERNEL-012, no force. Affected suites and one live confirm run before the push.",
       "consequence": "MT-203 and MT-186 programs link this code. The independent validator decides at the freeze which of their proof is carried."
+    },
+    "repair_result": {
+      "commit": "787147e987f52acadeeb8c8e6cdb55b8c44df206",
+      "tree": "e22e6b8138a9850c89dbcda8874f9729117cc435",
+      "patches": "Seven, all adversarial GREEN. Patch 7 is test only.",
+      "operator_instruction": "2026-12-31: no more time and tokens on tests, checks and proofs that change no decision. The affected suites and the separate confirm run named in repair_admission were dropped. The live case ran once, by the validator.",
+      "evidence": "Handshake_Artifacts/WP-KERNEL-012/MT-215/rf and receipt-fix-20261231"
+    }
+  },
+  "validation_v3_20261231": {
+    "verdict": "PASS_V3",
+    "validator_word": "PASS",
+    "validated_by": "Independent validator (agent a8d9339d24d8dace9), non-author of product code and of its review",
+    "recorded_by": "Development Lead, text of the verdict file unchanged",
+    "recorded_at": "2026-12-31T22:35:46.655358+00:00",
+    "authority": "Operator 2026-12-31, #/revalidation_20261231",
+    "verdict_file": {
+      "path": "Handshake_Artifacts/WP-KERNEL-012/iv-215-223-20261231/mt215/mt215-verdict-2.json",
+      "sha256": "c894ac400f2268cedc0f6649a6aaa202d8c2996fba1eafc148d1d5473db928d8",
+      "replaces": "mt215-verdict.json 44cbe7a1, returned by the lead because it reused results from 3146b2c9c whose inputs had changed"
+    },
+    "lead_notes": {
+      "mt203_mt186": "Both stay PASS_V1 bound to d2b328977. They record no input paths, so no formal carry to 787147e98 exists. The validator finds no criterion of theirs that rests on the change and names no rerun.",
+      "open_rules": "CX-VAL-007: HANDSHAKE_BUILD_RULES.json has a placeholder for the one test command. CX-VAL-001: this candidate was built in several steps. Both are older practice in this WP and stay open.",
+      "red_cases_for_their_owners": [
+        "test_mcp_tools test_mcp_set_value",
+        "test_model_runtime_panel_argus, 4 selection_intent cases",
+        "test_settings_dialog model_session_settings_action_opens_real_launch_dialog",
+        "test_settings_dialog settings_module_editor_link_keeps_search_and_renders_actual_preference",
+        "test_operator_chat_selection_and_transcript_argus the_chosen_model_and_folder_are_there_at_the_next_start"
+      ],
+      "red_cases_basis": "Red on 787147e98. The commit does not change their logic, by reading. No earlier run exists.",
+      "live_follow_up": "mt008 stopped after sign-in because no workspace opened. See AC1-F2 of MT-186, for MT-199 and MT-202."
+    },
+    "verdict_record": {
+      "schema": "hsk.iv_mt_verdict@1",
+      "mt": "MT-215",
+      "written_at_utc": "2026-12-31T22:35:03+00:00",
+      "validator": "INTEGRATION_VALIDATOR (independent, non-author of product code). Took over from validator agent ae92c2f49376ea188, which stopped on a usage limit.",
+      "admission": "MT-215.json#/revalidation_20261231",
+      "candidate": {
+        "judged_at_commit": "787147e987f52acadeeb8c8e6cdb55b8c44df206",
+        "judged_at_tree": "e22e6b8138a9850c89dbcda8874f9729117cc435",
+        "parent": "d2b3289779b31ad5ed61d76d99bf965aaa940558",
+        "cargo": "+1.97.1-x86_64-pc-windows-msvc"
+      },
+      "verdict": "PASS",
+      "verdict_text": "MT-215 passes on its own contract at 787147e98. AC215-1 to AC215-11 are met, now without any test result from another commit. Ten more groups of cases were run for this; all pass. The live egui case mt008 still stands as failed after sign-in. This is no verdict on the work packet.",
+      "criteria": [
+        {
+          "id": "AC215-1",
+          "result": "met",
+          "basis": "run by me + developer run read",
+          "evidence": [
+            "Run: seven locked normal trees (ui_heartbeat, palmistry_launch, author_ids, semantic_snapshot, action_port, frame_capture, mcp_wire), all exit 0, no banned package. iv-215-223-20261231/mt215/static/exits.txt ebf314e5a9ef0e7cb5df107b5e421dec1941f224fe497439e09a5dd18e199594; empty hit list iv-215-223-20261231/mt215/static/banned-hits.txt e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+            "Run: cargo check --locked --offline of handshake_native with --tests, exit 0, warnings only. iv-215-223-20261231/mt215/static/check.err a1d43f297ce832ee679d10bbf5ce13a53e7334ade20f432fb8d9ab1e9607f2c1",
+            "Run: shell source_scan 20 passed. iv-215-223-20261231/mt215/r/c3-shell-source_scan.log 9f9ccf3635328250f17f53405d36a3124f0f85edbf758118c36c91bba1a821b2",
+            "Read: test_toolkit_free 12 passed (manifest, lock, source and public API scans with controls). MT-215/rf/g-hp-test-test_toolkit_free.log cfaff7927c95f6aa3ecd44d59704459a65c6b9ddc3d6e2f6de56d833941c9a95",
+            "Read: the five new public functions of the commit (signalled, declined, signal_awaits_later_frame, decline_action_effect, PlainUi::declined) name no window or GPU type; decline_action_effect is generic over the port's own ActionHost."
+          ]
+        },
+        {
+          "id": "AC215-2",
+          "result": "met",
+          "basis": "developer runs read, shell run by me, comparison by me",
+          "evidence": [
+            "HP215_CASES decoded from the plain host, the egui host and the shell are equal: 23 cases, digest 892accc254966726df5d1af4d7d56e690dc545101cedd736404527ce26c7ea80, the same digest as in the accepted R3 record.",
+            "Plain: MT-215/rf/g-hp-test-plain_host_conformance.log 99df14b8c865f37b141349681e53656fe4c0499b813a13a1788a1ed07eff7507",
+            "egui: MT-215/rf/g-nat-mcp_conformance.log db66408ed5ffaf91bcc5b0f1deed6b5cad2b2fe33ed725c0154d63ffbb3ead2a",
+            "Shell: iv-215-223-20261231/mt215/r/c5-shell-argus_runtime.log 6e9b169dd228800b3d7fedd514dd3c930d7eed844e680d1e1f03fcf41c128d5a",
+            "The egui log is from a run with 18 passed and 1 failed. The conformance case passed. The failed case, workspace_switch_retires_capture_until_fresh_publication, stopped because no backend program was given to it (HSK_TEST_BACKEND_BIN). I ran that case with a backend and it passed, see AC215-5.",
+            "The diff changes no method, no request or response field and no status word. The status and rejection text for some outcomes change on purpose, see AC215-4."
+          ]
+        },
+        {
+          "id": "AC215-3",
+          "result": "met",
+          "basis": "run by me",
+          "evidence": [
+            "Shell quiet_argus_runtime 1 passed on this commit: root and detached window, presented trees, no-frame-yet state. iv-215-223-20261231/mt215/r/c5-shell-argus_runtime.log 6e9b169dd228800b3d7fedd514dd3c930d7eed844e680d1e1f03fcf41c128d5a",
+            "The snapshot crate's sources are the same files as in the R3 reading; the shell side is shown by the run above."
+          ]
+        },
+        {
+          "id": "AC215-4",
+          "result": "met",
+          "basis": "run by me, developer runs read, code read",
+          "evidence": [
+            "This is the criterion that reopened the MT. On d2b328977 a signalled click that removed its own control read rejected although it was carried out.",
+            "Live, signed watcher, egui host, this commit: account.name, account.password and account.submit each read applied; the helper asserts that word and the case went past all three. The app's ring holds three actions, all Completed. MT-215/iv-live/test.log d6d74bb68a7d1a93ba77b77ab316a4f63fccdf99fb594c864c8ea27a703cb528; ring MT-215/iv-live/tmp/handshake-diag-ca917f3a-5454-4ceb-996d-26a18ed823fb.ring 067296a57d5e479840c1f85c9381810e99ead47ba0dbdc302ecc40bc1aa8333d. The case failed later, see live_case.",
+            "Shell run on this commit: two clients applied 2, indeterminate 2, Operator input wins 1 (rejected); detached applied 1. iv-215-223-20261231/mt215/r/c5-shell-argus_runtime.log 6e9b169dd228800b3d7fedd514dd3c930d7eed844e680d1e1f03fcf41c128d5a",
+            "Red before, green after (developer): MT-215/rf/red-1-mcp_wire.log d8bd6a6b35fd5e6204c461252495a99abc103e1f91ef45b38363e98e7211acdd; MT-215/rf/red-2-native.log 5394a51cf95ea083595ce629ea46becf24d3059b76b84b7b5a22d20ee400efdb; MT-215/rf/red-3b-native.log 51c700a6954f386fdaf2648825336df1728d07aea1ca93d9c6b2f5f6c798386c; MT-215/rf/red-4-native.log a29a8753f18692e41c88c0e659e0bafbe8bd47dbd8a1003fd599a73edab86845; MT-215/rf/red-5-native.log 07b544374d91c091ec7749fe1bc68fbe2f5257daff58e961ecee1de63ffce315. Green: MT-215/rf/g-lib-mcp-action.log 36054e590fd81ea100b062583e1c5ea865c3ee536c7758b5643b8f08d514f5c5 (63); MT-215/rf/g-lib-app-mt033_argus_causality_and_menu_tests.log 85c03da5295d5bfbd4dd8f8a1c387dd0ef831305a94afb3b0ada028778856d7e (10); MT-215/rf/g-lib-operator_chat_pane.log 99a18d415b1b00fa8665384e49bad0d47b2323d58a94122d636d3c6eda724887 (7); MT-215/rf/g-lib-settings_dialog.log 6c74d211846e6015727e7d466fab1642212baa12ea6aac52606199139dccbe77 (6); MT-215/rf/g-lib-local_account.log e79446ba03b105e99daa1bec71702572a261e2945ff52f7b74ed26034258f394 (22); MT-215/rf/g-lib-model_runtime_panel.log 68c0d39cf2bb1625f24eacfd4a0c9eea56546f2071d45d8c4698c73e5c68e523 (1).",
+            "Read, channel.rs and host.rs: revalidation at execution, lease, attribution and Operator precedence are unchanged. A click without a signal whose control is gone, or only disabled, now reads indeterminate. Rejected stays for a refusal the host states and for a changed target.",
+            "Read, all remaining controls with the plain signal: I found none that removes or disables itself with its own click. account.create-first-workspace has the opt-in (local_account.rs:674); I did not see it live on this commit.",
+            "menu.file.quit: by reading channel.rs, an unsignalled click whose control is gone reads indeterminate. No case showed it."
+          ]
+        },
+        {
+          "id": "AC215-5",
+          "result": "met",
+          "basis": "run by me + code read",
+          "evidence": [
+            "Shell run on this commit: three Vulkan readbacks on the RTX 3090, revisions 15, 16 and 12, main (twice) fbe367d62e510a611baf53ac40b22078d4031f83de5d1c084bfb05ed2b504327 and detached 28e01946d89d593cd3635ea669f2ffa0011c7c0ce09b922ca39ce61350b803af, the same hashes as on d2b328977. iv-215-223-20261231/mt215/r/c5-shell-argus_runtime.log 6e9b169dd228800b3d7fedd514dd3c930d7eed844e680d1e1f03fcf41c128d5a; iv-215-223-20261231/mt215/r/c5-shell-argus_runtime.json c5d51746df7f1c94f17b23910aac58b2c835355444b3051a62cdccd6dd19a31b",
+            "Run: workspace_switch_retires_capture_until_fresh_publication 1 passed with its own backend and account: a workspace switch and a sign-out both withdraw the capture permission. iv-215-223-20261231/mt215/r2/n11-test_mcp_conformance.log 34bcff4ad372a1bbc74519bbc08b50ea14888d27993e046cc33f50140ed8ae8b",
+            "The shell case also asserts three captures, no capture error and no abandoned claim. Read on this commit: shell argus.rs starts the capture and collects it later. The frame_capture sources are the same files as in the R3 reading."
+          ]
+        },
+        {
+          "id": "AC215-6",
+          "result": "met",
+          "basis": "run by me, developer runs read; no result from another commit",
+          "evidence": [
+            "Run: the shell ended clean with 135 beats and the ring marked. iv-215-223-20261231/mt215/r/c5-shell-argus_runtime.log 6e9b169dd228800b3d7fedd514dd3c930d7eed844e680d1e1f03fcf41c128d5a",
+            "Run: the live egui app advanced its heartbeat to 772. MT-215/iv-live/tmp/palmistry-survivor-ca917f3a-5454-4ceb-996d-26a18ed823fb.json a6515ea79f0830bd7359aa00afb5f797f241fbc3f624944ae8bd9f3a457a1723; MT-215/iv-live/tmp/palmistry-crash-ca917f3a-5454-4ceb-996d-26a18ed823fb.json 0b13710129af17eb5f121bde827ad00cef12f1b59648a4317be0b3cbe8dc141e",
+            "Read: a blocked UI thread stops the beat, another thread cannot start one (test_real_threads 4 passed) MT-215/rf/g-hp-test-test_real_threads.log 406c4429dddf4951e56536d7cc059005d8872ff843f98920c7d67b4b16821caf; no allocation, silent without a writer (2 passed) MT-215/rf/g-hp-test-test_hot_path_allocation.log 44445ca02bec93e2b268c5c66a805a7a2a40cc6bd7b0ee3e2ddd425eb84fbc77; unit cases (3) MT-215/rf/g-hp-lib-ui_heartbeat.log adb2906a4012cd513fead434a7a8d73b1b95d8be3614fdd2b7212e22c8e59e9d",
+            "Run: heartbeat_loop 1 passed iv-215-223-20261231/mt215/r2/n4-heartbeat_loop.log a0124a29a75ef7739c1f199f2882bd3a0e3a6651577138f17946da74e83bfc39; heartbeat_present, a stalled present keeps the beat, 1 passed iv-215-223-20261231/mt215/r2/n5-heartbeat_present.log 2e121d871315572d47aef2d1902a7a6c033f61f8cf2f88e157fef6260699e305; beat_path_locks 5 passed iv-215-223-20261231/mt215/r2/n3-beat_path_locks.log e26f637fccb965767b4b01f1557eef52cc2557de0f4866287a6816f1a9315e16.",
+            "Run: test_watcher_agreement 15 passed, with the blocked UI thread, the present stall and the 250 ms cadence against the watcher's own constants. iv-215-223-20261231/mt215/r2/n2-test_watcher_agreement.log 3ad2222cd1baa1ebbd52fc97f9aa095355e0ec0fad2270cb0276a4d3022aacfe",
+            "Run: egui host, test_heartbeat 6 passed. iv-215-223-20261231/mt215/r2/n6-test_heartbeat.log f8e0934778a3e9ab1fddf72acbfd1ccd6ec1abc145e70bef7ab35da3030d5574",
+            "The shell run c5 above blocks its UI thread on purpose: the beat stood still for 500 ms and then went on."
+          ]
+        },
+        {
+          "id": "AC215-7",
+          "result": "met",
+          "basis": "run by me",
+          "evidence": [
+            "existing_ids: 899 declarations, 937 distinct ids accepted unchanged, 601 refused by the Kumihimo default, the same numbers as before. iv-215-223-20261231/mt215/r/c1-existing_ids.log 38575ba4ee8af6c7adebe68f6b061395e086989f357d52817d040776de15f5b6",
+            "The developer's red of this case came from a test program built from a path that no longer exists. I rebuilt only that program from the candidate. iv-215-223-20261231/mt215/build-existing_ids.err ee01fe698f098943b34ebf0ff11b6b639d71b0f3e73b67e6fee8e87f913ee510",
+            "Read: author_ids units 5 passed, with the duplicate, key-collision and tree-limit cases. MT-215/rf/g-hp-lib-author_ids.log 6a60f042f92b07bd300b7b20714f68e22371dc97a6f848705043a37ec5450b1c"
+          ]
+        },
+        {
+          "id": "AC215-8",
+          "result": "met",
+          "basis": "developer run read",
+          "evidence": [
+            "focus_audit 2 passed: 821 files under src and tests of host ports, native, native composition tests, shell and shell gate, no finding. MT-215/rf/g-hp-test-focus_audit.log 81fc3ddba609eb653e2c9d3226e7fefca91c955b2bcce86807c81bd36d5bc371",
+            "No foreground change caused by my runs. Every audit row equals its baseline: iv-215-223-20261231/mt215/r/c5-shell-argus_runtime.json c5d51746df7f1c94f17b23910aac58b2c835355444b3051a62cdccd6dd19a31b; iv-215-223-20261231/mt215/live-mt008-result.json ea6a6dfa6d1e18ccf315e5d232304210360f139027dd3c90c15ec22e2df2b8b6"
+          ]
+        },
+        {
+          "id": "AC215-9",
+          "result": "met",
+          "basis": "developer run read + code read",
+          "evidence": [
+            "test_port_rules 20 passed. MT-215/rf/g-hp-test-test_port_rules.log b477f9f01fd2d3d01d602d9296d15b417980077405fe2fdf55b4083ad7d5e90d",
+            "Read on this commit: 16 actions per burst, 256 receipts, 4000 snapshot nodes, 16 capture records, 8192*8192*4 frame bytes. The repair adds one short mutex for the refusal reason and no new queue, buffer or wait. In the ports only channel.rs, host.rs, plain.rs and two dependency files differ from the R3 reading; I read those changes in full. test_port_rules covers the heartbeat bounds."
+          ]
+        },
+        {
+          "id": "AC215-10",
+          "result": "met",
+          "basis": "run by me + code read",
+          "evidence": [
+            "The live ring holds typed ArgusAction entries only, all Completed. MT-215/iv-live/test.log d6d74bb68a7d1a93ba77b77ab316a4f63fccdf99fb594c864c8ea27a703cb528",
+            "Read: applied maps to Completed, rejected to Rejected, indeterminate to Failed (mcp_wire/src/diagnostics.rs:38-46). No code was added or worked around with text. mcp_wire units 2 passed. MT-215/rf/g-hp-lib-mcp_wire.log 6e88663d9e8737cb3ea11c29630f0138c83717e1ba37acc1f6ff0037e69ba394",
+            "The word for an unknown outcome is finding F4. The criterion asks for the existing allowlist, and the mapping stays inside it."
+          ]
+        },
+        {
+          "id": "AC215-11",
+          "result": "met",
+          "basis": "run by me, developer run read; no result from another commit",
+          "evidence": [
+            "Run: native launcher and binding cases, 16 passed. iv-215-223-20261231/mt215/r/c2-lib-launch-binding.log 16556afb1e3828b8281ae5d74fb270193076a33ee929abfbb5104fa41b62bf9d",
+            "Read: palmistry_launch units 18 passed. MT-215/rf/g-hp-lib-palmistry_launch.log 4809b4c7787a554cfb8a8f3a7f9ee989df0aaea863e67ada4f77bd85be19e771",
+            "Run: in the live case palmistry.exe ran as a child of the app and wrote its record of the app's end. iv-215-223-20261231/mt215/live-mt008-result.json ea6a6dfa6d1e18ccf315e5d232304210360f139027dd3c90c15ec22e2df2b8b6",
+            "Run: test_palmistry_launch 6 passed, with the two live cases: start, handshake and clean shutdown, and the signed launch bound to the actual child. iv-215-223-20261231/mt215/r2/n7-test_palmistry_launch.log 7b5e65e0e3758c8cb2c6d458bc6f11cd953f7f4df94b2d956628b80efb50b481",
+            "Run: test_two_hosts_argv 1 passed, both hosts build the same signed argv. iv-215-223-20261231/mt215/r2/n1-test_two_hosts_argv.log d44ffc9a60cddfc1ef08dbfae1bebd87f644235c6d38840b13e975f961a790e8",
+            "Neither the launcher crate nor its native re-export is in the diff since 3146b2c9c."
+          ]
+        }
+      ],
+      "proof_rows": [
+        {
+          "id": "HP215-STATIC",
+          "result": "met",
+          "basis": "run by me; the public API scan is the developer's test_toolkit_free run plus my reading of the diff"
+        },
+        {
+          "id": "HP215-CONFORMANCE",
+          "result": "met",
+          "basis": "Shell case run by me. The egui and plain cases were run by the developer on this commit and not repeated. I compared the three recorded case lists myself: equal."
+        },
+        {
+          "id": "HP215-RUNTIME",
+          "result": "met",
+          "basis": "Shell run by me: two agent clients, simulated Operator input, Vulkan readback, owned UI block, no focus change. Loop and stalled-present heartbeat cases run by me on this commit."
+        }
+      ],
+      "live_case": {
+        "case": "mt008_production_socket_diagnostics_scope_and_detached_capture",
+        "result": "FAILED, exit 101, 27.2 s, one run, no repeat",
+        "where": "live_socket.rs:1252: menu-run did not appear in the main window within its limit after sign-in; workspace-choice.line was still shown, so the workspace was not open",
+        "observed": "The backend logged its own start as complete at 22:22:39.03Z and then, for the workspace activation, 'activation navigation authority unavailable'. MT-215/iv-live/backend.log f55a898bc2605e4858bff535d41bc5b5bb4969b32af827e12652b93626d1233e",
+        "inference_not_established": "The backend was still starting while the app waited. The commit does not touch workspace activation. A similar delay is already recorded as AC1-F2 for MT-199 and MT-202; that it is the same cause is not shown.",
+        "why_it_does_not_fail_a_criterion": "No AC215 criterion asks that a workspace opens. HP215-RUNTIME names the shell, and the shell run passed.",
+        "not_reached": [
+          "menu and tab clicks",
+          "detached capture on the egui host",
+          "diagnostics scope",
+          "shutdown"
+        ]
+      },
+      "carry_decisions": [
+        {
+          "mt": "MT-203",
+          "verdict": "PASS_V1",
+          "decision": "Corrected. The verdict stays bound to d2b328977. It is not formally carried to 787147e98, because MT-203 records no relevant input paths and CX-VAL-002 requires them.",
+          "reading": "From the diff I still find no AC203 criterion that rests on something this commit changed, and no case I would run again for it. quiet_argus_runtime, heartbeat_loop, heartbeat_present, beat_path_locks and source_scan passed again on this commit.",
+          "open_for_the_lead": "Record the paths, or return the MT to READY_FOR_VALIDATION under CX-VAL-009."
+        },
+        {
+          "mt": "MT-186",
+          "verdict": "PASS_V1",
+          "decision": "Corrected. Same as MT-203: bound to d2b328977, not formally carried, no recorded paths.",
+          "reading": "AC1 rests on deployment identity and backend readbacks, not on receipt words. I name no rerun. No pair from 787147e98 was deployed or observed.",
+          "open_for_the_lead": "The same choice."
+        }
+      ],
+      "findings": [
+        {
+          "id": "MT215-R4-F1",
+          "text": "Palmistry records gui_freeze when the first frame takes longer than 5 s."
+        },
+        {
+          "id": "MT215-R4-F2",
+          "text": "Start to creation callback took up to 13.3 s on this computer."
+        },
+        {
+          "id": "MT215-R4-F3",
+          "text": "model_runtime_panel.rs:359-366 and 477-482 return true without a transport, so the receipt can read applied for a click that sent no request. It does not fail AC215-4: in that branch the handler shows an error line, which is the effect the code documents, and the app builds this pane with a transport (app.rs:20708). Read, not run; follow up."
+        },
+        {
+          "id": "MT215-R4-F4",
+          "text": "The diagnostics ring and the durable receipt record an unknown outcome as failed."
+        },
+        {
+          "id": "MT215-R4-F5",
+          "text": "Nothing waits for the quit receipt to be sent before the process exits."
+        },
+        {
+          "id": "IV-1",
+          "text": "A target that was replaced, is ambiguous, or changed role or action still reads rejected, also when the click had an effect the host did not signal. A later control that changes itself this way needs the opt-in signal."
+        },
+        {
+          "id": "IV-2",
+          "text": "In the shell, apply() returning false sends no word, so an owner's refusal can read indeterminate. It does not claim an effect, but it is less exact than rejected."
+        },
+        {
+          "id": "IV-3",
+          "text": "Eight native cases are red on this commit: test_mcp_set_value (1), test_model_runtime_panel_argus (4), test_settings_dialog :526 and :783 (2), the_chosen_model_and_folder_are_there_at_the_next_start (1). None is evidence for an AC215 criterion here. I did not run or diagnose them. That the commit did not cause them is the lead's reading, not mine."
+        },
+        {
+          "id": "IV-4",
+          "text": "The live harness may need to wait for the backend's own start before it signs in."
+        }
+      ],
+      "limits": [
+        "The run list had no separate review. The adversarial reviewer (a811c962e513ad4d8) and the build owner (aa992ae833986e450) had both stopped, so I made the list, built and ran myself.",
+        "Developer runs marked 'read' are the developer's. I read their result lines and checked the log digests of those I cite as green against their records.",
+        "Not built or run on this commit: test_three_tier_end_to_end and test_backend_down_responsive. See reuse_under_CX-VAL-002.",
+        "The workspace switch case failed once by my own setup: my folder made the database path longer than Windows allows and the backend ended before the test began (iv-215-223-20261231/mt215/r2/n10-test_mcp_conformance.log 68dcca86823501f70d046aa012eb3a8966d0874485a30d997ca07bae75c8063f). I ran it once more with a shorter folder and it passed.",
+        "The other repaired controls (settings pop-out and close, CLI login, model runtime, chat model rows, launch) are shown by unit cases or by reading, not live.",
+        "My first shell runtime run (c4) failed by my own setup: the readback folder was outside the one the test accepts. I ran it once more with the right folder (c5). iv-215-223-20261231/mt215/r/c4-shell-argus_runtime.log ad2eec827754ad5f8581b5d24cb374faf49d7e6389975448f3487dc81f93f4f1",
+        "cargo check was run although the strike rule names separate compile checks, because HP215-STATIC asks for it after a host edit.",
+        "CX-VAL-007 asks for one checked-in test command. HANDSHAKE_BUILD_RULES.json holds only a placeholder for it (REPLACE_ME). So every run here, the developer's too, used the recorded build settings, own environment variables and the hidden-desktop launcher. I cannot call that rule met.",
+        "The candidate was built in several steps, not in the single build per package that CX-VAL-001 describes: the developer's build, my rebuild of existing_ids and one further build per package for the second list.",
+        "The watcher used by test_palmistry_launch is the first of the two R3 builds, a570962b...; its sources are unchanged. The live mt008 run used the second, 313e99ca...."
+      ],
+      "left_behind": {
+        "windows_credential_entry_new": "server/member-enrollment-recipient/admission-v1.handshake-member-enrollment-recipient-b075ca385b5c906943c8b5b6919848e31ba8389037719e2c05666426a21c9ceb",
+        "files_with_a_throw_away_secret": [
+          "MT-215/iv-live/address-of-the-app.json",
+          "MT-215/iv-live/tmp/hsk_argus_production_socket_mt008_diagnostics_28160/handshake/swarm_mcp_binding.json"
+        ],
+        "folders": [
+          "MT-215/iv-live",
+          "MT-215/iv-live-cwd",
+          "MT-215/iv-787147e98-readback",
+          "MT-215/iw",
+          "MT-215/iw-cwd",
+          "MT-215/w"
+        ],
+        "shared_target": "t/debug/deps/existing_ids-bdf51d02fb5b5fa6.exe and check metadata; seven test programs from the second list",
+        "processes": "No Handshake process of mine is left. WSL processes (wslservice, vmmemWSL, wslhost, wslrelay) were alive after the workspace switch case; earlier records name the backend's sandbox check as a starter of WSL. I did not establish who started these and ended none.",
+        "slot": "disk D released",
+        "product_tree": "clean",
+        "nothing_deleted": true
+      },
+      "path_base": "Paths are relative to Handshake_Artifacts/WP-KERNEL-012.",
+      "replaces": "iv-215-223-20261231/mt215/mt215-verdict.json 44cbe7a15d9a200bf7a283e35df02fab13b850f47884c9d10f0100eb840eb9cb",
+      "rules_read": "Codex v1.4 CX-VAL-001, CX-VAL-002, CX-VAL-007 and CX-VAL-009, read before this text was written. No other Codex rule was opened.",
+      "user_manual_obligation": {
+        "result": "met",
+        "evidence": [
+          "Run: test_manual_content 3 passed iv-215-223-20261231/mt215/r2/n8-test_manual_content.log 0c1253b88496844cbc8a5391255a21175c775deb72d44516626d437b527c1f3a; test_manual_pane_editors 1 passed iv-215-223-20261231/mt215/r2/n9-test_manual_pane_editors.log 06b1d84431ae71737bf8dc00be273e86f5a1d30f3d42ed2411dedb3e7faac04c",
+          "The backend manual and its tests are not in the diff from d2b328977 to 787147e98. They passed on d2b328977 in the MT-203 round."
+        ]
+      },
+      "reuse_under_CX-VAL-002": {
+        "rule_applied": "MT-215 records four paths: handshake_host_ports/**, handshake_native/src/mcp/**, handshake_native/src/accessibility/** and handshake_shell/**. The diffs to 787147e98 from both 3146b2c9c and d2b328977 touch them. So no earlier test result of MT-215 carries over. Each item was run again, or its criterion stands without it.",
+        "run_again": [
+          "test_palmistry_launch (6)",
+          "test_heartbeat (6)",
+          "test_two_hosts_argv (1)",
+          "test_watcher_agreement (15)",
+          "heartbeat_loop (1)",
+          "heartbeat_present (1)",
+          "beat_path_locks (5)",
+          "test_manual_content (3)",
+          "test_manual_pane_editors (1)",
+          "workspace_switch_retires_capture_until_fresh_publication (1)"
+        ],
+        "criterion_stands_without_it": [
+          {
+            "item": "test_three_tier_end_to_end, live freeze and crash",
+            "why": "AC215-6 asks that a blocked UI thread goes stale: shown by the shell run, test_real_threads and test_watcher_agreement. AC215-11 asks for launch, binding, liveness, shutdown and unchanged behaviour: shown by test_palmistry_launch. In the mt008 run the watcher also recorded the app's abnormal end.",
+            "not_shown": "A freeze of the real egui app seen by the live watcher, on this commit."
+          },
+          {
+            "item": "test_backend_down_responsive",
+            "why": "No AC215 text and no HP215 row asks for it."
+          },
+          {
+            "item": "shell heartbeat units (cpu-075, cpu-076)",
+            "why": "heartbeat_loop, heartbeat_present and the shell run show the behaviour."
+          },
+          {
+            "item": "signed shell cases gpu-002, gpu-003 and gpu-101",
+            "why": "AC215-11 is about the launcher crate and the egui re-export; both are shown on this commit.",
+            "not_shown": "The shell program with a real signed watcher, on this commit."
+          }
+        ],
+        "developer_runs": "Same commit, so the diff is empty and the rule holds; proof commit and candidate are both 787147e98."
+      },
+      "second_list": {
+        "builds": [
+          "iv-215-223-20261231/mt215/b2/exits.txt 760c993aa93f112f534bc98809658498546292adc622286b9887955a1d35dee8",
+          "iv-215-223-20261231/mt215/build2.sh 8a7392e9fbc1e337272386beb2d9b677ae1e7fd2080b66609bbdf0111159dcb0"
+        ],
+        "scripts": [
+          "iv-215-223-20261231/mt215/cases2.py 33eb3206985e435e63f0c89a148db2e2f6dc4f7f147baa0ea329cfccb81bcbc5",
+          "iv-215-223-20261231/mt215/case_switch.py 15d22ce8afc2569d81bad9a22792b8e2fdfceb99014bab70dd59bd8e4d629d2a"
+        ],
+        "quiet": "One foreground row per case, each equal to its baseline.",
+        "credentials": "No Windows credential entry added or removed.",
+        "review": "This list had no separate review either; it follows the lead's named items."
+      }
     }
   },
   "lifecycle": {
-    "phase": "ready_for_validation",
-    "status": "READY_FOR_VALIDATION",
+    "phase": "validated",
+    "status": "PASS_V3",
     "blocked_on": null,
     "rounds_without_output": 0,
     "diagnosis_refs": [
@@ -911,16 +1260,17 @@
       "MT215-R4-D1"
     ],
     "invalidated_by_commit": "6a9f9e29ecd09ce5db30259a2b6403bcb7989716",
-    "invalidation_note": "Returned to READY_FOR_VALIDATION by the independent validator at the freeze of round WP012-MT203-CLOSURE-20261230, candidate d2b3289779b31ad5ed61d76d99bf965aaa940558. 26 paths under its recorded relevant_input_paths changed since proof commit 3146b2c9c, first at 6a9f9e29e. PASS_V2 verdict and submission records are kept as history. Intersection list in MT-203/iv-closure/round-record.json 485ac96e7cc677345b2521cc739ec1d0ed7b263f1204ff2cd18cc2248706f8d1. No MT-215 verdict in this round.",
+    "invalidation_note": "Returned to READY_FOR_VALIDATION by the independent validator at the freeze of round WP012-MT203-CLOSURE-20261230, candidate d2b3289779b31ad5ed61d76d99bf965aaa940558. 26 paths under its recorded relevant_input_paths changed since proof commit 3146b2c9c, first at 6a9f9e29e. PASS_V2 verdict and submission records are kept as history. Intersection list in MT-203/iv-closure/round-record.json 485ac96e7cc677345b2521cc739ec1d0ed7b263f1204ff2cd18cc2248706f8d1. No MT-215 verdict in this round. Judged again on 787147e98, see validation_v3_20261231.",
     "claim_ref": null,
     "last_submission_ref": "#/submissions/2",
-    "last_verdict_ref": "#/verdicts/1",
-    "updated_at_utc": "2026-12-30T23:08:21.440439+00:00",
+    "last_verdict_ref": "#/validation_v3_20261231",
+    "updated_at_utc": "2026-12-31T22:35:46.655358+00:00",
     "claimed_by": null,
-    "completed_by": "INTEGRATION_VALIDATOR /root/iv215",
-    "validator_verdict": "PASS_V2",
-    "validated_by": "INTEGRATION_VALIDATOR /root/iv215",
-    "validated_at_utc": "2026-12-29T15:47:50Z"
+    "completed_by": "Independent validator (agent a8d9339d24d8dace9), non-author of product code and of its review",
+    "validator_verdict": "PASS_V3 (validation_v3_20261231). Earlier: PASS_V2 at 3146b2c9c",
+    "validated_by": "Independent validator (agent a8d9339d24d8dace9), non-author of product code and of its review",
+    "validated_at_utc": "2026-12-31T22:35:03+00:00",
+    "validated_commit": "787147e987f52acadeeb8c8e6cdb55b8c44df206"
   },
   "submissions": [
     {

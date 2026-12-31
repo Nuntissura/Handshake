@@ -3942,7 +3942,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "base_wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity",
   "created_at_utc": "2026-06-19T00:00:00Z",
-  "updated_at_utc": "2026-12-31T20:55:04.928779+00:00",
+  "updated_at_utc": "2026-12-31T22:35:46.655358+00:00",
   "title": "Native Editors: Obsidian + VS Code parity + interconnection (Rust)",
   "authority_files": {
     "packet_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/packet.json",
@@ -5138,7 +5138,7 @@
       "MT-212": "PENDING",
       "MT-213": "READY",
       "MT-214": "READY",
-      "MT-215": "READY_FOR_VALIDATION",
+      "MT-215": "PASS_V3",
       "MT-216": "READY",
       "MT-217": "READY",
       "MT-218": "READY",
@@ -5205,7 +5205,7 @@
       "MT-141": "KERNEL_BUILDER-20260901-MT141-ORCH"
     },
     "execution_split_ref": "MT-032.json#execution_split_20260929",
-    "next_action": "MT-203 PASS_V1 at d2b328977 under MT-203.json#/validation_v1_20261231. MT-186 PASS_V1 at d2b328977 under MT-186.json#/validation_v1_20261231. Kumihimo guide 0.5.1 is published at revision 15 per MT-203.json#/host_lead_20261229/asset_scope/selection_guide/republication_20261231/resubmission_r14/publication_result. Handshake stays on revision 12. MT-223 PASS_V2 at d2b328977 under MT-223.json#/validation_v2_20261231. MT-215 is assigned and open on diagnosis MT215-R4-D1, see MT-215.json#/revalidation_20261231. No further MT is assigned. MT-212 picotasks and whole-WP acceptance remain separate.",
+    "next_action": "MT-203 PASS_V1 at d2b328977 under MT-203.json#/validation_v1_20261231. MT-186 PASS_V1 at d2b328977 under MT-186.json#/validation_v1_20261231. Kumihimo guide 0.5.1 is published at revision 15 per MT-203.json#/host_lead_20261229/asset_scope/selection_guide/republication_20261231/resubmission_r14/publication_result. Handshake stays on revision 12. MT-223 PASS_V2 at d2b328977 under MT-223.json#/validation_v2_20261231. MT-215 PASS_V3 at 787147e98 under MT-215.json#/validation_v3_20261231. No further MT is assigned. MT-212 picotasks and whole-WP acceptance remain separate.",
     "next_id_before_mt164_20260929": "MT-160",
     "next_action_before_mt164_20260929": "Review MT-160 existing evidence within split contracts; no runtime dispatch authorized by the split. MT-162/163 retain scoped MT-154 document blocker.",
     "mt167_addition_20260930": {
@@ -6703,7 +6703,7 @@
       "MT-212": "PENDING",
       "MT-213": "READY",
       "MT-214": "READY",
-      "MT-215": "READY_FOR_VALIDATION",
+      "MT-215": "PASS_V3",
       "MT-216": "READY",
       "MT-217": "READY",
       "MT-218": "READY",

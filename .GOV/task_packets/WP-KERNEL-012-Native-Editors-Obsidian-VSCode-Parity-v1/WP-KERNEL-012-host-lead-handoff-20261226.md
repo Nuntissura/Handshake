@@ -13,13 +13,13 @@ snapshot_gov_kernel: ebccd5ee0d96cfce7fc913425baaa3b6598a68fd
 
 **Handshake (Product)**
 
-[MT-203](MT-203.json#/validation_v1_20261231) received independent PASS_V1 on `d2b328977`, with the limits listed there. The app people use still draws with egui/wgpu; MT-220 removes that. [MT-223](MT-223.json#/validation_v2_20261231) received PASS_V2 on the same commit. MT-215 is assigned and open on [the false rejected click receipts](MT-215.json#/revalidation_20261231). [MT-186](MT-186.json#/validation_v1_20261231) received independent PASS_V1 on the same commit after one run of two starts of the deployed app. Its limits, carry and findings are listed there. MT-185 needs its own admission.
+[MT-203](MT-203.json#/validation_v1_20261231) received independent PASS_V1 on `d2b328977`, with the limits listed there. The app people use still draws with egui/wgpu; MT-220 removes that. [MT-223](MT-223.json#/validation_v2_20261231) received PASS_V2 on the same commit. [MT-215](MT-215.json#/validation_v3_20261231) received PASS_V3 on `787147e98`, with the repair of the false rejected click receipts. The product candidate is now `787147e98`. [MT-186](MT-186.json#/validation_v1_20261231) received independent PASS_V1 on the same commit after one run of two starts of the deployed app. Its limits, carry and findings are listed there. MT-185 needs its own admission.
 
 **Repo Governance**
 
 The Kumihimo guide 0.5.1 is [published at revision 15](MT-203.json#/host_lead_20261229/asset_scope/selection_guide/republication_20261231/resubmission_r14/publication_result). Handshake keeps its revision 12 pin. No further MT is assigned.
 
-The inventory has 155 passes and 66 open MTs, comprising 32 blocked, 13 failed, 11 pending, 9 ready and 1 ready for validation. The sections below are history and their counts and assignments no longer apply.
+The inventory has 156 passes and 65 open MTs, comprising 32 blocked, 13 failed, 11 pending and 9 ready. The sections below are history and their counts and assignments no longer apply.
 
 ## 29 December 2026
 
