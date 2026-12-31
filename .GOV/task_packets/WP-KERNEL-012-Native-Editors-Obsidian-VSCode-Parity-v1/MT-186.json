@@ -1748,6 +1748,48 @@
         "Full validator pre-flight and adversarial GREEN."
       ],
       "not_verified": "Nothing has run with real Cargo or rustc. native-prepare-b.py main and native-outer-b.ps1 have never been executed. MT-186 AC1 stays open."
+    },
+    "native_d2b328977_r4": {
+      "recorded_at_utc": "2026-12-31T11:44:01.732135+00:00",
+      "by": "Development Lead",
+      "candidate": "d2b3289779b31ad5ed61d76d99bf965aaa940558",
+      "tree": "9e744050c5a02274ce6567f6fc6a27c9b7457891",
+      "authority": "MT-186.json#/host_lead_20261230/operator_decision_20261231_observer (q1 build b, q2 closure definition)",
+      "mt203": "Independent PASS_V1 recorded first: MT-203.json#/validation_v1_20261231.",
+      "remediation": "Rerun named here per CX-EXEC-014 for failure class MT186-NATIVE-OWNER-CLOSURE-SHORT-LIVED-CHILD, diagnoses MT186-NATIVE-D2B-D1 and D2. Changed input: the 0.1 s sampler is replaced by the reviewed job-object observer. Exactly one counted run.",
+      "owner": {
+        "package": "MT-186/observer-b/REVIEW-PACKET.md 96f46019ae76772c69eb78bf6647f7a04323c15799b11e77da48c36440f4d021",
+        "native-check-owner-b.py": "5487df6d10e1e4f34f0199fc338076f922f2037ad7aea0316e53b4ef36ae361c",
+        "owned_job.py": "e8d3987360b2f621c7a3b68814874c00acc6e85f62ddf45cd76813b3e7944bb6",
+        "native-prepare-b.py": "ffb4f21181a86d12db4329119056fcd7bd5729f8576499a2bdec6db0269b1861",
+        "native-outer-b.ps1": "1ea266bc1656b68b2a49118e01697312b09ecb025e9f2de8b52803e145459f37",
+        "review": "MT-186/observer-b-review/review.json b5049e5e76e8ae9b2c97d0048029afe3f9de83a0462c0874d0bab812aa80756f, APPROVE_FOR_ONE_RUN. Any changed byte voids it."
+      },
+      "argv": [
+        "check",
+        "--locked",
+        "--manifest-path",
+        "src/frontend/handshake_native/Cargo.toml",
+        "--tests",
+        "-j",
+        "4"
+      ],
+      "root": "MT-174/kb-phase02/mt186-native-original7-filehost01/d2b328977-r4",
+      "outer": "MT-172/r52/app-next-1-check-logs/native-owner-d2b328977-r4.json",
+      "vctip": {
+        "decision": "Package, arguments and environment stay unchanged. Nobody ends a process of the job by hand: closure reached by ending a member would not show what the check asks. If a vctip.exe outlives Cargo by more than 60 s, the run is UNPROVEN and counts.",
+        "why_not_expected": "The four recorded runs of this check show no Compiling line in the Cargo log and no link.exe, cl.exe, build script or vctip.exe. Today's lingering vctip.exe came from cargo build jobs that link. Evidence MT-186/observer-eval/vctip/vctip-findings.json cceb2bab734b0a32cb06bf21c575e60f5321f336a0c64c18c31057207e29a4ff.",
+        "unverified": "That Cargo finds every build-script and proc-macro unit of this check fresh today."
+      },
+      "before_the_run": [
+        "native-prepare-b.py without --write, report compared with the packet's expected list.",
+        "Validator pre-flight: package digests, sealed root, and the read-only freshness check of the target state (state_probe.py c9416ad0eb072dc79f978b30197439152e9d961fb6d92857ed16a0e0c4288738 or the validator's own) directly before the start.",
+        "Adversarial GREEN.",
+        "D slot held by root-hygiene-203, no other build in target t, no kernel commit between seal and postcapture."
+      ],
+      "after_the_run": "Terminal review by the independent validator. P0-only failure is read as fixed in observer_b_review_20261231. If closure is not proven, the attempts end and it goes to the Operator. The proof floor is not relaxed.",
+      "does_not_cover": "The genuine deployment and sign-in part of AC1. A proven closure completes only the Native compiler floor for d2b328977.",
+      "status": "NAMED_NOT_RUN"
     }
   }
 }
