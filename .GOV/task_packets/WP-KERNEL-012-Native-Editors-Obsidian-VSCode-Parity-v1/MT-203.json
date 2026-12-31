@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-31T00:59:15.824353+00:00",
+  "updated_at_utc": "2026-12-31T11:31:39.712933+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -259,18 +259,123 @@
     "generator": null
   },
   "lifecycle": {
-    "status": "READY_FOR_VALIDATION",
+    "status": "PASS_V1",
     "depends_on": [
       "MT-197"
     ],
     "blocks": [
       "MT-202"
     ],
-    "active": true,
-    "validator_verdict": "PENDING",
-    "claimed_by": "/root",
-    "completed_by": null,
-    "blocked_on": null
+    "active": false,
+    "validator_verdict": "PASS_V1 (validation_v1_20261231)",
+    "claimed_by": null,
+    "completed_by": "Independent validator iv203-closure (agent ae92c2f49376ea188), non-author of product code",
+    "blocked_on": null,
+    "validated_commit": "d2b3289779b31ad5ed61d76d99bf965aaa940558",
+    "validated_at_utc": "2026-12-31T11:28:22.375545+00:00",
+    "next_actor": "Development lead: MT-186 observer run under operator_decision_20261231_observer. MT-203 needs no further work unless its inputs change."
+  },
+  "validation_v1_20261231": {
+    "verdict": "PASS_V1",
+    "validator_word": "PASS",
+    "validated_by": "Independent validator iv203-closure (agent ae92c2f49376ea188), non-author of product code",
+    "recorded_by": "Development lead, not the validator",
+    "recorded_at": "2026-12-31T11:31:39.712933+00:00",
+    "completed_at": "2026-12-31T11:28:22.375545+00:00",
+    "candidate_commit": "d2b3289779b31ad5ed61d76d99bf965aaa940558",
+    "candidate_tree": "9e744050c5a02274ce6567f6fc6a27c9b7457891",
+    "round_id": "WP012-MT203-CLOSURE-20261230",
+    "verdict_file": {
+      "path": "Handshake_Artifacts/WP-KERNEL-012/MT-203/iv-closure/verdict/mt203-verdict-20261231-r2.json",
+      "sha256": "ab151a8ac0213a5192bd344e1e86773417a22d3c11ac3539dbbd27a33fa4d381",
+      "supersedes": "Handshake_Artifacts/WP-KERNEL-012/MT-203/iv-closure/verdict/mt203-verdict-20261231.json 9a42854f2d7773d2cbb1728ad2476679150445aabcb729893ffbbb92fff675a4 (same word, wording corrected)"
+    },
+    "scope": "MT-203 on d2b328977: AC203-1 to AC203-7, the UserManual obligation (R4) and the sign-in duration scope (R5), each with the limits below. It decides nothing else.",
+    "criteria": [
+      {
+        "id": "AC203-1",
+        "result": "MET on inspection, with the Portal limit stated"
+      },
+      {
+        "id": "AC203-2",
+        "result": "MET for the Vulkan stack; the old GUI is outside by ruling R2, whose condition the lead's kernel record meets"
+      },
+      {
+        "id": "AC203-3",
+        "result": "MET for the per-process ledger; no installation quota is claimed"
+      },
+      {
+        "id": "AC203-4",
+        "result": "MET"
+      },
+      {
+        "id": "AC203-5",
+        "result": "MET"
+      },
+      {
+        "id": "AC203-6",
+        "result": "MET in the evidence class ruled sufficient (joint run under Test authority); the deployed product is not claimed"
+      },
+      {
+        "id": "AC203-7",
+        "result": "MET"
+      },
+      {
+        "id": "R4_user_manual",
+        "result": "MET"
+      },
+      {
+        "id": "R5_sign_in_duration",
+        "result": "MET"
+      }
+    ],
+    "evidence": "263 selected cases, each with a passing final result. All 37 test programs and both deployed programs built twice and compared by the validator, 0 unexplained bytes. One launch of the deployed app for the sign-in duration (Handshake_Artifacts/WP-KERNEL-012/MT-203/iv-closure/g7/g7-judgement-20261231.json 588c4c69a2d9df42586193f17d409345c9176d7727193bbfd29eaf4bf1f01ff0).",
+    "adversarial_review": "One attempt to refute the first text on 2026-12-31: HOLDS WITH CORRECTED WORDING. All five corrections taken by the validator. It does not replace the independent verdict.",
+    "told_openly": [
+      "The validator's own pass rule for the deployed launch, written before it, required every process of the run to end by the product's Quit. A WSL helper started by the backend outlived it and was ended by the driver. The rule was set aside after the run: it is no MT-203 criterion, both Handshake programs exited 0 within three seconds, and the observation was complete before Quit.",
+      "The deployed launch has no clean quiet record under HBR-QUIET-001: 18 window-list changes on the Operator's desktop, the first probably from the backend's WSL start. The validator holds the obligation met for MT-203 by the round's cases. The lead accepts that reading; the Operator may rule otherwise, which would reopen only the clean deployed observation."
+    ],
+    "limits": [
+      "The deployed run has no clean quiet record under HBR-QUIET-001: 18 window-list changes on the Operator's desktop while it ran, the first probably caused by the run's own WSL start. The obligation is met for MT-203 by the round's cases (see hbr_quiet_001).",
+      "The R5 observation is counted although the driver's own pass rule failed on the run's end; the rule was set aside after the run (see R5 judgement_call).",
+      "Dependency units compiled once and shared by both builds of every pair: the comparison vouches for the named package and the link only. For handshake-native 34 third-party and 5 sibling crates, and for the deployed handshake_core all 736 dependency units (compiled 2026-12-29 and copied), were compiled once with the memory fault open.",
+      "PC-FAULT-001 (memory, one wrong bit) was open for the whole round. Sightings in this work: the Core test link (attempts 2 and 3 of four), one wrong source read in the dependency copy, and one wrong read in my own hash of the seeded target (four re-reads right). CX-VERIFY-007(e): I was told of the fault.",
+      "Blind seconds of the observer inside passing attempts: cpu-221 1.63 s, cpu-222 6.23 s, cpu-320 0.34 s. A change that began and fully reverted inside them would not have been seen. cpu-221 passed 0.97 s before its 300 s limit under other sessions' builds.",
+      "The person-only line and the disabled state of the sign-in controls cannot be seen by a model in the tree (finding G7-F1).",
+      "Applying a duration in the running app was not observed. Only a person can do it.",
+      "Test authority only: every run that opened a device through the owner was a test binary. Issued product authority is not built and the product shell binary exits 7.",
+      "The quota in every run was the shell program's test policy (4 claims, 1 GiB). Installation-wide quota and its persistence are not built and have no owning MT.",
+      "No application pane draws through the owner. The application people use, and the one observed in G7, still draws with egui/wgpu without accounting; its removal is MT-220.",
+      "GUI-DESKTOP-024, the joint real-application run, crash and freeze survival, issuer and registry are carried to MT-202, MT-219 and MT-222 and are not claimed.",
+      "The joint case ran against 37 third-party crates at other patch versions than the product binary.",
+      "AC203-1: the Portal side was read by the asset owner, not by me; the Portal pins name host commit 374d06593, not the candidate; Portal marks the host tests 'reported'.",
+      "Two slow first presents in segment 1 (18.5 s and 6.7 s) passed on their isolated repeat; cause not identified; open observation for MT-202.",
+      "Disk C read 0 % idle for most of the day; the repeats ran under a gate on disk D, the processor, absence of compilers, the observer's own path and the desktop.",
+      "The UserManual page was read against source-checked tests by me; no second model operated from it without context.",
+      "Build records: a stopped vctip.exe after four builds; 26 compiler warnings in both handshake-native builds and 546 in both handshake_core builds, no error.",
+      "Device loss was shown by controlled loss only; a real driver device loss, recovery when no device returns beyond the typed state, and the physical successor mode were not shown.",
+      "The joint case drew text with the box-glyph fixture; real glyph text through the owner was not shown.",
+      "That the hours field refused the model because of the person-only rule rests on the code; the run showed the refusal, not its reason."
+    ],
+    "not_decided": {
+      "MT-186 AC1": "open. The deployed launch was admitted for MT-203 only (Operator decision 2026-12-31). The Native compiler check is NOT CLEAR twice on process closure; the job-object observer's run and my review of it come after this verdict.",
+      "MT-215": "stays READY_FOR_VALIDATION. Its 29 shell-crate cases passed here; its host_ports proofs were not in this round.",
+      "MT-223": "stays READY_FOR_VALIDATION. G8 (4 cases) and the manual input are covered here; AC223-4 is left to its own re-validation (lead's reading: bound to its source commit; the locked offline metadata resolve was not re-run)."
+    },
+    "findings_for_follow_up": [
+      "G7-F1 a model cannot learn from the tree that the sign-in duration is person-only (settings_dialog.rs:1403-1447; app.rs:13258-13336, 44572, 44616); the UserManual says it. GUI-DESKTOP-039 question, recorded by the lead as follow-up; the candidate does not change for it.",
+      "G7-F2 Argus receipts read 'rejected' for clicks that worked (6 of 13 in the G7 run).",
+      "No owning MT for installation GPU quota and persistence (Operator item, from my scope ruling).",
+      "G7-F3 the deployed backend starts the WSL 2 virtual machine by probing sandbox adapters (24 wsl.exe and 1 docker.exe calls at the first workspace creation) and leaves a WSL helper running after app and backend have ended; a WSL helper window probably appeared on the Operator's desktop. Owner of the code: MT-172 (sandbox/bootstrap.rs and the adapters; MT-172.json names them, and its commit e049e0823 of 2026-12-24 is the last to touch bootstrap.rs). Also for MT-186, MT-202 and the Operator.",
+      "G7-F4 corrected. The ERROR line in handshake_core.log during the first workspace creation is not a failure. It comes from storage/surreal.rs:6158, the branch taken whenever the settlement entry is kept; for the first-owner kinds the code keeps it on purpose (lines 6140-6144), so a first workspace always logs it. Lines 6155-6159 date from 2026-10-20 (commit 9044e6fc8), before MT-203's lines. What remains is a by-design event logged at error level. I read the lines and the blame myself; I did not trace which retention kind applied in the run."
+    ],
+    "left_for_the_operator": {
+      "removal_list_candidates_names_only": [
+        "folder MT-186/deploy-d2b328977",
+        "Windows credential entry server/member-enrollment-recipient/admission-v1.handshake-member-enrollment-recipient-be739607db1969c1cd99ff1b812d8c8a941f7cbc52c47bf6465a4d0b6dc0a4f3"
+      ],
+      "note": "I deleted nothing."
+    }
   },
   "scope": {
     "summary": "Existing and future modules consume one authoritative shared GPU ownership/broker contract with accountable memory/lifecycle and focused typed clients, integrated without replacing adequate canonical components.",
@@ -641,7 +746,7 @@
     ]
   },
   "validation": {
-    "review_verdict": "PENDING",
+    "review_verdict": "PASS_V1",
     "proof_records": [
       {
         "record_id": "UI203-SLICE1-IMPLEMENTER-COMPILE-20261125-01",

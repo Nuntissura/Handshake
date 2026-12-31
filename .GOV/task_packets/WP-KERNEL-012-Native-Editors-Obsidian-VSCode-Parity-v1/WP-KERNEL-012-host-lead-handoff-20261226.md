@@ -1,13 +1,23 @@
 ---
 file_id: WP-KERNEL-012-host-lead-handoff-20261226
 file_kind: handoff_report
-updated_at: "2026-12-30"
+updated_at: "2026-12-31"
 wp_id: WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1
 state_ref: packet.json
-snapshot_gov_kernel: e1d21bd82ed499116efc40a49f99ba9e0f8d6be9
+snapshot_gov_kernel: ebccd5ee0d96cfce7fc913425baaa3b6598a68fd
 ---
 
-<topic id="single-mt" wp="WP-KERNEL-012" updated_at="2026-12-30" summary="MT-203 only. MT-215 PASS_V2 retained.">
+<topic id="single-mt" wp="WP-KERNEL-012" updated_at="2026-12-31" summary="MT-203 PASS_V1. One MT-186 observer run remains authorized.">
+
+## 31 December 2026
+
+**Handshake (Product)**
+
+[MT-203](MT-203.json#/validation_v1_20261231) received independent PASS_V1 on `d2b328977`, with the limits listed there. The app people use still draws with egui/wgpu; MT-220 removes that. MT-215 and MT-223 returned to READY_FOR_VALIDATION because their inputs changed. MT-186 stays blocked; its [one observer run](MT-186.json#/host_lead_20261230/operator_decision_20261231_observer) is the only authorized step left.
+
+**Repo Governance**
+
+The inventory has 153 passes and 68 open MTs, comprising 33 blocked, 13 failed, 11 pending, 9 ready and 2 ready for validation. The sections below are history and their counts and assignments no longer apply.
 
 ## 29 December 2026
 
