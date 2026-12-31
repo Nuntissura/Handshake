@@ -2706,7 +2706,64 @@
             ],
             "branches": "One stock codex/asset branch in the new private workspace under #/host_lead_20261229/asset_scope/exception. Its exact name is recorded after creation. Session 8f1b61d5 keeps codex/stage-d9ca9172-bab5-4b32-86fe-f20d74af1caa, codex/stage-550c3423-5f00-49ed-85d5-9b3e324e1c77, codex/stage-9e5f2d4b-3502-4fbe-b74e-c3ab6aeb5496 and codex/asset-a14e4b76dba145cbb19ae9c87c933a4f until verified publication.",
             "adversarial_review": "GREEN on steps 0 to 4, 6 and 7 with the conditions above. Step 5 RED as written, corrected as proposed by the reviewer. The fresh guide reviewer is told that details.compatibility also changed.",
-            "pin": "Handshake stays on revision 12."
+            "pin": "Handshake stays on revision 12.",
+            "consumer_check": {
+              "recorded_at": "2026-12-31T17:31:48.959571+00:00",
+              "resubmission_result": {
+                "status": "CHECKS_REQUIRED",
+                "candidate": "8a96daa81e2bb035bce2830607d7978729eb101c",
+                "parent": "beff15509ee56bfab899786085248cfc158de3cb",
+                "kumihimo_tree": "8f2533bced8ea087ca68df4b99683a415fe8e77e",
+                "draft_revision": 14,
+                "generation": 91,
+                "session": "b93e6c17-3153-43f9-9fc4-0762c1d89846",
+                "intent": "19e399a5-0f39-4980-ae7f-68a563d1fc91",
+                "impact": "86cc4b4ff73dba482631ca3b8dd31e834ac427a60fa1d1e41b93801ed7ec99d1",
+                "branch_created": "codex/asset-672c5ccc8195471387c403014a83fdde in the private workspace, the only one",
+                "old_intent": "b089be3c-1044-4961-8bca-3771ac104ca0 deferred at generation 86"
+              },
+              "admitted": "Once each, under slots D and C held by mt203-kcv from before the count until the bind has ended: one capacity count of C:/.temp/WP-KERNEL-012, one rehearsal of this candidate, one bind_checks. Review, prepare and release are not included.",
+              "rehearsal_decision": "A new rehearsal runs although only a tree id, a candidate id and documentation changed. start_bind_r5.py refuses a rehearsal of another candidate and that gate is not loosened. It also measures the fetch from the new workspace before the one bind.",
+              "conditions": [
+                "Bind starts at most 15 minutes after the rehearsal ends",
+                "C at 20 percent idle or more over 60 s directly before",
+                "No compiler alive",
+                "kcv/t5 holds only the sentinel",
+                "TMP, TEMP and TMPDIR of the bind exactly C:/.temp/WP-KERNEL-012/MT-203/kcv/t5",
+                "Watcher started beforehand with the ordinary temp folder",
+                "Count at most 60 minutes old at the rehearsal, reparse 0, unreadable 0, within the cap. It covers the bind while the slots are unbroken",
+                "precheck.py is not run in the batch"
+              ],
+              "single_try": "A refusal before a start consumes nothing. Rehearsal and bind run at most once each. A lapsed 15-minute window after a refused bind, a failed rehearsal or an uncertain bind ends the batch.",
+              "pointer": "/host_lead_20261229/asset_scope/selection_guide/republication_20261231/resubmission_r14/consumer_check/package_sha256",
+              "package_sha256": {
+                "kcv5/check.py": "04c3ce874259217a357b08278a487fbe7010388f8902c69349204e531029a1c3",
+                "kcv5/tools.json": "66c93b624aea4f9273c2eee92ac330b09f87f17ea2f7606df0bac5055ae38d87",
+                "kcv5/bind.json": "109ff8c2e7521e3e2bd350985841529b4bf90b7f98bbd1099f26d212b4ba9895",
+                "kcv5/bind-inputs.json": "49d85cdc2222c9050413c93c773f097082a5e9117693729686c29461f78b2eec",
+                "kcv5/client_sequence.py": "aa94839996f8aa58ff1c90c62dbb29543be3e4c535b165b1295a39a4ccfd1904",
+                "kcv5/rehearsal.py": "bb641655933f9908274fec995382ec0b33e7f7bfe219f7928ea75f68036150a1",
+                "kumihimo-guide/start_bind_r5.py": "8c879ad91a4270ec95d0cd80b1b62ddc69768f355824574ff407f4cef8c29daa"
+              },
+              "beside_sha256": {
+                "kumihimo-guide/delegation-r5.json": "8e9c59c155ae859aa43da8055b1d06c4acb198198a3989cea99c0d77138bd75d",
+                "kumihimo-guide/stage-response-r5.json": "eac4abe1d9196475d11f472ced5d8cbee88a4c1758facfd4fec07b92ebe3ef8c",
+                "kcv5/plan.json": "d8c69ad57d1cc6e86f17b650c6a43964922ef90f9f9cfc443d7516aac6164209",
+                "kcv5/selftest.py": "3be4a52436f46fdc280aef97c9e4d53e55ccd6748f8409809dad511ad946e721",
+                "kcv5/selftest/20261231T172633Z/results.json": "1ba16d90752dc9599aa0b925fc8902838f673b3a52f40296d7a14e3f048b59da",
+                "kcv5/precheck.py": "2b325a84583a01219cacf375fd4e441690a1cb8cfd676d54bb22b0701d0fbcf0",
+                "kcv5/candidate-8a96daa8.diff": "5413def812897e001062c9036758e6a378224f612b2e4c178deba5aee2c14f4d",
+                "kumihimo-guide/start_bind_r3-to-r5.diff": "d098d355f7c1a2b10d38c466da23ec278821035b2d073b8a484f89506ed3382e",
+                "kumihimo-guide/draft-entry-r14-readback.json": "16efc9b992250aa25a056bcc640b921af011b4f6ceb455144c8c395564855b64",
+                "kumihimo-guide/stage-receipt-r5.json": "3777d815374d4f2b1e5271e7a4116ded7167eca5b1033b064537ef54e3527f89"
+              },
+              "client_sha256_prefix": [
+                "6034cc15",
+                "517c9d63"
+              ],
+              "limit": "The check binds source trees. It says nothing about the draft 14 entry text. The fresh independent reviewer reads that.",
+              "adversarial_review": "GREEN on all items."
+            }
           }
         }
       }
