@@ -1247,6 +1247,19 @@
         "credentials": "No Windows credential entry added or removed.",
         "review": "This list had no separate review either; it follows the lead's named items."
       }
+    },
+    "cleanup": {
+      "at": "2026-12-31T22:37:15.023002+00:00",
+      "approval": "Operator: \"Approved\", to the exact list of five",
+      "removed": [
+        "Windows credential server/member-enrollment-recipient/admission-v1.handshake-member-enrollment-recipient-e553b012",
+        "Windows credential server/member-enrollment-recipient/admission-v1.handshake-member-enrollment-recipient-5812fbce",
+        "Windows credential server/member-enrollment-recipient/admission-v1.handshake-member-enrollment-recipient-81318bea",
+        "Windows credential server/member-enrollment-recipient/admission-v1.handshake-member-enrollment-recipient-55cdd8f7",
+        "Windows credential server/member-enrollment-recipient/admission-v1.handshake-member-enrollment-recipient-b075ca38"
+      ],
+      "name_note": "First 8 characters of the hash. Full names are in the run records and the verdict file.",
+      "check": "28 entries of this kind before, 23 after, none of the others missing."
     }
   },
   "lifecycle": {
