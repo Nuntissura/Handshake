@@ -2560,7 +2560,59 @@
         "receipt": "kumihimo-guide/stage-response-r2.json ee9e65b21013db31a54457add270b7d9ea25e938bf6c049dab4068ee2b2d9293. r13/g74 impact 86cc4b4ff73dba482631ca3b8dd31e834ac427a60fa1d1e41b93801ed7ec99d1. Only README plus paired equal inventory. Unchanged product.",
         "warm": "Conditional /root/consumer only on GP077 capacity, GP, staged proof and exclusive D handback. kcv4/check.py e96d1747372627d46e2d75ac38177e8fafa31bf11e38aea759126bf4498447ea. Same controls as kg02.stage.validation_admission, detached host-e36d3375, D h4/a4. Compare Gate and Ports graphs + rollback, compile existing_ids only, no execution.",
         "prepared": "kcv4 warm d637e48190e153bb5ef76b989b4fd3a3512ed7267ec30a278984950dbc64c127, drain e84077f452435ffc93422de657f7b7341ae44033e348bc02a9c9c0002497a245, prepare 57aae9e9c21e7bd96aa429c3c6bfd2817b57f362d5c5f424cfae921c23d2e358. Ports 826fc081 and Gate 41e0e33b candidate and rollback equal. 11 inputs bind e35234ca8c9389241218d3cbb6a7440d1821c50730791a5adbd55e9fb9a84e0e.",
-        "stock_admission": "Lead /root/consumer with adversarial GREEN. Apply standing operator scope exception and packet 220GB cap for the same Portal split only. Same placement conditions as kg02.consumer_preparation.placement_waiver for approved automatic short check copies only at C:/.temp/WP-KERNEL-012/MT-203/kcv/t4. Fresh GP077 and dual mt203-kcv custody. No other C use. D kcv4 proofs. Separate direct GO to /root/asset_owner for one bind_checks. No release before post, rollback, disposal, drain, independent review and queue."
+        "stock_admission": "Lead /root/consumer with adversarial GREEN. Apply standing operator scope exception and packet 220GB cap for the same Portal split only. Same placement conditions as kg02.consumer_preparation.placement_waiver for approved automatic short check copies only at C:/.temp/WP-KERNEL-012/MT-203/kcv/t4. Fresh GP077 and dual mt203-kcv custody. No other C use. D kcv4 proofs. Separate direct GO to /root/asset_owner for one bind_checks. No release before post, rollback, disposal, drain, independent review and queue.",
+        "republication_20261231": {
+          "recorded_at_utc": "2026-12-31T13:05:30.152245+00:00",
+          "by": "Development Lead",
+          "what": "Post-verdict addendum for the Kumihimo guide publication 0.5.1. Changes no MT-203 acceptance and no product byte. Handshake stays pinned to r12. Unparked after MT-203 PASS_V1.",
+          "restage": {
+            "why": "Three foreign commits moved Handforge codex/handpick past candidate 108971685. The client required revise and submit at the new tip.",
+            "candidate": "4c0d9e70c661f1d18e21e050ebc5b8e2f05d9be8",
+            "entry": "revision 13, generation 79",
+            "impact": "86cc4b4ff73dba482631ca3b8dd31e834ac427a60fa1d1e41b93801ed7ec99d1 unchanged",
+            "readme": "6c3c2ae82b38a525cdb3b024ccc585ff174e1baa unchanged",
+            "trees": "Kumihimo cebc7c73510de8ace14dd90f478e2b4b37abad2b, product 7a8ac8b0f023620e69e5b9a582de5a07eee4381a",
+            "requests": "g76 revise e65b4ea6-1bd7-4ee6-a693-cd032e82ca0b, g77 propose ae38f302-f1a2-40f6-a743-d84da5405ea6, g78 analyze f7d03d8d-3eb2-49b6-b8f4-1a1a057e95b3, g79 validate bea8bd1b-026f-5dff-b63a-f9910385e2ec",
+            "origin_moves": "1. After the third move stop and report."
+          },
+          "branches": {
+            "authority": "#/host_lead_20261229/asset_scope/exception",
+            "new": "codex/stage-550c3423-5f00-49ed-85d5-9b3e324e1c77 at 4c0d9e70, created by the client in the private Portal workspace only",
+            "remove_after_verified_publication": [
+              "codex/stage-550c3423-5f00-49ed-85d5-9b3e324e1c77",
+              "codex/stage-9e5f2d4b-3502-4fbe-b74e-c3ab6aeb5496",
+              "codex/asset-a14e4b76dba145cbb19ae9c87c933a4f"
+            ]
+          },
+          "supersedes": "kcv4 check for candidate 108971685 and host e36d33753. It compiled existing_ids without running it.",
+          "package_sha256": {
+            "kumihimo-guide/delegation-r3.json": "0ccccc0d4a83ca0359262c449d0fb82a4c8c2d2767dc361ce350f30abac71873",
+            "kcv5/plan.json": "288d5cea0e4046c2d77c95175841baf85b5a1a35ec88c21c3c3b0f339b238934",
+            "kcv5/check.py": "36ab7e5fca5e7407c963adf8d80f6adfa8c0f182cdbdc7bf3bc03687eca7883f",
+            "kcv5/tools.json": "9971c5cd71e35a3d1ec85edf7a27300e513bb04f16299069f4e9df95f808b2c9",
+            "kcv5/bind.json": "85949dfe1d699c8e8feffcb83eb34bc006ff76f4ede9b28b05d6f555e1dacc25",
+            "kcv5/client_sequence.py": "3e59e0a949fa49d7f46a50d0c6da42b3b8caa81fabe3fd07f21f67747b5ffbf0",
+            "kcv5/rehearsal.py": "f720ccfedc19681953f575888a5ffaa9940dbaaf47ac1db0ddffd12349ebce7f",
+            "kcv5/selftest.py": "1fc639c88281ee6ae8df1fa504db037c070a89ee01a163eda75eecd61e54de58",
+            "kcv5/selftest/20261231T125603Z/results.json": "f3b41b47f38246bec73e606992f784e05ecf9e2c1287ec084d19545b3ecd8f3c",
+            "kumihimo-guide/stage-response-r3.json": "4922f527118ab031adf8687d050549a8b5af9f4e107a53db3b04079c1c33a7aa"
+          },
+          "admission": {
+            "named_per": "CX-EXEC-014",
+            "rehearsal": "One run of kcv5/rehearsal.py with check.py, host d2b3289779b31ad5ed61d76d99bf965aaa940558, target t, D slot owner mt203-kcv, no compiler of anyone alive, nothing on C beyond reads and Cargo's own bookkeeping. Sends nothing to the Portal.",
+            "bind_checks": "One by the asset owner without another review if all margins hold, each repeat needs a new lead GO."
+          },
+          "bind_margins": [
+            "rehearsal ok true, including the build against the r12 pin refused",
+            "slowest git command at most 30 s",
+            "validator at most 150 s",
+            "package and client digests unchanged",
+            "board still revision 13, generation 79, same candidate and impact",
+            "start within 15 minutes of the rehearsal's end, D slot held, no compiler alive"
+          ],
+          "limits": "kumihimo-vulkan and kumihimo-gui are proven by resolution only, not compiled or run. Their trees equal r12 and only README.md differs inside Kumihimo. The run's report.json goes to the independent reviewer.",
+          "review": "Adversarial GREEN for the rehearsal with this record, and for bind_checks under the margins. The publication review needs a fresh read-only reviewer: not the asset owner, consumer validator, build owner, lead, adversarial reviewer or MT-203 validator."
+        }
       }
     },
     "precheck": {
