@@ -5061,6 +5061,24 @@
         "vctip.exe of our own finished job may be stopped when under 0.1 s processor time in 2 minutes and no other process of the job is alive; recorded each time."
       ],
       "remaining": "L6 twin (3 programs) and its comparison, two handshake_core builds on C and their comparison, runtime admission record, the R5 Stay signed in observation, validator ring reads for the five other signed cases, verdict."
+    },
+    "core_pair_on_d_20261231": {
+      "at": "2026-12-31T08:57:18.961162+00:00",
+      "candidate": "d2b3289779b31ad5ed61d76d99bf965aaa940558",
+      "by": "Development lead. Not a verdict.",
+      "supersedes": "closure_round_segment2_20261231 where it says the L6 twin is open, the pairs are not judged, and the handshake_core pair is built on C.",
+      "decision": "The two handshake_core deployment builds run on D in MT-203-only folder team-b-seed-d/target under the WP-KERNEL-012 artifact root. Dependency outputs of the MT-215 backend-5 build are copied there from C:/.temp/WP-KERNEL-012/team-b/target, each file by digest and with its file time. The Core package's own outputs are not copied. Only the Core library and bin may compile.",
+      "reason": "Disk C at 0 % idle in every reading since 2026-12-31T04:50Z. Building on D without the copy would compile 330 dependency units that no test has run, with PC-FAULT-001 open.",
+      "exception": "Scoped to these two builds: HSK-ART-002 (one cargo target per WP) and HBR-DEVICE-001 (device usage of D), by the lead under operator_delegation_20261221. The Operator was told on 2026-12-31. The folder, about 16 GB after the builds, goes on a later removal list and only the Operator approves its removal.",
+      "plan": "MT-203/root-hygiene-203/d2b328977/deploy/plan-r6.json 22f1a63d7476acbc9756544a09e2c4083fdedf4ff4770fdf20c929397aeb01fd, runner 3c92a03f29a01bd5730878f39faac62d7b6b03745633c61481a10db51e04d112, seed script 586135472aca94ca0cdf19799b90364770a4668b8c2e8557cceaf84cfd89abfb. Adversarial GREEN with conditions. The plan's order fields still name C; the D-CORE job block governs.",
+      "validator_condition": "Accepts a pair of this origin if the Core build script reran: out/mt013-compiled-worktree-manifest-v2.txt must hash to cc83bbe4b4beedcaffd4be87bdca420fc734f9cfc45b33edc65cd244474648a4 after each build. MT-203/iv-closure/twins-judgement/core-pair-origin-opinion-20261231.json 8c1ccbdd7cb4dcfef504f0306e528f17a5aa630d2709e846b99ff13b7a387b90.",
+      "limit_for_the_verdict": "The dependency units of the deployed Core program were compiled once, in the MT-215 build, and are shared by both builds. The pair vouches for the Core library, the program and the link.",
+      "memory_rule": "Core builds start only with 45 GB commit reserve and stop themselves under 2 GB in two readings. The L6 twin saw a minimum of 3.17 GB, so no D job and C job of ours overlap any more.",
+      "twins_judged": "The validator accepts all 37 test program pairs and the handshake-native pair after its own comparison. MT-203/iv-closure/twins-judgement/judgement-20261231a.json 8d11ef47373ab2279c11e0d35ac091a8cc0566b1f26168491975eac8097abe55 with correction-1 8d99e0d5, judgement-20261231b-L6.json cdf975b128dc07087f19fc3d6143b5b3573f242d80fdb8ab6afd6375b87e744d. L9a and L9b debug-environment deviation accepted there.",
+      "signed_in_observation": "Driver MT-203/iv-closure/g7/g7_driver.py f4284ac800e2df78af892894c10e3aaa26df2f0786080c0b0c1ebc5862c730e4, adversarial GREEN, stand-in tests 17 of 17 in run 2 (run 1 failed on a flaw of the test control and is kept). Not run yet. It shows the 12 h default and the refusal of a model-made change.",
+      "finding": "By code reading, the tree Argus reads shows the sign-in duration controls enabled and without the person-only line, so a model cannot learn there why its change has no effect. app.rs 13258-13336 and 44572, settings_dialog.rs 1404-1445. Follow-up, no change to this candidate.",
+      "mt223": "AC223-4 is bound to MT-223's own source commit. MT-223 stays READY_FOR_VALIDATION and is no prerequisite of MT-203.",
+      "remaining": "Copy, two handshake_core builds and their comparison, runtime admission record, the signed-in observation, verdict."
     }
   }
 }
