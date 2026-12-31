@@ -2829,11 +2829,70 @@
               },
               "handshake_pin": "Revision 12, pin generation 1, unchanged. update_available is true. Adoption is separate and not assigned.",
               "tool_cleanup": "REMOVED, only the two admitted targets.",
-              "left_for_the_operator": "Session branches, two workspace folders, three proposal refs, two older proof copies and the simulation clone await the Operator's exact-list approval.",
+              "left_for_the_operator": "Session branches, two workspace folders, three proposal refs, two older proof copies and the simulation clone removed on the Operator's approval, see cleanup_result.",
               "follow_ups": [
                 "INTERNAL-MANUAL package table and its 'No hardware pass' sentence",
                 "README text port and transitive owner feature",
                 "historical values.source_url"
+              ]
+            },
+            "cleanup_result": {
+              "recorded_at": "2026-12-31T18:11:50.924837+00:00",
+              "operator_approval": "\"Approved\" on 2026-12-31 to the presented list of 26 files and folders (2.8 GB) and 2 Windows credential entries.",
+              "checked_before": "All 26 present with the listed file counts, no links, both workspaces own clones without linked worktrees, no process using them.",
+              "removed": {
+                "MT-186/deploy-d2b328977 and MT-186/ac1-d2b328977": [
+                  "app",
+                  "data",
+                  "local",
+                  "persistence",
+                  "roaming",
+                  "tmp"
+                ],
+                "MT-203/kcv": [
+                  "host-4a15218a",
+                  "host-e36d3375",
+                  "host-e895f362"
+                ],
+                "MT-203/kcv5": [
+                  "host-d2b32897",
+                  "h5",
+                  "t5/portal-check-uuifokye"
+                ],
+                "MT-203/kumihimo-guide": [
+                  "r14/sim"
+                ],
+                "C:/.temp/WP-KERNEL-012/MT-203/kcv/t4": [
+                  "portal-check-e84f55z0"
+                ],
+                "assets/.local/asset-publication": [
+                  "candidate-sxef4p8h",
+                  "candidate-5ntrce5g",
+                  "beff15509ee56bfab899786085248cfc158de3cb.cleanup.json",
+                  "108971685f2c3ec36cae19cbf29de056a41ef098.cleanup.json"
+                ],
+                "%USERPROFILE%/.handshake/workspaces": [
+                  "8f1b61d5-62bf-45c7-9757-03d505a164eb",
+                  "b93e6c17-3153-43f9-9fc4-0762c1d89846"
+                ],
+                "windows_credentials": [
+                  "admission-v1.handshake-member-enrollment-recipient-be739607db1969c1cd99ff1b812d8c8a941f7cbc52c47bf6465a4d0b6dc0a4f3",
+                  "admission-v1.handshake-member-enrollment-recipient-a4a5ff7afe259327e2464701f6a232b53b127ca1fbbd1724bd33485c0c3f5858"
+                ]
+              },
+              "branches_gone_with_the_workspaces": [
+                "codex/asset-672c5ccc8195471387c403014a83fdde",
+                "codex/stage-d9ca9172-bab5-4b32-86fe-f20d74af1caa",
+                "codex/stage-550c3423-5f00-49ed-85d5-9b3e324e1c77",
+                "codex/stage-9e5f2d4b-3502-4fbe-b74e-c3ab6aeb5496",
+                "codex/asset-a14e4b76dba145cbb19ae9c87c933a4f"
+              ],
+              "unpushed_commits": "c87bfa38 and 36bfc0b5 were never pushed. Their Kumihimo trees equal beff1550 and 10897168, which are on origin.",
+              "kept": [
+                "MT-186 run and diag folders of both runs",
+                "MT-203/kcv5/runs and selftest",
+                "team-b-seed-d for a possible MT-215 re-validation, which needs its own ruling",
+                "both Portal session folders"
               ]
             }
           }
