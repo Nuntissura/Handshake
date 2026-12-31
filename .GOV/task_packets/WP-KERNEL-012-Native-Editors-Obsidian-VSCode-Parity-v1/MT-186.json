@@ -1738,7 +1738,8 @@
         "OBR-02: if the owner is ended from outside during start, look for its suspended cargo.exe.",
         "OBR-03: no added CPU-bound Python work in the owner while Cargo runs.",
         "OBR-04: a helper outliving Cargo by more than 60 s ends the run UNPROVEN; same bound as the original owner.",
-        "OBR-05: do not re-run prep_dry_check.py; it overwrites a frozen file."
+        "OBR-05: do not re-run prep_dry_check.py; it overwrites a frozen file.",
+        "Seen 2026-12-31 in the MT-203 handshake-native build: vctip.exe (MSVC telemetry, started by the build tools) stayed alive more than 15 minutes after Cargo finished. If that happens in the observed run, OBR-04 applies: over 60 s ends the run UNPROVEN. Decide and review the handling before the one run is admitted. Whether cargo check starts it is not verified."
       ],
       "before_the_run": [
         "MT-203 verdict recorded first.",
