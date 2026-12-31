@@ -3942,7 +3942,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "base_wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity",
   "created_at_utc": "2026-06-19T00:00:00Z",
-  "updated_at_utc": "2026-12-31T17:57:17.995869+00:00",
+  "updated_at_utc": "2026-12-31T20:55:04.928779+00:00",
   "title": "Native Editors: Obsidian + VS Code parity + interconnection (Rust)",
   "authority_files": {
     "packet_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/packet.json",
@@ -5146,7 +5146,7 @@
       "MT-220": "READY",
       "MT-221": "READY",
       "MT-222": "READY",
-      "MT-223": "READY_FOR_VALIDATION",
+      "MT-223": "PASS_V2",
       "MT-224": "PENDING",
       "MT-225": "PENDING",
       "MT-226": "PENDING",
@@ -5205,7 +5205,7 @@
       "MT-141": "KERNEL_BUILDER-20260901-MT141-ORCH"
     },
     "execution_split_ref": "MT-032.json#execution_split_20260929",
-    "next_action": "MT-203 PASS_V1 at d2b328977 under MT-203.json#/validation_v1_20261231. MT-186 PASS_V1 at d2b328977 under MT-186.json#/validation_v1_20261231. Kumihimo guide 0.5.1 is published at revision 15 per MT-203.json#/host_lead_20261229/asset_scope/selection_guide/republication_20261231/resubmission_r14/publication_result. Handshake stays on revision 12. MT-215 and MT-223 returned to READY_FOR_VALIDATION on changed inputs. No further MT is assigned. MT-212 picotasks and whole-WP acceptance remain separate.",
+    "next_action": "MT-203 PASS_V1 at d2b328977 under MT-203.json#/validation_v1_20261231. MT-186 PASS_V1 at d2b328977 under MT-186.json#/validation_v1_20261231. Kumihimo guide 0.5.1 is published at revision 15 per MT-203.json#/host_lead_20261229/asset_scope/selection_guide/republication_20261231/resubmission_r14/publication_result. Handshake stays on revision 12. MT-223 PASS_V2 at d2b328977 under MT-223.json#/validation_v2_20261231. MT-215 is assigned and open on diagnosis MT215-R4-D1, see MT-215.json#/revalidation_20261231. No further MT is assigned. MT-212 picotasks and whole-WP acceptance remain separate.",
     "next_id_before_mt164_20260929": "MT-160",
     "next_action_before_mt164_20260929": "Review MT-160 existing evidence within split contracts; no runtime dispatch authorized by the split. MT-162/163 retain scoped MT-154 document blocker.",
     "mt167_addition_20260930": {
@@ -6711,7 +6711,7 @@
       "MT-220": "READY",
       "MT-221": "READY",
       "MT-222": "READY",
-      "MT-223": "READY_FOR_VALIDATION",
+      "MT-223": "PASS_V2",
       "MT-224": "PENDING",
       "MT-225": "PENDING",
       "MT-226": "PENDING",

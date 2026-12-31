@@ -306,16 +306,131 @@
     "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md",
     "microtask_projection": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-223.md"
   },
+  "validation_v2_20261231": {
+    "verdict": "PASS_V2",
+    "validator_word": "PASS",
+    "validated_by": "Independent validator (agent ae92c2f49376ea188), non-author of product code",
+    "recorded_by": "Development Lead, text of the verdict file unchanged",
+    "recorded_at": "2026-12-31T20:55:04.928779+00:00",
+    "authority": "Operator 2026-12-31, MT-215.json#/revalidation_20261231",
+    "verdict_file": {
+      "path": "Handshake_Artifacts/WP-KERNEL-012/iv-215-223-20261231/mt223/mt223-verdict.json",
+      "sha256": "d7afb70a0eac68954f57b43836f3c04c302218d8ad57b7e4dd3dceed76d20cb7"
+    },
+    "verdict_record": {
+      "schema": "hsk.iv_mt_verdict@1",
+      "mt": "MT-223",
+      "written_at_utc": "2026-12-31T20:54:13+00:00",
+      "validator": "INTEGRATION_VALIDATOR (independent, non-author of product code)",
+      "admission": "MT-215.json#/revalidation_20261231/mt223 (kernel 3250a920f088810c6c038749022318977f7087c2)",
+      "candidate": {
+        "judged_at_commit": "d2b3289779b31ad5ed61d76d99bf965aaa940558",
+        "judged_at_tree": "9e744050c5a02274ce6567f6fc6a27c9b7457891",
+        "source_commit": "5f1fb4fb830780e764efccf3dc96b62af6a44ac8",
+        "source_tree": "577b787341343768785c732e93a74982babf0b59",
+        "source_base": "184e41cf8763808b3c532a5374f15720140b8ab3",
+        "diag_ring_subtree": "5ffd75bc2bd551e206254c761d2f0c7eedc5083b at the source commit, at the candidate and at the GitHub tip",
+        "diag_ring_Cargo.lock_blob": "7bddd7f0911b460c17ea952e8c00fa523f0e2340",
+        "rust-toolchain.toml_blob": "3caff2a7c8054117b0c69401d38fbb47ba2241a2",
+        "cargo": "1.97.1 (c980f4866 2026-06-30)"
+      },
+      "verdict": "PASS",
+      "verdict_text": "MT-223 passes on its own contract at d2b328977: a source-only diag_ring change with code 14 and optional evidence, ready for pinned adoption. This is no verdict on host adoption, on MT-215 or on the work packet.",
+      "criteria": [
+        {
+          "id": "AC223-1",
+          "result": "met",
+          "evidence": [
+            "My read of the source change 184e41cf..5f1fb4fb, kept as mt223/source-diff-schema-lib-manifest.diff 82daa980284689cdfa21e66cf6c701089f142c1cbdd0640323512c0dc0f87204: PresentStalled = 14 is appended after Other = 65535 and added to the typed ordinary allowlist (is_ordinary_code). present_stalled builds Degraded with Warn, present_recovered builds Recovered with Info, and no other pair passes is_survivable_ordinary for code 14. Rustdoc names the fields: previous published beat (counter_a), watched-window count (counter_b), elapsed microseconds (metric_micros), event sequence and monotonic timestamp.",
+            "No renumber: codes 0 to 13 and 65535 keep their values. No layout change: the compile-time size checks of 56 and 120 bytes are untouched, the only new field-free items are constructors. ring.rs is not in the source diff. No text field was added.",
+            "The diag_ring subtree is the same object (5ffd75bc) at the source commit and at the candidate, so the read holds for the candidate.",
+            "Run at the candidate: cpu-128 and cpu-129 below."
+          ]
+        },
+        {
+          "id": "AC223-2",
+          "result": "met",
+          "evidence": [
+            "Case additive_v2_roundtrip_preserves_v1_and_refuses_mixed_layouts, read by me (tests/test_ring_roundtrip.rs from line 138): both code 14 transitions are written to and read back from the real mapped v2 ring and from a v1 ring, each numeric field is compared, reserved bytes and the 64-byte v2 extension are zero, a record with a launch nonce is refused, the pairs Degraded/Info, Recovered/Warn and Tick/Warn are not admitted and generic() turns them into Other, a dirty reserved byte is refused, an unknown code is refused, a v1 reader refuses the v2 file and the reverse.",
+            "cpu-128, default features: program test_ring_roundtrip 2725780222afc23b2cd302a01a85ef7b6911ff0325646c2f02286e91bc4d5f33, exit 0, 'test result: ok. 1 passed; 0 failed', quiet audit passed, 2026-12-31T00:29:40Z.",
+            "cpu-129, no default features: program test_ring_roundtrip c88b87af0c8dcaece2c1ae5950e49772bd01dd03f74edb13c7b78469fef5f530, exit 0, '1 passed; 0 failed', quiet audit passed.",
+            "Where: MT-203/iv-closure/round/cpu-128 and cpu-129; rows in cpu-results.jsonl 4bff639e8d32c01bf2e0ae696cf5efee8a118a5c0ea29ace9052a9ba3f2c7de6."
+          ]
+        },
+        {
+          "id": "AC223-3",
+          "result": "met",
+          "evidence": [
+            "Manifest at the candidate: default = [evidence], evidence = [dep:serde, dep:serde_json], both dependencies optional, test_three_tier_evidence requires the feature. lib.rs gates the evidence module and its public re-exports behind the feature and changes none of their names.",
+            "DR223-R2-NODEFAULT run by me at the candidate: mt223/tree-nodefault.log 779e90e287f56debf210102b656d0828fcbadf8e1fa30fa6de2f4e26731f7cf4, exit 0. handshake-diag-ring has no feature active; the normal and build graph holds bytemuck, bytemuck_derive, proc-macro2, quote, syn, unicode-ident and memmap2. No serde, no serde_json.",
+            "cpu-131, three_tier_evidence_emit_to_external_root_and_parse_back: program 341623dbe55ec97d93afc5a47a2c58e0de6f888b85eed3d97b67dd6b9b890d41, exit 0, '1 passed'; the emitted file MT-223/iv203-closure-cpu-131/three-tier-78924-1798677092811526600/test_run_with_three_tier_diagnostic_wiring_record.json 6ca519545e850030f8fe3aa897405f571dbe25be76bcbcf16c5f416ce99aefa1.",
+            "cpu-006, diag_event_serde_round_trips_for_survivor_store: program 1632255d7cd33959a56c8c59fc19f0a468ae9a91794517bbbaaf2c8b2d5f5105, exit 0, '1 passed'; row in canary-results.jsonl 1adb5e567330a0dcb05e7aaf168290c4af839466583922537d73f0ac7afd0c9d.",
+            "The same focused round trip without default features: cpu-129."
+          ]
+        },
+        {
+          "id": "AC223-4",
+          "result": "met",
+          "evidence": [
+            "Byte identity across the source commit, read by me (mt223/git-reads.txt 6e4490be32444505862e5b76d06a9dde9142d4a09a0f7889e54031c5d6ed8f22): the six direct consumer manifests and handshake_internal_diagnostics/Cargo.toml are the same blobs at 184e41cf and 5f1fb4fb. The source commit changes eight files: six under diag_ring (Cargo.toml, src/lib.rs, src/schema.rs and three tests) and the two user manual files of the recorded HBR-MAN-004 exception. No MT-215, MT-214, Palmistry, Core or consumer file.",
+            "Three of the six manifests were changed later by other MTs (handshake_native, handshake_shell/shell, handshake_core). In each the dependency line is the same text at 5f1fb4fb and at d2b328977: 'handshake-diag-ring = { path = \"diag_ring\" }', 'handshake-diag-ring = { path = \"../../handshake_native/diag_ring\" }' and 'handshake-diag-ring = { path = \"../../frontend/handshake_native/diag_ring\" }'. Checked by me.",
+            "Resolve at the candidate, run by me: six cargo metadata --locked --offline, exit 0 each (mt223/metadata-exits.txt 4e60db96793b2b341c382853c8e5ce9ddf7f3c326e84da28f808f09aab0b95db). In every graph there is one handshake-diag-ring node, from the diag_ring manifest, with features default and evidence. Raw outputs kept: metadata-1-frontend_handshake_native 92cca81d96799d75...; metadata-2-frontend_palmistry 5ae7741df392e27f...; metadata-3-frontend_handshake_host_ports_ui_heartbeat 5040e052a3df2ae0...; metadata-4-frontend_handshake_host_ports_palmistry_launch 6aaa744153046610...; metadata-5-frontend_handshake_shell_shell 80cb4afcbd49efce...; metadata-6-backend_handshake_core ea4f60c8838a0f31....",
+            "Diagnostics edge: handshake_internal_diagnostics depends on handshake-diag-ring in the native and in the shell graph (metadata) and in both committed lock files at the candidate.",
+            "Origin: git ls-remote of the branch's upstream https://github.com/Nuntissura/Handshake, refs/heads/feat/WP-KERNEL-012, returns d2b3289779b31ad5ed61d76d99bf965aaa940558 (mt223/ls-remote.txt 6173547060afe932977de9bd8714d057fbff852233ee8d9a84cd0352e9a8731f). That is a local commit and the candidate; 5f1fb4fb is its ancestor; the diag_ring subtree and lock at the tip are 5ffd75bc and 7bddd7f0. Nothing was fetched.",
+            "Independent proof: every command and read above is mine; the reused cases are from my own round on this candidate."
+          ],
+          "reading": "Byte identity is judged on the source commit ('in this source commit', 'source-only candidate'); the resolve on the present tree ('their current locks'). The same reading as validation_v1_20261224."
+        },
+        {
+          "id": "DR223-ORIGIN, UserManual (proof target)",
+          "result": "met",
+          "evidence": [
+            "The source commit adds the code 14 paragraph to page_model_lane_diagnostics and moves USER_MANUAL_VERSION from 2.0.41 to 2.0.42 in the same commit.",
+            "At the candidate the paragraph is there with its three tier dispositions (version now 2.0.69). One sentence of it was removed later by MT-172 commit 0760293dc: 'The Flight Recorder/EventLedger import above documents the recovery of a survivor record.'",
+            "Focused manual checks on the present corpus, from my round at this candidate: user_manual_behavior_coverage_tests, five cases with a passing final result (cpu-219, cpu-221, cpu-222, and cpu-318 and cpu-320 as the repeats of cpu-218 and cpu-220), program 273ed76cc49a08c80c60bdd24816c5483b1b2720e46e444488c35b4aa7698318; rows in core-results.jsonl 036d52a1855a333615f224815f20eb04d59cf57966a29c70cf6fef93d5c539af and core-repeat-results.jsonl 7f67de3b637f0b1f627819060f8791f975c35b76363d7f539e8d5f17c668f1f5."
+          ]
+        }
+      ],
+      "reused_cases_are_bound_to_this_candidate": {
+        "how": "mt223/reused-cases-binding.json 6d06017f8169bd642c358b13f9f2b2cec8333a0fa7aa4114f8c8272926672bea: the round manifest 8f44b5898cc1ef74aa7d30100f79c02089744a9c41efceeae046bc5826e85344 names candidate d2b328977 and tree 9e744050; each result row carries the digest of the program it ran, equal to the manifest; each log ends with the result line quoted above.",
+        "programs": "built twice from d2b328977 and compared: MT-203/iv-closure/twins-judgement/pairs-judgement-20261231a.json 51c1b930c8b24f8b... names the four diag_ring programs, pairs-judgement-20261231b-L6.json 0ebb15cac6703d77... the manual test program.",
+        "kept_failure": "cpu-130 is the three-tier case without the governed external root; it failed for that reason (infrastructure, my set-up) and cpu-131 ran it with the root."
+      },
+      "hbr": {
+        "HBR-INT-009": "Tier 2 transport shown by DR223-R1; FLIGHT_RECORDER not applicable and the other two tiers DEFERRED, as the contract records.",
+        "HBR-PRIV-004 and -005": "the new records carry numbers only: thread id, sequence, two counters, a duration and a timestamp.",
+        "HBR-QUIET-001": "every reused case ran on a private desktop with a passing quiet audit.",
+        "HBR-SWARM-005 and -006": "my commands wrote only under iv-215-223-20261231/mt223; the product tree is clean after them.",
+        "HBR-MAN-004": "met at the source commit; see the manual entry above.",
+        "HBR-VIS-004": "DEFERRED to MT-215 by the contract; not judged."
+      },
+      "limits": [
+        "cargo metadata was run with --filter-platform x86_64-pc-windows-msvc, as in the accepted run of 2026-12-21: this platform only.",
+        "The reused test programs were built before the memory repair. They were built twice and compared. Third-party libraries in the target were compiled once and are shared by both builds.",
+        "The manual paragraph says the heartbeat producer still uses SlowFrame. Whether that is still true of the present host is MT-215's matter and was not checked here.",
+        "PC-FAULT-001 is CLOSED in COMPUTER_KNOWN_FAULTS.json, which I read; I did not read the memory-check logs.",
+        "No host adoption, no live producer, no watcher and no TraceProjection are judged."
+      ],
+      "commands_run": [
+        "cargo +1.97.1-x86_64-pc-windows-msvc tree --locked --offline --manifest-path src/frontend/handshake_native/diag_ring/Cargo.toml --no-default-features --target x86_64-pc-windows-msvc -e normal,build --prefix none --format \"{p} [{f}]\"",
+        "cargo +1.97.1-x86_64-pc-windows-msvc metadata --locked --offline --format-version 1 --filter-platform x86_64-pc-windows-msvc --manifest-path <six manifests>",
+        "git --no-optional-locks diff, rev-parse, show, merge-base, ls-remote github refs/heads/feat/WP-KERNEL-012"
+      ],
+      "note": "The remote named origin in this worktree is a local clone without this branch; the branch's upstream is the remote named github. The first ls-remote went to the local one and is kept as ls-remote.local-origin.txt."
+    }
+  },
   "lifecycle": {
-    "status": "READY_FOR_VALIDATION",
+    "status": "PASS_V2",
     "invalidated_by_commit": "e8c86cc40e0300a84b3afaf3839dbde415ce979d",
-    "invalidation_note": "Returned to READY_FOR_VALIDATION by the independent validator at the freeze of round WP012-MT203-CLOSURE-20261230, candidate d2b3289779b31ad5ed61d76d99bf965aaa940558. 10 of 28 recorded input paths changed since faf3d965, first at e8c86cc40 on 2026-12-24. PASS_V1 stays as history in validator_verdict. Intersection list in MT-203/iv-closure/round-record.json 485ac96e7cc677345b2521cc739ec1d0ed7b263f1204ff2cd18cc2248706f8d1.",
+    "invalidation_note": "Returned to READY_FOR_VALIDATION by the independent validator at the freeze of round WP012-MT203-CLOSURE-20261230, candidate d2b3289779b31ad5ed61d76d99bf965aaa940558. 10 of 28 recorded input paths changed since faf3d965, first at e8c86cc40 on 2026-12-24. PASS_V1 stays as history in validator_verdict. Intersection list in MT-203/iv-closure/round-record.json 485ac96e7cc677345b2521cc739ec1d0ed7b263f1204ff2cd18cc2248706f8d1. Judged again on 2026-12-31, see validation_v2_20261231.",
     "depends_on": [],
     "blocks": [],
     "active": false,
-    "validator_verdict": "PASS_V1 (validation_v1_20261224)",
-    "completed_by": "WP_VALIDATOR aca28458b069ea267",
-    "next_actor": "MT-215: adopt the pinned source. Host adoption and HBR-VIS-004 are judged there."
+    "validator_verdict": "PASS_V2 (validation_v2_20261231). Earlier: PASS_V1 (validation_v1_20261224)",
+    "completed_by": "Independent validator (agent ae92c2f49376ea188), non-author of product code",
+    "next_actor": "MT-215: adopt the pinned source. Host adoption and HBR-VIS-004 are judged there.",
+    "validated_commit": "d2b3289779b31ad5ed61d76d99bf965aaa940558",
+    "validated_at_utc": "2026-12-31T20:54:13+00:00"
   },
   "scope": {
     "summary": "Grant the existing handshake-diag-ring module its narrow source owner for code 14 and optional evidence with default compatibility. Host adoption is a separate pinned slice on MT-215.",
