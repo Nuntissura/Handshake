@@ -20,7 +20,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-203",
   "created_at_utc": "2026-10-24T17:07:08.422Z",
-  "updated_at_utc": "2026-12-30T23:08:21.440439+00:00",
+  "updated_at_utc": "2026-12-31T00:59:15.824353+00:00",
   "identity": {
     "mt_id": "MT-203",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -5011,6 +5011,26 @@
       "links_first": "L4 gate five test PEs exit 0 in 104.6 s incl. joint_program_painter b7c13d6d, L5 gate fault-seam exit 0. No test run yet.",
       "class_e": "MT-203/iv-closure/portal-pin-readback.json 813df390a6d6ab5caf7cb15efc150793e18a0c438609777610242c826f58aa43. Port r5 at 1f697d29 and Kumihimo r12 at 2b2648da published and pinned, 11 of 11 product pins match at the candidate. Portal pin records name host commit 374d06593.",
       "host": "Another session starts cargo test on C: by itself. Recorded as observations, never touched."
+    },
+    "closure_round_segment1_20261231": {
+      "at": "2026-12-31T00:59:15.824353+00:00",
+      "round_id": "WP012-MT203-CLOSURE-20261230",
+      "candidate": "d2b3289779b31ad5ed61d76d99bf965aaa940558",
+      "summary_file": "MT-203/iv-closure/round/segment1-summary.json a77728076d37944fdb569838c3a1eab48da41a573e22183395426b69e4332e82",
+      "by": "Independent validator. Not a verdict.",
+      "result": "Segment 1, 240 selected cases, every case has a passing result. G1 renderer 125, G2 surface 26, G3 shell 65, G4 gate 9, G6 Native lib 11, G8 diag_ring 4. No timeout, none left refused or unrun. 112 GPU logs without Vulkan validation error text. Quiet audit true on every executed case.",
+      "first_results_not_pass": [
+        "Joint case signed gpu-001: flaky, 18.5 s UI stall at startup, watcher recorded gui_freeze, repeat gpu-101 ok in 7.6 s with RTX 3090 Vulkan identity, three Argus captures with channel difference 0, watcher acknowledged, ledger 2 claims to 0, 2 of 2 settled.",
+        "Shell multiwindow gpu-101: flaky, 1 of 4 windows created, wake delay 6.745 s, repeat gpu-202 ok.",
+        "Renderer gpu-066: infrastructure, refused before launch by the quiet audit on an Operator desktop change, re-attempt gpu-201 ok.",
+        "diag_ring cpu-130: infrastructure, validator observer placed the evidence folder wrongly, observer fixed, cpu-131 ok.",
+        "probe-01: infrastructure, vulkaninfo 27.8 s on cold start, probe-02 0.65 s."
+      ],
+      "open_observation": "Two startup stalls of the UI loop in this round, each green on repeat, cause not identified. One more of the same kind at 24f3b8ce3. Carried as an observation for the verdict and MT-202, not a pass condition.",
+      "refusal_case": "a_refused_installation_ends_the_program_and_shows_nothing ok: exit kind no_window code 5, detail content.already_installed, provider never drew.",
+      "memory_fault": "L6 attempt 2 Core test link hit PC-FAULT-001, one flipped bit in libhandshake_core rlib. Damaged file kept, repeat 1 of 3 running. Twin comparison vouches for every executed PE before the verdict.",
+      "runtime_admission": "Operator admitted the deployed-app launch for the Stay signed in observation for MT-203 only, MT-186.json#/host_lead_20261230/operator_decision_20261231_observer/q3.",
+      "remaining": "Segment 2 Core cases, twin links and pair comparison, validator ring reads for the five other signed cases, deployment links and the R5 observation, verdict."
     }
   }
 }
