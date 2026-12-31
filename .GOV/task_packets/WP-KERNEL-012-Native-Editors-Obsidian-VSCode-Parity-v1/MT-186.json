@@ -678,7 +678,7 @@
     "validator_verdict": "PENDING",
     "claimed_by": null,
     "completed_by": null,
-    "next_actor": "Lead: prepare the MT-186 runtime admission once the Operator assigns the rest of MT-186. See host_lead_20261230.native_d2b328977_r4_result.still_open.",
+    "next_actor": "Independent validator: the one admitted AC1 run, then the verdict. See host_lead_20261230.runtime_admission_ac1_20261231.",
     "blocked_on": "Compiler floor satisfied for f1e85eaf7 and d2b328977. Open: genuine deployment identity and authenticated context with five IDs, persisted grants, policy, reviewer and same-store reopen. The legitimate supported sign-in workflow applies; a personal Operator sign-in is not assumed."
   },
   "scope": {
@@ -1857,6 +1857,61 @@
         ],
         "mt203_app_run": "Does not count for AC1: the Operator admitted that launch for MT-203 only, before this floor was met, and it shows no five IDs, grants, policy, reviewer or reopen."
       }
+    },
+    "runtime_admission_ac1_20261231": {
+      "recorded_at_utc": "2026-12-31T16:51:26.081567+00:00",
+      "by": "Development Lead. Not a verdict.",
+      "operator": {
+        "date": "2026-12-31",
+        "verbatim": "continue with mt-186 after 203 is done c disk should be free now, only one working on it is an agent cleaning up folders removing large old build folders",
+        "lead_reading": "Assigns the rest of MT-186. MT-203 has its independent PASS."
+      },
+      "candidate": "d2b3289779b31ad5ed61d76d99bf965aaa940558",
+      "admitted": "One run of two starts of handshake-native.exe and handshake_core.exe of d2b328977, each named by its comparison record, by the independent validator, in the new folder MT-186/ac1-d2b328977, with no compiler running and the D slot free, taken by iv186-ac1.",
+      "package_sha256": {
+        "MT-186/iv-ac1/ac1_driver.py": "6fda7b2dd4e5e440f98be85ba41e6fd0230dd8ac4c3cb93217abe8b96e2b8b03",
+        "MT-186/iv-ac1/ac1-rulings-and-design-r2.json": "5a6031d2343fe79a38940a633c9c4d6b67cf99e6f12dddf98f1c732d446c2c95",
+        "MT-186/iv-ac1/standin-runs/draft2-full/results.json": "a4b396ad6dd93831747f96acdd01f842425aa3efb235db85bd2266517f4f095a",
+        "MT-186/iv-ac1/ac1_standin_app.py": "a5ae196c8444387ecf53bd77d6aae198c6d514ea91741ee7ab13b73386ba8a26",
+        "MT-186/iv-ac1/ac1_standin_tests.py": "f6e68650578bf6fc9416455266bbd17786471e609d7e548ef132e328842146dc",
+        "MT-186/iv-ac1/ac1_driver.draft1-to-draft2.diff": "d3b34f31b2d4f2b45ac98cd8e3a75e332c048cc30717c808ab09ac233a885553"
+      },
+      "environment": "Exactly as the driver sets it: HANDSHAKE_DATA_DIR, HANDSHAKE_NATIVE_TEST=1, HANDSHAKE_DIAGNOSTICS_DIR, HANDSHAKE_NATIVE_PERSISTENCE_PATH, LOCALAPPDATA, APPDATA, TEMP, TMP, TMPDIR inside that folder. Listener 127.0.0.1:37501. Private desktop. No palmistry.exe, a limit.",
+      "account": "A first Owner made through the product's own first-account screen with a random name and password held only in the driver process. Nobody can sign in afterwards; the store is evidence only.",
+      "fixed_before_the_run": {
+        "equal_and_filled_after_reopen": [
+          "owner account",
+          "actor Principal",
+          "AccessSpace",
+          "workspace",
+          "resource",
+          "grant id",
+          "grant version",
+          "policy_version",
+          "policy_versions",
+          "revocation_epochs",
+          "actor_kind",
+          "actor_id",
+          "capability_profile_id",
+          "capability_ids",
+          "session_capabilities",
+          "principal_capabilities"
+        ],
+        "new": "session",
+        "recorded_only": "operation id",
+        "per_start": "Both programs run from the deploy folder, port 37501 is held on 127.0.0.1 (IPv4 table) by the Core of that start, exactly one 'handshake_core started' line with that address, readiness current, host scope equal to the readback."
+      },
+      "own_jobs": "After both starts and 120 s the driver may end what is left in its own two job objects, nothing else and not the WSL 2 virtual machine.",
+      "attempt": "Attempt 2 of 2 of WP012-MT-186-CLOSURE. The observation of 2026-10-13 ended NOT_ACQUIRED and counts as attempt 1. After a result that is not ok there is no further try without a recorded continuation under WP012-ADAPT-007. A --check or a failed preflight that creates no folder consumes nothing; the attempt is consumed once MT-186/ac1-d2b328977 exists.",
+      "run_condition": "From the GO until the driver ends, no Portal client command and no other team process writes to %LOCALAPPDATA%/handshake or ~/.handshake. The validator confirms both operator_folders entries are present and empty in the result.",
+      "carry": {
+        "reviewer": "'Reviewer' in WP012-MT-186-CLOSURE is observed as the authenticated actor and capability profile of the persisted envelope; the product has no reviewer object at admission. The identity that reviews the publication, reviewer_id, policy decision and human approval are MT-185 (registry_publication_proof/required_observations/3). MT-185 cannot use this Owner and may not cite MT-186 for them.",
+        "vulkan_host": "gui_obligation/surfaces/1, expected_evidence/6 and host_integration/gui_host are carried by MT-199 AC199-9 and MT-202 AC202-1, both open. host_integration/refactor_exposure describes the state after switch-over (AC199-12).",
+        "tiers": "The three HBR-INT-009 tiers stay DEFERRED.",
+        "claim": "An MT-186 verdict claims none of these."
+      },
+      "leaves_behind": "The run folder and one Windows credential entry for its store. Both go on the Operator's removal list. Nothing is deleted.",
+      "review": "Adversarial GREEN on all six items for this package. It ends if one of the six files, the two programs or their comparison records change, or if a compiler or Handshake program is running at the start."
     }
   }
 }
