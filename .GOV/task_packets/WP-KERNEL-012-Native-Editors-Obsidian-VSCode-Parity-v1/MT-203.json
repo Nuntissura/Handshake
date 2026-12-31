@@ -2806,6 +2806,35 @@
               ],
               "adversarial_review": "GREEN on review, prepare, release and readback.",
               "pin": "Handshake stays on revision 12, pin generation 1. No adoption."
+            },
+            "publication_result": {
+              "recorded_at": "2026-12-31T17:57:17.995869+00:00",
+              "status": "PUBLISHED",
+              "version": "0.5.1",
+              "revision": 15,
+              "source_commit": "8a96daa81e2bb035bce2830607d7978729eb101c",
+              "generation": 95,
+              "released_at": "2026-12-31T17:53:05Z",
+              "receipt_request": "890cb64c-0477-498d-ac2b-7910ea303ff3",
+              "readback": {
+                "published-entry-r15.json": "80d484ec29436e91cde65efaf95bf4ca195a39229ddc6b3d56f6ce2c3df9cf6e",
+                "equal_to_plan": "Every field equals release-plan-r15.json, compared by the asset owner and separately by the lead. The Portal adds revision and updated_at.",
+                "board-readback-r15-g95.json": "48b7ec2e6c08a7b3353c63760c97782f10526ce5ff5f8818fcdcd9347087f2d7",
+                "release-run/13-release-response.json": "02bc6c602ce11bcf4090f11dd5164ab8cb5ae91fac7fa6c6436968be5230d44c",
+                "git": "tree 99b8e947, Kumihimo 8f2533bc, product 7a8ac8b0 equal to revision 12",
+                "history": "15 published, 14 draft, 13 draft, 12 published",
+                "queue": "empty",
+                "parity": "IN_SYNC, 0 findings, both skill folders",
+                "proof": "asset_rules.py select exit 0"
+              },
+              "handshake_pin": "Revision 12, pin generation 1, unchanged. update_available is true. Adoption is separate and not assigned.",
+              "tool_cleanup": "REMOVED, only the two admitted targets.",
+              "left_for_the_operator": "Session branches, two workspace folders, three proposal refs, two older proof copies and the simulation clone await the Operator's exact-list approval.",
+              "follow_ups": [
+                "INTERNAL-MANUAL package table and its 'No hardware pass' sentence",
+                "README text port and transitive owner feature",
+                "historical values.source_url"
+              ]
             }
           }
         }
