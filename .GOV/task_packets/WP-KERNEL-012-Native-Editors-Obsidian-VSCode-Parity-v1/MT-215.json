@@ -848,7 +848,15 @@
       "evidence": "Handshake_Artifacts/WP-KERNEL-012/MT-215/r4-d1-probe/result.json ddc0ffee, result2.json fa0eebcf",
       "result": "Two setup failures, no click sent, so no answer on applied or rejected. production_binary_argus_socket_inspect_click_set_screenshot_receipts_and_popout asserts the main window without a wait. mt008_production_socket_diagnostics_scope_and_detached_capture waits 15 s and the app had not reached its creation callback after 15.7 s.",
       "reading": "The app sat in window and renderer setup. Slow or hung is not established. Known good starts took 1.1 s, 5.1 s and 12.8 s for the same stretch.",
-      "next": "One start-up observation, same conditions, waits up to 120 s, sends no click and no sign-in, hidden desktop. Its script needs adversarial GREEN. It is a setup check, not the probe."
+      "next": "One start-up observation, same conditions, waits up to 120 s, sends no click and no sign-in, hidden desktop. Its script needs adversarial GREEN. It is a setup check, not the probe.",
+      "start_observation": {
+        "evidence": "Handshake_Artifacts/WP-KERNEL-012/MT-215/r4-d1-observe/result.json 5eaadca0",
+        "result": "First frame 12.5 s after start with the signed watcher, 12.0 s after the Argus connection. The primary thread waited about 9 s in renderer setup, which call is not established. The missing frame of probe run 2 stays unexplained."
+      },
+      "probe": {
+        "evidence": "Handshake_Artifacts/WP-KERNEL-012/MT-215/r4-d1-probe/result3.json 6188a330",
+        "result": "mt008 case, signed watcher: panic at live_socket.rs:1617, account.submit not applied. The assertion does not give status or text. Name and password were applied."
+      }
     },
     "receipt_rule": {
       "validator_reading": "iv-215-223-20261231/mt215/receipt-contract-reading.json e5f61479: AC215-4 holds with Indeterminate for controls that give no signal. Applied is needed for signalled controls that remove themselves.",
@@ -858,13 +866,39 @@
     "findings": [
       {
         "id": "MT215-R4-F1",
-        "text": "Palmistry records a confirmed gui_freeze for an app that has not drawn its first frame 5 s after start (freeze_detect.rs:218-227). Two of three known good starts took longer than that. No dump and no stop of the app follows. Not judged against an acceptance criterion yet."
+        "text": "Palmistry records a confirmed gui_freeze for an app that has not drawn its first frame 5 s after start (freeze_detect.rs:218-227). Two of three known good starts took longer than that. No dump and no stop of the app follows. Not judged against an acceptance criterion yet. Measured on 2026-12-31: record at 5.4 s, frame at 12.5 s."
       },
       {
         "id": "MT215-R4-F2",
         "text": "Start to creation callback took up to 13.3 s on this computer. Not judged."
+      },
+      {
+        "id": "MT215-R4-F3",
+        "text": "model_runtime_panel.rs:359-366 and 477-482 return true without a transport, so their signal confirms a click that sent nothing. Not in this repair."
+      },
+      {
+        "id": "MT215-R4-F4",
+        "text": "mcp_wire diagnostics.rs:41-43 and the durable receipt have no word for an unknown outcome and log it as failed. Not in this repair."
+      },
+      {
+        "id": "MT215-R4-F5",
+        "text": "menu.file.quit: nothing waits for the receipt to be sent before the process exits. Kept run G7 did receive it."
       }
-    ]
+    ],
+    "repair_admission": {
+      "at": "2026-12-31T21:45:08.895318+00:00",
+      "patch_set": "Handshake_Artifacts/WP-KERNEL-012/MT-215/receipt-fix-20261231: receipt-fix.patch 00aff1cc, -2 08d3cbd2, -3 4b774353, -4 ae3aa9f2, all adversarial GREEN. Patch 5 (the shell's own refusal stays Rejected) and the longer first-window wait of the live harness enter only with adversarial GREEN.",
+      "writer": "One developer, agent a36194cb4b7fe395a.",
+      "paths": [
+        "src/frontend/handshake_host_ports/action_port/**",
+        "src/frontend/handshake_host_ports/mcp_wire/src/plain.rs",
+        "src/frontend/handshake_shell/shell/src/argus.rs and its tests",
+        "src/frontend/handshake_native/src/app.rs, settings_dialog.rs, model_runtime_panel.rs, operator_chat_pane.rs, mcp/action.rs",
+        "src/frontend/handshake_native/tests/test_argus_production_socket_live.rs and argus_socket_support/live_socket.rs"
+      ],
+      "order": "New tests on the old code first, then the code. One commit on feat/WP-KERNEL-012, no force. Affected suites and one live confirm run before the push.",
+      "consequence": "MT-203 and MT-186 programs link this code. The independent validator decides at the freeze which of their proof is carried."
+    }
   },
   "lifecycle": {
     "phase": "ready_for_validation",
