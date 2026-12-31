@@ -50,6 +50,13 @@
 //!               freeze (AC-011-2).
 //! ```
 //!
+//! # Before the first frame there is no freeze
+//!
+//! A new ring reads as counter 0 and the app publishes 1 with its first frame. Until then no heartbeat can
+//! be missed, so the app is STARTING, however long its renderer needs (window and renderer took up to 13 s in
+//! recorded starts), and [`FREEZE_THRESHOLD`] does not apply. A start that has no first frame
+//! after [`START_LIMIT`] is `StartStalled`, unless the window still answers. It has its own record kind.
+//!
 //! A freeze can RECOVER: when the counter advances again, the detector clears back to `Healthy`
 //! (AC-011-4) — it does NOT latch `Frozen` forever (RISK-011-3).
 
@@ -78,6 +85,10 @@ pub const POLL_INTERVAL: Duration = Duration::from_millis(300);
 /// hung-window probe is the second gate (§6.13.5).
 pub const FREEZE_THRESHOLD: Duration = Duration::from_millis(5000);
 
+/// How long a start may last without a first frame before it is reported as stalled. Far above the slowest
+/// start that was measured (13.3 s), and bounded, so an app that hangs while starting is still reported.
+pub const START_LIMIT: Duration = Duration::from_secs(60);
+
 // --- Compile-time consistency of the cadence relationship (AC-011-5) --------------------------------
 // These asserts make the §6.13.5 ordering a MACHINE-CHECKED invariant, not just a comment: if a future
 // edit set the threshold below the idle cadence (which would let a healthy heartbeat trip a freeze) or
@@ -94,12 +105,17 @@ const _: () = assert!(
     POLL_INTERVAL.as_millis() < FREEZE_THRESHOLD.as_millis(),
     "poll cadence must be far below the freeze threshold"
 );
+const _: () = assert!(
+    START_LIMIT.as_millis() > FREEZE_THRESHOLD.as_millis(),
+    "a start may take longer than a running app may be silent"
+);
 
 /// The freeze verdict the detector publishes. A small closed enum so the watch loop + survivor store
 /// reason over a typed state, never a bare bool.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FreezeState {
-    /// The heartbeat is advancing (or has been stale for less than [`FREEZE_THRESHOLD`]). All is well.
+    /// The heartbeat is advancing (or has been stale for less than [`FREEZE_THRESHOLD`]), or the app is still
+    /// starting and within [`START_LIMIT`]. All is well.
     Healthy,
     /// The heartbeat has been stale for >= [`FREEZE_THRESHOLD`], but the hung-window probe says the
     /// window is RESPONDING (or no window could be resolved). This is the §6.13.5 single-signal state: a
@@ -112,6 +128,9 @@ pub enum FreezeState {
     /// CONFIRMED FREEZE (AC-011-2): the heartbeat has been stale for >= [`FREEZE_THRESHOLD`] AND the
     /// hung-window probe corroborates with NOT RESPONDING. Carries the freeze evidence.
     Frozen(FreezeReport),
+    /// The app has drawn no first frame within [`START_LIMIT`], and its window does not answer or does not
+    /// exist. Not a freeze: nothing ran yet that could freeze.
+    StartStalled(StartStallReport),
 }
 
 impl FreezeState {
@@ -119,6 +138,12 @@ impl FreezeState {
     #[inline]
     pub fn is_frozen(&self) -> bool {
         matches!(self, FreezeState::Frozen(_))
+    }
+
+    /// Whether this state is one that gets a durable record.
+    #[inline]
+    pub fn is_reported(&self) -> bool {
+        matches!(self, FreezeState::Frozen(_) | FreezeState::StartStalled(_))
     }
 
     /// Whether this state is the suspected (single-signal) state.
@@ -144,6 +169,15 @@ pub struct FreezeReport {
     pub last_heartbeat_ts_nanos: u64,
 }
 
+/// The evidence of a start without a first frame.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct StartStallReport {
+    /// How long the watcher has waited for the first frame, in milliseconds.
+    pub waited_ms: u64,
+    /// What the window probe said: not responding, or no window at all.
+    pub probe: ProbeResult,
+}
+
 /// The freeze detector (§6.13.5). It is a PURE state machine over (poll time, current heartbeat,
 /// hung-window probe result): the watch loop calls [`poll`](FreezeDetector::poll) every
 /// [`POLL_INTERVAL`] with the current monotonic `now`, the heartbeat read from the MT-090 reader, and
@@ -164,6 +198,10 @@ pub struct FreezeDetector {
     /// The threshold beyond which staleness is considered for a freeze. Configurable (tests use a tiny
     /// threshold) but defaults to [`FREEZE_THRESHOLD`].
     threshold: Duration,
+    /// When the watcher first read the ring of an app that had drawn no frame yet.
+    starting_since: Option<Instant>,
+    /// How long that may last. Defaults to [`START_LIMIT`].
+    start_limit: Duration,
 }
 
 impl Default for FreezeDetector {
@@ -186,6 +224,31 @@ impl FreezeDetector {
             last_ts_nanos: 0,
             last_advance: None,
             threshold,
+            starting_since: None,
+            start_limit: START_LIMIT,
+        }
+    }
+
+    /// The same detector with another limit for the time to the first frame. For tests.
+    pub fn with_start_limit(mut self, start_limit: Duration) -> Self {
+        self.start_limit = start_limit;
+        self
+    }
+
+    /// The app has not drawn its first frame. Only a start beyond the limit whose window does not answer, or
+    /// that has no window, is reported.
+    fn poll_start(&mut self, now: Instant, probe: &dyn HungWindowProbe) -> FreezeState {
+        let since = *self.starting_since.get_or_insert(now);
+        let waited = now.saturating_duration_since(since);
+        if waited < self.start_limit {
+            return FreezeState::Healthy;
+        }
+        let waited_ms = u64::try_from(waited.as_millis()).unwrap_or(u64::MAX);
+        match probe.probe() {
+            ProbeResult::Responding => FreezeState::Suspected {
+                stale_ms: waited_ms,
+            },
+            probe => FreezeState::StartStalled(StartStallReport { waited_ms, probe }),
         }
     }
 
@@ -194,6 +257,8 @@ impl FreezeDetector {
     /// [`FreezeState`].
     ///
     /// The logic, in order:
+    /// 0. **Still starting.** Counter 0 and no beat ever seen: the freeze steps below do not apply, only
+    ///    [`START_LIMIT`] does.
     /// 1. **Advance tracking (reset-on-advance, AC-011-5).** If the heartbeat counter CHANGED from the
     ///    last-seen value (or this is the first heartbeat), record `last_advance = now` and return
     ///    `Healthy`. This is the no-false-positive guarantee: an advancing counter ALWAYS resets the
@@ -213,6 +278,13 @@ impl FreezeDetector {
         heartbeat: Option<Heartbeat>,
         probe: &dyn HungWindowProbe,
     ) -> FreezeState {
+        // 0) STILL STARTING. An unreadable tick during the start does not end it.
+        if self.last_counter.is_none()
+            && heartbeat.map_or(self.starting_since.is_some(), |hb| hb.counter == 0)
+        {
+            return self.poll_start(now, probe);
+        }
+
         // 1) ADVANCE TRACKING. A heartbeat whose counter changed (or the first heartbeat ever) resets the
         // staleness clock and is unconditionally Healthy — the recovery + no-false-positive guarantee.
         if let Some(hb) = heartbeat {
@@ -429,6 +501,64 @@ mod tests {
             state.is_frozen(),
             "an unreadable heartbeat after a baseline + corroboration is a freeze, got {state:?}"
         );
+    }
+
+    /// A slow start is no freeze, a freeze after the first frame is found exactly as before.
+    #[test]
+    fn slow_start_is_no_freeze_and_a_later_freeze_is_found() {
+        let mut det = FreezeDetector::new();
+        let not_responding = FakeHungWindowProbe::new(ProbeResult::NotResponding);
+        let base = Instant::now();
+        let at = |ms: u64| base + Duration::from_millis(ms);
+        for ms in (0..START_LIMIT.as_millis() as u64).step_by(300) {
+            // Now and then the ring cannot be read; that is no end of the start.
+            let beat = (ms % 900 != 600).then(|| hb(0));
+            assert_eq!(
+                det.poll(at(ms), beat, &not_responding),
+                FreezeState::Healthy,
+                "{ms} ms"
+            );
+        }
+        let first = START_LIMIT.as_millis() as u64 - 1;
+        assert_eq!(
+            det.poll(at(first), Some(hb(1)), &not_responding),
+            FreezeState::Healthy
+        );
+        assert_eq!(
+            det.poll(at(first + 4_999), Some(hb(1)), &not_responding),
+            FreezeState::Healthy
+        );
+        assert!(det
+            .poll(at(first + 5_000), Some(hb(1)), &not_responding)
+            .is_frozen());
+    }
+
+    /// A start that hangs is reported once the limit is reached, as a stalled start and not as a freeze.
+    #[test]
+    fn a_start_beyond_the_limit_is_reported_as_stalled() {
+        let base = Instant::now();
+        for probe in [ProbeResult::NotResponding, ProbeResult::WindowNotFound] {
+            let mut det = FreezeDetector::new();
+            let window = FakeHungWindowProbe::new(probe);
+            det.poll(base, Some(hb(0)), &window);
+            let state = det.poll(base + START_LIMIT, Some(hb(0)), &window);
+            let waited_ms = START_LIMIT.as_millis() as u64;
+            assert_eq!(
+                state,
+                FreezeState::StartStalled(StartStallReport { waited_ms, probe })
+            );
+            assert!(state.is_reported() && !state.is_frozen());
+            // The first frame ends it.
+            let late = base + START_LIMIT + POLL_INTERVAL;
+            assert_eq!(det.poll(late, Some(hb(1)), &window), FreezeState::Healthy);
+        }
+        // A window that answers is not hung.
+        let mut det = FreezeDetector::new();
+        let responding = FakeHungWindowProbe::new(ProbeResult::Responding);
+        det.poll(base, Some(hb(0)), &responding);
+        assert!(det
+            .poll(base + START_LIMIT, Some(hb(0)), &responding)
+            .is_suspected());
     }
 
     /// Before ANY heartbeat is seen, the detector is Healthy (a never-started heartbeat is not a freeze)

@@ -44610,6 +44610,21 @@ fn raw_input_contains_operator_mutation(raw_input: &egui::RawInput) -> bool {
     })
 }
 
+static STARTUP_CLOCK: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+
+/// Start the clock of [`log_startup_step`]. `main` calls it first.
+pub fn start_startup_clock() {
+    let _ = STARTUP_CLOCK.set(std::time::Instant::now());
+}
+
+/// One log line per step up to the first frame, so a slow start shows where its time went. Silent in tests
+/// and hosts that did not start the clock.
+pub fn log_startup_step(step: &str) {
+    if let Some(start) = STARTUP_CLOCK.get() {
+        tracing::info!(since_start_ms = start.elapsed().as_millis() as u64, step, "startup step");
+    }
+}
+
 /// After a move to a screen with another scale the window can be larger than that screen: Windows and
 /// the window library each enlarge it. Bring it back within the screen, once per change of scale.
 fn fit_window_after_scale_change(ctx: &egui::Context) {
@@ -44734,6 +44749,9 @@ impl eframe::App for HandshakeApp {
         // MT-081 ring header (no record-buffer lock, no `format!`, no heap alloc — RISK-004-3). It is a
         // silent no-op when no ring writer is installed (headless/test shell — AC-004-5).
         self.bump_heartbeat();
+        if self.frame_counter == 1 {
+            log_startup_step("first frame");
+        }
         fit_window_after_scale_change(ctx);
         if let (Some(owner),Some(capture))=(&self.kumihimo_host,_frame.native_capture_handle()) {
             let mut owner=owner.lock().unwrap_or_else(|error|error.into_inner());

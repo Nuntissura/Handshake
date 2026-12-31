@@ -1,10 +1,16 @@
 use std::sync::Arc;
 
 use futures::future::BoxFuture;
+#[cfg(any(test, feature = "app-runtime"))]
+use tokio_util::sync::CancellationToken;
+#[cfg(any(test, feature = "app-runtime"))]
+use tracing::info;
 use tracing::warn;
 
 use crate::process_ledger::LedgerBatcher;
 
+#[cfg(any(test, feature = "app-runtime"))]
+use super::registry::SandboxCheckResult;
 use super::{
     AdapterId, CloudHypervisorAdapter, CloudHypervisorConfig, DockerAdapter, DockerConfig,
     GvisorAdapter, GvisorConfig, HandshakeNativeSandboxAdapter, LedgerDecorator, SandboxAdapter,
@@ -46,8 +52,8 @@ fn default_registry_from(
     )
 }
 
-/// The sandboxes found by one round of probes. Opening a workspace probes once and builds both of
-/// its registries from this value.
+/// The sandboxes found by one round of probes. Opening a workspace probes once, in the background
+/// ([`SandboxCheck`]), and both of its registries are built from this value.
 ///
 /// The registries share the adapters. Recovery only calls `cleanup_after_restart`, which works from
 /// the stored process row and records nothing in the adapter. An adapter that is no longer available
@@ -88,8 +94,137 @@ impl ProbedSandboxes {
     }
 }
 
+/// The one round of probes of an opening. It runs in the background, so that a sandbox that is slow
+/// or absent does not hold up the opening. Dropping this value stops it too, without the wait.
+#[cfg(any(test, feature = "app-runtime"))]
+pub(crate) struct SandboxCheck {
+    stop: CancellationToken,
+    task: tokio::task::JoinHandle<()>,
+}
+
+#[cfg(any(test, feature = "app-runtime"))]
+impl SandboxCheck {
+    /// Starts the round. Gives the lookup of restart recovery and the registry of new processes. Both
+    /// know the adapters that need no probe at once, and the others when the round ends.
+    #[cfg(feature = "app-runtime")]
+    pub(crate) fn start() -> (Self, SandboxAdapterRegistry, SandboxAdapterRegistry) {
+        Self::start_with(SandboxProbes::of_this_host())
+    }
+
+    fn start_with(probes: SandboxProbes) -> (Self, SandboxAdapterRegistry, SandboxAdapterRegistry) {
+        let without_probe = || {
+            build_startup_recovery_registry_from_adapters(
+                vec![Arc::new(HandshakeNativeSandboxAdapter::new())],
+                docker_explicit_opt_in_from_env(),
+            )
+        };
+        let for_recovery = Arc::new(SandboxCheckResult::default());
+        let for_processes = Arc::new(SandboxCheckResult::default());
+        let recovery = without_probe().completed_by(Arc::clone(&for_recovery));
+        let mut processes = without_probe();
+        processes.register(Arc::new(super::palmistry_watcher::PalmistryWatcherAdapter));
+        let processes = processes.completed_by(Arc::clone(&for_processes));
+
+        let stop = CancellationToken::new();
+        let stopped = stop.clone();
+        let task = tokio::spawn(async move {
+            // Whoever waits goes on after every end of this task, also after a panic.
+            let _ended = EndOfCheck([Arc::clone(&for_recovery), Arc::clone(&for_processes)]);
+            let started = std::time::Instant::now();
+            // Giving up the probes ends the programs that they started.
+            let adapters = tokio::select! {
+                _ = stopped.cancelled() => {
+                    info!("sandbox check stopped before its end");
+                    return;
+                }
+                adapters = probes.run() => adapters,
+            };
+            let sandboxes = ProbedSandboxes(adapters);
+            for_recovery.publish(sandboxes.startup_recovery_registry());
+            match sandboxes.into_process_registry() {
+                Ok(registry) => {
+                    let found = registry
+                        .list()
+                        .into_iter()
+                        .map(|found| found.adapter_id.to_string())
+                        .collect::<Vec<_>>();
+                    info!(
+                        adapters = ?found,
+                        elapsed_ms = started.elapsed().as_millis() as u64,
+                        "sandbox check finished"
+                    );
+                    for_processes.publish(registry);
+                }
+                Err(error) => {
+                    tracing::error!(%error, "no sandbox registry; sandboxed requests stay refused")
+                }
+            }
+        });
+        (Self { stop, task }, recovery, processes)
+    }
+
+    /// Ends the round, if it still runs, and the programs that its probes started.
+    pub(crate) async fn stop(mut self) {
+        self.stop.cancel();
+        let _ = (&mut self.task).await;
+    }
+
+    /// A round in which only podman is available, after `answer` is notified. It starts no program.
+    #[cfg(test)]
+    pub(crate) fn waiting_for(
+        answer: Arc<tokio::sync::Notify>,
+    ) -> (Self, SandboxAdapterRegistry, SandboxAdapterRegistry) {
+        let absent = |adapter_id: &'static str| -> SandboxProbe {
+            Box::new(move || {
+                Box::pin(async move {
+                    Err(SandboxAdapterError::AdapterUnavailable {
+                        adapter_id: AdapterId::new(adapter_id),
+                        reason: "not on this host".to_owned(),
+                    })
+                })
+            })
+        };
+        Self::start_with(SandboxProbes {
+            podman: Box::new(move || {
+                let answer = Arc::clone(&answer);
+                Box::pin(async move {
+                    answer.notified().await;
+                    Ok(Arc::new(Wsl2PodmanAdapter::with_config_and_gpu_for_tests(
+                        Wsl2PodmanConfig::default(),
+                        super::GpuPassthrough::None,
+                    )) as Arc<dyn SandboxAdapter>)
+                })
+            }),
+            windows_native_jail: absent(WINDOWS_NATIVE_JAIL_ADAPTER_ID),
+            docker: absent(DOCKER_ADAPTER_ID),
+            gvisor: absent(GVISOR_ADAPTER_ID),
+            cloud_hypervisor: absent(CLOUD_HYPERVISOR_ADAPTER_ID),
+        })
+    }
+}
+
+#[cfg(any(test, feature = "app-runtime"))]
+impl Drop for SandboxCheck {
+    fn drop(&mut self) {
+        self.stop.cancel();
+    }
+}
+
+/// Tells both registries of a [`SandboxCheck`] that its task ended.
+#[cfg(any(test, feature = "app-runtime"))]
+struct EndOfCheck([Arc<SandboxCheckResult>; 2]);
+
+#[cfg(any(test, feature = "app-runtime"))]
+impl Drop for EndOfCheck {
+    fn drop(&mut self) {
+        for result in &self.0 {
+            result.end();
+        }
+    }
+}
+
 /// Probes the sandboxes and builds only the lookup of restart recovery. Opening a workspace uses
-/// [`ProbedSandboxes`] instead, so that it probes once for both registries.
+/// [`SandboxCheck`] instead, so that it probes once for both registries.
 pub async fn build_startup_recovery_registry_async() -> SandboxAdapterRegistry {
     build_startup_recovery_registry_from_adapters(
         probe_available_adapters().await,
@@ -525,6 +660,99 @@ mod tests {
                 CLOUD_HYPERVISOR_ADAPTER_ID
             ]
         );
+    }
+
+    /// Red when a request with a sandbox runs on what is known before the end of the check, or when the
+    /// result of the check reaches a registry that was given out before not at all.
+    #[tokio::test]
+    async fn a_sandboxed_request_is_refused_until_the_check_of_the_sandboxes_ends() {
+        use crate::sandbox::{
+            select, ImageRef, NetPolicy, ProcessSpec, ResourceLimits, SandboxSelectionFailure,
+            TrustClass,
+        };
+        let answer = Arc::new(tokio::sync::Notify::new());
+        let (_check, recovery, processes) = SandboxCheck::waiting_for(Arc::clone(&answer));
+        let podman = AdapterId::new(WSL2_PODMAN_ADAPTER_ID);
+        let native = AdapterId::new(HANDSHAKE_NATIVE_SANDBOX_ADAPTER_ID);
+        let spec = |trust_class| ProcessSpec {
+            id: AdapterId::new("check"),
+            image_or_root: ImageRef::new("check"),
+            cmd: Vec::new(),
+            env: Default::default(),
+            cwd: None,
+            binds: Vec::new(),
+            net_policy: NetPolicy::DenyAll,
+            resource_limits: ResourceLimits::default(),
+            idle_timeout_ms: None,
+            required_capabilities: Default::default(),
+            trust_class,
+            metadata: Default::default(),
+        };
+
+        for (trust_class, by_name) in [
+            (TrustClass::Trusted, None),
+            (TrustClass::UntrustedAgent, None),
+            (TrustClass::Trusted, Some(&podman)),
+        ] {
+            let refused = select(&processes, &spec(trust_class), by_name).err();
+            assert_eq!(refused, Some(SandboxSelectionFailure::SandboxesStillBeingChecked));
+        }
+        // The adapter without a probe serves whoever asks for it by name, as before.
+        assert!(select(&processes, &spec(TrustClass::Trusted), Some(&native)).is_ok());
+
+        answer.notify_one();
+        let found = recovery.get_after_check(&podman).await.expect("podman for recovery");
+        processes.check_ended().await;
+        assert!(Arc::ptr_eq(&found, &processes.get(&podman).expect("podman for processes")));
+        let chosen = select(&processes, &spec(TrustClass::Trusted), None).expect("the default");
+        assert_eq!(chosen.capabilities().adapter_id, podman);
+    }
+
+    /// The program of the probe holds a file open that nobody else can open while it runs.
+    #[cfg(windows)]
+    #[tokio::test]
+    async fn stopping_the_check_ends_the_program_of_a_running_probe_and_every_wait_for_it() {
+        let directory = tempfile::tempdir().expect("test directory");
+        let held = directory.path().join("held");
+        let script = format!(
+            "$file = [IO.File]::Open('{}', 'Create', 'Write', 'None'); Start-Sleep 120",
+            held.display()
+        );
+        let asked = Arc::default();
+        let absent = |adapter_id| asked_probe(adapter_id, &asked, "not on this host");
+        let (check, _, processes) = SandboxCheck::start_with(SandboxProbes {
+            podman: Box::new(move || {
+                let args = ["-NoProfile", "-NonInteractive", "-Command", script.as_str()].map(str::to_owned);
+                Box::pin(async move {
+                    let powershell = std::path::Path::new("powershell.exe");
+                    crate::sandbox::wsl2_podman::run_host_command(powershell, &args, None, Some(120_000)).await?;
+                    Err(not_available(WSL2_PODMAN_ADAPTER_ID, "the program ended by itself"))
+                })
+            }),
+            windows_native_jail: absent(WINDOWS_NATIVE_JAIL_ADAPTER_ID),
+            docker: absent(DOCKER_ADAPTER_ID),
+            gvisor: absent(GVISOR_ADAPTER_ID),
+            cloud_hypervisor: absent(CLOUD_HYPERVISOR_ADAPTER_ID),
+        });
+        let within = |what: &'static str, reached: &dyn Fn() -> bool| {
+            let started = std::time::Instant::now();
+            while !reached() {
+                assert!(started.elapsed().as_secs() < 30, "{what}");
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+        };
+        tokio::task::yield_now().await;
+        within("the program holds the file", &|| {
+            held.exists() && std::fs::File::open(&held).is_err()
+        });
+
+        let podman = AdapterId::new(WSL2_PODMAN_ADAPTER_ID);
+        let stopped = async { tokio::join!(check.stop(), processes.get_after_check(&podman)).1 };
+        let found = tokio::time::timeout(std::time::Duration::from_secs(10), stopped)
+            .await
+            .expect("the stop does not wait for the probe");
+        assert!(found.is_none());
+        within("the program ended", &|| std::fs::File::open(&held).is_ok());
     }
 
     #[test]

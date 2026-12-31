@@ -406,8 +406,11 @@ fn page_core_workflows() -> NewUserManualPage {
                  Without a ring writer the heartbeat stays silent. \
                  The Vulkan shell uses timer wakes independent of redraw and targets gaps of at most 250 ms. \
                  The egui host publishes at the start of each update and requests idle repaints every 250 ms. \
-                 A stale counter means UI progress is unconfirmed. Palmistry checks for five seconds of staleness \
-                 and an unresponsive window before declaring a freeze. A fresh beat can accompany a stalled present. \
+                 A stale counter means UI progress is unconfirmed. Before the first frame Handshake counts as \
+                 still starting. Without a first frame after 60 seconds, and with a window that does not answer or \
+                 does not exist, Palmistry writes the local record `StartStall`, shown in Diagnostics as \
+                 \"Handshake did not finish starting\". After the first frame Palmistry checks for five seconds of \
+                 staleness and an unresponsive window before declaring a freeze. A fresh beat can accompany a stalled present. \
                  Check the ring for presentation stalls and verify the visible effect in a new image or snapshot.",
             ),
             section(
@@ -9309,8 +9312,14 @@ fn page_microvm_sandbox() -> NewUserManualPage {
                  `HANDSHAKE_CH_WARM_AGENT_HOST_PATH` must point at its manifest-matched agent and \
                  `HANDSHAKE_SANDBOX_LLAMA_CLI_HOST_PATH` at its sibling static `llama-server`.\n\
                  4. Opening a workspace probes every sandbox once; a probe that ran into its time \
-                 limit is repeated once. `ProbedSandboxes::into_process_registry` builds the registry \
-                 from that result, `ProcessReclaimRuntime` receives it, and \
+                 limit is repeated once. The probes run in the background, so the workspace opens \
+                 without waiting for them. It waits only when an unfinished sandbox process of an \
+                 earlier run is recorded, so that recovery has its adapter. Until the probes end, a \
+                 request that needs a sandbox is refused with `the sandboxes of this computer are \
+                 still being checked; try again in a moment` and never runs in a weaker one; repeat \
+                 it after the log line `sandbox check finished`, which names the adapters found. \
+                 `ProbedSandboxes::into_process_registry` builds the registry \
+                 from that result, `ProcessReclaimRuntime` uses it from then on, and \
                  `routes_with_process_reclaim_runtime` passes \
                  `process_runtime.sandbox_registry()` to the production launch factory. For a \
                  programmatic VM lane, create a scoped `ModelLaneStore`, use \
@@ -9460,7 +9469,8 @@ fn page_microvm_sandbox() -> NewUserManualPage {
                  GGUF inside KVM, verifies the intended `/worktree` inside the guest, generates \
                  real tokens, persists scoped VM authority in embedded SurrealDB, denies cross-account \
                  control, and cancels without a live VM or persistent scratch root.\n\n\
-                 SHIPPED REGISTRATION: opening a workspace performs the real adapter probes, and \
+                 SHIPPED REGISTRATION: opening a workspace starts the real adapter probes in the \
+                 background, and \
                  `ProbedSandboxes::into_process_registry` includes `CloudHypervisorAdapter` when \
                  available; the \
                  application-owned `ProcessReclaimRuntime` shares that exact registry with \

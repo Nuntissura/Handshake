@@ -312,12 +312,12 @@ fn test_mcp_set_value() {
         .as_u64()
         .expect("set-value response carries a receipt id");
 
-    // Drain the addressed replacement into the harness.
+    // Drain the addressed replacement into the harness. The new text starts a search that is due 150 ms
+    // later. A harness frame counts as 250 ms, so `run` would take that delayed repaint for an immediate one.
     for event in channel.drain_revalidated_into_events(&snapshot) {
         harness.event(event);
     }
-    harness.run();
-    harness.run();
+    harness.run_steps(3);
     let observed = snapshot_harness(&mut harness);
     channel.acknowledge_after_render(&observed);
 
@@ -337,6 +337,9 @@ fn test_mcp_set_value() {
         ActionReceiptStatus::Indeterminate,
         "the visible value is proven independently; the tree snapshot carries no causal mutation token"
     );
+    // Once the search is no longer due the shell comes to rest; `run` fails if it keeps repainting.
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    harness.run();
 
     println!(
         "PASS test_mcp_set_value: rail input value before={before_value:?} after={after_value:?} (set via set_value on '{RAIL_INPUT_AUTHOR_ID}')"

@@ -17,7 +17,7 @@ use crate::{
         },
         LedgerBatcher, ProcessReclaimRuntime, ReclaimResourceScope, SurrealProcessLedgerStore,
     },
-    sandbox::ProbedSandboxes,
+    sandbox::{ProbedSandboxes, SandboxAdapterRegistry, SandboxCheck},
     storage::{
         self,
         retention::{Janitor, JanitorConfig},
@@ -102,13 +102,14 @@ pub struct RuntimeHandle {
 impl RuntimeHandle {
     pub fn start(options: RuntimeOptions, consumer: Option<Arc<dyn RuntimeConsumer>>) -> Self {
         let (shutdown, shutdown_rx) = tokio::sync::watch::channel(false);
-        let (terminal_tx, terminal) = tokio::sync::watch::channel(None);
+        let (result_tx, terminal) = tokio::sync::watch::channel(None);
+        let terminal_tx = Arc::new(RuntimeTerminal { result: result_tx, sandbox_check: Default::default() });
         let owner_shutdown = shutdown.clone();
         let settled = Arc::new(std::sync::atomic::AtomicBool::new(false));
         let owner_settled = settled.clone();
         let owner = tokio::task::spawn_local(async move {
             let result = run(options, consumer, owner_shutdown, shutdown_rx, terminal_tx.clone(), owner_settled).await;
-            let _ = terminal_tx.send(Some(result.map_err(|error| error.to_string())));
+            terminal_tx.send(result.map_err(|error| error.to_string())).await;
         });
         Self { shutdown, terminal, owner: Some(owner), settled }
     }
@@ -158,15 +159,43 @@ impl Drop for RuntimeHandle {
     fn drop(&mut self) { self.request_shutdown(); }
 }
 
-async fn retain_failed_runtime(
-    terminal: &tokio::sync::watch::Sender<Option<Result<(), String>>>, message: &str,
-) -> ! {
-    let _ = terminal.send(Some(Err(message.to_owned())));
+/// The end of the runtime for its host, which may end the process as soon as it reads the result. So the check of
+/// the sandboxes, which runs beside the opening and the open workspace, always ends first.
+struct RuntimeTerminal {
+    result: tokio::sync::watch::Sender<Option<Result<(), String>>>,
+    sandbox_check: std::sync::Mutex<Option<SandboxCheck>>,
+}
+
+impl RuntimeTerminal {
+    /// Starts the check for an opening, after the one of an earlier opening ended. Gives the registries of the
+    /// recovery and of new processes.
+    async fn start_sandbox_check(&self) -> (SandboxAdapterRegistry, SandboxAdapterRegistry) {
+        self.stop_sandbox_check().await;
+        let (check, recovery, processes) = SandboxCheck::start();
+        *self.sandbox_check.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(check);
+        (recovery, processes)
+    }
+
+    async fn stop_sandbox_check(&self) {
+        let check = self.sandbox_check.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).take();
+        if let Some(check) = check {
+            check.stop().await;
+        }
+    }
+
+    async fn send(&self, result: Result<(), String>) {
+        self.stop_sandbox_check().await;
+        let _ = self.result.send(Some(result));
+    }
+}
+
+async fn retain_failed_runtime(terminal: &RuntimeTerminal, message: &str) -> ! {
+    terminal.send(Err(message.to_owned())).await;
     std::future::pending().await
 }
 
 async fn retain_failed_runtime_with_consumer(
-    terminal: &tokio::sync::watch::Sender<Option<Result<(), String>>>,
+    terminal: &RuntimeTerminal,
     retirement_reason: &str,
     consumer_error: Option<&str>,
 ) -> ! {
@@ -262,7 +291,7 @@ async fn run(
     consumer: Option<Arc<dyn RuntimeConsumer>>,
     shutdown_tx: tokio::sync::watch::Sender<bool>,
     shutdown_rx: tokio::sync::watch::Receiver<bool>,
-    terminal: tokio::sync::watch::Sender<Option<Result<(), String>>>,
+    terminal: Arc<RuntimeTerminal>,
     settled: Arc<std::sync::atomic::AtomicBool>,
 ) -> Result<(), Box<dyn std::error::Error>> {
 
@@ -516,9 +545,10 @@ async fn run(
         }
         let product_local_scope = activation.scope().clone();
         let reclaim_resource_scope = retain_on_error!(ReclaimResourceScope::from_exact(product_local_scope.exact()));
-        let sandboxes = ProbedSandboxes::probe().await;
-        let restart_report = retain_on_error!(perform_startup_recovery(
-            &control_plane.surreal, reclaim_resource_scope.clone(), sandboxes.startup_recovery_registry(),
+        // The opening does not wait for the sandboxes. Until the check ends, a request for one is refused.
+        let (recovery_sandboxes, process_sandboxes) = terminal.start_sandbox_check().await;
+        let restart_report = retain_on_error!(perform_startup_recovery_during_check(
+            &control_plane.surreal, reclaim_resource_scope.clone(), recovery_sandboxes,
         ).await);
         retain_on_error!(record_startup_recovery_report(&restart_report));
         let storage = control_plane.database.clone();
@@ -594,7 +624,7 @@ async fn run(
             control_plane.surreal.clone(),
             reclaim_resource_scope,
             None,
-            Arc::new(retain_on_error!(sandboxes.into_process_registry())),
+            Arc::new(process_sandboxes),
             runtime_host_scope_id,
             Duration::from_secs(30),
         )
@@ -822,6 +852,7 @@ async fn run(
                     // The server only returns after its open response streams have ended.
                     _ = wait_for_shutdown_request(shutdown_rx.clone()), if !streams_ended => {
                         api_runtime.end_open_streams();
+                        terminal.stop_sandbox_check().await;
                         streams_ended = true;
                     }
                     result = &mut consumer_work, if !consumer_finished => {
@@ -845,6 +876,7 @@ async fn run(
             }
         };
         background_stop.cancel();
+        terminal.stop_sandbox_check().await;
         // An open stream holds the read side of `mounted`, which the unmount below waits for.
         api_runtime.end_open_streams();
         let _ = consumer_cancel.send(true);
@@ -1076,7 +1108,7 @@ fn server_result(result: Result<io::Result<()>, tokio::task::JoinError>) -> io::
     result.map_err(io::Error::other)?
 }
 
-async fn drain_unpublished_runtime(runtime: &ProcessReclaimRuntime, client: Option<&dyn LlmClient>, terminal: &tokio::sync::watch::Sender<Option<Result<(), String>>>) {
+async fn drain_unpublished_runtime(runtime: &ProcessReclaimRuntime, client: Option<&dyn LlmClient>, terminal: &RuntimeTerminal) {
     let runtime_quiesced = match client {
         Some(client) => client.shutdown_gracefully().await.is_ok(),
         None => true,

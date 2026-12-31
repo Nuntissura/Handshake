@@ -512,14 +512,20 @@ fn model_session_settings_action_opens_real_launch_dialog() {
     harness.run_steps(3);
     harness.run_steps(3);
 
-    harness
-        .query_all_by(|n: &egui_kittest::kittest::AccessKitNode<'_>| {
-            n.author_id()
-                == Some(handshake_native::settings_dialog::MODEL_SESSION_OPEN_LAUNCH_AUTHOR_ID)
-        })
-        .next()
-        .expect("Settings -> Model Session exposes the real launch action")
-        .click();
+    // The run limits of Swarm also match "model" and stand above this section, so the button is reached
+    // by scrolling, as a person does. A pointer click outside the visible part of the list hits nothing.
+    let launch = |harness: &Harness<'_, HandshakeApp>, act: fn(&egui_kittest::Node<'_>)| {
+        act(&harness
+            .query_all_by(|n: &egui_kittest::kittest::AccessKitNode<'_>| {
+                n.author_id()
+                    == Some(handshake_native::settings_dialog::MODEL_SESSION_OPEN_LAUNCH_AUTHOR_ID)
+            })
+            .next()
+            .expect("Settings -> Model Session exposes the real launch action"));
+    };
+    launch(&harness, |button| button.scroll_to_me());
+    harness.run_steps(3);
+    launch(&harness, |button| button.click());
     harness.run_steps(3);
     harness.run_steps(3);
 
@@ -776,9 +782,11 @@ fn settings_module_editor_link_keeps_search_and_renders_actual_preference() {
         node.author_id() == Some(module.as_str())
     }).next().expect("return to CKC module").click();
     harness.run_steps(3);
-    harness.get_by_label("Search settings").focus();
+    // "Search settings" is the text above the field; the field itself is found by its id.
+    let search = |node: &egui_kittest::kittest::AccessKitNode<'_>| node.author_id() == Some("settings.search");
+    harness.get_by(search).focus();
     harness.run_steps(3);
-    harness.get_by_label("Search settings").type_text(" ");
+    harness.get_by(search).type_text(" ");
     harness.run_steps(3);
     assert!(harness.query_all_by(|node: &egui_kittest::kittest::AccessKitNode<'_>| {
         node.author_id() == Some(settings_dialog::SWARM_BOARD_CHECKBOX_AUTHOR_ID)

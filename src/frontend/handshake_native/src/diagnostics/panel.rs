@@ -423,12 +423,14 @@ fn palmistry_record_row(
             PalmistrySurvivorKind::Crash => palette.diagnostics.error,
             PalmistrySurvivorKind::Freeze
             | PalmistrySurvivorKind::ChildStall
+            | PalmistrySurvivorKind::StartStall
             | PalmistrySurvivorKind::ChildExit { .. } => palette.diagnostics.warning,
             PalmistrySurvivorKind::Other => palette.text_subtle,
         };
         let kind = match rec.kind {
             PalmistrySurvivorKind::ChildStall => "A subprocess stopped responding",
             PalmistrySurvivorKind::ChildExit { .. } => "A helper program ended",
+            PalmistrySurvivorKind::StartStall => "Handshake did not finish starting",
             kind => kind.label(),
         };
         ui.label(egui::RichText::new(kind).strong().color(kind_color));
@@ -470,6 +472,13 @@ fn palmistry_record_row(
             PalmistrySurvivorKind::Freeze => {
                 ui.label(
                     egui::RichText::new(format!("stale {}ms", rec.stale_ms))
+                        .monospace()
+                        .color(palette.text),
+                );
+            }
+            PalmistrySurvivorKind::StartStall => {
+                ui.label(
+                    egui::RichText::new(format!("no first frame after {}ms", rec.stale_ms))
                         .monospace()
                         .color(palette.text),
                 );

@@ -43,6 +43,8 @@ pub enum PalmistrySurvivorKind {
     ChildStall,
     /// A helper program that Palmistry watched ended without the app asking it to.
     ChildExit { mcp_server: bool },
+    /// The app drew no first frame within the watcher's start limit; `stale_ms` is how long it waited.
+    StartStall,
     /// An unrecognized kind tag (forward-compat: a future palmistry kind this Handshake build does not
     /// know). Rendered as "other" rather than dropped, so nothing is silently lost.
     Other,
@@ -56,6 +58,7 @@ impl PalmistrySurvivorKind {
             PalmistrySurvivorKind::Crash => "Crash",
             PalmistrySurvivorKind::ChildStall => "ChildStall",
             PalmistrySurvivorKind::ChildExit { .. } => "ChildExit",
+            PalmistrySurvivorKind::StartStall => "StartStall",
             PalmistrySurvivorKind::Other => "Other",
         }
     }
@@ -66,6 +69,7 @@ impl PalmistrySurvivorKind {
             "Crash" => PalmistrySurvivorKind::Crash,
             "ChildStall" => PalmistrySurvivorKind::ChildStall,
             "ChildExit" => PalmistrySurvivorKind::ChildExit { mcp_server: false },
+            "StartStall" => PalmistrySurvivorKind::StartStall,
             _ => PalmistrySurvivorKind::Other,
         }
     }

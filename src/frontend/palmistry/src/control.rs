@@ -850,8 +850,8 @@ impl WatcherSigningBootstrap {
         let bytes = watcher_challenge_bytes(identity, challenge, transport_public_key)?;
         Ok(self.key.sign(&bytes).to_bytes().to_vec())
     }
-    /// The signed report of a local record, which the backend can import. `None` for a record of a child: the backend
-    /// knows no such kind, so that record stays local. Every report gets its own record id.
+    /// The signed report of a local record, which the backend can import. `None` for a record of a child or
+    /// of a stalled start: the backend knows no such kind, so that record stays local. Every report gets its own record id.
     pub fn sign_report(
         &self,
         record: &SurvivorRecord,
@@ -862,7 +862,9 @@ impl WatcherSigningBootstrap {
         let (kind, heartbeat_stale_ms) = match record.kind {
             SurvivorRecordKind::Crash => (SurvivorReportKind::UnexpectedExit, None),
             SurvivorRecordKind::Freeze => (SurvivorReportKind::GuiFreeze, Some(record.stale_ms)),
-            SurvivorRecordKind::ChildStall | SurvivorRecordKind::ChildExit => return Ok(None),
+            SurvivorRecordKind::ChildStall
+            | SurvivorRecordKind::ChildExit
+            | SurvivorRecordKind::StartStall => return Ok(None),
         };
         let mut report = SurvivorReport {
             heartbeat_stale_ms,

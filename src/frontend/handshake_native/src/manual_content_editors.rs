@@ -1315,7 +1315,9 @@ The Vulkan shell uses timer wakes independent of redraw and targets gaps of at m
 The egui host publishes at the start of each update and requests idle repaints every 250 ms. \
 A stale counter means UI progress is unconfirmed. Palmistry checks for five seconds of staleness \
 and an unresponsive window before declaring a freeze. A fresh beat can accompany a stalled present. \
-Check the ring for presentation stalls and verify the visible effect in a new image or snapshot."
+Check the ring for presentation stalls and verify the visible effect in a new image or snapshot. \
+Before the first frame the counter is 0 and Handshake counts as still starting, so the five seconds do not \
+apply yet; Palmistry then has a start limit of 60 seconds."
         .to_owned()
 }
 
@@ -1498,7 +1500,11 @@ baseline is not a stall; missing or malformed progress after a baseline is suspe
 ChildStall. Palmistry persists typed freeze/crash/ChildStall survivor records in the `survivors` folder of the \
 app diagnostics (on Windows `%LOCALAPPDATA%/Handshake/diagnostics/survivors`) unless \
 HANDSHAKE_PALMISTRY_SURVIVOR_DIR points at a scoped test/recovery directory. Records of earlier versions stay in \
-`dirs::data_local_dir()/handshake/palmistry/survivors` and are still shown. For a freeze and a crash it also \
+`dirs::data_local_dir()/handshake/palmistry/survivors` and are still shown. Before the first frame Handshake \
+counts as still starting, not as frozen. Without a first frame after 60 seconds, and with a window that does not \
+answer or does not exist, Palmistry writes the local record StartStall, shown in Diagnostics as `Handshake did not \
+finish starting`; its stale_ms is the time waited, and it gets no signed report. After the first frame the \
+five-second freeze rule applies. For a freeze and a crash it also \
 writes a signed report with a time in its name; do not edit it, or its signature no longer fits. ChildStall survivor records carry child_process_id, \
 child_session_id, stale_ms, last_progress_counter, last_progress_ts_nanos, and \
 child_stall_reason_code; the minimal Settings row projects child_process_id, child_session_id, stale_ms, \

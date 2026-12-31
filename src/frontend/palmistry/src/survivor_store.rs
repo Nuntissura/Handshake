@@ -70,7 +70,8 @@ use crate::child_registry::ChildEnd;
 use crate::child_stall::ChildStallReport;
 use crate::crash_capture::{CrashDetection, CrashRecord};
 
-use crate::freeze_detect::FreezeReport;
+use crate::freeze_detect::{FreezeReport, StartStallReport};
+use crate::hung_window_probe::ProbeResult;
 #[cfg(windows)]
 use windows_sys::Win32::Storage::FileSystem::ReplaceFileW;
 
@@ -89,6 +90,8 @@ pub enum SurvivorRecordKind {
     ChildStall,
     /// The process of a registered child ended.
     ChildExit,
+    /// The app drew no first frame within the start limit. `stale_ms` is how long the watcher waited.
+    StartStall,
 }
 
 impl SurvivorRecordKind {
@@ -99,7 +102,9 @@ impl SurvivorRecordKind {
         match self {
             SurvivorRecordKind::Freeze => DiagEventCode::FreezeSuspected,
             SurvivorRecordKind::Crash => DiagEventCode::CrashDetected,
-            SurvivorRecordKind::ChildStall | SurvivorRecordKind::ChildExit => DiagEventCode::Other,
+            SurvivorRecordKind::ChildStall
+            | SurvivorRecordKind::ChildExit
+            | SurvivorRecordKind::StartStall => DiagEventCode::Other,
         }
     }
 
@@ -111,6 +116,7 @@ impl SurvivorRecordKind {
             SurvivorRecordKind::Crash => "crash",
             SurvivorRecordKind::ChildStall => "child-stall",
             SurvivorRecordKind::ChildExit => "child-exit",
+            SurvivorRecordKind::StartStall => "start-stall",
         }
     }
 }
@@ -288,6 +294,38 @@ impl SurvivorRecord {
             children: Vec::new(),
             captured_at_unix_ms: now_unix_ms(),
             forwarded: false,
+        }
+    }
+
+    /// Build a START-STALL record: the same facts as a freeze record, with its own kind and no heartbeat,
+    /// because there was none.
+    pub fn from_start_stall(
+        session_id: &str,
+        process_id: u32,
+        report: &StartStallReport,
+        last_event_count: u32,
+    ) -> Self {
+        let no_beat = FreezeReport {
+            stale_ms: report.waited_ms,
+            last_heartbeat_counter: 0,
+            last_heartbeat_ts_nanos: 0,
+        };
+        let probe_result = match report.probe {
+            ProbeResult::NotResponding => SurvivorProbeResult::NotResponding,
+            ProbeResult::Responding => SurvivorProbeResult::Responding,
+            ProbeResult::WindowNotFound => SurvivorProbeResult::WindowNotFound,
+        };
+        let kind = SurvivorRecordKind::StartStall;
+        Self {
+            kind,
+            event_code: kind.diag_event_code().as_u16(),
+            ..Self::from_freeze(
+                session_id,
+                process_id,
+                &no_beat,
+                last_event_count,
+                probe_result,
+            )
         }
     }
 
@@ -638,7 +676,9 @@ impl SurvivorStore {
                 "{base}-child-{child}-{}.json",
                 record.child_process_id.unwrap_or(0)
             ),
-            SurvivorRecordKind::Freeze | SurvivorRecordKind::Crash => format!("{base}.json"),
+            SurvivorRecordKind::Freeze
+            | SurvivorRecordKind::Crash
+            | SurvivorRecordKind::StartStall => format!("{base}.json"),
         };
         self.dir.join(name)
     }

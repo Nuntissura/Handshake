@@ -604,6 +604,7 @@ impl FreezeStatus {
 /// lifecycle. Returns the join handle.
 #[allow(clippy::too_many_arguments)]
 fn spawn_freeze_poll(
+    mut detector: FreezeDetector,
     reader: Arc<WatcherRingReader>,
     probe: Box<dyn HungWindowProbe>,
     status: Arc<FreezeStatus>,
@@ -616,20 +617,19 @@ fn spawn_freeze_poll(
     signer: Option<Arc<control::WatcherSigningBootstrap>>,
 ) -> std::thread::JoinHandle<()> {
     std::thread::spawn(move || {
-        let mut detector = FreezeDetector::new();
-        let mut last_was_frozen = false;
+        let mut last_was_reported = false;
         while run.load(Ordering::SeqCst) {
             // PASSIVE liveness read (§6.13.4): a pure seqlock read of shared memory — no call into / lock
             // against / wait on the (possibly frozen) writer. A frozen writer's last heartbeat stays
             // readable, which is exactly the staleness the detector keys on.
             let heartbeat = reader.read_heartbeat();
             let state = detector.poll(std::time::Instant::now(), heartbeat, probe.as_ref());
-            let now_frozen = state.is_frozen();
+            let now_reported = state.is_reported();
 
             // Record a `FreezeSuspected`-style marker on the Healthy->Frozen EDGE (not every tick) so the
             // log/state is not spammed while a freeze persists. MT-093 turns this into the durable
             // survivor record (here) + the Tier-1 FR forward at recovery (the Frozen->Healthy edge below).
-            match (last_was_frozen, &state) {
+            match (last_was_reported, &state) {
                 (false, FreezeState::Frozen(report)) => {
                     tracing::warn!(
                         diag_event_code = handshake_diag_ring::DiagEventCode::FreezeSuspected.as_u16(),
@@ -666,9 +666,31 @@ fn spawn_freeze_poll(
                         }
                     }
                 }
+                (false, FreezeState::StartStalled(report)) => {
+                    tracing::warn!(
+                        waited_ms = report.waited_ms,
+                        probe = ?report.probe,
+                        "START STALLED (no first frame within the start limit); not a freeze, nothing ran \
+                         yet; persisting a durable local record"
+                    );
+                    let last_events = reader.read_last_events(reader.capacity().min(64));
+                    let record = survivor_store::SurvivorRecord::from_start_stall(
+                        &session_id,
+                        parent_pid,
+                        report,
+                        last_events.count(),
+                    )
+                    .with_last_events(&last_events.ordinary_events());
+                    match store.lock().unwrap_or_else(|e| e.into_inner()).put(record) {
+                        Ok(path) => {
+                            tracing::warn!(path = %path.display(), "durable start-stall record persisted")
+                        }
+                        Err(err) => tracing::warn!(%err, "failed to persist the start-stall record"),
+                    }
+                }
                 (true, FreezeState::Healthy) => {
                     tracing::info!(
-                        "freeze RECOVERED — heartbeat resumed advancing (§6.13.5 recovery); draining \
+                        "freeze or stalled start RECOVERED — heartbeat resumed advancing (§6.13.5 recovery); draining \
                          unforwarded survivor records to the Flight Recorder (MT-093 §6.13.7)"
                     );
                     // MT-093 (AC-013-5): on the recovery edge (unfreeze), DRAIN the unforwarded survivor
@@ -700,7 +722,7 @@ fn spawn_freeze_poll(
             }
 
             status.record(state);
-            last_was_frozen = now_frozen;
+            last_was_reported = now_reported;
             std::thread::sleep(poll_interval);
         }
     })
@@ -1206,6 +1228,7 @@ pub fn run_watcher(config: PalmistryConfig, options: RunOptions) -> std::io::Res
         )),
     };
     let freeze_handle = spawn_freeze_poll(
+        FreezeDetector::new(),
         Arc::clone(&ring_reader),
         probe,
         Arc::clone(&freeze_status),
@@ -1220,6 +1243,7 @@ pub fn run_watcher(config: PalmistryConfig, options: RunOptions) -> std::io::Res
     tracing::info!(
         poll_interval_ms = freeze_detect::POLL_INTERVAL.as_millis() as u64,
         freeze_threshold_ms = freeze_detect::FREEZE_THRESHOLD.as_millis() as u64,
+        start_limit_ms = freeze_detect::START_LIMIT.as_millis() as u64,
         idle_heartbeat_cadence_ms = freeze_detect::MT084_IDLE_HEARTBEAT_CADENCE.as_millis() as u64,
         "freeze-detection poll thread armed (§6.13.5 double-signal gate)"
     );
@@ -1904,6 +1928,7 @@ mod survivor_producer_tests {
         let signer = Arc::new(test_signer());
         let run = Arc::new(AtomicBool::new(true));
         let handle = spawn_freeze_poll(
+            FreezeDetector::new(),
             Arc::clone(&fixture.reader),
             Box::new(hung_window_probe::FakeHungWindowProbe::new(
                 hung_window_probe::ProbeResult::NotResponding,
@@ -1923,6 +1948,35 @@ mod survivor_producer_tests {
         if cfg!(windows) {
             assert_signed_report_of_a_freeze(&fixture.directory.0.join("survivors"), &signer);
         }
+    }
+
+    /// A hung start gives one local record of its own kind, and no signed report: the only kind the backend
+    /// knows for a silent window is a freeze, which this is not.
+    #[test]
+    fn start_stall_persists_its_own_kind_and_no_freeze_report() {
+        let fixture = SnapshotFixture::new();
+        fixture._writer.write_heartbeat(0, 0);
+        let run = Arc::new(AtomicBool::new(true));
+        let status = Arc::new(FreezeStatus::default());
+        let handle = spawn_freeze_poll(
+            FreezeDetector::new().with_start_limit(Duration::from_millis(50)),
+            Arc::clone(&fixture.reader),
+            Box::new(hung_window_probe::FakeHungWindowProbe::new(
+                hung_window_probe::ProbeResult::NotResponding,
+            )),
+            Arc::clone(&status), Arc::clone(&run), Duration::from_millis(5),
+            "snapshot-session".to_owned(), 1234, Arc::clone(&fixture.store),
+            Arc::new(FrForwarder::for_existing_fr(String::new())),
+            Some(Arc::new(test_signer())),
+        );
+        let poll = PollThread { run, handle: Some(handle) };
+        let recorded = fixture.wait_for_record(Duration::from_secs(3));
+        poll.finish();
+        assert!(recorded, "stalled start did not persist before deadline");
+        fixture.assert_persisted_snapshot(SurvivorRecordKind::StartStall);
+        assert!(!status.freeze_ever_confirmed());
+        let index = palmistry_control_protocol::SURVIVOR_INDEX_FILE_NAME;
+        assert!(!fixture.directory.0.join("survivors").join(index).exists());
     }
 
     struct AliveChild;

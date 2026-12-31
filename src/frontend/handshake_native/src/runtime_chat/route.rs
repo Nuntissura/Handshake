@@ -7,7 +7,7 @@ use super::live::LiveAnswer;
 use crate::backend_client::EngineProfileSnapshotV1;
 use handshake_layout_snapshot::ChatChoice;
 use crate::operator_chat_pane::{
-    launch_refusal_reason, model_gone, models_that_cannot_have_a_profile, profile_offers, same_model, usable_models,
+    launch_refusal_reason, model_gone, models_that_cannot_have_a_profile, profile_offers, usable_models, WantedModel,
     FolderCheck, FolderOffer, LaunchCell, MadeProfileCell, ModelsCell, OperatorChatBackend,
     OperatorChatLaunchSelection, OperatorChatModelInventory, TranscriptCell, CHOOSE_FOLDER_WIDTH,
     BEGINS_NEW_CHAT, CHAT_STOPPED, CONTINUES_CHAT, FOLDER_PURPOSE, NO_MODEL_HINT, OLDER_LEFT_OUT,
@@ -25,6 +25,7 @@ const KEPT_CHAT: &str = "runtime-chat";
 /// The answer is stored with the end of the turn. A read that comes too early is repeated.
 const READS: u8 = 4;
 const READ_AGAIN_AFTER: Duration = Duration::from_secs(1);
+const MODELS_NOT_READ: &str = "The models could not be read. Choose a model to try again.";
 const SEE_EARLIER: &str =
     "Look under \"Earlier chats and runs\" in Operator Chat before you send it again.";
 
@@ -82,8 +83,7 @@ pub(super) struct ChatRoute {
     note: Option<String>,
     /// What the stored layout holds for this chat, as far as it was taken over.
     kept: ChatChoice,
-    /// The model chosen before, until the models are known.
-    wanted: Option<(OperatorChatLaunchSelection, String)>,
+    wanted: WantedModel,
     saved: Option<OperatorChatLaunchSelection>,
 }
 
@@ -116,7 +116,7 @@ impl ChatRoute {
             previous_run_id: None,
             note: None,
             kept: ChatChoice::default(),
-            wanted: None,
+            wanted: WantedModel::default(),
             saved: None,
         }
     }
@@ -169,6 +169,7 @@ impl ChatRoute {
         self.asked_for_models = true;
         self.choosing = true;
         self.note = None;
+        self.wanted.begin_again();
         let cell: ModelsCell = Arc::new(Mutex::new(None));
         self.models = Some(Arc::clone(&cell));
         self.backend.fetch_models(cell);
@@ -276,9 +277,7 @@ impl ChatRoute {
                     }
                 }
                 Err(_) => {
-                    self.note = Some(
-                        "The models could not be read. Choose a model to try again.".to_owned(),
-                    )
+                    self.note = Some(MODELS_NOT_READ.to_owned())
                 }
             }
         }
@@ -371,41 +370,47 @@ impl ChatRoute {
     }
 
     /// Takes over what was chosen the last time. A model that is no longer there is not chosen, and the chat
-    /// says so.
+    /// says so. It is still chosen when it comes later.
     fn take_over_kept(&mut self, ctx: &egui::Context) {
+        // A capture pass has a memory of its own, without what the person chose.
+        if crate::accessibility::is_capture_context(ctx) {
+            return;
+        }
         let stored = crate::person_view::chat(ctx, KEPT_CHAT);
         if stored != self.kept {
             if !stored.folder.is_empty() {
                 self.folder = stored.folder.clone();
             }
-            self.wanted = crate::person_view::chat_model(&stored);
-            self.saved = self.wanted.as_ref().map(|(selection, _)| selection.clone());
+            self.wanted = WantedModel::new(crate::person_view::chat_model(&stored));
+            self.saved = self.wanted.selection().cloned();
             self.kept = stored;
         }
-        if self.wanted.is_none() || !self.open {
+        if self.choice.is_some() {
+            self.wanted = WantedModel::default();
+        }
+        if self.wanted.selection().is_none() || !self.open {
             return;
         }
         self.read_models_once();
-        if self.models.is_some() || self.inventory.inventory_source.is_empty() {
+        if self.models.is_some() {
             return;
         }
-        let Some((chosen, label)) = self.wanted.take() else { return };
-        if self.choice.is_some() {
-            return;
-        }
-        match same_model(&self.inventory, &chosen) {
-            Some(model) => {
-                self.choice = Some((model.selection, model.label));
-                self.choosing = false;
+        if let Some(inventory) = self.wanted.read_again(ctx, |cell| self.backend.fetch_models(cell)) {
+            self.inventory = inventory;
+            if self.note.as_deref() == Some(MODELS_NOT_READ) {
+                self.note = None;
             }
-            None => self.note = Some(model_gone(&label)),
+        }
+        if let Some(choice) = self.wanted.find(ctx, &self.inventory, false, &mut self.note) {
+            self.choice = Some(choice);
+            self.choosing = false;
         }
     }
 
     /// Writes the chosen model down for the next time.
     fn keep_model(&mut self, ctx: &egui::Context) {
         if let Some((selection, label)) = &self.choice {
-            if self.saved.as_ref() != Some(selection) {
+            if self.saved.as_ref() != Some(selection) && !crate::accessibility::is_capture_context(ctx) {
                 self.kept = crate::person_view::keep_chat_model(ctx, KEPT_CHAT, selection, label);
                 self.saved = Some(selection.clone());
             }

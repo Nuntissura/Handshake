@@ -390,6 +390,103 @@ pub(crate) fn model_gone(label: &str) -> String {
     format!("The model chosen last time, {label}, is not available any more. Choose a model.")
 }
 
+/// While the model of the last time is not there, a chat reads the list again by itself after each of these seconds.
+/// The gaps grow, because every read also asks the command line tools whether they are signed in.
+const WANTED_READS_AFTER: [u64; 6] = [3, 3, 6, 10, 16, 24];
+
+/// The model of the last time, until it is chosen again or the person chooses another one. It can be loaded, or its
+/// provider signed in, after the list was read, so the list is then read again without a word on the screen.
+#[derive(Default)]
+pub(crate) struct WantedModel {
+    model: Option<(OperatorChatLaunchSelection, String)>,
+    /// The chat has said that it is not there.
+    told: bool,
+    reads: usize,
+    read_at: Option<Instant>,
+    reading: Option<ModelsCell>,
+}
+
+impl WantedModel {
+    pub(crate) fn new(model: Option<(OperatorChatLaunchSelection, String)>) -> Self {
+        Self { model, ..Self::default() }
+    }
+
+    pub(crate) fn selection(&self) -> Option<&OperatorChatLaunchSelection> {
+        self.model.as_ref().map(|(selection, _)| selection)
+    }
+
+    /// The person reads the list; all tries are there again.
+    pub(crate) fn begin_again(&mut self) {
+        *self = Self::new(self.model.take());
+    }
+
+    /// A list that the chat itself is reading comes later than this one.
+    fn drop_read(&mut self) {
+        self.reading = None;
+    }
+
+    /// The list that was read again, once. `read` starts a read that is due.
+    pub(crate) fn read_again(
+        &mut self,
+        ctx: &egui::Context,
+        read: impl FnOnce(ModelsCell),
+    ) -> Option<OperatorChatModelInventory> {
+        if let Some(cell) = &self.reading {
+            let answer = cell.lock().ok()?.take();
+            if answer.is_some() {
+                self.reading = None;
+            } else {
+                ctx.request_repaint_after(Duration::from_millis(250));
+            }
+            return answer?.ok();
+        }
+        if self.read_at.is_some_and(|at| Instant::now() >= at) {
+            self.read_at = None;
+            let cell = ModelsCell::default();
+            self.reading = Some(cell.clone());
+            read(cell);
+            ctx.request_repaint_after(Duration::from_millis(250));
+        }
+        None
+    }
+
+    /// The model to choose now, when the list has it (`listed`: the caller found the very same one). When not, `said`
+    /// tells so once, and the next read is planned while tries are left.
+    pub(crate) fn find(
+        &mut self,
+        ctx: &egui::Context,
+        inventory: &OperatorChatModelInventory,
+        listed: bool,
+        said: &mut Option<String>,
+    ) -> Option<(OperatorChatLaunchSelection, String)> {
+        let (chosen, label) = self.model.as_ref()?;
+        let gone = model_gone(label);
+        let found = if listed {
+            Some((chosen.clone(), label.clone()))
+        } else {
+            same_model(inventory, chosen).map(|model| (model.selection, model.label))
+        };
+        if found.is_some() {
+            if said.as_ref() == Some(&gone) {
+                *said = None;
+            }
+            *self = Self::default();
+            return found;
+        }
+        if !inventory.inventory_source.is_empty() && !std::mem::replace(&mut self.told, true) {
+            *said = Some(gone);
+        }
+        if self.read_at.is_none() && self.reading.is_none() {
+            self.read_at = WANTED_READS_AFTER.get(self.reads).map(|after| Instant::now() + Duration::from_secs(*after));
+            self.reads += 1;
+        }
+        if let Some(at) = self.read_at {
+            ctx.request_repaint_after(at.saturating_duration_since(Instant::now()));
+        }
+        None
+    }
+}
+
 /// The button at a loaded model that has no engine profile yet.
 pub(crate) struct ProfileOffer {
     pub profile: EngineProfileSnapshotV1,
@@ -1363,6 +1460,8 @@ struct PendingSelection {
     owner_session_id: Option<String>,
     working_dir: String,
     prompt: String,
+    /// The chat chose it by itself, because it is the model of the last time.
+    remembered: bool,
     cell: SelectionCell,
 }
 
@@ -1404,8 +1503,7 @@ struct OperatorChatUiState {
     pending_routing: Vec<PendingRouting>,
     /// What the stored layout holds for this chat, as far as it was taken over.
     kept: ChatChoice,
-    /// The model chosen before, until the models are known.
-    wanted_model: Option<(OperatorChatLaunchSelection, String)>,
+    wanted_model: WantedModel,
     saved_model: Option<OperatorChatLaunchSelection>,
 }
 
@@ -1435,12 +1533,18 @@ impl OperatorChatUiState {
         }
     }
 
+    fn models_are_known(&self) -> bool {
+        !self.pending_models && !self.pending_launch && !self.profile_inventory_stale
+            && !self.inventory.inventory_source.is_empty()
+    }
+
     fn waits_for_an_answer(&self) -> bool {
         self.pending_models || self.pending_selection.is_some() || self.pending_launch
             || self.transcript.pending.is_some() || self.making_profile.is_some()
     }
 
     fn choose_local(&mut self, selection: OperatorChatLaunchSelection, display: String) {
+        self.wanted_model = WantedModel::default();
         self.pending_selection = None;
         self.selected = None;
         self.selected_model = display.clone();
@@ -1849,6 +1953,9 @@ impl OperatorChatLaunchPaneFactory {
                             state.selected_model = pending.display;
                             state.selected = Some(pending.selection);
                             state.error = None;
+                        } else if result.is_ok() && pending.remembered {
+                            // Only the inputs are others now. A refusal is not tried again.
+                            state.wanted_model = WantedModel::new(Some((pending.selection, pending.display)));
                         } else {
                             state.error = Some(
                                 "Model selection was not accepted. Complete the current inputs and retry."
@@ -2094,6 +2201,25 @@ impl OperatorChatLaunchPaneFactory {
         client.fetch_models(cell);
     }
 
+    /// Reads the models again while the model of the last time is not there. The list stays usable meanwhile.
+    fn read_wanted_model_again(&self, ctx: &egui::Context) {
+        let Some(client) = self.client.as_ref().filter(|_| self.recovery_scope_is_active()) else { return; };
+        let mut due = None;
+        {
+            let Ok(mut state) = self.state.lock() else { return; };
+            if !state.models_are_known() {
+                state.wanted_model.drop_read();
+                return;
+            }
+            if let Some(inventory) = state.wanted_model.read_again(ctx, |cell| due = Some(cell)) {
+                state.reconcile_with_refreshed_inventory(inventory);
+            }
+        }
+        if let Some(cell) = due {
+            client.fetch_models(cell);
+        }
+    }
+
     fn refresh_models(&self) {
         match &self.client {
             Some(client) => {
@@ -2104,6 +2230,7 @@ impl OperatorChatLaunchPaneFactory {
                     state.load_models_at = None;
                     state.loads_left = 0;
                     state.error = None;
+                    state.wanted_model.begin_again();
                     state.models_cell.clone()
                 };
                 client.fetch_models(cell);
@@ -2758,6 +2885,11 @@ impl PaneFactory for OperatorChatLaunchPaneFactory {
         }
         self.drain_cells();
         self.load_models_by_itself(ui.ctx());
+        // A capture pass has a memory of its own, without what the person chose.
+        let keeps_choices = !crate::accessibility::is_capture_context(ui.ctx());
+        if keeps_choices {
+            self.read_wanted_model_again(ui.ctx());
+        }
         self.ask_waiting_work(ui.ctx());
         if self.state.lock().is_ok_and(|state| state.waits_for_an_answer()) {
             ui.ctx().request_repaint_after(Duration::from_millis(250));
@@ -2790,33 +2922,27 @@ impl PaneFactory for OperatorChatLaunchPaneFactory {
         };
 
         // The model and the folder of the last time; what is no longer there is not chosen, and that is said.
-        {
+        if keeps_choices {
             let state = &mut *state;
             let stored = crate::person_view::chat(ui.ctx(), KEPT_CHAT);
             if stored != state.kept && !state.pending_launch {
                 if !stored.folder.is_empty() {
                     state.folder = stored.folder.clone();
                 }
-                state.wanted_model = crate::person_view::chat_model(&stored);
-                state.saved_model = state.wanted_model.as_ref().map(|(selection, _)| selection.clone());
+                state.wanted_model = WantedModel::new(crate::person_view::chat_model(&stored));
+                state.saved_model = state.wanted_model.selection().cloned();
                 state.kept = stored;
             }
-            let known = !state.pending_models && !state.pending_launch && !state.profile_inventory_stale
-                && !state.inventory.inventory_source.is_empty();
-            if let Some((chosen, label)) = known.then(|| state.wanted_model.take()).flatten() {
-                if state.local_candidate.is_none() && state.selected.is_none() && state.pending_selection.is_none() {
-                    select_model = if state.selection_is_canonical_and_available(&chosen) {
-                        Some((chosen, label))
-                    } else {
-                        let found = same_model(&state.inventory, &chosen).map(|model| (model.selection, model.label));
-                        if found.is_none() {
-                            state.error = Some(model_gone(&label));
-                        }
-                        found
-                    };
+            if state.models_are_known() {
+                if state.local_candidate.is_some() || state.selected.is_some() || state.pending_selection.is_some() {
+                    state.wanted_model = WantedModel::default();
                 }
+                let listed = state.wanted_model.selection()
+                    .is_some_and(|chosen| state.selection_is_canonical_and_available(chosen));
+                select_model = state.wanted_model.find(ui.ctx(), &state.inventory, listed, &mut state.error);
             }
         }
+        let remembered = select_model.as_ref().map(|(selection, _)| selection.clone());
 
         let previous_owner = state.selected_owner_session_id.clone();
         let previous_folder = state.folder.clone();
@@ -3228,7 +3354,10 @@ impl PaneFactory for OperatorChatLaunchPaneFactory {
         if previous_owner != state.selected_owner_session_id
             || previous_folder != state.folder || previous_prompt != state.prompt
         {
-            state.pending_selection = None;
+            if let Some(dropped) = state.pending_selection.take().filter(|pending| pending.remembered) {
+                state.wanted_model = WantedModel::new(Some((dropped.selection, dropped.display)));
+                ui.ctx().request_repaint();
+            }
         }
         if let Some((selection, display)) = select_model {
             if !state.pending_launch && selection.lane_kind == "local" {
@@ -3237,6 +3366,7 @@ impl PaneFactory for OperatorChatLaunchPaneFactory {
                     crate::mcp::argus::acknowledge_action_effect(ui.ctx(), &author);
                 }
             } else if !state.pending_launch && state.pending_selection.is_none() {
+                state.wanted_model = WantedModel::default();
                 state.choose_profile = None;
                 state.selected = None;
                 state.selected_model.clear();
@@ -3245,14 +3375,14 @@ impl PaneFactory for OperatorChatLaunchPaneFactory {
                 let working_dir = (!state.folder.trim().is_empty()).then(|| state.folder.clone());
                 audit_selection = Some((selection.clone(), working_dir, cell.clone()));
                 state.pending_selection = Some(PendingSelection {
-                    selection, display, workspace_id: state.workspace_id.clone(),
+                    remembered: remembered.as_ref() == Some(&selection), selection, display, workspace_id: state.workspace_id.clone(),
                     owner_session_id: state.selected_owner_session_id.clone(),
                     working_dir: state.folder.clone(), prompt: state.prompt.clone(), cell,
                 });
                 state.error = None;
             }
         }
-        {
+        if keeps_choices {
             let state = &mut *state;
             if previous_folder != state.folder {
                 state.kept = crate::person_view::keep_chat_folder(ui.ctx(), KEPT_CHAT, &state.folder);
@@ -3586,6 +3716,14 @@ mod client_safety_tests {
         #[derive(Default)]
         struct Backend(Mutex<Vec<SelectionCell>>);
 
+        let remembered = OperatorChatLaunchSelection::cli("remembered", "codex");
+        let row = |model_id: &str| OperatorChatCloudRow {
+            provider: "codex".to_owned(),
+            model_id: model_id.to_owned(),
+            label: model_id.to_owned(),
+            status: "logged_in".to_owned(),
+        };
+
         impl OperatorChatBackend for Backend {
             fn fetch_models(&self, _: ModelsCell) {
                 panic!("no model refresh expected");
@@ -3615,14 +3753,12 @@ mod client_safety_tests {
             {
                 let mut state = factory.state.lock().unwrap();
                 state.workspace_id = "workspace".to_owned();
-                state.inventory.cloud_cli_bridge = vec![OperatorChatCloudRow {
-                    provider: "codex".to_owned(),
-                    model_id: "replacement".to_owned(),
-                    label: "replacement".to_owned(),
-                    status: "logged_in".to_owned(),
-                }];
+                state.inventory.cloud_cli_bridge = vec![row("replacement")];
+                // The list is being read when the row is clicked.
+                state.pending_models = true;
             }
             let ctx = egui::Context::default();
+            crate::person_view::keep_chat_model(&ctx, KEPT_CHAT, &remembered, "Remembered");
             ctx.enable_accesskit();
             let record = PaneRecord::new(
                 Arc::from("model-row"),
@@ -3668,7 +3804,60 @@ mod client_safety_tests {
             } else {
                 assert_ne!(status, crate::mcp::ActionReceiptStatus::Applied);
                 assert_eq!(status, crate::mcp::ActionReceiptStatus::Indeterminate);
+                continue;
             }
+
+            // The new list has the remembered model, not the clicked one. The click is the newer choice.
+            let asked = || backend.0.lock().unwrap().len();
+            let answer = |answer| *backend.0.lock().unwrap().last().unwrap().lock().unwrap() = Some(answer);
+            let selected = || factory.state.lock().unwrap().selected.clone();
+            let want = || {
+                let mut state = factory.state.lock().unwrap();
+                state.selected = None;
+                state.wanted_model = WantedModel::new(Some((remembered.clone(), "Remembered".to_owned())));
+            };
+            let models = factory.state.lock().unwrap().models_cell.clone();
+            *models.lock().unwrap() = Some(Ok(OperatorChatModelInventory {
+                inventory_source: "operator_chat_backend".to_owned(),
+                cloud_cli_bridge: vec![row("remembered")],
+                ..Default::default()
+            }));
+            draw(Vec::new());
+            draw(Vec::new());
+            assert_eq!((asked(), selected()), (1, None), "the remembered model does not replace a newer choice");
+            want();
+            factory.state.lock().unwrap().choose_local(remembered.clone(), "Newer".to_owned());
+            assert!(factory.state.lock().unwrap().wanted_model.selection().is_none());
+            factory.state.lock().unwrap().local_candidate = None;
+
+            // The person types while the remembered model waits to be recorded: it is chosen again.
+            want();
+            let shown = draw(Vec::new());
+            assert_eq!(asked(), 2);
+            let mut channel = crate::mcp::ActionChannel::new();
+            channel.enqueue(&shown, PROMPT_INPUT_AUTHOR_ID, crate::mcp::UiAction::SetValue { text: "Hello".to_owned() })
+                .expect("the prompt takes a text");
+            draw(channel.drain_revalidated_into_live_events(&shown, &ctx, egui::ViewportId::ROOT));
+            assert_eq!(factory.state.lock().unwrap().prompt, "Hello");
+            draw(Vec::new());
+            assert_eq!(asked(), 3);
+            // The folder of the workspace arrives before the answer.
+            factory.state.lock().unwrap().folder = "component-worktree".to_owned();
+            answer(Ok(()));
+            draw(Vec::new());
+            assert_eq!(asked(), 4);
+            answer(Ok(()));
+            draw(Vec::new());
+            assert_eq!(selected().as_ref(), Some(&remembered));
+
+            // A refusal is not tried again.
+            want();
+            draw(Vec::new());
+            assert_eq!(asked(), 5);
+            answer(Err("refused".to_owned()));
+            draw(Vec::new());
+            draw(Vec::new());
+            assert_eq!((asked(), selected()), (5, None));
         }
     }
 
@@ -3822,7 +4011,7 @@ mod client_safety_tests {
                 selection: OperatorChatLaunchSelection::cli("gpt-5-codex", "codex"),
                 display: "GPT/Codex subscription".to_owned(),
                 workspace_id: String::new(), owner_session_id: None,
-                working_dir: String::new(), prompt: String::new(),
+                working_dir: String::new(), prompt: String::new(), remembered: false,
                 cell: Arc::new(Mutex::new(None)),
             }),
             ..Default::default()
@@ -3846,7 +4035,7 @@ mod client_safety_tests {
                 selection: OperatorChatLaunchSelection::cli("gpt-5-codex", "codex"),
                 display: "GPT/Codex subscription".to_owned(),
                 workspace_id: String::new(), owner_session_id: None,
-                working_dir: String::new(), prompt: String::new(),
+                working_dir: String::new(), prompt: String::new(), remembered: false,
                 cell: Arc::new(Mutex::new(None)),
             }),
             ..Default::default()

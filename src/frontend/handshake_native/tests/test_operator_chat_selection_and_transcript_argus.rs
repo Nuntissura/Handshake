@@ -1292,9 +1292,9 @@ fn the_chosen_model_and_folder_are_there_at_the_next_start() {
         ..Default::default()
     };
     // What the stored layout brings back is put in place before the chat is opened.
-    let open = |local: Vec<OperatorChatModelRow>, stored: Option<&handshake_layout_snapshot::ViewState>| {
+    let open = |backend: &Arc<RecordingBackend>, stored: Option<&handshake_layout_snapshot::ViewState>| {
         let mut harness = Harness::builder()
-            .build_state(|ctx, app: &mut HandshakeApp| app.ui(ctx), ok_app_with(with_models(local)));
+            .build_state(|ctx, app: &mut HandshakeApp| app.ui(ctx), ok_app_with(Arc::clone(backend)));
         harness.run();
         if let Some(stored) = stored {
             handshake_native::person_view::restore(&harness.ctx, stored);
@@ -1313,7 +1313,7 @@ fn the_chosen_model_and_folder_are_there_at_the_next_start() {
         node_by_author(harness, author_id).accesskit_node().value().unwrap_or_default()
     };
 
-    let mut first = open(vec![row.clone()], None);
+    let mut first = open(&with_models(vec![row.clone()]), None);
     node_by_author(&first, &profile_selection_author_id(&profile)).click_accesskit();
     first.run();
     node_by_author(&first, FOLDER_PICKER_AUTHOR_ID).focus();
@@ -1321,18 +1321,55 @@ fn the_chosen_model_and_folder_are_there_at_the_next_start() {
     node_by_author(&first, FOLDER_PICKER_AUTHOR_ID).type_text("D:/work/kept");
     first.run();
     let stored = handshake_native::person_view::current(&first.ctx);
+    let chosen = "Local: Local model (profile component-local-model-1)";
+    assert_eq!(value(&first, MODEL_PICKER_AUTHOR_ID), chosen);
 
-    let second = open(vec![row], Some(&stored));
+    let second = open(&with_models(vec![row.clone()]), Some(&stored));
     assert_eq!(value(&second, FOLDER_PICKER_AUTHOR_ID), "D:/work/kept");
-    assert!(
-        value(&second, MODEL_PICKER_AUTHOR_ID).contains("component-fixture"),
-        "the chosen model is chosen again"
-    );
+    assert_eq!(value(&second, MODEL_PICKER_AUTHOR_ID), chosen, "the chosen model is chosen again");
 
-    let third = open(Vec::new(), Some(&stored));
-    assert_eq!(value(&third, MODEL_PICKER_AUTHOR_ID), "", "a model that is gone is not chosen");
-    assert!(
-        live_labels(&third).iter().any(|label| label.contains("is not available any more")),
-        "and the chat says so"
-    );
+    let says_gone = |harness: &Harness<'_, HandshakeApp>| {
+        live_labels(harness).iter().any(|label| label.contains("is not available any more"))
+    };
+    // A model that is not loaded yet stands in the list, but is not ready. The chat looks again by itself.
+    for (early, refresh) in [(Vec::new(), true), (vec![OperatorChatModelRow { ready: false, ..row.clone() }], false)] {
+        let backend = with_models(early);
+        let mut third = open(&backend, Some(&stored));
+        assert_eq!(value(&third, MODEL_PICKER_AUTHOR_ID), "", "a model that is gone is not chosen");
+        assert!(says_gone(&third), "and the chat says so");
+
+        backend.inventory.lock().unwrap().local = vec![row.clone()];
+        if refresh {
+            node_by_author(&third, REFRESH_MODELS_AUTHOR_ID).click_accesskit();
+        } else {
+            std::thread::sleep(std::time::Duration::from_millis(3_100));
+        }
+        third.run_steps(4);
+        third.run();
+        assert_eq!(value(&third, MODEL_PICKER_AUTHOR_ID), chosen, "a model that comes later is chosen again");
+        assert!(!says_gone(&third));
+    }
+
+    // A cloud model comes back the same way.
+    let cloud = || {
+        let backend = with_models(vec![row.clone()]);
+        backend.inventory.lock().unwrap().cloud_byok = vec![OperatorChatCloudRow {
+            provider: "anthropic".to_owned(),
+            model_id: "claude-sonnet-4".to_owned(),
+            label: "Anthropic API key".to_owned(),
+            status: "configured".to_owned(),
+        }];
+        backend
+    };
+    let mut first = open(&cloud(), Some(&stored));
+    let author_id = model_selection_author_id("cloud", Some("anthropic"), "claude-sonnet-4");
+    node_by_author(&first, &author_id).click_accesskit();
+    first.run();
+    first.run();
+    let chosen = value(&first, MODEL_PICKER_AUTHOR_ID);
+    assert!(chosen.contains("claude-sonnet-4"), "{chosen}");
+    let stored = handshake_native::person_view::current(&first.ctx);
+    let second = open(&cloud(), Some(&stored));
+    assert_eq!(value(&second, MODEL_PICKER_AUTHOR_ID), chosen);
+    assert_eq!(value(&second, FOLDER_PICKER_AUTHOR_ID), "D:/work/kept");
 }

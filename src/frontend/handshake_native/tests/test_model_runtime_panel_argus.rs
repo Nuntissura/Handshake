@@ -265,15 +265,22 @@ mod selection_intent {
         *cell.lock().unwrap() = Some(Ok(projection));
     }
 
+    /// Frames while an answer is pending. The panel then asks for a repaint 100 ms later, and a harness frame
+    /// counts as 250 ms, so `run` would take that for an immediate one. Once the answer is in, `run` is used: it
+    /// fails if the panel keeps repainting with nothing pending.
+    fn while_pending(harness: &mut Harness<'_, ModelRuntimePaneFactory>) {
+        harness.run_steps(3);
+    }
+
     #[test]
     fn displayed_revision_and_entire_uncertain_retry_intent_reach_transport() {
         let transport = Arc::new(Transport::default());
         let mut harness = harness(transport.clone());
-        harness.run();
+        while_pending(&mut harness);
         deliver_fetch(&transport, projection("current", Some(7)));
         harness.run();
         node(&harness, &switch_id("target")).click_accesskit();
-        harness.run();
+        while_pending(&mut harness);
         let (first, cell) = transport.selections.lock().unwrap()[0].clone();
         assert_eq!(first.target_model_id, "target");
         assert_eq!(first.expected_selection_revision, 7);
@@ -282,18 +289,18 @@ mod selection_intent {
         harness.run();
         assert!(node(&harness, &switch_id("target")).accesskit_node().is_disabled());
         node(&harness, &model_runtime_panel::refresh_author_id(PANE)).click_accesskit();
-        harness.run();
+        while_pending(&mut harness);
         deliver_fetch(&transport, projection("current", Some(7)));
         harness.run();
         node(&harness, &model_runtime_panel::selection_retry_author_id(PANE)).click_accesskit();
-        harness.run();
+        while_pending(&mut harness);
         let (retry, cell) = transport.selections.lock().unwrap()[1].clone();
         assert_eq!(retry, first, "retry must not rebase or remint an uncertain intent");
         *cell.lock().unwrap() = Some(Ok(projection("target", Some(8))));
         harness.run();
         assert!(!has_node(&harness, &model_runtime_panel::selection_retry_author_id(PANE)));
         node(&harness, &switch_id("current")).click_accesskit();
-        harness.run();
+        while_pending(&mut harness);
         let next = transport.selections.lock().unwrap()[2].0.clone();
         assert_eq!(next.expected_selection_revision, 8);
         assert_eq!(next.target_model_id, "current");
@@ -302,11 +309,11 @@ mod selection_intent {
         *next_cell.lock().unwrap() = Some(Err("uncertain second selection".to_owned()));
         harness.run();
         node(&harness, &model_runtime_panel::refresh_author_id(PANE)).click_accesskit();
-        harness.run();
+        while_pending(&mut harness);
         deliver_fetch(&transport, projection("target", Some(100)));
         harness.run();
         node(&harness, &model_runtime_panel::selection_retry_author_id(PANE)).click_accesskit();
-        harness.run();
+        while_pending(&mut harness);
         assert_eq!(transport.selections.lock().unwrap()[3].0, next,
             "a newly displayed revision must not rebase the retained retry");
     }
@@ -316,7 +323,7 @@ mod selection_intent {
         for revision in [None, Some(0)] {
             let transport = Arc::new(Transport::default());
             let mut harness = harness(transport.clone());
-            harness.run();
+            while_pending(&mut harness);
             deliver_fetch(&transport, projection("current", revision));
             harness.run();
             let target = switch_id("target");
@@ -325,7 +332,7 @@ mod selection_intent {
                 assert!(transport.selections.lock().unwrap().is_empty());
             } else {
                 node(&harness, &target).click_accesskit();
-                harness.run();
+                while_pending(&mut harness);
                 assert_eq!(transport.selections.lock().unwrap()[0].0.expected_selection_revision, 0);
             }
         }
@@ -335,17 +342,17 @@ mod selection_intent {
     fn mismatched_success_keeps_retry_and_explicit_discard_requires_refresh() {
         let transport = Arc::new(Transport::default());
         let mut harness = harness(transport.clone());
-        harness.run();
+        while_pending(&mut harness);
         deliver_fetch(&transport, projection("current", Some(7)));
         harness.run();
         node(&harness, &switch_id("target")).click_accesskit();
-        harness.run();
+        while_pending(&mut harness);
         let (first, cell) = transport.selections.lock().unwrap()[0].clone();
         *cell.lock().unwrap() = Some(Ok(projection("current", Some(8))));
         harness.run();
         assert!(has_node(&harness, &model_runtime_panel::selection_retry_author_id(PANE)));
         node(&harness, &model_runtime_panel::selection_retry_author_id(PANE)).click_accesskit();
-        harness.run();
+        while_pending(&mut harness);
         let (retry, cell) = transport.selections.lock().unwrap()[1].clone();
         assert_eq!(retry, first);
         *cell.lock().unwrap() = Some(Ok(projection("target", Some(44))));
@@ -356,11 +363,11 @@ mod selection_intent {
         assert!(!has_node(&harness, &model_runtime_panel::selection_retry_author_id(PANE)));
         assert!(node(&harness, &switch_id("target")).accesskit_node().is_disabled());
         node(&harness, &model_runtime_panel::refresh_author_id(PANE)).click_accesskit();
-        harness.run();
+        while_pending(&mut harness);
         deliver_fetch(&transport, projection("current", Some(44)));
         harness.run();
         node(&harness, &switch_id("target")).click_accesskit();
-        harness.run();
+        while_pending(&mut harness);
         let next = transport.selections.lock().unwrap()[2].0.clone();
         assert_eq!(next.expected_selection_revision, 44);
         assert_ne!(next.request_id, first.request_id);
@@ -370,22 +377,22 @@ mod selection_intent {
     fn replacement_factory_does_not_consume_prior_selection_delivery() {
         let old_transport = Arc::new(Transport::default());
         let mut old = harness(old_transport.clone());
-        old.run();
+        while_pending(&mut old);
         deliver_fetch(&old_transport, projection("current", Some(7)));
         old.run();
         node(&old, &switch_id("target")).click_accesskit();
-        old.run();
+        while_pending(&mut old);
         let old_cell = old_transport.selections.lock().unwrap()[0].1.clone();
         drop(old);
         let transport = Arc::new(Transport::default());
         let mut replacement = harness(transport.clone());
-        replacement.run();
+        while_pending(&mut replacement);
         *old_cell.lock().unwrap() = Some(Ok(projection("target", Some(8))));
         deliver_fetch(&transport, projection("current", Some(40)));
         replacement.run();
         assert!(!has_node(&replacement, &model_runtime_panel::selection_retry_author_id(PANE)));
         node(&replacement, &switch_id("target")).click_accesskit();
-        replacement.run();
+        while_pending(&mut replacement);
         assert_eq!(transport.selections.lock().unwrap()[0].0.expected_selection_revision, 40);
     }
 }

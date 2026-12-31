@@ -167,7 +167,7 @@ impl StartupProcessCleanup for RegistryStartupProcessCleanup {
             }
         };
         let adapter_id = AdapterId::new(adapter_id);
-        let adapter = self.registry.get(&adapter_id).ok_or_else(|| {
+        let adapter = self.registry.get_after_check(&adapter_id).await.ok_or_else(|| {
             format!(
                 "sandbox adapter {adapter_id} for process {} is unavailable during startup recovery",
                 process.process_uuid

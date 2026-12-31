@@ -302,6 +302,7 @@ fn survivor_store_samples() -> Vec<SurvivorRecord> {
         SurvivorRecordKind::Crash,
         SurvivorRecordKind::ChildStall,
         SurvivorRecordKind::ChildExit,
+        SurvivorRecordKind::StartStall,
     ] {
         for probe_result in [
             SurvivorProbeResult::NotResponding,

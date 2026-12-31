@@ -20,6 +20,9 @@ pub enum SandboxSelectionFailure {
     },
     #[error("sandbox adapter not registered: {adapter_id}")]
     AdapterNotRegistered { adapter_id: AdapterId },
+    /// A sandbox that suits the request may still be found, so nothing weaker is chosen meanwhile.
+    #[error("the sandboxes of this computer are still being checked; try again in a moment")]
+    SandboxesStillBeingChecked,
     #[error("docker sandbox selection requires explicit opt-in")]
     DockerNotExplicitlyOptedIn,
     #[error("{reason}")]
@@ -64,6 +67,13 @@ pub fn select(
     spec: &ProcessSpec,
     work_profile_override: Option<&AdapterId>,
 ) -> Result<Arc<dyn SandboxAdapter>, SandboxSelectionFailure> {
+    // Only an adapter that is asked for by name and already registered needs no result of the check.
+    if registry.check_is_running()
+        && work_profile_override.map_or(true, |override_id| registry.get(override_id).is_none())
+    {
+        return Err(SandboxSelectionFailure::SandboxesStillBeingChecked);
+    }
+
     if let Some(override_id) = work_profile_override {
         return select_candidate(registry, spec, override_id, true);
     }

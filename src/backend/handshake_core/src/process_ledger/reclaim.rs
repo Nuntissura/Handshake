@@ -804,12 +804,13 @@ impl ProductionSandboxKill {
         .map_err(|error| KillError::new(error.to_string()))
     }
 
-    fn owning_adapter(
+    async fn owning_adapter(
         &self,
         identity: &ProductionKillIdentity,
     ) -> Result<Arc<dyn crate::sandbox::SandboxAdapter>, KillError> {
         self.sandbox_registry
-            .get(&identity.detached.handle.adapter_id)
+            .get_after_check(&identity.detached.handle.adapter_id)
+            .await
             .ok_or_else(|| {
                 KillError::new(format!(
                     "process {} owning sandbox adapter {} is not registered",
@@ -973,7 +974,7 @@ impl ScopedSandboxKill for ProductionSandboxKill {
                 "process {process_uuid} kill operation does not match the durable reclaim fence"
             )));
         }
-        let adapter = self.owning_adapter(&identity)?;
+        let adapter = self.owning_adapter(&identity).await?;
         adapter
             .reclaim_detached(&identity.detached, crate::sandbox::Signal::Kill)
             .await
@@ -993,7 +994,7 @@ impl ScopedSandboxKill for ProductionSandboxKill {
         if identity.kill_operation_uuid != Some(kill_operation_uuid) {
             return Ok(ReclaimKillOperationStatus::NotStarted);
         }
-        let adapter = self.owning_adapter(&identity)?;
+        let adapter = self.owning_adapter(&identity).await?;
         let status = tokio::time::timeout(
             Duration::from_secs(10),
             adapter.detached_status(&identity.detached),
@@ -2547,7 +2548,44 @@ impl ReclaimProcessStore for SurrealProcessLedgerStore {
     }
 }
 
+/// Unfinished rows of every scope, because the restart pass of the process runtime looks at every scope too. A row whose
+/// clean-up is recorded needs no adapter any more.
+const UNFINISHED_ROW_OF_ANOTHER_ADAPTER: &str = "RETURN array::len((SELECT VALUE id FROM \
+     kernel_process_lifecycle WHERE sandbox_adapter_id != NONE AND sandbox_adapter_id NOT IN $adapter_ids \
+     AND (stopped_at = NONE OR (exit_code = NONE AND stop_reason != NONE \
+         AND string::starts_with(stop_reason, $claim_prefix))) LIMIT 1)) > 0;";
+
+#[derive(SurrealValue)]
+struct UnfinishedRowBindings {
+    adapter_ids: Vec<String>,
+    claim_prefix: String,
+}
+
 impl SurrealProcessLedgerStore {
+    /// Whether a process is recorded as unfinished whose sandbox adapter is none of `adapter_ids`.
+    pub(crate) async fn has_unfinished_process_outside(
+        &self,
+        adapter_ids: &[&str],
+    ) -> Result<bool, ProcessLedgerError> {
+        let bindings = UnfinishedRowBindings {
+            adapter_ids: adapter_ids.iter().map(|id| (*id).to_owned()).collect(),
+            claim_prefix: RECLAIM_CLAIM_STOP_REASON.to_owned(),
+        };
+        self.storage()
+            .with_data_operation(move |database| {
+                Box::pin(async move {
+                    database
+                        .query_first::<bool, _>(UNFINISHED_ROW_OF_ANOTHER_ADAPTER, bindings)
+                        .await
+                })
+            })
+            .await
+            .map_err(ProcessLedgerError::from)?
+            .ok_or_else(|| {
+                ProcessLedgerError::Store("the search for unfinished processes gave no answer".to_owned())
+            })
+    }
+
     /// Atomically claims active rows and re-acquires only a sentinel owned by a
     /// different process boot. Explicit time and owner inputs make close/reopen
     /// and concurrent-owner proofs deterministic without sleeping.

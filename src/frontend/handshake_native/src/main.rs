@@ -1,7 +1,7 @@
 // WP-KERNEL-011 Handshake native GUI — binary entrypoint (thin; logic lives in the lib).
 // Opens a real native wgpu window (no webview/Tauri/Electron) and runs the egui shell.
 
-use handshake_native::app::HandshakeApp;
+use handshake_native::app::{log_startup_step, HandshakeApp};
 use handshake_native::diagnostics;
 use handshake_native::diagnostics::gui_events::{
     record_gui_observation, GuiDiagnosticOperation, GuiDiagnosticPhase,
@@ -644,6 +644,8 @@ fn main() -> eframe::Result<()> {
     let controlled_quiet_launch =
         std::env::var("HANDSHAKE_NATIVE_TEST").ok().as_deref() == Some("1");
 
+    handshake_native::app::start_startup_clock();
+
     // MT-227: start the backend that lies beside the app. It sets the computer's name in the environment, so
     // it comes before everything that reads it; a second start with one app open ends here.
     if let Some(code) = handshake_native::own_backend::start_beside_app(controlled_quiet_launch) {
@@ -777,6 +779,7 @@ fn main() -> eframe::Result<()> {
         // default limit of 8192 pixels, which stops the app. Ask for what the graphics card offers.
         let describe = std::sync::Arc::clone(&setup.device_descriptor);
         setup.device_descriptor = std::sync::Arc::new(move |adapter| {
+            log_startup_step("graphics card chosen");
             let mut device = describe(adapter);
             let offered = adapter.limits().max_texture_dimension_2d.min(16_384);
             let limit = &mut device.required_limits.max_texture_dimension_2d;
@@ -807,10 +810,15 @@ fn main() -> eframe::Result<()> {
     let pending_renderer_observation = std::sync::Arc::new(std::sync::Mutex::new(None::<GuiDiagnosticPhase>));
     let pending_renderer_slot = std::sync::Arc::clone(&pending_renderer_observation);
 
+    log_startup_step("watcher and MCP server up, window and renderer next");
     let result = eframe::run_native(
         "handshake-native",
         native_options,
         Box::new(move |cc| {
+            // Between "graphics card chosen" and this line lies the first swapchain. The NVIDIA driver opens a
+            // D3D12 device for it, for which Windows keeps a shader cache on disk per program: building that
+            // cache, at the first start of a program file, waits for many forced disk writes.
+            log_startup_step("renderer ready");
             // Validate the actual existing renderer before constructing any application host.
             let renderer_binding = match cc.wgpu_render_state.as_ref() {
                 Some(render) => requested_backend

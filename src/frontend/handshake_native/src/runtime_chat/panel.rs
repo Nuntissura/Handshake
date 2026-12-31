@@ -982,7 +982,7 @@ mod tests {
     use super::*;
     use crate::operator_chat_pane::{
         LaunchCell, ModelsCell, OperatorChatLaunchSelection, OperatorChatRoutingAction, RoutingCell, SelectionCell,
-        TranscriptCell,
+        OperatorChatCloudRow, OperatorChatModelInventory, TranscriptCell,
     };
     use crate::runtime_chat::live::{WrittenAnswer, WrittenCell};
     use egui_kittest::{kittest::NodeT, Harness};
@@ -1017,6 +1017,75 @@ mod tests {
             panic!("a stopped answer has no complete text");
         }
         fn routing_action(&self, _: OperatorChatRoutingAction, _: String, _: RoutingCell) {}
+    }
+
+    /// Only its list of models is asked for. A `None` is a list that could not be read.
+    #[derive(Default)]
+    struct ListedModels(Mutex<Option<OperatorChatModelInventory>>);
+
+    impl OperatorChatBackend for ListedModels {
+        fn fetch_models(&self, cell: ModelsCell) {
+            *cell.lock().unwrap() = Some(self.0.lock().unwrap().clone().ok_or_else(|| "refused".to_owned()));
+        }
+        fn record_selection(&self, _: OperatorChatLaunchSelection, _: Option<String>, _: SelectionCell) {}
+        fn launch(
+            &self, _: Uuid, _: OperatorChatLaunchSelection, _: &str, _: &str, _: &str, _: Option<&str>, _: LaunchCell,
+        ) {}
+        fn fetch_transcript(&self, _: &str, _: TranscriptCell) {}
+        fn routing_action(&self, _: OperatorChatRoutingAction, _: String, _: RoutingCell) {}
+    }
+
+    #[test]
+    fn the_model_of_the_last_time_is_chosen_when_it_comes_later() {
+        let models = Arc::new(ListedModels::default());
+        let runtime = tokio::runtime::Builder::new_current_thread().build().expect("runtime");
+        let mut panel = RuntimeChatPanel::new(
+            RuntimeChatClient::new("http://127.0.0.1:0", runtime.handle().clone()).with_operator_chat(models.clone()),
+            HsPalette::dark(),
+        );
+        let mut route = ChatRoute::new(models.clone());
+        route.set_workspace(Some("workspace"));
+        panel.route = Some(route);
+        let mut harness = Harness::new_ui_state(
+            |ui, panel: &mut RuntimeChatPanel| {
+                let model = OperatorChatLaunchSelection::cli("a-model", "codex");
+                if crate::person_view::chat(ui.ctx(), "runtime-chat") == Default::default() {
+                    crate::person_view::keep_chat_model(ui.ctx(), "runtime-chat", &model, "My model");
+                }
+                panel.show(ui);
+            },
+            panel,
+        );
+        let shows = |harness: &Harness<'_, RuntimeChatPanel>, text: &str| {
+            harness.root().children_recursive().any(|node| {
+                let node = node.accesskit_node();
+                node.label().or_else(|| node.value()).is_some_and(|label| label.contains(text))
+            })
+        };
+        // The list cannot be read, then the provider is signed out, then it is signed in. Nobody presses anything.
+        for (status, says, chosen) in [
+            (None, "The models could not be read", false),
+            (Some("logged_out"), "is not available any more", false),
+            (Some("logged_in"), "Command line: Codex (a-model)", true),
+        ] {
+            *models.0.lock().unwrap() = status.map(|status| OperatorChatModelInventory {
+                inventory_source: "operator_chat_backend".to_owned(),
+                cloud_cli_bridge: vec![OperatorChatCloudRow {
+                    provider: "codex".to_owned(),
+                    model_id: "a-model".to_owned(),
+                    label: "Codex".to_owned(),
+                    status: status.to_owned(),
+                }],
+                ..Default::default()
+            });
+            if status.is_some() {
+                std::thread::sleep(std::time::Duration::from_millis(3_100));
+            }
+            harness.run_steps(4);
+            assert!(shows(&harness, says), "{says}");
+            assert_eq!(shows(&harness, "Another model"), chosen);
+        }
+        assert!(!shows(&harness, "is not available any more"));
     }
 
     #[test]
