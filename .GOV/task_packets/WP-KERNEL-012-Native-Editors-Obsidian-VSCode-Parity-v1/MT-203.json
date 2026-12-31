@@ -2611,7 +2611,58 @@
             "start within 15 minutes of the rehearsal's end, D slot held, no compiler alive"
           ],
           "limits": "kumihimo-vulkan and kumihimo-gui are proven by resolution only, not compiled or run. Their trees equal r12 and only README.md differs inside Kumihimo. The run's report.json goes to the independent reviewer.",
-          "review": "Adversarial GREEN for the rehearsal with this record, and for bind_checks under the margins. The publication review needs a fresh read-only reviewer: not the asset owner, consumer validator, build owner, lead, adversarial reviewer or MT-203 validator."
+          "review": "Adversarial GREEN for the rehearsal with this record, and for bind_checks under the margins. The publication review needs a fresh read-only reviewer: not the asset owner, consumer validator, build owner, lead, adversarial reviewer or MT-203 validator.",
+          "sandbox_on_c": {
+            "recorded_at_utc": "2026-12-31T15:26:00.473258+00:00",
+            "by": "Development Lead",
+            "failed_rehearsal": {
+              "record": "kcv5/rehearsal-20261231T130609Z.json",
+              "sha256": "a350d1bfcb04121e7a8023ecdd35e657b711704dc107f666dc89ae6caff1282d",
+              "result": "Exit 1 before the validator, no cargo, nothing sent to the Portal. Candidate checkout on D exited 128 after 50 of 3,842 files. The admitted rehearsal above is spent.",
+              "cause": "Inferred from path lengths: on D the checkouts reach 295/294 characters and the client does not set core.longpaths. Known since the t3 waiver and missed by lead and build owner. Second finding: the candidate fetch took 50.8 s against the 30 s margin with C at about 0 % idle.",
+              "kept": "Record and leftover kcv5/t5/portal-check-uuifokye untouched."
+            },
+            "operator": {
+              "date": "2026-12-31",
+              "in_answer_to": "The lead's offer of a new folder D:/hs-tmp.",
+              "verbatim": "There is already a temp folder on c for Handshake",
+              "lead_reading": "Use the existing C:/.temp folder, no new root."
+            },
+            "decision": "Only the Portal client's automatic, disposable check copies at C:/.temp/WP-KERNEL-012/MT-203/kcv/t5, under the conditions of placement_waiver (t3) and the t4 admission: C and D slots both held by mt203-kcv, live GP-077, deduplicated capacity at most 60 minutes old with no reparse or unreadable entries and within the 220 GB cap after the 2 GiB ceiling plus 2 GiB reserve, no links, no retained copies, all proof on D. Longest paths on C 228/227.",
+            "package_sha256": {
+              "kcv5/move-to-c.diff": "3e4677e546e15ffa1d00ce024d322cd443e98839a04435c3c34bb2a541320dfe",
+              "kcv5/check.py": "04c3ce874259217a357b08278a487fbe7010388f8902c69349204e531029a1c3",
+              "kcv5/tools.json": "3b480918533f531d4de612ab5973002ecd230cb45848c70d73ef4b6d3d4d69f5",
+              "kcv5/rehearsal.py": "3382f739e48867f91910e865385eb18aa4d643a0d408a1c0d74bd0dc02ef16c6",
+              "kcv5/client_sequence.py": "aa94839996f8aa58ff1c90c62dbb29543be3e4c535b165b1295a39a4ccfd1904",
+              "kcv5/selftest.py": "3fabc7b8b10228a0f16f266d1a16e3292b145afa770910983b9c409f51050925",
+              "kcv5/bind-inputs.json": "cd9f0f77471d6a524c1dc6492443407ef8dce15195078659973948a9da0e2f0f",
+              "kcv5/plan.json": "2ffc725b5f5cd55a29ed5c518b2feb1af9ca32cff5e3d3937b60123cd6b75de7",
+              "kcv5/bind.json": "85949dfe1d699c8e8feffcb83eb34bc006ff76f4ede9b28b05d6f555e1dacc25",
+              "kcv5/selftest/20261231T151455Z/results.json": "0f7813b82dd3844f2ea9c132c3a0bfb397840952b93fc99567d53cc7467e9798"
+            },
+            "acceptance": "check.py acceptance unchanged: sandbox folder, C slot and docstring only. Self-test 61 of 61, no receipt.",
+            "admission": {
+              "named_per": "CX-EXEC-014",
+              "runs": "One capacity count, one rehearsal, one bind_checks.",
+              "consumed": "The rehearsal is consumed exactly when a rehearsal-<time>.json is written. A refusal (exit 2, rehearsal-refused-<time>.json) or a crash before that record starts no client step and does not consume it; a crash is reported with its traceback.",
+              "disposal": "The rehearsal's sandbox is the client's own temporary folder and is removed by the process that created it. Nothing else is removed.",
+              "capacity_record": "c-capacity.json carries unique_bytes, measured_epoch, by, inventory pointer, reparse 0 and unreadable 0. The lead checks the last two. No other C slot owner between count and run, and the count ends before the rehearsal starts. One count covers rehearsal and bind while margin h holds."
+            },
+            "bind_margins": {
+              "a": "Rehearsal ok true, including the r12 negative build refused.",
+              "b": "Slowest git command at most 30 s.",
+              "c": "Validator at most 150 s. Between 150 and 300 s the reviewer rules on the commands list.",
+              "d": "scratch_after holds only the sentinel.",
+              "e": "Package digests and client text 6034cc15 unchanged.",
+              "f": "Board at revision 13, generation 79, same candidate and impact.",
+              "g": "TMP, TEMP and TMPDIR exactly the t5 path in the bind_checks command, and t5 exists.",
+              "h": "D and C slots held by mt203-kcv without a gap since the rehearsal.",
+              "i": "No compiler of anyone alive, and one fresh 60 s C reading at or above 20 % idle immediately before the start.",
+              "j": "Start within 15 minutes of the rehearsal's end."
+            },
+            "review": "Adversarial GREEN on all seven items for this admission. It ends if a listed digest or the client text changes, the candidate, generation or impact moves, t5 holds anything but the sentinel at a start, another owner takes the C slot in between, or the Operator says the sentence meant something else."
+          }
         }
       }
     },
