@@ -546,7 +546,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-186",
   "created_at_utc": "2026-10-12T22:15:27.486745+00:00",
-  "updated_at_utc": "2026-12-30T23:58:51.868057+00:00",
+  "updated_at_utc": "2026-12-31T00:06:52.405608+00:00",
   "identity": {
     "mt_id": "MT-186",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -1660,6 +1660,32 @@
       "attempt": "Counted. Second of two. No third run was made.",
       "open": "Owned closure for the Native floor on d2b328977 is not proven by either run. Per the admission this goes to the Operator. The proof floor is not relaxed by the lead. Compile result stands: Cargo exit 0 twice with equal bindings.",
       "recorded_at_utc": "2026-12-30T23:58:51.868057+00:00"
+    },
+    "native_d2b328977_r3": {
+      "candidate": "d2b3289779b31ad5ed61d76d99bf965aaa940558",
+      "tree": "9e744050c5a02274ce6567f6fc6a27c9b7457891",
+      "operator_decision": {
+        "recorded_at_utc": "2026-12-31T00:06:52.405608+00:00",
+        "question": "Lead presented two ways to a proven owned closure for the Native floor without relaxing the proof floor: (a) one more unchanged run placed so Cargo starts no compiler, with a third unproven closure ending the attempts, or (b) a changed observer with full independent review.",
+        "answer": "a",
+        "reading": "Lead reads the one-letter reply as authorizing option (a) with its stated condition. Reply was given in the live session directly after the options were shown."
+      },
+      "continuation": "One further counted run on the unchanged candidate under that Operator decision. Owner native-check-owner.py byte-identical 8722c161, same argv, no flag or environment variable added.",
+      "remediation": "Rerun named here per CX-EXEC-014 against diagnosis MT186-NATIVE-D2B-D2. Changed input: run placed directly after a direct pinned-cargo run on t, before any rustup-shim Cargo, so t/.rustc_info.json is fresh and no rustc query is expected. Unverified against Cargo source.",
+      "argv": [
+        "check",
+        "--locked",
+        "--manifest-path",
+        "src/frontend/handshake_native/Cargo.toml",
+        "--tests",
+        "-j",
+        "4"
+      ],
+      "root": "MT-174/kb-phase02/mt186-native-original7-filehost01/d2b328977-r3",
+      "outer": "MT-172/r52/app-next-1-check-logs/native-owner-d2b328977-r3.json",
+      "placement": "After the validator's first closure-round segment hands D back and before L6 attempt 3. Alone on D under root-hygiene-203. No kernel write between seal and postcapture.",
+      "limits": "Runs 1 and 2 are preserved whole and their children stay unproven. If closure is unproven a third time the attempts end. The proof floor is not relaxed. A clean run proves closure for a no-compile run; run 1 stays the compile evidence.",
+      "recorded_at_utc": "2026-12-31T00:06:52.405608+00:00"
     }
   }
 }
