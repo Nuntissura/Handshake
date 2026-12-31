@@ -5079,6 +5079,30 @@
       "finding": "By code reading, the tree Argus reads shows the sign-in duration controls enabled and without the person-only line, so a model cannot learn there why its change has no effect. app.rs 13258-13336 and 44572, settings_dialog.rs 1404-1445. Follow-up, no change to this candidate.",
       "mt223": "AC223-4 is bound to MT-223's own source commit. MT-223 stays READY_FOR_VALIDATION and is no prerequisite of MT-203.",
       "remaining": "Copy, two handshake_core builds and their comparison, runtime admission record, the signed-in observation, verdict."
+    },
+    "core_pair_and_runtime_admission_20261231": {
+      "at": "2026-12-31T10:50:06.016989+00:00",
+      "candidate": "d2b3289779b31ad5ed61d76d99bf965aaa940558",
+      "by": "Development lead. Not a verdict.",
+      "core_pair": {
+        "builds": "Two builds on D, exit 0 each, only the Core library and bin compiled, 735 units fresh, no path into another target. MT-203/root-hygiene-203/d2b328977/deploy/D-CORE/build-1/build.json f46bc322e104e57857e919570ba737f34ad6b132aab4f4b3798bd8cf87a0c404, build-2/build.json 07a5e5689f69c5a70ca74a3d3aa9e4ffd6d0291c876693124d925536621ea3f8.",
+        "programs": "first c9b66cf3034d228117759e8c78f36f4fbfa3952965e608339f60408b980f0bb9, second 9d1ccf6bdbb7c9524e5de1081753f5069e204c9387c8ead6ab1c11c01d0d344a",
+        "comparison": "24 changed bytes, all timestamps and RSDS GUID, 0 unexplained. MT-203/root-hygiene-203/d2b328977/twins/comparison/comparison-20261231c-D-CORE.jsonl 63cebea561d606c6f04f7294818ef2620b93047d3e246468b0bf2915da9986ea",
+        "manifest_condition": "cc83bbe4b4beedcaffd4be87bdca420fc734f9cfc45b33edc65cd244474648a4 after both builds, written during build 1. Records 8c6d1420 and f241ca81.",
+        "events": "The dependency copy stopped once on a wrong source read (PC-FAULT-001, COMPUTER_KNOWN_FAULTS.json) and passed on repeat 1. The runner refused build 1 once before Cargo because the plan's empty tmp folder was missing; it was created and attempt 1 given again. Two leftover vctip.exe of our own builds were stopped (pid 51604, 39632), records build-1 and build-2.straggler-stop.json.",
+        "independent_check": "Open. The validator judges the pair before the launch."
+      },
+      "runtime_admission": {
+        "basis": "MT-186.json#/host_lead_20261230/operator_decision_20261231_observer/q3, Operator 2026-12-31: Admit for MT-203 only, meaning only on twin-built, byte-compared Core and Native programs of this candidate.",
+        "admitted": "One launch of the deployed app for the signed-in duration observation, by the independent validator, with driver MT-203/iv-closure/g7/g7_driver.py f4284ac800e2df78af892894c10e3aaa26df2f0786080c0b0c1ebc5862c730e4.",
+        "programs": "The second builds: handshake_core.exe 9d1ccf6bdbb7c9524e5de1081753f5069e204c9387c8ead6ab1c11c01d0d344a, handshake-native.exe 6b3c023ef63503e8e502e09bcae69b9eb6210d198310e1340702419d54978bcf.",
+        "data_folder": "MT-186/deploy-d2b328977, new and only for this launch. No existing data folder is read or changed.",
+        "account": "A throwaway made by the driver through the product's own first-account screen. Name and password stay in the driver's process and are not recorded.",
+        "conditions": "The validator accepts the Core pair first and finds 0 unexplained bytes in both comparison records; the driver's --check passes with the real arguments directly before the launch; D held by iv203-closure; no compiler running; port 37501 free; folder absent.",
+        "leaves_behind": "The deploy folder and the Windows credential entries the app makes for it. Both go on the removal list for the Operator; nothing is deleted before approval.",
+        "does_not_cover": "MT-186, a second launch, or applying a changed duration in the running app."
+      },
+      "remaining": "Validator check of the Core pair, the one observation, verdict."
     }
   }
 }
