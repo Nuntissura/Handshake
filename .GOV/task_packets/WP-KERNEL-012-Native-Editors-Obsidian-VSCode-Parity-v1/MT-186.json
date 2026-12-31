@@ -1718,6 +1718,35 @@
       },
       "supersedes_by_name": "For the new observer only: the two 2026-10-19 lead scopes reading no new runner/public helper/probe/telemetry/Job/ETW/census, the 2026-12-30 pin of native-check-owner.py 8722c161 in native.controls and native_d2b328977.method, and the lead-level identity additions of 2026-10-15, 2026-12-26 and 2026-12-30 where they made an identity gap blocking. The proof floor sentence itself is unchanged: exact seven-argument command, numeric exit 0, original parent, postfreeze and owned closure.",
       "unchanged": "Runs 1 and 2 on d2b328977 stay counted and unproven on closure. No third unchanged-owner run. The changed runner needs full independent review under swarm_changed_source_compile_admission_20261014 conditions 3 and a recorded remediation naming its one run."
+    },
+    "observer_b_review_20261231": {
+      "recorded_at_utc": "2026-12-31T01:58:28.346374+00:00",
+      "recorded_by": "Development Lead",
+      "status": "REVIEW_APPROVED_RUN_NOT_ADMITTED",
+      "authority": "operator_decision_20261231_observer",
+      "package": "MT-186/observer-b/REVIEW-PACKET.md sha256 96f46019ae76772c69eb78bf6647f7a04323c15799b11e77da48c36440f4d021 (digest table of every file)",
+      "review": {
+        "file": "MT-186/observer-b-review/review.json",
+        "sha256": "b5049e5e76e8ae9b2c97d0048029afe3f9de83a0462c0874d0bab812aa80756f",
+        "verdict": "APPROVE_FOR_ONE_RUN",
+        "scope": "Exact digests of the packet, one run at root d2b328977-r4. Any changed byte voids it.",
+        "reviewer": "Fresh independent code reviewer; not the author, validator or build owner.",
+        "findings": "0 blocker, 0 major, 5 minor (OBR-01 to OBR-05)"
+      },
+      "p0_only_failure_reading": "Fixed before any run. P0 (observer intact) says whether the evidence is usable; it is not a new acceptance condition. If only P0 fails while the three Operator conditions read true, the owner output stays UNPROVEN and is never rewritten. The validator then rules in the terminal review: closure is proven only if the recorded fault demonstrably cannot have affected the kernel count, the member records or the exit codes. If that cannot be shown, it stays unproven and goes to the Operator. No second run follows from it.",
+      "run_cautions": [
+        "OBR-02: if the owner is ended from outside during start, look for its suspended cargo.exe.",
+        "OBR-03: no added CPU-bound Python work in the owner while Cargo runs.",
+        "OBR-04: a helper outliving Cargo by more than 60 s ends the run UNPROVEN; same bound as the original owner.",
+        "OBR-05: do not re-run prep_dry_check.py; it overwrites a frozen file."
+      ],
+      "before_the_run": [
+        "MT-203 verdict recorded first.",
+        "CX-EXEC-014 remediation record naming this owner and its one run.",
+        "native-prepare-b.py without --write, report compared with the packet list.",
+        "Full validator pre-flight and adversarial GREEN."
+      ],
+      "not_verified": "Nothing has run with real Cargo or rustc. native-prepare-b.py main and native-outer-b.ps1 have never been executed. MT-186 AC1 stays open."
     }
   }
 }
