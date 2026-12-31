@@ -44,10 +44,10 @@ mod live_socket;
 
 use live_socket::{
     assert_bytes_exclude, assert_success, assert_visual_png, collect_author_ids,
-    contains_author_id, decode_verified_capture, discover_binding, list_has_window, node_by_author_id,
+    contains_author_id, decode_verified_capture, discover_binding, node_by_author_id,
     node_text, node_value, pane_id_hosting, proof_dir, request_child_close, require_node,
     require_palmistry_ready_backend, sign_in_and_open_workspace, wait_for_author_id, wait_for_author_id_between,
-    wait_for_window, ArgusClient, ChildGuard, LiveApp, SURFACE_TIMEOUT,
+    wait_for_main_window_after_start, wait_for_window, ArgusClient, ChildGuard, LiveApp, SURFACE_TIMEOUT,
 };
 
 fn sha256_hex(bytes: &[u8]) -> String {
@@ -1482,9 +1482,8 @@ fn production_binary_argus_socket_inspect_click_set_screenshot_receipts_and_popo
     )
     .expect("connect the production Argus transport");
 
-    let windows = client.call("argus.list_windows", serde_json::json!({}));
-    assert_success(&windows, "argus.list_windows");
-    assert!(list_has_window(&windows, "main"), "main window not listed");
+    // The main window is listed with `snapshot_available` only after its first frame, as in `LiveApp::start`.
+    wait_for_main_window_after_start(&mut client);
     sign_in_and_open_workspace(&mut client, child_pid);
 
     let initial = client.inspect("main");

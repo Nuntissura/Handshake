@@ -3,7 +3,7 @@
 
 use std::sync::{
     atomic::{AtomicBool, Ordering},
-    Arc, Weak,
+    Arc, Mutex, MutexGuard, PoisonError, Weak,
 };
 use std::time::Instant;
 
@@ -68,6 +68,9 @@ pub struct ActionEffectTicket<H: ActionHost> {
     acknowledged: AtomicBool,
     secret_mutation: AtomicBool,
     allow_target_transition: AtomicBool,
+    /// Why the host did not act on this request, when it said so. Whoever sets `acknowledged` holds this lock, so a
+    /// ticket is never both signalled and declined.
+    declined: Mutex<Option<&'static str>>,
     epoch: u64,
 }
 
@@ -93,11 +96,38 @@ impl<H: ActionHost> ActionEffectTicket<H> {
         self.allow_target_transition.load(Ordering::Acquire)
     }
 
+    /// Whether the handler signalled this request at all, whatever frame is being drawn.
+    pub fn signalled(&self) -> bool {
+        self.acknowledged.load(Ordering::Acquire)
+    }
+
+    fn refusal(&self) -> MutexGuard<'_, Option<&'static str>> {
+        self.declined.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Why the host declined this request, if it did. `window` names a registered window and its epoch, as for
+    /// [`Self::signal_awaits_later_frame`].
+    pub fn declined(
+        &self,
+        frame: &H::Frame,
+        receipt_id: u64,
+        window: Option<(H::Viewport, u64)>,
+    ) -> Option<&'static str> {
+        let exact = self.receipt_id == receipt_id
+            && self.context == *frame
+            && window.map_or(H::current_viewport(frame) == self.viewport, |(viewport, epoch)| {
+                self.viewport == viewport && self.epoch == epoch
+            })
+            && self.is_live();
+        if exact { *self.refusal() } else { None }
+    }
+
     pub fn release(&self) {
         self.live.store(false, Ordering::Release);
         self.acknowledged.store(false, Ordering::Release);
         self.secret_mutation.store(false, Ordering::Release);
         self.allow_target_transition.store(false, Ordering::Release);
+        *self.refusal() = None;
     }
 
     pub fn acknowledged_after_frame(&self, frame: &H::Frame, receipt_id: u64) -> bool {
@@ -124,6 +154,25 @@ impl<H: ActionHost> ActionEffectTicket<H> {
             && self.is_live()
             && self.acknowledged.load(Ordering::Acquire)
             && H::frame_number(frame, self.viewport) > self.dispatched_frame
+    }
+
+    /// The handler signalled, but the frame it was dispatched into is not completed yet: the signal counts from a
+    /// later frame on. `window` names a registered window and its epoch, as for
+    /// [`Self::acknowledged_after_surface_frame`].
+    pub fn signal_awaits_later_frame(
+        &self,
+        frame: &H::Frame,
+        receipt_id: u64,
+        window: Option<(H::Viewport, u64)>,
+    ) -> bool {
+        self.receipt_id == receipt_id
+            && self.context == *frame
+            && window.map_or(H::current_viewport(frame) == self.viewport, |(viewport, epoch)| {
+                self.viewport == viewport && self.epoch == epoch
+            })
+            && self.is_live()
+            && self.acknowledged.load(Ordering::Acquire)
+            && H::frame_number(frame, self.viewport) == self.dispatched_frame
     }
 }
 
@@ -167,6 +216,7 @@ pub fn register_admitted_action_effect<H: ActionHost>(
         acknowledged: AtomicBool::new(false),
         secret_mutation: AtomicBool::new(false),
         allow_target_transition: AtomicBool::new(false),
+        declined: Mutex::new(None),
         epoch,
     });
     H::update_reservations(frame, |reservations| {
@@ -217,10 +267,40 @@ fn acknowledge_action_effect_with_policy<H: ActionHost>(frame: &H::Frame, author
             && H::frame_number(frame, viewport) == ticket.dispatched_frame
             && H::frame_has_request(frame, &ticket.request)
         {
-            if allow_transition && ticket.request.action == accesskit::Action::Click {
-                ticket.allow_target_transition.store(true, Ordering::Release);
+            let declined = ticket.refusal();
+            if declined.is_none() {
+                if allow_transition && ticket.request.action == accesskit::Action::Click {
+                    ticket.allow_target_transition.store(true, Ordering::Release);
+                }
+                ticket.acknowledged.store(true, Ordering::Release);
             }
-            ticket.acknowledged.store(true, Ordering::Release);
+        }
+    }
+}
+
+/// The host knows it did not act on this exact dispatched request, and says why: the receipt is then rejected with
+/// that reason, whatever the tree shows afterwards. The checks are those of a signal, with the request itself in
+/// place of its author id, so a host can decline a request whose target it no longer finds. A signalled request is
+/// not declined and a declined one is not signalled: the first word stays.
+pub fn decline_action_effect<H: ActionHost>(
+    frame: &H::Frame,
+    request: &accesskit::ActionRequest,
+    reason: &'static str,
+) {
+    let viewport = H::current_viewport(frame);
+    let reservations = H::reservations(frame);
+    for ticket in reservations.iter().filter_map(|entry| entry.ticket.upgrade()) {
+        if ticket.context == *frame
+            && ticket.viewport == viewport
+            && ticket.request == *request
+            && ticket.is_live()
+            && H::frame_number(frame, viewport) == ticket.dispatched_frame
+            && H::frame_has_request(frame, &ticket.request)
+        {
+            let mut declined = ticket.refusal();
+            if declined.is_none() && !ticket.acknowledged.load(Ordering::Acquire) {
+                *declined = Some(reason);
+            }
         }
     }
 }
@@ -251,7 +331,8 @@ pub fn acknowledge_secret_set_value<H: ActionHost>(
         let exact_mutation = matches!(&ticket.request.data,
             Some(accesskit::ActionData::Value(requested)) if requested.as_ref() == owned_value)
             && H::frame_has_request(frame, &ticket.request);
-        if exact_mutation {
+        let declined = ticket.refusal();
+        if exact_mutation && declined.is_none() {
             ticket.secret_mutation.store(true, Ordering::Release);
             ticket.acknowledged.store(true, Ordering::Release);
         }

@@ -414,16 +414,21 @@ impl Argus {
                     for request in requests {
                         // Earlier callbacks in this burst can remove or replace a target.
                         let target = request.request.target;
-                        let Some(original) = tree.nodes.iter().find(|(n, _)| *n == target) else {
-                            continue;
+                        let refused = match tree.nodes.iter().find(|(n, _)| *n == target) {
+                            None => Err("the target is not in the presented tree"),
+                            Some(original)
+                                if !access
+                                    .snapshot(key)
+                                    .is_some_and(|now| now.nodes.contains(original)) =>
+                            {
+                                Err("the target was changed or removed earlier in this frame")
+                            }
+                            Some(_) => self.act(shell, access, key, &id, &request),
                         };
-                        if !access
-                            .snapshot(key)
-                            .is_some_and(|now| now.nodes.contains(original))
-                        {
-                            continue;
+                        // What this host knows it did not carry out is rejected with the reason.
+                        if let Err(reason) = refused {
+                            self.ui.declined(&id, &request.request, reason);
                         }
-                        self.act(shell, access, key, &id, request);
                     }
                     // Even a refused request needs a later frame to settle its receipt.
                     let _ = shell.damage(key);
@@ -460,30 +465,33 @@ impl Argus {
         shell.damage(key).is_ok()
     }
 
+    /// `Err` is why nothing was carried out. `Ok` promises no effect: only a signal does.
     fn act(
         &mut self,
         shell: &Shell<'_>,
         access: &mut Accessibility,
         key: WindowKey,
         id: &str,
-        action: AttributedRequest,
-    ) {
+        action: &AttributedRequest,
+    ) -> Result<(), &'static str> {
         let target = action.request.target;
         let Some(before) = access.snapshot(key) else {
-            return;
+            return Err("the window has no tree");
         };
         let Some((_, node)) = before.nodes.iter().find(|(n, _)| *n == target) else {
-            return;
+            return Err("the target is gone");
         };
         if node.is_disabled() {
-            return;
+            return Err("the target is disabled");
         }
-        let Some(author) = node.author_id() else { return };
+        let Some(author) = node.author_id() else {
+            return Err("the target has no author id");
+        };
         if before.nodes.iter().any(|(n, other)| *n != target && other.author_id() == Some(author)) {
-            return;
+            return Err("the author id of the target is not unique");
         }
         let Some(node_key) = access.find_author(key, author) else {
-            return;
+            return Err("the target cannot be addressed");
         };
         let by = Attribution {
             actor: action.actor,
@@ -495,7 +503,7 @@ impl Argus {
             .map(|value| RequestData::Value(value.to_owned()))
             .or_else(|| action.numeric_value().map(RequestData::NumericValue));
         if action.request.data.is_some() && data.is_none() {
-            return;
+            return Err("the request carries data this host cannot use");
         }
         let Ok(request) = access.model_action(
             key,
@@ -505,10 +513,14 @@ impl Argus {
             action.request.action,
             data,
         ) else {
-            return;
+            return Err("the window did not take the request");
         };
-        if !action.is_live() || !self.apply(shell, access, &request) {
-            return;
+        if !action.is_live() {
+            return Err("the request is no longer live");
+        }
+        if !self.apply(shell, access, &request) {
+            // The owner refused, or the frame after its effect failed: not known here.
+            return Ok(());
         }
         if action.is_secret(node) {
             if let Some(value) = action.value() {
@@ -531,6 +543,7 @@ impl Argus {
         } else {
             self.ui.applied(id, author);
         }
+        Ok(())
     }
 
     pub(crate) fn record(&self, recorder: &TypedRecorder, ring: Option<&DeviceLossRing>, origin: Instant) {

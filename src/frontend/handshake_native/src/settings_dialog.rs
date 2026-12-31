@@ -2886,8 +2886,8 @@ fn render_cloud_models_body(
                 let cancel_author = cloud_cli_login_cancel_author_id(&provider);
                 set_author_id(ui, cancel.id, &cancel_author);
                 if cancel.clicked() {
-                    crate::mcp::argus::acknowledge_action_effect(ui.ctx(), &cancel_author);
                     cloud.pending_cli_login_confirmation = None;
+                    crate::mcp::argus::acknowledge_action_effect_allow_target_transition(ui.ctx(), &cancel_author);
                 }
             });
         });

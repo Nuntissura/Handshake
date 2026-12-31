@@ -2778,6 +2778,7 @@ impl PaneFactory for OperatorChatLaunchPaneFactory {
         let mut earlier_action = None;
         let mut select_model: Option<(OperatorChatLaunchSelection, String)> = None;
         let mut local_click_author: Option<String> = None;
+        let mut selection_click_author: Option<String> = None;
         let mut make_profile: Option<ProfileOffer> = None;
         let mut made_request = None;
         let mut select_session: Option<String> = None;
@@ -2927,7 +2928,7 @@ impl PaneFactory for OperatorChatLaunchPaneFactory {
                 if !available || selection_busy {
                     labelled_disabled_button(ui, &author, &label);
                 } else if labelled_button(ui, &author, &label) {
-                    crate::mcp::argus::acknowledge_action_effect(ui.ctx(), &author);
+                    selection_click_author = Some(author);
                     select_model = Some((
                         OperatorChatLaunchSelection::cloud(
                             row.model_id.clone(),
@@ -2944,7 +2945,7 @@ impl PaneFactory for OperatorChatLaunchPaneFactory {
                 if !available || selection_busy {
                     labelled_disabled_button(ui, &author, &label);
                 } else if labelled_button(ui, &author, &label) {
-                    crate::mcp::argus::acknowledge_action_effect(ui.ctx(), &author);
+                    selection_click_author = Some(author);
                     select_model = Some((
                         OperatorChatLaunchSelection::cli(
                             row.model_id.clone(),
@@ -2961,7 +2962,7 @@ impl PaneFactory for OperatorChatLaunchPaneFactory {
                 if !available || selection_busy {
                     labelled_disabled_button(ui, &author, &label);
                 } else if labelled_button(ui, &author, &label) {
-                    crate::mcp::argus::acknowledge_action_effect(ui.ctx(), &author);
+                    selection_click_author = Some(author);
                     select_model = Some((
                         OperatorChatLaunchSelection::subagent(row.model_id.clone()),
                         format!("{} / {}", row.role, row.model_id),
@@ -3306,17 +3307,21 @@ impl PaneFactory for OperatorChatLaunchPaneFactory {
         }
         if let Some((selection, working_dir, cell)) = audit_selection {
             self.record_selection(selection, working_dir, cell);
+            // Only a backend records the choice. The clicked row is then drawn disabled until the answer is in.
+            if let (Some(_), Some(author)) = (&self.client, selection_click_author) {
+                crate::mcp::argus::acknowledge_action_effect_allow_target_transition(ui.ctx(), &author);
+            }
         }
         if do_refresh {
             self.refresh_models();
         }
         if let Some(request) = refresh_transcript {
             if self.fetch_transcript(request) {
-                crate::mcp::argus::acknowledge_action_effect(ui.ctx(), REFRESH_TRANSCRIPT_AUTHOR_ID);
+                crate::mcp::argus::acknowledge_action_effect_allow_target_transition(ui.ctx(), REFRESH_TRANSCRIPT_AUTHOR_ID);
             }
         }
         if do_launch && self.launch() {
-            crate::mcp::argus::acknowledge_action_effect(ui.ctx(), LAUNCH_AUTHOR_ID);
+            crate::mcp::argus::acknowledge_action_effect_allow_target_transition(ui.ctx(), LAUNCH_AUTHOR_ID);
         }
         if let Some((action, author)) = routing_action {
             if self.routing_action(action) {
@@ -3501,7 +3506,8 @@ mod client_safety_tests {
         let accepted_ticket = begin_launch_ticket(2, &launch_click);
         draw(vec![egui::Event::AccessKitActionRequest(launch_click)]);
         assert!(accepted_ticket.acknowledged_after_frame(&ctx, 2));
-        assert!(!accepted_ticket.allows_target_transition());
+        // The accepted launch disables its own button while it is recorded, so its signal says so.
+        assert!(accepted_ticket.allows_target_transition());
         assert_eq!(
             backend.launches.lock().unwrap().as_slice(),
             &[OperatorChatLaunchSelection::cli("replacement", "codex")],
@@ -3532,7 +3538,21 @@ mod client_safety_tests {
         };
         accept("run-A");
         *request("run-A").lock().unwrap() = Some(Ok(vec![row("first")]));
-        activate(REFRESH_TRANSCRIPT_AUTHOR_ID);
+        let frame = draw(Vec::new());
+        let refresh_click = click(&frame, REFRESH_TRANSCRIPT_AUTHOR_ID);
+        let refresh_ticket = register_action_effect(
+            &ctx,
+            egui::ViewportId::ROOT,
+            3,
+            REFRESH_TRANSCRIPT_AUTHOR_ID,
+            &refresh_click,
+            Instant::now() + Duration::from_secs(10),
+        )
+        .expect("exact refresh effect ticket");
+        draw(vec![egui::Event::AccessKitActionRequest(refresh_click)]);
+        assert!(refresh_ticket.acknowledged_after_frame(&ctx, 3));
+        assert!(refresh_ticket.allows_target_transition());
+        refresh_ticket.release();
         *request("run-A").lock().unwrap() = Some(Ok(vec![row("first"), row("second")]));
         draw(Vec::new());
         assert_eq!(visible(), ["first", "second"]);
@@ -3557,6 +3577,99 @@ mod client_safety_tests {
         *stale_scope.lock().unwrap() = Some(Ok(vec![row("late after sign-out")]));
         draw(Vec::new());
         assert!(visible().is_empty());
+    }
+
+    #[test]
+    fn argus_model_row_click_is_applied_only_when_its_selection_is_recorded() {
+        use crate::pane_registry::{DirtyState, LockState, PaneAuthority, PaneRecord};
+
+        #[derive(Default)]
+        struct Backend(Mutex<Vec<SelectionCell>>);
+
+        impl OperatorChatBackend for Backend {
+            fn fetch_models(&self, _: ModelsCell) {
+                panic!("no model refresh expected");
+            }
+            fn record_selection(&self, _: OperatorChatLaunchSelection, _: Option<String>, cell: SelectionCell) {
+                self.0.lock().unwrap().push(cell);
+            }
+            fn launch(&self, _: uuid::Uuid, _: OperatorChatLaunchSelection, _: &str, _: &str, _: &str, _: Option<&str>, _: LaunchCell) {
+                panic!("no launch expected");
+            }
+            fn fetch_transcript(&self, _: &str, _: TranscriptCell) {
+                panic!("no transcript expected");
+            }
+            fn routing_action(&self, _: OperatorChatRoutingAction, _: String, _: RoutingCell) {
+                panic!("no routing action expected");
+            }
+        }
+
+        let author = model_selection_author_id("cli", Some("codex"), "replacement");
+        for recorded in [true, false] {
+            let backend = Arc::new(Backend::default());
+            let factory = if recorded {
+                OperatorChatLaunchPaneFactory::with_backend(backend.clone())
+            } else {
+                OperatorChatLaunchPaneFactory::offline()
+            };
+            {
+                let mut state = factory.state.lock().unwrap();
+                state.workspace_id = "workspace".to_owned();
+                state.inventory.cloud_cli_bridge = vec![OperatorChatCloudRow {
+                    provider: "codex".to_owned(),
+                    model_id: "replacement".to_owned(),
+                    label: "replacement".to_owned(),
+                    status: "logged_in".to_owned(),
+                }];
+            }
+            let ctx = egui::Context::default();
+            ctx.enable_accesskit();
+            let record = PaneRecord::new(
+                Arc::from("model-row"),
+                PaneType::OperatorChatLaunch,
+                "workspace",
+                None,
+                LockState::Unlocked,
+                DirtyState::Clean,
+                PaneAuthority::Human,
+            );
+            let draw = |events| {
+                let output = ctx.run(
+                    egui::RawInput {
+                        events,
+                        focused: true,
+                        screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 900.0))),
+                        ..Default::default()
+                    },
+                    |ctx| {
+                        egui::CentralPanel::default().show(ctx, |ui| {
+                            factory.render(ui, &PaneRenderContext { record: &record, egui_id: egui::Id::new("model-row") });
+                        });
+                    },
+                );
+                crate::accessibility::collect_ui_tree_snapshot(
+                    &output.platform_output.accesskit_update.expect("mounted Operator Chat frame"),
+                )
+            };
+            let shown = draw(Vec::new());
+            let mut channel = crate::mcp::ActionChannel::new();
+            channel.enqueue(&shown, &author, crate::mcp::UiAction::Click).expect("the row takes a click");
+            let events = channel.drain_revalidated_into_live_events(&shown, &ctx, egui::ViewportId::ROOT);
+            draw(events);
+            // The frame after the click draws the row disabled while the choice is pending.
+            let busy = draw(Vec::new());
+            assert!(busy.find_unique_by_author_id(&author).is_some_and(|row| row.disabled));
+            channel.acknowledge_after_live_render(&busy, Some(&ctx));
+            assert!(factory.state.lock().unwrap().pending_selection.is_some(), "the pane took the click");
+            assert_eq!(backend.0.lock().unwrap().len(), usize::from(recorded));
+            let status = channel.receipts()[0].status.clone();
+            if recorded {
+                assert_eq!(status, crate::mcp::ActionReceiptStatus::Applied);
+            } else {
+                assert_ne!(status, crate::mcp::ActionReceiptStatus::Applied);
+                assert_eq!(status, crate::mcp::ActionReceiptStatus::Indeterminate);
+            }
+        }
     }
 
     #[test]

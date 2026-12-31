@@ -1197,7 +1197,18 @@ pub fn list_contains_window(list_response: &serde_json::Value, window_id: &str) 
 }
 
 pub fn wait_for_window(client: &mut ArgusClient, window_id: &str, present: bool) {
-    let deadline = Instant::now() + Duration::from_secs(15);
+    wait_for_window_within(client, window_id, present, Duration::from_secs(15));
+}
+
+/// The main window of an app that was just started. Its first frame took 1.1 to 12.8 s in five measured starts on
+/// this computer and more than 15.2 s in a sixth, so this one wait is longer than the wait for a window the running
+/// app opens or closes.
+pub fn wait_for_main_window_after_start(client: &mut ArgusClient) {
+    wait_for_window_within(client, "main", true, Duration::from_secs(60));
+}
+
+fn wait_for_window_within(client: &mut ArgusClient, window_id: &str, present: bool, limit: Duration) {
+    let deadline = Instant::now() + limit;
     while Instant::now() < deadline {
         let list = client.call("argus.list_windows", serde_json::json!({}));
         assert_success(&list, "argus.list_windows");
@@ -1488,7 +1499,7 @@ impl LiveApp {
         // The binding is published from the tokio runtime, so the first main-window snapshot can
         // still be a frame away. Wait for it (bounded, then fail) instead of racing the very first
         // publish; every later assertion needs a real rendered tree anyway.
-        wait_for_window(&mut client, "main", true);
+        wait_for_main_window_after_start(&mut client);
         Self {
             client,
             child_pid,

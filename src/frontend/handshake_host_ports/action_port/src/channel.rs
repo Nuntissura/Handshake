@@ -1588,22 +1588,55 @@ impl<H: ActionHost> ActionChannel<H> {
                         } else { ticket.acknowledged_after_frame(ctx, pending.outcome.receipt_id) }
                     })
                 });
-                let acknowledged_transition = acknowledged && is_click_activation(&pending.action)
+                let transition = is_click_activation(&pending.action)
                     && self.handler_tickets.get(&pending.outcome.receipt_id)
                         .is_some_and(|ticket| ticket.allows_target_transition())
                     && (fresh_snapshot.author_id_match_count(&pending.author_id) == 0
                         || node.is_some_and(|node| node.node_id == pending.outcome.request.target.0
                         && node.role == pending.expected_role
                         && (node.disabled || node.actions.iter().any(|action| action == &pending.expected_action))));
+                let acknowledged_transition = acknowledged && transition;
+                // A host can read the tree back inside the dispatch frame, after the handler ran. The transition that
+                // handler opted in to is then visible before its signal counts: the receipt waits for the later frame.
+                let transition_awaits_frame = transition && production_ctx.is_some_and(|ctx| {
+                    self.handler_tickets.get(&pending.outcome.receipt_id).is_some_and(|ticket| {
+                        ticket.signal_awaits_later_frame(ctx, pending.outcome.receipt_id, window)
+                    })
+                });
+                // The host said it did not act, and why. That is a refusal, whatever the tree shows afterwards.
+                let declined = production_ctx.and_then(|ctx| {
+                    self.handler_tickets.get(&pending.outcome.receipt_id)
+                        .and_then(|ticket| ticket.declined(ctx, pending.outcome.receipt_id, window))
+                });
                 if production_ctx.is_none() {
                     self.in_flight.push(pending);
+                } else if let Some(reason) = declined {
+                    self.update_receipt(pending.outcome.receipt_id, ActionReceiptStatus::Rejected,
+                        node.and_then(|node| node.value.clone()), Some(format!("host declined the request: {reason}")));
                 } else if acknowledged_transition {
                     self.update_receipt(pending.outcome.receipt_id, ActionReceiptStatus::Applied,
                         node.and_then(|node| node.value.clone()), None);
+                } else if transition_awaits_frame {
+                    self.in_flight.push(pending);
                 } else if node.is_none_or(|node| !post_render_target_identity_matches(&pending, node)) {
-                    self.update_receipt(pending.outcome.receipt_id, ActionReceiptStatus::Rejected,
-                        node.and_then(|node| node.value.clone()),
-                        Some("handler target disappeared or changed before acknowledgement".to_owned()));
+                    // No handler signalled: nothing says whether the click took effect. A target that is gone, or is
+                    // the same node only disabled, is then no refusal. A replaced or otherwise changed one still is.
+                    let unsignalled = is_effect_activation(&pending.action)
+                        && !self.handler_tickets.get(&pending.outcome.receipt_id)
+                            .is_some_and(|ticket| ticket.signalled());
+                    let (status, reason) = if unsignalled && fresh_snapshot.author_id_match_count(&pending.author_id) == 0 {
+                        (ActionReceiptStatus::Indeterminate,
+                            "click target disappeared before its effect could be observed; no handler acknowledgement")
+                    } else if unsignalled && node.is_some_and(|node| node.node_id == pending.outcome.request.target.0
+                        && node.role == pending.expected_role && node.disabled)
+                    {
+                        (ActionReceiptStatus::Indeterminate,
+                            "click target was disabled before its effect could be observed; no handler acknowledgement")
+                    } else {
+                        (ActionReceiptStatus::Rejected, "handler target disappeared or changed before acknowledgement")
+                    };
+                    self.update_receipt(pending.outcome.receipt_id, status,
+                        node.and_then(|node| node.value.clone()), Some(reason.to_owned()));
                 } else if acknowledged {
                     self.update_receipt(pending.outcome.receipt_id, ActionReceiptStatus::Applied,
                         node.and_then(|node| node.value.clone()), None);

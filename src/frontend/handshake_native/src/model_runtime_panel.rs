@@ -984,7 +984,7 @@ impl PaneFactory for ModelRuntimePaneFactory {
             crate::mcp::argus::acknowledge_action_effect(ui.ctx(), &author_id);
         }
         if refresh_requested && self.start_fetch() {
-            crate::mcp::argus::acknowledge_action_effect(ui.ctx(), &refresh_author_id(pane_id));
+            crate::mcp::argus::acknowledge_action_effect_allow_target_transition(ui.ctx(), &refresh_author_id(pane_id));
         }
         if retry_selection_requested && self.retry_selection() {
             crate::mcp::argus::acknowledge_action_effect_allow_target_transition(ui.ctx(), &selection_retry_author_id(pane_id));
@@ -994,14 +994,14 @@ impl PaneFactory for ModelRuntimePaneFactory {
         }
         if let Some((target_model_id, author_id)) = switch_requested {
             if self.start_selection(target_model_id) {
-                crate::mcp::argus::acknowledge_action_effect(ui.ctx(), &author_id);
+                crate::mcp::argus::acknowledge_action_effect_allow_target_transition(ui.ctx(), &author_id);
             }
         }
         if let Some((model_id, action, catalog_revision, selection_revision, author_id)) =
             control_requested
         {
             if self.start_control(model_id, action, catalog_revision, selection_revision) {
-                crate::mcp::argus::acknowledge_action_effect(ui.ctx(), &author_id);
+                crate::mcp::argus::acknowledge_action_effect_allow_target_transition(ui.ctx(), &author_id);
             }
         }
         if let Some((uri, author_id)) = process_ownership_requested {

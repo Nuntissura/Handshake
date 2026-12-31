@@ -85,6 +85,9 @@ mod tests {
 
     #[test]
     fn account_click_transition_keeps_exact_ticket_and_present_identity_guards() {
+        // The app reads the tree back at the end of the dispatch frame, after the handler ran (`HandshakeApp::update`),
+        // and again in a later frame. Both orders give the same receipt.
+        for dispatch_frame_pass in [false, true] {
         for (transition, opt_in, expected) in [
             ("disabled", true, ActionReceiptStatus::Applied),
             ("removed", true, ActionReceiptStatus::Applied),
@@ -100,10 +103,6 @@ mod tests {
             let mut channel = ActionChannel::new();
             channel.enqueue(&snapshot, "btn", UiAction::Click).unwrap();
             let events = channel.drain_revalidated_into_live_events(&snapshot, &ctx, egui::ViewportId::ROOT);
-            let _ = ctx.run(egui::RawInput { events, ..Default::default() }, |ctx| {
-                if opt_in { super::super::argus::acknowledge_action_effect_allow_target_transition(ctx, "btn"); }
-                else { super::super::argus::acknowledge_action_effect(ctx, "btn"); }
-            });
             let mut changed = snapshot.clone();
             match transition {
                 "disabled" => changed.root.children[0].disabled = true,
@@ -118,10 +117,50 @@ mod tests {
                 "action" => changed.root.children[0].actions.clear(),
                 _ => unreachable!(),
             }
+            let case = format!("{transition}, opt-in={opt_in}, dispatch-frame pass={dispatch_frame_pass}");
+            let _ = ctx.run(egui::RawInput { events, ..Default::default() }, |ctx| {
+                if opt_in { super::super::argus::acknowledge_action_effect_allow_target_transition(ctx, "btn"); }
+                else { super::super::argus::acknowledge_action_effect(ctx, "btn"); }
+                if dispatch_frame_pass {
+                    channel.acknowledge_after_live_render(&changed, Some(ctx));
+                    // Only a receipt that the later frame applies is still open; a refusal is given at once.
+                    let waits = channel.receipts()[0].status == ActionReceiptStatus::Dispatched;
+                    assert_eq!(waits, expected == ActionReceiptStatus::Applied, "{case}");
+                }
+            });
             let _ = ctx.run(egui::RawInput::default(), |ctx| {
                 channel.acknowledge_after_live_render(&changed, Some(ctx));
             });
-            assert_eq!(channel.receipts()[0].status, expected, "{transition}, opt-in={opt_in}");
+            assert_eq!(channel.receipts()[0].status, expected, "{case}");
+        }
+        }
+        // Without any handler signal a target that is gone or disabled in the dispatch frame's own tree ends at once
+        // as unverified, never as applied. A replaced target is still refused.
+        for (transition, expected, reason) in [
+            ("removed", ActionReceiptStatus::Indeterminate,
+                "click target disappeared before its effect could be observed; no handler acknowledgement"),
+            ("disabled", ActionReceiptStatus::Indeterminate,
+                "click target was disabled before its effect could be observed; no handler acknowledgement"),
+            ("replacement", ActionReceiptStatus::Rejected, "handler target disappeared or changed before acknowledgement"),
+        ] {
+            let snapshot = fixture_snapshot();
+            let ctx = egui::Context::default();
+            let mut channel = ActionChannel::new();
+            channel.enqueue(&snapshot, "btn", UiAction::Click).unwrap();
+            let events = channel.drain_revalidated_into_live_events(&snapshot, &ctx, egui::ViewportId::ROOT);
+            let mut changed = snapshot.clone();
+            match transition {
+                "removed" => { changed.root.children.remove(0); },
+                "disabled" => changed.root.children[0].disabled = true,
+                _ => changed.root.children[0].node_id += 1,
+            }
+            let _ = ctx.run(egui::RawInput { events, ..Default::default() }, |ctx| {
+                channel.acknowledge_after_live_render(&changed, Some(ctx));
+            });
+            let receipt = channel.receipts()[0].clone();
+            assert_ne!(receipt.status, ActionReceiptStatus::Applied, "no signal, {transition}");
+            assert_eq!(receipt.status, expected, "no signal, {transition}");
+            assert_eq!(receipt.rejection.as_deref(), Some(reason), "no signal, {transition}");
         }
         for invalid_signal in ["before-dispatch", "wrong-context", "no-event", "wrong-event", "cancelled"] {
             let snapshot = fixture_snapshot();

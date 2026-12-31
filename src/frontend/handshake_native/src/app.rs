@@ -22295,6 +22295,17 @@ impl HandshakeApp {
         }
     }
 
+    /// [`Self::ack_cloud_action`] for a click whose applied effect removes its own control.
+    fn ack_cloud_transition(&self, author: &str) {
+        if let Some(ctx) = self
+            .settings_effect_context
+            .as_ref()
+            .or(self.frame_ctx.as_ref())
+        {
+            crate::mcp::argus::acknowledge_action_effect_allow_target_transition(ctx, author);
+        }
+    }
+
     pub fn settings_detached(&self) -> bool {
         self.settings_detached
     }
@@ -22306,7 +22317,7 @@ impl HandshakeApp {
         self.invalidate_cloud_host();
         self.clear_cloud_edit_state();
         self.settings_detached = true;
-        self.ack_cloud_action(crate::settings_dialog::SETTINGS_POPOUT_AUTHOR_ID);
+        self.ack_cloud_transition(crate::settings_dialog::SETTINGS_POPOUT_AUTHOR_ID);
         true
     }
 
@@ -23776,7 +23787,7 @@ impl HandshakeApp {
             }
             O::CliBridgeLoginRequested { provider } => {
                 if self.launch_cli_bridge_login(&provider) {
-                    self.ack_cloud_action(
+                    self.ack_cloud_transition(
                         &crate::settings_dialog::cloud_cli_login_confirm_author_id(&provider),
                     );
                 }
@@ -23806,7 +23817,7 @@ impl HandshakeApp {
                     self.clear_cloud_edit_state();
                     self.cloud_models.close_login_panel();
                     self.cloud_panel_generation = self.cloud_panel_generation.wrapping_add(1);
-                    self.ack_cloud_action(
+                    self.ack_cloud_transition(
                         &crate::settings_dialog::cloud_cli_login_close_author_id(&provider),
                     );
                 }
@@ -24748,8 +24759,16 @@ impl HandshakeApp {
                     crate::settings_dialog::SETTINGS_POPOUT_KEY,
                 ));
             ctx.request_repaint();
-        } else if self.apply_settings_outcome(frame.outcome) {
-            ctx.request_repaint();
+        } else {
+            let closes = frame.outcome == crate::settings_dialog::SettingsOutcome::Close;
+            if self.apply_settings_outcome(frame.outcome) {
+                // The docked Settings is gone with this click, and its Close control with it.
+                if closes {
+                    crate::mcp::argus::acknowledge_action_effect_allow_target_transition(
+                        ctx, crate::settings_dialog::CLOSE_AUTHOR_ID);
+                }
+                ctx.request_repaint();
+            }
         }
         self.settings_effect_context = None;
     }
@@ -42270,6 +42289,60 @@ mod mt033_argus_causality_and_menu_tests {
         );
         assert!(receipt.rejection.as_deref().is_some_and(|reason| reason
             .contains("payload must contain only non-empty query and expected_result_author_id")));
+    }
+
+    #[test]
+    fn docked_settings_close_is_applied_when_the_click_removes_its_own_control() {
+        let ctx = egui::Context::default();
+        let mut app = HandshakeApp::with_health(HealthDisplayState::Ok(HealthInfo {
+            status: "ok".to_owned(),
+            db_status: "ok".to_owned(),
+            migration_version: Some(1),
+        }));
+        app.open_settings();
+        // The app's own order in each frame: `raw_input_hook` sends, `update` draws and then reads the tree back.
+        // A window with a real size: only then does the tree read back take over where the live window drew the
+        // dialog. Without it the dialog is laid out as if shown for the first time, and its controls read disabled.
+        let frame = |app: &mut HandshakeApp, events: Vec<egui::Event>| {
+            let input = egui::RawInput {
+                events,
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(1280.0, 900.0))),
+                ..Default::default()
+            };
+            let _ = ctx.run(input, |ctx| {
+                app.ui(ctx);
+                app.refresh_mcp_snapshot_with_production_context(Some(ctx));
+            });
+        };
+        frame(&mut app, Vec::new());
+        frame(&mut app, Vec::new());
+        let shown = app.mcp_snapshot.lock().expect("snapshot slot").clone();
+        let (receipt_id, events) = {
+            let mut channel = app.mcp_action_channel.lock().expect("action channel");
+            let outcome = channel
+                .enqueue(&shown, crate::settings_dialog::CLOSE_AUTHOR_ID, crate::mcp::action::UiAction::Click)
+                .expect("the docked Settings offers its Close");
+            let events = channel.drain_revalidated_into_live_events(&shown, &ctx, egui::ViewportId::ROOT);
+            (outcome.receipt_id, events)
+        };
+        assert_eq!(events.len(), 1);
+        frame(&mut app, events);
+        assert!(!app.settings_open(), "the click closed the docked Settings");
+        frame(&mut app, Vec::new());
+        let receipt = app
+            .mcp_action_channel
+            .lock()
+            .expect("action channel")
+            .receipts()
+            .into_iter()
+            .find(|receipt| receipt.receipt_id == receipt_id)
+            .expect("the receipt of the Close click");
+        assert_eq!(
+            receipt.status,
+            crate::mcp::action::ActionReceiptStatus::Applied,
+            "{:?}",
+            receipt.rejection
+        );
     }
 }
 
