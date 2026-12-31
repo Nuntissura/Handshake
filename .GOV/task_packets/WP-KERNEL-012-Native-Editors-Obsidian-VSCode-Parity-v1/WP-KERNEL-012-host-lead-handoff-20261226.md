@@ -7,13 +7,13 @@ state_ref: packet.json
 snapshot_gov_kernel: ebccd5ee0d96cfce7fc913425baaa3b6598a68fd
 ---
 
-<topic id="single-mt" wp="WP-KERNEL-012" updated_at="2026-12-31" summary="MT-203 PASS_V1. One MT-186 observer run remains authorized.">
+<topic id="single-mt" wp="WP-KERNEL-012" updated_at="2026-12-31" summary="MT-203 PASS_V1. MT-186 observer run done, compiler floor CLEAR.">
 
 ## 31 December 2026
 
 **Handshake (Product)**
 
-[MT-203](MT-203.json#/validation_v1_20261231) received independent PASS_V1 on `d2b328977`, with the limits listed there. The app people use still draws with egui/wgpu; MT-220 removes that. MT-215 and MT-223 returned to READY_FOR_VALIDATION because their inputs changed. MT-186 stays blocked; its [one observer run](MT-186.json#/host_lead_20261230/operator_decision_20261231_observer) is the only authorized step left.
+[MT-203](MT-203.json#/validation_v1_20261231) received independent PASS_V1 on `d2b328977`, with the limits listed there. The app people use still draws with egui/wgpu; MT-220 removes that. MT-215 and MT-223 returned to READY_FOR_VALIDATION because their inputs changed. The one MT-186 observer run is done: [compiler floor CLEAR on `d2b328977`](MT-186.json#/host_lead_20261230/native_d2b328977_r4_result). MT-186 stays blocked on deployment identity and authenticated context.
 
 **Repo Governance**
 

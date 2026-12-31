@@ -5205,7 +5205,7 @@
       "MT-141": "KERNEL_BUILDER-20260901-MT141-ORCH"
     },
     "execution_split_ref": "MT-032.json#execution_split_20260929",
-    "next_action": "MT-203 PASS_V1 at d2b328977 under MT-203.json#/validation_v1_20261231. Remaining authorized step: one MT-186 observer run per MT-186.json#/host_lead_20261230/operator_decision_20261231_observer. MT-215 and MT-223 returned to READY_FOR_VALIDATION on changed inputs. No further MT is assigned. MT-212 picotasks and whole-WP acceptance remain separate.",
+    "next_action": "MT-203 PASS_V1 at d2b328977 under MT-203.json#/validation_v1_20261231. The one authorized MT-186 observer run is done: compiler floor CLEAR on d2b328977, MT-186.json#/host_lead_20261230/native_d2b328977_r4_result. MT-186 stays BLOCKED on deployment and authenticated context. MT-215 and MT-223 returned to READY_FOR_VALIDATION on changed inputs. No further MT is assigned. MT-212 picotasks and whole-WP acceptance remain separate.",
     "next_id_before_mt164_20260929": "MT-160",
     "next_action_before_mt164_20260929": "Review MT-160 existing evidence within split contracts; no runtime dispatch authorized by the split. MT-162/163 retain scoped MT-154 document blocker.",
     "mt167_addition_20260930": {

@@ -678,8 +678,8 @@
     "validator_verdict": "PENDING",
     "claimed_by": null,
     "completed_by": null,
-    "next_actor": "MT203 lead to resume MT186 only on genuine admission. See host_lead_20261230.deployment_readback.",
-    "blocked_on": "Original compiler floor satisfied for f1e85eaf7 only. Need genuine deployment and authenticated context, persisted grants, policy, reviewer and five IDs. Private sign-in pending. Recover server inputs for original publication."
+    "next_actor": "Lead: prepare the MT-186 runtime admission once the Operator assigns the rest of MT-186. See host_lead_20261230.native_d2b328977_r4_result.still_open.",
+    "blocked_on": "Compiler floor satisfied for f1e85eaf7 and d2b328977. Open: genuine deployment identity and authenticated context with five IDs, persisted grants, policy, reviewer and same-store reopen. The legitimate supported sign-in workflow applies; a personal Operator sign-in is not assumed."
   },
   "scope": {
     "summary": "Genuine native deployment and authenticated-context admission",
@@ -1811,6 +1811,52 @@
       "sixty_seconds": "The Operator's closure definition has no time limit; the 60 s is an inherited bound of the owner. An outcome of that kind is reported to the Operator as a limit of that bound with the three closure conditions shown, not as an open Cargo tree.",
       "compiles_nothing": "Allowed. Run 1 stays the compile evidence under the validator's conditions; its two children and the child of run 2 stay unproven.",
       "window": "From seal to postcapture no write, committed or not, to any of the 28 bound kernel files, and no kernel commit. No start while any compiler of anyone is alive; foreign processes are left alone. One read-only walk of target t directly before the launch. A read-only precheck compares kernel HEAD, the 28 files, product, sealed root and slot with the binding; nothing is written into the sealed root."
+    },
+    "native_d2b328977_r4_result": {
+      "recorded_at_utc": "2026-12-31T12:27:27.091757+00:00",
+      "candidate": "d2b3289779b31ad5ed61d76d99bf965aaa940558",
+      "tree": "9e744050c5a02274ce6567f6fc6a27c9b7457891",
+      "kernel": "2b39609cbf45438ddada0174ab55e067f9f4a610",
+      "verdict": "Independent validator CLEAR for the Native compiler floor on d2b328977. Not an MT-186 verdict.",
+      "validator": {
+        "terminal_review": "MT-186/iv-native-d2b328977/terminal-review-r4.json 85408c4190f82d1cd3b0cca1698149f117fc16809ec4c43744a81c36b9661358",
+        "preflight": "MT-186/iv-native-d2b328977/preflight-r4/preflight-r4.json 611ab36549c21ea0624558995cb2458642e9897328bbbdfa927f986ce0b1c599",
+        "conditions": "5cf3094342ef51fdb2233afe70d7d89a268bbde497e57d419c9f2c6e34dd15b3"
+      },
+      "root": "MT-174/kb-phase02/mt186-native-original7-filehost01/d2b328977-r4",
+      "evidence_sha256": {
+        "launch-bindings.json": "d3bf8130b3c9cf6c31850e7750020a0d89b800f57e01db9823609cf7118953e8",
+        "launch-config.json": "eb0a319682dd465851012ae8139ed6176d97f0727dbd76dc1844c3fe79b9f2f1",
+        "compile-evidence.json": "25494ea672c3e02ef0d2affcf033541641ef16570ffaa16f30ae8257d676aa96",
+        "outer MT-172/r52/app-next-1-check-logs/native-owner-d2b328977-r4.json": "8888fc2709eedc6f1ecbb878eb120f81f77b81ce9f0aa092092d903e2da8eaed"
+      },
+      "observed": "Cargo pid 10024 created and run once, 2026-12-31T12:19:13.922Z to 12:19:36.646Z, exit 0. Owner closure OWNED_JOB_CLOSED: active 0, kernel total 5 equals 5 records, every member with an exit from a retained handle, no identity gap. Members cargo, conhost and three rustc of 95, 25 and 17 ms. Pre equals binding equals post. Nobody ended a process.",
+      "attempt": "The one counted run is used. No relaunch was needed and none remains.",
+      "limits": [
+        "Closure is of this one run and of the processes the kernel counted in the job that held Cargo. Processes outside it and target coverage are NOT_ASSESSED.",
+        "The run compiled nothing. Run 1 is the compile evidence on the same candidate, tree, product map, dependencies, tools and environment.",
+        "The two children of run 1 and the child of run 2 stay unproven.",
+        "The observer was not exercised under a compile.",
+        "The root member's own job record is not exported; Cargo's exit rests on cargo-exit.json and R3.",
+        "The closure numbers come from the owner's observer; the validator counted from its evidence, not from a second observation.",
+        "argv carries -j 4, MT-175's check text -j 1; the recorded floor argv is the -j 4 form.",
+        "Cargo ran 18.4 s alone without writing or starting anything; cause not shown, no floor element depends on it.",
+        "Bound to d2b328977. PC-FAULT-001 is open."
+      ],
+      "still_open": {
+        "AC1_deployment_identity": "MT-186 runtime admission naming candidate, programs, data root and listener, then the observation.",
+        "AC1_authenticated_context": "Sign-in through Native with a real account, five-ID readback, persisted grant, policy and reviewer, one same-store reopen.",
+        "AC2": "Until the MT-186 verdict.",
+        "obligations_without_evidence": [
+          "#/gui_obligation/expected_evidence",
+          "#/resource_privacy_obligation/expected_evidence",
+          "#/hbr_obligations",
+          "#/hbr_delta_20261221",
+          "#/hbr_int_009_tier_obligations",
+          "#/host_integration"
+        ],
+        "mt203_app_run": "Does not count for AC1: the Operator admitted that launch for MT-203 only, before this floor was met, and it shows no five IDs, grants, policy, reviewer or reopen."
+      }
     }
   }
 }
