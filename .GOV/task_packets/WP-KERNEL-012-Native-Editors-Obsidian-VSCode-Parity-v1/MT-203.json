@@ -2662,6 +2662,51 @@
               "j": "Start within 15 minutes of the rehearsal's end."
             },
             "review": "Adversarial GREEN on all seven items for this admission. It ends if a listed digest or the client text changes, the candidate, generation or impact moves, t5 holds anything but the sentinel at a start, another owner takes the C slot in between, or the Operator says the sentence meant something else."
+          },
+          "resubmission_r14": {
+            "recorded_at": "2026-12-31T17:18:07.687284+00:00",
+            "spent": {
+              "rehearsal": "2026-12-31T16:26:24Z to 16:28:40Z, ok, record 381c72db",
+              "bind_checks": "candidate 4c0d9e70 passed at generation 80, receipt cbe76aaf. Superseded with that candidate."
+            },
+            "first_review": "Independent guide reviewer: request_changes at generation 81. The README recommended the default owner feature to standalone hosts and overstated Handshake use.",
+            "second_candidate": {
+              "commit": "beff15509ee56bfab899786085248cfc158de3cb",
+              "session": "8f1b61d5-62bf-45c7-9757-03d505a164eb",
+              "generation": 85,
+              "kumihimo_tree": "8f2533bced8ea087ca68df4b99683a415fe8e77e",
+              "readme_blob": "ed7b9e68f4835003c09328363adf7a531f504fb6"
+            },
+            "draft_13_findings": "Same reviewer, read-only: blocking are details.recovery (names r10, must be r12) and dependencies (wgpu for kumihimo-wgpu only is false). The release publishes these fields unchanged, so a new draft revision and session are needed.",
+            "package": {
+              "folder": "Handshake_Artifacts/WP-KERNEL-012/MT-203/kumihimo-guide/r14",
+              "draft-entry-r14.json": "a17157e2fd3ff744f571594c386ad2228f6247ee125ba3c0b12621c97772d9b0",
+              "sequence-r14.json": "d09b0d82a9f60710117640be4e5a9e7acecb11156a5bff5d176fa3361a3301cc",
+              "stage-plan-r5.json": "73acf1b74a231c73a27da32bdb2a74c9d8fc1dbece1c355598646811c37e1eab",
+              "verify_guide_r5.py": "f41c8525b4f6dd66bf4b783c29187b21f244246234532cf9455955be96411326"
+            },
+            "admitted": "Steps 0 to 7 of sequence-r14.json once, up to CHECKS_REQUIRED. bind_checks, review, prepare and release each need their own GO.",
+            "corrections_to_the_sequence": [
+              "Step 5 is dropped. After step 6 and before-use the new workspace is fast-forwarded to the staged commit (fetch from the assets checkout, merge --ff-only), HEAD and clean status confirmed, then submit.",
+              "Step 2 note names the acting agent and the takeover of session 8f1b61d5. If the defer is refused, stop."
+            ],
+            "stage_source_exception": "Step 6 uses asset_sync.py stage-source (ASSET-SYNC-004) without workspace_root and workspace_commit. Literal exception to ASSET-PORTAL-034, because the README is already at the origin tip and workspace mode needs a non-empty diff. Proofs, private index, isolated candidate, normal push and reread stay.",
+            "shown_by_hand_before_the_push": [
+              "session.json of the new session has no pending, receipt or source_receipt",
+              "board revision 14 equals the session revision",
+              "new intent active, not stale, owned by this actor and project",
+              "before-use just ran, local_catalog CURRENT, SKILL.md unchanged",
+              "Kumihimo/README.md in the assets checkout unmodified"
+            ],
+            "shown_after_the_push": [
+              "parent beff1550",
+              "exactly the two inventory copies changed",
+              "Kumihimo tree 8f2533bc",
+              "before-use fast-forwarded to the staged commit"
+            ],
+            "branches": "One stock codex/asset branch in the new private workspace under #/host_lead_20261229/asset_scope/exception. Its exact name is recorded after creation. Session 8f1b61d5 keeps codex/stage-d9ca9172-bab5-4b32-86fe-f20d74af1caa, codex/stage-550c3423-5f00-49ed-85d5-9b3e324e1c77, codex/stage-9e5f2d4b-3502-4fbe-b74e-c3ab6aeb5496 and codex/asset-a14e4b76dba145cbb19ae9c87c933a4f until verified publication.",
+            "adversarial_review": "GREEN on steps 0 to 4, 6 and 7 with the conditions above. Step 5 RED as written, corrected as proposed by the reviewer. The fresh guide reviewer is told that details.compatibility also changed.",
+            "pin": "Handshake stays on revision 12."
           }
         }
       }
