@@ -2763,6 +2763,49 @@
               ],
               "limit": "The check binds source trees. It says nothing about the draft 14 entry text. The fresh independent reviewer reads that.",
               "adversarial_review": "GREEN on all items."
+            },
+            "release_admission": {
+              "recorded_at": "2026-12-31T17:51:25.930076+00:00",
+              "consumer_check_result": {
+                "rehearsal": "2026-12-31T17:33:15Z to 17:35:11Z, ok, record 031f677dfb2d7db7b60f5bf7b63c4e5b01983219eb726ef53ac1019a1571f86b",
+                "bind_checks": "17:36:55Z to 17:38:27Z, passed at generation 92, commit 8a96daa8 on host d2b32897",
+                "receipt": "eec60c0e8aa8e5ef98e5ca2ac9310643a75e2500fc78b40ab5007c2191a681ee",
+                "report": "kcv5/runs/stock-1798738677354823400/report.json 444307215f00d96acc2aab0436900b34a3fb6352a5bfaac573a7a8a4ed303921",
+                "slots": "Both released after the bind."
+              },
+              "independent_review": {
+                "agent": "ab28dc08bf0d90217",
+                "ticket": "c8936e6a74d279458d617531493b97a22f2fda099cd20f6ce2fb7f70415514d5",
+                "label": "Independent read-only Claude subagent ab28dc08bf0d90217 (claude-opus-5-6)",
+                "decision": "approve",
+                "note": "Reviewed the diff 2b2648da..8a96daa8, README, full draft 14, manifests, crate source, manual, Handshake pins at d2b32897 and the consumer run. Inside Kumihimo only README.md changes; product tree equals r12. No false instruction found. kumihimo-ui was built from the candidate and 3 host tests passed; Vulkan and GUI were resolved, not compiled. r12 rollback graphs equal. 0.5.1 fits. Advisory: narrow the Handshake pin and verifier sentences in the release evidence.",
+                "model_basis": "Spawned by the lead without a model override. No subagent model setting or environment override exists, so it inherits the session model claude-opus-5-6. The reviewer reported the same.",
+                "blocking_findings": 0,
+                "advisories_taken": "A1 and A3 in the last two sentences of the evidence notes, A2 in assessment.contract.",
+                "advisories_carried": "A4 INTERNAL-MANUAL package table omits kumihimo-gui and kumihimo-wgpu. A5 README omits the text port and the transitive owner feature. A6 README names only the shell gate as adopter. For the next Kumihimo release."
+              },
+              "admitted": "One review step with version 0.5.1, one prepare, one release, then a read-only readback, per release-sequence-r15.json.",
+              "input_sha256": {
+                "review-input-r5.json": "b8d457314a20b918c78bd51903c540e5f07085e1f973fd7a3973884175281ba5",
+                "release-plan-r15.json": "6026caf4e3d1b787da0b09d4b857a4ff66366b48f18fdfd4ad574b5ecb534d3c",
+                "release-0.5.1-texts-final.json": "d5e99d08c936e89552b4184c313734344df4e8d592c457455c4399e5be3dc3a6",
+                "release-sequence-r15.json": "183f5e5c20a7c22f3b59b452a0726d938be94a42dbe57696e5257643dcb973a3",
+                "r14/build_release_r15.py": "e99bd01fc5a5955a7f60862fde14a4cbeeb9c870189760b054ed5183321199a2"
+              },
+              "stop_answers": [
+                "REFRESH_REVIEW",
+                "CHECKS_REQUIRED",
+                "WAITING_FOR_QUEUE",
+                "NOT_READY",
+                "an origin move from 8a96daa8"
+              ],
+              "uncertain_answer": "At release first read revision 15 and the board. Then resend the identical plan in the same session at most once. If revision 15 is published and equal to the plan and the resend is refused, stop. Publication then stands on the readback, and the proof copy stays for the Operator's list.",
+              "tool_cleanup": [
+                "D:/Projects/LLM projects/assets/.local/asset-publication/candidate-osvj0bf3",
+                "D:/Projects/LLM projects/assets/.local/asset-publication/8a96daa81e2bb035bce2830607d7978729eb101c.cleanup.json"
+              ],
+              "adversarial_review": "GREEN on review, prepare, release and readback.",
+              "pin": "Handshake stays on revision 12, pin generation 1. No adoption."
             }
           }
         }
