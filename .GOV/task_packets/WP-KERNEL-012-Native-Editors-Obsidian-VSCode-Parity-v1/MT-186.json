@@ -1790,6 +1790,27 @@
       "after_the_run": "Terminal review by the independent validator. P0-only failure is read as fixed in observer_b_review_20261231. If closure is not proven, the attempts end and it goes to the Operator. The proof floor is not relaxed.",
       "does_not_cover": "The genuine deployment and sign-in part of AC1. A proven closure completes only the Native compiler floor for d2b328977.",
       "status": "NAMED_NOT_RUN"
+    },
+    "native_d2b328977_r4_rules": {
+      "recorded_at_utc": "2026-12-31T12:09:23.185177+00:00",
+      "by": "Development Lead, before any -r4 root or result exists",
+      "applies_to": "MT-186.json#/host_lead_20261230/native_d2b328977_r4",
+      "inputs": {
+        "validator_conditions": "MT-186/iv-native-d2b328977/preflight-conditions-r4.json 5cf3094342ef51fdb2233afe70d7d89a268bbde497e57d419c9f2c6e34dd15b3",
+        "code_reviewer_addendum": "MT-186/observer-b-review/addendum-relaunch.json 644a89fbf659b4b0bcd04d0d2d7ac0a37bb335eb511699df02ee7b2705a1aa7f",
+        "adversarial": "GREEN for sealing after this record, GREEN for the run after the validator's pre-flight.",
+        "dry_preparation": "MT-203/root-hygiene-203/d2b328977/native-r4-step1.json c6211fd6, no deviation"
+      },
+      "counting": {
+        "boundary": "The run counts from the creation of the Cargo process, the strictest of the three readings given. If the evidence cannot show that no Cargo process was created, it counts as used.",
+        "created_not_resumed": "Counted, no relaunch, goes to the Operator at once.",
+        "after_creation": "Counts whatever follows, including a P0 fault, a member alive after 60 s, or a kernel, authority or product change before postcapture.",
+        "failed_launch": "No Cargo process created: not counted, kept whole and recorded. One relaunch at most, with cause proven and outside the reviewed bytes, all package bytes unchanged, a recorded lead decision, a new seal and full pre-flight, root suffix -r5 on base d2b328977-r2. If the outer script stopped before python started, the pristine root may be reused after the validator re-checks it. A second failed launch goes to the Operator."
+      },
+      "ending_processes": "No person or agent ends any member of the job, during or after the run. Exception that is part of the reviewed code: if both resume calls fail, the owner itself ends the suspended Cargo (native-check-owner-b.py lines 385-388); its exit 1 is then not a check result.",
+      "sixty_seconds": "The Operator's closure definition has no time limit; the 60 s is an inherited bound of the owner. An outcome of that kind is reported to the Operator as a limit of that bound with the three closure conditions shown, not as an open Cargo tree.",
+      "compiles_nothing": "Allowed. Run 1 stays the compile evidence under the validator's conditions; its two children and the child of run 2 stay unproven.",
+      "window": "From seal to postcapture no write, committed or not, to any of the 28 bound kernel files, and no kernel commit. No start while any compiler of anyone is alive; foreign processes are left alone. One read-only walk of target t directly before the launch. A read-only precheck compares kernel HEAD, the 28 files, product, sealed root and slot with the binding; nothing is written into the sealed root."
     }
   }
 }
