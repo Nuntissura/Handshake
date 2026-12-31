@@ -7,17 +7,17 @@ state_ref: packet.json
 snapshot_gov_kernel: ebccd5ee0d96cfce7fc913425baaa3b6598a68fd
 ---
 
-<topic id="single-mt" wp="WP-KERNEL-012" updated_at="2026-12-31" summary="MT-203 PASS_V1. MT-186 observer run done, compiler floor CLEAR.">
+<topic id="single-mt" wp="WP-KERNEL-012" updated_at="2026-12-31" summary="MT-203 and MT-186 PASS_V1. Kumihimo guide 0.5.1 publication open.">
 
 ## 31 December 2026
 
 **Handshake (Product)**
 
-[MT-203](MT-203.json#/validation_v1_20261231) received independent PASS_V1 on `d2b328977`, with the limits listed there. The app people use still draws with egui/wgpu; MT-220 removes that. MT-215 and MT-223 returned to READY_FOR_VALIDATION because their inputs changed. The one MT-186 observer run is done: [compiler floor CLEAR on `d2b328977`](MT-186.json#/host_lead_20261230/native_d2b328977_r4_result). MT-186 stays blocked on deployment identity and authenticated context.
+[MT-203](MT-203.json#/validation_v1_20261231) received independent PASS_V1 on `d2b328977`, with the limits listed there. The app people use still draws with egui/wgpu; MT-220 removes that. MT-215 and MT-223 returned to READY_FOR_VALIDATION because their inputs changed. [MT-186](MT-186.json#/validation_v1_20261231) received independent PASS_V1 on the same commit after one run of two starts of the deployed app. Its limits, carry and findings are listed there. MT-185 needs its own admission.
 
 **Repo Governance**
 
-The inventory has 153 passes and 68 open MTs, comprising 33 blocked, 13 failed, 11 pending, 9 ready and 2 ready for validation. The sections below are history and their counts and assignments no longer apply.
+The inventory has 154 passes and 67 open MTs, comprising 32 blocked, 13 failed, 11 pending, 9 ready and 2 ready for validation. The sections below are history and their counts and assignments no longer apply.
 
 ## 29 December 2026
 

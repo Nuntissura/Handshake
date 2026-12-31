@@ -669,17 +669,19 @@
     "generator": null
   },
   "lifecycle": {
-    "status": "BLOCKED",
+    "status": "PASS_V1",
     "depends_on": [
       "MT-184"
     ],
     "blocks": [],
     "active": false,
-    "validator_verdict": "PENDING",
+    "validator_verdict": "PASS_V1 (validation_v1_20261231)",
     "claimed_by": null,
-    "completed_by": null,
-    "next_actor": "Independent validator: the one admitted AC1 run, then the verdict. See host_lead_20261230.runtime_admission_ac1_20261231.",
-    "blocked_on": "Compiler floor satisfied for f1e85eaf7 and d2b328977. Open: genuine deployment identity and authenticated context with five IDs, persisted grants, policy, reviewer and same-store reopen. The legitimate supported sign-in workflow applies; a personal Operator sign-in is not assumed."
+    "completed_by": "Independent validator iv186-ac1 (agent ae92c2f49376ea188), non-author of product code",
+    "next_actor": "None. MT-186 needs no further work unless its inputs change. MT-185 is not assigned and needs its own admission.",
+    "blocked_on": null,
+    "validated_commit": "d2b3289779b31ad5ed61d76d99bf965aaa940558",
+    "validated_at_utc": "2026-12-31T17:03:59+00:00"
   },
   "scope": {
     "summary": "Genuine native deployment and authenticated-context admission",
@@ -1912,6 +1914,101 @@
       },
       "leaves_behind": "The run folder and one Windows credential entry for its store. Both go on the Operator's removal list. Nothing is deleted.",
       "review": "Adversarial GREEN on all six items for this package. It ends if one of the six files, the two programs or their comparison records change, or if a compiler or Handshake program is running at the start."
+    }
+  },
+  "validation_v1_20261231": {
+    "verdict": "PASS_V1",
+    "validator_word": "PASS",
+    "validated_by": "Independent validator iv186-ac1 (agent ae92c2f49376ea188), non-author of product code",
+    "recorded_by": "Development lead, not the validator",
+    "recorded_at": "2026-12-31T17:05:12.918355+00:00",
+    "completed_at": "2026-12-31T17:03:59+00:00",
+    "candidate_commit": "d2b3289779b31ad5ed61d76d99bf965aaa940558",
+    "candidate_tree": "9e744050c5a02274ce6567f6fc6a27c9b7457891",
+    "authority": "#/host_lead_20261230/runtime_admission_ac1_20261231",
+    "verdict_file": {
+      "path": "Handshake_Artifacts/WP-KERNEL-012/MT-186/iv-ac1/ac1-judgement-and-verdict.json",
+      "sha256": "38ddff257741301b2caa7c3c6d1d2ab45c913181dca06cd1344e6d789f954152",
+      "correction": "ac1-judgement-and-verdict.correction-1.json e408a59d8d47b911372e042a01b9a0649f39ff9d3c07019d48647baf810fa454. One sentence on the cause of the 'rejected' receipts. Verdict unchanged."
+    },
+    "run": {
+      "result": "Handshake_Artifacts/WP-KERNEL-012/MT-186/ac1-d2b328977/run/result.json d91a07f4ac443ce5eeccdde0ed1b14d9884cb46bc8de03875300e3c6cd839f68",
+      "summary": "One run, two starts, 2026-12-31T16:55:18Z to 16:58:38Z, driver exit 0, ok true. Attempt 2 of 2, used."
+    },
+    "scope": "WP012-MT-186-AC1 and WP012-MT-186-AC2 are met on d2b328977, within the limits and the carry below. This verdict claims nothing for MT-175, MT-185, MT-199, MT-202 or the work packet.",
+    "criteria": [
+      {
+        "id": "WP012-MT-186-AC1",
+        "result": "MET"
+      },
+      {
+        "id": "WP012-MT-186-AC2",
+        "result": "MET"
+      }
+    ],
+    "limits": [
+      "The Owner of this store cannot be signed in again; the store is evidence only.",
+      "'Reviewer' is observed as the authenticated Owner actor (kind operator, profile Operator). The product has no reviewer object at admission. That this actor reviews a publication is not shown.",
+      "The grant observed is the navigation grant of the workspace activation. It lists fs.write among its capabilities; a Jobs fs.write authorization as the registry job needs it is not exercised.",
+      "No watcher: palmistry.exe was not beside the app. Two of the three install programs were run.",
+      "The app ran in a project folder with redirected LOCALAPPDATA, APPDATA and temp folders and the quiet-launch flag, not under the Operator's own profile.",
+      "The shipping app is the egui host.",
+      "account.current, log-out and any revocation were not observed. Default deny is evidenced by one control only.",
+      "19 changes of the Operator's top-level window list in start 1 by processes outside the driver's jobs; only the first is described in the record, and pid 68108 was gone when I looked. No window of the app was on the Operator's desktop.",
+      "One run on a computer with an open memory fault (PC-FAULT-001). The programs were built twice and compared; I saw no digest mismatch.",
+      "The driver is mine."
+    ],
+    "carry": {
+      "vulkan_host": "gui_obligation/surfaces/1, expected_evidence/6 and host_integration/gui_host: MT-199 AC199-9 and MT-202 AC202-1, both open.",
+      "reviewer_binding": "MT-185, which may not cite MT-186 for it.",
+      "tiers": "FLIGHT_RECORDER, INTERNAL_DIAGNOSTICS and PALMISTRY stay DEFERRED. This run adds nothing to any of them: no durable receipt, a null diagnostics block, no watcher."
+    },
+    "findings_for_follow_up": [
+      {
+        "id": "AC1-F1",
+        "what": "Receipts say 'rejected' for clicks that worked (G7-F2 again).",
+        "for": "MT-215; the account screen of the native host"
+      },
+      {
+        "id": "AC1-F2",
+        "what": "After the first workspace was created the workbench did not open by itself within 25 s; it was open 0.6 s after one click on its tab.",
+        "for": "MT-199 AC199-9, MT-202"
+      },
+      {
+        "id": "AC1-F3",
+        "what": "The backend probes sandbox adapters through wsl.exe and docker.exe again (24 wsl.exe and 1 docker.exe per start) and started the WSL 2 virtual machine; one wslhost.exe outlived app and Core (G7-F3 again).",
+        "for": "MT-172 and MT-202; the Operator"
+      },
+      {
+        "id": "AC1-F4",
+        "what": "One ERROR line in the Core log during the first workspace creation (G7-F4 again).",
+        "for": "Core owners"
+      },
+      {
+        "id": "AC1-F5",
+        "what": "The app logs 'backend unreachable' about 7 s after each launch, before its own backend answers.",
+        "for": "MT-199 AC199-9 (startup)"
+      }
+    ],
+    "not_inspected": [
+      "The store itself (not allowed), the EventLedger and Flight Recorder records, the two diagnostics ring files.",
+      "The full answer of the readback before the log-in; only its status was kept.",
+      "The 18 later window changes of start 1 and the identity of pid 68108.",
+      "The workbench layout beyond the one note; the trees beyond ids, labels and bounds of the account controls.",
+      "INFO lines of the Core log other than those about store, workspace, start and shutdown.",
+      "The WP's spec pin since 2026-10-13, stages 01 to 03 one by one, the MT-173 and MT-174 Core budgets."
+    ],
+    "told_openly": [
+      "The validator wrote the driver and read its result. The contract names the validator as executor; the driver had adversarial review before the run.",
+      "After both starts one wslhost.exe and one conhost.exe of the driver's own job were left and were ended by the driver, as admitted beforehand.",
+      "No clean quiet record under HBR-QUIET-001: 19 window-list changes on the Operator's desktop in start 1, none in start 2. No window of the app was on it."
+    ],
+    "left_for_the_operator": {
+      "removal_list_candidates_names_only": [
+        "folder MT-186/ac1-d2b328977",
+        "Windows credential entry server/member-enrollment-recipient/admission-v1.handshake-member-enrollment-recipient-a4a5ff7afe259327e2464701f6a232b53b127ca1fbbd1724bd33485c0c3f5858"
+      ],
+      "note": "Nothing deleted."
     }
   }
 }
