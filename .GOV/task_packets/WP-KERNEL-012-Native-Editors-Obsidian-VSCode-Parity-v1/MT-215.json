@@ -842,7 +842,29 @@
     },
     "probe_admission": "One run of the existing case in handshake_native tests/test_argus_production_socket_live.rs that calls sign_in_and_open_workspace, on this candidate with the signed watcher and the accepted Core program 9d1ccf6b. Build only that test target. Purpose: does the product's own harness get applied or rejected. No MT-215 verdict from it.",
     "order": "No full MT-215 round before the cause is known. Fix paths are released separately after review of the diagnosis.",
-    "mt223": "Independent of this finding. Its remaining checks are admitted now."
+    "mt223": "Independent of this finding. Its remaining checks are admitted now.",
+    "probe_result": {
+      "at": "2026-12-31T21:22:09.431132+00:00",
+      "evidence": "Handshake_Artifacts/WP-KERNEL-012/MT-215/r4-d1-probe/result.json ddc0ffee, result2.json fa0eebcf",
+      "result": "Two setup failures, no click sent, so no answer on applied or rejected. production_binary_argus_socket_inspect_click_set_screenshot_receipts_and_popout asserts the main window without a wait. mt008_production_socket_diagnostics_scope_and_detached_capture waits 15 s and the app had not reached its creation callback after 15.7 s.",
+      "reading": "The app sat in window and renderer setup. Slow or hung is not established. Known good starts took 1.1 s, 5.1 s and 12.8 s for the same stretch.",
+      "next": "One start-up observation, same conditions, waits up to 120 s, sends no click and no sign-in, hidden desktop. Its script needs adversarial GREEN. It is a setup check, not the probe."
+    },
+    "receipt_rule": {
+      "validator_reading": "iv-215-223-20261231/mt215/receipt-contract-reading.json e5f61479: AC215-4 holds with Indeterminate for controls that give no signal. Applied is needed for signalled controls that remove themselves.",
+      "adversarial": "GREEN for receipt-fix.patch 00aff1cc, receipt-fix-2.patch 08d3cbd2 and the rule for the no-signal case only. Signalled controls get the opt-in. MT-033 assertions that forbid indeterminate stay.",
+      "limit": "Replaced, ambiguous, changed role or action stay Rejected."
+    },
+    "findings": [
+      {
+        "id": "MT215-R4-F1",
+        "text": "Palmistry records a confirmed gui_freeze for an app that has not drawn its first frame 5 s after start (freeze_detect.rs:218-227). Two of three known good starts took longer than that. No dump and no stop of the app follows. Not judged against an acceptance criterion yet."
+      },
+      {
+        "id": "MT215-R4-F2",
+        "text": "Start to creation callback took up to 13.3 s on this computer. Not judged."
+      }
+    ]
   },
   "lifecycle": {
     "phase": "ready_for_validation",
