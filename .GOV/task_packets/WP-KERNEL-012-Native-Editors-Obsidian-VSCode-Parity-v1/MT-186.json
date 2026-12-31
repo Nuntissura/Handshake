@@ -546,7 +546,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-186",
   "created_at_utc": "2026-10-12T22:15:27.486745+00:00",
-  "updated_at_utc": "2026-12-31T00:06:52.405608+00:00",
+  "updated_at_utc": "2026-12-31T00:07:57.736346+00:00",
   "identity": {
     "mt_id": "MT-186",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -1686,6 +1686,16 @@
       "placement": "After the validator's first closure-round segment hands D back and before L6 attempt 3. Alone on D under root-hygiene-203. No kernel write between seal and postcapture.",
       "limits": "Runs 1 and 2 are preserved whole and their children stay unproven. If closure is unproven a third time the attempts end. The proof floor is not relaxed. A clean run proves closure for a no-compile run; run 1 stays the compile evidence.",
       "recorded_at_utc": "2026-12-31T00:06:52.405608+00:00"
+    },
+    "native_d2b328977_r3_withdrawn": {
+      "recorded_at_utc": "2026-12-31T00:07:57.736346+00:00",
+      "operator": [
+        "i changed my mind",
+        "i feel b is the better long horizon option, inform me"
+      ],
+      "effect": "The Operator withdrew the reply a before anything was prepared or run. native_d2b328977_r3 is VOID: no root, no binding, no run, no attempt counted. The Operator leans to option (b), a changed observer, and asked to be informed first. No decision on (b) yet.",
+      "state": "Native floor on d2b328977 stays open on owned closure after two counted runs. Compile result stands. Proof floor unchanged. Validator run 2 review NOT CLEAR, MT-186/iv-native-d2b328977/terminal-review-r2.json be2cfc2e6c264120b9ce5f393b506a3eee6ee5d4d3a8f972bdf1b934224ffa13.",
+      "open_for_operator": "Whether a runtime admission for the deployed-app observation may be recorded while closure is open. The proof floor sentence also says no runtime admission until its elements are met. Validator does not need the floor CLEAR for its MT-203 R5 observation, but will not settle that question."
     }
   }
 }
