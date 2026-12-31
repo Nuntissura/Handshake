@@ -730,6 +730,127 @@
         }
       ],
       "rulebook_version": "1.20.0"
+    },
+    {
+      "stock_pack_version": 55,
+      "scope": "Remaining template build rules, assessed for rulebook 2.0.0.",
+      "rulebook_version": "2.0.0",
+      "template_sha256": "ad1a17b542c39bc040a01d4125b2f23d041d6219463fbd751a411d5d8d9282f0",
+      "adopted": [
+        "HBR-CORE-INV-001",
+        "HBR-CORE-STATE-001",
+        "HBR-CORE-EFFECT-001",
+        "HBR-CORE-DET-001",
+        "HBR-ARCH-ROUTER-001",
+        "HBR-REUSE-DISCOVER-001",
+        "HBR-REUSE-LINEAGE-001",
+        "HBR-REUSE-EXTRACT-001",
+        "HBR-REUSE-PROMOTE-001",
+        "HBR-REUSE-UPGRADE-001",
+        "HBR-PRODUCT-VERTICAL-001",
+        "HBR-UI-ADAPT-001",
+        "HBR-UI-VIS-001",
+        "HBR-OBS-FLIGHT-001",
+        "HBR-OBS-DIAG-001",
+        "HBR-OBS-DIAG-002",
+        "HBR-PAR-DEV-001",
+        "HBR-MT-CONTEXT-001",
+        "HBR-IDENTITY-002",
+        "HBR-IDENTITY-003",
+        "HBR-DATA-001",
+        "HBR-PERF-001",
+        "HBR-SECURITY-001",
+        "HBR-ERROR-001",
+        "HBR-ERROR-002",
+        "HBR-COMPAT-001",
+        "HBR-CHANGE-001",
+        "HBR-PORTABLE-001",
+        "HBR-DOC-001",
+        "HBR-EXCEPTION-001",
+        "HBR-ARCH-ZONES-001",
+        "HBR-ARCH-FOUNDATION-001",
+        "HBR-ARCH-CAPABILITY-001",
+        "HBR-ARCH-LIFECYCLE-001",
+        "HBR-ARCH-BRIDGE-001",
+        "HBR-ARCH-EXTENSION-001",
+        "HBR-ARCH-MODULE-001",
+        "HBR-OBS-SURVIVAL-001",
+        "HBR-OBS-WATCHER-001",
+        "HBR-OBS-GUI-001",
+        "HBR-TEST-ENV-001",
+        "HBR-TEST-ENTRY-001",
+        "HBR-IDENTITY-LINEAGE-001",
+        "HBR-SPEC-SELF-001"
+      ],
+      "operator_added": [
+        "HBR-CHANGE-002",
+        "HBR-TEST-PLACEMENT-001"
+      ],
+      "covered_by_existing_authority": {
+        "BR-CORE-AUTH-001": [
+          "CX-START-001",
+          "CX-SPEC-TRUTH-001",
+          "CX-EXEC-002"
+        ],
+        "BR-SPEC-FIRST-001": [
+          "CX-SPEC-TRUTH-001"
+        ],
+        "BR-REFINE-FRESH-001": [
+          "CX-SPEC-TRUTH-001",
+          ".GOV/roles/activation_manager/ACTIVATION_MANAGER_PROTOCOL.md"
+        ],
+        "BR-CORE-TRUTH-001": [
+          "CX-503B1",
+          "CX-PROOF-002",
+          "CX-VAL-009",
+          "HSK-NOSPEC-003"
+        ],
+        "BR-MANUAL-001": [
+          "HBR-MAN-001",
+          "HBR-MAN-002",
+          "HBR-MAN-003",
+          "HBR-MAN-004"
+        ],
+        "BR-IDENTITY-001": [
+          "HBR-PRIV-001",
+          "HBR-PRIV-002",
+          "HBR-PRIV-003",
+          "HBR-PRIV-004",
+          "HBR-PRIV-005",
+          "HBR-PRIV-006"
+        ],
+        "BR-REMEDIATE-001": [
+          "CX-EXEC-012"
+        ],
+        "BR-WORK-ECONOMY-001": [
+          "CX-AUTH-001",
+          "CX-VERIFY-001",
+          "CX-EXEC-002"
+        ],
+        "BR-CLOSURE-001": [
+          "CX-503B1",
+          "CX-PROOF-002",
+          "CX-PROOF-005",
+          "CX-VAL-009"
+        ],
+        "BR-CLOSURE-ECONOMY-001": [
+          "CX-VERIFY-003"
+        ],
+        "BR-PILLAR-001": [
+          "CX-PILLAR-001"
+        ],
+        "BR-WORK-ACTIVATION-001": [
+          "CX-SPEC-TRUTH-001",
+          "CX-TPL-001",
+          "CX-020"
+        ]
+      },
+      "not_adopted": {
+        "BR-MATRIX-001": "Needs a controller-owned build matrix universe, which this repo does not have. CX-PILLAR-001 covers the mandatory pillars.",
+        "BR-MATRIX-002": "Same dependency as BR-MATRIX-001.",
+        "BR-MATRIX-003": "Needs HSKernel to compile contracts. No such controller exists in this repo.",
+        "BR-SPEC-FORMAT-001": "Would require every Master Spec topic to be reformatted. Needs an Operator decision."
+      }
     }
   ]
 }

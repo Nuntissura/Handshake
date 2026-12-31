@@ -1,0 +1,1391 @@
+{
+  "schema": "hsk.old_build_rules_pass_list@1",
+  "recorded_at_utc": "2026-12-31T23:27:28Z",
+  "standing": "VALIDATED_PASS_UNDER_OLD_BUILD_RULES",
+  "operator_verbatim": "mark the older passing mt as validated pass under the old buildrules.",
+  "meaning": "Each MT listed keeps its PASS. It was judged under the build rules in force at its verdict, and a recorded WP pin preserves that verdict. It is not a PASS under rulebook 2.0.0 and does not prove code that is later rebuilt or removed.",
+  "last_old_rulebook": {
+    "version": "1.20.0",
+    "kernel_commit": "9ba836c7c",
+    "sha256_utf8_lf": "9393522bc6a3e8670584e579e6ac4e171d65099a30c56f82d7674b3ba50bb077"
+  },
+  "new_rulebook_version": "2.0.0",
+  "authority": "Each MT file remains the authority for its own status. A later status change there wins over this list. A null field means lifecycle does not hold the value; the MT file may record it elsewhere.",
+  "pass_count": 225,
+  "work_packets": [
+    {
+      "packet_folder": "WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1",
+      "pass_count": 1,
+      "passes": [
+        {
+          "mt_id": "MT-001",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-07-10T21:19:03Z",
+          "validated_commit": null
+        }
+      ]
+    },
+    {
+      "packet_folder": "WP-CKC-posekit-overhaul",
+      "pass_count": 3,
+      "passes": [
+        {
+          "mt_id": "MT-001",
+          "status": "PASS_V1",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-002",
+          "status": "PASS_V1",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-003",
+          "status": "PASS_V1",
+          "validated_at_utc": null,
+          "validated_commit": null
+        }
+      ]
+    },
+    {
+      "packet_folder": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+      "pass_count": 156,
+      "passes": [
+        {
+          "mt_id": "MT-001",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-002",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-003",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-004",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-005",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-006",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-007",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-009",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-010",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-011",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-012",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-013",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-014",
+          "status": "PASS_V5",
+          "validated_at_utc": "2026-09-16T23:19:47.108Z",
+          "validated_commit": "ba03f5638e3f6b1903cb2829c1e846958d0dbf42"
+        },
+        {
+          "mt_id": "MT-015",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-016",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-017",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-018",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-019",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-020",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-021",
+          "status": "PASS_V5",
+          "validated_at_utc": "2026-09-16T23:19:47.310Z",
+          "validated_commit": "ba03f5638e3f6b1903cb2829c1e846958d0dbf42"
+        },
+        {
+          "mt_id": "MT-022",
+          "status": "PASS_V5",
+          "validated_at_utc": "2026-09-16T23:19:47.512Z",
+          "validated_commit": "ba03f5638e3f6b1903cb2829c1e846958d0dbf42"
+        },
+        {
+          "mt_id": "MT-023",
+          "status": "PASS_V9",
+          "validated_at_utc": "2026-10-01T02:55:00Z",
+          "validated_commit": "e4566f11265a59d769dc8e3701576081bfdbd166"
+        },
+        {
+          "mt_id": "MT-024",
+          "status": "PASS_V5",
+          "validated_at_utc": "2026-09-16T23:19:47.914Z",
+          "validated_commit": "ba03f5638e3f6b1903cb2829c1e846958d0dbf42"
+        },
+        {
+          "mt_id": "MT-025",
+          "status": "PASS_V7",
+          "validated_at_utc": "2026-09-13T15:36:54.013Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-026",
+          "status": "PASS_V8",
+          "validated_at_utc": "2026-09-30T19:05:00Z",
+          "validated_commit": "b4faed359c07fed260cf8f42633dcf9b1e60ff92"
+        },
+        {
+          "mt_id": "MT-027",
+          "status": "PASS_V18",
+          "validated_at_utc": "2026-10-01T16:45:00Z",
+          "validated_commit": "c19203484a0cc975fd8917a32c827babeab0548c"
+        },
+        {
+          "mt_id": "MT-028",
+          "status": "PASS_V5",
+          "validated_at_utc": "2026-09-16T23:19:48.554Z",
+          "validated_commit": "ba03f5638e3f6b1903cb2829c1e846958d0dbf42"
+        },
+        {
+          "mt_id": "MT-029",
+          "status": "PASS_V5",
+          "validated_at_utc": "2026-09-16T23:19:48.750Z",
+          "validated_commit": "ba03f5638e3f6b1903cb2829c1e846958d0dbf42"
+        },
+        {
+          "mt_id": "MT-030",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-031",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-032",
+          "status": "PASS_V15",
+          "validated_at_utc": "2026-09-30T11:26:00Z",
+          "validated_commit": "37ee7c5bf637b77426e7b1f3cbe3361e6530f3fb"
+        },
+        {
+          "mt_id": "MT-035",
+          "status": "PASS_V6",
+          "validated_at_utc": "2026-09-16T23:19:49.351Z",
+          "validated_commit": "ba03f5638e3f6b1903cb2829c1e846958d0dbf42"
+        },
+        {
+          "mt_id": "MT-036",
+          "status": "PASS_V10",
+          "validated_at_utc": "2026-10-01T00:20:00Z",
+          "validated_commit": "bd8c753223c2714707d6c78d7550448340c85c35"
+        },
+        {
+          "mt_id": "MT-037",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-038",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-039",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-040",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-041",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-042",
+          "status": "PASS_V13",
+          "validated_at_utc": "2026-10-01T13:05:00Z",
+          "validated_commit": "5da8b75a0211aa607ea430a6764770709915f80e"
+        },
+        {
+          "mt_id": "MT-044",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-047",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-048",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-049",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-050",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-051",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-052",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-053",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-054",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-055",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-056",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-057",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-058",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-059",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-060",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-061",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-062",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-063",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-066",
+          "status": "PASS_V9",
+          "validated_at_utc": "2026-10-01T02:55:00Z",
+          "validated_commit": "e4566f11265a59d769dc8e3701576081bfdbd166"
+        },
+        {
+          "mt_id": "MT-067",
+          "status": "PASS_V8",
+          "validated_at_utc": "2026-09-30T17:05:00Z",
+          "validated_commit": "bb9548e1e67a5b4a69d66b14b38726bd0aa4cbc3"
+        },
+        {
+          "mt_id": "MT-069",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-070",
+          "status": "PASS_V7",
+          "validated_at_utc": "2026-09-26T16:11:00Z",
+          "validated_commit": "49eac54e03d2a94abf5aa3ced025e2947f9adc8b"
+        },
+        {
+          "mt_id": "MT-071",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-072",
+          "status": "PASS_V5",
+          "validated_at_utc": "2026-09-16T23:19:51.749Z",
+          "validated_commit": "ba03f5638e3f6b1903cb2829c1e846958d0dbf42"
+        },
+        {
+          "mt_id": "MT-073",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-075",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-076",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-077",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-078",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-080",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-081",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-082",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-083",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-084",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-085",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-086",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-087",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-088",
+          "status": "PASS_V8",
+          "validated_at_utc": "2026-09-23T14:44:13.557Z",
+          "validated_commit": "e9973e8c2e2e28ad9baa480e9ce24131a480531e"
+        },
+        {
+          "mt_id": "MT-089",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-090",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-091",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-092",
+          "status": "PASS_V3",
+          "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-093",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-094",
+          "status": "PASS_V3",
+          "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-095",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-096",
+          "status": "PASS_V3",
+          "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-097",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-099",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-100",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-101",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-102",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-103",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-104",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-105",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-106",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-107",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-108",
+          "status": "PASS_V7",
+          "validated_at_utc": "2026-09-23T14:44:13.557Z",
+          "validated_commit": "e9973e8c2e2e28ad9baa480e9ce24131a480531e"
+        },
+        {
+          "mt_id": "MT-109",
+          "status": "PASS_V18",
+          "validated_at_utc": "2026-09-15T02:40:47.735Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-110",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-07-14T02:13:51.1836406Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-111",
+          "status": "PASS_V4",
+          "validated_at_utc": "2026-10-08T20:14:11.929383+00:00",
+          "validated_commit": "6fc38af7ceb822ae87e425d510d44c1d509b40e5"
+        },
+        {
+          "mt_id": "MT-112",
+          "status": "PASS_V1",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-113",
+          "status": "PASS_V4",
+          "validated_at_utc": "2026-10-01T02:55:00Z",
+          "validated_commit": "e4566f11265a59d769dc8e3701576081bfdbd166"
+        },
+        {
+          "mt_id": "MT-114",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-09-16T23:19:53.417Z",
+          "validated_commit": "ba03f5638e3f6b1903cb2829c1e846958d0dbf42"
+        },
+        {
+          "mt_id": "MT-115",
+          "status": "PASS_V5",
+          "validated_at_utc": "2026-09-13T11:45:17.160Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-118",
+          "status": "PASS_V1",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-119",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-09-16T23:19:54.015Z",
+          "validated_commit": "ba03f5638e3f6b1903cb2829c1e846958d0dbf42"
+        },
+        {
+          "mt_id": "MT-121",
+          "status": "PASS_V11",
+          "validated_at_utc": "2026-12-28T15:24:06.984Z",
+          "validated_commit": "1ee4d59da5d954e027a48c0e3b0453be2b5b5760"
+        },
+        {
+          "mt_id": "MT-122",
+          "status": "PASS_V7",
+          "validated_at_utc": "2026-10-01T00:20:00Z",
+          "validated_commit": "bd8c753223c2714707d6c78d7550448340c85c35"
+        },
+        {
+          "mt_id": "MT-123",
+          "status": "PASS_V2",
+          "validated_at_utc": "2026-09-13T11:45:17.160Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-126",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-09-16T23:19:55.014Z",
+          "validated_commit": "ba03f5638e3f6b1903cb2829c1e846958d0dbf42"
+        },
+        {
+          "mt_id": "MT-129",
+          "status": "PASS_V9",
+          "validated_at_utc": "2026-10-01T20:40:00Z",
+          "validated_commit": "4d0da14584dc63e676a322527091caa933c4fc82"
+        },
+        {
+          "mt_id": "MT-130",
+          "status": "PASS_V4",
+          "validated_at_utc": "2026-09-26T15:51:00Z",
+          "validated_commit": "ba03f5638e3f6b1903cb2829c1e846958d0dbf42"
+        },
+        {
+          "mt_id": "MT-131",
+          "status": "PASS_V3",
+          "validated_at_utc": "2026-09-23T11:52:52.986Z",
+          "validated_commit": "0cfbff649c08ae260ac53eb866293b2bc273137d"
+        },
+        {
+          "mt_id": "MT-132",
+          "status": "PASS_V2",
+          "validated_at_utc": "2026-09-16T23:19:56.056Z",
+          "validated_commit": "ba03f5638e3f6b1903cb2829c1e846958d0dbf42"
+        },
+        {
+          "mt_id": "MT-133",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-09-16T23:19:56.255Z",
+          "validated_commit": "ba03f5638e3f6b1903cb2829c1e846958d0dbf42"
+        },
+        {
+          "mt_id": "MT-134",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-09-16T23:19:56.460Z",
+          "validated_commit": "ba03f5638e3f6b1903cb2829c1e846958d0dbf42"
+        },
+        {
+          "mt_id": "MT-135",
+          "status": "PASS_V2",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-136",
+          "status": "PASS_V8",
+          "validated_at_utc": "2026-10-08T23:07:25.505220+00:00",
+          "validated_commit": "0c63e656c96c75fefbea00eb776c9cf1cc2d0f76"
+        },
+        {
+          "mt_id": "MT-137",
+          "status": "PASS_V7",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-138",
+          "status": "PASS_V7",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-139",
+          "status": "PASS_V1",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-141",
+          "status": "PASS_V6",
+          "validated_at_utc": "2026-09-24T03:21:00.388Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-144",
+          "status": "PASS_V7",
+          "validated_at_utc": "2026-09-13T14:37:25.334Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-145",
+          "status": "PASS_V1",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-146",
+          "status": "PASS_V1",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-147",
+          "status": "PASS_V6",
+          "validated_at_utc": "2026-09-15T13:40:51.522Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-148",
+          "status": "PASS_V2",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-149",
+          "status": "PASS_V1",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-150",
+          "status": "PASS_V3",
+          "validated_at_utc": "2026-09-15T12:02:02.054Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-151",
+          "status": "PASS_V6",
+          "validated_at_utc": "2026-09-13T03:01:30.558Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-152",
+          "status": "PASS_V6",
+          "validated_at_utc": "2026-09-13T03:01:30.558Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-155",
+          "status": "PASS_V8",
+          "validated_at_utc": "2026-12-17T03:28:01Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-156",
+          "status": "PASS_V2",
+          "validated_at_utc": "2026-09-23T22:06:19.864Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-157",
+          "status": "PASS_V6",
+          "validated_at_utc": "2026-10-08T17:48:01.143141Z",
+          "validated_commit": "1ad04e431fa1c8a6b71533122bdfd532111a0557"
+        },
+        {
+          "mt_id": "MT-158",
+          "status": "PASS_V6",
+          "validated_at_utc": "2026-09-24T07:17:06.256Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-159",
+          "status": "PASS_V6",
+          "validated_at_utc": "2026-09-24T07:22:02.607Z",
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-160",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-09-30T11:24:00Z",
+          "validated_commit": "37ee7c5bf637b77426e7b1f3cbe3361e6530f3fb"
+        },
+        {
+          "mt_id": "MT-161",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-09-30T03:16:17Z",
+          "validated_commit": "37ee7c5bf637b77426e7b1f3cbe3361e6530f3fb"
+        },
+        {
+          "mt_id": "MT-162",
+          "status": "PASS_V2",
+          "validated_at_utc": "2026-09-30T03:16:17Z",
+          "validated_commit": "37ee7c5bf637b77426e7b1f3cbe3361e6530f3fb"
+        },
+        {
+          "mt_id": "MT-163",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-09-30T11:24:00Z",
+          "validated_commit": "37ee7c5bf637b77426e7b1f3cbe3361e6530f3fb"
+        },
+        {
+          "mt_id": "MT-164",
+          "status": "PASS_V3",
+          "validated_at_utc": "2026-09-29T16:55:24Z",
+          "validated_commit": "de04b8f0b6f9d9acd848bb7abb7aac6fb5e392df"
+        },
+        {
+          "mt_id": "MT-165",
+          "status": "PASS_V4",
+          "validated_at_utc": "2026-09-30T17:05:00Z",
+          "validated_commit": "bb9548e1e67a5b4a69d66b14b38726bd0aa4cbc3"
+        },
+        {
+          "mt_id": "MT-166",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-09-30T03:16:17Z",
+          "validated_commit": "37ee7c5bf637b77426e7b1f3cbe3361e6530f3fb"
+        },
+        {
+          "mt_id": "MT-170",
+          "status": "PASS_V2",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-172",
+          "status": "PASS_V2",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-183",
+          "status": "PASS_V1",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-184",
+          "status": "PASS_V1",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-186",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-12-31T17:03:59+00:00",
+          "validated_commit": "d2b3289779b31ad5ed61d76d99bf965aaa940558"
+        },
+        {
+          "mt_id": "MT-189",
+          "status": "PASS_V1",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-191",
+          "status": "PASS_V1",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-193",
+          "status": "PASS_V1",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-195",
+          "status": "PASS_V1",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-197",
+          "status": "PASS_V1",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-198",
+          "status": "PASS_V1",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-203",
+          "status": "PASS_V1",
+          "validated_at_utc": "2026-12-31T11:28:22.375545+00:00",
+          "validated_commit": "d2b3289779b31ad5ed61d76d99bf965aaa940558"
+        },
+        {
+          "mt_id": "MT-215",
+          "status": "PASS_V3",
+          "validated_at_utc": "2026-12-31T22:35:03+00:00",
+          "validated_commit": "787147e987f52acadeeb8c8e6cdb55b8c44df206"
+        },
+        {
+          "mt_id": "MT-223",
+          "status": "PASS_V2",
+          "validated_at_utc": "2026-12-31T20:54:13+00:00",
+          "validated_commit": "d2b3289779b31ad5ed61d76d99bf965aaa940558"
+        }
+      ]
+    },
+    {
+      "packet_folder": "WP-KERNEL-STUDIO",
+      "pass_count": 65,
+      "passes": [
+        {
+          "mt_id": "MT-038",
+          "status": "PASS_V1",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-30545",
+          "status": "PASS_V1",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-30546",
+          "status": "PASS_V1",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-30547",
+          "status": "PASS_V1",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-30548",
+          "status": "PASS_V1",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-30549",
+          "status": "PASS_V1",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-30550",
+          "status": "PASS_V1",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-30559",
+          "status": "PASS_V1",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-30776",
+          "status": "PASS_V1",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-30777",
+          "status": "PASS_V1",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-30778",
+          "status": "PASS_V1",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-30820",
+          "status": "PASS_V1",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-30829",
+          "status": "PASS_V1",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-30830",
+          "status": "PASS_V1",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-30831",
+          "status": "PASS_V1",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-30834",
+          "status": "PASS_V2",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-30844",
+          "status": "PASS_V1",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-30845",
+          "status": "PASS_V1",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-30846",
+          "status": "PASS_V1",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-30849",
+          "status": "PASS_V1",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-30955",
+          "status": "PASS_V1",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-30956",
+          "status": "PASS_V1",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-30957",
+          "status": "PASS_V1",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-31140",
+          "status": "PASS_V1",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-31141",
+          "status": "PASS_V1",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-31174",
+          "status": "PASS_V1",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-31176",
+          "status": "PASS_V1",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-31177",
+          "status": "PASS_V1",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-31179",
+          "status": "PASS_V1",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-31239",
+          "status": "PASS_V1",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-31250",
+          "status": "PASS_V1",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-31251",
+          "status": "PASS_V1",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-32012",
+          "status": "PASS_V1",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-32013",
+          "status": "PASS_V1",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-33385",
+          "status": "PASS_V3",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-33386",
+          "status": "PASS_V3",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-33387",
+          "status": "PASS_V3",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-33388",
+          "status": "PASS_V3",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-33389",
+          "status": "PASS_V3",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-33390",
+          "status": "PASS_V3",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-33391",
+          "status": "PASS_V3",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-33392",
+          "status": "PASS_V3",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-33393",
+          "status": "PASS_V3",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-33394",
+          "status": "PASS_V3",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-33395",
+          "status": "PASS_V3",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-33699",
+          "status": "PASS_V1",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-33730",
+          "status": "PASS_V1",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-33731",
+          "status": "PASS_V1",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-33736",
+          "status": "PASS_V3",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-33933",
+          "status": "PASS_V1",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-35425",
+          "status": "PASS_V1",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-35426",
+          "status": "PASS_V1",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-35427",
+          "status": "PASS_V1",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-35428",
+          "status": "PASS_V1",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-35430",
+          "status": "PASS_V1",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-35432",
+          "status": "PASS_V1",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-35528",
+          "status": "PASS_V7",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-35529",
+          "status": "PASS_V1",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-35530",
+          "status": "PASS_V4",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-35531",
+          "status": "PASS_V1",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-35532",
+          "status": "PASS_V2",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-35533",
+          "status": "PASS_V3",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-35534",
+          "status": "PASS_V2",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-35535",
+          "status": "PASS_V1",
+          "validated_at_utc": null,
+          "validated_commit": null
+        },
+        {
+          "mt_id": "MT-35536",
+          "status": "PASS_V5",
+          "validated_at_utc": null,
+          "validated_commit": null
+        }
+      ]
+    }
+  ]
+}

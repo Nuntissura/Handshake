@@ -1,10 +1,10 @@
 {
   "schema": "handshake.build_rules@1",
   "name": "HANDSHAKE_BUILD_RULES",
-  "version": "1.20.0",
+  "version": "2.0.0",
   "status": "ACTIVE",
   "owner": "KERNEL_BUILDER",
-  "updated_at": "2026-12-21T01:15:32Z",
+  "updated_at": "2026-12-31T23:27:28Z",
   "purpose": "Authority registry for build-time and handoff-time gates that every Handshake product WP must demonstrate. Operationalizes interconnectivity, parallel agent + operator swarm safety, Argus visual + operator-GUI verification, quiet/non-intrusive operation, in-product UserManual currency, UserManual diagnostic linkage, and account-bound ownership/visibility/privacy for every product resource. Does NOT duplicate refinement, enrichment, Codex, AGENTS, or role-protocol authority; cite-only relationships to those surfaces.",
   "scope": {
     "trigger_phase": "build_time_and_handoff_time",
@@ -7719,6 +7719,2768 @@
         "Trigger absent on the assessed surface under HBR-BIND-004"
       ],
       "deferred_until": null
+    },
+    {
+      "id": "HBR-CORE-INV-001",
+      "pillar": "ENGINEERING",
+      "status": "ACTIVE",
+      "novelty": "NEW",
+      "revision": 1,
+      "trigger": "stateful_concurrent_persistent_security_sensitive_or_public_behavior",
+      "applicability": {
+        "predicate_text": "stateful concurrent persistent security sensitive or public behavior",
+        "tags": [
+          "invariants_and_contracts"
+        ]
+      },
+      "required_action": "Identify affected invariants and boundary contracts; define inputs, rejections, preconditions, outputs, postconditions, side effects, failures, ownership, ordering, and concurrency, then enforce them at the strongest practical layer.",
+      "instructions": {
+        "001": [
+          0,
+          233
+        ]
+      },
+      "evidence_kind": "invariant_contract_links_and_negative_tests",
+      "contract_fields": {
+        "wp": [
+          "hbr"
+        ],
+        "mt": [
+          "context_capsule.pillar_refs"
+        ]
+      },
+      "effect": {
+        "route": "behavior",
+        "inputs": "State, public boundaries, ownership and concurrent effects",
+        "resolve": "Settle invariants and forbidden transitions",
+        "wp": "Bind preconditions, postconditions and rejection behavior",
+        "mt": "Enforce the affected invariant at its strongest boundary",
+        "accept": "Invalid transitions fail without prohibited side effects",
+        "reuse": "Use positive and negative cases from the affected contract tests"
+      },
+      "citations": [
+        {
+          "kind": "external_reference",
+          "anchor": "BR-CORE-INV-001"
+        },
+        {
+          "kind": "codex",
+          "anchor": "CX-131"
+        }
+      ],
+      "not_applicable_when": [
+        "Trigger absent on the assessed surface under HBR-BIND-004"
+      ],
+      "deferred_until": null
+    },
+    {
+      "id": "HBR-CORE-STATE-001",
+      "pillar": "ENGINEERING",
+      "status": "ACTIVE",
+      "novelty": "NEW",
+      "revision": 2,
+      "trigger": "mutable_or_derived_state_exists",
+      "applicability": {
+        "predicate_text": "mutable or derived state exists",
+        "tags": [
+          "state"
+        ]
+      },
+      "required_action": "Give each fact one authoritative owner. Mark caches, indexes, views, projections and generated files as derived, with explicit rebuilding, reconciliation, conflict behavior and allowed state transitions. Module-backed topology nodes resolve module facts from module manifests, never editable duplicates; topology owns the relations; machine navigation views are generated. Canonical operation state owns execution progress; the flight recorder observes linked transitions and never redefines that state or target commit truth. A resumed model reads canonical state, never its conversation summary, as authority. For cached or replicated facts define the consistency model, freshness limit, invalidation and reconciliation owner. Fence late cache fills by revision or equivalent protection so stale data cannot replace newer state.",
+      "instructions": {
+        "001": [
+          0,
+          40
+        ],
+        "002": [
+          40,
+          204
+        ],
+        "003": [
+          204,
+          373
+        ],
+        "004": [
+          373,
+          527
+        ],
+        "005": [
+          527,
+          612
+        ],
+        "006": [
+          612,
+          729
+        ],
+        "007": [
+          729,
+          830
+        ]
+      },
+      "evidence_kind": "state_owner_map_transition_tests_and_rebuild_proof",
+      "contract_fields": {
+        "wp": [
+          "hbr"
+        ],
+        "mt": [
+          "context_capsule.pillar_refs"
+        ]
+      },
+      "effect": {
+        "route": "behavior",
+        "inputs": "Canonical owners, derived views and transition graph. Cache keys, revisions, freshness bounds and invalidation events",
+        "resolve": "Resolve competing sources and recovery policy",
+        "wp": "Identify ownership, rebuild and conflict guarantees. Bind only changed limits and outcomes from the same decision",
+        "mt": "Update the owner and regenerate affected projections. Invalidate or reject stale fills at the owner",
+        "accept": "Derived state reconciles with the owner after changes and restart. Delayed fills cannot restore invalidated state",
+        "reuse": "Reuse transition and recovery observations including rebuild comparison"
+      },
+      "citations": [
+        {
+          "kind": "external_reference",
+          "anchor": "BR-CORE-STATE-001"
+        },
+        {
+          "kind": "codex",
+          "anchor": "CX-131"
+        }
+      ],
+      "not_applicable_when": [
+        "Trigger absent on the assessed surface under HBR-BIND-004"
+      ],
+      "deferred_until": null
+    },
+    {
+      "id": "HBR-CORE-EFFECT-001",
+      "pillar": "ENGINEERING",
+      "status": "ACTIVE",
+      "novelty": "NEW",
+      "revision": 1,
+      "trigger": "transformation_decision_or_external_effect_code_changes",
+      "applicability": {
+        "predicate_text": "transformation decision or external effect code changes",
+        "tags": [
+          "effects"
+        ]
+      },
+      "required_action": "Keep decision logic deterministic; isolate time, randomness, configuration, filesystem, network, database, process, and service effects behind explicit injected boundaries without hidden mutable globals.",
+      "instructions": {
+        "001": [
+          0,
+          203
+        ]
+      },
+      "evidence_kind": "direct_core_tests_and_effect_boundary_tests",
+      "contract_fields": {
+        "wp": [
+          "hbr"
+        ],
+        "mt": [
+          "context_capsule.pillar_refs"
+        ]
+      },
+      "effect": {
+        "route": "behavior",
+        "inputs": "Decision logic and external effect boundaries",
+        "resolve": "Identify nondeterminism and injection points",
+        "wp": "Separate deterministic decisions from effect contracts",
+        "mt": "Inject the affected clock, storage, network or service dependency",
+        "accept": "Fixed inputs reproduce decisions and effects cross the declared boundary",
+        "reuse": "Pair focused core cases with the existing affected boundary run"
+      },
+      "citations": [
+        {
+          "kind": "external_reference",
+          "anchor": "BR-CORE-EFFECT-001"
+        },
+        {
+          "kind": "codex",
+          "anchor": "CX-131"
+        }
+      ],
+      "not_applicable_when": [
+        "Trigger absent on the assessed surface under HBR-BIND-004"
+      ],
+      "deferred_until": null
+    },
+    {
+      "id": "HBR-CORE-DET-001",
+      "pillar": "ENGINEERING",
+      "status": "ACTIVE",
+      "novelty": "NEW",
+      "revision": 1,
+      "trigger": "build_test_generation_dependency_or_reusable_solution_binding_changes",
+      "applicability": {
+        "predicate_text": "build test generation dependency or reusable solution binding changes",
+        "tags": [
+          "determinism_and_dependencies"
+        ]
+      },
+      "required_action": "Pin declared inputs, dependencies, and reusable-solution bindings; verify capabilities before use, isolate unavoidable nondeterminism, identify generated artifacts and commands, and prevent user paths, hidden tools, uncontrolled network, time, randomness, or machine state from changing results silently.",
+      "instructions": {
+        "001": [
+          0,
+          304
+        ]
+      },
+      "evidence_kind": "clean_checkout_reproduction_dependency_audit_solution_lock_and_seeded_tests",
+      "contract_fields": {
+        "wp": [
+          "hbr"
+        ],
+        "mt": [
+          "context_capsule.pillar_refs"
+        ]
+      },
+      "effect": {
+        "route": "behavior",
+        "inputs": "Dependency locks, generator inputs, tools and nondeterminism",
+        "resolve": "Resolve unpinned capabilities and unavoidable variation",
+        "wp": "Bind reproducible inputs and permitted variance",
+        "mt": "Remove hidden machine inputs and pin changed dependencies",
+        "accept": "A clean supported environment reproduces the declared result",
+        "reuse": "Share a clean relocation build with lock and seeded-output comparisons"
+      },
+      "citations": [
+        {
+          "kind": "external_reference",
+          "anchor": "BR-CORE-DET-001"
+        },
+        {
+          "kind": "codex",
+          "anchor": "CX-131"
+        }
+      ],
+      "not_applicable_when": [
+        "Trigger absent on the assessed surface under HBR-BIND-004"
+      ],
+      "deferred_until": null
+    },
+    {
+      "id": "HBR-ARCH-ROUTER-001",
+      "pillar": "ENGINEERING",
+      "status": "ACTIVE",
+      "novelty": "NEW",
+      "revision": 1,
+      "trigger": "modules_tools_agents_messages_or_data_flows_interconnect",
+      "applicability": {
+        "predicate_text": "modules tools agents messages or data flows interconnect",
+        "tags": [
+          "routing_and_interoperability"
+        ]
+      },
+      "required_action": "Route all product capability use, operator/model tool calls, primitives, jobs, child operations, inter-module calls, and resource reads/writes through HSKernelSDK public contracts. Registered handlers may use internal functions, but external effects and cross-owner access use injected SDK boundaries. No UI, extension, script, or connector may establish a parallel execution path. Define message identity, routing keys, ordering, idempotency, priority, backpressure, cancellation, retry, dead letters, persistence, authorization, and observability before selecting transport. The external watcher observation path specified by HBR-OBS-WATCHER-001 is independent of target dispatch; it does not authorize bypassing business-operation controls.",
+      "instructions": {
+        "001": [
+          0,
+          181
+        ],
+        "002": [
+          181,
+          302
+        ],
+        "003": [
+          302,
+          382
+        ],
+        "004": [
+          382,
+          577
+        ],
+        "005": [
+          577,
+          743
+        ]
+      },
+      "evidence_kind": "routing_contract_concurrency_failure_and_swap_tests",
+      "contract_fields": {
+        "wp": [
+          "hbr"
+        ],
+        "mt": [
+          "context_capsule.pillar_refs"
+        ]
+      },
+      "effect": {
+        "route": "behavior",
+        "inputs": "SDK dispatch, message contracts and external effects",
+        "resolve": "Resolve ordering, identity, authorization and delivery policy",
+        "wp": "Bind routing and failure semantics across callers",
+        "mt": "Use authorized SDK handlers and injected boundaries",
+        "accept": "No parallel business path bypasses policy and watcher independence remains intact",
+        "reuse": "Share routing, transport replacement and failure cases with operation checks"
+      },
+      "citations": [
+        {
+          "kind": "external_reference",
+          "anchor": "BR-ARCH-ROUTER-001"
+        },
+        {
+          "kind": "codex",
+          "anchor": "CX-131"
+        }
+      ],
+      "not_applicable_when": [
+        "Trigger absent on the assessed surface under HBR-BIND-004"
+      ],
+      "deferred_until": null
+    },
+    {
+      "id": "HBR-REUSE-DISCOVER-001",
+      "pillar": "ENGINEERING",
+      "status": "ACTIVE",
+      "novelty": "NEW",
+      "revision": 1,
+      "trigger": "stabilized_work_creates_or_reimplements_a_primitive_component_pattern_workflow_module_recipe_schema_or_other_reusable_semantic_solution",
+      "applicability": {
+        "predicate_text": "stabilized work creates or reimplements a primitive component pattern workflow module recipe schema or other reusable semantic solution",
+        "tags": [
+          "reusable_solutions"
+        ]
+      },
+      "required_action": "Before creating a stabilized duplicate, search the current project topology, current solution bindings, and Handshake solution library for semantic matches; prototype and exploratory work may defer this reconciliation until stabilization.",
+      "instructions": {
+        "001": [
+          0,
+          238
+        ]
+      },
+      "evidence_kind": "refinement_reuse_discovery_and_selected_strategy",
+      "contract_fields": {
+        "wp": [
+          "hbr"
+        ],
+        "mt": [
+          "context_capsule.pillar_refs"
+        ]
+      },
+      "effect": {
+        "route": "workflow",
+        "inputs": "Topology, existing bindings and authorized Library matches",
+        "resolve": "Choose reuse, extension or justified new ownership at stabilization",
+        "wp": "Record the reuse strategy in refinement",
+        "mt": "Follow the selected owner and avoid duplicate implementations",
+        "accept": "Relevant candidates were inspected before stabilizing new work",
+        "reuse": "Reuse one discovery result for the same behavior and current inventory"
+      },
+      "citations": [
+        {
+          "kind": "external_reference",
+          "anchor": "BR-REUSE-DISCOVER-001"
+        },
+        {
+          "kind": "codex",
+          "anchor": "CX-131"
+        }
+      ],
+      "not_applicable_when": [
+        "Trigger absent on the assessed surface under HBR-BIND-004"
+      ],
+      "deferred_until": null
+    },
+    {
+      "id": "HBR-REUSE-LINEAGE-001",
+      "pillar": "ENGINEERING",
+      "status": "ACTIVE",
+      "novelty": "NEW",
+      "revision": 1,
+      "trigger": "reusable_solution_is_bound_composed_extended_forked_or_copied_into_stable_work",
+      "applicability": {
+        "predicate_text": "reusable solution is bound composed extended forked or copied into stable work",
+        "tags": [
+          "reusable_solutions"
+        ]
+      },
+      "required_action": "Record stable solution identity, exact version, digest, relationship, profile (required_if the solution declares profiles else omitted), topology targets, and fork or supersession lineage; implicit latest and silent copy-and-modify without lineage are forbidden.",
+      "instructions": {
+        "001": [
+          0,
+          262
+        ]
+      },
+      "evidence_kind": "solution_binding_lock_and_topology_lineage",
+      "contract_fields": {
+        "wp": [
+          "hbr"
+        ],
+        "mt": [
+          "context_capsule.pillar_refs"
+        ]
+      },
+      "effect": {
+        "route": "binding",
+        "inputs": "Solution identity, version, digest, profile and topology",
+        "resolve": "Resolve lineage or binding ambiguity",
+        "wp": "Pin exact relationships and targets",
+        "mt": "Consume the resolved binding without implicit upgrades",
+        "accept": "Lock, owner and fork or supersession lineage agree",
+        "reuse": "Reconcile the binding and topology during lock generation"
+      },
+      "citations": [
+        {
+          "kind": "external_reference",
+          "anchor": "BR-REUSE-LINEAGE-001"
+        },
+        {
+          "kind": "codex",
+          "anchor": "CX-131"
+        }
+      ],
+      "not_applicable_when": [
+        "Trigger absent on the assessed surface under HBR-BIND-004"
+      ],
+      "deferred_until": null
+    },
+    {
+      "id": "HBR-REUSE-EXTRACT-001",
+      "pillar": "ENGINEERING",
+      "status": "ACTIVE",
+      "novelty": "NEW",
+      "revision": 1,
+      "trigger": "stable_module_or_authored_system_boundary_changes",
+      "applicability": {
+        "predicate_text": "stable module or authored system boundary changes",
+        "tags": [
+          "architecture_and_reuse"
+        ]
+      },
+      "required_action": "Keep stable modules and authored systems extractable through explicit public contracts, declared dependencies, one state owner, visible external effects, and topology semantics so extraction does not require reconstructing undocumented surrounding state; extractability does not require promotion.",
+      "instructions": {
+        "001": [
+          0,
+          297
+        ]
+      },
+      "evidence_kind": "module_manifest_topology_boundary_and_effect_inspection",
+      "contract_fields": {
+        "wp": [
+          "hbr"
+        ],
+        "mt": [
+          "context_capsule.pillar_refs"
+        ]
+      },
+      "effect": {
+        "route": "behavior",
+        "inputs": "Public API, module dependencies, state and effects",
+        "resolve": "Identify assumptions that prevent extraction",
+        "wp": "Define the reusable boundary without requiring promotion",
+        "mt": "Expose dependencies and remove hidden coupling",
+        "accept": "The module can be understood and separated from its host",
+        "reuse": "Use manifest and boundary inspection plus affected standalone checks"
+      },
+      "citations": [
+        {
+          "kind": "external_reference",
+          "anchor": "BR-REUSE-EXTRACT-001"
+        },
+        {
+          "kind": "codex",
+          "anchor": "CX-131"
+        }
+      ],
+      "not_applicable_when": [
+        "Trigger absent on the assessed surface under HBR-BIND-004"
+      ],
+      "deferred_until": null
+    },
+    {
+      "id": "HBR-REUSE-PROMOTE-001",
+      "pillar": "ENGINEERING",
+      "status": "ACTIVE",
+      "novelty": "NEW",
+      "revision": 1,
+      "trigger": "promotion_to_handshake_solution_library_is_requested",
+      "applicability": {
+        "predicate_text": "promotion to handshake solution library is requested",
+        "tags": [
+          "reusable_solutions"
+        ]
+      },
+      "required_action": "Promote only demonstrated reusable value with a stable public contract, removed or declared project-specific assumptions, explicit dependencies and lineage, and sufficient existing or new proof; theoretical reuse alone does not justify abstraction or promotion.",
+      "instructions": {
+        "001": [
+          0,
+          261
+        ]
+      },
+      "evidence_kind": "reusable_solution_candidate_and_promotion_receipt",
+      "contract_fields": {
+        "wp": [
+          "hbr"
+        ],
+        "mt": [
+          "context_capsule.pillar_refs"
+        ]
+      },
+      "effect": {
+        "route": "binding",
+        "inputs": "Demonstrated reuse, consumer assumptions and owner proof",
+        "resolve": "Decide whether actual reuse warrants promotion",
+        "wp": "Bind the stable contract, lineage and promotion scope",
+        "mt": "Remove or declare host assumptions before promotion",
+        "accept": "The candidate is reusable and has sufficient verified owner evidence",
+        "reuse": "Reuse the candidate review and Portal publication result when promoted"
+      },
+      "citations": [
+        {
+          "kind": "external_reference",
+          "anchor": "BR-REUSE-PROMOTE-001"
+        },
+        {
+          "kind": "codex",
+          "anchor": "CX-131"
+        }
+      ],
+      "not_applicable_when": [
+        "Trigger absent on the assessed surface under HBR-BIND-004"
+      ],
+      "deferred_until": null
+    },
+    {
+      "id": "HBR-REUSE-UPGRADE-001",
+      "pillar": "ENGINEERING",
+      "status": "ACTIVE",
+      "novelty": "NEW",
+      "revision": 1,
+      "trigger": "a_newer_reusable_solution_version_exists_or_binding_changes",
+      "applicability": {
+        "predicate_text": "a newer reusable solution version exists or binding changes",
+        "tags": [
+          "reusable_solutions"
+        ]
+      },
+      "required_action": "Treat solution upgrades as explicit migrations; never silently move a project to a newer library version, and preserve the prior binding and semantic lineage for rollback and explanation.",
+      "instructions": {
+        "001": [
+          0,
+          187
+        ]
+      },
+      "evidence_kind": "binding_diff_migration_proof_and_updated_solution_lock",
+      "contract_fields": {
+        "wp": [
+          "hbr"
+        ],
+        "mt": [
+          "context_capsule.pillar_refs"
+        ]
+      },
+      "effect": {
+        "route": "binding",
+        "inputs": "Current pin, proposed release, compatibility and migration",
+        "resolve": "Decide whether to adopt and how to roll back",
+        "wp": "Preserve the previous pin and declare migration impact",
+        "mt": "Change only approved bindings and affected consumers",
+        "accept": "No silent upgrade and rollback remains explainable",
+        "reuse": "Reuse release compatibility evidence and test the changed migration path"
+      },
+      "citations": [
+        {
+          "kind": "external_reference",
+          "anchor": "BR-REUSE-UPGRADE-001"
+        },
+        {
+          "kind": "codex",
+          "anchor": "CX-131"
+        }
+      ],
+      "not_applicable_when": [
+        "Trigger absent on the assessed surface under HBR-BIND-004"
+      ],
+      "deferred_until": null
+    },
+    {
+      "id": "HBR-PRODUCT-VERTICAL-001",
+      "pillar": "ENGINEERING",
+      "status": "ACTIVE",
+      "novelty": "NEW",
+      "revision": 1,
+      "trigger": "wp_changes_operator_visible_behavior",
+      "applicability": {
+        "predicate_text": "wp changes operator visible behavior",
+        "tags": [
+          "vertical_slice"
+        ]
+      },
+      "required_action": "Assess the complete product slice, but update and prove only semantically affected surfaces. A user-visible change must remain coherent across its affected behavior, GUI or headless surface, manual, model-visible operation, diagnostics, flight recorder, and boundary proof; unaffected surfaces must be marked `verify_only` or `not_applicable` with no synthetic implementation work.",
+      "instructions": {
+        "001": [
+          0,
+          93
+        ],
+        "002": [
+          93,
+          381
+        ]
+      },
+      "evidence_kind": "wp_impact_assessment_and_minimum_affected_vertical_proof",
+      "contract_fields": {
+        "wp": [
+          "hbr"
+        ],
+        "mt": [
+          "context_capsule.pillar_refs"
+        ]
+      },
+      "effect": {
+        "route": "behavior",
+        "inputs": "Operator journey and affected product surfaces",
+        "resolve": "Identify which visible and supporting surfaces actually change",
+        "wp": "Bind one coherent vertical outcome and mark unaffected surfaces",
+        "mt": "Own only the assigned part of the journey",
+        "accept": "Behavior, controls, help, model path and diagnostics agree where affected",
+        "reuse": "Use one end-to-end journey with distinct observations for changed claims"
+      },
+      "citations": [
+        {
+          "kind": "external_reference",
+          "anchor": "BR-PRODUCT-VERTICAL-001"
+        },
+        {
+          "kind": "codex",
+          "anchor": "CX-131"
+        }
+      ],
+      "not_applicable_when": [
+        "Trigger absent on the assessed surface under HBR-BIND-004"
+      ],
+      "deferred_until": null
+    },
+    {
+      "id": "HBR-UI-ADAPT-001",
+      "pillar": "ENGINEERING",
+      "status": "ACTIVE",
+      "novelty": "NEW",
+      "revision": 1,
+      "trigger": "wp_changes_gui_visual_output_or_shared_ui_solution",
+      "applicability": {
+        "predicate_text": "wp changes gui visual output or shared ui solution",
+        "tags": [
+          "gui_ux_and_restyling"
+        ]
+      },
+      "required_action": "For affected GUI or visual surfaces, use shared design tokens, components, layout primitives, responsive constraints, stable state models, and data-driven styling so restyling, density changes, localization, accessibility, and display scaling do not require feature rewrites; do not generate GUI obligations for unrelated WPs.",
+      "instructions": {
+        "001": [
+          0,
+          326
+        ]
+      },
+      "evidence_kind": "affected_ui_contract_or_rendered_surface_proof",
+      "contract_fields": {
+        "wp": [
+          "hbr"
+        ],
+        "mt": [
+          "context_capsule.pillar_refs"
+        ]
+      },
+      "effect": {
+        "route": "behavior",
+        "inputs": "Affected visual surfaces, shared tokens and layout constraints",
+        "resolve": "Resolve unsupported scaling, localization or accessibility states",
+        "wp": "Bind affected responsive and styling expectations",
+        "mt": "Use shared primitives and separate styling from behavior",
+        "accept": "Required layouts and state changes work without feature rewrites",
+        "reuse": "Inspect the affected states during the same rendered journey"
+      },
+      "citations": [
+        {
+          "kind": "external_reference",
+          "anchor": "BR-UI-ADAPT-001"
+        },
+        {
+          "kind": "codex",
+          "anchor": "CX-131"
+        }
+      ],
+      "not_applicable_when": [
+        "Trigger absent on the assessed surface under HBR-BIND-004"
+      ],
+      "deferred_until": null
+    },
+    {
+      "id": "HBR-UI-VIS-001",
+      "pillar": "ENGINEERING",
+      "status": "ACTIVE",
+      "novelty": "NEW",
+      "revision": 1,
+      "trigger": "wp_changes_gui_visual_output_or_model_visible_interaction",
+      "applicability": {
+        "predicate_text": "wp changes gui visual output or model visible interaction",
+        "tags": [
+          "visual_model_operation"
+        ]
+      },
+      "required_action": "Affected model-visible GUI surfaces expose stable element IDs, structured state, deterministic navigation and steering, screenshots or snapshots, failure reproduction and real rendered-surface inspection, so a no-context model operates and judges the GUI without fragile guessing; reuse unchanged inspection infrastructure instead of rebuilding it. Headless surfaces expose the same navigation and inspection routes, so a model operates the product without a rendered window.",
+      "instructions": {
+        "001": [
+          0,
+          349
+        ],
+        "002": [
+          349,
+          475
+        ]
+      },
+      "evidence_kind": "affected_visual_navigation_and_reobservation_proof",
+      "contract_fields": {
+        "wp": [
+          "hbr"
+        ],
+        "mt": [
+          "context_capsule.pillar_refs"
+        ]
+      },
+      "effect": {
+        "route": "behavior",
+        "inputs": "Changed GUI routes, headless routes and model-visible state",
+        "resolve": "Identify missing navigation or observation paths",
+        "wp": "Bind relevant inspection routes and expected states",
+        "mt": "Expose stable identifiers and reproduce the affected interaction",
+        "accept": "A fresh caller can steer and reobserve the result on each affected surface",
+        "reuse": "Reuse inspection tools and link the actual render or headless observation to the journey"
+      },
+      "citations": [
+        {
+          "kind": "external_reference",
+          "anchor": "BR-UI-VIS-001"
+        },
+        {
+          "kind": "codex",
+          "anchor": "CX-131"
+        }
+      ],
+      "not_applicable_when": [
+        "Trigger absent on the assessed surface under HBR-BIND-004"
+      ],
+      "deferred_until": null
+    },
+    {
+      "id": "HBR-OBS-FLIGHT-001",
+      "pillar": "ENGINEERING",
+      "status": "ACTIVE",
+      "novelty": "NEW",
+      "revision": 1,
+      "trigger": "observable_business_action_state_transition_or_tool_operation_changes",
+      "applicability": {
+        "predicate_text": "observable business action state transition or tool operation changes",
+        "tags": [
+          "flight_recorder"
+        ]
+      },
+      "required_action": "For a changed observable action or state transition, preserve the required bounded, ordered, attributable events with stable run, actor, account, WP, MT, action, resource, correlation and causation identity; add or change recorder events only where the affected behavior requires them. HSKernelSDK emits common invocation events automatically, including child operations, decisions, attempts, declared commit outcomes and observation coverage; record unsupported provider-internal visibility explicitly. Essential operation state is durable independently of trace sampling. Bound and redact evidence; leak no credentials or unauthorized payloads.",
+      "instructions": {
+        "001": [
+          0,
+          286
+        ],
+        "002": [
+          286,
+          504
+        ],
+        "003": [
+          504,
+          574
+        ],
+        "004": [
+          574,
+          646
+        ]
+      },
+      "evidence_kind": "affected_event_attribution_and_reconstruction_proof",
+      "contract_fields": {
+        "wp": [
+          "hbr"
+        ],
+        "mt": [
+          "context_capsule.pillar_refs"
+        ]
+      },
+      "effect": {
+        "route": "behavior",
+        "inputs": "Changed observable transitions, SDK events and visibility limits",
+        "resolve": "Identify missing attribution or unsupported observations",
+        "wp": "Bind essential event order, scope and redaction",
+        "mt": "Reuse SDK events and add only missing observations",
+        "accept": "The action can be reconstructed without exposing secrets or replacing durable state",
+        "reuse": "Inspect correlated events from the affected operation or failure run"
+      },
+      "citations": [
+        {
+          "kind": "external_reference",
+          "anchor": "BR-OBS-FLIGHT-001"
+        },
+        {
+          "kind": "codex",
+          "anchor": "CX-131"
+        }
+      ],
+      "not_applicable_when": [
+        "Trigger absent on the assessed surface under HBR-BIND-004"
+      ],
+      "deferred_until": null
+    },
+    {
+      "id": "HBR-OBS-DIAG-001",
+      "pillar": "ENGINEERING",
+      "status": "ACTIVE",
+      "novelty": "NEW",
+      "revision": 1,
+      "trigger": "runtime_behavior_or_failure_mode_changes_diagnostics_require_observation",
+      "applicability": {
+        "predicate_text": "runtime behavior or failure mode changes diagnostics require observation",
+        "tags": [
+          "internal_diagnostics"
+        ]
+      },
+      "required_action": "Preserve or extend only the diagnostic surfaces needed to observe the changed runtime behavior or failure mode, using the project's structured health, errors, queues, races, resources, traces, screenshots, reproduction, and recovery vocabulary as applicable; unchanged diagnostic dimensions reuse existing proof and do not generate new instrumentation work.",
+      "instructions": {
+        "001": [
+          0,
+          357
+        ]
+      },
+      "evidence_kind": "affected_diagnostic_surface_and_failure_observation_proof",
+      "contract_fields": {
+        "wp": [
+          "hbr"
+        ],
+        "mt": [
+          "context_capsule.pillar_refs"
+        ]
+      },
+      "effect": {
+        "route": "behavior",
+        "inputs": "Changed failure modes and available diagnostic routes",
+        "resolve": "Identify which failure cannot yet be distinguished",
+        "wp": "Bind the missing observable state and recovery signal",
+        "mt": "Extend only the affected diagnostic surface",
+        "accept": "The failure is identifiable and reproducible from supported observations",
+        "reuse": "Use the same failure run and retain its relevant diagnostic slice"
+      },
+      "citations": [
+        {
+          "kind": "external_reference",
+          "anchor": "BR-OBS-DIAG-001"
+        },
+        {
+          "kind": "codex",
+          "anchor": "CX-131"
+        }
+      ],
+      "not_applicable_when": [
+        "Trigger absent on the assessed surface under HBR-BIND-004"
+      ],
+      "deferred_until": null
+    },
+    {
+      "id": "HBR-OBS-DIAG-002",
+      "pillar": "ENGINEERING",
+      "status": "ACTIVE",
+      "novelty": "NEW",
+      "revision": 1,
+      "trigger": "runtime_reports_worker_or_operation_health",
+      "applicability": {
+        "predicate_text": "runtime reports worker or operation health",
+        "tags": [
+          "internal_diagnostics"
+        ]
+      },
+      "required_action": "Expose liveness, readiness and meaningful progress separately, with observation times, waiting reasons and applicable deadlines. Apply declared stall thresholds; valid dependency or user waits and healthy long jobs are not stalls.",
+      "instructions": {
+        "001": [
+          0,
+          129
+        ],
+        "002": [
+          129,
+          230
+        ]
+      },
+      "evidence_kind": "healthy_long_job_valid_wait_and_stalled_worker_classification",
+      "contract_fields": {
+        "wp": [
+          "hbr"
+        ],
+        "mt": [
+          "context_capsule.pillar_refs"
+        ]
+      },
+      "effect": {
+        "route": "behavior",
+        "inputs": "Progress signals, waits, deadlines and stall thresholds",
+        "resolve": "Define meaningful progress versus valid waiting",
+        "wp": "Bind separate health, readiness and stall outcomes",
+        "mt": "Emit timed progress and waiting reasons",
+        "accept": "Healthy long jobs and legitimate waits remain distinct from stalls",
+        "reuse": "Compare health samples from normal, waiting and blocked worker cases"
+      },
+      "citations": [
+        {
+          "kind": "external_reference",
+          "anchor": "BR-OBS-DIAG-002"
+        },
+        {
+          "kind": "codex",
+          "anchor": "CX-131"
+        }
+      ],
+      "not_applicable_when": [
+        "Trigger absent on the assessed surface under HBR-BIND-004"
+      ],
+      "deferred_until": null
+    },
+    {
+      "id": "HBR-PAR-DEV-001",
+      "pillar": "ENGINEERING",
+      "status": "ACTIVE",
+      "novelty": "NEW",
+      "revision": 1,
+      "trigger": "multiple_models_or_worktrees_can_work_concurrently",
+      "applicability": {
+        "predicate_text": "multiple models or worktrees can work concurrently",
+        "tags": [
+          "parallel_development"
+        ]
+      },
+      "required_action": "Use stable actor, lane, claim, worktree, attempt, and receipt IDs; isolate write scopes and artifacts; define leases, heartbeats, stale-result rejection, merge ownership, recovery, and no cross-owner deletion.",
+      "instructions": {
+        "001": [
+          0,
+          209
+        ]
+      },
+      "evidence_kind": "concurrent_claim_conflict_stale_generation_and_recovery_tests",
+      "contract_fields": {
+        "wp": [
+          "hbr"
+        ],
+        "mt": [
+          "context_capsule.pillar_refs"
+        ]
+      },
+      "effect": {
+        "route": "workflow",
+        "inputs": "Concurrent actors, leases, generations and worktrees",
+        "resolve": "Resolve overlapping ownership and merge responsibility",
+        "wp": "Bind lane scopes, recovery and artifact ownership",
+        "mt": "Respect claim, lease and isolated write boundaries",
+        "accept": "Conflicts and stale submissions are rejected without deleting other work",
+        "reuse": "Read claim and settlement records, exercising contention only for affected coordination behavior"
+      },
+      "citations": [
+        {
+          "kind": "external_reference",
+          "anchor": "BR-PAR-DEV-001"
+        },
+        {
+          "kind": "codex",
+          "anchor": "CX-131"
+        }
+      ],
+      "not_applicable_when": [
+        "Trigger absent on the assessed surface under HBR-BIND-004"
+      ],
+      "deferred_until": null
+    },
+    {
+      "id": "HBR-MT-CONTEXT-001",
+      "pillar": "ENGINEERING",
+      "status": "ACTIVE",
+      "novelty": "NEW",
+      "revision": 1,
+      "trigger": "wp_uses_microtasks",
+      "applicability": {
+        "predicate_text": "wp uses microtasks",
+        "tags": [
+          "model_context_and_delegation"
+        ]
+      },
+      "required_action": "Compile each MT as a fresh-context closure unit containing only its required resolved spec anchors, topology neighborhood, reusable-solution bindings, files, dependencies, write scope, acceptance claims, and proof; checks such as format, build, test, benchmark, or diff review are steps or proof and must not become MTs by themselves.",
+      "instructions": {
+        "001": [
+          0,
+          334
+        ]
+      },
+      "evidence_kind": "mt_context_digest_scope_and_graph_review",
+      "contract_fields": {
+        "wp": [
+          "hbr"
+        ],
+        "mt": [
+          "context_capsule.pillar_refs"
+        ]
+      },
+      "effect": {
+        "route": "workflow",
+        "inputs": "Requirement delivery, dependencies, scope and resolved context",
+        "resolve": "Identify the smallest independently executable outcome",
+        "wp": "Assign actual outcomes and attach checks as steps",
+        "mt": "Receive the exact inputs, permitted writes, acceptance and proof",
+        "accept": "A fresh worker can finish its unit without reconstructing the packet",
+        "reuse": "Use the compiled slice comparison and dependency graph at activation"
+      },
+      "citations": [
+        {
+          "kind": "external_reference",
+          "anchor": "BR-MT-CONTEXT-001"
+        },
+        {
+          "kind": "codex",
+          "anchor": "CX-131"
+        }
+      ],
+      "not_applicable_when": [
+        "Trigger absent on the assessed surface under HBR-BIND-004"
+      ],
+      "deferred_until": null
+    },
+    {
+      "id": "HBR-IDENTITY-002",
+      "pillar": "ENGINEERING",
+      "status": "ACTIVE",
+      "novelty": "NEW",
+      "revision": 1,
+      "trigger": "work_or_state_is_account_scoped",
+      "applicability": {
+        "predicate_text": "work or state is account scoped",
+        "tags": [
+          "accounts_profiles_and_privacy"
+        ]
+      },
+      "required_action": "Bind accepted work to its verified originating account and credential scope. Account switching must not redirect existing work, results or external connections. Scope caches, deduplication and retries by ownership; recheck permissions before delayed execution and commit.",
+      "instructions": {
+        "001": [
+          0,
+          77
+        ],
+        "002": [
+          77,
+          161
+        ],
+        "003": [
+          161,
+          271
+        ]
+      },
+      "evidence_kind": "account_switch_during_execution_and_queued_revocation_preserve_scope_and_authorization",
+      "contract_fields": {
+        "wp": [
+          "hbr"
+        ],
+        "mt": [
+          "context_capsule.pillar_refs"
+        ]
+      },
+      "effect": {
+        "route": "behavior",
+        "inputs": "Originating account, credential scope, delayed work and retries",
+        "resolve": "Resolve execution and commit checks across account changes",
+        "wp": "Bind originating ownership for work, results and connections",
+        "mt": "Reauthorize queued work and commit without redirecting ownership",
+        "accept": "Switching accounts or revoking access cannot redirect effects",
+        "reuse": "Use a delayed operation across account switch and queued revocation"
+      },
+      "citations": [
+        {
+          "kind": "external_reference",
+          "anchor": "BR-IDENTITY-002"
+        },
+        {
+          "kind": "codex",
+          "anchor": "CX-131"
+        }
+      ],
+      "not_applicable_when": [
+        "Trigger absent on the assessed surface under HBR-BIND-004"
+      ],
+      "deferred_until": null
+    },
+    {
+      "id": "HBR-IDENTITY-003",
+      "pillar": "ENGINEERING",
+      "status": "ACTIVE",
+      "novelty": "NEW",
+      "revision": 1,
+      "trigger": "product_manages_accounts",
+      "applicability": {
+        "predicate_text": "product manages accounts",
+        "tags": [
+          "accounts_profiles_and_privacy"
+        ]
+      },
+      "required_action": "Define supported account states and transitions, including creation, suspension, recovery and deletion; specify effects on sessions, credentials, queued work, running work and retained data. Revoked access must prevent subsequent unauthorized actions; interrupted transitions must be recoverable.",
+      "instructions": {
+        "001": [
+          0,
+          191
+        ],
+        "002": [
+          191,
+          296
+        ]
+      },
+      "evidence_kind": "account_transition_revocation_and_interruption_recovery_proof",
+      "contract_fields": {
+        "wp": [
+          "hbr"
+        ],
+        "mt": [
+          "context_capsule.pillar_refs"
+        ]
+      },
+      "effect": {
+        "route": "behavior",
+        "inputs": "Account states, retained data and outstanding sessions",
+        "resolve": "Choose transition effects and recovery policy",
+        "wp": "Bind session, credential and work consequences per changed transition",
+        "mt": "Apply revocation and resume interrupted transitions safely",
+        "accept": "Revoked actors lose access and interrupted transitions reconcile",
+        "reuse": "Use one account lifecycle sequence with interruption and denial observations"
+      },
+      "citations": [
+        {
+          "kind": "external_reference",
+          "anchor": "BR-IDENTITY-003"
+        },
+        {
+          "kind": "codex",
+          "anchor": "CX-131"
+        }
+      ],
+      "not_applicable_when": [
+        "Trigger absent on the assessed surface under HBR-BIND-004"
+      ],
+      "deferred_until": null
+    },
+    {
+      "id": "HBR-DATA-001",
+      "pillar": "ENGINEERING",
+      "status": "ACTIVE",
+      "novelty": "NEW",
+      "revision": 1,
+      "trigger": "persistent_state_schema_file_format_import_export_or_database_changes",
+      "applicability": {
+        "predicate_text": "persistent state schema file format import export or database changes",
+        "tags": [
+          "persistence_and_recovery"
+        ]
+      },
+      "required_action": "Define canonical store ownership, schema version, forward and rollback migration, transaction boundaries, backup and recovery, restart behavior, import/export provenance, destructive-action scope, and compatibility without assuming atomic deployment. The owning module controls schema evolution; cross-owner transactions require an explicit coordinator or workflow contract.",
+      "instructions": {
+        "001": [
+          0,
+          251
+        ],
+        "002": [
+          251,
+          374
+        ]
+      },
+      "evidence_kind": "fresh_install_upgrade_rollback_restart_restore_and_portability_tests",
+      "contract_fields": {
+        "wp": [
+          "hbr"
+        ],
+        "mt": [
+          "context_capsule.pillar_refs"
+        ]
+      },
+      "effect": {
+        "route": "behavior",
+        "inputs": "Store owner, schema versions, imports and connector boundaries",
+        "resolve": "Resolve migration, rollback, backup and destructive scope",
+        "wp": "Bind supported upgrade paths, provenance and recovery",
+        "mt": "Implement at the store owner and coordinate cross-owner effects",
+        "accept": "Fresh, migrated and restored data remain consistent across supported versions",
+        "reuse": "Share the migration fixture across restart, rollback, restore and compatibility checks"
+      },
+      "citations": [
+        {
+          "kind": "external_reference",
+          "anchor": "BR-DATA-001"
+        },
+        {
+          "kind": "codex",
+          "anchor": "CX-131"
+        }
+      ],
+      "not_applicable_when": [
+        "Trigger absent on the assessed surface under HBR-BIND-004"
+      ],
+      "deferred_until": null
+    },
+    {
+      "id": "HBR-PERF-001",
+      "pillar": "ENGINEERING",
+      "status": "ACTIVE",
+      "novelty": "NEW",
+      "revision": 1,
+      "trigger": "wp_touches_runtime_or_gui_hot_path_data_volume_or_parallelism",
+      "applicability": {
+        "predicate_text": "wp touches runtime or gui hot path data volume or parallelism",
+        "tags": [
+          "performance_and_scaling"
+        ]
+      },
+      "required_action": "Identify only the performance/resource budgets and scenario dimensions materially affected by the change; preserve interaction-path nonblocking and bounded-work invariants, and benchmark cold, warm, load, race, render, startup, or concurrency scenarios only where they can falsify a changed or at-risk claim.",
+      "instructions": {
+        "001": [
+          0,
+          308
+        ]
+      },
+      "evidence_kind": "affected_budget_or_hot_path_measurement_with_regression_thresholds",
+      "contract_fields": {
+        "wp": [
+          "hbr"
+        ],
+        "mt": [
+          "context_capsule.pillar_refs"
+        ]
+      },
+      "effect": {
+        "route": "observation",
+        "inputs": "Affected hot paths, workload dimensions and existing budgets",
+        "resolve": "Select the scenario that could falsify the changed budget",
+        "wp": "Bind thresholds to affected paths only",
+        "mt": "Measure changed behavior under the selected conditions",
+        "accept": "The changed path meets its budget and required responsiveness",
+        "reuse": "Use comparable existing measurements or instrument the affected run once"
+      },
+      "citations": [
+        {
+          "kind": "external_reference",
+          "anchor": "BR-PERF-001"
+        },
+        {
+          "kind": "codex",
+          "anchor": "CX-131"
+        }
+      ],
+      "not_applicable_when": [
+        "Trigger absent on the assessed surface under HBR-BIND-004"
+      ],
+      "deferred_until": null
+    },
+    {
+      "id": "HBR-SECURITY-001",
+      "pillar": "ENGINEERING",
+      "status": "ACTIVE",
+      "novelty": "NEW",
+      "revision": 1,
+      "trigger": "untrusted_input_identity_authorization_secret_command_query_path_or_external_boundary_changes",
+      "applicability": {
+        "predicate_text": "untrusted input identity authorization secret command query path or external boundary changes",
+        "tags": [
+          "security"
+        ]
+      },
+      "required_action": "Validate at trust boundaries, enforce server-side or authoritative-boundary authorization and least privilege, construct commands and queries safely, protect secrets, preserve privacy in logs, and never weaken controls to pass tests.",
+      "instructions": {
+        "001": [
+          0,
+          233
+        ]
+      },
+      "evidence_kind": "threat_boundary_review_negative_authorization_and_injection_tests",
+      "contract_fields": {
+        "wp": [
+          "hbr"
+        ],
+        "mt": [
+          "context_capsule.pillar_refs"
+        ]
+      },
+      "effect": {
+        "route": "behavior",
+        "inputs": "Trust boundaries, untrusted inputs, credentials and commands",
+        "resolve": "Identify affected authorization and injection risks",
+        "wp": "Bind authoritative checks, least privilege and privacy limits",
+        "mt": "Validate inputs and enforce policy at the trusted boundary",
+        "accept": "Unauthorized or malformed calls cannot cause prohibited effects or disclose secrets",
+        "reuse": "Use boundary rejection cases and inspect corresponding redacted output"
+      },
+      "citations": [
+        {
+          "kind": "external_reference",
+          "anchor": "BR-SECURITY-001"
+        },
+        {
+          "kind": "codex",
+          "anchor": "CX-131"
+        }
+      ],
+      "not_applicable_when": [
+        "Trigger absent on the assessed surface under HBR-BIND-004"
+      ],
+      "deferred_until": null
+    },
+    {
+      "id": "HBR-ERROR-001",
+      "pillar": "ENGINEERING",
+      "status": "ACTIVE",
+      "novelty": "NEW",
+      "revision": 1,
+      "trigger": "failure_is_possible",
+      "applicability": {
+        "predicate_text": "failure is possible",
+        "tags": [
+          "errors_and_recovery"
+        ]
+      },
+      "required_action": "Preserve causal context without leaking secrets; distinguish domain/internal and transient/permanent failures; make fallbacks explicit and observable; preserve original failures through cleanup; never convert failure silently into success. HSKernelSDK returns structured failure class, affected operation/resource, supported recovery route and honest retryability. Fallback providers must preserve required scope and guarantees; errors must not suggest bypassing policy.",
+      "instructions": {
+        "001": [
+          0,
+          240
+        ],
+        "002": [
+          240,
+          365
+        ],
+        "003": [
+          365,
+          470
+        ]
+      },
+      "evidence_kind": "failure_path_fallback_causality_and_redaction_tests",
+      "contract_fields": {
+        "wp": [
+          "hbr"
+        ],
+        "mt": [
+          "context_capsule.pillar_refs"
+        ]
+      },
+      "effect": {
+        "route": "behavior",
+        "inputs": "Failure classes, cleanup, fallback providers and recovery routes",
+        "resolve": "Resolve retryability and safe fallback guarantees",
+        "wp": "Bind causal failure reporting and recovery semantics",
+        "mt": "Return structured errors and preserve the original failure",
+        "accept": "Cleanup or fallback cannot hide failure, leak secrets or widen scope",
+        "reuse": "Inspect returned errors and recovery state in affected negative cases"
+      },
+      "citations": [
+        {
+          "kind": "external_reference",
+          "anchor": "BR-ERROR-001"
+        },
+        {
+          "kind": "codex",
+          "anchor": "CX-131"
+        }
+      ],
+      "not_applicable_when": [
+        "Trigger absent on the assessed surface under HBR-BIND-004"
+      ],
+      "deferred_until": null
+    },
+    {
+      "id": "HBR-ERROR-002",
+      "pillar": "ENGINEERING",
+      "status": "ACTIVE",
+      "novelty": "NEW",
+      "revision": 1,
+      "trigger": "a_write_read_or_operation_can_be_denied_dropped_or_ignored_by_policy",
+      "applicability": {
+        "predicate_text": "a write read or operation can be denied dropped or ignored by policy",
+        "tags": [
+          "errors_and_recovery"
+        ]
+      },
+      "required_action": "Deny-by-default behavior must be observable. A denied, dropped or ignored write is surfaced as an explicit denial with its cause; silently accepting and discarding an operation is forbidden because it turns one defect into many test rounds.",
+      "instructions": {
+        "001": [
+          0,
+          45
+        ],
+        "002": [
+          45,
+          240
+        ]
+      },
+      "evidence_kind": "explicit_denial_surface_and_silent_drop_negative_test",
+      "contract_fields": {
+        "wp": [
+          "hbr"
+        ],
+        "mt": [
+          "context_capsule.pillar_refs"
+        ]
+      },
+      "effect": {
+        "route": "behavior",
+        "inputs": "Policy denials, ignored work and dropped writes",
+        "resolve": "Identify where the caller must observe rejection",
+        "wp": "Bind explicit denial and cause to the affected action",
+        "mt": "Surface rejection without reporting success",
+        "accept": "The caller sees the cause and the prohibited effect is absent",
+        "reuse": "Pair denial response with the target readback in the same case"
+      },
+      "citations": [
+        {
+          "kind": "external_reference",
+          "anchor": "BR-ERROR-002"
+        },
+        {
+          "kind": "codex",
+          "anchor": "CX-131"
+        }
+      ],
+      "not_applicable_when": [
+        "Trigger absent on the assessed surface under HBR-BIND-004"
+      ],
+      "deferred_until": null
+    },
+    {
+      "id": "HBR-COMPAT-001",
+      "pillar": "ENGINEERING",
+      "status": "ACTIVE",
+      "novelty": "NEW",
+      "revision": 1,
+      "trigger": "public_api_cli_schema_protocol_file_format_configuration_or_persistent_behavior_changes",
+      "applicability": {
+        "predicate_text": "public api cli schema protocol file format configuration or persistent behavior changes",
+        "tags": [
+          "compatibility"
+        ]
+      },
+      "required_action": "Declare compatibility policy, identify breaking changes before completion, define deprecation and migration behavior, and automate consequential backward or forward compatibility proof.",
+      "instructions": {
+        "001": [
+          0,
+          185
+        ]
+      },
+      "evidence_kind": "compatibility_matrix_and_migration_tests",
+      "contract_fields": {
+        "wp": [
+          "hbr"
+        ],
+        "mt": [
+          "context_capsule.pillar_refs"
+        ]
+      },
+      "effect": {
+        "route": "behavior",
+        "inputs": "Changed public contracts, supported versions and consumers",
+        "resolve": "Classify breaking changes and permitted deprecation",
+        "wp": "Bind affected version pairs and migration behavior",
+        "mt": "Preserve supported callers or supply the approved transition",
+        "accept": "Supported versions interoperate and breaking changes are accounted for",
+        "reuse": "Exercise consequential version pairs with existing migration or consumer fixtures"
+      },
+      "citations": [
+        {
+          "kind": "external_reference",
+          "anchor": "BR-COMPAT-001"
+        },
+        {
+          "kind": "codex",
+          "anchor": "CX-131"
+        }
+      ],
+      "not_applicable_when": [
+        "Trigger absent on the assessed surface under HBR-BIND-004"
+      ],
+      "deferred_until": null
+    },
+    {
+      "id": "HBR-CHANGE-001",
+      "pillar": "ENGINEERING",
+      "status": "ACTIVE",
+      "novelty": "NEW",
+      "revision": 1,
+      "trigger": "implementation_changes",
+      "applicability": {
+        "predicate_text": "implementation changes",
+        "tags": [
+          "change_discipline"
+        ]
+      },
+      "required_action": "Inspect authority, implementation, callers, tests, configuration, and documentation in proportion to the change; make the smallest coherent change, preserve unrelated behavior, avoid speculative refactors, review the diff, and reconcile only affected artifacts.",
+      "instructions": {
+        "001": [
+          0,
+          261
+        ]
+      },
+      "evidence_kind": "inspection_refs_diff_review_and_changed_input_validation_map",
+      "contract_fields": {
+        "wp": [
+          "hbr"
+        ],
+        "mt": [
+          "context_capsule.pillar_refs"
+        ]
+      },
+      "effect": {
+        "route": "workflow",
+        "inputs": "Diff, callers, configuration, authority and affected claims",
+        "resolve": "Resolve the smallest coherent change and its dependencies",
+        "wp": "Limit updates and proof to affected obligations",
+        "mt": "Change owned paths and preserve unrelated behavior",
+        "accept": "Affected consumers and contracts agree with the resulting diff",
+        "reuse": "Use the existing diff review and changed-input map"
+      },
+      "citations": [
+        {
+          "kind": "external_reference",
+          "anchor": "BR-CHANGE-001"
+        },
+        {
+          "kind": "codex",
+          "anchor": "CX-131"
+        }
+      ],
+      "not_applicable_when": [
+        "Trigger absent on the assessed surface under HBR-BIND-004"
+      ],
+      "deferred_until": null
+    },
+    {
+      "id": "HBR-PORTABLE-001",
+      "pillar": "ENGINEERING",
+      "status": "ACTIVE",
+      "novelty": "NEW",
+      "revision": 1,
+      "trigger": "paths_builds_runtime_state_tools_or_external_roots_change",
+      "applicability": {
+        "predicate_text": "paths builds runtime state tools or external roots change",
+        "tags": [
+          "portability"
+        ]
+      },
+      "required_action": "Use repo-root discovery, relative paths, configuration indirection, and documented external prerequisites; isolate unavoidable machine-local paths and prove move-to-folder and move-to-disk behavior.",
+      "instructions": {
+        "001": [
+          0,
+          198
+        ]
+      },
+      "evidence_kind": "relocated_checkout_build_test_and_runtime_smoke",
+      "contract_fields": {
+        "wp": [
+          "hbr"
+        ],
+        "mt": [
+          "context_capsule.pillar_refs"
+        ]
+      },
+      "effect": {
+        "route": "behavior",
+        "inputs": "Paths, generated outputs and external prerequisites",
+        "resolve": "Resolve unavoidable host-specific settings",
+        "wp": "Bind relocation and setup expectations",
+        "mt": "Use portable roots and isolate local configuration",
+        "accept": "Moving folders or disks preserves supported build, test and runtime behavior",
+        "reuse": "Use the relocated checkout for the applicable clean build and smoke checks"
+      },
+      "citations": [
+        {
+          "kind": "external_reference",
+          "anchor": "BR-PORTABLE-001"
+        },
+        {
+          "kind": "codex",
+          "anchor": "CX-131"
+        }
+      ],
+      "not_applicable_when": [
+        "Trigger absent on the assessed surface under HBR-BIND-004"
+      ],
+      "deferred_until": null
+    },
+    {
+      "id": "HBR-DOC-001",
+      "pillar": "ENGINEERING",
+      "status": "ACTIVE",
+      "novelty": "NEW",
+      "revision": 1,
+      "trigger": "behavior_commands_contracts_invariants_or_generated_surfaces_change",
+      "applicability": {
+        "predicate_text": "behavior commands contracts invariants or generated surfaces change",
+        "tags": [
+          "documentation_and_generated_files"
+        ]
+      },
+      "required_action": "Keep affected current behavior, APIs, commands, invariants, generation sources, regeneration commands and manual-edit policy truthful; unaffected documents require no churn. Label roadmap content, keep examples valid, and never let generated projections become authority. Derive navigation and change views from manifests, code/build metadata, topology and diffs, with freshness and exact source references; create no parallel manual module dossier.",
+      "instructions": {
+        "001": [
+          0,
+          174
+        ],
+        "002": [
+          174,
+          272
+        ],
+        "003": [
+          272,
+          449
+        ]
+      },
+      "evidence_kind": "affected_documentation_or_generation_consistency_checks",
+      "contract_fields": {
+        "wp": [
+          "hbr"
+        ],
+        "mt": [
+          "context_capsule.pillar_refs"
+        ]
+      },
+      "effect": {
+        "route": "behavior",
+        "inputs": "Changed claims, examples, generators and authority sources",
+        "resolve": "Determine which published statements are affected",
+        "wp": "Bind necessary documentation or projection updates only",
+        "mt": "Edit the source and regenerate affected views",
+        "accept": "Commands, behavior and generated navigation match current authority",
+        "reuse": "Compare generated output with its source and reuse exercised examples"
+      },
+      "citations": [
+        {
+          "kind": "external_reference",
+          "anchor": "BR-DOC-001"
+        },
+        {
+          "kind": "codex",
+          "anchor": "CX-131"
+        }
+      ],
+      "not_applicable_when": [
+        "Trigger absent on the assessed surface under HBR-BIND-004"
+      ],
+      "deferred_until": null
+    },
+    {
+      "id": "HBR-EXCEPTION-001",
+      "pillar": "ENGINEERING",
+      "status": "ACTIVE",
+      "novelty": "NEW",
+      "revision": 1,
+      "trigger": "rule_deviation_is_requested",
+      "applicability": {
+        "predicate_text": "rule deviation is requested",
+        "tags": [
+          "exceptions"
+        ]
+      },
+      "required_action": "Record a narrowly scoped exception with stable ID, affected rule, reason, risk, mitigation, owner, review or expiry, and proof impact; recurring exceptions trigger rule review.",
+      "instructions": {
+        "001": [
+          0,
+          176
+        ]
+      },
+      "evidence_kind": "validated_exception_record",
+      "contract_fields": {
+        "wp": [
+          "hbr"
+        ],
+        "mt": [
+          "context_capsule.pillar_refs"
+        ]
+      },
+      "effect": {
+        "route": "workflow",
+        "inputs": "Requested deviation, impacted obligations and existing grants",
+        "resolve": "Resolve risk, mitigation and exact authority with the operator",
+        "wp": "Link the narrow exception and its review condition",
+        "mt": "Apply only the granted scope and compensating controls",
+        "accept": "No waiver extends beyond owner, scope, validity or proof impact",
+        "reuse": "Reuse the same exception record and flag recurring deviations for rule review"
+      },
+      "citations": [
+        {
+          "kind": "external_reference",
+          "anchor": "BR-EXCEPTION-001"
+        },
+        {
+          "kind": "codex",
+          "anchor": "CX-131"
+        }
+      ],
+      "not_applicable_when": [
+        "Trigger absent on the assessed surface under HBR-BIND-004"
+      ],
+      "deferred_until": null
+    },
+    {
+      "id": "HBR-ARCH-ZONES-001",
+      "pillar": "ENGINEERING",
+      "status": "ACTIVE",
+      "novelty": "NEW",
+      "revision": 1,
+      "trigger": "product_modules_are_created_or_reorganized",
+      "applicability": {
+        "predicate_text": "product modules are created or reorganized",
+        "tags": [
+          "architecture"
+        ]
+      },
+      "required_action": "Keep the existing kernel, contracts, capabilities, adapters, extensions, shells, internal_diagnostics, and external_watcher zone meanings stable. Record the selected profile and absent or not-applicable zones with reasons; materialize only real content. Physical paths belong to repository structure, module facts to module manifests, and cross-entity relations to topology.",
+      "instructions": {
+        "001": [
+          0,
+          146
+        ],
+        "002": [
+          146,
+          254
+        ],
+        "003": [
+          254,
+          374
+        ]
+      },
+      "evidence_kind": "module_manifest_structure_and_topology_reconciliation",
+      "contract_fields": {
+        "wp": [
+          "hbr"
+        ],
+        "mt": [
+          "context_capsule.pillar_refs"
+        ]
+      },
+      "effect": {
+        "route": "behavior",
+        "inputs": "Selected zone profile, manifests, paths and topology edges",
+        "resolve": "Resolve where real content belongs and why zones are absent",
+        "wp": "Bind changed placement and ownership decisions",
+        "mt": "Place content in the correct zone without empty scaffolding",
+        "accept": "Zone meanings and authoritative locations agree",
+        "reuse": "Use the existing structure and manifest reconciliation"
+      },
+      "citations": [
+        {
+          "kind": "external_reference",
+          "anchor": "BR-ARCH-ZONES-001"
+        },
+        {
+          "kind": "codex",
+          "anchor": "CX-131"
+        }
+      ],
+      "not_applicable_when": [
+        "Trigger absent on the assessed surface under HBR-BIND-004"
+      ],
+      "deferred_until": null
+    },
+    {
+      "id": "HBR-ARCH-FOUNDATION-001",
+      "pillar": "ENGINEERING",
+      "status": "ACTIVE",
+      "novelty": "NEW",
+      "revision": 1,
+      "trigger": "project_is_created_or_kernel_contract_or_shell_boundary_changes",
+      "applicability": {
+        "predicate_text": "project is created or kernel contract or shell boundary changes",
+        "tags": [
+          "architecture"
+        ]
+      },
+      "required_action": "Use HSKernelSDK as the reusable program foundation of every application, tool and project. Through technology-neutral public contracts it owns shared invocation, identity, operation lifecycle, routing, data-access coordination, hooks, execution controls and diagnostic integration. Database, filesystem, network, flight-recorder, ACP, local/cloud model routing including Dexterity, VM, MCP and other provider mechanisms attach through declared adapters. Product meaning, capability-owned state, GUI frameworks, concrete vendor policy and adapter implementations stay outside kernel internals. Contracts hold no concrete implementations; shells hold only composition, startup, shutdown and wiring; reusable product behavior stays in capabilities.",
+      "instructions": {
+        "001": [
+          0,
+          91
+        ],
+        "002": [
+          91,
+          282
+        ],
+        "003": [
+          282,
+          454
+        ],
+        "004": [
+          454,
+          593
+        ],
+        "005": [
+          593,
+          745
+        ]
+      },
+      "evidence_kind": "affected_boundary_and_dependency_inspection",
+      "contract_fields": {
+        "wp": [
+          "hbr"
+        ],
+        "mt": [
+          "context_capsule.pillar_refs"
+        ]
+      },
+      "effect": {
+        "route": "behavior",
+        "inputs": "SDK binding, shell wiring, capabilities and provider adapters",
+        "resolve": "Determine which owner supplies each affected service",
+        "wp": "Bind neutral kernel contracts and external adapter responsibilities",
+        "mt": "Keep vendor mechanisms and product policy outside the kernel",
+        "accept": "Shell composition and kernel contracts preserve ownership boundaries",
+        "reuse": "Inspect changed imports and service wiring in the foundation conformance check"
+      },
+      "citations": [
+        {
+          "kind": "external_reference",
+          "anchor": "BR-ARCH-FOUNDATION-001"
+        },
+        {
+          "kind": "codex",
+          "anchor": "CX-131"
+        }
+      ],
+      "not_applicable_when": [
+        "Trigger absent on the assessed surface under HBR-BIND-004"
+      ],
+      "deferred_until": null
+    },
+    {
+      "id": "HBR-ARCH-CAPABILITY-001",
+      "pillar": "ENGINEERING",
+      "status": "ACTIVE",
+      "novelty": "NEW",
+      "revision": 1,
+      "trigger": "capability_or_gui_boundary_changes",
+      "applicability": {
+        "predicate_text": "capability or gui boundary changes",
+        "tags": [
+          "architecture"
+        ]
+      },
+      "required_action": "Keep cohesive behavior, commands, queries, owned state, presentation state, user intents, capability-specific views, assets, migrations, tests and diagnostic hooks with their capability. Front end and back end are runtime-host assignments, never separate owners of product behavior. GUI shells own application chrome and composition; toolkit, renderer, device and vendor mechanisms use declared adapter boundaries. State flows toward views; user intent returns through the capability contract. No GUI framework pattern is prescribed.",
+      "instructions": {
+        "001": [
+          0,
+          187
+        ],
+        "002": [
+          187,
+          283
+        ],
+        "003": [
+          283,
+          415
+        ],
+        "004": [
+          415,
+          494
+        ],
+        "005": [
+          494,
+          533
+        ]
+      },
+      "evidence_kind": "capability_locality_contract_and_affected_journey_proof",
+      "contract_fields": {
+        "wp": [
+          "hbr"
+        ],
+        "mt": [
+          "context_capsule.pillar_refs"
+        ]
+      },
+      "effect": {
+        "route": "behavior",
+        "inputs": "Capability state, user intents, views and runtime hosts",
+        "resolve": "Identify the semantic owner across presentation and execution",
+        "wp": "Keep behavior and state with the capability across hosts",
+        "mt": "Route state to views and intent back through public contracts",
+        "accept": "The affected journey has one behavior owner across layers",
+        "reuse": "Use the changed journey and module topology together"
+      },
+      "citations": [
+        {
+          "kind": "external_reference",
+          "anchor": "BR-ARCH-CAPABILITY-001"
+        },
+        {
+          "kind": "codex",
+          "anchor": "CX-131"
+        }
+      ],
+      "not_applicable_when": [
+        "Trigger absent on the assessed surface under HBR-BIND-004"
+      ],
+      "deferred_until": null
+    },
+    {
+      "id": "HBR-ARCH-LIFECYCLE-001",
+      "pillar": "ENGINEERING",
+      "status": "ACTIVE",
+      "novelty": "NEW",
+      "revision": 1,
+      "trigger": "an_interface_starts_or_observes_work",
+      "applicability": {
+        "predicate_text": "an interface starts or observes work",
+        "tags": [
+          "architecture"
+        ]
+      },
+      "required_action": "Declare continuation, stop and reconnection behavior for interface exit, disconnect and failure. Work promised to survive interface failure must use an independent failure domain and reattach by canonical operation identity without redispatch. Inspection and control clients resolve the same authoritative runtime.",
+      "instructions": {
+        "001": [
+          0,
+          97
+        ],
+        "002": [
+          97,
+          244
+        ],
+        "003": [
+          244,
+          314
+        ]
+      },
+      "evidence_kind": "interface_loss_and_reconnection_preserve_declared_work_lifecycle",
+      "contract_fields": {
+        "wp": [
+          "hbr"
+        ],
+        "mt": [
+          "context_capsule.pillar_refs"
+        ]
+      },
+      "effect": {
+        "route": "behavior",
+        "inputs": "Interface lifetime, operation ownership and reconnect routes",
+        "resolve": "Decide which work stops or survives disconnection",
+        "wp": "Bind continuation, termination and reattachment by operation ID",
+        "mt": "Separate surviving work from the interface and reconnect without dispatch",
+        "accept": "Interface loss follows policy and reattachment finds the same work",
+        "reuse": "Use the operation replacement scenario to observe disconnection and recovery"
+      },
+      "citations": [
+        {
+          "kind": "external_reference",
+          "anchor": "BR-ARCH-LIFECYCLE-001"
+        },
+        {
+          "kind": "codex",
+          "anchor": "CX-131"
+        }
+      ],
+      "not_applicable_when": [
+        "Trigger absent on the assessed surface under HBR-BIND-004"
+      ],
+      "deferred_until": null
+    },
+    {
+      "id": "HBR-ARCH-BRIDGE-001",
+      "pillar": "ENGINEERING",
+      "status": "ACTIVE",
+      "novelty": "NEW",
+      "revision": 1,
+      "trigger": "bridge_boundary_is_created_or_changed",
+      "applicability": {
+        "predicate_text": "bridge boundary is created or changed",
+        "tags": [
+          "architecture"
+        ]
+      },
+      "required_action": "Reserve bridges for process, language, ABI, IPC, network-protocol, document-format, or similarly expensive compatibility boundaries. Declare endpoint ownership, schema/version, serialization, compatibility, trust, timeout, cancellation, retry, backpressure, resource limits, partial failure, recovery, diagnostic correlation, and applicable contract/failure proof.",
+      "instructions": {
+        "001": [
+          0,
+          133
+        ],
+        "002": [
+          133,
+          364
+        ]
+      },
+      "evidence_kind": "bridge_contract_and_changed_boundary_proof",
+      "contract_fields": {
+        "wp": [
+          "hbr"
+        ],
+        "mt": [
+          "context_capsule.pillar_refs"
+        ]
+      },
+      "effect": {
+        "route": "behavior",
+        "inputs": "Endpoint owners, protocol versions and trust boundaries",
+        "resolve": "Decide whether an expensive compatibility boundary is justified",
+        "wp": "Bind serialization, compatibility, limits and failure semantics",
+        "mt": "Implement the declared bridge with correlated diagnostics",
+        "accept": "Each endpoint handles incompatibility, timeout and partial effects as specified",
+        "reuse": "Reuse endpoint contract cases and inject only affected transport failures"
+      },
+      "citations": [
+        {
+          "kind": "external_reference",
+          "anchor": "BR-ARCH-BRIDGE-001"
+        },
+        {
+          "kind": "codex",
+          "anchor": "CX-131"
+        }
+      ],
+      "not_applicable_when": [
+        "Trigger absent on the assessed surface under HBR-BIND-004"
+      ],
+      "deferred_until": null
+    },
+    {
+      "id": "HBR-ARCH-EXTENSION-001",
+      "pillar": "ENGINEERING",
+      "status": "ACTIVE",
+      "novelty": "NEW",
+      "revision": 1,
+      "trigger": "extension_or_extension_host_changes",
+      "applicability": {
+        "predicate_text": "extension or extension host changes",
+        "tags": [
+          "architecture"
+        ]
+      },
+      "required_action": "Load extensions through versioned public SDK contracts (HSKernelSDK) and a controlled host owning discovery, compatibility, activation, attribution, capabilities/permissions, bounded resources, lifecycle, failure containment, unloading and restart. Import no private product implementation. Select process isolation from runtime and trust needs, not by default for every bundled extension. Extension-owned tools and child invocations register and execute through the same caller-scoped catalog and lifecycle as bundled capabilities.",
+      "instructions": {
+        "001": [
+          0,
+          249
+        ],
+        "002": [
+          249,
+          291
+        ],
+        "003": [
+          291,
+          390
+        ],
+        "004": [
+          390,
+          532
+        ]
+      },
+      "evidence_kind": "extension_contract_host_lifecycle_and_containment_proof",
+      "contract_fields": {
+        "wp": [
+          "hbr"
+        ],
+        "mt": [
+          "context_capsule.pillar_refs"
+        ]
+      },
+      "effect": {
+        "route": "behavior",
+        "inputs": "Extension manifest, host capabilities, permissions and runtime hazards",
+        "resolve": "Select containment and controlled lifecycle based on trust",
+        "wp": "Bind compatibility, resources and catalog registration to the host",
+        "mt": "Use public SDK operations and controlled activation and unload",
+        "accept": "Extensions cannot bypass authorization or compromise unrelated work",
+        "reuse": "Share extension lifecycle, denial and fault cases with the affected host"
+      },
+      "citations": [
+        {
+          "kind": "external_reference",
+          "anchor": "BR-ARCH-EXTENSION-001"
+        },
+        {
+          "kind": "codex",
+          "anchor": "CX-131"
+        }
+      ],
+      "not_applicable_when": [
+        "Trigger absent on the assessed surface under HBR-BIND-004"
+      ],
+      "deferred_until": null
+    },
+    {
+      "id": "HBR-ARCH-MODULE-001",
+      "pillar": "ENGINEERING",
+      "status": "ACTIVE",
+      "novelty": "NEW",
+      "revision": 1,
+      "trigger": "meaningful_module_is_created_moved_split_merged_or_extracted",
+      "applicability": {
+        "predicate_text": "meaningful module is created moved split merged or extracted",
+        "tags": [
+          "architecture"
+        ]
+      },
+      "required_action": "Record in each meaningful module's existing manifest a stable project-qualified identity, explicit public and internal surfaces, declared dependencies, state ownership, external effects, runtime hosts, diagnostics and proof entrypoints. Preserve identity while meaning remains; record derivation or supersession when it changes. Keep module-owned tests and optional assets/fixtures/migrations local; require no empty facets or literal api/internal folders when language visibility provides the boundary.",
+      "instructions": {
+        "001": [
+          0,
+          237
+        ],
+        "002": [
+          237,
+          329
+        ],
+        "003": [
+          329,
+          503
+        ]
+      },
+      "evidence_kind": "module_identity_manifest_and_boundary_reconciliation",
+      "contract_fields": {
+        "wp": [
+          "hbr"
+        ],
+        "mt": [
+          "context_capsule.pillar_refs"
+        ]
+      },
+      "effect": {
+        "route": "behavior",
+        "inputs": "Module manifest, semantic identity and changed public surfaces",
+        "resolve": "Decide whether identity persists or requires lineage",
+        "wp": "Bind ownership, dependencies, hosts and proof entrypoints",
+        "mt": "Update only real module facets and affected relationships",
+        "accept": "Manifest, topology and actual boundaries describe the same module",
+        "reuse": "Use existing manifest checks and topology comparison without a separate dossier"
+      },
+      "citations": [
+        {
+          "kind": "external_reference",
+          "anchor": "BR-ARCH-MODULE-001"
+        },
+        {
+          "kind": "codex",
+          "anchor": "CX-131"
+        }
+      ],
+      "not_applicable_when": [
+        "Trigger absent on the assessed surface under HBR-BIND-004"
+      ],
+      "deferred_until": null
+    },
+    {
+      "id": "HBR-OBS-SURVIVAL-001",
+      "pillar": "ENGINEERING",
+      "status": "ACTIVE",
+      "novelty": "NEW",
+      "revision": 1,
+      "trigger": "project_owns_a_runnable_process",
+      "applicability": {
+        "predicate_text": "project owns a runnable process",
+        "tags": [
+          "diagnostic_survival"
+        ]
+      },
+      "required_action": "Provide local internal diagnostics and an always-on bounded flight recorder whose recent evidence survives target crash or freeze through committed storage or an external collector. Define memory, disk, retention, event-rate and loss accounting; correlate monotonic/wall time, build, session, process, module and event identity. Diagnostics work without a remote vendor or GUI. Libraries and hosted extensions provide compatible instrumentation; the runnable host owns supervision.",
+      "instructions": {
+        "001": [
+          0,
+          182
+        ],
+        "002": [
+          182,
+          329
+        ],
+        "003": [
+          329,
+          378
+        ],
+        "004": [
+          378,
+          481
+        ]
+      },
+      "evidence_kind": "controlled_crash_and_hang_with_readable_bounded_prefailure_evidence",
+      "contract_fields": {
+        "wp": [
+          "hbr"
+        ],
+        "mt": [
+          "context_capsule.pillar_refs"
+        ]
+      },
+      "effect": {
+        "route": "behavior",
+        "inputs": "Runnable host, recorder retention, correlation and loss limits",
+        "resolve": "Choose surviving evidence and local diagnostic access",
+        "wp": "Bind bounded pre-failure visibility and host supervision",
+        "mt": "Commit essential observations independently of target health",
+        "accept": "Recent evidence remains readable after crash or freeze without GUI or vendor",
+        "reuse": "Read the same failed-process bundle used for watcher recovery"
+      },
+      "citations": [
+        {
+          "kind": "external_reference",
+          "anchor": "BR-OBS-SURVIVAL-001"
+        },
+        {
+          "kind": "codex",
+          "anchor": "CX-131"
+        }
+      ],
+      "not_applicable_when": [
+        "Trigger absent on the assessed surface under HBR-BIND-004"
+      ],
+      "deferred_until": null
+    },
+    {
+      "id": "HBR-OBS-WATCHER-001",
+      "pillar": "ENGINEERING",
+      "status": "ACTIVE",
+      "novelty": "NEW",
+      "revision": 1,
+      "trigger": "project_owns_a_runnable_process",
+      "applicability": {
+        "predicate_text": "project owns a runnable process",
+        "tags": [
+          "diagnostic_survival"
+        ]
+      },
+      "required_action": "Run an external watcher in a separate process and failure domain with minimal dependencies. It monitors exit, heartbeat, declared hang scopes, resources, restart loops and event-loop responsiveness (required_if the target runs an event loop else omitted). Without target cooperation it preserves evidence in finalized atomic, versioned, checksummed bundles of recent recorder data, available dump/task snapshots, process/health/resource state, build/module/extension identities and available GUI evidence, and reports missing or lost evidence. It observes the target SDK, recorder, hooks, workers and adapters only through independently available heartbeats and committed evidence, never calling the failed target SDK, sharing its event loop or waiting for its locks; this observation is the explicit exception to target SDK routing. Recovery is bounded and observable; repeated failure enters declared safe mode; any configured recovery authority stays separate, bounded and auditable. Watcher health requires no infinite watcher chain.",
+      "instructions": {
+        "001": [
+          0,
+          92
+        ],
+        "002": [
+          92,
+          256
+        ],
+        "003": [
+          256,
+          544
+        ],
+        "004": [
+          544,
+          834
+        ],
+        "005": [
+          834,
+          987
+        ],
+        "006": [
+          987,
+          1037
+        ]
+      },
+      "evidence_kind": "separate_process_crash_hang_restart_loop_and_bundle_proof",
+      "contract_fields": {
+        "wp": [
+          "hbr"
+        ],
+        "mt": [
+          "context_capsule.pillar_refs"
+        ]
+      },
+      "effect": {
+        "route": "behavior",
+        "inputs": "Watcher isolation, heartbeats, failure scopes and recovery authority",
+        "resolve": "Resolve independent observations and restart limits",
+        "wp": "Bind the separate watcher, finalized bundle and safe mode",
+        "mt": "Collect committed evidence without calling the failed target",
+        "accept": "Crash, hang and loops produce readable bundles with losses disclosed",
+        "reuse": "Inspect the bundle and bounded recovery during the existing crash sequence"
+      },
+      "citations": [
+        {
+          "kind": "external_reference",
+          "anchor": "BR-OBS-WATCHER-001"
+        },
+        {
+          "kind": "codex",
+          "anchor": "CX-131"
+        }
+      ],
+      "not_applicable_when": [
+        "Trigger absent on the assessed surface under HBR-BIND-004"
+      ],
+      "deferred_until": null
+    },
+    {
+      "id": "HBR-OBS-GUI-001",
+      "pillar": "ENGINEERING",
+      "status": "ACTIVE",
+      "novelty": "NEW",
+      "revision": 1,
+      "trigger": "gui_diagnostic_contract_is_created_or_materially_changed",
+      "applicability": {
+        "predicate_text": "gui diagnostic contract is created or materially changed",
+        "tags": [
+          "visual_diagnostics"
+        ]
+      },
+      "required_action": "Structured diagnostics expose current screen/workspace/panel/route/selection, focus/accessibility, stable controls and commands, layout bounds/clipping/overlap/visibility/paint state, input/navigation history, frame stalls and renderer health. Correlate visual snapshots and reproduction identifiers with the recorder; on freeze retain the last committed GUI evidence. A visual verdict still requires inspecting the rendered artifact. Reuse unchanged infrastructure and proof.",
+      "instructions": {
+        "001": [
+          0,
+          244
+        ],
+        "002": [
+          244,
+          369
+        ],
+        "003": [
+          369,
+          435
+        ],
+        "004": [
+          435,
+          476
+        ]
+      },
+      "evidence_kind": "affected_gui_query_rendered_inspection_and_freeze_correlation_proof",
+      "contract_fields": {
+        "wp": [
+          "hbr"
+        ],
+        "mt": [
+          "context_capsule.pillar_refs"
+        ]
+      },
+      "effect": {
+        "route": "behavior",
+        "inputs": "GUI diagnostic routes, stable controls, frames and committed snapshots",
+        "resolve": "Identify which state or layout failure cannot be observed",
+        "wp": "Bind inspection, reproduction and freeze evidence",
+        "mt": "Correlate UI state and rendered evidence with recorder events",
+        "accept": "The real render is inspectable and the last committed view survives a freeze",
+        "reuse": "Reuse affected visual inspection and correlate the freeze with recorder data"
+      },
+      "citations": [
+        {
+          "kind": "external_reference",
+          "anchor": "BR-OBS-GUI-001"
+        },
+        {
+          "kind": "codex",
+          "anchor": "CX-131"
+        }
+      ],
+      "not_applicable_when": [
+        "Trigger absent on the assessed surface under HBR-BIND-004"
+      ],
+      "deferred_until": null
+    },
+    {
+      "id": "HBR-TEST-ENV-001",
+      "pillar": "ENGINEERING",
+      "status": "ACTIVE",
+      "novelty": "NEW",
+      "revision": 1,
+      "trigger": "project_runs_builds_or_tests",
+      "applicability": {
+        "predicate_text": "project runs builds or tests",
+        "tags": [
+          "testing_and_proof"
+        ]
+      },
+      "required_action": "Declare the test environment contract in the project profile and host profile before any proof counts as a result. It names runtime roots, the database sync mode tests run under, default check and per-test timeouts, the hang procedure (dump and stack walk before any kill), isolation from production, shared-state isolation between tests, the flaky list, the canary check and the tools manifest. Tests default to test_environment.default_profile (temporary storage, non-durable sync, no network). List tests needing durable sync, a real disk or the network in opt_in_tests, and tests needing longer than the short default per-test timeout in slow_tests; both run only in the special_runs lane, never in a batch round. An unlisted test exceeding the default per-test timeout fails. A check run outside the declared environment is a defect, not a result. Diagnose a hang by the declared procedure before any rebuild.",
+      "instructions": {
+        "001": [
+          0,
+          115
+        ],
+        "002": [
+          115,
+          396
+        ],
+        "003": [
+          396,
+          497
+        ],
+        "004": [
+          497,
+          718
+        ],
+        "005": [
+          718,
+          781
+        ],
+        "006": [
+          781,
+          853
+        ],
+        "007": [
+          853,
+          914
+        ]
+      },
+      "evidence_kind": "declared_test_environment_and_hang_procedure_receipt",
+      "contract_fields": {
+        "wp": [
+          "hbr"
+        ],
+        "mt": [
+          "context_capsule.pillar_refs"
+        ]
+      },
+      "effect": {
+        "route": "workflow",
+        "inputs": "Declared environment, host capabilities, timeout and isolation needs",
+        "resolve": "Resolve special-run eligibility and required external resources",
+        "wp": "Bind the correct profile, lane and hang procedure",
+        "mt": "Use the declared environment and preserve diagnostics before terminating a hang",
+        "accept": "Only properly isolated runs in the permitted lane count",
+        "reuse": "Use the existing startup checks, profile and run receipt, keeping special runs separate"
+      },
+      "citations": [
+        {
+          "kind": "external_reference",
+          "anchor": "BR-TEST-ENV-001"
+        },
+        {
+          "kind": "codex",
+          "anchor": "CX-131"
+        }
+      ],
+      "not_applicable_when": [
+        "Trigger absent on the assessed surface under HBR-BIND-004"
+      ],
+      "deferred_until": null
+    },
+    {
+      "id": "HBR-TEST-ENTRY-001",
+      "pillar": "ENGINEERING",
+      "status": "ACTIVE",
+      "novelty": "NEW",
+      "revision": 1,
+      "trigger": "project_runs_builds_or_tests",
+      "applicability": {
+        "predicate_text": "project runs builds or tests",
+        "tags": [
+          "testing_and_proof"
+        ]
+      },
+      "required_action": "Run every proof through project_profile.test_entrypoint, the one checked-in test entrypoint; the unit_test, integration_test, concurrency_test and full_test canonical commands are forms of it. Its environment variables, flags, per-test timeouts, runner profiles and build-cache wiring live only in its declared version-controlled config_files at the location REPOSITORY-STRUCTURE declares. config_files lists the entrypoint source and every checked-in environment/config file it reads; test_environment remains declared in this rulebook. Infrastructure recovery is confined to that entrypoint source, its listed configuration and the declared test_environment. Runtime settings outside listed files are not the declared test environment; runtime setting changes are committed to their listed files. CODEX-STEER-010 and CODEX-STEER-011 own what models may run and stop. canary_check is this entrypoint on a one-test-per-package sample. Every test harness checks its required environment at startup and fails with a clear message. For a full round, the entrypoint executes its existing canary sample first, then applies the before_round gameplan gate (CHK-GAMEPLAN-GATE-001, CODEX-GAMEPLAN-001) to the full run and refuses that run when it fails. The canary sample neither invokes another canary nor requires its own result before it can run; no additional gate or runner is introduced. Implementer checks between fixes use project_profile.implementer_check (CODEX-STEER-009).",
+      "instructions": {
+        "001": [
+          0,
+          193
+        ],
+        "002": [
+          193,
+          538
+        ],
+        "003": [
+          538,
+          661
+        ],
+        "004": [
+          661,
+          799
+        ],
+        "005": [
+          799,
+          935
+        ],
+        "006": [
+          935,
+          1029
+        ],
+        "007": [
+          1029,
+          1245
+        ],
+        "008": [
+          1245,
+          1385
+        ],
+        "009": [
+          1385,
+          1474
+        ]
+      },
+      "evidence_kind": "entrypoint_command_in_round_receipts_and_config_file_digest",
+      "contract_fields": {
+        "wp": [
+          "hbr"
+        ],
+        "mt": [
+          "context_capsule.pillar_refs"
+        ]
+      },
+      "effect": {
+        "route": "workflow",
+        "inputs": "Checked-in entrypoint, listed config files, canary and preparation steps",
+        "resolve": "Resolve drift in the declared runner or configuration",
+        "wp": "Select the existing canonical command for the authorized proof",
+        "mt": "Use the assigned entrypoint and permitted implementer check",
+        "accept": "Full runs follow the existing canary and preparation sequence without recursion",
+        "reuse": "Use the command and config digest in the same round receipt"
+      },
+      "citations": [
+        {
+          "kind": "external_reference",
+          "anchor": "BR-TEST-ENTRY-001"
+        },
+        {
+          "kind": "codex",
+          "anchor": "CX-131"
+        }
+      ],
+      "not_applicable_when": [
+        "Trigger absent on the assessed surface under HBR-BIND-004"
+      ],
+      "deferred_until": null
+    },
+    {
+      "id": "HBR-IDENTITY-LINEAGE-001",
+      "pillar": "ENGINEERING",
+      "status": "ACTIVE",
+      "novelty": "NEW",
+      "revision": 1,
+      "trigger": "governed_entities_are_created_derived_or_revised",
+      "applicability": {
+        "predicate_text": "governed entities are created derived or revised",
+        "tags": [
+          "identity_and_provenance"
+        ]
+      },
+      "required_action": "Use typed project-qualified stable identities with independent revisions. A derived entity receives its own ID and exact source ID/revision or snapshot references. Never reuse one identity for different meanings or encode mutable owner/status/location into identity. Preserve split/merge/supersession history; reject collisions, ambiguous aliases, unresolved required references and unpinned authority. Product outputs stay attributable to their exact work contract, affected modules and evidence.",
+      "instructions": {
+        "001": [
+          0,
+          74
+        ],
+        "002": [
+          74,
+          164
+        ],
+        "003": [
+          164,
+          267
+        ],
+        "004": [
+          267,
+          403
+        ],
+        "005": [
+          403,
+          497
+        ]
+      },
+      "evidence_kind": "identity_reference_and_output_lineage_reconciliation",
+      "contract_fields": {
+        "wp": [
+          "hbr"
+        ],
+        "mt": [
+          "context_capsule.pillar_refs"
+        ]
+      },
+      "effect": {
+        "route": "workflow",
+        "inputs": "Project-qualified IDs, revisions, aliases and source relationships",
+        "resolve": "Resolve semantic changes and split or merge ancestry",
+        "wp": "Bind outputs to exact contract, module and evidence identities",
+        "mt": "Preserve stable meaning and record derivation at its owner",
+        "accept": "References resolve uniquely and former identities retain history",
+        "reuse": "Use identity reconciliation during topology and output generation"
+      },
+      "citations": [
+        {
+          "kind": "external_reference",
+          "anchor": "BR-IDENTITY-LINEAGE-001"
+        },
+        {
+          "kind": "codex",
+          "anchor": "CX-131"
+        }
+      ],
+      "not_applicable_when": [
+        "Trigger absent on the assessed surface under HBR-BIND-004"
+      ],
+      "deferred_until": null
+    },
+    {
+      "id": "HBR-SPEC-SELF-001",
+      "pillar": "ENGINEERING",
+      "status": "ACTIVE",
+      "novelty": "NEW",
+      "revision": 1,
+      "trigger": "specification_or_work_contract_is_authored_or_activated",
+      "applicability": {
+        "predicate_text": "specification or work contract is authored or activated",
+        "tags": [
+          "specification_authority_and_activation"
+        ]
+      },
+      "required_action": "Specification documents must contain all product truth and final product decisions needed to interpret their requirements; no authoritative sidecars or outside content dependencies are permitted. Research and suggestions live in the project research folder and carry no product truth, enforcement or final decisions. Adopted meaning must be written completely into the spec; optional provenance and downstream links do not import authority.",
+      "instructions": {
+        "001": [
+          0,
+          196
+        ],
+        "002": [
+          196,
+          317
+        ],
+        "003": [
+          317,
+          440
+        ]
+      },
+      "evidence_kind": "self_contained_topic_parse_and_activation_scope_proof",
+      "contract_fields": {
+        "wp": [
+          "hbr"
+        ],
+        "mt": [
+          "context_capsule.pillar_refs"
+        ]
+      },
+      "effect": {
+        "route": "workflow",
+        "inputs": "Specification topics, accepted decisions and external references",
+        "resolve": "Identify missing product meaning that still lives outside the spec",
+        "wp": "Bind self-contained source topics after accepted enrichment",
+        "mt": "Receive complete relevant meaning without chasing research links",
+        "accept": "Required product meaning remains available without sidecars",
+        "reuse": "Inspect the same resolved topic slice used at activation"
+      },
+      "citations": [
+        {
+          "kind": "external_reference",
+          "anchor": "BR-SPEC-SELF-001"
+        },
+        {
+          "kind": "codex",
+          "anchor": "CX-131"
+        }
+      ],
+      "not_applicable_when": [
+        "Trigger absent on the assessed surface under HBR-BIND-004"
+      ],
+      "deferred_until": null
+    },
+    {
+      "id": "HBR-CHANGE-002",
+      "pillar": "ENGINEERING",
+      "status": "ACTIVE",
+      "novelty": "NEW",
+      "revision": 1,
+      "trigger": "work_changes_existing_product_code_that_predates_rulebook_2_0_0",
+      "applicability": {
+        "predicate_text": "work changes existing product code that predates rulebook 2 0 0",
+        "tags": [
+          "change_discipline"
+        ]
+      },
+      "required_action": "When work changes existing product code that does not meet the current build rules, bring the part being changed into line in the same work. Before adding a feature to an area inside a shared crate, move that area into its own module and package. A bug fix aligns only the code it changes. Do not refactor untouched code solely to align it. This limit does not delay removal of test code under HBR-TEST-PLACEMENT-001.",
+      "instructions": {
+        "001": [
+          0,
+          141
+        ],
+        "002": [
+          141,
+          247
+        ],
+        "003": [
+          247,
+          290
+        ],
+        "004": [
+          290,
+          341
+        ],
+        "005": [
+          341,
+          417
+        ]
+      },
+      "evidence_kind": "changed_area_alignment_and_boundary_review",
+      "contract_fields": {
+        "wp": [
+          "hbr"
+        ],
+        "mt": [
+          "context_capsule.pillar_refs"
+        ]
+      },
+      "effect": {
+        "route": "behavior",
+        "inputs": "Changed area, its current module and the rules it does not meet",
+        "resolve": "Identify the code the work changes and the module that should own it",
+        "wp": "Name the area to align and its target module",
+        "mt": "Move and align the changed part",
+        "accept": "The changed part meets the current rules and untouched code is unchanged",
+        "reuse": "Reuse the module boundary and diff review"
+      },
+      "citations": [
+        {
+          "kind": "codex",
+          "anchor": "CX-021"
+        },
+        {
+          "kind": "codex",
+          "anchor": "CX-131"
+        }
+      ],
+      "not_applicable_when": [
+        "Trigger absent on the assessed surface under HBR-BIND-004"
+      ],
+      "deferred_until": null
+    },
+    {
+      "id": "HBR-TEST-PLACEMENT-001",
+      "pillar": "ENGINEERING",
+      "status": "ACTIVE",
+      "novelty": "NEW",
+      "revision": 1,
+      "trigger": "test_code_is_created_moved_or_retained",
+      "applicability": {
+        "predicate_text": "test code is created moved or retained",
+        "tags": [
+          "testing_and_proof"
+        ]
+      },
+      "required_action": "Keep test code, fixtures and test-only helpers out of product source files. Place them in the owning module's own tests folder under HBR-BUILD-UNIT-001. Product builds must not compile or embed test files. Remove existing test code that breaks this rule as soon as possible, without waiting for its module to change, under the Operator's approval of the exact deletion list.",
+      "instructions": {
+        "001": [
+          0,
+          76
+        ],
+        "002": [
+          76,
+          153
+        ],
+        "003": [
+          153,
+          206
+        ],
+        "004": [
+          206,
+          374
+        ]
+      },
+      "evidence_kind": "product_source_scan_and_product_build_without_test_inputs",
+      "contract_fields": {
+        "wp": [
+          "hbr"
+        ],
+        "mt": [
+          "context_capsule.pillar_refs"
+        ]
+      },
+      "effect": {
+        "route": "behavior",
+        "inputs": "Product source tree, module tests folder and build inputs",
+        "resolve": "Identify test code or fixtures reachable from product source",
+        "wp": "Name the owning module of each retained test",
+        "mt": "Remove the approved test code and move retained tests to their module",
+        "accept": "Product source holds no test code and builds without test files",
+        "reuse": "Reuse one source scan for all changed modules"
+      },
+      "citations": [
+        {
+          "kind": "codex",
+          "anchor": "CX-021"
+        },
+        {
+          "kind": "codex",
+          "anchor": "CX-131"
+        }
+      ],
+      "not_applicable_when": [
+        "Trigger absent on the assessed surface under HBR-BIND-004"
+      ],
+      "deferred_until": null
     }
   ],
   "deferred_pillars": [
@@ -7869,6 +10631,11 @@
       "version": "1.20.0",
       "at_utc": "2026-12-21T01:15:32Z",
       "change": "Operator adopted 24 areas from pack 55 draft 35. ENGINEERING uses the existing hbr and pillar_refs fields, with a legacy packet projection. Original HBR IDs and proof gates retained. WP-KERNEL-012 has a scoped activation."
+    },
+    {
+      "version": "2.0.0",
+      "at_utc": "2026-12-31T23:27:28Z",
+      "change": "Operator-directed pivot to the stricter template (pack 55, BUILD-RULES version 35): 44 missing product rules adopted as areas 25-54, plus HBR-CHANGE-002 (align code when it is changed) and HBR-TEST-PLACEMENT-001 (no test code in product source). 12 template rules are already owned by the Codex or existing HBR rules and 4 are not adopted; see TEMPLATE_ALIGNMENT.json. All 145 earlier rules are unchanged. Open WPs keep their pins."
     }
   ],
   "instruction_binding": {
@@ -8082,6 +10849,202 @@
         "rule_ids": [
           "HBR-INSTALL-001"
         ]
+      },
+      "25": {
+        "name": "Invariants and contracts",
+        "rule_ids": [
+          "HBR-CORE-INV-001"
+        ]
+      },
+      "26": {
+        "name": "State",
+        "rule_ids": [
+          "HBR-CORE-STATE-001"
+        ]
+      },
+      "27": {
+        "name": "Effects",
+        "rule_ids": [
+          "HBR-CORE-EFFECT-001"
+        ]
+      },
+      "28": {
+        "name": "Determinism and dependencies",
+        "rule_ids": [
+          "HBR-CORE-DET-001"
+        ]
+      },
+      "29": {
+        "name": "Routing and interoperability",
+        "rule_ids": [
+          "HBR-ARCH-ROUTER-001"
+        ]
+      },
+      "30": {
+        "name": "Reusable solutions",
+        "rule_ids": [
+          "HBR-REUSE-DISCOVER-001",
+          "HBR-REUSE-LINEAGE-001",
+          "HBR-REUSE-PROMOTE-001",
+          "HBR-REUSE-UPGRADE-001"
+        ]
+      },
+      "31": {
+        "name": "Architecture and reuse",
+        "rule_ids": [
+          "HBR-REUSE-EXTRACT-001"
+        ]
+      },
+      "32": {
+        "name": "Vertical slice",
+        "rule_ids": [
+          "HBR-PRODUCT-VERTICAL-001"
+        ]
+      },
+      "33": {
+        "name": "Gui ux and restyling",
+        "rule_ids": [
+          "HBR-UI-ADAPT-001"
+        ]
+      },
+      "34": {
+        "name": "Visual model operation",
+        "rule_ids": [
+          "HBR-UI-VIS-001"
+        ]
+      },
+      "35": {
+        "name": "Flight recorder",
+        "rule_ids": [
+          "HBR-OBS-FLIGHT-001"
+        ]
+      },
+      "36": {
+        "name": "Internal diagnostics",
+        "rule_ids": [
+          "HBR-OBS-DIAG-001",
+          "HBR-OBS-DIAG-002"
+        ]
+      },
+      "37": {
+        "name": "Parallel development",
+        "rule_ids": [
+          "HBR-PAR-DEV-001"
+        ]
+      },
+      "38": {
+        "name": "Model context and delegation",
+        "rule_ids": [
+          "HBR-MT-CONTEXT-001"
+        ]
+      },
+      "39": {
+        "name": "Accounts profiles and privacy",
+        "rule_ids": [
+          "HBR-IDENTITY-002",
+          "HBR-IDENTITY-003"
+        ]
+      },
+      "40": {
+        "name": "Persistence and recovery",
+        "rule_ids": [
+          "HBR-DATA-001"
+        ]
+      },
+      "41": {
+        "name": "Performance and scaling",
+        "rule_ids": [
+          "HBR-PERF-001"
+        ]
+      },
+      "42": {
+        "name": "Security",
+        "rule_ids": [
+          "HBR-SECURITY-001"
+        ]
+      },
+      "43": {
+        "name": "Errors and recovery",
+        "rule_ids": [
+          "HBR-ERROR-001",
+          "HBR-ERROR-002"
+        ]
+      },
+      "44": {
+        "name": "Compatibility",
+        "rule_ids": [
+          "HBR-COMPAT-001"
+        ]
+      },
+      "45": {
+        "name": "Change discipline",
+        "rule_ids": [
+          "HBR-CHANGE-001",
+          "HBR-CHANGE-002"
+        ]
+      },
+      "46": {
+        "name": "Portability",
+        "rule_ids": [
+          "HBR-PORTABLE-001"
+        ]
+      },
+      "47": {
+        "name": "Documentation and generated files",
+        "rule_ids": [
+          "HBR-DOC-001"
+        ]
+      },
+      "48": {
+        "name": "Exceptions",
+        "rule_ids": [
+          "HBR-EXCEPTION-001"
+        ]
+      },
+      "49": {
+        "name": "Architecture",
+        "rule_ids": [
+          "HBR-ARCH-ZONES-001",
+          "HBR-ARCH-FOUNDATION-001",
+          "HBR-ARCH-CAPABILITY-001",
+          "HBR-ARCH-LIFECYCLE-001",
+          "HBR-ARCH-BRIDGE-001",
+          "HBR-ARCH-EXTENSION-001",
+          "HBR-ARCH-MODULE-001"
+        ]
+      },
+      "50": {
+        "name": "Diagnostic survival",
+        "rule_ids": [
+          "HBR-OBS-SURVIVAL-001",
+          "HBR-OBS-WATCHER-001"
+        ]
+      },
+      "51": {
+        "name": "Visual diagnostics",
+        "rule_ids": [
+          "HBR-OBS-GUI-001"
+        ]
+      },
+      "52": {
+        "name": "Testing and proof",
+        "rule_ids": [
+          "HBR-TEST-ENV-001",
+          "HBR-TEST-ENTRY-001",
+          "HBR-TEST-PLACEMENT-001"
+        ]
+      },
+      "53": {
+        "name": "Identity and provenance",
+        "rule_ids": [
+          "HBR-IDENTITY-LINEAGE-001"
+        ]
+      },
+      "54": {
+        "name": "Specification authority and activation",
+        "rule_ids": [
+          "HBR-SPEC-SELF-001"
+        ]
       }
     },
     "resolution": {
@@ -8092,7 +11055,15 @@
       "HBR-BUILD-UNIT-001": "Use the package boundary for new and changed compilation units. Preserve legacy logical module bindings until their boundary changes. Share compatible targets only within one exclusive owner per CX-984. No parallel mutable sharing.",
       "HBR-DEVICE-001": "Resolve the machine-local host profile under CX-HOST-001 and enforce CX-984 placement and grant limits. Free device capacity and the assigned WP cap are separate constraints.",
       "HBR-GUI-DESIGN-001": "Resolve SPEC_CURRENT.md and the corresponding desktop design clauses (v02.230 §15 GUI-DESKTOP-001..006,020..022,041,044,049..055).",
-      "HBR-SDK-BASE-001": "Require an exact compatible HSKernelSDK binding before dependent readiness. HTC-1.0, Tool Gate, runtime identity, authorization, diagnostics and the native host remain binding. An existing interface alone does not establish SDK conformance."
+      "HBR-SDK-BASE-001": "Require an exact compatible HSKernelSDK binding before dependent readiness. HTC-1.0, Tool Gate, runtime identity, authorization, diagnostics and the native host remain binding. An existing interface alone does not establish SDK conformance.",
+      "HBR-ARCH-ROUTER-001": "Read with HBR-SDK-BASE-001. The exact HSKernelSDK binding is an open decision. Resolve it before dependent readiness.",
+      "HBR-ARCH-FOUNDATION-001": "Read with HBR-SDK-BASE-001. The exact HSKernelSDK binding is an open decision. Resolve it before dependent readiness.",
+      "HBR-REUSE-DISCOVER-001": "The Handshake solution library is the Handshake Portal Asset Library named by HBR-MODULE-LIFECYCLE-007.",
+      "HBR-OBS-WATCHER-001": "The external watcher is Palmistry under HBR-HOST-006.",
+      "HBR-EXCEPTION-001": "Read with HBR-BIND-005. Only the Operator grants an exception.",
+      "HBR-TEST-ENTRY-001": "CODEX-STEER-009 is CX-EXEC-014, CODEX-STEER-010 is CX-VAL-007, CODEX-STEER-011 is CX-EXEC-005 with CX-SAFE-001, and CODEX-GAMEPLAN-001 is the CX-GP rules with the assigned WP gameplan. project_profile.test_entrypoint, implementer_check and canary_check are the fields under test_environment_prerequisites. Their REPLACE_ME values must be filled before the first test round under this version.",
+      "HBR-TEST-ENV-001": "The project profile is test_environment_prerequisites. The host profile is the machine-local profile of CX-HOST-001. The special_runs lane is extra_build. default_profile, opt_in_tests, slow_tests and the default per-test timeout do not exist there yet. Add them before the first test round under this version.",
+      "HBR-CHANGE-002": "HBR-CHANGE-001 still limits the change. Aligning the changed part is not a speculative refactor."
     },
     "asset_profile": {
       "version": 3,
@@ -8271,5 +11242,13 @@
         }
       }
     }
+  },
+  "adoption_policy": {
+    "operator_direction": "Operator, 2026-12-31 and 2027-01-01: pivot to the stricter hsrepotemplate build rules for the complete project, refactor old code when it is touched, remove all test files as soon as possible because they do not belong in product code, and mark older passing MTs as validated pass under the old build rules.",
+    "effective_from_version": "2.0.0",
+    "new_work": "Every WP activated or reactivated after this version is judged under it.",
+    "open_work": "An open WP keeps its recorded pin under CX-GOV-PIN-001 until it is reassessed and reactivated. A WP without a recorded pin, such as WP-KERNEL-STUDIO, falls under this version at its next activation. Its earlier passes keep their standing.",
+    "old_pass_list_ref": ".GOV/roles_shared/records/OLD_BUILD_RULES_PASS_LIST.json",
+    "earlier_passes": "A PASS recorded under an earlier version stays a valid PASS under that version. It is not a PASS under 2.0.0 and does not prove code that is later rebuilt."
   }
 }
