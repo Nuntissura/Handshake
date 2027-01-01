@@ -168,9 +168,10 @@ use super::gutter::{
 };
 use super::highlight::{HighlightScope, HighlightSpan};
 use handshake_text_mechanics::jump_history::{JumpEntry, JumpHistory};
+use super::keyboard_target::{hold_back, KeyboardState, KeyboardTarget};
 use super::keymap::{chord_from_egui, CodeEditorAction, KeyChord, Keymap};
+use handshake_code_editor_typing::{Command, Indent, Place as TypingPlace, Typing};
 use handshake_code_editor_text_input::keymap_settings::{keymap_settings_path, KeymapSettings};
-use super::line_ops;
 use super::lsp_client::{LspClient, PublishedDiagnostics, MAX_LSP_CONTENT_BYTES};
 use super::minimap::Minimap;
 use handshake_text_mechanics::navigation::BufferPosition;
@@ -600,11 +601,17 @@ pub struct CodeEditorPanel {
     /// box on Ctrl+F), then swap-clears it so focus is not stolen every frame. This is also what lets a
     /// kittest type real characters into the find TextEdit.
     find_focus_pending: std::sync::atomic::AtomicBool,
-    /// True while either native find/replace `TextEdit` owns keyboard focus. The code editor is a
-    /// custom-painted surface, so its input loop sees the same global egui events as the focused
-    /// `TextEdit`; this fence prevents query typing, IME commits, Backspace/Delete, arrows, and other
-    /// text-field keys from also mutating the code buffer.
-    find_text_input_focused: std::sync::atomic::AtomicBool,
+    /// The last choice was the find bar, not the code. Kept apart from egui's focus, which is gone after Enter,
+    /// after a click on a button of the bar and while the window is in the background.
+    find_chosen: AtomicBool,
+    find_fields: Mutex<FindFields>,
+    /// The shared bus names another pane as the one that is worked in.
+    other_pane_chosen: AtomicBool,
+    /// Only shows a text, as a side of a diff: no key and no command reaches it.
+    read_only: AtomicBool,
+    /// The boxes that were on screen after the last frame, so that their text field exists.
+    boxes_drawn: Mutex<std::collections::HashSet<KeyboardTarget>>,
+    held_keys: Mutex<HeldKeys>,
     /// MT-005 code-folding state: the fold regions derived from the tree-sitter parse tree plus their
     /// folded flags. Recomputed only when `buffer_version` changes (MT impl note 3 — tracked by
     /// `fold_version`), then carried across frames so a user's collapsed regions stay collapsed. Behind
@@ -875,7 +882,7 @@ pub struct CodeEditorPanel {
     // ── MT-051 line-edit buffer transforms ────────────────────────────────────────────────────────
     /// MT-051 the queued single-undo snapshot `(description, before_text, after_text)` for a just-applied
     /// line transform (ToggleComment / DuplicateLine / MoveLine / DeleteLine / Indent / Dedent / InsertTab).
-    /// Each `line_ops` transform snapshots the whole buffer before + after and queues ONE entry here; the
+    /// Each line command snapshots the whole buffer before + after and queues ONE entry here; the
     /// factory render drains it into `interop_adapter::push_code_edit_undo` so a single Ctrl+Z reverts the
     /// whole transform (RISK-003 / AC-007) — the SAME bus boundary every code edit's undo is recorded at
     /// (the MT-035/050 wrap-not-fork pattern; no parallel undo stack). Only the latest is kept (a second
@@ -895,7 +902,7 @@ pub struct CodeEditorPanel {
     /// MT-051 the operator's `editor.tabSize` (one indent unit = this many spaces when `insert_spaces`).
     /// Sourced from the editor-settings layer via [`set_indent_settings`](Self::set_indent_settings);
     /// defaults to VS Code's 4. Atomic so the `&self` dispatch reads it without locking. Never hardcoded
-    /// at a `line_ops` call site (MC-006).
+    /// at a line command's call site (MC-006).
     tab_size: AtomicU64,
     /// MT-051 the operator's `editor.insertSpaces`: when true one indent unit is `tab_size` spaces, when
     /// false it is a literal tab (RISK-006 / MC-006). Defaults to VS Code's true. Atomic for `&self` reads.
@@ -1008,7 +1015,7 @@ pub struct CodeEditorPanel {
     // ── MT-010 Monaco-parity keymap (the SINGLE key dispatch authority) ───────────────────────────
     /// MT-010 the active keymap: the VS Code default binding table merged with any operator overrides
     /// loaded from `~/.handshake/keymap.json`. The SINGLE source of truth for "what does this key do" —
-    /// `process_keymap` resolves every editor key event through this table and dispatches the resolved
+    /// `process_key` resolves every editor key event through this table and dispatches the resolved
     /// [`CodeEditorAction`]. Behind a `Mutex` so a hot-reload (the override file changed) can swap the
     /// table in under the `Sync` panel. Bumps `keymap_version` on every swap so the cached AccessKit
     /// command nodes + chord hints rebuild (RISK-002 caching).
@@ -1096,6 +1103,38 @@ pub struct CodeEditorPanel {
     /// action can update the real find query through the existing panel setter (rather than a synthetic
     /// test-only shortcut).
     live_find_node_id: Mutex<Option<egui::Id>>,
+}
+
+/// Keys that came in one frame with the key that opens or closes a box. They wait for the next frame, in which the
+/// box has its text field.
+#[derive(Default)]
+struct HeldKeys {
+    waiting: Vec<egui::Event>,
+    /// The waiting keys came from a model.
+    by_model: bool,
+    /// The frame that was sorted last.
+    frame: Option<(egui::ViewportId, u64)>,
+    /// This frame got waiting keys, and whether they came from a model.
+    given: Option<bool>,
+}
+
+fn is_keyboard_event(event: &egui::Event) -> bool {
+    matches!(
+        event,
+        egui::Event::Key { .. }
+            | egui::Event::Text(_)
+            | egui::Event::Ime(_)
+            | egui::Event::Paste(_)
+            | egui::Event::Copy
+            | egui::Event::Cut
+    )
+}
+
+/// The text fields of the find bar as last drawn, and the one that had the focus last.
+#[derive(Default)]
+struct FindFields {
+    shown: Vec<egui::Id>,
+    last: Option<egui::Id>,
 }
 
 /// MT-010 one cached AccessKit command-node descriptor: the fixed `node_id`, the `code_editor_cmd_*`
@@ -1295,7 +1334,12 @@ impl CodeEditorPanel {
             pending_scroll_line: Mutex::new(None),
             editor_focus_pending: std::sync::atomic::AtomicBool::new(false),
             find_focus_pending: std::sync::atomic::AtomicBool::new(false),
-            find_text_input_focused: std::sync::atomic::AtomicBool::new(false),
+            find_chosen: AtomicBool::new(false),
+            find_fields: Mutex::new(FindFields::default()),
+            other_pane_chosen: AtomicBool::new(false),
+            read_only: AtomicBool::new(false),
+            boxes_drawn: Mutex::new(std::collections::HashSet::new()),
+            held_keys: Mutex::new(HeldKeys::default()),
             instance,
             selections: Mutex::new(Selections::new()),
             glyph_width_px: Mutex::new(None),
@@ -1393,7 +1437,7 @@ impl CodeEditorPanel {
             undo_key: Arc::from(format!("code-document:{}", uuid::Uuid::now_v7())),
             // MT-051 line-edit transforms: undo snapshot empty; tab settings default to VS Code's 4 spaces
             // (insert_spaces=true). The host overrides them from the operator's editor settings via
-            // set_indent_settings; the dispatch reads them into a LineEditContext each batch (MC-006).
+            // set_indent_settings; the dispatch reads them each time (MC-006).
             pending_line_op_undo: Mutex::new(None),
             // MT-046 copy-as-note-reference + MT-070 create-note-from-link: nothing staged until the
             // context-menu entry / command dispatch fires.
@@ -1408,7 +1452,7 @@ impl CodeEditorPanel {
             // MT-071: seed indent from the document so the Indent segment + Tab key reflect the file's
             // actual style on open (tab-indented file -> Tabs; 4-space file -> Spaces 4), defaulting to
             // VS Code's Spaces 4 when ambiguous (MC-007). The host may still override via
-            // set_indent_settings; the line-edit dispatch reads these into a LineEditContext each batch.
+            // set_indent_settings; the line-edit dispatch reads these each time.
             tab_size: AtomicU64::new(detected_indent.size.max(1) as u64),
             insert_spaces: std::sync::atomic::AtomicBool::new(matches!(
                 detected_indent.kind,
@@ -1733,6 +1777,9 @@ impl CodeEditorPanel {
         // operator can type immediately after Ctrl+F and a kittest can drive the real TextEdit.
         self.find_focus_pending
             .store(request_focus, Ordering::Release);
+        if request_focus {
+            self.find_chosen.store(true, Ordering::Release);
+        }
         self.refresh_find_matches();
     }
 
@@ -1740,15 +1787,98 @@ impl CodeEditorPanel {
     pub fn close_find(&self) {
         *self.find_state.lock().unwrap_or_else(|e| e.into_inner()) = None;
         self.find_focus_pending.store(false, Ordering::Release);
-        self.find_text_input_focused.store(false, Ordering::Release);
+        self.find_chosen.store(false, Ordering::Release);
     }
 
-    /// The find TextEdit owns keyboard input as soon as opening schedules focus, including the opening
-    /// frame before egui can report `has_focus()`. This closes the command+text same-frame race where a
-    /// character intended for the newly opened query field could otherwise also enter the code buffer.
-    fn find_text_surface_owns_keyboard(&self) -> bool {
-        self.find_focus_pending.load(Ordering::Acquire)
-            || self.find_text_input_focused.load(Ordering::Acquire)
+    /// The one target of the keys at this moment.
+    pub fn keyboard_target(&self, ctx: &egui::Context) -> KeyboardTarget {
+        let focused = ctx.memory(|memory| memory.focused());
+        KeyboardState {
+            rename_open: !matches!(
+                *self.rename_state.lock().unwrap_or_else(|e| e.into_inner()),
+                RenameState::Idle
+            ),
+            symbol_palette_open: self.is_symbol_palette_open(),
+            goto_line_open: self.is_goto_line_open(),
+            find_chosen: self.is_find_open() && self.find_chosen.load(Ordering::Acquire),
+            other_field_focused: focused.is_some_and(|id| {
+                !self.lock_find_fields().shown.contains(&id)
+                    && egui::text_edit::TextEditState::load(ctx, id).is_some()
+            }),
+            other_pane_chosen: self.read_only.load(Ordering::Acquire)
+                || self.other_pane_chosen.load(Ordering::Acquire),
+        }
+        .target()
+    }
+
+    /// For a host that only shows this text.
+    pub fn set_read_only(&self) {
+        self.read_only.store(true, Ordering::Release);
+    }
+
+    fn lock_held_keys(&self) -> std::sync::MutexGuard<'_, HeldKeys> {
+        self.held_keys.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn note_box_drawn(&self, target: KeyboardTarget, open: bool) {
+        let mut drawn = self.boxes_drawn.lock().unwrap_or_else(|e| e.into_inner());
+        if open {
+            drawn.insert(target);
+        } else {
+            drawn.remove(&target);
+        }
+    }
+
+    /// Keeps the keys of one frame in order across a change of target: what follows the key that opens or closes a
+    /// box waits for the next frame and then goes to the new target. Does its work once in a frame.
+    fn sort_keys(&self, ui: &egui::Ui) {
+        let ctx = ui.ctx();
+        let frame = Some((ctx.viewport_id(), ctx.cumulative_pass_nr()));
+        let mut held = self.lock_held_keys();
+        if held.frame == frame {
+            return;
+        }
+        held.frame = frame;
+        let waiting = std::mem::take(&mut held.waiting);
+        held.given = (!waiting.is_empty()).then_some(held.by_model);
+        if !waiting.is_empty() {
+            ui.input_mut(|input| drop(input.events.splice(0..0, waiting)));
+        }
+        let target = self.keyboard_target(ctx);
+        if target == KeyboardTarget::Elsewhere {
+            return;
+        }
+        let ready = target == KeyboardTarget::Code
+            || (self.boxes_drawn.lock().unwrap_or_else(|e| e.into_inner()).contains(&target)
+                && !(target == KeyboardTarget::Find && self.find_focus_pending.load(Ordering::Acquire)));
+        let keymap = self.keymap.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        let hands_over = |event: &egui::Event| {
+            let egui::Event::Key { key, pressed: true, modifiers, .. } = event else {
+                return false;
+            };
+            use CodeEditorAction as A;
+            let opens = matches!(
+                keymap.resolve(chord_from_egui(*key, modifiers)),
+                Some(A::GoToLine | A::GoToSymbolInFile | A::OpenFind | A::OpenReplace | A::RenameSymbol)
+            );
+            target.hands_over(opens, matches!(key, egui::Key::Enter | egui::Key::Escape))
+        };
+        held.waiting = ui.input_mut(|input| hold_back(&mut input.events, ready, hands_over, is_keyboard_event));
+        if !held.waiting.is_empty() {
+            held.by_model = crate::app::model_is_acting(ctx) || held.given == Some(true);
+            ctx.request_repaint();
+        }
+    }
+
+    /// Keys that had waited were for this editor and its boxes; what is drawn after it must not take them for new ones.
+    fn finish_keys(&self, ui: &egui::Ui) {
+        if self.lock_held_keys().given.take().is_some() {
+            ui.input_mut(|input| input.events.retain(|event| !is_keyboard_event(event)));
+        }
+    }
+
+    fn lock_find_fields(&self) -> std::sync::MutexGuard<'_, FindFields> {
+        self.find_fields.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     /// True when the find bar is open (a frame would paint match highlights). The render loop and tests
@@ -5214,16 +5344,8 @@ impl CodeEditorPanel {
         }
     }
 
-    /// MT-051: build the [`LineEditContext`] for one dispatch batch from the panel's language-family id +
-    /// the operator's tab settings (the "build the context once per dispatch batch" rule). The language id
-    /// is the SAME stable family id the highlighter carries (RISK-007 — no second language enum).
-    fn line_edit_context(&self) -> line_ops::LineEditContext {
-        let (tab_size, insert_spaces) = self.indent_settings();
-        line_ops::LineEditContext::new(self.highlighting.language_id(), tab_size, insert_spaces)
-    }
-
-    /// MT-051: run a `line_ops` transform with single-undo coalescing (AC-007 / RISK-003). Snapshots the
-    /// whole buffer BEFORE, runs `transform` (which mutates the buffer + cursor set in place), and — iff
+    /// MT-051: run a line command with single-undo coalescing (AC-007 / RISK-003). Snapshots the
+    /// whole buffer BEFORE, runs the command (which keeps the line ending of the file), and — iff
     /// the buffer text actually changed — snapshots AFTER and queues ONE `(description, before, after)`
     /// undo entry (drained by the factory render into `interop_adapter::push_code_edit_undo`, the SAME bus
     /// boundary every code edit's undo is recorded at) and refreshes the highlight cache. No parallel undo
@@ -5231,13 +5353,21 @@ impl CodeEditorPanel {
     fn apply_line_transform(
         &self,
         description: &'static str,
-        transform: impl FnOnce(&mut TextBuffer, &mut CursorSet, &line_ops::LineEditContext) -> bool,
+        command: Command,
     ) -> bool {
-        let ctx = self.line_edit_context();
+        let (width, spaces) = self.indent_settings();
+        let language = self.resolved_language().detected.language();
         // Snapshot BEFORE (ropey clone is O(1) — the MT-035 single-undo pattern).
         let before = self.with_buffer(|b| b.to_string());
         let changed = self.change_buffer(|buffer| {
-            usize::from(transform(buffer, &mut self.lock_selections().cursors, &ctx))
+            let mut place = TypingPlace {
+                buffer,
+                selections: &mut self.lock_selections(),
+                language,
+                indent: Indent { width, spaces },
+                tree: None,
+            };
+            Typing::default().run(command, &mut place).places
         });
         if changed == 0 {
             return false;
@@ -5603,6 +5733,7 @@ impl CodeEditorPanel {
 
     /// Request focus on the real mounted code text node on its next frame.
     pub fn request_text_focus(&self) {
+        self.find_chosen.store(false, Ordering::Release);
         self.editor_focus_pending
             .store(true, std::sync::atomic::Ordering::Release);
     }
@@ -5704,7 +5835,9 @@ impl CodeEditorPanel {
     /// the viewport (plus overscan) are painted, so a 100k-line file stays within the frame budget
     /// (MT-002). Safe to call every frame; recomputes highlights only on a buffer-version change.
     pub fn show(&self, ui: &mut egui::Ui) {
-        self.model_acts.store(crate::app::model_is_acting(ui.ctx()), Ordering::Relaxed);
+        self.sort_keys(ui);
+        let by_model = crate::app::model_is_acting(ui.ctx()) || self.lock_held_keys().given == Some(true);
+        self.model_acts.store(by_model, Ordering::Relaxed);
         if self.poll_initial_highlight() {
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_millis(16));
@@ -5729,15 +5862,12 @@ impl CodeEditorPanel {
 
         // MT-054: consume the Alt+Z word-wrap shortcut BEFORE the keymap dispatch / live-typing loop read
         // input (RISK-005 / MC-005). `consume_shortcut` removes the matching key event from the queue, so
-        // neither `process_keymap` nor `process_cursor_input`'s Event::Text path ever sees the 'z' — the
+        // neither `process_key` nor `process_cursor_input`'s Event::Text path ever sees the 'z' — the
         // toggle flips wrap WITHOUT inserting a literal 'z' into the buffer. Skipped while a rename input
-        // owns the keyboard (the same focus-precedence guard `process_keymap` uses) so Alt+Z does not
+        // owns the keyboard (the same focus-precedence guard `process_key` uses) so Alt+Z does not
         // fight the rename surface. The toggle is the SINGLE `toggle_wrap` mutation point the AccessKit
         // node also routes through (AC-005), and it is render-only (no buffer mutation — AC-007).
-        if matches!(
-            *self.rename_state.lock().unwrap_or_else(|e| e.into_inner()),
-            RenameState::Idle
-        ) {
+        if self.keyboard_target(ui.ctx()) == KeyboardTarget::Code {
             let wrap_shortcut = egui::KeyboardShortcut::new(egui::Modifiers::ALT, egui::Key::Z);
             if ui.input_mut(|i| i.consume_shortcut(&wrap_shortcut)) {
                 self.toggle_wrap();
@@ -6255,12 +6385,16 @@ impl CodeEditorPanel {
                 egui::pos2(gutter_rect.right(), editor_body_top),
                 full_rect.max,
             );
-            self.render_editor_context_menu(ui, editor_body_context_rect);
+            let read_only = self.read_only.load(Ordering::Acquire);
+            if !read_only {
+                self.render_editor_context_menu(ui, editor_body_context_rect);
+            }
 
             // MT-004: render the floating find bar (Ctrl+F / Ctrl+H) pinned to the top-right of the
             // editor area, INSIDE the container scope so its AccessKit nodes are descendants of the
             // container (the same nesting the scroll/text nodes use). A no-op when the bar is closed.
             self.render_find_bar(ui, full_rect, &syntax);
+            self.note_box_drawn(KeyboardTarget::Find, self.is_find_open());
 
             // MT-010: emit the hidden editor-command AccessKit nodes (one Role::Button per
             // CodeEditorAction, author_id code_editor_cmd_*) INSIDE the container scope so they are
@@ -6268,7 +6402,9 @@ impl CodeEditorPanel {
             // to the operator) but are addressable by a swarm agent / MCP tool to dispatch any editor
             // command without a keystroke (AC-005 / HBR-SWARM). The descriptor set is cached per keymap
             // version (RISK-002 — built once per keymap change, not every frame).
-            self.emit_command_nodes(ui);
+            if !read_only {
+                self.emit_command_nodes(ui);
+            }
 
             // MT-054: emit the word-wrap toggle AccessKit node (author_id `editor-wrap-toggle`,
             // Role::Button with a Toggled property reflecting the persisted WrapConfig.enabled), INSIDE
@@ -6291,11 +6427,13 @@ impl CodeEditorPanel {
         // AccessKit node) when the palette is closed (AC-005). Rendered AFTER the editor scope so it
         // floats above the editor rows.
         self.render_goto_line_modal(ui, &syntax);
+        self.note_box_drawn(KeyboardTarget::GoToLine, self.is_goto_line_open());
 
         // MT-053: render the in-file Go to Symbol palette as a centered modal overlay (Ctrl+Shift+O). A
         // no-op (and no AccessKit node) when closed (AC-003). Rendered AFTER the editor scope so it floats
         // above the rows, like the go-to-line palette.
         self.render_symbol_palette_modal(ui, &syntax);
+        self.note_box_drawn(KeyboardTarget::SymbolPalette, self.is_symbol_palette_open());
 
         // MT-008 LIVE loop: pump the code-intelligence triggers from the running frame — drain LSP
         // diagnostics onto the gutter (AC-008), advance the hover dwell + fire a hover lookup on a dwell
@@ -6347,6 +6485,7 @@ impl CodeEditorPanel {
                 ui.ctx().request_repaint();
             }
         }
+        self.finish_keys(ui);
     }
 
     /// A request for the document and the caret as they are now.
@@ -6606,6 +6745,7 @@ impl CodeEditorPanel {
         // surface (inline input / multi-file preview / error). Both are no-ops when rename is Idle.
         self.drain_rename_result();
         self.render_rename(ui);
+        self.note_box_drawn(KeyboardTarget::Rename, !matches!(self.rename_state(), RenameState::Idle));
 
         // MT-049: render the quick-fix popup menu (a no-op when the menu is closed). The lightbulb itself is
         // drawn in the gutter (`render_gutter`); this renders the menu the lightbulb / Ctrl+. / context-menu
@@ -7813,6 +7953,41 @@ impl CodeEditorPanel {
         start..end.min(total_lines)
     }
 
+    /// Keeps track of whether the bar or something else was chosen last. While it is the bar, a field of it gets the
+    /// focus back that Enter or a button took away; without it the next character would go to the code.
+    fn follow_find_choice(&self, ui: &egui::Ui, bar: egui::Rect, shown: Vec<egui::Id>) {
+        let (pressed, held) = ui.input(|input| {
+            let pressed = input.pointer.any_pressed().then(|| input.pointer.interact_pos()).flatten();
+            (pressed, input.pointer.any_down())
+        });
+        if let Some(at) = pressed {
+            let chosen = bar.contains(at);
+            self.find_chosen.store(chosen, Ordering::Release);
+            if !chosen {
+                // egui takes the focus away only after a click, not after marking text by dragging.
+                ui.memory_mut(|memory| shown.iter().for_each(|field| memory.surrender_focus(*field)));
+            }
+        }
+        let focused = ui.memory(|memory| memory.focused());
+        let mut fields = self.lock_find_fields();
+        if let Some(field) = focused.filter(|id| shown.contains(id)) {
+            fields.last = Some(field);
+            if pressed.is_none() && !held {
+                self.find_chosen.store(true, Ordering::Release);
+            }
+        }
+        let back_to = fields.last.filter(|id| shown.contains(id)).or(shown.first().copied());
+        fields.shown = shown;
+        drop(fields);
+        let wanted = !held
+            && self.find_chosen.load(Ordering::Acquire)
+            && !self.other_pane_chosen.load(Ordering::Acquire);
+        if let (Some(field), None, true) = (back_to, focused, wanted) {
+            ui.memory_mut(|memory| memory.request_focus(field));
+            ui.ctx().request_repaint();
+        }
+    }
+
     /// Render the MT-004 find bar pinned to the top-right of `panel_rect`, when the bar is open. The
     /// bar is a themed `egui::Frame` containing: the find input (a single-line `TextEdit`), the
     /// case/whole-word/regex toggle buttons, Prev/Next buttons, a `N of M` match counter, and — in
@@ -7825,7 +8000,8 @@ impl CodeEditorPanel {
     fn render_find_bar(&self, ui: &mut egui::Ui, panel_rect: egui::Rect, syntax: &HsSyntaxTokens) {
         // Snapshot the current state; bail (and emit no nodes) when closed.
         let Some(mut state) = self.find_state() else {
-            self.find_text_input_focused.store(false, Ordering::Release);
+            self.find_chosen.store(false, Ordering::Release);
+            *self.lock_find_fields() = FindFields::default();
             *self
                 .live_find_node_id
                 .lock()
@@ -7849,7 +8025,7 @@ impl CodeEditorPanel {
 
         let mut query_changed = false;
         let mut close_requested = false;
-        let mut text_input_focused = false;
+        let mut fields = Vec::new();
 
         let frame = egui::Frame::popup(ui.style()).fill(syntax.background);
         // `ui.put` would force a fixed size onto a single widget; for a multi-widget bar use a child UI
@@ -7873,7 +8049,7 @@ impl CodeEditorPanel {
                 if self.find_focus_pending.swap(false, Ordering::AcqRel) {
                     find_resp.request_focus();
                 }
-                text_input_focused |= find_resp.has_focus();
+                fields.push(find_resp.id);
                 if find_resp.changed() {
                     query_changed = true;
                 }
@@ -7952,7 +8128,7 @@ impl CodeEditorPanel {
                     );
                     let node = self.find_node_id(PANEL_REPLACE_BAR_NODE_ID, CODE_EDITOR_REPLACE_BAR_AUTHOR_ID);
                     crate::mcp::accesskit_text_field_at(ui, node, &mut replace_resp, &mut state.replace_text);
-                    text_input_focused |= replace_resp.has_focus();
+                    fields.push(replace_resp.id);
                     if ui.button("Replace").clicked() {
                         self.set_replace_text(state.replace_text.clone());
                         self.replace_current();
@@ -7976,8 +8152,7 @@ impl CodeEditorPanel {
                 }
             }
         });
-        self.find_text_input_focused
-            .store(text_input_focused, Ordering::Release);
+        self.follow_find_choice(ui, bar_rect, fields);
 
         // Keep edits to the replacement even when neither button was clicked.
         self.set_replace_text(state.replace_text.clone());
@@ -10396,29 +10571,6 @@ impl CodeEditorPanel {
         ))
     }
 
-    /// Dispatch an editor command by its AccessKit `code_editor_cmd_*` author_id — the path a swarm
-    /// agent (via AccessKit `Action::Click` on the hidden node) or an MCP swarm tool takes to drive the
-    /// editor WITHOUT simulating a keystroke (AC-005 / HBR-SWARM). Resolves the author_id to its
-    /// [`CodeEditorAction`] through the cached command-node descriptors and dispatches it. Returns the
-    /// dispatched action, or `None` for an unknown author_id (so a bad id is a no-op, not a panic).
-    pub fn dispatch_command_by_author_id(&self, author_id: &str) -> Option<CodeEditorAction> {
-        self.ensure_command_nodes();
-        let action = {
-            let cache = self
-                .command_node_cache
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
-            cache
-                .as_ref()
-                .and_then(|(_, descs)| descs.iter().find(|d| d.author_id == author_id))
-                .map(|d| d.action)
-        };
-        if let Some(action) = action {
-            self.dispatch_action(action);
-        }
-        action
-    }
-
     // ── WP-KERNEL-012 MT-041 (E7): consolidated editor-action AccessKit surface ──────────────────────
 
     /// Install the shared [`EditorActionRegistry`] this code pane registers its canonical
@@ -10561,6 +10713,9 @@ impl CodeEditorPanel {
         // Run the dispatch targets AFTER dropping the registry lock (a handler may itself touch state).
         for target in to_run {
             self.run_code_dispatch(target, ui.ctx());
+        }
+        for author_id in &dispatched {
+            crate::mcp::argus::acknowledge_action_effect_allow_target_transition(ui.ctx(), author_id);
         }
         dispatched
     }
@@ -10852,8 +11007,8 @@ impl CodeEditorPanel {
     }
 
     /// Emit the hidden editor-command AccessKit nodes (AC-005 / HBR-SWARM): one `Role::Button` per
-    /// [`CodeEditorAction`], author_id `code_editor_cmd_{name}`, with the `Action::Click`/`Action::Focus`
-    /// default actions a swarm agent activates to dispatch the command WITHOUT a keystroke. The nodes
+    /// [`CodeEditorAction`], author_id `code_editor_cmd_{name}`, whose `Action::Click` runs the command
+    /// in the same frame, WITHOUT a keystroke. The nodes
     /// carry NO visual area (they are emitted as zero-size AccessKit nodes, not painted widgets), so they
     /// are invisible to the human operator but present in the tree for agents + the MCP surface. The
     /// descriptors are CACHED per keymap version (RISK-002); only the (cheap) `accesskit_node_builder`
@@ -10868,19 +11023,48 @@ impl CodeEditorPanel {
         let Some((_, descs)) = cache.as_ref() else {
             return;
         };
+        let mut asked = Vec::new();
         for desc in descs {
             let author_id = desc.author_id.clone();
             let label = desc.label.clone();
+            let available = self.command_is_available(desc.action);
             ui.ctx().accesskit_node_builder(desc.node_id, move |node| {
                 node.set_role(accesskit::Role::Button);
-                node.set_author_id(author_id.clone());
-                node.set_label(label.clone());
-                // The actions a swarm agent dispatches to "press" the hidden command button. Click is the
-                // activation; Focus lets an agent move to it first. These are the AccessKit default-action
-                // contract for a Button.
-                node.add_action(accesskit::Action::Click);
-                node.add_action(accesskit::Action::Focus);
+                node.set_author_id(author_id);
+                node.set_label(label);
+                if available {
+                    node.add_action(accesskit::Action::Click);
+                } else {
+                    node.set_disabled();
+                }
             });
+            let clicked = ui.input(|input| {
+                input.accesskit_action_requests(desc.node_id, accesskit::Action::Click).next().is_some()
+            });
+            if clicked && available {
+                asked.push((desc.action, desc.author_id.clone()));
+            }
+        }
+        drop(cache);
+        // The same path as a shortcut, a menu entry and the palette; `model_acts` already says who asked.
+        for (action, author_id) in asked {
+            self.dispatch_action(action);
+            crate::mcp::argus::acknowledge_action_effect_allow_target_transition(ui.ctx(), &author_id);
+            ui.ctx().request_repaint();
+        }
+    }
+
+    /// Whether the command can do something now; its button is offered only then.
+    fn command_is_available(&self, action: CodeEditorAction) -> bool {
+        use CodeEditorAction as A;
+        match action {
+            A::FindNext | A::FindPrev | A::CloseFind => self.is_find_open(),
+            A::AcceptCompletion => self.is_completion_open(),
+            A::FormatDocument => self.formatter_available(),
+            A::FormatSelection => {
+                self.selected_primary_text().is_some() && self.format_menu_descriptors()[2].enabled
+            }
+            _ => true,
         }
     }
 
@@ -10931,7 +11115,60 @@ impl CodeEditorPanel {
         }
     }
 
-    /// MT-010 SINGLE key dispatcher. Reads this frame's key events, resolves each through the active
+    fn process_signature_keys(&self, ui: &egui::Ui, takes_keys: bool) {
+        // MT-047 signature-help keys, detected via input STATE queries (NOT an `egui::Event::Key`
+        // match arm — MT-010's single-dispatch invariant keeps `egui::Event::Key` to the one
+        // `process_key` site; `keymap.rs`'s `CodeEditorAction` enum is out of MT-047 scope). The
+        // popup is non-focus-stealing, so reading these here does not consume the chord from the editor:
+        // - Ctrl+Shift+Space: arm a manual signature-help request (the manual VS Code shortcut).
+        // - Escape: dismiss the popup when it is open.
+        // - Up/Down: cycle overloads while the popup is open.
+        let (sig_manual, sig_escape, sig_up, sig_down) = ui.input(|i| {
+            let m = i.modifiers;
+            (
+                m.ctrl && m.shift && i.key_pressed(egui::Key::Space),
+                i.key_pressed(egui::Key::Escape),
+                i.key_pressed(egui::Key::ArrowUp),
+                i.key_pressed(egui::Key::ArrowDown),
+            )
+        });
+        if sig_manual && takes_keys {
+            self.signature_help_request.store(true, Ordering::Relaxed);
+        }
+        if takes_keys && self.is_signature_help_open() {
+            if sig_escape {
+                self.close_signature_help();
+                // AC-002 double-fire fix: Escape is read here via an input-STATE query (peeked, not
+                // consumed), so without this `process_key` (below) would ALSO resolve Escape the SAME
+                // frame and run CancelMultiCursor — collapsing a multi-cursor / selection while merely
+                // dismissing the popup. Consume it so dismissing the popup does NOT also fire an editor
+                // action. Skip the consume when the completion popup is open: it OWNS Escape
+                // (`DismissCompletion`, which `resolve_contextual` already returns as `Consumed` with no
+                // CancelMultiCursor fall-through), so leaving the event lets completion dismiss too with
+                // no double action.
+                if !self.is_completion_open() {
+                    ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+                }
+            } else if sig_down {
+                self.signature_help_next();
+                // Parity hardening (same peeked-not-consumed class as Escape): when there is MORE THAN ONE
+                // overload the popup OWNS Up/Down (cycle the active signature) like the completion popup
+                // does — consume so the key does not ALSO fall through to `process_key`'s line movement.
+                // With a single overload the cycle is a no-op, so the key is left to move the caret (which
+                // then dismisses the popup via the per-frame guard).
+                if self.signature_help_overload_count() > 1 {
+                    ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown));
+                }
+            } else if sig_up {
+                self.signature_help_prev();
+                if self.signature_help_overload_count() > 1 {
+                    ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp));
+                }
+            }
+        }
+    }
+
+    /// MT-010 SINGLE key dispatcher. Takes one pressed key, resolves it through the active
     /// [`Keymap`] (the one lookup table — replacing the scattered per-feature `egui::Event::Key` arms
     /// MT-003/004/005/006/008 each added), and dispatches the resolved [`CodeEditorAction`] via
     /// [`dispatch_action`](Self::dispatch_action). Handles:
@@ -10942,124 +11179,110 @@ impl CodeEditorPanel {
     /// This is the ONLY place editor key chords are turned into actions. The live-typing path
     /// (`Event::Text` insert, `Backspace`/`Delete` delete) stays in `process_cursor_input` because it is
     /// character production, not a chord — and the keymap deliberately does not bind printable typing.
-    fn process_keymap(&self, ui: &egui::Ui, local_only: bool) {
-        // MT-048: while a rename is active (the inline input / preview / error is open), the rename surface
-        // OWNS the keyboard — the editor body must NOT also process keys, or an Enter that confirms the
-        // rename would ALSO insert a newline into the buffer (the focus-precedence bug). The rename's own
-        // render path (`render_rename`) reads Enter/Escape; the editor keymap is suppressed entirely this
-        // frame so no editor action (InsertNewline / movement / etc.) fires under the open rename input.
-        if !local_only && !matches!(
-            *self.rename_state.lock().unwrap_or_else(|e| e.into_inner()),
-            RenameState::Idle
-        ) {
+    fn process_key(
+        &self,
+        ui: &egui::Ui,
+        local_only: bool,
+        keymap: &Keymap,
+        key: &egui::Key,
+        modifiers: &egui::Modifiers,
+    ) {
+        if local_only {
+            use CodeEditorAction as A;
+            if let Some(action) = keymap.resolve(chord_from_egui(*key, modifiers)) {
+                if matches!(action,
+                    A::MoveCursorLeft | A::MoveCursorRight | A::MoveCursorUp | A::MoveCursorDown
+                    | A::MoveCursorWordLeft | A::MoveCursorWordRight | A::MoveCursorLineStart
+                    | A::MoveCursorLineEnd | A::MoveCursorDocStart | A::MoveCursorDocEnd
+                    | A::SelectLeft | A::SelectRight | A::SelectUp | A::SelectDown | A::SelectAll
+                    | A::DeleteLeft | A::DeleteRight | A::DeleteWordLeft | A::DeleteWordRight
+                    | A::InsertNewline | A::InsertTab
+                ) {
+                    self.dispatch_action(action);
+                }
+            }
+            return;
+        }
+        // Asked for every key: the key before it may have opened or closed a box.
+        let target = self.keyboard_target(ui.ctx());
+        if target != KeyboardTarget::Code {
+            // A box gets its keys from egui; only what opens, closes and confirms it is done here.
+            let own_key = match target {
+                KeyboardTarget::SymbolPalette => matches!(
+                    key,
+                    egui::Key::Escape | egui::Key::Enter | egui::Key::ArrowUp | egui::Key::ArrowDown
+                ),
+                KeyboardTarget::GoToLine | KeyboardTarget::Find => {
+                    matches!(key, egui::Key::Escape | egui::Key::Enter)
+                }
+                KeyboardTarget::Code | KeyboardTarget::Rename | KeyboardTarget::Elsewhere => false,
+            };
+            if own_key {
+                if let ContextOutcome::Dispatch(action) =
+                    self.resolve_contextual(*key, modifiers, target)
+                {
+                    self.dispatch_action(action);
+                }
+            } else if target == KeyboardTarget::GoToLine
+                && keymap.resolve(chord_from_egui(*key, modifiers)) == Some(CodeEditorAction::GoToLine)
+            {
+                self.close_goto_line();
+            }
+            return;
+        }
+        let chord = chord_from_egui(*key, modifiers);
+
+        // 1) If a two-chord prefix is pending, this chord must be the SECOND chord.
+        let pending_prefix = self
+            .pending_chord
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .map(|(c, _)| c);
+        if let Some(prefix) = pending_prefix {
+            // Clear pending regardless of outcome (a wrong second chord cancels — RISK-001).
+            *self.pending_chord.lock().unwrap_or_else(|e| e.into_inner()) = None;
+            if let Some(action) = keymap.resolve_second(prefix, chord) {
+                self.dispatch_action(action);
+            }
+            // Whether or not the second chord matched, this event is consumed by the chord sequence;
+            // do NOT also resolve it as a fresh single chord (so Ctrl+0 after Ctrl+K is not also a
+            // standalone binding).
             return;
         }
 
-        // The find/replace controls are real egui TextEdits rendered after the custom editor body.
-        // They therefore own every keyboard event while focused. Preserve only the find lifecycle keys
-        // that the product handles itself; all other events must reach the TextEdit without also moving
-        // a code caret or editing the code buffer.
-        let find_text_surface_owns_keyboard = self.find_text_surface_owns_keyboard();
-
-        // Clear a stale two-chord prefix BEFORE reading events so a timed-out Ctrl+K never wedges
-        // single-chord shortcuts (RISK-001 / MC-001 / AC-002 timeout case).
-        {
-            let mut pending = self.pending_chord.lock().unwrap_or_else(|e| e.into_inner());
-            if let Some((_, seen_at)) = *pending {
-                if seen_at.elapsed() >= TWO_CHORD_TIMEOUT {
-                    *pending = None;
-                }
-            }
+        // 2) Is this chord the PREFIX of a two-chord binding (e.g. Ctrl+K)? Arm pending + wait.
+        if keymap.resolve_prefix(chord) {
+            *self.pending_chord.lock().unwrap_or_else(|e| e.into_inner()) =
+                Some((chord, std::time::Instant::now()));
+            return;
         }
 
-        let events = ui.input(|i| i.events.clone());
-        let keymap = self
-            .keymap
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone();
-
-        for event in &events {
-            let egui::Event::Key {
-                key,
-                pressed: true,
-                modifiers,
-                ..
-            } = event
-            else {
-                continue;
-            };
-            if local_only {
-                use CodeEditorAction as A;
-                if let Some(action) = keymap.resolve(chord_from_egui(*key, modifiers)) {
-                    if matches!(action,
-                        A::MoveCursorLeft | A::MoveCursorRight | A::MoveCursorUp | A::MoveCursorDown
-                        | A::MoveCursorWordLeft | A::MoveCursorWordRight | A::MoveCursorLineStart
-                        | A::MoveCursorLineEnd | A::MoveCursorDocStart | A::MoveCursorDocEnd
-                        | A::SelectLeft | A::SelectRight | A::SelectUp | A::SelectDown | A::SelectAll
-                        | A::DeleteLeft | A::DeleteRight | A::DeleteWordLeft | A::DeleteWordRight
-                        | A::InsertNewline | A::InsertTab
-                    ) {
-                        self.dispatch_action(action);
-                    }
-                }
-                continue;
-            }
-            if find_text_surface_owns_keyboard {
-                if matches!(key, egui::Key::Escape | egui::Key::Enter) {
-                    if let ContextOutcome::Dispatch(action) =
-                        self.resolve_contextual(*key, modifiers)
-                    {
-                        self.dispatch_action(action);
-                    }
-                }
-                continue;
-            }
-            let chord = chord_from_egui(*key, modifiers);
-
-            // 1) If a two-chord prefix is pending, this chord must be the SECOND chord.
-            let pending_prefix = self
-                .pending_chord
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .map(|(c, _)| c);
-            if let Some(prefix) = pending_prefix {
-                // Clear pending regardless of outcome (a wrong second chord cancels — RISK-001).
-                *self.pending_chord.lock().unwrap_or_else(|e| e.into_inner()) = None;
-                if let Some(action) = keymap.resolve_second(prefix, chord) {
-                    self.dispatch_action(action);
-                }
-                // Whether or not the second chord matched, this event is consumed by the chord sequence;
-                // do NOT also resolve it as a fresh single chord (so Ctrl+0 after Ctrl+K is not also a
-                // standalone binding).
-                continue;
-            }
-
-            // 2) Is this chord the PREFIX of a two-chord binding (e.g. Ctrl+K)? Arm pending + wait.
-            if keymap.resolve_prefix(chord) {
-                *self.pending_chord.lock().unwrap_or_else(|e| e.into_inner()) =
-                    Some((chord, std::time::Instant::now()));
-                continue;
-            }
-
-            // 3) Context-sensitive override (Escape / Tab / Enter / Arrows) takes precedence over the
-            //    raw binding so an open popup / find bar / goto-line palette owns the key (step 3). The
-            //    three-state outcome distinguishes "dispatch this action", "consumed — do NOTHING more
-            //    this event" (so a goto-line Enter submit does NOT also fall through to InsertNewline),
-            //    and "no override — fall through to the plain binding".
-            match self.resolve_contextual(*key, modifiers) {
-                ContextOutcome::Dispatch(action) => {
-                    self.dispatch_action(action);
-                    continue;
-                }
-                ContextOutcome::Consumed => continue,
-                ContextOutcome::FallThrough => {}
-            }
-
-            // 4) Plain single-chord resolve.
-            if let Some(action) = keymap.resolve(chord) {
+        // 3) Context-sensitive override (Escape / Tab / Enter / Arrows) takes precedence over the
+        //    raw binding so an open popup / find bar / goto-line palette owns the key (step 3). The
+        //    three-state outcome distinguishes "dispatch this action", "consumed — do NOTHING more
+        //    this event" (so a goto-line Enter submit does NOT also fall through to InsertNewline),
+        //    and "no override — fall through to the plain binding".
+        match self.resolve_contextual(*key, modifiers, target) {
+            ContextOutcome::Dispatch(action) => {
                 self.dispatch_action(action);
+                return;
             }
+            ContextOutcome::Consumed => return,
+            ContextOutcome::FallThrough => {}
+        }
+
+        // 4) Plain single-chord resolve.
+        if let Some(action) = keymap.resolve(chord) {
+            self.dispatch_action(action);
+        }
+    }
+
+    /// Forgets the first half of a two-key shortcut that waited too long, so a timed-out Ctrl+K never blocks the
+    /// shortcuts of one key.
+    fn forget_old_chord(&self) {
+        let mut pending = self.pending_chord.lock().unwrap_or_else(|e| e.into_inner());
+        if pending.is_some_and(|(_, seen_at)| seen_at.elapsed() >= TWO_CHORD_TIMEOUT) {
+            *pending = None;
         }
     }
 
@@ -11068,7 +11291,7 @@ impl CodeEditorPanel {
     /// - [`ContextOutcome::Dispatch`] — resolve to a state-specific action the dispatcher runs.
     /// - [`ContextOutcome::Consumed`] — the key was handled HERE (e.g. completion select-prev, goto-line
     ///   submit, find next/prev) and must NOT fall through to the plain binding.
-    /// - [`ContextOutcome::FallThrough`] — no override; `process_keymap` resolves the plain binding.
+    /// - [`ContextOutcome::FallThrough`] — no override; `process_key` resolves the plain binding.
     ///
     /// Precedence (matching the prior ad-hoc arms):
     /// - `Escape`: DismissCompletion (popup) > close goto-line (palette) > CloseFind (find) >
@@ -11077,10 +11300,16 @@ impl CodeEditorPanel {
     /// - `Tab`: AcceptCompletion when the completion popup is open, else FallThrough (InsertTab).
     /// - completion popup open: ArrowUp/Down move the selection (Consumed), Enter accepts (Dispatch).
     /// - goto-line open: Enter submits (Consumed).
-    /// - find open: Enter / Shift+Enter step matches (Consumed).
-    fn resolve_contextual(&self, key: egui::Key, modifiers: &egui::Modifiers) -> ContextOutcome {
+    /// - in the find bar: Enter / Shift+Enter step matches (Consumed).
+    fn resolve_contextual(
+        &self,
+        key: egui::Key,
+        modifiers: &egui::Modifiers,
+        target: KeyboardTarget,
+    ) -> ContextOutcome {
         use egui::Key;
-        let completion_open = self.is_completion_open();
+        // The completion list belongs to the code; a box in front of it has its own Enter and Escape.
+        let completion_open = target == KeyboardTarget::Code && self.is_completion_open();
         let find_open = self.is_find_open();
         let goto_open = self.is_goto_line_open();
         let symbol_palette_open = self.is_symbol_palette_open();
@@ -11153,8 +11382,8 @@ impl CodeEditorPanel {
             return ContextOutcome::Consumed;
         }
 
-        // Find bar owns Enter / Shift+Enter while open (next / prev match).
-        if find_open && key == Key::Enter {
+        // Enter / Shift+Enter in the find bar: next / previous match. In the code Enter is a new line.
+        if target == KeyboardTarget::Find && key == Key::Enter {
             if modifiers.shift {
                 self.prev_match();
             } else {
@@ -11214,41 +11443,45 @@ impl CodeEditorPanel {
             // MT-051: DeleteLine deletes every affected whole row (incl. trailing newline; the preceding
             // newline too on the last row so no empty trailing line remains) as ONE undo entry.
             A::DeleteLine => {
-                self.apply_line_transform("Delete Line", line_ops::delete_line);
+                self.apply_line_transform("Delete Line", Command::DeleteLines);
             }
             // ── Insertion / line edits ──
             A::InsertNewline => {
-                self.apply_text_edit_undoable("code: newline", |panel| panel.insert_text("\n"));
+                let line_break = match self.eol() {
+                    file_meta::Eol::Crlf => "\r\n",
+                    file_meta::Eol::Lf => "\n",
+                };
+                self.apply_text_edit_undoable("code: newline", |panel| panel.insert_text(line_break));
             }
             // MT-051: InsertTab inserts one indent unit (tab or tab_size spaces per the operator setting —
             // MC-006) at every collapsed cursor, OR block-indents when any cursor has a multi-line selection
             // (VS Code parity, AC-005). One undo entry.
             A::InsertTab => {
-                self.apply_line_transform("Insert Tab", line_ops::insert_tab);
+                self.apply_line_transform("Insert Tab", Command::Tab);
             }
             // MT-051: Indent/Dedent add/remove one indent unit at each affected line's start (MC-006).
             A::IndentLine => {
-                self.apply_line_transform("Indent Line", line_ops::indent_line);
+                self.apply_line_transform("Indent Line", Command::IndentLines);
             }
             A::DedentLine => {
-                self.apply_line_transform("Dedent Line", line_ops::dedent_line);
+                self.apply_line_transform("Dedent Line", Command::OutdentLines);
             }
             // MT-051: ToggleComment = VS Code all-or-nothing (MC-004) over the affected lines, language-aware
             // (RISK-007; a no-token language is a safe no-op, AC-008). One undo entry.
             A::ToggleComment => {
-                self.apply_line_transform("Toggle Comment", line_ops::toggle_comment);
+                self.apply_line_transform("Toggle Comment", Command::ToggleLineComment);
             }
             // MT-051: DuplicateLine copies each affected line below it; the cursor follows to the duplicate.
             A::DuplicateLine => {
-                self.apply_line_transform("Duplicate Line", line_ops::duplicate_line);
+                self.apply_line_transform("Duplicate Line", Command::CopyLinesDown);
             }
             // MT-051: MoveLineUp/Down swap the affected line(s) with the neighbor (no-op at the doc edge,
             // MC-005); the cursors travel with their line. One undo entry.
             A::MoveLineUp => {
-                self.apply_line_transform("Move Line Up", line_ops::move_line_up);
+                self.apply_line_transform("Move Line Up", Command::MoveLinesUp);
             }
             A::MoveLineDown => {
-                self.apply_line_transform("Move Line Down", line_ops::move_line_down);
+                self.apply_line_transform("Move Line Down", Command::MoveLinesDown);
             }
             // ── Multi-cursor (existing MT-003 handlers) ──
             A::AddCursorAbove => self.add_cursor_above(),
@@ -11842,7 +12075,7 @@ impl CodeEditorPanel {
     ///
     /// MT-010: the per-feature KEY chords (Ctrl+D, Ctrl+F/H, Ctrl+G, Ctrl+Shift+[/], Ctrl+Alt+Up/Down,
     /// completion-popup keys) are NO LONGER matched here — they go through the single
-    /// [`process_keymap`](Self::process_keymap) dispatcher. This method keeps ONLY pointer handling and
+    /// [`process_key`](Self::process_key) dispatcher. This method keeps ONLY pointer handling and
     /// the live-typing text/backspace/delete path (character production, not chords).
     fn process_cursor_input(
         &self,
@@ -11851,6 +12084,16 @@ impl CodeEditorPanel {
         glyph_width: f32,
         total_lines: usize,
     ) {
+        // `local_only` runs only while the code itself has the focus, and draws none of the boxes.
+        let takes_keys = || local_only || self.keyboard_target(ui.ctx()) == KeyboardTarget::Code;
+        if !local_only {
+            self.process_signature_keys(ui, takes_keys());
+        }
+        self.forget_old_chord();
+        let keymap = self.keymap.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        // An open egui popup owns navigation/confirmation keys: the editor-body context menu takes ArrowUp/ArrowDown/
+        // Enter after this, and the code must not move its selection before a menu command reads it.
+        let popup_open = !local_only && egui::Popup::is_any_open(ui.ctx());
         // Collect the events we care about in one input read (egui clones cheaply).
         let events = ui.input(|i| i.events.clone());
         let region_rect = self
@@ -11927,19 +12170,12 @@ impl CodeEditorPanel {
                 // character still lands. egui never emits an Event::Text for a chord (Ctrl+C etc.), so a
                 // shortcut does not also type a character.
                 egui::Event::Text(text) if !text.is_empty() => {
-                    // MT-048: while the rename input is open (Editing phase) the FOCUSED input owns typed
-                    // text — do NOT also insert it into the editor buffer (the focus-precedence rule). A
-                    // preview/error phase has no text target either; skip in any non-Idle rename phase.
-                    if !local_only && (!matches!(
-                        *self.rename_state.lock().unwrap_or_else(|e| e.into_inner()),
-                        RenameState::Idle
-                    ) || self.find_text_surface_owns_keyboard())
-                    {
+                    if !takes_keys() {
                         continue;
                     }
                     // Skip while a completion popup is open AND the text would be consumed by an accept —
                     // but the popup is non-focus-stealing, so normal typing still flows; only the explicit
-                    // Tab/Enter accept (handled in process_keymap) consumes. Insert the text at all
+                    // Tab/Enter accept (handled in process_key) consumes. Insert the text at all
                     // cursors.
                     if self
                         .apply_text_edit_undoable("code: typing", |panel| panel.insert_text(text))
@@ -11974,11 +12210,7 @@ impl CodeEditorPanel {
                 // owns typed input (the same focus-precedence rule as `Event::Text`). egui's IME events are
                 // distinct from `Event::Text`, so committed CJK does not double-insert.
                 egui::Event::Ime(ime) => {
-                    if !local_only && (!matches!(
-                        *self.rename_state.lock().unwrap_or_else(|e| e.into_inner()),
-                        RenameState::Idle
-                    ) || self.find_text_surface_owns_keyboard())
-                    {
+                    if !takes_keys() {
                         continue;
                     }
                     let before = self.buffer();
@@ -11989,78 +12221,16 @@ impl CodeEditorPanel {
                         self.mark_edit_now();
                     }
                 }
+                // Text and keys in the order in which they came: "ab", Backspace, "c" is "ac".
+                egui::Event::Key { key, pressed: true, modifiers, .. } if !popup_open => {
+                    self.process_key(ui, local_only, &keymap, key, modifiers);
+                }
                 _ => {}
             }
         }
 
-        if local_only {
-            self.process_keymap(ui, true);
+        if local_only || self.read_only.load(Ordering::Acquire) {
             return;
-        }
-
-        // MT-047 signature-help keys, detected via input STATE queries (NOT an `egui::Event::Key`
-        // match arm — MT-010's single-dispatch invariant keeps `egui::Event::Key` to the one
-        // `process_keymap` site; `keymap.rs`'s `CodeEditorAction` enum is out of MT-047 scope). The
-        // popup is non-focus-stealing, so reading these here does not consume the chord from the editor:
-        // - Ctrl+Shift+Space: arm a manual signature-help request (the manual VS Code shortcut).
-        // - Escape: dismiss the popup when it is open.
-        // - Up/Down: cycle overloads while the popup is open.
-        let (sig_manual, sig_escape, sig_up, sig_down) = ui.input(|i| {
-            let m = i.modifiers;
-            (
-                m.ctrl && m.shift && i.key_pressed(egui::Key::Space),
-                i.key_pressed(egui::Key::Escape),
-                i.key_pressed(egui::Key::ArrowUp),
-                i.key_pressed(egui::Key::ArrowDown),
-            )
-        });
-        if sig_manual {
-            self.signature_help_request.store(true, Ordering::Relaxed);
-        }
-        if self.is_signature_help_open() {
-            if sig_escape {
-                self.close_signature_help();
-                // AC-002 double-fire fix: Escape is read here via an input-STATE query (peeked, not
-                // consumed), so without this `process_keymap` (below) would ALSO resolve Escape the SAME
-                // frame and run CancelMultiCursor — collapsing a multi-cursor / selection while merely
-                // dismissing the popup. Consume it so dismissing the popup does NOT also fire an editor
-                // action. Skip the consume when the completion popup is open: it OWNS Escape
-                // (`DismissCompletion`, which `resolve_contextual` already returns as `Consumed` with no
-                // CancelMultiCursor fall-through), so leaving the event lets completion dismiss too with
-                // no double action.
-                if !self.is_completion_open() {
-                    ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
-                }
-            } else if sig_down {
-                self.signature_help_next();
-                // Parity hardening (same peeked-not-consumed class as Escape): when there is MORE THAN ONE
-                // overload the popup OWNS Up/Down (cycle the active signature) like the completion popup
-                // does — consume so the key does not ALSO fall through to `process_keymap`'s line movement.
-                // With a single overload the cycle is a no-op, so the key is left to move the caret (which
-                // then dismisses the popup via the per-frame guard).
-                if self.signature_help_overload_count() > 1 {
-                    ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown));
-                }
-            } else if sig_up {
-                self.signature_help_prev();
-                if self.signature_help_overload_count() > 1 {
-                    ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp));
-                }
-            }
-        }
-
-        // MT-010: ALL key-chord handling is consolidated into the single keymap dispatcher. The
-        // per-feature `egui::Event::Key` match arms MT-003/004/005/006/008 each added here are GONE —
-        // `process_keymap` resolves every chord through the one `Keymap` table and dispatches the
-        // resolved `CodeEditorAction` (including the live-typing Backspace/Delete via DeleteLeft/
-        // DeleteRight). Run AFTER the pointer + text handling above so a click-then-key in the same
-        // frame sees the updated caret.
-        // An open egui popup owns navigation/confirmation keys. In particular, the editor-body context
-        // menu consumes ArrowUp/ArrowDown/Enter after the body has already processed input in this render
-        // order; dispatching the editor keymap here as well would collapse/move the live code selection
-        // before a menu command (such as Copy as note reference) reads it.
-        if !egui::Popup::is_any_open(ui.ctx()) {
-            self.process_keymap(ui, false);
         }
 
         // WP-KERNEL-012 MT-041 (E7): sync + emit the consolidated `editor.code.<action>` AccessKit nodes
@@ -12093,6 +12263,9 @@ impl CodeEditorPanel {
     /// exactly like a real edit. The byte length the apply returns is recorded so a test can observe the
     /// dispatch reached the buffer; an empty/absent `Value` is a benign no-op (never a panic).
     pub fn consume_swarm_text_actions(&self, ui: &egui::Ui) {
+        if self.read_only.load(Ordering::Acquire) {
+            return;
+        }
         // Read action requests at the LIVE text-node id the render path recorded this frame (the node is
         // emitted on `ui.unique_id()` inside the text scope, NOT on `text_id()`). Before the first render
         // there is no live id, so there is nothing to consume.
@@ -12133,6 +12306,7 @@ impl CodeEditorPanel {
             }
         });
         if focus {
+            self.find_chosen.store(false, Ordering::Release);
             ui.ctx().memory_mut(|memory| memory.request_focus(text_id));
             ui.ctx().request_repaint();
         }
@@ -12412,12 +12586,29 @@ impl PaneFactory for CodeEditorPaneFactory {
             &mut registered,
         );
         self.bus_registered.store(registered, Ordering::Relaxed);
+        // One pane gets the keys. A popped-out pane is alone in its window, and the system already chose that window.
+        let alone = ui.ctx().viewport_id() != egui::ViewportId::ROOT;
+        let typed = ui.input(|input| {
+            input.events.iter().any(|event| {
+                matches!(event, egui::Event::Text(_) | egui::Event::Ime(_) | egui::Event::Key { pressed: true, .. })
+            })
+        });
+        let other = crate::interop::interaction_bus::InteractionBus::with_try_lock(&bus, |bus| {
+            if typed && !alone && bus.focus_owner().is_none() {
+                bus.set_undo_focus_owner(pane_id.clone(), false);
+            }
+            !alone && bus.focus_owner().is_some_and(|owner| *owner != pane_id)
+        });
+        if let Some(other) = other {
+            self.panel.other_pane_chosen.store(other, Ordering::Release);
+        }
+        self.panel.sort_keys(ui);
         if super::interop_adapter::drive_clipboard_shortcuts_in_render(
             ui,
             &bus,
             &self.panel,
             pane_id,
-            has_focus,
+            has_focus && self.panel.keyboard_target(ui.ctx()) == KeyboardTarget::Code,
         ) {
             ui.ctx().request_repaint();
         }

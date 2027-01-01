@@ -75,14 +75,8 @@ pub use handshake_code_structure::folding;
 pub mod formatting;
 pub use handshake_gutter::gutter;
 pub mod highlight;
+pub mod keyboard_target;
 pub mod keymap;
-// WP-KERNEL-012 MT-051 (E1 — VS Code parity): Line-edit buffer transforms behind the MT-010 keymap. The
-// real handlers for ToggleComment / DuplicateLine / MoveLineUp/Down / DeleteLine / IndentLine /
-// DedentLine / InsertTab — pure functions on the MT-001 TextBuffer + MT-003 CursorSet (no backend). Each
-// transform applies per-affected-line in DESCENDING order (RISK-001), is UTF-8 correct via
-// line_to_byte/byte_to_line (RISK-002), and is recorded as ONE undo entry at the panel/factory bus
-// boundary (the MT-035/050 single-undo pattern, RISK-003).
-pub use handshake_text_mechanics::line_ops;
 pub use handshake_code_editor_language_server as lsp_client;
 pub mod minimap;
 // WP-KERNEL-012 MT-034 (E5 — code<->note cross-refs): the "Notes mentioning this symbol" side panel.
@@ -184,10 +178,6 @@ pub use handshake_code_editor_text_input::keymap_settings::{
 };
 pub use handshake_code_editor_highlight::language_mode::{
     available_languages, detect_language, DetectionSource, LanguageDetection, LanguageId,
-};
-pub use line_ops::{
-    affected_lines, dedent_line, delete_line as line_ops_delete_line, duplicate_line, indent_line,
-    insert_tab, line_comment_token, move_line_down, move_line_up, toggle_comment, LineEditContext,
 };
 pub use lsp_client::{
     published_diagnostics_from_lsp, HoverResult as LspHoverResult, LspClient, LspCompletionItem,
