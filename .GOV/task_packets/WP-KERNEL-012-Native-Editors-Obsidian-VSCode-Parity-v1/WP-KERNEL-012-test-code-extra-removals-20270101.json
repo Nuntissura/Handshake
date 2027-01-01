@@ -1,0 +1,2995 @@
+{
+ "base": "aa90cb148",
+ "head": "7b8bfcbef",
+ "note": "Removed beyond the approved list. Lines are those of the base commit. Comment-only edits, blank lines and lock-file entries are left out.",
+ "groups": [
+  {
+   "kind": "unused *_for_test helper function",
+   "count": 217,
+   "lines": 2779,
+   "judgement": "safe",
+   "reason": "No caller in the base tree outside code on the list; app, backend and watcher built afterwards. local_account.rs:71 of the list mentions about 230 of them but names none of these.",
+   "items": [
+    {
+     "file": "src/backend/handshake_core/src/model_runtime/kv_cache.rs",
+     "name": "__kv_prefix_key_for_tests",
+     "lines": [
+      37,
+      43
+     ],
+     "size": 7
+    },
+    {
+     "file": "src/backend/handshake_core/src/process_ledger/batcher.rs",
+     "name": "manual_for_tests",
+     "lines": [
+      64,
+      77
+     ],
+     "size": 14
+    },
+    {
+     "file": "src/backend/handshake_core/src/sandbox/docker/adapter.rs",
+     "name": "with_config_and_gpu_for_tests",
+     "lines": [
+      75,
+      83
+     ],
+     "size": 9
+    },
+    {
+     "file": "src/backend/handshake_core/src/sandbox/wsl2_podman/adapter.rs",
+     "name": "with_config_and_gpu_for_tests",
+     "lines": [
+      87,
+      95
+     ],
+     "size": 9
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "resolve_code_navigation_path_for_test",
+     "lines": [
+      5647,
+      5661
+     ],
+     "size": 15
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "resolve_code_navigation_path_with_workspace_root_for_test",
+     "lines": [
+      5663,
+      5672
+     ],
+     "size": 10
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "resolve_code_ref_target_path_for_test",
+     "lines": [
+      5674,
+      5688
+     ],
+     "size": 15
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "resolve_code_ref_target_path_with_workspace_root_for_test",
+     "lines": [
+      5690,
+      5698
+     ],
+     "size": 9
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "set_wp1_console_entries_for_test",
+     "lines": [
+      8951,
+      8960
+     ],
+     "size": 10
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "set_swarm_lane_diagnostics_projection_for_test",
+     "lines": [
+      8962,
+      8975
+     ],
+     "size": 14
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "set_swarm_lane_diagnostics_transport_for_test",
+     "lines": [
+      8977,
+      8990
+     ],
+     "size": 14
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "set_extra_frame_work_for_test",
+     "lines": [
+      8992,
+      9000
+     ],
+     "size": 9
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "enqueue_find_in_files_open_request_for_test",
+     "lines": [
+      14523,
+      14536
+     ],
+     "size": 14
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "drain_find_in_files_open_requests_for_test",
+     "lines": [
+      14538,
+      14541
+     ],
+     "size": 4
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "mount_find_in_files_results_for_test",
+     "lines": [
+      14543,
+      14555
+     ],
+     "size": 13
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "mount_find_in_files_state_for_test",
+     "lines": [
+      14557,
+      14626
+     ],
+     "size": 70
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "find_in_files_diagnostics_for_test",
+     "lines": [
+      14628,
+      14651
+     ],
+     "size": 24
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "find_in_files_preview_document_ids_for_test",
+     "lines": [
+      14653,
+      14672
+     ],
+     "size": 20
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "bind_active_project_for_integration_test",
+     "lines": [
+      14703,
+      14724
+     ],
+     "size": 22
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "clear_fems_overlay_for_integration_test",
+     "lines": [
+      14726,
+      14732
+     ],
+     "size": 7
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "clear_incidental_fems_notice_for_integration_test",
+     "lines": [
+      14734,
+      14759
+     ],
+     "size": 26
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "workspace_root_dialog_open_for_test",
+     "lines": [
+      14816,
+      14818
+     ],
+     "size": 3
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "active_workspace_launch_folders_for_test",
+     "lines": [
+      14820,
+      14831
+     ],
+     "size": 12
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "set_export_save_sink_for_test",
+     "lines": [
+      16723,
+      16733
+     ],
+     "size": 11
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "apply_loaded_rich_document_for_test",
+     "lines": [
+      17376,
+      17384
+     ],
+     "size": 9
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "apply_loaded_rich_document_to_view_for_test",
+     "lines": [
+      17386,
+      17393
+     ],
+     "size": 8
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "queue_rich_document_load_result_for_test",
+     "lines": [
+      17395,
+      17422
+     ],
+     "size": 28
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "rich_document_load_failure_for_test",
+     "lines": [
+      17424,
+      17427
+     ],
+     "size": 4
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "dispatch_palette_action_for_test",
+     "lines": [
+      17429,
+      17441
+     ],
+     "size": 13
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "dispatch_palette_action_for_test_with_ctx",
+     "lines": [
+      17443,
+      17451
+     ],
+     "size": 9
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "flight_recorder_state_for_test",
+     "lines": [
+      17453,
+      17483
+     ],
+     "size": 31
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "editor_save_state_for_test",
+     "lines": [
+      17485,
+      17537
+     ],
+     "size": 53
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "active_rich_document_save_ready_for_test",
+     "lines": [
+      17539,
+      17565
+     ],
+     "size": 27
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "set_runtime_chat_base_url_for_test",
+     "lines": [
+      17623,
+      17632
+     ],
+     "size": 10
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "mounted_runtime_chat_panel_for_test",
+     "lines": [
+      17634,
+      17641
+     ],
+     "size": 8
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "install_mounted_code_lsp_client_for_test",
+     "lines": [
+      17967,
+      17983
+     ],
+     "size": 17
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "install_code_lsp_client_for_language_for_test",
+     "lines": [
+      17985,
+      18022
+     ],
+     "size": 38
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "set_active_pane_for_test",
+     "lines": [
+      18048,
+      18052
+     ],
+     "size": 5
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "bind_code_document_source_for_test",
+     "lines": [
+      18082,
+      18094
+     ],
+     "size": 13
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "memory_proposal_delivery_count_for_test",
+     "lines": [
+      18096,
+      18105
+     ],
+     "size": 10
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "begin_code_document_load_for_test",
+     "lines": [
+      18107,
+      18135
+     ],
+     "size": 29
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "begin_code_document_load_at_for_test",
+     "lines": [
+      18137,
+      18149
+     ],
+     "size": 13
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "begin_code_document_load_for_scope_at_for_test",
+     "lines": [
+      18151,
+      18188
+     ],
+     "size": 38
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "begin_code_ref_navigation_for_test",
+     "lines": [
+      18190,
+      18198
+     ],
+     "size": 9
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "begin_code_ref_navigation_for_scope_for_test",
+     "lines": [
+      18200,
+      18209
+     ],
+     "size": 10
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "deliver_code_document_load_for_test",
+     "lines": [
+      18211,
+      18225
+     ],
+     "size": 15
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "code_document_save_identity_for_test",
+     "lines": [
+      18227,
+      18238
+     ],
+     "size": 12
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "deliver_code_document_save_for_test",
+     "lines": [
+      18240,
+      18255
+     ],
+     "size": 16
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "drain_scoped_code_editor_commands_for_test",
+     "lines": [
+      18257,
+      18268
+     ],
+     "size": 12
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "drain_all_code_editor_commands_for_test",
+     "lines": [
+      18270,
+      18274
+     ],
+     "size": 5
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "deferred_code_command_panes_for_test",
+     "lines": [
+      18276,
+      18283
+     ],
+     "size": 8
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "set_code_document_close_after_save_for_test",
+     "lines": [
+      18285,
+      18295
+     ],
+     "size": 11
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "dispatch_backlink_open_for_test",
+     "lines": [
+      18435,
+      18452
+     ],
+     "size": 18
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "mounted_rich_state_for_document_for_test",
+     "lines": [
+      18454,
+      18462
+     ],
+     "size": 9
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "mounted_rich_state_for_view_for_test",
+     "lines": [
+      18464,
+      18472
+     ],
+     "size": 9
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "mounted_outline_panel_for_test",
+     "lines": [
+      18474,
+      18478
+     ],
+     "size": 5
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "open_document_in_pane_for_test",
+     "lines": [
+      18480,
+      18489
+     ],
+     "size": 10
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "mounted_wiki_binding_for_test",
+     "lines": [
+      18491,
+      18504
+     ],
+     "size": 14
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "deliver_wiki_projection_for_test",
+     "lines": [
+      18573,
+      18587
+     ],
+     "size": 15
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "deliver_wiki_save_for_test",
+     "lines": [
+      18589,
+      18603
+     ],
+     "size": 15
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "deliver_block_collection_op_for_test",
+     "lines": [
+      18646,
+      18671
+     ],
+     "size": 26
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "deliver_block_collection_op_delivery_for_test",
+     "lines": [
+      18673,
+      18681
+     ],
+     "size": 9
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "deliver_block_collection_record_for_test",
+     "lines": [
+      18722,
+      18730
+     ],
+     "size": 9
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "deliver_block_collection_results_for_test",
+     "lines": [
+      18732,
+      18740
+     ],
+     "size": 9
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "deliver_canvas_board_for_test",
+     "lines": [
+      18754,
+      18786
+     ],
+     "size": 33
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "deliver_canvas_board_request_for_test",
+     "lines": [
+      18788,
+      18798
+     ],
+     "size": 11
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "canvas_expected_request_for_test",
+     "lines": [
+      18800,
+      18804
+     ],
+     "size": 5
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "begin_canvas_request_for_test",
+     "lines": [
+      18806,
+      18840
+     ],
+     "size": 35
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "deliver_graph_for_test",
+     "lines": [
+      18842,
+      18879
+     ],
+     "size": 38
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "deliver_graph_request_for_test",
+     "lines": [
+      18881,
+      18891
+     ],
+     "size": 11
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "graph_expected_request_for_test",
+     "lines": [
+      18893,
+      18898
+     ],
+     "size": 6
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "deliver_canvas_created_placement_for_test",
+     "lines": [
+      18909,
+      18931
+     ],
+     "size": 23
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "deliver_canvas_created_placement_result_for_test",
+     "lines": [
+      18933,
+      18973
+     ],
+     "size": 41
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "deliver_canvas_compensation_for_test",
+     "lines": [
+      18975,
+      18998
+     ],
+     "size": 24
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "canvas_text_card_block_ids_for_test",
+     "lines": [
+      19000,
+      19005
+     ],
+     "size": 6
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "canvas_live_block_generation_for_test",
+     "lines": [
+      19007,
+      19010
+     ],
+     "size": 4
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "canvas_live_block_cells_in_flight_for_test",
+     "lines": [
+      19012,
+      19015
+     ],
+     "size": 4
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "deliver_canvas_live_block_for_test",
+     "lines": [
+      19017,
+      19030
+     ],
+     "size": 14
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "editor_mounts_graph_events_for_test",
+     "lines": [
+      19039,
+      19045
+     ],
+     "size": 7
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "mounted_folder_tree_for_test",
+     "lines": [
+      19047,
+      19054
+     ],
+     "size": 8
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "mounted_folder_events_for_test",
+     "lines": [
+      19056,
+      19062
+     ],
+     "size": 7
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "folder_request_identity_for_test",
+     "lines": [
+      19064,
+      19077
+     ],
+     "size": 14
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "deliver_folder_list_for_test",
+     "lines": [
+      19079,
+      19094
+     ],
+     "size": 16
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "deliver_folder_children_for_test",
+     "lines": [
+      19096,
+      19115
+     ],
+     "size": 20
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "set_folder_child_latest_sequence_for_test",
+     "lines": [
+      19117,
+      19125
+     ],
+     "size": 9
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "folder_child_latest_sequence_for_test",
+     "lines": [
+      19127,
+      19134
+     ],
+     "size": 8
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "discard_folder_child_cells_for_test",
+     "lines": [
+      19136,
+      19140
+     ],
+     "size": 5
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "register_folder_write_sequence_for_test",
+     "lines": [
+      19142,
+      19160
+     ],
+     "size": 19
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "deliver_folder_write_for_test",
+     "lines": [
+      19162,
+      19180
+     ],
+     "size": 19
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "register_folder_recolor_sequence_for_test",
+     "lines": [
+      19182,
+      19197
+     ],
+     "size": 16
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "deliver_folder_recolor_for_test",
+     "lines": [
+      19199,
+      19217
+     ],
+     "size": 19
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "folder_mutation_latest_sequence_counts_for_test",
+     "lines": [
+      19219,
+      19235
+     ],
+     "size": 17
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "mounted_tags_panel_for_test",
+     "lines": [
+      19237,
+      19243
+     ],
+     "size": 7
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "mounted_tags_hub_for_test",
+     "lines": [
+      19245,
+      19250
+     ],
+     "size": 6
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "mounted_tags_events_for_test",
+     "lines": [
+      19252,
+      19257
+     ],
+     "size": 6
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "tags_workspace_epoch_for_test",
+     "lines": [
+      19259,
+      19264
+     ],
+     "size": 6
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "set_tags_backend_base_url_for_test",
+     "lines": [
+      19266,
+      19273
+     ],
+     "size": 8
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "tag_name_request_sequence_for_test",
+     "lines": [
+      19275,
+      19277
+     ],
+     "size": 3
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "deliver_tag_name_resolution_for_test",
+     "lines": [
+      19279,
+      19285
+     ],
+     "size": 7
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "tag_hub_request_sequence_for_test",
+     "lines": [
+      19287,
+      19292
+     ],
+     "size": 6
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "prepare_tag_navigation_for_test",
+     "lines": [
+      19294,
+      19336
+     ],
+     "size": 43
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "mounted_sidebar_panel_for_test",
+     "lines": [
+      19338,
+      19344
+     ],
+     "size": 7
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "mounted_sidebar_events_for_test",
+     "lines": [
+      19346,
+      19351
+     ],
+     "size": 6
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "set_sidebar_backend_base_url_for_test",
+     "lines": [
+      19353,
+      19359
+     ],
+     "size": 7
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "bind_sidebar_active_block_for_test",
+     "lines": [
+      19361,
+      19365
+     ],
+     "size": 5
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "drain_sidebar_active_delivery_ids_for_test",
+     "lines": [
+      19367,
+      19382
+     ],
+     "size": 16
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "prepare_sidebar_active_block_for_test",
+     "lines": [
+      19384,
+      19391
+     ],
+     "size": 8
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "deliver_sidebar_backlinks_for_test",
+     "lines": [
+      19393,
+      19424
+     ],
+     "size": 32
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "deliver_sidebar_unlinked_for_test",
+     "lines": [
+      19426,
+      19457
+     ],
+     "size": 32
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "deliver_tag_hub_detail_for_test",
+     "lines": [
+      19459,
+      19471
+     ],
+     "size": 13
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "register_tag_hub_request_for_test",
+     "lines": [
+      19473,
+      19487
+     ],
+     "size": 15
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "register_tag_count_request_for_test",
+     "lines": [
+      19489,
+      19504
+     ],
+     "size": 16
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "deliver_tag_count_detail_with_identity_for_test",
+     "lines": [
+      19506,
+      19523
+     ],
+     "size": 18
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "deliver_tag_hub_detail_with_sequence_for_test",
+     "lines": [
+      19525,
+      19542
+     ],
+     "size": 18
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "deliver_tag_hub_detail_with_identity_for_test",
+     "lines": [
+      19544,
+      19561
+     ],
+     "size": 18
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "deliver_tag_edge_receipt_for_test",
+     "lines": [
+      19563,
+      19580
+     ],
+     "size": 18
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "register_tag_edge_request_for_test",
+     "lines": [
+      19582,
+      19596
+     ],
+     "size": 15
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "deliver_tag_edge_receipt_with_sequence_for_test",
+     "lines": [
+      19598,
+      19615
+     ],
+     "size": 18
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "deliver_tag_edge_receipt_with_identity_for_test",
+     "lines": [
+      19617,
+      19634
+     ],
+     "size": 18
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "folder_child_cells_in_flight_for_test",
+     "lines": [
+      19636,
+      19645
+     ],
+     "size": 10
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "folder_recolor_cells_in_flight_for_test",
+     "lines": [
+      19647,
+      19656
+     ],
+     "size": 10
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "set_stage_embed_back_base_url_for_test",
+     "lines": [
+      19696,
+      19702
+     ],
+     "size": 7
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "stage_embed_runtime_state_for_test",
+     "lines": [
+      19704,
+      19719
+     ],
+     "size": 16
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "pending_dirty_code_close_for_test",
+     "lines": [
+      20540,
+      20544
+     ],
+     "size": 5
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "close_active_tab_for_test",
+     "lines": [
+      20546,
+      20550
+     ],
+     "size": 5
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "discard_pending_dirty_code_close_for_test",
+     "lines": [
+      20552,
+      20566
+     ],
+     "size": 15
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "cancel_pending_dirty_code_close_for_test",
+     "lines": [
+      20568,
+      20577
+     ],
+     "size": 10
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "save_pending_dirty_code_close_for_test",
+     "lines": [
+      20579,
+      20584
+     ],
+     "size": 6
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "close_tab_indices_for_test",
+     "lines": [
+      20586,
+      20604
+     ],
+     "size": 19
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "account_diagnostic_for_test",
+     "lines": [
+      20646,
+      20656
+     ],
+     "size": 11
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "set_backend_base_url_for_test",
+     "lines": [
+      20677,
+      20683
+     ],
+     "size": 7
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "set_active_project_id_for_test",
+     "lines": [
+      20877,
+      20886
+     ],
+     "size": 10
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "apply_cli_login_snapshot_for_test",
+     "lines": [
+      22225,
+      22238
+     ],
+     "size": 14
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "set_cloud_snapshot_for_test",
+     "lines": [
+      22240,
+      22248
+     ],
+     "size": 9
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "set_settings_retry_delay_for_test",
+     "lines": [
+      22922,
+      22926
+     ],
+     "size": 5
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "hold_settings_retries_for_test",
+     "lines": [
+      22928,
+      22932
+     ],
+     "size": 5
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "surface_preference_persist_error_for_test",
+     "lines": [
+      23145,
+      23155
+     ],
+     "size": 11
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "hydrate_editor_preferences_for_test",
+     "lines": [
+      23157,
+      23169
+     ],
+     "size": 13
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "set_workspace_theme_for_test",
+     "lines": [
+      23404,
+      23415
+     ],
+     "size": 12
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "set_keybinding_for_test",
+     "lines": [
+      23417,
+      23425
+     ],
+     "size": 9
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "set_workspace_syntax_palette_for_test",
+     "lines": [
+      23427,
+      23436
+     ],
+     "size": 10
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "apply_settings_outcome_for_test",
+     "lines": [
+      23438,
+      23448
+     ],
+     "size": 11
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "sync_editor_prefs_to_panel_for_test",
+     "lines": [
+      23634,
+      23639
+     ],
+     "size": 6
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "terminal_launch_status_for_test",
+     "lines": [
+      25318,
+      25320
+     ],
+     "size": 3
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "model_session_launch_status_for_test",
+     "lines": [
+      25879,
+      25881
+     ],
+     "size": 3
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "model_session_launch_pending_for_test",
+     "lines": [
+      25883,
+      25885
+     ],
+     "size": 3
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "model_session_launch_dialog_open_for_test",
+     "lines": [
+      25887,
+      25889
+     ],
+     "size": 3
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "model_session_workspace_folder_for_test",
+     "lines": [
+      25891,
+      25895
+     ],
+     "size": 5
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "model_session_launch_request_for_test",
+     "lines": [
+      25897,
+      25904
+     ],
+     "size": 8
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "close_model_session_launch_dialog_for_test",
+     "lines": [
+      25906,
+      25908
+     ],
+     "size": 3
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "set_model_session_launch_dialog_for_test",
+     "lines": [
+      25910,
+      25915
+     ],
+     "size": 6
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "editor_menu_targets_for_test",
+     "lines": [
+      26133,
+      26137
+     ],
+     "size": 5
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "mcp_open_menu_state_for_test",
+     "lines": [
+      26139,
+      26143
+     ],
+     "size": 5
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "set_backend_unreachable_for_test",
+     "lines": [
+      37868,
+      37883
+     ],
+     "size": 16
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "bind_managed_backend_for_test",
+     "lines": [
+      37885,
+      37927
+     ],
+     "size": 43
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "set_backend_endpoints_for_test",
+     "lines": [
+      37929,
+      37941
+     ],
+     "size": 13
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "set_backend_endpoints_with_layout_account_for_test",
+     "lines": [
+      37943,
+      37982
+     ],
+     "size": 40
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "spawn_blocked_layout_worker_for_test",
+     "lines": [
+      38178,
+      38200
+     ],
+     "size": 23
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "shutdown_layout_workers_with_timeout_for_test",
+     "lines": [
+      38202,
+      38209
+     ],
+     "size": 8
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "spawn_blocked_loss_sensitive_runtime_task_for_test",
+     "lines": [
+      38211,
+      38235
+     ],
+     "size": 25
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "set_background_runtime_shutdown_timeout_for_test",
+     "lines": [
+      38237,
+      38243
+     ],
+     "size": 7
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "active_blocked_runtime_workers_for_test",
+     "lines": [
+      38245,
+      38248
+     ],
+     "size": 4
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "spawn_paused_layout_publication_for_test",
+     "lines": [
+      38250,
+      38291
+     ],
+     "size": 42
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "spawn_paused_layout_save_completion_for_test",
+     "lines": [
+      38293,
+      38338
+     ],
+     "size": 46
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "spawn_layout_shutdown_edge_for_test",
+     "lines": [
+      38340,
+      38358
+     ],
+     "size": 19
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "layout_workers_in_flight_for_test",
+     "lines": [
+      38374,
+      38380
+     ],
+     "size": 7
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "global_layout_workers_in_flight_for_test",
+     "lines": [
+      38382,
+      38385
+     ],
+     "size": 4
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "layout_load_ownership_for_test",
+     "lines": [
+      38387,
+      38393
+     ],
+     "size": 7
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "pause_next_layout_load_before_publication_for_test",
+     "lines": [
+      38395,
+      38410
+     ],
+     "size": 16
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "paused_layout_load_generation_for_test",
+     "lines": [
+      38412,
+      38424
+     ],
+     "size": 13
+    },
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "release_paused_layout_load_publication_for_test",
+     "lines": [
+      38426,
+      38432
+     ],
+     "size": 7
+    },
+    {
+     "file": "src/frontend/handshake_native/src/code_editor/diff_editor_panel.rs",
+     "name": "diff_backgrounded_for_test",
+     "lines": [
+      324,
+      330
+     ],
+     "size": 7
+    },
+    {
+     "file": "src/frontend/handshake_native/src/code_editor/diff_editor_panel.rs",
+     "name": "diff_background_y_for_visible_line_for_test",
+     "lines": [
+      542,
+      550
+     ],
+     "size": 9
+    },
+    {
+     "file": "src/frontend/handshake_native/src/code_editor/lsp_client.rs",
+     "name": "lsp_focus_safe_creation_flags_for_test",
+     "lines": [
+      81,
+      85
+     ],
+     "size": 5
+    },
+    {
+     "file": "src/frontend/handshake_native/src/code_editor/lsp_client.rs",
+     "name": "spawned_process_id_for_test",
+     "lines": [
+      564,
+      573
+     ],
+     "size": 10
+    },
+    {
+     "file": "src/frontend/handshake_native/src/code_editor/lsp_client.rs",
+     "name": "spawn_reader_for_test",
+     "lines": [
+      658,
+      669
+     ],
+     "size": 12
+    },
+    {
+     "file": "src/frontend/handshake_native/src/code_editor/lsp_client.rs",
+     "name": "spawn_reader_task_for_test",
+     "lines": [
+      671,
+      684
+     ],
+     "size": 14
+    },
+    {
+     "file": "src/frontend/handshake_native/src/code_editor/lsp_client.rs",
+     "name": "set_signature_help_capability_for_test",
+     "lines": [
+      686,
+      708
+     ],
+     "size": 23
+    },
+    {
+     "file": "src/frontend/handshake_native/src/code_editor/lsp_client.rs",
+     "name": "stdin_locked_for_test",
+     "lines": [
+      834,
+      844
+     ],
+     "size": 11
+    },
+    {
+     "file": "src/frontend/handshake_native/src/code_editor/lsp_client.rs",
+     "name": "hold_stdin_lock_for_test",
+     "lines": [
+      846,
+      861
+     ],
+     "size": 16
+    },
+    {
+     "file": "src/frontend/handshake_native/src/code_editor/lsp_client.rs",
+     "name": "frame_message_for_test",
+     "lines": [
+      863,
+      871
+     ],
+     "size": 9
+    },
+    {
+     "file": "src/frontend/handshake_native/src/code_editor/lsp_client.rs",
+     "name": "open_document_uris_for_test",
+     "lines": [
+      1115,
+      1133
+     ],
+     "size": 19
+    },
+    {
+     "file": "src/frontend/handshake_native/src/code_editor/lsp_client.rs",
+     "name": "set_formatting_capability_for_test",
+     "lines": [
+      1538,
+      1562
+     ],
+     "size": 25
+    },
+    {
+     "file": "src/frontend/handshake_native/src/code_editor/panel.rs",
+     "name": "record_jump_origin_for_test",
+     "lines": [
+      3713,
+      3722
+     ],
+     "size": 10
+    },
+    {
+     "file": "src/frontend/handshake_native/src/code_editor/panel.rs",
+     "name": "gutter_rows_for_test",
+     "lines": [
+      4175,
+      4183
+     ],
+     "size": 9
+    },
+    {
+     "file": "src/frontend/handshake_native/src/code_editor/panel.rs",
+     "name": "completion_request_armed_for_test",
+     "lines": [
+      4191,
+      4196
+     ],
+     "size": 6
+    },
+    {
+     "file": "src/frontend/handshake_native/src/code_editor/panel.rs",
+     "name": "hover_request_generation_for_test",
+     "lines": [
+      4198,
+      4202
+     ],
+     "size": 5
+    },
+    {
+     "file": "src/frontend/handshake_native/src/code_editor/panel.rs",
+     "name": "definition_request_generation_for_test",
+     "lines": [
+      4204,
+      4207
+     ],
+     "size": 4
+    },
+    {
+     "file": "src/frontend/handshake_native/src/code_editor/panel.rs",
+     "name": "queue_code_nav_symbols_for_test",
+     "lines": [
+      4209,
+      4222
+     ],
+     "size": 14
+    },
+    {
+     "file": "src/frontend/handshake_native/src/code_editor/panel.rs",
+     "name": "signature_help_request_armed_for_test",
+     "lines": [
+      4803,
+      4807
+     ],
+     "size": 5
+    },
+    {
+     "file": "src/frontend/handshake_native/src/code_editor/panel.rs",
+     "name": "quickfix_lightbulb_positions_for_test",
+     "lines": [
+      5254,
+      5261
+     ],
+     "size": 8
+    },
+    {
+     "file": "src/frontend/handshake_native/src/code_editor/panel.rs",
+     "name": "quick_fix_request_armed_for_test",
+     "lines": [
+      5303,
+      5307
+     ],
+     "size": 5
+    },
+    {
+     "file": "src/frontend/handshake_native/src/code_editor/panel.rs",
+     "name": "quick_fix_request_generation_for_test",
+     "lines": [
+      5309,
+      5312
+     ],
+     "size": 4
+    },
+    {
+     "file": "src/frontend/handshake_native/src/code_editor/panel.rs",
+     "name": "last_quick_fix_request_for_test",
+     "lines": [
+      5314,
+      5320
+     ],
+     "size": 7
+    },
+    {
+     "file": "src/frontend/handshake_native/src/code_editor/panel.rs",
+     "name": "format_request_armed_for_test",
+     "lines": [
+      5775,
+      5778
+     ],
+     "size": 4
+    },
+    {
+     "file": "src/frontend/handshake_native/src/code_editor/panel.rs",
+     "name": "text_focus_request_pending_for_test",
+     "lines": [
+      7548,
+      7553
+     ],
+     "size": 6
+    },
+    {
+     "file": "src/frontend/handshake_native/src/code_editor/panel.rs",
+     "name": "age_pending_chord_for_test",
+     "lines": [
+      12563,
+      12577
+     ],
+     "size": 15
+    },
+    {
+     "file": "src/frontend/handshake_native/src/code_editor/panel.rs",
+     "name": "request_undo_for_test",
+     "lines": [
+      14414,
+      14421
+     ],
+     "size": 8
+    },
+    {
+     "file": "src/frontend/handshake_native/src/find_in_files.rs",
+     "name": "accept_replace_delivery_for_test",
+     "lines": [
+      2860,
+      2865
+     ],
+     "size": 6
+    },
+    {
+     "file": "src/frontend/handshake_native/src/find_in_files.rs",
+     "name": "set_apply_in_flight_for_test",
+     "lines": [
+      2867,
+      2881
+     ],
+     "size": 15
+    },
+    {
+     "file": "src/frontend/handshake_native/src/graph/canvas_board.rs",
+     "name": "context_menu_placement_for_test",
+     "lines": [
+      1126,
+      1129
+     ],
+     "size": 4
+    },
+    {
+     "file": "src/frontend/handshake_native/src/graph/canvas_board.rs",
+     "name": "context_menu_owner_pane_for_test",
+     "lines": [
+      1131,
+      1134
+     ],
+     "size": 4
+    },
+    {
+     "file": "src/frontend/handshake_native/src/graph/graph_view.rs",
+     "name": "context_menu_owner_pane_for_test",
+     "lines": [
+      515,
+      518
+     ],
+     "size": 4
+    },
+    {
+     "file": "src/frontend/handshake_native/src/graph/graph_view.rs",
+     "name": "canvas_rect_for_pane_for_test",
+     "lines": [
+      520,
+      526
+     ],
+     "size": 7
+    },
+    {
+     "file": "src/frontend/handshake_native/src/graph/graph_view.rs",
+     "name": "node_at_screen_for_pane_for_test",
+     "lines": [
+      539,
+      548
+     ],
+     "size": 10
+    },
+    {
+     "file": "src/frontend/handshake_native/src/rich_editor/save/draft_manager.rs",
+     "name": "deliver_load_for_test",
+     "lines": [
+      748,
+      759
+     ],
+     "size": 12
+    },
+    {
+     "file": "src/frontend/handshake_native/src/rich_editor/save/save_manager.rs",
+     "name": "deliver_for_test",
+     "lines": [
+      865,
+      869
+     ],
+     "size": 5
+    },
+    {
+     "file": "src/frontend/handshake_native/src/rich_editor/save/save_manager.rs",
+     "name": "deliver_recovery_for_test",
+     "lines": [
+      871,
+      879
+     ],
+     "size": 9
+    },
+    {
+     "file": "src/frontend/handshake_native/src/runtime_chat/panel.rs",
+     "name": "set_draft_for_test",
+     "lines": [
+      403,
+      405
+     ],
+     "size": 3
+    },
+    {
+     "file": "src/frontend/handshake_native/src/runtime_chat/panel.rs",
+     "name": "turns_for_test",
+     "lines": [
+      407,
+      409
+     ],
+     "size": 3
+    },
+    {
+     "file": "src/frontend/handshake_native/src/runtime_chat/panel.rs",
+     "name": "last_error_for_test",
+     "lines": [
+      411,
+      413
+     ],
+     "size": 3
+    },
+    {
+     "file": "src/frontend/handshake_native/src/runtime_chat/panel.rs",
+     "name": "send_current_message_for_test",
+     "lines": [
+      415,
+      417
+     ],
+     "size": 3
+    },
+    {
+     "file": "src/frontend/handshake_native/src/runtime_chat/panel.rs",
+     "name": "drain_deliveries_for_test",
+     "lines": [
+      419,
+      421
+     ],
+     "size": 3
+    },
+    {
+     "file": "src/frontend/handshake_native/src/runtime_chat/panel.rs",
+     "name": "send_in_flight_for_test",
+     "lines": [
+      431,
+      433
+     ],
+     "size": 3
+    },
+    {
+     "file": "src/frontend/handshake_native/src/runtime_chat/panel.rs",
+     "name": "active_send_generation_for_test",
+     "lines": [
+      435,
+      437
+     ],
+     "size": 3
+    },
+    {
+     "file": "src/frontend/handshake_native/src/runtime_chat/panel.rs",
+     "name": "last_started_generation_for_test",
+     "lines": [
+      439,
+      443
+     ],
+     "size": 5
+    },
+    {
+     "file": "src/frontend/handshake_native/src/runtime_chat/panel.rs",
+     "name": "inject_delivery_for_test",
+     "lines": [
+      445,
+      450
+     ],
+     "size": 6
+    }
+   ],
+   "approved": true
+  },
+  {
+   "kind": "dead static",
+   "count": 1,
+   "lines": 2,
+   "judgement": "safe",
+   "reason": "Only read by test code on the list.",
+   "items": [
+    {
+     "file": "src/frontend/handshake_native/src/app.rs",
+     "name": "ACTIVE_BLOCKED_RUNTIME_WORKERS_FOR_TEST",
+     "lines": [
+      4451,
+      4452
+     ],
+     "size": 2
+    }
+   ],
+   "approved": false
+  },
+  {
+   "kind": "built-in manual tool entry",
+   "count": 19,
+   "lines": 1256,
+   "judgement": "safe to remove as text, but the removal is incomplete (see must-fix: old stores keep the rows)",
+   "reason": "Each describes a deleted cargo test target. The list allows removing fields and commands in seed.rs, not whole entries. 15 distinct ids. With the hash values built before each entry they fill lines 10085-11689 (1585 lines). The product routes they name stay documented in registry.rs.",
+   "items": [
+    {
+     "file": "src/backend/handshake_core/src/user_manual/seed.rs",
+     "name": "model_access_route_tests",
+     "lines": [
+      10095,
+      10146
+     ],
+     "size": 52,
+     "http_route": "/model-access/providers"
+    },
+    {
+     "file": "src/backend/handshake_core/src/user_manual/seed.rs",
+     "name": "official_cli_attached_lifecycle_tests",
+     "lines": [
+      10168,
+      10211
+     ],
+     "size": 44,
+     "http_route": null
+    },
+    {
+     "file": "src/backend/handshake_core/src/user_manual/seed.rs",
+     "name": "cloud_byok_access_config_leak_tests",
+     "lines": [
+      10223,
+      10264
+     ],
+     "size": 42,
+     "http_route": "/model-access/byok/:provider/key"
+    },
+    {
+     "file": "src/backend/handshake_core/src/user_manual/seed.rs",
+     "name": "test_cloud_models_settings_argus",
+     "lines": [
+      10276,
+      10338
+     ],
+     "size": 63,
+     "http_route": null
+    },
+    {
+     "file": "src/backend/handshake_core/src/user_manual/seed.rs",
+     "name": "model_lane_launch_tests",
+     "lines": [
+      10357,
+      10425
+     ],
+     "size": 69,
+     "http_route": null
+    },
+    {
+     "file": "src/backend/handshake_core/src/user_manual/seed.rs",
+     "name": "model_lane_launch_tests",
+     "lines": [
+      10448,
+      10521
+     ],
+     "size": 74,
+     "http_route": null
+    },
+    {
+     "file": "src/backend/handshake_core/src/user_manual/seed.rs",
+     "name": "worktree_model_lane_live_surreal_tests",
+     "lines": [
+      10546,
+      10635
+     ],
+     "size": 90,
+     "http_route": null
+    },
+    {
+     "file": "src/backend/handshake_core/src/user_manual/seed.rs",
+     "name": "worktree_model_lane_live_surreal_tests",
+     "lines": [
+      10673,
+      10814
+     ],
+     "size": 142,
+     "http_route": null
+    },
+    {
+     "file": "src/backend/handshake_core/src/user_manual/seed.rs",
+     "name": "cloud_model_lane_policy_surreal_tests",
+     "lines": [
+      10842,
+      10921
+     ],
+     "size": 80,
+     "http_route": null
+    },
+    {
+     "file": "src/backend/handshake_core/src/user_manual/seed.rs",
+     "name": "model_lane_cloud_consent_scope_surreal_tests",
+     "lines": [
+      10936,
+      10982
+     ],
+     "size": 47,
+     "http_route": null
+    },
+    {
+     "file": "src/backend/handshake_core/src/user_manual/seed.rs",
+     "name": "worktree_model_lane_live_surreal_tests",
+     "lines": [
+      11008,
+      11079
+     ],
+     "size": 72,
+     "http_route": null
+    },
+    {
+     "file": "src/backend/handshake_core/src/user_manual/seed.rs",
+     "name": "swarm_lane_diagnostics_runtime_proof",
+     "lines": [
+      11103,
+      11196
+     ],
+     "size": 94,
+     "http_route": "/swarm/model-lanes/diagnostics/latest"
+    },
+    {
+     "file": "src/backend/handshake_core/src/user_manual/seed.rs",
+     "name": "model_lane_navigation_api_tests",
+     "lines": [
+      11216,
+      11286
+     ],
+     "size": 71,
+     "http_route": "/swarm/model-lanes/navigation/lookup"
+    },
+    {
+     "file": "src/backend/handshake_core/src/user_manual/seed.rs",
+     "name": "worktree_model_lane_live_surreal_tests",
+     "lines": [
+      11314,
+      11391
+     ],
+     "size": 78,
+     "http_route": null
+    },
+    {
+     "file": "src/backend/handshake_core/src/user_manual/seed.rs",
+     "name": "embedded_model_ledger_tests",
+     "lines": [
+      11405,
+      11456
+     ],
+     "size": 52,
+     "http_route": null
+    },
+    {
+     "file": "src/backend/handshake_core/src/user_manual/seed.rs",
+     "name": "candle_e2e_smoke::mt013_real_candle_default_load_emits_process_ledger_start_stop",
+     "lines": [
+      11468,
+      11513
+     ],
+     "size": 46,
+     "http_route": null
+    },
+    {
+     "file": "src/backend/handshake_core/src/user_manual/seed.rs",
+     "name": "operator_chat_capture_tests",
+     "lines": [
+      11527,
+      11569
+     ],
+     "size": 43,
+     "http_route": "/operator-chat/launch"
+    },
+    {
+     "file": "src/backend/handshake_core/src/user_manual/seed.rs",
+     "name": "llm_client_local_routing_tests",
+     "lines": [
+      11581,
+      11622
+     ],
+     "size": 42,
+     "http_route": null
+    },
+    {
+     "file": "src/backend/handshake_core/src/user_manual/seed.rs",
+     "name": "dedicated_embedding_model_tests",
+     "lines": [
+      11634,
+      11688
+     ],
+     "size": 55,
+     "http_route": null
+    }
+   ],
+   "approved": true
+  },
+  {
+   "kind": "built-in manual section",
+   "count": 5,
+   "lines": 160,
+   "judgement": "safe",
+   "reason": "Runbook and JSON for the deleted swarm load test, and the emptied tool_ids and notice that pointed to the removed entries.",
+   "items": [
+    {
+     "file": "src/backend/handshake_core/src/user_manual/seed.rs",
+     "name": "swarm load test runbook and its 5 constants",
+     "lines": [
+      3301,
+      3380
+     ],
+     "size": 80
+    },
+    {
+     "file": "src/backend/handshake_core/src/user_manual/seed.rs",
+     "name": "load-test JSON section",
+     "lines": [
+      4048,
+      4096
+     ],
+     "size": 49
+    },
+    {
+     "file": "src/backend/handshake_core/src/user_manual/seed.rs",
+     "name": "feature tool_ids",
+     "lines": [
+      11828,
+      11838
+     ],
+     "size": 11
+    },
+    {
+     "file": "src/backend/handshake_core/src/user_manual/seed.rs",
+     "name": "feature tool_ids",
+     "lines": [
+      11867,
+      11882
+     ],
+     "size": 16
+    },
+    {
+     "file": "src/backend/handshake_core/src/user_manual/seed.rs",
+     "name": "PostgreSQL proof retired notice",
+     "lines": [
+      11896,
+      11899
+     ],
+     "size": 4
+    }
+   ],
+   "approved": false
+  },
+  {
+   "kind": "migration-plan row",
+   "count": 5,
+   "lines": 39,
+   "judgement": "safe",
+   "reason": "The list names the field migration_test, not whole rows. The rows track deleted test files; GET of the plan now returns three rows fewer.",
+   "items": [
+    {
+     "file": "src/backend/handshake_core/src/user_manual/migration_plan.rs",
+     "name": "UMMIG-012",
+     "lines": [
+      297,
+      308
+     ],
+     "size": 12
+    },
+    {
+     "file": "src/backend/handshake_core/src/user_manual/migration_plan.rs",
+     "name": "UMMIG-015",
+     "lines": [
+      321,
+      332
+     ],
+     "size": 12
+    },
+    {
+     "file": "src/backend/handshake_core/src/user_manual/migration_plan.rs",
+     "name": "UMMIG-016",
+     "lines": [
+      333,
+      344
+     ],
+     "size": 12
+    },
+    {
+     "file": "src/backend/handshake_core/src/user_manual/migration_plan.rs",
+     "name": "LegacyKind::Test variant",
+     "lines": [
+      34,
+      35
+     ],
+     "size": 2
+    },
+    {
+     "file": "src/backend/handshake_core/src/user_manual/migration_plan.rs",
+     "name": "LegacyKind::Test label",
+     "lines": [
+      47,
+      47
+     ],
+     "size": 1
+    }
+   ],
+   "approved": false
+  },
+  {
+   "kind": "Cargo dependency or feature",
+   "count": 54,
+   "lines": 54,
+   "judgement": "safe",
+   "reason": "Mostly dev-dependencies, which had no user left. Every affected crate was checked or built afterwards; lock files show no version change.",
+   "items": [
+    {
+     "file": "app/src-tauri/Cargo.toml",
+     "section": "dev-dependencies",
+     "name": "async-trait",
+     "lines": [
+      62,
+      62
+     ],
+     "size": 1
+    },
+    {
+     "file": "app/src-tauri/Cargo.toml",
+     "section": "dev-dependencies",
+     "name": "tempfile",
+     "lines": [
+      63,
+      63
+     ],
+     "size": 1
+    },
+    {
+     "file": "app/src-tauri/Cargo.toml",
+     "section": "dev-dependencies",
+     "name": "tokio",
+     "lines": [
+      64,
+      64
+     ],
+     "size": 1
+    },
+    {
+     "file": "src/backend/handshake_companion/Cargo.toml",
+     "section": "dev-dependencies",
+     "name": "reqwest",
+     "lines": [
+      22,
+      22
+     ],
+     "size": 1
+    },
+    {
+     "file": "src/backend/handshake_core/Cargo.toml",
+     "section": "dependencies",
+     "name": "tower",
+     "lines": [
+      229,
+      229
+     ],
+     "size": 1
+    },
+    {
+     "file": "src/backend/handshake_core/Cargo.toml",
+     "section": "dev-dependencies",
+     "name": "ring",
+     "lines": [
+      324,
+      324
+     ],
+     "size": 1
+    },
+    {
+     "file": "src/backend/handshake_core/Cargo.toml",
+     "section": "dev-dependencies",
+     "name": "libc",
+     "lines": [
+      325,
+      325
+     ],
+     "size": 1
+    },
+    {
+     "file": "src/backend/handshake_core/Cargo.toml",
+     "section": "dev-dependencies",
+     "name": "tower",
+     "lines": [
+      326,
+      326
+     ],
+     "size": 1
+    },
+    {
+     "file": "src/backend/handshake_core/Cargo.toml",
+     "section": "dev-dependencies",
+     "name": "handshake_storage_support",
+     "lines": [
+      327,
+      327
+     ],
+     "size": 1
+    },
+    {
+     "file": "src/backend/handshake_core/Cargo.toml",
+     "section": "dev-dependencies",
+     "name": "tempfile",
+     "lines": [
+      328,
+      328
+     ],
+     "size": 1
+    },
+    {
+     "file": "src/backend/handshake_core/Cargo.toml",
+     "section": "dev-dependencies",
+     "name": "static_assertions",
+     "lines": [
+      329,
+      329
+     ],
+     "size": 1
+    },
+    {
+     "file": "src/backend/handshake_core/Cargo.toml",
+     "section": "dev-dependencies",
+     "name": "wiremock",
+     "lines": [
+      330,
+      330
+     ],
+     "size": 1
+    },
+    {
+     "file": "src/backend/handshake_core/Cargo.toml",
+     "section": "dev-dependencies",
+     "name": "surrealdb",
+     "lines": [
+      333,
+      333
+     ],
+     "size": 1
+    },
+    {
+     "file": "src/backend/handshake_model_lane_routing/Cargo.toml",
+     "section": "dev-dependencies",
+     "name": "serde_json",
+     "lines": [
+      14,
+      14
+     ],
+     "size": 1
+    },
+    {
+     "file": "src/backend/handshake_storage_support/Cargo.toml",
+     "section": "dev-dependencies",
+     "name": "futures",
+     "lines": [
+      19,
+      19
+     ],
+     "size": 1
+    },
+    {
+     "file": "src/backend/handshake_storage_support/Cargo.toml",
+     "section": "dev-dependencies",
+     "name": "tracing-subscriber",
+     "lines": [
+      20,
+      20
+     ],
+     "size": 1
+    },
+    {
+     "file": "src/backend/handshake_storage_support/Cargo.toml",
+     "section": "features",
+     "name": "surreal-test-support",
+     "lines": [
+      7,
+      7
+     ],
+     "size": 1
+    },
+    {
+     "file": "src/backend/handshake_swarm_schedule/Cargo.toml",
+     "section": "dev-dependencies",
+     "name": "tokio",
+     "lines": [
+      15,
+      15
+     ],
+     "size": 1
+    },
+    {
+     "file": "src/frontend/handshake_asset_resolver/Cargo.toml",
+     "section": "dev-dependencies",
+     "name": "tokio",
+     "lines": [
+      15,
+      15
+     ],
+     "size": 1
+    },
+    {
+     "file": "src/frontend/handshake_host_ports/author_ids/Cargo.toml",
+     "section": "dev-dependencies",
+     "name": "kumihimo-ui",
+     "lines": [
+      17,
+      17
+     ],
+     "size": 1
+    },
+    {
+     "file": "src/frontend/handshake_host_ports/ui_heartbeat/Cargo.toml",
+     "section": "dev-dependencies",
+     "name": "palmistry",
+     "lines": [
+      20,
+      20
+     ],
+     "size": 1
+    },
+    {
+     "file": "src/frontend/handshake_native/Cargo.toml",
+     "section": "dev-dependencies",
+     "name": "tempfile",
+     "lines": [
+      437,
+      437
+     ],
+     "size": 1
+    },
+    {
+     "file": "src/frontend/handshake_native/Cargo.toml",
+     "section": "dev-dependencies",
+     "name": "image",
+     "lines": [
+      438,
+      438
+     ],
+     "size": 1
+    },
+    {
+     "file": "src/frontend/handshake_native/Cargo.toml",
+     "section": "dev-dependencies",
+     "name": "egui_kittest",
+     "lines": [
+      445,
+      445
+     ],
+     "size": 1
+    },
+    {
+     "file": "src/frontend/handshake_native/Cargo.toml",
+     "section": "dev-dependencies",
+     "name": "object",
+     "lines": [
+      455,
+      455
+     ],
+     "size": 1
+    },
+    {
+     "file": "src/frontend/handshake_native/Cargo.toml",
+     "section": "dev-dependencies",
+     "name": "sysinfo",
+     "lines": [
+      466,
+      466
+     ],
+     "size": 1
+    },
+    {
+     "file": "src/frontend/handshake_native/Cargo.toml",
+     "section": "dev-dependencies",
+     "name": "palmistry",
+     "lines": [
+      479,
+      479
+     ],
+     "size": 1
+    },
+    {
+     "file": "src/frontend/handshake_native/Cargo.toml",
+     "section": "target.cfg(windows).dev-dependencies",
+     "name": "windows-sys",
+     "lines": [
+      487,
+      487
+     ],
+     "size": 1
+    },
+    {
+     "file": "src/frontend/handshake_native/vulkan-renderer/Cargo.toml",
+     "section": "features",
+     "name": "fault-seam",
+     "lines": [
+      28,
+      28
+     ],
+     "size": 1
+    },
+    {
+     "file": "src/frontend/handshake_shell/accessibility/Cargo.toml",
+     "section": "dev-dependencies",
+     "name": "accesskit_consumer",
+     "lines": [
+      34,
+      34
+     ],
+     "size": 1
+    },
+    {
+     "file": "src/frontend/handshake_shell/accessibility/Cargo.toml",
+     "section": "target.cfg(windows).dev-dependencies",
+     "name": "windows-sys",
+     "lines": [
+      38,
+      38
+     ],
+     "size": 1
+    },
+    {
+     "file": "src/frontend/handshake_shell/accessibility/Cargo.toml",
+     "section": "target.cfg(windows).dev-dependencies",
+     "name": "windows",
+     "lines": [
+      48,
+      48
+     ],
+     "size": 1
+    },
+    {
+     "file": "src/frontend/handshake_shell/input/Cargo.toml",
+     "section": "target.cfg(windows).dev-dependencies",
+     "name": "windows-sys",
+     "lines": [
+      20,
+      20
+     ],
+     "size": 1
+    },
+    {
+     "file": "src/frontend/handshake_shell/shell/Cargo.toml",
+     "section": "features",
+     "name": "fault-seam",
+     "lines": [
+      15,
+      15
+     ],
+     "size": 1
+    },
+    {
+     "file": "src/frontend/handshake_shell/shell/Cargo.toml",
+     "section": "target.cfg(windows).dev-dependencies",
+     "name": "tokio",
+     "lines": [
+      45,
+      45
+     ],
+     "size": 1
+    },
+    {
+     "file": "src/frontend/handshake_shell/shell/Cargo.toml",
+     "section": "target.cfg(windows).dev-dependencies",
+     "name": "serde_json",
+     "lines": [
+      46,
+      46
+     ],
+     "size": 1
+    },
+    {
+     "file": "src/frontend/handshake_shell/shell/Cargo.toml",
+     "section": "target.cfg(windows).dev-dependencies",
+     "name": "windows-sys",
+     "lines": [
+      49,
+      49
+     ],
+     "size": 1
+    },
+    {
+     "file": "src/frontend/handshake_shell/surface/Cargo.toml",
+     "section": "features",
+     "name": "fault-seam",
+     "lines": [
+      17,
+      17
+     ],
+     "size": 1
+    },
+    {
+     "file": "src/frontend/handshake_shell/surface/Cargo.toml",
+     "section": "target.cfg(windows).dev-dependencies",
+     "name": "windows-sys",
+     "lines": [
+      26,
+      26
+     ],
+     "size": 1
+    },
+    {
+     "file": "src/frontend/handshake_shell/window/Cargo.toml",
+     "section": "target.cfg(windows).dev-dependencies",
+     "name": "windows-sys",
+     "lines": [
+      42,
+      42
+     ],
+     "size": 1
+    },
+    {
+     "file": "src/frontend/handshake_shell_gate/Cargo.toml",
+     "section": "features",
+     "name": "fault-seam",
+     "lines": [
+      14,
+      14
+     ],
+     "size": 1
+    },
+    {
+     "file": "src/frontend/handshake_shell_gate/Cargo.toml",
+     "section": "target.cfg(windows).dev-dependencies",
+     "name": "handshake_shell",
+     "lines": [
+      30,
+      30
+     ],
+     "size": 1
+    },
+    {
+     "file": "src/frontend/handshake_shell_gate/Cargo.toml",
+     "section": "target.cfg(windows).dev-dependencies",
+     "name": "handshake_shell_accessibility",
+     "lines": [
+      31,
+      31
+     ],
+     "size": 1
+    },
+    {
+     "file": "src/frontend/handshake_shell_gate/Cargo.toml",
+     "section": "target.cfg(windows).dev-dependencies",
+     "name": "handshake-diag-ring",
+     "lines": [
+      32,
+      32
+     ],
+     "size": 1
+    },
+    {
+     "file": "src/frontend/handshake_shell_gate/Cargo.toml",
+     "section": "target.cfg(windows).dev-dependencies",
+     "name": "mcp_wire",
+     "lines": [
+      33,
+      33
+     ],
+     "size": 1
+    },
+    {
+     "file": "src/frontend/handshake_shell_gate/Cargo.toml",
+     "section": "target.cfg(windows).dev-dependencies",
+     "name": "semantic_snapshot",
+     "lines": [
+      34,
+      34
+     ],
+     "size": 1
+    },
+    {
+     "file": "src/frontend/handshake_shell_gate/Cargo.toml",
+     "section": "target.cfg(windows).dev-dependencies",
+     "name": "palmistry_launch",
+     "lines": [
+      35,
+      35
+     ],
+     "size": 1
+    },
+    {
+     "file": "src/frontend/handshake_shell_gate/Cargo.toml",
+     "section": "target.cfg(windows).dev-dependencies",
+     "name": "tokio",
+     "lines": [
+      36,
+      36
+     ],
+     "size": 1
+    },
+    {
+     "file": "src/frontend/handshake_shell_gate/Cargo.toml",
+     "section": "target.cfg(windows).dev-dependencies",
+     "name": "uuid",
+     "lines": [
+      37,
+      37
+     ],
+     "size": 1
+    },
+    {
+     "file": "src/frontend/handshake_shell_gate/Cargo.toml",
+     "section": "target.cfg(windows).dev-dependencies",
+     "name": "png",
+     "lines": [
+      38,
+      38
+     ],
+     "size": 1
+    },
+    {
+     "file": "src/frontend/handshake_shell_gate/Cargo.toml",
+     "section": "target.cfg(windows).dev-dependencies",
+     "name": "base64",
+     "lines": [
+      39,
+      39
+     ],
+     "size": 1
+    },
+    {
+     "file": "src/frontend/palmistry/Cargo.toml",
+     "section": "dependencies",
+     "name": "crash-handler",
+     "lines": [
+      79,
+      79
+     ],
+     "size": 1
+    },
+    {
+     "file": "src/frontend/palmistry/Cargo.toml",
+     "section": "dev-dependencies",
+     "name": "minidump",
+     "lines": [
+      146,
+      146
+     ],
+     "size": 1
+    },
+    {
+     "file": "src/frontend/palmistry/Cargo.toml",
+     "section": "dev-dependencies",
+     "name": "serde_json",
+     "lines": [
+      153,
+      153
+     ],
+     "size": 1
+    }
+   ],
+   "approved": true
+  },
+  {
+   "kind": "CI setup step",
+   "count": 9,
+   "lines": 45,
+   "judgement": "safe, needed",
+   "reason": "Setup for steps that are gone.",
+   "items": [
+    {
+     "file": ".github/workflows/ci.yml",
+     "name": "job backend-storage: header, environment and setup steps (its two test steps are on the list)",
+     "lines": [
+      138,
+      158
+     ],
+     "size": 21
+    },
+    {
+     "file": ".github/workflows/ci.yml",
+     "name": "Setup Rust toolchain in a scan job",
+     "lines": [
+      171,
+      173
+     ],
+     "size": 3
+    },
+    {
+     "file": ".github/workflows/ci.yml",
+     "name": "Setup Rust toolchain in a scan job",
+     "lines": [
+      212,
+      214
+     ],
+     "size": 3
+    },
+    {
+     "file": ".github/workflows/ci.yml",
+     "name": "Setup Rust toolchain in a scan job",
+     "lines": [
+      251,
+      253
+     ],
+     "size": 3
+    },
+    {
+     "file": ".github/workflows/ci.yml",
+     "name": "Setup Rust toolchain in a scan job",
+     "lines": [
+      294,
+      296
+     ],
+     "size": 3
+    },
+    {
+     "file": ".github/workflows/ci.yml",
+     "name": "Install Linux build deps in a scan job",
+     "lines": [
+      179,
+      181
+     ],
+     "size": 3
+    },
+    {
+     "file": ".github/workflows/ci.yml",
+     "name": "Install Linux build deps in a scan job",
+     "lines": [
+      220,
+      222
+     ],
+     "size": 3
+    },
+    {
+     "file": ".github/workflows/ci.yml",
+     "name": "Install Linux build deps in a scan job",
+     "lines": [
+      259,
+      261
+     ],
+     "size": 3
+    },
+    {
+     "file": ".github/workflows/ci.yml",
+     "name": "Install Linux build deps in a scan job",
+     "lines": [
+      302,
+      304
+     ],
+     "size": 3
+    }
+   ],
+   "approved": true
+  },
+  {
+   "kind": "configuration line",
+   "count": 5,
+   "lines": 18,
+   "judgement": "safe",
+   "reason": "Only served deleted tests.",
+   "items": [
+    {
+     "file": "app/eslint.config.js",
+     "name": "block for test files",
+     "lines": [
+      41,
+      53
+     ],
+     "size": 13
+    },
+    {
+     "file": ".gitattributes",
+     "name": "line for test fixtures",
+     "lines": [
+      10,
+      10
+     ],
+     "size": 1
+    },
+    {
+     "file": "app/.gitignore",
+     "name": "test output folders",
+     "lines": [
+      13,
+      14
+     ],
+     "size": 2
+    },
+    {
+     "file": "src/backend/handshake_core/src/atelier/model_manual_merge.rs",
+     "name": "kernel.swarm.run",
+     "lines": [
+      458,
+      458
+     ],
+     "size": 1
+    },
+    {
+     "file": "src/backend/handshake_core/src/atelier/model_manual_merge.rs",
+     "name": "kernel_swarm_run",
+     "lines": [
+      490,
+      490
+     ],
+     "size": 1
+    }
+   ],
+   "approved": true
+  }
+ ]
+}
