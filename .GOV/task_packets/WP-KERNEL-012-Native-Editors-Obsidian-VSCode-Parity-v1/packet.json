@@ -19374,14 +19374,27 @@
       "The same windows show the surfaces of other modules later, so 3D work sits next to notes"
     ],
     "effect": "Replaces the older yardstick in scope, parity with the old React version, as the minimum. The list of functions is compared with both stock apps; what is missing gets a microtask or a question to the Operator.",
-    "status": "Comparison started; no scope change decided yet",
+    "status": "Both comparisons and both plugin lists are done: Handshake_Artifacts/WP-KERNEL-012/parity/*.json. Microtasks follow after the storage design.",
     "plugins": {
       "operator_verbatim": "perhaps now we are adding features, lets take a look at top 50 plug in people instal for obsidian and vs code  and lets see what useful tech and tools we can add (this must be rewritten in rust too)",
-      "status": "Being researched; nothing is added before the Operator chooses per group"
+      "status": "Researched; the Operator chooses per group"
     },
     "languages": {
       "operator_verbatim": "yes use the existing helper programs for languages but make a compatible adapter for handshake. but if we can rewrite in rust as part of Notes we should",
       "rule": "Own Rust inside Notes where that is reasonable. Otherwise the existing helper program, through one adapter of Handshake."
+    },
+    "storage_and_completeness": {
+      "operator_verbatim": "notes are in the db, export to a file on demand this makes spoofing and cheating by ai less likely. especially if we make making changes on projects paperwork handshake managed and agents only suply results.\n\nevaluate\n\nps i want everything build in wp kernel 012 no technical debt for notes",
+      "decided": [
+        "The database is the only truth for notes; a file is an export on demand, and changing it changes nothing",
+        "Handshake manages the paperwork of projects; agents only hand in results (MT-236, MT-237)",
+        "Everything for Notes is built in WP-KERNEL-012, without technical debt"
+      ],
+      "effect_on_earlier_decisions": [
+        "AI suggestions and summaries inside a note come back into WP-KERNEL-012",
+        "Simple drawing in Notes is in WP-KERNEL-012; the full drawing work stays with Studio"
+      ],
+      "still_open": "The form of a note inside the database, being worked out"
     }
   }
 }
