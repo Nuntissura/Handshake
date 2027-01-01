@@ -299,5 +299,18 @@
     "by": "Operator, in chat, 2027-01-01",
     "question": "Add a microtask to WP-KERNEL-012 for the graphics memory limit?",
     "words": "Add it"
+  },
+  "lead_decisions_20270101": {
+    "decided_by": "Development Lead, under packet.json#/operator_delegation_20270101",
+    "recorded_at_utc": "2027-01-01T18:29:26Z",
+    "decisions": [
+      "One limit for the installation. Proposal at installation: memory of the card minus the larger of 2 GiB or 10 percent; on a card without its own memory half of what the system reports. The owner sees and can change it. Each request also respects what the driver reports as free.",
+      "1 GiB of the limit is reserved for the window. All other parts share the rest.",
+      "Too little memory: refuse at once, and say how much is missing and which module holds it. Asking another part to give memory back is the work of a scheduler outside the ledger. Memory in use is never taken away.",
+      "A claim belongs to one process (number and start time). Only proof that exactly that process has ended settles its memory. No time limit and no button that clears everything.",
+      "The ledger names its users by a registered module name, not by a fixed list in code, so a later part such as a 3D engine can join without a change of the ledger."
+    ],
+    "waits_for_the_operator": "Two additions to section 15.10 of the Master Spec: a small fixed allowance for the window before a policy can be read, and proven end of a process as evidence of settlement.",
+    "numbers": "The figures are the judgement of the lead and the research agent; the Master Spec names none."
   }
 }

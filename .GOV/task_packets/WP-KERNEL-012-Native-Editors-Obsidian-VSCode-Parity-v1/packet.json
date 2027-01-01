@@ -1,4 +1,21 @@
 {
+  "operator_delegation_20270101": {
+    "decision_id": "WP012-TECHNICAL-DELEGATION-20270101",
+    "by": "Operator, in chat, 2027-01-01",
+    "words": "i have no technical knowledge, so can you pick the correct decision? i dont want this to be a bottle neck. perhaps use some cheap reason models to research handshake master spec to see what we are planning for handshake and what the best choices are and make them for me.",
+    "meaning_by_the_lead": "The development lead makes technical decisions, records them and tells the Operator. The Operator is still asked for deletions outside the given approvals, money, clear changes in daily use, the Master Spec and a review by a named person.",
+    "operator_heads_up": "A later 3D engine in Rust that combines what Houdini, CAD, Blender and Unreal do, for asset and game development. Not in the Master Spec and no work for this packet; only do not block it.",
+    "lead_decisions": [
+      "MT-278: see MT-278.json#/lead_decisions_20270101.",
+      "MT-222: the crate keeps the name handshake_kernel_authority.",
+      "MT-228: AC228-3 (fonts) and AC228-4 (downloader) are not built in this packet. The Operator had both removed; they return in Studio and Stage.",
+      "MT-247: Cloud Hypervisor in WSL2, as the Master Spec says. WSL2 with Ubuntu is present on this computer (seen 2027-01-01).",
+      "MT-256: the small microtask for its use in Handshake is opened when MT-256 is claimed.",
+      "MT-268: the character sheet keeps its present behaviour, after CUI-Studio has been read for it. A clearly better way is shown to the Operator first.",
+      "MT-221 functions without a screen: Loom block panel goes to MT-263; Loom AI review to MT-228 after MT-262; kernel projection, timeline and evidence to MT-253; chat log and session search to MT-239 and MT-254. Terminal with source control, and health, log lines, missing-program warning with debug export, each become one small microtask after MT-214; the lead opens them when they can start."
+    ],
+    "applies_to": "WP-KERNEL-012"
+  },
   "operator_decision_20270101_modules_branch": {
     "schema_id": "hsk.operator_decision@1",
     "decision_id": "WP012-MODULES-BRANCH-20270101",
