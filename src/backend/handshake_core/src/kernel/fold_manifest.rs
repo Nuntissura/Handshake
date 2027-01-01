@@ -9,7 +9,7 @@ const LEGACY_CACHE_OFFLINE_BOUNDARY_SOURCE_PATH: &str = concat!(
 );
 
 const SOURCE_IMPORT_FULL: &str = "Import full source identity, intent, scope, out-of-scope, acceptance, dependencies, risks, UI notes, research notes, and activation cautions into Kernel002 unless superseded by stricter reset invariants.";
-const SOURCE_IMPORT_POSTGRES_RESET: &str = "Import full source identity, intent, scope, out-of-scope, acceptance, dependencies, risks, UI notes, research notes, and activation cautions into Kernel002; preserve work intent while overriding storage authority to Postgres/EventLedger/CRDT and forbidding legacy local-store authority.";
+const SOURCE_IMPORT_STORAGE_RESET: &str = "Import full source identity, intent, scope, out-of-scope, acceptance, dependencies, risks, UI notes, research notes, and activation cautions into Kernel002; preserve work intent while overriding storage authority to SurrealDB/EventLedger/CRDT and forbidding legacy local-store authority.";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FoldClassification {
@@ -88,68 +88,12 @@ pub fn kernel002_fold_manifest() -> FoldManifest {
 
 const KERNEL002_SOURCE_STUBS: &[FoldedSourceStub] = &[
     FoldedSourceStub {
-        stub_id: "WP-1-Postgres-Control-Plane-Shift-Bundle-v1",
-        source_path: ".GOV/task_packets/stubs/WP-1-Postgres-Control-Plane-Shift-Bundle-v1.md",
-        pre_fold_sha256: "f160424f7dd05647fec455d6eee7acbd0f1774d58d4b948963d4af9c58cce5a7",
-        fold_classification: FoldClassification::Direct,
-        reset_override: None,
-        source_scope_import: SOURCE_IMPORT_FULL,
-    },
-    FoldedSourceStub {
-        stub_id: "WP-1-Postgres-Dev-Test-Container-Matrix-v1",
-        source_path: ".GOV/task_packets/stubs/WP-1-Postgres-Dev-Test-Container-Matrix-v1.md",
-        pre_fold_sha256: "fa7d06125f95851335964035492d67096e8e3051ebd80bab9557fca7eccbfb5e",
-        fold_classification: FoldClassification::Transitive,
-        reset_override: None,
-        source_scope_import: SOURCE_IMPORT_FULL,
-    },
-    FoldedSourceStub {
-        stub_id: "WP-1-Postgres-Control-Plane-Leases-Backpressure-v1",
-        source_path: ".GOV/task_packets/stubs/WP-1-Postgres-Control-Plane-Leases-Backpressure-v1.md",
-        pre_fold_sha256: "a7483370b3e309abcbee0b1e5c18615410c2ada92db22c57f1246f0ede802f93",
-        fold_classification: FoldClassification::Transitive,
-        reset_override: None,
-        source_scope_import: SOURCE_IMPORT_FULL,
-    },
-    FoldedSourceStub {
-        stub_id: "WP-1-ModelSession-Postgres-Queue-Workers-v1",
-        source_path: ".GOV/task_packets/stubs/WP-1-ModelSession-Postgres-Queue-Workers-v1.md",
-        pre_fold_sha256: "42b20ed2dd8c520a019032edb51973ab49b57c67c90212bc1efd47b79c6ff745",
-        fold_classification: FoldClassification::Transitive,
-        reset_override: None,
-        source_scope_import: SOURCE_IMPORT_FULL,
-    },
-    FoldedSourceStub {
-        stub_id: "WP-1-FEMS-Postgres-Memory-Store-v1",
-        source_path: ".GOV/task_packets/stubs/WP-1-FEMS-Postgres-Memory-Store-v1.md",
-        pre_fold_sha256: "f3d77fc67144ccfd3e6aeee01a683318f1cfdf69f07ed3c4dccc9de8e5b21a29",
-        fold_classification: FoldClassification::Transitive,
-        reset_override: None,
-        source_scope_import: SOURCE_IMPORT_FULL,
-    },
-    FoldedSourceStub {
-        stub_id: "WP-1-Workflow-Engine-Postgres-Durable-Execution-v1",
-        source_path: ".GOV/task_packets/stubs/WP-1-Workflow-Engine-Postgres-Durable-Execution-v1.md",
-        pre_fold_sha256: "2abaaf481d34acade35ea172b26db947d1a9525f77dde0cd42493832af01f84c",
-        fold_classification: FoldClassification::Transitive,
-        reset_override: None,
-        source_scope_import: SOURCE_IMPORT_FULL,
-    },
-    FoldedSourceStub {
-        stub_id: "WP-1-DCC-Postgres-Control-Plane-Projections-v1",
-        source_path: ".GOV/task_packets/stubs/WP-1-DCC-Postgres-Control-Plane-Projections-v1.md",
-        pre_fold_sha256: "bcc5adb8d8cb0cdabf20bdb50fa49ea1d3ae40ca56cff7ecf22e4c53e980d018",
-        fold_classification: FoldClassification::Transitive,
-        reset_override: None,
-        source_scope_import: SOURCE_IMPORT_FULL,
-    },
-    FoldedSourceStub {
         stub_id: LEGACY_CACHE_OFFLINE_BOUNDARY_STUB_ID,
         source_path: LEGACY_CACHE_OFFLINE_BOUNDARY_SOURCE_PATH,
         pre_fold_sha256: "b0377704e89922c158720fe9bf32237f8358ef6847e4339726cbaeacb8ccccb1",
         fold_classification: FoldClassification::Transitive,
         reset_override: Some("reset_invariant"),
-        source_scope_import: SOURCE_IMPORT_POSTGRES_RESET,
+        source_scope_import: SOURCE_IMPORT_STORAGE_RESET,
     },
     FoldedSourceStub {
         stub_id: "WP-1-Software-Delivery-Runtime-Truth-v1",
@@ -205,7 +149,7 @@ const KERNEL002_SOURCE_STUBS: &[FoldedSourceStub] = &[
         pre_fold_sha256: "478b61d701afed3d04e4ac4224bc6299c998f74271adb4fe170ac9be577a4701",
         fold_classification: FoldClassification::Direct,
         reset_override: Some("storage_override"),
-        source_scope_import: SOURCE_IMPORT_POSTGRES_RESET,
+        source_scope_import: SOURCE_IMPORT_STORAGE_RESET,
     },
     FoldedSourceStub {
         stub_id: "WP-1-FEMS-Memory-Poisoning-Drift-Guardrails-v1",
@@ -341,7 +285,7 @@ const KERNEL002_SOURCE_STUBS: &[FoldedSourceStub] = &[
         pre_fold_sha256: "6a4fa49233f7d36102c4b585bdbaa67703e12f14aef1a4dc1841fc49ff11900d",
         fold_classification: FoldClassification::Direct,
         reset_override: Some("storage_override"),
-        source_scope_import: SOURCE_IMPORT_POSTGRES_RESET,
+        source_scope_import: SOURCE_IMPORT_STORAGE_RESET,
     },
     FoldedSourceStub {
         stub_id: "WP-1-Inbox-Role-Mailbox-Alignment-v1",

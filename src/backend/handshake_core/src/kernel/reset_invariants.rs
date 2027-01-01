@@ -263,13 +263,6 @@ const KERNEL002_RESET_RECONCILIATIONS: &[ResetReconciliation] = &[
         kernel_semantics: "DCC layouts are registered projections and action bindings; they do not mutate or define authority without catalog actions.",
     },
     ResetReconciliation {
-        source_stub_id: "WP-1-DCC-Postgres-Control-Plane-Projections-v1",
-        topic: LegacyResetTopic::UiLocalTruth,
-        legacy_assumption: "DCC control-plane projection rows can be used as authority when stale or locally cached.",
-        reset_disposition: ResetDisposition::ProjectionOrAdvisory,
-        kernel_semantics: "DCC projection rows are rebuildable embedded SurrealDB/EventLedger/CRDT views with freshness status; stale views cannot promote authority.",
-    },
-    ResetReconciliation {
         source_stub_id: "WP-1-Session-Spawn-Tree-DCC-Visualization-v1",
         topic: LegacyResetTopic::UiLocalTruth,
         legacy_assumption: "Spawn hierarchy, child counts, or cancel posture shown in DCC can become local UI truth.",

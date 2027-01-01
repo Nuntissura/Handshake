@@ -60,7 +60,7 @@ use crate::{
     storage::{
         validate_job_contract, AiJobListFilter, JobState, JobStatusUpdate, ModelSession,
         ModelSessionState, NewModelSession, NewNodeExecution, NewSessionMessage, SessionCheckpoint,
-        SessionMessageRole, StorageCapabilityStore, StorageError, StructuredCollabWorkPacketRow,
+        SessionMessageRole, StorageError, StructuredCollabWorkPacketRow,
         StructuredCollaborationStore,
     },
     terminal::{
@@ -2332,7 +2332,7 @@ fn parse_model_run_metadata(job: &AiJob) -> Result<ModelRunMetadata, WorkflowErr
 
 async fn execute_locus_sync_task_board(
     state: &AppState,
-    db: &(impl StructuredCollaborationStore + StorageCapabilityStore + ?Sized),
+    db: &(impl StructuredCollaborationStore + ?Sized),
     job: &AiJob,
     workflow_run_id: Uuid,
     trace_id: Uuid,
@@ -2385,8 +2385,6 @@ async fn execute_locus_sync_task_board(
             locus::TaskBoardStatus::Cancelled => "SUPERSEDED",
         }
     }
-
-    ensure_structured_collaboration_artifact_support(db)?;
 
     let runtime_governance_paths = RuntimeGovernancePaths::resolve().map_err(|e| {
         WorkflowError::Terminal(format!("failed to resolve runtime governance paths: {e}"))
@@ -2762,7 +2760,6 @@ async fn execute_locus_sync_task_board(
                     locus::StructuredCollaborationRecordFamily::TaskBoardIndex,
                 )
             } else {
-                ensure_structured_collab_artifacts_supported(db)?;
                 for row in db.structured_collab_work_packet_rows().await? {
                     if let Some(work_packet) =
                         load_tracked_work_packet_for_artifacts(db, &row.wp_id).await?
@@ -3827,21 +3824,6 @@ const WORKFLOW_MIRROR_ACTIVATION_ARTIFACT_SCHEMA_ID: &str = "hsk.workflow_mirror
 
 fn canonical_task_board_id() -> String {
     "task_board".to_string()
-}
-
-fn ensure_structured_collaboration_artifact_support(
-    store: &(impl StorageCapabilityStore + ?Sized),
-) -> Result<(), WorkflowError> {
-    if store
-        .storage_capabilities()
-        .supports_structured_collab_artifacts
-    {
-        return Ok(());
-    }
-
-    Err(WorkflowError::Terminal(
-        "structured collaboration artifact emission requires sqlite storage".to_string(),
-    ))
 }
 
 fn default_gate_status() -> locus::GateStatus {
@@ -5410,8 +5392,6 @@ async fn materialize_structured_collaboration_artifacts(
         ))
     })?;
     let db = state.storage.as_ref();
-    ensure_structured_collaboration_artifact_support(db)?;
-
     match op {
         locus::LocusOperation::CreateWp(params) => {
             if let Some(work_packet) =
@@ -7181,19 +7161,6 @@ fn parse_optional_timestamp_value(
         Some(other) => serde_json::from_value::<DateTime<Utc>>(other.clone())
             .map(Some)
             .map_err(|e| WorkflowError::Terminal(e.to_string())),
-    }
-}
-
-fn ensure_structured_collab_artifacts_supported(
-    store: &(impl StorageCapabilityStore + ?Sized),
-) -> Result<(), WorkflowError> {
-    if store
-        .storage_capabilities()
-        .supports_structured_collab_artifacts
-    {
-        Ok(())
-    } else {
-        Err(StorageError::NotImplemented("structured collaboration artifacts").into())
     }
 }
 
@@ -12188,7 +12155,7 @@ async fn run_job(
         return run_loom_preview_generate_job(state, job, workflow_run_id, trace_id).await;
     } else if matches!(job.job_kind, JobKind::LocusOperation) {
         let inputs = parse_inputs(job.job_inputs.as_ref());
-        let op = locus::sqlite_store::parse_locus_operation(&job.protocol_id, &inputs)?;
+        let op = locus::operation_parser::parse_locus_operation(&job.protocol_id, &inputs)?;
         let op_for_event = op.clone();
 
         let payload = match op {

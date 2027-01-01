@@ -116,24 +116,6 @@ const ROUTING_SUCCESSOR_BASE_INFO: Option<&str> =
 /// [`DECLARATIVE_SCHEMA_CATALOG_SHA256`] and [`GENERATED_SURREALQL_SHA256`].
 pub const SCHEMA_LINEAGE_SHA256: &str =
     "225ed19c0259ef121867ca5da1995813db0c48ee0cbfaded2d871e47b50f7fc1";
-// The predecessor artifact is made from the frozen `schema_pre_mt109.surql`
-// (see `mt139_exact_predecessor_upgrade_preserves_data_and_restarts_current`), so a change of
-// schema.surql does not move it. The notes below are from the time when it followed schema.surql.
-// MT-142 re-pin: it moves with the knowledge_rich_document_title_anchors block.
-// MT-151 re-pin: moves again with loom_blocks.journal_key and storage_graph_anchors.
-// MT-152 re-pin: moves again with fems_workspace_write_anchors, then with
-// loom_folders.sibling_key / uq_loom_folders_sibling_key (I-152-2 sweep finding; offline
-// recomputation, same derivation as the test).
-// MT-142 re-pin: the synthesized predecessor store (at that time derived from the current schema.surql
-// with the retired registry field) now carries knowledge_rich_document_title_anchors.
-// MT-151 re-pin: it now also carries journal_key and storage_graph_anchors, with table catalog
-// ids stripped (run mt142-LIB-20260911T124916Z, HANDSHAKE_SURREAL_PREDECESSOR_INFO_FINGERPRINT_MISMATCH observed).
-// MT-152 re-pin: it now also carries fems_workspace_write_anchors (run mt142-LIB-20260911T162250Z,
-// HANDSHAKE_SURREAL_PREDECESSOR_INFO_FINGERPRINT_MISMATCH observed).
-// MT-152 re-pin (I-152-2 sweep finding): it now also carries loom_folders.sibling_key and its
-// UNIQUE index (run mt142-LIB-20260911T234013Z, HANDSHAKE_SURREAL_PREDECESSOR_INFO_FINGERPRINT_MISMATCH observed).
-const PREDECESSOR_KNOWLEDGE_REGISTRY_SHA256: &str =
-    "1f8443486cd7101babb56dd6264ffcf08538a1eae24016d2155b19d5eb6370b4";
 // MT-142 re-pin: schema.surql gained knowledge_rich_document_title_anchors.
 // MT-151 re-pin: schema.surql gained loom_blocks.journal_key and storage_graph_anchors.
 // MT-152 re-pin: schema.surql gained fems_workspace_write_anchors, then
@@ -464,84 +446,6 @@ const SCHEMA: &str = include_str!("schema.surql");
 const KNOWLEDGE_SCHEMA_REGISTRY_SEED: &str = include_str!("knowledge_schema_registry_seed.surql");
 const DECLARATIVE_SCHEMA_CATALOG_DOMAIN: &[u8] =
     b"handshake.surreal.declarative-schema-catalog.v1\0";
-const PREDECESSOR_KNOWLEDGE_REGISTRY_DOMAIN: &[u8] =
-    b"handshake.surreal.predecessor-knowledge-schema-registry.v1\0";
-/// Byte-exact SurrealQL projection of the 61 registry tuples independently extracted from the
-/// deleted Git migration objects. It is compatibility data only; no deleted file is opened or
-/// executed. The current-only 0343 registry row is intentionally absent and added by upgrade.
-const PREDECESSOR_KNOWLEDGE_SCHEMA_REGISTRY_SEED: &str = r#"
-BEGIN TRANSACTION;
-FOR $registry IN [
-    ['claim_conflicts', 'knowledge_claim_conflicts', 'KnowledgeClaim', 'authority', '0137_knowledge_claims.sql', 'WP-KERNEL-009', 'MT-056'],
-    ['claim_spans', 'knowledge_claim_spans', 'KnowledgeClaim', 'authority', '0137_knowledge_claims.sql', 'WP-KERNEL-009', 'MT-056'],
-    ['claims', 'knowledge_claims', 'KnowledgeClaim', 'authority', '0137_knowledge_claims.sql', 'WP-KERNEL-009', 'MT-056'],
-    ['code_files', 'knowledge_code_files', 'KnowledgeSource', 'support', '0170_knowledge_code_files.sql', 'WP-KERNEL-009', 'MT-107'],
-    ['code_repair_queue', 'knowledge_code_repair_queue', 'KnowledgeSource', 'support', '0230_knowledge_code_repair_queue.sql', 'WP-KERNEL-009', 'MT-108'],
-    ['code_scip_imports', 'knowledge_code_scip_imports', 'KnowledgeEdge', 'support', '0171_knowledge_code_scip_imports.sql', 'WP-KERNEL-009', 'MT-105'],
-    ['context_bundle_items', 'knowledge_context_bundle_items', 'Support', 'authority', '0141_knowledge_context_bundles.sql', 'WP-KERNEL-009', 'MT-060'],
-    ['context_bundles', 'knowledge_context_bundles', 'Support', 'authority', '0141_knowledge_context_bundles.sql', 'WP-KERNEL-009', 'MT-060'],
-    ['crdt_agent_lane_leases', 'knowledge_crdt_agent_lane_leases', 'AgentLaneLease', 'support', '0151_knowledge_crdt_agent_lane_leases.sql', 'WP-KERNEL-009', 'MT-076'],
-    ['crdt_ai_edit_proposals', 'knowledge_crdt_ai_edit_proposals', 'AiEditProposal', 'support', '0154_knowledge_crdt_ai_edit_proposals.sql', 'WP-KERNEL-009', 'MT-074'],
-    ['crdt_denial_receipts', 'knowledge_crdt_denial_receipts', 'CrdtDenialReceipt', 'support', '0150_knowledge_crdt_denial_receipts.sql', 'WP-KERNEL-009', 'MT-070'],
-    ['crdt_graph_proposals', 'knowledge_crdt_graph_proposals', 'GraphMutationProposal', 'support', '0152_knowledge_crdt_graph_proposals.sql', 'WP-KERNEL-009', 'MT-068'],
-    ['crdt_promoted_facts', 'knowledge_crdt_promoted_facts', 'KnowledgeClaim', 'authority', '0153_knowledge_crdt_promoted_facts.sql', 'WP-KERNEL-009', 'MT-069'],
-    ['crdt_recovery_receipts', 'knowledge_crdt_recovery_receipts', 'CrdtRecoveryReceipt', 'support', '0155_knowledge_crdt_swarm_checkpoints.sql', 'WP-KERNEL-009', 'MT-079'],
-    ['crdt_swarm_checkpoints', 'knowledge_crdt_swarm_checkpoints', 'SwarmCheckpoint', 'support', '0155_knowledge_crdt_swarm_checkpoints.sql', 'WP-KERNEL-009', 'MT-079'],
-    ['debug_breakpoints', 'knowledge_debug_breakpoints', 'DebugBreakpoints', 'support', '0331_debug_breakpoints.sql', 'WP-KERNEL-009', 'MT-254'],
-    ['document_backlinks', 'knowledge_document_backlinks', 'KnowledgeEdge', 'authority', '0282_knowledge_document_backlinks.sql', 'WP-KERNEL-009', 'MT-155'],
-    ['document_embeds', 'knowledge_document_embeds', 'RichDocument', 'authority', '0281_knowledge_document_embeds.sql', 'WP-KERNEL-009', 'MT-152'],
-    ['edge_spans', 'knowledge_edge_spans', 'KnowledgeEdge', 'authority', '0136_knowledge_edges.sql', 'WP-KERNEL-009', 'MT-054'],
-    ['edges', 'knowledge_edges', 'KnowledgeEdge', 'authority', '0136_knowledge_edges.sql', 'WP-KERNEL-009', 'MT-054'],
-    ['editor_code_nodes', 'knowledge_editor_code_nodes', 'EditorCodeNode', 'authority', '0140_knowledge_rich_documents.sql', 'WP-KERNEL-009', 'MT-059'],
-    ['entities', 'knowledge_entities', 'KnowledgeEntity', 'authority', '0135_knowledge_entities.sql', 'WP-KERNEL-009', 'MT-053'],
-    ['entity_spans', 'knowledge_entity_spans', 'KnowledgeEntity', 'authority', '0135_knowledge_entities.sql', 'WP-KERNEL-009', 'MT-053'],
-    ['idempotency_keys', 'knowledge_idempotency_keys', 'Support', 'support', '0142_knowledge_idempotency_keys.sql', 'WP-KERNEL-009', 'MT-062'],
-    ['index_runs', 'knowledge_index_runs', 'Support', 'authority', '0133_knowledge_index_runs.sql', 'WP-KERNEL-009', 'MT-052'],
-    ['ingestion_kind_registry', 'knowledge_ingestion_kind_registry', 'KnowledgeSource', 'projection', '0161_knowledge_ingestion_kind_registry.sql', 'WP-KERNEL-009', 'MT-082'],
-    ['ingestion_policy_decisions', 'knowledge_ingestion_policy_decisions', 'KnowledgeSource', 'support', '0160_knowledge_ingestion_policies.sql', 'WP-KERNEL-009', 'MT-081'],
-    ['ingestion_receipts', 'knowledge_ingestion_receipts', 'KnowledgeSource', 'authority', '0162_knowledge_ingestion_receipts.sql', 'WP-KERNEL-009', 'MT-085'],
-    ['ingestion_repair_queue', 'knowledge_ingestion_repair_queue', 'KnowledgeSource', 'authority', '0164_knowledge_ingestion_repair_queue.sql', 'WP-KERNEL-009', 'MT-094'],
-    ['ingestion_root_policies', 'knowledge_ingestion_root_policies', 'KnowledgeSource', 'authority', '0160_knowledge_ingestion_policies.sql', 'WP-KERNEL-009', 'MT-081'],
-    ['ingestion_spans', 'knowledge_ingestion_spans', 'KnowledgeSpan', 'authority', '0163_knowledge_ingestion_spans.sql', 'WP-KERNEL-009', 'MT-087'],
-    ['memory_bridge_decisions', 'knowledge_memory_bridge_decisions', 'BridgeEdgeJob', 'authority', '0243_knowledge_memory_bridge_edges.sql', 'WP-KERNEL-009', 'MT-124'],
-    ['memory_conflict_detection_findings', 'knowledge_memory_conflict_detection_findings', 'ConflictDetectionJob', 'authority', '0242_knowledge_memory_conflict_jobs.sql', 'WP-KERNEL-009', 'MT-122'],
-    ['memory_conflict_detection_jobs', 'knowledge_memory_conflict_detection_jobs', 'ConflictDetectionJob', 'authority', '0242_knowledge_memory_conflict_jobs.sql', 'WP-KERNEL-009', 'MT-122'],
-    ['memory_conflict_resolution_jobs', 'knowledge_memory_conflict_resolution_jobs', 'ConflictResolutionJob', 'authority', '0242_knowledge_memory_conflict_jobs.sql', 'WP-KERNEL-009', 'MT-123'],
-    ['memory_facts', 'knowledge_memory_facts', 'MemoryFact', 'authority', '0241_knowledge_memory_facts.sql', 'WP-KERNEL-009', 'MT-114'],
-    ['memory_ontology_aliases', 'knowledge_memory_ontology_aliases', 'MemoryOntology', 'authority', '0240_knowledge_memory_ontology.sql', 'WP-KERNEL-009', 'MT-113'],
-    ['memory_ontology_terms', 'knowledge_memory_ontology_terms', 'MemoryOntology', 'authority', '0240_knowledge_memory_ontology.sql', 'WP-KERNEL-009', 'MT-113'],
-    ['memory_passages', 'knowledge_memory_passages', 'MemoryPassage', 'authority', '0138_knowledge_memory_passages.sql', 'WP-KERNEL-009', 'MT-057'],
-    ['parallel_indexing_lease_queue', 'knowledge_parallel_indexing_lease_queue', 'IndexingLease', 'support', '0311_parallel_swarm_state_recovery.sql', 'WP-KERNEL-009', 'MT-216'],
-    ['parallel_swarm_checkpoints', 'knowledge_agent_state_recovery_checkpoints', 'SwarmCheckpoint', 'support', '0311_parallel_swarm_state_recovery.sql', 'WP-KERNEL-009', 'MT-213'],
-    ['parallel_swarm_claims', 'knowledge_agent_worktree_claims', 'SwarmClaim', 'support', '0311_parallel_swarm_state_recovery.sql', 'WP-KERNEL-009', 'MT-210'],
-    ['parallel_swarm_cloud_assistance_receipts', 'knowledge_agent_cloud_assistance_receipts', 'SwarmCloudAssistanceReceipt', 'support', '0314_parallel_swarm_cloud_assistance_receipts.sql', 'WP-KERNEL-009', 'MT-221'],
-    ['parallel_swarm_handoffs', 'knowledge_agent_role_mailbox_handoffs', 'SwarmHandoff', 'support', '0311_parallel_swarm_state_recovery.sql', 'WP-KERNEL-009', 'MT-211'],
-    ['parallel_swarm_quiet_background_work', 'knowledge_agent_quiet_background_work', 'SwarmQuietBackgroundWork', 'support', '0313_parallel_swarm_quiet_background_work.sql', 'WP-KERNEL-009', 'MT-219'],
-    ['parallel_swarm_recovery_receipts', 'knowledge_agent_recovery_receipts', 'SwarmRecoveryReceipt', 'support', '0311_parallel_swarm_state_recovery.sql', 'WP-KERNEL-009', 'MT-214'],
-    ['passage_evidence', 'knowledge_passage_evidence', 'MemoryPassage', 'authority', '0138_knowledge_memory_passages.sql', 'WP-KERNEL-009', 'MT-057'],
-    ['quick_switcher_recents', 'knowledge_quick_switcher_recents', 'QuickSwitcherRecent', 'support', '0322_quick_switcher_recents.sql', 'WP-KERNEL-009', 'MT-256'],
-    ['retrieval_traces', 'knowledge_retrieval_traces', 'RetrievalTrace', 'authority', '0141_knowledge_context_bundles.sql', 'WP-KERNEL-009', 'MT-060'],
-    ['rich_document_drafts', 'knowledge_rich_document_drafts', 'RichDocumentDraftRecovery', 'support', '0328_rich_document_draft_recovery.sql', 'WP-KERNEL-009', 'MT-255'],
-    ['rich_document_versions', 'knowledge_rich_document_versions', 'RichDocument', 'authority', '0140_knowledge_rich_documents.sql', 'WP-KERNEL-009', 'MT-059'],
-    ['rich_documents', 'knowledge_rich_documents', 'RichDocument', 'authority', '0140_knowledge_rich_documents.sql', 'WP-KERNEL-009', 'MT-059'],
-    ['schema_registry', 'knowledge_schema_registry', 'Support', 'support', '0130_knowledge_schema_namespace.sql', 'WP-KERNEL-009', 'MT-049'],
-    ['semantic_catalog_entries', 'knowledge_semantic_catalog_entries', 'Support', 'authority', '0260_knowledge_semantic_catalog.sql', 'WP-KERNEL-009', 'MT-140'],
-    ['source_roots', 'knowledge_source_roots', 'KnowledgeSource', 'authority', '0131_knowledge_source_roots.sql', 'WP-KERNEL-009', 'MT-050'],
-    ['sources', 'knowledge_sources', 'KnowledgeSource', 'authority', '0132_knowledge_sources.sql', 'WP-KERNEL-009', 'MT-051'],
-    ['spans', 'knowledge_spans', 'KnowledgeSpan', 'authority', '0134_knowledge_spans.sql', 'WP-KERNEL-009', 'MT-055'],
-    ['wiki_projections', 'knowledge_wiki_projections', 'Projection', 'projection', '0139_knowledge_wiki_projections.sql', 'WP-KERNEL-009', 'MT-058'],
-    ['workbench_layout_state', 'knowledge_workbench_layout_states', 'WorkbenchLayoutState', 'support', '0323_workbench_layout_state.sql', 'WP-KERNEL-009', 'MT-246'],
-    ['workspace_search_bookmark_state', 'knowledge_workspace_search_bookmark_states', 'WorkspaceSearchBookmarkState', 'support', '0330_workspace_search_bookmark_state.sql', 'WP-KERNEL-009', 'MT-258'],
-    ['workspace_settings_state', 'knowledge_workspace_settings_states', 'WorkspaceSettingsState', 'support', '0327_workspace_settings_state.sql', 'WP-KERNEL-009', 'MT-248'],
-] {
-    CREATE type::record('knowledge_schema_registry', $registry[0]) CONTENT {
-        family_key: $registry[0], table_name: $registry[1], record_family: $registry[2],
-        authority_class: $registry[3], migration_file: $registry[4],
-        wp_id: $registry[5], mt_id: $registry[6]
-    };
-};
-COMMIT TRANSACTION;
-"#;
 const BOOTSTRAP_STATE_TABLE: &str = "handshake_schema_state";
 const BOOTSTRAP_STATE_ID: &str = "handshake_schema_state:primary";
 const ATELIER_CATALOG_INFO_CONCURRENCY: usize = 8;
@@ -570,7 +474,8 @@ const DATABASE_STRUCTURE_CATEGORIES: [&str; 12] = [
 // MT-150 re-pin: loom_edges.event_ledger_event_id (+1 field, +1 REFERENCE field, +1 explicit
 // record::exists assertion) and idx_loom_edges_event (+1 named index); no new table.
 // MT-230 re-pin: -100 tables; the other counts below follow from the same source.
-// Revision 178 (MT-230): -5 tables with 61 fields and 5 events (first-version notes and canvases), -1 function.
+// Revision 178 (MT-230): -5 tables with 61 fields and 5 events (first-version notes and canvases), -1 function,
+// +2 events (rows of kernel_crdt_updates and kernel_crdt_snapshots are never changed).
 const TABLE_DEFINITION_COUNT: usize = 218;
 // MT-141 V2-R2 re-pin: +2 fields (knowledge_crdt_ai_edit_proposals.applied_update_id /
 // applied_update_sha256); pin_order and the quick-switcher kind unions changed in place.
@@ -592,7 +497,7 @@ const FIELD_DEFINITION_COUNT: usize =
 // MT-168: +1 index (protected_resources_parent_idx). Revision 173: +2 (idx_knowledge_sources_rich_document,
 // resource_grants_resource_idx), +30 (MT-225).
 const INDEX_DEFINITION_COUNT: usize = 630;
-const EVENT_DEFINITION_COUNT: usize = 44;
+const EVENT_DEFINITION_COUNT: usize = 46;
 const VIEW_DEFINITION_COUNT: usize = 1;
 const SEQUENCE_DEFINITION_COUNT: usize = 2;
 const ACCESS_DEFINITION_COUNT: usize = 6;
@@ -1466,17 +1371,6 @@ struct KnowledgeSchemaRegistryMetadata {
     mt_id: String,
 }
 
-#[derive(Debug, Clone, Deserialize, SurrealValue, PartialEq, Eq)]
-struct PredecessorKnowledgeSchemaRegistryMetadata {
-    family_key: String,
-    table_name: String,
-    record_family: String,
-    authority_class: String,
-    retired_source: String,
-    wp_id: String,
-    mt_id: String,
-}
-
 fn expected_knowledge_schema_registry_metadata(
 ) -> Result<Vec<KnowledgeSchemaRegistryMetadata>, String> {
     let mut rows = Vec::new();
@@ -1517,52 +1411,6 @@ fn expected_knowledge_schema_registry_metadata(
     Ok(rows)
 }
 
-fn expected_predecessor_registry_metadata(
-) -> Result<Vec<PredecessorKnowledgeSchemaRegistryMetadata>, String> {
-    let mut rows = Vec::new();
-    let mut family_keys = BTreeSet::new();
-    for line in PREDECESSOR_KNOWLEDGE_SCHEMA_REGISTRY_SEED.lines() {
-        let line = line.trim();
-        if !line.starts_with("['") {
-            continue;
-        }
-        let values = line
-            .split('\'')
-            .skip(1)
-            .step_by(2)
-            .map(str::to_owned)
-            .collect::<Vec<_>>();
-        if values.len() != 7 {
-            return Err(format!(
-                "HANDSHAKE_SURREAL_PREDECESSOR_REGISTRY_SEED_PARSE_FAILED: {line}"
-            ));
-        }
-        if !family_keys.insert(values[0].clone()) {
-            return Err(format!(
-                "HANDSHAKE_SURREAL_PREDECESSOR_REGISTRY_FAMILY_DUPLICATE: {}",
-                values[0]
-            ));
-        }
-        rows.push(PredecessorKnowledgeSchemaRegistryMetadata {
-            family_key: values[0].clone(),
-            table_name: values[1].clone(),
-            record_family: values[2].clone(),
-            authority_class: values[3].clone(),
-            retired_source: values[4].clone(),
-            wp_id: values[5].clone(),
-            mt_id: values[6].clone(),
-        });
-    }
-    rows.sort_by(|left, right| left.family_key.cmp(&right.family_key));
-    if rows.len() != 61 {
-        return Err(format!(
-            "HANDSHAKE_SURREAL_PREDECESSOR_REGISTRY_SEED_COUNT: expected=61 observed={}",
-            rows.len()
-        ));
-    }
-    Ok(rows)
-}
-
 async fn read_knowledge_schema_registry_metadata(
     database: &SurrealAdminContext<'_>,
 ) -> Result<Vec<KnowledgeSchemaRegistryMetadata>, SurrealStorageError> {
@@ -1573,30 +1421,6 @@ async fn read_knowledge_schema_registry_metadata(
         )
         .await?;
     Ok(response.take(0)?)
-}
-
-fn compute_predecessor_registry_hash(
-    rows: &[PredecessorKnowledgeSchemaRegistryMetadata],
-) -> String {
-    let mut sorted = rows.to_vec();
-    sorted.sort_by(|left, right| left.family_key.cmp(&right.family_key));
-    let mut hasher = Sha256::new();
-    hasher.update(PREDECESSOR_KNOWLEDGE_REGISTRY_DOMAIN);
-    for row in sorted {
-        for field in [
-            row.family_key.as_str(),
-            row.table_name.as_str(),
-            row.record_family.as_str(),
-            row.authority_class.as_str(),
-            row.retired_source.as_str(),
-            row.wp_id.as_str(),
-            row.mt_id.as_str(),
-        ] {
-            hasher.update((field.len() as u32).to_be_bytes());
-            hasher.update(field.as_bytes());
-        }
-    }
-    format!("{:x}", hasher.finalize())
 }
 
 async fn ensure_knowledge_schema_registry(
@@ -2339,25 +2163,14 @@ async fn verify_compiled_manifest(
     };
     let generated = compute_generated_surql_sha256();
     let registry_seed = compute_knowledge_schema_registry_seed_sha256();
-    let predecessor_registry = match expected_predecessor_registry_metadata() {
-        Ok(rows) => compute_predecessor_registry_hash(&rows),
-        Err(reason) => {
-            return fail_closed(
-                database,
-                format!("HANDSHAKE_SURREAL_PREDECESSOR_REGISTRY_MANIFEST_INVALID: {reason}"),
-            )
-            .await;
-        }
-    };
     if catalog != DECLARATIVE_SCHEMA_CATALOG_SHA256
         || generated != GENERATED_SURREALQL_SHA256
         || registry_seed != KNOWLEDGE_SCHEMA_REGISTRY_SEED_SHA256
-        || predecessor_registry != PREDECESSOR_KNOWLEDGE_REGISTRY_SHA256
     {
         return fail_closed(
             database,
             format!(
-                "HANDSHAKE_SURREAL_SCHEMA_COMPILED_MANIFEST_DRIFT: catalog={catalog}; generated={generated}; knowledge_registry_seed={registry_seed}; predecessor_registry={predecessor_registry}"
+                "HANDSHAKE_SURREAL_SCHEMA_COMPILED_MANIFEST_DRIFT: catalog={catalog}; generated={generated}; knowledge_registry_seed={registry_seed}"
             ),
         )
         .await;

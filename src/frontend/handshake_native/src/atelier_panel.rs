@@ -3616,7 +3616,7 @@ impl Default for AtelierPanelState {
             settings_loading: false,
             settings_loaded: false,
             settings_save_pending: false,
-            settings_status: "Atelier defaults: not loaded (open panel to load from PostgreSQL)."
+            settings_status: "Atelier defaults: not loaded (open panel to load from SurrealDB)."
                 .to_owned(),
             settings_landing_tab: AtelierPanelTab::CastkitCodex.settings_token().to_owned(),
             settings_ckc_book_mode: CkcBookMode::Sheet.settings_token().to_owned(),
@@ -6861,7 +6861,7 @@ impl AtelierPanelRuntime {
             } else {
                 state.settings_load_requested = true;
                 state.settings_loading = true;
-                state.settings_status = "Loading Atelier defaults from PostgreSQL...".to_owned();
+                state.settings_status = "Loading Atelier defaults from SurrealDB...".to_owned();
                 true
             }
         };
@@ -6926,7 +6926,7 @@ impl AtelierPanelRuntime {
                     }
                     (None, _) => {
                         state.settings_status = format!(
-                            "Saved {} default(s) to PostgreSQL + EventLedger.",
+                            "Saved {} default(s) to SurrealDB + EventLedger.",
                             outcome.saved.len()
                         );
                     }
@@ -7039,7 +7039,7 @@ impl AtelierPanelRuntime {
                     ui.label(
                         egui::RichText::new(
                             "Operator defaults for Atelier / CastKit / PoseKit / Ingest. Persisted to \
-                             PostgreSQL + EventLedger; applied to the live fields on load and save.",
+                             SurrealDB + EventLedger; applied to the live fields on load and save.",
                         )
                         .color(palette.text_subtle),
                     );

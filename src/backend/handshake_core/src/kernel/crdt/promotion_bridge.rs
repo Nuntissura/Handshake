@@ -310,7 +310,7 @@ pub fn required_crdt_promotion_failure_receipts(
             "Re-run schema and state validation after merge before appending acceptance.",
         ),
         (
-            "postgres_write_failed",
+            "storage_write_failed",
             "Retry EventLedger append with the same idempotency key after storage recovers.",
         ),
         (

@@ -52,7 +52,7 @@ impl MailboxHandoffBundleV1 {
             "linked_artifacts": self.linked_artifacts,
             "transcript_pointer": self.transcript_pointer,
             "capability_grants": self.capability_grants,
-            "expires_at_utc": self.expires_at_utc.map(postgres_microsecond_precision),
+            "expires_at_utc": self.expires_at_utc.map(microsecond_precision),
             "created_by_session": self.created_by_session,
         });
         let bytes = serde_json::to_vec(&canonical).expect("canonical bundle serializable");
@@ -66,7 +66,7 @@ impl MailboxHandoffBundleV1 {
     }
 }
 
-fn postgres_microsecond_precision(value: DateTime<Utc>) -> DateTime<Utc> {
+fn microsecond_precision(value: DateTime<Utc>) -> DateTime<Utc> {
     let nanos = value.nanosecond();
     value
         .with_nanosecond(nanos - (nanos % 1_000))

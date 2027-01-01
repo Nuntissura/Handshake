@@ -247,7 +247,6 @@ fn non_empty(value: Option<&str>) -> Option<&str> {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StorageCapabilitySnapshot {
     pub backend: StorageBackendKind,
-    pub supports_structured_collab_artifacts: bool,
     pub supports_loom_graph_filtering: bool,
 }
 
@@ -1524,10 +1523,6 @@ pub trait StructuredCollaborationStore: StorageCapabilityStore + Send + Sync {
 #[async_trait]
 pub trait Database: Send + Sync {
     fn supports_locus_runtime(&self) -> bool {
-        false
-    }
-
-    fn supports_structured_collab_artifacts(&self) -> bool {
         false
     }
 
@@ -2994,7 +2989,6 @@ where
 
         StorageCapabilitySnapshot {
             backend,
-            supports_structured_collab_artifacts: self.supports_structured_collab_artifacts(),
             supports_loom_graph_filtering: self.supports_loom_graph_filtering(),
         }
     }

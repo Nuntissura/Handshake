@@ -106,7 +106,6 @@ pub fn kernel002_action_catalog() -> KernelActionCatalogV1 {
             governance_overlay_project_action(),
             overlay_coordination_project_action(),
             overlay_lifecycle_project_action(),
-            postgres_residual_project_action(),
             locus_work_tracking_project_action(),
             dcc_mvp_runtime_project_action(),
             dcc_structured_artifact_viewer_project_action(),
@@ -1183,51 +1182,6 @@ fn overlay_lifecycle_project_action() -> KernelCatalogActionV1 {
                 "recovery_posture",
                 "checkpoint_ids",
                 "partial_failure",
-            ],
-        ),
-    }
-}
-
-fn postgres_residual_project_action() -> KernelCatalogActionV1 {
-    KernelCatalogActionV1 {
-        action_id: "kernel.postgres_residual.project",
-        title: "Project Postgres Residual Scope".to_string(),
-        input_schema_id: "hsk.kernel.postgres_residual_scope_query@1".to_string(),
-        result_schema_id: "hsk.kernel.postgres_residual_scope_projection@1".to_string(),
-        role_eligibility: vec![
-            "CODER".to_string(),
-            "VALIDATOR".to_string(),
-            "INTEGRATION_VALIDATOR".to_string(),
-            "KERNEL_BUILDER".to_string(),
-        ],
-        capability_requirements: vec![capability("kernel.postgres_residual.read")],
-        expected_write_boxes: vec![expected_box(
-            "ReadOnlyProjectionBox",
-            "hsk.write_box.readonly_projection@1",
-            "postgres_control_plane_residual_scope",
-        )],
-        authority_effect: AuthorityEffect::ProjectionOnly,
-        approval_posture: ApprovalPosture::NoApprovalRequired,
-        promotion_path: promotion_path(
-            "postgres_residual_scope_projection",
-            "KernelPostgresResidualScopeProjectedV1",
-            "STATUS",
-        ),
-        validation_hooks: vec![
-            hook("postgres_residual_mapping"),
-            hook("postgres_storage_authority"),
-            hook("legacy_storage_reset_boundary"),
-            hook("folded_source_stubs"),
-        ],
-        dcc_preview: dcc_preview(
-            "postgres-residual-scope",
-            "Project folded Postgres control-plane residuals, target kernel mappings, blockers, and reset-boundary storage exclusions.",
-            &[
-                "source_stub_id",
-                "kind",
-                "disposition",
-                "target_kernel_wp_id",
-                "storage_authority_mode",
             ],
         ),
     }

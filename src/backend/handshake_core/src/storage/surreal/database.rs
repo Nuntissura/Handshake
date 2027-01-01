@@ -912,10 +912,6 @@ impl Database for SurrealDatabase {
         true
     }
 
-    fn supports_structured_collab_artifacts(&self) -> bool {
-        true
-    }
-
     fn loom_search_observability_tier(&self) -> u8 {
         2
     }

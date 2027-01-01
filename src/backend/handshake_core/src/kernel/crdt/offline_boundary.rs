@@ -7,7 +7,7 @@
 //!
 //! Boundary: client-side draft state (the in-memory Yjs document, the open
 //! editor tab) MAY exist transiently before promotion; the durable home of
-//! draft state is PostgreSQL (`kernel_crdt_updates` + `kernel_crdt_snapshots`)
+//! draft state is SurrealDB (`kernel_crdt_updates` + `kernel_crdt_snapshots`)
 //! and nothing else. After a crash/offline period the client reconnects and
 //! replays its buffered update envelopes through [`replay_offline_envelopes`]:
 //! every update lands (no draft loss), resubmissions of already-stored
@@ -86,7 +86,7 @@ pub struct OfflineBoundaryContractError {
     pub message: &'static str,
 }
 
-/// Validator hook: the contract must keep PostgreSQL as the only durable
+/// Validator hook: the contract must keep SurrealDB as the only durable
 /// draft authority and must never allow a denied surface to appear in the
 /// allowed/durable lists.
 pub fn validate_offline_draft_boundary_contract(
@@ -104,7 +104,7 @@ pub fn validate_offline_draft_boundary_contract(
     {
         errors.push(OfflineBoundaryContractError {
             field: "durable_draft_authority_tables",
-            message: "durable draft authority must be exactly the Postgres CRDT tables",
+            message: "durable draft authority must be exactly the SurrealDB CRDT tables",
         });
     }
     for denied in &contract.denied_durable_surfaces {
