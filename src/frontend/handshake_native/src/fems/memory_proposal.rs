@@ -900,7 +900,7 @@ pub async fn list_actionable_proposals(
 }
 
 /// The minimal typed HTTP client for the proposal submit. Holds ONLY a shared [`reqwest::Client`] (the
-/// process-wide [`crate::backend_client::shared_http_client`] pool — NO second HTTP stack, RISK-008-style
+/// process-wide [`handshake_backend_connection::shared_client`] pool — NO second HTTP stack, RISK-008-style
 /// fork avoidance) + the config-resolved base URL — the same pattern
 /// [`crate::fems::memory_client::MemoryClient`] established (MT-063). This is the MT-037
 /// `HandshakeCoreClient` HTTP wiring reused for the proposal POST (not a new stack).
@@ -923,7 +923,7 @@ impl HandshakeCoreClient {
     /// sharing the ONE process-wide connection pool.
     pub fn production() -> Self {
         Self {
-            client: crate::backend_client::shared_http_client(),
+            client: handshake_backend_connection::shared_client(),
             base_url: crate::backend_client::BACKEND_BASE_URL.to_owned(),
             authenticated_context: None,
         }
@@ -955,8 +955,8 @@ impl HandshakeCoreClient {
     fn authenticated(
         &self,
         request: reqwest::RequestBuilder,
-    ) -> crate::local_account::AuthenticatedRequest {
-        crate::local_account::AuthenticatedRequest::new(
+    ) -> handshake_backend_connection::AuthenticatedRequest {
+        handshake_backend_connection::AuthenticatedRequest::new(
             self.client.clone(),
             self.authenticated_context.clone(),
             request,

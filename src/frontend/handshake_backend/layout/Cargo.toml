@@ -1,0 +1,13 @@
+[package]
+name = "handshake_backend_layout"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "The layout calls of the Handshake shell to its backend."
+
+[dependencies]
+handshake_app_state_layout = { path = "../../handshake_app_state/layout_state" }
+handshake_app_state_session = { path = "../../handshake_app_state/session" }
+handshake_backend_connection = { path = "../connection" }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+serde_json = "1"

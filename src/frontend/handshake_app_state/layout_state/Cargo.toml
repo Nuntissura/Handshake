@@ -3,4 +3,7 @@ name = "handshake_app_state_layout"
 version = "0.1.0"
 edition = "2021"
 publish = false
-description = "Host-independent layout-load ownership for Handshake app state."
+description = "When the window layout of a workspace is loaded and stored."
+
+[dependencies]
+serde_json = "1"

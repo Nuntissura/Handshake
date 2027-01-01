@@ -85,7 +85,7 @@ impl HandshakeApp {
             base_url: self.rich_doc_base_url.clone(),
             workspace_id: self.active_project_id.clone(),
             session_run_id: crate::rich_editor::save::save_manager::new_session_run_id(),
-            account: self.local_account.context.clone(),
+            account: self.local_account.context().cloned(),
         }
     }
 
@@ -254,7 +254,7 @@ impl HandshakeApp {
         let workspace_id = self.active_project_id.clone();
         let code_is_open =
             !self.code_files.baselines.is_empty() || self.code_files.explorer.has_folder(&workspace_id);
-        let signed_in = self.local_account.context.as_ref().is_some_and(|account| account.is_active());
+        let signed_in = self.local_account.context().is_some_and(|account| account.is_active());
         if !code_is_open
             || !signed_in
             || (self.workspace_activation.required() && !self.workspace_activation_is_admitted())

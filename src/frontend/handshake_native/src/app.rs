@@ -12,9 +12,13 @@ mod journal_editor;
 mod layout_restore;
 mod new_note;
 mod note_reference_navigation;
+mod settings_saving;
+mod layout_saving;
 mod observed_actions;
 mod problems_view;
 
+use handshake_backend_connection::Authorize as _;
+use handshake_backend_settings::SettingsBackend;
 use observed_actions::{find_result_open, host_mount, routed_locus_ref, search_result_open, DispatchGate};
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
@@ -22,11 +26,11 @@ use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
 use base64::Engine as _;
-use handshake_app_state_layout::{LayoutChangeDetector, LayoutLoadOwnership};
+use handshake_backend_layout::LayoutBackend;
 
 use crate::accessibility::{self, ChromeWidget};
 use crate::atelier_side_panel::AtelierSidePanel;
-use crate::backend_client::{self, HealthInfo, WorkbenchLayoutClient};
+use crate::backend_client::{self, HealthInfo};
 use crate::code_editor::code_nav::CodeNavClient;
 use crate::code_editor::keymap::CodeEditorAction;
 use crate::code_editor::panel::{CodeEditorHostCommand, CodeEditorPanel};
@@ -37,7 +41,7 @@ use crate::editor_pane_factories::{
 use crate::error::AppError;
 use crate::event_bus::{new_shell_event_bus, ShellEvent, ShellEventReceiver, ShellEventSender};
 use crate::layout_persistence::{
-    DrawersState, LayoutPersistenceManager, LayoutSnapshot,
+    DrawersState, LayoutSnapshot, LAYOUT_SCHEMA_ID,
     PopOutSnapshot,
 };
 use crate::left_rail::{LeftRail, LeftRailColors, LeftRailEvent};
@@ -676,15 +680,9 @@ impl ViewMode {
 /// default panes are seeded with (see [`default_panes`]) so the captured snapshot is self-consistent.
 pub const DEFAULT_PROJECT_ID: &str = "default-project";
 
-/// Debounce quiet period for the layout save: a flush fires this long after the LAST layout-affecting
-/// change, so rapid divider drags / tab reorders coalesce into one backend `PUT` (MT-009 contract:
-/// "a short debounce so rapid drags coalesce"). 600ms balances responsiveness against `PUT` volume.
-pub const LAYOUT_SAVE_DEBOUNCE: std::time::Duration = std::time::Duration::from_millis(600);
 
 // A layout save may make the initial request plus SAVE_MAX_RETRIES retries. Each production request is
 // bounded at five seconds, so 25 seconds covers the complete production retry budget with margin.
-const BACKGROUND_WORKER_SHUTDOWN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(25);
-const BACKGROUND_WORKER_SHUTDOWN_POLL: std::time::Duration = std::time::Duration::from_millis(10);
 /// How long leaving a workspace or the app waits for the last text to be stored.
 const UNSAVED_TEXT_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
 
@@ -742,23 +740,6 @@ fn unsaved_close_dialog(
     choice
 }
 
-/// Process-wide count used only to prove that app teardown does not leave detached layout workers.
-static ACTIVE_LAYOUT_WORKERS: std::sync::atomic::AtomicUsize =
-    std::sync::atomic::AtomicUsize::new(0);
-
-struct ActiveLayoutWorkerGuard;
-
-impl Drop for ActiveLayoutWorkerGuard {
-    fn drop(&mut self) {
-        ACTIVE_LAYOUT_WORKERS.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
-    }
-}
-
-/// Debounce quiet period for the settings save (MT-018, red-team R2): a `PUT /workspaces/{id}/settings`
-/// fires this long after the LAST settings change so rapid keybinding edits coalesce into one request.
-/// 500ms per the MT implementation note. A dialog close FLUSHES any pending save immediately (MC2).
-pub const SETTINGS_SAVE_DEBOUNCE: std::time::Duration = std::time::Duration::from_millis(500);
-
 /// WP-KERNEL-012 MT-084 (D2 internal_diagnostics, Tier 2 — UI-thread heartbeat, §5.8.2).
 ///
 /// The idle repaint cadence the frame loop guarantees so the per-frame heartbeat keeps advancing even
@@ -792,25 +773,6 @@ pub enum HealthDisplayState {
     Ok(HealthInfo),
     Error(String),
 }
-
-/// WP-KERNEL-012 MT-088 (D2 internal_diagnostics — backend-down graceful degradation, §5.8.5 HARD).
-/// The result a spawned layout-LOAD worker delivers into [`HandshakeApp::layout_load_cell`]:
-/// - `project_id` — the project the load was requested for (so a delivery for a since-switched project is
-///   ignored rather than clobbering the now-current layout);
-/// - `snapshot` — the manager's validated `load` outcome: `Ok(Some(..))` is a restored layout to apply;
-///   `Ok(None)` is "no stored layout / fell back to default" (keep the seeded default — the
-///   degraded-but-responsive state); `Err` would be unreachable-with-no-LKG;
-/// - whether the backend answered what is stored.
-///
-/// The worker runs the load OFF the egui UI thread; the UI thread NEVER `lock()`s the manager on the
-/// frame path (it uses `try_lock` and skips when the worker holds it), so a backend-down `GET` can never
-/// stall the frame loop — the freeze fix is BOTH "the `block_on` is off the UI thread" AND "the UI thread
-/// never blocks waiting for the manager lock the worker holds during that `block_on`".
-type LayoutLoadResult = (
-    String,
-    Result<Option<LayoutSnapshot>, crate::layout_persistence::LayoutError>,
-    bool,
-);
 
 use handshake_app_state_document_lifecycle::notes::{self, Effect as NoteEffect, Event as NoteEvent};
 
@@ -1297,8 +1259,6 @@ pub struct HandshakeApp {
     problems: problems_view::Problems,
     /// What the tabs of a restored layout show, while it is fetched.
     layout_restore: layout_restore::LayoutRestore,
-    stored_layout: layout_restore::StoredLayoutWait,
-    layout_save_failed: bool,
     /// Stable remainder of a Close All/Close Others operation paused by a dirty prompt.
     pending_tab_close_batch: VecDeque<PendingTabCloseTarget>,
     /// Save-and-close confirmations waiting for their exact save snapshots to complete. Keyed per
@@ -1371,48 +1331,7 @@ pub struct HandshakeApp {
     active_project_id: String,
     workspace_activation: WorkspaceActivationState,
     disconnected_editor: Option<DisconnectedEditor>,
-    /// Per-project layout persistence manager (MT-009): debounce-on-change, retry-on-transient,
-    /// in-memory last-known-good, and a UI-readable status. Persists THROUGH the backend's
-    /// SurrealDB-authoritative `/workspaces/:id/workbench/layout` REST endpoint — no local file.
-    /// Wrapped in `Arc<Mutex<_>>` so a debounced save can run on a short-lived worker off the egui UI
-    /// thread (HBR-QUIET) while the UI thread reads its status.
-    layout_manager: Arc<Mutex<LayoutPersistenceManager>>,
-    /// The project whose layout has been loaded into this shell. Drives the load-on-first-frame /
-    /// load-on-project-change lifecycle: when this differs from `active_project_id`, the next frame
-    /// loads the new project's layout. `None` until the first load runs.
-    loaded_project_id: Option<String>,
-    /// Whether the layout changed since the last save flush was scheduled. The UI sets this when a
-    /// layout-affecting field changes (split weight / tab order/active/pin / pop-out / active pane) so
-    /// the next frame marks the manager dirty and schedules a debounced save.
-    layout_dirty_signal: bool,
-    /// A debounced save flush is in flight on a worker thread. Prevents spawning a second overlapping
-    /// flush for the same coalesced change set.
-    save_in_flight: Arc<std::sync::atomic::AtomicBool>,
-    /// Every live layout load/save OS thread is owned here. Finished handles are joined; a worker that
-    /// exceeds the hard shutdown deadline is detached only after `layout_shutdown` is raised, so it can
-    /// finish releasing its owned network/manager state but cannot deliver actionable UI state afterward.
-    layout_workers: Vec<std::thread::JoinHandle<()>>,
-    /// Cooperative shutdown edge shared by every layout worker. It is raised before the bounded teardown
-    /// wait. A late worker still releases its guard/counter when its bounded request returns, but skips
-    /// result-cell delivery and repaint requests after the app has stopped owning its handle.
-    layout_shutdown: Arc<std::sync::atomic::AtomicBool>,
-    /// Serializes the shutdown edge with layout result/save-completion publication. A worker holds this
-    /// gate only for the final in-flight transition + shutdown check + delivery/repaint wake; teardown
-    /// takes the same gate while raising `layout_shutdown`. Therefore publication linearizes wholly before
-    /// shutdown or is rejected wholly after shutdown — a worker cannot pass a check, get detached, then
-    /// publish late.
-    layout_publication_gate: Arc<Mutex<()>>,
-    /// WP-KERNEL-012 MT-088 (D2 internal_diagnostics — backend-down graceful degradation, §5.8.5 HARD).
-    /// The delivery cell a spawned layout-LOAD worker writes the loaded snapshot result into; the egui UI
-    /// thread drains it next frame and applies it. This is THE fix for the latent 2026-06-26 freeze: the
-    /// project-layout load runs a backend `GET` that USED to `block_on` ON the egui UI thread inside
-    /// `drive_layout_persistence` (so a backend-down `GET` stalled the whole frame loop — Responding=false,
-    /// CPU->0). The load now runs OFF the UI thread (the same short-lived-worker shape the debounced SAVE
-    /// already uses) and delivers here, so a dead backend degrades (the seeded default stays visible) and
-    /// never freezes. `(project_id, result)` so a stale delivery for a since-switched project is ignored.
-    layout_load_cell: Arc<Mutex<Option<LayoutLoadResult>>>,
-    /// Layout load ownership shared with the worker under the host publication gate.
-    layout_load_ownership: Arc<LayoutLoadOwnership>,
+    layout: layout_saving::LayoutHost,
     /// WP-KERNEL-012 MT-088: the DEBOUNCED backend-reachability state — `true` once the app has observed
     /// the backend as unreachable and has NOT yet seen it recover. The typed diagnostic transition events
     /// are emitted on the EDGES only (RISK-008-4 / AC-008-3): `BackendUnreachable` once on the
@@ -1440,12 +1359,6 @@ pub struct HandshakeApp {
     /// `None` until the first frame runs (no worker can be in flight before then). Captured from the live
     /// context (not a constructor arg) so both the production and headless/test shells wake correctly.
     frame_ctx: Option<egui::Context>,
-    /// The layout blob as of the last frame, used to DETECT a layout-affecting change without
-    /// instrumenting every divider/tab/pop-out call site: if this frame's captured `layout_state`
-    /// differs, the layout changed and a debounced save is scheduled. `None` until the first frame
-    /// settles (so the initial seed is not mistaken for a change). Set after a load so a restore does
-    /// not immediately re-save the just-loaded layout.
-    last_seen_layout: LayoutChangeDetector<serde_json::Value>,
     /// The full all-monitors extent used for the restore-time pop-out clamp. Defaults to a generous
     /// extent; `ui()` refreshes it from egui's monitor size each frame so the clamp uses the real
     /// desktop bounds when a layout is restored.
@@ -1612,89 +1525,12 @@ pub struct HandshakeApp {
     settings_snapshot_query: String,
     /// The live, persisted workspace settings (MT-018): theme, keybindings, view mode, swarm board flag.
     /// Loaded from `GET /workspaces/{id}/settings` on open / workspace change and normalized through
-    /// [`crate::workspace_settings::normalize_workspace_settings_state`] (red-team R6/MC6). The settings
+    /// [`handshake_app_state_settings::model::normalize_workspace_settings_state`] (red-team R6/MC6). The settings
     /// dialog reads from this; wired changes mutate it + schedule a debounced `PUT`. Seeded to the
     /// default state so a fresh shell (no stored settings) shows coherent defaults, never empty chords.
-    workspace_settings: crate::workspace_settings::WorkspaceSettingsState,
-    /// The persisted settings transport (MT-018): the REAL `GET`/`PUT /workspaces/{id}/settings` REST
-    /// surface bridged onto the app runtime (the MT-009 `WorkbenchLayoutClient` pattern). `None` in the
-    /// shell without a runtime.
-    settings_transport: Option<Arc<dyn crate::workspace_settings::SettingsTransport>>,
-    /// The project whose settings have been loaded into `workspace_settings`. `None` until the first
-    /// load; when it differs from `active_project_id` the next frame loads the new project's settings.
-    settings_loaded_project_id: Option<String>,
+    settings: settings_saving::SettingsHost,
     /// The first workspace's startup pages wait for layout restoration before opening.
     launch_pages: Option<(String, Vec<PaneType>)>,
-    /// Monotonic identity of the workspace settings binding. Every load delivery carries this value.
-    settings_workspace_generation: u64,
-    /// Set true when the settings dialog opens so the one-shot settings LOAD fires once on open (not per
-    /// frame). Cleared after the load is dispatched.
-    settings_load_pending: bool,
-    /// Snapshot captured when the current settings GET starts. A successful delivery uses it as the
-    /// three-way merge base so operator edits made after a failed load/Retry are never overwritten by
-    /// the delayed remote response.
-    settings_durable_baselines: HashMap<String, crate::workspace_settings::WorkspaceSettingsState>,
-    /// Latest locally edited, not-yet-durably-saved snapshot per workspace.
-    settings_unsaved_by_workspace:
-        HashMap<String, crate::workspace_settings::WorkspaceSettingsState>,
-    settings_retry_snapshots: HashMap<String, crate::workspace_settings::WorkspaceSettingsState>,
-    /// Workspace ids with unsaved snapshots waiting for their debounced/explicit PUT.
-    settings_save_queue: VecDeque<String>,
-    /// Persisted failure per workspace so a late A failure is retained but never rendered as B's error.
-    settings_failures:
-        HashMap<String, (crate::settings_dialog::SettingsPersistenceOperation, String)>,
-    /// The async cell a spawned settings-LOAD task writes into: `Ok(Some(blob))` / `Ok(None)` (first
-    /// run) / `Err(message)`. Drained (try_lock) each frame so the network `GET` runs OFF the egui UI
-    /// thread (HBR-QUIET).
-    settings_load_cell: crate::workspace_settings::SettingsLoadCell,
-    /// The async cell a spawned settings-SAVE task writes into: `Ok(())` / `Err(message)`. Drained
-    /// (try_lock) each frame so the network `PUT` runs OFF the egui UI thread (HBR-QUIET).
-    settings_save_cell: crate::workspace_settings::SettingsSaveCell,
-    /// A settings-affecting change happened and a debounced `PUT` is due at this instant (red-team R2:
-    /// 500ms after the last change). `None` when no save is pending. On dialog close, a pending save is
-    /// flushed IMMEDIATELY (red-team MC2) so a fast change-then-close never loses the change.
-    settings_save_due_at: Option<std::time::Instant>,
-    /// A settings save/load is in flight on a worker; prevents overlapping spawns for one change set.
-    settings_io_in_flight: Arc<std::sync::atomic::AtomicBool>,
-    /// Owned handle for the current settings load/save. Retaining and draining the handle keeps the
-    /// application runtime alive until a blocking transport call can no longer re-enter it at teardown.
-    settings_io_handle: Option<tokio::task::JoinHandle<()>>,
-    /// The last transient settings persistence error, surfaced on the dialog status row (HBR: visible).
-    settings_persist_error: Option<String>,
-    /// Typed identity of the failed settings operation. The dialog's Retry action repeats exactly this
-    /// GET or PUT; a failed PUT retains and re-sends the current in-memory editor settings.
-    settings_retry_operation: Option<crate::settings_dialog::SettingsPersistenceOperation>,
-    /// When the failed operation is tried again by itself, and whether the person is told about it.
-    settings_retry: crate::settings_dialog::SettingsRetry,
-    /// WP-KERNEL-012 MT-072 (FAIL_V2 remediation): the canonical PreferenceRecord transport (Master
-    /// Spec §10.17). Editor preferences read from / write through this typed `view-defaults.editor.*`
-    /// surface (`/workspaces/:id/preferences`) instead of the opaque `/settings` document. `None` in the
-    /// shell without a runtime.
-    preference_transport: Option<Arc<dyn crate::preference_client::PreferenceTransport>>,
-    /// WP-KERNEL-012 MT-072 (validation V4 item 8): the resolved SET-REC-001 `source` + `revision`
-    /// for each editor preference id, projected from the canonical SurrealDB PreferenceRecord surface
-    /// so the Settings sections can render default-vs-custom provenance next to each control. This is a
-    /// DISPLAY projection only — never a second settings authority.
-    editor_preference_provenance: crate::settings_editor_section::EditorPreferenceProvenance,
-    /// Queued editor-preference writes (set/reset/hydrate) flushed OFF the egui thread one at a time.
-    preference_write_queue: VecDeque<crate::preference_client::PreferenceWrite>,
-    /// The async cell a spawned preference write task writes into; drained (try_lock) each frame so the
-    /// network PUT/reset/list runs OFF the egui UI thread (HBR-QUIET).
-    preference_io_cell: Arc<Mutex<Option<crate::preference_client::PreferenceDelivery>>>,
-    /// A preference write is in flight on a worker; prevents overlapping spawns.
-    preference_io_in_flight: Arc<std::sync::atomic::AtomicBool>,
-    /// Owned handle for the current preference delivery. `spawn_blocking` cannot be cancelled after it
-    /// starts, so teardown drains this handle before dropping the runtime used by the transport.
-    preference_io_handle: Option<tokio::task::JoinHandle<()>>,
-    /// The preference Set/Reset write currently in flight, retained so a failed delivery can be moved
-    /// into [`Self::preference_retry_write`] for an explicit Retry (the delivery cell carries only the
-    /// preference_id, not the full write to re-dispatch).
-    preference_in_flight_write: Option<crate::preference_client::PreferenceWrite>,
-    /// MT-072 (FAIL_V2): the last FAILED editor-preference Set/Reset write, retained so the visible
-    /// "Retry saving preference" control re-dispatches the EXACT payload against the canonical
-    /// PreferenceRecord route — parity with the /settings retry path, so a transient backend failure does
-    /// not silently drop the operator's editor edit (recoverable, no data loss).
-    preference_retry_write: Option<crate::preference_client::PreferenceWrite>,
     /// MT-102 Visual Debugger: transient status for the last Settings -> Diagnostics worksurface dump.
     /// This is not persisted and owns no diagnostic authority; it only makes the button result visible.
     worksurface_inspector_last_dump: Option<String>,
@@ -2075,8 +1911,6 @@ pub struct HandshakeApp {
     canvas_viewport_cells: Vec<PendingCanvasViewportMutation>,
     /// The canvas views that are being stored, so that closing the app can wait for them.
     canvas_viewport_sends: Vec<tokio::task::JoinHandle<()>>,
-    /// What `send_waiting_choices` could not store.
-    choices_not_stored: Arc<Mutex<ChoicesNotStored>>,
     /// MT-033: completion queue for backend-touching Canvas undo/redo. The async compensation publishes
     /// success or failure here; the shell finalizes the provisional undo-ring transition, surfaces a
     /// typed failure, and reloads the authoritative board on both successful undo and successful redo.
@@ -3429,7 +3263,7 @@ impl HandshakeApp {
     }
 
     fn kumihimo_scope(&self,project:&str)->Result<String,serde_json::Error> {
-        let account=self.local_account.context.as_ref();
+        let account=self.local_account.context();
         serde_json::to_string(&(&self.rich_doc_base_url,project,
             account.map(|account|(&account.account_id,&account.principal_id,&account.session_id,&account.access_space_id,account.is_active()))))
     }
@@ -3539,13 +3373,6 @@ impl HandshakeApp {
         // Fire-once, non-blocking workspace list fetch (MT-011): the shell opens immediately with the
         // seeded default-project tab; when the fetch resolves, the real workspace tabs replace it.
         let workspaces_handle = None;
-        // Real transport: the backend's SurrealDB-authoritative layout REST endpoint, bridged onto
-        // this app's tokio runtime handle. No local file authority (CX-503S / Data Posture).
-        let transport = WorkbenchLayoutClient::production(rt.handle().clone());
-        let layout_manager = Arc::new(Mutex::new(LayoutPersistenceManager::new(
-            Box::new(transport),
-            LAYOUT_SAVE_DEBOUNCE,
-        )));
         // Clone the runtime handle BEFORE moving `rt` into the struct, so the left-rail project tree can
         // spawn its async document/canvas loads on the same multi-thread runtime (MT-014).
         let rt_handle = rt.handle().clone();
@@ -3555,16 +3382,6 @@ impl HandshakeApp {
         > = Some(Arc::new(
             crate::quick_switcher::LoomGraphSearchClient::production(rt_handle.clone()),
         ));
-        // MT-018: the REAL settings transport, bridged onto the app runtime (MT-009 pattern).
-        let settings_transport: Option<Arc<dyn crate::workspace_settings::SettingsTransport>> =
-            Some(Arc::new(
-                crate::workspace_settings::SettingsClient::production(rt_handle.clone()),
-            ));
-        // MT-072 (FAIL_V2): the REAL canonical PreferenceRecord transport (§10.17), same bridge pattern.
-        let preference_transport: Option<Arc<dyn crate::preference_client::PreferenceTransport>> =
-            Some(Arc::new(
-                crate::preference_client::PreferenceClient::production(rt_handle.clone()),
-            ));
         // MT-014 FIX-B: the in-process shell event bus, constructed once at app construction (the
         // "subscribe at app/LeftRail construction" control). Drained each frame in `ui()`.
         let (event_bus_tx, event_bus_rx) = new_shell_event_bus();
@@ -3645,8 +3462,6 @@ impl HandshakeApp {
             code_files: Default::default(),
             problems,
             layout_restore: Default::default(),
-            stored_layout: Default::default(),
-            layout_save_failed: false,
             pending_tab_close_batch: VecDeque::new(),
             code_document_close_after_save: HashMap::new(),
             last_editor_command: None,
@@ -3673,19 +3488,7 @@ impl HandshakeApp {
                 state
             },
             disconnected_editor: None,
-            layout_manager,
-            loaded_project_id: None,
-            layout_dirty_signal: false,
-            save_in_flight: Arc::new(std::sync::atomic::AtomicBool::new(false)),
-            layout_workers: Vec::new(),
-            layout_shutdown: Arc::new(std::sync::atomic::AtomicBool::new(false)),
-            layout_publication_gate: Arc::new(Mutex::new(())),
-            // WP-KERNEL-012 MT-088: the off-thread layout-load delivery cell + in-flight guard + the
-            // debounced backend-reachability state. The load now runs off the UI thread so a backend-down
-            // `GET` never freezes the frame loop (the 2026-06-26 freeze fix). `backend_down` starts false
-            // (assume reachable until the first `/health` result settles it — no spurious "recovered").
-            layout_load_cell: Arc::new(Mutex::new(None)),
-            layout_load_ownership: Arc::new(LayoutLoadOwnership::default()),
+            layout: layout_saving::LayoutHost::new(LayoutBackend::new(backend_client::BACKEND_BASE_URL, LAYOUT_SCHEMA_ID, None)),
             backend_down: false,
             // MT-088: the ctor already fired ONE `/health` poll above; arm the next re-probe so a
             // down/up transition is continuously observed (the seed for the typed transition events).
@@ -3694,7 +3497,6 @@ impl HandshakeApp {
             // workers to wake the UI exactly once on completion (event-driven, not a per-frame poll).
             frame_ctx: None,
             monitor_extent: DEFAULT_MONITOR_EXTENT,
-            last_seen_layout: LayoutChangeDetector::default(),
             project_tabs: default_project_tabs(),
             browser_import: Default::default(),
             workspace_root_dialog: None,
@@ -3756,33 +3558,8 @@ impl HandshakeApp {
             settings_diagnostics_force_open: false,
             settings_open_count: 0,
             settings_snapshot_query: String::new(),
-            workspace_settings: crate::workspace_settings::default_workspace_settings_state(),
-            settings_transport,
-            settings_loaded_project_id: None,
+            settings: settings_saving::SettingsHost::new(SettingsBackend::new(backend_client::BACKEND_BASE_URL, None)),
             launch_pages: None,
-            settings_workspace_generation: 0,
-            settings_load_pending: false,
-            settings_durable_baselines: HashMap::new(),
-            settings_unsaved_by_workspace: HashMap::new(),
-            settings_retry_snapshots: HashMap::new(),
-            settings_save_queue: VecDeque::new(),
-            settings_failures: HashMap::new(),
-            settings_load_cell: Arc::new(Mutex::new(None)),
-            settings_save_cell: Arc::new(Mutex::new(None)),
-            settings_save_due_at: None,
-            settings_io_in_flight: Arc::new(std::sync::atomic::AtomicBool::new(false)),
-            settings_io_handle: None,
-            settings_persist_error: None,
-            settings_retry_operation: None,
-            settings_retry: Default::default(),
-            preference_transport,
-            editor_preference_provenance: Default::default(),
-            preference_write_queue: VecDeque::new(),
-            preference_io_cell: Arc::new(Mutex::new(None)),
-            preference_io_in_flight: Arc::new(std::sync::atomic::AtomicBool::new(false)),
-            preference_io_handle: None,
-            preference_in_flight_write: None,
-            preference_retry_write: None,
             worksurface_inspector_last_dump: None,
             worksurface_inspector_pending: None,
             pending_theme_change: None,
@@ -3916,7 +3693,6 @@ impl HandshakeApp {
             canvas_removal_cells: Vec::new(),
             canvas_viewport_cells: Vec::new(),
             canvas_viewport_sends: Vec::new(),
-            choices_not_stored: Arc::default(),
             canvas_compensation_cell: Arc::new(Mutex::new(std::collections::VecDeque::new())),
             canvas_text_card_block_ids: std::collections::HashSet::new(),
             canvas_op_cells: Vec::new(),
@@ -5147,7 +4923,7 @@ impl HandshakeApp {
             "theme.toggle" => {
                 self.current_theme = self.current_theme.toggled();
                 self.apply_settings_outcome(crate::settings_dialog::SettingsOutcome::ThemeChanged(
-                    crate::workspace_settings::WorkspaceTheme::from_hs_theme(self.current_theme),
+                    handshake_app_state_settings::model::WorkspaceTheme::from(self.current_theme),
                 ));
                 self.apply_theme_if_changed(ctx);
                 true
@@ -6194,7 +5970,7 @@ impl HandshakeApp {
             document_id,
             &self.rich_doc_base_url,
             Some(&rt),
-            self.local_account.context.clone(),
+            self.local_account.context().cloned(),
         ).is_err() {
             return false;
         }
@@ -6204,7 +5980,7 @@ impl HandshakeApp {
                     self.rich_doc_base_url.clone(),
                     self.native_editor_participant_actor_id.clone(),
                 )
-                .with_authenticated_context(self.local_account.context.clone()),
+                .with_authenticated_context(self.local_account.context().cloned()),
             ),
             Some(rt.clone()),
             document_id.to_owned(),
@@ -6214,7 +5990,7 @@ impl HandshakeApp {
         let mut draft = crate::rich_editor::save::draft_manager::DraftManager::new(
             Arc::new(
                 crate::backend_client::RichDocDraftBackend::new(self.rich_doc_base_url.clone())
-                    .with_authenticated_context(self.local_account.context.clone()),
+                    .with_authenticated_context(self.local_account.context().cloned()),
             ),
             Some(rt),
             document_id.to_owned(),
@@ -6248,7 +6024,7 @@ impl HandshakeApp {
     /// is open in two split panes because selection, scroll, popup, undo, and load lifecycle are per view.
     fn handpick_notes_context_is_current(&self) -> bool {
         self.handpick_header.matches_context(&self.active_project_id,
-            self.local_account.context.as_ref(), &self.rich_doc_base_url)
+            self.local_account.context(), &self.rich_doc_base_url)
     }
 
     fn focused_handpick_note_binding(&self) -> Option<RichDocumentViewKey> {
@@ -7215,7 +6991,7 @@ impl HandshakeApp {
         let cell = Arc::clone(&self.rich_doc_load_cell);
         let repaint = ctx.clone();
         let client_runtime = runtime.clone();
-        let account = self.local_account.context.clone();
+        let account = self.local_account.context().cloned();
         runtime.spawn(async move {
             let client = backend_client::RichDocClient::new(base_url, client_runtime)
                 .with_authenticated_context(account);
@@ -7301,7 +7077,7 @@ impl HandshakeApp {
         let state = self.editor_mounts.rich_documents.state_for_view(Some(document_id), pane_id);
         let owner = {
             let mut state = state.lock().map_err(|error| error.to_string())?;
-            state.bind_authenticated_context(self.local_account.context.clone(), &self.rich_doc_base_url);
+            state.bind_authenticated_context(self.local_account.context().cloned(), &self.rich_doc_base_url);
             state.document_owner()
         };
         owner.bind_context(
@@ -7309,7 +7085,7 @@ impl HandshakeApp {
             document_id,
             &self.rich_doc_base_url,
             self.runtime_handle.as_ref(),
-            self.local_account.context.clone(),
+            self.local_account.context().cloned(),
         ).map_err(|error| error.to_string())?;
         self.editor_mounts.rich_documents.begin_load(document_id, pane_id, generation)
             .ok_or_else(|| "Notes document load rejected: owner or view is no longer current.".to_owned())
@@ -7385,7 +7161,7 @@ impl HandshakeApp {
             Arc::new(crate::backend_client::RichDocSaveBackend::new_with_actor(
                 self.rich_doc_base_url.clone(),
                 self.native_editor_participant_actor_id.clone(),
-            ).with_authenticated_context(self.local_account.context.clone())),
+            ).with_authenticated_context(self.local_account.context().cloned())),
             Some(runtime.clone()),
             document_id.clone(),
             doc.doc_version,
@@ -7393,7 +7169,7 @@ impl HandshakeApp {
         save.set_workspace_id(self.active_project_id.clone());
         let mut draft = crate::rich_editor::save::draft_manager::DraftManager::new(
             Arc::new(crate::backend_client::RichDocDraftBackend::new(self.rich_doc_base_url.clone())
-                .with_authenticated_context(self.local_account.context.clone())),
+                .with_authenticated_context(self.local_account.context().cloned())),
             Some(runtime.clone()),
             document_id.clone(),
             doc.doc_version,
@@ -7729,7 +7505,7 @@ impl HandshakeApp {
         let Some(uri) = panel.format_uri() else {
             return; // In-memory buffer (no file path): nothing to name to the server.
         };
-        let version = panel.buffer_version_for_test();
+        let version = panel.buffer_version();
         let previous_sync = self.lsp_doc_sync.get(&document_id).cloned();
         let needs_open = match &previous_sync {
             None => true,
@@ -8829,7 +8605,7 @@ impl HandshakeApp {
             *self.mcp_durability.lock().unwrap_or_else(|e| e.into_inner()) = None;
             return;
         }
-        let binding = self.diagnostic_provenance.as_ref().zip(self.local_account.context.as_ref())
+        let binding = self.diagnostic_provenance.as_ref().zip(self.local_account.context())
             .filter(|(_, account)| account.is_active())
             .map(|(provenance, account)| crate::mcp::server::ArgusDurabilityBinding {
                 generation: self.mcp_durability_generation,
@@ -8848,7 +8624,7 @@ impl HandshakeApp {
             Box::new(crate::model_runtime_panel::ModelRuntimePaneFactory::with_transport(
                 Arc::new(
                     crate::backend_client::ModelRuntimeRegistryClient::new(base_url, handle.clone())
-                        .with_authenticated_context(self.local_account.context.clone()),
+                        .with_authenticated_context(self.local_account.context().cloned()),
                 ),
             )),
         );
@@ -8857,20 +8633,20 @@ impl HandshakeApp {
             Box::new(crate::console_stream_pane::ConsoleStreamPaneFactory::with_transport(
                 Arc::new(
                     crate::backend_client::ConsoleStreamClient::new(base_url, handle.clone())
-                        .with_authenticated_context(self.local_account.context.clone()),
+                        .with_authenticated_context(self.local_account.context().cloned()),
                 ),
             )),
         );
         self.waiting_items = crate::waiting_items::WaitingItems::new(
-            base_url, handle.clone(), self.local_account.context.clone(),
+            base_url, handle.clone(), self.local_account.context().cloned(),
         );
         let operator_chat_client = Arc::new(
             crate::backend_client::OperatorChatClient::new(base_url, handle.clone())
-                .with_authenticated_context(self.local_account.context.clone()),
+                .with_authenticated_context(self.local_account.context().cloned()),
         );
         if let Ok(mut chat) = self.runtime_chat_panel.lock() {
             let client = crate::runtime_chat::RuntimeChatClient::new(base_url, handle.clone());
-            if self.local_account.context.is_some() {
+            if self.local_account.context().is_some() {
                 chat.rebind_client(client.with_operator_chat(operator_chat_client.clone()));
             } else if chat.is_connected() {
                 chat.rebind_client(client);
@@ -8879,7 +8655,7 @@ impl HandshakeApp {
         let operator_chat = crate::operator_chat_pane::OperatorChatLaunchPaneFactory::with_client(
             operator_chat_client,
         ).with_waiting_list(Arc::new(self.waiting_items.clone()));
-        self.operator_chat_inventory_refresh = self.local_account.context.as_ref()
+        self.operator_chat_inventory_refresh = self.local_account.context()
             .and_then(|account| operator_chat.inventory_refresh_handle(account.clone()));
         self.factories.insert(PaneType::OperatorChatLaunch, Box::new(operator_chat));
         self.factories.insert(PaneType::Jobs, Box::new(self.waiting_items.clone()));
@@ -8893,7 +8669,7 @@ impl HandshakeApp {
         self.factories.insert(PaneType::SwarmLaneDiagnostics, Box::new(
             crate::swarm_lane_diagnostics::SwarmLaneDiagnosticsPaneFactory::with_transport(Arc::new(
                 crate::backend_client::SwarmLaneDiagnosticsClient::new(base_url, handle.clone())
-                    .with_authenticated_context(self.local_account.context.clone()),
+                    .with_authenticated_context(self.local_account.context().cloned()),
             )),
         ));
         self.retain_unconfirmed_cloud_login();
@@ -8911,12 +8687,12 @@ impl HandshakeApp {
         self.cli_login_poll_in_flight = Arc::new(std::sync::atomic::AtomicBool::new(false));
         self.cloud_access_client = Some(
             crate::backend_client::CloudAccessClient::new(base_url)
-                .with_authenticated_context(self.local_account.context.clone()),
+                .with_authenticated_context(self.local_account.context().cloned()),
         );
         self.cloud_access_refresh_pending = self.settings_open;
         self.quick_switcher_transport = Some(Arc::new(
             crate::quick_switcher::LoomGraphSearchClient::new(base_url, handle.clone())
-                .with_authenticated_context(self.local_account.context.clone()),
+                .with_authenticated_context(self.local_account.context().cloned()),
         ));
         self.quick_switcher_search = crate::quick_switcher::SearchManager::default();
         if let Ok(mut slot) = self.quick_switcher_results_cell.lock() {
@@ -8952,7 +8728,7 @@ impl HandshakeApp {
         // MT-156: /atelier/* requires the account session.
         self.rebind_atelier_client(Some(
             crate::backend_client::AtelierClient::new(base_url, handle.clone())
-                .with_authenticated_context(self.local_account.context.clone()),
+                .with_authenticated_context(self.local_account.context().cloned()),
         ));
         // MT-028 remediation: the mounted Loom Search factory owns its transport client just like
         // Find-in-Files. Rebind the concrete factory too, otherwise a managed-runtime proof (and any
@@ -8962,7 +8738,7 @@ impl HandshakeApp {
             PaneType::LoomSearchV2,
             Box::new(crate::loom_search_v2::LoomSearchV2PaneFactory::new(
                 crate::backend_client::LoomSearchV2Client::new(base_url, handle.clone())
-                    .with_authenticated_context(self.local_account.context.clone()),
+                    .with_authenticated_context(self.local_account.context().cloned()),
                 Arc::clone(&self.loom_search_v2_shared),
             )),
         );
@@ -8971,9 +8747,9 @@ impl HandshakeApp {
         // talks to the hard-coded production URL while every other app client uses the managed backend.
         let find_in_files_factory = crate::find_in_files::FindInFilesPaneFactory::new(
             crate::backend_client::WorkspaceSearchClient::new(base_url, handle.clone())
-                .with_authenticated_context(self.local_account.context.clone()),
+                .with_authenticated_context(self.local_account.context().cloned()),
             crate::backend_client::RichDocClient::new(base_url, handle.clone())
-                .with_authenticated_context(self.local_account.context.clone()),
+                .with_authenticated_context(self.local_account.context().cloned()),
             Arc::clone(&self.find_in_files_shared),
         );
         self.find_in_files_state = find_in_files_factory.states_handle();
@@ -8988,7 +8764,7 @@ impl HandshakeApp {
         // silently point-get that same id from the production default instead.
         self.mount_code_nav_client(
             CodeNavClient::new(base_url)
-                .with_authenticated_context(self.local_account.context.clone()),
+                .with_authenticated_context(self.local_account.context().cloned()),
         );
         self.rich_doc_base_url = base_url.to_owned();
         if let Ok(mut session) = self.editor_mounts.session.lock() {
@@ -9007,10 +8783,10 @@ impl HandshakeApp {
         self.pending_note_references.clear();
         self.left_rail
             .project_tree
-            .bind_authenticated_context(self.local_account.context.clone());
+            .bind_authenticated_context(self.local_account.context().cloned());
         self.left_rail
             .project_tree
-            .set_backend_base_url_for_test(base_url, &handle);
+            .load_from_backend(base_url, &handle);
         self.runtime_handle = Some(handle);
     }
 
@@ -9253,7 +9029,7 @@ impl HandshakeApp {
     ) -> crate::backend_client::BlockViewClient {
         // MT-109 C2 (diagnosis c): saved-view requests carry the account session.
         crate::backend_client::BlockViewClient::new(self.rich_doc_base_url.clone(), runtime)
-            .with_authenticated_context(self.local_account.context.clone())
+            .with_authenticated_context(self.local_account.context().cloned())
     }
 
     fn bind_block_collection_view(&mut self, view_block_id: &str) {
@@ -9630,7 +9406,7 @@ impl HandshakeApp {
             },
             &mut self.handpick_header,
             &self.active_project_id,
-            self.local_account.context.clone(),
+            self.local_account.context().cloned(),
             self.runtime_handle.as_ref(),
             &self.rich_doc_base_url,
             !self.capturing_snapshot,
@@ -9639,7 +9415,7 @@ impl HandshakeApp {
             &self.editor_mounts.rich_embedded_mount,
         );
         if let Some(command_id) = self.handpick_header.take_command_action() {
-            let allowed = self.local_account.context.as_ref().is_some_and(|account| account.is_active())
+            let allowed = self.local_account.context().is_some_and(|account| account.is_active())
                 && crate::command_registry::all_commands().iter().find(|command| command.id == command_id)
                     .is_some_and(|command| !crate::command_registry::effective_disabled(command,
                         self.editor_menu_enable_context(ctx)));
@@ -9663,9 +9439,7 @@ impl HandshakeApp {
             }
         }
         if let Some(hit) = picked.filter(|_| {
-            let active = self.local_account
-                .context
-                .as_ref()
+            let active = self.local_account.context()
                 .is_some_and(|account| account.is_active());
             if !active && !self.capturing_snapshot {
                 crate::diagnostics::gui_events::record_gui_observation(
@@ -10007,7 +9781,7 @@ impl HandshakeApp {
             return false;
         };
         // MT-153 C3: Loom routes run as the account record user; carry the current account session.
-        let client = client.with_authenticated_context(self.local_account.context.clone());
+        let client = client.with_authenticated_context(self.local_account.context().cloned());
         self.drawer_action_error = None;
         // Attribute the delivered receipt to this card (MAJOR FIX AC-024-4/5 success feedback).
         self.drawer_action_in_flight = Some(kind);
@@ -10096,7 +9870,7 @@ impl HandshakeApp {
                     return false;
                 };
                 // MT-153 C3: Loom routes run as the account record user; carry the current account session.
-                let client = client.with_authenticated_context(self.local_account.context.clone());
+                let client = client.with_authenticated_context(self.local_account.context().cloned());
                 self.drawer_action_error = None;
                 // Attribute the delivered receipt to this card so the receipt drain shows the success
                 // indicator + refreshes the affected count (MAJOR FIX AC-024-4/5 success feedback).
@@ -10196,7 +9970,7 @@ impl HandshakeApp {
             return;
         };
         // MT-153 C3: Loom routes run as the account record user; carry the current account session.
-        let client = client.with_authenticated_context(self.local_account.context.clone());
+        let client = client.with_authenticated_context(self.local_account.context().cloned());
         self.drawer.mark_data_cards_loading();
         let cell = self.drawer_data_cell.clone();
         client.fetch_agenda(&workspace_id, &today_utc_ymd(), cell.clone());
@@ -10260,11 +10034,7 @@ impl HandshakeApp {
             self.settings_snapshot_query.clear();
             // Reload the persisted settings on open so the dialog reflects the durable state (and so a
             // SurrealDB round-trip restart shows the saved theme — PT6). Cleared after the load dispatches.
-            self.settings_load_pending = true;
-            // MT-072 (FAIL_V2): editor preferences are authoritative on the PreferenceRecord surface, so
-            // hydrate them from canonical SurrealDB state on open too (SET-REC-003 — unset resolves to
-            // the registry default, never null).
-            self.enqueue_preference_hydrate();
+            self.settings.state.reload();
         }
     }
 
@@ -10287,9 +10057,7 @@ impl HandshakeApp {
         self.settings_open = false;
         self.settings_diagnostics_force_open = false;
         self.settings_snapshot_query.clear();
-        if self.settings_save_due_at.take().is_some() {
-            self.flush_settings_save_now();
-        }
+        self.settings.state.save_now(Instant::now());
     }
 
     /// The live, persisted workspace settings (MT-018), for tests + the dialog. Backs the in-memory
@@ -10396,7 +10164,7 @@ impl HandshakeApp {
             || !self.cloud_models.login_panel().is_some_and(|p| p.provider == old.provider && p.session_id.is_empty()) {
             return;
         }
-        let account_matches = match (&old.account, &self.local_account.context) {
+        let account_matches = match (&old.account, self.local_account.context()) {
             (Some(old), Some(current)) => Arc::ptr_eq(old, current) && old.is_active(),
             _ => false,
         };
@@ -10419,7 +10187,7 @@ impl HandshakeApp {
 
     fn cloud_binding(&self, provider: &str) -> crate::backend_client::CloudAccessBinding {
         crate::backend_client::CloudAccessBinding {
-            account: self.local_account.context.clone(),
+            account: self.local_account.context().cloned(),
             epoch: self.cloud_epoch,
             panel: self.cloud_panel_generation,
             host: self.cloud_host_generation,
@@ -10438,7 +10206,7 @@ impl HandshakeApp {
         &self,
         binding: &crate::backend_client::CloudAccessBinding,
     ) -> bool {
-        let account_matches = match (&binding.account, &self.local_account.context) {
+        let account_matches = match (&binding.account, self.local_account.context()) {
             (Some(old), Some(current)) => Arc::ptr_eq(old, current) && old.is_active(),
             _ => false,
         };
@@ -10489,9 +10257,7 @@ impl HandshakeApp {
             return false;
         };
         if !self
-            .local_account
-            .context
-            .as_ref()
+            .local_account.context()
             .is_some_and(|a| a.is_active())
         {
             self.cloud_models
@@ -10576,9 +10342,7 @@ impl HandshakeApp {
             return false;
         };
         if !self
-            .local_account
-            .context
-            .as_ref()
+            .local_account.context()
             .is_some_and(|a| a.is_active())
         {
             self.cloud_models
@@ -10638,9 +10402,7 @@ impl HandshakeApp {
             return false;
         };
         if !self
-            .local_account
-            .context
-            .as_ref()
+            .local_account.context()
             .is_some_and(|a| a.is_active())
         {
             return false;
@@ -10679,7 +10441,7 @@ impl HandshakeApp {
         self.swarm_concurrency_refresh_pending = false;
         self.swarm_concurrency_epoch = self.swarm_concurrency_epoch.wrapping_add(1);
         self.swarm_concurrency_pending = None;
-        let Some(account) = self.local_account.context.clone().filter(|account| account.is_active()) else {
+        let Some(account) = self.local_account.context().cloned().filter(|account| account.is_active()) else {
             self.swarm_model_sessions.snapshot = None;
             self.swarm_model_sessions.updating = false;
             self.swarm_model_sessions.error = Some("Account login required".to_owned());
@@ -10708,7 +10470,7 @@ impl HandshakeApp {
             let current = *epoch == self.swarm_concurrency_epoch
                 && workspace == &self.active_project_id
                 && account.is_active()
-                && self.local_account.context.as_ref().is_some_and(|current| Arc::ptr_eq(current, account));
+                && self.local_account.context().is_some_and(|current| Arc::ptr_eq(current, account));
             if !current {
                 self.swarm_concurrency_pending = None;
                 self.swarm_model_sessions = crate::settings_dialog::SwarmModelSessionsSettingsState::default();
@@ -10734,10 +10496,9 @@ impl HandshakeApp {
         }
         if self.settings_open && self.swarm_concurrency_refresh_pending
             && self.swarm_concurrency_pending.is_none()
-            && !self.settings_load_pending
-            && !self.settings_io_in_flight.load(std::sync::atomic::Ordering::Acquire)
+            && !self.settings.state.is_document_busy()
         {
-            self.request_swarm_concurrency(self.workspace_settings.swarm_model_sessions_max_concurrent);
+            self.request_swarm_concurrency(self.settings.state.current.swarm_model_sessions_max_concurrent);
         } else if self.settings_open && self.swarm_concurrency_pending.is_none() {
             if let Some(after) = self.swarm_concurrency_poll_after {
                 let now = std::time::Instant::now();
@@ -10831,9 +10592,7 @@ impl HandshakeApp {
             return;
         };
         if !self
-            .local_account
-            .context
-            .as_ref()
+            .local_account.context()
             .is_some_and(|a| a.is_active())
         {
             return;
@@ -10899,528 +10658,11 @@ impl HandshakeApp {
         }
     }
 
-    pub fn workspace_settings(&self) -> &crate::workspace_settings::WorkspaceSettingsState {
-        &self.workspace_settings
+    pub fn workspace_settings(&self) -> &handshake_app_state_settings::model::WorkspaceSettingsState {
+        &self.settings.state.current
     }
 
-    /// The last transient settings persistence error, if any (MT-018), for tests + the status row.
-    pub fn settings_persist_error(&self) -> Option<&str> {
-        self.settings_persist_error.as_deref()
-    }
-
-    /// The line the person sees about settings that could not be read or stored, if there is one.
-    pub fn settings_problem_line(&self) -> Option<String> {
-        let error = self.settings_persist_error.as_deref()?;
-        self.settings_retry.line(error, self.settings_retry_operation)
-    }
-
-    /// WP-KERNEL-012 MT-072 (FAIL_V2): enqueue an editor-preference write to the canonical
-    /// PreferenceRecord surface, bound to the active workspace. Flushed OFF the egui thread next frame
-    /// (HBR-QUIET). No-op when there is no active workspace (nothing to scope the write to).
-    fn enqueue_preference_write(&mut self, kind: crate::preference_client::PreferenceWriteKind) {
-        let workspace_id = self.active_project_id.clone();
-        if workspace_id.is_empty() {
-            return;
-        }
-        self.preference_write_queue
-            .push_back(crate::preference_client::PreferenceWrite { workspace_id, kind });
-    }
-
-    /// Enqueue the per-id `Set` writes that changed between `prev` and `next` scalar editor prefs. Only
-    /// the edited field(s) are written (a bounded-wrap change writes both the mode + the column id).
-    fn enqueue_editor_pref_writes(
-        &mut self,
-        prev: &crate::workspace_settings::EditorPrefs,
-        next: &crate::workspace_settings::EditorPrefs,
-    ) {
-        for (preference_id, value) in
-            crate::preference_client::changed_editor_pref_writes(prev, next)
-        {
-            self.enqueue_preference_write(crate::preference_client::PreferenceWriteKind::Set {
-                preference_id: preference_id.to_owned(),
-                value,
-            });
-        }
-    }
-
-    /// Enqueue the per-id `Set` writes that changed between `prev` and `next` syntax palettes.
-    fn enqueue_syntax_palette_writes(
-        &mut self,
-        prev: &crate::workspace_settings::SyntaxPalette,
-        next: &crate::workspace_settings::SyntaxPalette,
-    ) {
-        for (preference_id, value) in
-            crate::preference_client::changed_syntax_palette_writes(prev, next)
-        {
-            self.enqueue_preference_write(crate::preference_client::PreferenceWriteKind::Set {
-                preference_id: preference_id.to_owned(),
-                value,
-            });
-        }
-    }
-
-    /// Enqueue a hydrate of the editor preferences from canonical SurrealDB state (SET-REC-003). Called
-    /// when the settings surface binds a workspace so the dialog + live editors show authoritative values.
-    fn enqueue_preference_hydrate(&mut self) {
-        self.enqueue_preference_write(crate::preference_client::PreferenceWriteKind::Hydrate);
-    }
-
-    /// Flush ONE queued preference write OFF the egui UI thread (HBR-QUIET). The result is drained next
-    /// frame from `preference_io_cell`. No-op when no transport/runtime, or a write is already in flight.
-    fn flush_preference_write_now(&mut self) {
-        if self
-            .preference_io_in_flight
-            .load(std::sync::atomic::Ordering::SeqCst)
-        {
-            return;
-        }
-        if self.preference_write_queue.is_empty() || self.preference_writes_held() {
-            return;
-        }
-        let (Some(transport), Some(handle)) = (
-            self.preference_transport.clone(),
-            self.runtime_handle.clone(),
-        ) else {
-            // Headless / no-runtime shell (no injected transport): preference writes cannot be
-            // delivered. Drop them rather than accumulating a queue that would spin `request_repaint`
-            // forever (an idle-wait `run()` would then never settle).
-            self.preference_write_queue.clear();
-            return;
-        };
-        let write = self
-            .preference_write_queue
-            .front()
-            .cloned()
-            .expect("queue is non-empty");
-        // Claim the in-flight guard + pop only once we know we can actually spawn.
-        self.preference_write_queue.pop_front();
-        // Retain the exact write so a failed delivery can be re-dispatched by Retry (the delivery cell
-        // carries only the preference_id). A Hydrate is not retained for retry (reopen re-hydrates).
-        self.preference_in_flight_write = match write.kind {
-            crate::preference_client::PreferenceWriteKind::Hydrate => None,
-            _ => Some(write.clone()),
-        };
-        self.preference_io_in_flight
-            .store(true, std::sync::atomic::Ordering::SeqCst);
-        let cell = self.preference_io_cell.clone();
-        let in_flight = self.preference_io_in_flight.clone();
-        if let Some(previous) = self.preference_io_handle.take() {
-            // `preference_io_in_flight == false` is published only after the worker writes its delivery
-            // cell, so this predecessor no longer needs a UI-thread join. Dropping a completed-or-
-            // returning JoinHandle is non-blocking; explicit app shutdown retains the bounded drain.
-            drop(previous);
-        }
-        self.preference_io_handle = Some(handle.spawn_blocking(move || {
-            let delivery =
-                crate::preference_client::run_preference_write(transport.as_ref(), &write);
-            let mut slot = cell.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-            *slot = Some(delivery);
-            in_flight.store(false, std::sync::atomic::Ordering::SeqCst);
-        }));
-    }
-
-    /// Send the settings, editor preferences and canvas views that are still on their way, without waiting
-    /// for another frame. The backend takes them only while their workspace is open and the person signed
-    /// in. The task ends with the answers.
-    fn send_waiting_choices(&mut self) -> Option<tokio::task::JoinHandle<()>> {
-        use crate::preference_client::{PreferenceDeliveryOutcome as Out, PreferenceWriteKind};
-        let runtime = self.runtime_handle.clone()?;
-        let workspace = self.active_project_id.clone();
-        // What is under way already goes first: a settings save builds on the one before it.
-        let mut under_way: Vec<_> =
-            [self.settings_io_handle.take(), self.preference_io_handle.take()].into_iter().flatten().collect();
-        under_way.append(&mut self.canvas_viewport_sends);
-
-        let mut settings: Vec<serde_json::Value> = Vec::new();
-        if self.settings_save_queue.contains(&workspace) && self.settings_durable_baselines.contains_key(&workspace) {
-            // A save that failed is sent again as it was, then what came after it.
-            settings.extend(self.settings_retry_snapshots.get(&workspace).map(|state| state.to_settings_state()));
-            let newest = self.settings_unsaved_by_workspace.get(&workspace).map(|state| state.to_settings_state());
-            settings.extend(newest.filter(|state| settings.last() != Some(state)));
-            self.settings_save_queue.retain(|queued| queued != &workspace);
-            self.settings_save_due_at = None;
-        }
-
-        // A change that waits for another try goes before the ones queued after it.
-        if self.preference_writes_held() {
-            if let Some(write) = self.preference_retry_write.take() {
-                self.preference_write_queue.push_front(write);
-            }
-        }
-        let (loads, changes): (VecDeque<_>, VecDeque<_>) = std::mem::take(&mut self.preference_write_queue)
-            .into_iter()
-            .partition(|write| write.kind == PreferenceWriteKind::Hydrate);
-        self.preference_write_queue = loads;
-        // Of several waiting changes of one preference the last one counts.
-        let mut named = std::collections::BTreeSet::new();
-        let mut preferences: Vec<_> = changes.into_iter().rev()
-            .filter(|write| match &write.kind {
-                PreferenceWriteKind::Set { preference_id, .. } | PreferenceWriteKind::Reset { preference_id } =>
-                    named.insert(preference_id.clone()),
-                PreferenceWriteKind::Hydrate => false,
-            })
-            .collect();
-        preferences.reverse();
-
-        if under_way.is_empty() && settings.is_empty() && preferences.is_empty() {
-            return None;
-        }
-        let settings_transport = self.settings_transport.clone();
-        let preference_transport = self.preference_transport.clone();
-        let not_stored = Arc::clone(&self.choices_not_stored);
-        Some(runtime.spawn(async move {
-            wait_for_all(under_way).await;
-            let sent = tokio::task::spawn_blocking(move || {
-                if let Some(transport) = settings_transport {
-                    // The last of them holds the newest values.
-                    let mut stored = true;
-                    for state in settings {
-                        let answer = transport.save_attempt(&workspace, state);
-                        stored = answer.is_ok();
-                        if let Err(error) = answer {
-                            tracing::warn!(?error, "the last settings were not stored");
-                        }
-                    }
-                    if !stored {
-                        not_stored.lock().unwrap_or_else(|p| p.into_inner()).0.push(workspace);
-                    }
-                }
-                if let Some(transport) = preference_transport {
-                    for write in preferences {
-                        let answer = crate::preference_client::run_preference_write(transport.as_ref(), &write);
-                        if let Out::Set { result: Err(error), .. } | Out::Reset { result: Err(error), .. } = answer.outcome {
-                            tracing::warn!(?error, "an editor preference was not stored");
-                            not_stored.lock().unwrap_or_else(|p| p.into_inner()).1.push(write);
-                        }
-                    }
-                }
-            });
-            let _ = sent.await;
-        }))
-    }
-
-    /// Apply a resolved PreferenceRecord projection (the canonical SurrealDB-authoritative effective
-    /// values) onto the live workspace settings AND push it into every mounted editor: scalar editor
-    /// prefs + reading-mode default, the syntax palette, and BOTH editor keymaps (the `code.` overrides
-    /// onto each mounted [`CodeEditorPanel`] and the `rich.` overrides onto every mounted
-    /// [`RichEditorState`](crate::rich_editor::renderer::rich_editor_widget::RichEditorState)).
-    ///
-    /// This is the single hydration body used by the drained `Hydrate` delivery.
-    fn apply_preference_hydration(
-        &mut self,
-        rows: &[crate::preference_client::PreferenceProjectionRow],
-    ) {
-        crate::preference_client::apply_projection(rows, &mut self.workspace_settings);
-        // Record the SET-REC-001 provenance the projection carried so the Settings controls can show
-        // default-vs-custom + revision next to each value (display projection only).
-        self.editor_preference_provenance =
-            crate::settings_editor_section::EditorPreferenceProvenance::from_projection(rows);
-        // Push the hydrated values into the live mounted editors this frame.
-        self.sync_editor_prefs_to_panel();
-        for panel in self.editor_mounts.code_documents.panels() {
-            panel.set_syntax_palette(self.workspace_settings.syntax_palette.clone());
-        }
-        self.sync_editor_keymap_to_panel();
-    }
-
-    /// Drain a completed preference write (try_lock, HBR-QUIET): apply a hydrate to the live settings +
-    /// editors, or surface a set/reset validation / unavailable error on the dialog status row. Then keep
-    /// flushing the queue.
-    /// Put back into line what `send_waiting_choices` could not store, unless a newer value of the same
-    /// setting is waiting there.
-    fn requeue_choices_not_stored(&mut self) {
-        use crate::preference_client::{PreferenceWrite, PreferenceWriteKind};
-        let (workspaces, preferences) = match self.choices_not_stored.try_lock() {
-            Ok(mut not_stored) => std::mem::take(&mut *not_stored),
-            Err(_) => return,
-        };
-        for workspace in workspaces {
-            // The save takes the newest values of the workspace, which are still held.
-            if !self.settings_save_queue.contains(&workspace) {
-                self.settings_save_queue.push_back(workspace);
-                self.settings_save_due_at = Some(std::time::Instant::now() + SETTINGS_SAVE_DEBOUNCE);
-            }
-        }
-        fn setting(write: &PreferenceWrite) -> (&str, Option<&str>) {
-            let id = match &write.kind {
-                PreferenceWriteKind::Set { preference_id, .. } | PreferenceWriteKind::Reset { preference_id } =>
-                    Some(preference_id.as_str()),
-                PreferenceWriteKind::Hydrate => None,
-            };
-            (&write.workspace_id, id)
-        }
-        for write in preferences {
-            let newer = self.preference_write_queue.iter().chain(&self.preference_retry_write)
-                .any(|waiting| setting(waiting) == setting(&write));
-            if !newer {
-                self.preference_write_queue.push_back(write);
-            }
-        }
-    }
-
-    /// A settings operation went through: the line goes, unless the stored settings still wait.
-    fn settings_went_through(&mut self) {
-        if let Some((operation, message)) =
-            self.settings_failures.get(&self.active_project_id).cloned()
-        {
-            self.settings_retry_operation = Some(operation);
-            self.settings_persist_error = Some(message);
-        } else if self.preference_retry_write.is_some() {
-            // A preference still waits for its next try.
-            self.settings_retry_operation =
-                Some(crate::settings_dialog::SettingsPersistenceOperation::Preference);
-            self.settings_persist_error
-                .get_or_insert_with(|| "A settings change could not be saved".to_owned());
-            if self.settings_retry.at.is_none() {
-                self.settings_retry.failed();
-            }
-        } else {
-            self.settings_retry_operation = None;
-            self.settings_persist_error = None;
-            self.settings_retry.reset();
-        }
-    }
-
-    /// Run the failed settings operation again. Returns false when there is nothing to run.
-    fn rerun_settings_operation(&mut self) -> bool {
-        match self.settings_retry_operation {
-            Some(crate::settings_dialog::SettingsPersistenceOperation::Load) => {
-                self.settings_load_pending = true;
-            }
-            Some(crate::settings_dialog::SettingsPersistenceOperation::Save) => {
-                let workspace = self.active_project_id.clone();
-                if self.settings_unsaved_by_workspace.contains_key(&workspace) {
-                    self.settings_save_queue
-                        .retain(|queued| queued != &workspace);
-                    // Retry is an exact operator command for this failed workspace, not a
-                    // request to service whichever workspace happens to be FIFO head.
-                    self.settings_save_queue.push_front(workspace);
-                    self.flush_settings_save_now();
-                } else {
-                    // A successful reload may have proved that an ambiguously failed PUT did
-                    // commit. With no local snapshot left to send, retire that stale failure;
-                    // never flush another workspace under A's Retry command.
-                    self.settings_failures.remove(&workspace);
-                }
-            }
-            Some(crate::settings_dialog::SettingsPersistenceOperation::Preference) => {
-                // MT-072 (FAIL_V2): re-dispatch the EXACT retained editor-preference write against
-                // the canonical PreferenceRecord route so a transient backend failure does not
-                // drop the operator's editor edit. The optimistic in-memory value is untouched.
-                let Some(write) = self.preference_retry_write.take() else {
-                    return false;
-                };
-                // Reading the stored preferences waits for the changes that are queued.
-                if write.kind == crate::preference_client::PreferenceWriteKind::Hydrate {
-                    self.preference_write_queue.push_back(write);
-                } else {
-                    self.preference_write_queue.push_front(write);
-                }
-                self.flush_preference_write_now();
-            }
-            None => return false,
-        }
-        true
-    }
-
-    /// The queue stands while a change that could not be stored waits for its next try.
-    fn preference_writes_held(&self) -> bool {
-        self.preference_retry_write.as_ref().is_some_and(|write| {
-            write.kind != crate::preference_client::PreferenceWriteKind::Hydrate
-        })
-    }
-
-    /// Try again now what waits for a later try: the backend answers again.
-    fn retry_waiting_saves(&mut self) {
-        if self.settings_persist_error.is_some() && self.settings_retry.failures > 0 {
-            self.settings_retry.at = Some(std::time::Instant::now());
-        }
-        // A layout that was refused meanwhile is not sent again until something marks it changed.
-        if self.layout_save_failed {
-            self.signal_layout_changed();
-        }
-    }
-
-    fn drain_preference_delivery(&mut self) {
-        use crate::preference_client::{
-            PreferenceDeliveryOutcome as Out, PreferenceTransportError,
-        };
-        self.requeue_choices_not_stored();
-        let delivery = {
-            let Ok(mut cell) = self.preference_io_cell.try_lock() else {
-                return;
-            };
-            cell.take()
-        };
-        if let Some(delivery) = delivery {
-            match delivery.outcome {
-                Out::Hydrate(Ok(rows)) => {
-                    if self.settings_retry_operation
-                        == Some(crate::settings_dialog::SettingsPersistenceOperation::Preference)
-                        && self.preference_retry_write.is_none()
-                    {
-                        self.settings_went_through();
-                    }
-                    // Only apply to the workspace still bound (the binding may have changed mid-flight).
-                    if delivery.workspace_id == self.active_project_id {
-                        self.apply_preference_hydration(&rows);
-                    }
-                }
-                Out::Hydrate(Err(err)) => {
-                    self.preference_in_flight_write = None;
-                    self.settings_persist_error =
-                        Some(format!("Could not load editor preferences: {err}"));
-                    self.settings_retry_operation =
-                        Some(crate::settings_dialog::SettingsPersistenceOperation::Preference);
-                    self.preference_retry_write = Some(crate::preference_client::PreferenceWrite {
-                        workspace_id: delivery.workspace_id.clone(),
-                        kind: crate::preference_client::PreferenceWriteKind::Hydrate,
-                    });
-                    self.settings_retry.failed();
-                }
-                Out::Set {
-                    result: Ok(ref record),
-                    ..
-                }
-                | Out::Reset {
-                    result: Ok(ref record),
-                    ..
-                } => {
-                    // The response record carries the authoritative post-write source + revision, so the
-                    // just-changed control shows its new provenance without waiting for a full re-hydrate.
-                    self.editor_preference_provenance.record(
-                        &record.preference_id,
-                        &record.source,
-                        record.revision,
-                    );
-                    // A successful write clears any prior transient preference error + retained retry.
-                    self.preference_in_flight_write = None;
-                    // Stored preferences that could not be read stay to be read.
-                    if self.preference_retry_write.as_ref().map_or(true, |write| {
-                        write.kind != crate::preference_client::PreferenceWriteKind::Hydrate
-                    }) {
-                        self.preference_retry_write = None;
-                        self.settings_retry.reset();
-                        self.settings_went_through();
-                        // Stored settings that still wait get their own tries.
-                        if self.settings_retry_operation.is_some() {
-                            self.settings_retry.failed();
-                        }
-                    }
-                }
-                Out::Set {
-                    preference_id,
-                    result: Err(err),
-                }
-                | Out::Reset {
-                    preference_id,
-                    result: Err(err),
-                } => {
-                    let (message, retryable) = match err {
-                        PreferenceTransportError::Validation(v) => {
-                            // A typed rejection is not retryable as-is (the value is invalid); drop the
-                            // retained write so Retry does not re-send a guaranteed-400.
-                            (format!("Rejected {}: {}", preference_id, v.message), false)
-                        }
-                        PreferenceTransportError::UnknownPreference(_) => {
-                            (format!("Unknown preference {preference_id}"), false)
-                        }
-                        PreferenceTransportError::Unavailable(msg) => {
-                            // A transient backend failure IS retryable — retain the exact write so the
-                            // visible Retry re-dispatches it (no silent data loss of the editor edit).
-                            (format!("Could not save {preference_id}: {msg}"), true)
-                        }
-                    };
-                    self.settings_persist_error = Some(message);
-                    if retryable {
-                        self.preference_retry_write = self.preference_in_flight_write.take();
-                        self.settings_retry_operation =
-                            Some(crate::settings_dialog::SettingsPersistenceOperation::Preference);
-                        self.settings_retry.failed();
-                    } else {
-                        self.preference_in_flight_write = None;
-                        self.preference_retry_write = None;
-                        self.settings_retry_operation = None;
-                        self.settings_retry.reset();
-                    }
-                }
-            }
-        }
-        // Keep the queue moving.
-        self.flush_preference_write_now();
-    }
-
-    /// Schedule a debounced settings `PUT` (MT-018, red-team R2): a flush fires
-    /// [`SETTINGS_SAVE_DEBOUNCE`] after the LAST change so rapid keybinding edits coalesce. Called by
-    /// each wired settings mutation.
-    fn schedule_settings_save(&mut self) {
-        let workspace = self.active_project_id.clone();
-        if workspace.is_empty() {
-            return;
-        }
-        self.settings_unsaved_by_workspace
-            .insert(workspace.clone(), self.workspace_settings.clone());
-        if !self.settings_save_queue.contains(&workspace) {
-            self.settings_save_queue.push_back(workspace);
-        }
-        self.settings_save_due_at = Some(std::time::Instant::now() + SETTINGS_SAVE_DEBOUNCE);
-    }
-
-    /// Spawn the settings `PUT` for the active workspace OFF the egui UI thread (HBR-QUIET), capturing
-    /// the current settings blob on the UI thread. The result is drained next frame from
-    /// `settings_save_cell`. No-op when no transport/runtime (headless without an injected stub).
-    fn flush_settings_save_now(&mut self) {
-        let (workspace, saved_state) = loop {
-            let Some(workspace) = self.settings_save_queue.pop_front() else {
-                return;
-            };
-            if !self.settings_durable_baselines.contains_key(&workspace) {
-                // The stored settings were never read, so this save could overwrite them. The edit stays in
-                // `settings_unsaved_by_workspace`; the load that succeeds merges it and queues the save again.
-                continue;
-            }
-            if let Some(saved_state) = self.settings_retry_snapshots.get(&workspace)
-                .or_else(|| self.settings_unsaved_by_workspace.get(&workspace)).cloned() {
-                break (workspace, saved_state);
-            }
-            // A later exact save may have retired this stale queue entry. Keep scanning so it cannot
-            // strand another workspace behind it.
-        };
-        let blob = saved_state.to_settings_state();
-        if let (Some(transport), Some(handle)) =
-            (self.settings_transport.clone(), self.runtime_handle.clone())
-        {
-            if self
-                .settings_io_in_flight
-                .swap(true, std::sync::atomic::Ordering::SeqCst)
-            {
-                // A save/load is already running; re-arm so the next frame retries after it clears.
-                self.settings_save_queue.push_front(workspace);
-                self.settings_save_due_at =
-                    Some(std::time::Instant::now() + SETTINGS_SAVE_DEBOUNCE);
-                return;
-            }
-            let cell = self.settings_save_cell.clone();
-            if let Some(previous) = self.settings_io_handle.take() {
-                // The settings delivery was already consumed before `settings_io_in_flight` cleared.
-                // Never join the worker's final return on the egui frame path.
-                drop(previous);
-            }
-            self.settings_io_handle = Some(handle.spawn_blocking(move || {
-                let result = transport.save_attempt(&workspace, blob);
-                let mut slot = cell.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-                *slot = Some(crate::workspace_settings::SettingsSaveDelivery {
-                    workspace_id: workspace,
-                    saved_state,
-                    result,
-                });
-            }));
-        } else {
-            self.settings_save_queue.push_front(workspace);
-        }
-    }
-
-    /// WP-KERNEL-012 MT-072: push the persisted [`EditorPrefs`](crate::workspace_settings::EditorPrefs)
+    /// WP-KERNEL-012 MT-072: push the persisted [`EditorPrefs`](handshake_app_state_settings::model::EditorPrefs)
     /// into the LIVE MT-079-mounted code panel so a Settings edit takes effect on the running editor in
     /// the SAME frame (not just persisted). Reuses the panel's existing `&self` interior-mutability slots
     /// (no panel.rs edit, no parallel state):
@@ -11440,8 +10682,8 @@ impl HandshakeApp {
     /// [`resolve_scope_color`](crate::code_editor::resolve_scope_color) resolver so a Custom swatch edit
     /// repaints the running code editor and minimap syntax rows.
     fn sync_editor_prefs_to_panel(&self) {
-        use crate::workspace_settings::WordWrapMode;
-        let prefs = &self.workspace_settings.editor_prefs;
+        use handshake_app_state_settings::model::WordWrapMode;
+        let prefs = &self.settings.state.current.editor_prefs;
         for panel in self.editor_mounts.code_documents.panels() {
             panel.set_indent_settings(prefs.tab_size as usize, prefs.insert_spaces);
             // MT-035: thread the FULL None/Boundary/All render-whitespace mode (fixing the prior lossiness that
@@ -11451,7 +10693,7 @@ impl HandshakeApp {
             panel.set_sticky_scroll_enabled(prefs.sticky_scroll);
             panel.set_line_numbers_enabled(prefs.line_numbers);
             panel.set_font_size(prefs.editor_font_size);
-            panel.set_syntax_palette(self.workspace_settings.syntax_palette.clone());
+            panel.set_syntax_palette(self.settings.state.current.syntax_palette.clone());
             panel.set_line_height(prefs.line_height);
             panel.set_bracket_matching_enabled(prefs.bracket_matching);
             panel.set_indent_guides_enabled(prefs.indent_guides);
@@ -11493,7 +10735,7 @@ impl HandshakeApp {
     /// normally. The panel's live `wrap_column` is mirrored so an Alt+Z toggle preserves a configured
     /// bounded column instead of flattening it to viewport-edge wrap.
     fn drain_editor_wrap_toggle(&mut self) {
-        use crate::workspace_settings::WordWrapMode;
+        use handshake_app_state_settings::model::WordWrapMode;
         let panel = self.active_mounted_code_panel();
         let Some(enabled) = panel.take_user_wrap_toggle() else {
             return;
@@ -11506,13 +10748,11 @@ impl HandshakeApp {
         } else {
             WordWrapMode::Off
         };
-        if self.workspace_settings.editor_prefs.word_wrap != new_mode {
-            let before = self.workspace_settings.editor_prefs;
-            self.workspace_settings.editor_prefs.word_wrap = new_mode;
-            // The preference record is what comes back at the next start.
-            let after = self.workspace_settings.editor_prefs;
-            self.enqueue_editor_pref_writes(&before, &after);
-            self.schedule_settings_save();
+        if self.settings.state.current.editor_prefs.word_wrap != new_mode {
+            let before = self.settings.state.current.editor_prefs;
+            self.settings.state.current.editor_prefs.word_wrap = new_mode;
+            self.settings.state.write_editor_prefs(&before);
+            self.settings.state.changed(Instant::now());
         }
     }
 
@@ -11523,12 +10763,11 @@ impl HandshakeApp {
         let Some(shown) = toggled else {
             return;
         };
-        let before = self.workspace_settings.editor_prefs;
+        let before = self.settings.state.current.editor_prefs;
         if before.minimap_enabled != shown {
-            self.workspace_settings.editor_prefs.minimap_enabled = shown;
-            let after = self.workspace_settings.editor_prefs;
-            self.enqueue_editor_pref_writes(&before, &after);
-            self.schedule_settings_save();
+            self.settings.state.current.editor_prefs.minimap_enabled = shown;
+            self.settings.state.write_editor_prefs(&before);
+            self.settings.state.changed(Instant::now());
             // The other code panes follow.
             self.sync_editor_prefs_to_panel();
         }
@@ -11545,8 +10784,7 @@ impl HandshakeApp {
     fn sync_editor_keymap_to_panel(&self) {
         use handshake_code_editor_text_input::keymap_settings::{KeymapOverride, KeymapSettings};
         use crate::settings_editor_section::CODE_ACTION_ID_PREFIX;
-        let overrides = self
-            .workspace_settings
+        let overrides = self.settings.state.current
             .editor_keybindings
             .iter()
             .filter_map(|kb| {
@@ -11566,8 +10804,7 @@ impl HandshakeApp {
         }
 
         use crate::settings_editor_section::RICH_ACTION_ID_PREFIX;
-        let rich_overrides: Vec<(&str, &str)> = self
-            .workspace_settings
+        let rich_overrides: Vec<(&str, &str)> = self.settings.state.current
             .editor_keybindings
             .iter()
             .filter_map(|binding| {
@@ -11638,14 +10875,14 @@ impl HandshakeApp {
                 true
             }
             O::SwarmLimitChanged { key, value } => {
-                self.workspace_settings.set_swarm_limit(key, value);
-                self.schedule_settings_save();
+                self.settings.state.current.set_swarm_limit(key, value);
+                self.settings.state.changed(Instant::now());
                 true
             }
             O::SwarmModelSessionsMaxConcurrentChanged(value) => {
                 let desired = value.max(1);
-                self.workspace_settings.swarm_model_sessions_max_concurrent = Some(desired);
-                self.schedule_settings_save();
+                self.settings.state.current.swarm_model_sessions_max_concurrent = Some(desired);
+                self.settings.state.changed(Instant::now());
                 self.request_swarm_concurrency(Some(desired));
                 true
             }
@@ -11724,10 +10961,10 @@ impl HandshakeApp {
                 true
             }
             O::ReduceMotionChanged(reduce_motion) => {
-                if self.workspace_settings.reduce_motion == reduce_motion {
+                if self.settings.state.current.reduce_motion == reduce_motion {
                     return false;
                 }
-                self.workspace_settings.reduce_motion = reduce_motion;
+                self.settings.state.current.reduce_motion = reduce_motion;
                 for ctx in [
                     self.frame_ctx.as_ref(),
                     self.settings_detached_context.as_ref(),
@@ -11736,52 +10973,52 @@ impl HandshakeApp {
                     motion_preference::apply_motion_preference(ctx, reduce_motion);
                     ctx.request_repaint();
                 }
-                self.schedule_settings_save();
+                self.settings.state.changed(Instant::now());
                 true
             }
             O::ThemeChanged(theme) => {
-                self.workspace_settings.theme = theme;
+                self.settings.state.current.theme = theme;
                 // Back the in-memory MT-003 theme flag; apply at the START of next frame (red-team
                 // R4/MC4) so no widget renders with mixed visuals this frame.
-                self.pending_theme_change = Some(theme.to_hs_theme());
-                self.schedule_settings_save();
+                self.pending_theme_change = Some(theme.into());
+                self.settings.state.changed(Instant::now());
                 true
             }
             O::ViewModeChanged(mode) => {
-                self.workspace_settings.view_mode = mode;
+                self.settings.state.current.view_mode = mode;
                 // Back the in-memory MT-015 view_mode flag.
                 self.view_mode = match mode {
-                    crate::workspace_settings::SettingsViewMode::Nsfw => ViewMode::Nsfw,
-                    crate::workspace_settings::SettingsViewMode::Sfw => ViewMode::Sfw,
+                    handshake_app_state_settings::model::SettingsViewMode::Nsfw => ViewMode::Nsfw,
+                    handshake_app_state_settings::model::SettingsViewMode::Sfw => ViewMode::Sfw,
                 };
-                self.schedule_settings_save();
+                self.settings.state.changed(Instant::now());
                 true
             }
             O::CalendarTimezoneChanged(tzid) => {
                 if tzid.parse::<chrono_tz::Tz>().is_err()
-                    || tzid == self.workspace_settings.calendar_view_tzid
+                    || tzid == self.settings.state.current.calendar_view_tzid
                 {
                     return false;
                 }
-                self.workspace_settings.calendar_view_tzid = tzid;
+                self.settings.state.current.calendar_view_tzid = tzid;
                 self.sync_calendar_today_at(chrono::Utc::now());
                 self.invalidate_calendar_request();
-                self.schedule_settings_save();
+                self.settings.state.changed(Instant::now());
                 true
             }
             O::KeybindingChanged { action_id, chord } => {
-                self.workspace_settings.set_chord(&action_id, chord);
-                self.schedule_settings_save();
+                self.settings.state.current.set_chord(&action_id, chord);
+                self.settings.state.changed(Instant::now());
                 true
             }
             O::KeybindingReset { action_id } => {
-                if let Some(action) = crate::workspace_settings::APP_KEYBINDING_ACTIONS
+                if let Some(action) = handshake_app_state_settings::model::APP_KEYBINDING_ACTIONS
                     .iter()
                     .find(|a| a.id == action_id)
                 {
-                    self.workspace_settings
+                    self.settings.state.current
                         .set_chord(&action_id, action.default_chord.to_owned());
-                    self.schedule_settings_save();
+                    self.settings.state.changed(Instant::now());
                     if !self.capturing_snapshot {
                         crate::diagnostics::gui_events::record_gui_observation(
                             crate::diagnostics::gui_events::GuiDiagnosticOperation::SettingsOutcome,
@@ -11793,30 +11030,30 @@ impl HandshakeApp {
                 false
             }
             O::SwarmBoardDefaultOpenChanged(value) => {
-                self.workspace_settings.swarm_board_default_open = value;
-                self.schedule_settings_save();
+                self.settings.state.current.swarm_board_default_open = value;
+                self.settings.state.changed(Instant::now());
                 true
             }
             O::SwarmLaneDiagnosticsDefaultOpenChanged(value) => {
-                self.workspace_settings.swarm_lane_diagnostics_default_open = value;
-                self.schedule_settings_save();
+                self.settings.state.current.swarm_lane_diagnostics_default_open = value;
+                self.settings.state.changed(Instant::now());
                 true
             }
             O::OperatorChatDefaultOpenChanged(value) => {
-                self.workspace_settings.operator_chat_default_open = value;
-                self.schedule_settings_save();
+                self.settings.state.current.operator_chat_default_open = value;
+                self.settings.state.changed(Instant::now());
                 true
             }
             O::SwarmMaxActionsPerFrameChanged(value) => {
                 let limit = crate::mcp::clamp_admission_budget(value);
-                self.workspace_settings.swarm_max_actions_per_frame = Some(limit);
+                self.settings.state.current.swarm_max_actions_per_frame = Some(limit);
                 self.mcp_action_channel.lock().unwrap_or_else(|e| e.into_inner()).set_burst_limit(limit);
-                self.schedule_settings_save();
+                self.settings.state.changed(Instant::now());
                 true
             }
             O::ResourceSamplingEnabledChanged(value) => {
-                self.workspace_settings.resource_sampling_enabled = value;
-                self.schedule_settings_save();
+                self.settings.state.current.resource_sampling_enabled = value;
+                self.settings.state.changed(Instant::now());
                 true
             }
             O::ResetLayout => {
@@ -11831,17 +11068,10 @@ impl HandshakeApp {
                 true
             }
             O::RetryPersistence => {
-                if !self.rerun_settings_operation() {
-                    return false;
-                }
-                // Keep the current settings state intact. The error clears only optimistically for the
-                // visible retry transition and is replaced if the retried operation fails again.
-                self.settings_persist_error = None;
-                self.settings_retry_operation = None;
-                true
+                self.settings.state.retry(Instant::now())
             }
             O::DismissPersistenceProblem => {
-                self.settings_retry.dismissed = true;
+                self.settings.state.dismiss_problem();
                 true
             }
             // MT-072 (FAIL_V2): editor settings are now authoritative on the canonical PreferenceRecord
@@ -11850,37 +11080,35 @@ impl HandshakeApp {
             // stable `view-defaults.editor.*` preference id(s) that changed. A validation / unavailable
             // failure surfaces on the dialog status row when the write's delivery is drained.
             O::EditorPrefsChanged(prefs) => {
-                let prev = self.workspace_settings.editor_prefs;
-                self.workspace_settings.editor_prefs = prefs;
+                let prev = self.settings.state.current.editor_prefs;
+                self.settings.state.current.editor_prefs = prefs;
                 // WIRE-INTO-LIVE (MT-072 note 87): push the new prefs into the running MT-079 code panel
                 // so the edit takes effect this frame, not only on the persisted record.
                 self.sync_editor_prefs_to_panel();
-                self.enqueue_editor_pref_writes(&prev, &prefs);
+                self.settings.state.write_editor_prefs(&prev);
                 true
             }
             O::SyntaxPaletteChanged(palette) => {
-                let prev = self.workspace_settings.syntax_palette.clone();
-                self.workspace_settings.syntax_palette = palette.clone();
+                let prev = self.settings.state.current.syntax_palette.clone();
+                self.settings.state.current.syntax_palette = palette.clone();
                 // WIRE-INTO-LIVE (wave-6 S6 item 3): a Custom swatch edit, and a Custom -> Standard/Muted
                 // switch, must repaint/clear the mounted code panel immediately, not only after an
                 // unrelated prefs sync or settings reload.
                 for panel in self.editor_mounts.code_documents.panels() {
-                    panel.set_syntax_palette(self.workspace_settings.syntax_palette.clone());
+                    panel.set_syntax_palette(self.settings.state.current.syntax_palette.clone());
                 }
-                self.enqueue_syntax_palette_writes(&prev, &palette);
+                self.settings.state.write_syntax_palette(&prev);
                 true
             }
             O::EditorKeybindingChanged { action_id, chord } => {
                 if let Err(message) =
                     crate::settings_editor_section::validate_editor_keybinding_change(
-                        &self.workspace_settings,
+                        &self.settings.state.current,
                         &action_id,
                         &chord,
                     )
                 {
-                    self.settings_persist_error = Some(message);
-                    self.settings_retry_operation = None;
-                    self.settings_retry.reset();
+                    self.settings.state.refuse(message);
                     if !self.capturing_snapshot {
                         crate::diagnostics::gui_events::record_gui_observation(
                             crate::diagnostics::gui_events::GuiDiagnosticOperation::SettingsOutcome,
@@ -11891,34 +11119,18 @@ impl HandshakeApp {
                 }
                 // The override map is persisted as the single canonical
                 // `view-defaults.editor.keybinding-overrides` json-object preference (action_id -> chord).
-                self.workspace_settings.set_editor_chord(&action_id, chord);
-                self.settings_persist_error = None;
+                self.settings.state.current.set_editor_chord(&action_id, chord);
                 // WIRE-INTO-LIVE (AC-005 live side): rebind both mounted editor keymaps so code and
                 // rich-editor chord overrides take effect immediately, not only in the Settings table.
                 self.sync_editor_keymap_to_panel();
-                self.enqueue_preference_write(crate::preference_client::PreferenceWriteKind::Set {
-                    preference_id: crate::preference_client::PREF_EDITOR_KEYBINDING_OVERRIDES
-                        .to_owned(),
-                    value: crate::preference_client::keybinding_overrides_value(
-                        &self.workspace_settings,
-                    ),
-                });
+                self.write_editor_keybindings();
                 true
             }
             O::EditorKeybindingReset { action_id } => {
-                if self.workspace_settings.clear_editor_chord(&action_id) {
+                if self.settings.state.current.clear_editor_chord(&action_id) {
                     // Re-sync so the cleared action reverts to its default on the live editor too.
                     self.sync_editor_keymap_to_panel();
-                    self.enqueue_preference_write(
-                        crate::preference_client::PreferenceWriteKind::Set {
-                            preference_id:
-                                crate::preference_client::PREF_EDITOR_KEYBINDING_OVERRIDES
-                                    .to_owned(),
-                            value: crate::preference_client::keybinding_overrides_value(
-                                &self.workspace_settings,
-                            ),
-                        },
-                    );
+                    self.write_editor_keybindings();
                     if !self.capturing_snapshot {
                         crate::diagnostics::gui_events::record_gui_observation(
                             crate::diagnostics::gui_events::GuiDiagnosticOperation::SettingsOutcome,
@@ -11934,26 +11146,26 @@ impl HandshakeApp {
                 // canonical `.../reset` route (a revision-bumping mutation with a receipt, not a delete).
                 // Optimistically restore local defaults + the live editors; the hydrate that follows the
                 // resets reconciles against canonical state.
-                self.workspace_settings.editor_prefs =
-                    crate::workspace_settings::EditorPrefs::default();
+                self.settings.state.current.editor_prefs =
+                    handshake_app_state_settings::model::EditorPrefs::default();
                 self.sync_editor_prefs_to_panel();
                 for preference_id in [
-                    crate::preference_client::PREF_EDITOR_FONT_SIZE,
-                    crate::preference_client::PREF_EDITOR_TAB_SIZE,
-                    crate::preference_client::PREF_EDITOR_INSERT_SPACES,
-                    crate::preference_client::PREF_EDITOR_WORD_WRAP,
-                    crate::preference_client::PREF_EDITOR_WORD_WRAP_COLUMN,
-                    crate::preference_client::PREF_EDITOR_RENDER_WHITESPACE,
-                    crate::preference_client::PREF_EDITOR_MINIMAP_ENABLED,
-                    crate::preference_client::PREF_EDITOR_STICKY_SCROLL,
-                    crate::preference_client::PREF_EDITOR_LINE_NUMBERS,
-                    crate::preference_client::PREF_EDITOR_LINE_HEIGHT,
-                    crate::preference_client::PREF_EDITOR_BRACKET_MATCHING,
-                    crate::preference_client::PREF_EDITOR_INDENT_GUIDES,
-                    crate::preference_client::PREF_EDITOR_READING_MODE_DEFAULT,
+                    handshake_app_state_settings::preferences::PREF_EDITOR_FONT_SIZE,
+                    handshake_app_state_settings::preferences::PREF_EDITOR_TAB_SIZE,
+                    handshake_app_state_settings::preferences::PREF_EDITOR_INSERT_SPACES,
+                    handshake_app_state_settings::preferences::PREF_EDITOR_WORD_WRAP,
+                    handshake_app_state_settings::preferences::PREF_EDITOR_WORD_WRAP_COLUMN,
+                    handshake_app_state_settings::preferences::PREF_EDITOR_RENDER_WHITESPACE,
+                    handshake_app_state_settings::preferences::PREF_EDITOR_MINIMAP_ENABLED,
+                    handshake_app_state_settings::preferences::PREF_EDITOR_STICKY_SCROLL,
+                    handshake_app_state_settings::preferences::PREF_EDITOR_LINE_NUMBERS,
+                    handshake_app_state_settings::preferences::PREF_EDITOR_LINE_HEIGHT,
+                    handshake_app_state_settings::preferences::PREF_EDITOR_BRACKET_MATCHING,
+                    handshake_app_state_settings::preferences::PREF_EDITOR_INDENT_GUIDES,
+                    handshake_app_state_settings::preferences::PREF_EDITOR_READING_MODE_DEFAULT,
                 ] {
-                    self.enqueue_preference_write(
-                        crate::preference_client::PreferenceWriteKind::Reset {
+                    self.settings.state.write(
+                        handshake_app_state_settings::preferences::PreferenceWriteKind::Reset {
                             preference_id: preference_id.to_owned(),
                         },
                     );
@@ -11961,17 +11173,17 @@ impl HandshakeApp {
                 true
             }
             O::SyntaxPaletteReset => {
-                self.workspace_settings.syntax_palette =
-                    crate::workspace_settings::SyntaxPalette::default();
+                self.settings.state.current.syntax_palette =
+                    handshake_app_state_settings::model::SyntaxPalette::default();
                 for panel in self.editor_mounts.code_documents.panels() {
-                    panel.set_syntax_palette(self.workspace_settings.syntax_palette.clone());
+                    panel.set_syntax_palette(self.settings.state.current.syntax_palette.clone());
                 }
                 for preference_id in [
-                    crate::preference_client::PREF_EDITOR_SYNTAX_PALETTE_MODE,
-                    crate::preference_client::PREF_EDITOR_SYNTAX_CUSTOM_COLORS,
+                    handshake_app_state_settings::preferences::PREF_EDITOR_SYNTAX_PALETTE_MODE,
+                    handshake_app_state_settings::preferences::PREF_EDITOR_SYNTAX_CUSTOM_COLORS,
                 ] {
-                    self.enqueue_preference_write(
-                        crate::preference_client::PreferenceWriteKind::Reset {
+                    self.settings.state.write(
+                        handshake_app_state_settings::preferences::PreferenceWriteKind::Reset {
                             preference_id: preference_id.to_owned(),
                         },
                     );
@@ -12005,320 +11217,16 @@ impl HandshakeApp {
         if !self.capturing_snapshot {
             self.pump_cloud_access(ctx);
         }
-        let active_workspace = self.active_project_id.clone();
-        if !active_workspace.is_empty()
-            && self.settings_loaded_project_id.as_deref() != Some(active_workspace.as_str())
-        {
-            self.settings_workspace_generation = self.settings_workspace_generation.wrapping_add(1);
-            self.settings_loaded_project_id = Some(active_workspace.clone());
-            let base = self.rich_doc_base_url.clone();
-            self.refresh_mcp_durability_binding(&base);
-            self.workspace_settings = self
-                .settings_unsaved_by_workspace
-                .get(&active_workspace)
-                .or_else(|| self.settings_durable_baselines.get(&active_workspace))
-                .cloned()
-                .unwrap_or_else(crate::workspace_settings::default_workspace_settings_state);
-            self.settings_load_pending = true;
-            self.swarm_concurrency_epoch = self.swarm_concurrency_epoch.wrapping_add(1);
-            self.swarm_concurrency_pending = None;
-            self.swarm_model_sessions = crate::settings_dialog::SwarmModelSessionsSettingsState::default();
-            self.swarm_concurrency_refresh_pending = true;
-            self.settings_retry.reset();
-            if let Some((operation, message)) =
-                self.settings_failures.get(&active_workspace).cloned()
-            {
-                self.settings_retry_operation = Some(operation);
-                self.settings_persist_error = Some(message);
-                self.settings_retry.failed();
-            } else {
-                self.settings_retry_operation = None;
-                self.settings_persist_error = None;
-            }
-            self.pending_theme_change = Some(self.workspace_settings.theme.to_hs_theme());
-            self.sync_editor_prefs_to_panel();
-            self.sync_editor_keymap_to_panel();
-        }
-
-        // 1. Drain a delivered settings LOAD (try_lock; never hold across ui.* — red-team MC1).
-        // The lock ends here: taking the result over needs all of `self`.
-        let delivered = self.settings_load_cell.try_lock().ok().and_then(|mut cell| cell.take());
-        if let Some(delivery) = delivered {
-            // Publication proves the worker finished its transport call. The UI consumer alone
-            // clears this gate after taking the result, so an older worker cannot clear ownership
-            // for a newer operation.
-            self.settings_io_in_flight
-                .store(false, std::sync::atomic::Ordering::SeqCst);
-            let current = self.settings_loaded_project_id.as_deref()
-                == Some(delivery.workspace_id.as_str())
-                && self.settings_workspace_generation == delivery.generation;
-            if current {
-                match delivery.result {
-                    Ok(blob) => {
-                        let fallback =
-                            crate::workspace_settings::default_workspace_settings_state();
-                        let remote = match blob {
-                            // A stored blob is normalized against defaults (red-team R6/MC6).
-                            Some(value) => {
-                                crate::workspace_settings::normalize_workspace_settings_state(
-                                    &value, &fallback,
-                                )
-                            }
-                            // First run (no settings yet): keep the defaults.
-                            None => fallback,
-                        };
-                        let baseline = self
-                            .settings_durable_baselines
-                            .get(&delivery.workspace_id)
-                            .cloned()
-                            .unwrap_or_else(
-                                crate::workspace_settings::default_workspace_settings_state,
-                            );
-                        let local = self
-                            .settings_unsaved_by_workspace
-                            .get(&delivery.workspace_id)
-                            .cloned()
-                            .unwrap_or_else(|| remote.clone());
-                        let merged =
-                        crate::workspace_settings::merge_loaded_settings_preserving_local_changes(
-                            &remote.to_settings_state(),
-                            &baseline,
-                            &local,
-                        );
-                        self.settings_retry_snapshots.remove(&delivery.workspace_id);
-                        self.settings_durable_baselines
-                            .insert(delivery.workspace_id.clone(), remote.clone());
-                        if merged == remote {
-                            self.settings_unsaved_by_workspace
-                                .remove(&delivery.workspace_id);
-                            // Exact GET readback proves the current local snapshot is durable. This
-                            // resolves both a prior Load failure and a PUT whose response was lost
-                            // after the server committed it.
-                            self.settings_failures.remove(&delivery.workspace_id);
-                        } else {
-                            self.settings_unsaved_by_workspace
-                                .insert(delivery.workspace_id.clone(), merged.clone());
-                            if !self.settings_save_queue.contains(&delivery.workspace_id) {
-                                self.settings_save_queue.push_back(delivery.workspace_id.clone());
-                            }
-                            self.settings_save_due_at =
-                                Some(std::time::Instant::now() + SETTINGS_SAVE_DEBOUNCE);
-                        }
-                        self.workspace_settings = merged;
-                        if self.launch_pages.is_none() {
-                            let settings = &self.workspace_settings;
-                            let pages = [
-                                (settings.swarm_board_default_open, PaneType::Swarm),
-                                (settings.swarm_lane_diagnostics_default_open, PaneType::SwarmLaneDiagnostics),
-                                (settings.operator_chat_default_open, PaneType::OperatorChatLaunch),
-                            ]
-                            .into_iter()
-                            .filter_map(|(open, page)| open.then_some(page))
-                            .collect();
-                            self.launch_pages = Some((delivery.workspace_id.clone(), pages));
-                        }
-                        self.swarm_concurrency_refresh_pending = true;
-                        // Back the in-memory flags from the loaded settings (apply theme next frame).
-                        self.pending_theme_change =
-                            Some(self.workspace_settings.theme.to_hs_theme());
-                        self.view_mode = match self.workspace_settings.view_mode {
-                            crate::workspace_settings::SettingsViewMode::Nsfw => ViewMode::Nsfw,
-                            crate::workspace_settings::SettingsViewMode::Sfw => ViewMode::Sfw,
-                        };
-                        // WIRE-INTO-LIVE (MT-072): apply loaded editor prefs plus code/rich keymap
-                        // overrides to the mounted editors so a stored workspace opens with its
-                        // persisted editor configuration in effect (parity with theme/view_mode above),
-                        // not only after the user re-touches a control.
-                        self.sync_editor_prefs_to_panel();
-                        self.sync_editor_keymap_to_panel();
-                        // Editor preferences have their own records, which go before the settings blob.
-                        self.enqueue_preference_hydrate();
-                        if self
-                            .settings_failures
-                            .get(&delivery.workspace_id)
-                            .is_some_and(|(operation, _)| {
-                                *operation
-                                == crate::settings_dialog::SettingsPersistenceOperation::Load
-                            })
-                        {
-                            self.settings_failures.remove(&delivery.workspace_id);
-                        }
-                    }
-                    Err(msg) => {
-                        self.settings_failures.insert(
-                            delivery.workspace_id.clone(),
-                            (
-                                crate::settings_dialog::SettingsPersistenceOperation::Load,
-                                msg,
-                            ),
-                        );
-                        self.settings_retry.failed();
-                    }
-                }
-                self.settings_went_through();
-            }
-            ctx.request_repaint();
-        }
-
-        // 2. Drain a delivered settings SAVE result.
-        let delivered = self.settings_save_cell.try_lock().ok().and_then(|mut cell| cell.take());
-        if let Some(delivery) = delivered {
-            self.settings_io_in_flight
-                .store(false, std::sync::atomic::Ordering::SeqCst);
-            let refused = matches!(
-                delivery.result,
-                Err(crate::workspace_settings::SettingsSaveError::Rejected(_))
-            );
-            let unreached = delivery.result.is_err() && !refused;
-            match delivery.result {
-                Ok(()) => {
-                    self.settings_retry_snapshots.remove(&delivery.workspace_id);
-                    self.settings_durable_baselines
-                        .insert(delivery.workspace_id.clone(), delivery.saved_state.clone());
-                    self.settings_failures.remove(&delivery.workspace_id);
-                    if self
-                        .settings_unsaved_by_workspace
-                        .get(&delivery.workspace_id)
-                        == Some(&delivery.saved_state)
-                    {
-                        self.settings_unsaved_by_workspace
-                            .remove(&delivery.workspace_id);
-                    } else if !self.settings_save_queue.contains(&delivery.workspace_id) {
-                        self.settings_save_queue
-                            .push_back(delivery.workspace_id.clone());
-                        self.settings_save_due_at =
-                            Some(std::time::Instant::now() + SETTINGS_SAVE_DEBOUNCE);
-                    }
-                }
-                Err(error) => {
-                    let operation = match &error {
-                        crate::workspace_settings::SettingsSaveError::ReloadRequired(_) => {
-                            self.settings_retry_snapshots.remove(&delivery.workspace_id);
-                            crate::settings_dialog::SettingsPersistenceOperation::Load
-                        }
-                        crate::workspace_settings::SettingsSaveError::Rejected(_) => {
-                            self.settings_retry_snapshots.remove(&delivery.workspace_id);
-                            crate::settings_dialog::SettingsPersistenceOperation::Save
-                        }
-                        crate::workspace_settings::SettingsSaveError::Transport(_) => {
-                            self.settings_retry_snapshots.insert(
-                                delivery.workspace_id.clone(), delivery.saved_state.clone(),
-                            );
-                            crate::settings_dialog::SettingsPersistenceOperation::Save
-                        }
-                    };
-                    self.settings_failures.insert(
-                        delivery.workspace_id.clone(), (operation, error.to_string()),
-                    );
-                }
-            }
-            if self.settings_loaded_project_id.as_deref()
-                == Some(delivery.workspace_id.as_str())
-            {
-                if refused {
-                    self.settings_retry.reset();
-                } else if unreached {
-                    self.settings_retry.failed();
-                }
-                self.settings_went_through();
-            }
-            if !self.settings_save_queue.is_empty() && self.settings_save_due_at.is_none() {
-                self.settings_save_due_at = Some(std::time::Instant::now());
-            }
-            ctx.request_repaint();
-        }
-
-        // 2b. Try again by itself what did not go through.
-        if let Some(at) = self.settings_retry.at.filter(|_| !self.settings_retry.held) {
-            let wait = at.saturating_duration_since(std::time::Instant::now());
-            if !wait.is_zero() {
-                ctx.request_repaint_after(wait);
-            } else {
-                self.settings_retry.at = None;
-                if self.settings_persist_error.is_some() {
-                    if !self.rerun_settings_operation() {
-                        self.settings_went_through();
-                    }
-                    ctx.request_repaint();
-                }
-            }
-        }
-
-        // 3. Fire the one-shot settings LOAD on open (red-team: load on open, not per-frame). Guard on a
-        //    workspace + transport + runtime; spawn OFF the egui thread.
-        if self.settings_load_pending {
-            self.settings_load_pending = false;
-            let workspace = self.active_project_id.clone();
-            if !workspace.is_empty() {
-                if let (Some(transport), Some(handle)) =
-                    (self.settings_transport.clone(), self.runtime_handle.clone())
-                {
-                    if !self
-                        .settings_io_in_flight
-                        .swap(true, std::sync::atomic::Ordering::SeqCst)
-                    {
-                        let cell = self.settings_load_cell.clone();
-                        let ws = workspace.clone();
-                        let generation = self.settings_workspace_generation;
-                        if let Some(previous) = self.settings_io_handle.take() {
-                            // The prior delivery has already published and been consumed. Releasing its
-                            // handle is non-blocking; teardown owns the only loss-sensitive drain.
-                            drop(previous);
-                        }
-                        self.settings_io_handle = Some(handle.spawn_blocking(move || {
-                            let result = transport.load(&ws).map_err(|e| e.to_string());
-                            let mut slot =
-                                cell.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-                            *slot = Some(crate::workspace_settings::SettingsLoadDelivery {
-                                workspace_id: ws,
-                                generation,
-                                result,
-                            });
-                        }));
-                        ctx.request_repaint();
-                    } else {
-                        // I/O busy: re-arm the load for the next frame.
-                        self.settings_load_pending = true;
-                    }
-                }
-            }
-        }
-
-        // 4. Fire a DUE debounced save (red-team R2). When the quiet period has elapsed, spawn the PUT.
-        if let Some(due) = self.settings_save_due_at {
-            if std::time::Instant::now() >= due {
-                self.settings_save_due_at = None;
-                self.flush_settings_save_now();
-            } else {
-                // Keep repainting so the debounce window elapses even with no further input.
-                ctx.request_repaint_after(SETTINGS_SAVE_DEBOUNCE);
-            }
-        }
-
-        // 4b. MT-072 (FAIL_V2): drive the canonical PreferenceRecord write queue OFF the egui thread —
-        //     drain a completed set/reset/hydrate (apply hydrate / surface errors) and flush the next
-        //     queued write. Editor preferences are per-id targeted PUTs, not a debounced whole-doc blob.
-        self.drain_preference_delivery();
-        // Only keep repainting to drive the queue when there is a transport that can actually make
-        // progress; otherwise the queue is dropped by the flush and no repaint storm is provoked.
-        if !self.preference_write_queue.is_empty()
-            && !self.preference_writes_held()
-            && self.preference_transport.is_some()
-        {
-            ctx.request_repaint();
-        }
-
+        self.drive_settings_saving(ctx);
         if !self.capturing_snapshot {
             self.pump_swarm_concurrency(ctx);
         }
-        // 5. Render the dialog + apply the outcome only while requested. Steps 1-4 deliberately run
-        //    while closed so a close-during-GET/PUT cannot strand the deferred save.
         if !self.settings_open {
             return;
         }
         // MT-087: build the live internal_diagnostics projection + the active palette the Settings ->
         // Diagnostics section renders from. Built into locals first (owned values) so the borrows do not
-        // conflict with the `&self.workspace_settings` borrow the SettingsView also takes.
+        // conflict with the `&self.settings.state.current` borrow the SettingsView also takes.
         if self.settings_detached {
             self.drive_settings_detached_window(ctx);
         } else {
@@ -12329,16 +11237,16 @@ impl HandshakeApp {
     /// The settings line of the status bar, where it covers nothing. The open Settings window has its own.
     fn settings_problem_segment(&mut self, ui: &mut egui::Ui) {
         // Without a server the bar says so already.
-        if self.settings_open || (self.backend_down && self.settings_retry.failures > 0) {
+        if self.settings_open || (self.backend_down && self.settings.state.problem().is_retried()) {
             return;
         }
-        let Some(line) = self.settings_problem_line() else {
+        let Some(line) = self.settings.state.problem().line() else {
             return;
         };
         let chosen = crate::settings_dialog::persistence_problem_row(
             ui,
             &line,
-            self.settings_retry_operation,
+            self.settings.state.problem().operation(),
         );
         if let Some(chosen) = chosen {
             self.apply_settings_outcome(chosen);
@@ -12346,7 +11254,7 @@ impl HandshakeApp {
     }
 
     fn action_limit(&self) -> usize {
-        self.workspace_settings.swarm_max_actions_per_frame.unwrap_or(crate::mcp::MAX_ACTIONS_PER_BURST)
+        self.settings.state.current.swarm_max_actions_per_frame.unwrap_or(crate::mcp::MAX_ACTIONS_PER_BURST)
     }
 
     fn drive_settings_detached_window(&mut self, ctx: &egui::Context) {
@@ -12431,7 +11339,7 @@ impl HandshakeApp {
         use crate::diagnostics::gui_events::{record_gui_observation, GuiDiagnosticOperation as GuiOp, GuiDiagnosticPhase as GuiPhase};
         let mutation = request.is_some();
         let operation = if mutation { GuiOp::EngineProfileMutation } else { GuiOp::EngineProfileRefresh };
-        let Some(account) = self.local_account.context.clone()
+        let Some(account) = self.local_account.context().cloned()
             .filter(|account| account.is_active())
         else {
             if !self.capturing_snapshot { record_gui_observation(operation, GuiPhase::Rejected); }
@@ -12472,7 +11380,7 @@ impl HandshakeApp {
 
     /// MT-196: what the Engine Profiles page asks about the model folder.
     fn send_model_folder_request(&mut self) {
-        let Some(account) = self.local_account.context.clone().filter(|account| account.is_active()) else { return; };
+        let Some(account) = self.local_account.context().cloned().filter(|account| account.is_active()) else { return; };
         let Some(handle) = self.runtime_handle.clone() else { return; };
         let Some((call, cell)) = self.engine_profiles.poll_model_folder() else { return; };
         crate::backend_client::ModelRuntimeRegistryClient::new(&self.rich_doc_base_url, handle)
@@ -12491,7 +11399,7 @@ impl HandshakeApp {
         let current = pending.workspace_id == self.active_project_id
             && pending.token.open_count == self.settings_open_count
             && pending.account.is_active()
-            && self.local_account.context.as_ref()
+            && self.local_account.context()
                 .is_some_and(|account| Arc::ptr_eq(account, &pending.account));
         if !current {
             if !self.capturing_snapshot {
@@ -12521,13 +11429,13 @@ impl HandshakeApp {
     }
 
     fn render_settings_surface(&mut self, ctx: &egui::Context, detached: bool) {
-        motion_preference::apply_motion_preference(ctx, self.workspace_settings.reduce_motion);
+        motion_preference::apply_motion_preference(ctx, self.settings.state.current.reduce_motion);
         if detached && !self.capturing_snapshot {
             self.settings_detached_context=Some(ctx.clone());
             if self.kumihimo_host.is_none() {self.prepare_kumihimo(ctx);}
         }
         if !self.capturing_snapshot {
-            let scope = self.local_account.context.as_ref()
+            let scope = self.local_account.context()
                 .filter(|account| account.is_active())
                 .map(|account| crate::settings_dialog::EngineProfilesScope {
                     account_id: account.account_id.clone(),
@@ -12550,7 +11458,7 @@ impl HandshakeApp {
             self.settings_diagnostics_force_open = true;
         }
         let diagnostics_force_open = self.settings_diagnostics_force_open;
-        let problem_line = self.settings_problem_line();
+        let problem_line = self.settings.state.problem().line();
         let palette = self.current_theme.palette();
         let kumihimo_owner=self.kumihimo_host.clone();
         let mut cloud_projection = if self.capturing_snapshot {
@@ -12575,21 +11483,20 @@ impl HandshakeApp {
         registered_features.sort_by_key(|feature| feature.label());
         let view = crate::settings_dialog::SettingsView {
             engine_profiles,
-            sign_in: self.local_account.sign_in_settings(),
+            sign_in: self.local_account.sign_in.settings(),
             registered_features: &registered_features,
             open_count: self.settings_open_count,
             swarm_model_sessions: &self.swarm_model_sessions,
             cloud,
-            settings: &self.workspace_settings,
+            settings: &self.settings.state.current,
             persist_error: problem_line.as_deref(),
-            persist_retry_operation: self
-                .settings_retry_operation
+            persist_retry_operation: self.settings.state.problem().operation()
                 .filter(|_| problem_line.is_some()),
             diagnostics: &diagnostics_view,
             diagnostics_force_open,
             palette: &palette,
             worksurface_inspector_last_dump: self.worksurface_inspector_last_dump.as_deref(),
-            preference_provenance: &self.editor_preference_provenance,
+            preference_provenance: self.settings.state.provenance(),
         };
         if self.capturing_snapshot && !self.settings_snapshot_query.is_empty() {
             crate::settings_dialog::prime_query(
@@ -12684,14 +11591,14 @@ impl HandshakeApp {
     fn arm_reset_layout(&mut self) {
         self.reset_layout_pending = Some(ResetLayoutRequest {
             workspace_id: self.active_project_id.clone(),
-            account: self.local_account.context.clone(),
+            account: self.local_account.context().cloned(),
             phase: ResetLayoutPhase::Confirm, focus_cancel: true, error: None,
         });
     }
 
     fn reset_layout_request_is_current(&self) -> bool {
         self.reset_layout_pending.as_ref().is_some_and(|request| {
-            request.workspace_id == self.active_project_id && match (&request.account, &self.local_account.context) {
+            request.workspace_id == self.active_project_id && match (&request.account, self.local_account.context()) {
                 (Some(previous), Some(current)) => Arc::ptr_eq(previous, current) && current.is_active(),
                 (None, None) => true,
                 _ => false,
@@ -12726,9 +11633,8 @@ impl HandshakeApp {
         self.reset_layout_pending = None;
         let project = self.active_project_id.clone();
         self.reset_to_default_layout(&project);
-        self.retire_layout_load_generation();
-        self.loaded_project_id = Some(project);
-        self.signal_layout_changed();
+        self.layout_restore.forget_unread_files();
+        self.layout.state.replace_stored(Instant::now());
         true
     }
 
@@ -13086,7 +11992,7 @@ impl HandshakeApp {
             self.code_document_close_after_save.insert(
                 active_content_id,
                 (
-                    active_panel.buffer_version_for_test(),
+                    active_panel.buffer_version(),
                     active_panel.host_incarnation(),
                 ),
             );
@@ -13262,7 +12168,7 @@ impl HandshakeApp {
         let Some(client) = self
             .model_session_launch_client
             .clone()
-            .map(|client| client.with_authenticated_context(self.local_account.context.clone()))
+            .map(|client| client.with_authenticated_context(self.local_account.context().cloned()))
         else {
             let direct_status =
                 match backend_client::ModelSessionLaunchClient::direct_spawn_workspace(
@@ -13782,7 +12688,7 @@ impl HandshakeApp {
             MenuBarAction::ToggleTheme => {
                 self.current_theme = self.current_theme.toggled();
                 self.apply_settings_outcome(crate::settings_dialog::SettingsOutcome::ThemeChanged(
-                    crate::workspace_settings::WorkspaceTheme::from_hs_theme(self.current_theme),
+                    handshake_app_state_settings::model::WorkspaceTheme::from(self.current_theme),
                 ));
                 // Apply the new palette THIS frame so the menu's checkmark + the shell flip together
                 // with no one-frame flicker (red-team R4).
@@ -14454,7 +13360,7 @@ impl HandshakeApp {
 
     fn rebind_atelier_client(&self, client: Option<crate::backend_client::AtelierClient>) {
         let client = client.filter(|_| {
-            self.local_account.context.as_ref()
+            self.local_account.context()
                 .is_some_and(|context| context.is_active())
         });
         let was_bound = self.editor_mounts.secondary.atelier_client_bound
@@ -14807,7 +13713,7 @@ impl HandshakeApp {
                     };
                     // MT-153 C3: Loom routes run as the account record user; carry the current account session.
                     let client =
-                        client.with_authenticated_context(self.local_account.context.clone());
+                        client.with_authenticated_context(self.local_account.context().cloned());
                     self.rename_error = None;
                     client.rename_block(
                         &ws,
@@ -14836,10 +13742,10 @@ impl HandshakeApp {
                     self.rename_error = None;
                     let client =
                         crate::backend::knowledge_documents::KnowledgeDocumentsClient::with_client(
-                            crate::backend_client::shared_http_client(),
+                            handshake_backend_connection::shared_client(),
                             self.rich_doc_base_url.clone(),
                         )
-                        .with_optional_authenticated_context(self.local_account.context.clone());
+                        .with_optional_authenticated_context(self.local_account.context().cloned());
                     let headers =
                         crate::backend::knowledge_documents::HskDocumentHeaders::for_operator(
                             crate::rich_editor::save::save_manager::new_session_run_id(),
@@ -14896,7 +13802,7 @@ impl HandshakeApp {
         let client = crate::fems::memory_proposal::HandshakeCoreClient::with_base_url(
             self.rich_doc_base_url.clone(),
         )
-        .with_authenticated_context(self.local_account.context.clone());
+        .with_authenticated_context(self.local_account.context().cloned());
         let deliveries = Arc::clone(&self.memory_proposal_review_list_cell);
         let wake = ctx.clone();
         runtime.spawn(async move {
@@ -14965,7 +13871,7 @@ impl HandshakeApp {
         let client = crate::fems::memory_proposal::HandshakeCoreClient::with_base_url(
             self.rich_doc_base_url.clone(),
         )
-        .with_authenticated_context(self.local_account.context.clone());
+        .with_authenticated_context(self.local_account.context().cloned());
         let deliveries = Arc::clone(&self.memory_proposal_review_cell);
         let wake = ctx.clone();
         runtime.spawn(async move {
@@ -15616,7 +14522,7 @@ impl HandshakeApp {
                             crate::fems::memory_proposal::HandshakeCoreClient::with_base_url(
                                 self.rich_doc_base_url.clone(),
                             )
-                            .with_authenticated_context(self.local_account.context.clone());
+                            .with_authenticated_context(self.local_account.context().cloned());
                         let cell = Arc::clone(&self.memory_proposal_submit_cell);
                         let wake = ctx.clone();
                         self.memory_proposal_status = Some(
@@ -16005,7 +14911,7 @@ impl HandshakeApp {
                         self.code_files.baselines.set(&target_id, form);
                     }
                     self.code_document_saved_versions
-                        .insert(target_id.clone(), panel.buffer_version_for_test());
+                        .insert(target_id.clone(), panel.buffer_version());
                     if let Some((workspace_id, canonical_source_id)) =
                         pending.as_ref().and_then(|pending| {
                             Some((
@@ -16069,7 +14975,7 @@ impl HandshakeApp {
         Some((
             key,
             path,
-            panel.buffer_version_for_test(),
+            panel.buffer_version(),
             panel.host_incarnation(),
             panel.buffer().to_string(),
         ))
@@ -16132,7 +15038,7 @@ impl HandshakeApp {
                 Some("Rich code save is already in flight; retry after it completes".to_owned());
             return;
         }
-        let panel_version = panel.buffer_version_for_test();
+        let panel_version = panel.buffer_version();
         let panel_incarnation = panel.host_incarnation();
         let text = panel.buffer().to_string();
         match self
@@ -16344,7 +15250,7 @@ impl HandshakeApp {
                         let current_version = current_panel
                             .as_ref()
                             .filter(|_| same_incarnation)
-                            .map(|panel| panel.buffer_version_for_test());
+                            .map(|panel| panel.buffer_version());
                         if current_version == Some(saved_version) {
                             if let Some((pane_id, index)) = current_tab {
                                 let _ = self.close_tab_now(pane_id, index);
@@ -16402,14 +15308,14 @@ impl HandshakeApp {
                 let key = if !stored_document {
                     let path = panel.file_path();
                     if path.trim().is_empty() {
-                        tab.dirty = panel.saved_buffer_version() != panel.buffer_version_for_test();
+                        tab.dirty = panel.saved_buffer_version() != panel.buffer_version();
                         continue;
                     }
                     code_document_key(std::path::Path::new(&path))
                 } else {
                     content_id.to_owned()
                 };
-                let version = panel.buffer_version_for_test();
+                let version = panel.buffer_version();
                 let saved = panel.saved_buffer_version();
                 self.code_document_saved_versions.insert(key, saved);
                 tab.dirty = saved != version;
@@ -16607,7 +15513,7 @@ impl HandshakeApp {
                         .mounted_code_panel_for_content_id(&content_id)
                         .zip(self.rich_code_block_bindings.get(&content_id).cloned());
                     if let Some((panel, binding)) = existing {
-                        let clean = panel.saved_buffer_version() == panel.buffer_version_for_test();
+                        let clean = panel.saved_buffer_version() == panel.buffer_version();
                         let canonical_changed = binding.expected_document_snapshot
                             != document_snapshot
                             || binding.expected_text != code;
@@ -17673,14 +16579,14 @@ impl HandshakeApp {
                         })
                         .flatten()
                     };
-                    let account = self.local_account.context.clone();
+                    let account = self.local_account.context().cloned();
                     let canvas_client = crate::backend_client::CanvasBoardClient::new(
                         base_url
                             .clone()
                             .unwrap_or_else(|| crate::backend_client::BACKEND_BASE_URL.to_owned()),
                         rt.clone(),
                     )
-                    .with_authenticated_context(self.local_account.context.clone());
+                    .with_authenticated_context(self.local_account.context().cloned());
                     let in_flight = Arc::clone(&self.stage_embed_back_in_flight);
                     let completion_queue = Arc::clone(&self.stage_embed_ui_queue);
                     let repaint = ctx.clone();
@@ -17827,11 +16733,11 @@ impl HandshakeApp {
                     let panel = Arc::clone(&self.editor_mounts.secondary.relevant_memory);
                     let workspace = memory_workspace_id;
                     let backend_base = self.rich_doc_base_url.clone();
-                    let account = self.local_account.context.clone();
+                    let account = self.local_account.context().cloned();
                     let repaint = ctx.clone();
                     rt.spawn(async move {
                         let client = crate::fems::memory_client::MemoryClient::with_client(
-                            crate::backend_client::shared_http_client(),
+                            handshake_backend_connection::shared_client(),
                             backend_base,
                         )
                         .with_authenticated_context(account);
@@ -17912,7 +16818,7 @@ impl HandshakeApp {
             .lock()
             .ok()
             .and_then(|base_url| base_url.clone());
-        let tag_account = self.local_account.context.clone();
+        let tag_account = self.local_account.context().cloned();
         let tag_client = |runtime| {
             let client = match tags_backend_base_url.as_ref() {
                 Some(base_url) => {
@@ -18658,7 +17564,7 @@ impl HandshakeApp {
     ) -> crate::backend_client::LoomSidebarClient {
         // MT-153 C3: Loom sidebar routes run as the account record user.
         crate::backend_client::LoomSidebarClient::production(runtime)
-            .with_authenticated_context(self.local_account.context.clone())
+            .with_authenticated_context(self.local_account.context().cloned())
     }
 
     /// Bind the sidebar to `workspace` even while the pane is hidden. Every transition advances an
@@ -19401,7 +18307,7 @@ impl HandshakeApp {
             crate::editor_pane_factories::FOLDER_TREE_PANE_LABEL,
         );
         let folders_visible = self.any_tab_of_type(&folders_type);
-        let folder_account = self.local_account.context.clone();
+        let folder_account = self.local_account.context().cloned();
         let folder_client = |runtime| {
             // MT-153 C3: Loom folder routes run as the account record user.
             crate::backend_client::LoomFolderClient::production(runtime)
@@ -20192,7 +19098,7 @@ impl HandshakeApp {
     ) -> crate::backend_client::LoomWikiClient {
         // MT-153 C3: Loom wiki routes run as the account record user.
         crate::backend_client::LoomWikiClient::production(runtime)
-            .with_authenticated_context(self.local_account.context.clone())
+            .with_authenticated_context(self.local_account.context().cloned())
     }
 
     /// MT-025/059 REMEDIATION: drain the wiki pane's load/save/regenerate requests onto the verified
@@ -20864,10 +19770,10 @@ impl HandshakeApp {
             match self.runtime_handle.clone() {
                 Some(rt) => {
                     let url = format!("{}/api/flight_recorder", self.rich_doc_base_url);
-                    let client = backend_client::shared_http_client();
+                    let client = handshake_backend_connection::shared_client();
                     let cell = sec.fr_fetch.clone();
                     let repaint = ctx.clone();
-                    let account = self.local_account.context.clone();
+                    let account = self.local_account.context().cloned();
                     rt.spawn(async move {
                         let result = async {
                             // MT-111 / AC-111-4: the recorder read is capability-gated by MT-109. An
@@ -20953,7 +19859,7 @@ impl HandshakeApp {
         let base_url = self.rich_doc_base_url.clone();
         let reverse_lookup = Arc::new(
             crate::interop::cross_ref::FindNotesHttp::new(base_url.clone())
-                .with_authenticated_context(self.local_account.context.clone()),
+                .with_authenticated_context(self.local_account.context().cloned()),
         );
         // MT-154: the Locus record read carries the same account session as the reverse lookup.
         let service = crate::interop::locus_interop::LocusInteropService::with_base_url(
@@ -20961,7 +19867,7 @@ impl HandshakeApp {
             workspace.clone(),
             reverse_lookup,
         )
-        .with_authenticated_context(self.local_account.context.clone());
+        .with_authenticated_context(self.local_account.context().cloned());
         let repaint = ctx.clone();
         rt.spawn(async move {
             let record = match service.resolve_locus_ref(&locus).await {
@@ -21070,7 +19976,7 @@ impl HandshakeApp {
     }
 
     fn sync_calendar_today_at(&mut self, now_utc: chrono::DateTime<chrono::Utc>) -> bool {
-        let tzid = self.workspace_settings.calendar_view_tzid.clone();
+        let tzid = self.settings.state.current.calendar_view_tzid.clone();
         let Ok(today) =
             crate::rich_editor::daily_notes::date_nav::today_in_timezone_at(now_utc, &tzid)
         else {
@@ -21173,7 +20079,7 @@ impl HandshakeApp {
         self.sync_calendar_today_at(chrono::Utc::now());
         let fallback_today = crate::rich_editor::daily_notes::date_nav::today_in_timezone_at(
             chrono::Utc::now(),
-            &self.workspace_settings.calendar_view_tzid,
+            &self.settings.state.current.calendar_view_tzid,
         )
         .unwrap_or_else(|_| chrono::Utc::now().date_naive());
         let mut selected_date = daily_journal_state
@@ -21227,7 +20133,7 @@ impl HandshakeApp {
                         workspace.to_owned(),
                         rt.clone(),
                         &self.rich_doc_base_url,
-                        self.local_account.context.clone(),
+                        self.local_account.context().cloned(),
                     );
                 let nav = crate::rich_editor::daily_notes::date_nav::DateNav::new(
                     selected_date,
@@ -21307,7 +20213,7 @@ impl HandshakeApp {
         // MT-067: one calendar-interop request per exact mounted journal identity. The store generation
         // participates in the key so a same-date reopen cannot reuse a projection bound to an older
         // journal open.
-        let view_tzid = self.workspace_settings.calendar_view_tzid.clone();
+        let view_tzid = self.settings.state.current.calendar_view_tzid.clone();
         let request_key = (
             workspace.to_owned(),
             selected_date,
@@ -21329,7 +20235,7 @@ impl HandshakeApp {
             let backend_base = self.rich_doc_base_url.clone();
             let binding_doc_id = journal_binding;
             let repaint = ctx.clone();
-            let account = self.local_account.context.clone();
+            let account = self.local_account.context().cloned();
             rt.spawn(async move {
                 let backend = std::sync::Arc::new(
                     crate::rich_editor::daily_notes::journal_store::ReqwestJournalBackend::new(
@@ -21791,7 +20697,7 @@ impl HandshakeApp {
 
         let client = Arc::new(
             crate::backend_client::CanvasBoardClient::new(&self.rich_doc_base_url, rt)
-                .with_authenticated_context(self.local_account.context.clone()),
+                .with_authenticated_context(self.local_account.context().cloned()),
         );
         let (workspace_id, canvas_block_id, visual_edge_ids, board_event_ledger_event_id) =
             match self.editor_mounts.secondary.canvas_board.lock() {
@@ -22196,7 +21102,7 @@ impl HandshakeApp {
 
         // MT-153 C3: Loom graph routes run as the account record user.
         let client = crate::backend_client::LoomGraphClient::new(&self.rich_doc_base_url, rt)
-            .with_authenticated_context(self.local_account.context.clone());
+            .with_authenticated_context(self.local_account.context().cloned());
         match mode {
             GraphMode::Global => {
                 client.fetch_global(&workspace_id, generation, Arc::clone(&self.graph_data_cell))
@@ -22771,7 +21677,7 @@ impl HandshakeApp {
             return;
         }
         let client = crate::backend_client::CanvasBoardClient::new(&self.rich_doc_base_url, rt)
-            .with_authenticated_context(self.local_account.context.clone());
+            .with_authenticated_context(self.local_account.context().cloned());
         let spec = client.semantic_edge_request(&workspace_id, source_block_id, target_block_id);
         let cell: crate::backend_client::SemanticEdgeCreateCell =
             Arc::new(std::sync::Mutex::new(None));
@@ -22813,7 +21719,7 @@ impl HandshakeApp {
             return;
         }
         let client = crate::backend_client::CanvasBoardClient::new(&self.rich_doc_base_url, rt)
-            .with_authenticated_context(self.local_account.context.clone());
+            .with_authenticated_context(self.local_account.context().cloned());
         let spec = build(&client, &ws);
         let cell: crate::backend_client::CanvasBoardOpCell =
             std::sync::Arc::new(std::sync::Mutex::new(None));
@@ -22877,7 +21783,7 @@ impl HandshakeApp {
         };
 
         let client = crate::backend_client::CanvasBoardClient::new(&self.rich_doc_base_url, rt)
-            .with_authenticated_context(self.local_account.context.clone());
+            .with_authenticated_context(self.local_account.context().cloned());
         // WP-KERNEL-012 MT-026 V4: a removed placement is gone from the board, so its SOURCE block
         // would never be probed again — and a placement-removal receipt must carry an EXPLICIT
         // source-block existence confirmation (removing a placement must never delete the Loom block).
@@ -23052,7 +21958,7 @@ impl HandshakeApp {
                 if let Some(rt) = self.runtime_handle.clone() {
                     let client =
                         crate::backend_client::CanvasBoardClient::new(&self.rich_doc_base_url, rt)
-                            .with_authenticated_context(self.local_account.context.clone());
+                            .with_authenticated_context(self.local_account.context().cloned());
                     self.queue_canvas_board_fetch(
                         &client,
                         &completion.reload.workspace_id,
@@ -23367,7 +22273,7 @@ impl HandshakeApp {
                 if let Some(canvas_block_id) = canvas_block_id {
                     let client =
                         crate::backend_client::CanvasBoardClient::new(&self.rich_doc_base_url, rt)
-                            .with_authenticated_context(self.local_account.context.clone());
+                            .with_authenticated_context(self.local_account.context().cloned());
                     self.queue_canvas_board_fetch(&client, &workspace, &canvas_block_id, ctx);
                 }
             }
@@ -23929,7 +22835,7 @@ impl HandshakeApp {
                                 &self.rich_doc_base_url,
                                 rt,
                             )
-                            .with_authenticated_context(self.local_account.context.clone());
+                            .with_authenticated_context(self.local_account.context().cloned());
                             self.queue_canvas_board_fetch(&client, &ws, &canvas_block_id, ctx);
                             if let Some(error) = remembered_error {
                                 if let Ok(mut board) =
@@ -24792,28 +23698,9 @@ impl HandshakeApp {
         }
     }
 
-    /// Switch the shell to `project_id` (MT-011), the native mirror of the React `selectProject()`
-    /// (`app/src/App.tsx`). This is the single project-switch transition:
-    ///
-    /// 1. SAVE the leaving project's current layout NOW (so its split/tabs/pop-outs are persisted
-    ///    before the shell shows a different project). The save routes through the same MT-009
-    ///    persistence manager (retry / last-known-good) the debounced autosave uses, keyed on the
-    ///    CURRENT `active_project_id` — so it must run BEFORE `active_project_id` is changed.
-    /// 2. RESET the live layout to the entered project's seeded DEFAULT
-    ///    ([`reset_to_default_layout`](Self::reset_to_default_layout)) so the leaving project's
-    ///    panes/tabs/splits/pop-outs are never carried over (MT-011 implementation note). This also
-    ///    sets `active_project_id` + the tab-strip highlight to the entered project.
-    ///
-    /// The LOAD of the entered project's layout is performed by the existing per-frame lifecycle
-    /// ([`drive_layout_persistence`](Self::drive_layout_persistence)): on the next frame
-    /// `loaded_project_id != active_project_id`, so it loads + applies the new project's STORED layout,
-    /// overwriting the fresh default from step 2. If the entered project has NO stored layout, the
-    /// fresh default from step 2 remains — mirroring React's `defaultWorkbenchLayoutState(projectId)`
-    /// fallback. No-op if `project_id` is already active.
-    ///
-    /// Production returns `true` when an activation request starts; the layout changes only after
-    /// its authenticated readiness acknowledgement. The explicitly constructed headless test shell
-    /// retains synchronous layout setup, which supplies no production activation evidence.
+    /// Switch the window to another workspace. With workspace activation this returns whether a request started, and the
+    /// layout changes only when the backend has confirmed it. Without it the window changes at once: the layout of the
+    /// workspace that is left is stored, and the entered one starts with the default until its stored layout is here.
     pub fn switch_project(&mut self, project_id: &str) -> bool {
         if self.workspace_activation.required() {
             return self.request_workspace_activation(project_id);
@@ -24824,7 +23711,7 @@ impl HandshakeApp {
     fn workspace_activation_is_admitted(&self) -> bool {
         self.workspace_activation.admitted().is_some_and(|(account, workspace)| {
             workspace == self.active_project_id.as_str() && account.is_active()
-                && self.local_account.context.as_ref().is_some_and(|current| Arc::ptr_eq(account, current))
+                && self.local_account.context().is_some_and(|current| Arc::ptr_eq(account, current))
         })
     }
 
@@ -24840,7 +23727,7 @@ impl HandshakeApp {
 
     fn disconnected_code_panel(&self) -> Option<Arc<CodeEditorPanel>> {
         let editor = self.disconnected_editor.as_ref()?;
-        let account = self.local_account.context.as_ref()?;
+        let account = self.local_account.context()?;
         let panel = self.mounted_code_for_local_input()?;
         let current = self.workspace_activation.requests().iter().any(|request| {
             request.backend_readiness_lost && request.workspace_id == self.active_project_id
@@ -24910,7 +23797,7 @@ impl HandshakeApp {
             self.workspace_activation.set_error(Some("Backend unavailable. Workspace activation remains locked.".to_owned()));
             return false;
         }
-        let Some(account) = self.local_account.context.clone().filter(|account| account.is_active()) else {
+        let Some(account) = self.local_account.context().cloned().filter(|account| account.is_active()) else {
             self.workspace_activation.set_error(Some("Log in before activating a workspace.".to_owned()));
             return false;
         };
@@ -24931,7 +23818,7 @@ impl HandshakeApp {
         let mut unsaved_text = Vec::new();
         if !reopening {
             unsaved_text = self.send_unsaved_text();
-            unsaved_text.extend(self.send_waiting_layout(&runtime));
+            unsaved_text.extend(self.send_waiting_layout());
             unsaved_text.extend(self.send_waiting_choices());
         }
         let generation = self.workspace_activation.start_request(workspace_id);
@@ -24956,9 +23843,8 @@ impl HandshakeApp {
         let wake = self.frame_ctx.clone();
         let handle = runtime.spawn(async move {
             let _ = tokio::time::timeout(UNSAVED_TEXT_WAIT, wait_for_all(unsaved_text)).await;
-            let client = crate::backend_client::shared_http_client();
-            let acknowledgement = crate::local_account::activate_workspace(
-                &client, &backend, captured_account, &captured_workspace, operation_id,
+            let client = handshake_backend_connection::shared_client();
+            let acknowledgement = handshake_backend_account::activate_workspace(&backend, captured_account, &captured_workspace, operation_id,
             ).await;
             let answered = !matches!(&acknowledgement, Err(error) if error.is_uncertain());
             let observation = capture.fetch(&client, &backend).await;
@@ -24982,8 +23868,8 @@ impl HandshakeApp {
         if self.backend_down {
             return ("Handshake cannot reach its backend at the moment. It keeps trying.".to_owned(), technical);
         }
-        let Some(account) = self.local_account.context.as_ref().filter(|account| account.is_active()) else {
-            let text = if self.local_account.needs_first_account() {
+        let Some(account) = self.local_account.context().filter(|account| account.is_active()) else {
+            let text = if self.local_account.sign_in.setup_required() == Some(true) {
                 "First-time setup"
             } else {
                 "Signed out"
@@ -25042,7 +23928,7 @@ impl HandshakeApp {
         let mut refetch = false;
         egui::CentralPanel::default().show(ctx, |ui| {
             let loaded = matches!(self.project_tabs.fetch_state(), FetchState::Idle);
-            let signed_in = self.local_account.context.as_ref().is_some_and(|account| account.is_active());
+            let signed_in = self.local_account.context().is_some_and(|account| account.is_active());
             let first = signed_in && loaded && self.project_tabs.projects().is_empty();
             let height = if login.is_some() { Some(256.0) } else if first { Some(132.0) } else { None };
             let content = |ui: &mut egui::Ui| {
@@ -25080,7 +23966,7 @@ impl HandshakeApp {
 
     fn refetch_workspaces(&mut self) {
         let base = self.rich_doc_base_url.clone();
-        let account = self.local_account.context.clone();
+        let account = self.local_account.context().cloned();
         if let Some(handle) = self.runtime_handle.as_ref() {
             if let Some(old) = self.workspaces_handle.take() {
                 old.abort();
@@ -25101,7 +23987,7 @@ impl HandshakeApp {
         while index < self.workspace_activation.requests().len() {
             if self.workspace_activation.requests()[index].handle.is_none() {
                 let mut request = self.workspace_activation.take_request(index);
-                let current_account = self.local_account.context.as_ref().is_some_and(|account| {
+                let current_account = self.local_account.context().is_some_and(|account| {
                     account.is_active() && Arc::ptr_eq(account, &request.account)
                 });
                 if !self.backend_down && current_account {
@@ -25119,7 +24005,7 @@ impl HandshakeApp {
                                     tokio::time::sleep(HEALTH_REPROBE_INTERVAL).await;
                                 }
                                 let observation = capture.fetch(
-                                    &crate::backend_client::shared_http_client(), &backend,
+                                    &handshake_backend_connection::shared_client(), &backend,
                                 ).await;
                                 if let Some(wake) = wake { wake.request_repaint(); }
                                 (capture, false, observation)
@@ -25144,7 +24030,7 @@ impl HandshakeApp {
                 continue;
             };
             request.answered |= answered;
-            let current = !self.backend_down && self.local_account.context.as_ref().is_some_and(|account| {
+            let current = !self.backend_down && self.local_account.context().is_some_and(|account| {
                 capture.is_current(account, &request.workspace_id, request.operation_id,
                     self.workspace_activation.generation())
             });
@@ -25241,20 +24127,12 @@ impl HandshakeApp {
         if self.active_project_id == project_id {
             return false;
         }
-        // 1. Persist the leaving project's layout (keyed on the current active id) before switching.
-        //    WP-KERNEL-012 MT-088: this runs OFF the egui UI thread (`spawn_layout_save_now`) — a project
-        //    switch is a UI action and the old synchronous `save_layout_now()` `block_on`'d the backend
-        //    `PUT` on the UI thread, so a backend-down switch would stall the frame loop (the same freeze
-        //    class this MT fixes). The snapshot is captured on the UI thread (it reads live shell state),
-        //    then the network `PUT` runs on a short-lived worker; the layout reset below proceeds at once.
-        //    With activation the leaving workspace is closed by now; its layout was stored before that
-        //    (`send_waiting_layout`).
-        if !self.workspace_activation.required() && !self.stored_layout.is_open() {
-            self.spawn_layout_save_now();
+        // 1. Store the layout of the workspace that is left. With activation that was done before it closed.
+        if !self.workspace_activation.required() {
+            let task = self.send_waiting_layout();
+            self.layout.tasks.extend(task);
         }
-        // 2. Reset to the entered project's fresh default + point the shell at it. The next frame's
-        //    lifecycle load overwrites this default with the stored layout if one exists (loaded_project_id
-        //    now differs from active_project_id), else the fresh default remains.
+        // 2. Reset to the entered project's fresh default. Its stored layout replaces that as soon as it is here.
         self.reset_to_default_layout(project_id);
         // The entered workspace has its own stored view.
         if let Some(ctx) = &self.frame_ctx {
@@ -25272,7 +24150,7 @@ impl HandshakeApp {
             hover_bg: palette.raised_bg(), text: palette.text,
             disabled_text: palette.text_subtle, accent: palette.accent, error: palette.error_text,
         };
-        let account = self.local_account.context.clone();
+        let account = self.local_account.context().cloned();
         let admitted=!self.workspace_activation.required() || self.workspace_activation_is_admitted();
         let project=admitted.then(||self.project_tabs.projects().iter().find(|p| p.id == self.active_project_id).cloned()).flatten();
         let available=project.is_some() && account.as_ref().is_some_and(|a| a.is_active());
@@ -25342,25 +24220,6 @@ impl HandshakeApp {
         self.split_weights
     }
 
-    /// Linearizably retire the current layout-load generation without waiting for its network request.
-    /// The publication gate is never held during network I/O, so endpoint replacement remains bounded
-    /// and cannot freeze the UI thread. A retired worker still exits at the canonical request deadline
-    /// and releases its owned lifecycle counter, but cannot affect the replacement generation.
-    fn retire_layout_load_generation(&mut self) {
-        let publication_gate = Arc::clone(&self.layout_publication_gate);
-        let _publication_guard = publication_gate
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        self.layout_load_ownership.retire_under_gate();
-        match self.layout_load_cell.lock() {
-            Ok(mut slot) => *slot = None,
-            Err(poisoned) => *poisoned.into_inner() = None,
-        }
-        self.loaded_project_id = None;
-        self.stored_layout = Default::default();
-        self.layout_restore.forget_unread_files();
-    }
-
     fn abort_and_drain_runtime_task<T>(
         rt: &tokio::runtime::Runtime,
         handle: tokio::task::JoinHandle<T>,
@@ -25395,7 +24254,6 @@ impl HandshakeApp {
     }
 
     fn shutdown_background_runtime_tasks(&mut self, deadline: std::time::Instant) {
-        self.begin_layout_shutdown();
         // Stop runtime-owned network activity before waiting on the bounded OS-thread layout workers.
         // Otherwise a health/workspace probe can remain live for the entire layout settlement window,
         // outliving the UI owner and bleeding socket activity into the next mounted app/test.
@@ -25407,15 +24265,12 @@ impl HandshakeApp {
             let remaining = deadline.saturating_duration_since(std::time::Instant::now());
             Self::abort_and_drain_runtime_task(self.runtime(), handle, remaining);
         }
-        if let Some(handle) = self.settings_io_handle.take() {
-            let remaining = deadline.saturating_duration_since(std::time::Instant::now());
-            Self::drain_runtime_task(self.runtime(), handle, remaining);
+        for task in std::mem::take(&mut self.settings.tasks) {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            Self::drain_runtime_task(self.runtime(), task, remaining);
         }
-        if let Some(handle) = self.preference_io_handle.take() {
-            let remaining = deadline.saturating_duration_since(std::time::Instant::now());
-            Self::drain_runtime_task(self.runtime(), handle, remaining);
-        }
-        self.wait_for_layout_workers_to_settle(deadline);
+        let tasks = std::mem::take(&mut self.layout.tasks);
+        self.end_layout_requests(tasks, deadline.saturating_duration_since(Instant::now()));
     }
 
     fn shutdown_runtime_once(&mut self) {
@@ -25436,132 +24291,6 @@ impl HandshakeApp {
             let remaining = runtime_deadline.saturating_duration_since(std::time::Instant::now());
             rt.shutdown_timeout(remaining);
         }
-    }
-
-    fn wait_for_layout_workers_to_settle(&mut self, deadline: std::time::Instant) {
-        let remaining = deadline.saturating_duration_since(std::time::Instant::now());
-        let detached = self
-            .settle_layout_workers_with_timeout(remaining.min(BACKGROUND_WORKER_SHUTDOWN_TIMEOUT));
-        if detached > 0 {
-            tracing::warn!(
-                detached,
-                "layout background workers exceeded the shutdown deadline and were safely detached"
-            );
-        }
-    }
-
-    /// Raise the cooperative layout shutdown edge while holding the same gate used by result
-    /// publication. The gate is never held across network work or worker settlement, only this atomic
-    /// state transition, so teardown stays bounded while late publication becomes impossible.
-    fn begin_layout_shutdown(&self) {
-        let _publication_guard = self
-            .layout_publication_gate
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        self.layout_shutdown
-            .store(true, std::sync::atomic::Ordering::SeqCst);
-    }
-
-    /// Finish a layout-save worker under the same publication gate that serializes teardown. Clearing
-    /// the in-flight state and issuing the event-driven wake are one shutdown-eligible publication: the
-    /// whole completion linearizes before shutdown, or the wake is rejected after shutdown. The
-    /// `before_eligibility_check` hook is a no-op in production and lets the MT-088 adversarial test pause
-    /// at the exact former check/detach race boundary while exercising this production primitive.
-    fn finish_layout_save_worker_with<BeforeEligibility, Publish>(
-        publication_gate: &Mutex<()>,
-        shutdown: &std::sync::atomic::AtomicBool,
-        in_flight: &std::sync::atomic::AtomicBool,
-        before_eligibility_check: BeforeEligibility,
-        publish: Publish,
-    ) where
-        BeforeEligibility: FnOnce(),
-        Publish: FnOnce(),
-    {
-        let _publication_guard = publication_gate
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        before_eligibility_check();
-        in_flight.store(false, std::sync::atomic::Ordering::SeqCst);
-        if !shutdown.load(std::sync::atomic::Ordering::SeqCst) {
-            publish();
-        }
-    }
-
-    fn finish_layout_save_worker(
-        publication_gate: &Mutex<()>,
-        shutdown: &std::sync::atomic::AtomicBool,
-        in_flight: &std::sync::atomic::AtomicBool,
-        wake_ctx: Option<egui::Context>,
-    ) {
-        Self::finish_layout_save_worker_with(
-            publication_gate,
-            shutdown,
-            in_flight,
-            || {},
-            move || {
-                if let Some(ctx) = wake_ctx {
-                    ctx.request_repaint();
-                }
-            },
-        );
-    }
-
-    /// Wait at most `timeout`, join only handles already known to be finished, and detach the remainder.
-    /// `shutdown_background_runtime_tasks` raises `layout_shutdown` before entering this helper, so a
-    /// detached late worker cannot publish a result or wake a UI whose owner has already been dropped.
-    fn settle_layout_workers_with_timeout(&mut self, timeout: std::time::Duration) -> usize {
-        let deadline = std::time::Instant::now() + timeout;
-        while self
-            .layout_workers
-            .iter()
-            .any(|worker| !worker.is_finished())
-            && std::time::Instant::now() < deadline
-        {
-            std::thread::sleep(BACKGROUND_WORKER_SHUTDOWN_POLL);
-        }
-        let mut detached = 0;
-        for worker in self.layout_workers.drain(..) {
-            if worker.is_finished() {
-                if worker.join().is_err() {
-                    tracing::warn!("layout background worker panicked before shutdown join");
-                }
-            } else {
-                // Dropping a JoinHandle detaches the still-running thread. The cooperative shutdown flag
-                // prevents late actionable delivery; ActiveLayoutWorkerGuard remains owned by the thread
-                // and decrements the process-wide lifecycle counter when the bounded operation exits.
-                detached += 1;
-                drop(worker);
-            }
-        }
-        detached
-    }
-
-    fn reap_finished_layout_workers(&mut self) {
-        let mut index = 0;
-        while index < self.layout_workers.len() {
-            if self.layout_workers[index].is_finished() {
-                let worker = self.layout_workers.swap_remove(index);
-                if worker.join().is_err() {
-                    tracing::warn!("layout background worker panicked before shutdown join");
-                }
-            } else {
-                index += 1;
-            }
-        }
-    }
-
-    /// Shared handle to the layout persistence manager (tests assert status / call counts; the save
-    /// worker clones this to run the flush off the UI thread).
-    pub fn layout_manager(&self) -> Arc<Mutex<LayoutPersistenceManager>> {
-        self.layout_manager.clone()
-    }
-
-    /// Signal that a layout-affecting change happened this frame, so the next frame marks the manager
-    /// dirty and (re)starts the debounce window. Public so a future pane-header / divider / tab MT can
-    /// announce a change, and so tests can drive the save lifecycle directly. The actual `mark_dirty`
-    /// + debounced flush happens in [`drive_layout_persistence`](Self::drive_layout_persistence).
-    pub fn signal_layout_changed(&mut self) {
-        self.layout_dirty_signal = true;
     }
 
     /// The full all-monitors extent used for the restore-time pop-out clamp.
@@ -25783,177 +24512,6 @@ impl HandshakeApp {
         Ok(())
     }
 
-    /// WP-KERNEL-012 MT-088 (§5.8.5 HARD): persist the current layout NOW but OFF the egui UI thread —
-    /// the non-blocking sibling of [`save_layout_now`](Self::save_layout_now), used on the UI-action path
-    /// (a project switch). The snapshot is captured on the UI thread (it reads live shell state), then the
-    /// manager's retry/LKG `save_now` (which `block_on`s the backend `PUT`) runs on a short-lived OS
-    /// worker thread, exactly like the debounced flush. A backend-down `PUT` therefore blocks only that
-    /// throwaway worker (bounded by the MT-088 connect/request timeouts), never the frame loop.
-    ///
-    /// Best-effort: if a save is already in flight (`save_in_flight`), this coalesces by simply marking
-    /// the layout dirty so the debounced flush re-saves the leaving project's final layout — no overlap.
-    fn spawn_layout_save_now(&mut self) {
-        let snapshot = self.capture_layout_snapshot();
-        // If a debounced flush is already running, don't spawn a second overlapping save; mark dirty so
-        // the in-flight/next flush captures the leaving project's final state.
-        if self
-            .save_in_flight
-            .swap(true, std::sync::atomic::Ordering::SeqCst)
-        {
-            self.layout_dirty_signal = true;
-            return;
-        }
-        let manager = self.layout_manager.clone();
-        let in_flight = self.save_in_flight.clone();
-        let shutdown = self.layout_shutdown.clone();
-        let publication_gate = self.layout_publication_gate.clone();
-        // MT-088: wake the UI once when the save worker finishes so a status surface reading the
-        // (now-cleared) in-flight flag / manager status updates promptly — without a per-frame poll.
-        let wake_ctx = self.frame_ctx.clone();
-        ACTIVE_LAYOUT_WORKERS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        let worker = std::thread::spawn(move || {
-            let _active_guard = ActiveLayoutWorkerGuard;
-            {
-                let mut mgr = manager.lock().expect("layout manager mutex poisoned");
-                mgr.save_now(&snapshot);
-            }
-            Self::finish_layout_save_worker(&publication_gate, &shutdown, &in_flight, wake_ctx);
-        });
-        self.layout_workers.push(worker);
-    }
-
-    /// WP-KERNEL-012 MT-088 (D2 internal_diagnostics — backend-down graceful degradation, §5.8.5 HARD):
-    /// spawn the project-layout LOAD on a short-lived OS worker thread instead of running it on the egui
-    /// UI thread. THIS IS THE FREEZE FIX. The manager's `load` performs a backend `GET` (via the
-    /// transport's `block_on`); running that on the UI thread inside `drive_layout_persistence` was the
-    /// latent 2026-06-26 stall (a backend-down `GET` hung the whole frame loop). The worker delivers the
-    /// `(project_id, result)` into [`layout_load_cell`](Self::layout_load_cell); the UI thread drains it
-    /// next frame in [`poll_layout_load`](Self::poll_layout_load) and applies it. Until then the seeded
-    /// default layout stays visible (a degraded-but-responsive state, NOT a hang and NOT a spinner).
-    ///
-    /// `loaded_project_id` is set to `project_id` IMMEDIATELY (before the worker finishes) so the
-    /// lifecycle does not spawn a second load for the same project every frame; the in-flight guard is a
-    /// second belt-and-suspenders against overlap. This mirrors the established off-thread debounced-SAVE
-    /// shape (step 3) exactly — a plain `std::thread::spawn`, the transport's `block_on` valid off-runtime.
-    fn spawn_layout_load(&mut self, project_id: &str) {
-        // Guard against an overlapping load (e.g. a rapid double project switch): if one is already in
-        // flight, leave `loaded_project_id` unchanged so the newer active project triggers a fresh load
-        // once the current owner lands. Marking the unclaimed project as loaded here would lose it.
-        let ownership = Arc::clone(&self.layout_load_ownership);
-        let first_try = self.loaded_project_id.as_deref() != Some(project_id);
-        let Some(generation) = ownership.try_claim(|| {
-            self.loaded_project_id = Some(project_id.to_owned());
-            self.stored_layout.begin(first_try);
-        }) else {
-            return;
-        };
-        let project = project_id.to_owned();
-        let manager = self.layout_manager.clone();
-        let cell = self.layout_load_cell.clone();
-        let shutdown = self.layout_shutdown.clone();
-        let publication_gate = self.layout_publication_gate.clone();
-        let operation_handle = crate::diagnostics::register_backend_operation();
-        // MT-088: the event-driven wake. The worker calls `request_repaint()` ONCE when it has delivered
-        // its result, so `poll_layout_load` drains it on the very next frame — no per-frame poll cadence.
-        let wake_ctx = self.frame_ctx.clone();
-        // A plain OS thread (not a runtime worker): the transport's `block_on` is valid off-runtime, so
-        // the network GET runs HERE, never on the egui UI thread. The worker holds the manager lock during
-        // the GET (the manager owns the transport + the LKG/status bookkeeping), but that is SAFE because
-        // the UI thread NEVER `lock()`s the manager on the frame path — `drive_layout_persistence` uses
-        // `try_lock` and SKIPS a frame's dirty/due bookkeeping when the worker holds the lock. So a
-        // backend-down GET blocks only THIS throwaway worker (bounded by the MT-088 connect/request
-        // timeouts), and the UI keeps painting at full cadence (the freeze fix — both halves: off the UI
-        // thread AND the UI thread never waits on the lock the worker holds).
-        ACTIVE_LAYOUT_WORKERS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        let worker = std::thread::spawn(move || {
-            let _active_guard = ActiveLayoutWorkerGuard;
-            let operation_handle = operation_handle;
-            let (result, answered) = {
-                let mut mgr = manager.lock().unwrap_or_else(|p| p.into_inner());
-                (mgr.load(&project), !mgr.last_load_was_unanswered())
-            };
-            {
-                // Publication and its event-driven wake are one shutdown-serialized critical section.
-                // Teardown cannot raise the shutdown edge between eligibility and the cell write/wake.
-                let _publication_guard = publication_gate
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner());
-                let completion = ownership.complete_under_gate(generation);
-                if completion.may_publish(|| shutdown.load(std::sync::atomic::Ordering::SeqCst)) {
-                    let mut slot = match cell.lock() {
-                        Ok(g) => g,
-                        Err(poisoned) => poisoned.into_inner(),
-                    };
-                    *slot = Some((project, result, answered));
-                    if let Some(ctx) = wake_ctx {
-                        ctx.request_repaint();
-                    }
-                }
-            }
-            operation_handle.complete();
-        });
-        self.layout_workers.push(worker);
-    }
-
-    /// WP-KERNEL-012 MT-088: drain a delivered off-thread layout-load result (from [`spawn_layout_load`])
-    /// and apply it on the UI thread. Non-blocking: only reads an already-delivered cell, so it never
-    /// stalls the frame. A result for a project that is no longer active (the operator switched again
-    /// before the load landed) is DISCARDED rather than applied over the now-current project's layout.
-    ///
-    /// Re-baselines change detection to the just-applied layout (so a restore does not immediately
-    /// re-save itself). Global reachability remains exclusively owned by `/health`. Returns `true` if a
-    /// delivered result was consumed this frame (a repaint is then worthwhile).
-    fn poll_layout_load(&mut self, monitor_extent: egui::Rect) -> bool {
-        // MT-027: a snapshot-capture pass must not consume the async load result (the real frame owns it).
-        if self.capturing_snapshot {
-            return false;
-        }
-        let delivered = {
-            let mut slot = match self.layout_load_cell.lock() {
-                Ok(g) => g,
-                Err(poisoned) => poisoned.into_inner(),
-            };
-            slot.take()
-        };
-        let Some((project, result, answered)) = delivered else {
-            return false;
-        };
-        // Ignore a stale delivery for a since-switched project (do not clobber the current layout).
-        if project != self.active_project_id {
-            return true;
-        }
-        let mut changed = self.settle_stored_layout(answered);
-        if changed && !answered {
-            return true;
-        }
-        // `Ok(Some(snapshot))` is a restored layout to apply (the manager already validated it;
-        // `apply_layout_snapshot` re-validates + clamps, all-or-nothing). `Ok(None)` (first run) or `Err`
-        // (backend down, no LKG) keeps the seeded default — the degraded-but-responsive state, nothing to
-        // apply.
-        if let Ok(Some(snapshot)) = result {
-            // The stored layout wins; what somebody opened before it came stays open with it.
-            let opened = self.tabs_with_content();
-            let active_pane = self.active_pane.clone();
-            let folder = snapshot.workspace_folder.clone();
-            if let Err(error)=self.apply_layout_snapshot(snapshot,monitor_extent) {
-                self.layout_manager.lock().unwrap_or_else(|error|error.into_inner()).reject_restore(error);
-            } else {
-                changed = self.open_tabs_again(opened, active_pane);
-                if let Some(folder) = folder {
-                    changed |= self.restore_workspace_folder(&folder);
-                }
-                self.restore_tab_contents();
-            }
-        }
-        // Re-baseline change detection to the just-settled layout so the restore is not re-saved.
-        self.last_seen_layout
-            .rebaseline(self.capture_layout_snapshot().to_layout_state());
-        if changed {
-            self.signal_layout_changed();
-        }
-        true
-    }
-
     /// WP-KERNEL-012 MT-088 (D2 internal_diagnostics — §5.8.5): fold one backend-reachability observation
     /// into the DEBOUNCED backend-down state and emit the typed transition events on the EDGES ONLY
     /// (AC-008-3 / RISK-008-4 — never every frame). `reachable == false` on the reachable->unreachable
@@ -25993,7 +24551,7 @@ impl HandshakeApp {
 
     fn retain_disconnected_editor(&self) -> Option<DisconnectedEditor> {
         let panel = self.mounted_code_for_local_input()?;
-        let account = self.local_account.context.as_ref()?;
+        let account = self.local_account.context()?;
         let request = self.workspace_activation.requests().iter().find(|request| {
             request.workspace_id == self.active_project_id && Arc::ptr_eq(&request.account, account)
         })?;
@@ -26101,148 +24659,6 @@ impl HandshakeApp {
             text
         } else {
             format!("{text} | Stalled ops: {stalled_count}")
-        }
-    }
-
-    /// Drive the per-frame layout persistence lifecycle (MT-009 BLOCKER wiring):
-    ///
-    /// 1. LOAD on first frame / project change: when `active_project_id` differs from the last
-    ///    `loaded_project_id`, load + apply that project's layout (resolving the monitor extent for the
-    ///    restore clamp).
-    /// 2. mark dirty: if a layout-affecting change was signalled this frame
-    ///    ([`signal_layout_changed`](Self::signal_layout_changed)), mark the manager dirty (which
-    ///    (re)starts the debounce window so rapid drags coalesce).
-    /// 3. debounced SAVE: when the debounce quiet period has elapsed and no save is already in flight,
-    ///    capture the snapshot on the UI thread and run the manager's retry/LKG flush on a short-lived
-    ///    worker thread so the network `PUT` never blocks the egui UI thread (HBR-QUIET). The worker
-    ///    bridges to the tokio runtime via the transport's runtime handle.
-    ///
-    /// `now` is the current instant (the app passes `Instant::now()`; tests pass a controlled clock).
-    fn drive_layout_persistence(&mut self, now: std::time::Instant) {
-        // Finished workers are cheap to identify and join. Reap them before any capture-pass early return
-        // so the app owns no detached layout thread after its bounded request has completed.
-        self.reap_finished_layout_workers();
-        // MT-027: a snapshot-capture pass must not load/save layout or schedule a debounced PUT (the real
-        // frame owns persistence). Skip entirely so capturing the live tree has no persistence side effect.
-        if self.capturing_snapshot {
-            return;
-        }
-        // ── 1. Load on first frame / project change (OFF the UI thread — MT-088 freeze fix) ─────────
-        // WP-KERNEL-012 MT-088 (§5.8.5 HARD backend-down graceful degradation): the layout LOAD performs
-        // a backend `GET` that USED to `block_on` ON the egui UI thread right here — so a backend-down
-        // `GET` stalled the whole frame loop (the 2026-06-26 Responding=false / CPU->0 freeze). The load
-        // now runs OFF the UI thread (`spawn_layout_load`) and its result is drained + applied next frame
-        // (`poll_layout_load`), exactly like the debounced SAVE below. The frame loop NEVER blocks on the
-        // network here; until the load lands the seeded default layout stays visible (degraded, not hung).
-        //
-        // (a) Drain a delivered off-thread load result (non-blocking — only reads an already-set cell).
-        let extent = self.monitor_extent;
-        self.poll_layout_load(extent);
-        self.poll_restored_tab_contents();
-        // (b) Kick off a load when the active project has no (or a stale) loaded layout and none is in
-        //     flight. `spawn_layout_load` marks `loaded_project_id` immediately so this does not re-spawn
-        //     every frame; the worker delivers into the cell for (a) next frame.
-        let first_try = self.loaded_project_id.as_deref() != Some(self.active_project_id.as_str());
-        if (first_try || self.stored_layout_is_asked_again(now))
-            && !self.layout_load_ownership.is_in_flight()
-        {
-            let project = self.active_project_id.clone();
-            self.spawn_layout_load(&project);
-            // Re-baseline change detection to the CURRENT (default, pre-load) layout so the seeded default
-            // shown while the load is in flight is not mistaken for a user change and re-saved.
-            if first_try {
-                self.layout_dirty_signal = false;
-                self.last_seen_layout
-                    .rebaseline(self.capture_layout_snapshot().to_layout_state());
-            }
-        }
-        // Until the stored layout is known a save would replace it unseen.
-        if self.stored_layout.is_open() {
-            self.note_change_before_stored_layout();
-            return;
-        }
-
-        if let Some((project, pages)) = &mut self.launch_pages {
-            if !pages.is_empty() && !self.layout_load_ownership.is_in_flight() {
-                let pages = std::mem::take(pages);
-                if project.as_str() == self.active_project_id.as_str() {
-                    for page in pages {
-                        let pane = self.tab_bar_states.iter()
-                            .find(|(_, bar)| bar.tabs.iter().any(|tab| tab.pane_type == page))
-                            .map(|(pane, _)| pane.clone());
-                        match pane {
-                            Some(pane) => self.open_content_on_pane(pane, page, None),
-                            None => self.open_content_on_active_pane(page, None),
-                        };
-                    }
-                }
-            }
-        }
-
-        // ── 2. Detect a layout-affecting change + mark dirty ────────────────────────────────────
-        // Change detection compares this frame's captured layout blob to last frame's, catching EVERY
-        // layout-affecting mutation (split weight / tab order/active/pin / pop-out / active pane)
-        // without instrumenting each call site. An explicit `signal_layout_changed` also forces dirty
-        // (so a future call site / a test can announce a change directly).
-        let current_layout = self.capture_layout_snapshot().to_layout_state();
-        // WP-KERNEL-012 MT-088 (§5.8.5 HARD): use `try_lock` for the per-frame manager bookkeeping. A
-        // debounced SAVE worker holds the manager lock during its network `PUT` (the manager's `save_now`
-        // `block_on`s while holding `&mut self`); on a backend-down PUT that hold lasts up to the connect/
-        // request timeout. If the UI thread `lock()`'d here it would BLOCK on the contended manager for
-        // that whole window — the SAME freeze class this MT fixes, just on the save path. `try_lock`
-        // makes the UI thread SKIP this frame's dirty/due bookkeeping when a save is mid-flight (it
-        // retries next frame); the frame loop never stalls. The save itself already runs off-thread.
-        //
-        // The baseline and the signal advance only once the dirty mark is actually recorded, so an edit
-        // made while a save worker holds the manager is offered again next frame instead of being dropped.
-        let manager = &self.layout_manager;
-        let recorded =
-            self.last_seen_layout
-                .observe(current_layout, self.layout_dirty_signal, || {
-                    let Ok(mut mgr) = manager.try_lock() else {
-                        return false;
-                    };
-                    mgr.mark_dirty(now);
-                    true
-                });
-        if recorded {
-            self.layout_dirty_signal = false;
-        }
-
-        // ── 3. Debounced save off the UI thread ─────────────────────────────────────────────────
-        // `try_lock`: if a save worker holds the manager (mid backend PUT), skip the due-check this frame
-        // (retried next frame) rather than block the UI thread on the contended lock.
-        let due = match self.layout_manager.try_lock() {
-            Ok(mgr) => mgr.due_to_flush(now),
-            Err(_) => false,
-        };
-        if due
-            && !self
-                .save_in_flight
-                .swap(true, std::sync::atomic::Ordering::SeqCst)
-        {
-            // Capture the snapshot on the UI thread (it reads live shell state), then flush on a worker.
-            let snapshot = self.capture_layout_snapshot();
-            let manager = self.layout_manager.clone();
-            let in_flight = self.save_in_flight.clone();
-            let shutdown = self.layout_shutdown.clone();
-            let publication_gate = self.layout_publication_gate.clone();
-            // MT-088: wake the UI once when the debounced flush finishes (event-driven), so a status
-            // surface reading the cleared in-flight flag / manager status updates without a per-frame poll.
-            let wake_ctx = self.frame_ctx.clone();
-            // A plain OS thread (not a runtime worker): the transport's `block_on` is valid off-runtime,
-            // so the network PUT runs here without blocking the egui UI thread. The manager handles
-            // retry/LKG/status; the UI thread reads status next frame.
-            ACTIVE_LAYOUT_WORKERS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            let worker = std::thread::spawn(move || {
-                let _active_guard = ActiveLayoutWorkerGuard;
-                {
-                    let mut mgr = manager.lock().expect("layout manager mutex poisoned");
-                    mgr.flush_if_due(now, &snapshot);
-                }
-                Self::finish_layout_save_worker(&publication_gate, &shutdown, &in_flight, wake_ctx);
-            });
-            self.layout_workers.push(worker);
         }
     }
 
@@ -26393,7 +24809,7 @@ impl HandshakeApp {
     /// Apply the active theme's palette to egui, but only when the theme changed since the
     /// last applied frame (CONTROL-1). Returns whether `apply_to_ctx` actually ran.
     fn apply_theme_if_changed(&mut self, ctx: &egui::Context) -> bool {
-        motion_preference::apply_motion_preference(ctx, self.workspace_settings.reduce_motion);
+        motion_preference::apply_motion_preference(ctx, self.settings.state.current.reduce_motion);
         if self.capturing_snapshot || self.last_applied_theme == Some(self.current_theme) {
             return false;
         }
@@ -26796,7 +25212,7 @@ impl HandshakeApp {
                 let reachable = matches!(self.health_status, HealthDisplayState::Ok(_));
                 self.note_backend_reachability(reachable);
                 if reachable {
-                    self.local_account.ask_setup_once();
+                    self.local_account.sign_in.ask_setup_once();
                 }
                 self.health_next_poll_at =
                     Some(std::time::Instant::now() + HEALTH_REPROBE_INTERVAL);
@@ -26836,11 +25252,11 @@ impl HandshakeApp {
     fn bind_mcp_capture_owner(&self, workspace_id: &str) {
         if self.disconnected_editor.is_some() { return; }
         let windows = self.mcp_windows.lock().unwrap_or_else(|e| e.into_inner());
-        windows.bind_capture_owner(self.local_account.context.clone(), workspace_id);
+        windows.bind_capture_owner(self.local_account.context().cloned(), workspace_id);
         if self.backend_down { windows.clear_workspace_activation_readback(); return; }
         if let Some((account, admitted)) = self.workspace_activation.admitted().filter(|(account, admitted)| {
             *admitted == workspace_id && account.is_active()
-                && self.local_account.context.as_ref().is_some_and(|current| Arc::ptr_eq(current, account))
+                && self.local_account.context().is_some_and(|current| Arc::ptr_eq(current, account))
         }) {
             if let Some(original) = self.workspace_activation.requests().iter().find(|request| {
                 request.workspace_id == admitted && Arc::ptr_eq(&request.account, account)
@@ -26867,18 +25283,17 @@ impl HandshakeApp {
         crate::settings_dialog::clear_cloud_key_state(ctx, &mut self.cloud_models);
         self.mcp_windows.lock().unwrap_or_else(|p| p.into_inner()).unregister(
             &crate::popout_window::argus_window_id(crate::settings_dialog::SETTINGS_POPOUT_KEY));
-        self.begin_layout_shutdown();
+        for task in self.layout.tasks.drain(..) {
+            task.abort();
+        }
         if let Some(handle) = self.health_handle.take() {
             handle.abort();
         }
         if let Some(handle) = self.workspaces_handle.take() {
             handle.abort();
         }
-        if let Some(handle) = self.settings_io_handle.take() {
-            handle.abort();
-        }
-        if let Some(handle) = self.preference_io_handle.take() {
-            handle.abort();
+        for task in self.settings.tasks.drain(..) {
+            task.abort();
         }
         let Some(rt) = self.rt.take() else {
             return;
@@ -26898,7 +25313,7 @@ impl HandshakeApp {
             }
         }
         self.workspace_activation.transfer_pending_to(&mut fresh.workspace_activation);
-        fresh.account_has_private_state = fresh.local_account.context.is_some();
+        fresh.account_has_private_state = fresh.local_account.context().is_some();
         fresh.mcp_server = self.mcp_server.take();
         fresh.mcp_durability = self.mcp_durability.clone();
         fresh.mcp_durability_generation = self.mcp_durability_generation;
@@ -26939,25 +25354,11 @@ impl HandshakeApp {
         let base = self.rich_doc_base_url.clone();
         let handle = fresh.runtime().handle().clone();
         fresh.bind_backend_clients(&base, handle.clone());
-        let account = fresh.local_account.context.clone();
-        fresh.layout_manager = Arc::new(Mutex::new(LayoutPersistenceManager::new(
-            Box::new(
-                WorkbenchLayoutClient::new(&base, handle.clone())
-                    .with_authenticated_context(account.clone()),
-            ),
-            LAYOUT_SAVE_DEBOUNCE,
-        )));
-        fresh.settings_transport = Some(Arc::new(
-            crate::workspace_settings::SettingsClient::new(&base, handle.clone())
-                .with_authenticated_context(account.clone()),
-        ));
-        // MT-154: the canonical PreferenceRecord transport carries the same account session.
-        fresh.preference_transport = Some(Arc::new(
-            crate::preference_client::PreferenceClient::new(&base, "operator", handle.clone())
-                .with_authenticated_context(account),
-        ));
+        let account = fresh.local_account.context().cloned();
+        fresh.layout = layout_saving::LayoutHost::new(LayoutBackend::new(&base, LAYOUT_SCHEMA_ID, account.clone()));
+        fresh.settings = settings_saving::SettingsHost::new(SettingsBackend::new(&base, account));
 
-        let account = fresh.local_account.context.clone();
+        let account = fresh.local_account.context().cloned();
         if account.is_some() {
             fresh.project_tabs.set_loading();
             fresh.workspaces_handle = Some(
@@ -27000,7 +25401,7 @@ impl HandshakeApp {
             return;
         }
         // Settings are drawn only behind an open workspace.
-        let settings_reachable = self.local_account.context.as_ref().is_some_and(|account| account.is_active())
+        let settings_reachable = self.local_account.context().is_some_and(|account| account.is_active())
             && (!self.workspace_activation.required() || self.workspace_activation_is_admitted());
         let mut show_record = false;
         egui::TopBottomPanel::top("handshake_crash_notices").show(ctx, |ui| {
@@ -27123,9 +25524,9 @@ impl HandshakeApp {
             windows.install_output_plugin(ctx);
         }
         // Before the first login a shell that needs a workspace shows only the choice of it, so no edit exists.
-        self.local_account.nothing_to_discard =
+        self.local_account.sign_in.nothing_to_discard =
             self.workspace_activation.required() && !self.account_has_private_state;
-        self.local_account.backend_unanswered =
+        self.local_account.sign_in.backend_unanswered =
             self.runtime_handle.is_some() && !matches!(self.health_status, HealthDisplayState::Ok(_));
         let account_frame = self.local_account.prepare_frame(self.runtime_handle.as_ref(), !self.capturing_snapshot);
         if !self.capturing_snapshot {
@@ -27133,7 +25534,7 @@ impl HandshakeApp {
         }
         let mut menu_row = None;
         let mut login = None;
-        if self.local_account.context.is_some() {
+        if self.local_account.context().is_some() {
             menu_row = Some(MenuBar::account_row(ctx, |button, row| {
                 self.show_account_controls(button, account_frame);
                 self.local_account.show_menu_error(row);
@@ -27151,18 +25552,16 @@ impl HandshakeApp {
             self.bind_mcp_capture_owner(&self.active_project_id);
         }
         // Signing out ends the session with the click that confirms it: what waits is stored when it asks.
-        if self.local_account.take_sign_out_asked() {
-            if let Some(runtime) = self.runtime_handle.clone() {
-                // The tasks go on by themselves.
-                drop(self.send_waiting_layout(&runtime));
-                drop(self.send_waiting_choices());
-            }
+        if self.local_account.sign_in.take_sign_out_asked() {
+            // The tasks go on by themselves.
+            drop(self.send_waiting_layout());
+            drop(self.send_waiting_choices());
         }
-        if self.local_account.take_reset_requested() {
+        if self.local_account.sign_in.take_reset_requested() {
             self.reset_account_workspace(ctx);
         }
         self.show_crash_notices(ctx);
-        if self.local_account.take_workspace_created() {
+        if self.local_account.sign_in.take_workspace_created() {
             self.refetch_workspaces();
         }
         if !self.drive_code_quit(ctx) {
@@ -27171,9 +25570,7 @@ impl HandshakeApp {
 
         if self.account_has_private_state
             && !self
-                .local_account
-                .context
-                .as_ref()
+                .local_account.context()
                 .is_some_and(|context| context.is_active())
         {
             self.disconnected_editor = None;
@@ -27257,7 +25654,7 @@ impl HandshakeApp {
             for state in self.editor_mounts.rich_documents.states() {
                 if let Ok(mut state) = state.lock() {
                     state.bind_authenticated_context(
-                        self.local_account.context.clone(),
+                        self.local_account.context().cloned(),
                         &self.rich_doc_base_url,
                     );
                 }
@@ -27485,7 +25882,7 @@ impl HandshakeApp {
                                 self.rich_doc_base_url.clone(),
                                 rt.clone(),
                                 self.native_editor_error_ring.clone(),
-                                self.local_account.context.clone(),
+                                self.local_account.context().cloned(),
                             );
                         emitter.set_actor_id(self.native_editor_participant_actor_id.clone());
                         let ring = emitter.error_ring().clone();
@@ -27780,7 +26177,7 @@ impl HandshakeApp {
                         self.current_theme = self.current_theme.toggled();
                         // As in Settings, so that the next settings load keeps the choice.
                         self.apply_settings_outcome(crate::settings_dialog::SettingsOutcome::ThemeChanged(
-                            crate::workspace_settings::WorkspaceTheme::from_hs_theme(self.current_theme),
+                            handshake_app_state_settings::model::WorkspaceTheme::from(self.current_theme),
                         ));
                         ui.ctx().request_repaint();
                     }
@@ -28611,21 +27008,7 @@ impl HandshakeApp {
                 self.monitor_extent = egui::Rect::from_min_size(egui::Pos2::ZERO, monitor);
             }
         }
-        self.drive_layout_persistence(std::time::Instant::now());
-
-        // While a save is debounced/pending, keep frames coming so the debounce window actually
-        // elapses even without further input (otherwise a quiescent app would never flush). WP-KERNEL-012
-        // MT-088 (§5.8.5): `try_lock` so a save worker mid backend-down PUT (holding the manager lock)
-        // never blocks the UI thread here; if contended, the in-flight save itself already keeps frames
-        // coming via `save_in_flight`, and the next frame re-checks.
-        let pending_save = self
-            .layout_manager
-            .try_lock()
-            .map(|mgr| mgr.is_dirty())
-            .unwrap_or(false);
-        if pending_save {
-            ctx.request_repaint_after(LAYOUT_SAVE_DEBOUNCE);
-        }
+        self.drive_layout_saving(ctx);
 
         if matches!(self.health_status, HealthDisplayState::Loading) {
             ctx.request_repaint_after(std::time::Duration::from_millis(100));
@@ -29306,13 +27689,13 @@ impl eframe::App for HandshakeApp {
         self.poll_worksurface_snapshot();
         if let Some(handle) = self.palmistry.as_mut() {
             crate::diagnostics::drain_palmistry_child_watch_commands(handle);
-            if let (Some(account), Some(rt)) = (&self.local_account.context, &self.rt) {
+            if let (Some(account), Some(rt)) = (self.local_account.context(), &self.rt) {
                 crate::diagnostics::mcp_children::follow_mcp_server_processes(rt.handle(), account, &self.rich_doc_base_url);
             }
             if let (Some(provenance), Some(rt)) = (&self.diagnostic_provenance, &self.rt) {
                 let admitted = self.workspace_activation.admitted().filter(|(account, _)| {
                     account.is_active()
-                        && self.local_account.context.as_ref().is_some_and(|current| Arc::ptr_eq(account, current))
+                        && self.local_account.context().is_some_and(|current| Arc::ptr_eq(account, current))
                 });
                 crate::diagnostics::palmistry_launch::advance_watcher_connection(
                     handle, rt.handle(), provenance, admitted, &self.rich_doc_base_url,
@@ -29354,7 +27737,7 @@ impl eframe::App for HandshakeApp {
         // the MT-081 ring when a writer is installed). The single-process refresh at a ~1s cadence is
         // cheap enough to run inline on the frame without stuttering (no extra thread — AC-006-4). CPU%
         // needs the interval between two refreshes to be meaningful, which the cadence provides.
-        if self.workspace_settings.resource_sampling_enabled {
+        if self.settings.state.current.resource_sampling_enabled {
             self.resource_sampler.maybe_sample_live();
         }
 
@@ -29387,9 +27770,6 @@ const JOURNAL_CONTENT: &str = "journal:";
 fn journal_content_id(day: chrono::NaiveDate) -> String {
     format!("{JOURNAL_CONTENT}{}", day.format("%Y-%m-%d"))
 }
-
-/// The workspaces whose settings, and the editor preferences, that were not stored.
-type ChoicesNotStored = (Vec<String>, Vec<crate::preference_client::PreferenceWrite>);
 
 /// Wait until every one of these tasks has ended.
 

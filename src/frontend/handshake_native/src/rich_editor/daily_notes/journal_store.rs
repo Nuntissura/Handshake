@@ -34,7 +34,7 @@ impl ReqwestJournalBackend {
     /// Build a backend client against `base_url` (e.g. `backend_client::BACKEND_BASE_URL`).
     pub fn new(base_url: impl Into<String>) -> Self {
         let base_url = base_url.into();
-        let client = crate::backend_client::shared_http_client();
+        let client = handshake_backend_connection::shared_client();
         Self {
             authenticated_context: None,
             document_client:
@@ -51,7 +51,7 @@ impl ReqwestJournalBackend {
     /// The production client against the hardcoded backend base URL.
     pub fn production() -> Self {
         let base_url = crate::backend_client::BACKEND_BASE_URL.to_owned();
-        let client = crate::backend_client::shared_http_client();
+        let client = handshake_backend_connection::shared_client();
         Self {
             authenticated_context: None,
             document_client:
@@ -148,7 +148,7 @@ impl JournalBackend for ReqwestJournalBackend {
         let account = self.authenticated_context.clone();
         let date = journal_date.to_owned();
         Box::pin(async move {
-            let response = crate::local_account::AuthenticatedRequest::new(
+            let response = handshake_backend_connection::AuthenticatedRequest::new(
                 client.clone(),
                 account,
                 client.put(&url).timeout(std::time::Duration::from_secs(5)),

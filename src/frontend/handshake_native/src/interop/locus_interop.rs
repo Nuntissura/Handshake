@@ -55,7 +55,7 @@
 //!   bounded Loom search-v2 mechanism), verifies persisted hsLink content, and de-duplicates on
 //!   `(document_id, block_id)`.
 //! - **HTTP stack:** the read client holds a cloned [`reqwest::Client`] (the process-wide
-//!   [`crate::backend_client::shared_http_client`] pool) + the config-resolved
+//!   [`handshake_backend_connection::shared_client`] pool) + the config-resolved
 //!   [`crate::backend_client::BACKEND_BASE_URL`] — the exact MT-066/MT-067 sibling pattern. NO second
 //!   reqwest stack, NO new async runtime.
 //! - **Navigation:** `open-locus-ref` routes through the EXISTING MT-031 bus + MT-030 nav seam
@@ -74,7 +74,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use crate::backend_client::{
-    shared_http_client, BACKEND_BASE_URL, HSK_HEADER_ACTOR_ID, HSK_HEADER_KERNEL_TASK_RUN_ID,
+    BACKEND_BASE_URL, HSK_HEADER_ACTOR_ID, HSK_HEADER_KERNEL_TASK_RUN_ID,
     HSK_HEADER_SESSION_RUN_ID,
 };
 use crate::interop::cross_ref::{
@@ -424,7 +424,7 @@ pub type LocusResult<T> = Result<T, LocusInteropError>;
 // ════════════════════════════════════════════════════════════════════════════════════════════════
 
 /// The Locus interop service (the contract's resolution + reverse-lookup surface). Holds:
-/// - a cloned [`reqwest::Client`] (the process-wide [`shared_http_client`] pool — NO second HTTP stack) +
+/// - a cloned [`reqwest::Client`] (the process-wide [`handshake_backend_connection::shared_client`] pool — NO second HTTP stack) +
 ///   the config-resolved base URL for the Locus record reads, and
 /// - the workspace the WP/MT records belong to.
 ///
@@ -452,11 +452,11 @@ pub struct LocusInteropService {
 
 impl LocusInteropService {
     /// Construct against the production backend (the config-resolved [`BACKEND_BASE_URL`], the shared
-    /// [`shared_http_client`] pool) for `workspace_id`, with the production MT-034 loom search-v2 reverse
+    /// [`handshake_backend_connection::shared_client`] pool) for `workspace_id`, with the production MT-034 loom search-v2 reverse
     /// lookup ([`FindNotesHttp`]).
     pub fn production(workspace_id: impl Into<String>) -> Self {
         Self {
-            http: shared_http_client(),
+            http: handshake_backend_connection::shared_client(),
             base_url: BACKEND_BASE_URL.to_owned(),
             workspace_id: workspace_id.into(),
             reverse_lookup: Arc::new(FindNotesHttp::production()),
@@ -552,7 +552,7 @@ impl LocusInteropService {
                 format!("native-editor-locus-{}", self.workspace_id),
             )
             .header(HSK_HEADER_SESSION_RUN_ID, &self.session_run_id);
-        let resp = crate::local_account::AuthenticatedRequest::new(
+        let resp = handshake_backend_connection::AuthenticatedRequest::new(
             self.http.clone(),
             Some(context),
             request,

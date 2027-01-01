@@ -31,6 +31,7 @@
 //! as [`EmitError::SessionRejected`] — both land in the shared error ring the FlightRecorderPane
 //! renders, so an authorization outage is never a silent drop.
 
+use handshake_backend_connection::Authorize as _;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
@@ -980,7 +981,7 @@ impl RuntimeChatLedgerTransport {
     pub fn new(base_url: impl Into<String>) -> Self {
         Self {
             authenticated_context: None,
-            client: crate::backend_client::shared_http_client(),
+            client: handshake_backend_connection::shared_client(),
             base_url: base_url.into(),
             session_id: uuid::Uuid::new_v4().to_string(),
             actor_kind: "human".to_owned(),
@@ -991,7 +992,7 @@ impl RuntimeChatLedgerTransport {
     pub fn with_session_id(base_url: impl Into<String>, session_id: impl Into<String>) -> Self {
         Self {
             authenticated_context: None,
-            client: crate::backend_client::shared_http_client(),
+            client: handshake_backend_connection::shared_client(),
             base_url: base_url.into(),
             session_id: session_id.into(),
             actor_kind: "human".to_owned(),
@@ -1006,7 +1007,7 @@ impl RuntimeChatLedgerTransport {
     ) -> Self {
         Self {
             authenticated_context: None,
-            client: crate::backend_client::shared_http_client(),
+            client: handshake_backend_connection::shared_client(),
             base_url: base_url.into(),
             session_id: session_id.into(),
             actor_kind: actor_kind.into(),
@@ -1017,7 +1018,7 @@ impl RuntimeChatLedgerTransport {
         mut self,
         context: Option<Arc<crate::local_account::AuthenticatedContext>>,
     ) -> Self {
-        self.client = crate::backend_client::shared_http_client();
+        self.client = handshake_backend_connection::shared_client();
         self.authenticated_context = context;
         self
     }

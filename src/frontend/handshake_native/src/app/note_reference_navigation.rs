@@ -110,7 +110,7 @@ impl HandshakeApp {
             .contains(&(origin.0.clone(), source_id.clone())) {
             return Err("The reference source view is unavailable".into());
         }
-        let account = self.local_account.context.clone().filter(|account| account.is_active())
+        let account = self.local_account.context().cloned().filter(|account| account.is_active())
             .ok_or("The reference account is unavailable")?;
         let source_state = self.editor_mounts.rich_documents.state_for_view(Some(&source_id), &origin.0);
         let source = match journal {
@@ -151,7 +151,7 @@ impl HandshakeApp {
             let version = loaded.ok_or("The reference has no authoritative note response")??;
             if self.active_note_tab().as_ref() != Some(&key)
                 || self.active_project_id != pending.workspace || self.rich_doc_base_url != pending.endpoint
-                || !self.local_account.context.as_ref().is_some_and(|account|
+                || !self.local_account.context().is_some_and(|account|
                     Arc::ptr_eq(account, &pending.account) && account.is_active()) {
                 return Err("The reference destination or account changed".to_owned());
             }

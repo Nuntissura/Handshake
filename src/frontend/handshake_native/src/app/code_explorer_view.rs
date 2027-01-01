@@ -475,7 +475,7 @@ impl HandshakeApp {
                         &disk.text,
                     );
                     self.code_files.baselines.set(&key, disk.form);
-                    self.code_document_saved_versions.insert(key.clone(), panel.buffer_version_for_test());
+                    self.code_document_saved_versions.insert(key.clone(), panel.buffer_version());
                     self.sync_editor_prefs_to_panel();
                     (key, panel)
                 }
@@ -686,7 +686,7 @@ impl HandshakeApp {
     /// model sessions comes back with the window layout.
     fn restore_chosen_folder(&mut self, ctx: &egui::Context) {
         let workspace_id = self.active_project_id.clone();
-        let signed_in = self.local_account.context.as_ref().is_some_and(|account| account.is_active());
+        let signed_in = self.local_account.context().is_some_and(|account| account.is_active());
         if self.code_files.explorer.looked_up.contains(&workspace_id)
             || !signed_in
             || (self.workspace_activation.required() && !self.workspace_activation_is_admitted())

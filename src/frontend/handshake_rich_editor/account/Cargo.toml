@@ -1,0 +1,8 @@
+[package]
+name = "handshake_rich_editor_account"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "What the Handshake rich editor asks of a sign-in. The sign-in of the host implements it."
+
+[dependencies]

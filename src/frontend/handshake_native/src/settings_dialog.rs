@@ -5,7 +5,7 @@
 //! A modal settings dialog (a centred, always-on-top floating panel with a hidden title bar) opened
 //! from HELP > Open Settings… (MT-015 menu), the command palette action `settings.open` (MT-016), or a
 //! test/agent setting `app_state.settings_open = true`. It is a port of
-//! `app/src/components/SettingsMenu.tsx` over the [`crate::workspace_settings`] schema + helpers, with
+//! `app/src/components/SettingsMenu.tsx` over the [`handshake_app_state_settings::model`] schema + helpers, with
 //! these sections in order: Appearance (theme + view mode — both WIRED), Keybindings (editable, with
 //! live conflict detection), Swarm (a wired board-default-open checkbox + not-yet-wired interval rows),
 //! Terminal (not-yet-wired rows), Layout (a wired Reset panes & drawers button), and About (app name +
@@ -59,11 +59,12 @@ use crate::local_account::{SignInLifetime, SignInSettings, SignInStatus, DEFAULT
 use crate::module_switcher::{ModuleId, MODULE_DEFINITIONS, pane_type_tab_id};
 use crate::pane_registry::PaneType;
 
-use crate::workspace_settings::{
+use handshake_app_state_settings::Operation;
+use handshake_app_state_settings::model::{
     SwarmLimit, SWARM_LIMITS,
     find_keybinding_conflicts, keybinding_label_for_conflict, normalize_chord_input,
     setting_matches_query, Keybinding, NotYetWiredSetting, SettingsViewMode,
-    WorkspaceSettingsState, WorkspaceTheme, ABOUT_APP_NAME, ABOUT_VERSION, APP_KEYBINDING_ACTIONS,
+    WorkspaceSettingsState, WorkspaceTheme, ABOUT_APP_NAME, APP_KEYBINDING_ACTIONS,
     SWARM_RECONCILE_INTERVAL_SETTING, SWARM_RESOURCE_POLL_INTERVAL_SETTING,
     TERMINAL_DEFAULT_SHELL_SETTING, TERMINAL_MAX_SCROLLBACK_SETTING,
     TERMINAL_OUTPUT_LOGGING_SETTING,
@@ -643,17 +644,6 @@ impl CloudModelsSettingsState {
     }
 }
 
-/// The production settings operation whose last attempt failed. The app retains this typed identity so
-/// Retry never guesses between reloading durable state and re-sending the current in-memory edits.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SettingsPersistenceOperation {
-    Load,
-    Save,
-    /// MT-072 (FAIL_V2): a failed editor-preference write on the canonical PreferenceRecord route. Retry
-    /// re-dispatches the exact retained write so a transient backend failure does not drop the edit.
-    Preference,
-}
-
 /// What the dialog wants the shell to do after a frame.
 ///
 /// Returned by [`show`]. The shell matches on it: a wired change variant updates
@@ -662,7 +652,7 @@ pub enum SettingsPersistenceOperation {
 /// control interaction), so the shell never has to reconcile two simultaneous changes.
 ///
 /// `PartialEq` only (not `Eq`): the MT-072 [`SettingsOutcome::EditorPrefsChanged`] carries an
-/// [`crate::workspace_settings::EditorPrefs`] whose `editor_font_size` is an `f32`. Every call site
+/// [`handshake_app_state_settings::model::EditorPrefs`] whose `editor_font_size` is an `f32`. Every call site
 /// compares with `==` (which `PartialEq` satisfies); no `Eq`-requiring use exists.
 #[derive(Debug, Clone, PartialEq)]
 pub enum SettingsOutcome {
@@ -720,7 +710,7 @@ pub enum SettingsOutcome {
     SwarmModelSessionsMaxConcurrentChanged(usize),
     /// The person chose how many actions of models one screen frame takes.
     SwarmMaxActionsPerFrameChanged(usize),
-    /// A run limit was set, or with `None` taken away. `key` is one of [`crate::workspace_settings::SWARM_LIMITS`].
+    /// A run limit was set, or with `None` taken away. `key` is one of [`handshake_app_state_settings::model::SWARM_LIMITS`].
     SwarmLimitChanged { key: &'static str, value: Option<u64> },
     /// The Reset panes & drawers button was clicked (same action as VIEW > Reset Layout). WIRED.
     ResetLayout,
@@ -728,9 +718,9 @@ pub enum SettingsOutcome {
     OpenModelSessionLaunch,
     /// MT-072: the Editor prefs group changed (font/tab/insert-spaces/wrap/whitespace). WIRED — the
     /// shell stores the new `editor_prefs` and persists via the existing debounced `PUT`.
-    EditorPrefsChanged(crate::workspace_settings::EditorPrefs),
+    EditorPrefsChanged(handshake_app_state_settings::model::EditorPrefs),
     /// MT-072: the Syntax palette changed (mode and/or a Custom swatch). WIRED.
-    SyntaxPaletteChanged(crate::workspace_settings::SyntaxPalette),
+    SyntaxPaletteChanged(handshake_app_state_settings::model::SyntaxPalette),
     /// MT-072: an editor keybinding override changed to a non-empty chord. WIRED — stored in the
     /// SEPARATE `editor_keybindings` list (not the WP-011 `keybindings` map — RISK-001).
     EditorKeybindingChanged { action_id: String, chord: String },
@@ -783,7 +773,7 @@ pub struct SettingsView<'a> {
     /// The last transient persistence error, if any, surfaced on the status row.
     pub persist_error: Option<&'a str>,
     /// Typed failed operation paired with `persist_error`; drives the exact Retry action.
-    pub persist_retry_operation: Option<SettingsPersistenceOperation>,
+    pub persist_retry_operation: Option<Operation>,
     /// WP-KERNEL-012 MT-087: the live `internal_diagnostics` projection the shell rebuilt this frame
     /// (heartbeat / frame-stats / resource / GPU / dropped / ring-status). Rendered by the Settings ->
     /// Diagnostics section (§5.8.4). The panel reads the last-N events directly from the process-global
@@ -803,7 +793,7 @@ pub struct SettingsView<'a> {
     /// every editor preference id, as last read from the canonical SurrealDB PreferenceRecord surface.
     /// Rendered as a per-control chip in the Editor / Syntax / Keybindings sections so default-vs-custom
     /// provenance is visible next to the value and the reset affordance.
-    pub preference_provenance: &'a crate::settings_editor_section::EditorPreferenceProvenance,
+    pub preference_provenance: &'a handshake_app_state_settings::preferences::EditorPreferenceProvenance,
 }
 
 /// MT-072: the read-only auto-save interval string surfaced (NOT owned) inside the Editor section so the
@@ -1842,7 +1832,7 @@ fn render_sections(
     }
 
     // ── [2] Keybindings (editable + live conflict detection) ───────────────────────────────────────
-    let visible_actions: Vec<&'static crate::workspace_settings::AppKeybindingAction> =
+    let visible_actions: Vec<&'static handshake_app_state_settings::model::AppKeybindingAction> =
         APP_KEYBINDING_ACTIONS
             .iter()
             .filter(|action| {
@@ -2478,7 +2468,7 @@ fn render_sections(
                 });
                 ui.horizontal(|ui| {
                     ui.label(egui::RichText::new("Version").small().weak());
-                    ui.label(ABOUT_VERSION);
+                    ui.label(env!("CARGO_PKG_VERSION"));
                 });
             });
         keep_section_choice(ui, "about", &about_header.header_response);
@@ -3114,79 +3104,11 @@ fn set_author_id(ui: &egui::Ui, widget_id: egui::Id, author_id: &str) {
         .accesskit_node_builder(widget_id, move |node| node.set_author_id(author_id));
 }
 
-/// How many tries in a row must fail before the person is told: a single time-out is not worth a line.
-pub const SETTINGS_FAILURES_BEFORE_NOTICE: u32 = 3;
-const SETTINGS_LONGEST_RETRY_DELAY: std::time::Duration = std::time::Duration::from_secs(15);
-
-/// Reading and storing settings is tried again by itself. This says when, and what the person is told.
-#[derive(Debug, Clone)]
-pub struct SettingsRetry {
-    /// Tries in a row that did not reach the backend. Zero for a failure that another try cannot help.
-    pub failures: u32,
-    pub at: Option<std::time::Instant>,
-    pub dismissed: bool,
-    pub first_delay: std::time::Duration,
-    /// Test seam: nothing is tried by itself, so a proof can drive the Retry button.
-    pub held: bool,
-}
-
-impl Default for SettingsRetry {
-    fn default() -> Self {
-        Self {
-            failures: 0,
-            at: None,
-            dismissed: false,
-            first_delay: std::time::Duration::from_secs(1),
-            held: false,
-        }
-    }
-}
-
-impl SettingsRetry {
-    /// A try did not go through: the next one waits twice as long, up to a limit.
-    pub fn failed(&mut self) {
-        self.failures = self.failures.saturating_add(1);
-        let wait = self.first_delay * (1_u32 << (self.failures - 1).min(4));
-        self.at = Some(std::time::Instant::now() + wait.min(SETTINGS_LONGEST_RETRY_DELAY));
-    }
-
-    /// Something went through, or what failed cannot be helped by another try.
-    pub fn reset(&mut self) {
-        self.failures = 0;
-        self.at = None;
-        self.dismissed = false;
-    }
-
-    /// The line for the person, if there is one. A failure that is not tried again says what is wrong at
-    /// once; one that is tried again stays quiet at first and never shows addresses or library texts.
-    pub fn line(
-        &self,
-        error: &str,
-        operation: Option<SettingsPersistenceOperation>,
-    ) -> Option<String> {
-        if self.dismissed {
-            return None;
-        }
-        if self.failures == 0 {
-            return Some(error.to_owned());
-        }
-        if self.failures < SETTINGS_FAILURES_BEFORE_NOTICE {
-            return None;
-        }
-        Some(match operation {
-            Some(SettingsPersistenceOperation::Load) => {
-                "Your saved settings could not be loaded. Handshake tries again.".to_owned()
-            }
-            _ => "A settings change could not be saved. Handshake tries again.".to_owned(),
-        })
-    }
-}
-
 /// The line with its "try now" and close buttons, in the Settings window and in the status bar.
 pub fn persistence_problem_row(
     ui: &mut egui::Ui,
     line: &str,
-    operation: Option<SettingsPersistenceOperation>,
+    operation: Option<Operation>,
 ) -> Option<SettingsOutcome> {
     let mut chosen = None;
     let color = ui.visuals().weak_text_color();
@@ -3197,9 +3119,9 @@ pub fn persistence_problem_row(
     });
     if let Some(operation) = operation {
         let label = match operation {
-            SettingsPersistenceOperation::Load => "Retry settings load",
-            SettingsPersistenceOperation::Save => "Retry settings save",
-            SettingsPersistenceOperation::Preference => "Retry saving preference",
+            Operation::Load => "Retry settings load",
+            Operation::Save => "Retry settings save",
+            Operation::Preference => "Retry saving preference",
         };
         let retry = ui.small_button(label);
         emit_enabled_retry_node(ui, retry.id);

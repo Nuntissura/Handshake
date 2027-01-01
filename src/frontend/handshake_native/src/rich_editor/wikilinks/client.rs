@@ -28,7 +28,7 @@ impl ReqwestWikilinkBackend {
     pub fn new(base_url: impl Into<String>) -> Self {
         Self {
             authenticated_context: None,
-            client: crate::backend_client::shared_http_client(),
+            client: handshake_backend_connection::shared_client(),
             base_url: base_url.into(),
         }
     }
@@ -79,7 +79,7 @@ impl WikilinkBackend for ReqwestWikilinkBackend {
                 "limit": limit,
                 "offset": 0,
             });
-            let response = crate::local_account::AuthenticatedRequest::new(
+            let response = handshake_backend_connection::AuthenticatedRequest::new(
                 client.clone(),
                 account,
                 client.post(&url).json(&body),
@@ -119,7 +119,7 @@ impl WikilinkBackend for ReqwestWikilinkBackend {
             if ws_empty {
                 return Err(WikilinkError::NoWorkspace);
             }
-            let response = crate::local_account::AuthenticatedRequest::new(
+            let response = handshake_backend_connection::AuthenticatedRequest::new(
                 client.clone(),
                 account,
                 client.get(&url),
@@ -155,7 +155,7 @@ impl WikilinkBackend for ReqwestWikilinkBackend {
             // enters the process-global diagnostic ring consumed by Palmistry. The RAII handle
             // completes on every success/error/404 return below.
             let _operation_handle = crate::diagnostics::register_backend_operation();
-            let response = crate::local_account::AuthenticatedRequest::new(
+            let response = handshake_backend_connection::AuthenticatedRequest::new(
                 client.clone(),
                 account,
                 client

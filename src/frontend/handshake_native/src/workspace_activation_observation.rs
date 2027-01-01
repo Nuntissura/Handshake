@@ -1,3 +1,4 @@
+use handshake_backend_connection::Authorize as _;
 use std::sync::Arc;
 
 use handshake_account_activation::{WorkspaceActivationExpected, WorkspaceActivationObservation};
@@ -106,7 +107,7 @@ impl WorkspaceActivationReadback {
             return serde_json::json!({"status":"busy"});
         };
         let result = tokio::time::timeout(std::time::Duration::from_secs(5), self.capture.fetch(
-            &crate::backend_client::shared_http_client(), &self.backend,
+            &handshake_backend_connection::shared_client(), &self.backend,
         )).await;
         let observation = match result {
             Err(_) => return serde_json::json!({"status":"error","reason":"timeout"}),
@@ -155,7 +156,7 @@ pub(crate) async fn fetch_workspace_activation_observation(
     if !context.is_active() || workspace_id.trim().is_empty() || operation_id.is_nil() {
         return Err(WorkspaceActivationObservationError::ContextChanged);
     }
-    let client = crate::backend_client::shared_http_client();
+    let client = handshake_backend_connection::shared_client();
     let mut url = reqwest::Url::parse(backend)
         .map_err(|error| WorkspaceActivationObservationError::Request(error.to_string()))?;
     url.set_query(None);
@@ -168,13 +169,13 @@ pub(crate) async fn fetch_workspace_activation_observation(
         .pop_if_empty()
         .extend(["authority", "workspaces", workspace_id, "activation", &operation]);
     let request = context
-        .authorize(client.get(url).timeout(crate::local_account::SIGN_IN_REQUEST_TIMEOUT))
+        .authorize(client.get(url).timeout(handshake_backend_account::SIGN_IN_REQUEST_TIMEOUT))
         .map_err(WorkspaceActivationObservationError::Request)?;
     let response = client
         .execute(request)
         .await
         .map_err(|error| WorkspaceActivationObservationError::Transport(if error.is_timeout() {
-            crate::local_account::sign_in_send_error(error).to_owned()
+            handshake_backend_account::sign_in_send_error(error).to_owned()
         } else {
             error.to_string()
         }))?;

@@ -6,6 +6,7 @@
 //! never reports a stall. A server that no longer runs is deregistered, with the backend's word on whether it
 //! ended without being asked to: only such an end shows in the Diagnostics panel.
 
+use handshake_backend_connection::Authorize as _;
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::Duration;
@@ -72,7 +73,7 @@ fn watch_id(process_uuid: &serde_json::Value) -> Option<u64> {
 }
 
 async fn read_servers(account: &AuthenticatedContext, url: &str) -> Option<Servers> {
-    let client = crate::backend_client::shared_http_client();
+    let client = handshake_backend_connection::shared_client();
     let request = account
         .authorize(client.get(url).timeout(REQUEST_TIMEOUT))
         .ok()?;

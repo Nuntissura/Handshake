@@ -1,0 +1,15 @@
+[package]
+name = "handshake_backend_account"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "The account calls of the Handshake shell to its backend."
+
+[dependencies]
+handshake-account-activation = { path = "../../../shared/handshake_account_activation" }
+handshake_app_state_session = { path = "../../handshake_app_state/session" }
+handshake_backend_connection = { path = "../connection" }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+serde_json = "1"
+tokio = { version = "1", features = ["time"] }
+uuid = { version = "1", features = ["serde"] }

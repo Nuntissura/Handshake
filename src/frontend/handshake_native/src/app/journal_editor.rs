@@ -18,7 +18,7 @@ impl HandshakeApp {
     pub(super) fn wire_journal_editor(&self, ctx: &egui::Context, runtime: &tokio::runtime::Handle) {
         let Some(journal) = self.mounted_journal() else { return };
         let mut journal = journal.lock().unwrap_or_else(|e| e.into_inner());
-        if journal.wire_editor(runtime, &self.rich_doc_base_url, self.local_account.context.as_ref()) {
+        if journal.wire_editor(runtime, &self.rich_doc_base_url, self.local_account.context()) {
             ctx.request_repaint();
         }
     }

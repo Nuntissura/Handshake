@@ -1,48 +1,13 @@
-//! Workspace settings state + persistence for the native Handshake shell (WP-KERNEL-011 MT-018).
-//!
-//! ## What this module owns
-//!
-//! The Rust port of `app/src/lib/workspaceSettings.ts` (+ the genuinely-wired descriptors from
-//! `app/src/lib/globalSettings.ts`): the [`WorkspaceSettingsState`] schema, the
-//! [`APP_KEYBINDING_ACTIONS`] catalog, the chord-normalization / conflict-detection helpers, the
-//! settings-search term matcher, and the `not yet wired` descriptors the settings dialog renders.
-//!
-//! ## Persistence (CX-503S / Data Posture — SurrealDB-authoritative, NO local-file authority)
-//!
-//! Settings persist THROUGH the running `handshake_core` backend's SurrealDB-authoritative REST
-//! surface `GET`/`PUT /workspaces/:workspace_id/settings` (verified live in
-//! `src/backend/handshake_core/src/api/workspaces.rs`). The durable authority behind that surface is
-//! the embedded SurrealDB store `handshake_core` opens in-process at startup (RocksDB engine,
-//! namespace `handshake` / database `primary`); there is no external database server and no
-//! connection string. The HTTP transport is abstracted behind the
-//! synchronous [`SettingsTransport`] seam so the load/save logic stays directly unit-testable with a
-//! stub; the production [`SettingsClient`] bridges async reqwest onto the app's tokio runtime handle
-//! (the MT-009 `WorkbenchLayoutClient` pattern). There is NO local JSON file, NO SQLite, and NO
-//! alternate on-disk authority.
-//!
-//! ## Theme mapping
-//!
-//! [`WorkspaceTheme`] (`Light`/`Dark`) is the persisted, workspace-scoped theme. The in-memory shell
-//! base theme [`crate::theme::HsTheme`] maps 1:1 to it via [`WorkspaceTheme::to_hs_theme`] /
-//! [`WorkspaceTheme::from_hs_theme`], so the existing MT-003 theme flag is now BACKED by persisted
-//! settings (the contract's "back the existing in-memory theme/view_mode flags with persisted
-//! settings where they map").
-
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
+//! The settings of one workspace: their values, defaults and stored form, the app's key bindings, and what belongs to
+//! showing them. The stored form is one document at the backend; the editor preferences in it have records of their own,
+//! see [`crate::preferences`].
 
 use serde_json::Value;
-
-use crate::theme::HsTheme;
 
 /// Schema id stamped into every persisted settings blob, mirroring the React
 /// `WORKSPACE_SETTINGS_SCHEMA_ID`. A blob whose `schema_id` differs is treated as foreign and the
 /// fallback ([`default_workspace_settings_state`]) is used on load (red-team R6 / MC6).
 pub const WORKSPACE_SETTINGS_SCHEMA_ID: &str = "hsk.workspace_settings_state@1";
-
-/// Per-request timeout for the settings endpoint. A save/load must surface a slow/absent backend as a
-/// transient error, never hang the worker thread. Matches the layout transport's 5s bound.
-const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// The workspace-scoped shell theme. Port of the React `WorkspaceTheme` (`"light" | "dark"`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -70,28 +35,10 @@ impl WorkspaceTheme {
             _ => None,
         }
     }
-
-    /// Map to the in-memory shell base theme ([`HsTheme`]). The two enums are 1:1; this is the bridge
-    /// that lets the persisted theme drive the MT-003 `current_theme` flag.
-    pub fn to_hs_theme(self) -> HsTheme {
-        match self {
-            WorkspaceTheme::Light => HsTheme::Light,
-            WorkspaceTheme::Dark => HsTheme::Dark,
-        }
-    }
-
-    /// Map from the in-memory shell base theme ([`HsTheme`]) to the persisted theme.
-    pub fn from_hs_theme(theme: HsTheme) -> Self {
-        match theme {
-            HsTheme::Light => WorkspaceTheme::Light,
-            HsTheme::Dark => WorkspaceTheme::Dark,
-        }
-    }
 }
 
 /// The persisted content-presentation mode. Mirrors the React `ViewMode` (`"NSFW" | "SFW"`). Kept as
-/// a distinct persisted enum (rather than reusing `crate::app::ViewMode`) so this module has no
-/// dependency cycle back into `app`; the dialog maps between the two at the seam.
+/// a distinct persisted enum of its own; the host maps it to what it shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SettingsViewMode {
     /// Adult content surfaces shown (the production default).
@@ -164,28 +111,8 @@ pub struct Keybinding {
     pub chord: String,
 }
 
-// ===========================================================================
-// WP-KERNEL-012 MT-072 — editor-specific settings (EditorPrefs + SyntaxPalette
-// + editor keybinding overrides). These are NEW NESTED FIELDS appended into the
-// SAME WorkspaceSettingsState the WP-011 dialog already serializes through the
-// existing SurrealDB-backed GET/PUT /workspaces/:id/settings surface. No new
-// persistence system, no SQLite, no new endpoint (AC-009).
-//
-// PERSISTENCE-AUTHORITY NOTE (the load-bearing extensibility question — RISK-001):
-// the backend carries `settings_state` as an opaque JSON `Value` end to end
-// (`SaveWorkspaceSettingsRequest` in src/backend/handshake_core/src/api/workspaces.rs ->
-// `WorkspaceSettingsStateInput` in src/backend/handshake_core/src/storage/mod.rs) and NEVER
-// rejects EXTRA top-level keys. So `editor_prefs` and `syntax_palette`,
-// emitted as NEW TOP-LEVEL keys, ride that opaque settings_state JSON through PUT
-// and reach the embedded SurrealDB authority verbatim (verified read-only against the
-// backend API + storage contract). The `keybindings` map, however, is a SHARED WP-011 surface whose
-// key set is contractually exactly ["app.quick_switcher.open", "app.command_palette.open"], and an
-// earlier storage layer hard-rejected any other key in it. Editor keybinding OVERRIDES are therefore
-// kept in a SEPARATE top-level `editor_keybindings` list, NOT written into the shared `keybindings`
-// map, so the wire shape stays safe if the SurrealDB storage layer re-asserts that deny-unknown
-// constraint (RISK-001). See the MT handoff typed blocker for the
-// editor-keybindings-into-shared-map path.
-// ===========================================================================
+// The editor settings. The backend keeps the document as it is, with keys it does not know. The shared `keybindings`
+// map may hold only the keys of the app itself, so the editors' own key bindings are a list beside it.
 
 /// The editor word-wrap mode. Port of the VS Code `editor.wordWrap` setting
 /// (`off` | `on` | `wordWrapColumn`). `BoundedColumn(n)` wraps at a fixed column `n`.
@@ -298,25 +225,25 @@ pub struct EditorPrefs {
     pub word_wrap: WordWrapMode,
     /// Whether the code editor draws whitespace glyphs. Default `None`.
     pub render_whitespace: RenderWhitespaceMode,
-    /// WP-KERNEL-012 MT-035: show the code editor minimap. Default `true` (the minimap was always on).
+    /// show the code editor minimap. Default `true` (the minimap was always on).
     pub minimap_enabled: bool,
-    /// WP-KERNEL-012 MT-035: show the code editor sticky-scroll pinned-header band. Default `true`.
+    /// show the code editor sticky-scroll pinned-header band. Default `true`.
     pub sticky_scroll: bool,
-    /// WP-KERNEL-012 MT-035: show the code editor gutter line numbers. Default `true`.
+    /// show the code editor gutter line numbers. Default `true`.
     pub line_numbers: bool,
-    /// WP-KERNEL-012 MT-035 wave-7: the row-height MULTIPLIER applied to the code editor's measured line
+    /// the row-height MULTIPLIER applied to the code editor's measured line
     /// height (clamped to [`EDITOR_LINE_HEIGHT_RANGE`]). `1.0` = single-spaced (default); larger values
     /// space lines further apart. Threaded live to `CodeEditorPanel::set_line_height`.
     pub line_height: f32,
-    /// WP-KERNEL-012 MT-035 wave-7: highlight the bracket matching the one the caret is on/next to.
+    /// highlight the bracket matching the one the caret is on/next to.
     /// Default `true` (the matching-bracket highlight was always on before this toggle existed). Threaded
     /// live to `CodeEditorPanel::set_bracket_matching_enabled`.
     pub bracket_matching: bool,
-    /// WP-KERNEL-012 MT-035 wave-7: draw vertical indent-guide lines at each indent level in the code
+    /// draw vertical indent-guide lines at each indent level in the code
     /// editor body. Default `true` (indent guides were always on before this toggle existed). Threaded
     /// live to `CodeEditorPanel::set_indent_guides_enabled`.
     pub indent_guides: bool,
-    /// WP-KERNEL-012 MT-035 wave-7: seed a freshly-opened rich document into Reading (read-only) view
+    /// seed a freshly-opened rich document into Reading (read-only) view
     /// instead of Edit. Default `false` (documents open editable). Threaded live to
     /// `RichEditorState::set_reading_mode_default`; a document the operator has already toggled keeps its
     /// remembered per-document choice.
@@ -353,7 +280,7 @@ pub const EDITOR_FONT_SIZE_RANGE: std::ops::RangeInclusive<f32> = 6.0..=48.0;
 /// The inclusive tab-size clamp range.
 pub const TAB_SIZE_RANGE: std::ops::RangeInclusive<u8> = 1..=16;
 
-/// WP-KERNEL-012 MT-035 wave-7: the inclusive editor line-height MULTIPLIER clamp range. `1.0` is the
+/// the inclusive editor line-height MULTIPLIER clamp range. `1.0` is the
 /// natural single-spaced row height the font measures; `2.0` is double-spaced. The UI `DragValue`
 /// enforces it and the loader clamps a stored value too, so a hand-edited out-of-range SurrealDB
 /// record cannot smuggle an invalid multiplier.
@@ -499,7 +426,7 @@ impl SyntaxPaletteMode {
     }
 }
 
-/// The stable string key for a [`crate::code_editor::HighlightScope`] used in the persisted
+/// The stable string key for a highlight scope used in the persisted
 /// `syntax_palette.custom` map. A small fixed vocabulary (one per HighlightScope variant) so the
 /// Custom swatch map round-trips through JSON object keys. Mirrors the variant names lowercased.
 pub const SYNTAX_SCOPE_KEYS: &[&str] = &[
@@ -841,7 +768,7 @@ impl WorkspaceSettingsState {
         }
     }
 
-    /// MT-072: the custom editor-keybinding override for `action_id`, if the user has set one. `None`
+    /// the custom editor-keybinding override for `action_id`, if the user has set one. `None`
     /// means "use the action's built-in default" (default-vs-custom resolution — AC-005).
     pub fn editor_chord_override(&self, action_id: &str) -> Option<&str> {
         self.editor_keybindings
@@ -850,7 +777,7 @@ impl WorkspaceSettingsState {
             .map(|b| b.chord.as_str())
     }
 
-    /// MT-072: set (or replace) the editor-keybinding override for `action_id`. Writes into the
+    /// set (or replace) the editor-keybinding override for `action_id`. Writes into the
     /// SEPARATE `editor_keybindings` list (NOT the WP-011 `keybindings` map — RISK-001), so the custom
     /// binding overrides the default for that action without touching the backend-validated map.
     pub fn set_editor_chord(&mut self, action_id: &str, chord: String) {
@@ -868,7 +795,7 @@ impl WorkspaceSettingsState {
         }
     }
 
-    /// MT-072: remove the editor-keybinding override for `action_id` (revert to the built-in default).
+    /// remove the editor-keybinding override for `action_id` (revert to the built-in default).
     /// Returns `true` if an override was removed.
     pub fn clear_editor_chord(&mut self, action_id: &str) -> bool {
         let before = self.editor_keybindings.len();
@@ -876,8 +803,8 @@ impl WorkspaceSettingsState {
         self.editor_keybindings.len() != before
     }
 
-    /// MT-072 (PreferenceRecord migration): drop every editor-keybinding override. Used when
-    /// [`crate::preference_client::apply_projection`] hydrates the override map from the canonical
+    /// drop every editor-keybinding override. Used when
+    /// [`crate::preferences::apply_projection`] hydrates the override map from the canonical
     /// `view-defaults.editor.keybinding-overrides` preference so the local list mirrors SurrealDB
     /// authority exactly (no stale local override survives a projection load).
     pub fn clear_all_editor_chords(&mut self) {
@@ -909,7 +836,7 @@ impl WorkspaceSettingsState {
                 Value::String(binding.chord.clone()),
             );
         }
-        // MT-072: editor keybinding overrides emit as a separate top-level array (NOT into the
+        // editor keybinding overrides emit as a separate top-level array (NOT into the
         // backend-validated `keybindings` map — RISK-001). Each entry is `{action, chord}`.
         let editor_keybindings: Vec<Value> = self
             .editor_keybindings
@@ -1200,7 +1127,7 @@ fn parse_settings_state(
     let swarm_max_actions_per_frame = raw_settings
         .and_then(|m| m.get("swarm_max_actions_per_frame"))
         .and_then(Value::as_u64)
-        .map(|value| crate::mcp::clamp_admission_budget(usize::try_from(value).unwrap_or(usize::MAX)))
+        .map(|value| action_port::clamp_admission_budget(usize::try_from(value).unwrap_or(usize::MAX)))
         .or(fallback.swarm_max_actions_per_frame);
     let swarm_model_sessions_max_concurrent = raw_settings
         .and_then(|m| m.get("swarm_model_sessions_max_concurrent"))
@@ -1215,7 +1142,7 @@ fn parse_settings_state(
         .map(str::to_owned)
         .unwrap_or_else(|| fallback.calendar_view_tzid.clone());
 
-    // MT-072: the three new top-level keys parse with a per-field fallback so a WP-011-era stored
+    // the three new top-level keys parse with a per-field fallback so a WP-011-era stored
     // document (which lacks them entirely) deserializes cleanly to the defaults (AC-006 legacy compat —
     // this is the manual-round-trip analogue of #[serde(default)]; the struct uses an explicit
     // normalize, not serde-derive, so "absent => fallback" is implemented here per field).
@@ -1322,285 +1249,3 @@ pub const TERMINAL_OUTPUT_LOGGING_SETTING: NotYetWiredSetting = NotYetWiredSetti
 
 /// The app name shown in the About section. Port of `ABOUT_INFO.appName`.
 pub const ABOUT_APP_NAME: &str = "Handshake";
-
-/// The app version shown in the About section. UPGRADED from the React `ABOUT_INFO.version` ("n/a"):
-/// the native shell reports the real Cargo package version (compile-time `CARGO_PKG_VERSION`), not a
-/// placeholder, per the MT contract (AC11).
-pub const ABOUT_VERSION: &str = env!("CARGO_PKG_VERSION");
-
-// ===========================================================================
-// Async transport seam (MT-009 pattern): a SYNCHRONOUS trait for unit-testing,
-// with a reqwest implementation that bridges async onto the app's tokio runtime.
-// ===========================================================================
-
-#[derive(Debug)]
-pub struct SettingsLoadDelivery {
-    pub workspace_id: String,
-    pub generation: u64,
-    pub result: Result<Option<Value>, String>,
-}
-
-/// The async delivery cell a spawned settings-LOAD task writes into. Workspace/generation identity is
-/// part of the producer payload so a late workspace-A result cannot be consumed by workspace B.
-pub type SettingsLoadCell = Arc<Mutex<Option<SettingsLoadDelivery>>>;
-
-#[derive(Debug)]
-pub struct SettingsSaveDelivery {
-    pub workspace_id: String,
-    pub saved_state: WorkspaceSettingsState,
-    pub result: Result<(), SettingsSaveError>,
-}
-
-/// The async delivery cell a spawned settings-SAVE task writes into. The exact saved snapshot lets a
-/// completion clear only that version; edits made while the PUT was in flight remain queued.
-pub type SettingsSaveCell = Arc<Mutex<Option<SettingsSaveDelivery>>>;
-
-/// A transient settings-transport failure (network down, non-success status, parse error). Surfaced on
-/// the dialog's status row so a save/load failure degrades visibly without a crash. Distinct from
-/// "no settings stored yet" (which is `Ok(None)` on load).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SettingsTransportError(pub String);
-
-impl std::fmt::Display for SettingsTransportError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(&self.0)
-    }
-}
-
-#[derive(Debug, Clone)]
-pub enum SettingsSaveError {
-    Transport(SettingsTransportError),
-    ReloadRequired(String),
-    Rejected(String),
-}
-
-impl std::fmt::Display for SettingsSaveError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Transport(error) => write!(f, "{error}"),
-            Self::ReloadRequired(message) | Self::Rejected(message) => f.write_str(message),
-        }
-    }
-}
-
-/// The synchronous settings transport seam the app's background tasks drive. Synchronous so the
-/// load/save bridge stays a pure, directly-unit-testable seam with a stub (no live server). The
-/// production [`SettingsClient`] bridges this onto reqwest + the app's tokio runtime (HBR-QUIET: the
-/// egui thread never calls these directly — the app spawns them off-thread).
-pub trait SettingsTransport: Send + Sync {
-    /// `GET /workspaces/{workspace_id}/settings` → the stored `settings_state` blob, or `None` when no
-    /// settings have been saved yet (first run).
-    fn load(&self, workspace_id: &str) -> Result<Option<Value>, SettingsTransportError>;
-
-    /// `PUT /workspaces/{workspace_id}/settings` with `{ settings_state }` → the persisted blob.
-    fn save(&self, workspace_id: &str, settings_state: Value)
-        -> Result<(), SettingsTransportError>;
-
-    fn save_attempt(&self, workspace_id: &str, settings_state: Value) -> Result<(), SettingsSaveError> {
-        self.save(workspace_id, settings_state).map_err(SettingsSaveError::Transport)
-    }
-}
-
-/// Production transport: the backend's SurrealDB-authoritative workspace-settings REST surface
-/// (`GET`/`PUT /workspaces/:workspace_id/settings`), bridged onto the app's tokio runtime handle (the
-/// MT-009 `WorkbenchLayoutClient` pattern). reqwest is async; this holds a runtime [`Handle`] and
-/// bridges with `Handle::block_on` so the transport stays a synchronous seam, and the app calls it
-/// ONLY from a short-lived tokio task off the egui UI thread.
-///
-/// [`Handle`]: tokio::runtime::Handle
-#[derive(Clone)]
-pub struct SettingsClient {
-    client: reqwest::Client,
-    base_url: String,
-    runtime: tokio::runtime::Handle,
-    authenticated_context: Option<std::sync::Arc<crate::local_account::AuthenticatedContext>>,
-    revisions: Arc<Mutex<std::collections::BTreeMap<String, SettingsRevision>>>,
-}
-
-struct SettingsRevision {
-    observed_generation: i64,
-    pending: Option<SettingsWriteAttempt>,
-}
-
-#[derive(Clone)]
-struct SettingsWriteAttempt {
-    settings_state: Value,
-    expected_generation: i64,
-    idempotency_key: String,
-}
-
-impl SettingsClient {
-    pub fn with_authenticated_context(
-        mut self,
-        context: Option<std::sync::Arc<crate::local_account::AuthenticatedContext>>,
-    ) -> Self {
-        self.authenticated_context = context;
-        self.revisions = Arc::new(Mutex::new(std::collections::BTreeMap::new()));
-        self
-    }
-
-    /// Build a client against `base_url` (e.g. [`crate::backend_client::BACKEND_BASE_URL`]) bridging
-    /// onto `runtime`.
-    pub fn new(base_url: impl Into<String>, runtime: tokio::runtime::Handle) -> Self {
-        Self {
-            client: crate::backend_client::shared_http_client(),
-            base_url: base_url.into(),
-            runtime,
-            authenticated_context: None,
-            revisions: Arc::new(Mutex::new(std::collections::BTreeMap::new())),
-        }
-    }
-
-    /// The production client: the hardcoded backend base URL, bridging onto the app's runtime handle.
-    pub fn production(runtime: tokio::runtime::Handle) -> Self {
-        Self::new(crate::backend_client::BACKEND_BASE_URL, runtime)
-    }
-
-    fn settings_url(&self, workspace_id: &str) -> String {
-        format!(
-            "{}/workspaces/{}/settings",
-            self.base_url,
-            urlencode(workspace_id)
-        )
-    }
-}
-
-/// Minimal percent-encoding for a path segment (defensive: a stray space/slash cannot break the URL).
-fn urlencode(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    for b in s.bytes() {
-        match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
-                out.push(b as char)
-            }
-            _ => out.push_str(&format!("%{b:02X}")),
-        }
-    }
-    out
-}
-
-impl SettingsTransport for SettingsClient {
-    fn load(&self, workspace_id: &str) -> Result<Option<Value>, SettingsTransportError> {
-        let url = self.settings_url(workspace_id);
-        let client = self.client.clone();
-        let account = self.authenticated_context.clone();
-        self.runtime.block_on(async move {
-            let response = crate::local_account::AuthenticatedRequest::new(
-                client.clone(),
-                account.clone(),
-                client.get(&url).timeout(REQUEST_TIMEOUT),
-            )
-            .send()
-            .await
-            .map_err(SettingsTransportError)?;
-            if !response.status().is_success() {
-                return Err(SettingsTransportError(format!(
-                    "GET settings non-success status {}", response.status()
-                )));
-            }
-            let body: Value = response.json().await
-                .map_err(|error| SettingsTransportError(error.to_string()))?;
-            if !account.as_ref().is_some_and(|context| context.is_active()) {
-                return Err(SettingsTransportError("Account session is no longer active".into()));
-            }
-            let generation = body.get("generation").and_then(Value::as_i64)
-                .filter(|generation| *generation >= 0)
-                .ok_or_else(|| SettingsTransportError("Settings response has no durable generation".into()))?;
-            if body.get("workspace_id").and_then(Value::as_str) != Some(workspace_id) {
-                return Err(SettingsTransportError("Settings response workspace mismatch".into()));
-            }
-            let state = body.get("settings_state").filter(|value| !value.is_null()).cloned();
-            self.revisions.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(
-                workspace_id.to_owned(),
-                SettingsRevision { observed_generation: generation, pending: None },
-            );
-            Ok(state)
-        })
-    }
-
-    fn save(&self, workspace_id: &str, settings_state: Value) -> Result<(), SettingsTransportError> {
-        self.save_attempt(workspace_id, settings_state)
-            .map_err(|error| SettingsTransportError(error.to_string()))
-    }
-
-    fn save_attempt(&self, workspace_id: &str, settings_state: Value) -> Result<(), SettingsSaveError> {
-        let attempt = {
-            let mut revisions = self.revisions.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-            let revision = revisions.get_mut(workspace_id).ok_or_else(||
-                SettingsSaveError::ReloadRequired("Load the current settings before saving".into()))?;
-            match &revision.pending {
-                Some(pending) if pending.settings_state == settings_state => pending.clone(),
-                Some(_) => return Err(SettingsSaveError::ReloadRequired(
-                    "Resolve the previous settings save before saving newer edits".into())),
-                None => {
-                    let attempt = SettingsWriteAttempt {
-                        settings_state,
-                        expected_generation: revision.observed_generation,
-                        idempotency_key: uuid::Uuid::new_v4().to_string(),
-                    };
-                    revision.pending = Some(attempt.clone());
-                    attempt
-                }
-            }
-        };
-        let url = self.settings_url(workspace_id);
-        let client = self.client.clone();
-        let account = self.authenticated_context.clone();
-        self.runtime.block_on(async move {
-            let request_body = serde_json::json!({
-                "settings_state": attempt.settings_state.clone(),
-                "expected_generation": attempt.expected_generation,
-                "idempotency_key": attempt.idempotency_key.clone(),
-            });
-            let response = crate::local_account::AuthenticatedRequest::new(
-                client.clone(),
-                account.clone(),
-                client.put(&url).timeout(REQUEST_TIMEOUT).json(&request_body),
-            )
-            .send()
-            .await
-            .map_err(|error| SettingsSaveError::Transport(SettingsTransportError(error)))?;
-            let status = response.status();
-            if status == reqwest::StatusCode::CONFLICT {
-                self.revisions.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).remove(workspace_id);
-                return Err(SettingsSaveError::ReloadRequired(
-                    "Settings changed remotely; reload and merge before saving".into()));
-            }
-            if status == reqwest::StatusCode::BAD_REQUEST {
-                if let Some(revision) = self.revisions.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get_mut(workspace_id) {
-                    revision.pending = None;
-                }
-                return Err(SettingsSaveError::Rejected("Settings save was rejected as invalid".into()));
-            }
-            if !status.is_success() {
-                return Err(SettingsSaveError::Transport(SettingsTransportError(format!(
-                    "PUT settings non-success status {status}"
-                ))));
-            }
-            let body: Value = response.json().await
-                .map_err(|error| SettingsSaveError::Transport(SettingsTransportError(error.to_string())))?;
-            if !account.as_ref().is_some_and(|context| context.is_active()) {
-                return Err(SettingsSaveError::Transport(SettingsTransportError(
-                    "Account session is no longer active".into())));
-            }
-            let generation = body.get("generation").and_then(Value::as_i64)
-                .filter(|generation| *generation > attempt.expected_generation);
-            if body.get("workspace_id").and_then(Value::as_str) != Some(workspace_id)
-                || body.get("settings_state") != Some(&attempt.settings_state)
-                || generation.is_none()
-                || !body.get("event_ledger_event_id").and_then(Value::as_str).is_some_and(|id| !id.is_empty())
-            {
-                self.revisions.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).remove(workspace_id);
-                return Err(SettingsSaveError::ReloadRequired(
-                    "Settings save readback changed; reload before retrying".into()));
-            }
-            if let Some(revision) = self.revisions.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get_mut(workspace_id) {
-                if revision.pending.as_ref().is_some_and(|pending| pending.idempotency_key == attempt.idempotency_key) {
-                    revision.observed_generation = generation.expect("validated durable generation");
-                    revision.pending = None;
-                }
-            }
-            Ok(())
-        })
-    }
-}

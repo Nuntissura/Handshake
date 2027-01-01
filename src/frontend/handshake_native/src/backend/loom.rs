@@ -18,7 +18,7 @@
 //!
 //! On top of that re-export, this module ADDS the genuinely-missing routes no prior MT bound — as a
 //! stateless ASYNC [`LoomClient`] adapter (the MT-037 [`crate::backend::knowledge_documents`] pattern),
-//! reusing the ONE process-wide [`crate::backend_client::shared_http_client`] connection pool (no second
+//! reusing the ONE process-wide [`handshake_backend_connection::shared_client`] connection pool (no second
 //! HTTP stack) and the config-resolved [`crate::backend_client::BACKEND_BASE_URL`] (never a hardcoded
 //! host — GLOBAL-PORTABILITY-004). The genuinely-new routes:
 //!   * block CRUD the egui clients did not bind as async: create / delete block, the read of one block;
@@ -102,7 +102,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::backend_client::{shared_http_client, BACKEND_BASE_URL};
+use crate::backend_client::{BACKEND_BASE_URL};
 
 // ════════════════════════════════════════════════════════════════════════════════════════════════
 // RE-EXPORT the existing bound clients (MT-021..032) so this module is the ONE unified Loom namespace.
@@ -531,10 +531,10 @@ impl Default for LoomClient {
 impl LoomClient {
     /// Construct against the production backend base URL (the same `BACKEND_BASE_URL` every other native
     /// client uses — config-resolved, not hardcoded here), sharing the ONE process-wide
-    /// [`crate::backend_client::shared_http_client`] connection pool rather than minting a second reqwest
+    /// [`handshake_backend_connection::shared_client`] connection pool rather than minting a second reqwest
     /// stack (the REUSE-NOT-DUPLICATE pool concern).
     pub fn production() -> Self {
-        Self::with_client(shared_http_client(), BACKEND_BASE_URL)
+        Self::with_client(handshake_backend_connection::shared_client(), BACKEND_BASE_URL)
     }
 
     /// Construct against an explicit base URL on a FRESH client (used by tests to point at a mock server
@@ -561,7 +561,7 @@ impl LoomClient {
     }
 
     /// MT-153 C3: bind the immutable account context every Loom request carries (both the session and
-    /// channel-binding headers, via the canonical [`crate::local_account::AuthenticatedRequest`]).
+    /// channel-binding headers, via the canonical [`handshake_backend_connection::AuthenticatedRequest`]).
     pub fn with_authenticated_context(
         mut self,
         context: Option<std::sync::Arc<crate::local_account::AuthenticatedContext>>,
@@ -1260,7 +1260,7 @@ impl LoomClient {
             .authenticated_context
             .clone()
             .ok_or_else(|| LoomError::Transport("Account login required".to_owned()))?;
-        let resp = crate::local_account::AuthenticatedRequest::new(
+        let resp = handshake_backend_connection::AuthenticatedRequest::new(
             self.client.clone(),
             Some(context.clone()),
             builder.timeout(REQUEST_TIMEOUT),

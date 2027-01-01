@@ -783,7 +783,7 @@ impl LoomGraphSearchClient {
     /// onto `runtime`.
     pub fn new(base_url: impl Into<String>, runtime: tokio::runtime::Handle) -> Self {
         Self {
-            client: crate::backend_client::shared_http_client(),
+            client: handshake_backend_connection::shared_client(),
             base_url: base_url.into(),
             runtime,
             authenticated_context: None,
@@ -805,7 +805,7 @@ impl LoomGraphSearchClient {
         request: reqwest::RequestBuilder,
         text: &RequestFailureText,
     ) -> Result<(T, reqwest::header::HeaderMap), SearchTransportError> {
-        use crate::local_account::{AuthenticatedRequest, AuthenticatedRequestError};
+        use handshake_backend_connection::{AuthenticatedRequest, AuthenticatedRequestError};
 
         let request = AuthenticatedRequest::new(
             self.client.clone(),

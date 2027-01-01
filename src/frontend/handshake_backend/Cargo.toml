@@ -1,0 +1,16 @@
+# WP-KERNEL-012 MT-218: the HTTP side of the native shell, as small crates without a screen toolkit.
+#
+# connection is the one client for the person's own backend: its limits, and the rule that the sign-in key goes nowhere
+# else. Every other member carries out the requests of one feature crate and hands the answer back. State stays in the
+# feature crates.
+[workspace]
+resolver = "2"
+members = ["connection", "account", "settings", "layout"]
+
+[profile.dev]
+debug = "line-tables-only"
+incremental = false
+
+[profile.test]
+debug = "line-tables-only"
+incremental = false

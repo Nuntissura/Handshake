@@ -31,7 +31,7 @@
 //! returns an [`EditorSectionOutcome`] the shell applies + persists; it never borrows `&mut` app state.
 //! Transient per-row input drafts live in egui memory keyed to the dialog open generation (the same
 //! reset-on-reopen pattern the keybindings rows already use). The shell applies local edits immediately
-//! and schedules canonical PreferenceRecord writes/resets through [`crate::preference_client`].
+//! and schedules canonical PreferenceRecord writes/resets through [`handshake_app_state_settings::preferences`].
 //!
 //! ## Persistence-authority note (RISK-001 / the load-bearing extensibility question)
 //!
@@ -48,7 +48,8 @@ use crate::code_editor::keymap::{CodeEditorAction, KeyBinding};
 use crate::code_editor::panel::{live_scope_color, syntax_tokens_for};
 use crate::code_editor::{HighlightScope, Keymap};
 use crate::rich_editor::formatting::FormattingCommand;
-use crate::workspace_settings::{
+use handshake_app_state_settings::preferences::EditorPreferenceProvenance;
+use handshake_app_state_settings::model::{
     EditorPrefs, RenderWhitespaceMode, SyntaxPalette, SyntaxPaletteMode, WordWrapMode,
     WorkspaceSettingsState,
 };
@@ -408,64 +409,6 @@ pub struct EditorSettingsView<'a> {
     pub provenance: &'a EditorPreferenceProvenance,
 }
 
-/// The resolved `source` + `revision` of each editor preference, projected from the canonical
-/// PreferenceRecord surface (`GET /workspaces/:id/preferences`).
-///
-/// This is a READ-ONLY display projection: it never becomes a second settings authority. When a
-/// preference has not been resolved yet (no projection has landed for this workspace), the chip says so
-/// honestly rather than implying a revision the client has not actually read.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct EditorPreferenceProvenance {
-    by_id: std::collections::BTreeMap<String, (String, i64)>,
-}
-
-impl EditorPreferenceProvenance {
-    /// Build the provenance projection from a resolved preference projection.
-    pub fn from_projection(rows: &[crate::preference_client::PreferenceProjectionRow]) -> Self {
-        Self {
-            by_id: rows
-                .iter()
-                .map(|row| {
-                    (
-                        row.preference_id.clone(),
-                        (row.source.clone(), row.revision),
-                    )
-                })
-                .collect(),
-        }
-    }
-
-    /// Record the provenance a single set/reset response reported, so a just-changed control shows its
-    /// new revision without waiting for the next full projection.
-    pub fn record(&mut self, preference_id: &str, source: &str, revision: i64) {
-        self.by_id
-            .insert(preference_id.to_owned(), (source.to_owned(), revision));
-    }
-
-    /// `(source, revision)` for `preference_id`, if a canonical projection/record has been resolved.
-    pub fn get(&self, preference_id: &str) -> Option<(&str, i64)> {
-        self.by_id
-            .get(preference_id)
-            .map(|(source, revision)| (source.as_str(), *revision))
-    }
-
-    /// The operator-facing chip text for `preference_id`.
-    pub fn chip_text(&self, preference_id: &str) -> String {
-        match self.get(preference_id) {
-            Some(("default", revision)) => {
-                format!("default · rev {revision}")
-            }
-            Some((source, revision)) => format!("custom ({source}) · rev {revision}"),
-            None => "not resolved yet".to_owned(),
-        }
-    }
-
-    /// True when nothing has been resolved yet (the honest "no projection read" state).
-    pub fn is_empty(&self) -> bool {
-        self.by_id.is_empty()
-    }
-}
-
 /// Stable AccessKit author_id for a preference provenance chip.
 pub fn preference_provenance_author_id(preference_id: &str) -> String {
     format!("{PREFERENCE_PROVENANCE_AUTHOR_ID_PREFIX}{preference_id}")
@@ -599,11 +542,11 @@ impl EditorSettingsSection {
             let dv = ui.add(
                 egui::DragValue::new(&mut prefs.editor_font_size)
                     .speed(0.5)
-                    .range(crate::workspace_settings::EDITOR_FONT_SIZE_RANGE)
+                    .range(handshake_app_state_settings::model::EDITOR_FONT_SIZE_RANGE)
                     .suffix(" pt"),
             );
             set_author_id_and_label(ui, dv.id, EDITOR_FONT_SIZE_AUTHOR_ID, "Editor font size");
-            provenance_chip(ui, view, crate::preference_client::PREF_EDITOR_FONT_SIZE);
+            provenance_chip(ui, view, handshake_app_state_settings::preferences::PREF_EDITOR_FONT_SIZE);
             changed |= dv.changed();
         });
         // S6 item 3: the font size applies live to mounted editor body text, row geometry, and gutter
@@ -624,11 +567,11 @@ impl EditorSettingsSection {
             ui.label("Tab size");
             let mut tab = prefs.tab_size as u32;
             let dv = ui.add(egui::DragValue::new(&mut tab).speed(1.0).range(
-                (*crate::workspace_settings::TAB_SIZE_RANGE.start() as u32)
-                    ..=(*crate::workspace_settings::TAB_SIZE_RANGE.end() as u32),
+                (*handshake_app_state_settings::model::TAB_SIZE_RANGE.start() as u32)
+                    ..=(*handshake_app_state_settings::model::TAB_SIZE_RANGE.end() as u32),
             ));
             set_author_id_and_label(ui, dv.id, EDITOR_TAB_SIZE_AUTHOR_ID, "Tab size");
-            provenance_chip(ui, view, crate::preference_client::PREF_EDITOR_TAB_SIZE);
+            provenance_chip(ui, view, handshake_app_state_settings::preferences::PREF_EDITOR_TAB_SIZE);
             if dv.changed() {
                 prefs.tab_size = tab as u8;
                 changed = true;
@@ -652,7 +595,7 @@ impl EditorSettingsSection {
             provenance_chip(
                 ui,
                 view,
-                crate::preference_client::PREF_EDITOR_INSERT_SPACES,
+                handshake_app_state_settings::preferences::PREF_EDITOR_INSERT_SPACES,
             );
             if cb.changed() {
                 prefs.insert_spaces = insert;
@@ -680,7 +623,7 @@ impl EditorSettingsSection {
                 EDITOR_WORD_WRAP_AUTHOR_ID,
                 "Word wrap mode",
             );
-            provenance_chip(ui, view, crate::preference_client::PREF_EDITOR_WORD_WRAP);
+            provenance_chip(ui, view, handshake_app_state_settings::preferences::PREF_EDITOR_WORD_WRAP);
             add_native_set_value_action(ui, combo.response.id);
             if let Some(value) = crate::mcp::accesskit_string_set_value(ui, combo.response.id) {
                 if let Some(kind) = parse_wrap_kind(&value) {
@@ -716,7 +659,7 @@ impl EditorSettingsSection {
                 provenance_chip(
                     ui,
                     view,
-                    crate::preference_client::PREF_EDITOR_WORD_WRAP_COLUMN,
+                    handshake_app_state_settings::preferences::PREF_EDITOR_WORD_WRAP_COLUMN,
                 );
                 if dv.changed() {
                     prefs.word_wrap = WordWrapMode::BoundedColumn(c.min(u16::MAX as u32) as u16);
@@ -752,7 +695,7 @@ impl EditorSettingsSection {
             provenance_chip(
                 ui,
                 view,
-                crate::preference_client::PREF_EDITOR_RENDER_WHITESPACE,
+                handshake_app_state_settings::preferences::PREF_EDITOR_RENDER_WHITESPACE,
             );
             add_native_set_value_action(ui, combo.response.id);
             if let Some(value) = crate::mcp::accesskit_string_set_value(ui, combo.response.id) {
@@ -777,7 +720,7 @@ impl EditorSettingsSection {
             provenance_chip(
                 ui,
                 view,
-                crate::preference_client::PREF_EDITOR_MINIMAP_ENABLED,
+                handshake_app_state_settings::preferences::PREF_EDITOR_MINIMAP_ENABLED,
             );
             if cb.changed() {
                 prefs.minimap_enabled = minimap;
@@ -796,7 +739,7 @@ impl EditorSettingsSection {
             provenance_chip(
                 ui,
                 view,
-                crate::preference_client::PREF_EDITOR_STICKY_SCROLL,
+                handshake_app_state_settings::preferences::PREF_EDITOR_STICKY_SCROLL,
             );
             if cb.changed() {
                 prefs.sticky_scroll = sticky;
@@ -812,7 +755,7 @@ impl EditorSettingsSection {
                 EDITOR_LINE_NUMBERS_AUTHOR_ID,
                 "Show gutter line numbers",
             );
-            provenance_chip(ui, view, crate::preference_client::PREF_EDITOR_LINE_NUMBERS);
+            provenance_chip(ui, view, handshake_app_state_settings::preferences::PREF_EDITOR_LINE_NUMBERS);
             if cb.changed() {
                 prefs.line_numbers = line_numbers;
                 changed = true;
@@ -829,7 +772,7 @@ impl EditorSettingsSection {
             let dv = ui.add(
                 egui::DragValue::new(&mut prefs.line_height)
                     .speed(0.05)
-                    .range(crate::workspace_settings::EDITOR_LINE_HEIGHT_RANGE)
+                    .range(handshake_app_state_settings::model::EDITOR_LINE_HEIGHT_RANGE)
                     .suffix("×"),
             );
             set_author_id_and_label(
@@ -838,7 +781,7 @@ impl EditorSettingsSection {
                 EDITOR_LINE_HEIGHT_AUTHOR_ID,
                 "Line height multiplier",
             );
-            provenance_chip(ui, view, crate::preference_client::PREF_EDITOR_LINE_HEIGHT);
+            provenance_chip(ui, view, handshake_app_state_settings::preferences::PREF_EDITOR_LINE_HEIGHT);
             changed |= dv.changed();
         });
         ui.horizontal(|ui| {
@@ -853,7 +796,7 @@ impl EditorSettingsSection {
             provenance_chip(
                 ui,
                 view,
-                crate::preference_client::PREF_EDITOR_BRACKET_MATCHING,
+                handshake_app_state_settings::preferences::PREF_EDITOR_BRACKET_MATCHING,
             );
             if cb.changed() {
                 prefs.bracket_matching = bracket_matching;
@@ -872,7 +815,7 @@ impl EditorSettingsSection {
             provenance_chip(
                 ui,
                 view,
-                crate::preference_client::PREF_EDITOR_INDENT_GUIDES,
+                handshake_app_state_settings::preferences::PREF_EDITOR_INDENT_GUIDES,
             );
             if cb.changed() {
                 prefs.indent_guides = indent_guides;
@@ -891,7 +834,7 @@ impl EditorSettingsSection {
             provenance_chip(
                 ui,
                 view,
-                crate::preference_client::PREF_EDITOR_READING_MODE_DEFAULT,
+                handshake_app_state_settings::preferences::PREF_EDITOR_READING_MODE_DEFAULT,
             );
             if cb.changed() {
                 prefs.reading_mode_default = reading_mode_default;
@@ -1019,7 +962,7 @@ impl EditorSettingsSection {
             provenance_chip(
                 ui,
                 view,
-                crate::preference_client::PREF_EDITOR_SYNTAX_PALETTE_MODE,
+                handshake_app_state_settings::preferences::PREF_EDITOR_SYNTAX_PALETTE_MODE,
             );
             add_native_set_value_action(ui, combo.response.id);
             if let Some(value) = crate::mcp::accesskit_string_set_value(ui, combo.response.id) {
@@ -1051,7 +994,7 @@ impl EditorSettingsSection {
             provenance_chip(
                 ui,
                 view,
-                crate::preference_client::PREF_EDITOR_SYNTAX_CUSTOM_COLORS,
+                handshake_app_state_settings::preferences::PREF_EDITOR_SYNTAX_CUSTOM_COLORS,
             );
         });
 
@@ -1151,7 +1094,7 @@ impl EditorSettingsSection {
             provenance_chip(
                 ui,
                 view,
-                crate::preference_client::PREF_EDITOR_KEYBINDING_OVERRIDES,
+                handshake_app_state_settings::preferences::PREF_EDITOR_KEYBINDING_OVERRIDES,
             );
         });
 

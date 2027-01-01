@@ -38,7 +38,7 @@
 //!
 //! ## Reuse, no second HTTP stack / no DB / no SQLite / no new endpoint
 //!
-//! - The calendar reads share the process-wide [`crate::backend_client::shared_http_client`] pool + the
+//! - The calendar reads share the process-wide [`handshake_backend_connection::shared_client`] pool + the
 //!   config-resolved [`crate::backend_client::BACKEND_BASE_URL`] (the exact MT-066 `StageClient` /
 //!   `MemoryClient` pattern) — NO new reqwest stack, NO new async runtime.
 //! - The daily-note delegation reuses the MT-019 [`crate::rich_editor::daily_notes::journal_store::JournalBackend`]
@@ -56,7 +56,7 @@ use chrono_tz::Tz;
 use serde::{Deserialize, Serialize};
 
 use crate::backend_client::{
-    shared_http_client, BACKEND_BASE_URL, HSK_HEADER_ACTOR_ID, HSK_HEADER_KERNEL_TASK_RUN_ID,
+    BACKEND_BASE_URL, HSK_HEADER_ACTOR_ID, HSK_HEADER_KERNEL_TASK_RUN_ID,
     HSK_HEADER_SESSION_RUN_ID,
 };
 use crate::rich_editor::daily_notes::journal_store::{JournalBackend, JournalError};
@@ -524,14 +524,14 @@ pub struct CalendarInteropService {
 
 impl CalendarInteropService {
     /// Construct against the production backend (the config-resolved [`BACKEND_BASE_URL`], the shared
-    /// [`shared_http_client`] pool) for `workspace_id`, delegating the daily-note open-or-create to the
+    /// [`handshake_backend_connection::shared_client`] pool) for `workspace_id`, delegating the daily-note open-or-create to the
     /// production MT-019 backend.
     pub fn production(
         workspace_id: impl Into<String>,
         journal_backend: Arc<dyn JournalBackend>,
     ) -> Self {
         Self {
-            http: shared_http_client(),
+            http: handshake_backend_connection::shared_client(),
             base_url: BACKEND_BASE_URL.to_owned(),
             workspace_id: workspace_id.into(),
             journal_backend,
@@ -636,7 +636,7 @@ impl CalendarInteropService {
                 format!("native-editor-calendar-{}", self.workspace_id),
             )
             .header(HSK_HEADER_SESSION_RUN_ID, &self.session_run_id);
-        let resp = crate::local_account::AuthenticatedRequest::new(
+        let resp = handshake_backend_connection::AuthenticatedRequest::new(
             self.http.clone(),
             Some(context),
             request,

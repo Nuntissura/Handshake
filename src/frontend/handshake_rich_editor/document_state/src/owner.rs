@@ -10,13 +10,9 @@ use serde_json::Value;
 use thiserror::Error;
 use uuid::Uuid;
 
-use crate::{DocumentIdentity, DocumentSaveVersions, EditorSaveContext, LoadEligibility, LoadRefusal};
+pub use handshake_rich_editor_account::AccountSession;
 
-/// The signed-in account session a document belongs to. Two sessions are the same only when they are the
-/// same object, so a document never follows a change of account by itself.
-pub trait AccountSession: Send + Sync {
-    fn is_active(&self) -> bool;
-}
+use crate::{DocumentIdentity, DocumentSaveVersions, EditorSaveContext, LoadEligibility, LoadRefusal};
 
 fn same_session(left: &Arc<dyn AccountSession>, right: &Arc<dyn AccountSession>) -> bool {
     std::ptr::addr_eq(Arc::as_ptr(left), Arc::as_ptr(right))

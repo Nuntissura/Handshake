@@ -6,6 +6,7 @@ publish = false
 description = "Toolkit-free document owner, identity and save-revision rules for the Handshake rich editor."
 
 [dependencies]
+handshake_rich_editor_account = { path = "../account" }
 handshake_rich_document_model = { git = "https://github.com/Nuntissura/assets.git", rev = "e75e34ff69ef799c805b8c3f65fbc103953318aa" }
 serde_json = "=1.0.151"
 thiserror = "2"

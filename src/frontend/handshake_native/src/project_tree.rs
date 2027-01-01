@@ -459,7 +459,8 @@ impl ProjectTree {
         self.bookmarks.clear();
     }
 
-    pub fn set_backend_base_url_for_test(
+    /// Uses the backend at this address from now on, and loads the tree of the open workspace from it.
+    pub fn load_from_backend(
         &mut self,
         base_url: &str,
         runtime: &tokio::runtime::Handle,
@@ -1192,7 +1193,7 @@ pub async fn load_project_content_authenticated(
     workspace_id: &str,
     account: Option<std::sync::Arc<crate::local_account::AuthenticatedContext>>,
 ) -> Result<LoadedContent, AppError> {
-    let client = crate::backend_client::shared_http_client();
+    let client = handshake_backend_connection::shared_client();
     let documents = fetch_rich_document_summaries(base_url, workspace_id, account.clone()).await?;
     let bookmarks = fetch_bookmarks(&client, base_url, workspace_id, account).await?;
     let documents = documents
@@ -1212,7 +1213,7 @@ async fn fetch_rich_document_summaries(
     account: Option<std::sync::Arc<crate::local_account::AuthenticatedContext>>,
 ) -> Result<Vec<(String, String, Option<String>)>, AppError> {
     let client = crate::backend::knowledge_documents::KnowledgeDocumentsClient::with_client(
-        crate::backend_client::shared_http_client(),
+        handshake_backend_connection::shared_client(),
         base_url,
     )
     .with_optional_authenticated_context(account);
@@ -1257,7 +1258,7 @@ async fn fetch_bookmarks(
         let url = format!(
             "{base_url}/workspaces/{workspace_id}/loom/views/pins?limit={PAGE_SIZE}&offset={offset}"
         );
-        let resp = crate::local_account::AuthenticatedRequest::new(
+        let resp = handshake_backend_connection::AuthenticatedRequest::new(
             client.clone(),
             account.clone(),
             client.get(&url).timeout(std::time::Duration::from_secs(5)),

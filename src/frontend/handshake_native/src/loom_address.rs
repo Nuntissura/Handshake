@@ -253,7 +253,7 @@ impl LoomBlockResolver {
     /// onto `runtime`.
     pub fn new(base_url: impl Into<String>, runtime: tokio::runtime::Handle) -> Self {
         Self::with_client(
-            crate::backend_client::shared_http_client(),
+            handshake_backend_connection::shared_client(),
             base_url,
             runtime,
         )

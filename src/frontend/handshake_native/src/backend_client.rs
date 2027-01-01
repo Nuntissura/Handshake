@@ -3,9 +3,9 @@
 //! the backend; it assumes it is running. Deserializes via serde_json::Value to avoid a build
 //! dependency on the handshake_core crate.
 
+use handshake_backend_connection::Authorize as _;
 use crate::error::AppError;
 pub(crate) mod companion;
-use crate::layout_persistence::{LayoutError, LayoutTransport};
 use crate::settings_dialog::{
     CloudAccessSnapshot, CloudByokRow, CloudCliAuthStatus, CloudCliLoginState, CloudCliRow,
 };
@@ -18,7 +18,7 @@ use std::collections::VecDeque;
 use std::fmt;
 use std::sync::{
     atomic::{AtomicBool, AtomicU64, Ordering},
-    Arc, Mutex, OnceLock,
+    Arc, Mutex,
 };
 use std::time::Duration;
 
@@ -36,7 +36,7 @@ pub struct SwarmLaneDiagnosticsClient {
 impl SwarmLaneDiagnosticsClient {
     pub fn new(base_url: impl Into<String>, runtime: tokio::runtime::Handle) -> Self {
         Self {
-            client: shared_http_client(),
+            client: handshake_backend_connection::shared_client(),
             base_url: base_url.into().trim_end_matches('/').to_owned(),
             runtime,
             authenticated_context: None,
@@ -139,7 +139,7 @@ async fn fetch_swarm_lane_diagnostics(
     (crate::diagnostics::gui_events::GuiDiagnosticPhase, AppError),
 > {
     use crate::diagnostics::gui_events::GuiDiagnosticPhase::{Failed, Rejected};
-    use crate::local_account::{AuthenticatedRequest, AuthenticatedRequestError};
+    use handshake_backend_connection::{AuthenticatedRequest, AuthenticatedRequestError};
     use crate::swarm_lane_diagnostics::{decode_projection_for_native_surface, validate_requested_run};
 
     let context = account
@@ -297,7 +297,7 @@ pub struct ArgusActionReceiptClient {
 impl ArgusActionReceiptClient {
     pub fn new(base_url: impl Into<String>) -> Self {
         Self {
-            client: shared_http_client(),
+            client: handshake_backend_connection::shared_client(),
             base_url: base_url.into().trim_end_matches('/').to_owned(),
             authenticated_context: None,
             workspace_id: None,
@@ -444,7 +444,7 @@ pub struct UserManualClient {
 impl UserManualClient {
     pub fn new(base_url: impl Into<String>, runtime: tokio::runtime::Handle) -> Self {
         Self {
-            client: shared_http_client(),
+            client: handshake_backend_connection::shared_client(),
             base_url: base_url.into().trim_end_matches('/').to_owned(),
             runtime,
             authenticated_context: None,
@@ -567,7 +567,7 @@ pub struct ModelRuntimeRegistryClient {
 impl ModelRuntimeRegistryClient {
     pub fn new(base_url: impl Into<String>, runtime: tokio::runtime::Handle) -> Self {
         Self {
-            client: shared_http_client(),
+            client: handshake_backend_connection::shared_client(),
             base_url: base_url.into().trim_end_matches('/').to_owned(),
             runtime,
             authenticated_context: None,
@@ -809,7 +809,7 @@ pub struct ConsoleStreamClient {
 impl ConsoleStreamClient {
     pub fn new(base_url: impl Into<String>, runtime: tokio::runtime::Handle) -> Self {
         Self {
-            client: shared_http_client(),
+            client: handshake_backend_connection::shared_client(),
             base_url: base_url.into().trim_end_matches('/').to_owned(),
             runtime,
             authenticated_context: None,
@@ -856,7 +856,7 @@ impl crate::console_stream_pane::ConsoleStreamTransport for ConsoleStreamClient 
                     repaint();
                     return;
                 }
-                let response = crate::local_account::AuthenticatedRequest::new(
+                let response = handshake_backend_connection::AuthenticatedRequest::new(
                     client.clone(),
                     account.clone(),
                     client.get(&url).header("accept", "text/event-stream"),
@@ -964,24 +964,6 @@ impl crate::console_stream_pane::ConsoleStreamTransport for ConsoleStreamClient 
 }
 
 
-static SHARED_HTTP_CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
-
-/// WP-KERNEL-012 MT-088 (D2 internal_diagnostics — backend-down graceful degradation, Master Spec
-/// v02.196 §5.8.5 "Backend-down graceful degradation (HARD)"). Connect timeout for every backend
-/// reqwest client: a dead backend (nothing listening on `127.0.0.1:37501`) refuses the TCP connection
-/// fast, but a HALF-OPEN backend (a host that accepts the SYN but never completes the handshake, e.g. a
-/// firewalled/black-holed port) would otherwise hang the connect attempt for the OS default (tens of
-/// seconds). A short connect timeout bounds that worst case so even a TCP-accepting-but-silent backend
-/// cannot hang a worker indefinitely (AC-008-5 / defense in depth — the off-thread move in `app.rs`
-/// already prevents a UI-thread stall; this prevents a leaked worker on a half-open socket).
-pub const BACKEND_CONNECT_TIMEOUT: Duration = Duration::from_millis(1500);
-
-/// WP-KERNEL-012 MT-088: the overall per-request timeout floor applied to the shared backend client so a
-/// request that connects but never sends a response body cannot hang a worker forever. Individual call
-/// sites may set a tighter per-request `.timeout(..)` (e.g. the 5s layout/health probes); this is the
-/// outer bound on the shared pool.
-pub const BACKEND_REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
-
 /// WP-KERNEL-012 MT-101: model-session `/jobs` creation is a runtime launch path, not a health or
 /// layout probe. The payload carries `timeout_ms=120000`, so the native request must stay alive long
 /// enough for the backend to enqueue and return real workflow state instead of cancelling early and
@@ -997,33 +979,8 @@ pub const CANVAS_CREATE_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 pub const OPERATOR_CHAT_LAUNCH_REQUEST_TIMEOUT: Duration = Duration::from_secs(330);
 const OPERATOR_CHAT_REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
 
-/// WP-KERNEL-012 MT-088: build a backend [`reqwest::Client`] carrying the backend-down timeouts
-/// ([`BACKEND_CONNECT_TIMEOUT`] + [`BACKEND_REQUEST_TIMEOUT`]). Construction failure is fatal rather
-/// than silently installing an unbounded client: every backend transport must retain these hard bounds.
-/// Used by the shared pool, the `/health` probe, and the layout transport.
-pub fn build_backend_client() -> reqwest::Client {
-    build_backend_client_with_request_timeout(BACKEND_REQUEST_TIMEOUT)
-}
-
-fn build_backend_client_with_request_timeout(request_timeout: Duration) -> reqwest::Client {
-    reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .connect_timeout(BACKEND_CONNECT_TIMEOUT)
-        .timeout(request_timeout)
-        .build()
-        .expect("bounded backend reqwest client construction must succeed")
-}
-
 fn build_model_session_backend_client() -> reqwest::Client {
-    build_backend_client_with_request_timeout(MODEL_SESSION_JOBS_REQUEST_TIMEOUT)
-}
-
-/// Return a clone of the process-wide shared backend [`reqwest::Client`] (one connection pool for the
-/// whole app). Cloning is cheap (the pool is shared behind an `Arc`); callers that need to own a client
-/// should clone this rather than calling `reqwest::Client::new()` so they share the single pool and its
-/// backend-down timeouts ([`build_backend_client`]).
-pub fn shared_http_client() -> reqwest::Client {
-    SHARED_HTTP_CLIENT.get_or_init(build_backend_client).clone()
+    handshake_backend_connection::build_client(MODEL_SESSION_JOBS_REQUEST_TIMEOUT)
 }
 
 /// WP-KERNEL-012 MT-100: planned native HTTP terminal-session route. The real PTY runtime exists today
@@ -1606,10 +1563,6 @@ fn model_session_jobs_request(
     })
 }
 
-/// Per-request timeout for the layout endpoint. A save must not hang the UI thread; on timeout the
-/// transport returns a TRANSIENT [`LayoutError::Transport`] the persistence manager retries.
-const LAYOUT_REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
-
 #[derive(Debug, Clone)]
 pub struct HealthInfo {
     pub status: String,
@@ -1618,11 +1571,11 @@ pub struct HealthInfo {
 }
 
 /// GET /health with a 5s request timeout (CONTROL-2) plus the MT-088 backend-down connect timeout
-/// ([`build_backend_client`]). Non-success status, a refused connection (backend down), or a parse
+/// (`handshake_backend_connection`). Non-success status, a refused connection (backend down), or a parse
 /// failure is an error, never a panic. The connect timeout bounds a half-open backend; the off-thread
 /// spawn (`HandshakeApp::new` / `poll_health`) keeps this off the egui UI thread.
 pub async fn fetch_health(url: &str) -> Result<HealthInfo, AppError> {
-    let client = build_backend_client();
+    let client = handshake_backend_connection::build_client(handshake_backend_connection::http::REQUEST_TIMEOUT);
     let resp = client
         .get(url)
         .timeout(Duration::from_secs(5))
@@ -1687,72 +1640,6 @@ pub async fn fetch_health(url: &str) -> Result<HealthInfo, AppError> {
         db_status: db_status.to_owned(),
         migration_version,
     })
-}
-
-/// REST client for the backend's SurrealDB-authoritative workbench-layout surface
-/// (`GET`/`PUT /workspaces/:workspace_id/workbench/layout`, schema id
-/// `hsk.native_worksurface_layout@1`, kept per person).
-///
-/// This is the REAL [`LayoutTransport`] the app wires into its [`LayoutPersistenceManager`]: the
-/// native layout persists THROUGH this REST endpoint into the embedded SurrealDB store +
-/// EventLedger `handshake_core` owns in-process — there is no local
-/// file authority (CX-503S / Data Posture). The endpoint takes and returns the snapshot as the
-/// `layout_state` JSON value, so this client speaks `serde_json::Value` directly and never depends on
-/// the `handshake_core` crate's types.
-///
-/// ## Why a blocking transport over an async client
-///
-/// reqwest is async, but [`LayoutTransport`] is synchronous so the persistence manager stays a pure,
-/// directly-unit-testable state machine. This client holds a tokio runtime [`Handle`] and bridges by
-/// `Handle::block_on`. The app calls the transport from a short-lived tokio worker (NOT the egui UI
-/// thread — see `HandshakeApp`'s save wiring), so the UI thread is never blocked on the network
-/// (HBR-QUIET: background work must not stall the operator).
-///
-/// [`Handle`]: tokio::runtime::Handle
-#[derive(Clone)]
-pub struct WorkbenchLayoutClient {
-    client: reqwest::Client,
-    base_url: String,
-    runtime: tokio::runtime::Handle,
-    authenticated_context: Option<std::sync::Arc<crate::local_account::AuthenticatedContext>>,
-}
-
-impl WorkbenchLayoutClient {
-    pub fn with_authenticated_context(
-        mut self,
-        context: Option<std::sync::Arc<crate::local_account::AuthenticatedContext>>,
-    ) -> Self {
-        self.authenticated_context = context;
-        self
-    }
-
-    /// Build a client against `base_url` (e.g. [`BACKEND_BASE_URL`]) bridging onto `runtime`.
-    ///
-    /// WP-KERNEL-012 MT-088: the client carries the backend-down timeouts ([`build_backend_client`] —
-    /// connect + request), so the `GET`/`PUT` layout round-trips this transport performs cannot hang a
-    /// worker forever on a dead/half-open backend. This is the transport whose UI-thread-reachable
-    /// `block_on` was the latent 2026-06-26 freeze; the freeze fix moves the call off the UI thread (in
-    /// `app.rs`) AND bounds the network wait here (defense in depth).
-    pub fn new(base_url: impl Into<String>, runtime: tokio::runtime::Handle) -> Self {
-        Self {
-            client: build_backend_client(),
-            base_url: base_url.into(),
-            runtime,
-            authenticated_context: None,
-        }
-    }
-
-    /// The production client: the hardcoded backend base URL, bridging onto the app's runtime handle.
-    pub fn production(runtime: tokio::runtime::Handle) -> Self {
-        Self::new(BACKEND_BASE_URL, runtime)
-    }
-
-    fn layout_url(&self, workspace_id: &str) -> String {
-        format!(
-            "{}/workspaces/{}/workbench/layout",
-            self.base_url, workspace_id
-        )
-    }
 }
 
 /// Which single flag a [`LoomBlockClient::set_flag`] call PATCHes (MT-021 AC#73). Exactly one flag is
@@ -1843,7 +1730,7 @@ impl LoomBlockClient {
     /// Build a client against `base_url` (e.g. [`BACKEND_BASE_URL`]) bridging onto `runtime`.
     pub fn new(base_url: impl Into<String>, runtime: tokio::runtime::Handle) -> Self {
         Self {
-            client: shared_http_client(),
+            client: handshake_backend_connection::shared_client(),
             base_url: base_url.into(),
             runtime,
             authenticated_context: None,
@@ -2063,7 +1950,7 @@ impl SourceControlClient {
     /// Build a client against `base_url` (e.g. [`BACKEND_BASE_URL`]) bridging onto `runtime`.
     pub fn new(base_url: impl Into<String>, runtime: tokio::runtime::Handle) -> Self {
         Self {
-            client: shared_http_client(),
+            client: handshake_backend_connection::shared_client(),
             base_url: base_url.into(),
             runtime,
             authenticated_context: None,
@@ -2251,7 +2138,7 @@ impl CanvasClient {
     /// Build a client against `base_url` (e.g. [`BACKEND_BASE_URL`]) bridging onto `runtime`.
     pub fn new(base_url: impl Into<String>, runtime: tokio::runtime::Handle) -> Self {
         Self {
-            client: shared_http_client(),
+            client: handshake_backend_connection::shared_client(),
             base_url: base_url.into(),
             runtime,
             authenticated_context: None,
@@ -2432,7 +2319,7 @@ pub struct CloudAccessClient {
 impl CloudAccessClient {
     pub fn new(base_url: impl Into<String>) -> Self {
         Self {
-            client: shared_http_client(),
+            client: handshake_backend_connection::shared_client(),
             authenticated_context: None,
             base_url: base_url.into(),
         }
@@ -3035,7 +2922,7 @@ impl DrawerDataClient {
     /// Build a client against `base_url` (e.g. [`BACKEND_BASE_URL`]) bridging onto `runtime`.
     pub fn new(base_url: impl Into<String>, runtime: tokio::runtime::Handle) -> Self {
         Self {
-            client: shared_http_client(),
+            client: handshake_backend_connection::shared_client(),
             base_url: base_url.into(),
             runtime,
             authenticated_context: None,
@@ -3192,82 +3079,6 @@ async fn fetch_daily_journal(
     }
 }
 
-impl LayoutTransport for WorkbenchLayoutClient {
-    /// `GET /workspaces/:id/workbench/layout`. The backend's `WorkbenchLayoutResponse` carries the
-    /// required `layout_state: Option<Value>` field — explicit `null` means first run (`Ok(None)`), while
-    /// a missing field is a malformed response and therefore a transport error.
-    /// A non-success status or a transport error is a TRANSIENT [`LayoutError::Transport`].
-    fn load(&self, workspace_id: &str) -> Result<Option<Value>, LayoutError> {
-        let url = self.layout_url(workspace_id);
-        let client = self.client.clone();
-        let account = self.authenticated_context.clone();
-        self.runtime.block_on(async move {
-            let resp = crate::local_account::AuthenticatedRequest::new(
-                client.clone(),
-                account.clone(),
-                client
-                    .get(&url)
-                    .header("x-hsk-layout-schema", crate::layout_persistence::LAYOUT_SCHEMA_ID)
-                    .timeout(LAYOUT_REQUEST_TIMEOUT),
-            )
-            .send()
-            .await
-            .map_err(|e| LayoutError::Transport(e.to_string()))?;
-            if !resp.status().is_success() {
-                return Err(LayoutError::Transport(format!(
-                    "GET layout non-success status {}",
-                    resp.status()
-                )));
-            }
-            let body: Value = resp
-                .json()
-                .await
-                .map_err(|e| LayoutError::Transport(e.to_string()))?;
-            // The response contract requires the field. Only an explicit null means first run; accepting
-            // an absent field would misclassify a malformed/backend-incompatible response as success.
-            match body.get("layout_state") {
-                Some(Value::Null) => Ok(None),
-                Some(v) => Ok(Some(v.clone())),
-                None => Err(LayoutError::Transport(
-                    "GET layout response missing required `layout_state` field".to_owned(),
-                )),
-            }
-        })
-    }
-
-    /// `PUT /workspaces/:id/workbench/layout` with `SaveWorkbenchLayoutRequest { layout_state }`.
-    /// A refusal of this layout or of this person is [`LayoutError::Refused`]. Any other non-success status
-    /// or a transport error is a TRANSIENT [`LayoutError::Transport`] the manager retries; the in-memory
-    /// layout is unaffected by a save failure.
-    fn save(&self, workspace_id: &str, layout_state: Value) -> Result<(), LayoutError> {
-        let url = self.layout_url(workspace_id);
-        let client = self.client.clone();
-        let request_body = serde_json::json!({ "layout_state": layout_state });
-        let account = self.authenticated_context.clone();
-        self.runtime.block_on(async move {
-            let resp = crate::local_account::AuthenticatedRequest::new(
-                client.clone(),
-                account.clone(),
-                client
-                    .put(&url)
-                    .timeout(LAYOUT_REQUEST_TIMEOUT)
-                    .json(&request_body),
-            )
-            .send()
-            .await
-            .map_err(|e| LayoutError::Transport(e.to_string()))?;
-            if !resp.status().is_success() {
-                let message = format!("PUT layout non-success status {}", resp.status());
-                return Err(match resp.status().as_u16() {
-                    400 | 401 | 403 | 404 | 413 | 422 => LayoutError::Refused(message),
-                    _ => LayoutError::Transport(message),
-                });
-            }
-            Ok(())
-        })
-    }
-}
-
 // ═════════════════════════════════════════════════════════════════════════════════════════════════
 // MT-024 (C6) off-thread client for the bottom-drawer CARD ACTION backend mutations.
 //
@@ -3334,7 +3145,7 @@ impl DrawerActionClient {
     /// Build a client against `base_url` (e.g. [`BACKEND_BASE_URL`]) bridging onto `runtime`.
     pub fn new(base_url: impl Into<String>, runtime: tokio::runtime::Handle) -> Self {
         Self {
-            client: shared_http_client(),
+            client: handshake_backend_connection::shared_client(),
             base_url: base_url.into(),
             runtime,
             authenticated_context: None,
@@ -3652,7 +3463,7 @@ impl LoomGraphClient {
     /// Build a client against `base_url` (e.g. [`BACKEND_BASE_URL`]) bridging onto `runtime`.
     pub fn new(base_url: impl Into<String>, runtime: tokio::runtime::Handle) -> Self {
         Self {
-            client: shared_http_client().clone(),
+            client: handshake_backend_connection::shared_client().clone(),
             base_url: base_url.into(),
             runtime,
             authenticated_context: None,
@@ -4212,7 +4023,7 @@ impl CanvasBoardClient {
     /// Build a client against `base_url` (e.g. [`BACKEND_BASE_URL`]) bridging onto `runtime`.
     pub fn new(base_url: impl Into<String>, runtime: tokio::runtime::Handle) -> Self {
         Self {
-            client: shared_http_client(),
+            client: handshake_backend_connection::shared_client(),
             base_url: base_url.into(),
             runtime,
             authenticated_context: None,
@@ -5868,7 +5679,7 @@ async fn send_canvas_request(
 ) -> Result<reqwest::Response, AppError> {
     let context =
         authenticated_context.ok_or_else(|| AppError::Http("Account login required".to_owned()))?;
-    crate::local_account::AuthenticatedRequest::new(client.clone(), Some(context), request)
+    handshake_backend_connection::AuthenticatedRequest::new(client.clone(), Some(context), request)
         .send()
         .await
         .map_err(AppError::Http)
@@ -5882,7 +5693,7 @@ async fn get_json_authenticated(
 ) -> Result<serde_json::Value, AppError> {
     let context =
         authenticated_context.ok_or_else(|| AppError::Http("Account login required".to_owned()))?;
-    crate::local_account::AuthenticatedRequest::new(
+    handshake_backend_connection::AuthenticatedRequest::new(
         client.clone(),
         Some(context),
         client.get(url).query(query).timeout(Duration::from_secs(5)),
@@ -6733,7 +6544,7 @@ impl LoomFolderClient {
         Self {
             // Reuse the process-wide pool and its hard connect/request deadlines. Timeout failures
             // flow through the typed result cells and become the folder pane's visible error.
-            client: shared_http_client(),
+            client: handshake_backend_connection::shared_client(),
             base_url: base_url.into(),
             runtime,
             authenticated_context: None,
@@ -7439,7 +7250,7 @@ impl LoomTagClient {
     /// Build a client against `base_url` (e.g. [`BACKEND_BASE_URL`]) bridging onto `runtime`.
     pub fn new(base_url: impl Into<String>, runtime: tokio::runtime::Handle) -> Self {
         Self {
-            client: shared_http_client().clone(),
+            client: handshake_backend_connection::shared_client().clone(),
             base_url: base_url.into(),
             runtime,
             authenticated_context: None,
@@ -8310,7 +8121,7 @@ impl LoomSidebarClient {
     /// Build a client against `base_url` (e.g. [`BACKEND_BASE_URL`]) bridging onto `runtime`.
     pub fn new(base_url: impl Into<String>, runtime: tokio::runtime::Handle) -> Self {
         Self {
-            client: shared_http_client(),
+            client: handshake_backend_connection::shared_client(),
             base_url: base_url.into(),
             runtime,
             authenticated_context: None,
@@ -9368,7 +9179,7 @@ pub async fn code_nav_get_authenticated(
     run_id: &str,
     context: Option<std::sync::Arc<crate::local_account::AuthenticatedContext>>,
 ) -> Result<serde_json::Value, AppError> {
-    let client = shared_http_client();
+    let client = handshake_backend_connection::shared_client();
     let context = context.ok_or_else(|| AppError::Http("Account login required".into()))?;
     let request = context
         .authorize(
@@ -9670,7 +9481,7 @@ impl LoomWikiClient {
     /// Build a client against `base_url` (e.g. [`BACKEND_BASE_URL`]) bridging onto `runtime`.
     pub fn new(base_url: impl Into<String>, runtime: tokio::runtime::Handle) -> Self {
         Self {
-            client: shared_http_client(),
+            client: handshake_backend_connection::shared_client(),
             base_url: base_url.into(),
             runtime,
             authenticated_context: None,
@@ -10086,7 +9897,7 @@ impl BlockViewClient {
     /// Build a client against `base_url` (e.g. [`BACKEND_BASE_URL`]) bridging onto `runtime`.
     pub fn new(base_url: impl Into<String>, runtime: tokio::runtime::Handle) -> Self {
         Self {
-            client: shared_http_client(),
+            client: handshake_backend_connection::shared_client(),
             base_url: base_url.into(),
             runtime,
             authenticated_context: None,
@@ -11060,7 +10871,7 @@ fn block_view_identity(request: reqwest::RequestBuilder) -> reqwest::RequestBuil
 type BlockViewAccount = Option<Arc<crate::local_account::AuthenticatedContext>>;
 
 /// Execute one saved-view request with its attributable identity and bounded timeout; a bound
-/// account session sends it through the canonical [`crate::local_account::AuthenticatedRequest`].
+/// account session sends it through the canonical [`handshake_backend_connection::AuthenticatedRequest`].
 async fn block_view_send(
     client: &reqwest::Client,
     account: &BlockViewAccount,
@@ -11068,7 +10879,7 @@ async fn block_view_send(
 ) -> Result<reqwest::Response, AppError> {
     let request = block_view_identity(request).timeout(Duration::from_secs(5));
     match account {
-        Some(context) => crate::local_account::AuthenticatedRequest::new(
+        Some(context) => handshake_backend_connection::AuthenticatedRequest::new(
             client.clone(),
             Some(context.clone()),
             request,
@@ -11310,7 +11121,7 @@ impl LoomSearchV2Client {
     /// Build a client against `base_url` (e.g. [`BACKEND_BASE_URL`]) bridging onto `runtime`.
     pub fn new(base_url: impl Into<String>, runtime: tokio::runtime::Handle) -> Self {
         Self {
-            client: shared_http_client(),
+            client: handshake_backend_connection::shared_client(),
             base_url: base_url.into(),
             runtime,
             authenticated_context: None,
@@ -11749,7 +11560,7 @@ pub struct WorkspaceSearchClient {
 impl WorkspaceSearchClient {
     pub fn new(base_url: impl Into<String>, runtime: tokio::runtime::Handle) -> Self {
         Self {
-            client: shared_http_client(),
+            client: handshake_backend_connection::shared_client(),
             base_url: base_url.into(),
             runtime,
             authenticated_context: None,
@@ -11913,7 +11724,7 @@ impl WorkspaceSearchClient {
         let account = self.authenticated_context.clone();
         let operation_handle = crate::diagnostics::register_backend_operation();
         self.runtime.spawn(async move {
-            let result = crate::local_account::AuthenticatedRequest::new(
+            let result = handshake_backend_connection::AuthenticatedRequest::new(
                 client.clone(),
                 account,
                 client.get(&url),
@@ -11968,7 +11779,7 @@ impl WorkspaceSearchClient {
         let account = self.authenticated_context.clone();
         let operation_handle = crate::diagnostics::register_backend_operation();
         self.runtime.spawn(async move {
-            let result = crate::local_account::AuthenticatedRequest::new(
+            let result = handshake_backend_connection::AuthenticatedRequest::new(
                 client.clone(),
                 account,
                 client.put(&spec.url).json(&body),
@@ -12219,7 +12030,7 @@ impl RichDocClient {
             // stack: load/save now delegate to the consolidated MT-037 client (see `load_document` /
             // `save_document`), so the find/replace pipeline and the editor client share one transport.
             authenticated_context: None,
-            client: shared_http_client(),
+            client: handshake_backend_connection::shared_client(),
             base_url: base_url.into(),
             runtime,
             session_run_id: format!("native-editor-fif-{}", std::process::id()),
@@ -12458,7 +12269,7 @@ impl RichDocClient {
             Err(KnowledgeDocumentsError::NotFound(_)) => true,
             Err(KnowledgeDocumentsError::Forbidden(_)) => match &self.authenticated_context {
                 Some(login) => {
-                    crate::local_account::current_session(&self.client, &self.base_url, login).await == Ok(true)
+                    handshake_backend_account::current_session(&self.base_url, login).await == Ok(true)
                 }
                 None => false,
             },
@@ -12539,7 +12350,7 @@ impl RichDocSaveBackend {
             // retaining the process-wide bounded pool; `KnowledgeDocumentsClient::with_base_url` remains
             // the isolated fresh-pool seam for its direct HTTP tests.
             client: crate::backend::knowledge_documents::KnowledgeDocumentsClient::with_client(
-                shared_http_client(),
+                handshake_backend_connection::shared_client(),
                 base_url,
             ),
             session_run_id: crate::rich_editor::save::save_manager::new_session_run_id(),
@@ -12738,7 +12549,7 @@ impl RichDocDraftBackend {
             // connect/request policy instead of turning an injectable production URL into an unbounded
             // private client.
             client: crate::backend::knowledge_documents::KnowledgeDocumentsClient::with_client(
-                shared_http_client(),
+                handshake_backend_connection::shared_client(),
                 base_url,
             ),
             session_run_id: crate::rich_editor::save::save_manager::new_session_run_id(),
@@ -12941,7 +12752,7 @@ impl AtelierClient {
     /// Build a client against `base_url` (e.g. [`BACKEND_BASE_URL`]) bridging onto `runtime`.
     pub fn new(base_url: impl Into<String>, runtime: tokio::runtime::Handle) -> Self {
         Self {
-            client: shared_http_client(),
+            client: handshake_backend_connection::shared_client(),
             base_url: base_url.into(),
             runtime,
             actor_id: default_atelier_actor_id(),
@@ -13297,7 +13108,7 @@ pub type SwarmConcurrencyCell = Arc<Mutex<Vec<Result<SwarmConcurrencySnapshot, S
 impl OperatorChatClient {
     pub fn new(base_url: impl Into<String>, runtime: tokio::runtime::Handle) -> Self {
         Self {
-            client: shared_http_client(),
+            client: handshake_backend_connection::shared_client(),
             base_url: base_url.into(),
             runtime,
             authenticated_context: None,

@@ -112,10 +112,6 @@ pub mod project_tree;
 pub mod quick_links;
 pub mod quick_switcher;
 pub mod quiet_mode;
-// WP-KERNEL-012 MT-072 (FAIL_V2 remediation): the frontend client for the canonical PreferenceRecord
-// authority (Master Spec §10.17). Editor preferences now read from / write through this typed surface
-// (view-defaults.editor.* ids on /workspaces/:id/preferences) instead of the opaque /settings document.
-pub mod preference_client;
 pub mod rails;
 pub mod rich_editor;
 pub mod runtime_chat;
@@ -158,7 +154,8 @@ pub mod top_menu_bar;
 // MT-031 InteractionBus. Local-first per-pane Ctrl+Z, a single cross-pane ring for Ctrl+Shift+Z, caps
 // 200/50, NO Serialize (session-scoped — never persisted). NOT CRDT undo (that is MT-038/039).
 pub mod undo_stack;
-pub mod workspace_settings;
+/// For the code editor, which still names the settings this way.
+pub use handshake_app_state_settings::model as workspace_settings;
 
 pub mod console_stream_pane;
 pub mod model_runtime_panel;

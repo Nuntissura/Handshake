@@ -60,11 +60,12 @@
 //! ## Reuse, no second HTTP stack (RISK-006/MC-005)
 //!
 //! [`MemoryClient`] holds a cloned [`reqwest::Client`] (the process-wide
-//! [`crate::backend_client::shared_http_client`] pool) + the config-resolved
+//! [`handshake_backend_connection::shared_client`] pool) + the config-resolved
 //! [`crate::backend_client::BACKEND_BASE_URL`] — exactly the pattern
 //! [`crate::backend::knowledge_documents::KnowledgeDocumentsClient`] established. NO new reqwest stack,
 //! NO new async runtime. The read identity headers reuse the shared `x-hsk-*` header constants.
 
+use handshake_backend_connection::Authorize as _;
 use std::time::Duration;
 
 use serde::Deserialize;
@@ -73,7 +74,7 @@ use sha2::{Digest, Sha256};
 use unicode_normalization::UnicodeNormalization;
 
 use crate::backend_client::{
-    shared_http_client, BACKEND_BASE_URL, HSK_HEADER_ACTOR_ID, HSK_HEADER_KERNEL_TASK_RUN_ID,
+    BACKEND_BASE_URL, HSK_HEADER_ACTOR_ID, HSK_HEADER_KERNEL_TASK_RUN_ID,
     HSK_HEADER_SESSION_RUN_ID,
 };
 
@@ -565,7 +566,7 @@ pub type MemoryResult<T> = Result<T, MemoryClientError>;
 // ════════════════════════════════════════════════════════════════════════════════════════════════
 
 /// The stateless typed read client for the FEMS retrieval-capsule route. Holds ONLY a shared
-/// [`reqwest::Client`] (the process-wide [`crate::backend_client::shared_http_client`] pool — NO second
+/// [`reqwest::Client`] (the process-wide [`handshake_backend_connection::shared_client`] pool — NO second
 /// HTTP stack, RISK-006/MC-005) + the config-resolved base URL — exactly the
 /// [`crate::backend::knowledge_documents::KnowledgeDocumentsClient`] pattern. READ-ONLY: it only ever
 /// issues a GET (RISK-008/MC-007, AC-006).
@@ -586,9 +587,9 @@ impl Default for MemoryClient {
 impl MemoryClient {
     /// Construct against the production backend base URL (the same config-resolved
     /// [`crate::backend_client::BACKEND_BASE_URL`] every native client uses — not hardcoded here),
-    /// sharing the ONE process-wide [`crate::backend_client::shared_http_client`] connection pool.
+    /// sharing the ONE process-wide [`handshake_backend_connection::shared_client`] connection pool.
     pub fn production() -> Self {
-        Self::with_client(shared_http_client(), BACKEND_BASE_URL)
+        Self::with_client(handshake_backend_connection::shared_client(), BACKEND_BASE_URL)
     }
 
     /// Construct against an explicit base URL on a FRESH client (used by tests to point at a mock server
@@ -596,7 +597,7 @@ impl MemoryClient {
     /// site (GLOBAL-PORTABILITY-004).
     pub fn with_base_url(base_url: impl Into<String>) -> Self {
         Self {
-            client: crate::backend_client::shared_http_client(),
+            client: handshake_backend_connection::shared_client(),
             base_url: base_url.into(),
             session_run_id: "native-editor-session".to_owned(),
             authenticated_context: None,
@@ -626,7 +627,7 @@ impl MemoryClient {
         mut self,
         context: Option<std::sync::Arc<crate::local_account::AuthenticatedContext>>,
     ) -> Self {
-        self.client = crate::backend_client::shared_http_client();
+        self.client = handshake_backend_connection::shared_client();
         self.authenticated_context = context;
         self
     }

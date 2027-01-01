@@ -1,4 +1,5 @@
 //! The code index of the folder, without the screen toolkit. New, rename and delete are in the files crate.
+use handshake_backend_connection::Authorize as _;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -109,7 +110,7 @@ impl IndexServer {
         request: impl FnOnce(&reqwest::Client, String) -> reqwest::RequestBuilder,
     ) -> Result<(reqwest::StatusCode, Value), String> {
         use crate::backend_client as headers;
-        let client = headers::shared_http_client();
+        let client = handshake_backend_connection::shared_client();
         let builder = request(&client, self.base_url.trim_end_matches('/').to_owned())
             .header(headers::HSK_HEADER_ACTOR_ID, headers::DOC_ACTOR_ID)
             .header(headers::HSK_HEADER_ACTOR_KIND, headers::DOC_ACTOR_KIND)

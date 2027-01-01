@@ -302,7 +302,7 @@ impl DiffEditorPanel {
     }
 
     /// The current background-diff failure, if the worker path failed before delivering a result.
-    pub fn diff_failure_for_test(&self) -> Option<String> {
+    pub fn diff_failure(&self) -> Option<String> {
         self.drain_diff_completion();
         self.diff_computation
             .lock()
@@ -510,7 +510,7 @@ impl DiffEditorPanel {
             ui.ctx().request_repaint_after(Duration::from_millis(16));
         }
         let syntax = syntax_tokens_for(ui.visuals());
-        if let Some(failure) = self.diff_failure_for_test() {
+        if let Some(failure) = self.diff_failure() {
             let palette = if ui.visuals().dark_mode {
                 crate::theme::HsTheme::Dark.palette()
             } else {

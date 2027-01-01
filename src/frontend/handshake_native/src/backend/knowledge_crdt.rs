@@ -64,7 +64,7 @@
 //! # Stateless adapter
 //!
 //! This module holds NO CRDT state. It is a stateless HTTP adapter sharing the WP-011
-//! [`crate::backend_client`] base URL + the ONE process-wide [`crate::backend_client::shared_http_client`]
+//! [`crate::backend_client`] base URL + the ONE process-wide [`handshake_backend_connection::shared_client`]
 //! connection pool (the MT-037 REUSE-NOT-DUPLICATE transport concern). State (the open document, the last
 //! seen `update_seq` the caller must track + pass as `since_update_seq` to avoid replaying old updates —
 //! red-team RISK-3) lives in the editor layer that calls this. `since_update_seq` defaults to 0 and is
@@ -85,7 +85,7 @@ use serde::{Deserialize, Serialize};
 
 use base64::Engine;
 
-use crate::backend_client::{shared_http_client, BACKEND_BASE_URL};
+use crate::backend_client::{BACKEND_BASE_URL};
 
 // Re-export the verified backend schema/encoding constants so a caller building a fresh envelope uses
 // the SAME literals the backend validates against (a divergent schema id is a backend 400). Mirrored
@@ -513,10 +513,10 @@ impl Default for KnowledgeCrdtClient {
 impl KnowledgeCrdtClient {
     /// Construct against the production backend base URL (the same `BACKEND_BASE_URL` every other native
     /// client uses — config-resolved, not hardcoded here), sharing the ONE process-wide
-    /// [`crate::backend_client::shared_http_client`] connection pool rather than minting a second reqwest
+    /// [`handshake_backend_connection::shared_client`] connection pool rather than minting a second reqwest
     /// stack (the MT-037 REUSE-NOT-DUPLICATE pool concern).
     pub fn production() -> Self {
-        Self::with_client(shared_http_client(), BACKEND_BASE_URL)
+        Self::with_client(handshake_backend_connection::shared_client(), BACKEND_BASE_URL)
     }
 
     /// Construct against an explicit base URL on a FRESH client (used by tests to point at a mock server
@@ -543,7 +543,7 @@ impl KnowledgeCrdtClient {
     }
 
     /// MT-155: bind the immutable account context every CRDT request carries (session + channel-binding
-    /// headers through the canonical [`crate::local_account::AuthenticatedRequest`]).
+    /// headers through the canonical [`handshake_backend_connection::AuthenticatedRequest`]).
     pub fn with_authenticated_context(
         mut self,
         context: Option<std::sync::Arc<crate::local_account::AuthenticatedContext>>,
@@ -559,7 +559,7 @@ impl KnowledgeCrdtClient {
             .authenticated_context
             .clone()
             .ok_or_else(|| CrdtError::Transport("Account login required".to_owned()))?;
-        crate::local_account::AuthenticatedRequest::new(self.client.clone(), Some(context), request)
+        handshake_backend_connection::AuthenticatedRequest::new(self.client.clone(), Some(context), request)
             .send()
             .await
             .map_err(CrdtError::Transport)

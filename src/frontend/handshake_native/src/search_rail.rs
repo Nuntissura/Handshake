@@ -1651,8 +1651,8 @@ async fn fetch_header_page(base: &str, workspace: &str,
         segments.pop_if_empty().push("workspaces").push(workspace).push("loom").push("graph-search");
     }
     let params = query.params(offset);
-    let client = crate::backend_client::shared_http_client();
-    let response = crate::local_account::AuthenticatedRequest::new(client.clone(), Some(account.clone()),
+    let client = handshake_backend_connection::shared_client();
+    let response = handshake_backend_connection::AuthenticatedRequest::new(client.clone(), Some(account.clone()),
         client.get(url).query(&params).timeout(std::time::Duration::from_secs(5)))
         .send().await.map_err(|_| "Search connection failed; query retained".to_owned())?;
     if matches!(response.status().as_u16(), 401 | 403) { return Err(HeaderFetchError::Denied); }

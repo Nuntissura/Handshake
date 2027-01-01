@@ -5,6 +5,7 @@
 //! typed allowlist of mechanical health data. A file-backed shared-memory ring
 //! gives the out-of-process Palmistry watcher a passive, non-blocking read path.
 
+use handshake_backend_connection::Authorize as _;
 use chacha20poly1305::{
     aead::{AeadInPlace, KeyInit},
     ChaCha20Poly1305, Nonce,
@@ -516,10 +517,8 @@ impl OwnedPalmistryAdoption {
         object.insert("mode".into(), mode.into());
         object.insert("adoption_operation_id".into(), operation_id.to_string().into());
         object.insert("adoption_intent".into(), intent.into());
-        let client = crate::backend_client::shared_http_client();
-        let request = self.account.authorize_builder(
-            client.clone(),
-            client.post(&self.url).timeout(Duration::from_secs(8)).json(&wire),
+        let client = handshake_backend_connection::shared_client();
+        let request = self.account.authorize_builder(client.post(&self.url).timeout(Duration::from_secs(8)).json(&wire),
         )?;
         let account = Arc::clone(&self.account);
         let (sender, receiver) = std::sync::mpsc::channel();
@@ -746,7 +745,7 @@ impl ReportSender {
         let Ok(report) = serde_json::from_slice::<palmistry_control_protocol::SurvivorReport>(&bytes) else {
             return ReportAnswer::Kept;
         };
-        let client = crate::backend_client::shared_http_client();
+        let client = handshake_backend_connection::shared_client();
         let url = format!("{}{PALMISTRY_RECOVER_PATH}", self.backend_base_url.trim_end_matches('/'));
         let mut request = client.post(url).timeout(Duration::from_secs(8)).json(&PalmistryRecoverRequest {
             current_session_id: self.session_id,
@@ -756,7 +755,7 @@ impl ReportSender {
             proof: recovery_proof(self.session_id, self.launch_nonce, summary, report.process_uuid, signing_secret),
         });
         if let Some(account) = &self.account {
-            let Ok(authorized) = account.authorize_builder(client.clone(), request) else {
+            let Ok(authorized) = account.authorize_builder(request) else {
                 return ReportAnswer::Away;
             };
             request = authorized;
@@ -1436,7 +1435,7 @@ impl InternalDiagnostics {
             backend_base_url.trim_end_matches('/'),
             PALMISTRY_START_PATH
         );
-        let mut response = crate::backend_client::shared_http_client()
+        let mut response = handshake_backend_connection::shared_client()
             .post(url)
             .timeout(Duration::from_secs(8))
             .json(&request)

@@ -1,7 +1,7 @@
 //! Human-initiated browser imports. Pairing keys never enter rendered or diagnostic text.
 use super::{
     authenticated_expect_success, get_json, post_json_expect_value_authenticated,
-    shared_http_client, AccountContext,
+    AccountContext,
 };
 use crate::project_tabs::ProjectItem;
 use serde_json::{json, Value};
@@ -24,7 +24,7 @@ impl Scope {
     async fn pair(&self) -> Result<Delivery, &'static str> {
         let issued = Instant::now();
         let value = post_json_expect_value_authenticated(
-            &shared_http_client(),
+            &handshake_backend_connection::shared_client(),
             self.account.clone(),
             &format!("{}/companion/pair", self.base),
             &self.body(),
@@ -66,7 +66,7 @@ impl Scope {
         })
     }
     async fn revoke(&self) -> Result<Delivery, &'static str> {
-        let client = shared_http_client();
+        let client = handshake_backend_connection::shared_client();
         let request = client
             .post(format!("{}/companion/revoke", self.base))
             .json(&json!({"workspace_id":self.project,"approve_external_import":false,"pairing":self.pairing}))
@@ -79,7 +79,7 @@ impl Scope {
     async fn check(&self, root: Option<&str>) -> Result<Delivery, &'static str> {
         let exact = root.is_some();
         let query = [("workspace_id".to_owned(), self.project.clone())];
-        let client = shared_http_client();
+        let client = handshake_backend_connection::shared_client();
         let verified = if exact {
             let result = post_json_expect_value_authenticated(
                 &client,

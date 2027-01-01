@@ -24,35 +24,6 @@ enum FileNotRead {
     NotNow,
 }
 
-/// How long a load without an answer waits for the next try.
-const LOAD_RETRY_DELAY: std::time::Duration = std::time::Duration::from_secs(5);
-
-/// The wait for the stored layout of the open workspace. Until the backend has said what is stored, nothing
-/// is saved, because that would replace it.
-#[derive(Default)]
-pub(super) struct StoredLayoutWait {
-    waiting: bool,
-    /// Set after a load without an answer.
-    next_try: Option<std::time::Instant>,
-    /// Whether a change is somebody's: there was input, or the window has settled since the first try.
-    in_use: bool,
-    /// Somebody changed the window.
-    changed: bool,
-}
-
-impl StoredLayoutWait {
-    pub(super) fn begin(&mut self, first_try: bool) {
-        if first_try {
-            *self = Self { waiting: true, ..Self::default() };
-        }
-        self.next_try = None;
-    }
-
-    pub(super) fn is_open(&self) -> bool {
-        self.waiting
-    }
-}
-
 #[derive(Default)]
 pub(super) struct LayoutRestore {
     /// Notes without an answer yet. Their views wait with loading.
@@ -118,15 +89,6 @@ fn read_code_tab(content_id: &str) -> Result<(PathBuf, DiskText), FileNotRead> {
     }
 }
 
-fn save_waiting_change(manager: &mut LayoutPersistenceManager, snapshot: &LayoutSnapshot, changed: bool) {
-    if changed {
-        manager.mark_dirty(std::time::Instant::now());
-    }
-    if manager.is_dirty() {
-        manager.save_once(snapshot);
-    }
-}
-
 impl HandshakeApp {
     /// Fetch what the tabs of the layout that was just applied show.
     pub(super) fn restore_tab_contents(&mut self) {
@@ -180,7 +142,7 @@ impl HandshakeApp {
                 continue;
             }
             let client = backend_client::RichDocClient::new(self.rich_doc_base_url.clone(), runtime.clone())
-                .with_authenticated_context(self.local_account.context.clone());
+                .with_authenticated_context(self.local_account.context().cloned());
             let (turns, deliver) = (Arc::clone(&turns), deliver.clone());
             runtime.spawn(async move {
                 let _turn = turns.acquire().await;
@@ -219,7 +181,7 @@ impl HandshakeApp {
                         let panel = documents.insert_loaded_document(content_id.clone(), &path, &disk.text);
                         self.code_files.forget(&content_id);
                         self.code_files.baselines.set(&content_id, disk.form);
-                        self.code_document_saved_versions.insert(content_id, panel.buffer_version_for_test());
+                        self.code_document_saved_versions.insert(content_id, panel.buffer_version());
                         self.sync_editor_prefs_to_panel();
                     }
                 }
@@ -255,42 +217,6 @@ impl HandshakeApp {
                 }
             }
         }
-    }
-
-    /// Whether the load that got no answer is to be tried again now.
-    pub(super) fn stored_layout_is_asked_again(&self, now: std::time::Instant) -> bool {
-        self.stored_layout.next_try.is_some_and(|at| now >= at)
-            && !self.backend_down
-            && (!self.workspace_activation.required() || self.workspace_activation_is_admitted())
-    }
-
-    /// Notice a change of the window before the stored layout is known.
-    pub(super) fn note_change_before_stored_layout(&mut self) {
-        self.stored_layout.in_use |= self.frame_ctx.as_ref().is_some_and(|ctx| {
-            ctx.input(|input| input.events.iter().any(|event| matches!(event,
-                egui::Event::Key { .. } | egui::Event::Text(_) | egui::Event::Paste(_) | egui::Event::Cut
-                | egui::Event::PointerButton { .. } | egui::Event::AccessKitActionRequest(_))))
-        });
-        let layout = self.capture_layout_snapshot().to_layout_state();
-        let edited = self.last_seen_layout.observe(layout, self.layout_dirty_signal, || true);
-        self.layout_dirty_signal = false;
-        self.stored_layout.changed |= edited && self.stored_layout.in_use;
-    }
-
-    /// A load has ended. Returns whether somebody changed the window meanwhile.
-    pub(super) fn settle_stored_layout(&mut self, answered: bool) -> bool {
-        self.note_change_before_stored_layout();
-        let changed = self.stored_layout.changed;
-        if answered {
-            self.stored_layout = StoredLayoutWait::default();
-            return changed;
-        }
-        self.stored_layout.next_try = Some(std::time::Instant::now() + LOAD_RETRY_DELAY);
-        self.stored_layout.in_use = true;
-        if let Some(ctx) = &self.frame_ctx {
-            ctx.request_repaint_after(LOAD_RETRY_DELAY);
-        }
-        changed
     }
 
     /// The tabs that would be lost with the window: those with content, and the start note with unsaved text.
@@ -331,73 +257,4 @@ impl HandshakeApp {
         any
     }
 
-    /// Store the waiting change of the open workspace. The backend takes it only until another one opens.
-    pub(super) fn send_waiting_layout(&mut self, runtime: &tokio::runtime::Handle) -> Option<tokio::task::JoinHandle<()>> {
-        if self.stored_layout.is_open()
-            || self.loaded_project_id.as_deref() != Some(self.active_project_id.as_str())
-            || !self.workspace_activation_is_admitted()
-        {
-            return None;
-        }
-        let snapshot = self.capture_layout_snapshot();
-        let changed = self.last_seen_layout.observe(snapshot.to_layout_state(), self.layout_dirty_signal, || true);
-        self.layout_dirty_signal = false;
-        let manager = Arc::clone(&self.layout_manager);
-        Some(runtime.spawn_blocking(move || {
-            save_waiting_change(&mut manager.lock().unwrap_or_else(|error| error.into_inner()), &snapshot, changed);
-        }))
-    }
-
-    /// The one line about a layout that could not be loaded or stored. It stays until that succeeds.
-    pub(super) fn layout_save_status_segment(&mut self, ui: &mut egui::Ui) {
-        // A save that is under way holds the manager; the line of the last frame stays until it is done.
-        if let Ok(manager) = self.layout_manager.try_lock() {
-            self.layout_save_failed = manager.last_save_failed();
-        }
-        // Without a server the bar says so already.
-        if self.backend_down {
-            return;
-        }
-        let text = if self.stored_layout.next_try.is_some() {
-            "The saved window layout could not be loaded. Handshake tries again, and saves no changes of the window until then."
-        } else if self.layout_save_failed {
-            "The window layout could not be saved. The last changes may be missing after a restart."
-        } else {
-            return;
-        };
-        let color = self.current_theme.palette().text_subtle;
-        let response = ui.add(egui::Label::new(egui::RichText::new(text).color(color)));
-        ui.ctx().accesskit_node_builder(response.id, |node| {
-            node.set_role(egui::accesskit::Role::Status);
-            node.set_author_id("layout.save-failed".to_owned());
-            node.set_label(text.to_owned());
-        });
-    }
-
-    /// Store a change that the debounced save has not stored yet. The wait is bounded.
-    pub(super) fn store_layout_before_exit(&mut self) {
-        // Before the stored layout is here, the window shows the default, which must not replace it.
-        let loaded = self.loaded_project_id.as_deref() == Some(self.active_project_id.as_str())
-            && !self.stored_layout.is_open();
-        if !loaded || (self.workspace_activation.required() && !self.workspace_activation_is_admitted()) {
-            return;
-        }
-        // A note that got its document just now is stored under that document.
-        if let Some(ctx) = self.frame_ctx.clone() {
-            self.drive_new_note_saves(&ctx);
-        }
-        let snapshot = self.capture_layout_snapshot();
-        let announced = self.layout_dirty_signal;
-        let changed = self.last_seen_layout.observe(snapshot.to_layout_state(), announced, || true);
-        let manager = Arc::clone(&self.layout_manager);
-        ACTIVE_LAYOUT_WORKERS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        self.layout_workers.push(std::thread::spawn(move || {
-            let _active_guard = ActiveLayoutWorkerGuard;
-            save_waiting_change(&mut manager.lock().unwrap_or_else(|error| error.into_inner()), &snapshot, changed);
-        }));
-        let unfinished = self.settle_layout_workers_with_timeout(UNSAVED_TEXT_WAIT);
-        if unfinished > 0 {
-            tracing::warn!("the last window layout was not stored before the app ended");
-        }
-    }
 }

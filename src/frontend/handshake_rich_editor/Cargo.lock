@@ -241,6 +241,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "handshake_rich_editor_account"
+version = "0.1.0"
+
+[[package]]
 name = "handshake_rich_editor_block_identity"
 version = "0.1.0"
 dependencies = [
@@ -276,6 +280,7 @@ name = "handshake_rich_editor_document_state"
 version = "0.1.0"
 dependencies = [
  "handshake_rich_document_model",
+ "handshake_rich_editor_account",
  "serde_json",
  "thiserror 2.0.24",
  "tokio",

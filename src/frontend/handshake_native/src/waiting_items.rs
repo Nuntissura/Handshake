@@ -21,7 +21,7 @@ use chrono::{DateTime, Local, Utc};
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::backend_client::{shared_http_client, AccountContext, HttpMethod, RequestSpec};
+use crate::backend_client::{AccountContext, HttpMethod, RequestSpec};
 use crate::operator_chat_pane::{WaitingList, WaitingPage, WaitingWork};
 use crate::pane_registry::{PaneFactory, PaneRenderContext, PaneType};
 
@@ -58,7 +58,7 @@ impl Backend for HttpBackend {
 }
 
 pub(crate) async fn send(account: AccountContext, request: RequestSpec) -> Answer {
-    let client = shared_http_client();
+    let client = handshake_backend_connection::shared_client();
     let builder = match request.method {
         HttpMethod::Post => client.post(&request.url),
         _ => client.get(&request.url),
@@ -67,7 +67,7 @@ pub(crate) async fn send(account: AccountContext, request: RequestSpec) -> Answe
         Some(body) => builder.json(body),
         None => builder,
     };
-    let response = crate::local_account::AuthenticatedRequest::new(client, account, builder).send().await?;
+    let response = handshake_backend_connection::AuthenticatedRequest::new(client, account, builder).send().await?;
     let status = response.status().as_u16();
     let text = response.text().await.map_err(|error| error.to_string())?;
     Ok((status, serde_json::from_str(&text).unwrap_or(Value::String(text))))

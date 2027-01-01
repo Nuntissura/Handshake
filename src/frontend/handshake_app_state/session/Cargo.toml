@@ -1,0 +1,13 @@
+[package]
+name = "handshake_app_state_session"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "The signed-in person of the Handshake shell: identity, sign-in time, and the steps of signing in and out."
+
+[dependencies]
+handshake_rich_editor_account = { path = "../../handshake_rich_editor/account" }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std", "serde"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+zeroize = "1"

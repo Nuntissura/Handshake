@@ -470,3 +470,21 @@ pub const CANVAS_SECTION_PALETTE_LEN: usize = 8;
 pub fn canvas_section_palette() -> [Color32; CANVAS_SECTION_PALETTE_LEN] {
     graph_group_palette()
 }
+
+impl From<handshake_app_state_settings::model::WorkspaceTheme> for HsTheme {
+    fn from(theme: handshake_app_state_settings::model::WorkspaceTheme) -> Self {
+        match theme {
+            handshake_app_state_settings::model::WorkspaceTheme::Light => Self::Light,
+            handshake_app_state_settings::model::WorkspaceTheme::Dark => Self::Dark,
+        }
+    }
+}
+
+impl From<HsTheme> for handshake_app_state_settings::model::WorkspaceTheme {
+    fn from(theme: HsTheme) -> Self {
+        match theme {
+            HsTheme::Light => Self::Light,
+            HsTheme::Dark => Self::Dark,
+        }
+    }
+}

@@ -41,7 +41,7 @@
 //! ## Reuse, no second HTTP stack / no parallel embed type / no new FR event kind
 //!
 //! - [`StageClient`] holds a cloned [`reqwest::Client`] (the process-wide
-//!   [`crate::backend_client::shared_http_client`] pool) + the config-resolved
+//!   [`handshake_backend_connection::shared_client`] pool) + the config-resolved
 //!   [`crate::backend_client::BACKEND_BASE_URL`] — the exact
 //!   [`crate::fems::memory_client::MemoryClient`] / `KnowledgeDocumentsClient` pattern. NO new reqwest
 //!   stack, NO new async runtime (RISK-006/MC-005 sibling).
@@ -50,13 +50,14 @@
 //! - [`route_to_stage`] prebuilds the MT-036 `route_to_stage` receipt exactly; the mounted shell emits it
 //!   only after Stage applies and acknowledges that exact event — NO new FR event kind (RISK-005/MC-005).
 
+use handshake_backend_connection::Authorize as _;
 use std::time::Duration;
 
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine as _};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::backend_client::{shared_http_client, BACKEND_BASE_URL};
+use crate::backend_client::{BACKEND_BASE_URL};
 use crate::interop::SharedSelection;
 use crate::pane_registry::PaneId;
 use crate::rich_editor::document_model::node::HsLinkNode;
@@ -752,7 +753,7 @@ pub fn embed_artifact_as_nodeview(artifact: &StageArtifactRef) -> StageResult<Em
 }
 
 /// The stateless typed read client for the Stage capture-artifact route. Holds ONLY a shared
-/// [`reqwest::Client`] (the process-wide [`crate::backend_client::shared_http_client`] pool — NO second
+/// [`reqwest::Client`] (the process-wide [`handshake_backend_connection::shared_client`] pool — NO second
 /// HTTP stack) + the config-resolved base URL — exactly the [`crate::fems::memory_client::MemoryClient`]
 /// pattern. READ-ONLY: it only ever issues a GET.
 #[derive(Clone)]
@@ -771,9 +772,9 @@ impl Default for StageClient {
 impl StageClient {
     /// Construct against the production backend base URL (the config-resolved
     /// [`crate::backend_client::BACKEND_BASE_URL`], not hardcoded here), sharing the ONE process-wide
-    /// [`crate::backend_client::shared_http_client`] connection pool.
+    /// [`handshake_backend_connection::shared_client`] connection pool.
     pub fn production() -> Self {
-        Self::with_client(shared_http_client(), BACKEND_BASE_URL)
+        Self::with_client(handshake_backend_connection::shared_client(), BACKEND_BASE_URL)
     }
 
     /// Construct against an explicit base URL while retaining the process-wide bounded HTTP pool. Tests
@@ -781,7 +782,7 @@ impl StageClient {
     /// URLs, so it must keep the same connect/request deadlines as every mounted backend interaction.
     pub fn with_base_url(base_url: impl Into<String>) -> Self {
         Self {
-            client: crate::backend_client::shared_http_client(),
+            client: handshake_backend_connection::shared_client(),
             base_url: base_url.into(),
             authenticated_context: None,
         }
@@ -802,7 +803,7 @@ impl StageClient {
         mut self,
         context: Option<std::sync::Arc<crate::local_account::AuthenticatedContext>>,
     ) -> Self {
-        self.client = crate::backend_client::shared_http_client();
+        self.client = handshake_backend_connection::shared_client();
         self.authenticated_context = context;
         self
     }

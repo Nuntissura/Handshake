@@ -3588,7 +3588,7 @@ impl HandshakeApp {
         };
         let client =
             crate::backend_client::RichDocClient::new(&self.rich_doc_base_url, handle.clone())
-                .with_authenticated_context(self.local_account.context.clone());
+                .with_authenticated_context(self.local_account.context().cloned());
         let cell = Arc::clone(&self.observed.save_readback);
         let document_id = document_id.to_owned();
         handle.spawn(async move {

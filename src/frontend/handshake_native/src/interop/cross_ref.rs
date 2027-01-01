@@ -923,7 +923,7 @@ impl FindNotesHttp {
     pub fn new(base_url: impl Into<String>) -> Self {
         Self {
             authenticated_context: None,
-            client: crate::backend_client::shared_http_client(),
+            client: handshake_backend_connection::shared_client(),
             base_url: base_url.into(),
         }
     }
@@ -954,7 +954,7 @@ impl FindNotesSearch for FindNotesHttp {
         let account = self.authenticated_context.clone();
         let body = body.clone();
         Box::pin(async move {
-            let response = crate::local_account::AuthenticatedRequest::new(
+            let response = handshake_backend_connection::AuthenticatedRequest::new(
                 client.clone(),
                 account,
                 client.post(&url).json(&body),
@@ -1045,7 +1045,7 @@ impl FindNotesSearch for FindNotesHttp {
         let account = self.authenticated_context.clone();
         let block_id = block_id.to_owned();
         Box::pin(async move {
-            let response = crate::local_account::AuthenticatedRequest::new(
+            let response = handshake_backend_connection::AuthenticatedRequest::new(
                 client.clone(),
                 account,
                 client.get(&url),

@@ -6,14 +6,7 @@ pub use handshake_rich_editor_document_state::{
     RichDocumentLoadToken,
 };
 
-use crate::local_account::AuthenticatedContext;
 use crate::rich_editor::renderer::rich_editor_widget::RichEditorState;
 
 pub type DocumentEditOwner =
     handshake_rich_editor_document_state::DocumentEditOwner<std::sync::Mutex<RichEditorState>>;
-
-impl AccountSession for AuthenticatedContext {
-    fn is_active(&self) -> bool {
-        AuthenticatedContext::is_active(self)
-    }
-}

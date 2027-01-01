@@ -18,7 +18,7 @@
 //! `spans`), returns typed response structs with PRESERVED audit-receipt ids, and surfaces typed
 //! errors instead of swallowing them. It does NOT fork a second divergent symbol-lookup with different
 //! match semantics — it reuses the SAME shared transport plumbing
-//! ([`crate::backend_client::shared_http_client`] + [`crate::backend_client::BACKEND_BASE_URL`] + the
+//! ([`handshake_backend_connection::shared_client`] + [`crate::backend_client::BACKEND_BASE_URL`] + the
 //! canonical `x-hsk-*` header constants) so there is ONE connection pool and ONE set of header names.
 //! The MT-008 `Value` client remains the inline editor fast-path; THIS client is the typed binding the
 //! panel/audit layer consumes.
@@ -129,7 +129,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::backend_client::{shared_http_client, BACKEND_BASE_URL, CODE_NAV_ACTOR_ID};
+use crate::backend_client::{BACKEND_BASE_URL, CODE_NAV_ACTOR_ID};
 
 // Reuse MT-037's canonical identity-header struct (NO 4th copy of the 5-field x-hsk-* contract).
 pub use crate::backend::knowledge_documents::HskDocumentHeaders;
@@ -655,10 +655,10 @@ impl Default for KnowledgeCodeNavClient {
 impl KnowledgeCodeNavClient {
     /// Construct against the production backend base URL (the same config-resolved `BACKEND_BASE_URL`
     /// every other native client uses), sharing the ONE process-wide
-    /// [`crate::backend_client::shared_http_client`] connection pool rather than minting a second reqwest
+    /// [`handshake_backend_connection::shared_client`] connection pool rather than minting a second reqwest
     /// stack (the REUSE-NOT-DUPLICATE pool concern).
     pub fn production() -> Self {
-        Self::with_client(shared_http_client(), BACKEND_BASE_URL)
+        Self::with_client(handshake_backend_connection::shared_client(), BACKEND_BASE_URL)
     }
 
     /// Construct against an explicit base URL on a FRESH client (used by tests to point at a mock server

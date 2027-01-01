@@ -54,7 +54,7 @@ struct Dirty {
 
 /// One state of one document. A file that is opened again is a new panel, whose versions start anew.
 fn mark(panel: &CodeEditorPanel) -> (u64, u64) {
-    (panel.host_incarnation(), panel.buffer_version_for_test())
+    (panel.host_incarnation(), panel.buffer_version())
 }
 
 fn key_of(content_id: &str, path: &str) -> String {
@@ -94,9 +94,7 @@ impl HandshakeApp {
     pub(super) fn unsaved_code_dir(&mut self) -> Option<std::path::PathBuf> {
         if self.code_files.unsaved.dir.is_none() {
             self.code_files.unsaved.dir = self
-                .local_account
-                .context
-                .as_ref()
+                .local_account.context()
                 .filter(|account| account.is_active())
                 .and_then(|account| documents::recovery_dir(&account.account_id));
         }
@@ -120,7 +118,7 @@ impl HandshakeApp {
         }
         self.code_files.unsaved.last_keep = Some(std::time::Instant::now());
         for (content_id, panel) in panels {
-            let version = panel.buffer_version_for_test();
+            let version = panel.buffer_version();
             let dirty = is_dirty(&panel);
             if !dirty && self.code_files.unsaved.kept.is_empty() {
                 continue;
@@ -221,7 +219,7 @@ impl HandshakeApp {
         }
         self.show_restored_tabs();
         let workspace = self.active_project_id.clone();
-        let signed_in = self.local_account.context.as_ref().is_some_and(|account| account.is_active());
+        let signed_in = self.local_account.context().is_some_and(|account| account.is_active());
         if self.code_files.unsaved.reading
             || self.code_files.unsaved.asked.contains(&workspace)
             || !signed_in
@@ -297,7 +295,7 @@ impl HandshakeApp {
             } else {
                 code_document_label(std::path::Path::new(&path))
             };
-            let version = panel.buffer_version_for_test();
+            let version = panel.buffer_version();
             let unsaved = &mut self.code_files.unsaved;
             // The same text may be kept under another workspace already: one copy stays.
             let before = unsaved.kept.insert(content_id.clone(), (version, record.workspace_id.clone()));

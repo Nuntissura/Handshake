@@ -1681,7 +1681,7 @@ impl CodeEditorPanel {
             panel.set_text(text);
             1
         });
-        self.mark_buffer_version_saved(self.buffer_version_for_test());
+        self.mark_buffer_version_saved(self.buffer_version());
     }
 
     /// Delete at every cursor (selection, else the char before the caret — Backspace), then
@@ -2977,9 +2977,8 @@ impl CodeEditorPanel {
             .unwrap_or_else(|e| e.into_inner())
     }
 
-    /// The current `buffer_version` counter, for the AC-007 perf-gate test that asserts
-    /// `push_diagnostics` does NOT bump it (no highlight-cache / tree re-parse on a diagnostics push).
-    pub fn buffer_version_for_test(&self) -> u64 {
+    /// Counts the changes of the text. Equal to `saved_buffer_version` when nothing waits to be saved.
+    pub fn buffer_version(&self) -> u64 {
         self.document.revision()
     }
 

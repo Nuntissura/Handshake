@@ -1776,7 +1776,13 @@ dependencies = [
  "handshake_app_state_document_lifecycle",
  "handshake_app_state_layout",
  "handshake_app_state_operations",
+ "handshake_app_state_session",
+ "handshake_app_state_settings",
  "handshake_asset_resolver",
+ "handshake_backend_account",
+ "handshake_backend_connection",
+ "handshake_backend_layout",
+ "handshake_backend_settings",
  "handshake_code_editor_files",
  "handshake_code_editor_highlight",
  "handshake_code_editor_intelligence",
@@ -1880,6 +1886,9 @@ version = "0.1.0"
 [[package]]
 name = "handshake_app_state_layout"
 version = "0.1.0"
+dependencies = [
+ "serde_json",
+]
 
 [[package]]
 name = "handshake_app_state_operations"
@@ -1891,12 +1900,80 @@ dependencies = [
 ]
 
 [[package]]
+name = "handshake_app_state_session"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "handshake_rich_editor_account",
+ "serde",
+ "serde_json",
+ "zeroize",
+]
+
+[[package]]
+name = "handshake_app_state_settings"
+version = "0.1.0"
+dependencies = [
+ "action_port",
+ "chrono-tz",
+ "iana-time-zone",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "handshake_asset_resolver"
 version = "0.1.0"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
  "tokio",
+]
+
+[[package]]
+name = "handshake_backend_account"
+version = "0.1.0"
+dependencies = [
+ "handshake-account-activation",
+ "handshake_app_state_session",
+ "handshake_backend_connection",
+ "reqwest",
+ "serde_json",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
+name = "handshake_backend_connection"
+version = "0.1.0"
+dependencies = [
+ "handshake_app_state_session",
+ "reqwest",
+ "serde_json",
+]
+
+[[package]]
+name = "handshake_backend_layout"
+version = "0.1.0"
+dependencies = [
+ "handshake_app_state_layout",
+ "handshake_app_state_session",
+ "handshake_backend_connection",
+ "reqwest",
+ "serde_json",
+]
+
+[[package]]
+name = "handshake_backend_settings"
+version = "0.1.0"
+dependencies = [
+ "handshake_app_state_session",
+ "handshake_app_state_settings",
+ "handshake_backend_connection",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "uuid",
 ]
 
 [[package]]
@@ -2117,6 +2194,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "handshake_rich_editor_account"
+version = "0.1.0"
+
+[[package]]
 name = "handshake_rich_editor_block_identity"
 version = "0.1.0"
 dependencies = [
@@ -2152,6 +2233,7 @@ name = "handshake_rich_editor_document_state"
 version = "0.1.0"
 dependencies = [
  "handshake_rich_document_model",
+ "handshake_rich_editor_account",
  "serde_json",
  "thiserror 2.0.21",
  "tokio",

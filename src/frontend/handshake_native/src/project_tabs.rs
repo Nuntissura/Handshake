@@ -33,6 +33,7 @@
 //! the MT-007 per-tab nodes use (dynamic count -> hashed string id) and the fresh-band convention the
 //! MT-010 scrollbar rails use (40..43) and merge-back buttons use (64..67).
 
+use handshake_backend_connection::Authorize as _;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
@@ -661,7 +662,7 @@ pub async fn fetch_workspaces_authenticated(
 ) -> Result<Vec<ProjectItem>, AppError> {
     let context = context.ok_or_else(|| AppError::Http("Account login required".into()))?;
     let url = format!("{base_url}/workspaces");
-    let client = crate::backend_client::shared_http_client();
+    let client = handshake_backend_connection::shared_client();
     let request = context
         .authorize(client.get(&url).timeout(std::time::Duration::from_secs(5)))
         .map_err(AppError::Http)?;

@@ -186,7 +186,7 @@ impl fmt::Debug for RuntimeChatClient {
 impl RuntimeChatClient {
     pub fn new(base_url: impl Into<String>, runtime: tokio::runtime::Handle) -> Self {
         Self {
-            client: crate::backend_client::shared_http_client(),
+            client: handshake_backend_connection::shared_client(),
             base_url: base_url.into().trim_end_matches('/').to_owned(),
             runtime,
             probed_path: PRODUCTION_CHAT_ENDPOINT.to_owned(),

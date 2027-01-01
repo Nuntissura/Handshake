@@ -81,7 +81,7 @@ async fn send_authenticated(
     let context = account.ok_or_else(|| {
         EmbedError::Forbidden(format!("{label} is not accessible: Account login required"))
     })?;
-    crate::local_account::AuthenticatedRequest::new(
+    handshake_backend_connection::AuthenticatedRequest::new(
         client.clone(),
         Some(context),
         client.get(url).timeout(request_timeout),

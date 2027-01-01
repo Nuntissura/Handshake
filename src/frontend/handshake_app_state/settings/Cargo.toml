@@ -1,0 +1,13 @@
+[package]
+name = "handshake_app_state_settings"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "The settings of a workspace and the editor preferences: what they are, and how they are read and stored."
+
+[dependencies]
+chrono-tz = "0.10"
+action_port = { path = "../../handshake_host_ports/action_port" }
+iana-time-zone = "0.1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

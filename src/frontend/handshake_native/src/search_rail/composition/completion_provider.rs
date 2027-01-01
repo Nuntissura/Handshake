@@ -206,7 +206,7 @@ impl Provider {
                         let block_id = document.block_id.as_deref().filter(|id| !id.trim().is_empty())
                             .ok_or("The selected note has no canonical Loom identity; writing retained")?;
                         let loom = crate::backend::loom::LoomClient::with_client(
-                            crate::backend_client::shared_http_client(), &self.base)
+                            handshake_backend_connection::shared_client(), &self.base)
                             .with_authenticated_context(Some(self.account.clone()));
                         let source = loom.get_loom_block_transclusion(&self.workspace, block_id).await
                             .map_err(|_| "The selected note embed could not be resolved; writing retained")?;

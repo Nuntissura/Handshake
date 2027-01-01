@@ -1,0 +1,16 @@
+# Checks of the sign-in: handshake_app_state_session with handshake_backend (MT-218). See tests/README.md.
+[workspace]
+
+[package]
+name = "handshake_account_checks"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+handshake_app_state_session = { path = "../../src/frontend/handshake_app_state/session" }
+handshake_backend_account = { path = "../../src/frontend/handshake_backend/account" }
+handshake_backend_connection = { path = "../../src/frontend/handshake_backend/connection" }
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "time"] }

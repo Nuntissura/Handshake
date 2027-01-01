@@ -153,7 +153,7 @@ impl HandshakeApp {
         let owner = state.document_owner();
         if !owner.is_new_document()
             && owner
-                .bind_context(workspace, "", &self.rich_doc_base_url, Some(runtime), self.local_account.context.clone())
+                .bind_context(workspace, "", &self.rich_doc_base_url, Some(runtime), self.local_account.context().cloned())
                 .is_err()
         {
             return false;
@@ -226,7 +226,7 @@ impl HandshakeApp {
             };
             let id = uuid::Uuid::now_v7();
             let earlier = saves.unanswered.get(note_id).cloned();
-            let account = self.local_account.context.clone();
+            let account = self.local_account.context().cloned();
             let client = crate::backend::knowledge_documents::KnowledgeDocumentsClient::with_base_url(
                 self.rich_doc_base_url.clone(),
             ).with_optional_authenticated_context(account.clone());
@@ -254,7 +254,7 @@ impl HandshakeApp {
     /// The last chance to store new notes when the app ends without asking first. The tasks end with the
     /// answers.
     pub(super) fn send_unsaved_new_notes(&self) -> Vec<tokio::task::JoinHandle<()>> {
-        if !self.new_notes.give_up_text && self.local_account.context.as_ref().is_some_and(|account| account.is_active()) {
+        if !self.new_notes.give_up_text && self.local_account.context().is_some_and(|account| account.is_active()) {
             for note_id in self.new_notes_with_unsaved_text() {
                 self.send_first_save(&note_id);
             }
@@ -390,7 +390,7 @@ impl HandshakeApp {
         running: Running,
         result: Result<Created, FirstSaveError>,
     ) {
-        let same_account = match (&running.account, &self.local_account.context) {
+        let same_account = match (&running.account, self.local_account.context()) {
             (Some(sent), Some(now)) => Arc::ptr_eq(sent, now),
             (None, None) => true,
             _ => false,
@@ -573,7 +573,7 @@ impl HandshakeApp {
     fn store_closed_start_note(&mut self, tab: &TabState) {
         let views = self.tab_bar_states.values().flat_map(|bar| &bar.tabs).filter(|tab| shows_note(tab, "")).count();
         if shows_note(tab, "") && views == 1
-            && self.local_account.context.as_ref().is_some_and(|account| account.is_active())
+            && self.local_account.context().is_some_and(|account| account.is_active())
             && self.new_note_has_unsaved_text("")
         {
             self.send_first_save("");

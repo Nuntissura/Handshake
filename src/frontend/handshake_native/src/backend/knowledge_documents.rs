@@ -24,7 +24,7 @@
 //! owns ([`crate::backend_client::HSK_HEADER_ACTOR_ID`] etc., [`crate::backend_client::BACKEND_BASE_URL`],
 //! [`crate::backend_client::DOC_ACTOR_ID`] / [`crate::backend_client::DOC_ACTOR_KIND`]) so the wire
 //! identity is constructed in ONE place, and it shares the ONE process-wide
-//! [`crate::backend_client::shared_http_client`] connection pool (production() does NOT mint a second
+//! [`handshake_backend_connection::shared_client`] connection pool (production() does NOT mint a second
 //! reqwest stack). On top of the shared transport it binds the collection list plus the 17 mutation/
 //! detail routes no prior MT bound (create /
 //! import / draft GET-PUT-DELETE / blocks / history + version / projection / embeds + broken + repair /
@@ -65,13 +65,14 @@
 //!   * The history list clamps `limit` to 1..=200 (default 50) and `offset` to >= 0 server-side; this
 //!     client clamps the same range CLIENT-SIDE so the request never relies on server clamping.
 
+use handshake_backend_connection::Authorize as _;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::backend_client::{
-    shared_http_client, BACKEND_BASE_URL, DOC_ACTOR_ID, DOC_ACTOR_KIND, HSK_HEADER_ACTOR_ID,
+    BACKEND_BASE_URL, DOC_ACTOR_ID, DOC_ACTOR_KIND, HSK_HEADER_ACTOR_ID,
     HSK_HEADER_ACTOR_KIND, HSK_HEADER_KERNEL_TASK_RUN_ID, HSK_HEADER_SESSION_RUN_ID,
 };
 
@@ -640,11 +641,11 @@ impl Default for KnowledgeDocumentsClient {
 impl KnowledgeDocumentsClient {
     /// Construct against the production backend base URL (the same `BACKEND_BASE_URL` every other
     /// native client uses — config-resolved, not hardcoded here), sharing the ONE process-wide
-    /// [`crate::backend_client::shared_http_client`] connection pool rather than minting a second
+    /// [`handshake_backend_connection::shared_client`] connection pool rather than minting a second
     /// reqwest stack (the REUSE-NOT-DUPLICATE pool concern). The find/replace `RichDocClient` delegates
     /// to this same client + pool, so the whole `/knowledge/documents/*` surface shares one transport.
     pub fn production() -> Self {
-        Self::with_client(shared_http_client(), BACKEND_BASE_URL)
+        Self::with_client(handshake_backend_connection::shared_client(), BACKEND_BASE_URL)
     }
 
     /// Construct against an explicit base URL on a FRESH client (used by tests to point at a mock
@@ -653,7 +654,7 @@ impl KnowledgeDocumentsClient {
     /// function never hardcodes one.
     pub fn with_base_url(base_url: impl Into<String>) -> Self {
         Self {
-            client: crate::backend_client::shared_http_client(),
+            client: handshake_backend_connection::shared_client(),
             base_url: base_url.into(),
             authenticated_context: None,
         }
@@ -680,7 +681,7 @@ impl KnowledgeDocumentsClient {
         mut self,
         context: std::sync::Arc<crate::local_account::AuthenticatedContext>,
     ) -> Self {
-        self.client = crate::backend_client::shared_http_client();
+        self.client = handshake_backend_connection::shared_client();
         self.authenticated_context = Some(context);
         self
     }
@@ -689,7 +690,7 @@ impl KnowledgeDocumentsClient {
         mut self,
         context: Option<std::sync::Arc<crate::local_account::AuthenticatedContext>>,
     ) -> Self {
-        self.client = crate::backend_client::shared_http_client();
+        self.client = handshake_backend_connection::shared_client();
         self.authenticated_context = context;
         self
     }

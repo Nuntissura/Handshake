@@ -65,7 +65,7 @@ pub(super) fn named_button(ui: &mut egui::Ui, enabled: bool, label: &str, author
 }
 
 pub(super) fn is_dirty(panel: &CodeEditorPanel) -> bool {
-    panel.saved_buffer_version() != panel.buffer_version_for_test()
+    panel.saved_buffer_version() != panel.buffer_version()
 }
 
 impl HandshakeApp {
@@ -155,7 +155,7 @@ impl HandshakeApp {
             .as_deref()
             .and_then(std::path::Path::file_name)
             .map_or_else(|| "untitled.txt".to_owned(), |name| name.to_string_lossy().into_owned());
-        let state = (panel.host_incarnation(), panel.buffer_version_for_test());
+        let state = (panel.host_incarnation(), panel.buffer_version());
         let cell = Arc::new(Mutex::new(None));
         let done = Arc::clone(&cell);
         let wake = ctx.clone();
@@ -227,7 +227,7 @@ impl HandshakeApp {
         };
         let unchanged = panel
             .clone()
-            .filter(|panel| (panel.host_incarnation(), panel.buffer_version_for_test()) == done.state);
+            .filter(|panel| (panel.host_incarnation(), panel.buffer_version()) == done.state);
         self.quick_switcher_nav_status = Some(format!("Saved as {shown}."));
         if done.own_file {
             // Written over its own file. A tab closed and opened again meanwhile is another document: it is
@@ -247,7 +247,7 @@ impl HandshakeApp {
                 // The pane's own buffer outlives its tab.
                 if untitled && done.content_id.is_empty() {
                     panel.set_text("");
-                    panel.mark_buffer_version_saved(panel.buffer_version_for_test());
+                    panel.mark_buffer_version_saved(panel.buffer_version());
                 }
             }
             None => {
