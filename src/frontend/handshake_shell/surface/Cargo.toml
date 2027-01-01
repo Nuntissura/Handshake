@@ -13,20 +13,6 @@ edition = "2021"
 publish = false
 description = "Shell windows presenting Vulkan frames through the central GPU owner: a surface and a swapchain per window under an admitted claim, damage-driven frames, recreation on resize, minimise, restore and scale changes, and a headless readback of the same frame."
 
-[features]
-fault-seam = ["handshake-vulkan-renderer/fault-seam"]
-
 [dependencies]
 handshake_shell_window = { path = "../window" }
 handshake-vulkan-renderer = { path = "../../handshake_native/vulkan-renderer" }
-
-[target.'cfg(windows)'.dev-dependencies]
-# Tests only: the private desktop of the window crate's test support, a window pump for the GPU owner's presentation
-# cases, and the operating system's scale-change message. The revision winit 0.30.13 binds, as in the window crate.
-windows-sys = { version = "=0.52.0", features = [
-    "Win32_Foundation",
-    "Win32_Security",
-    "Win32_System_StationsAndDesktops",
-    "Win32_System_Threading",
-    "Win32_UI_WindowsAndMessaging",
-] }

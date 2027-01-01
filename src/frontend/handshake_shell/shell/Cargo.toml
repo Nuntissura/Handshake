@@ -11,9 +11,6 @@ edition = "2021"
 publish = false
 description = "Composition of the kernel-owned shell: the shell program (startup gate, loop, presenter, input, accessibility, heartbeat, drained shutdown) and the UI heartbeat port bound to its event loop and present path."
 
-[features]
-fault-seam = ["handshake_shell_surface/fault-seam"]
-
 [dependencies]
 handshake_shell_window = { path = "../window" }
 handshake_shell_surface = { path = "../surface" }
@@ -40,16 +37,3 @@ rand = "=0.9.4"
 [[bin]]
 name = "handshake_shell"
 path = "src/main.rs"
-
-[target.'cfg(windows)'.dev-dependencies]
-tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "time"] }
-serde_json = "=1.0.151"
-# Tests only: the window crate's private desktop. The revision winit 0.30.13 binds, as in the window and surface
-# crates.
-windows-sys = { version = "=0.52.0", features = [
-    "Win32_Foundation",
-    "Win32_Security",
-    "Win32_System_StationsAndDesktops",
-    "Win32_System_Threading",
-    "Win32_UI_WindowsAndMessaging",
-] }

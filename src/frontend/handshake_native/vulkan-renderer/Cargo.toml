@@ -23,10 +23,6 @@ description = "Handshake central GPU owner: one private direct-Vulkan generation
 [lib]
 path = "src/lib.rs"
 
-[features]
-# The injected device loss of the unit tests, for the shell gate's loss check (AC213-8). Off in every product build.
-fault-seam = []
-
 [dependencies]
 hsk-studio-render-gpu-port = { git = "https://handshake-portal.com/git/kk-292617b031e44c67b6c2164f464e9fd7/software-assets.git", rev = "1f697d29003cf31be066325d31bf322dd467de55", version = "=0.1.0", default-features = false }
 ash = { version = "=0.38.0", default-features = false, features = ["loaded", "std"] }

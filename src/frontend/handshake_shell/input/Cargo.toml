@@ -13,15 +13,3 @@ description = "Typed input of the kernel-owned shell, tagged with its origin and
 
 [dependencies]
 handshake_shell_window = { path = "../window" }
-
-[target.'cfg(windows)'.dev-dependencies]
-# Tests only: the window crate's private desktop and the messages the real-loop test posts to its own window. The
-# revision winit 0.30.13 binds, as in the window and surface crates.
-windows-sys = { version = "=0.52.0", features = [
-    "Win32_Foundation",
-    "Win32_Security",
-    "Win32_System_DataExchange",
-    "Win32_System_StationsAndDesktops",
-    "Win32_System_Threading",
-    "Win32_UI_WindowsAndMessaging",
-] }

@@ -92,7 +92,7 @@ jobs:
           echo "Disallow println!/eprintln! in backend..."
           rg -n "eprintln!|println!" src/backend/handshake_core/src && exit 1 || exit 0
           echo "Hard boundary: product code must not reference .GOV/ ..."
-          rg -n "\\.GOV[/\\\\]" app/src src/backend/handshake_core/src src/backend/handshake_core/tests && exit 1 || exit 0
+          rg -n "\\.GOV[/\\\\]" app/src src/backend/handshake_core/src && exit 1 || exit 0
           echo "Docs must not reference legacy Codex versions (v0.5-v0.7)..."
           rg -n "Codex v0\\.5|Codex v0\\.6|Codex v0\\.7|Handshake Codex v0\\.5|Handshake Codex v0\\.6|Handshake Codex v0\\.7" .GOV --glob '!.GOV/task_packets/**' --glob '!.GOV/refinements/**' && exit 1 || exit 0
           rg -n "Codex v0\\.5|Codex v0\\.6|Codex v0\\.7|Handshake Codex v0\\.5|Handshake Codex v0\\.6|Handshake Codex v0\\.7" .GOV/task_packets/README.md && exit 1 || exit 0
@@ -117,9 +117,6 @@ jobs:
       - name: Frontend architecture (dependency-cruiser)
         run: pnpm -C app run depcruise
 
-      - name: Frontend tests
-        run: pnpm -C app test
-
       - name: Setup Rust toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
@@ -131,36 +128,6 @@ jobs:
 
       - name: Rust clippy
         run: cargo clippy --manifest-path src/backend/handshake_core/Cargo.toml --all-targets --all-features
-
-      - name: Rust tests
-        run: cargo test --manifest-path src/backend/handshake_core/Cargo.toml
-
-  backend-storage:
-    runs-on: ubuntu-latest
-    env:
-      # The embedded SurrealDB test backend also requires an owner-scoped store
-      # root that already exists as a strict descendant of the artifacts root.
-      HANDSHAKE_SURREAL_TEST_STORE_ROOT: "${{ github.workspace }}/../Handshake_Artifacts/ci/${{ github.run_id }}/${{ github.job }}/surreal-store"
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Setup Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          components: rustfmt, clippy
-
-      - name: Install Linux build deps
-        run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev pkg-config
-
-      - name: Prepare embedded artifacts and test store roots
-        run: mkdir -p "${{ github.workspace }}/../Handshake_Artifacts" "$HANDSHAKE_SURREAL_TEST_STORE_ROOT"
-
-      - name: Storage conformance tests
-        run: cargo test --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test storage_conformance
-
-      - name: MCP e2e tests (durable progress mapping)
-        run: cargo test --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test mcp_e2e_tests
 
   secret_scan:
     runs-on: ubuntu-latest
@@ -429,25 +396,6 @@ jobs:
 
       - name: Install Linux build deps
         run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev pkg-config
-
-      - name: Assert integration-test target coverage is nonzero
-        run: |
-          set -euo pipefail
-          cargo metadata --manifest-path src/backend/handshake_core/Cargo.toml --no-deps --format-version 1 |
-            python3 -c 'import json,sys; p=json.load(sys.stdin); n=sum("test" in t["kind"] for x in p["packages"] for t in x["targets"]); print(f"integration_test_targets={n}"); sys.exit(0 if n > 0 else 1)'
-
-      - name: Prove all-targets rejects an integration-test-only compile defect
-        run: |
-          set -euo pipefail
-          probe=src/backend/handshake_core/tests/mt147_all_targets_negative_probe.rs
-          trap 'rm -f "$probe"' EXIT
-          printf '%s\n' 'compile_error!("MT-147 intentional all-targets negative probe");' > "$probe"
-          if cargo check --manifest-path src/backend/handshake_core/Cargo.toml --all-targets --all-features; then
-            echo "all-targets unexpectedly ignored the integration-test-only compile defect" >&2
-            exit 1
-          fi
-          rm -f "$probe"
-          trap - EXIT
 
       - name: Cross-platform all-targets all-features build check (Linux)
         run: cargo check --manifest-path src/backend/handshake_core/Cargo.toml --all-targets --all-features

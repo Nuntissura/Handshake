@@ -666,11 +666,8 @@ dependencies = [
  "palmistry_launch",
  "rand 0.9.4",
  "semantic_snapshot",
- "serde_json",
- "tokio",
  "ui_heartbeat",
  "uuid",
- "windows-sys 0.52.0",
  "zeroize",
 ]
 
@@ -679,11 +676,9 @@ name = "handshake_shell_accessibility"
 version = "0.1.0"
 dependencies = [
  "accesskit",
- "accesskit_consumer",
  "accesskit_windows",
  "handshake_shell_input",
  "handshake_shell_window",
- "windows",
  "windows-sys 0.52.0",
 ]
 
@@ -692,7 +687,6 @@ name = "handshake_shell_input"
 version = "0.1.0"
 dependencies = [
  "handshake_shell_window",
- "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -701,7 +695,6 @@ version = "0.1.0"
 dependencies = [
  "handshake-vulkan-renderer",
  "handshake_shell_window",
- "windows-sys 0.52.0",
 ]
 
 [[package]]
