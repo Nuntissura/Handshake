@@ -1,0 +1,1586 @@
+{
+ "schema": "hsk.mt228.deletion_list@1",
+ "commit": "98b4585be6675c0108afded5602f90fdaf334b24",
+ "status": "PROPOSED, nothing deleted. The Operator decided on 2027-01-01 that both systems go; this exact list still needs approval.",
+ "groups": [
+  "fonts",
+  "downloader"
+ ],
+ "delete": [
+  {
+   "group": "downloader",
+   "file": "src/backend/handshake_core/src/workflows.rs",
+   "action": "remove",
+   "what": "struct MdCancelEntry 201-205; static MD_CANCEL_REGISTRY 207-208; fn md_request_cancel 210-231; fn md_register_cancel_receiver 233-250; struct MdCancelGuard 252-254; impl Drop for MdCancelGuard 256-269; struct MediaDownloaderSignals 271-275; static MEDIA_DOWNLOADER_SIGNAL_REGISTRY 277-278",
+   "ranges": [
+    {
+     "from": 201,
+     "to": 278,
+     "first_line": "#[derive(Debug, Clone)]",
+     "last_line": "Lazy::new(|| Mutex::new(HashMap::new()));"
+    }
+   ],
+   "lines": 78,
+   "plain": "The part that lets a running media download be paused or cancelled.",
+   "evidence": "Used only by the downloader ranges and by stop_job 11267-11270.",
+   "must_change_too": [
+    "src/backend/handshake_core/src/workflows.rs:11267"
+   ]
+  },
+  {
+   "group": "downloader",
+   "file": "src/backend/handshake_core/src/workflows.rs",
+   "action": "remove",
+   "what": "fn job_stops_by_drop with its comment",
+   "ranges": [
+    {
+     "from": 11213,
+     "to": 11217,
+     "first_line": "/// Whether dropping the run stops the job. A media download ends what it started outside the run by itself,",
+     "last_line": "}"
+    }
+   ],
+   "lines": 5,
+   "plain": "A small check that treats media downloads differently when a job is stopped.",
+   "evidence": "Only caller is workflows.rs:11336. Without downloads the answer is always yes.",
+   "must_change_too": [
+    "src/backend/handshake_core/src/workflows.rs:11336 drop '&& job_stops_by_drop(&job)'"
+   ]
+  },
+  {
+   "group": "downloader",
+   "file": "src/backend/handshake_core/src/workflows.rs",
+   "action": "remove",
+   "what": "match arm for MD_BATCH_PROTOCOL_ID_V0 in stop_job",
+   "ranges": [
+    {
+     "from": 11267,
+     "to": 11270,
+     "first_line": "(None, Some(None)) if job.protocol_id == MD_BATCH_PROTOCOL_ID_V0 => {",
+     "last_line": "}"
+    }
+   ],
+   "lines": 4,
+   "plain": "The Stop button's special path for media downloads.",
+   "evidence": "The next arm (11271, JOB_NOT_STOPPABLE) stays: jobs started with an artifact authority also have no stop sender (11336).",
+   "must_change_too": []
+  },
+  {
+   "group": "downloader",
+   "file": "src/backend/handshake_core/src/workflows.rs",
+   "action": "edit",
+   "what": "the media downloader half of is_background_job",
+   "ranges": [
+    {
+     "from": 11447,
+     "to": 11453,
+     "first_line": "let is_background_job = (matches!(",
+     "last_line": "|| matches!(job.job_kind, JobKind::LoomPreviewGenerate);"
+    }
+   ],
+   "lines": 7,
+   "plain": "Media downloads no longer count as background work; preview pictures still do.",
+   "evidence": "Keep `matches!(job.job_kind, JobKind::LoomPreviewGenerate)` and lines 11455 on.",
+   "must_change_too": []
+  },
+  {
+   "group": "downloader",
+   "file": "src/backend/handshake_core/src/workflows.rs",
+   "action": "remove",
+   "what": "branch `else if JobKind::MediaDownloader` in run_job",
+   "ranges": [
+    {
+     "from": 12952,
+     "to": 12969,
+     "first_line": "} else if matches!(job.job_kind, JobKind::MediaDownloader) {",
+     "last_line": "});"
+    }
+   ],
+   "lines": 18,
+   "plain": "The place where a media download job is started.",
+   "evidence": "Line 12952 opens the branch after the previous one; line 12970 `} else if ... WorkflowRun` takes its place.",
+   "must_change_too": [
+    "src/backend/handshake_core/src/workflows.rs:12970"
+   ]
+  },
+  {
+   "group": "downloader",
+   "file": "src/backend/handshake_core/src/workflows.rs",
+   "action": "remove",
+   "what": "three protocol checks in the WorkflowRun branch of run_job",
+   "ranges": [
+    {
+     "from": 12995,
+     "to": 13004,
+     "first_line": "if job.protocol_id == MD_BATCH_PROTOCOL_ID_V0 {",
+     "last_line": "}"
+    }
+   ],
+   "lines": 10,
+   "plain": "A second way to start the same media download jobs.",
+   "evidence": "Same three run_media_downloader_* functions.",
+   "must_change_too": []
+  },
+  {
+   "group": "downloader",
+   "file": "src/backend/handshake_core/src/workflows.rs",
+   "action": "remove",
+   "what": "struct MediaDownloaderEngineAdapter 16246-16248; impl MediaDownloaderEngineAdapter 16250-16351; impl EngineAdapter for MediaDownloaderEngineAdapter 16353-16596",
+   "ranges": [
+    {
+     "from": 16246,
+     "to": 16596,
+     "first_line": "struct MediaDownloaderEngineAdapter {",
+     "last_line": "}"
+    }
+   ],
+   "lines": 351,
+   "plain": "The part that runs yt-dlp, ffmpeg and ffprobe.",
+   "evidence": "Made only at workflows.rs:17202.",
+   "must_change_too": [
+    "src/backend/handshake_core/src/workflows.rs:17200"
+   ]
+  },
+  {
+   "group": "downloader",
+   "file": "src/backend/handshake_core/src/workflows.rs",
+   "action": "remove",
+   "what": "`.with_adapter(MD_TOOL_ENGINE_ID, ...)` in build_mex_runtime",
+   "ranges": [
+    {
+     "from": 17200,
+     "to": 17203,
+     "first_line": ".with_adapter(",
+     "last_line": ")"
+    }
+   ],
+   "lines": 4,
+   "plain": "The line that connects that part to the tool runner.",
+   "evidence": "The shell and calendar tools on both sides stay.",
+   "must_change_too": []
+  },
+  {
+   "group": "downloader",
+   "file": "src/backend/handshake_core/src/workflows.rs",
+   "action": "remove",
+   "what": "stray section title 'Media Downloader (Spec 10.14)'",
+   "ranges": [
+    {
+     "from": 23520,
+     "to": 23522,
+     "first_line": "// =============================================================================",
+     "last_line": "// ============================================================================="
+    }
+   ],
+   "lines": 3,
+   "plain": "A leftover heading above code of another function.",
+   "evidence": "The code below it (23524 on) is FEMS memory and stays.",
+   "must_change_too": []
+  },
+  {
+   "group": "downloader",
+   "file": "src/backend/handshake_core/src/workflows.rs",
+   "action": "remove",
+   "what": "const MD_BATCH_PROTOCOL_ID_V0 24959-24959; const MD_CONTROL_PROTOCOL_ID_V0 24960-24960; const MD_COOKIE_IMPORT_PROTOCOL_ID_V0 24961-24961; const MD_BATCH_SCHEMA_V0 24962-24962; const MD_CONTROL_SCHEMA_V0 24963-24963; const MD_COOKIE_IMPORT_SCHEMA_V0 24964-24964; const MD_RESULT_SCHEMA_V0 24965-24965; const MD_COOKIE_IMPORT_RESULT_SCHEMA_V0 24966-24966; const MD_SESSIONS_REGISTRY_SCHEMA_V0 24968-24968; const MD_SESSIONS_REGISTRY_FILENAME 24969-24969; const MD_TOOL_ENGINE_ID 24971-24971; enum MdSourceKindV0 24973-24980; impl MdSourceKindV0 24982-24995; struct MdControlsV0 24997-25005; struct MdAuthV0 25007-25014; struct MdBatchRequestV0 25016-25025; struct MdControlRequestV0 25027-25036; struct MdCookieImportRequestV0 25038-25051; struct MdCookieImportResultV0 25053-25060; struct MdPlanItemV0 25062-25067; struct MdPlanV0 25069-25073; struct MdProgressV0 25075-25085; struct MdItemResultV0 25087-25099; struct MdJobOutputV0 25101-25109; struct MdSessionsRegistryV0 25111-25116; struct MdSessionRecordV0 25118-25129; fn md_insert_fr_event_best_effort 25131-25156; fn md_record_md_system_event 25158-25183; fn md_job_cancel_key 25185-25187; fn md_item_cancel_key 25189-25191; fn md_sanitize_url_string_for_telemetry 25193-25202; fn md_parse_url 25204-25215; fn md_is_private_host 25217-25254; fn md_validate_url_target 25256-25266; fn md_item_id_from_url 25268-25273; fn md_normalize_allowlist_domains 25275-25312; fn md_default_concurrency 25314-25316; fn md_concurrency_from_request 25318-25325; fn md_forumcrawler_max_pages 25327-25335; struct MdToolsV0 25337-25342; const MD_YTDLP_VERSION 25344-25344; const MD_YTDLP_SHA256_WINDOWS_X64 25345-25346; const MD_YTDLP_SHA256_MACOS_UNIVERSAL 25347-25348; const MD_YTDLP_SHA256_LINUX_X64 25349-25350; const MD_FFMPEG_VERSION 25352-25352; const MD_FFMPEG_ZIP_SHA256_WINDOWS_X64 25353-25354; fn md_tools_root 25356-25361; fn sha256_file 25363-25377; fn download_to_path 25379-25426; fn ensure_executable 25428-25436; fn extract_ffmpeg_zip 25438-25494; fn ensure_media_downloader_tools 25496-25590; fn md_sessions_registry_path 25592-25597; fn md_load_sessions_registry 25599-25611; fn md_save_sessions_registry 25613-25622; fn md_find_cookie_jar_for_stage_session 25624-25633; fn run_media_downloader_control_job 25635-25800",
+   "ranges": [
+    {
+     "from": 24959,
+     "to": 25800,
+     "first_line": "const MD_BATCH_PROTOCOL_ID_V0: &str = \"hsk.media_downloader.batch.v0\";",
+     "last_line": "}"
+    }
+   ],
+   "lines": 842,
+   "plain": "Settings, data shapes, fetching of yt-dlp and ffmpeg from the internet, sign-in list and the pause/cancel job of the downloader.",
+   "evidence": "Script check over the whole file: no user outside the downloader ranges of this list. Downloads yt-dlp 2026.02.04 and ffmpeg 8.0.1 at run time.",
+   "must_change_too": [
+    "src/backend/handshake_core/src/workflows.rs:92 VecDeque",
+    "src/backend/handshake_core/src/workflows.rs:95 io::{Read, Write}",
+    "src/backend/handshake_core/src/workflows.rs:107 AsyncReadExt, AsyncWriteExt",
+    "src/backend/handshake_core/src/workflows.rs:108 watch",
+    "src/backend/handshake_core/src/workflows.rs:109 JoinSet"
+   ]
+  },
+  {
+   "group": "downloader",
+   "file": "src/backend/handshake_core/src/workflows.rs",
+   "action": "remove",
+   "what": "fn md_netscape_cookie_jar_text_or_empty 25806-25830; fn md_cookie_field_sanitize 25832-25839; fn md_cookie_json_to_netscape 25841-25940; fn run_media_downloader_cookie_import_job 25942-26116; const MD_OUTPUT_ROOT_DIR_SCHEMA_V0 26118-26118; const MD_OUTPUT_ROOT_DIR_FILENAME 26119-26119; struct MdOutputRootDirConfigV0 26121-26125; fn md_output_root_dir_config_path 26127-26132; fn md_default_output_root_dir 26134-26151; fn md_read_or_init_output_root_dir 26153-26200; fn run_media_downloader_job 26202-26821; fn md_is_cancelled 26823-26831; fn md_artifact_layer_from_handle_path 26833-26850; fn md_sum_artifact_sizes 26852-26872; fn md_emit_materialization_export_record 26874-26978; fn md_terminal_output_paths 26980-27006; fn md_terminal_output_cancelled 27008-27018; fn md_safe_item_id 27020-27033; fn md_guess_mime 27035-27057; fn md_normalize_rel_path 27059-27065; fn md_ensure_safe_rel_path 27067-27098; fn md_materialize_local_file_from_path 27100-27168; fn md_write_file_artifact_from_path 27170-27278; const MD_CAPTIONS_METADATA_SCHEMA_V0 27280-27280; const MD_ITEM_RECORD_SCHEMA_V0 27281-27281; struct MdCaptionTrackV0 27283-27287; struct MdCaptionsMetadataV0 27289-27296; struct MdItemRecordV0 27298-27306; struct MdItemRecordEntryV0 27308-27318; fn md_item_record_path 27320-27332; fn md_caption_lang_from_filename 27334-27358; fn md_mex_exec 27360-27433; fn md_expand_ytdlp_sources 27435-27516; fn md_sanitize_ytdlp_info_json 27518-27537; fn md_list_downloaded_files 27539-27559; fn md_ffprobe_validate 27561-27617; fn md_is_obvious_non_media_content_type 27619-27626; fn md_sniff_non_media_prefix 27628-27650; fn md_video_ext_from_headers_and_url 27652-27675; fn md_download_generic_video 27677-28040; fn md_crawl_forum_images 28042-28065; fn md_crawl_forum_images_impl 28067-29294; fn md_process_item 29296-29764",
+   "ranges": [
+    {
+     "from": 25806,
+     "to": 29764,
+     "first_line": "fn md_netscape_cookie_jar_text_or_empty(raw: &str) -> Option<String> {",
+     "last_line": "}"
+    }
+   ],
+   "lines": 3959,
+   "plain": "The downloader itself: cookies, output folder, YouTube, Instagram, forum pictures and other video.",
+   "evidence": "Runs to the end of the file. Lines 25802-25804 (md_trim_utf8_bom) before it STAY.",
+   "must_change_too": [
+    "src/backend/handshake_core/src/workflows.rs:22564"
+   ]
+  },
+  {
+   "group": "downloader",
+   "file": "src/backend/handshake_core/src/workflows.rs",
+   "action": "edit",
+   "what": "import names that only the downloader uses: VecDeque; Read, Write; AsyncReadExt, AsyncWriteExt; watch; JoinSet",
+   "ranges": [
+    {
+     "from": 92,
+     "to": 92,
+     "first_line": "collections::{HashSet, VecDeque},",
+     "last_line": "collections::{HashSet, VecDeque},"
+    },
+    {
+     "from": 95,
+     "to": 95,
+     "first_line": "io::{Read, Write},",
+     "last_line": "io::{Read, Write},"
+    },
+    {
+     "from": 107,
+     "to": 109,
+     "first_line": "io::{AsyncReadExt, AsyncWriteExt},",
+     "last_line": "task::JoinSet,"
+    }
+   ],
+   "lines": 5,
+   "plain": "Helper names that nothing else in this file uses after the removal.",
+   "evidence": "Counted by script outside the removed ranges: 0 uses (RUNNING_JOBS 11125/11145 uses the full path tokio::sync::watch). NOT compiled; the compiler decides. HashSet, Mutex as TokioMutex and RwLock stay.",
+   "must_change_too": []
+  },
+  {
+   "group": "downloader",
+   "file": "src/backend/handshake_core/src/capabilities.rs",
+   "action": "remove",
+   "what": "3 protocol constants; profile MediaDownloader; job_profile_map entry; job_requirements entry; `if job_kind == \"media_downloader\"` block",
+   "ranges": [
+    {
+     "from": 7,
+     "to": 9,
+     "first_line": "const MD_BATCH_PROTOCOL_ID_V0: &str = \"hsk.media_downloader.batch.v0\";",
+     "last_line": "const MD_COOKIE_IMPORT_PROTOCOL_ID_V0: &str = \"hsk.media_downloader.cookie_import.v0\";"
+    },
+    {
+     "from": 164,
+     "to": 176,
+     "first_line": "profiles.insert(",
+     "last_line": ");"
+    },
+    {
+     "from": 292,
+     "to": 295,
+     "first_line": "job_profile_map.insert(",
+     "last_line": ");"
+    },
+    {
+     "from": 330,
+     "to": 330,
+     "first_line": "job_requirements.insert(\"media_downloader\".to_string(), Vec::new());",
+     "last_line": "job_requirements.insert(\"media_downloader\".to_string(), Vec::new());"
+    },
+    {
+     "from": 520,
+     "to": 537,
+     "first_line": "if job_kind == \"media_downloader\" {",
+     "last_line": "}"
+    }
+   ],
+   "lines": 39,
+   "plain": "The permissions a media download had.",
+   "evidence": "All five name media_downloader only. The word secrets.use (line 119) stays in the list of permission kinds.",
+   "must_change_too": [
+    "src/backend/handshake_core/src/storage/mod.rs:611"
+   ]
+  },
+  {
+   "group": "downloader",
+   "file": "src/backend/handshake_core/src/storage/mod.rs",
+   "action": "remove",
+   "what": "JobKind::MediaDownloader (variant, as_str, from_str); 3 constants and the media_downloader rule in validate_job_contract",
+   "ranges": [
+    {
+     "from": 611,
+     "to": 611,
+     "first_line": "MediaDownloader,",
+     "last_line": "MediaDownloader,"
+    },
+    {
+     "from": 636,
+     "to": 636,
+     "first_line": "JobKind::MediaDownloader => \"media_downloader\",",
+     "last_line": "JobKind::MediaDownloader => \"media_downloader\","
+    },
+    {
+     "from": 662,
+     "to": 662,
+     "first_line": "\"media_downloader\" => Ok(JobKind::MediaDownloader),",
+     "last_line": "\"media_downloader\" => Ok(JobKind::MediaDownloader),"
+    },
+    {
+     "from": 683,
+     "to": 685,
+     "first_line": "const MD_BATCH_PROTOCOL_ID_V0: &str = \"hsk.media_downloader.batch.v0\";",
+     "last_line": "const MD_COOKIE_IMPORT_PROTOCOL_ID_V0: &str = \"hsk.media_downloader.cookie_import.v0\";"
+    },
+    {
+     "from": 710,
+     "to": 719,
+     "first_line": "let is_md_kind = matches!(job_kind, JobKind::MediaDownloader);",
+     "last_line": "}"
+    }
+   ],
+   "lines": 16,
+   "plain": "The job type 'media download'.",
+   "evidence": "Once the type is gone, an old stored row with it cannot be read: ai_job_store.rs:567 parses the kind, and list() at 332 fails as a whole on one bad row.",
+   "must_change_too": [
+    "src/backend/handshake_core/src/storage/surreal/ai_job_store.rs:332",
+    "src/backend/handshake_core/src/storage/surreal/ai_job_store.rs:567",
+    "src/backend/handshake_core/src/storage/surreal/schema.surql:441 pattern for moving old rows"
+   ]
+  },
+  {
+   "group": "downloader",
+   "file": "src/backend/handshake_core/mechanical_engines.json",
+   "action": "remove",
+   "what": "object \"engine.media_downloader\"",
+   "ranges": [
+    {
+     "from": 57,
+     "to": 102,
+     "first_line": "\"engine.media_downloader\": {",
+     "last_line": "},"
+    }
+   ],
+   "lines": 46,
+   "plain": "The description of the download tools for the tool runner.",
+   "evidence": "Read at workflows.rs:17173 and by capability_registry_workflow.rs:567. assets/capability_registry.json has no downloader entry.",
+   "must_change_too": [
+    "src/backend/handshake_core/src/workflows.rs:17200"
+   ]
+  },
+  {
+   "group": "downloader",
+   "file": "src/backend/handshake_core/src/storage/surreal/state_store.rs",
+   "action": "remove",
+   "what": "\"media-downloader\" in WORKBENCH_LAYOUT_TAB_IDS",
+   "ranges": [
+    {
+     "from": 993,
+     "to": 993,
+     "first_line": "\"media-downloader\",",
+     "last_line": "\"media-downloader\","
+    }
+   ],
+   "lines": 1,
+   "plain": "The tab name that the old app may save in a window layout.",
+   "evidence": "Checked at 1070-1073 when the old app saves its layout.",
+   "must_change_too": [
+    "src/backend/handshake_core/src/storage/surreal/state_store.rs:991 array length 17 to 16; 15 together with fonts"
+   ]
+  },
+  {
+   "group": "downloader",
+   "file": "src/backend/handshake_core/src/atelier/command_corpus.rs",
+   "action": "remove",
+   "what": "six md_* rows",
+   "ranges": [
+    {
+     "from": 882,
+     "to": 887,
+     "first_line": "row(\"md_output_root_dir_get\", \"app_shell\", BOTH, PURE, false),",
+     "last_line": "row(\"md_session_export_cookies\", \"app_shell\", BOTH, WRITE, false),"
+    }
+   ],
+   "lines": 6,
+   "plain": "The six download commands in the list of commands.",
+   "evidence": "At start the backend deletes stored rows that are no longer in this list (reconcile_builtin_command_corpus_membership, 499-500), so no data step is needed.",
+   "must_change_too": []
+  },
+  {
+   "group": "downloader",
+   "file": "src/backend/handshake_core/src/user_manual/seed.rs",
+   "action": "edit",
+   "what": "words 'or media download' and the sentence on the stored sign-in",
+   "ranges": [
+    {
+     "from": 731,
+     "to": 731,
+     "first_line": "interrupted terminal command, model session or media download, and the row says what it runs. \\",
+     "last_line": "interrupted terminal command, model session or media download, and the row says what it runs. \\"
+    },
+    {
+     "from": 752,
+     "to": 753,
+     "first_line": "- Ids and codes are under \\\"Details\\\" of each row. There a media download that signs in also \\",
+     "last_line": "says \\\"It uses a stored sign-in for the site.\\\"\","
+    }
+   ],
+   "lines": 3,
+   "plain": "Two mentions in the manual.",
+   "evidence": "Text edit inside strings.",
+   "must_change_too": [
+    "src/backend/handshake_core/src/user_manual/mod.rs:63 version 2.0.73 must go up"
+   ]
+  },
+  {
+   "group": "downloader",
+   "file": "src/frontend/handshake_native/src/manual_content_editors.rs",
+   "action": "edit",
+   "what": "the same two mentions in the in-app manual",
+   "ranges": [
+    {
+     "from": 879,
+     "to": 879,
+     "first_line": "model session or media download, and the row says what it runs; what it had already done may be done a \\",
+     "last_line": "model session or media download, and the row says what it runs; what it had already done may be done a \\"
+    },
+    {
+     "from": 894,
+     "to": 895,
+     "first_line": "Ids and codes are under \\\"Details\\\" of each row; there a media download that signs in also says that it uses a \\",
+     "last_line": "stored sign-in for the site.\\n\\n\\"
+    }
+   ],
+   "lines": 3,
+   "plain": "The same two mentions in the built-in help.",
+   "evidence": "Text edit inside a string.",
+   "must_change_too": []
+  },
+  {
+   "group": "downloader",
+   "file": "src/frontend/handshake_native/src/waiting_items.rs",
+   "action": "remove",
+   "what": "title 'Media download'; what_runs arm; sign-in line (243-246)",
+   "ranges": [
+    {
+     "from": 118,
+     "to": 118,
+     "first_line": "\"media_downloader\" => \"Media download\",",
+     "last_line": "\"media_downloader\" => \"Media download\","
+    },
+    {
+     "from": 159,
+     "to": 162,
+     "first_line": "\"media_downloader\" => {",
+     "last_line": "}"
+    },
+    {
+     "from": 243,
+     "to": 246,
+     "first_line": "let sign_in = self.job_inputs.as_ref().and_then(|inputs| inputs[\"auth\"][\"mode\"].as_str());",
+     "last_line": "}"
+    }
+   ],
+   "lines": 9,
+   "plain": "How a waiting media download was shown in the Jobs list.",
+   "evidence": "sign_in is used only in the next condition.",
+   "must_change_too": []
+  },
+  {
+   "group": "downloader",
+   "file": "src/frontend/handshake_native/src/pane_registry.rs",
+   "action": "remove",
+   "what": "PaneType::MediaDownloader (variant, label, default_label)",
+   "ranges": [
+    {
+     "from": 55,
+     "to": 55,
+     "first_line": "MediaDownloader,",
+     "last_line": "MediaDownloader,"
+    },
+    {
+     "from": 97,
+     "to": 97,
+     "first_line": "PaneType::MediaDownloader => \"Media Downloader\".to_owned(),",
+     "last_line": "PaneType::MediaDownloader => \"Media Downloader\".to_owned(),"
+    },
+    {
+     "from": 119,
+     "to": 119,
+     "first_line": "PaneType::MediaDownloader => \"Media Downloader\",",
+     "last_line": "PaneType::MediaDownloader => \"Media Downloader\","
+    }
+   ],
+   "lines": 3,
+   "plain": "The tab with the name Media Downloader. Its content is the Atelier import, which stays.",
+   "evidence": "The pane downloads nothing: app.rs 6476-6480 draws self.atelier. Saved layouts that name the tab can no longer be read (layout_persistence.rs:346-360).",
+   "must_change_too": [
+    "src/frontend/handshake_native/src/module_switcher.rs:203",
+    "src/frontend/handshake_native/src/app.rs:6476",
+    "src/frontend/handshake_native/src/app.rs:6537"
+   ]
+  },
+  {
+   "group": "downloader",
+   "file": "src/frontend/handshake_native/src/module_switcher.rs",
+   "action": "edit",
+   "what": "MediaDownloader in the INGEST tab list and as its default tab; tab id \"media-downloader\"",
+   "ranges": [
+    {
+     "from": 203,
+     "to": 203,
+     "first_line": "PaneType::MediaDownloader,",
+     "last_line": "PaneType::MediaDownloader,"
+    },
+    {
+     "from": 209,
+     "to": 209,
+     "first_line": "default_tab: PaneType::MediaDownloader,",
+     "last_line": "default_tab: PaneType::MediaDownloader,"
+    },
+    {
+     "from": 311,
+     "to": 311,
+     "first_line": "PaneType::MediaDownloader => \"media-downloader\",",
+     "last_line": "PaneType::MediaDownloader => \"media-downloader\","
+    }
+   ],
+   "lines": 3,
+   "plain": "INGEST needs another tab for the import page.",
+   "evidence": "PaneType::AtelierEditor already draws the import when the module is Ingest and there is no content id (app.rs 6477-6480), so it can take the place.",
+   "must_change_too": [
+    "src/frontend/handshake_native/src/app.rs:6473-6484",
+    "src/frontend/handshake_native/src/module_switcher.rs:261"
+   ]
+  },
+  {
+   "group": "downloader",
+   "file": "src/frontend/handshake_native/src/app.rs",
+   "action": "edit",
+   "what": "MediaDownloader in the pane list, in AtelierEditorPaneMount::render and in the registration loop",
+   "ranges": [
+    {
+     "from": 6024,
+     "to": 6024,
+     "first_line": "PaneType::MediaDownloader,",
+     "last_line": "PaneType::MediaDownloader,"
+    },
+    {
+     "from": 6476,
+     "to": 6476,
+     "first_line": "if self.pane_type == PaneType::MediaDownloader",
+     "last_line": "if self.pane_type == PaneType::MediaDownloader"
+    },
+    {
+     "from": 6537,
+     "to": 6537,
+     "first_line": "for pane_type in [PaneType::AtelierEditor, PaneType::MediaDownloader] {",
+     "last_line": "for pane_type in [PaneType::AtelierEditor, PaneType::MediaDownloader] {"
+    }
+   ],
+   "lines": 3,
+   "plain": "Three places that connect the tab name to the import page.",
+   "evidence": "Keep the import page itself and the registration of AtelierEditor.",
+   "must_change_too": []
+  },
+  {
+   "group": "downloader",
+   "file": "src/frontend/handshake_native/src/settings_dialog.rs",
+   "action": "edit",
+   "what": "`| PaneType::MediaDownloader` in two match arms",
+   "ranges": [
+    {
+     "from": 1586,
+     "to": 1586,
+     "first_line": "PaneType::AtelierEditor | PaneType::MediaDownloader => \"Open Atelier and expand Settings / Defaults for Atelier, CastKit, PoseKit and Ingest",
+     "last_line": "PaneType::AtelierEditor | PaneType::MediaDownloader => \"Open Atelier and expand Settings / Defaults for Atelier, CastKit, PoseKit and Ingest"
+    },
+    {
+     "from": 1628,
+     "to": 1628,
+     "first_line": "PaneType::AtelierEditor | PaneType::MediaDownloader => {",
+     "last_line": "PaneType::AtelierEditor | PaneType::MediaDownloader => {"
+    }
+   ],
+   "lines": 2,
+   "plain": "The tab name in two places of the settings window.",
+   "evidence": "The arms stay for AtelierEditor.",
+   "must_change_too": []
+  },
+  {
+   "group": "downloader",
+   "file": "src/frontend/handshake_native/src/visual_debugger/mod.rs",
+   "action": "remove",
+   "what": "MediaDownloader name",
+   "ranges": [
+    {
+     "from": 665,
+     "to": 665,
+     "first_line": "PaneType::MediaDownloader => \"MediaDownloader\",",
+     "last_line": "PaneType::MediaDownloader => \"MediaDownloader\","
+    }
+   ],
+   "lines": 1,
+   "plain": "The tab name in the visual debugger.",
+   "evidence": "One match arm.",
+   "must_change_too": []
+  },
+  {
+   "group": "downloader",
+   "file": "app/src/components/MediaDownloaderView.tsx",
+   "action": "remove",
+   "what": "WHOLE FILE",
+   "ranges": [
+    {
+     "from": 1,
+     "to": 654,
+     "first_line": "import { useCallback, useEffect, useMemo, useState } from \"react\";",
+     "last_line": "}"
+    }
+   ],
+   "lines": 654,
+   "plain": "The download screen of the old app.",
+   "evidence": "Only used at App.tsx 20 and 1717.",
+   "must_change_too": [
+    "app/src/App.tsx:20",
+    "app/src/App.tsx:1717"
+   ]
+  },
+  {
+   "group": "downloader",
+   "file": "app/src/lib/mediaDownloader.ts",
+   "action": "remove",
+   "what": "WHOLE FILE",
+   "ranges": [
+    {
+     "from": 1,
+     "to": 36,
+     "first_line": "import { invoke } from \"@tauri-apps/api/core\";",
+     "last_line": ""
+    }
+   ],
+   "lines": 36,
+   "plain": "The link between that screen and the old app's program.",
+   "evidence": "Imported only by MediaDownloaderView.tsx.",
+   "must_change_too": [
+    "app/src-tauri/src/lib.rs:64"
+   ]
+  },
+  {
+   "group": "downloader",
+   "file": "app/src/App.tsx",
+   "action": "remove",
+   "what": "import, tab id, label and content branch of media-downloader",
+   "ranges": [
+    {
+     "from": 20,
+     "to": 20,
+     "first_line": "import { MediaDownloaderView } from \"./components/MediaDownloaderView\";",
+     "last_line": "import { MediaDownloaderView } from \"./components/MediaDownloaderView\";"
+    },
+    {
+     "from": 81,
+     "to": 81,
+     "first_line": "| \"media-downloader\"",
+     "last_line": "| \"media-downloader\""
+    },
+    {
+     "from": 177,
+     "to": 177,
+     "first_line": "\"media-downloader\": \"Media Downloader\",",
+     "last_line": "\"media-downloader\": \"Media Downloader\","
+    },
+    {
+     "from": 1716,
+     "to": 1717,
+     "first_line": "} else if (pane.activeTab === \"media-downloader\") {",
+     "last_line": "content = <MediaDownloaderView />;"
+    }
+   ],
+   "lines": 5,
+   "plain": "The download tab of the old app.",
+   "evidence": "Entry points of MediaDownloaderView.",
+   "must_change_too": []
+  },
+  {
+   "group": "downloader",
+   "file": "app/src/App.tsx",
+   "action": "edit",
+   "what": "\"media-downloader\" in the INGEST tabs and default tab, and in the default panes c and d",
+   "ranges": [
+    {
+     "from": 243,
+     "to": 244,
+     "first_line": "tabs: [\"media-downloader\", \"fonts\", \"flight-recorder\", \"visual-debugger\", \"problems\"],",
+     "last_line": "defaultTab: \"media-downloader\","
+    },
+    {
+     "from": 295,
+     "to": 296,
+     "first_line": "activeTab: \"media-downloader\",",
+     "last_line": "tabs: [\"media-downloader\", \"fonts\", \"flight-recorder\"],"
+    },
+    {
+     "from": 307,
+     "to": 307,
+     "first_line": "tabs: [\"fonts\", \"inference-lab\", \"media-downloader\"],",
+     "last_line": "tabs: [\"fonts\", \"inference-lab\", \"media-downloader\"],"
+    }
+   ],
+   "lines": 5,
+   "plain": "The old app needs another first tab for INGEST.",
+   "evidence": "An old saved layout that names a removed tab is refused whole (440-455, 527-530) and the default layout is used.",
+   "must_change_too": [
+    "app/src/App.tsx:440"
+   ]
+  },
+  {
+   "group": "downloader",
+   "file": "app/src-tauri/src/lib.rs",
+   "action": "remove",
+   "what": "six md_* handlers in handshake_invoke_handlers",
+   "ranges": [
+    {
+     "from": 64,
+     "to": 69,
+     "first_line": "md_output_root_dir_get,",
+     "last_line": "md_session_export_cookies,"
+    }
+   ],
+   "lines": 6,
+   "plain": "The six download commands of the old app.",
+   "evidence": "Called only from app/src/lib/mediaDownloader.ts.",
+   "must_change_too": [
+    "src/backend/handshake_core/src/atelier/command_corpus.rs:882"
+   ]
+  },
+  {
+   "group": "downloader",
+   "file": "app/src-tauri/src/lib.rs",
+   "action": "remove",
+   "what": "MD_* constants and structs; all helpers and the six commands from ensure_dir to md_session_export_cookies",
+   "ranges": [
+    {
+     "from": 322,
+     "to": 352,
+     "first_line": "const MD_OUTPUT_ROOT_DIR_SCHEMA_V0: &str = \"hsk.output_root_dir@v0\";",
+     "last_line": "}"
+    },
+    {
+     "from": 366,
+     "to": 752,
+     "first_line": "fn ensure_dir(path: &Path) -> Result<(), String> {",
+     "last_line": "}"
+    }
+   ],
+   "lines": 418,
+   "plain": "Output folder choice, sign-in windows and cookie export of the old app.",
+   "evidence": "Lines 354-364 (workspace_root) between them STAY: used at 240, 290 and 310. The 'Stage Session' windows here have no link to the native Stage.",
+   "must_change_too": [
+    "app/src-tauri/src/quiet_window.rs:6"
+   ]
+  },
+  {
+   "group": "downloader",
+   "file": "app/src-tauri/src/lib.rs",
+   "action": "edit",
+   "what": "import names only used there: Ipv4Addr; Path; QuietWindowBuilder; serde derive names; Url, WebviewUrl; Rfc3339; Uuid",
+   "ranges": [
+    {
+     "from": 4,
+     "to": 5,
+     "first_line": "net::Ipv4Addr,",
+     "last_line": "path::{Path, PathBuf},"
+    },
+    {
+     "from": 54,
+     "to": 58,
+     "first_line": "use quiet_window::QuietWindowBuilder;",
+     "last_line": "use uuid::Uuid;"
+    }
+   ],
+   "lines": 7,
+   "plain": "Helper names that nothing else in this file uses.",
+   "evidence": "Counted by script outside the removed ranges: 0 uses. PathBuf, AppHandle, Manager and WindowEvent stay. NOT compiled.",
+   "must_change_too": []
+  },
+  {
+   "group": "fonts",
+   "file": "app/src-tauri/src/fonts.rs",
+   "action": "remove",
+   "what": "WHOLE FILE",
+   "ranges": [
+    {
+     "from": 1,
+     "to": 559,
+     "first_line": "use std::{",
+     "last_line": "}"
+    }
+   ],
+   "lines": 559,
+   "plain": "The whole font system of the old app: copy, list, import and remove fonts.",
+   "evidence": "Only used through lib.rs 13, 70-74, 873-874.",
+   "must_change_too": [
+    "app/src-tauri/src/lib.rs:13"
+   ]
+  },
+  {
+   "group": "fonts",
+   "file": "app/src-tauri/src/lib.rs",
+   "action": "remove",
+   "what": "mod fonts; five handlers; two calls at startup",
+   "ranges": [
+    {
+     "from": 13,
+     "to": 13,
+     "first_line": "mod fonts;",
+     "last_line": "mod fonts;"
+    },
+    {
+     "from": 70,
+     "to": 74,
+     "first_line": "fonts::fonts_bootstrap_pack,",
+     "last_line": "fonts::fonts_remove,"
+    },
+    {
+     "from": 873,
+     "to": 874,
+     "first_line": "let _ = fonts::fonts_bootstrap_pack(app.handle().clone(), None);",
+     "last_line": "let _ = fonts::fonts_list(app.handle().clone());"
+    }
+   ],
+   "lines": 8,
+   "plain": "The links from the old app to the font system.",
+   "evidence": "All entry points of fonts.rs.",
+   "must_change_too": [
+    "src/backend/handshake_core/src/atelier/command_corpus.rs:888"
+   ]
+  },
+  {
+   "group": "fonts",
+   "file": "app/src/components/FontManagerView.tsx",
+   "action": "remove",
+   "what": "WHOLE FILE",
+   "ranges": [
+    {
+     "from": 1,
+     "to": 217,
+     "first_line": "import { useCallback, useMemo, useState } from \"react\";",
+     "last_line": "}"
+    }
+   ],
+   "lines": 217,
+   "plain": "The font screen of the old app.",
+   "evidence": "Only used at App.tsx 19 and 1719.",
+   "must_change_too": [
+    "app/src/App.tsx:19",
+    "app/src/App.tsx:1719"
+   ]
+  },
+  {
+   "group": "fonts",
+   "file": "app/src/lib/fonts.ts",
+   "action": "remove",
+   "what": "WHOLE FILE",
+   "ranges": [
+    {
+     "from": 1,
+     "to": 97,
+     "first_line": "import { convertFileSrc, invoke } from \"@tauri-apps/api/core\";",
+     "last_line": ""
+    }
+   ],
+   "lines": 97,
+   "plain": "The link between the font screen, the canvas and the font system.",
+   "evidence": "Imported by FontManagerView.tsx and CanvasView.tsx:27.",
+   "must_change_too": [
+    "app/src/components/CanvasView.tsx:27"
+   ]
+  },
+  {
+   "group": "fonts",
+   "file": "app/src/App.tsx",
+   "action": "remove",
+   "what": "import, tab id, label and content branch of fonts",
+   "ranges": [
+    {
+     "from": 19,
+     "to": 19,
+     "first_line": "import { FontManagerView } from \"./components/FontManagerView\";",
+     "last_line": "import { FontManagerView } from \"./components/FontManagerView\";"
+    },
+    {
+     "from": 82,
+     "to": 82,
+     "first_line": "| \"fonts\"",
+     "last_line": "| \"fonts\""
+    },
+    {
+     "from": 178,
+     "to": 178,
+     "first_line": "fonts: \"Fonts\",",
+     "last_line": "fonts: \"Fonts\","
+    },
+    {
+     "from": 1718,
+     "to": 1719,
+     "first_line": "} else if (pane.activeTab === \"fonts\") {",
+     "last_line": "content = <FontManagerView />;"
+    }
+   ],
+   "lines": 5,
+   "plain": "The font tab of the old app.",
+   "evidence": "Entry points of FontManagerView.",
+   "must_change_too": []
+  },
+  {
+   "group": "fonts",
+   "file": "app/src/App.tsx",
+   "action": "edit",
+   "what": "\"fonts\" in the tabs of INGEST, STAGE (also default tab), LAB, STUDIO and in the default panes c and d",
+   "ranges": [
+    {
+     "from": 243,
+     "to": 243,
+     "first_line": "tabs: [\"media-downloader\", \"fonts\", \"flight-recorder\", \"visual-debugger\", \"problems\"],",
+     "last_line": "tabs: [\"media-downloader\", \"fonts\", \"flight-recorder\", \"visual-debugger\", \"problems\"],"
+    },
+    {
+     "from": 250,
+     "to": 251,
+     "first_line": "tabs: [\"fonts\", \"inference-lab\", \"visual-debugger\", \"flight-recorder\", \"problems\"],",
+     "last_line": "defaultTab: \"fonts\","
+    },
+    {
+     "from": 257,
+     "to": 257,
+     "first_line": "tabs: [\"inference-lab\", \"model-runtime\", \"swarm\", \"fonts\", \"kernel-dcc\", \"user-manual\"],",
+     "last_line": "tabs: [\"inference-lab\", \"model-runtime\", \"swarm\", \"fonts\", \"kernel-dcc\", \"user-manual\"],"
+    },
+    {
+     "from": 264,
+     "to": 264,
+     "first_line": "tabs: [\"model-runtime\", \"swarm\", \"inference-lab\", \"fonts\", \"kernel-dcc\", \"user-manual\"],",
+     "last_line": "tabs: [\"model-runtime\", \"swarm\", \"inference-lab\", \"fonts\", \"kernel-dcc\", \"user-manual\"],"
+    },
+    {
+     "from": 296,
+     "to": 296,
+     "first_line": "tabs: [\"media-downloader\", \"fonts\", \"flight-recorder\"],",
+     "last_line": "tabs: [\"media-downloader\", \"fonts\", \"flight-recorder\"],"
+    },
+    {
+     "from": 306,
+     "to": 307,
+     "first_line": "activeTab: \"fonts\",",
+     "last_line": "tabs: [\"fonts\", \"inference-lab\", \"media-downloader\"],"
+    }
+   ],
+   "lines": 8,
+   "plain": "The old app needs another first tab for STAGE.",
+   "evidence": "Lines 243, 296 and 307 are shared with the downloader edit and counted once per group.",
+   "must_change_too": []
+  },
+  {
+   "group": "fonts",
+   "file": "app/src/components/CanvasView.tsx",
+   "action": "remove",
+   "what": "import, two states, two resets, the loading effect, two messages and the condition fontsReady",
+   "ranges": [
+    {
+     "from": 27,
+     "to": 27,
+     "first_line": "import { preloadCanvasFonts } from \"../lib/fonts\";",
+     "last_line": "import { preloadCanvasFonts } from \"../lib/fonts\";"
+    },
+    {
+     "from": 42,
+     "to": 43,
+     "first_line": "const [fontsReady, setFontsReady] = useState(true);",
+     "last_line": "const [fontsError, setFontsError] = useState<string | null>(null);"
+    },
+    {
+     "from": 64,
+     "to": 65,
+     "first_line": "setFontsReady(true);",
+     "last_line": "setFontsError(null);"
+    },
+    {
+     "from": 98,
+     "to": 118,
+     "first_line": "useEffect(() => {",
+     "last_line": "}, [canvasId]);"
+    },
+    {
+     "from": 259,
+     "to": 260,
+     "first_line": "{!fontsReady && <p className=\"muted\">Loading fonts...</p>}",
+     "last_line": "{fontsError && <p className=\"muted\">Font error: {fontsError}</p>}"
+    },
+    {
+     "from": 261,
+     "to": 261,
+     "first_line": "{initialElements && fontsReady && (",
+     "last_line": "{initialElements && fontsReady && ("
+    }
+   ],
+   "lines": 29,
+   "plain": "The old canvas no longer waits for the extra fonts.",
+   "evidence": "Line 261 is an edit: keep `{initialElements && (`. Excalidraw's own fonts stay.",
+   "must_change_too": []
+  },
+  {
+   "group": "fonts",
+   "file": "app/src-tauri/Cargo.toml",
+   "action": "remove",
+   "what": "ttf-parser; walkdir; feature protocol-asset",
+   "ranges": [
+    {
+     "from": 39,
+     "to": 39,
+     "first_line": "ttf-parser = \"0.25\"",
+     "last_line": "ttf-parser = \"0.25\""
+    },
+    {
+     "from": 41,
+     "to": 41,
+     "first_line": "walkdir = \"2\"",
+     "last_line": "walkdir = \"2\""
+    },
+    {
+     "from": 26,
+     "to": 26,
+     "first_line": "tauri = { version = \"2\", features = [\"protocol-asset\"] }",
+     "last_line": "tauri = { version = \"2\", features = [\"protocol-asset\"] }"
+    }
+   ],
+   "lines": 3,
+   "plain": "Two libraries and one setting that only the font system needs.",
+   "evidence": "Only fonts.rs uses them. Line 26 is an edit: keep tauri. convertFileSrc is used only in lib/fonts.ts.",
+   "must_change_too": [
+    "app/src-tauri/Cargo.lock:213",
+    "app/src-tauri/Cargo.lock:215",
+    "app/src-tauri/tauri.conf.json:30"
+   ]
+  },
+  {
+   "group": "fonts",
+   "file": "app/src-tauri/Cargo.lock",
+   "action": "remove",
+   "what": "\"ttf-parser\" and \"walkdir\" in the dependency list of package app",
+   "ranges": [
+    {
+     "from": 213,
+     "to": 213,
+     "first_line": "\"ttf-parser\",",
+     "last_line": "\"ttf-parser\","
+    },
+    {
+     "from": 215,
+     "to": 215,
+     "first_line": "\"walkdir\",",
+     "last_line": "\"walkdir\","
+    }
+   ],
+   "lines": 2,
+   "plain": "The same two libraries in the lock file.",
+   "evidence": "Both packages stay in the file: lopdf needs ttf-parser; tauri-build, object_store and others need walkdir. Let cargo write this file.",
+   "must_change_too": []
+  },
+  {
+   "group": "fonts",
+   "file": "app/src-tauri/tauri.conf.json",
+   "action": "edit",
+   "what": "assetProtocol block; words `asset: http://asset.localhost` in img-src and font-src of csp and devCsp",
+   "ranges": [
+    {
+     "from": 30,
+     "to": 35,
+     "first_line": "\"assetProtocol\": {",
+     "last_line": "}"
+    },
+    {
+     "from": 28,
+     "to": 29,
+     "first_line": "\"csp\": \"default-src 'self'; object-src 'none'; base-uri 'self'; img-src 'self' asset: http://asset.localhost data: blob:; style-src 'self' '",
+     "last_line": "\"devCsp\": \"default-src 'self'; object-src 'none'; base-uri 'self'; img-src 'self' asset: http://asset.localhost data: blob:; style-src 'self"
+    }
+   ],
+   "lines": 8,
+   "plain": "The permission of the old app to read font files from the fonts folder.",
+   "evidence": "The only allowed path is $APPDATA/fonts/**. Lines 28-29 are an edit; the comma at the end of 29 goes too.",
+   "must_change_too": []
+  },
+  {
+   "group": "fonts",
+   "file": "src/backend/handshake_core/src/storage/surreal/state_store.rs",
+   "action": "remove",
+   "what": "\"fonts\" in WORKBENCH_LAYOUT_TAB_IDS",
+   "ranges": [
+    {
+     "from": 994,
+     "to": 994,
+     "first_line": "\"fonts\",",
+     "last_line": "\"fonts\","
+    }
+   ],
+   "lines": 1,
+   "plain": "The font tab name that the old app may save in a window layout.",
+   "evidence": "Checked at 1070-1073.",
+   "must_change_too": [
+    "src/backend/handshake_core/src/storage/surreal/state_store.rs:991 array length"
+   ]
+  },
+  {
+   "group": "fonts",
+   "file": "src/backend/handshake_core/src/atelier/command_corpus.rs",
+   "action": "remove",
+   "what": "comment and five fonts_* rows",
+   "ranges": [
+    {
+     "from": 888,
+     "to": 893,
+     "first_line": "// -- fonts --",
+     "last_line": "row(\"fonts_remove\", \"fonts\", BOTH, WRITE, false),"
+    }
+   ],
+   "lines": 6,
+   "plain": "The five font commands in the list of commands.",
+   "evidence": "Stored rows disappear by themselves at the next start (499-500).",
+   "must_change_too": []
+  },
+  {
+   "group": "fonts",
+   "file": "src/frontend/handshake_native/src/pane_registry.rs",
+   "action": "remove",
+   "what": "PaneType::FontManager (variant, label, default_label)",
+   "ranges": [
+    {
+     "from": 56,
+     "to": 56,
+     "first_line": "FontManager,",
+     "last_line": "FontManager,"
+    },
+    {
+     "from": 98,
+     "to": 98,
+     "first_line": "PaneType::FontManager => \"Font Manager\".to_owned(),",
+     "last_line": "PaneType::FontManager => \"Font Manager\".to_owned(),"
+    },
+    {
+     "from": 120,
+     "to": 120,
+     "first_line": "PaneType::FontManager => \"Fonts\",",
+     "last_line": "PaneType::FontManager => \"Fonts\","
+    }
+   ],
+   "lines": 3,
+   "plain": "The empty Fonts tab of the native app.",
+   "evidence": "No pane is registered for it; it shows the placeholder page. Comment 112-113 uses the name as an example.",
+   "must_change_too": [
+    "src/frontend/handshake_native/src/pane_registry.rs:112",
+    "src/frontend/handshake_native/src/module_switcher.rs:222"
+   ]
+  },
+  {
+   "group": "fonts",
+   "file": "src/frontend/handshake_native/src/module_switcher.rs",
+   "action": "edit",
+   "what": "FontManager in INGEST, STAGE (also default tab), LAB and STUDIO; tab id \"fonts\"",
+   "ranges": [
+    {
+     "from": 204,
+     "to": 204,
+     "first_line": "PaneType::FontManager,",
+     "last_line": "PaneType::FontManager,"
+    },
+    {
+     "from": 216,
+     "to": 216,
+     "first_line": "PaneType::FontManager,",
+     "last_line": "PaneType::FontManager,"
+    },
+    {
+     "from": 222,
+     "to": 222,
+     "first_line": "default_tab: PaneType::FontManager,",
+     "last_line": "default_tab: PaneType::FontManager,"
+    },
+    {
+     "from": 233,
+     "to": 233,
+     "first_line": "PaneType::FontManager,",
+     "last_line": "PaneType::FontManager,"
+    },
+    {
+     "from": 248,
+     "to": 248,
+     "first_line": "PaneType::FontManager,",
+     "last_line": "PaneType::FontManager,"
+    },
+    {
+     "from": 312,
+     "to": 312,
+     "first_line": "PaneType::FontManager => \"fonts\",",
+     "last_line": "PaneType::FontManager => \"fonts\","
+    }
+   ],
+   "lines": 6,
+   "plain": "The Fonts tab in four modules; STAGE needs another default tab.",
+   "evidence": "start_tab (99-106) already opens Flight Recorder for STAGE, so what a person sees first does not change.",
+   "must_change_too": [
+    "src/frontend/handshake_native/src/module_switcher.rs:96-102"
+   ]
+  },
+  {
+   "group": "fonts",
+   "file": "src/frontend/handshake_native/src/app.rs",
+   "action": "remove",
+   "what": "FontManager in the pane list",
+   "ranges": [
+    {
+     "from": 6025,
+     "to": 6025,
+     "first_line": "PaneType::FontManager,",
+     "last_line": "PaneType::FontManager,"
+    }
+   ],
+   "lines": 1,
+   "plain": "The tab name in the list of pages.",
+   "evidence": "One list entry.",
+   "must_change_too": []
+  },
+  {
+   "group": "fonts",
+   "file": "src/frontend/handshake_native/src/settings_dialog.rs",
+   "action": "edit",
+   "what": "`| PaneType::FontManager` in a match arm",
+   "ranges": [
+    {
+     "from": 1592,
+     "to": 1592,
+     "first_line": "PaneType::KernelDcc | PaneType::InferenceLab | PaneType::FontManager => \"Configuration is unavailable in this native view.\",",
+     "last_line": "PaneType::KernelDcc | PaneType::InferenceLab | PaneType::FontManager => \"Configuration is unavailable in this native view.\","
+    }
+   ],
+   "lines": 1,
+   "plain": "The tab name in the settings window.",
+   "evidence": "The arm stays for the other two pages.",
+   "must_change_too": []
+  },
+  {
+   "group": "fonts",
+   "file": "src/frontend/handshake_native/src/visual_debugger/mod.rs",
+   "action": "remove",
+   "what": "FontManager name",
+   "ranges": [
+    {
+     "from": 666,
+     "to": 666,
+     "first_line": "PaneType::FontManager => \"FontManager\",",
+     "last_line": "PaneType::FontManager => \"FontManager\","
+    }
+   ],
+   "lines": 1,
+   "plain": "The tab name in the visual debugger.",
+   "evidence": "One match arm.",
+   "must_change_too": []
+  },
+  {
+   "group": "fonts",
+   "file": "app/src-tauri/resources/fonts/design-pack-40/",
+   "action": "remove",
+   "what": "WHOLE FOLDER",
+   "ranges": [],
+   "files": 81,
+   "font_files": 40,
+   "bytes": 17729622,
+   "lines": 4005,
+   "paths": [
+    "app/src-tauri/resources/fonts/design-pack-40/THIRD_PARTY_NOTICES",
+    "app/src-tauri/resources/fonts/design-pack-40/alegreya/Alegreya(wght).ttf",
+    "app/src-tauri/resources/fonts/design-pack-40/alegreya/OFL.txt",
+    "app/src-tauri/resources/fonts/design-pack-40/alegreyasans/AlegreyaSans-Regular.ttf",
+    "app/src-tauri/resources/fonts/design-pack-40/alegreyasans/OFL.txt",
+    "app/src-tauri/resources/fonts/design-pack-40/architectsdaughter/ArchitectsDaughter-Regular.ttf",
+    "app/src-tauri/resources/fonts/design-pack-40/architectsdaughter/OFL.txt",
+    "app/src-tauri/resources/fonts/design-pack-40/archivonarrow/ArchivoNarrow(wght).ttf",
+    "app/src-tauri/resources/fonts/design-pack-40/archivonarrow/OFL.txt",
+    "app/src-tauri/resources/fonts/design-pack-40/biorhyme/BioRhyme(wdth,wght).ttf",
+    "app/src-tauri/resources/fonts/design-pack-40/biorhyme/OFL.txt",
+    "app/src-tauri/resources/fonts/design-pack-40/chivo/Chivo(wght).ttf",
+    "app/src-tauri/resources/fonts/design-pack-40/chivo/OFL.txt",
+    "app/src-tauri/resources/fonts/design-pack-40/cormorant/Cormorant(wght).ttf",
+    "app/src-tauri/resources/fonts/design-pack-40/cormorant/OFL.txt",
+    "app/src-tauri/resources/fonts/design-pack-40/dmsans/DMSans(opsz,wght).ttf",
+    "app/src-tauri/resources/fonts/design-pack-40/dmsans/OFL.txt",
+    "app/src-tauri/resources/fonts/design-pack-40/eczar/Eczar(wght).ttf",
+    "app/src-tauri/resources/fonts/design-pack-40/eczar/OFL.txt",
+    "app/src-tauri/resources/fonts/design-pack-40/firasans/FiraSans-Regular.ttf",
+    "app/src-tauri/resources/fonts/design-pack-40/firasans/OFL.txt",
+    "app/src-tauri/resources/fonts/design-pack-40/fraunces/Fraunces(SOFT,WONK,opsz,wght).ttf",
+    "app/src-tauri/resources/fonts/design-pack-40/fraunces/OFL.txt",
+    "app/src-tauri/resources/fonts/design-pack-40/ibmplexsans/IBMPlexSans(wdth,wght).ttf",
+    "app/src-tauri/resources/fonts/design-pack-40/ibmplexsans/OFL.txt",
+    "app/src-tauri/resources/fonts/design-pack-40/inconsolata/Inconsolata(wdth,wght).ttf",
+    "app/src-tauri/resources/fonts/design-pack-40/inconsolata/OFL.txt",
+    "app/src-tauri/resources/fonts/design-pack-40/inknutantiqua/InknutAntiqua-Regular.ttf",
+    "app/src-tauri/resources/fonts/design-pack-40/inknutantiqua/OFL.txt",
+    "app/src-tauri/resources/fonts/design-pack-40/inter/Inter(opsz,wght).ttf",
+    "app/src-tauri/resources/fonts/design-pack-40/inter/OFL.txt",
+    "app/src-tauri/resources/fonts/design-pack-40/jetbrainsmono/JetBrainsMono(wght).ttf",
+    "app/src-tauri/resources/fonts/design-pack-40/jetbrainsmono/OFL.txt",
+    "app/src-tauri/resources/fonts/design-pack-40/karla/Karla(wght).ttf",
+    "app/src-tauri/resources/fonts/design-pack-40/karla/OFL.txt",
+    "app/src-tauri/resources/fonts/design-pack-40/lato/Lato-Regular.ttf",
+    "app/src-tauri/resources/fonts/design-pack-40/lato/OFL.txt",
+    "app/src-tauri/resources/fonts/design-pack-40/librebaskerville/LibreBaskerville(wght).ttf",
+    "app/src-tauri/resources/fonts/design-pack-40/librebaskerville/OFL.txt",
+    "app/src-tauri/resources/fonts/design-pack-40/librefranklin/LibreFranklin(wght).ttf",
+    "app/src-tauri/resources/fonts/design-pack-40/librefranklin/OFL.txt",
+    "app/src-tauri/resources/fonts/design-pack-40/lora/Lora(wght).ttf",
+    "app/src-tauri/resources/fonts/design-pack-40/lora/OFL.txt",
+    "app/src-tauri/resources/fonts/design-pack-40/manrope/Manrope(wght).ttf",
+    "app/src-tauri/resources/fonts/design-pack-40/manrope/OFL.txt",
+    "app/src-tauri/resources/fonts/design-pack-40/merriweather/Merriweather(opsz,wdth,wght).ttf",
+    "app/src-tauri/resources/fonts/design-pack-40/merriweather/OFL.txt",
+    "app/src-tauri/resources/fonts/design-pack-40/montserrat/Montserrat(wght).ttf",
+    "app/src-tauri/resources/fonts/design-pack-40/montserrat/OFL.txt",
+    "app/src-tauri/resources/fonts/design-pack-40/opensans/OFL.txt",
+    "app/src-tauri/resources/fonts/design-pack-40/opensans/OpenSans(wdth,wght).ttf",
+    "app/src-tauri/resources/fonts/design-pack-40/outfit/OFL.txt",
+    "app/src-tauri/resources/fonts/design-pack-40/outfit/Outfit(wght).ttf",
+    "app/src-tauri/resources/fonts/design-pack-40/playfairdisplay/OFL.txt",
+    "app/src-tauri/resources/fonts/design-pack-40/playfairdisplay/PlayfairDisplay(wght).ttf",
+    "app/src-tauri/resources/fonts/design-pack-40/plusjakartasans/OFL.txt",
+    "app/src-tauri/resources/fonts/design-pack-40/plusjakartasans/PlusJakartaSans(wght).ttf",
+    "app/src-tauri/resources/fonts/design-pack-40/poppins/OFL.txt",
+    "app/src-tauri/resources/fonts/design-pack-40/poppins/Poppins-Regular.ttf",
+    "app/src-tauri/resources/fonts/design-pack-40/prozalibre/OFL.txt",
+    "app/src-tauri/resources/fonts/design-pack-40/prozalibre/ProzaLibre-Regular.ttf",
+    "app/src-tauri/resources/fonts/design-pack-40/ptsans/OFL.txt",
+    "app/src-tauri/resources/fonts/design-pack-40/ptsans/PT_Sans-Web-Regular.ttf",
+    "app/src-tauri/resources/fonts/design-pack-40/rubik/OFL.txt",
+    "app/src-tauri/resources/fonts/design-pack-40/rubik/Rubik(wght).ttf",
+    "app/src-tauri/resources/fonts/design-pack-40/sourcesans3/OFL.txt",
+    "app/src-tauri/resources/fonts/design-pack-40/sourcesans3/SourceSans3(wght).ttf",
+    "app/src-tauri/resources/fonts/design-pack-40/sourceserif4/OFL.txt",
+    "app/src-tauri/resources/fonts/design-pack-40/sourceserif4/SourceSerif4(opsz,wght).ttf",
+    "app/src-tauri/resources/fonts/design-pack-40/spacegrotesk/OFL.txt",
+    "app/src-tauri/resources/fonts/design-pack-40/spacegrotesk/SpaceGrotesk(wght).ttf",
+    "app/src-tauri/resources/fonts/design-pack-40/spacemono/OFL.txt",
+    "app/src-tauri/resources/fonts/design-pack-40/spacemono/SpaceMono-Regular.ttf",
+    "app/src-tauri/resources/fonts/design-pack-40/spectral/OFL.txt",
+    "app/src-tauri/resources/fonts/design-pack-40/spectral/Spectral-Regular.ttf",
+    "app/src-tauri/resources/fonts/design-pack-40/syne/OFL.txt",
+    "app/src-tauri/resources/fonts/design-pack-40/syne/Syne(wght).ttf",
+    "app/src-tauri/resources/fonts/design-pack-40/urbanist/OFL.txt",
+    "app/src-tauri/resources/fonts/design-pack-40/urbanist/Urbanist(wght).ttf",
+    "app/src-tauri/resources/fonts/design-pack-40/worksans/OFL.txt",
+    "app/src-tauri/resources/fonts/design-pack-40/worksans/WorkSans(wght).ttf"
+   ],
+   "plain": "The pack of 40 font families with their licence texts.",
+   "evidence": "Read only by fonts.rs (fonts_bootstrap_pack). Lines counts the licence and notice texts only.",
+   "must_change_too": [
+    "app/src-tauri/src/fonts.rs:1"
+   ]
+  }
+ ],
+ "tables": [
+  {
+   "table": "(own tables)",
+   "note": "None. No table, field or function in src/backend/handshake_core/src/storage/surreal names fonts or the downloader, except the two tab names in state_store.rs 993-994. The structure does not change, so SCHEMA_REVISION (schema.rs:270, now 177) need not go up for that."
+  },
+  {
+   "table": "ai_jobs",
+   "note": "job_kind is free text, so the definition stays. Old rows with job_kind 'media_downloader' break reading: ai_job_store.rs:332 fails the whole list on one unknown kind. A clean-up needs a step in schema.surql (pattern at 441-448) and then the revision must go up to 178; or the reader must skip or accept unknown kinds, which needs no revision."
+  },
+  {
+   "table": "workflow_runs, workflow_node_executions",
+   "note": "Can hold runs of old media downloads. Definition unchanged. If old jobs are deleted, their runs should go with them."
+  },
+  {
+   "table": "atelier_command_corpus_entry, atelier_command_corpus_blocked",
+   "note": "Stored md_* and fonts_* rows are deleted at the next start by command_corpus.rs 499-500. No revision."
+  },
+  {
+   "table": "knowledge_workbench_layout_states",
+   "note": "Layouts of the old app can name the removed tabs. They are then refused and the default layout is used. No revision unless they are rewritten."
+  },
+  {
+   "table": "preferences row view-defaults.native-worksurface.layout",
+   "note": "Layouts of the native app can name MediaDownloader or FontManager as pane type. The app then cannot read the layout and opens the default one. No revision unless they are rewritten."
+  },
+  {
+   "table": "flight recorder store",
+   "note": "Old media_downloader.* events stay as history. Nothing changes."
+  }
+ ],
+ "stays_because_shared": [
+  {
+   "what": "md_trim_utf8_bom (25802-25804)",
+   "file": "src/backend/handshake_core/src/workflows.rs",
+   "why": "Removes a byte mark at the start of text.",
+   "other_user": "run_spec_router_job_in_publication, workflows.rs:22564. May be renamed."
+  },
+  {
+   "what": "Arm (None, Some(None)) => JOB_NOT_STOPPABLE (11271) and the optional stop sender",
+   "file": "src/backend/handshake_core/src/workflows.rs",
+   "why": "Runs with an artifact authority are not stoppable either.",
+   "other_user": "workflows.rs:11334-11336, api/jobs.rs:125"
+  },
+  {
+   "what": "LoomPreviewGenerate as background job (11453)",
+   "file": "src/backend/handshake_core/src/workflows.rs",
+   "why": "Shares the condition with the downloader.",
+   "other_user": "Preview pictures"
+  },
+  {
+   "what": "Tool runner (MEX), .with_adapter for engine.shell and the calendar",
+   "file": "src/backend/handshake_core/src/workflows.rs",
+   "why": "The downloader was one of three tools.",
+   "other_user": "Shell and calendar sync"
+  },
+  {
+   "what": "workspace_root (354-364)",
+   "file": "app/src-tauri/src/lib.rs",
+   "why": "Stands between two removed blocks.",
+   "other_user": "lib.rs 240, 290, 310"
+  },
+  {
+   "what": "QuietWindowBuilder (6-47)",
+   "file": "app/src-tauri/src/quiet_window.rs",
+   "why": "Its only caller goes, but clippy.toml 3-4 names it as the allowed way to open a window. Without a caller the compiler may warn; see open question.",
+   "other_user": "clippy.toml rule; the other builder in the file serves foreground_exception_window.rs"
+  },
+  {
+   "what": "tauri-plugin-dialog",
+   "file": "app/src-tauri/Cargo.toml",
+   "why": "The font import used the file dialog.",
+   "other_user": "LoraStackComposer.tsx"
+  },
+  {
+   "what": "permission kind secrets.use",
+   "file": "src/backend/handshake_core/src/capabilities.rs",
+   "why": "Only the downloader used it in a profile, but it is one of the named permission kinds.",
+   "other_user": "capability_registry_workflow.rs:498, assets/capability_registry.json:465"
+  },
+  {
+   "what": "libraries zip, reqwest, regex, hex, sha2",
+   "file": "src/backend/handshake_core/Cargo.toml",
+   "why": "Used by the downloader and by others.",
+   "other_user": "bundles, language models and more"
+  },
+  {
+   "what": "storage/artifacts.rs and its payload kinds",
+   "file": "src/backend/handshake_core/src/storage/artifacts.rs",
+   "why": "General storage of files.",
+   "other_user": "Many; kinds Transcript and File keep their stored meaning"
+  },
+  {
+   "what": "Atelier import page, AtelierEditorPaneMount",
+   "file": "src/frontend/handshake_native/src/app.rs",
+   "why": "The native Media Downloader tab shows this page.",
+   "other_user": "INGEST, CastKit"
+  },
+  {
+   "what": "Jobs list, 'Start again', POST /jobs",
+   "file": "src/frontend/handshake_native/src/waiting_items.rs",
+   "why": "General job functions.",
+   "other_user": "Terminal commands, model sessions and others"
+  },
+  {
+   "what": "Flight recorder, completely",
+   "file": "src/backend/handshake_core/src/flight_recorder",
+   "why": "Explicit limit of the owner. The downloader only wrote general events to it.",
+   "other_user": "All of Handshake"
+  },
+  {
+   "what": "Handshake's own fonts: assets/fonts/*, install_fonts (34845), build_font_definitions (34881)",
+   "file": "src/frontend/handshake_native/src/app.rs",
+   "why": "Needed to show Handshake's own text (Inter, Noto).",
+   "other_user": "All native screens, build.rs, installer"
+  },
+  {
+   "what": "Editor font size setting",
+   "file": "src/frontend/handshake_native",
+   "why": "A text size setting, not the font system.",
+   "other_user": "Editors, settings, manual"
+  },
+  {
+   "what": "Stage, browser companion, model files",
+   "file": "src",
+   "why": "No code shared with the downloader was found. The old app's 'Stage Session' windows only share the word.",
+   "other_user": "-"
+  }
+ ],
+ "user_visible_loss": [
+  "The old app no longer has a Fonts page: no import, preview or removal of fonts, and no pack of 40 font families.",
+  "The canvas in the old app uses only its own standard fonts. A drawing that names one of the other fonts shows a fallback.",
+  "Handshake can no longer download from YouTube, Instagram, forum picture threads or other video pages, and no longer pause, resume, retry or cancel such downloads.",
+  "The sign-in windows for downloads, the cookie import and the choice of the output folder go.",
+  "The native app loses the empty Fonts tab in INGEST, STAGE, LAB and STUDIO. That tab never had content.",
+  "The native INGEST tab called Media Downloader gets another name. The import page in it stays.",
+  "A saved window layout that names one of the two tabs is replaced once by the standard layout, unless old layouts are converted first."
+ ],
+ "open_questions": [
+  "Old media download jobs in the database: delete them, or keep them readable as history? Without one of the two, one old row can make the whole job list fail. Recommendation: convert or delete them in the same change.",
+  "Which tab replaces Media Downloader in the native INGEST module? Recommendation: the existing Atelier tab (PaneType::AtelierEditor), which already shows the import there.",
+  "Which tab becomes the default tab of STAGE (native and old app) and of INGEST in the old app? Recommendation: Flight Recorder; the native app already opens STAGE on it.",
+  "Saved window layouts: convert them, or accept that they fall back once to the standard layout?",
+  "Files on disk are outside this code list. Found in the code: .handshake/tools/media_downloader (yt-dlp, ffmpeg), .handshake/tmp/media_downloader, .handshake/gov/media_downloader, .handshake/gov/media_downloader_sessions.json, .handshake/gov/output_root_dir.json, data/mex_media_downloader, <app data>/stage_sessions, <app data>/fonts (holds fonts the person imported), and the person's own downloads in Documents/Handshake_Output/media_downloader or another chosen folder. Which may be deleted? Cookies and sign-in data are among them. NOT_INSPECTED whether these exist on this computer.",
+  "QuietWindowBuilder has no caller left. Keep it with a note, or remove it and change clippy.toml 3-4?",
+  "The Master Spec still asks for both (section 10.14 Media Downloader; 'Import Font'). It needs a change or a note that both return later."
+ ],
+ "criteria_and_microtasks": {
+  "MT-228.json": {
+   "AC228-3": "Font manager (census row C27). Names the font system. Cannot be met after removal; retire or move to the later Studio work.",
+   "AC228-4": "Start of a media download (census row C26). Names the downloader. Retire or move to the later Stage work.",
+   "also_in_the_file": "operator_intent_20270101 (do not start AC228-3/4 until the decision), closure_unit/materialized_acceptance 2-3, execution.allowed_write_paths 6 and 14, scope.allowed_paths 6 and 14, scope.summary, non_goals 4, spec_basis anchor 3, source_evidence facts 2-3, gui_obligation surfaces 2-3, open_items 1"
+  },
+  "MT-221.json": "Row 'Media download: start, watch, cancel' points to the stub WP-1-Media-Downloader-Loom-Bridge-v1. The census file has features 25 and 26 for both systems.",
+  "MT-172.json (PASS_V2)": "Accepted choices for the Jobs list mention media downloads ('start again' and the stored sign-in line). These two behaviours go.",
+  "MT-097.json (PASS_V1), MT-079.json, MT-197.json": "Name the two tabs as examples of pages without notes or in a feature map. No criterion asks for the functions.",
+  "MT-066.json (PASS_V9)": "Names MediaDownloaderView.tsx as the example for the Stage capture page. Reference only.",
+  "MT-012, MT-075": "About the fonts that show Handshake's own text. These stay.",
+  "TECHDEBT-004": "Holds the owner's decision of 2027-01-01 and says that an exact list and its approval are still needed.",
+  "other": "WP-1-Media-Downloader-v2 (packet) and WP-1-Media-Downloader-Loom-Bridge-v1 (stub, named in MT-221/228) also concern the downloader; not opened. WP-KERNEL-012-functions-20270101.json functions/167 names the download."
+ },
+ "not_determined": [
+  "Nothing was built or tested. Unused imports were found by text search; the compiler may find more.",
+  "Not checked whether the real database holds old media download jobs or layouts that name the tabs.",
+  "Not determined what an old 'workflow_run' job with a media downloader protocol does if it is started again after the removal.",
+  "The product checkout also holds an old .GOV folder in which 196 files mention one of the two systems. It is not live and is not in this list.",
+  "Cargo.lock effects beyond the two lines are not known until cargo runs."
+ ],
+ "totals": {
+  "fonts": {
+   "entries": 18,
+   "whole_files": 3,
+   "whole_file_lines": 873,
+   "files_changed_in_part": 13,
+   "lines_in_ranges": 955,
+   "of_which_edit_entries": 23,
+   "folder_files": 81,
+   "folder_bytes": 17729622,
+   "folder_licence_text_lines": 4005
+  },
+  "downloader": {
+   "entries": 32,
+   "whole_files": 2,
+   "whole_file_lines": 690,
+   "files_changed_in_part": 16,
+   "lines_in_ranges": 6552,
+   "of_which_edit_entries": 38,
+   "folder_files": 0,
+   "folder_bytes": 0,
+   "folder_licence_text_lines": 0
+  }
+ },
+ "range_check": {
+  "how": "Script compared the first and last line of every range with the expected text at the commit.",
+  "errors": []
+ },
+ "lead_choices": {
+  "old_download_jobs": "No conversion. The schema revision goes up, so a database made before this change is refused; the Operator's own old database is already deleted.",
+  "native_INGEST_tab": "The existing Atelier tab takes the place of the tab named Media Downloader.",
+  "default_tabs": "Flight Recorder for STAGE (both apps) and INGEST (old app).",
+  "saved_layouts": "They fall back once to the standard layout.",
+  "QuietWindowBuilder": "Stays.",
+  "master_spec": "Gets a note: fonts return in Studio, the downloader under Stage.",
+  "files_on_disk": "Not covered by this list."
+ }
+}

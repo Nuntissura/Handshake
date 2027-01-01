@@ -189,15 +189,16 @@
       "status": "OPEN",
       "work_packet": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
       "id": "TECHDEBT-008",
-      "title": "Backend and Palmistry need the Visual C++ runtime, and the installer does not bring it",
+      "title": "The installer cannot be made, and misses the Visual C++ runtime",
       "owner": "MT-229",
       "seen": "Release programs of 98b4585be name VCRUNTIME140.dll (both), MSVCP140.dll and VCRUNTIME140_1.dll (backend). Only handshake-native.exe has the runtime built in. Not tried on a clean computer.",
-      "closes_when": "An installed copy starts on a Windows without the Visual C++ runtime.",
+      "closes_when": "One MSI is made from the release programs, holds every required file, and the installed copy starts on a Windows without the Visual C++ runtime.",
       "operator_decision": {
         "by": "Operator, in chat, 2027-01-01",
         "words": "this is not accepted debt",
         "meaning": "Solve it now, in the release build that is being made; do not postpone it."
-      }
+      },
+      "seen_2": "2027-01-01, first real try with WiX 5.0.2: handshake_native.wxs(91) error WIX0005, Package contains an unexpected child element Fragment. Log: Handshake_Artifacts/WP-KERNEL-012/MT-229/installer-trial/wix-build-1.log"
     }
   ]
 }

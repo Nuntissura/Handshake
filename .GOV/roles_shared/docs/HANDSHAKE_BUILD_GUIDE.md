@@ -57,7 +57,7 @@ and is not in the installer yet.
 | Git with the Portal and GitHub sign-in | private sources | yes |
 | PowerShell 7 | installer script | yes |
 | Node | `tests/run.mjs`, scans | 24.11.1 |
-| WiX | the MSI installer | **no**, see topic `installer` |
+| WiX 5.0.2 with `WixToolset.Util.wixext` 5.0.2 | the MSI installer | yes, in `C:/Program Files/WiX Toolset v5.0/bin` |
 
 NASM is not needed: `.cargo/config.toml` uses prebuilt objects.
 
@@ -171,7 +171,8 @@ hashes and the exit codes in the log; cargo does not write the commit.
 
 ## Installer
 
-**NOT PROVEN: no MSI has been made yet on DESKTOP-ILJA, because WiX is missing (AC229-6).**
+**NOT PROVEN: no MSI has been made yet (AC229-6).** WiX 5.0.2 refuses `handshake_native.wxs` of 98b4585be: `WIX0005`, a `Fragment`
+inside `Package`. The repair is part of TECHDEBT-008.
 
 `src/frontend/handshake_native/scripts/build_installer.ps1` builds the three programs, puts the files together and makes
 `handshake-setup.msi`. Read this first:
@@ -185,7 +186,8 @@ hashes and the exit codes in the log; cargo does not write the commit.
   not bring it, so on a clean computer they may not start (TECHDEBT-008). `handshake-native.exe` does not need it.
 - It needs the WiX extension `WixToolset.Util.wixext` of the same version as WiX.
 - WiX 5.0.2 is the last version without the maintenance-fee licence; the downloads of 6 and 7 ask a monthly fee from
-  users who earn money with it. The source file uses the WiX 4 format, which version 5 should read (not proven).
+  users who earn money with it. Install it with `winget install --id WiXToolset.WiXCLI -e -v 5.0.2.0`
+  and then `wix extension add --global WixToolset.Util.wixext/5.0.2`. The .NET SDK is not needed.
 - `installer/windows/` in the root holds an older second copy of the script and the source file; the two source files differ.
   Use the copy in `handshake_native`.
 
