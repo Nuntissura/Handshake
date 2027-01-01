@@ -212,11 +212,8 @@
     }
   ],
   "pointers_still_to_add": {
-    "owner": "Parent session, which owns these records",
-    "microtasks": [
-      "MT-199",
-      "MT-202"
-    ]
+    "microtasks": [],
+    "done": "MT-199 and MT-202 got their pointer in gov_kernel 20378e886."
   },
   "counts": {
     "new": 49,
