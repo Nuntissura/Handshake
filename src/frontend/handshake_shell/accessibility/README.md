@@ -33,11 +33,10 @@ the window and input crates' data types. The contract is in the crate documentat
 `accesskit_windows` 0.29.2 is the Operator's asset copy, `Kumihimo/product/third-party/accesskit_windows-0.29.2` at
 assets rev `8eadc5b57dc20d96bf29340f835505ad8ff7cbc8`, the revision `../handshake_native/Cargo.toml` patches in; the
 workspace root patches it here too (`[patch.crates-io]`, accesskit_windows only). Against crates.io 0.29.2 it changes
-`src/node.rs` `ProviderOptions` alone (and adds a test): the root of a window of this process with `WS_EX_NOACTIVATE`
+`src/node.rs` `ProviderOptions` alone: the root of a window of this process with `WS_EX_NOACTIVATE`
 reports `ProviderOwnsSetFocus`, so a UI Automation `SetFocus` on it goes to the provider (a queued `Focus` request for
 `AccessTarget::Window`) instead of focusing the window. Everything else is upstream. Its closure is accesskit 0.21.1,
-accesskit_consumer 0.31.0, hashbrown 0.15, static_assertions and windows 0.61.3: no eframe, egui or other AC214-1 crate
-(`tests/source_scan.rs`, cargo tree).
+accesskit_consumer 0.31.0, hashbrown 0.15, static_assertions and windows 0.61.3: no eframe, egui or other AC214-1 crate (cargo tree).
 
 Wired as accesskit_winit 0.29.2 wires it on Windows (`platform_impl/windows.rs`): a `SubclassingAdapter` on the window
 before it is first shown, `update_if_active`, then `QueuedEvents::raise` with nothing borrowed. The adapter's procedure
@@ -70,8 +69,8 @@ for a window are dropped when the window closes, is destroyed, or the loop ends.
   message reaches the window.
 - S4-Q1, UNVERIFIED: whether UI Automation tries to focus the hosting window for a `SetFocus` on a node below the root.
   The asset sets `ProviderOwnsSetFocus` on the root only. On a quiet window the window crate's guard refuses any such
-  activation (counted in `RunReport::activations_refused`); on an Operator window it would not. Not exercised by the
-  tests (they `SetFocus` the root only); a real client on the x64 PC decides it, and if it does, it is a request to
+  activation (counted in `RunReport::activations_refused`); on an Operator window it would not. Not exercised
+  yet; a real client on the x64 PC decides it, and if it does, it is a request to
   the asset owner, not a change here.
 - S4-Q2: a node's UI Automation focus shows only while the window has the keyboard (AccessKit's host focus); a quiet
   window never has it, so its focus is visible to tools only in a frame snapshot.
@@ -81,18 +80,11 @@ for a window are dropped when the window closes, is destroyed, or the loop ends.
 `AttachRefusal::code` (`a11y.attach.*`), `FrameRefusal::code` (`a11y.frame.*`), `ActionRefusal::code`
 (`a11y.action.*`). `SemanticNode`, `SemanticFrame` and `RequestData::Value` print without names, values or text.
 
-## Tests
+## Checks
 
-`cargo test --locked -p handshake_shell_accessibility` from `..` (validator only).
-
-| Target | Rule, and the mutation it catches |
-| --- | --- |
-| unit `tree_tests` | every update applied to accesskit_consumer 0.31.0 (what the adapter reads) and compared with the whole tree: ids stay with keys across 400 random frames and are never given twice (ids by position, reused ids); an update without a new or moved node's parent or with a removed node panics there; one change sends one node, none sends nothing; bounds at 1.0, 1.25, 1.5 and 2.0 through the root alone (nodes scaled one by one, or not at all); every refusal leaves the tree; host-set ids cleared and relations by key; focus by key, by text target, or the window; `text_run` read back by the consumer (byte or UTF-16 lengths) |
-| unit `request_tests` | through the same `ActionSink` the adapter gets: two windows that both number their button 2 give requests with their own window and key (one id map, routing by id); stale, undeclared, closed-window and excess requests dropped and counted (unbounded queue); data in keys and logical pixels, values not printed; a model's action is the model's and checked the same way; a focus request moves the input crate's text focus as another program, and the tree's focus follows `text_focus` |
-| unit `hub` | an activation while a frame is taken gets a placeholder, and the next update is whole |
-| `source_scan` | Win32 and the adapter only in `src/platform.rs`, which makes nothing public; no toolkit; no call that activates, orders, shows or focuses a window or injects input, tests included (a Win32 `SetFocus`, not a provider's); no public constructor or field of a request; loops and client threads on a private desktop; the adapter is the asset's revision; no AC214-1 crate locked; each with a control |
-| `uia_client` | real loop, quiet windows on a private desktop, a UI Automation client (`IUIAutomation`, MTA) on another thread of that desktop: two windows' trees read with names, automation ids, control types and screen bounds at the window's scale; same keys, separate trees; no activation tried, no quiet window broken, no focus or display change, Z order kept, and both desktop watches clean; the frame's focus shown while the window has the keyboard; bounds at a doubled scale; Invoke and a root `SetFocus` back as typed requests of another program, with no activation tried; attach refused on a shown window and twice; `Destroy` refused until `close` |
+The old tests of this crate were removed. New checks belong in `tests/` at the root of the repository, sorted by crate, and
+start with `node tests/run.mjs`. There are none for this crate yet.
 
 Left for the x64 PC and a real desktop: Narrator or another screen reader against an Operator window, a real
-per-monitor DPI change across monitors (the test changes the tree's scale only), S4-Q1, and the timing of
+per-monitor DPI change across monitors, S4-Q1, and the timing of
 `WM_GETOBJECT` while the host runs a modal loop.

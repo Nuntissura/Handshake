@@ -824,35 +824,13 @@ that exact row or its atelier-item-insert-* control, retain the attributed actio
 the persisted hsLink through a fresh knowledge-document GET. Then argus.click menu-editors and \
 menu.editors.route-to-stage (or rich-editor.route-to-stage), retain each attributed receipt, and perform a \
 fresh argus.inspect of stage-pane, stage-routed-content, and stage-route-status. After that terminal \
-inspection, capture the same mounted WGPU frame with the test harness renderer; the canonical Argus \
-screenshot callback is intentionally unavailable in this headless binding. \
+inspection, capture the frame with argus.screenshot. \
 Repeat from a shell with no active rich document through menu-operator -> \
 menu.operator.command-palette -> command-palette.option.hs-stage-palette-route: that always-enabled \
 canonical route command must expose the typed `activate a saved rich document first` stage-route-status \
 failure and no routed-content success. An immediate action receipt or stale tree is not terminal proof. \
-Store every action's attributed receipt plus observation.before, observation.after, verified terminal tree, \
-and the post-terminal PNG outside the worktree in a fresh unique \
-HANDSHAKE_ARTIFACTS_ROOT/handshake-test/wp-kernel-012-mt-033/canonical-argus-v4/run-<uuid>/ directory. \
-The success branch must contain exactly five Applied receipts. The typed-unavailable branch must contain \
-exactly two Applied receipts followed by one typed Rejected receipt carrying `activate a saved rich document \
-first`; all eight receipts must be terminal with zero Indeterminate outcomes. The run manifest binds the \
-before/after whole-worktree candidate identity (HEAD plus binary tracked diff and sorted untracked file \
-content hashes), asserts that identity did not change during the run, and records the canonical path and \
-SHA-256 of the exact running test executable. When \
-HANDSHAKE_ARTIFACTS_ROOT is unset, the proof derives the one sibling Handshake_Artifacts root from \
-CARGO_MANIFEST_DIR; when set, it must equal that derived root. It never accepts process-CWD or an alternate \
-absolute artifact root, so crate-root and repo-root invocations converge on the same location. From \
-src/frontend/handshake_native, run the focused proof as `cargo test \
--p handshake-native --test test_ckc_embed -- --nocapture` with CARGO_TARGET_DIR set to the standardized \
-outside-repo artifacts folder; run the canonical GPU/Argus proof as `cargo test -p handshake-native \
---features wgpu_screenshots --test test_ckc_embed atelier_panel_screenshot -- --nocapture \
---test-threads=1`; run its managed embedded-SurrealDB proof as `cargo test -p handshake-native --features \
-integration --test test_ckc_embed -- --nocapture --test-threads=1`. From repo root, add `--manifest-path \
-src/frontend/handshake_native/Cargo.toml` to either command. The integration-gated cases self-seed the embedded SurrealDB store, require nonzero \
-batches/items/corpus, use the real pointer drag source, save/reload the hsLink with a fresh client, read the \
-exact typed `KE-UUID` `KNOWLEDGE_RICH_DOCUMENT_SAVED` EventLedger receipt and exact route_to_stage \
-Flight Recorder/EventLedger receipt, and clean their workspace, Atelier, save-receipt, and exact \
-native-editor receipt rows. Backend-down, \
+Keep each action's attributed receipt. \
+Backend-down, \
 malformed response, projection failure, placement failure, and insertion failure remain visible with \
 Retry/reload guidance; never infer success from a spinner or old row. \
 HBR-INT-009 posture for MT-033: Tier 1 Flight Recorder/EventLedger is NOT_APPLICABLE-with-reason for \
@@ -944,25 +922,14 @@ Locus-scoped tracker or recovery proof. These diagnostic deferrals do not weaken
 NotFound/unavailable states or the canonical Argus receipt and re-observation gate. An agent drives all of \
 these with argus.click / argus.inspect.\n\
 \n\
-MT-074 aggregate proof matrix: from src/frontend/handshake_native run \
-`$env:CARGO_TARGET_DIR='..\\..\\..\\..\\Handshake_Artifacts\\handshake-cargo-target\\mt074-v3'; cargo test \
--p handshake-native --test test_other_pillar_interop_proofs other_pillar_op -- --nocapture --test-threads=1`. \
-Every scenario uses the canonical Argus sequence argus.inspect -> argus.click -> attributed action receipt \
--> fresh argus.inspect. OP01 drives menu-editors, menu.editors.route-to-stage, \
-stage-capture-embed-back, and editor.rich.save, then proves route_to_stage and stage_embed_back have the \
-exact same causal_action_id. OP02 drives daily-journal-calendar-event-chip and \
-calendar-event-tab-activity and proves calendar_event_bound plus activity_span_correlated. OP03 drives \
-locus-ref-chip-wp-{id} and proves locus_ref_resolved plus locus_reverse_lookup. OP04 repeats the three \
-surfaces against real localhost Argus servers and proves zero residual Argus leases after cleanup. Durable \
-proofs are written outside the worktree under \
-../../../../Handshake_Artifacts/handshake-test/wp-kernel-012-mt-074/canonical-argus/<scenario>/run-*/ as \
-<scenario>-canonical-argus.json plus non-empty PNG screenshots and before/action/after accessibility trees. The \
-current flush mechanism is the ActionChannel raw_input_hook drain plus bounded Harness::run_steps; there is \
-no separate flush_pending_updates API. Direct SurrealDB record writes in this proof are fixture-only setup and \
-cleanup boundaries; user interactions and readback use the production Stage, Calendar, Locus, knowledge, \
-EventLedger, and Argus routes. A typed failure remains visible and must be recovered through the owning \
-edge's documented retry/reload path; never infer success from a stale tree or immediate indeterminate \
-receipt. Run serially so process-wide Argus binding and environment leases remain attributable.\n\
+To check these actions by hand, use for each step the Argus sequence argus.inspect -> argus.click -> \
+attributed action receipt -> fresh argus.inspect. For Stage: menu-editors, menu.editors.route-to-stage, \
+stage-capture-embed-back, and editor.rich.save; route_to_stage and stage_embed_back then have the \
+exact same causal_action_id. For Calendar: daily-journal-calendar-event-chip and \
+calendar-event-tab-activity; expect calendar_event_bound plus activity_span_correlated. For Locus: \
+locus-ref-chip-wp-{id}; expect locus_ref_resolved plus locus_reverse_lookup. A typed failure remains \
+visible and must be recovered through the owning edge's documented retry/reload path; never infer success \
+from a stale tree or immediate indeterminate receipt.\n\
 \n\
 MT-117 completion posture for these actions. The Stage embed-back, rich-document save, and the two \
 Calendar interop actions previously dispatched without an action-specific completion predicate, so their \
@@ -1425,39 +1392,10 @@ bounded health probes; after the backend responds again the surface reconnects, 
 and exactly one BackendRecovered edge is recorded. Operators reach this surface through Operator -> Open \
 Settings… (or Help -> Open Settings…), then search for diagnostics. A model diagnosing backend loss should \
 read the status bar plus diagnostics_events, keep editing local buffers, avoid repeated commands while a write outcome is \
-unknown, and verify BackendRecovered before retrying a mutation.\n\nThe exact V4 integrated recovery \
-proof binds the current worktree candidate and one mounted run: it starts a fixture-owned handshake_core against \
-its real embedded SurrealDB store, launches the real out-of-process Palmistry binary on the app's exact shared diagnostics \
-ring, observes the connected status through canonical localhost Argus, OS-suspends only that owned backend \
-process so its real listener becomes half-open/silent, starts a fresh production layout load against that \
-silent listener, and proves the layout worker drains while frames plus the Palmistry-shared heartbeat \
-continue and one endpoint-attributed BackendUnreachable edge plus the finite Disconnected state appear. \
-Canonical Argus also opens Settings -> Diagnostics and observes diagnostics_panel, diagnostics_events, \
-diagnostics_palmistry, the BackendUnreachable row, and the active shared-memory ring. It then resumes and \
-restarts handshake_core on the exact listener and reopens the same embedded SurrealDB store, proves one BackendRecovered edge, \
-and has canonical Argus re-observe Backend: OK plus the recovered Diagnostics projection. Palmistry must \
-stay alive across both phases and persist a CleanShutdown survivor receipt beside the exact ring for the \
-same session. From src/frontend/handshake_native, use the configured single \
-Handshake_Artifacts/handshake-cargo-target and never set CARGO_TARGET_DIR or pass --target-dir to another, \
-nested, or per-run target. On Windows, canonical just recipes resolve that same target with absolute_path \
-so a literal worktree\\.. segment cannot cross MSVC MAX_PATH; a direct command may pass --target-dir only \
-to the normalized absolute form of that exact canonical root. Set \
-HANDSHAKE_DATA_DIR for an isolated embedded SurrealDB store, HSK_TEST_BACKEND_BIN to that canonical target's \
-current-source handshake_core binary, HANDSHAKE_PALMISTRY_EXE to its current-source Palmistry binary, and \
-HANDSHAKE_TEST_STAGE_BINDING_ROOT to a fresh external binding root; then run `cargo test --test \
-test_backend_down_responsive backend_down_responsive_real_surrealdb_palmistry_argus -- --ignored --exact \
---nocapture --test-threads=1`. Evidence is written under \
-Handshake_Artifacts/handshake-test/wp-kernel-012-mt-088/integrated/run-*/ and includes status and Settings \
-Diagnostics Argus trees, four unique action receipts with fresh terminal snapshots and passing predicates, \
-connected/disconnected/reconnected render hashes paired to the degraded/recovered receipts, a deterministic \
-HEAD-worktree candidate identity plus a separate deterministic SHA-256 candidate digest, with canonical path plus SHA-256 for every proof-driving input, full \
-binary input manifests and executable hashes, per-frame elapsed-microsecond plus strictly advancing heartbeat \
-samples, exact backend process/listener/workspace identities, endpoint-attributed typed event records, and the \
-Palmistry control-socket/ring/session binding. Palmistry must report the test process as parent, write \
-parent_exit_code null with CleanShutdown, and produce zero Freeze/Crash/ChildStall incident survivors while \
-the heartbeat advances. The canonical Argus trace contains exactly four terminal-refreshed rows. Evidence is \
-published only after Argus finish, app/layout-worker teardown, Palmistry clean shutdown/reaping, backend/store \
-fixture cleanup, and deletion of every fixture runtime root. HBR-INT-009 posture for backend \
+unknown, and verify BackendRecovered before retrying a mutation.\n\nTo check \
+recovery by hand, open Settings -> Diagnostics: after the backend stops answering, diagnostics_panel and \
+diagnostics_events show the BackendUnreachable row while the app keeps responding. Start handshake_core again \
+on the same address and store; one BackendRecovered edge follows and the status shows Backend: OK. HBR-INT-009 posture for backend \
 reachability is explicit: Tier 1 Flight Recorder/EventLedger is NOT_APPLICABLE-with-reason for local \
 reachability edges because it remains the SurrealDB-backed business-event ledger and is not repurposed as \
 a health log; Tier 2 internal_diagnostics is WIRED through the shared heartbeat plus BackendUnreachable and \
@@ -1488,10 +1426,8 @@ child_stall_reason_code; the minimal Settings row projects child_process_id, chi
 last_progress_counter, and child_stall_reason_code. Reason code 1 means progress stale while the child \
 process was alive. It captures crash minidump/debris metadata where \
 available, and the recovered app projects durable records in diagnostics_palmistry under Settings -> \
-Diagnostics. Runtime proof path: build Palmistry, set HANDSHAKE_PALMISTRY_EXE if it is not side-by-side \
-with the native exe, then run `cargo test --manifest-path src/frontend/handshake_native/Cargo.toml --test \
-test_no_silent_hang_end_to_end -- --include-ignored --nocapture` to exercise the real watcher, real child \
-process, real ring, scoped survivor store, and global operation watchdog together. Recovery is to read \
+Diagnostics. If the Palmistry program is not \
+beside the native exe, set HANDSHAKE_PALMISTRY_EXE to its path before the start. Recovery is to read \
 Settings -> Diagnostics -> diagnostics_palmistry, inspect the typed child ids/reason/progress fields, and \
 only then decide whether to kill/restart the child or app. Use Palmistry when the app is frozen, crashed, \
 too busy to update internal_diagnostics, or supervising a long-running child whose terminal/model/subprocess \
@@ -2023,13 +1959,7 @@ internal_diagnostics = WIRED at the shared backend-health boundary through typed
 BackendRecovered edges plus the advancing UI heartbeat; a Notes-Search-specific route-failure event code is \
 DEFERRED-with-reason because none is registered. Tier 3 Palmistry = WIRED through the shared diagnostic ring for \
 freeze/crash survival; it has no Notes-Search-specific payload or tracker. \
-The current durable managed proof is run from src/frontend/handshake_native after setting HSK_TEST_BACKEND_BIN to \
-the current-source external handshake_core executable (the backend opens its Handshake-managed embedded SurrealDB \
-store at the fixture-provided per-run HANDSHAKE_DATA_DIR; no external database server exists) and \
-HANDSHAKE_ARTIFACTS_ROOT to the allocated external artifact root: cargo test --features integration --test \
-test_loom_search_v2 loom_search_v2_managed_mounted_search_facet_save_reload_cleanup -- --exact --nocapture. \
-That command proves the mounted live search/save transport and persisted definition reload; it is not canonical \
-Argus reopened-view closure. (2) Find in Files is workspace-wide text search + \
+(2) Find in Files is workspace-wide text search + \
 replace. The always-available route is VIEW > Open Find in Files (author_id menu.view.open-find-in-files) or \
 the command-palette command view.find-in-files; both open PaneType::FindInFiles without requiring editor focus. \
 EDIT > Find in Files (author_id menu.edit.find-all, Ctrl+Shift+F; command editor.find.findInFiles) is the \
@@ -2254,14 +2184,7 @@ through ShellNavigator::open_document into the mounted Notes pane. Everything-is
 loom://{workspace_id}/{block_id} through loom_address.rs; \
 canvas placements with placed_block_id show the full wrapped loom:// chip, graph nodes expose loom:// plus backlink count, \
 and content_hash is read from the backend LoomBlock / ContentHash::from_backend rather than PATCHed by the \
-client. The managed proof command cargo test --manifest-path src/frontend/handshake_native/Cargo.toml \
--p handshake-native --features integration --test test_loom_address \
-live_surrealdb_self_seeded_loom_block_backlink_hash_and_ui_proof -- --exact --nocapture --test-threads=1 creates A \
-and B in Handshake-managed embedded SurrealDB, creates/removes/restores A -> B only through normal saves, loads B \
-through ReqwestWikilinkBackend/WikilinkRuntime, deletes A, and compares the fresh RichDocument/LoomBlock \
-identity plus backend-computed content_hash. It writes the strict live visual to \
-Handshake_Artifacts/handshake-test/wp-kernel-012-mt-032/MT-032-canvas-live-B.png. When the backend omits a Loom \
-block id or content_hash the proof reports that typed backend-shape gap, not green. HBR-INT-009 posture for \
+client. HBR-INT-009 posture for \
 this editor navigation: Flight Recorder/EventLedger = NOT_APPLICABLE-with-reason for local read-only tab \
 navigation and backlink refresh, which do not mutate authority; save-time backlink mutation has Tier 1 \
 Flight Recorder/EventLedger = WIRED through KnowledgeRichDocumentSaved, its \

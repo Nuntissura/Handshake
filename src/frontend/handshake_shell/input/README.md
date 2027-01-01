@@ -47,7 +47,7 @@ text target with the window's text focus (`InputTracker::focus_text`) as `ImeEve
   asks again when a composition begins. `WindowCommand::AllowIme` follows whether the focused target takes composed text.
   The host carries out `InputTracker::take_requests` with `ImeRequest::command`.
 - The composition itself is Kumihimo's (MT-198 KG-03): the tracker keeps which composition is open for which target,
-  whose it is and whether its preedit is uncommitted, never its text, cursor or anchor (`tests/source_scan.rs`).
+  whose it is and whether its preedit is uncommitted, never its text, cursor or anchor.
 
 ## Decisions and open items
 
@@ -81,16 +81,10 @@ GCS flags is a cancel), ImmNotifyIME (CPS_COMPLETE: the composition string becom
 method off, candidate window `CFS_EXCLUDE` around the caret rectangle (winit does the same in `set_ime_cursor_area`).
 TSF: winit has none; TSF input methods reach IMM32 applications through the system's compatibility layer.
 
-## Tests
+## Checks
 
-Validator only: `cargo test --locked -p handshake_shell_input` in `src/frontend/handshake_shell`.
-
-| Target | What it proves, and the mutation it fails for |
-| --- | --- |
-| unit `ime_tests` | sequences as winit's source writes them: a commit (no cancel), Esc (one cancel, empty commit left out), the Korean end, clause commits; the window's completion before the loss of the keyboard (a commit, no cancel); a result after the loss of the keyboard (the composition's own commit at its own target); no result (one cancel, by the input method's end, the keyboard coming back, events lost, the window gone, a new composition); focus loss after a commit (no cancel); focus moved (the window is asked to complete first, the result goes to the old target, what goes on begins at the new; a stale result reaches no target); composition turned off (completed, then turned off); a composition of no stated origin protected from a model; events lost and the window gone (one end); a composition over an open one; nothing without keyboard or target; a model refused while the Operator composes, not when the composition is a model's; cursors off the text; the candidate area at 100 % and 150 %, scrolled out, on scroll and scale change only, again at a composition's start; 400 generated interleavings of all of these keeping one target, one beginning, one end, a cancel only for uncommitted preedit and never a commit after it; the kept state prints no composed text. Fails if the cancel is dropped or doubled, a result is dropped, or goes to another target, the completion is not asked for before the move or the turning off, events go to an unfocused target, the area does not follow, or a model is not refused. |
-| unit `tracker_tests` | every input kind is one typed input with its stamp's origin, time and stamp; what is no input gives none; wheel sources; an older Operator stamp is not the Operator's; a model's input is always the model's, and refused for keys and text while the Operator composes; press, repeat with and without the mark, release; dead keys with the accent typed once by the next key; held keys released once with their press's origin when the keyboard goes, and not twice after winit's own release; buttons and keys of every window on lost events and a window gone; the hold limit; the input method through the tracker with its requests; a key prints no key. |
-| `source_scan` | no window library, Win32 type or unsafe code in the code, the window crate the only dependency, no loop or native window passed on; nothing injects input or a composition (`SendInput`, `keybd_event`, `mouse_event`, `Inject*`, `ImmSetCompositionString*`, `ImmNotifyIME`) or moves focus or the cursor, tests included; the window crate's source has exactly one `ImmNotifyIME` call, `ImmNotifyIME(himc, NI_COMPOSITIONSTR, CPS_COMPLETE, 0)`, in `platform/ime.rs`, and no cancel, convert, revert or set of a composition; `InputEvent` has no public field and no public constructor; the input method state holds no text; every loop of a test on a private desktop; no banned crate locked. Each with a control that it finds what it looks for. |
-| `real_loop` | on a private desktop, posted to a quiet window through winit and the window crate: a space bar the system translates, its repeat and the focus going give one press, one repeat, one release and two texts; every focus is posted after `WM_NCACTIVATE` of an active window (E6-F1; the test asserts the window reported its focus); with the input method allowed for a target, start, emptied preedit, focus lost (the window completes first and says so) and the input method's own end give enabled, preedit and one synthesized end; a composition the host moves the focus from is completed first and ends at its own target, and the input method goes on at the new target as a new one; with a target that takes no composed text, `AllowIme(false)` stops the window's input method events. |
+The old tests of this crate were removed. New checks belong in `tests/` at the root of the repository, sorted by crate, and
+start with `node tests/run.mjs`. There are none for this crate yet.
 
 Needs the Operator's desktop and x64 hardware (HBR-QUIET-004, MT-202): real typing on real layouts (dead keys, AltGr),
 a real input method (Japanese, Chinese, Korean) and its candidate window placement at 100 %, 150 % and across monitors,
