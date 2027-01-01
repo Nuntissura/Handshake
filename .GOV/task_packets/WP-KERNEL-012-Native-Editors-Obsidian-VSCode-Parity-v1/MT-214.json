@@ -922,7 +922,11 @@
     {
       "mt_ref": "MT-219.json",
       "when": "S5 product startup: device.gpu.shell published and the kernel issuer reviewed"
-    }, {"mt_ref": "MT-222.json", "when": "S5 product startup: the kernel issuer (WP012-OD8-KERNEL-ISSUER-20261127)"},
+    },
+    {
+      "mt_ref": "MT-222.json",
+      "when": "S5 product startup: the kernel issuer (WP012-OD8-KERNEL-ISSUER-20261127)"
+    },
     {
       "mt_ref": "MT-198.json",
       "when": "S4 text runs and roles: Kumihimo semantic tree contract at the pinned revision"
@@ -8951,5 +8955,25 @@
         "result": "9 receipts, 298 quiet samples, 48 job members drained and 115 hashes checked. 304 inputs, 40 watcher pins and six preserved binaries unchanged. No repeat. D released 10:47:09 UTC and absence verified."
       }
     }
+  },
+  "implementation_result_20270101": {
+    "recorded_at_utc": "2027-01-01T18:50:54Z",
+    "commits": [
+      "d8155fcb8",
+      "0923baac9"
+    ],
+    "branch": "feat/WP-KERNEL-012-modules",
+    "reported_by": "implementing agent; not yet checked by another agent",
+    "result": "All 9 checks pass in one run; they cover the protections of this microtask and AC214-1 to 9, 11 and 12. AC214-10 belongs to MT-222.",
+    "evidence": "Handshake_Artifacts/WP-KERNEL-012/MT-214/modules/final.log",
+    "prot_045": "The check crashes our own shell beside the real watcher. An automatic review held its preparation on 2026-11-30 without giving a reason (s7_p8c_launcher_review_rejected_20261130). The Operator's decision of 2027-01-01 requires the check; the lead read it and accepts it.",
+    "not_proven": [
+      "Permission with a really issued authority (needs MT-219)",
+      "Real monitors, sleep, input method, screen reader, mouse, keyboard and clipboard",
+      "Crash sockets in the user's Temp folder failed with error 10022 for programs started from the Claude app; cause not proven"
+    ],
+    "open": [
+      "Independent check, together with MT-222"
+    ]
   }
 }
