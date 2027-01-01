@@ -68,30 +68,15 @@ const HSK_HEADER_ACTOR_ID: &str = "x-hsk-actor-id";
 const HSK_HEADER_KERNEL_TASK_RUN_ID: &str = "x-hsk-kernel-task-run-id";
 const HSK_HEADER_SESSION_RUN_ID: &str = "x-hsk-session-run-id";
 const HSK_HEADER_CORRELATION_ID: &str = "x-hsk-correlation-id";
-/// The native-MCP session credential. Same spelling as `api::stage`'s private constant — that module
-/// owns the validation, this module only decides whether to present the headers to it.
-
-/// WP-KERNEL-012 MT-120: the SERVER-WRITTEN field in a `KNOWLEDGE_RICH_DOCUMENT_SAVED` receipt payload
-/// naming the authenticated native principal that minted the receipt.
-///
-/// It exists because the ledger `actor_id` column is the CLIENT-declared per-agent attribution (two
-/// swarm agents saving the same document must remain individually attributable), while the Flight
-/// Recorder derives its own process principal from `stage::capture_context`. Those are deliberately
-/// different values, so receipt ownership needs its own server-written anchor: this field. It is
-/// written ONLY from an authenticated session and is never accepted from the request body.
+/// The field of a `KNOWLEDGE_RICH_DOCUMENT_SAVED` receipt payload that names the principal of the
+/// account session that saved (MT-120). The Flight Recorder accepts a `document_saved` event only
+/// from this principal. It is never taken from the request; the id in `x-hsk-actor-id` is kept
+/// separately as `declared_actor_id`.
 pub use handshake_document::operations::SAVE_RECEIPT_MINTED_BY_PRINCIPAL_FIELD;
 
-/// The actor-id namespace `stage::capture_context` mints (`handshake-native:{pid}:{fingerprint}`).
-/// A client may not declare an id in this namespace unless it authenticated AS that exact principal.
+/// A reserved actor-id namespace. A client may declare an id in it only when that id is the
+/// principal of its own account session.
 const RESERVED_NATIVE_PRINCIPAL_PREFIX: &str = "handshake-native:";
-
-/// Whether the next receipt of the document must fail. The receipt step itself takes the failpoint.
-fn document_receipt_failure_armed(rich_document_id: &str) -> bool {
-    {
-        let _ = rich_document_id;
-        false
-    }
-}
 
 pub fn routes(state: AppState) -> Router {
     Router::new()
@@ -578,9 +563,7 @@ struct DocContext {
     kernel_task_run_id: String,
     session_run_id: String,
     correlation_id: Option<String>,
-    /// WP-KERNEL-012 MT-120: the SERVER-DERIVED native principal when the caller presented a valid
-    /// `x-hsk-session-token`, otherwise `None`. It never replaces `actor` (per-agent attribution),
-    /// it is an ADDITIONAL server-written anchor consumed only by the save receipt.
+    /// The principal of the authorized account session (MT-120). `actor` is what the client declares.
     minted_by_principal: Option<String>,
 }
 
@@ -608,10 +591,7 @@ fn doc_context(headers: &HeaderMap) -> Result<DocContext, ApiError> {
     let session_run_id = header_str(headers, HSK_HEADER_SESSION_RUN_ID)
         .ok_or_else(|| bad_request(format!("{HSK_HEADER_SESSION_RUN_ID} header is required")))?
         .to_string();
-    // WP-KERNEL-012 MT-120 RESERVED-NAMESPACE GUARD (every document route, not just save): the
-    // `handshake-native:` namespace belongs to `stage::capture_context`. A caller may only declare an
-    // id inside it when it authenticated as EXACTLY that principal. Without this an unauthenticated
-    // request forges the derived principal with a single header.
+    // MT-120, on every document route: see `RESERVED_NATIVE_PRINCIPAL_PREFIX`.
     if actor_id.starts_with(RESERVED_NATIVE_PRINCIPAL_PREFIX)
         && minted_by_principal.as_deref() != Some(actor_id.as_str())
     {
@@ -2184,17 +2164,13 @@ impl handshake_document::operations::DocumentHost for OperationHost<'_> {
                 json!(knowledge_canonical_json_sha256(&body.content_json)),
             );
         }
-        let receipt = if document_receipt_failure_armed(id) {
-            None
-        } else {
-            build_receipt_event(
-                self.ctx,
-                KernelEventType::KnowledgeRichDocumentSaved,
-                id,
-                receipt_payload.clone(),
-            )
-            .ok()
-        };
+        let receipt = build_receipt_event(
+            self.ctx,
+            KernelEventType::KnowledgeRichDocumentSaved,
+            id,
+            receipt_payload.clone(),
+        )
+        .ok();
         let (document, stored) = db_for(self.state)
             .save_knowledge_rich_document_version_with_receipt(
                 id,

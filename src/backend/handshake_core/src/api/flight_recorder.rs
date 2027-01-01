@@ -1223,21 +1223,14 @@ async fn validate_document_save_receipt(
         .get("correlation_id")
         .and_then(|value| value.as_str().map(str::to_owned));
 
-    // WP-KERNEL-012 MT-120 — receipt OWNERSHIP anchor.
+    // WP-KERNEL-012 MT-120: a save receipt can be claimed only by the principal that minted it.
+    // `minted_by_principal` is the principal id that the document route takes from the authorized
+    // account session of the save; the ledger refuses a receipt in which it is not the principal of
+    // the writing session (`fn::mt120_document_receipt`). The claiming actor is the actor id of the
+    // authorized account session of this request, which for a person's login is the same principal
+    // id. Neither comes from a client header: `x-hsk-actor-id` is kept only as `declared_actor_id`.
     //
-    // This is a STRENGTHENING, not a relaxation. The comparison used to read the ledger `actor_id`
-    // COLUMN, which is the CLIENT-declared per-agent attribution supplied by the save request header,
-    // while `event.canonical_actor_id()` is the SERVER-derived `handshake-native:{pid}:{fingerprint}`
-    // principal. Those two values can never be equal for a real product save, so the clause rejected
-    // every legitimate save: a guard that always fails is an outage wearing a security costume, and it
-    // enforces nothing. The comparison now reads a SERVER-WRITTEN receipt-payload field that only an
-    // authenticated document-save can produce (`knowledge_documents::save_document` stamps it from
-    // `stage::capture_context`, never from the request body). That makes the invariant MT-109 wants —
-    // a save receipt is claimable only by the principal that minted it — actually enforceable, while
-    // per-agent attribution survives untouched in the `actor_id` column.
-    //
-    // Fail-closed: an absent, non-string, or blank field is UNCLAIMABLE, and a blank claiming actor
-    // can never match a blank minted principal. This stays an UNCONDITIONAL conjunct below.
+    // Fail-closed: an absent, non-string or blank value on either side never matches.
     let minted_by_principal = receipt_payload
         .get(crate::api::knowledge_documents::SAVE_RECEIPT_MINTED_BY_PRINCIPAL_FIELD)
         .and_then(Value::as_str)
@@ -1332,7 +1325,7 @@ fn native_editor_fr_event_from_envelope(
         // The caller's own correlation id, preserved for client-side reconciliation. It is NOT the
         // durable identity: `fr_event.event_id` is the workspace-partitioned derivation.
         "client_event_id": client_event_uuid.to_string(),
-        // Keep the payload spelling identical to the typed TIMESTAMPTZ identity. A partial FR write
+        // Keep the payload spelling identical to the typed timestamp. A partial FR write
         // built from an equivalent RFC3339 spelling (`Z` versus `+00:00`) must converge with the
         // canonical retry instead of conflicting with itself.
         "ts_utc": timestamp.to_rfc3339(),
