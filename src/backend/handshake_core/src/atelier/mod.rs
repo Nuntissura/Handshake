@@ -61,7 +61,6 @@ use surrealdb::types::{Datetime, RecordId, SurrealValue, Uuid as SurrealUuid, Va
 use thiserror::Error;
 use uuid::Uuid;
 
-pub mod acceptance;
 pub mod facial;
 pub mod facial_native;
 pub mod prompt_feedback;
@@ -69,68 +68,34 @@ pub mod refs;
 pub mod sheet_artifacts;
 pub mod sheet_templates;
 pub mod action_receipt;
-pub mod annotation;
 pub mod bulk;
 pub mod collections;
-pub mod comfy;
 pub mod command_corpus;
 pub mod core;
-pub mod dcc_flight_recorder;
-pub mod documents;
-pub mod downloader;
-pub mod editable_surface_authority;
-pub mod exports;
-pub mod filesystem_health;
 pub mod image_import;
 pub mod intake;
-pub mod links;
 pub mod media;
 pub mod model_lease;
-pub mod model_manual_merge;
-pub mod moodboards;
-pub mod persistence;
 pub mod pose;
-pub mod relationships;
-pub mod scripts;
 pub mod search;
 pub mod settings;
 pub mod sheet;
 pub mod source_evidence;
-pub mod sourcing;
-pub mod state_probe;
 pub mod stealth_window;
-pub mod transcript;
-pub mod validator_first_pass;
-pub mod visual_steer_feedback;
 
 pub use self::bulk::{
-    BulkExportRequestResult, BulkOperationReceipt, BulkTagRequest, BulkTrashMediaRequest,
-    DeletionArchiveRequest, DeletionImpactPreview, DeletionImpactPreviewRequest,
-    DeletionImpactTarget, DeletionRestoreRequest, DeletionTargetKind, DeletionTargetRef,
+    BulkOperationReceipt, DeletionArchiveRequest, DeletionImpactPreview,
+    DeletionImpactPreviewRequest, DeletionImpactTarget, DeletionRestoreRequest, DeletionTargetKind,
+    DeletionTargetRef,
 };
 pub use self::core::{Character, NewCharacter};
-pub use self::filesystem_health::{
-    FilesystemHealthCheck, FilesystemHealthCheckRequest, FilesystemHealthFinding,
-    FilesystemHealthFindingKind, FilesystemHealthReport,
-};
-pub use self::image_import::{
-    ClipboardImageImportRequest, ImageImportRecord, UrlImageImportRequest,
-};
+pub use self::image_import::ImageImportRecord;
 pub use self::media::{
-    BulkMediaReviewMetadataResult, MediaAsset, MediaAssetBytesError, MediaDerivative, MediaDerivativeFailure,
-    MediaDerivativeGenerated, MediaDerivativeKind, MediaDerivativeRequest, MediaDerivativeStatus,
-    MediaReviewMetadata, MediaReviewMetadataUpdate, MediaSidecar, MediaSidecarRelationKind,
-    MediaSourceProvenanceRefs, NewMediaAsset, NewMediaSidecarRelation,
-    SetMediaSourceProvenanceRefs,
-};
-pub use self::relationships::{
-    CharacterRelationship, CharacterRelationshipGraph, CharacterRelationshipGraphEdge,
-    CharacterRelationshipGraphNode, NewCharacterRelationship, UpdateCharacterRelationship,
+    MediaAsset, MediaAssetBytesError, MediaReviewMetadata, MediaSourceProvenanceRefs, NewMediaAsset,
 };
 pub use self::sheet::{
-    BulkSheetFieldEditResult, NewSheetVersion, ParsedSheetFieldType, ParsedSheetTemplate,
-    SheetBlockInstance, SheetBlockInstanceField, SheetBlockSchema, SheetFieldEdit,
-    SheetFieldEditRequest, SheetFieldEditResult, SheetFieldSelector, SheetTemplateAst,
+    NewSheetVersion, ParsedSheetFieldType, SheetBlockInstance,
+    SheetBlockInstanceField, SheetBlockSchema, SheetFieldSelector, SheetTemplateAst,
     SheetTemplateField, SheetTemplateSection, SheetUnmappedLine, SheetVersion,
     SheetVersionRevertRequest, SheetVersionRevertResult,
 };
@@ -172,226 +137,18 @@ pub type AtelierResult<T> = Result<T, AtelierError>;
 /// These are the canonical seams every Core/Data mutation must emit so the
 /// operator surface, Locus, and replay can reconstruct atelier history.
 pub mod event_family {
-    use super::action_receipt::action_receipt_event_family;
-    use super::collections::collections_event_family;
-    use super::comfy::comfy_event_family;
-    use super::command_corpus::command_log_event_family;
-    use super::command_corpus::diagnostics_event_family;
-    use super::dcc_flight_recorder::dcc_flight_recorder_event_family;
-    use super::documents::documents_event_family;
-    use super::exports::export_event_family;
-    use super::filesystem_health::filesystem_health_event_family;
-    use super::intake::intake_event_family;
-    use super::links::links_event_family;
-    use super::model_manual_merge::model_manual_merge_event_family;
-    use super::moodboards::moodboard_event_family;
-    use super::pose::pose_event_family;
-    use super::relationships::relationships_event_family;
-    use super::scripts::scripts_event_family;
-    use super::search::search_event_family;
-    use super::settings::model_workflow_event_family;
-    use super::settings::settings_event_family;
-    use super::source_evidence::source_evidence_event_family;
-    use super::state_probe::diagnostics_projection_event_family;
-    use super::state_probe::state_probe_event_family;
-    use super::stealth_window::stealth_ref_event_family;
-    use super::visual_steer_feedback::visual_steer_event_family;
-
     pub const CHARACTER_CREATED: &str = "atelier.character.created";
     pub const SHEET_VERSION_APPENDED: &str = "atelier.sheet.version_appended";
-    pub const SHEET_TEMPLATE_PARSED: &str = "atelier.sheet.template_parsed";
-    pub const SHEET_FIELD_EDITS_APPLIED: &str = "atelier.sheet.field_edits_applied";
     pub const SHEET_FIELD_EDIT_REJECTED: &str = "atelier.sheet.field_edit_rejected";
     pub const SHEET_VERSION_REVERTED: &str = "atelier.sheet.version_reverted";
     pub const MEDIA_ASSET_MATERIALIZED: &str = "atelier.media.asset_materialized";
     pub const MEDIA_DERIVATIVE_REQUESTED: &str = "atelier.media.derivative_requested";
     pub const MEDIA_DERIVATIVE_GENERATING: &str = "atelier.media.derivative_generating";
     pub const MEDIA_DERIVATIVE_GENERATED: &str = "atelier.media.derivative_generated";
-    pub const MEDIA_DERIVATIVE_FAILED: &str = "atelier.media.derivative_failed";
-    pub const MEDIA_DERIVATIVE_RETRIED: &str = "atelier.media.derivative_retried";
     pub const MEDIA_REVIEW_METADATA_UPDATED: &str = "atelier.media.review_metadata_updated";
-    pub const MEDIA_SIDECAR_RECORDED: &str = "atelier.media.sidecar_recorded";
     pub const MEDIA_SOURCE_PROVENANCE_REFS_SET: &str = "atelier.media.source_provenance_refs_set";
     pub const IMAGE_IMPORT_RECORDED: &str = "atelier.image_import.recorded";
     pub const BULK_OPERATION_APPLIED: &str = "atelier.bulk.operation_applied";
-
-    /// All known atelier event families (used by parity/coverage checks).
-    pub const ALL: &[&str] = &[
-        CHARACTER_CREATED,
-        SHEET_VERSION_APPENDED,
-        SHEET_TEMPLATE_PARSED,
-        SHEET_FIELD_EDITS_APPLIED,
-        SHEET_FIELD_EDIT_REJECTED,
-        SHEET_VERSION_REVERTED,
-        MEDIA_ASSET_MATERIALIZED,
-        MEDIA_DERIVATIVE_REQUESTED,
-        MEDIA_DERIVATIVE_GENERATING,
-        MEDIA_DERIVATIVE_GENERATED,
-        MEDIA_DERIVATIVE_FAILED,
-        MEDIA_DERIVATIVE_RETRIED,
-        MEDIA_REVIEW_METADATA_UPDATED,
-        MEDIA_SIDECAR_RECORDED,
-        MEDIA_SOURCE_PROVENANCE_REFS_SET,
-        IMAGE_IMPORT_RECORDED,
-        BULK_OPERATION_APPLIED,
-        comfy_event_family::PROBE_RECORDED,
-        comfy_event_family::CAPABILITY_REGISTERED,
-        comfy_event_family::CAPABILITY_REJECTED,
-        comfy_event_family::OUTPUT_MATERIALIZED,
-        comfy_event_family::OUTPUT_DEDUPLICATED,
-        comfy_event_family::FALLBACK_ENGAGED,
-        comfy_event_family::RECEIPT_PRODUCED,
-        comfy_event_family::WORKFLOW_RECEIPT_RECORDED,
-        comfy_event_family::OUTPUT_REGISTRATION_FAILURE_RECORDED,
-        comfy_event_family::OUTPUT_REGISTRATION_FAILURE_RETRIED,
-        comfy_event_family::REPLAY_REQUESTED,
-        comfy_event_family::REPLAY_COMPLETED,
-        comfy_event_family::REPLAY_FAILED,
-        comfy_event_family::WORKFLOW_SPEC_REGISTERED,
-        comfy_event_family::VERSION_METADATA_RECORDED,
-        comfy_event_family::JOB_ENQUEUED,
-        comfy_event_family::JOB_RUNNING,
-        comfy_event_family::JOB_COMPLETED,
-        comfy_event_family::JOB_FAILED,
-        comfy_event_family::JOB_CANCELLED,
-        comfy_event_family::JOB_TIMED_OUT,
-        comfy_event_family::JOB_PARTIAL_EVIDENCE_PRESERVED,
-        comfy_event_family::DIAGNOSTIC_BUNDLE_RECORDED,
-        action_receipt_event_family::ACTION_RECEIPT_RECORDED,
-        intake_event_family::INTAKE_BATCH_CREATED,
-        intake_event_family::INTAKE_ITEM_ADDED,
-        intake_event_family::INTAKE_ITEM_LOOM_PROJECTION_LINKED,
-        intake_event_family::INTAKE_ITEM_CLASSIFIED,
-        intake_event_family::INTAKE_ITEM_REJECTION_AUDITED,
-        intake_event_family::INTAKE_BATCH_CLOSED,
-        intake_event_family::INTAKE_BATCH_RESUMED,
-        intake_event_family::INTAKE_FOLDER_SCAN_COMPLETED,
-        intake_event_family::RESET_RECORDED,
-        intake_event_family::ORPHAN_MANIFEST_RECORDED,
-        intake_event_family::ORPHAN_MANIFEST_ITEM_ADOPTED,
-        intake_event_family::FACIAL_REVIEW_RECEIPT_RECORDED,
-        export_event_family::EXPORT_REQUESTED,
-        export_event_family::EXPORT_RENDERED,
-        export_event_family::EXPORT_MANIFEST_ITEM_ADDED,
-        export_event_family::EXPORT_INTAKE_LINK_ATTACHED,
-        export_event_family::CONTACT_SHEET_RASTER_EXPORT_PLANNED,
-        export_event_family::WEB_PORTFOLIO_EXPORT_REQUESTED,
-        export_event_family::WEB_PORTFOLIO_EXPORT_RENDERED,
-        export_event_family::BACKUP_MANIFEST_RECORDED,
-        export_event_family::BACKUP_RESTORE_PREFLIGHT_RECORDED,
-        collections_event_family::COLLECTION_CREATED,
-        collections_event_family::COLLECTION_UPDATED,
-        collections_event_family::COLLECTION_IMAGES_ADDED,
-        collections_event_family::COLLECTION_IMAGES_REMOVED,
-        collections_event_family::CONTACT_SHEET_CREATED,
-        collections_event_family::CONTACT_SHEET_SVG_RENDERED,
-        collections_event_family::MEDIA_ASSET_TAGGED,
-        collections_event_family::MEDIA_ASSET_UNTAGGED,
-        collections_event_family::COLLECTION_METADATA_APPLIED,
-        documents_event_family::CHARACTER_DOCUMENT_CREATED,
-        documents_event_family::CHARACTER_DOCUMENT_VERSION_APPENDED,
-        documents_event_family::STORY_CARD_ADDED,
-        documents_event_family::STORY_BEAT_ADDED,
-        links_event_family::BRACKET_LINKS_REBUILT,
-        relationships_event_family::CHARACTER_RELATIONSHIP_CREATED,
-        relationships_event_family::CHARACTER_RELATIONSHIP_UPDATED,
-        relationships_event_family::CHARACTER_RELATIONSHIP_DELETED,
-        moodboard_event_family::MOODBOARD_SNAPSHOT_RECORDED,
-        moodboard_event_family::MOODBOARD_OPERATION_RECORDED,
-        moodboard_event_family::MOODBOARD_EXPORT_REQUESTED,
-        pose_event_family::POSE_RIG_INGESTED,
-        pose_event_family::POSE_HEAD_POSE_RECORDED,
-        pose_event_family::POSE_CALIBRATION_SET,
-        pose_event_family::POSE_SIDECAR_RECORDED,
-        pose_event_family::POSE_CONTEXT_STATE_SET,
-        pose_event_family::POSE_WORKSPACE_RIG_STATE_SET,
-        pose_event_family::IDENTITY_PROFILE_APPENDED,
-        pose_event_family::IDENTITY_CROP_ARTIFACT_RECORDED,
-        pose_event_family::POSE_DEFERRED_FEATURE_RECORDED,
-        scripts_event_family::CHARACTER_SCRIPT_CREATED,
-        scripts_event_family::CHARACTER_SCRIPT_USAGE_RECORDED,
-        filesystem_health_event_family::CHECK_RECORDED,
-        search_event_family::CHARACTER_TAGGED,
-        search_event_family::CHARACTER_UNTAGGED,
-        search_event_family::TAG_RULE_UPSERTED,
-        search_event_family::TAG_RULE_DELETED,
-        search_event_family::DERIVED_TAGS_RECOMPUTED,
-        search_event_family::SIMILARITY_PROJECTED,
-        search_event_family::SIMILARITY_REBUILD_COMPLETED,
-        search_event_family::SIMILARITY_REBUILD_FAILED,
-        search_event_family::AI_TAG_SUGGESTION_RECORDED,
-        search_event_family::AI_TAG_SUGGESTION_ACCEPTED,
-        search_event_family::AI_TAG_SUGGESTION_REJECTED,
-        search_event_family::AI_TAG_SUGGESTION_APPLIED,
-        search_event_family::SAVED_SEARCH_UPSERTED,
-        search_event_family::SAVED_SEARCH_DELETED,
-        settings_event_family::PREFERENCE_SET,
-        settings_event_family::PREFERENCE_RESET_TO_DEFAULT,
-        settings_event_family::PREFERENCE_DELETED,
-        settings_event_family::RETENTION_PRUNE_CONFIRMED,
-        source_evidence_event_family::SOURCE_EVIDENCE_MATRIX_RECORDED,
-        state_probe_event_family::STATE_PROBE_CATALOG_RECORDED,
-        state_probe_event_family::DIAGNOSTICS_VALIDATION_ROW_RECORDED,
-        diagnostics_event_family::DIAGNOSTICS_ERROR_TAXONOMY_RECORDED,
-        diagnostics_event_family::DIAGNOSTICS_PROMPT_RESPONSE_MATRIX_RECORDED,
-        diagnostics_event_family::DIAGNOSTICS_RESET_ORPHAN_PROJECTED,
-        command_log_event_family::COMMAND_LOG_RECORDED,
-        command_log_event_family::SESSION_HEARTBEAT_RECORDED,
-        command_log_event_family::SESSION_FLAGGED_STALE,
-        model_workflow_event_family::MODEL_CONFIG_RECORDED,
-        model_workflow_event_family::MODEL_APPLY_DRAFTED,
-        model_workflow_event_family::MODEL_APPLY_STATE_ADVANCED,
-        model_workflow_event_family::SYNTHETIC_INPUT_RECORDED,
-        diagnostics_projection_event_family::WORK_STATE_PROJECTION_RECORDED,
-        diagnostics_projection_event_family::DCC_PANEL_PROJECTION_RECORDED,
-        diagnostics_projection_event_family::SCREENSHOT_ARTIFACT_STORED,
-        diagnostics_projection_event_family::SCREENSHOT_ARTIFACT_RETENTION_CLEANED,
-        diagnostics_projection_event_family::SPEC_DRIFT_FINDING_RECORDED,
-        visual_steer_event_family::VISUAL_STEER_FEEDBACK_RECORDED,
-        dcc_flight_recorder_event_family::DCC_WORKFLOW_PANEL_PROJECTION_RECORDED,
-        dcc_flight_recorder_event_family::FR_WORKFLOW_EVENT_RECORDED,
-        model_manual_merge_event_family::MANUAL_ROW_MERGE_RECORDED,
-        model_manual_merge_event_family::MANUAL_DRIFT_GUARD_RECORDED,
-        stealth_ref_event_family::STEALTH_REF_WINDOW_CREATED,
-        stealth_ref_event_family::STEALTH_REF_ADDED,
-        stealth_ref_event_family::STEALTH_REF_REMOVED,
-        stealth_ref_event_family::STEALTH_REF_REORDERED,
-        stealth_ref_event_family::STEALTH_REF_CAPTURED,
-        stealth_ref_event_family::STEALTH_REF_WINDOW_CLOSED,
-    ];
-}
-
-/// Runtime rejection of forbidden legacy source storage assumptions
-/// (MT-004, widened by MT-138).
-///
-/// Handshake has exactly one database and it is embedded: the SurrealDB store
-/// the backend opens in-process. There is no connection string to point
-/// somewhere else, so the only thing a caller can still get wrong is to hand
-/// atelier a legacy DSN inherited from configuration, a script, or an old
-/// environment. Both legacy families are rejected by name rather than lumped
-/// into one message, because the two mistakes have different fixes: a SQLite
-/// path means someone reintroduced an embedded relational file, while a
-/// PostgreSQL DSN means someone is still pointing at the removed server.
-pub fn assert_embedded_store_backend(reference: &str) -> AtelierResult<()> {
-    let normalized = reference.trim().to_ascii_lowercase();
-    if normalized.starts_with("sqlite:")
-        || normalized.ends_with(".sqlite")
-        || normalized.ends_with(".sqlite3")
-        || normalized.ends_with(".db")
-    {
-        return Err(AtelierError::ForbiddenStorage(
-            "SQLite is forbidden in Handshake; atelier uses the embedded SurrealDB store"
-                .to_string(),
-        ));
-    }
-    if normalized.starts_with("postgres://") || normalized.starts_with("postgresql://") {
-        return Err(AtelierError::ForbiddenStorage(
-            "PostgreSQL has been removed from Handshake; atelier uses the embedded SurrealDB \
-             store and takes no connection string"
-                .to_string(),
-        ));
-    }
-    Ok(())
 }
 
 /// Reject stale local-runtime assumptions in user/product refs that cross the
@@ -743,18 +500,6 @@ struct RecordedLedgerRow {
     event_sequence: i64,
 }
 
-#[derive(SurrealValue)]
-struct EventFamilyBinding {
-    event_family: String,
-}
-
-#[derive(SurrealValue)]
-struct AggregateCountBindings {
-    event_family: String,
-    aggregate_type: String,
-    aggregate_id: String,
-}
-
 /// The SurrealQL that appends one atelier domain event.
 ///
 /// This is a macro rather than a `const` so a caller can `concat!` it into the
@@ -776,9 +521,8 @@ struct AggregateCountBindings {
 /// and `$ledger_row`. A caller MUST NOT bind or read those names. Every other
 /// `LET` a caller binds BEFORE splicing the fragment survives the splice. (The
 /// fragment previously bound bare `$existing`, which silently shadowed callers'
-/// own `$existing` read after the splice: command_corpus.rs UPSERT_ENTRY /
-/// RECORD_BLOCKED, exports.rs RECORD_EXPORT_RESULT / RECORD_PORTFOLIO_RESULT,
-/// pose.rs WRITE_POSE_RIG, collections.rs ADD_IMAGES; MT-141 R1.)
+/// own `$existing` read after the splice, in command_corpus.rs UPSERT_ENTRY /
+/// RECORD_BLOCKED and collections.rs ADD_IMAGES among others; MT-141 R1.)
 ///
 /// Idempotency is the PostgreSQL contract, preserved: replaying an event with
 /// the same `idempotency_key` writes no second ledger row and still resolves
@@ -868,8 +612,7 @@ pub(crate) async fn with_atelier_session_actor<T>(
 pub struct AtelierStore {
     store: SurrealStorage,
     /// MT-141 R8: the keyed locks of the open storage (the MT-142 registry pattern). They serialise what the
-    /// schema cannot make atomic: the dense `seq` of story cards and beats, and look-up-then-create by a
-    /// natural key such as the hash of a picture.
+    /// schema cannot make atomic: look-up-then-create by a natural key such as the hash of a picture.
     lock_registry: KeyedLockRegistry,
     #[cfg(feature = "runtime-full")]
     flight_recorder: Option<Arc<dyn FlightRecorder>>,
@@ -891,131 +634,35 @@ pub struct AtelierSchemaBootstrapReport {
 /// guarantee.
 pub const ATELIER_TABLES: &[&str] = &[
     "atelier_action_receipt",
-    "atelier_ai_tag_suggestion",
-    "atelier_anchor_verification_record",
-    "atelier_backup_manifest",
-    "atelier_backup_restore_preflight",
-    "atelier_bracket_link_projection",
     "atelier_bulk_operation_receipt",
-    "atelier_caption_artifact",
     "atelier_character",
-    "atelier_character_document",
-    "atelier_character_document_version",
-    "atelier_character_relationship",
-    "atelier_character_relationship_graph_projection",
-    "atelier_character_script",
     "atelier_character_tag",
     "atelier_collection",
     "atelier_collection_item",
-    "atelier_collection_metadata_application",
-    "atelier_comfy_bridge_probe",
-    "atelier_comfy_capability_registration",
-    "atelier_comfy_capability_reject",
-    "atelier_comfy_declared_output",
-    "atelier_comfy_diagnostic_bundle",
-    "atelier_comfy_fallback_marker",
-    "atelier_comfy_intake_output",
-    "atelier_comfy_job",
-    "atelier_comfy_output_registration_failure",
-    "atelier_comfy_version_metadata",
-    "atelier_comfy_workflow_receipt",
-    "atelier_comfy_workflow_spec",
     "atelier_command_corpus_blocked",
     "atelier_command_corpus_entry",
-    "atelier_command_corpus_parity_report",
-    "atelier_command_log",
-    "atelier_contact_sheet",
-    "atelier_contact_sheet_raster_export_plan",
-    "atelier_contact_sheet_svg_artifact",
-    "atelier_dcc_panel_projection",
-    "atelier_dcc_workflow_panel_projection",
-    "atelier_diagnostics_error_taxonomy",
-    "atelier_diagnostics_prompt_response_matrix",
-    "atelier_diagnostics_session",
-    "atelier_diagnostics_validation_matrix",
     "atelier_event",
-    "atelier_export_intake_link",
-    "atelier_export_manifest_entry",
-    "atelier_export_request",
-    "atelier_export_result",
-    "atelier_filesystem_health_check",
-    "atelier_filesystem_health_finding",
-    "atelier_fr_workflow_event",
-    "atelier_handler_version_matrix",
-    "atelier_identity_crop_artifact",
-    "atelier_identity_profile",
     "atelier_image_import_request",
     "atelier_intake_batch",
     "atelier_intake_item",
     "atelier_intake_item_loom_projection",
     "atelier_intake_item_rejection_audit",
-    "atelier_md_allowlist_policy",
-    "atelier_md_auth_context",
-    "atelier_md_checkpoint",
-    "atelier_md_download_session",
-    "atelier_md_item_state",
-    "atelier_md_output_root",
-    "atelier_md_session_receipt",
-    "atelier_media_annotation",
     "atelier_media_asset",
     "atelier_media_asset_tag",
     "atelier_media_derivative",
-    "atelier_media_probe_report",
     "atelier_media_review_metadata",
-    "atelier_media_sidecar",
     "atelier_media_source_provenance_ref",
-    "atelier_model_apply",
-    "atelier_model_config",
     "atelier_model_coordination_lease",
-    "atelier_model_manual_drift_guard",
-    "atelier_model_manual_row_merge",
-    "atelier_model_manual_section",
-    "atelier_moodboard",
-    "atelier_moodboard_export_request",
-    "atelier_moodboard_operation_receipt",
-    "atelier_orphan_manifest",
-    "atelier_orphan_manifest_item",
-    "atelier_pose_calibration",
-    "atelier_pose_context_state",
-    "atelier_pose_deferred_feature",
-    "atelier_pose_head_pose",
     "atelier_pose_rig",
     "atelier_pose_sidecar",
-    "atelier_pose_workspace_rig_state",
     "atelier_preference",
-    "atelier_reset_operation",
-    "atelier_retrieval_policy",
-    "atelier_saved_search",
-    "atelier_saved_search_retrieval_projection",
-    "atelier_screenshot_artifact_storage",
-    "atelier_self_improve_sandbox_run",
-    "atelier_sheet_parse_snapshot",
     "atelier_sheet_version",
     "atelier_similarity_projection",
-    "atelier_similarity_rebuild_job",
-    "atelier_source_evidence_record",
-    "atelier_sourcing_binding_decision",
-    "atelier_sourcing_ingestion_receipt",
-    "atelier_sourcing_spec",
-    "atelier_spec_drift_finding",
-    "atelier_state_probe_catalog_entry",
     "atelier_stealth_capture",
     "atelier_stealth_ref",
     "atelier_stealth_window",
-    "atelier_story_beat",
-    "atelier_story_card",
-    "atelier_synthetic_input_guard",
     "atelier_tag",
-    "atelier_tag_rule",
-    "atelier_transcript_artifact",
-    "atelier_transcript_receipt",
     "atelier_trash_marker",
-    "atelier_validator_first_pass_run",
-    "atelier_version_mismatch_receipt",
-    "atelier_visual_steer_feedback",
-    "atelier_web_portfolio_export_request",
-    "atelier_web_portfolio_export_result",
-    "atelier_work_state_projection",
 ];
 
 impl AtelierStore {
@@ -1166,32 +813,6 @@ impl AtelierStore {
         self.finish_event(prepared, recorded).await
     }
 
-    /// [`Self::record_event`] inside a caller's scoped store operation.
-    ///
-    /// This is the replacement for the former `record_event_in_tx`, which took
-    /// a borrowed PostgreSQL `Transaction`. The embedded store has no such
-    /// handle; atomicity comes from the statement itself, which is one
-    /// `BEGIN TRANSACTION; ... COMMIT TRANSACTION;` round trip that writes the
-    /// kernel ledger row and the atelier projection row together or writes
-    /// neither.
-    pub(crate) async fn record_event_in_ctx(
-        &self,
-        ctx: &SurrealDataContext<'_>,
-        event_family: &str,
-        aggregate_type: &str,
-        aggregate_id: &str,
-        payload: serde_json::Value,
-    ) -> AtelierResult<()> {
-        let prepared = self.prepare_event(event_family, aggregate_type, aggregate_id, payload)?;
-        let recorded: Option<RecordedLedgerRow> = ctx
-            .query_first(
-                RECORD_EVENT_STATEMENT,
-                prepared.bindings.clone().with_domain(NoDomain {}),
-            )
-            .await?;
-        self.finish_event(prepared, recorded).await
-    }
-
     /// Run one domain mutation and its event as a single atomic statement.
     ///
     /// This is the shape almost every atelier mutation wants, and the reason
@@ -1326,107 +947,6 @@ impl AtelierStore {
         }
         self.finish_event(prepared, recorded).await?;
         Ok(written)
-    }
-
-    pub(crate) async fn write_with_result_event<R, T, D, F>(
-        &self,
-        statement: &'static str,
-        domain: D,
-        event_family: &str,
-        aggregate_type: &str,
-        aggregate_id: &str,
-        map_result: F,
-    ) -> AtelierResult<T>
-    where
-        R: surrealdb::types::SurrealValue + Send + 'static,
-        T: Send + 'static,
-        D: SurrealValue + Send + 'static,
-        F: FnOnce(Option<R>) -> AtelierResult<(T, serde_json::Value)> + Send + 'static,
-    {
-        let account_scoped = crate::storage::surreal::current_record_user_scope().is_some();
-        let authority =
-            crate::storage::surreal::event_ledger::capture_account_authority();
-        let actor = ATELIER_SESSION_ACTOR
-            .try_with(Clone::clone)
-            .unwrap_or_else(|_| KernelActor::System("atelier".to_string()));
-        let event_family = event_family.to_owned();
-        let aggregate_type = aggregate_type.to_owned();
-        let aggregate_id = aggregate_id.to_owned();
-        let store = self.clone();
-        let (result, prepared, recorded) = if account_scoped {
-            self.store
-                .with_authenticated_transaction::<_, AtelierError, _>(
-                    Uuid::now_v7(),
-                    move |ctx| Box::pin(async move {
-                    let authority_store = store.store.clone();
-                    crate::storage::surreal::event_ledger::with_captured_account_authority(
-                        &authority_store,
-                        authority,
-                        with_atelier_session_actor(actor, async {
-                            let written: Option<R> = ctx.query_first(statement, domain).await?;
-                            let (result, payload) = map_result(written)?;
-                            let prepared = store.prepare_event(
-                                &event_family,
-                                &aggregate_type,
-                                &aggregate_id,
-                                payload,
-                            )?;
-                            let recorded: Option<RecordedLedgerRow> = ctx
-                                .query_first(
-                                    RECORD_EVENT_STATEMENT,
-                                    prepared.bindings.clone().with_domain(NoDomain {}),
-                                )
-                                .await?;
-                            let recorded = recorded.ok_or_else(|| {
-                                AtelierError::EventLedger(
-                                    "kernel_event_ledger write returned no row for the atelier domain event"
-                                        .to_string(),
-                                )
-                            })?;
-                            Ok((result, prepared, recorded))
-                        }),
-                    )
-                    .await
-                    }),
-                )
-                .await?
-        } else {
-            self.store
-                .with_transaction::<_, AtelierError, _>(move |ctx| Box::pin(async move {
-                    let authority_store = store.store.clone();
-                    crate::storage::surreal::event_ledger::with_captured_account_authority(
-                        &authority_store,
-                        authority,
-                        with_atelier_session_actor(actor, async {
-                            let written: Option<R> = ctx.query_first(statement, domain).await?;
-                            let (result, payload) = map_result(written)?;
-                            let prepared = store.prepare_event(
-                                &event_family,
-                                &aggregate_type,
-                                &aggregate_id,
-                                payload,
-                            )?;
-                            let recorded: Option<RecordedLedgerRow> = ctx
-                                .query_first(
-                                    RECORD_EVENT_STATEMENT,
-                                    prepared.bindings.clone().with_domain(NoDomain {}),
-                                )
-                                .await?;
-                            let recorded = recorded.ok_or_else(|| {
-                                AtelierError::EventLedger(
-                                    "kernel_event_ledger write returned no row for the atelier domain event"
-                                        .to_string(),
-                                )
-                            })?;
-                            Ok((result, prepared, recorded))
-                        }),
-                    )
-                    .await
-                }))
-                .await?
-        };
-        self.finish_event(prepared, Some(recorded)).await?;
-        Ok(result)
     }
 
     /// Build the kernel event and the bindings the write statement needs.
@@ -1584,57 +1104,5 @@ impl AtelierStore {
             );
         }
         Ok(())
-    }
-
-    /// Count events of a given family (used by tests / coverage proofs).
-    pub async fn count_events(&self, event_family: &str) -> AtelierResult<i64> {
-        let bindings = EventFamilyBinding {
-            event_family: event_family.to_owned(),
-        };
-        let count: Option<i64> = self
-            .store
-            .with_data_operation(move |ctx| {
-                Box::pin(async move {
-                    ctx.query_first(
-                        "RETURN count(SELECT id FROM atelier_event \
-                         WHERE event_family = $event_family);",
-                        bindings,
-                    )
-                    .await
-                })
-            })
-            .await?;
-        Ok(count.unwrap_or_default())
-    }
-
-    /// Count events for one aggregate. Tests use this when the live store may
-    /// still hold rows from a prior run in the same data directory.
-    pub async fn count_events_for_aggregate(
-        &self,
-        event_family: &str,
-        aggregate_type: &str,
-        aggregate_id: &str,
-    ) -> AtelierResult<i64> {
-        let bindings = AggregateCountBindings {
-            event_family: event_family.to_owned(),
-            aggregate_type: aggregate_type.to_owned(),
-            aggregate_id: aggregate_id.to_owned(),
-        };
-        let count: Option<i64> = self
-            .store
-            .with_data_operation(move |ctx| {
-                Box::pin(async move {
-                    ctx.query_first(
-                        "RETURN count(SELECT id FROM atelier_event \
-                         WHERE event_family = $event_family \
-                           AND aggregate_type = $aggregate_type \
-                           AND aggregate_id = $aggregate_id);",
-                        bindings,
-                    )
-                    .await
-                })
-            })
-            .await?;
-        Ok(count.unwrap_or_default())
     }
 }

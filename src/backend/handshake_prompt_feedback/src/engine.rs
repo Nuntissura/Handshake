@@ -32,7 +32,6 @@ pub const SEED_RULE_PACK_VERSION: i32 = 1;
 // Segment tokens (handoff data-model `segment`). Future values are allowed; the
 // engine only special-cases these known ones and passes the rest through.
 pub const SEGMENT_STANDARD: &str = "standard";
-pub const SEGMENT_IDENTITY_CONTROL: &str = "identity_control_diagnostic";
 pub const SEGMENT_PROMPT_STRESS: &str = "prompt_stress";
 
 // Stable rule ids for the seed pack. These are the `rule_id` values carried in

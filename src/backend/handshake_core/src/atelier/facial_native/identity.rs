@@ -74,12 +74,6 @@ pub struct FacialIdentityAnalysis {
     pub record: serde_json::Value,
 }
 
-impl FacialIdentityAnalysis {
-    pub fn is_real_model_backed(&self) -> bool {
-        self.source == "real" && matches!(self.verdict.as_str(), "match" | "no_match" | "unsure")
-    }
-}
-
 pub struct FacialIdentityRuntime {
     #[cfg(feature = "facial-onnx-runtime")]
     embedder: Option<ArcFaceEmbedder>,

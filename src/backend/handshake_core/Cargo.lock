@@ -2964,17 +2964,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "handshake_ckc_moodboard"
-version = "0.1.0"
-dependencies = [
- "chrono",
- "jsonschema",
- "serde",
- "serde_json",
- "uuid",
-]
-
-[[package]]
 name = "handshake_ckc_provenance"
 version = "0.1.0"
 source = "git+https://github.com/Nuntissura/assets.git?rev=578f2c6ccdb2a35bab1edaf43b75eca732dc7a78#578f2c6ccdb2a35bab1edaf43b75eca732dc7a78"
@@ -3065,7 +3054,6 @@ dependencies = [
  "handshake-account-activation",
  "handshake-diag-ring",
  "handshake_capability_registry_document",
- "handshake_ckc_moodboard",
  "handshake_ckc_provenance",
  "handshake_ckc_search_metrics",
  "handshake_ckc_sheet_parser",

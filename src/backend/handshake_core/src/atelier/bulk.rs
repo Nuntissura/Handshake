@@ -12,10 +12,6 @@ use std::collections::HashSet;
 use surrealdb::types::{Datetime, RecordId, SurrealValue, Uuid as SurrealUuid};
 use uuid::Uuid;
 
-use super::exports::{
-    ExportFormat, ExportRequest, ExportStatus, NewExportRequest, EXPORT_REQUESTED,
-};
-use super::search::{normalize_tag, search_event_family};
 use super::{atelier_event_sql, event_family, AtelierError, AtelierResult, AtelierStore};
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -28,20 +24,6 @@ pub struct BulkOperationReceipt {
     pub status: String,
     pub payload: serde_json::Value,
     pub created_at_utc: DateTime<Utc>,
-}
-
-#[derive(Clone, Debug)]
-pub struct BulkTagRequest {
-    pub character_internal_ids: Vec<Uuid>,
-    pub tags: Vec<String>,
-    pub requested_by: String,
-}
-
-#[derive(Clone, Debug)]
-pub struct BulkTrashMediaRequest {
-    pub asset_ids: Vec<Uuid>,
-    pub reason: String,
-    pub requested_by: String,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq, Hash)]
@@ -105,12 +87,6 @@ pub struct DeletionImpactPreview {
     pub targets: Vec<DeletionImpactTarget>,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
-pub struct BulkExportRequestResult {
-    pub receipt: BulkOperationReceipt,
-    pub exports: Vec<ExportRequest>,
-}
-
 /// One `atelier_bulk_operation_receipt` row as the store returns it.
 #[derive(SurrealValue)]
 struct BulkReceiptRow {
@@ -139,41 +115,6 @@ impl From<BulkReceiptRow> for BulkOperationReceipt {
     }
 }
 
-/// One `atelier_export_request` row as the store returns it, links projected.
-#[derive(SurrealValue)]
-struct ExportRequestRow {
-    export_id: SurrealUuid,
-    character_internal_id: SurrealUuid,
-    sheet_version_id: SurrealUuid,
-    format: String,
-    status: String,
-    label: Option<String>,
-    requested_by: String,
-    created_at_utc: Datetime,
-}
-
-impl TryFrom<ExportRequestRow> for ExportRequest {
-    type Error = AtelierError;
-
-    fn try_from(row: ExportRequestRow) -> AtelierResult<Self> {
-        Ok(ExportRequest {
-            export_id: row.export_id.into(),
-            character_internal_id: row.character_internal_id.into(),
-            sheet_version_id: row.sheet_version_id.into(),
-            format: ExportFormat::from_token(&row.format)?,
-            status: ExportStatus::from_token(&row.status)?,
-            label: row.label,
-            requested_by: row.requested_by,
-            created_at_utc: row.created_at_utc.into(),
-        })
-    }
-}
-
-fn dedup_uuids(ids: &[Uuid]) -> Vec<Uuid> {
-    let mut seen = HashSet::new();
-    ids.iter().copied().filter(|id| seen.insert(*id)).collect()
-}
-
 fn dedup_deletion_targets(targets: &[DeletionTargetRef]) -> Vec<DeletionTargetRef> {
     let mut seen = HashSet::new();
     targets
@@ -181,23 +122,6 @@ fn dedup_deletion_targets(targets: &[DeletionTargetRef]) -> Vec<DeletionTargetRe
         .filter(|target| seen.insert((target.target_type, target.target_id)))
         .cloned()
         .collect()
-}
-
-fn normalize_tags(tags: &[String]) -> AtelierResult<Vec<String>> {
-    let mut seen = HashSet::new();
-    let mut normalized = Vec::new();
-    for tag in tags {
-        let tag = normalize_tag(tag);
-        if tag.is_empty() {
-            return Err(AtelierError::Validation(
-                "bulk tag text must not be empty".into(),
-            ));
-        }
-        if seen.insert(tag.clone()) {
-            normalized.push(tag);
-        }
-    }
-    Ok(normalized)
 }
 
 fn require_requester(requested_by: &str) -> AtelierResult<&str> {
@@ -232,61 +156,6 @@ pub(crate) fn trash_marker_uuid(target_type: &str, target_id: Uuid) -> Uuid {
     Uuid::from_bytes(bytes)
 }
 
-#[derive(SurrealValue)]
-struct UuidSetBinding {
-    ids: Vec<SurrealUuid>,
-}
-
-const EXISTING_CHARACTERS_STATEMENT: &str =
-    "SELECT VALUE internal_id FROM atelier_character WHERE internal_id IN $ids;";
-
-const EXISTING_MEDIA_ASSETS_STATEMENT: &str =
-    "SELECT VALUE asset_id FROM atelier_media_asset WHERE asset_id IN $ids;";
-
-#[derive(SurrealValue)]
-struct EnsureTagBindings {
-    tag_rid: RecordId,
-    tag_id: SurrealUuid,
-    text: String,
-}
-
-/// Create-if-absent by unique tag text, returning the canonical tag id, in
-/// one atomic statement (the former `ON CONFLICT (text) DO UPDATE`).
-const ENSURE_TAG_STATEMENT: &str = "RETURN { \
-       LET $existing = (SELECT VALUE tag_id FROM atelier_tag WHERE text = $text LIMIT 1); \
-       IF $existing = [] { \
-         CREATE $tag_rid CONTENT { tag_id: $tag_id, text: $text }; \
-       }; \
-       RETURN (SELECT VALUE tag_id FROM atelier_tag WHERE text = $text LIMIT 1); };";
-
-/// One character/tag pair travelling to [`BULK_TAG_STATEMENT`].
-#[derive(Clone, SurrealValue)]
-struct CharacterTagPair {
-    character_ref: RecordId,
-    tag_ref: RecordId,
-    pair_key: Vec<SurrealUuid>,
-}
-
-#[derive(Clone, SurrealValue)]
-struct BulkTagBindings {
-    pairs: Vec<CharacterTagPair>,
-}
-
-/// Upsert every character/tag link and append the CHARACTER_TAGGED event in
-/// one atomic statement. The link record id is the `[character, tag]` uuid
-/// pair, which is what makes the replay an update instead of a duplicate.
-const BULK_TAG_STATEMENT: &str = concat!(
-    "RETURN { ",
-    atelier_event_sql!(),
-    " FOR $pair IN $domain.pairs { \
-         UPSERT type::record('atelier_character_tag', $pair.pair_key) SET \
-           character_internal_id = $pair.character_ref, \
-           tag_id = $pair.tag_ref, \
-           tag_type = 'manual'; \
-       }; \
-       RETURN array::len($domain.pairs); };"
-);
-
 #[derive(Clone, SurrealValue)]
 struct RecordReceiptBindings {
     receipt_rid: RecordId,
@@ -311,55 +180,6 @@ const RECORD_RECEIPT_STATEMENT: &str = concat!(
          status: 'applied', \
          payload: $domain.payload \
        }); };"
-);
-
-#[derive(SurrealValue)]
-struct ReceiptIdBinding {
-    receipt_id: SurrealUuid,
-}
-
-const GET_RECEIPT_STATEMENT: &str =
-    "SELECT receipt_id, operation, requested_by, target_count, mutation_count, status, \
-            payload, created_at_utc \
-     FROM atelier_bulk_operation_receipt WHERE receipt_id = $receipt_id LIMIT 1;";
-
-#[derive(SurrealValue)]
-struct SheetVersionIdBinding {
-    version_id: SurrealUuid,
-}
-
-const SHEET_VERSION_OWNER_STATEMENT: &str =
-    "SELECT VALUE record::id(character_internal_id) FROM atelier_sheet_version \
-     WHERE version_id = $version_id LIMIT 1;";
-
-#[derive(Clone, SurrealValue)]
-struct CreateExportRequestBindings {
-    export_rid: RecordId,
-    export_id: SurrealUuid,
-    character_ref: RecordId,
-    sheet_version_ref: RecordId,
-    format: String,
-    label: Option<String>,
-    requested_by: String,
-}
-
-const CREATE_BULK_EXPORT_STATEMENT: &str = concat!(
-    "RETURN { \
-       LET $rid = $domain.export_rid; ",
-    atelier_event_sql!(),
-    " CREATE $rid CONTENT { \
-         export_id: $domain.export_id, \
-         character_internal_id: $domain.character_ref, \
-         sheet_version_id: $domain.sheet_version_ref, \
-         format: $domain.format, \
-         status: 'pending', \
-         label: $domain.label, \
-         requested_by: $domain.requested_by \
-       }; \
-       RETURN (SELECT export_id, record::id(character_internal_id) AS character_internal_id, \
-                      record::id(sheet_version_id) AS sheet_version_id, format, status, \
-                      label, requested_by, created_at_utc \
-               FROM $rid); };"
 );
 
 /// One trash-marker upsert travelling to [`ARCHIVE_TARGETS_STATEMENT`].
@@ -428,72 +248,6 @@ const SHEET_VERSION_EXISTS_STATEMENT: &str =
     "RETURN record::exists(type::record('atelier_sheet_version', $target_id));";
 
 impl AtelierStore {
-    async fn require_all_characters_exist(&self, ids: &[Uuid]) -> AtelierResult<()> {
-        if ids.is_empty() {
-            return Err(AtelierError::Validation(
-                "bulk operation requires at least one character target".into(),
-            ));
-        }
-        let bindings = UuidSetBinding {
-            ids: ids.iter().copied().map(SurrealUuid::from).collect(),
-        };
-        let existing: Vec<SurrealUuid> = self
-            .store()
-            .with_data_operation(move |ctx| {
-                Box::pin(async move {
-                    ctx.query_values(EXISTING_CHARACTERS_STATEMENT, bindings)
-                        .await
-                })
-            })
-            .await?;
-        if existing.len() == ids.len() {
-            return Ok(());
-        }
-        let existing: HashSet<Uuid> = existing.into_iter().map(Into::into).collect();
-        let missing: Vec<String> = ids
-            .iter()
-            .filter(|id| !existing.contains(id))
-            .map(Uuid::to_string)
-            .collect();
-        Err(AtelierError::NotFound(format!(
-            "bulk character targets missing: {}",
-            missing.join(", ")
-        )))
-    }
-
-    async fn require_all_media_assets_exist(&self, ids: &[Uuid]) -> AtelierResult<()> {
-        if ids.is_empty() {
-            return Err(AtelierError::Validation(
-                "bulk trash requires at least one media asset target".into(),
-            ));
-        }
-        let bindings = UuidSetBinding {
-            ids: ids.iter().copied().map(SurrealUuid::from).collect(),
-        };
-        let existing: Vec<SurrealUuid> = self
-            .store()
-            .with_data_operation(move |ctx| {
-                Box::pin(async move {
-                    ctx.query_values(EXISTING_MEDIA_ASSETS_STATEMENT, bindings)
-                        .await
-                })
-            })
-            .await?;
-        if existing.len() == ids.len() {
-            return Ok(());
-        }
-        let existing: HashSet<Uuid> = existing.into_iter().map(Into::into).collect();
-        let missing: Vec<String> = ids
-            .iter()
-            .filter(|id| !existing.contains(id))
-            .map(Uuid::to_string)
-            .collect();
-        Err(AtelierError::NotFound(format!(
-            "bulk media targets missing: {}",
-            missing.join(", ")
-        )))
-    }
-
     async fn collect_deletion_target_states(
         &self,
         targets: &[DeletionTargetRef],
@@ -601,281 +355,6 @@ impl AtelierStore {
                 )
             })?
             .into())
-    }
-
-    pub async fn get_bulk_operation_receipt(
-        &self,
-        receipt_id: Uuid,
-    ) -> AtelierResult<BulkOperationReceipt> {
-        let bindings = ReceiptIdBinding {
-            receipt_id: SurrealUuid::from(receipt_id),
-        };
-        let row: Option<BulkReceiptRow> = self
-            .store()
-            .with_data_operation(move |ctx| {
-                Box::pin(async move { ctx.query_first(GET_RECEIPT_STATEMENT, bindings).await })
-            })
-            .await?;
-        row.map(BulkOperationReceipt::from)
-            .ok_or_else(|| AtelierError::NotFound(format!("bulk receipt_id={receipt_id}")))
-    }
-
-    pub async fn bulk_tag_characters_with_receipt(
-        &self,
-        request: &BulkTagRequest,
-    ) -> AtelierResult<BulkOperationReceipt> {
-        let requested_by = require_requester(&request.requested_by)?;
-        let character_ids = dedup_uuids(&request.character_internal_ids);
-        let tags = normalize_tags(&request.tags)?;
-        if tags.is_empty() {
-            return Err(AtelierError::Validation(
-                "bulk tag requires at least one tag".into(),
-            ));
-        }
-
-        self.require_all_characters_exist(&character_ids).await?;
-
-        let mut tag_ids = Vec::with_capacity(tags.len());
-        for tag in &tags {
-            let candidate_id = Uuid::now_v7();
-            let bindings = EnsureTagBindings {
-                tag_rid: RecordId::new("atelier_tag", SurrealUuid::from(candidate_id)),
-                tag_id: SurrealUuid::from(candidate_id),
-                text: tag.clone(),
-            };
-            let tag_id: Option<SurrealUuid> = self
-                .store()
-                .with_data_operation(move |ctx| {
-                    Box::pin(async move { ctx.query_first(ENSURE_TAG_STATEMENT, bindings).await })
-                })
-                .await?;
-            let tag_id: Uuid = tag_id
-                .ok_or_else(|| {
-                    AtelierError::Internal("ensuring a bulk tag returned no id".to_owned())
-                })?
-                .into();
-            tag_ids.push(tag_id);
-        }
-
-        let mut pairs = Vec::with_capacity(character_ids.len() * tag_ids.len());
-        for character_id in &character_ids {
-            for tag_id in &tag_ids {
-                pairs.push(CharacterTagPair {
-                    character_ref: RecordId::new(
-                        "atelier_character",
-                        SurrealUuid::from(*character_id),
-                    ),
-                    tag_ref: RecordId::new("atelier_tag", SurrealUuid::from(*tag_id)),
-                    pair_key: vec![SurrealUuid::from(*character_id), SurrealUuid::from(*tag_id)],
-                });
-            }
-        }
-        let written = pairs.len() as i64;
-        let bindings = BulkTagBindings { pairs };
-        let applied: Option<i64> = self
-            .write_with_event(
-                BULK_TAG_STATEMENT,
-                bindings,
-                search_event_family::CHARACTER_TAGGED,
-                "atelier_character_tag",
-                "bulk",
-                serde_json::json!({
-                    "tag_ids": &tag_ids,
-                    "tags": &tags,
-                    "character_count": character_ids.len(),
-                    "tag_count": tag_ids.len(),
-                    "links_written": written,
-                    "mode": "bulk_manual",
-                }),
-            )
-            .await?;
-        if applied.is_none() {
-            return Err(AtelierError::Internal(
-                "bulk tagging returned no result".to_owned(),
-            ));
-        }
-
-        self.record_bulk_operation_receipt(
-            "bulk_tag_characters",
-            requested_by,
-            character_ids.len() as i64,
-            written,
-            serde_json::json!({
-                "character_count": character_ids.len(),
-                "tags": tags,
-                "tag_count": tag_ids.len(),
-                "mode": "bulk_manual",
-            }),
-        )
-        .await
-    }
-
-    pub async fn bulk_request_sheet_exports(
-        &self,
-        requests: &[NewExportRequest],
-        requested_by: &str,
-    ) -> AtelierResult<BulkExportRequestResult> {
-        let requested_by = require_requester(requested_by)?;
-        if requests.is_empty() {
-            return Err(AtelierError::Validation(
-                "bulk export requires at least one request".into(),
-            ));
-        }
-        for request in requests {
-            let row_requested_by = require_requester(&request.requested_by)?;
-            if row_requested_by != requested_by {
-                return Err(AtelierError::Validation(format!(
-                    "bulk export requested_by mismatch: row requested_by={row_requested_by} receipt requested_by={requested_by}"
-                )));
-            }
-        }
-
-        for request in requests {
-            let bindings = SheetVersionIdBinding {
-                version_id: SurrealUuid::from(request.sheet_version_id),
-            };
-            let owner: Option<SurrealUuid> = self
-                .store()
-                .with_data_operation(move |ctx| {
-                    Box::pin(async move {
-                        ctx.query_first(SHEET_VERSION_OWNER_STATEMENT, bindings)
-                            .await
-                    })
-                })
-                .await?;
-            match owner {
-                None => {
-                    return Err(AtelierError::NotFound(format!(
-                        "sheet version_id={}",
-                        request.sheet_version_id
-                    )));
-                }
-                Some(owner_id) if Uuid::from(owner_id) != request.character_internal_id => {
-                    return Err(AtelierError::Validation(format!(
-                        "sheet version {} does not belong to character {}",
-                        request.sheet_version_id, request.character_internal_id
-                    )));
-                }
-                Some(_) => {}
-            }
-        }
-
-        let mut exports = Vec::with_capacity(requests.len());
-        for request in requests {
-            let export_id = Uuid::now_v7();
-            let bindings = CreateExportRequestBindings {
-                export_rid: RecordId::new("atelier_export_request", SurrealUuid::from(export_id)),
-                export_id: SurrealUuid::from(export_id),
-                character_ref: RecordId::new(
-                    "atelier_character",
-                    SurrealUuid::from(request.character_internal_id),
-                ),
-                sheet_version_ref: RecordId::new(
-                    "atelier_sheet_version",
-                    SurrealUuid::from(request.sheet_version_id),
-                ),
-                format: request.format.as_token().to_owned(),
-                label: request.label.clone(),
-                requested_by: request.requested_by.clone(),
-            };
-            let row: Option<ExportRequestRow> = self
-                .write_with_event(
-                    CREATE_BULK_EXPORT_STATEMENT,
-                    bindings,
-                    EXPORT_REQUESTED,
-                    "atelier_export_request",
-                    &export_id.to_string(),
-                    serde_json::json!({
-                        "sheet_version_id": request.sheet_version_id,
-                        "format": request.format.as_token(),
-                        "requested_by": request.requested_by,
-                        "bulk": true,
-                    }),
-                )
-                .await?;
-            let export: ExportRequest = row
-                .ok_or_else(|| {
-                    AtelierError::Internal(
-                        "creating a bulk export request returned no row".to_owned(),
-                    )
-                })?
-                .try_into()?;
-            exports.push(export);
-        }
-
-        let receipt = self
-            .record_bulk_operation_receipt(
-                "bulk_request_sheet_exports",
-                requested_by,
-                requests.len() as i64,
-                exports.len() as i64,
-                serde_json::json!({
-                    "export_count": exports.len(),
-                    "exports": exports
-                        .iter()
-                        .map(|export| serde_json::json!({
-                            "export_id": export.export_id,
-                            "sheet_version_id": export.sheet_version_id,
-                            "format": export.format.as_token(),
-                            "label": &export.label,
-                            "requested_by": &export.requested_by,
-                        }))
-                        .collect::<Vec<_>>(),
-                }),
-            )
-            .await?;
-        Ok(BulkExportRequestResult { receipt, exports })
-    }
-
-    pub async fn bulk_trash_media_assets(
-        &self,
-        request: &BulkTrashMediaRequest,
-    ) -> AtelierResult<BulkOperationReceipt> {
-        let requested_by = require_requester(&request.requested_by)?;
-        let reason = request.reason.trim();
-        if reason.is_empty() {
-            return Err(AtelierError::Validation(
-                "bulk trash reason must not be empty".into(),
-            ));
-        }
-        let asset_ids = dedup_uuids(&request.asset_ids);
-
-        self.require_all_media_assets_exist(&asset_ids).await?;
-
-        let markers: Vec<TrashMarkerInsert> = asset_ids
-            .iter()
-            .map(|asset_id| TrashMarkerInsert {
-                marker_id: SurrealUuid::from(trash_marker_uuid("media_asset", *asset_id)),
-                target_type: "media_asset".to_owned(),
-                target_id: SurrealUuid::from(*asset_id),
-            })
-            .collect();
-        let bindings = ArchiveTargetsBindings {
-            markers,
-            reason: reason.to_owned(),
-            requested_by: requested_by.to_owned(),
-        };
-        let written: Option<i64> = self
-            .store()
-            .with_data_operation(move |ctx| {
-                Box::pin(async move { ctx.query_first(ARCHIVE_TARGETS_STATEMENT, bindings).await })
-            })
-            .await?;
-        let written = written.ok_or_else(|| {
-            AtelierError::Internal("bulk trashing media assets returned no result".to_owned())
-        })?;
-
-        self.record_bulk_operation_receipt(
-            "bulk_trash_media_assets",
-            requested_by,
-            asset_ids.len() as i64,
-            written,
-            serde_json::json!({
-                "asset_ids": asset_ids,
-                "reason": reason,
-            }),
-        )
-        .await
     }
 
     pub async fn preview_deletion_impact(
@@ -1005,39 +484,5 @@ impl AtelierStore {
             }),
         )
         .await
-    }
-
-    pub async fn is_media_asset_trashed(&self, asset_id: Uuid) -> AtelierResult<bool> {
-        let bindings = TrashMarkerLookupBindings {
-            target_type: "media_asset".to_owned(),
-            target_id: SurrealUuid::from(asset_id),
-        };
-        let exists: Option<bool> = self
-            .store()
-            .with_data_operation(move |ctx| {
-                Box::pin(async move {
-                    ctx.query_first(TRASH_MARKER_EXISTS_STATEMENT, bindings)
-                        .await
-                })
-            })
-            .await?;
-        Ok(exists.unwrap_or(false))
-    }
-
-    pub async fn is_sheet_version_trashed(&self, version_id: Uuid) -> AtelierResult<bool> {
-        let bindings = TrashMarkerLookupBindings {
-            target_type: "sheet_version".to_owned(),
-            target_id: SurrealUuid::from(version_id),
-        };
-        let exists: Option<bool> = self
-            .store()
-            .with_data_operation(move |ctx| {
-                Box::pin(async move {
-                    ctx.query_first(TRASH_MARKER_EXISTS_STATEMENT, bindings)
-                        .await
-                })
-            })
-            .await?;
-        Ok(exists.unwrap_or(false))
     }
 }

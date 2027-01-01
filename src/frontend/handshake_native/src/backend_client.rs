@@ -5565,8 +5565,8 @@ async fn verify_published_atelier_block(
 
 /// Give an Atelier item without a Loom block a real one and return its id. Running this again after any
 /// failure finds what the earlier try made. Media is imported (the route returns the existing block for
-/// identical bytes); a character or moodboard gets one note card, because a signed-in account cannot
-/// create the `ckc_character` / `ckc_moodboard` block types.
+/// identical bytes); a character gets one note card, because a signed-in account cannot
+/// create the `ckc_character` block type.
 async fn create_atelier_block(
     client: &reqwest::Client,
     authenticated_context: &Arc<crate::local_account::AuthenticatedContext>,
@@ -5586,7 +5586,7 @@ async fn create_atelier_block(
             )
             .await
         }
-        AtelierItemKind::Character | AtelierItemKind::Moodboard => ensure_atelier_card(
+        AtelierItemKind::Character => ensure_atelier_card(
             client,
             authenticated_context,
             base_url,
@@ -5625,7 +5625,7 @@ async fn create_atelier_block(
             ))
         }
         AtelierItemKind::MediaAlbum | AtelierItemKind::Folder | AtelierItemKind::SourceUrl => Err(
-            "only media, characters, character sheets and moodboards can be placed on a canvas"
+            "only media, characters and character sheets can be placed on a canvas"
                 .to_owned(),
         ),
     }
@@ -5791,7 +5791,7 @@ async fn import_atelier_media(
     ))))
 }
 
-/// Find or create the one note card that stands for a character or moodboard. The block id is derived
+/// Find or create the one note card that stands for a character. The block id is derived
 /// from the account, workspace and item. The lookup reads the note list and never asks for the id
 /// itself: the backend answers a missing block, and a second create of the same id, with 403, which
 /// ends the client's account session.
@@ -5901,7 +5901,6 @@ async fn verify_atelier_projection_response(
     let expected_content_type = match item_kind {
         crate::interop::AtelierItemKind::Media => "file",
         crate::interop::AtelierItemKind::Character => "ckc_character",
-        crate::interop::AtelierItemKind::Moodboard => "ckc_moodboard",
         crate::interop::AtelierItemKind::MediaAlbum => {
             return Err(AppError::Parse("canonical Loom projection unavailable for MediaAlbum".to_owned()));
         }
@@ -10881,7 +10880,6 @@ fn parse_block_view_query(v: &serde_json::Value) -> Result<BlockViewQuery, Strin
                 | "journal"
                 | "canvas"
                 | "view_def"
-                | "ckc_moodboard"
                 | "ckc_character"
         ) {
             return Err(format!(
@@ -10918,7 +10916,6 @@ pub fn loom_block_row_from_json(b: &serde_json::Value) -> Result<LoomBlockRow, S
             | "journal"
             | "canvas"
             | "view_def"
-            | "ckc_moodboard"
             | "ckc_character"
     ) {
         return Err(format!(
@@ -13070,13 +13067,6 @@ pub type AtelierSidePanelCell =
 pub type AtelierItemsCell =
     Arc<Mutex<std::collections::VecDeque<(u64, String, Result<AtelierBatchItemsProjection, String>)>>>;
 
-/// FIFO deliveries for one character's moodboard documents, keyed by the character's internal id.
-pub type AtelierMoodboardsCell = Arc<
-    Mutex<
-        std::collections::VecDeque<(String, Result<Vec<AtelierCkcCharacterDocumentRow>, String>)>,
-    >,
->;
-
 /// REST client for the VERIFIED atelier read surface the MT-033 AtelierSidePanel consumes.
 #[derive(Clone)]
 pub struct AtelierClient {
@@ -13163,28 +13153,6 @@ impl AtelierClient {
             operation_handle.tick();
             if let Ok(mut slot) = cell.lock() {
                 slot.push_back((generation, result.map_err(|e| e.to_string())));
-            }
-        });
-    }
-
-    /// Load one character's moodboard documents off the UI thread.
-    pub fn fetch_moodboards(&self, character_internal_id: &str, cell: AtelierMoodboardsCell) {
-        let url = format!(
-            "{}/atelier/characters/{character_internal_id}/documents",
-            self.base_url
-        );
-        let client = self.client.clone();
-        let account = self.authenticated_context.clone();
-        let id = character_internal_id.to_owned();
-        let operation_handle = crate::diagnostics::register_backend_operation();
-        self.runtime.spawn(async move {
-            let query = [("doc_type".to_owned(), "moodboard".to_owned())];
-            let result = fetch_atelier_character_documents(&client, account, &url, &query)
-                .await
-                .map_err(|e| e.to_string());
-            operation_handle.tick();
-            if let Ok(mut slot) = cell.lock() {
-                slot.push_back((id, result));
             }
         });
     }
@@ -14504,10 +14472,6 @@ async fn get_bytes(
 // WP-CKC-posekit-overhaul MT-065 — CKC/Atelier actor identity + album paging bounds.
 // ═══════════════════════════════════════════════════════════════════════════════════════════
 
-/// Legacy explicit actor id for native Atelier/CKC writes. Model-specific or
-/// surface-specific actor ids must attach Model Ops context on guarded writes.
-pub const ATELIER_CKC_ACTOR_ID: &str = "handshake-native-atelier-ckc";
-
 pub const ATELIER_OPERATOR_ACTOR_ID: &str = "operator";
 
 const CKC_ALBUM_LIST_PAGE_LIMIT: i64 = 50;
@@ -14518,16 +14482,6 @@ const CKC_ALBUM_MEMBER_PAGE_LIMIT: i64 = 200;
 
 fn default_atelier_actor_id() -> String {
     ATELIER_OPERATOR_ACTOR_ID.to_owned()
-}
-
-fn normalize_atelier_actor_id(actor_id: impl Into<String>) -> String {
-    let actor_id = actor_id.into();
-    let actor_id = actor_id.trim();
-    if actor_id.is_empty() {
-        ATELIER_OPERATOR_ACTOR_ID.to_owned()
-    } else {
-        actor_id.to_owned()
-    }
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════════════════
@@ -14749,79 +14703,6 @@ pub struct AtelierCkcMediaNotesTagsRow {
     pub updated_at_utc: Option<String>,
 }
 
-/// One append-only version of a CKC character document.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AtelierCkcDocumentVersionRow {
-    pub version_id: String,
-    pub document_id: String,
-    pub document_ref: String,
-    pub version_seq: i64,
-    pub title: String,
-    pub body_raw_text: String,
-    pub tags: Vec<String>,
-    pub author: String,
-}
-
-/// One CKC story/note/moodboard character document with its current version.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AtelierCkcCharacterDocumentRow {
-    pub document_id: String,
-    pub document_ref: String,
-    pub character_internal_id: String,
-    pub character_ref: String,
-    pub doc_type: String,
-    pub title: String,
-    pub tags: Vec<String>,
-    pub current_version_id: String,
-    pub current_version_seq: i64,
-    pub current_version: Option<AtelierCkcDocumentVersionRow>,
-    pub story_cards: Vec<AtelierCkcStoryCardRow>,
-    pub story_beats: Vec<AtelierCkcStoryBeatRow>,
-}
-
-/// One reusable story card inside a CKC story document.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AtelierCkcStoryCardRow {
-    pub card_id: String,
-    pub card_ref: String,
-    pub story_document_id: String,
-    pub story_document_ref: String,
-    pub seq: i64,
-    pub title: String,
-    pub body_raw_text: String,
-    pub tags: Vec<String>,
-}
-
-/// One reusable story beat inside a CKC story document.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct AtelierCkcStoryBeatRow {
-    pub beat_id: String,
-    pub beat_ref: String,
-    pub story_document_id: String,
-    pub story_document_ref: String,
-    pub card_id: Option<String>,
-    pub card_ref: Option<String>,
-    pub seq: i64,
-    pub beat_text: String,
-}
-
-/// Latest native Handshake moodboard snapshot for one CKC moodboard document.
-#[derive(Debug, Clone, PartialEq)]
-pub struct AtelierCkcMoodboardSnapshotRow {
-    pub snapshot_id: String,
-    pub moodboard_ref: String,
-    pub document_id: String,
-    pub document_ref: String,
-    pub document_version_id: String,
-    pub schema_id: String,
-    pub schema_version: i64,
-    pub raw_json_text: String,
-    pub moodboard_name: String,
-    pub moodboard_json: serde_json::Value,
-    pub content_sha256: String,
-    pub author: String,
-}
-
 /// One rich tag note attached to a CKC tag and optionally scoped to a character/sheet/album/media ref.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AtelierCkcTagNoteRow {
@@ -14874,9 +14755,6 @@ pub struct AtelierCkcCharacterSheetRow {
     pub media_album_count: usize,
     pub media_albums_next_offset: Option<i64>,
     pub media_albums: Vec<AtelierCkcMediaAlbumRow>,
-    pub story_documents: Vec<AtelierCkcCharacterDocumentRow>,
-    pub moodboard_documents: Vec<AtelierCkcCharacterDocumentRow>,
-    pub moodboard_snapshots: Vec<AtelierCkcMoodboardSnapshotRow>,
 }
 
 /// CKC character database projection loaded for the native Castkit Codex tab.
@@ -15052,19 +14930,6 @@ pub struct AtelierFacialFeatureListRow {
     pub command_routes: Vec<AtelierFacialCommandRouteRow>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
-pub struct AtelierFacialArtifactReadRow {
-    pub schema_id: String,
-    pub artifact_ref: String,
-    pub manifest_ref: String,
-    pub content_hash: String,
-    pub byte_len: u64,
-    pub mime: String,
-    pub file_name: Option<String>,
-    pub payload_schema_id: Option<String>,
-    pub payload: serde_json::Value,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AtelierFacialCommandArtifactRow {
     pub artifact_ref: String,
@@ -15131,30 +14996,6 @@ pub type AtelierCkcMediaAlbumListPageCell =
 /// One-slot delivery cell for off-thread CKC sheet artifact attach/detach/list operations.
 pub type AtelierCkcSheetArtifactLinksCell =
     Arc<Mutex<Option<(String, Result<Vec<AtelierCkcSheetArtifactLinkRow>, String>)>>>;
-
-/// One-slot delivery cell for off-thread CKC story document/list operations.
-pub type AtelierCkcDocumentsCell =
-    Arc<Mutex<Option<Result<Vec<AtelierCkcCharacterDocumentRow>, String>>>>;
-
-/// One-slot delivery cell for off-thread CKC character-document write operations.
-pub type AtelierCkcCharacterDocumentCell =
-    Arc<Mutex<Option<Result<AtelierCkcCharacterDocumentRow, String>>>>;
-
-/// One-slot delivery cell for off-thread CKC story-card operations.
-pub type AtelierCkcStoryCardsCell = Arc<Mutex<Option<Result<Vec<AtelierCkcStoryCardRow>, String>>>>;
-
-/// One-slot delivery cell for one off-thread CKC story-card write.
-pub type AtelierCkcStoryCardCell = Arc<Mutex<Option<Result<AtelierCkcStoryCardRow, String>>>>;
-
-/// One-slot delivery cell for off-thread CKC story-beat operations.
-pub type AtelierCkcStoryBeatsCell = Arc<Mutex<Option<Result<Vec<AtelierCkcStoryBeatRow>, String>>>>;
-
-/// One-slot delivery cell for one off-thread CKC story-beat write.
-pub type AtelierCkcStoryBeatCell = Arc<Mutex<Option<Result<AtelierCkcStoryBeatRow, String>>>>;
-
-/// One-slot delivery cell for off-thread CKC moodboard snapshot operations.
-pub type AtelierCkcMoodboardSnapshotCell =
-    Arc<Mutex<Option<Result<AtelierCkcMoodboardSnapshotRow, String>>>>;
 
 /// One-slot delivery cell for off-thread CKC fuzzy/vector/combined search.
 pub type AtelierCkcSearchCell = Arc<Mutex<Option<Result<AtelierCkcSearchResponse, String>>>>;
@@ -15615,10 +15456,7 @@ fn actor_post_error_detail(text: &str) -> String {
     let Some(error) = value.get("error").and_then(|error| error.as_str()) else {
         return text.to_owned();
     };
-    if error == "stale_sheet_version"
-        || error == "stale_character_document_version"
-        || error == "stale_moodboard_document_version"
-    {
+    if error == "stale_sheet_version" {
         let mut detail = vec![error.to_owned()];
         let keys: &[&str] = match error {
             "stale_sheet_version" => &[
@@ -15627,20 +15465,6 @@ fn actor_post_error_detail(text: &str) -> String {
                 "expected_parent_sheet_version_ref",
                 "current_head_version_id",
                 "current_head_sheet_version_ref",
-            ],
-            "stale_character_document_version" => &[
-                "document_ref",
-                "expected_parent_version_id",
-                "expected_parent_document_version_ref",
-                "current_head_version_id",
-                "current_head_document_version_ref",
-            ],
-            "stale_moodboard_document_version" => &[
-                "document_ref",
-                "expected_document_version_id",
-                "expected_document_version_ref",
-                "current_head_version_id",
-                "current_head_document_version_ref",
             ],
             _ => &[],
         };
@@ -15801,43 +15625,6 @@ async fn load_atelier_ckc(
             base_url, character.internal_id
         );
         let media_album_page = fetch_atelier_media_albums(client, account.clone(), &albums_url).await?;
-        let story_url = format!(
-            "{}/atelier/characters/{}/documents",
-            base_url, character.internal_id
-        );
-        let story_query = vec![("doc_type".to_owned(), "story".to_owned())];
-        let mut story_documents =
-            fetch_atelier_character_documents(client, account.clone(), &story_url, &story_query).await?;
-        for document in &mut story_documents {
-            let cards_url = format!(
-                "{}/atelier/character-documents/{}/story-cards",
-                base_url, document.document_id
-            );
-            document.story_cards = fetch_atelier_story_cards(client, account.clone(), &cards_url).await?;
-            let beats_url = format!(
-                "{}/atelier/character-documents/{}/story-beats",
-                base_url, document.document_id
-            );
-            document.story_beats = fetch_atelier_story_beats(client, account.clone(), &beats_url).await?;
-        }
-        let moodboard_url = format!(
-            "{}/atelier/characters/{}/documents",
-            base_url, character.internal_id
-        );
-        let moodboard_query = vec![("doc_type".to_owned(), "moodboard".to_owned())];
-        let moodboard_documents =
-            fetch_atelier_character_documents(client, account.clone(), &moodboard_url, &moodboard_query).await?;
-        let mut moodboard_snapshots = Vec::new();
-        for document in &moodboard_documents {
-            let snapshot_url = format!(
-                "{}/atelier/character-documents/{}/moodboard/latest",
-                base_url, document.document_id
-            );
-            match fetch_atelier_moodboard_snapshot(client, account.clone(), &snapshot_url).await? {
-                Some(snapshot) => moodboard_snapshots.push(snapshot),
-                None => {}
-            }
-        }
         rows.push(AtelierCkcCharacterSheetRow {
             character,
             latest_sheet,
@@ -15848,9 +15635,6 @@ async fn load_atelier_ckc(
             media_album_count: media_album_page.album_count,
             media_albums_next_offset: media_album_page.albums_next_offset,
             media_albums: media_album_page.albums,
-            story_documents,
-            moodboard_documents,
-            moodboard_snapshots,
         });
     }
     Ok(AtelierCkcData { characters: rows })
@@ -16019,112 +15803,6 @@ fn parse_atelier_sheet_artifact_link_rows(
         .collect()
 }
 
-async fn fetch_atelier_character_documents(
-    client: &reqwest::Client,
-    account: AccountContext,
-    url: &str,
-    query: &[(String, String)],
-) -> Result<Vec<AtelierCkcCharacterDocumentRow>, AppError> {
-    let value = get_json(client, account.clone(), url, query).await?;
-    let arr = value.as_array().ok_or_else(|| {
-        AppError::Parse("CastKit character documents response was not an array".to_owned())
-    })?;
-    arr.iter()
-        .enumerate()
-        .map(|(idx, row)| {
-            parse_atelier_ckc_document_row(row).ok_or_else(|| {
-                AppError::Parse(format!(
-                    "malformed CastKit character document row at index {idx}"
-                ))
-            })
-        })
-        .collect()
-}
-
-async fn fetch_atelier_story_cards(
-    client: &reqwest::Client,
-    account: AccountContext,
-    url: &str,
-) -> Result<Vec<AtelierCkcStoryCardRow>, AppError> {
-    let value = get_json(client, account.clone(), url, &[]).await?;
-    let arr = value.as_array().ok_or_else(|| {
-        AppError::Parse("CastKit story cards response was not an array".to_owned())
-    })?;
-    arr.iter()
-        .enumerate()
-        .map(|(idx, row)| {
-            parse_atelier_ckc_story_card_row(row).ok_or_else(|| {
-                AppError::Parse(format!("malformed CastKit story-card row at index {idx}"))
-            })
-        })
-        .collect()
-}
-
-async fn fetch_atelier_story_beats(
-    client: &reqwest::Client,
-    account: AccountContext,
-    url: &str,
-) -> Result<Vec<AtelierCkcStoryBeatRow>, AppError> {
-    let value = get_json(client, account.clone(), url, &[]).await?;
-    let arr = value.as_array().ok_or_else(|| {
-        AppError::Parse("CastKit story beats response was not an array".to_owned())
-    })?;
-    arr.iter()
-        .enumerate()
-        .map(|(idx, row)| {
-            parse_atelier_ckc_story_beat_row(row).ok_or_else(|| {
-                AppError::Parse(format!("malformed CastKit story-beat row at index {idx}"))
-            })
-        })
-        .collect()
-}
-
-async fn fetch_atelier_moodboard_snapshot(
-    client: &reqwest::Client,
-    account: AccountContext,
-    url: &str,
-) -> Result<Option<AtelierCkcMoodboardSnapshotRow>, AppError> {
-    let context = account.ok_or_else(|| AppError::Http("Account login required".to_owned()))?;
-    let resp = send_canvas_request(
-        client,
-        Some(context.clone()),
-        client.get(url).timeout(Duration::from_secs(5)),
-    ).await?;
-    let status = resp.status();
-    let text = resp.text().await.unwrap_or_default();
-    if !context.is_active() {
-        return Err(AppError::Http("Account session is no longer active".to_owned()));
-    }
-    if status == reqwest::StatusCode::NOT_FOUND {
-        let value = serde_json::from_str::<serde_json::Value>(&text).ok();
-        let expected_not_found = value
-            .as_ref()
-            .and_then(|value| value.get("error"))
-            .and_then(|value| value.as_str())
-            == Some("not_found");
-        if expected_not_found {
-            return Ok(None);
-        }
-        return Err(AppError::Http(format!(
-            "GET latest CastKit moodboard snapshot unexpected 404 body: {text}"
-        )));
-    }
-    if !status.is_success() {
-        return Err(AppError::Http(format!(
-            "GET latest CastKit moodboard snapshot non-success status {status}: {text}"
-        )));
-    }
-    let value = serde_json::from_str::<serde_json::Value>(&text)
-        .map_err(|e| AppError::Parse(e.to_string()))?;
-    parse_atelier_ckc_moodboard_snapshot_row(&value)
-        .map(Some)
-        .ok_or_else(|| {
-            AppError::Parse(
-                "malformed CastKit moodboard snapshot row in latest response".to_owned(),
-            )
-        })
-}
-
 fn json_string(row: &serde_json::Value, field: &str) -> Option<String> {
     row.get(field)
         .and_then(|x| x.as_str())
@@ -16235,113 +15913,6 @@ fn parse_atelier_sheet_version_row(row: &serde_json::Value) -> Option<AtelierShe
             .and_then(|x| x.as_str())
             .unwrap_or("")
             .to_owned(),
-    })
-}
-
-fn parse_atelier_ckc_document_version_row(
-    row: &serde_json::Value,
-) -> Option<AtelierCkcDocumentVersionRow> {
-    let version_id = json_required_nonempty_string(row, "version_id")?;
-    let document_id = json_required_nonempty_string(row, "document_id")?;
-    Some(AtelierCkcDocumentVersionRow {
-        version_id,
-        document_id: document_id.clone(),
-        document_ref: json_required_nonempty_string(row, "document_ref")?,
-        version_seq: json_required_i64(row, "version_seq")?,
-        title: json_string_field(row, "title")?,
-        body_raw_text: json_string_field(row, "body_raw_text")?,
-        tags: json_required_string_vec(row, "tags")?,
-        author: json_string_field(row, "author")?,
-    })
-}
-
-fn parse_atelier_ckc_document_row(
-    row: &serde_json::Value,
-) -> Option<AtelierCkcCharacterDocumentRow> {
-    let document_id = json_required_nonempty_string(row, "document_id")?;
-    Some(AtelierCkcCharacterDocumentRow {
-        document_id: document_id.clone(),
-        document_ref: json_required_nonempty_string(row, "document_ref")?,
-        character_internal_id: json_required_nonempty_string(row, "character_internal_id")?,
-        character_ref: json_required_nonempty_string(row, "character_ref")?,
-        doc_type: json_required_nonempty_string(row, "doc_type")?,
-        title: json_string_field(row, "title")?,
-        tags: json_required_string_vec(row, "tags")?,
-        current_version_id: json_required_nonempty_string(row, "current_version_id")?,
-        current_version_seq: json_required_i64(row, "current_version_seq")?,
-        // WP-CKC MT-065 TARGET-ROUTER DEVIATION. `CharacterDocumentResponse.current_version` is
-        // `Option<CharacterDocumentVersionResponse>` (`api/atelier_ckc_sheets.rs`
-        // `character_document_response` -> `latest_character_document_version(..)` may be `None`), so a
-        // document whose versions have not materialised serialises `"current_version": null`. The
-        // reference parser made it mandatory with `?`, which discarded the WHOLE row and, through
-        // `fetch_atelier_character_documents`, failed the entire document list on one version-less doc.
-        // A missing latest version is a legitimate state, so it stays `None` here.
-        current_version: row
-            .get("current_version")
-            .and_then(parse_atelier_ckc_document_version_row),
-        story_cards: Vec::new(),
-        story_beats: Vec::new(),
-    })
-}
-
-fn parse_atelier_ckc_story_card_row(row: &serde_json::Value) -> Option<AtelierCkcStoryCardRow> {
-    let card_id = json_required_nonempty_string(row, "card_id")?;
-    let story_document_id = json_required_nonempty_string(row, "story_document_id")?;
-    Some(AtelierCkcStoryCardRow {
-        card_id: card_id.clone(),
-        card_ref: json_required_nonempty_string(row, "card_ref")?,
-        story_document_id: story_document_id.clone(),
-        story_document_ref: json_required_nonempty_string(row, "story_document_ref")?,
-        seq: json_required_i64(row, "seq")?,
-        title: json_string_field(row, "title")?,
-        body_raw_text: json_string_field(row, "body_raw_text")?,
-        tags: json_required_string_vec(row, "tags")?,
-    })
-}
-
-fn parse_atelier_ckc_story_beat_row(row: &serde_json::Value) -> Option<AtelierCkcStoryBeatRow> {
-    let beat_id = json_required_nonempty_string(row, "beat_id")?;
-    let story_document_id = json_required_nonempty_string(row, "story_document_id")?;
-    Some(AtelierCkcStoryBeatRow {
-        beat_id: beat_id.clone(),
-        beat_ref: json_required_nonempty_string(row, "beat_ref")?,
-        story_document_id: story_document_id.clone(),
-        story_document_ref: json_required_nonempty_string(row, "story_document_ref")?,
-        card_id: json_string(row, "card_id"),
-        card_ref: json_string(row, "card_ref"),
-        seq: json_required_i64(row, "seq")?,
-        beat_text: json_string_field(row, "beat_text")?,
-    })
-}
-
-fn parse_atelier_ckc_moodboard_snapshot_row(
-    row: &serde_json::Value,
-) -> Option<AtelierCkcMoodboardSnapshotRow> {
-    let snapshot_id = json_required_nonempty_string(row, "snapshot_id")?;
-    let document_id = json_required_nonempty_string(row, "document_id")?;
-    let moodboard_json = row.get("moodboard_json")?.clone();
-    if !moodboard_json.is_object() {
-        return None;
-    }
-    let moodboard_name = row
-        .get("moodboard")
-        .and_then(|value| value.get("name"))
-        .and_then(|value| value.as_str())
-        .or_else(|| moodboard_json.get("name").and_then(|value| value.as_str()))
-        .map(ToOwned::to_owned)?;
-    Some(AtelierCkcMoodboardSnapshotRow {
-        snapshot_id: snapshot_id.clone(),
-        moodboard_ref: json_required_nonempty_string(row, "moodboard_ref")?,
-        document_id: document_id.clone(),
-        document_ref: json_required_nonempty_string(row, "document_ref")?,
-        document_version_id: json_required_nonempty_string(row, "document_version_id")?,
-        schema_id: json_required_nonempty_string(row, "schema_id")?,
-        schema_version: json_required_i64(row, "schema_version")?,
-        raw_json_text: json_string_field(row, "raw_json_text")?,
-        moodboard_name,
-        moodboard_json,
-        content_sha256: json_required_nonempty_string(row, "content_sha256")?,
-        author: json_string_field(row, "author")?,
     })
 }
 
@@ -17276,32 +16847,6 @@ fn parse_atelier_facial_feature_list_row(
     })
 }
 
-fn parse_atelier_facial_artifact_read_row(
-    row: &serde_json::Value,
-) -> Option<AtelierFacialArtifactReadRow> {
-    let schema_id = json_required_nonempty_string(row, "schema_id")?;
-    if schema_id != "hsk.atelier.facial.artifact_read@1" {
-        return None;
-    }
-    Some(AtelierFacialArtifactReadRow {
-        schema_id,
-        artifact_ref: json_required_nonempty_string(row, "artifact_ref")?,
-        manifest_ref: json_required_nonempty_string(row, "manifest_ref")?,
-        content_hash: json_required_nonempty_string(row, "content_hash")?,
-        byte_len: row.get("byte_len").and_then(|value| value.as_u64())?,
-        mime: json_required_nonempty_string(row, "mime")?,
-        file_name: row
-            .get("file_name")
-            .and_then(|value| value.as_str())
-            .map(ToOwned::to_owned),
-        payload_schema_id: row
-            .get("payload_schema_id")
-            .and_then(|value| value.as_str())
-            .map(ToOwned::to_owned),
-        payload: row.get("payload")?.clone(),
-    })
-}
-
 fn parse_atelier_facial_command_response_row(
     row: &serde_json::Value,
 ) -> Result<AtelierFacialCommandResponseRow, AppError> {
@@ -17428,22 +16973,6 @@ fn parse_atelier_facial_command_response_row(
 }
 
 impl AtelierClient {
-    /// Build a client with an explicit actor id for agent/operator-attributed writes.
-    pub fn new_with_actor_id(
-        base_url: impl Into<String>,
-        runtime: tokio::runtime::Handle,
-        actor_id: impl Into<String>,
-    ) -> Self {
-        Self {
-            client: shared_http_client(),
-            base_url: base_url.into(),
-            runtime,
-            actor_id: normalize_atelier_actor_id(actor_id),
-            authenticated_context: None,
-        }
-    }
-
-
     /// Actor id used for CKC/Atelier write routes when the caller does not pass a narrower id.
     pub fn actor_id(&self) -> &str {
         &self.actor_id
@@ -17465,22 +16994,6 @@ impl AtelierClient {
             method: HttpMethod::Get,
             url: format!("{}/atelier/model-ops/state", self.base_url),
             query: vec![("thread_id".to_owned(), thread_id.to_owned())],
-        }
-    }
-
-    pub fn model_operation_leases_request(&self, thread_id: &str) -> GetRequestSpec {
-        GetRequestSpec {
-            method: HttpMethod::Get,
-            url: format!("{}/atelier/model-ops/leases", self.base_url),
-            query: vec![("thread_id".to_owned(), thread_id.to_owned())],
-        }
-    }
-
-    pub fn model_operation_lease_request(&self, claim_id: &str) -> GetRequestSpec {
-        GetRequestSpec {
-            method: HttpMethod::Get,
-            url: format!("{}/atelier/model-ops/leases/{}", self.base_url, claim_id),
-            query: vec![],
         }
     }
 
@@ -17508,30 +17021,6 @@ impl AtelierClient {
                 "linked_micro_task_id": linked_micro_task_id,
             })),
             headers: vec![(HSK_HEADER_ACTOR_ID.to_owned(), actor_id.to_owned())],
-        }
-    }
-
-    pub fn model_operation_renew_lease_actor_request(
-        &self,
-        claim_id: &str,
-        session_id: &str,
-        extend_seconds: i64,
-        actor_id: &str,
-    ) -> ActorRequestSpec {
-        ActorRequestSpec {
-            method: HttpMethod::Post,
-            url: format!(
-                "{}/atelier/model-ops/leases/{}/renew",
-                self.base_url, claim_id
-            ),
-            body: Some(serde_json::json!({
-                "session_id": session_id,
-                "extend_seconds": extend_seconds,
-            })),
-            headers: vec![
-                (HSK_HEADER_ACTOR_ID.to_owned(), actor_id.to_owned()),
-                (HSK_HEADER_SESSION_ID.to_owned(), session_id.to_owned()),
-            ],
         }
     }
 
@@ -17589,17 +17078,6 @@ impl AtelierClient {
             headers: vec![(HSK_HEADER_ACTOR_ID.to_owned(), actor_id.to_owned())],
         }
         .with_model_operation_context(model_ops_context)
-    }
-
-    pub fn model_operation_action_receipt_request(&self, receipt_id: &str) -> GetRequestSpec {
-        GetRequestSpec {
-            method: HttpMethod::Get,
-            url: format!(
-                "{}/atelier/model-ops/action-receipts/{}",
-                self.base_url, receipt_id
-            ),
-            query: vec![],
-        }
     }
 
     /// MT-020 pure actor-attributed builder for
@@ -17774,30 +17252,6 @@ impl AtelierClient {
     }
 
 
-    /// Pure actor-attributed request builder for `POST /atelier/intake/items/{item_id}/classification`.
-    pub fn apply_intake_classification_actor_request(
-        &self,
-        item_id: &str,
-        lane: &str,
-        reason: Option<&str>,
-        metadata: serde_json::Value,
-        actor_id: &str,
-    ) -> ActorRequestSpec {
-        ActorRequestSpec {
-            method: HttpMethod::Post,
-            url: format!(
-                "{}/atelier/intake/items/{}/classification",
-                self.base_url, item_id
-            ),
-            body: Some(serde_json::json!({
-                "lane": lane,
-                "reason": reason,
-                "metadata": metadata,
-            })),
-            headers: vec![(HSK_HEADER_ACTOR_ID.to_owned(), actor_id.to_owned())],
-        }
-    }
-
     /// Pure actor-attributed request builder for canonical full-batch intake apply.
     pub fn apply_intake_batch_classifications_actor_request(
         &self,
@@ -17864,18 +17318,6 @@ impl AtelierClient {
         }
     }
 
-    /// Pure request builder for `POST /atelier/characters`.
-    pub fn create_character_request(&self, public_id: &str, display_name: &str) -> RequestSpec {
-        RequestSpec {
-            method: HttpMethod::Post,
-            url: format!("{}/atelier/characters", self.base_url),
-            body: Some(serde_json::json!({
-                "public_id": public_id,
-                "display_name": display_name,
-            })),
-        }
-    }
-
     /// Pure request builder for template-first CKC character creation.
     pub fn create_character_with_default_sheet_request(
         &self,
@@ -17890,22 +17332,6 @@ impl AtelierClient {
                 "display_name": display_name,
                 "create_default_sheet": true,
             })),
-        }
-    }
-
-    /// Pure actor-attributed request builder for `POST /atelier/characters`.
-    pub fn create_character_actor_request(
-        &self,
-        public_id: &str,
-        display_name: &str,
-        actor_id: &str,
-    ) -> ActorRequestSpec {
-        let spec = self.create_character_request(public_id, display_name);
-        ActorRequestSpec {
-            method: spec.method,
-            url: spec.url,
-            body: spec.body,
-            headers: vec![(HSK_HEADER_ACTOR_ID.to_owned(), actor_id.to_owned())],
         }
     }
 
@@ -18057,15 +17483,6 @@ impl AtelierClient {
                 "{}/atelier/sheet-versions/{}/artifact-links",
                 self.base_url, version_id
             ),
-            query: vec![],
-        }
-    }
-
-    /// Pure request builder for resolving one reusable sheet artifact typed ref.
-    pub fn sheet_artifact_link_request(&self, link_id: &str) -> GetRequestSpec {
-        GetRequestSpec {
-            method: HttpMethod::Get,
-            url: format!("{}/atelier/sheet-artifact-links/{}", self.base_url, link_id),
             query: vec![],
         }
     }
@@ -18249,15 +17666,6 @@ impl AtelierClient {
         }
     }
 
-    /// Pure request builder for reading a JSON Facial ArtifactStore payload by ref.
-    pub fn facial_artifact_read_request(&self, artifact_ref: &str) -> GetRequestSpec {
-        GetRequestSpec {
-            method: HttpMethod::Get,
-            url: format!("{}/atelier/facial/artifacts/read", self.base_url),
-            query: vec![("artifact_ref".to_owned(), artifact_ref.to_owned())],
-        }
-    }
-
     /// Pure actor-attributed request builder for review session creation over a canonical intake batch.
     pub fn facial_review_session_actor_request(
         &self,
@@ -18404,631 +17812,6 @@ impl AtelierClient {
             })),
             headers: vec![(HSK_HEADER_ACTOR_ID.to_owned(), actor_id.to_owned())],
         }
-    }
-
-    /// Pure request builder for `GET /atelier/characters/{id}/documents`.
-    pub fn character_documents_request(
-        &self,
-        character_internal_id: &str,
-        doc_type: Option<&str>,
-    ) -> GetRequestSpec {
-        let query = doc_type
-            .filter(|value| !value.trim().is_empty())
-            .map(|value| vec![("doc_type".to_owned(), value.trim().to_owned())])
-            .unwrap_or_default();
-        let url = format!(
-            "{}/atelier/characters/{}/documents",
-            self.base_url, character_internal_id
-        );
-        GetRequestSpec {
-            method: HttpMethod::Get,
-            url,
-            query,
-        }
-    }
-
-    /// Pure request builder for CKC story/moodboard character-document creation.
-    pub fn create_character_document_request(
-        &self,
-        character_internal_id: &str,
-        doc_type: &str,
-        title: &str,
-        body_raw_text: &str,
-        tags: &[String],
-    ) -> RequestSpec {
-        RequestSpec {
-            method: HttpMethod::Post,
-            url: format!(
-                "{}/atelier/characters/{}/documents",
-                self.base_url, character_internal_id
-            ),
-            body: Some(serde_json::json!({
-                "doc_type": doc_type,
-                "title": title,
-                "body_raw_text": body_raw_text,
-                "tags": tags,
-            })),
-        }
-    }
-
-    /// Actor-attributed request builder for CKC story/moodboard document creation.
-    pub fn create_character_document_actor_request(
-        &self,
-        character_internal_id: &str,
-        doc_type: &str,
-        title: &str,
-        body_raw_text: &str,
-        tags: &[String],
-        actor_id: &str,
-    ) -> ActorRequestSpec {
-        let spec = self.create_character_document_request(
-            character_internal_id,
-            doc_type,
-            title,
-            body_raw_text,
-            tags,
-        );
-        ActorRequestSpec {
-            method: spec.method,
-            url: spec.url,
-            body: spec.body,
-            headers: vec![(HSK_HEADER_ACTOR_ID.to_owned(), actor_id.to_owned())],
-        }
-    }
-
-    /// Pure request builder for appending one CKC character-document version.
-    pub fn append_character_document_version_request(
-        &self,
-        document_id: &str,
-        title: &str,
-        body_raw_text: &str,
-        tags: &[String],
-        expected_parent_version_id: Option<&str>,
-    ) -> RequestSpec {
-        RequestSpec {
-            method: HttpMethod::Post,
-            url: format!(
-                "{}/atelier/character-documents/{}/versions",
-                self.base_url, document_id
-            ),
-            body: Some(serde_json::json!({
-                "title": title,
-                "body_raw_text": body_raw_text,
-                "tags": tags,
-                "expected_parent_version_id": expected_parent_version_id,
-            })),
-        }
-    }
-
-    /// Actor-attributed request builder for appending one CKC character-document version.
-    pub fn append_character_document_version_actor_request(
-        &self,
-        document_id: &str,
-        title: &str,
-        body_raw_text: &str,
-        tags: &[String],
-        expected_parent_version_id: Option<&str>,
-        actor_id: &str,
-    ) -> ActorRequestSpec {
-        let spec = self.append_character_document_version_request(
-            document_id,
-            title,
-            body_raw_text,
-            tags,
-            expected_parent_version_id,
-        );
-        ActorRequestSpec {
-            method: spec.method,
-            url: spec.url,
-            body: spec.body,
-            headers: vec![(HSK_HEADER_ACTOR_ID.to_owned(), actor_id.to_owned())],
-        }
-    }
-
-    /// Pure request builder for CKC story-card list.
-    pub fn story_cards_request(&self, document_id: &str) -> GetRequestSpec {
-        GetRequestSpec {
-            method: HttpMethod::Get,
-            url: format!(
-                "{}/atelier/character-documents/{}/story-cards",
-                self.base_url, document_id
-            ),
-            query: vec![],
-        }
-    }
-
-    /// Pure request builder for CKC story-card creation.
-    pub fn add_story_card_request(
-        &self,
-        document_id: &str,
-        title: &str,
-        body_raw_text: &str,
-        tags: &[String],
-    ) -> RequestSpec {
-        RequestSpec {
-            method: HttpMethod::Post,
-            url: format!(
-                "{}/atelier/character-documents/{}/story-cards",
-                self.base_url, document_id
-            ),
-            body: Some(serde_json::json!({
-                "title": title,
-                "body_raw_text": body_raw_text,
-                "tags": tags,
-            })),
-        }
-    }
-
-    /// Actor-attributed request builder for CKC story-card creation.
-    pub fn add_story_card_actor_request(
-        &self,
-        document_id: &str,
-        title: &str,
-        body_raw_text: &str,
-        tags: &[String],
-        actor_id: &str,
-    ) -> ActorRequestSpec {
-        let spec = self.add_story_card_request(document_id, title, body_raw_text, tags);
-        ActorRequestSpec {
-            method: spec.method,
-            url: spec.url,
-            body: spec.body,
-            headers: vec![(HSK_HEADER_ACTOR_ID.to_owned(), actor_id.to_owned())],
-        }
-    }
-
-    /// Pure request builder for CKC story-beat list.
-    pub fn story_beats_request(&self, document_id: &str) -> GetRequestSpec {
-        GetRequestSpec {
-            method: HttpMethod::Get,
-            url: format!(
-                "{}/atelier/character-documents/{}/story-beats",
-                self.base_url, document_id
-            ),
-            query: vec![],
-        }
-    }
-
-    /// Pure request builder for CKC story-beat creation.
-    pub fn add_story_beat_request(
-        &self,
-        document_id: &str,
-        card_id: Option<&str>,
-        beat_text: &str,
-    ) -> RequestSpec {
-        RequestSpec {
-            method: HttpMethod::Post,
-            url: format!(
-                "{}/atelier/character-documents/{}/story-beats",
-                self.base_url, document_id
-            ),
-            body: Some(serde_json::json!({
-                "card_id": card_id,
-                "beat_text": beat_text,
-            })),
-        }
-    }
-
-    /// Actor-attributed request builder for CKC story-beat creation.
-    pub fn add_story_beat_actor_request(
-        &self,
-        document_id: &str,
-        card_id: Option<&str>,
-        beat_text: &str,
-        actor_id: &str,
-    ) -> ActorRequestSpec {
-        let spec = self.add_story_beat_request(document_id, card_id, beat_text);
-        ActorRequestSpec {
-            method: spec.method,
-            url: spec.url,
-            body: spec.body,
-            headers: vec![(HSK_HEADER_ACTOR_ID.to_owned(), actor_id.to_owned())],
-        }
-    }
-
-    /// Pure request builder for `GET /atelier/character-documents/{id}/moodboard/latest`.
-    pub fn latest_moodboard_snapshot_request(&self, document_id: &str) -> GetRequestSpec {
-        GetRequestSpec {
-            method: HttpMethod::Get,
-            url: format!(
-                "{}/atelier/character-documents/{}/moodboard/latest",
-                self.base_url, document_id
-            ),
-            query: vec![],
-        }
-    }
-
-    /// Pure request builder for native CKC moodboard snapshot recording.
-    pub fn record_moodboard_snapshot_request(
-        &self,
-        document_id: &str,
-        raw_json_text: &str,
-        expected_document_version_id: Option<&str>,
-    ) -> RequestSpec {
-        RequestSpec {
-            method: HttpMethod::Post,
-            url: format!(
-                "{}/atelier/character-documents/{}/moodboard/snapshots",
-                self.base_url, document_id
-            ),
-            body: Some(serde_json::json!({
-                "raw_json_text": raw_json_text,
-                "expected_document_version_id": expected_document_version_id,
-            })),
-        }
-    }
-
-    /// Actor-attributed request builder for native CKC moodboard snapshot recording.
-    pub fn record_moodboard_snapshot_actor_request(
-        &self,
-        document_id: &str,
-        raw_json_text: &str,
-        expected_document_version_id: Option<&str>,
-        actor_id: &str,
-    ) -> ActorRequestSpec {
-        let spec = self.record_moodboard_snapshot_request(
-            document_id,
-            raw_json_text,
-            expected_document_version_id,
-        );
-        ActorRequestSpec {
-            method: spec.method,
-            url: spec.url,
-            body: spec.body,
-            headers: vec![(HSK_HEADER_ACTOR_ID.to_owned(), actor_id.to_owned())],
-        }
-    }
-
-    /// Create a CKC character document off the UI thread.
-    pub fn create_ckc_character_document(
-        &self,
-        character_internal_id: &str,
-        doc_type: &str,
-        title: &str,
-        body_raw_text: &str,
-        tags: &[String],
-        actor_id: &str,
-        model_ops_context: Option<ModelOperationContext>,
-        cell: AtelierCkcCharacterDocumentCell,
-    ) {
-        let spec = self
-            .create_character_document_actor_request(
-                character_internal_id,
-                doc_type,
-                title,
-                body_raw_text,
-                tags,
-                actor_id,
-            )
-            .with_model_operation_context(model_ops_context.as_ref());
-        let client = self.client.clone();
-        let account = self.authenticated_context.clone();
-        self.runtime.spawn(async move {
-            let result = post_json_with_actor(&client, account.clone(), &spec)
-                .await
-                .and_then(|value| {
-                    parse_atelier_ckc_document_row(&value).ok_or_else(|| {
-                        AppError::Parse(
-                            "missing CastKit document row in create response".to_owned(),
-                        )
-                    })
-                })
-                .map_err(|e| e.to_string());
-            if let Ok(mut slot) = cell.lock() {
-                *slot = Some(result);
-            }
-        });
-    }
-
-    /// Create a pending CKC moodboard document, then record its first native
-    /// moodboard snapshot against the exact version returned by the create call.
-    pub fn create_ckc_moodboard_document_snapshot(
-        &self,
-        character_internal_id: &str,
-        title: &str,
-        raw_json_text: &str,
-        tags: &[String],
-        actor_id: &str,
-        model_ops_context: Option<ModelOperationContext>,
-        document_cell: AtelierCkcCharacterDocumentCell,
-        snapshot_cell: AtelierCkcMoodboardSnapshotCell,
-    ) {
-        let create_spec = self
-            .create_character_document_actor_request(
-                character_internal_id,
-                "moodboard",
-                title,
-                raw_json_text,
-                tags,
-                actor_id,
-            )
-            .with_model_operation_context(model_ops_context.as_ref());
-        let base_url = self.base_url.clone();
-        let raw_json_text = raw_json_text.to_owned();
-        let actor_id = actor_id.to_owned();
-        let client = self.client.clone();
-        let account = self.authenticated_context.clone();
-        self.runtime.spawn(async move {
-            let document_result = post_json_with_actor(&client, account.clone(), &create_spec)
-                .await
-                .and_then(|value| {
-                    parse_atelier_ckc_document_row(&value).ok_or_else(|| {
-                        AppError::Parse(
-                            "missing CastKit moodboard document row in create response".to_owned(),
-                        )
-                    })
-                });
-
-            match document_result {
-                Ok(document_row) => {
-                    let document_id = document_row.document_id.clone();
-                    let expected_document_version_id = document_row.current_version_id.clone();
-                    if let Ok(mut slot) = document_cell.lock() {
-                        *slot = Some(Ok(document_row));
-                    }
-                    let snapshot_spec = ActorRequestSpec {
-                        method: HttpMethod::Post,
-                        url: format!(
-                            "{base_url}/atelier/character-documents/{document_id}/moodboard/snapshots"
-                        ),
-                        body: Some(serde_json::json!({
-                            "raw_json_text": raw_json_text,
-                            "expected_document_version_id": expected_document_version_id,
-                        })),
-                        headers: vec![(HSK_HEADER_ACTOR_ID.to_owned(), actor_id)],
-                    }
-                    .with_model_operation_context(model_ops_context.as_ref());
-                    let snapshot_result = post_json_with_actor(&client, account.clone(), &snapshot_spec)
-                        .await
-                        .and_then(|value| {
-                            parse_atelier_ckc_moodboard_snapshot_row(&value).ok_or_else(|| {
-                                AppError::Parse(
-                                    "missing CastKit moodboard snapshot row in create response"
-                                        .to_owned(),
-                                )
-                            })
-                        })
-                        .map_err(|e| e.to_string());
-                    if let Ok(mut slot) = snapshot_cell.lock() {
-                        *slot = Some(snapshot_result);
-                    }
-                }
-                Err(err) => {
-                    let message = err.to_string();
-                    if let Ok(mut slot) = document_cell.lock() {
-                        *slot = Some(Err(message.clone()));
-                    }
-                    if let Ok(mut slot) = snapshot_cell.lock() {
-                        *slot = Some(Err(format!(
-                            "CastKit moodboard snapshot create skipped because document create failed: {message}"
-                        )));
-                    }
-                }
-            }
-        });
-    }
-
-    /// Append a CKC character-document version off the UI thread.
-    pub fn append_ckc_character_document_version(
-        &self,
-        document_id: &str,
-        title: &str,
-        body_raw_text: &str,
-        tags: &[String],
-        expected_parent_version_id: Option<&str>,
-        actor_id: &str,
-        model_ops_context: Option<ModelOperationContext>,
-        cell: AtelierCkcCharacterDocumentCell,
-    ) {
-        let spec = self
-            .append_character_document_version_actor_request(
-                document_id,
-                title,
-                body_raw_text,
-                tags,
-                expected_parent_version_id,
-                actor_id,
-            )
-            .with_model_operation_context(model_ops_context.as_ref());
-        let client = self.client.clone();
-        let account = self.authenticated_context.clone();
-        self.runtime.spawn(async move {
-            let result = post_json_with_actor(&client, account.clone(), &spec)
-                .await
-                .and_then(|value| {
-                    parse_atelier_ckc_document_row(&value).ok_or_else(|| {
-                        AppError::Parse(
-                            "missing CastKit document row in append response".to_owned(),
-                        )
-                    })
-                })
-                .map_err(|e| e.to_string());
-            if let Ok(mut slot) = cell.lock() {
-                *slot = Some(result);
-            }
-        });
-    }
-
-    /// Add a CKC story card off the UI thread.
-    pub fn add_ckc_story_card(
-        &self,
-        document_id: &str,
-        title: &str,
-        body_raw_text: &str,
-        tags: &[String],
-        actor_id: &str,
-        model_ops_context: Option<ModelOperationContext>,
-        cell: AtelierCkcStoryCardCell,
-    ) {
-        let spec = self
-            .add_story_card_actor_request(document_id, title, body_raw_text, tags, actor_id)
-            .with_model_operation_context(model_ops_context.as_ref());
-        let client = self.client.clone();
-        let account = self.authenticated_context.clone();
-        self.runtime.spawn(async move {
-            let result = post_json_with_actor(&client, account.clone(), &spec)
-                .await
-                .and_then(|value| {
-                    parse_atelier_ckc_story_card_row(&value).ok_or_else(|| {
-                        AppError::Parse("missing CastKit story-card row in add response".to_owned())
-                    })
-                })
-                .map_err(|e| e.to_string());
-            if let Ok(mut slot) = cell.lock() {
-                *slot = Some(result);
-            }
-        });
-    }
-
-    /// Add a CKC story beat off the UI thread.
-    pub fn add_ckc_story_beat(
-        &self,
-        document_id: &str,
-        card_id: Option<&str>,
-        beat_text: &str,
-        actor_id: &str,
-        model_ops_context: Option<ModelOperationContext>,
-        cell: AtelierCkcStoryBeatCell,
-    ) {
-        let spec = self
-            .add_story_beat_actor_request(document_id, card_id, beat_text, actor_id)
-            .with_model_operation_context(model_ops_context.as_ref());
-        let client = self.client.clone();
-        let account = self.authenticated_context.clone();
-        self.runtime.spawn(async move {
-            let result = post_json_with_actor(&client, account.clone(), &spec)
-                .await
-                .and_then(|value| {
-                    parse_atelier_ckc_story_beat_row(&value).ok_or_else(|| {
-                        AppError::Parse("missing CastKit story-beat row in add response".to_owned())
-                    })
-                })
-                .map_err(|e| e.to_string());
-            if let Ok(mut slot) = cell.lock() {
-                *slot = Some(result);
-            }
-        });
-    }
-
-    /// Fetch the latest CKC moodboard snapshot off the UI thread.
-    pub fn fetch_ckc_latest_moodboard_snapshot(
-        &self,
-        document_id: &str,
-        cell: AtelierCkcMoodboardSnapshotCell,
-    ) {
-        let spec = self.latest_moodboard_snapshot_request(document_id);
-        let client = self.client.clone();
-        let account = self.authenticated_context.clone();
-        self.runtime.spawn(async move {
-            let result = fetch_atelier_moodboard_snapshot(&client, account.clone(), &spec.url)
-                .await
-                .map_err(|e| e.to_string())
-                .and_then(|snapshot| {
-                    snapshot
-                        .ok_or_else(|| "CastKit moodboard has no native snapshot yet".to_owned())
-                });
-            if let Ok(mut slot) = cell.lock() {
-                *slot = Some(result);
-            }
-        });
-    }
-
-    /// Append the moodboard document body, then record a native moodboard snapshot
-    /// against the new backend head. The sequence keeps snapshot refs tied to the
-    /// version Argus just saved instead of racing the append.
-    pub fn save_ckc_moodboard_document_snapshot(
-        &self,
-        document_id: &str,
-        title: &str,
-        raw_json_text: &str,
-        tags: &[String],
-        expected_parent_version_id: Option<&str>,
-        actor_id: &str,
-        model_ops_context: Option<ModelOperationContext>,
-        document_cell: AtelierCkcCharacterDocumentCell,
-        snapshot_cell: AtelierCkcMoodboardSnapshotCell,
-    ) {
-        let append_spec = self
-            .append_character_document_version_actor_request(
-                document_id,
-                title,
-                raw_json_text,
-                tags,
-                expected_parent_version_id,
-                actor_id,
-            )
-            .with_model_operation_context(model_ops_context.as_ref());
-        let base_url = self.base_url.clone();
-        let document_id = document_id.to_owned();
-        let raw_json_text = raw_json_text.to_owned();
-        let actor_id = actor_id.to_owned();
-        let client = self.client.clone();
-        let account = self.authenticated_context.clone();
-        self.runtime.spawn(async move {
-            let document_result = post_json_with_actor(&client, account.clone(), &append_spec)
-                .await
-                .and_then(|value| {
-                    parse_atelier_ckc_document_row(&value).ok_or_else(|| {
-                        AppError::Parse("missing CastKit moodboard document row in save response".to_owned())
-                    })
-                });
-
-            match document_result {
-                Ok(document_row) => {
-                    let expected_document_version_id = document_row.current_version_id.clone();
-                    if let Ok(mut slot) = document_cell.lock() {
-                        *slot = Some(Ok(document_row));
-                    }
-                    let snapshot_spec = ActorRequestSpec {
-                        method: HttpMethod::Post,
-                        url: format!(
-                            "{base_url}/atelier/character-documents/{document_id}/moodboard/snapshots"
-                        ),
-                        body: Some(serde_json::json!({
-                            "raw_json_text": raw_json_text,
-                            "expected_document_version_id": expected_document_version_id,
-                        })),
-                        headers: vec![(HSK_HEADER_ACTOR_ID.to_owned(), actor_id)],
-                    }
-                    .with_model_operation_context(model_ops_context.as_ref());
-                    let snapshot_result = post_json_with_actor(&client, account.clone(), &snapshot_spec)
-                        .await
-                        .and_then(|value| {
-                            parse_atelier_ckc_moodboard_snapshot_row(&value).ok_or_else(|| {
-                                AppError::Parse(
-                                    "missing CastKit moodboard snapshot row in save response"
-                                        .to_owned(),
-                                )
-                            })
-                        })
-                        .map_err(|e| e.to_string());
-                    if let Ok(mut slot) = snapshot_cell.lock() {
-                        *slot = Some(snapshot_result);
-                    }
-                }
-                Err(err) => {
-                    let message = err.to_string();
-                    if let Ok(mut slot) = document_cell.lock() {
-                        *slot = Some(Err(message.clone()));
-                    }
-                    if let Ok(mut slot) = snapshot_cell.lock() {
-                        *slot = Some(Err(format!(
-                            "CastKit moodboard snapshot save skipped because document append failed: {message}"
-                        )));
-                    }
-                }
-            }
-        });
-    }
-
-    /// Pure request builder for `GET /atelier/characters/{id}/media-albums`.
-    pub fn media_albums_request(&self, character_internal_id: &str) -> GetRequestSpec {
-        self.media_albums_page_request(
-            character_internal_id,
-            0,
-            CKC_ALBUM_LIST_PAGE_LIMIT,
-            CKC_ALBUM_MEMBER_PREVIEW_LIMIT,
-        )
     }
 
     /// Pure request builder for one bounded `GET /atelier/characters/{id}/media-albums` page.
@@ -19625,67 +18408,6 @@ impl AtelierClient {
     }
 
 
-
-    /// Apply visible intake item classifications with backend actor attribution.
-    pub fn apply_intake_classifications(
-        &self,
-        request_id: String,
-        batch_id: Option<String>,
-        decisions: Vec<AtelierIntakeClassificationDecision>,
-        actor_id: &str,
-        model_ops_context: Option<ModelOperationContext>,
-        cell: AtelierIntakeClassificationCell,
-    ) {
-        let client = self.client.clone();
-        let account = self.authenticated_context.clone();
-        let client_for_specs = self.clone();
-        let actor = actor_id.to_owned();
-        self.runtime.spawn(async move {
-            let mut applied = Vec::with_capacity(decisions.len());
-            let mut failed = None;
-            for (index, decision) in decisions.into_iter().enumerate() {
-                let spec = client_for_specs
-                    .apply_intake_classification_actor_request(
-                        &decision.item_id,
-                        &decision.lane,
-                        decision.reason.as_deref(),
-                        decision.metadata,
-                        &actor,
-                    )
-                    .with_model_operation_context(model_ops_context.as_ref());
-                match post_json_with_actor(&client, account.clone(), &spec)
-                    .await
-                    .and_then(|value| {
-                        parse_atelier_intake_classification_row(&value).ok_or_else(|| {
-                            AppError::Parse(
-                                "missing intake classification row in apply response".to_owned(),
-                            )
-                        })
-                    }) {
-                    Ok(row) => applied.push(row),
-                    Err(err) => {
-                        failed = Some(AtelierIntakeClassificationFailure {
-                            item_id: decision.item_id,
-                            index,
-                            error: err.to_string(),
-                        });
-                        break;
-                    }
-                }
-            }
-            if let Ok(mut slot) = cell.lock() {
-                *slot = Some(AtelierIntakeClassificationOutcome {
-                    request_id,
-                    batch_id,
-                    total_item_count: None,
-                    applied_count: applied.len(),
-                    requested_by: actor,
-                    applied,
-                    failed,
-                });
-            }
-        });
-    }
 
     /// Apply the canonical persisted item set for a batch with optional visible-row overrides.
     pub fn apply_intake_batch_classifications(
@@ -20567,28 +19289,6 @@ impl AtelierClient {
                 .map_err(|e| e.to_string());
             if let Ok(mut slot) = cell.lock() {
                 *slot = Some((request_id, result));
-            }
-        });
-    }
-
-    /// Load active reusable artifacts for one CKC sheet version.
-    pub fn fetch_ckc_sheet_artifact_links(
-        &self,
-        version_id: &str,
-        cell: AtelierCkcSheetArtifactLinksCell,
-    ) {
-        let spec = self.sheet_artifact_links_request(version_id);
-        let version_id = version_id.to_owned();
-        let client = self.client.clone();
-        let account = self.authenticated_context.clone();
-        self.runtime.spawn(async move {
-            let result = match get_json(&client, account.clone(), &spec.url, &[]).await {
-                Ok(value) => parse_atelier_sheet_artifact_link_rows(&value),
-                Err(err) => Err(err),
-            }
-            .map_err(|e| e.to_string());
-            if let Ok(mut slot) = cell.lock() {
-                *slot = Some((version_id, result));
             }
         });
     }

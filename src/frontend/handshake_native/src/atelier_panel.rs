@@ -13,17 +13,16 @@ use sha2::{Digest, Sha256};
 
 use crate::atelier_side_panel::{AtelierPanelAction, AtelierSidePanel};
 use crate::backend_client::{
-    AtelierCharacterRow, AtelierCkcAppendCell, AtelierCkcCell, AtelierCkcCharacterDocumentCell,
-    AtelierCkcCharacterDocumentRow, AtelierCkcCharacterSheetRow, AtelierCkcCreateCell,
+    AtelierCharacterRow, AtelierCkcAppendCell, AtelierCkcCell,
+    AtelierCkcCharacterSheetRow, AtelierCkcCreateCell,
     AtelierCkcExportCell, AtelierCkcFieldSuggestionsCell, AtelierCkcImportCell,
     AtelierCkcMediaAlbumCreateCell, AtelierCkcMediaAlbumItemsCell,
     AtelierCkcMediaAlbumListPageCell, AtelierCkcMediaAlbumListPageRow, AtelierCkcMediaAlbumRow,
     AtelierCkcMediaMemberRow, AtelierCkcMediaNotesCell, AtelierCkcMediaNotesTagsRow,
-    AtelierCkcMoodboardSnapshotCell, AtelierCkcMoodboardSnapshotRow, AtelierCkcSafeSubsetCell,
+    AtelierCkcSafeSubsetCell,
     AtelierCkcSearchCell, AtelierCkcSearchResponse, AtelierCkcSearchResultRow,
     AtelierCkcSelectedHeadCell, AtelierCkcSelectedHeadRow,
-    AtelierCkcSheetArtifactLinkRow, AtelierCkcSheetArtifactLinksCell, AtelierCkcStoryBeatCell,
-    AtelierCkcStoryBeatRow, AtelierCkcStoryCardCell, AtelierCkcStoryCardRow, AtelierCkcTagNoteCell,
+    AtelierCkcSheetArtifactLinkRow, AtelierCkcSheetArtifactLinksCell, AtelierCkcTagNoteCell,
     AtelierCkcTagNoteRow, AtelierCkcTemplateCell, AtelierClient, AtelierContactSheetExportCell,
     AtelierContactSheetExportRow, AtelierContactSheetItem, AtelierFacialCommandCell,
     AtelierFacialCommandResponseRow, AtelierFacialFeatureListCell, AtelierFacialFeatureListRow,
@@ -38,10 +37,7 @@ use crate::backend_client::{
     AtelierSheetVersionRow, ModelOperationContext, HSK_HEADER_ACTOR_ID,
 };
 use crate::editor_pane_factories::SharedPalette;
-use crate::graph::canvas_board::{
-    CanvasEvent, CanvasMutationPolicy, CanvasPlacementCard, LoomCanvasBoard, VisualEdge,
-    DEFAULT_CARD_H, DEFAULT_CARD_W,
-};
+use crate::graph::canvas_board::{CanvasEvent, LoomCanvasBoard};
 use crate::interop::{AtelierItemKind, AtelierRef, DragPayload};
 use crate::pane_registry::{PaneFactory, PaneRenderContext, PaneType};
 use crate::theme::HsPalette;
@@ -167,10 +163,6 @@ pub fn ckc_character_create_model_ops_thread_id(public_id: &str) -> String {
 
 pub fn ckc_character_model_ops_thread_id(character_internal_id: &str) -> String {
     format!("atelier.ckc.character.{character_internal_id}")
-}
-
-pub fn ckc_document_model_ops_thread_id(document_id: &str) -> String {
-    format!("atelier.ckc.document.{document_id}")
 }
 
 pub fn ckc_media_album_model_ops_thread_id(collection_id: &str) -> String {
@@ -486,7 +478,7 @@ pub const ATELIER_CKC_REFRESH_AUTHOR_ID: &str = "atelier-ckc-refresh-saved-sheet
 pub const ATELIER_CKC_REFRESH_STATUS_AUTHOR_ID: &str = "atelier-ckc-refresh-saved-sheets-status";
 // MT-037 (F1): CKC sheet-version local-fallback containment. The local "Append sheet version" branch used
 // to SILENTLY mint a backend-looking sheet_version_ref with no status and no receipt (silent data loss).
-// These surface a non-persistent status plus a persistence-mode receipt mirroring the story/moodboard node.
+// These surface a non-persistent status plus a persistence-mode receipt.
 pub const ATELIER_CKC_SHEET_STATUS_AUTHOR_ID: &str = "atelier-ckc-sheet-status";
 pub const ATELIER_CKC_SHEET_BACKEND_MODE_AUTHOR_ID: &str = "atelier-ckc-sheet-backend-mode";
 pub const ATELIER_CKC_TYPED_REF_KIND_AUTHOR_ID: &str = "atelier-ckc-typed-ref-kind";
@@ -541,7 +533,6 @@ pub const ATELIER_CKC_ALBUM_LINK_EDIT_CLEAR_SOURCE_PATH_AUTHOR_ID: &str =
 pub const ATELIER_CKC_ALBUM_LINK_EDIT_CLEAR_SOURCE_URL_AUTHOR_ID: &str =
     "atelier-ckc-album-link-edit-clear-source-url";
 pub const ATELIER_CKC_ALBUM_LINK_EDIT_SAVE_AUTHOR_ID: &str = "atelier-ckc-album-link-edit-save";
-pub const ATELIER_CKC_ALBUM_LINK_EDIT_AUTHOR_ID: &str = ATELIER_CKC_ALBUM_LINK_EDIT_SAVE_AUTHOR_ID;
 pub const ATELIER_CKC_ALBUM_UNLINK_AUTHOR_ID: &str = "atelier-ckc-album-unlink-selected";
 pub const ATELIER_CKC_ALBUM_MOVE_UP_AUTHOR_ID: &str = "atelier-ckc-album-move-selected-up";
 pub const ATELIER_CKC_ALBUM_MOVE_DOWN_AUTHOR_ID: &str = "atelier-ckc-album-move-selected-down";
@@ -577,30 +568,6 @@ pub const ATELIER_CKC_ROW_INSERT_AUTHOR_ID_PREFIX: &str = "atelier-ckc-insert--"
 pub const ATELIER_CKC_MEDIA_NOTES_EDITOR_AUTHOR_ID: &str = "atelier-ckc-media-notes-editor";
 pub const ATELIER_CKC_MEDIA_TAGS_EDITOR_AUTHOR_ID: &str = "atelier-ckc-media-tags-editor";
 pub const ATELIER_CKC_MEDIA_SAVE_AUTHOR_ID: &str = "atelier-ckc-media-save";
-pub const ATELIER_CKC_STORY_DOC_REF_AUTHOR_ID: &str = "atelier-ckc-story-doc-ref";
-pub const ATELIER_CKC_STORY_EDITOR_AUTHOR_ID: &str = "atelier-ckc-story-editor";
-pub const ATELIER_CKC_STORY_SAVE_AUTHOR_ID: &str = "atelier-ckc-story-save";
-pub const ATELIER_CKC_STORY_CARD_LIST_AUTHOR_ID: &str = "atelier-ckc-story-card-list";
-pub const ATELIER_CKC_STORY_CARD_TITLE_AUTHOR_ID: &str = "atelier-ckc-story-card-title";
-pub const ATELIER_CKC_STORY_CARD_BODY_AUTHOR_ID: &str = "atelier-ckc-story-card-body";
-pub const ATELIER_CKC_STORY_CARD_SAVE_AUTHOR_ID: &str = "atelier-ckc-story-card-save";
-pub const ATELIER_CKC_STORY_BEAT_EDITOR_AUTHOR_ID: &str = "atelier-ckc-story-beat-editor";
-pub const ATELIER_CKC_STORY_BEAT_SAVE_AUTHOR_ID: &str = "atelier-ckc-story-beat-save";
-// MT-037: CKC story local-fallback containment. A per-surface status readout plus a persistence-mode
-// receipt (backend:persistent vs local-preview:not-persisted) a model reads so a local-only story draft
-// is never mistaken for a persisted backend write. Mirrors the media backend_mode value node.
-pub const ATELIER_CKC_STORY_STATUS_AUTHOR_ID: &str = "atelier-ckc-story-status";
-pub const ATELIER_CKC_STORY_BACKEND_MODE_AUTHOR_ID: &str = "atelier-ckc-story-backend-mode";
-pub const ATELIER_CKC_MOODBOARD_DOC_REF_AUTHOR_ID: &str = "atelier-ckc-moodboard-doc-ref";
-pub const ATELIER_CKC_MOODBOARD_LATEST_REF_AUTHOR_ID: &str = "atelier-ckc-moodboard-latest-ref";
-pub const ATELIER_CKC_MOODBOARD_EDITOR_AUTHOR_ID: &str = "atelier-ckc-moodboard-editor";
-pub const ATELIER_CKC_MOODBOARD_SAVE_AUTHOR_ID: &str = "atelier-ckc-moodboard-save";
-pub const ATELIER_CKC_MOODBOARD_OPEN_AUTHOR_ID: &str = "atelier-ckc-moodboard-open";
-pub const ATELIER_CKC_MOODBOARD_CANVAS_AUTHOR_ID: &str = "atelier-ckc-moodboard-canvas";
-// MT-037: CKC moodboard local-fallback containment. Status readout + persistence-mode receipt, matching
-// the media backend_mode value node so a model never treats a local-only moodboard save as persisted.
-pub const ATELIER_CKC_MOODBOARD_STATUS_AUTHOR_ID: &str = "atelier-ckc-moodboard-status";
-pub const ATELIER_CKC_MOODBOARD_BACKEND_MODE_AUTHOR_ID: &str = "atelier-ckc-moodboard-backend-mode";
 pub const ATELIER_CKC_BOOK_LAYOUT_AUTHOR_ID: &str = "atelier-ckc-book-layout";
 pub const ATELIER_CKC_BOOK_LEFT_MEDIA_AUTHOR_ID: &str = "atelier-ckc-book-left-media";
 pub const ATELIER_CKC_BOOK_MIDDLE_AUTHOR_ID: &str = "atelier-ckc-book-middle";
@@ -608,9 +575,7 @@ pub const ATELIER_CKC_BOOK_RIGHT_SHEET_AUTHOR_ID: &str = "atelier-ckc-book-right
 pub const ATELIER_CKC_MEDIA_VIEWER_AUTHOR_ID: &str = "atelier-ckc-media-viewer";
 pub const ATELIER_CKC_MEDIA_IMAGE_STATUS_AUTHOR_ID: &str = "atelier-ckc-media-image-status";
 pub const ATELIER_CKC_MODE_SHEET_AUTHOR_ID: &str = "atelier-ckc-mode-sheet";
-pub const ATELIER_CKC_MODE_STORY_AUTHOR_ID: &str = "atelier-ckc-mode-story";
 pub const ATELIER_CKC_MODE_NOTES_AUTHOR_ID: &str = "atelier-ckc-mode-notes";
-pub const ATELIER_CKC_MODE_MOODBOARD_AUTHOR_ID: &str = "atelier-ckc-mode-moodboard";
 pub const ATELIER_CKC_CHARACTER_NOTES_EDITOR_AUTHOR_ID: &str = "atelier-ckc-character-notes-editor";
 pub const ATELIER_CKC_CHARACTER_NOTES_APPLY_AUTHOR_ID: &str = "atelier-ckc-character-notes-apply";
 pub const ATELIER_CKC_SEARCH_QUERY_AUTHOR_ID: &str = "atelier-ckc-search-query";
@@ -1089,38 +1054,30 @@ impl AtelierPanelTab {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum CkcBookMode {
     Sheet,
-    Story,
     Notes,
-    Moodboard,
 }
 
 impl CkcBookMode {
-    const ALL: [Self; 4] = [Self::Sheet, Self::Story, Self::Notes, Self::Moodboard];
+    const ALL: [Self; 2] = [Self::Sheet, Self::Notes];
 
     fn label(self) -> &'static str {
         match self {
             Self::Sheet => "Sheet",
-            Self::Story => "Story",
             Self::Notes => "Notes",
-            Self::Moodboard => "Moodboard",
         }
     }
 
     fn author_id(self) -> &'static str {
         match self {
             Self::Sheet => ATELIER_CKC_MODE_SHEET_AUTHOR_ID,
-            Self::Story => ATELIER_CKC_MODE_STORY_AUTHOR_ID,
             Self::Notes => ATELIER_CKC_MODE_NOTES_AUTHOR_ID,
-            Self::Moodboard => ATELIER_CKC_MODE_MOODBOARD_AUTHOR_ID,
         }
     }
 
     fn middle_label(self) -> &'static str {
         match self {
             Self::Sheet => "No middle panel",
-            Self::Story => "Story work surface",
             Self::Notes => "Character sheet notes",
-            Self::Moodboard => "Moodboard work surface",
         }
     }
 
@@ -1132,18 +1089,14 @@ impl CkcBookMode {
     fn settings_token(self) -> &'static str {
         match self {
             Self::Sheet => "sheet",
-            Self::Story => "story",
             Self::Notes => "notes",
-            Self::Moodboard => "moodboard",
         }
     }
 
     fn from_settings_token(token: &str) -> Option<Self> {
         match token.trim() {
             "sheet" => Some(Self::Sheet),
-            "story" => Some(Self::Story),
             "notes" => Some(Self::Notes),
-            "moodboard" => Some(Self::Moodboard),
             _ => None,
         }
     }
@@ -1469,8 +1422,6 @@ struct CkcCharacterRecord {
     media_album_count: usize,
     media_albums_next_offset: Option<i64>,
     media_albums: Vec<CkcMediaAlbumRecord>,
-    story_documents: Vec<CkcStoryDocumentRecord>,
-    moodboard_documents: Vec<CkcMoodboardDocumentRecord>,
 }
 
 #[derive(Debug, Clone)]
@@ -1529,86 +1480,6 @@ struct CkcMediaMemberRecord {
     notes: String,
     review_status: Option<String>,
     tags_buffer: String,
-}
-
-#[derive(Debug, Clone)]
-struct CkcStoryDocumentRecord {
-    document_id: String,
-    document_ref: String,
-    current_version_id: Option<String>,
-    current_version_seq: i64,
-    title: String,
-    body_raw_text: String,
-    tags: Vec<String>,
-    cards: Vec<CkcStoryCardRecord>,
-    beats: Vec<CkcStoryBeatRecord>,
-}
-
-#[derive(Debug, Clone)]
-struct CkcStoryCardRecord {
-    card_id: String,
-    card_ref: String,
-    story_document_id: String,
-    story_document_ref: String,
-    title: String,
-    body_raw_text: String,
-    tags: Vec<String>,
-}
-
-#[derive(Debug, Clone)]
-struct CkcStoryBeatRecord {
-    beat_id: String,
-    beat_ref: String,
-    story_document_id: String,
-    story_document_ref: String,
-    card_id: Option<String>,
-    beat_text: String,
-}
-
-#[derive(Debug, Clone)]
-struct CkcMoodboardDocumentRecord {
-    document_id: String,
-    document_ref: String,
-    current_version_id: Option<String>,
-    current_version_seq: i64,
-    title: String,
-    body_raw_text: String,
-    tags: Vec<String>,
-    latest_snapshot_id: Option<String>,
-    latest_snapshot_ref: Option<String>,
-    moodboard_name: String,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct CkcMoodboardCanvasProjection {
-    pub placements: Vec<CanvasPlacementCard>,
-    pub visual_edges: Vec<VisualEdge>,
-    pub section_labels: BTreeMap<String, String>,
-    pub pan: egui::Vec2,
-    pub zoom: f32,
-}
-
-impl CkcMoodboardCanvasProjection {
-    fn apply_to_board(self, board: &mut LoomCanvasBoard, snapshot_ref: &str) {
-        board.set_section_labels(self.section_labels);
-        board.set_board(self.placements, self.visual_edges, self.pan, self.zoom);
-        board.status = format!(
-            "CastKit moodboard snapshot loaded: {snapshot_ref}; add/place/connect/group/remove controls hidden because this canvas persists existing CastKit moodboard positions and image/shape sizes only."
-        );
-    }
-}
-
-fn apply_ckc_moodboard_snapshot_to_board(
-    canvas_board: &Arc<Mutex<LoomCanvasBoard>>,
-    raw_json_text: &str,
-    snapshot_ref: &str,
-) -> Result<(), String> {
-    let projection = ckc_moodboard_snapshot_to_canvas_projection(raw_json_text)?;
-    let mut board = canvas_board
-        .lock()
-        .map_err(|err| format!("CastKit moodboard canvas lock failed: {err}"))?;
-    projection.apply_to_board(&mut board, snapshot_ref);
-    Ok(())
 }
 
 #[derive(Debug, Clone)]
@@ -1947,9 +1818,6 @@ impl CkcCharacterRecord {
             media_album_count,
             media_albums_next_offset,
             media_albums,
-            story_documents,
-            moodboard_documents,
-            moodboard_snapshots,
         } = row;
         let (
             sheet_version_id,
@@ -1977,19 +1845,6 @@ impl CkcCharacterRecord {
                 },
             )
             .unwrap_or_else(|| (None, None, 0, String::new(), None));
-        let story_documents = story_documents
-            .into_iter()
-            .map(CkcStoryDocumentRecord::from_backend)
-            .collect();
-        let moodboard_documents = moodboard_documents
-            .into_iter()
-            .map(|document| {
-                let snapshot = moodboard_snapshots
-                    .iter()
-                    .find(|snapshot| snapshot.document_id == document.document_id);
-                CkcMoodboardDocumentRecord::from_backend(document, snapshot)
-            })
-            .collect();
         Self {
             public_id: character.public_id,
             display_name: character.display_name,
@@ -2017,8 +1872,6 @@ impl CkcCharacterRecord {
                 .into_iter()
                 .map(CkcMediaAlbumRecord::from_backend)
                 .collect(),
-            story_documents,
-            moodboard_documents,
         }
     }
 
@@ -2047,8 +1900,6 @@ impl CkcCharacterRecord {
             media_album_count: 0,
             media_albums_next_offset: None,
             media_albums: Vec::new(),
-            story_documents: Vec::new(),
-            moodboard_documents: Vec::new(),
         }
     }
 
@@ -2403,456 +2254,6 @@ impl CkcMediaMemberRecord {
     }
 }
 
-impl CkcStoryDocumentRecord {
-    fn from_backend(row: AtelierCkcCharacterDocumentRow) -> Self {
-        let body_raw_text = row
-            .current_version
-            .as_ref()
-            .map(|version| version.body_raw_text.clone())
-            .unwrap_or_default();
-        let cards = row
-            .story_cards
-            .into_iter()
-            .map(CkcStoryCardRecord::from_backend)
-            .collect();
-        let beats = row
-            .story_beats
-            .into_iter()
-            .map(CkcStoryBeatRecord::from_backend)
-            .collect();
-        Self {
-            document_id: row.document_id,
-            document_ref: row.document_ref,
-            current_version_id: Some(row.current_version_id),
-            current_version_seq: row.current_version_seq,
-            title: row.title,
-            body_raw_text,
-            tags: row.tags,
-            cards,
-            beats,
-        }
-    }
-}
-
-impl CkcStoryCardRecord {
-    fn from_backend(row: AtelierCkcStoryCardRow) -> Self {
-        Self {
-            card_id: row.card_id,
-            card_ref: row.card_ref,
-            story_document_id: row.story_document_id,
-            story_document_ref: row.story_document_ref,
-            title: row.title,
-            body_raw_text: row.body_raw_text,
-            tags: row.tags,
-        }
-    }
-}
-
-impl CkcStoryBeatRecord {
-    fn from_backend(row: AtelierCkcStoryBeatRow) -> Self {
-        Self {
-            beat_id: row.beat_id,
-            beat_ref: row.beat_ref,
-            story_document_id: row.story_document_id,
-            story_document_ref: row.story_document_ref,
-            card_id: row.card_id,
-            beat_text: row.beat_text,
-        }
-    }
-}
-
-impl CkcMoodboardDocumentRecord {
-    fn from_backend(
-        row: AtelierCkcCharacterDocumentRow,
-        snapshot: Option<&AtelierCkcMoodboardSnapshotRow>,
-    ) -> Self {
-        let body_raw_text = snapshot
-            .map(|snapshot| snapshot.raw_json_text.clone())
-            .or_else(|| {
-                row.current_version
-                    .as_ref()
-                    .map(|version| version.body_raw_text.clone())
-            })
-            .unwrap_or_default();
-        Self {
-            document_id: row.document_id,
-            document_ref: row.document_ref,
-            current_version_id: Some(row.current_version_id),
-            current_version_seq: row.current_version_seq,
-            title: row.title,
-            body_raw_text,
-            tags: row.tags,
-            latest_snapshot_id: snapshot.map(|snapshot| snapshot.snapshot_id.clone()),
-            latest_snapshot_ref: snapshot.map(|snapshot| snapshot.moodboard_ref.clone()),
-            moodboard_name: snapshot
-                .map(|snapshot| snapshot.moodboard_name.clone())
-                .unwrap_or_else(|| "Moodboard".to_owned()),
-        }
-    }
-}
-
-fn json_field_str<'a>(row: &'a serde_json::Value, field: &str) -> Option<&'a str> {
-    row.get(field)
-        .and_then(|value| value.as_str())
-        .filter(|value| !value.trim().is_empty())
-}
-
-fn json_field_f32(row: &serde_json::Value, field: &str, fallback: f32) -> f32 {
-    row.get(field)
-        .and_then(|value| value.as_f64())
-        .map(|value| value as f32)
-        .filter(|value| value.is_finite())
-        .unwrap_or(fallback)
-}
-
-fn moodboard_position(row: &serde_json::Value) -> (f32, f32) {
-    row.get("position")
-        .map(|position| {
-            (
-                json_field_f32(position, "x", 40.0),
-                json_field_f32(position, "y", 40.0),
-            )
-        })
-        .unwrap_or((40.0, 40.0))
-}
-
-/// WP-CKC MT-012 (F2): the minimum on-canvas render size the forward projection clamps moodboard
-/// element cards to (a valid `hsk.atelier.moodboard@1` element may store any `width`/`height`
-/// `exclusiveMinimum:0`, but a sub-minimum card would be unclickable/invisible on the board). The reverse
-/// projection ([`merge_moodboard_size`]) MUST mirror this clamp when deciding whether a size changed, so a
-/// stored 30x20 element that the board renders at 48x32 round-trips as a no-op instead of being silently
-/// GROWN to 48x32 on save. This projection floor is deliberately separate from the LIVE-resize floor
-/// (`canvas_board::MIN_CARD_W`=80 / `MIN_CARD_H`=48): the resize floor only bounds a drag gesture and never
-/// rewrites stored geometry on its own, whereas this floor governs the initial projection of stored sizes.
-const MOODBOARD_MIN_ELEMENT_W: f32 = 48.0;
-const MOODBOARD_MIN_ELEMENT_H: f32 = 32.0;
-
-fn moodboard_size(row: &serde_json::Value, fallback_w: f32, fallback_h: f32) -> (f32, f32) {
-    row.get("size")
-        .map(|size| {
-            (
-                json_field_f32(size, "width", fallback_w).max(MOODBOARD_MIN_ELEMENT_W),
-                json_field_f32(size, "height", fallback_h).max(MOODBOARD_MIN_ELEMENT_H),
-            )
-        })
-        .unwrap_or((fallback_w, fallback_h))
-}
-
-fn moodboard_layer_order(layer_orders: &BTreeMap<String, i32>, layer_id: Option<&str>) -> i32 {
-    layer_id
-        .and_then(|id| layer_orders.get(id).copied())
-        .unwrap_or_default()
-}
-
-fn moodboard_element_placement_id(kind: &str, element_id: &str) -> String {
-    format!("moodboard-{kind}-{element_id}")
-}
-
-fn moodboard_element_title(prefix: &str, value: &str) -> String {
-    let trimmed = value.trim();
-    if trimmed.is_empty() {
-        prefix.to_owned()
-    } else {
-        let first_line = trimmed.lines().next().unwrap_or(trimmed);
-        let short: String = first_line.chars().take(72).collect();
-        format!("{prefix}: {short}")
-    }
-}
-
-pub fn ckc_moodboard_snapshot_to_canvas_projection(
-    raw_json_text: &str,
-) -> Result<CkcMoodboardCanvasProjection, String> {
-    let value: serde_json::Value = serde_json::from_str(raw_json_text)
-        .map_err(|err| format!("moodboard snapshot JSON parse failed: {err}"))?;
-    ckc_moodboard_json_to_canvas_projection(&value)
-}
-
-pub fn ckc_moodboard_json_to_canvas_projection(
-    value: &serde_json::Value,
-) -> Result<CkcMoodboardCanvasProjection, String> {
-    let schema_id = json_field_str(value, "schema_id").unwrap_or_default();
-    if schema_id != "hsk.atelier.moodboard@1" {
-        return Err(format!(
-            "unsupported moodboard schema_id {schema_id:?}; expected hsk.atelier.moodboard@1"
-        ));
-    }
-
-    let mut section_labels = BTreeMap::new();
-    let mut layer_orders = BTreeMap::new();
-    if let Some(layers) = value.get("layers").and_then(|layers| layers.as_array()) {
-        for layer in layers {
-            let Some(layer_id) = json_field_str(layer, "layer_id") else {
-                continue;
-            };
-            let name = json_field_str(layer, "name").unwrap_or(layer_id);
-            section_labels.insert(layer_id.to_owned(), name.to_owned());
-            layer_orders.insert(
-                layer_id.to_owned(),
-                layer
-                    .get("order")
-                    .and_then(|order| order.as_i64())
-                    .unwrap_or_default() as i32,
-            );
-        }
-    }
-
-    let mut placements = Vec::new();
-    let mut element_to_placement = BTreeMap::new();
-
-    if let Some(text_items) = value.get("text").and_then(|items| items.as_array()) {
-        for (idx, item) in text_items.iter().enumerate() {
-            let Some(element_id) = json_field_str(item, "element_id") else {
-                continue;
-            };
-            let layer_id = json_field_str(item, "layer_id");
-            let content = json_field_str(item, "content").unwrap_or("Moodboard text");
-            let (x, y) = moodboard_position(item);
-            let width = DEFAULT_CARD_W.max((content.chars().count() as f32 * 7.0).min(440.0));
-            let height = DEFAULT_CARD_H;
-            let placement_id = moodboard_element_placement_id("text", element_id);
-            let mut card = CanvasPlacementCard::new(
-                placement_id.clone(),
-                format!("moodboard-text-{element_id}"),
-                x,
-                y,
-                width,
-                height,
-            )
-            .as_text_card(content.to_owned());
-            card.live_title = Some(moodboard_element_title("Text", content));
-            card.live_content_type = Some("moodboard_text".to_owned());
-            card.group_id = layer_id.map(ToOwned::to_owned);
-            card.z_index = moodboard_layer_order(&layer_orders, layer_id) * 1000 + idx as i32;
-            element_to_placement.insert(element_id.to_owned(), placement_id);
-            placements.push(card);
-        }
-    }
-
-    if let Some(images) = value.get("images").and_then(|items| items.as_array()) {
-        for (idx, item) in images.iter().enumerate() {
-            let Some(element_id) = json_field_str(item, "element_id") else {
-                continue;
-            };
-            let layer_id = json_field_str(item, "layer_id");
-            let source = json_field_str(item, "source")
-                .or_else(|| json_field_str(item, "url"))
-                .unwrap_or("image");
-            let block_id = json_field_str(item, "asset_id").unwrap_or(element_id);
-            let (x, y) = moodboard_position(item);
-            let (w, h) = moodboard_size(item, DEFAULT_CARD_W, DEFAULT_CARD_H);
-            let placement_id = moodboard_element_placement_id("image", element_id);
-            let mut card = CanvasPlacementCard::new(
-                placement_id.clone(),
-                format!("moodboard-image-{block_id}"),
-                x,
-                y,
-                w,
-                h,
-            );
-            card.live_title = Some(moodboard_element_title("Image", source));
-            card.live_content_type = Some("moodboard_image".to_owned());
-            card.group_id = layer_id.map(ToOwned::to_owned);
-            card.z_index = moodboard_layer_order(&layer_orders, layer_id) * 1000 + idx as i32;
-            element_to_placement.insert(element_id.to_owned(), placement_id);
-            placements.push(card);
-        }
-    }
-
-    if let Some(shapes) = value.get("shapes").and_then(|items| items.as_array()) {
-        for (idx, item) in shapes.iter().enumerate() {
-            let Some(element_id) = json_field_str(item, "element_id") else {
-                continue;
-            };
-            let layer_id = json_field_str(item, "layer_id");
-            let shape_type = json_field_str(item, "shape_type").unwrap_or("shape");
-            let (x, y) = moodboard_position(item);
-            let (w, h) = moodboard_size(item, DEFAULT_CARD_W, DEFAULT_CARD_H);
-            let placement_id = moodboard_element_placement_id("shape", element_id);
-            let mut card = CanvasPlacementCard::new(
-                placement_id.clone(),
-                format!("moodboard-shape-{element_id}"),
-                x,
-                y,
-                w,
-                h,
-            );
-            card.live_title = Some(moodboard_element_title("Shape", shape_type));
-            card.live_content_type = Some("moodboard_shape".to_owned());
-            card.group_id = layer_id.map(ToOwned::to_owned);
-            card.z_index = moodboard_layer_order(&layer_orders, layer_id) * 1000 + idx as i32;
-            element_to_placement.insert(element_id.to_owned(), placement_id);
-            placements.push(card);
-        }
-    }
-
-    let mut visual_edges = Vec::new();
-    if let Some(connectors) = value.get("connectors").and_then(|items| items.as_array()) {
-        for item in connectors {
-            let Some(connector_id) = json_field_str(item, "connector_id") else {
-                continue;
-            };
-            let Some(from_element_id) = json_field_str(item, "from_element_id") else {
-                continue;
-            };
-            let Some(to_element_id) = json_field_str(item, "to_element_id") else {
-                continue;
-            };
-            let Some(from_placement_id) = element_to_placement.get(from_element_id) else {
-                continue;
-            };
-            let Some(to_placement_id) = element_to_placement.get(to_element_id) else {
-                continue;
-            };
-            visual_edges.push(VisualEdge {
-                visual_edge_id: format!("moodboard-connector-{connector_id}"),
-                from_placement_id: from_placement_id.clone(),
-                to_placement_id: to_placement_id.clone(),
-            });
-        }
-    }
-
-    Ok(CkcMoodboardCanvasProjection {
-        placements,
-        visual_edges,
-        section_labels,
-        pan: egui::Vec2::ZERO,
-        zoom: 1.0,
-    })
-}
-
-/// WP-CKC MT-012 (FIX 1): overwrite `item.position` ONLY when the live f32 geometry differs from the
-/// stored value read back as f32. The forward projection cast each stored `f64` through `f32`, so an
-/// element that was NOT moved compares bit-equal here and its JSON number is left byte-untouched — that
-/// is what keeps a load -> edit-nothing -> save idempotent (identical `content_sha256`, backend dedup).
-fn merge_moodboard_position(item: &mut serde_json::Value, x: f32, y: f32) {
-    let stored = item.get("position");
-    let sx = stored
-        .and_then(|p| p.get("x"))
-        .and_then(serde_json::Value::as_f64);
-    let sy = stored
-        .and_then(|p| p.get("y"))
-        .and_then(serde_json::Value::as_f64);
-    if sx.map(|v| v as f32) == Some(x) && sy.map(|v| v as f32) == Some(y) {
-        return;
-    }
-    if let Some(obj) = item.as_object_mut() {
-        obj.insert(
-            "position".to_owned(),
-            serde_json::json!({ "x": x as f64, "y": y as f64 }),
-        );
-    }
-}
-
-/// WP-CKC MT-012 (FIX 1 + F2): precision-guarded merge of the `item.size` (`width`/`height`) box for
-/// image and shape elements. Compares the LIVE size against the stored size AFTER applying the SAME
-/// forward-projection floor ([`MOODBOARD_MIN_ELEMENT_W`]/[`MOODBOARD_MIN_ELEMENT_H`]) that produced the
-/// live value, so a stored sub-minimum element (e.g. 30x20 rendered at 48x32) compares equal and is left
-/// byte-untouched. Without mirroring the clamp, EVERY save would silently GROW such elements to the floor
-/// and change the content_sha256 (defeating the no-op dedup). A genuine resize still differs from the
-/// clamped-stored value and is written through.
-fn merge_moodboard_size(item: &mut serde_json::Value, w: f32, h: f32) {
-    let stored = item.get("size");
-    let sw = stored
-        .and_then(|p| p.get("width"))
-        .and_then(serde_json::Value::as_f64);
-    let sh = stored
-        .and_then(|p| p.get("height"))
-        .and_then(serde_json::Value::as_f64);
-    let unchanged = sw.map(|v| (v as f32).max(MOODBOARD_MIN_ELEMENT_W)) == Some(w)
-        && sh.map(|v| (v as f32).max(MOODBOARD_MIN_ELEMENT_H)) == Some(h);
-    if unchanged {
-        return;
-    }
-    if let Some(obj) = item.as_object_mut() {
-        obj.insert(
-            "size".to_owned(),
-            serde_json::json!({ "width": w as f64, "height": h as f64 }),
-        );
-    }
-}
-
-/// WP-CKC MT-012 (FIX 1): the REVERSE of [`ckc_moodboard_json_to_canvas_projection`]. Reads the LIVE
-/// moodboard [`LoomCanvasBoard`] and folds its per-element geometry (position for text; position + size
-/// for images/shapes) back onto `prev_snapshot_json`, which supplies every NON-visual field
-/// (schema_id, moodboard_id, canvas, layers, connectors, folders, guides, flags, style, history and —
-/// crucially — each image's ArtifactStore `source`/`asset_id`/`url` ref, per the MT-043
-/// `atelier://media/<uuid>` scheme, NEVER a Loom `placed_block_id`). Elements are matched by the
-/// `element_id` embedded in each placement id (`moodboard-{kind}-{element_id}`, see
-/// [`moodboard_element_placement_id`]); a placement with no matching element is ignored, and an element
-/// with no matching placement keeps its stored geometry (so an unopened/empty board never strips a
-/// snapshot).
-///
-/// A no-op save (nothing moved/resized) re-serializes byte-identically to the stored snapshot. This holds
-/// NOT because keys are sorted — the `handshake_native` crate resolves `serde_json` with the
-/// `preserve_order` feature (indexmap), so object keys keep INSERTION order — but by three invariants
-/// working together: (1) the backend hashes, stores, and returns the exact submitted `raw_json_text`
-/// bytes verbatim (`content_sha256` is over those bytes), and `prev_snapshot_json` is parsed from that
-/// text, so `preserve_order` reproduces its key order on re-`to_string`; (2) we emit COMPACT
-/// `serde_json::to_string` (no whitespace), matching every producer in this module
-/// (`local_ckc_moodboard_snapshot_json` and prior saves); (3) the f32 read-back guard
-/// ([`merge_moodboard_position`]) and the clamp-mirroring guard ([`merge_moodboard_size`]) leave an
-/// unedited element's numbers untouched, so no number is re-formatted. Together these make a no-op the
-/// same bytes -> same `content_sha256` -> backend dedup suppresses a redundant snapshot.
-///
-/// `pan`/`zoom` are intentionally NOT written back: `hsk.atelier.moodboard@1` has no viewport field
-/// (`additionalProperties:false`), so persisting them would make the snapshot fail Draft 2020-12
-/// validation; the forward projection re-centres the viewport on load.
-pub fn board_to_ckc_moodboard_json(
-    board: &LoomCanvasBoard,
-    prev_snapshot_json: &serde_json::Value,
-) -> String {
-    let mut out = prev_snapshot_json.clone();
-
-    // Index the live placements by their moodboard element_id, split by kind so text (position only)
-    // and image/shape (position + size) update the correct fields.
-    let mut text_pos: BTreeMap<String, (f32, f32)> = BTreeMap::new();
-    let mut boxed_geom: BTreeMap<String, (f32, f32, f32, f32)> = BTreeMap::new();
-    for card in &board.placements {
-        if let Some(element_id) = card.placement_id.strip_prefix("moodboard-text-") {
-            text_pos.insert(element_id.to_owned(), (card.x, card.y));
-        } else if let Some(element_id) = card.placement_id.strip_prefix("moodboard-image-") {
-            boxed_geom.insert(element_id.to_owned(), (card.x, card.y, card.w, card.h));
-        } else if let Some(element_id) = card.placement_id.strip_prefix("moodboard-shape-") {
-            boxed_geom.insert(element_id.to_owned(), (card.x, card.y, card.w, card.h));
-        }
-    }
-
-    if let Some(items) = out.get_mut("text").and_then(|v| v.as_array_mut()) {
-        for item in items {
-            let Some(element_id) = item
-                .get("element_id")
-                .and_then(serde_json::Value::as_str)
-                .map(ToOwned::to_owned)
-            else {
-                continue;
-            };
-            if let Some((x, y)) = text_pos.get(&element_id).copied() {
-                merge_moodboard_position(item, x, y);
-            }
-        }
-    }
-
-    for key in ["images", "shapes"] {
-        if let Some(items) = out.get_mut(key).and_then(|v| v.as_array_mut()) {
-            for item in items {
-                let Some(element_id) = item
-                    .get("element_id")
-                    .and_then(serde_json::Value::as_str)
-                    .map(ToOwned::to_owned)
-                else {
-                    continue;
-                };
-                if let Some((x, y, w, h)) = boxed_geom.get(&element_id).copied() {
-                    merge_moodboard_position(item, x, y);
-                    merge_moodboard_size(item, w, h);
-                }
-            }
-        }
-    }
-
-    serde_json::to_string(&out).unwrap_or_else(|_| prev_snapshot_json.to_string())
-}
-
 impl CkcSearchResultRecord {
     fn from_backend(row: AtelierCkcSearchResultRow) -> Self {
         let AtelierCkcSearchResultRow {
@@ -3042,103 +2443,6 @@ fn local_ckc_search(
                         match_modes: vec![mode.backend_value().to_owned()],
                     });
                 }
-            }
-        }
-
-        for story in &character.story_documents {
-            let story_haystack = format!(
-                "{}\n{}\n{}\n{}",
-                story.title,
-                story.body_raw_text,
-                story.tags.join(" "),
-                character.display_name
-            )
-            .to_ascii_lowercase();
-            if local_match(&story_haystack, &query, mode)
-                && tags
-                    .iter()
-                    .all(|tag| story.tags.iter().any(|candidate| candidate == tag))
-            {
-                out.push(CkcSearchResultRecord {
-                    target_kind: "story".to_owned(),
-                    target_ref: story.document_ref.clone(),
-                    title: story.title.clone(),
-                    snippet: story.body_raw_text.clone(),
-                    character_ref: Some(character.character_ref()),
-                    sheet_version_ref: character.sheet_version_ref(),
-                    collection_ref: None,
-                    media_ref: None,
-                    tag_ref: None,
-                    tags: story.tags.clone(),
-                    tag_notes: Vec::new(),
-                    match_modes: vec![mode.backend_value().to_owned()],
-                });
-            }
-            for card in &story.cards {
-                let card_haystack = format!(
-                    "{}\n{}\n{}\n{}\n{}",
-                    card.title,
-                    card.body_raw_text,
-                    card.tags.join(" "),
-                    story.title,
-                    character.display_name
-                )
-                .to_ascii_lowercase();
-                if local_match(&card_haystack, &query, mode)
-                    && tags
-                        .iter()
-                        .all(|tag| card.tags.iter().any(|candidate| candidate == tag))
-                {
-                    out.push(CkcSearchResultRecord {
-                        target_kind: "story_card".to_owned(),
-                        target_ref: card.card_ref.clone(),
-                        title: card.title.clone(),
-                        snippet: card.body_raw_text.clone(),
-                        character_ref: Some(character.character_ref()),
-                        sheet_version_ref: character.sheet_version_ref(),
-                        collection_ref: None,
-                        media_ref: None,
-                        tag_ref: None,
-                        tags: card.tags.clone(),
-                        tag_notes: Vec::new(),
-                        match_modes: vec![mode.backend_value().to_owned()],
-                    });
-                }
-            }
-        }
-
-        for moodboard in &character.moodboard_documents {
-            let moodboard_haystack = format!(
-                "{}\n{}\n{}\n{}\n{}",
-                moodboard.title,
-                moodboard.moodboard_name,
-                moodboard.body_raw_text,
-                moodboard.tags.join(" "),
-                character.display_name
-            )
-            .to_ascii_lowercase();
-            if local_match(&moodboard_haystack, &query, mode)
-                && tags
-                    .iter()
-                    .all(|tag| moodboard.tags.iter().any(|candidate| candidate == tag))
-            {
-                out.push(CkcSearchResultRecord {
-                    target_kind: "moodboard".to_owned(),
-                    target_ref: moodboard
-                        .latest_snapshot_ref
-                        .clone()
-                        .unwrap_or_else(|| moodboard.document_ref.clone()),
-                    title: moodboard.title.clone(),
-                    snippet: moodboard.body_raw_text.clone(),
-                    character_ref: Some(character.character_ref()),
-                    sheet_version_ref: character.sheet_version_ref(),
-                    collection_ref: None,
-                    media_ref: None,
-                    tag_ref: None,
-                    tags: moodboard.tags.clone(),
-                    tag_notes: Vec::new(),
-                    match_modes: vec![mode.backend_value().to_owned()],
-                });
             }
         }
     }
@@ -3570,161 +2874,6 @@ fn attach_tag_note_to_visible_results(
     }
 }
 
-fn apply_ckc_character_document_row(
-    characters: &mut [CkcCharacterRecord],
-    row: AtelierCkcCharacterDocumentRow,
-) -> Option<String> {
-    let character_internal_id = row.character_internal_id.clone();
-    let document_id = row.document_id.clone();
-    let doc_type = row.doc_type.clone();
-    let target = characters.iter_mut().find(|character| {
-        character.character_internal_id == character_internal_id
-            || character
-                .story_documents
-                .iter()
-                .any(|document| document.document_id == document_id)
-            || character
-                .moodboard_documents
-                .iter()
-                .any(|document| document.document_id == document_id)
-    })?;
-    match doc_type.as_str() {
-        "story" => {
-            let mut updated = CkcStoryDocumentRecord::from_backend(row);
-            let existing_index = target
-                .story_documents
-                .iter()
-                .position(|document| document.document_id == document_id)
-                .or_else(|| {
-                    target
-                        .story_documents
-                        .iter()
-                        .position(|document| is_pending_ckc_document_id(&document.document_id))
-                });
-            if let Some(existing_index) = existing_index {
-                let existing = &mut target.story_documents[existing_index];
-                if updated.cards.is_empty() {
-                    updated.cards = existing.cards.clone();
-                }
-                if updated.beats.is_empty() {
-                    updated.beats = existing.beats.clone();
-                }
-                *existing = updated;
-            } else {
-                target.story_documents.push(updated);
-            }
-            Some(format!("Saved CastKit story document {document_id}"))
-        }
-        "moodboard" => {
-            let mut updated = CkcMoodboardDocumentRecord::from_backend(row, None);
-            let existing_index = target
-                .moodboard_documents
-                .iter()
-                .position(|document| document.document_id == document_id)
-                .or_else(|| {
-                    target
-                        .moodboard_documents
-                        .iter()
-                        .position(|document| is_pending_ckc_document_id(&document.document_id))
-                });
-            if let Some(existing_index) = existing_index {
-                let existing = &mut target.moodboard_documents[existing_index];
-                if updated.latest_snapshot_id.is_none() {
-                    updated.latest_snapshot_id = existing.latest_snapshot_id.clone();
-                    updated.latest_snapshot_ref = existing.latest_snapshot_ref.clone();
-                    updated.moodboard_name = existing.moodboard_name.clone();
-                }
-                *existing = updated;
-            } else {
-                target.moodboard_documents.push(updated);
-            }
-            Some(format!("Saved CastKit moodboard document {document_id}"))
-        }
-        _ => None,
-    }
-}
-
-fn apply_ckc_story_card_row(
-    characters: &mut [CkcCharacterRecord],
-    row: AtelierCkcStoryCardRow,
-) -> Option<String> {
-    let story_document_id = row.story_document_id.clone();
-    let card_id = row.card_id.clone();
-    for character in characters {
-        if let Some(story) = character
-            .story_documents
-            .iter_mut()
-            .find(|story| story.document_id == story_document_id)
-        {
-            let updated = CkcStoryCardRecord::from_backend(row);
-            if let Some(existing) = story.cards.iter_mut().find(|card| card.card_id == card_id) {
-                *existing = updated;
-            } else {
-                story.cards.push(updated);
-            }
-            return Some(format!("Added CastKit story card {card_id}"));
-        }
-    }
-    None
-}
-
-fn apply_ckc_story_beat_row(
-    characters: &mut [CkcCharacterRecord],
-    row: AtelierCkcStoryBeatRow,
-) -> Option<String> {
-    let story_document_id = row.story_document_id.clone();
-    let beat_id = row.beat_id.clone();
-    for character in characters {
-        if let Some(story) = character
-            .story_documents
-            .iter_mut()
-            .find(|story| story.document_id == story_document_id)
-        {
-            let updated = CkcStoryBeatRecord::from_backend(row);
-            if let Some(existing) = story.beats.iter_mut().find(|beat| beat.beat_id == beat_id) {
-                *existing = updated;
-            } else {
-                story.beats.push(updated);
-            }
-            return Some(format!("Added CastKit story beat {beat_id}"));
-        }
-    }
-    None
-}
-
-fn apply_ckc_moodboard_snapshot_row(
-    characters: &mut [CkcCharacterRecord],
-    row: AtelierCkcMoodboardSnapshotRow,
-) -> Result<(Option<String>, CkcMoodboardCanvasProjection, String), String> {
-    let projection = ckc_moodboard_snapshot_to_canvas_projection(&row.raw_json_text)?;
-    let document_id = row.document_id.clone();
-    let snapshot_id = row.snapshot_id.clone();
-    let snapshot_ref = row.moodboard_ref.clone();
-    for character in characters {
-        if let Some(moodboard) = character
-            .moodboard_documents
-            .iter_mut()
-            .find(|moodboard| moodboard.document_id == document_id)
-        {
-            moodboard.latest_snapshot_id = Some(row.snapshot_id);
-            moodboard.latest_snapshot_ref = Some(row.moodboard_ref);
-            moodboard.moodboard_name = row.moodboard_name;
-            moodboard.body_raw_text = row.raw_json_text;
-            // WP-CKC MT-012 (F1): advance the tracked document version to the refreshed head so the NEXT
-            // save sends a fresh `expected_parent_version_id`. Without this, a
-            // `stale_moodboard_document_version` conflict + auto-refresh would leave `current_version_id`
-            // stale and every subsequent re-save would re-conflict forever (only a full re-open recovered).
-            moodboard.current_version_id = Some(row.document_version_id);
-            return Ok((
-                Some(format!("Opened CastKit moodboard snapshot {snapshot_id}")),
-                projection,
-                snapshot_ref,
-            ));
-        }
-    }
-    Ok((None, projection, snapshot_ref))
-}
-
 /// MT-033: selects the item that a canvas card or a note chip stands for among the loaded characters.
 fn apply_pending_ckc_open(state: &mut AtelierPanelState) {
     let Some(item) = state.ckc_pending_open.take() else {
@@ -3739,15 +2888,7 @@ fn apply_pending_ckc_open(state: &mut AtelierPanelState) {
             AtelierItemKind::Character => (character.character_ref() == id
                 || id.strip_prefix("atelier://character/")
                     == Some(character.character_internal_id.as_str()))
-            .then(|| (index, CkcBookMode::Sheet, None, None)),
-            AtelierItemKind::Moodboard => character
-                .moodboard_documents
-                .iter()
-                .find(|moodboard| moodboard.document_ref == id)
-                .map(|moodboard| {
-                    let document = Some(moodboard.document_id.clone());
-                    (index, CkcBookMode::Moodboard, document, None)
-                }),
+            .then(|| (index, CkcBookMode::Sheet, None)),
             // An album is selected itself; a media file, folder or source URL selects the member that has it.
             kind => character.media_albums.iter().find_map(|album| {
                 let member = album.members.iter().find(|member| match kind {
@@ -3766,10 +2907,10 @@ fn apply_pending_ckc_open(state: &mut AtelierPanelState) {
                     .or_else(|| album.members.first())
                     .map(|member| ckc_media_occurrence_key(&album.collection_id, &member.asset_id));
                 let selection = Some((album.collection_id.clone(), key));
-                Some((index, state.ckc_book_mode, None, selection))
+                Some((index, state.ckc_book_mode, selection))
             }),
         });
-    let Some((index, mode, moodboard, media)) = found else {
+    let Some((index, mode, media)) = found else {
         state.ckc_refresh_status = format!(
             "\"{}\" is not among the loaded characters or album pages; refresh the saved sheets or \
              page through the character's albums, then open it again.",
@@ -3787,9 +2928,6 @@ fn apply_pending_ckc_open(state: &mut AtelierPanelState) {
         state.ckc_sheet_artifact_reuse_ref.clear();
     }
     state.ckc_book_mode = mode;
-    if moodboard.is_some() {
-        state.ckc_active_moodboard_document_id = moodboard;
-    }
     if let Some((collection_id, media_key)) = media {
         state.ckc_selected_album_collection_id = Some(collection_id);
         state.ckc_selected_media_key = media_key;
@@ -3875,20 +3013,6 @@ struct AtelierPanelState {
     ckc_album_list_page_pending: bool,
     ckc_album_list_page_pending_character_id: Option<String>,
     ckc_album_status: String,
-    ckc_story_card_title: String,
-    ckc_story_card_body: String,
-    ckc_story_beat_text: String,
-    ckc_story_status: String,
-    ckc_moodboard_status: String,
-    ckc_active_story_document_id: Option<String>,
-    ckc_active_moodboard_document_id: Option<String>,
-    /// WP-CKC MT-012 (F3): set true when a `stale_moodboard_document_version` save conflict queued an
-    /// auto-refresh of the latest snapshot. While set, the NEXT latest-snapshot result is treated as a
-    /// conflict recovery: it refreshes `current_version_id`/`body_raw_text` (so the re-save carries a fresh
-    /// parent) but does NOT re-project onto the live board, so the operator's just-failed canvas edits are
-    /// preserved for a re-save (last-writer-wins after refresh). Cleared on the first result consumed, so a
-    /// normal open never mistakes itself for a recovery and no refetch loop can form.
-    ckc_moodboard_conflict_recovery: bool,
     ckc_character_notes_buffer: String,
     ckc_character_notes_source_key: Option<String>,
     ckc_character_notes_status: String,
@@ -4345,20 +3469,8 @@ impl Default for AtelierPanelState {
             ckc_album_list_page_pending: false,
             ckc_album_list_page_pending_character_id: None,
             ckc_album_status: "CastKit album controls ready".to_owned(),
-            ckc_story_card_title: "New story card".to_owned(),
-            ckc_story_card_body: "Reusable scene, continuity, or production beat.".to_owned(),
-            ckc_story_beat_text: "Reusable story beat for this character.".to_owned(),
-            ckc_story_status:
-                "CastKit story documents are separate from sheet notes, image notes, and tag notes."
-                    .to_owned(),
-            ckc_moodboard_status:
-                "CastKit moodboards use native Handshake moodboard snapshots, not Excalidraw."
-                    .to_owned(),
-            ckc_active_story_document_id: None,
-            ckc_active_moodboard_document_id: None,
             ckc_pending_open: None,
             ckc_opened_item: false,
-            ckc_moodboard_conflict_recovery: false,
             ckc_character_notes_buffer: String::new(),
             ckc_character_notes_source_key: None,
             ckc_character_notes_status:
@@ -4599,7 +3711,7 @@ const SETTINGS_MANAGED_KEYS: &[&str] = &[
 // The fields stay steerable TextInputs (argus.set_value is TextInput-only per
 // mcp/action.rs); a native egui ComboBox would not be set_value-steerable.
 const SETTINGS_LANDING_TAB_TOKENS: &[&str] = &["castkit-codex", "posekit", "ingest"];
-const SETTINGS_CKC_BOOK_MODE_TOKENS: &[&str] = &["sheet", "story", "notes", "moodboard"];
+const SETTINGS_CKC_BOOK_MODE_TOKENS: &[&str] = &["sheet", "notes"];
 const SETTINGS_INGEST_POLICY_TOKENS: &[&str] = &["pass", "reject", "unsure"];
 
 const SETTINGS_LENS_MIN: i32 = 18;
@@ -5915,30 +5027,6 @@ fn seeded_ckc_characters() -> Vec<CkcCharacterRecord> {
                     "https://example.invalid/reference/mira-expression-set",
                 ),
             ],
-            story_documents: vec![
-                seeded_ckc_story_document(
-                    "018f7848-1111-7000-9000-00000000c001",
-                    "Mira story bible",
-                    "018f7848-1111-7000-9000-00000000c101",
-                ),
-                seeded_ckc_story_document(
-                    "018f7848-1111-7000-9000-00000000c002",
-                    "Mira production scenes",
-                    "018f7848-1111-7000-9000-00000000c102",
-                ),
-            ],
-            moodboard_documents: vec![
-                seeded_ckc_moodboard_document(
-                    "018f7848-1111-7000-9000-00000000d001",
-                    "018f7848-1111-7000-9000-00000000d101",
-                    "Mira visual continuity board",
-                ),
-                seeded_ckc_moodboard_document(
-                    "018f7848-1111-7000-9000-00000000d003",
-                    "018f7848-1111-7000-9000-00000000d103",
-                    "Mira production moodboard",
-                ),
-            ],
         },
         CkcCharacterRecord {
             public_id: "aria-demo".to_owned(),
@@ -5969,16 +5057,6 @@ fn seeded_ckc_characters() -> Vec<CkcCharacterRecord> {
                 "aria-pose-001.png",
                 "atelier://folder/aria-pose-set",
                 "https://example.invalid/reference/aria-pose-set",
-            )],
-            story_documents: vec![seeded_ckc_story_document(
-                "018f7848-1111-7000-9000-00000000c002",
-                "Aria production story",
-                "018f7848-1111-7000-9000-00000000c102",
-            )],
-            moodboard_documents: vec![seeded_ckc_moodboard_document(
-                "018f7848-1111-7000-9000-00000000d002",
-                "018f7848-1111-7000-9000-00000000d102",
-                "Aria pose board",
             )],
         },
     ]
@@ -6062,172 +5140,6 @@ fn seeded_ckc_media_album(
             tags_buffer: "face, reference, approved".to_owned(),
         }],
     }
-}
-
-fn seeded_ckc_story_document(
-    document_id: &str,
-    title: &str,
-    card_id: &str,
-) -> CkcStoryDocumentRecord {
-    let document_ref = format!("atelier://document/{document_id}");
-    CkcStoryDocumentRecord {
-        document_id: document_id.to_owned(),
-        document_ref: document_ref.clone(),
-        current_version_id: Some(format!("{document_id}-v1")),
-        current_version_seq: 1,
-        title: title.to_owned(),
-        body_raw_text:
-            "Story bible content stays separate from the character sheet and image notes."
-                .to_owned(),
-        tags: vec!["story".to_owned(), "continuity".to_owned()],
-        cards: vec![CkcStoryCardRecord {
-            card_id: card_id.to_owned(),
-            card_ref: format!("atelier://story-card/{card_id}"),
-            story_document_id: document_id.to_owned(),
-            story_document_ref: document_ref.clone(),
-            title: "Continuity card".to_owned(),
-            body_raw_text:
-                "Reusable character continuity card for ComfyUI, Unreal, Blender, and story work."
-                    .to_owned(),
-            tags: vec!["continuity".to_owned(), "reuse".to_owned()],
-        }],
-        beats: vec![CkcStoryBeatRecord {
-            beat_id: format!("{card_id}-beat-001"),
-            beat_ref: format!("atelier://story-beat/{card_id}-beat-001"),
-            story_document_id: document_id.to_owned(),
-            story_document_ref: document_ref,
-            card_id: Some(card_id.to_owned()),
-            beat_text: "Keep character intent, scene role, and asset reuse linked but editable."
-                .to_owned(),
-        }],
-    }
-}
-
-fn seeded_ckc_moodboard_document(
-    document_id: &str,
-    snapshot_id: &str,
-    title: &str,
-) -> CkcMoodboardDocumentRecord {
-    CkcMoodboardDocumentRecord {
-        document_id: document_id.to_owned(),
-        document_ref: format!("atelier://document/{document_id}"),
-        current_version_id: Some(format!("{document_id}-v1")),
-        current_version_seq: 1,
-        title: title.to_owned(),
-        body_raw_text: local_ckc_moodboard_snapshot_json(
-            document_id,
-            title,
-            "Native Handshake moodboard linked to this character sheet for visual continuity.",
-        ),
-        tags: vec!["moodboard".to_owned(), "visual-reference".to_owned()],
-        latest_snapshot_id: Some(snapshot_id.to_owned()),
-        latest_snapshot_ref: Some(format!("atelier://moodboard/{snapshot_id}")),
-        moodboard_name: title.to_owned(),
-    }
-}
-
-fn pending_ckc_story_document(
-    character_internal_id: &str,
-    display_name: &str,
-) -> CkcStoryDocumentRecord {
-    let document_id = format!("pending-story-document-{character_internal_id}");
-    CkcStoryDocumentRecord {
-        document_id: document_id.clone(),
-        document_ref: format!("atelier://document/{document_id}"),
-        current_version_id: None,
-        current_version_seq: 0,
-        title: format!("{display_name} story"),
-        body_raw_text: String::new(),
-        tags: vec!["story".to_owned()],
-        cards: Vec::new(),
-        beats: Vec::new(),
-    }
-}
-
-fn pending_ckc_moodboard_document(
-    character_internal_id: &str,
-    display_name: &str,
-) -> CkcMoodboardDocumentRecord {
-    let document_id = format!("pending-moodboard-document-{character_internal_id}");
-    CkcMoodboardDocumentRecord {
-        document_id: document_id.clone(),
-        document_ref: format!("atelier://document/{document_id}"),
-        current_version_id: None,
-        current_version_seq: 0,
-        title: format!("{display_name} moodboard"),
-        body_raw_text: String::new(),
-        tags: vec!["moodboard".to_owned()],
-        latest_snapshot_id: None,
-        latest_snapshot_ref: None,
-        moodboard_name: format!("{display_name} moodboard"),
-    }
-}
-
-fn local_ckc_moodboard_snapshot_json(moodboard_id: &str, name: &str, description: &str) -> String {
-    let layer_id = Uuid::new_v4().to_string();
-    let text_id = Uuid::new_v4().to_string();
-    let history_id = Uuid::new_v4().to_string();
-    serde_json::json!({
-        "schema_id": "hsk.atelier.moodboard@1",
-        "schema_version": 1,
-        "moodboard_id": moodboard_id,
-        "name": name,
-        "description": description,
-        "canvas": {
-            "width": 1600.0,
-            "height": 1000.0,
-            "background_color": "#101418"
-        },
-        "layers": [{
-            "layer_id": layer_id,
-            "name": "CKC moodboard",
-            "order": 1,
-            "visible": true,
-            "locked": false,
-            "opacity": 1.0,
-            "parent_layer_id": null
-        }],
-        "images": [],
-        "text": [{
-            "element_id": text_id,
-            "layer_id": layer_id,
-            "content": description,
-            "font": "Inter",
-            "font_size": 18.0,
-            "color": "#f4f7fb",
-            "position": { "x": 80.0, "y": 80.0 },
-            "rotation": 0.0,
-            "flags": {}
-        }],
-        "shapes": [],
-        "connectors": [],
-        "folders": [],
-        "guides": [],
-        "flags": {
-            "locked": false,
-            "archived": false,
-            "operator_reviewed": false
-        },
-        "style": {
-            "dominant_colors": ["#101418", "#f4f7fb"],
-            "mood_keywords": ["ckc", "continuity"],
-            "style_description": "Native CKC moodboard projection",
-            "suggested_presets": []
-        },
-        "history": [{
-            "history_id": history_id,
-            "at": "2026-06-29T00:00:00Z",
-            "actor": "handshake-native-atelier",
-            "operation": "created",
-            "summary": "Materialized local CKC moodboard snapshot"
-        }]
-    })
-    .to_string()
-}
-
-fn is_pending_ckc_document_id(document_id: &str) -> bool {
-    document_id.starts_with("pending-story-document-")
-        || document_id.starts_with("pending-moodboard-document-")
 }
 
 fn slugify_public_id(label: &str, fallback_index: usize) -> String {
@@ -6329,44 +5241,6 @@ pub fn ckc_search_result_row_author_id(target_ref: &str) -> String {
     format!(
         "atelier-ckc-search-result-{}",
         stable_author_id_suffix(target_ref)
-    )
-}
-
-pub fn ckc_story_card_row_author_id(document_id: &str, card_id: &str) -> String {
-    format!(
-        "atelier-ckc-story-card-{}-{}",
-        stable_author_id_suffix(document_id),
-        stable_author_id_suffix(card_id)
-    )
-}
-
-pub fn ckc_story_beat_row_author_id(document_id: &str, beat_id: &str) -> String {
-    format!(
-        "atelier-ckc-story-beat-{}-{}",
-        stable_author_id_suffix(document_id),
-        stable_author_id_suffix(beat_id)
-    )
-}
-
-pub fn ckc_story_document_row_author_id(document_id: &str) -> String {
-    format!(
-        "atelier-ckc-story-document-{}",
-        stable_author_id_suffix(document_id)
-    )
-}
-
-pub fn ckc_moodboard_document_row_author_id(document_id: &str) -> String {
-    format!(
-        "atelier-ckc-moodboard-document-{}",
-        stable_author_id_suffix(document_id)
-    )
-}
-
-pub fn ckc_moodboard_snapshot_row_author_id(document_id: &str, snapshot_id: &str) -> String {
-    format!(
-        "atelier-ckc-moodboard-snapshot-{}-{}",
-        stable_author_id_suffix(document_id),
-        stable_author_id_suffix(snapshot_id)
     )
 }
 
@@ -7681,7 +6555,7 @@ impl AtelierPanel {
         self.runtime().set_active_tab(tab);
     }
 
-    /// MT-033: asks CastKit to select a character, moodboard or album member; it does so as soon as
+    /// MT-033: asks CastKit to select a character or album member; it does so as soon as
     /// the characters are loaded.
     pub fn open_atelier_item(&self, item: &AtelierRef) {
         self.runtime().open_atelier_item(item);
@@ -7711,15 +6585,6 @@ impl AtelierPanel {
 struct AtelierPanelRuntime {
     state: Mutex<AtelierPanelState>,
     side_panel: Arc<Mutex<AtelierSidePanel>>,
-    /// WP-CKC MT-012 (FIX 2): the moodboard's OWN isolated canvas board. The app-wide shared Loom
-    /// singleton (created in `app.rs::install_secondary_mounts` and driven by the Loom canvas pane) is
-    /// deliberately NOT held here anymore: the moodboard used to render + `set_board` that shared board
-    /// and push its `CanvasEvent`s into the shared `canvas_events` queue, so its visual edits were routed
-    /// to the workspace `default-canvas` block (and dropped) instead of the `atelier_moodboard` snapshot,
-    /// and it clobbered the Loom pane. This board's ONLY persistence path is the snapshot
-    /// reverse-projection ([`board_to_ckc_moodboard_json`]) performed by "Save moodboard". De-singletoning
-    /// the whole app is out of scope (MT-022); this only stops the moodboard writing to the wrong store.
-    moodboard_board: Arc<Mutex<LoomCanvasBoard>>,
     ckc_client: Option<AtelierClient>,
     ckc_cell: Mutex<AtelierCkcCell>,
     ckc_head_cell: Mutex<AtelierCkcSelectedHeadCell>,
@@ -7743,10 +6608,6 @@ struct AtelierPanelRuntime {
     /// MT-010 per-asset decode cache for the CKC linked-media viewer (mirrors `pose_source_image`).
     /// Interior-mutable so the `&self` render path can (re)upload a texture when the bytes change.
     ckc_media_image: Mutex<CkcMediaImageCache>,
-    ckc_character_document_cell: AtelierCkcCharacterDocumentCell,
-    ckc_story_card_cell: AtelierCkcStoryCardCell,
-    ckc_story_beat_cell: AtelierCkcStoryBeatCell,
-    ckc_moodboard_latest_cell: AtelierCkcMoodboardSnapshotCell,
     ckc_search_cell: AtelierCkcSearchCell,
     ckc_tag_note_cell: AtelierCkcTagNoteCell,
     pose_export_cell: AtelierPosekitExportCell,
@@ -7794,16 +6655,9 @@ impl AtelierPanelRuntime {
             state.ckc_search_status = "Waiting for live CastKit database load".to_owned();
             state.ckc_tag_note_scope_ref.clear();
         }
-        let mut moodboard_board =
-            LoomCanvasBoard::new("atelier-ckc-moodboard", "ckc-moodboard-canvas");
-        moodboard_board.set_mutation_policy(CanvasMutationPolicy::SnapshotProjection);
         Self {
             state: Mutex::new(state),
             side_panel,
-            // WP-CKC MT-012 (FIX 2): a fresh board dedicated to the moodboard. The ids are moodboard-local
-            // (its cards reference `moodboard-*` element ids, not real Loom blocks), so it never addresses
-            // or persists into the shared Loom workspace/canvas block.
-            moodboard_board: Arc::new(Mutex::new(moodboard_board)),
             ckc_client,
             ckc_cell: Mutex::new(Arc::new(Mutex::new(None))),
             ckc_head_cell: Mutex::new(Arc::new(Mutex::new(None))),
@@ -7822,10 +6676,6 @@ impl AtelierPanelRuntime {
             ckc_media_notes_cell: Arc::new(Mutex::new(None)),
             ckc_media_bytes_cell: Arc::new(Mutex::new(VecDeque::new())),
             ckc_media_image: Mutex::new(CkcMediaImageCache::default()),
-            ckc_character_document_cell: Arc::new(Mutex::new(None)),
-            ckc_story_card_cell: Arc::new(Mutex::new(None)),
-            ckc_story_beat_cell: Arc::new(Mutex::new(None)),
-            ckc_moodboard_latest_cell: Arc::new(Mutex::new(None)),
             ckc_search_cell: Arc::new(Mutex::new(None)),
             ckc_tag_note_cell: Arc::new(Mutex::new(None)),
             pose_export_cell: Arc::new(Mutex::new(None)),
@@ -8207,7 +7057,7 @@ impl AtelierPanelRuntime {
                             response.id,
                             accesskit::Role::TextInput,
                             ATELIER_SETTINGS_CKC_BOOK_MODE_AUTHOR_ID,
-                            "CastKit default book mode (sheet | story | notes | moodboard)",
+                            "CastKit default book mode (sheet | notes)",
                             &state.settings_ckc_book_mode,
                         );
                     });
@@ -9863,196 +8713,6 @@ impl AtelierPanelRuntime {
             }
         }
 
-        let document_result = self
-            .ckc_character_document_cell
-            .lock()
-            .ok()
-            .and_then(|mut slot| slot.take());
-        if let Some(result) = document_result {
-            // WP-CKC MT-012 (FIX 1): on an optimistic-concurrency conflict the moodboard head advanced
-            // under us; capture the document id to re-fetch AFTER releasing the state lock so the operator
-            // sees current backend state before re-saving (never a silent overwrite).
-            let mut moodboard_conflict_refresh_doc_id: Option<String> = None;
-            if let Ok(mut state) = self.state.lock() {
-                match result {
-                    Ok(row) => {
-                        let doc_type = row.doc_type.clone();
-                        let document_id = row.document_id.clone();
-                        let status =
-                            apply_ckc_character_document_row(&mut state.ckc_characters, row);
-                        match doc_type.as_str() {
-                            "story" => {
-                                state.ckc_active_story_document_id = Some(document_id);
-                                state.ckc_story_status = status.unwrap_or_else(|| {
-                                    "Saved CastKit story document, but it is not visible".to_owned()
-                                });
-                            }
-                            "moodboard" => {
-                                state.ckc_active_moodboard_document_id = Some(document_id);
-                                state.ckc_moodboard_status = status.unwrap_or_else(|| {
-                                    "Saved CastKit moodboard document, but it is not visible"
-                                        .to_owned()
-                                });
-                            }
-                            _ => {}
-                        }
-                        state.ckc_error = None;
-                    }
-                    Err(err) => {
-                        if err.contains("stale_moodboard_document_version") {
-                            // Typed conflict recovery: do NOT overwrite. Queue a refresh of the latest
-                            // snapshot for the active moodboard document and mark the next result as a
-                            // recovery so its consumer refreshes the tracked version WITHOUT clobbering the
-                            // operator's live canvas edits (F3).
-                            moodboard_conflict_refresh_doc_id = state
-                                .ckc_active_moodboard_document_id
-                                .clone()
-                                .filter(|id| !is_pending_ckc_document_id(id));
-                            state.ckc_moodboard_conflict_recovery =
-                                moodboard_conflict_refresh_doc_id.is_some();
-                            state.ckc_moodboard_status = if moodboard_conflict_refresh_doc_id
-                                .is_some()
-                            {
-                                "CastKit moodboard save conflict (stale document version): your canvas edits \
-                                 are preserved; refreshing to the new head — click Save again to apply \
-                                 them over it"
-                                    .to_owned()
-                            } else {
-                                "CastKit moodboard save conflict (stale document version): your edits were \
-                                 NOT overwritten; re-open the moodboard to refresh before saving"
-                                    .to_owned()
-                            };
-                            state.ckc_error = Some(err);
-                        } else {
-                            state.ckc_story_status =
-                                format!("CastKit story document save failed: {err}");
-                            state.ckc_moodboard_status =
-                                format!("CastKit moodboard document save failed: {err}");
-                            state.ckc_error = Some(err);
-                        }
-                    }
-                }
-            }
-            if let (Some(client), Some(document_id)) =
-                (self.ckc_client.as_ref(), moodboard_conflict_refresh_doc_id)
-            {
-                client.fetch_ckc_latest_moodboard_snapshot(
-                    &document_id,
-                    self.ckc_moodboard_latest_cell.clone(),
-                );
-            }
-        }
-
-        let story_card_result = self
-            .ckc_story_card_cell
-            .lock()
-            .ok()
-            .and_then(|mut slot| slot.take());
-        if let Some(result) = story_card_result {
-            if let Ok(mut state) = self.state.lock() {
-                match result {
-                    Ok(row) => {
-                        state.ckc_story_status =
-                            apply_ckc_story_card_row(&mut state.ckc_characters, row)
-                                .unwrap_or_else(|| {
-                                    "Added CastKit story card, but its story is not visible"
-                                        .to_owned()
-                                });
-                        state.ckc_error = None;
-                    }
-                    Err(err) => {
-                        state.ckc_story_status = format!("CastKit story card save failed: {err}");
-                        state.ckc_error = Some(err);
-                    }
-                }
-            }
-        }
-
-        let story_beat_result = self
-            .ckc_story_beat_cell
-            .lock()
-            .ok()
-            .and_then(|mut slot| slot.take());
-        if let Some(result) = story_beat_result {
-            if let Ok(mut state) = self.state.lock() {
-                match result {
-                    Ok(row) => {
-                        state.ckc_story_status =
-                            apply_ckc_story_beat_row(&mut state.ckc_characters, row)
-                                .unwrap_or_else(|| {
-                                    "Added CastKit story beat, but its story is not visible"
-                                        .to_owned()
-                                });
-                        state.ckc_error = None;
-                    }
-                    Err(err) => {
-                        state.ckc_story_status = format!("CastKit story beat save failed: {err}");
-                        state.ckc_error = Some(err);
-                    }
-                }
-            }
-        }
-
-        let moodboard_latest_result = self
-            .ckc_moodboard_latest_cell
-            .lock()
-            .ok()
-            .and_then(|mut slot| slot.take());
-        if let Some(result) = moodboard_latest_result {
-            if let Ok(mut state) = self.state.lock() {
-                // WP-CKC MT-012 (F3): consume the recovery flag exactly once, so at most one result is
-                // treated as a conflict recovery (a normal open never mistakes itself for one, and no
-                // refetch loop can form).
-                let conflict_recovery = state.ckc_moodboard_conflict_recovery;
-                state.ckc_moodboard_conflict_recovery = false;
-                match result {
-                    Ok(row) => {
-                        match apply_ckc_moodboard_snapshot_row(&mut state.ckc_characters, row) {
-                            Ok((status, projection, snapshot_ref)) => {
-                                if status.is_some() {
-                                    if conflict_recovery {
-                                        // Refresh already advanced current_version_id + body_raw_text (via
-                                        // apply_ckc_moodboard_snapshot_row). Do NOT re-project onto the live
-                                        // board — that would clobber the operator's just-failed canvas edits.
-                                        // A re-save reverse-projects the preserved board over the new head.
-                                        let _ = (projection, snapshot_ref);
-                                        state.ckc_moodboard_status =
-                                            "CastKit moodboard refreshed to the new head; your canvas edits \
-                                             are preserved — click Save again to apply them over it"
-                                                .to_owned();
-                                        state.ckc_error = None;
-                                    } else if let Ok(mut board) = self.moodboard_board.lock() {
-                                        projection.apply_to_board(&mut board, &snapshot_ref);
-                                        state.ckc_moodboard_status = status.unwrap();
-                                        state.ckc_error = None;
-                                    } else {
-                                        state.ckc_moodboard_status =
-                                            "CastKit moodboard canvas lock failed".to_owned();
-                                        state.ckc_error = Some(state.ckc_moodboard_status.clone());
-                                    }
-                                } else {
-                                    state.ckc_moodboard_status =
-                                        "Opened CastKit moodboard snapshot, but its document is not visible"
-                                            .to_owned();
-                                    state.ckc_error = Some(state.ckc_moodboard_status.clone());
-                                }
-                            }
-                            Err(err) => {
-                                state.ckc_moodboard_status =
-                                    format!("CastKit moodboard snapshot projection failed: {err}");
-                                state.ckc_error = Some(state.ckc_moodboard_status.clone());
-                            }
-                        }
-                    }
-                    Err(err) => {
-                        state.ckc_moodboard_status =
-                            format!("CastKit moodboard open failed: {err}");
-                        state.ckc_error = Some(err);
-                    }
-                }
-            }
-        }
-
         let search_result = self
             .ckc_search_cell
             .lock()
@@ -11491,8 +10151,6 @@ impl AtelierPanelRuntime {
                                     media_album_count: 0,
                                     media_albums_next_offset: None,
                                     media_albums: Vec::new(),
-                                    story_documents: Vec::new(),
-                                    moodboard_documents: Vec::new(),
                                 });
                                 state.ckc_selected_index = state.ckc_characters.len() - 1;
                                 state.ckc_last_export = None;
@@ -12331,40 +10989,6 @@ impl AtelierPanelRuntime {
         (edited || apply.clicked(), gained_focus)
     }
 
-    fn show_ckc_moodboard_canvas(&self, ui: &mut egui::Ui, palette: &HsPalette) {
-        ui.separator();
-        ui.heading(egui::RichText::new("Moodboard").color(palette.text));
-        ui.add_space(4.0);
-        let canvas_response = ui
-            .scope_builder(
-                egui::UiBuilder::new()
-                    .id_salt(egui::Id::new(ATELIER_CKC_MOODBOARD_CANVAS_AUTHOR_ID)),
-                |ui| {
-                    // WP-CKC MT-012 (FIX 2): render the moodboard's OWN isolated board. Its interaction
-                    // events are intentionally DROPPED here rather than pushed into the shared
-                    // `canvas_events` queue that `app.rs::route_canvas_events` PATCHes onto the workspace
-                    // `default-canvas` block. `LoomCanvasBoard::show` mutates placement geometry IN PLACE
-                    // (drag/resize update `card.x/y/w/h` directly), so dropping the events loses no visual
-                    // state; the ONLY persistence path for the moodboard is the snapshot reverse-projection
-                    // performed by "Save moodboard" ([`board_to_ckc_moodboard_json`]). `drain_knowledge_events`
-                    // is still called to clear the board's per-frame swarm-dispatch queue.
-                    if let Ok(mut board) = self.moodboard_board.lock() {
-                        let _ = board.show(ui, palette);
-                        let _ = board.drain_knowledge_events();
-                    }
-                },
-            )
-            .response;
-        emit_node(
-            ui.ctx(),
-            canvas_response.id,
-            accesskit::Role::Group,
-            ATELIER_CKC_MOODBOARD_CANVAS_AUTHOR_ID,
-            "Native CastKit moodboard canvas surface",
-            false,
-        );
-    }
-
     fn show_ckc_middle_work_panel(
         &self,
         ui: &mut egui::Ui,
@@ -12399,921 +11023,6 @@ impl AtelierPanelRuntime {
                 state.ckc_character_notes_source_key = notes_source_key;
                 state.ckc_character_notes_status = notes_status;
                 state.note_ckc_sheet_interaction(ui.ctx(), notes_interaction.0, notes_interaction.1);
-            }
-            CkcBookMode::Story | CkcBookMode::Moodboard => {
-                let mode = state.ckc_book_mode;
-                let mut story_card_title = std::mem::take(&mut state.ckc_story_card_title);
-                let mut story_card_body = std::mem::take(&mut state.ckc_story_card_body);
-                let mut story_beat_text = std::mem::take(&mut state.ckc_story_beat_text);
-                let mut story_status = std::mem::take(&mut state.ckc_story_status);
-                let mut moodboard_status = std::mem::take(&mut state.ckc_moodboard_status);
-                let mut active_story_document_id =
-                    std::mem::take(&mut state.ckc_active_story_document_id);
-                let mut active_moodboard_document_id =
-                    std::mem::take(&mut state.ckc_active_moodboard_document_id);
-                let model_ops_fields = ModelOpsUiFields::from_state(state);
-                if let Some(character) = state.ckc_characters.get_mut(selected_index) {
-                    self.show_ckc_story_and_moodboard(
-                        ui,
-                        palette,
-                        character,
-                        &mut story_card_title,
-                        &mut story_card_body,
-                        &mut story_beat_text,
-                        &mut story_status,
-                        &mut moodboard_status,
-                        &mut active_story_document_id,
-                        &mut active_moodboard_document_id,
-                        &model_ops_fields,
-                        mode,
-                    );
-                    if mode == CkcBookMode::Moodboard {
-                        self.show_ckc_moodboard_canvas(ui, palette);
-                    }
-                } else {
-                    ui.label(
-                        egui::RichText::new("No CastKit character selected for this work surface.")
-                            .color(palette.text_subtle),
-                    );
-                }
-                state.ckc_story_card_title = story_card_title;
-                state.ckc_story_card_body = story_card_body;
-                state.ckc_story_beat_text = story_beat_text;
-                state.ckc_story_status = story_status;
-                state.ckc_moodboard_status = moodboard_status;
-                state.ckc_active_story_document_id = active_story_document_id;
-                state.ckc_active_moodboard_document_id = active_moodboard_document_id;
-            }
-        }
-    }
-
-    fn show_ckc_story_and_moodboard(
-        &self,
-        ui: &mut egui::Ui,
-        palette: &HsPalette,
-        character: &mut CkcCharacterRecord,
-        story_card_title: &mut String,
-        story_card_body: &mut String,
-        story_beat_text: &mut String,
-        story_status: &mut String,
-        moodboard_status: &mut String,
-        active_story_document_id: &mut Option<String>,
-        active_moodboard_document_id: &mut Option<String>,
-        model_ops_fields: &ModelOpsUiFields,
-        mode: CkcBookMode,
-    ) {
-        if character.story_documents.is_empty() {
-            character.story_documents.push(pending_ckc_story_document(
-                &character.character_internal_id,
-                &character.display_name,
-            ));
-        }
-        if character.moodboard_documents.is_empty() {
-            character
-                .moodboard_documents
-                .push(pending_ckc_moodboard_document(
-                    &character.character_internal_id,
-                    &character.display_name,
-                ));
-        }
-        let mut active_story_idx = character
-            .story_documents
-            .iter()
-            .position(|story| {
-                active_story_document_id.as_deref() == Some(story.document_id.as_str())
-            })
-            .unwrap_or(0);
-        *active_story_document_id = character
-            .story_documents
-            .get(active_story_idx)
-            .map(|story| story.document_id.clone());
-        let mut active_moodboard_idx = character
-            .moodboard_documents
-            .iter()
-            .position(|moodboard| {
-                active_moodboard_document_id.as_deref() == Some(moodboard.document_id.as_str())
-            })
-            .unwrap_or(0);
-        *active_moodboard_document_id = character
-            .moodboard_documents
-            .get(active_moodboard_idx)
-            .map(|moodboard| moodboard.document_id.clone());
-        let character_internal_id = character.character_internal_id.clone();
-        let display_name = character.display_name.clone();
-
-        if mode == CkcBookMode::Story {
-            ui.heading(egui::RichText::new("Story").color(palette.text));
-            // MT-037: emit the story status as an Argus-readable node (was a plain label with no author_id)
-            // so a model can read local-only, non-persistent story results.
-            let story_status_response =
-                ui.label(egui::RichText::new(story_status.as_str()).color(palette.text_subtle));
-            emit_node(
-                ui.ctx(),
-                story_status_response.id,
-                accesskit::Role::Label,
-                ATELIER_CKC_STORY_STATUS_AUTHOR_ID,
-                story_status.as_str(),
-                false,
-            );
-            // MT-037: per-surface persistence receipt mirroring the media backend_mode value node
-            // (:atelier-ckc-media-backend-mode). Reads backend:persistent vs local-preview:not-persisted.
-            let story_backend_mode = if self.ckc_client.is_some() {
-                "backend:persistent"
-            } else {
-                "local-preview:not-persisted"
-            };
-            let story_backend_mode_response = ui.label(
-                egui::RichText::new(format!("story mode: {story_backend_mode}"))
-                    .color(palette.text_subtle),
-            );
-            emit_value_node(
-                ui.ctx(),
-                story_backend_mode_response.id,
-                accesskit::Role::Label,
-                ATELIER_CKC_STORY_BACKEND_MODE_AUTHOR_ID,
-                "CastKit story persistence mode",
-                story_backend_mode,
-            );
-
-            {
-                let story = character
-                    .story_documents
-                    .get_mut(active_story_idx)
-                    .expect("story placeholder inserted before rendering");
-                let story_ref_label = format!("story_document_ref: {}", story.document_ref);
-                let story_ref_response = ui.label(&story_ref_label);
-                emit_node(
-                    ui.ctx(),
-                    story_ref_response.id,
-                    accesskit::Role::Label,
-                    ATELIER_CKC_STORY_DOC_REF_AUTHOR_ID,
-                    &story_ref_label,
-                    false,
-                );
-                let mut story_editor = ui.add(
-                    egui::TextEdit::multiline(&mut story.body_raw_text)
-                        .desired_rows(2)
-                        .lock_focus(true),
-                );
-                crate::mcp::accesskit_text_field(ui, &mut story_editor, &mut story.body_raw_text);
-                emit_node(
-                    ui.ctx(),
-                    story_editor.id,
-                    accesskit::Role::TextInput,
-                    ATELIER_CKC_STORY_EDITOR_AUTHOR_ID,
-                    "CastKit story document editor",
-                    false,
-                );
-                let story_save = ui.button("Save story note");
-                emit_node(
-                    ui.ctx(),
-                    story_save.id,
-                    accesskit::Role::Button,
-                    ATELIER_CKC_STORY_SAVE_AUTHOR_ID,
-                    "Save CastKit story document draft",
-                    false,
-                );
-                if story_save.clicked() {
-                    let tags = story.tags.clone();
-                    if let Some(client) = self.ckc_client.as_ref() {
-                        if is_pending_ckc_document_id(&story.document_id) {
-                            let expected_thread_id =
-                                ckc_character_model_ops_thread_id(&character_internal_id);
-                            match model_ops_fields
-                                .mutation_context(client.actor_id(), &expected_thread_id)
-                            {
-                                Ok(model_ops) => {
-                                    *story_status = format!(
-                                        "Creating CastKit story document for {display_name}"
-                                    );
-                                    client.create_ckc_character_document(
-                                        &character_internal_id,
-                                        "story",
-                                        &story.title,
-                                        &story.body_raw_text,
-                                        &tags,
-                                        &model_ops.actor_id,
-                                        model_ops.context,
-                                        self.ckc_character_document_cell.clone(),
-                                    );
-                                }
-                                Err(err) => {
-                                    *story_status =
-                                        format!("CastKit story document create blocked: {err}");
-                                }
-                            }
-                        } else {
-                            let expected_parent_version_id = story.current_version_id.as_deref();
-                            let expected_thread_id =
-                                ckc_document_model_ops_thread_id(&story.document_id);
-                            match model_ops_fields
-                                .mutation_context(client.actor_id(), &expected_thread_id)
-                            {
-                                Ok(model_ops) => {
-                                    *story_status = format!(
-                                        "Appending CastKit story document {}",
-                                        story.document_ref
-                                    );
-                                    client.append_ckc_character_document_version(
-                                        &story.document_id,
-                                        &story.title,
-                                        &story.body_raw_text,
-                                        &tags,
-                                        expected_parent_version_id,
-                                        &model_ops.actor_id,
-                                        model_ops.context,
-                                        self.ckc_character_document_cell.clone(),
-                                    );
-                                }
-                                Err(err) => {
-                                    *story_status =
-                                        format!("CastKit story document append blocked: {err}");
-                                }
-                            }
-                        }
-                    } else {
-                        if is_pending_ckc_document_id(&story.document_id) {
-                            let next_document_id = Uuid::new_v4().to_string();
-                            story.document_id = next_document_id.clone();
-                            story.document_ref = format!("atelier://document/{next_document_id}");
-                            story.current_version_id = Some(Uuid::new_v4().to_string());
-                            story.current_version_seq = 1;
-                        }
-                        *story_status = format!(
-                            "Saved local CastKit story document draft {} separate from sheet/image/tag notes. Backend is unavailable; this is not persisted.",
-                            story.document_ref
-                        );
-                    }
-                }
-            }
-
-            let _story_doc_list = ui
-                .vertical(|ui| {
-                    for (idx, story) in character.story_documents.iter().enumerate() {
-                        let selected = idx == active_story_idx;
-                        let marker = if selected { "active" } else { "linked" };
-                        let row_label = format!(
-                            "{marker} story document: {} [{}]",
-                            story.title, story.document_ref
-                        );
-                        let row = ui.selectable_label(selected, &row_label);
-                        if row.clicked() {
-                            active_story_idx = idx;
-                            *active_story_document_id = Some(story.document_id.clone());
-                            *story_status =
-                                format!("Selected CastKit story document {}", story.document_ref);
-                        }
-                        let author_id = ckc_story_document_row_author_id(&story.document_id);
-                        emit_node(
-                            ui.ctx(),
-                            row.id,
-                            accesskit::Role::ListItem,
-                            &author_id,
-                            &row_label,
-                            selected,
-                        );
-                    }
-                })
-                .response;
-
-            {
-                let story = character
-                    .story_documents
-                    .get_mut(active_story_idx)
-                    .expect("story placeholder inserted before rendering");
-                if !story.tags.is_empty() {
-                    ui.label(
-                        egui::RichText::new(format!("story tags: {}", story.tags.join(", ")))
-                            .color(palette.text_subtle),
-                    );
-                }
-
-                let story_card_list = ui
-                    .vertical(|ui| {
-                        if story.cards.is_empty() {
-                            ui.label(
-                                egui::RichText::new("No story cards yet.")
-                                    .color(palette.text_subtle),
-                            );
-                        }
-                        for card in &story.cards {
-                            let card_label = format!(
-                                "{} [{}] document:{} ref:{}",
-                                card.title,
-                                card.card_ref,
-                                card.story_document_id,
-                                card.story_document_ref
-                            );
-                            let card_row = ui.label(&card_label);
-                            let card_author_id =
-                                ckc_story_card_row_author_id(&story.document_id, &card.card_id);
-                            emit_node(
-                                ui.ctx(),
-                                card_row.id,
-                                accesskit::Role::ListItem,
-                                &card_author_id,
-                                &format!(
-                                    "atelier-ref story_card:{} story_document:{}",
-                                    card.card_ref, card.story_document_ref
-                                ),
-                                false,
-                            );
-                            if !card.body_raw_text.is_empty() {
-                                ui.label(
-                                    egui::RichText::new(card.body_raw_text.clone())
-                                        .color(palette.text_subtle),
-                                );
-                            }
-                        }
-                        for beat in &story.beats {
-                            let card = beat.card_id.as_deref().unwrap_or("unscoped");
-                            let beat_label = format!(
-                                "beat {} {} document:{} ref:{} [{}]: {}",
-                                beat.beat_id,
-                                beat.beat_ref,
-                                beat.story_document_id,
-                                beat.story_document_ref,
-                                card,
-                                beat.beat_text
-                            );
-                            let beat_row = ui
-                                .label(egui::RichText::new(&beat_label).color(palette.text_subtle));
-                            let beat_author_id =
-                                ckc_story_beat_row_author_id(&story.document_id, &beat.beat_id);
-                            emit_node(
-                                ui.ctx(),
-                                beat_row.id,
-                                accesskit::Role::ListItem,
-                                &beat_author_id,
-                                &format!(
-                                    "atelier-ref story_beat:{} story_document:{}",
-                                    beat.beat_ref, beat.story_document_ref
-                                ),
-                                false,
-                            );
-                        }
-                    })
-                    .response;
-                emit_node(
-                    ui.ctx(),
-                    story_card_list.id,
-                    accesskit::Role::List,
-                    ATELIER_CKC_STORY_CARD_LIST_AUTHOR_ID,
-                    "CastKit reusable story cards and beats",
-                    false,
-                );
-
-                ui.horizontal_wrapped(|ui| {
-                    let mut title = ui.text_edit_singleline(story_card_title);
-                    crate::mcp::accesskit_text_field(ui, &mut title, story_card_title);
-                    emit_node(
-                        ui.ctx(),
-                        title.id,
-                        accesskit::Role::TextInput,
-                        ATELIER_CKC_STORY_CARD_TITLE_AUTHOR_ID,
-                        "CastKit story card title",
-                        false,
-                    );
-                    let save_card = ui.button("Add card");
-                    emit_node(
-                        ui.ctx(),
-                        save_card.id,
-                        accesskit::Role::Button,
-                        ATELIER_CKC_STORY_CARD_SAVE_AUTHOR_ID,
-                        "Add CastKit story card",
-                        false,
-                    );
-                    if save_card.clicked() {
-                        let title = story_card_title.trim().to_owned();
-                        if !title.is_empty() {
-                            let body = story_card_body.trim().to_owned();
-                            let tags = vec!["story".to_owned()];
-                            if let Some(client) = self.ckc_client.as_ref() {
-                                if is_pending_ckc_document_id(&story.document_id) {
-                                    *story_status =
-                                        "Save the CastKit story document before adding cards."
-                                            .to_owned();
-                                } else {
-                                    let expected_thread_id =
-                                        ckc_document_model_ops_thread_id(&story.document_id);
-                                    match model_ops_fields
-                                        .mutation_context(client.actor_id(), &expected_thread_id)
-                                    {
-                                        Ok(model_ops) => {
-                                            *story_status = format!(
-                                                "Adding CastKit story card {title} under {}",
-                                                story.document_ref
-                                            );
-                                            client.add_ckc_story_card(
-                                                &story.document_id,
-                                                &title,
-                                                &body,
-                                                &tags,
-                                                &model_ops.actor_id,
-                                                model_ops.context,
-                                                self.ckc_story_card_cell.clone(),
-                                            );
-                                        }
-                                        Err(err) => {
-                                            *story_status =
-                                                format!("CastKit story card blocked: {err}");
-                                        }
-                                    }
-                                }
-                            } else {
-                                if is_pending_ckc_document_id(&story.document_id) {
-                                    let next_document_id = Uuid::new_v4().to_string();
-                                    story.document_id = next_document_id.clone();
-                                    story.document_ref =
-                                        format!("atelier://document/{next_document_id}");
-                                }
-                                let card_id = Uuid::new_v4().to_string();
-                                story.cards.push(CkcStoryCardRecord {
-                                    card_id: card_id.clone(),
-                                    card_ref: format!("atelier://story-card/{card_id}"),
-                                    story_document_id: story.document_id.clone(),
-                                    story_document_ref: story.document_ref.clone(),
-                                    title: title.clone(),
-                                    body_raw_text: body,
-                                    tags,
-                                });
-                                *story_status = format!(
-                                    "Added local CastKit story card {title} under {}. Backend is unavailable; this is not persisted.",
-                                    story.document_ref
-                                );
-                            }
-                        }
-                    }
-                });
-                let mut card_body = ui.add(
-                    egui::TextEdit::multiline(story_card_body)
-                        .desired_rows(3)
-                        .lock_focus(true),
-                );
-                crate::mcp::accesskit_text_field(ui, &mut card_body, story_card_body);
-                emit_node(
-                    ui.ctx(),
-                    card_body.id,
-                    accesskit::Role::TextInput,
-                    ATELIER_CKC_STORY_CARD_BODY_AUTHOR_ID,
-                    "CastKit story card body",
-                    false,
-                );
-                let mut beat_editor = ui.add(
-                    egui::TextEdit::multiline(story_beat_text)
-                        .desired_rows(2)
-                        .lock_focus(true),
-                );
-                crate::mcp::accesskit_text_field(ui, &mut beat_editor, story_beat_text);
-                emit_node(
-                    ui.ctx(),
-                    beat_editor.id,
-                    accesskit::Role::TextInput,
-                    ATELIER_CKC_STORY_BEAT_EDITOR_AUTHOR_ID,
-                    "CastKit story beat editor",
-                    false,
-                );
-                let save_beat = ui.button("Add beat");
-                emit_node(
-                    ui.ctx(),
-                    save_beat.id,
-                    accesskit::Role::Button,
-                    ATELIER_CKC_STORY_BEAT_SAVE_AUTHOR_ID,
-                    "Add CastKit story beat",
-                    false,
-                );
-                if save_beat.clicked() {
-                    let beat_text = story_beat_text.trim().to_owned();
-                    if !beat_text.is_empty() {
-                        let card_id = story.cards.first().map(|card| card.card_id.clone());
-                        if let Some(client) = self.ckc_client.as_ref() {
-                            if is_pending_ckc_document_id(&story.document_id) {
-                                *story_status =
-                                    "Save the CastKit story document before adding beats."
-                                        .to_owned();
-                            } else {
-                                let expected_thread_id =
-                                    ckc_document_model_ops_thread_id(&story.document_id);
-                                match model_ops_fields
-                                    .mutation_context(client.actor_id(), &expected_thread_id)
-                                {
-                                    Ok(model_ops) => {
-                                        *story_status = format!(
-                                            "Adding CastKit story beat under {}",
-                                            story.document_ref
-                                        );
-                                        client.add_ckc_story_beat(
-                                            &story.document_id,
-                                            card_id.as_deref(),
-                                            &beat_text,
-                                            &model_ops.actor_id,
-                                            model_ops.context,
-                                            self.ckc_story_beat_cell.clone(),
-                                        );
-                                    }
-                                    Err(err) => {
-                                        *story_status =
-                                            format!("CastKit story beat blocked: {err}");
-                                    }
-                                }
-                            }
-                        } else {
-                            if is_pending_ckc_document_id(&story.document_id) {
-                                let next_document_id = Uuid::new_v4().to_string();
-                                story.document_id = next_document_id.clone();
-                                story.document_ref =
-                                    format!("atelier://document/{next_document_id}");
-                            }
-                            let beat_id = Uuid::new_v4().to_string();
-                            story.beats.push(CkcStoryBeatRecord {
-                                beat_id: beat_id.clone(),
-                                beat_ref: format!("atelier://story-beat/{beat_id}"),
-                                story_document_id: story.document_id.clone(),
-                                story_document_ref: story.document_ref.clone(),
-                                card_id,
-                                beat_text,
-                            });
-                            *story_status = format!(
-                                "Added local CastKit story beat under {}. Backend is unavailable; this is not persisted.",
-                                story.document_ref
-                            );
-                        }
-                    }
-                }
-            }
-        }
-
-        if mode == CkcBookMode::Moodboard {
-            ui.separator();
-            ui.heading(egui::RichText::new("Moodboard links").color(palette.text));
-            // MT-037: emit the moodboard status as an Argus-readable node (was a plain label with no
-            // author_id) so a model can read local-only, non-persistent moodboard results.
-            let moodboard_status_response =
-                ui.label(egui::RichText::new(moodboard_status.as_str()).color(palette.text_subtle));
-            emit_node(
-                ui.ctx(),
-                moodboard_status_response.id,
-                accesskit::Role::Label,
-                ATELIER_CKC_MOODBOARD_STATUS_AUTHOR_ID,
-                moodboard_status.as_str(),
-                false,
-            );
-            // MT-037: per-surface persistence receipt mirroring the media backend_mode value node.
-            let moodboard_backend_mode = if self.ckc_client.is_some() {
-                "backend:persistent"
-            } else {
-                "local-preview:not-persisted"
-            };
-            let moodboard_backend_mode_response = ui.label(
-                egui::RichText::new(format!("moodboard mode: {moodboard_backend_mode}"))
-                    .color(palette.text_subtle),
-            );
-            emit_value_node(
-                ui.ctx(),
-                moodboard_backend_mode_response.id,
-                accesskit::Role::Label,
-                ATELIER_CKC_MOODBOARD_BACKEND_MODE_AUTHOR_ID,
-                "CastKit moodboard persistence mode",
-                moodboard_backend_mode,
-            );
-
-            let _moodboard_doc_list = ui
-                .vertical(|ui| {
-                    for (idx, moodboard) in character.moodboard_documents.iter().enumerate() {
-                        let selected = idx == active_moodboard_idx;
-                        let marker = if selected { "active" } else { "linked" };
-                        let row_label = format!(
-                            "{marker} moodboard document: {} [{}]",
-                            moodboard.title, moodboard.document_ref
-                        );
-                        let row = ui.selectable_label(selected, &row_label);
-                        if row.clicked() {
-                            active_moodboard_idx = idx;
-                            *active_moodboard_document_id = Some(moodboard.document_id.clone());
-                            *moodboard_status = format!(
-                                "Selected CastKit moodboard document {}",
-                                moodboard.document_ref
-                            );
-                        }
-                        let author_id =
-                            ckc_moodboard_document_row_author_id(&moodboard.document_id);
-                        emit_node(
-                            ui.ctx(),
-                            row.id,
-                            accesskit::Role::ListItem,
-                            &author_id,
-                            &row_label,
-                            selected,
-                        );
-                        if let Some(snapshot_id) = &moodboard.latest_snapshot_id {
-                            let latest_ref = moodboard
-                                .latest_snapshot_ref
-                                .clone()
-                                .unwrap_or_else(|| format!("atelier://moodboard/{snapshot_id}"));
-                            let snapshot_author_id = ckc_moodboard_snapshot_row_author_id(
-                                &moodboard.document_id,
-                                snapshot_id,
-                            );
-                            let snapshot_label = format!(
-                                "{marker} moodboard snapshot: {} [{}] {}",
-                                moodboard.moodboard_name, snapshot_id, latest_ref
-                            );
-                            let snapshot_row = ui.label(
-                                egui::RichText::new(&snapshot_label).color(palette.text_subtle),
-                            );
-                            emit_node(
-                                ui.ctx(),
-                                snapshot_row.id,
-                                accesskit::Role::ListItem,
-                                &snapshot_author_id,
-                                &format!(
-                                    "atelier-ref moodboard:{latest_ref} document:{}",
-                                    moodboard.document_ref
-                                ),
-                                selected,
-                            );
-                        }
-                    }
-                })
-                .response;
-
-            {
-                let moodboard = character
-                    .moodboard_documents
-                    .get_mut(active_moodboard_idx)
-                    .expect("moodboard placeholder inserted before rendering");
-                let doc_ref_label = format!("moodboard_document_ref: {}", moodboard.document_ref);
-                let doc_ref_response = ui.label(&doc_ref_label);
-                emit_node(
-                    ui.ctx(),
-                    doc_ref_response.id,
-                    accesskit::Role::Label,
-                    ATELIER_CKC_MOODBOARD_DOC_REF_AUTHOR_ID,
-                    &doc_ref_label,
-                    false,
-                );
-                let latest_ref = moodboard
-                    .latest_snapshot_ref
-                    .clone()
-                    .unwrap_or_else(|| "pending-native-moodboard-snapshot".to_owned());
-                let latest_ref_label = format!("latest_moodboard_ref: {latest_ref}");
-                let latest_ref_response = ui.label(&latest_ref_label);
-                emit_node(
-                    ui.ctx(),
-                    latest_ref_response.id,
-                    accesskit::Role::Label,
-                    ATELIER_CKC_MOODBOARD_LATEST_REF_AUTHOR_ID,
-                    &latest_ref_label,
-                    false,
-                );
-                if !moodboard.tags.is_empty() {
-                    ui.label(
-                        egui::RichText::new(format!(
-                            "moodboard tags: {}",
-                            moodboard.tags.join(", ")
-                        ))
-                        .color(palette.text_subtle),
-                    );
-                }
-                let mut moodboard_editor = ui.add(
-                    egui::TextEdit::multiline(&mut moodboard.body_raw_text)
-                        .desired_rows(5)
-                        .lock_focus(true),
-                );
-                crate::mcp::accesskit_text_field(ui, &mut moodboard_editor, &mut moodboard.body_raw_text);
-                emit_node(
-                    ui.ctx(),
-                    moodboard_editor.id,
-                    accesskit::Role::TextInput,
-                    ATELIER_CKC_MOODBOARD_EDITOR_AUTHOR_ID,
-                    "CastKit moodboard native snapshot JSON editor",
-                    false,
-                );
-                let save_moodboard = ui.button("Save moodboard");
-                emit_node(
-                    ui.ctx(),
-                    save_moodboard.id,
-                    accesskit::Role::Button,
-                    ATELIER_CKC_MOODBOARD_SAVE_AUTHOR_ID,
-                    "Save CastKit native moodboard snapshot",
-                    false,
-                );
-                if save_moodboard.clicked() {
-                    if moodboard.body_raw_text.trim().is_empty() {
-                        moodboard.body_raw_text = local_ckc_moodboard_snapshot_json(
-                            &moodboard.document_id,
-                            &moodboard.moodboard_name,
-                            &format!(
-                                "Native CastKit moodboard for {} linked to {}",
-                                display_name, moodboard.document_ref
-                            ),
-                        );
-                    }
-                    // WP-CKC MT-012 (FIX 1): the LIVE moodboard canvas is the source of truth on save.
-                    // Fold the isolated board's per-element geometry back onto the current snapshot JSON
-                    // (preserving every non-visual field + image ArtifactStore refs) BEFORE persisting, so
-                    // visual layout edits survive reload instead of being lost to the stale editor text. On
-                    // a no-op (nothing moved) this re-serializes byte-identically, so the backend
-                    // content_sha256 dedup suppresses a redundant snapshot. Invalid JSON is left untouched
-                    // for the validation gate immediately below to report.
-                    if let Ok(prev) =
-                        serde_json::from_str::<serde_json::Value>(&moodboard.body_raw_text)
-                    {
-                        if let Ok(board) = self.moodboard_board.lock() {
-                            moodboard.body_raw_text = board_to_ckc_moodboard_json(&board, &prev);
-                        }
-                    }
-                    if let Err(err) =
-                        ckc_moodboard_snapshot_to_canvas_projection(&moodboard.body_raw_text)
-                    {
-                        *moodboard_status = format!("CastKit moodboard save blocked: {err}");
-                    } else if let Some(client) = self.ckc_client.as_ref() {
-                        if is_pending_ckc_document_id(&moodboard.document_id) {
-                            let expected_thread_id =
-                                ckc_character_model_ops_thread_id(&character_internal_id);
-                            match model_ops_fields
-                                .mutation_context(client.actor_id(), &expected_thread_id)
-                            {
-                                Ok(model_ops) => {
-                                    *moodboard_status = format!(
-                                        "Creating CastKit moodboard document and snapshot for {display_name}"
-                                    );
-                                    client.create_ckc_moodboard_document_snapshot(
-                                        &character_internal_id,
-                                        &moodboard.title,
-                                        &moodboard.body_raw_text,
-                                        &moodboard.tags,
-                                        &model_ops.actor_id,
-                                        model_ops.context,
-                                        self.ckc_character_document_cell.clone(),
-                                        self.ckc_moodboard_latest_cell.clone(),
-                                    );
-                                }
-                                Err(err) => {
-                                    *moodboard_status =
-                                        format!("CastKit moodboard create blocked: {err}");
-                                }
-                            }
-                        } else {
-                            let expected_parent_version_id =
-                                moodboard.current_version_id.as_deref();
-                            let expected_thread_id =
-                                ckc_document_model_ops_thread_id(&moodboard.document_id);
-                            match model_ops_fields
-                                .mutation_context(client.actor_id(), &expected_thread_id)
-                            {
-                                Ok(model_ops) => {
-                                    *moodboard_status = format!(
-                                        "Saving CastKit moodboard document and snapshot for {}",
-                                        moodboard.document_ref
-                                    );
-                                    client.save_ckc_moodboard_document_snapshot(
-                                        &moodboard.document_id,
-                                        &moodboard.title,
-                                        &moodboard.body_raw_text,
-                                        &moodboard.tags,
-                                        expected_parent_version_id,
-                                        &model_ops.actor_id,
-                                        model_ops.context,
-                                        self.ckc_character_document_cell.clone(),
-                                        self.ckc_moodboard_latest_cell.clone(),
-                                    );
-                                }
-                                Err(err) => {
-                                    *moodboard_status =
-                                        format!("CastKit moodboard save blocked: {err}");
-                                }
-                            }
-                        }
-                    } else {
-                        if is_pending_ckc_document_id(&moodboard.document_id) {
-                            let next_document_id = Uuid::new_v4().to_string();
-                            moodboard.document_id = next_document_id.clone();
-                            moodboard.document_ref =
-                                format!("atelier://document/{next_document_id}");
-                        }
-                        moodboard.current_version_id = Some(Uuid::new_v4().to_string());
-                        moodboard.current_version_seq = (moodboard.current_version_seq + 1).max(1);
-                        let snapshot_id = Uuid::new_v4().to_string();
-                        moodboard.latest_snapshot_id = Some(snapshot_id.clone());
-                        moodboard.latest_snapshot_ref =
-                            Some(format!("atelier://moodboard/{snapshot_id}"));
-                        let latest_ref = moodboard
-                            .latest_snapshot_ref
-                            .clone()
-                            .unwrap_or_else(|| "pending-native-moodboard-snapshot".to_owned());
-                        match apply_ckc_moodboard_snapshot_to_board(
-                            &self.moodboard_board,
-                            &moodboard.body_raw_text,
-                            &latest_ref,
-                        ) {
-                            Ok(()) => {
-                                *moodboard_status = format!(
-                                    "Saved local CastKit moodboard {latest_ref}. Backend is unavailable; this is not persisted."
-                                );
-                            }
-                            Err(err) => {
-                                *moodboard_status = format!(
-                                    "CastKit local moodboard save projection failed: {err}"
-                                );
-                            }
-                        }
-                    }
-                }
-                let open = ui.button("Open moodboard");
-                emit_node(
-                    ui.ctx(),
-                    open.id,
-                    accesskit::Role::Button,
-                    ATELIER_CKC_MOODBOARD_OPEN_AUTHOR_ID,
-                    "Open CastKit native moodboard snapshot",
-                    false,
-                );
-                if open.clicked() {
-                    if let Some(client) = self.ckc_client.as_ref() {
-                        if is_pending_ckc_document_id(&moodboard.document_id) {
-                            let expected_thread_id =
-                                ckc_character_model_ops_thread_id(&character_internal_id);
-                            match model_ops_fields
-                                .mutation_context(client.actor_id(), &expected_thread_id)
-                            {
-                                Ok(model_ops) => {
-                                    *moodboard_status = format!(
-                                        "Creating CastKit moodboard document and snapshot for {display_name}"
-                                    );
-                                    client.create_ckc_moodboard_document_snapshot(
-                                        &character_internal_id,
-                                        &moodboard.title,
-                                        &moodboard.body_raw_text,
-                                        &moodboard.tags,
-                                        &model_ops.actor_id,
-                                        model_ops.context,
-                                        self.ckc_character_document_cell.clone(),
-                                        self.ckc_moodboard_latest_cell.clone(),
-                                    );
-                                }
-                                Err(err) => {
-                                    *moodboard_status =
-                                        format!("CastKit moodboard open-create blocked: {err}");
-                                }
-                            }
-                        } else {
-                            *moodboard_status = format!(
-                                "Opening CastKit moodboard snapshot for {}",
-                                moodboard.document_ref
-                            );
-                            client.fetch_ckc_latest_moodboard_snapshot(
-                                &moodboard.document_id,
-                                self.ckc_moodboard_latest_cell.clone(),
-                            );
-                        }
-                    } else {
-                        if is_pending_ckc_document_id(&moodboard.document_id) {
-                            let next_document_id = Uuid::new_v4().to_string();
-                            moodboard.document_id = next_document_id.clone();
-                            moodboard.document_ref =
-                                format!("atelier://document/{next_document_id}");
-                            moodboard.current_version_id = Some(Uuid::new_v4().to_string());
-                            moodboard.current_version_seq = 1;
-                        }
-                        if moodboard.latest_snapshot_id.is_none() {
-                            let snapshot_id = Uuid::new_v4().to_string();
-                            moodboard.latest_snapshot_id = Some(snapshot_id.clone());
-                            moodboard.latest_snapshot_ref =
-                                Some(format!("atelier://moodboard/{snapshot_id}"));
-                        }
-                        if ckc_moodboard_snapshot_to_canvas_projection(&moodboard.body_raw_text)
-                            .is_err()
-                        {
-                            moodboard.body_raw_text = local_ckc_moodboard_snapshot_json(
-                                &moodboard.document_id,
-                                &moodboard.moodboard_name,
-                                &format!(
-                                    "Native CastKit moodboard for {} linked to {}",
-                                    display_name, moodboard.document_ref
-                                ),
-                            );
-                        }
-                        let latest_ref = moodboard
-                            .latest_snapshot_ref
-                            .clone()
-                            .unwrap_or_else(|| "pending-native-moodboard-snapshot".to_owned());
-                        match apply_ckc_moodboard_snapshot_to_board(
-                            &self.moodboard_board,
-                            &moodboard.body_raw_text,
-                            &latest_ref,
-                        ) {
-                            Ok(()) => {
-                                *moodboard_status =
-                                    format!("Opened local CastKit moodboard {latest_ref}");
-                            }
-                            Err(err) => {
-                                *moodboard_status =
-                                    format!("CastKit local moodboard projection failed: {err}");
-                            }
-                        }
-                    }
-                }
             }
         }
     }

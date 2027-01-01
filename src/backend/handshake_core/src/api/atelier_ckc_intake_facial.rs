@@ -84,8 +84,6 @@ use crate::storage::surreal::resource_authority::ResourceAction;
 use crate::storage::EntityRef;
 use crate::AppState;
 
-/// Request header naming the caller kind; `operator` bypasses the model-operation lease guard.
-const HSK_HEADER_ACTOR_KIND: &str = "x-hsk-actor-kind";
 /// Request header carrying the model-operation lease claim id (MT-022 guard).
 const HSK_HEADER_MODEL_LEASE_ID: &str = "x-hsk-model-lease-id";
 /// Request header carrying the lease-holder session id; required with the lease id.

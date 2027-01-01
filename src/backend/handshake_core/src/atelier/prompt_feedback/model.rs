@@ -25,14 +25,6 @@ pub enum ReviewerKind {
 }
 
 impl ReviewerKind {
-    pub const ALL: &'static [ReviewerKind] = &[
-        ReviewerKind::Operator,
-        ReviewerKind::Model,
-        ReviewerKind::Subagent,
-        ReviewerKind::Validator,
-        ReviewerKind::Script,
-    ];
-
     pub fn as_token(self) -> &'static str {
         match self {
             ReviewerKind::Operator => "operator",
@@ -69,14 +61,6 @@ pub enum VerdictKind {
 }
 
 impl VerdictKind {
-    pub const ALL: &'static [VerdictKind] = &[
-        VerdictKind::Success,
-        VerdictKind::Watch,
-        VerdictKind::Failure,
-        VerdictKind::Reject,
-        VerdictKind::Diagnostic,
-    ];
-
     pub fn as_token(self) -> &'static str {
         match self {
             VerdictKind::Success => "success",

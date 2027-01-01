@@ -1510,28 +1510,18 @@ fn page_atelier_storage_authority() -> NewUserManualPage {
                  process ledger and Palmistry) keep their own schema files in the same directory. \
                  Startup proves the exact bytes of the global schema against a pinned SHA-256, parses \
                  the same source into a sorted semantic catalog, and verifies exact identities and \
-                 counts for 323 tables, 4,085 authored fields, 895 indexes, 50 events, two views, and \
+                 counts for 223 tables, 2,968 authored fields, 630 indexes, 49 events, one view, and \
                  two sequences. The \
                  live catalog is then read from the pinned SurrealDB 3.2 engine and compared with an \
                  exact structured fingerprint. A fresh embedded RocksDB bootstrap, adversarial \
                  catalog mutations, shutdown, reopen, and unchanged-fingerprint checks prove that \
                  source, applied state, and restarted state agree. Unknown, missing, or redefined \
                  objects fail closed; startup never substitutes another database or prunes ordinary \
-                 application records. An existing store is changed only when its state matches an \
-                 exact hash-allowlisted predecessor lineage. For the retired-registry lineage, startup transactionally rewrites the 61 historically registered rows \
-                 from the retired `migration_file` field to `schema_source`, adds the current-only \
-                 0343 support-table registry row and the MT-142 `knowledge_rich_document_title_anchors` \
-                 table with its registry row for a final exact 63-row registry, removes the \
-                 retired field, preserves \
-                 application records, and reports `upgraded_supported_predecessor`. Stores at the \
-                 MT-142 pin gain the MT-151 `loom_blocks.journal_key` UNIQUE index (materialised \
-                 on existing journal rows first) and the `storage_graph_anchors` table in place \
-                 through the same exact-state-guarded transaction, and each later pinned lineage is \
-                 upgraded in place the same way. The upgrade from revisions 167 to 171 derives a stored \
-                 input of model lane records again. If the stored text of such a record is not valid \
-                 JSON, that upgrade stops and is rolled back whole. Every other predecessor or divergent \
-                 lineage is \
-                 rejected with `HANDSHAKE_SURREAL_SCHEMA_UNSUPPORTED_LINEAGE`. Registry value \
+                 application records. There is no upgrade: a store that another layout made is \
+                 refused unchanged with `HANDSHAKE_SURREAL_SCHEMA_UNSUPPORTED_LINEAGE`, and the \
+                 message names the layout revision of the store and the one this version needs. \
+                 Move that database folder aside and start again; Handshake then makes a new, \
+                 empty store. Registry value \
                  `storage/surreal/schema.surql` is relative to the crate source root \
                  `src/backend/handshake_core/src`, resolving repo-wide to \
                  `src/backend/handshake_core/src/storage/surreal/schema.surql`. The global schema \
@@ -1540,37 +1530,27 @@ fn page_atelier_storage_authority() -> NewUserManualPage {
                  checked against `ROUTING_SUCCESSOR_BASE_INFO` when only the global schema is \
                  applied, and against `ROUTING_SUCCESSOR_PRODUCTION_INFO` (fingerprint, field count \
                  and index count) once the module schemas are applied too. \
-                 `EXPECTED_SCHEMA_INFO_SHA256` is not a live check: it is the retained revision 166 \
-                 global-schema fingerprint, used to recognize such a store as a supported \
-                 predecessor. All of these constants are declared in `storage/surreal/schema.rs`. The engine \
+                 `EXPECTED_SCHEMA_INFO_SHA256` is not a live check: it repeats the fingerprint \
+                 of the global schema. All of these constants are declared in `storage/surreal/schema.rs`. The engine \
                  is surrealdb 3.2.0, the restart proof is `close/reopen`, and the drift \
                  policy is `fail_closed`.",
                 json!({
                     "schema_source": "storage/surreal/schema.surql",
                     "schema_source_base": "src/backend/handshake_core/src",
                     "schema_source_repo_path": "src/backend/handshake_core/src/storage/surreal/schema.surql",
-                    "supported_predecessor_transition": {
-                        "allowlist": "exact_state_schema_info_and_61_row_predecessor_registry_sha256",
-                        "registry_rewrite": "61_historical_migration_file_rows_to_63_current_schema_source_rows",
-                        "pre_mt142_lineage": "revision_157_stores_gain_knowledge_rich_document_title_anchors_in_place",
-                        "pre_mt151_lineage": "mt142_pin_stores_gain_loom_blocks_journal_key_and_storage_graph_anchors_in_place",
-                        "ordinary_application_records": "preserved",
-                        "reported_outcome": "upgraded_supported_predecessor",
-                        "all_other_lineages": "rejected"
-                    },
+                    "store_of_another_layout": "refused_unchanged",
                     "proof_layers": [
                         "GENERATED_SURREALQL_SHA256",
                         "DECLARATIVE_SCHEMA_CATALOG_SHA256",
                         "ROUTING_SUCCESSOR_BASE_INFO",
                         "ROUTING_SUCCESSOR_PRODUCTION_INFO"
                     ],
-                    "revision_166_predecessor_pin": "EXPECTED_SCHEMA_INFO_SHA256",
                     "catalog_counts": {
-                        "tables": 323,
-                        "authored_fields": 4085,
-                        "indexes": 895,
-                        "events": 50,
-                        "views": 2,
+                        "tables": 223,
+                        "authored_fields": 2968,
+                        "indexes": 630,
+                        "events": 49,
+                        "views": 1,
                         "sequences": 2
                     },
                     "engine_binding": "surrealdb 3.2.0",

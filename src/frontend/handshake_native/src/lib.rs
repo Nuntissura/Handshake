@@ -13,7 +13,7 @@ pub mod kumihimo;
 // headers + base URL rather than forking a second HTTP stack.
 pub mod backend;
 // WP-KERNEL-012 MT-033 (E5 — CKC embeds / drag-in): the CKC/Atelier side panel whose item rows are
-// egui drag-sources (DragPayload::AtelierRef) for dropping CKC media/characters/moodboards into a native
+// egui drag-sources (DragPayload::AtelierRef) for dropping CKC media/characters into a native
 // note (rich-text hsLink embed atom) or onto the canvas (loom:// block reference). Loads LIVE from the
 // existing WP-KERNEL-005 atelier backend via backend_client::AtelierClient (no mocks).
 pub mod atelier_side_panel;

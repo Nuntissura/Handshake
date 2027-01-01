@@ -60,11 +60,6 @@ struct CreateCharacterBindings {
 }
 
 #[derive(SurrealValue)]
-struct PublicIdBinding {
-    public_id: String,
-}
-
-#[derive(SurrealValue)]
 struct InternalIdBinding {
     internal_id: SurrealUuid,
 }
@@ -73,17 +68,6 @@ struct InternalIdBinding {
 struct ListLimitBinding {
     limit: i64,
 }
-
-/// The column list every character read spells out, so a field added to the
-/// table later cannot silently change what this module reads.
-const CHARACTER_COLUMNS: &str =
-    "internal_id, public_id, display_name, created_at_utc, updated_at_utc";
-
-/// Read one character by its operator-facing id.
-const SELECT_CHARACTER_BY_PUBLIC_ID: &str = concat!(
-    "SELECT internal_id, public_id, display_name, created_at_utc, updated_at_utc",
-    " FROM atelier_character WHERE public_id = $public_id LIMIT 1;"
-);
 
 /// Read one character by its storage key.
 const SELECT_CHARACTER_BY_INTERNAL_ID: &str = concat!(
@@ -178,25 +162,6 @@ impl AtelierStore {
             })?
             .into();
         Ok(character)
-    }
-
-    /// Fetch a character by its stable public id.
-    pub async fn get_character_by_public_id(&self, public_id: &str) -> AtelierResult<Character> {
-        let public_id = normalize_public_id(public_id);
-        let bindings = PublicIdBinding {
-            public_id: public_id.clone(),
-        };
-        let row: Option<CharacterRow> = self
-            .store()
-            .with_data_operation(move |ctx| {
-                Box::pin(async move {
-                    ctx.query_first(SELECT_CHARACTER_BY_PUBLIC_ID, bindings)
-                        .await
-                })
-            })
-            .await?;
-        row.map(Character::from)
-            .ok_or_else(|| AtelierError::NotFound(format!("character public_id={public_id}")))
     }
 
     /// Fetch a character by its internal storage id.

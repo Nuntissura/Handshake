@@ -37,8 +37,6 @@ pub mod sheet_artifact_event_family {
     pub const SHEET_ARTIFACT_LINKED: &str = "atelier.sheet.artifact_linked";
     /// An attached artifact ref was soft-detached (MT-016).
     pub const SHEET_ARTIFACT_DETACHED: &str = "atelier.sheet.artifact_detached";
-
-    pub const ALL: &[&str] = &[SHEET_ARTIFACT_LINKED, SHEET_ARTIFACT_DETACHED];
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -505,13 +503,6 @@ fn is_active_link_conflict(error: &AtelierError) -> bool {
 }
 
 impl AtelierStore {
-    pub async fn link_sheet_artifact(
-        &self,
-        new: &NewSheetArtifactLink,
-    ) -> AtelierResult<SheetArtifactLink> {
-        Ok(self.link_sheet_artifact_with_status(new).await?.link)
-    }
-
     async fn find_active_sheet_artifact(
         &self,
         sheet_version_id: Uuid,

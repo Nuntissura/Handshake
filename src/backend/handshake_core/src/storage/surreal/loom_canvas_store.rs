@@ -745,13 +745,13 @@ fn validate_geometry(w: f64, h: f64) -> StorageResult<()> {
     Ok(())
 }
 
-/// MT-033: a card names at most 32 Atelier items, each `media:`, `character:`, `character_sheet:` or
-/// `moodboard:` followed by the item's own id. `None` stores no field.
+/// MT-033: a card names at most 32 Atelier items, each `media:`, `character:` or `character_sheet:`
+/// followed by the item's own id. `None` stores no field.
 fn validated_atelier_refs(refs: Vec<String>) -> StorageResult<Option<Vec<String>>> {
     let valid = |entry: &String| {
         entry.chars().count() <= 512
             && entry.split_once(':').is_some_and(|(kind, id)| {
-                matches!(kind, "media" | "character" | "character_sheet" | "moodboard")
+                matches!(kind, "media" | "character" | "character_sheet")
                     && !id.trim().is_empty()
             })
     };

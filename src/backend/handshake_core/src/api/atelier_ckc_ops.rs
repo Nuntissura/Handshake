@@ -59,9 +59,6 @@ use crate::storage::artifacts::{
 use crate::storage::EntityRef;
 use crate::AppState;
 
-/// Request header naming the caller's actor kind; `operator` unlocks the operator path on
-/// model-operation guarded mutations (only for `x-hsk-actor-id: operator`).
-pub(crate) const HSK_HEADER_ACTOR_KIND: &str = "x-hsk-actor-kind";
 /// Request header carrying the `atelier_model_coordination_lease` claim id a model mutates under.
 pub(crate) const HSK_HEADER_MODEL_LEASE_ID: &str = "x-hsk-model-lease-id";
 /// Request header carrying the session that holds the lease named by `x-hsk-model-lease-id`.
@@ -87,15 +84,7 @@ pub fn routes(state: AppState) -> Router {
         .route("/atelier/model-ops/state", get(model_ops_state))
         .route(
             "/atelier/model-ops/leases",
-            get(list_model_operation_leases).post(claim_model_operation_lease),
-        )
-        .route(
-            "/atelier/model-ops/leases/:claim_id",
-            get(get_model_operation_lease),
-        )
-        .route(
-            "/atelier/model-ops/leases/:claim_id/renew",
-            post(renew_model_operation_lease),
+            post(claim_model_operation_lease),
         )
         .route(
             "/atelier/model-ops/leases/:claim_id/release",
@@ -104,10 +93,6 @@ pub fn routes(state: AppState) -> Router {
         .route(
             "/atelier/model-ops/action-receipts",
             post(record_model_operation_action_receipt),
-        )
-        .route(
-            "/atelier/model-ops/action-receipts/:receipt_id",
-            get(get_model_operation_action_receipt),
         )
         .route(
             "/atelier/preferences",
@@ -976,12 +961,6 @@ struct ClaimModelOperationLeaseRequest {
 }
 
 #[derive(Debug, Deserialize)]
-struct RenewModelOperationLeaseRequest {
-    session_id: String,
-    extend_seconds: i64,
-}
-
-#[derive(Debug, Deserialize)]
 struct ReleaseModelOperationLeaseRequest {
     session_id: String,
 }
@@ -1181,30 +1160,6 @@ async fn claim_model_operation_lease(
     }).await
 }
 
-/// GET /atelier/model-ops/leases?thread_id= — all leases on a thread, newest first.
-async fn list_model_operation_leases(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Query(query): Query<ModelOperationLeaseListQuery>,
-) -> Result<Json<Vec<ModelOperationLeaseResponse>>, OpsError> {
-    let account = atelier_account(&state, &headers, ResourceAction::Read).await.map_err(lift)?;
-    if header_str(&headers, HSK_HEADER_ACTOR_ID).is_some_and(|supplied| supplied != account.actor_id) {
-        return Err(ops_error(AtelierError::Validation("actor_id must match authenticated session".to_owned())));
-    }
-    as_account(&state, &account, async {
-    let store = atelier_store(&state);
-    let rows = store
-        .list_model_leases_for_thread(&query.thread_id)
-        .await
-        .map_err(ops_error)?;
-    Ok(Json(
-        rows.into_iter()
-            .map(model_operation_lease_response)
-            .collect(),
-    ))
-    }).await
-}
-
 /// GET /atelier/model-ops/state?thread_id= — the recovery view a conflicting agent reads.
 async fn model_ops_state(
     State(state): State<AppState>,
@@ -1238,23 +1193,6 @@ async fn model_ops_state(
     }).await
 }
 
-/// GET /atelier/model-ops/leases/:claim_id
-async fn get_model_operation_lease(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Path(claim_id): Path<Uuid>,
-) -> Result<Json<ModelOperationLeaseResponse>, OpsError> {
-    let account = atelier_account(&state, &headers, ResourceAction::Read).await.map_err(lift)?;
-    if header_str(&headers, HSK_HEADER_ACTOR_ID).is_some_and(|supplied| supplied != account.actor_id) {
-        return Err(ops_error(AtelierError::Validation("actor_id must match authenticated session".to_owned())));
-    }
-    as_account(&state, &account, async {
-    let store = atelier_store(&state);
-    let record = store.get_model_lease(claim_id).await.map_err(ops_error)?;
-    Ok(Json(model_operation_lease_response(record)))
-    }).await
-}
-
 fn require_session_header(headers: &HeaderMap, canonical_session: &str, verb: &str) -> Result<String, OpsError> {
     header_str(headers, HSK_HEADER_SESSION_ID)
         .filter(|supplied| *supplied == canonical_session)
@@ -1270,47 +1208,6 @@ fn require_session_header(headers: &HeaderMap, canonical_session: &str, verb: &s
                 )),
             )
         })
-}
-
-/// POST /atelier/model-ops/leases/:claim_id/renew
-async fn renew_model_operation_lease(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Path(claim_id): Path<Uuid>,
-    Json(payload): Json<RenewModelOperationLeaseRequest>,
-) -> Result<Json<ModelOperationLeaseResponse>, OpsError> {
-    let account = atelier_account(&state, &headers, ResourceAction::Update).await.map_err(lift)?;
-    if header_str(&headers, HSK_HEADER_ACTOR_ID).is_some_and(|supplied| supplied != account.actor_id) {
-        return Err(ops_error(AtelierError::Validation("actor_id must match authenticated session".to_owned())));
-    }
-    as_account(&state, &account, async {
-    let actor = account.actor_id.clone();
-    let session_id = require_session_header(&headers, &account.record_user_scope.session_id, "renew")?;
-    if session_id != payload.session_id {
-        return Err(ops_error(AtelierError::Validation(format!(
-            "session_id must match {HSK_HEADER_SESSION_ID}"
-        ))));
-    }
-    let store = atelier_store(&state);
-    let current = store.get_model_lease(claim_id).await.map_err(ops_error)?;
-    if current.session_id != payload.session_id {
-        return Err((
-            StatusCode::CONFLICT,
-            Json(model_ops_error_response(
-                "conflict",
-                format!(
-                    "model-operation lease {claim_id} cannot be renewed from session {}; {HSK_HEADER_SESSION_ID} must match active lease session {}",
-                    payload.session_id, current.session_id
-                ),
-            )),
-        ));
-    }
-    let record = store
-        .renew_model_lease(claim_id, &actor, payload.extend_seconds)
-        .await
-        .map_err(ops_error)?;
-    Ok(Json(model_operation_lease_response(record)))
-    }).await
 }
 
 /// POST /atelier/model-ops/leases/:claim_id/release
@@ -1415,25 +1312,5 @@ async fn record_model_operation_action_receipt(
         StatusCode::CREATED,
         Json(model_operation_action_receipt_response(receipt)?),
     ))
-    }).await
-}
-
-/// GET /atelier/model-ops/action-receipts/:receipt_id
-async fn get_model_operation_action_receipt(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Path(receipt_id): Path<Uuid>,
-) -> Result<Json<ModelOperationActionReceiptResponse>, OpsError> {
-    let account = atelier_account(&state, &headers, ResourceAction::Read).await.map_err(lift)?;
-    if header_str(&headers, HSK_HEADER_ACTOR_ID).is_some_and(|supplied| supplied != account.actor_id) {
-        return Err(ops_error(AtelierError::Validation("actor_id must match authenticated session".to_owned())));
-    }
-    as_account(&state, &account, async {
-    let store = atelier_store(&state);
-    let receipt = store
-        .get_action_receipt(receipt_id)
-        .await
-        .map_err(ops_error)?;
-    Ok(Json(model_operation_action_receipt_response(receipt)?))
     }).await
 }

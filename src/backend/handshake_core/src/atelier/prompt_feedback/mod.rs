@@ -59,8 +59,7 @@ use self::model::{
     ReviewerKind, RewritePlan, RewriteRuleSpec, RulePack, VerdictKind,
 };
 
-/// EventLedger families emitted by the prompt-feedback kernel (to be folded into
-/// [`super::event_family::ALL`]).
+/// EventLedger families emitted by the prompt-feedback kernel.
 pub mod prompt_feedback_event_family {
     /// A prompt case was imported from a source system (adapter output).
     pub const CASE_IMPORTED: &str = "atelier.prompt_feedback.case_imported";
@@ -72,14 +71,6 @@ pub mod prompt_feedback_event_family {
     pub const RULEPACK_REGISTERED: &str = "atelier.prompt_feedback.rulepack_registered";
     /// A JSONL export was materialized as a hashed ArtifactStore artifact.
     pub const EXPORT_MATERIALIZED: &str = "atelier.prompt_feedback.export_materialized";
-
-    pub const ALL: &[&str] = &[
-        CASE_IMPORTED,
-        VERDICT_RECORDED,
-        REWRITE_PLANNED,
-        RULEPACK_REGISTERED,
-        EXPORT_MATERIALIZED,
-    ];
 }
 
 const CASE_TABLE: &str = "atelier_prompt_feedback_case";

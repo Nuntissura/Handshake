@@ -31,16 +31,8 @@ use super::{uuid_from_record_link, AtelierError, AtelierResult, AtelierStore};
 
 pub mod model_lease_event_family {
     pub const MODEL_LEASE_CLAIMED: &str = "atelier.model_lease.claimed";
-    pub const MODEL_LEASE_RENEWED: &str = "atelier.model_lease.renewed";
     pub const MODEL_LEASE_RELEASED: &str = "atelier.model_lease.released";
     pub const MODEL_LEASE_TAKEN_OVER: &str = "atelier.model_lease.taken_over";
-
-    pub const ALL: &[&str] = &[
-        MODEL_LEASE_CLAIMED,
-        MODEL_LEASE_RENEWED,
-        MODEL_LEASE_RELEASED,
-        MODEL_LEASE_TAKEN_OVER,
-    ];
 }
 
 /// Wire token for an executor kind (shared with the model-ops HTTP surface).
@@ -346,25 +338,6 @@ const GET_LEASE_STATEMENT: &str = concat!(
     " FROM atelier_model_coordination_lease WHERE claim_id = $claim_id LIMIT 1;"
 );
 
-/// Guarded renew: only an unexpired active lease held by the renewing actor
-/// matches; zero updated rows is the lost race the caller maps to Conflict.
-const RENEW_LEASE_STATEMENT: &str = concat!(
-    "RETURN { \
-       LET $updated = (UPDATE atelier_model_coordination_lease SET \
-           lease_expires_at_utc = time::now() + duration::from_secs($extend_seconds), \
-           ttl_seconds = $extend_seconds \
-         WHERE claim_id = $claim_id AND actor_id = $actor_id \
-           AND lease_state = 'active' AND time::now() < lease_expires_at_utc \
-         RETURN AFTER); \
-       RETURN (SELECT ",
-    "claim_id, thread_id, executor_kind, actor_id, session_id, claim_mode, lease_state, \
-     claimed_at_utc, ttl_seconds, lease_expires_at_utc, released_at_utc, taken_over_at_utc, \
-     takeover_reason, prior_claim_id, linked_work_packet_id, linked_micro_task_id, \
-     math::max([0, duration::secs(time::now() - claimed_at_utc)]) AS lease_age_seconds, \
-     (time::now() >= lease_expires_at_utc) AS lease_expired",
-    " FROM $updated.id); };"
-);
-
 const RELEASE_LEASE_STATEMENT: &str = concat!(
     "RETURN { \
        LET $updated = (UPDATE atelier_model_coordination_lease SET \
@@ -538,50 +511,6 @@ impl AtelierStore {
                 "model lease claim_id={claim_id}"
             ))),
         }
-    }
-
-    /// Extend an unexpired active lease held by `actor_id` by
-    /// `extend_seconds` from the store clock. Renewing an expired or
-    /// foreign lease is a typed conflict.
-    pub async fn renew_model_lease(
-        &self,
-        claim_id: Uuid,
-        actor_id: &str,
-        extend_seconds: i64,
-    ) -> AtelierResult<ModelLeaseRecord> {
-        if extend_seconds <= 0 {
-            return Err(AtelierError::Validation(
-                "extend_seconds must be positive".into(),
-            ));
-        }
-        let bindings = RenewLeaseBindings {
-            claim_id: SurrealUuid::from(claim_id),
-            actor_id: actor_id.to_owned(),
-            extend_seconds,
-        };
-        let row: Option<ModelLeaseRow> = self
-            .store()
-            .with_data_operation(move |ctx| {
-                Box::pin(async move { ctx.query_first(RENEW_LEASE_STATEMENT, bindings).await })
-            })
-            .await?;
-
-        let Some(row) = row else {
-            let current = self.get_model_lease(claim_id).await?;
-            return Err(AtelierError::Conflict(format!(
-                "lease {claim_id} cannot be renewed by {actor_id}: state={:?} expired={} holder={}",
-                current.effective_state, current.lease_expired, current.actor_id
-            )));
-        };
-        let record: ModelLeaseRecord = row.try_into()?;
-        self.record_event(
-            model_lease_event_family::MODEL_LEASE_RENEWED,
-            "atelier_model_lease",
-            &record.claim_id.to_string(),
-            model_lease_event_payload(&record),
-        )
-        .await?;
-        Ok(record)
     }
 
     /// Release an active lease held by `actor_id`. Releasing a lease held

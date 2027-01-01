@@ -33,14 +33,10 @@ use crate::atelier::intake::{
 use crate::atelier::media::{
     canonical_sha256_content_hash, MediaAssetBytes, MediaAssetBytesError,
 };
-use crate::atelier::search::{
-    AiTagSuggestion, AiTagSuggestionDecision, AiTagSuggestionStatus, NewAiTagSuggestion,
-};
 use crate::atelier::stealth_window::ResolvedContentRef;
 use crate::atelier::{
-    AtelierStore, BulkOperationReceipt, ClipboardImageImportRequest, DeletionArchiveRequest,
-    DeletionImpactPreview, DeletionImpactPreviewRequest, DeletionRestoreRequest, DeletionTargetRef,
-    ImageImportRecord, NewMediaAsset, UrlImageImportRequest,
+    AtelierStore, BulkOperationReceipt, DeletionArchiveRequest, DeletionImpactPreview,
+    DeletionImpactPreviewRequest, DeletionRestoreRequest, DeletionTargetRef, NewMediaAsset,
 };
 use crate::storage::artifacts::{
     artifact_root_rel, remove_file_artifact, resolve_workspace_root,
@@ -101,46 +97,13 @@ pub fn routes(state: AppState) -> Router {
         )
         .route("/atelier/command-corpus", get(list_command_corpus))
         .route(
-            "/atelier/filesystem-health/checks",
-            post(run_filesystem_health_check),
-        )
-        .route(
-            "/atelier/filesystem-health/checks/:check_id/findings",
-            get(list_filesystem_health_findings),
-        )
-        .route(
             "/atelier/deletion/impact-preview",
             post(preview_deletion_impact),
         )
         .route("/atelier/deletion/archive", post(archive_deletion_targets))
         .route("/atelier/deletion/restore", post(restore_deletion_targets))
-        .route(
-            "/atelier/image-import/clipboard",
-            post(import_clipboard_image),
-        )
-        .route("/atelier/image-import/url", post(record_url_image_import))
         .route("/atelier/media-assets/:asset_id/bytes", get(get_media_asset_bytes))
         .route("/atelier/media-assets", post(ingest_media_asset_bytes))
-        .route(
-            "/atelier/ai-tag-suggestions",
-            post(record_ai_tag_suggestion),
-        )
-        .route(
-            "/atelier/ai-tag-suggestions/characters/:character_internal_id",
-            get(list_ai_tag_suggestions_for_character),
-        )
-        .route(
-            "/atelier/ai-tag-suggestions/:suggestion_id/accept",
-            post(accept_ai_tag_suggestion),
-        )
-        .route(
-            "/atelier/ai-tag-suggestions/:suggestion_id/reject",
-            post(reject_ai_tag_suggestion),
-        )
-        .route(
-            "/atelier/ai-tag-suggestions/:suggestion_id/apply",
-            post(apply_ai_tag_suggestion),
-        )
         .route("/atelier/stealth/windows", get(list_stealth_windows))
         .route(
             "/atelier/stealth/windows/:window_ref_id/refs/:ref_id",
@@ -162,21 +125,13 @@ const OVERVIEW_TABLES: &[&str] = &[
     "atelier_character",
     "atelier_media_asset",
     "atelier_media_source_provenance_ref",
-    "atelier_media_sidecar",
     "atelier_bulk_operation_receipt",
     "atelier_trash_marker",
-    "atelier_filesystem_health_check",
-    "atelier_filesystem_health_finding",
     "atelier_image_import_request",
     "atelier_intake_batch",
     "atelier_intake_item",
     "atelier_pose_rig",
-    "atelier_comfy_intake_output",
-    "atelier_sourcing_spec",
-    "atelier_transcript_artifact",
-    "atelier_md_download_session",
     "atelier_command_corpus_entry",
-    "atelier_ai_tag_suggestion",
     "atelier_stealth_window",
 ];
 
@@ -187,37 +142,19 @@ fn overview_count_statement(table: &str) -> &'static str {
         "atelier_media_source_provenance_ref" => {
             "RETURN count(SELECT id FROM atelier_media_source_provenance_ref);"
         }
-        "atelier_media_sidecar" => "RETURN count(SELECT id FROM atelier_media_sidecar);",
         "atelier_bulk_operation_receipt" => {
             "RETURN count(SELECT id FROM atelier_bulk_operation_receipt);"
         }
         "atelier_trash_marker" => "RETURN count(SELECT id FROM atelier_trash_marker);",
-        "atelier_filesystem_health_check" => {
-            "RETURN count(SELECT id FROM atelier_filesystem_health_check);"
-        }
-        "atelier_filesystem_health_finding" => {
-            "RETURN count(SELECT id FROM atelier_filesystem_health_finding);"
-        }
         "atelier_image_import_request" => {
             "RETURN count(SELECT id FROM atelier_image_import_request);"
         }
         "atelier_intake_batch" => "RETURN count(SELECT id FROM atelier_intake_batch);",
         "atelier_intake_item" => "RETURN count(SELECT id FROM atelier_intake_item);",
         "atelier_pose_rig" => "RETURN count(SELECT id FROM atelier_pose_rig);",
-        "atelier_comfy_intake_output" => {
-            "RETURN count(SELECT id FROM atelier_comfy_intake_output);"
-        }
-        "atelier_sourcing_spec" => "RETURN count(SELECT id FROM atelier_sourcing_spec);",
-        "atelier_transcript_artifact" => {
-            "RETURN count(SELECT id FROM atelier_transcript_artifact);"
-        }
-        "atelier_md_download_session" => {
-            "RETURN count(SELECT id FROM atelier_md_download_session);"
-        }
         "atelier_command_corpus_entry" => {
             "RETURN count(SELECT id FROM atelier_command_corpus_entry);"
         }
-        "atelier_ai_tag_suggestion" => "RETURN count(SELECT id FROM atelier_ai_tag_suggestion);",
         "atelier_stealth_window" => "RETURN count(SELECT id FROM atelier_stealth_window);",
         _ => unreachable!("overview table must come from OVERVIEW_TABLES"),
     }
@@ -360,21 +297,6 @@ pub(crate) async fn atelier_account(
         .map_err(|_| protected_denial())
 }
 
-/// MT-154 (D-154-3): runs an Atelier storage operation as the account record user that `headers`
-/// authenticate (the same `fs.write` account authority the Atelier write routes use), so Atelier
-/// rows produced outside a route handler (native host commands, route harnesses) are owned by that
-/// account and their receipts carry its session principal. Never elevates: an invalid session is
-/// the constant denial and the operation is not run.
-pub async fn with_account_session<T>(
-    state: &AppState,
-    headers: &HeaderMap,
-    operation: impl std::future::Future<Output = T>,
-) -> Result<T, (StatusCode, Json<serde_json::Value>)> {
-    let account =
-        authorize_account_session(state, headers, "fs.write", ResourceAction::Update).await?;
-    Ok(as_account(state, &account, operation).await)
-}
-
 /// Runs `operation` as the account record user with Atelier receipts stamped with the session
 /// principal (never `System("atelier")` or a header-supplied actor).
 pub(crate) async fn as_account<T>(
@@ -443,24 +365,10 @@ struct EventFamilyCount {
     count: i64,
 }
 
-#[derive(Debug, Deserialize)]
-struct OverviewQuery {
-    moodboard_document_id: Option<Uuid>,
-}
-
-#[derive(Debug, Serialize)]
-struct MoodboardSnapshotEventCount {
-    document_id: Uuid,
-    event_family: String,
-    count: i64,
-}
-
 #[derive(Debug, Serialize)]
 struct OverviewResponse {
     tables: Vec<TableCount>,
     event_families: Vec<EventFamilyCount>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    moodboard_snapshot_event_count: Option<MoodboardSnapshotEventCount>,
 }
 
 #[derive(SurrealValue)]
@@ -540,54 +448,16 @@ async fn get_media_asset_bytes(
 async fn overview(
     State(state): State<AppState>,
     headers: HeaderMap,
-    Query(query): Query<OverviewQuery>,
 ) -> Result<Json<OverviewResponse>, (StatusCode, Json<ErrorResponse>)> {
     let account = atelier_account(&state, &headers, ResourceAction::Read).await?;
-    if query.moodboard_document_id.is_some()
-        && header_str(&headers, HSK_HEADER_ACTOR_ID).is_some_and(|supplied| supplied != account.actor_id)
-    {
-        return Err(atelier_error(crate::atelier::AtelierError::Validation(
-            "actor_id must match authenticated session".to_owned(),
-        )));
-    }
-    as_account(&state, &account, overview_as_account(&state, query.moodboard_document_id)).await
+    as_account(&state, &account, overview_as_account(&state)).await
 }
 
 /// Counts only the rows the account's record user can select (no cross-account count channel).
 async fn overview_as_account(
     state: &AppState,
-    moodboard_document_id: Option<Uuid>,
 ) -> Result<Json<OverviewResponse>, (StatusCode, Json<ErrorResponse>)> {
     let store = atelier_store(state);
-    let moodboard_snapshot_event_count = if let Some(document_id) = moodboard_document_id {
-        let document = store
-            .get_character_document(document_id)
-            .await
-            .map_err(atelier_error)?;
-        if document.doc_type != crate::atelier::documents::CharacterDocumentType::Moodboard {
-            return Err(atelier_error(crate::atelier::AtelierError::Validation(format!(
-                "document {document_id} is {}, expected moodboard",
-                document.doc_type.as_token()
-            ))));
-        }
-        let event_family = crate::atelier::moodboards::moodboard_event_family::MOODBOARD_SNAPSHOT_RECORDED;
-        let count = store
-            .count_events_for_aggregate(
-                event_family,
-                "atelier_character_document",
-                &document_id.to_string(),
-            )
-            .await
-            .map_err(atelier_error)?;
-        Some(MoodboardSnapshotEventCount {
-            document_id,
-            event_family: event_family.to_owned(),
-            count,
-        })
-    } else {
-        None
-    };
-
     let mut tables = Vec::with_capacity(OVERVIEW_TABLES.len());
     for name in OVERVIEW_TABLES {
         let statement = overview_count_statement(name);
@@ -628,7 +498,6 @@ async fn overview_as_account(
     Ok(Json(OverviewResponse {
         tables,
         event_families,
-        moodboard_snapshot_event_count,
     }))
 }
 
@@ -750,72 +619,6 @@ async fn create_intake_batch(
     tracing::info!(target: "handshake_core::atelier", route = "/atelier/intake/batches", status = "created", batch_id = %batch.batch_id, "open intake batch");
 
     Ok((StatusCode::CREATED, Json(intake_batch_response(batch))))
-}
-
-#[derive(Debug, Deserialize)]
-struct RunFilesystemHealthCheckRequest {
-    scope_label: Option<String>,
-}
-
-async fn run_filesystem_health_check(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Json(payload): Json<RunFilesystemHealthCheckRequest>,
-) -> Result<
-    (StatusCode, Json<crate::atelier::FilesystemHealthReport>),
-    (StatusCode, Json<ErrorResponse>),
-> {
-    let account = atelier_account(&state, &headers, ResourceAction::Create).await?;
-    let actor = account.actor_id.clone();
-    let store = atelier_store(&state);
-    let request = crate::atelier::FilesystemHealthCheckRequest {
-        requested_by: actor.clone(),
-        scope_label: payload.scope_label,
-    };
-    let report = as_account(
-        &state,
-        &account,
-        store.run_filesystem_health_check(&request),
-    )
-    .await
-    .map_err(atelier_error)?;
-
-    tracing::info!(
-        target: "handshake_core::atelier",
-        route = "/atelier/filesystem-health/checks",
-        status = "created",
-        check_id = %report.check.check_id,
-        actor = %actor,
-        "run filesystem health check"
-    );
-
-    Ok((StatusCode::CREATED, Json(report)))
-}
-
-async fn list_filesystem_health_findings(
-    State(state): State<AppState>,
-    Path(check_id): Path<Uuid>,
-    headers: HeaderMap,
-) -> Result<Json<Vec<crate::atelier::FilesystemHealthFinding>>, (StatusCode, Json<ErrorResponse>)> {
-    let account = atelier_account(&state, &headers, ResourceAction::Read).await?;
-    let store = atelier_store(&state);
-    let findings = as_account(
-        &state,
-        &account,
-        store.list_filesystem_health_findings(check_id),
-    )
-    .await
-    .map_err(atelier_error)?;
-
-    tracing::info!(
-        target: "handshake_core::atelier",
-        route = "/atelier/filesystem-health/checks/:check_id/findings",
-        status = "ok",
-        check_id = %check_id,
-        "list filesystem health findings"
-    );
-
-    Ok(Json(findings))
 }
 
 #[derive(Debug, Deserialize)]
@@ -1095,93 +898,6 @@ async fn ingest_media_asset_bytes(
             dedup_hit,
         }),
     ))
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct ClipboardImageImportApiRequest {
-    idempotency_key: String,
-    mime: String,
-    content_hash: String,
-    byte_len: i64,
-    artifact_ref: String,
-    source_application: Option<String>,
-}
-
-#[derive(Debug, Deserialize)]
-struct UrlImageImportApiRequest {
-    idempotency_key: String,
-    source_url: String,
-    expected_mime: Option<String>,
-    source_label: Option<String>,
-    capability_profile_id: String,
-    capability_grant_ref: String,
-}
-
-async fn import_clipboard_image(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Json(payload): Json<ClipboardImageImportApiRequest>,
-) -> Result<(StatusCode, Json<ImageImportRecord>), (StatusCode, Json<ErrorResponse>)> {
-    let account = atelier_account(&state, &headers, ResourceAction::Create).await?;
-    let actor = account.actor_id.clone();
-    let store = atelier_store(&state);
-    let request = ClipboardImageImportRequest {
-        idempotency_key: payload.idempotency_key,
-        mime: payload.mime,
-        content_hash: payload.content_hash,
-        byte_len: payload.byte_len,
-        artifact_ref: payload.artifact_ref,
-        source_application: payload.source_application,
-        requested_by: actor.clone(),
-    };
-    let record = as_account(&state, &account, store.import_clipboard_image(&request))
-        .await
-        .map_err(atelier_error)?;
-
-    tracing::info!(
-        target: "handshake_core::atelier",
-        route = "/atelier/image-import/clipboard",
-        status = "created",
-        actor = %actor,
-        import_id = %record.import_id,
-        "import clipboard image"
-    );
-
-    Ok((StatusCode::CREATED, Json(record)))
-}
-
-async fn record_url_image_import(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Json(payload): Json<UrlImageImportApiRequest>,
-) -> Result<(StatusCode, Json<ImageImportRecord>), (StatusCode, Json<ErrorResponse>)> {
-    let account = atelier_account(&state, &headers, ResourceAction::Create).await?;
-    let actor = account.actor_id.clone();
-    let store = atelier_store(&state);
-    let request = UrlImageImportRequest {
-        idempotency_key: payload.idempotency_key,
-        source_url: payload.source_url,
-        expected_mime: payload.expected_mime,
-        source_label: payload.source_label,
-        capability_profile_id: payload.capability_profile_id,
-        capability_grant_ref: payload.capability_grant_ref,
-        requested_by: actor.clone(),
-    };
-    let record = as_account(&state, &account, store.record_url_image_import(&request))
-        .await
-        .map_err(atelier_error)?;
-
-    tracing::info!(
-        target: "handshake_core::atelier",
-        route = "/atelier/image-import/url",
-        status = "created",
-        actor = %actor,
-        import_id = %record.import_id,
-        "record URL image import"
-    );
-
-    Ok((StatusCode::CREATED, Json(record)))
 }
 
 #[derive(Debug, Serialize)]
@@ -1464,225 +1180,6 @@ async fn list_command_corpus(
     tracing::info!(target: "handshake_core::atelier", route = "/atelier/command-corpus", status = "ok", "list command corpus");
 
     Ok(Json(out))
-}
-
-#[derive(Debug, Serialize)]
-struct AiTagSuggestionResponse {
-    suggestion_id: Uuid,
-    character_internal_id: Uuid,
-    asset_id: Option<Uuid>,
-    tag_text: String,
-    confidence: Option<f64>,
-    model_receipt_ref: String,
-    tool_receipt_ref: String,
-    suggested_by: String,
-    status: String,
-    decided_by: Option<String>,
-    decision_reason: Option<String>,
-    applied_tag_id: Option<Uuid>,
-    created_at_utc: DateTime<Utc>,
-    updated_at_utc: DateTime<Utc>,
-}
-
-#[derive(Debug, Deserialize)]
-struct RecordAiTagSuggestionRequest {
-    character_internal_id: Uuid,
-    asset_id: Option<Uuid>,
-    tag_text: String,
-    confidence: Option<f64>,
-    model_receipt_ref: String,
-    tool_receipt_ref: String,
-    suggested_by: String,
-}
-
-#[derive(Debug, Deserialize)]
-struct AiTagSuggestionDecisionRequest {
-    reason: Option<String>,
-}
-
-fn ai_tag_suggestion_status_token(status: AiTagSuggestionStatus) -> &'static str {
-    match status {
-        AiTagSuggestionStatus::Proposed => "proposed",
-        AiTagSuggestionStatus::Accepted => "accepted",
-        AiTagSuggestionStatus::Rejected => "rejected",
-        AiTagSuggestionStatus::Applied => "applied",
-    }
-}
-
-fn ai_tag_suggestion_response(suggestion: AiTagSuggestion) -> AiTagSuggestionResponse {
-    AiTagSuggestionResponse {
-        suggestion_id: suggestion.suggestion_id,
-        character_internal_id: suggestion.character_internal_id,
-        asset_id: suggestion.asset_id,
-        tag_text: suggestion.tag_text,
-        confidence: suggestion.confidence,
-        model_receipt_ref: suggestion.model_receipt_ref,
-        tool_receipt_ref: suggestion.tool_receipt_ref,
-        suggested_by: suggestion.suggested_by,
-        status: ai_tag_suggestion_status_token(suggestion.status).to_string(),
-        decided_by: suggestion.decided_by,
-        decision_reason: suggestion.decision_reason,
-        applied_tag_id: suggestion.applied_tag_id,
-        created_at_utc: suggestion.created_at_utc,
-        updated_at_utc: suggestion.updated_at_utc,
-    }
-}
-
-async fn record_ai_tag_suggestion(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Json(payload): Json<RecordAiTagSuggestionRequest>,
-) -> Result<(StatusCode, Json<AiTagSuggestionResponse>), (StatusCode, Json<ErrorResponse>)> {
-    let account = atelier_account(&state, &headers, ResourceAction::Create).await?;
-    let store = atelier_store(&state);
-    let suggestion = NewAiTagSuggestion {
-        character_internal_id: payload.character_internal_id,
-        asset_id: payload.asset_id,
-        tag_text: payload.tag_text,
-        confidence: payload.confidence,
-        model_receipt_ref: payload.model_receipt_ref,
-        tool_receipt_ref: payload.tool_receipt_ref,
-        suggested_by: payload.suggested_by,
-    };
-    let suggestion = as_account(
-        &state,
-        &account,
-        store.record_ai_tag_suggestion(&suggestion),
-    )
-    .await
-    .map_err(atelier_error)?;
-
-    tracing::info!(
-        target: "handshake_core::atelier",
-        route = "/atelier/ai-tag-suggestions",
-        status = "created",
-        suggestion_id = %suggestion.suggestion_id,
-        "record AI tag suggestion"
-    );
-
-    Ok((
-        StatusCode::CREATED,
-        Json(ai_tag_suggestion_response(suggestion)),
-    ))
-}
-
-async fn list_ai_tag_suggestions_for_character(
-    State(state): State<AppState>,
-    Path(character_internal_id): Path<Uuid>,
-    headers: HeaderMap,
-) -> Result<Json<Vec<AiTagSuggestionResponse>>, (StatusCode, Json<ErrorResponse>)> {
-    let account = atelier_account(&state, &headers, ResourceAction::Read).await?;
-    let store = atelier_store(&state);
-    let suggestions = as_account(
-        &state,
-        &account,
-        store.list_ai_tag_suggestions_for_character(character_internal_id),
-    )
-    .await
-    .map_err(atelier_error)?;
-
-    tracing::info!(
-        target: "handshake_core::atelier",
-        route = "/atelier/ai-tag-suggestions/characters/:character_internal_id",
-        status = "ok",
-        character_internal_id = %character_internal_id,
-        "list AI tag suggestions"
-    );
-
-    Ok(Json(
-        suggestions
-            .into_iter()
-            .map(ai_tag_suggestion_response)
-            .collect(),
-    ))
-}
-
-async fn accept_ai_tag_suggestion(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Path(suggestion_id): Path<Uuid>,
-    Json(payload): Json<AiTagSuggestionDecisionRequest>,
-) -> Result<Json<AiTagSuggestionResponse>, (StatusCode, Json<ErrorResponse>)> {
-    let account = atelier_account(&state, &headers, ResourceAction::Update).await?;
-    let actor = account.actor_id.clone();
-    let store = atelier_store(&state);
-    let decision = AiTagSuggestionDecision {
-        suggestion_id,
-        decided_by: actor.clone(),
-        reason: payload.reason,
-    };
-    let suggestion = as_account(&state, &account, store.accept_ai_tag_suggestion(&decision))
-        .await
-        .map_err(atelier_error)?;
-
-    tracing::info!(
-        target: "handshake_core::atelier",
-        route = "/atelier/ai-tag-suggestions/:suggestion_id/accept",
-        status = "ok",
-        suggestion_id = %suggestion_id,
-        actor = %actor,
-        "accept AI tag suggestion"
-    );
-
-    Ok(Json(ai_tag_suggestion_response(suggestion)))
-}
-
-async fn reject_ai_tag_suggestion(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Path(suggestion_id): Path<Uuid>,
-    Json(payload): Json<AiTagSuggestionDecisionRequest>,
-) -> Result<Json<AiTagSuggestionResponse>, (StatusCode, Json<ErrorResponse>)> {
-    let account = atelier_account(&state, &headers, ResourceAction::Update).await?;
-    let actor = account.actor_id.clone();
-    let store = atelier_store(&state);
-    let decision = AiTagSuggestionDecision {
-        suggestion_id,
-        decided_by: actor.clone(),
-        reason: payload.reason,
-    };
-    let suggestion = as_account(&state, &account, store.reject_ai_tag_suggestion(&decision))
-        .await
-        .map_err(atelier_error)?;
-
-    tracing::info!(
-        target: "handshake_core::atelier",
-        route = "/atelier/ai-tag-suggestions/:suggestion_id/reject",
-        status = "ok",
-        suggestion_id = %suggestion_id,
-        actor = %actor,
-        "reject AI tag suggestion"
-    );
-
-    Ok(Json(ai_tag_suggestion_response(suggestion)))
-}
-
-async fn apply_ai_tag_suggestion(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Path(suggestion_id): Path<Uuid>,
-) -> Result<Json<AiTagSuggestionResponse>, (StatusCode, Json<ErrorResponse>)> {
-    let account = atelier_account(&state, &headers, ResourceAction::Update).await?;
-    let actor = account.actor_id.clone();
-    let store = atelier_store(&state);
-    let suggestion = as_account(
-        &state,
-        &account,
-        store.apply_ai_tag_suggestion(suggestion_id, &actor),
-    )
-    .await
-    .map_err(atelier_error)?;
-
-    tracing::info!(
-        target: "handshake_core::atelier",
-        route = "/atelier/ai-tag-suggestions/:suggestion_id/apply",
-        status = "ok",
-        suggestion_id = %suggestion_id,
-        actor = %actor,
-        "apply AI tag suggestion"
-    );
-
-    Ok(Json(ai_tag_suggestion_response(suggestion)))
 }
 
 #[derive(Debug, Serialize)]

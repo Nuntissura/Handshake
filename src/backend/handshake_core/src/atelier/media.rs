@@ -16,10 +16,9 @@ use std::path::PathBuf;
 use surrealdb::types::{Datetime, RecordId, SurrealValue, Uuid as SurrealUuid};
 use uuid::Uuid;
 
-use super::source_evidence::{normalize_optional_ckc_source_ref, CkcSourceRefKind};
 use super::{
     atelier_event_sql, event_family, reject_legacy_runtime_ref, AtelierError, AtelierResult,
-    AtelierStore, BulkOperationReceipt,
+    AtelierStore,
 };
 
 /// A media asset's catalog row, payload bytes, and ArtifactStore manifest.
@@ -72,44 +71,6 @@ pub struct MediaAsset {
     pub created_at_utc: DateTime<Utc>,
 }
 
-#[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
-pub enum MediaSidecarRelationKind {
-    OpenPoseJson,
-    WorkflowJson,
-}
-
-impl MediaSidecarRelationKind {
-    pub fn as_token(self) -> &'static str {
-        match self {
-            MediaSidecarRelationKind::OpenPoseJson => "openpose_json",
-            MediaSidecarRelationKind::WorkflowJson => "workflow_json",
-        }
-    }
-
-    fn from_token(value: &str) -> AtelierResult<Self> {
-        match value {
-            "openpose_json" => Ok(MediaSidecarRelationKind::OpenPoseJson),
-            "workflow_json" => Ok(MediaSidecarRelationKind::WorkflowJson),
-            other => Err(AtelierError::Validation(format!(
-                "unsupported media sidecar relation kind: {other}"
-            ))),
-        }
-    }
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
-pub struct MediaSidecar {
-    pub sidecar_id: Uuid,
-    pub parent_asset_id: Uuid,
-    pub sidecar_asset_id: Uuid,
-    pub relation_kind: MediaSidecarRelationKind,
-    pub hidden_from_gallery: bool,
-    pub searchable_by_relation: bool,
-    pub created_by: String,
-    pub created_at_utc: DateTime<Utc>,
-    pub updated_at_utc: DateTime<Utc>,
-}
-
 #[derive(Clone, Debug)]
 pub struct NewMediaAsset {
     pub content_hash: String,
@@ -132,26 +93,6 @@ pub struct MediaSourceProvenanceRefs {
     pub updated_at_utc: DateTime<Utc>,
 }
 
-#[derive(Clone, Debug)]
-pub struct SetMediaSourceProvenanceRefs {
-    pub asset_id: Uuid,
-    pub source_url_ref: Option<String>,
-    pub source_path_ref: Option<String>,
-    pub source_note_ref: Option<String>,
-    pub contact_sheet_ref: Option<String>,
-    pub task_ref: Option<String>,
-    pub run_ref: Option<String>,
-    pub updated_by: String,
-}
-
-#[derive(Clone, Debug)]
-pub struct NewMediaSidecarRelation {
-    pub parent_asset_id: Uuid,
-    pub sidecar_asset_id: Uuid,
-    pub relation_kind: MediaSidecarRelationKind,
-    pub created_by: String,
-}
-
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub struct MediaReviewMetadata {
     pub asset_id: Uuid,
@@ -163,23 +104,6 @@ pub struct MediaReviewMetadata {
     pub review_status: String,
     pub updated_by: String,
     pub updated_at_utc: DateTime<Utc>,
-}
-
-#[derive(Clone, Debug)]
-pub struct MediaReviewMetadataUpdate {
-    pub asset_id: Uuid,
-    pub favorite: bool,
-    pub rating: i16,
-    pub frontpage: bool,
-    pub carousel: bool,
-    pub notes: Option<String>,
-    pub review_status: String,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
-pub struct BulkMediaReviewMetadataResult {
-    pub receipt: BulkOperationReceipt,
-    pub metadata: Vec<MediaReviewMetadata>,
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -287,26 +211,6 @@ pub struct MediaDerivativeGenerated {
     pub updated_by: String,
 }
 
-#[derive(Clone, Debug)]
-pub struct MediaDerivativeFailure {
-    pub error_code: String,
-    pub error_detail: String,
-    pub retryable: bool,
-    pub updated_by: String,
-}
-
-#[derive(Clone, Debug)]
-struct NormalizedMediaReviewMetadataUpdate {
-    asset_id: Uuid,
-    favorite: bool,
-    rating: i16,
-    frontpage: bool,
-    carousel: bool,
-    notes: Option<String>,
-    notes_ref: Option<String>,
-    review_status: String,
-}
-
 #[derive(SurrealValue)]
 struct MediaAssetRow {
     asset_id: SurrealUuid,
@@ -362,38 +266,6 @@ impl From<MediaSourceProvenanceRefsRow> for MediaSourceProvenanceRefs {
             updated_by: row.updated_by,
             updated_at_utc: row.updated_at_utc.into(),
         }
-    }
-}
-
-#[derive(SurrealValue)]
-struct MediaSidecarRow {
-    sidecar_id: SurrealUuid,
-    parent_asset_id: SurrealUuid,
-    sidecar_asset_id: SurrealUuid,
-    relation_kind: String,
-    hidden_from_gallery: bool,
-    searchable_by_relation: bool,
-    created_by: String,
-    created_at_utc: Datetime,
-    updated_at_utc: Datetime,
-}
-
-impl TryFrom<MediaSidecarRow> for MediaSidecar {
-    type Error = AtelierError;
-
-    fn try_from(row: MediaSidecarRow) -> AtelierResult<Self> {
-        let relation_kind = row.relation_kind;
-        Ok(MediaSidecar {
-            sidecar_id: row.sidecar_id.into(),
-            parent_asset_id: row.parent_asset_id.into(),
-            sidecar_asset_id: row.sidecar_asset_id.into(),
-            relation_kind: MediaSidecarRelationKind::from_token(&relation_kind)?,
-            hidden_from_gallery: row.hidden_from_gallery,
-            searchable_by_relation: row.searchable_by_relation,
-            created_by: row.created_by,
-            created_at_utc: row.created_at_utc.into(),
-            updated_at_utc: row.updated_at_utc.into(),
-        })
     }
 }
 
@@ -501,14 +373,6 @@ macro_rules! provenance_select {
     };
 }
 
-macro_rules! sidecar_select {
-    () => {
-        "sidecar_id, record::id(parent_asset_id) AS parent_asset_id, \
-         record::id(sidecar_asset_id) AS sidecar_asset_id, relation_kind, hidden_from_gallery, \
-         searchable_by_relation, created_by, created_at_utc, updated_at_utc"
-    };
-}
-
 macro_rules! derivative_select {
     () => {
         "derivative_id, record::id(asset_id) AS asset_id, derivative_kind, target_width, \
@@ -540,11 +404,6 @@ struct ContentHashBinding {
     content_hash: String,
 }
 
-#[derive(SurrealValue)]
-struct LimitBinding {
-    limit: i64,
-}
-
 #[derive(Clone, SurrealValue)]
 struct MaterializeMediaAssetBindings {
     asset_rid: RecordId,
@@ -556,19 +415,6 @@ struct MaterializeMediaAssetBindings {
     artifact_ref: String,
     retention_class: String,
     artifact_manifest: serde_json::Value,
-}
-
-#[derive(Clone, SurrealValue)]
-struct SetProvenanceBindings {
-    provenance_rid: RecordId,
-    asset_ref: RecordId,
-    source_url_ref: Option<String>,
-    source_path_ref: Option<String>,
-    source_note_ref: Option<String>,
-    contact_sheet_ref: Option<String>,
-    task_ref: Option<String>,
-    run_ref: Option<String>,
-    updated_by: String,
 }
 
 #[derive(Clone, SurrealValue)]
@@ -588,29 +434,6 @@ struct RepairManifestBindings {
     asset_rid: RecordId,
     retention_class: String,
     artifact_manifest: serde_json::Value,
-}
-
-#[derive(Clone, SurrealValue)]
-struct CreateSidecarBindings {
-    sidecar_rid: RecordId,
-    sidecar_id: SurrealUuid,
-    parent_ref: RecordId,
-    sidecar_ref: RecordId,
-    relation_kind: String,
-    created_by: String,
-}
-
-#[derive(SurrealValue)]
-struct ListSidecarBindings {
-    parent_ref: RecordId,
-    relation_kind: Option<String>,
-}
-
-#[derive(SurrealValue)]
-struct ExactSidecarBindings {
-    parent_ref: RecordId,
-    sidecar_ref: RecordId,
-    relation_kind: String,
 }
 
 #[derive(Clone, SurrealValue)]
@@ -667,35 +490,6 @@ struct DerivativeStateRow {
     format: String,
 }
 
-#[derive(Clone, SurrealValue)]
-struct ReviewUpdateInput {
-    metadata_rid: RecordId,
-    asset_ref: RecordId,
-    favorite: bool,
-    rating: i64,
-    frontpage: bool,
-    carousel: bool,
-    notes: Option<String>,
-    review_status: String,
-}
-
-#[derive(Clone, SurrealValue)]
-struct BulkReviewBindings {
-    asset_refs: Vec<RecordId>,
-    updates: Vec<ReviewUpdateInput>,
-    requested_by: String,
-    events: Vec<super::RecordEventBindings>,
-    receipt_rid: RecordId,
-    receipt_id: SurrealUuid,
-    receipt_payload: serde_json::Value,
-}
-
-#[derive(SurrealValue)]
-struct BulkReviewResultRow {
-    metadata: Vec<MediaReviewMetadataRow>,
-    receipt_created_at_utc: Datetime,
-}
-
 const MATERIALIZE_MEDIA_ASSET_STATEMENT: &str = concat!(
     "RETURN { IF array::len((SELECT VALUE id FROM atelier_media_asset WHERE content_hash = $domain.content_hash AND owner_account_id = $auth.account_id LIMIT 1)) > 0 { RETURN NONE; }; ",
     atelier_event_sql!(),
@@ -709,18 +503,6 @@ const MATERIALIZE_MEDIA_ASSET_STATEMENT: &str = concat!(
        AND owner_account_id = $auth.account_id LIMIT 1); };"
 );
 
-const SET_PROVENANCE_STATEMENT: &str = concat!(
-    "RETURN { IF !record::exists($domain.asset_ref) { RETURN NONE; }; ",
-    atelier_event_sql!(),
-    " UPSERT $domain.provenance_rid SET asset_id = $domain.asset_ref, \
-       source_url_ref = $domain.source_url_ref, source_path_ref = $domain.source_path_ref, \
-       source_note_ref = $domain.source_note_ref, contact_sheet_ref = $domain.contact_sheet_ref, \
-       task_ref = $domain.task_ref, run_ref = $domain.run_ref, updated_by = $domain.updated_by, \
-       updated_at_utc = time::now(); RETURN (SELECT ",
-    provenance_select!(),
-    " FROM $domain.provenance_rid); };"
-);
-
 const UPGRADE_MEDIA_ASSET_STATEMENT: &str = concat!(
     "RETURN { LET $current = (SELECT VALUE artifact_ref FROM $domain.asset_rid)[0]; \
      IF $current != $domain.expected_artifact_ref { RETURN NONE; }; ",
@@ -731,18 +513,6 @@ const UPGRADE_MEDIA_ASSET_STATEMENT: &str = concat!(
      RETURN (SELECT ",
     media_asset_select!(),
     " FROM $domain.asset_rid); };"
-);
-
-const CREATE_SIDECAR_STATEMENT: &str = concat!(
-    "RETURN { ",
-    atelier_event_sql!(),
-    " CREATE $domain.sidecar_rid CONTENT { sidecar_id: $domain.sidecar_id, \
-       parent_asset_id: $domain.parent_ref, sidecar_asset_id: $domain.sidecar_ref, \
-       relation_kind: $domain.relation_kind, hidden_from_gallery: true, \
-       searchable_by_relation: true, created_by: $domain.created_by }; \
-     RETURN (SELECT ",
-    sidecar_select!(),
-    " FROM $domain.sidecar_rid); };"
 );
 
 const REQUEST_DERIVATIVE_STATEMENT: &str = concat!(
@@ -780,77 +550,6 @@ const MARK_DERIVATIVE_GENERATED_STATEMENT: &str = concat!(
        last_error_ref = NONE, updated_at_utc = time::now(); RETURN (SELECT ",
     derivative_select!(),
     " FROM $domain.derivative_rid); };"
-);
-
-const MARK_DERIVATIVE_FAILED_STATEMENT: &str = concat!(
-    "RETURN { LET $current = (SELECT VALUE status FROM $domain.derivative_rid)[0]; \
-     IF $current NOT IN ['pending', 'generating'] { RETURN NONE; }; ",
-    atelier_event_sql!(),
-    " UPDATE $domain.derivative_rid SET status = $domain.status, updated_by = $domain.updated_by, \
-       attempt_count += 1, last_error_code = $domain.last_error_code, \
-       last_error_ref = $domain.last_error_ref, artifact_ref = NONE, \
-       artifact_manifest_ref = NONE, mime = NONE, byte_len = NONE, \
-       updated_at_utc = time::now(); RETURN (SELECT ",
-    derivative_select!(),
-    " FROM $domain.derivative_rid); };"
-);
-
-const RETRY_DERIVATIVE_STATEMENT: &str = concat!(
-    "RETURN { LET $current = (SELECT VALUE status FROM $domain.derivative_rid)[0]; \
-     IF $current != 'retryable_error' { RETURN NONE; }; ",
-    atelier_event_sql!(),
-    " UPDATE $domain.derivative_rid SET status = 'pending', requested_by = $domain.requested_by, \
-       updated_by = $domain.updated_by, retry_count += 1, artifact_ref = NONE, \
-       artifact_manifest_ref = NONE, mime = NONE, byte_len = NONE, \
-       updated_at_utc = time::now(); RETURN (SELECT ",
-    derivative_select!(),
-    " FROM $domain.derivative_rid); };"
-);
-
-const BULK_REVIEW_UPDATE_STATEMENT: &str = concat!(
-    "RETURN { LET $existing = (SELECT VALUE id FROM atelier_media_asset \
-       WHERE id IN $domain.asset_refs); IF array::len($existing) != array::len($domain.asset_refs) \
-       { THROW 'bulk review media targets changed'; }; ",
-    atelier_event_sql!(),
-    " FOR $item IN $domain.updates { UPSERT $item.metadata_rid SET \
-       asset_id = $item.asset_ref, favorite = $item.favorite, rating = $item.rating, \
-       frontpage = $item.frontpage, carousel = $item.carousel, notes = $item.notes, \
-       review_status = $item.review_status, updated_by = $domain.requested_by, \
-       updated_at_utc = time::now(); }; \
-       CREATE $domain.receipt_rid CONTENT { receipt_id: $domain.receipt_id, \
-         operation: 'bulk_update_media_review_metadata', requested_by: $domain.requested_by, \
-         target_count: array::len($domain.asset_refs), mutation_count: array::len($domain.updates), \
-         status: 'applied', payload: $domain.receipt_payload }; \
-       FOR $event IN $domain.events { \
-         LET $ledger_id = $event.ledger_id; \
-         LET $kernel_event_id = $event.kernel_event_id; \
-         LET $event_version = $event.event_version; \
-         LET $kernel_task_run_id = $event.kernel_task_run_id; \
-         LET $session_run_id = $event.session_run_id; \
-         LET $kernel_aggregate_type = $event.kernel_aggregate_type; \
-         LET $kernel_aggregate_id = $event.kernel_aggregate_id; \
-         LET $idempotency_key = $event.idempotency_key; \
-         LET $event_type = $event.event_type; \
-         LET $actor_kind = $event.actor_kind; \
-         LET $actor_id = $event.actor_id; \
-         LET $causation_id = $event.causation_id; \
-         LET $correlation_id = $event.correlation_id; \
-         LET $payload_hash = $event.payload_hash; \
-         LET $source_component = $event.source_component; \
-         LET $ledger_payload = $event.ledger_payload; \
-         LET $created_at = $event.created_at; \
-         LET $atelier_id = $event.atelier_id; \
-         LET $atelier_event_uuid = $event.atelier_event_uuid; \
-         LET $atelier_event_id = $event.atelier_event_id; \
-         LET $event_family = $event.event_family; \
-         LET $atelier_payload = $event.atelier_payload; \
-       ",
-    atelier_event_sql!(),
-    " }; \
-       RETURN { metadata: (SELECT ",
-    review_metadata_select!(),
-    " FROM atelier_media_review_metadata WHERE asset_id IN $domain.asset_refs ORDER BY asset_id), \
-       receipt_created_at_utc: (SELECT VALUE created_at_utc FROM $domain.receipt_rid)[0] }; };"
 );
 
 fn validate_artifact_ref(artifact_ref: &str) -> AtelierResult<()> {
@@ -933,71 +632,8 @@ fn validated_source_provenance(source_provenance: &Option<String>) -> AtelierRes
     Ok(source)
 }
 
-fn normalize_optional_provenance_ref(
-    field: &str,
-    value: &Option<String>,
-) -> AtelierResult<Option<String>> {
-    match value.as_deref() {
-        None => Ok(None),
-        Some(raw) => {
-            let trimmed = raw.trim();
-            if trimmed.is_empty() || trimmed != raw {
-                return Err(AtelierError::Validation(format!(
-                    "{field} must not be empty or padded"
-                )));
-            }
-            reject_legacy_runtime_ref(field, raw)?;
-            Ok(Some(raw.to_string()))
-        }
-    }
-}
-
-fn validate_media_source_provenance_refs(
-    update: &SetMediaSourceProvenanceRefs,
-) -> AtelierResult<[Option<String>; 6]> {
-    let refs = [
-        normalize_optional_ckc_source_ref(
-            CkcSourceRefKind::SourceUrl,
-            "source_url_ref",
-            &update.source_url_ref,
-        )?,
-        normalize_optional_ckc_source_ref(
-            CkcSourceRefKind::Folder,
-            "source_path_ref",
-            &update.source_path_ref,
-        )?,
-        normalize_optional_provenance_ref("source_note_ref", &update.source_note_ref)?,
-        normalize_optional_provenance_ref("contact_sheet_ref", &update.contact_sheet_ref)?,
-        normalize_optional_provenance_ref("task_ref", &update.task_ref)?,
-        normalize_optional_provenance_ref("run_ref", &update.run_ref)?,
-    ];
-    if refs.iter().all(Option::is_none) {
-        return Err(AtelierError::Validation(
-            "at least one media source provenance ref is required".into(),
-        ));
-    }
-    let updated_by = update.updated_by.trim();
-    if updated_by.is_empty() || updated_by != update.updated_by {
-        return Err(AtelierError::Validation(
-            "source provenance updated_by must not be empty or padded".into(),
-        ));
-    }
-    reject_legacy_runtime_ref("source provenance updated_by", &update.updated_by)?;
-    Ok(refs)
-}
-
 fn sha256_ref(text: &str) -> String {
     format!("sha256:{}", hex::encode(Sha256::digest(text.as_bytes())))
-}
-
-fn require_review_metadata_requester(requested_by: &str) -> AtelierResult<&str> {
-    let requested_by = requested_by.trim();
-    if requested_by.is_empty() {
-        return Err(AtelierError::Validation(
-            "review metadata requested_by must not be empty".into(),
-        ));
-    }
-    Ok(requested_by)
 }
 
 fn require_derivative_actor<'a>(field: &str, value: &'a str) -> AtelierResult<&'a str> {
@@ -1008,10 +644,6 @@ fn require_derivative_actor<'a>(field: &str, value: &'a str) -> AtelierResult<&'
         )));
     }
     Ok(value)
-}
-
-fn require_sidecar_actor(value: &str) -> AtelierResult<&str> {
-    require_derivative_actor("media sidecar created_by", value)
 }
 
 fn validate_derivative_dimensions(width: i32, height: i32) -> AtelierResult<()> {
@@ -1056,59 +688,6 @@ fn expected_mime_for_derivative_format(format: &str) -> AtelierResult<&'static s
             "unsupported media derivative format: {other}"
         ))),
     }
-}
-
-fn normalize_error_code(error_code: &str) -> AtelierResult<String> {
-    let normalized = error_code.trim().to_ascii_lowercase();
-    if normalized.is_empty()
-        || !normalized
-            .chars()
-            .all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || ch == '_' || ch == '-')
-    {
-        return Err(AtelierError::Validation(
-            "media derivative error_code must be a non-empty safe token".into(),
-        ));
-    }
-    Ok(normalized)
-}
-
-fn clamp_review_rating(rating: i16) -> i16 {
-    rating.clamp(0, 5)
-}
-
-fn normalize_review_status(status: &str) -> AtelierResult<String> {
-    let normalized = status.trim().to_ascii_lowercase();
-    if normalized.is_empty() {
-        return Err(AtelierError::Validation(
-            "review_status must not be empty".into(),
-        ));
-    }
-    match normalized.as_str() {
-        "unreviewed" | "review" | "approved" | "rejected" | "deferred" => Ok(normalized),
-        _ => Err(AtelierError::Validation(format!(
-            "unsupported review_status: {status}"
-        ))),
-    }
-}
-
-fn normalize_review_notes(notes: &Option<String>) -> AtelierResult<Option<String>> {
-    Ok(notes.clone())
-}
-
-fn normalize_review_metadata_update(
-    update: &MediaReviewMetadataUpdate,
-) -> AtelierResult<NormalizedMediaReviewMetadataUpdate> {
-    let notes = normalize_review_notes(&update.notes)?;
-    Ok(NormalizedMediaReviewMetadataUpdate {
-        asset_id: update.asset_id,
-        favorite: update.favorite,
-        rating: clamp_review_rating(update.rating),
-        frontpage: update.frontpage,
-        carousel: update.carousel,
-        notes_ref: notes.as_deref().map(sha256_ref),
-        notes,
-        review_status: normalize_review_status(&update.review_status)?,
-    })
 }
 
 fn event_safe_media_artifact_manifest(
@@ -1516,50 +1095,6 @@ impl AtelierStore {
         self.repair_media_asset_manifest_if_needed(existing).await
     }
 
-    pub async fn set_media_source_provenance_refs(
-        &self,
-        update: &SetMediaSourceProvenanceRefs,
-    ) -> AtelierResult<MediaSourceProvenanceRefs> {
-        let [source_url_ref, source_path_ref, source_note_ref, contact_sheet_ref, task_ref, run_ref] =
-            validate_media_source_provenance_refs(update)?;
-        let asset_ref = RecordId::new("atelier_media_asset", SurrealUuid::from(update.asset_id));
-        let bindings = SetProvenanceBindings {
-            provenance_rid: RecordId::new(
-                "atelier_media_source_provenance_ref",
-                SurrealUuid::from(update.asset_id),
-            ),
-            asset_ref,
-            source_url_ref: source_url_ref.clone(),
-            source_path_ref: source_path_ref.clone(),
-            source_note_ref: source_note_ref.clone(),
-            contact_sheet_ref: contact_sheet_ref.clone(),
-            task_ref: task_ref.clone(),
-            run_ref: run_ref.clone(),
-            updated_by: update.updated_by.clone(),
-        };
-        let row: Option<MediaSourceProvenanceRefsRow> = self
-            .write_with_event(
-                SET_PROVENANCE_STATEMENT,
-                bindings,
-                event_family::MEDIA_SOURCE_PROVENANCE_REFS_SET,
-                "atelier_media_asset",
-                &update.asset_id.to_string(),
-                serde_json::json!({
-                    "asset_id": update.asset_id,
-                    "source_url_ref": source_url_ref,
-                    "source_path_ref": source_path_ref,
-                    "source_note_ref": source_note_ref,
-                    "contact_sheet_ref": contact_sheet_ref,
-                    "task_ref": task_ref,
-                    "run_ref": run_ref,
-                    "updated_by": update.updated_by,
-                }),
-            )
-            .await?;
-        row.map(Into::into)
-            .ok_or_else(|| AtelierError::NotFound(format!("media asset_id={}", update.asset_id)))
-    }
-
     pub async fn get_media_source_provenance_refs(
         &self,
         asset_id: Uuid,
@@ -1683,12 +1218,6 @@ impl AtelierStore {
         }).await?;
         row.map(Into::into)
             .ok_or_else(|| AtelierError::NotFound(format!("media asset_id={}", asset.asset_id)))
-    }
-
-    pub(crate) async fn repair_media_asset_artifact_manifests(&self) -> AtelierResult<()> {
-        // Embedded SurrealDB is bootstrapped at the current schema and has no
-        // PostgreSQL upgrade lineage to repair.
-        Ok(())
     }
 
     /// Fetch one catalog row by `asset_id`. `None` when no such asset exists.
@@ -1838,160 +1367,6 @@ impl AtelierStore {
             })
             .await?;
         Ok(row.map(Into::into))
-    }
-
-    pub async fn get_media_artifact_manifest(
-        &self,
-        asset_id: Uuid,
-    ) -> AtelierResult<serde_json::Value> {
-        let bindings = AssetIdBinding {
-            asset_id: asset_id.into(),
-        };
-        let manifest: Option<serde_json::Value> = self.store().with_data_operation(move |ctx| {
-            Box::pin(async move {
-                ctx.query_first("SELECT VALUE artifact_manifest FROM atelier_media_asset WHERE asset_id = $asset_id LIMIT 1;", bindings).await
-            })
-        }).await?;
-        let manifest =
-            manifest.ok_or_else(|| AtelierError::NotFound(format!("media asset_id={asset_id}")))?;
-        Ok(manifest)
-    }
-
-    pub async fn record_media_sidecar_relation(
-        &self,
-        new: &NewMediaSidecarRelation,
-    ) -> AtelierResult<MediaSidecar> {
-        if new.parent_asset_id == new.sidecar_asset_id {
-            return Err(AtelierError::Validation(
-                "media sidecar cannot reference itself as parent".into(),
-            ));
-        }
-        let created_by = require_sidecar_actor(&new.created_by)?;
-        let asset_ids = vec![new.parent_asset_id, new.sidecar_asset_id];
-        #[derive(SurrealValue)]
-        struct AssetIdsBinding {
-            asset_ids: Vec<SurrealUuid>,
-        }
-        let existing: Vec<SurrealUuid> = self.store().with_data_operation({
-            let bindings = AssetIdsBinding { asset_ids: asset_ids.iter().copied().map(Into::into).collect() };
-            move |ctx| Box::pin(async move {
-                ctx.query_values("SELECT VALUE asset_id FROM atelier_media_asset WHERE asset_id IN $asset_ids;", bindings).await
-            })
-        }).await?;
-        if existing.len() != asset_ids.len() {
-            let existing: HashSet<Uuid> = existing.into_iter().map(Into::into).collect();
-            let missing: Vec<String> = asset_ids
-                .iter()
-                .filter(|asset_id| !existing.contains(asset_id))
-                .map(Uuid::to_string)
-                .collect();
-            return Err(AtelierError::NotFound(format!(
-                "media sidecar relation assets missing: {}",
-                missing.join(", ")
-            )));
-        }
-
-        let existing_relation: Option<MediaSidecarRow> = self
-            .store()
-            .with_data_operation({
-                let bindings = ExactSidecarBindings {
-                    parent_ref: RecordId::new(
-                        "atelier_media_asset",
-                        SurrealUuid::from(new.parent_asset_id),
-                    ),
-                    sidecar_ref: RecordId::new(
-                        "atelier_media_asset",
-                        SurrealUuid::from(new.sidecar_asset_id),
-                    ),
-                    relation_kind: new.relation_kind.as_token().to_owned(),
-                };
-                move |ctx| {
-                    Box::pin(async move {
-                        ctx.query_first(
-                            concat!(
-                                "SELECT ",
-                                sidecar_select!(),
-                                " FROM atelier_media_sidecar WHERE parent_asset_id = $parent_ref \
-                                 AND sidecar_asset_id = $sidecar_ref \
-                                 AND relation_kind = $relation_kind LIMIT 1;"
-                            ),
-                            bindings,
-                        )
-                        .await
-                    })
-                }
-            })
-            .await?;
-        if let Some(existing_relation) = existing_relation {
-            return existing_relation.try_into();
-        }
-
-        let sidecar_id = Uuid::now_v7();
-        let bindings = CreateSidecarBindings {
-            sidecar_rid: RecordId::new("atelier_media_sidecar", SurrealUuid::from(sidecar_id)),
-            sidecar_id: sidecar_id.into(),
-            parent_ref: RecordId::new(
-                "atelier_media_asset",
-                SurrealUuid::from(new.parent_asset_id),
-            ),
-            sidecar_ref: RecordId::new(
-                "atelier_media_asset",
-                SurrealUuid::from(new.sidecar_asset_id),
-            ),
-            relation_kind: new.relation_kind.as_token().to_owned(),
-            created_by: created_by.to_owned(),
-        };
-        let row: Option<MediaSidecarRow> = self
-            .write_with_event(
-                CREATE_SIDECAR_STATEMENT,
-                bindings,
-                event_family::MEDIA_SIDECAR_RECORDED,
-                "atelier_media_sidecar",
-                &sidecar_id.to_string(),
-                serde_json::json!({
-                    "sidecar_id": sidecar_id,
-                    "parent_asset_id": new.parent_asset_id,
-                    "sidecar_asset_id": new.sidecar_asset_id,
-                    "relation_kind": new.relation_kind.as_token(),
-                    "hidden_from_gallery": true,
-                    "searchable_by_relation": true,
-                    "created_by": created_by,
-                }),
-            )
-            .await?;
-        row.ok_or_else(|| AtelierError::Internal("recording media sidecar returned no row".into()))?
-            .try_into()
-    }
-
-    pub async fn list_media_sidecars_for_asset(
-        &self,
-        parent_asset_id: Uuid,
-        relation_kind: Option<MediaSidecarRelationKind>,
-    ) -> AtelierResult<Vec<MediaSidecar>> {
-        let bindings = ListSidecarBindings {
-            parent_ref: RecordId::new("atelier_media_asset", SurrealUuid::from(parent_asset_id)),
-            relation_kind: relation_kind.map(|kind| kind.as_token().to_owned()),
-        };
-        let rows: Vec<MediaSidecarRow> = self.store().with_data_operation(move |ctx| {
-            Box::pin(async move {
-                ctx.query_values(concat!("SELECT ", sidecar_select!(), " FROM atelier_media_sidecar WHERE parent_asset_id = $parent_ref AND searchable_by_relation = true AND ($relation_kind = NONE OR relation_kind = $relation_kind) ORDER BY relation_kind, updated_at_utc DESC, sidecar_id;"), bindings).await
-            })
-        }).await?;
-        rows.into_iter().map(TryInto::try_into).collect()
-    }
-
-    pub async fn list_media_gallery_assets(&self, limit: i64) -> AtelierResult<Vec<MediaAsset>> {
-        if !(1..=500).contains(&limit) {
-            return Err(AtelierError::Validation(
-                "media gallery limit must be between 1 and 500".into(),
-            ));
-        }
-        let rows: Vec<MediaAssetRow> = self.store().with_data_operation(move |ctx| {
-            Box::pin(async move {
-                ctx.query_values(concat!("SELECT ", media_asset_select!(), " FROM atelier_media_asset WHERE id NOT IN (SELECT VALUE sidecar_asset_id FROM atelier_media_sidecar WHERE hidden_from_gallery = true) AND asset_id NOT IN (SELECT VALUE target_id FROM atelier_trash_marker WHERE target_type = 'media_asset') ORDER BY created_at_utc DESC, asset_id DESC LIMIT $limit;"), LimitBinding { limit }).await
-            })
-        }).await?;
-        Ok(rows.into_iter().map(Into::into).collect())
     }
 
     pub async fn request_media_derivative(
@@ -2168,26 +1543,6 @@ impl AtelierStore {
         row.ok_or_else(|| AtelierError::Validation(format!("media derivative {derivative_id} is not pending; retryable derivatives must be retried first")))?.try_into()
     }
 
-    pub async fn record_media_derivative_generated(
-        &self,
-        derivative_id: Uuid,
-        artifact_ref: &str,
-        artifact_manifest_ref: &str,
-        mime: &str,
-        byte_len: i64,
-        updated_by: &str,
-    ) -> AtelierResult<MediaDerivative> {
-        self.record_media_derivative_generated_with_artifact(&MediaDerivativeGenerated {
-            derivative_id,
-            artifact_ref: artifact_ref.to_string(),
-            artifact_manifest_ref: artifact_manifest_ref.to_string(),
-            mime: mime.to_string(),
-            byte_len,
-            updated_by: updated_by.to_string(),
-        })
-        .await
-    }
-
     pub async fn record_media_derivative_generated_with_artifact(
         &self,
         generated: &MediaDerivativeGenerated,
@@ -2299,147 +1654,6 @@ impl AtelierStore {
         row.try_into()
     }
 
-    pub async fn record_media_derivative_failure(
-        &self,
-        derivative_id: Uuid,
-        failure: &MediaDerivativeFailure,
-    ) -> AtelierResult<MediaDerivative> {
-        let error_code = normalize_error_code(&failure.error_code)?;
-        let error_detail = failure.error_detail.trim();
-        if error_detail.is_empty() {
-            return Err(AtelierError::Validation(
-                "media derivative error_detail must not be empty".into(),
-            ));
-        }
-        let error_ref = sha256_ref(error_detail);
-        let updated_by = require_derivative_actor("updated_by", &failure.updated_by)?;
-        let status = if failure.retryable {
-            MediaDerivativeStatus::RetryableError
-        } else {
-            MediaDerivativeStatus::Failed
-        };
-        let current = self
-            .get_media_derivative_record(derivative_id)
-            .await?
-            .ok_or_else(|| {
-                AtelierError::NotFound(format!("media derivative_id={derivative_id}"))
-            })?;
-        if !matches!(
-            current.status,
-            MediaDerivativeStatus::Pending | MediaDerivativeStatus::Generating
-        ) {
-            return Err(AtelierError::Validation(format!(
-                "media derivative {derivative_id} is not active for failure transition (status={})",
-                current.status.as_token()
-            )));
-        }
-        let bindings = DerivativeTransitionBindings {
-            derivative_rid: RecordId::new(
-                "atelier_media_derivative",
-                SurrealUuid::from(derivative_id),
-            ),
-            expected_statuses: vec!["pending".to_owned(), "generating".to_owned()],
-            status: status.as_token().to_owned(),
-            requested_by: None,
-            updated_by: updated_by.to_owned(),
-            artifact_ref: None,
-            artifact_manifest_ref: None,
-            mime: None,
-            byte_len: None,
-            last_error_code: Some(error_code.clone()),
-            last_error_ref: Some(error_ref.clone()),
-            increment_attempt: true,
-            increment_retry: false,
-        };
-        let row: Option<MediaDerivativeRow> = self
-            .write_with_event(
-                MARK_DERIVATIVE_FAILED_STATEMENT,
-                bindings,
-                event_family::MEDIA_DERIVATIVE_FAILED,
-                "atelier_media_derivative",
-                &derivative_id.to_string(),
-                serde_json::json!({
-                    "derivative_id": derivative_id,
-                    "asset_id": current.asset_id,
-                    "derivative_kind": current.derivative_kind.as_token(),
-                    "status": status.as_token(),
-                    "retryable": failure.retryable,
-                    "attempt_count": current.attempt_count + 1,
-                    "error_code": error_code,
-                    "error_ref": error_ref,
-                    "updated_by": updated_by,
-                }),
-            )
-            .await?;
-        row.ok_or_else(|| {
-            AtelierError::Validation(format!(
-                "media derivative {derivative_id} changed state during failure transition"
-            ))
-        })?
-        .try_into()
-    }
-
-    pub async fn retry_media_derivative(
-        &self,
-        derivative_id: Uuid,
-        requested_by: &str,
-    ) -> AtelierResult<MediaDerivative> {
-        let requested_by = require_derivative_actor("requested_by", requested_by)?;
-        let current = self
-            .get_media_derivative_record(derivative_id)
-            .await?
-            .ok_or_else(|| {
-                AtelierError::NotFound(format!("media derivative_id={derivative_id}"))
-            })?;
-        if current.status != MediaDerivativeStatus::RetryableError {
-            return Err(AtelierError::Validation(format!(
-                "media derivative {derivative_id} is not retryable (status={})",
-                current.status.as_token()
-            )));
-        }
-        let bindings = DerivativeTransitionBindings {
-            derivative_rid: RecordId::new(
-                "atelier_media_derivative",
-                SurrealUuid::from(derivative_id),
-            ),
-            expected_statuses: vec!["retryable_error".to_owned()],
-            status: "pending".to_owned(),
-            requested_by: Some(requested_by.to_owned()),
-            updated_by: requested_by.to_owned(),
-            artifact_ref: None,
-            artifact_manifest_ref: None,
-            mime: None,
-            byte_len: None,
-            last_error_code: current.last_error_code.clone(),
-            last_error_ref: current.last_error_ref.clone(),
-            increment_attempt: false,
-            increment_retry: true,
-        };
-        let row: Option<MediaDerivativeRow> = self
-            .write_with_event(
-                RETRY_DERIVATIVE_STATEMENT,
-                bindings,
-                event_family::MEDIA_DERIVATIVE_RETRIED,
-                "atelier_media_derivative",
-                &derivative_id.to_string(),
-                serde_json::json!({
-                    "derivative_id": derivative_id,
-                    "asset_id": current.asset_id,
-                    "derivative_kind": current.derivative_kind.as_token(),
-                    "status": "pending",
-                    "retry_count": current.retry_count + 1,
-                    "requested_by": requested_by,
-                }),
-            )
-            .await?;
-        row.ok_or_else(|| {
-            AtelierError::Validation(format!(
-                "media derivative {derivative_id} changed state during retry"
-            ))
-        })?
-        .try_into()
-    }
-
     pub async fn get_media_review_metadata(
         &self,
         asset_id: Uuid,
@@ -2453,165 +1667,5 @@ impl AtelierStore {
             })
         }).await?;
         row.map(TryInto::try_into).transpose()
-    }
-
-    pub async fn bulk_update_media_review_metadata(
-        &self,
-        updates: &[MediaReviewMetadataUpdate],
-        requested_by: &str,
-    ) -> AtelierResult<BulkMediaReviewMetadataResult> {
-        let requested_by = require_review_metadata_requester(requested_by)?;
-        if updates.is_empty() {
-            return Err(AtelierError::Validation(
-                "review metadata bulk update requires at least one target".into(),
-            ));
-        }
-
-        let mut seen = HashSet::new();
-        let mut normalized_updates = Vec::with_capacity(updates.len());
-        for update in updates {
-            if !seen.insert(update.asset_id) {
-                return Err(AtelierError::Validation(format!(
-                    "duplicate review metadata asset_id={}",
-                    update.asset_id
-                )));
-            }
-            normalized_updates.push(normalize_review_metadata_update(update)?);
-        }
-
-        let asset_ids: Vec<Uuid> = normalized_updates
-            .iter()
-            .map(|update| update.asset_id)
-            .collect();
-        #[derive(SurrealValue)]
-        struct AssetRefsBinding {
-            asset_refs: Vec<RecordId>,
-        }
-        let asset_refs: Vec<RecordId> = asset_ids
-            .iter()
-            .copied()
-            .map(|id| RecordId::new("atelier_media_asset", SurrealUuid::from(id)))
-            .collect();
-        let existing: Vec<SurrealUuid> = self.store().with_data_operation({
-            let bindings = AssetRefsBinding { asset_refs: asset_refs.clone() };
-            move |ctx| Box::pin(async move { ctx.query_values("SELECT VALUE asset_id FROM atelier_media_asset WHERE id IN $asset_refs;", bindings).await })
-        }).await?;
-        if existing.len() != asset_ids.len() {
-            let existing: HashSet<Uuid> = existing.into_iter().map(Into::into).collect();
-            let missing: Vec<String> = asset_ids
-                .iter()
-                .filter(|asset_id| !existing.contains(asset_id))
-                .map(Uuid::to_string)
-                .collect();
-            return Err(AtelierError::NotFound(format!(
-                "review metadata media targets missing: {}",
-                missing.join(", ")
-            )));
-        }
-
-        let inputs = normalized_updates
-            .iter()
-            .map(|update| {
-                let asset_ref =
-                    RecordId::new("atelier_media_asset", SurrealUuid::from(update.asset_id));
-                ReviewUpdateInput {
-                    metadata_rid: RecordId::new(
-                        "atelier_media_review_metadata",
-                        SurrealUuid::from(update.asset_id),
-                    ),
-                    asset_ref,
-                    favorite: update.favorite,
-                    rating: i64::from(update.rating),
-                    frontpage: update.frontpage,
-                    carousel: update.carousel,
-                    notes: update.notes.clone(),
-                    review_status: update.review_status.clone(),
-                }
-            })
-            .collect();
-        let mut supplemental_events = Vec::with_capacity(normalized_updates.len());
-        for update in &normalized_updates {
-            supplemental_events.push(self.prepare_event(
-                event_family::MEDIA_REVIEW_METADATA_UPDATED,
-                "atelier_media_review_metadata",
-                &update.asset_id.to_string(),
-                serde_json::json!({
-                    "asset_id": update.asset_id,
-                    "favorite": update.favorite,
-                    "rating": update.rating,
-                    "frontpage": update.frontpage,
-                    "carousel": update.carousel,
-                    "review_status": update.review_status,
-                    "notes_present": update.notes.is_some(),
-                    "notes_ref": update.notes_ref,
-                    "requested_by": requested_by,
-                }),
-            )?);
-        }
-        let receipt_id = Uuid::now_v7();
-        let count = normalized_updates.len() as i64;
-        let mut ordered_updates: Vec<_> = normalized_updates.iter().collect();
-        ordered_updates.sort_by_key(|update| update.asset_id);
-        let receipt_payload = serde_json::json!({
-            "asset_ids": asset_ids,
-            "metadata_count": normalized_updates.len(),
-            "review_statuses": ordered_updates.iter().map(|update| update.review_status.clone()).collect::<Vec<_>>(),
-        });
-        let bindings = BulkReviewBindings {
-            asset_refs,
-            updates: inputs,
-            requested_by: requested_by.to_owned(),
-            events: supplemental_events.iter().map(|event| event.bindings.clone()).collect(),
-            receipt_rid: RecordId::new("atelier_bulk_operation_receipt", SurrealUuid::from(receipt_id)),
-            receipt_id: receipt_id.into(),
-            receipt_payload: receipt_payload.clone(),
-        };
-        let result: Option<BulkReviewResultRow> = self.write_with_event(
-            BULK_REVIEW_UPDATE_STATEMENT,
-            bindings,
-            event_family::BULK_OPERATION_APPLIED,
-            "atelier_bulk_operation_receipt",
-            &receipt_id.to_string(),
-            serde_json::json!({
-                "receipt_id": receipt_id,
-                "operation": "bulk_update_media_review_metadata",
-                "requested_by": requested_by,
-                "target_count": count,
-                "mutation_count": count,
-                "status": "applied",
-                "receipt_payload": receipt_payload,
-            }),
-        ).await?;
-        let result = result.ok_or_else(|| AtelierError::Internal("bulk review returned no result".into()))?;
-        let metadata: Vec<MediaReviewMetadata> = result.metadata.into_iter()
-            .map(TryInto::try_into).collect::<AtelierResult<_>>()?;
-        let receipt = BulkOperationReceipt {
-            receipt_id,
-            operation: "bulk_update_media_review_metadata".to_owned(),
-            requested_by: requested_by.to_owned(),
-            target_count: count,
-            mutation_count: count,
-            status: "applied".to_owned(),
-            payload: receipt_payload,
-            created_at_utc: result.receipt_created_at_utc.into(),
-        };
-        for prepared in supplemental_events {
-            let key = prepared.bindings.idempotency_key.clone();
-            let recorded: Option<super::RecordedLedgerRow> = self
-                .store()
-                .with_data_operation(move |ctx| {
-                    Box::pin(async move {
-                        ctx.query_first(
-                            "SELECT event_id, event_sequence FROM kernel_event_ledger \
-                             WHERE idempotency_key = $idempotency_key LIMIT 1;",
-                            super::IdempotencyKeyBinding { idempotency_key: key },
-                        )
-                        .await
-                    })
-                })
-                .await?;
-            self.finish_event(prepared, recorded).await?;
-        }
-        Ok(BulkMediaReviewMetadataResult { receipt, metadata })
     }
 }

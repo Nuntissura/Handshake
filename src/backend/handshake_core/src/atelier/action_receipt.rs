@@ -20,8 +20,6 @@ use super::{
 
 pub mod action_receipt_event_family {
     pub const ACTION_RECEIPT_RECORDED: &str = "atelier.action_receipt.recorded";
-
-    pub const ALL: &[&str] = &[ACTION_RECEIPT_RECORDED];
 }
 
 #[derive(Clone, Copy, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -173,11 +171,6 @@ struct ActionReceiptBindings {
     recovery_hint: Option<String>,
 }
 
-#[derive(SurrealValue)]
-struct ReceiptIdBinding {
-    receipt_id: SurrealUuid,
-}
-
 /// Write one action receipt and its event in the same atomic statement.
 /// `created_at_utc` is stamped by the schema default.
 const RECORD_ACTION_RECEIPT_STATEMENT: &str = concat!(
@@ -203,13 +196,6 @@ const RECORD_ACTION_RECEIPT_STATEMENT: &str = concat!(
          recovery_hint: $domain.recovery_hint \
        })[0]; };"
 );
-
-const GET_ACTION_RECEIPT_STATEMENT: &str =
-    "SELECT receipt_id, action_id, params_sha256, actor_kind, actor_id, session_id, \
-            thread_id, lease_claim_id, \
-            started_at_utc, completed_at_utc, status, target_refs, evidence_refs, \
-            result_refs, error_class, recovery_hint, created_at_utc \
-     FROM atelier_action_receipt WHERE receipt_id = $receipt_id LIMIT 1;";
 
 impl AtelierStore {
     pub async fn record_action_receipt(
@@ -280,27 +266,6 @@ impl AtelierStore {
             AtelierError::Internal("recording an action receipt returned no row".to_owned())
         })?
         .try_into()
-    }
-
-    pub async fn get_action_receipt(&self, receipt_id: Uuid) -> AtelierResult<ActionReceipt> {
-        let bindings = ReceiptIdBinding {
-            receipt_id: SurrealUuid::from(receipt_id),
-        };
-        let row: Option<ActionReceiptRow> = self
-            .store()
-            .with_data_operation(move |ctx| {
-                Box::pin(async move {
-                    ctx.query_first(GET_ACTION_RECEIPT_STATEMENT, bindings)
-                        .await
-                })
-            })
-            .await?;
-        match row {
-            Some(row) => row.try_into(),
-            None => Err(AtelierError::NotFound(format!(
-                "action receipt_id={receipt_id}"
-            ))),
-        }
     }
 }
 

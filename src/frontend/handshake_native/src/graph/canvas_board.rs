@@ -124,15 +124,12 @@ pub const PLACE_BLOCK_AUTHOR_ID: &str = "canvas.place-block";
 pub const PLACEMENT_AUTHOR_ID_PREFIX: &str = "canvas.placement.";
 
 /// WP-CKC-posekit-overhaul MT-065. Controls whether this board is backed by the Loom canvas mutation
-/// host or by a projection-only surface such as CKC moodboards. Projection-only boards may still
-/// move/resize already-projected cards because the host can fold that geometry back into its own source
-/// document, but they must not expose add/place/connect/remove controls whose events require the Loom
-/// canvas host.
+/// host. A board without that host must not expose add/place/connect/remove controls, because their
+/// events require it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum CanvasMutationPolicy {
     #[default]
     HostBacked,
-    SnapshotProjection,
 }
 
 impl CanvasMutationPolicy {
@@ -654,16 +651,6 @@ impl CanvasPlacementCard {
         }
     }
 
-    /// Mark this placement as a free-text card (the inline-editable kind), seeding its editor body. The
-    /// host calls this for a placement it created via `createCard` so a double-click opens the in-place
-    /// editor (AC-061-4). A block reference is left as the default [`CanvasCardKind::BlockRef`].
-    pub fn as_text_card(mut self, body: impl Into<String>) -> Self {
-        self.card_kind = CanvasCardKind::TextCard;
-        self.link_resolution = CanvasLinkResolution::Resolved;
-        self.live_body = Some(body.into());
-        self
-    }
-
     pub fn mark_live_resolved(
         &mut self,
         title: Option<String>,
@@ -958,8 +945,8 @@ pub struct LoomCanvasBoard {
     pub zoom: f32,
     pub selected: HashSet<String>,
     pub edge_mode: EdgeMode,
-    /// WP-CKC-posekit-overhaul MT-065: whether this board is backed by the Loom canvas mutation host or
-    /// is a projection-only surface (CKC moodboards). See [`CanvasMutationPolicy`].
+    /// WP-CKC-posekit-overhaul MT-065: whether this board is backed by the Loom canvas mutation host.
+    /// See [`CanvasMutationPolicy`].
     pub mutation_policy: CanvasMutationPolicy,
     /// The placement a `Draw edge from selected` started from; the next card click completes the edge.
     pub edge_from: Option<String>,
@@ -993,8 +980,7 @@ pub struct LoomCanvasBoard {
     editing_buffer: String,
     /// WP-KERNEL-012 MT-061: optional per-`group_id` section labels from the board's section/group
     /// metadata. Used by the derived [`crate::graph::canvas_sections::SectionLayer`] for frame titles;
-    /// absent entries fall back to the `group_id` string. Set by the host via [`Self::set_section_labels`]
-    /// alongside `set_board`.
+    /// absent entries fall back to the `group_id` string.
     section_labels: std::collections::BTreeMap<String, String>,
     /// The last canvas surface rect (screen space), recorded each frame so the MC-2 fallback can place
     /// a card at the centre of the currently-visible canvas. `None` until the board has rendered once.
@@ -1195,38 +1181,23 @@ impl LoomCanvasBoard {
         )
     }
 
-    /// True only when a confirmed projection also carries the EventLedger token required for CAS.
-    /// WP-CKC MT-065: rebind this board's mutation policy. Switching AWAY from `HostBacked` clears the
-    /// in-flight host-only interaction state (a half-drawn edge, a typed place-block id) so a projection
-    /// board can never emit a Loom canvas event no host is listening for.
-    pub fn set_mutation_policy(&mut self, policy: CanvasMutationPolicy) {
-        if self.mutation_policy == policy {
-            return;
-        }
-        self.mutation_policy = policy;
-        if !policy.supports_host_events() {
-            self.edge_from = None;
-            self.place_block_input.clear();
-        }
-    }
-
-    /// The status a projection-only board sets when a host-applied action is dispatched at it anyway
-    /// (an AccessKit route a stale registry snapshot might still name).
+    /// The status a board without the canvas host sets when a host-applied action is dispatched at it
+    /// anyway (an AccessKit route a stale registry snapshot might still name).
     fn set_snapshot_projection_blocked_status(&mut self, action: &str) {
-        self.status = format!(
-            "{action} unavailable: CastKit moodboard canvas persists existing positions and image/shape sizes only; edit snapshot JSON or source media, then open the moodboard"
-        );
+        self.status = format!("{action} unavailable: this canvas has no Loom canvas host");
     }
 
-    /// The status line a projection-only board shows in place of the placement count, so an operator or
-    /// model reads WHY the host-mutation controls are absent rather than seeing an unexplained gap.
+    /// The status line a board without the canvas host shows in place of the placement count, so an
+    /// operator or model reads WHY the host-mutation controls are absent rather than seeing an
+    /// unexplained gap.
     fn snapshot_projection_status_text(&self) -> String {
         format!(
-            "{} placements; add/place/connect/group/remove controls hidden because this canvas persists existing CastKit moodboard positions and image/shape sizes only",
+            "{} placements; add/place/connect/group/remove controls hidden because this canvas has no Loom canvas host",
             self.placements.len()
         )
     }
 
+    /// True only when a confirmed projection also carries the EventLedger token required for CAS.
     pub fn mutation_interactions_allowed(&self) -> bool {
         self.projection_is_confirmed()
             && !self.authoritative_updated_at.trim().is_empty()
@@ -1296,13 +1267,6 @@ impl LoomCanvasBoard {
         // confirmation a placement-removal receipt requires (the removed placement is gone from the
         // board, so its source block is probed through `retention_probe_block_ids`).
         matched | self.complete_removal_with_source_proof(block_id, result)
-    }
-
-    /// WP-KERNEL-012 MT-061: install the per-`group_id` section labels (board section/group metadata) the
-    /// derived section frames title themselves with. The host calls this alongside `set_board` when the
-    /// board payload carries section metadata; absent labels fall back to the `group_id` string.
-    pub fn set_section_labels(&mut self, labels: std::collections::BTreeMap<String, String>) {
-        self.section_labels = labels;
     }
 
     /// WP-KERNEL-012 MT-061: the placement id of the free-text card currently in in-place edit mode (for
@@ -2088,26 +2052,6 @@ impl LoomCanvasBoard {
         }
     }
 
-    /// Replace the placement + visual-edge set (after a `getCanvasBoard` fetch resolves) and set the
-    /// viewport from the board state. Clears the transient selection/edge-draw state so a reload never
-    /// leaves a dangling edge-from referencing a removed placement.
-    pub fn set_board(
-        &mut self,
-        placements: Vec<CanvasPlacementCard>,
-        visual_edges: Vec<VisualEdge>,
-        pan: Vec2,
-        zoom: f32,
-    ) {
-        self.set_authoritative_board(
-            placements,
-            visual_edges,
-            pan,
-            zoom,
-            "compat-test-revision".to_owned(),
-            "compat-test-event".to_owned(),
-        );
-    }
-
     /// Apply a fetched board projection together with its SurrealDB/EventLedger revision identity.
     pub fn set_authoritative_board(
         &mut self,
@@ -2325,10 +2269,8 @@ impl LoomCanvasBoard {
         let mut event: Option<CanvasEvent> = None;
         let mutation_enabled = self.mutation_interactions_allowed();
         let viewport_enabled = self.viewport_interactions_allowed();
-        // WP-CKC MT-065: a SnapshotProjection board (a CKC moodboard) has no Loom canvas mutation host,
-        // so the add/group/connect/place controls whose events only that host can apply are not rendered
-        // at all. Move/resize stay available because the moodboard save folds that geometry back into the
-        // CKC snapshot document.
+        // WP-CKC MT-065: a board without the Loom canvas mutation host does not render the
+        // add/group/connect/place controls, whose events only that host can apply.
         let host_events = self.mutation_policy.supports_host_events();
         // WP-KERNEL-012 MT-026 V4: pre-compute each viewport control's pre-dispatch semantic + observer
         // declaration BEFORE the toolbar closure takes `&mut self`. A control publishes its declaration
@@ -3625,7 +3567,7 @@ impl LoomCanvasBoard {
             }
         }
 
-        // WP-CKC MT-065: a projection-only board (a CKC moodboard) has no Loom canvas host to apply a
+        // WP-CKC MT-065: a board without the Loom canvas host has nothing that can apply a
         // RemovePlacement, so the card exposes no remove affordance at all rather than a control whose
         // click could never be honoured.
         if !self.mutation_policy.supports_host_events() {
@@ -3762,9 +3704,9 @@ impl LoomCanvasBoard {
                         event = Some(CanvasEvent::ResizePlacement { placement_id, w, h });
                     } else {
                         // WP-CKC MT-065: on a projection board the geometry stays in the optimistic card
-                        // and is persisted by the CKC moodboard save, not by a Loom canvas PATCH.
+                        // and is persisted by the owner of the board, not by a Loom canvas PATCH.
                         self.status = format!(
-                            "Resized {placement_id} to {w:.0}x{h:.0}; Save moodboard persists image/shape size and position"
+                            "Resized {placement_id} to {w:.0}x{h:.0}; it is not saved on a Loom canvas"
                         );
                     }
                 }

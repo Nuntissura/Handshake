@@ -558,19 +558,17 @@ paragraph with no text leaf. AccessKit 0.21.1 has no StartDrag action: Click on 
 inserts that exact item into the active rich editor, while atelier-item-insert-* and atelier-item-canvas-* \
 remain explicit insert/place controls and pointer users retain typed drag-and-drop. Characters are \
 listed from GET /atelier/characters as the same atelier-item-* rows (refKind=character, refValue=character \
-ref). atelier-character-moodboards-* opens one character's moodboard documents from \
-GET /atelier/characters/{id}/documents?doc_type=moodboard, also atelier-item-* rows (refKind=moodboard, \
-refValue=document ref). In CastKit, select an album member, then atelier-ckc-selected-media-insert or \
+ref). In CastKit, select an album member, then atelier-ckc-selected-media-insert or \
 atelier-ckc-selected-media-canvas does what dragging that member does. Dropping on a canvas, or Place on \
 Canvas, makes the Loom block the item lacks: media is imported with POST /workspaces/{id}/loom/import (an \
 intake item from the file its source_path names, or, for a source:// or artifact:// reference, by \
 {intake_item_id} from the copy Atelier holds; a folder scan keeps only a checksum, so such an item is \
 refused; an album member from its Atelier bytes) and an intake item then records \
-it with PUT /atelier/intake/items/{item_id}/loom-projection; a character or moodboard gets one note card \
+it with PUT /atelier/intake/items/{item_id}/loom-projection; a character gets one note card \
 named after it. The card stores which Atelier items it stands for, so it still says so after closing and \
 reopening: the canvas.placement.* node value lists them as atelier_refs=, and right-clicking the card \
 offers Open in Atelier (ctxmenu-node-open-in-atelier; -2 to -4 when files with identical bytes share one \
-card), which selects the character, moodboard or album member in CastKit or shows an intake item in its \
+card), which selects the character or album member in CastKit or shows an intake item in its \
 batch. Clicking the chip of an Atelier item in a note (editor.rich.wikilink.chip.*) opens it the same way; \
 an album, folder or source-URL chip selects that album, or the album member that carries it, and a \
 character-sheet chip shows the character's current sheet. A [[folder:...]] link without a scheme stays a \
@@ -1734,7 +1732,7 @@ placement id; the host registers a cross-pane MT-035 compensating undo, so Ctrl+
 PUT /atelier/intake/items/{item_id}/loom-projection, after which the batch-items response carries \
 loom_block_id. The canvas emits ResolveAtelierAndPlace; for an item with loom_block_id it accepts only that \
 backend-provided identity, and for one without it first imports the media and publishes that relation (or \
-creates the character/moodboard note card), then posts only placed_block_id to the canonical placements \
+creates the character note card), then posts only placed_block_id to the canonical placements \
 route and freshly reloads the board. It never fabricates a Loom block: every placed block is one the \
 backend created. A failure shows one Canvas status sentence naming the item and the reason; placing again \
 reuses whatever the earlier try made. Inline text-card edit remains a typed blocker when the required persistence route \

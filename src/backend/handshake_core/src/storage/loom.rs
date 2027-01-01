@@ -78,10 +78,6 @@ pub enum LoomBlockContentType {
     /// column. Reads run through the real Loom query backend; mutations route
     /// through the normal block/edge update paths with receipts.
     ViewDef,
-    /// WP-KERNEL-012 MT-046 (CKC): a CKC moodboard authored as a typed
-    /// LoomBlock. Distinct from `Note` so the frontend native editor can resolve
-    /// the moodboard surface directly instead of falling back to a note.
-    CkcMoodboard,
     /// WP-KERNEL-012 MT-046 (CKC): a CKC character sheet authored as a typed
     /// LoomBlock. Distinct from `Note` so the frontend native editor can resolve
     /// the character surface directly instead of falling back to a note.
@@ -98,7 +94,6 @@ impl LoomBlockContentType {
             LoomBlockContentType::Journal => "journal",
             LoomBlockContentType::Canvas => "canvas",
             LoomBlockContentType::ViewDef => "view_def",
-            LoomBlockContentType::CkcMoodboard => "ckc_moodboard",
             LoomBlockContentType::CkcCharacter => "ckc_character",
         }
     }
@@ -116,7 +111,6 @@ impl FromStr for LoomBlockContentType {
             "journal" => Ok(LoomBlockContentType::Journal),
             "canvas" => Ok(LoomBlockContentType::Canvas),
             "view_def" => Ok(LoomBlockContentType::ViewDef),
-            "ckc_moodboard" => Ok(LoomBlockContentType::CkcMoodboard),
             "ckc_character" => Ok(LoomBlockContentType::CkcCharacter),
             _ => Err(crate::storage::StorageError::Validation(
                 "invalid loom block content_type",

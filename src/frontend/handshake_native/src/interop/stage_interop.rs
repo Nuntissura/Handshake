@@ -63,7 +63,7 @@ use crate::rich_editor::document_model::node::HsLinkNode;
 
 /// The `hsLink` `ref_kind` a Stage capture embeds under (the MT-014 embed-atom discriminator). DISTINCT
 /// from the media-render kinds (`images`/`video`/`album`/`slideshow`) and the CKC family
-/// (`atelier`/`media`/`character`/`moodboard`) so a Stage capture chip is never routed to the image/video
+/// (`atelier`/`media`/`character`) so a Stage capture chip is never routed to the image/video
 /// renderer or mistaken for a CKC drop. A valid `ref_kind` string the opaque-JSONB `content_json`
 /// round-trips losslessly.
 pub const STAGE_CAPTURE_REF_KIND: &str = "stage_capture";

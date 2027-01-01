@@ -3,7 +3,7 @@
 //! ## What this is
 //!
 //! [`DragPayload`] is the ONE typed value an egui `dnd_drag_source` stages and a `dnd_drop_zone` reads
-//! when a user drags a CKC/Atelier item (media / character / moodboard) from the [`crate::atelier_side_panel`]
+//! when a user drags a CKC/Atelier item (media / character) from the [`crate::atelier_side_panel`]
 //! into a native note (the rich-text editor) or onto the canvas board. It is the native peer of the
 //! React `dataTransfer` MIME payloads the legacy editors used (`AtelierPanel.tsx` drag-out +
 //! `LoomCanvasBoard.tsx` / `LoomTransclusionView.tsx` drop-in).
@@ -30,7 +30,7 @@
 //! existing [`crate::graph::canvas_board::CanvasDragPayload`] (`{block_id, title?}`) when the Atelier
 //! item already carries a `loom_block_id`. If it does not, [`DragPayload::canvas_drag_payload`] returns
 //! `None` and the canvas host first makes a real Loom block through existing routes (media import, or a
-//! note card for a character or moodboard) before sending that block's id as `placed_block_id`. Neither
+//! note card for a character) before sending that block's id as `placed_block_id`. Neither
 //! path sends an unsupported `atelier_item_id` field (RISK-3 / MC-3).
 
 use serde::{Deserialize, Serialize};
@@ -40,9 +40,9 @@ use std::{any::Any, sync::Arc};
 /// is discriminable from the media-render kinds (`images`/`video`/`album`/`slideshow`,
 /// [`crate::rich_editor::embeds::asset_resolver::MEDIA_EMBED_REF_KINDS`]) and from wikilink kinds. These
 /// render as the non-media `hsLink` CHIP (a labelled reference), not an inline image, so an unresolved or
-/// remote CKC item never blocks the editor on an asset fetch. All four are valid `refKind` strings the
+/// remote CKC item never blocks the editor on an asset fetch. All are valid `refKind` strings the
 /// opaque-JSONB `content_json` round-trips losslessly.
-pub const ATELIER_EMBED_REF_KINDS: [&str; 8] = [
+pub const ATELIER_EMBED_REF_KINDS: [&str; 7] = [
     "atelier",
     "media",
     "media_album",
@@ -50,11 +50,10 @@ pub const ATELIER_EMBED_REF_KINDS: [&str; 8] = [
     "source_url",
     "character",
     "character_sheet",
-    "moodboard",
 ];
 
 /// Which CKC/Atelier artifact kind a [`DragPayload::AtelierRef`] references. The variant set is exactly
-/// the MT-033 contract list (`Media | Character | Moodboard`); the [`AtelierItemKind::ref_kind`] mapping
+/// the MT-033 contract list (`Media | Character`, extended with album, folder, source-URL and sheet references); the [`AtelierItemKind::ref_kind`] mapping
 /// is the `hsLink` `refKind` the embed atom carries so a save/reload round-trip preserves the kind.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum AtelierItemKind {
@@ -70,8 +69,6 @@ pub enum AtelierItemKind {
     Character,
     /// A versioned character sheet (`atelier://sheet/{character}/{version}`).
     CharacterSheet,
-    /// A moodboard / collection.
-    Moodboard,
 }
 
 impl AtelierItemKind {
@@ -85,7 +82,6 @@ impl AtelierItemKind {
             AtelierItemKind::SourceUrl => "source_url",
             AtelierItemKind::Character => "character",
             AtelierItemKind::CharacterSheet => "character_sheet",
-            AtelierItemKind::Moodboard => "moodboard",
         }
     }
 
@@ -100,7 +96,6 @@ impl AtelierItemKind {
             "source_url" | "url" => Some(AtelierItemKind::SourceUrl),
             "character" => Some(AtelierItemKind::Character),
             "character_sheet" | "sheet" | "sheet_version" => Some(AtelierItemKind::CharacterSheet),
-            "moodboard" => Some(AtelierItemKind::Moodboard),
             _ => None,
         }
     }
@@ -115,7 +110,6 @@ impl AtelierItemKind {
             AtelierItemKind::SourceUrl => "URL",
             AtelierItemKind::Character => "Character",
             AtelierItemKind::CharacterSheet => "Sheet",
-            AtelierItemKind::Moodboard => "Moodboard",
         }
     }
 }
@@ -126,7 +120,7 @@ impl AtelierItemKind {
 /// MT-032 address) needed to place the item on the canvas as a real block reference.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AtelierRef {
-    /// The atelier item id (the backend `atelier_intake_item.item_id` / character id / moodboard id),
+    /// The atelier item id (the backend `atelier_intake_item.item_id` / character id),
     /// used as the embed atom's `refValue`.
     pub item_id: String,
     /// The CKC artifact kind, mapped to the embed atom's `refKind`.

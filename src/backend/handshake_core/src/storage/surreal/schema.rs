@@ -15,38 +15,6 @@ use super::{
     SurrealAdminContext, SurrealStorage, SurrealStorageConfig, SurrealStorageError, DEFAULT_DATABASE, DEFAULT_NAMESPACE,
 };
 
-#[path = "schema_revision166.rs"]
-mod revision166;
-#[path = "schema_revision168.rs"]
-mod revision168;
-#[path = "schema_revision169.rs"]
-mod revision169;
-#[path = "schema_revision170.rs"]
-mod revision170;
-#[path = "schema_revision171.rs"]
-mod revision171_base;
-
-// MT-153. The pre-routing and imported migrations share the same final emission path.
-// Keep the original module's historical declarations and receipts unchanged.
-mod revision171 {
-    pub(super) use super::revision171_base::*;
-
-    pub(super) fn upgrade_statements_after(production: bool, prior: PriorUpgrade<'_>) -> String {
-        let mut statements = super::revision171_base::upgrade_statements_after(production, prior);
-        super::revision173::append_upgrade(&mut statements);
-        statements
-    }
-
-    pub(super) fn restore_shared_schema(source: String) -> String {
-        // The inverse fragments operate on whole current declarations before the local lists revert.
-        let source = super::revision173::restore_shared_schema(source);
-        super::revision174::restore_shared_schema(super::revision171_base::restore_shared_schema(source))
-    }
-}
-
-#[path = "schema_revision172.rs"]
-mod revision172;
-
 // MT-153. The revision-173 receipts predate the separate DELETE grants.
 mod revision173 {
     use super::*;
@@ -299,7 +267,7 @@ mod revision175 {
 }
 
 pub const SCHEMA_VERSION: &str = "wp-kernel-012-surreal-v1";
-pub const SCHEMA_REVISION: i64 = 176;
+pub const SCHEMA_REVISION: i64 = 177;
 
 // Enroll these pins only after independent BASE and FINAL engine INFO measurement.
 // DX-172-ROW8-BEFORE-AFTER-PERMS-01 re-pin: measured by
@@ -364,10 +332,11 @@ pub const SCHEMA_REVISION: i64 = 176;
 // A lookup checks only the run of the row (MT-172 lanes-29), CALCULATED, NOT MEASURED by an engine: fn::wp012_model_lane_navigation_selector. Previous dbb3554e.
 // The ledger entry of an approval is found (MT-172 lanes-36), CALCULATED, NOT MEASURED by an engine: fn::wp012_promotion_receipt. Previous 07b2499b.
 // Revision 173 measured by the MT-153 R08 engine capture. Revision 172 retains its own pins.
+// Revision 177 (MT-230), MEASURED by the engine on two fresh stores with equal results; previous 1bb359cfb0a83cb3e9ea823ecac80484fb72fd896644a1e3c40af017113f02dc.
 const ROUTING_SUCCESSOR_PRODUCTION_INFO: Option<(&str, usize, usize)> = Some((
-    "1bb359cfb0a83cb3e9ea823ecac80484fb72fd896644a1e3c40af017113f02dc",
-    4749,
-    975,
+    "d93a6e89940b595a06d16713ba56c41e54fdce1cb9a8f57bce8cc5ec4259c29c",
+    3632,
+    710,
 ));
 // MT-172 R52 re-pin, PROJECTED from captured INFO rows and parser output, NOT MEASURED by the engine; previous 650260ea958d4a4f6758f1776636b48bf50c442d41923256486e44fbee7d7c7b.
 // MT-172 R52 re-pin, PROJECTED from captured INFO rows and parser output, NOT MEASURED by the engine; previous 60c6f110bbbf74dc284611fa92be80cd6fbcd6d78d36b8c6256737d3732d7dab.
@@ -375,8 +344,9 @@ const ROUTING_SUCCESSOR_PRODUCTION_INFO: Option<(&str, usize, usize)> = Some((
 // MT-172 lanes-10 a delegated login judges its own lineage with the rights of the rule, CALCULATED from captured INFO rows and parser output, NOT MEASURED by the engine; previous 473aee6870e67288c96066e48b811cbed0fc9dbf34f05e27cffa742c7ab49c20.
 // Altered checkpoints and repeated designations (MT-172 lanes-17), CALCULATED from captured INFO rows and parser output, NOT MEASURED by the engine; previous b97481e13e66a9257bff2ecada642911e4645b1352dda7c1382689c560764752.
 // Revision 173 measured by the MT-153 R08 engine capture. Revision 172 retains its own pins.
+// Revision 177 (MT-230), MEASURED by the engine on two fresh stores with equal results; previous 39c17668b58bc9728a8e7acaa5aeaae0876b348517e903d20c571b1a3782daff.
 const ROUTING_SUCCESSOR_BASE_INFO: Option<&str> =
-    Some("39c17668b58bc9728a8e7acaa5aeaae0876b348517e903d20c571b1a3782daff");
+    Some("1799bd7a787d1b68feb1913184412adc02a4e1769658c21e89906c4817578054");
 const PRE_MEMBER_PASSWORD_POLICY_REVISION: i64 = 167;
 const PRE_MEMBER_PASSWORD_POLICY_BASE_GENERATED: &str =
     "6f6e4a5bd5dad4b856e355233dcf435c4febce3e1da7a70b87587f2a1ddd6c43";
@@ -2487,122 +2457,27 @@ const MT154_SCHEMA_DELTAS: &[(&str, &str)] = &[
     ("DEFINE TABLE OVERWRITE atelier_intake_item SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_intake_item TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_intake_item SCHEMAFULL PERMISSIONS NONE;\n"),
     ("DEFINE TABLE OVERWRITE atelier_collection SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_collection TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_collection SCHEMAFULL PERMISSIONS NONE;\n"),
     ("DEFINE TABLE OVERWRITE atelier_collection_item SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_collection_item TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_collection_item SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_contact_sheet SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_contact_sheet TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_contact_sheet SCHEMAFULL PERMISSIONS NONE;\n"),
     ("DEFINE TABLE OVERWRITE atelier_tag SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_tag TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_tag SCHEMAFULL PERMISSIONS NONE;\n"),
     ("DEFINE TABLE OVERWRITE atelier_character_tag SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_character_tag TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_character_tag SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_tag_rule SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_tag_rule TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_tag_rule SCHEMAFULL PERMISSIONS NONE;\n"),
     ("DEFINE TABLE OVERWRITE atelier_similarity_projection SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_similarity_projection TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_similarity_projection SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_export_request SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_export_request TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_export_request SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_export_result SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_export_result TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_export_result SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_export_manifest_entry SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_export_manifest_entry TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_export_manifest_entry SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_media_annotation SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_media_annotation TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_media_annotation SCHEMAFULL PERMISSIONS NONE;\n"),
     ("DEFINE TABLE OVERWRITE atelier_preference SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_preference TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_preference SCHEMAFULL PERMISSIONS NONE;\n"),
     ("DEFINE TABLE OVERWRITE atelier_pose_rig SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_pose_rig TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_pose_rig SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_pose_head_pose SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_pose_head_pose TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_pose_head_pose SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_pose_calibration SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_pose_calibration TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_pose_calibration SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_identity_profile SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_identity_profile TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_identity_profile SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_comfy_bridge_probe SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_comfy_bridge_probe TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_comfy_bridge_probe SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_comfy_capability_registration SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_comfy_capability_registration TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_comfy_capability_registration SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_comfy_declared_output SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_comfy_declared_output TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_comfy_declared_output SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_comfy_capability_reject SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_comfy_capability_reject TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_comfy_capability_reject SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_comfy_intake_output SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_comfy_intake_output TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_comfy_intake_output SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_comfy_fallback_marker SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_comfy_fallback_marker TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_comfy_fallback_marker SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_sourcing_spec SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_sourcing_spec TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_sourcing_spec SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_handler_version_matrix SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_handler_version_matrix TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_handler_version_matrix SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_sourcing_binding_decision SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_sourcing_binding_decision TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_sourcing_binding_decision SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_version_mismatch_receipt SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_version_mismatch_receipt TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_version_mismatch_receipt SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_sourcing_ingestion_receipt SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_sourcing_ingestion_receipt TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_sourcing_ingestion_receipt SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_media_probe_report SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_media_probe_report TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_media_probe_report SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_transcript_artifact SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_transcript_artifact TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_transcript_artifact SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_caption_artifact SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_caption_artifact TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_caption_artifact SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_transcript_receipt SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_transcript_receipt TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_transcript_receipt SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_md_output_root SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_md_output_root TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_md_output_root SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_md_allowlist_policy SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_md_allowlist_policy TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_md_allowlist_policy SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_md_auth_context SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_md_auth_context TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_md_auth_context SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_md_download_session SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_md_download_session TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_md_download_session SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_md_item_state SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_md_item_state TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_md_item_state SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_md_checkpoint SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_md_checkpoint TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_md_checkpoint SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_md_session_receipt SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_md_session_receipt TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_md_session_receipt SCHEMAFULL PERMISSIONS NONE;\n"),
     ("DEFINE TABLE OVERWRITE atelier_command_corpus_entry SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_catalog_read(owner_account_id) FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_command_corpus_entry TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_command_corpus_entry SCHEMAFULL PERMISSIONS NONE;\n"),
     ("DEFINE TABLE OVERWRITE atelier_command_corpus_blocked SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_catalog_read(owner_account_id) FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_command_corpus_blocked TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_command_corpus_blocked SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_command_corpus_parity_report SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_catalog_read(owner_account_id) FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_command_corpus_parity_report TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_command_corpus_parity_report SCHEMAFULL PERMISSIONS NONE;\n"),
     ("DEFINE TABLE OVERWRITE atelier_stealth_window SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_stealth_window TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_stealth_window SCHEMAFULL PERMISSIONS NONE;\n"),
     ("DEFINE TABLE OVERWRITE atelier_stealth_ref SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_stealth_ref TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_stealth_ref SCHEMAFULL PERMISSIONS NONE;\n"),
     ("DEFINE TABLE OVERWRITE atelier_stealth_capture SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_stealth_capture TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_stealth_capture SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_sheet_parse_snapshot SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_sheet_parse_snapshot TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_sheet_parse_snapshot SCHEMAFULL PERMISSIONS NONE;\n"),
     ("DEFINE TABLE OVERWRITE atelier_bulk_operation_receipt SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_bulk_operation_receipt TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_bulk_operation_receipt SCHEMAFULL PERMISSIONS NONE;\n"),
     ("DEFINE TABLE OVERWRITE atelier_trash_marker SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_trash_marker TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_trash_marker SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_source_evidence_record SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_source_evidence_record TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_source_evidence_record SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_anchor_verification_record SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_anchor_verification_record TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_anchor_verification_record SCHEMAFULL PERMISSIONS NONE;\n"),
     ("DEFINE TABLE OVERWRITE atelier_media_review_metadata SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_media_review_metadata TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_media_review_metadata SCHEMAFULL PERMISSIONS NONE;\n"),
     ("DEFINE TABLE OVERWRITE atelier_media_derivative SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_media_derivative TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_media_derivative SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_similarity_rebuild_job SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_similarity_rebuild_job TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_similarity_rebuild_job SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_ai_tag_suggestion SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_ai_tag_suggestion TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_ai_tag_suggestion SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_media_sidecar SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_media_sidecar TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_media_sidecar SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_filesystem_health_check SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_filesystem_health_check TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_filesystem_health_check SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_filesystem_health_finding SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_filesystem_health_finding TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_filesystem_health_finding SCHEMAFULL PERMISSIONS NONE;\n"),
     ("DEFINE TABLE OVERWRITE atelier_image_import_request SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_image_import_request TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_image_import_request SCHEMAFULL PERMISSIONS NONE;\n"),
     ("DEFINE TABLE OVERWRITE atelier_media_source_provenance_ref SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_media_source_provenance_ref TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_media_source_provenance_ref SCHEMAFULL PERMISSIONS NONE;\n"),
     ("DEFINE TABLE OVERWRITE atelier_intake_item_rejection_audit SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_intake_item_rejection_audit TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_intake_item_rejection_audit SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_export_intake_link SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_export_intake_link TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_export_intake_link SCHEMAFULL PERMISSIONS NONE;\n"),
     ("DEFINE TABLE OVERWRITE atelier_media_asset_tag SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_media_asset_tag TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_media_asset_tag SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_collection_metadata_application SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_collection_metadata_application TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_collection_metadata_application SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_contact_sheet_svg_artifact SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_contact_sheet_svg_artifact TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_contact_sheet_svg_artifact SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_contact_sheet_raster_export_plan SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_contact_sheet_raster_export_plan TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_contact_sheet_raster_export_plan SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_character_document SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_character_document TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_character_document SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_character_document_version SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_character_document_version TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_character_document_version SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_story_card SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_story_card TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_story_card SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_story_beat SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_story_beat TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_story_beat SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_character_script SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_character_script TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_character_script SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_bracket_link_projection SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_bracket_link_projection TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_bracket_link_projection SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_moodboard SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_moodboard TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_moodboard SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_moodboard_operation_receipt SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_moodboard_operation_receipt TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_moodboard_operation_receipt SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_moodboard_export_request SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_moodboard_export_request TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_moodboard_export_request SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_character_relationship SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_character_relationship TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_character_relationship SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_saved_search SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_saved_search TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_saved_search SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_saved_search_retrieval_projection SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_saved_search_retrieval_projection TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_saved_search_retrieval_projection SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_web_portfolio_export_request SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_web_portfolio_export_request TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_web_portfolio_export_request SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_web_portfolio_export_result SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_web_portfolio_export_result TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_web_portfolio_export_result SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_backup_manifest SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_backup_manifest TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_backup_manifest SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_backup_restore_preflight SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_backup_restore_preflight TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_backup_restore_preflight SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_state_probe_catalog_entry SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_state_probe_catalog_entry TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_state_probe_catalog_entry SCHEMAFULL PERMISSIONS NONE;\n"),
     ("DEFINE TABLE OVERWRITE atelier_action_receipt SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_action_receipt TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_action_receipt SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_reset_operation SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_reset_operation TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_reset_operation SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_orphan_manifest SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_orphan_manifest TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_orphan_manifest SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_orphan_manifest_item SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_orphan_manifest_item TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_orphan_manifest_item SCHEMAFULL PERMISSIONS NONE;\n"),
     ("DEFINE TABLE OVERWRITE atelier_pose_sidecar SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_pose_sidecar TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_pose_sidecar SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_pose_context_state SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_pose_context_state TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_pose_context_state SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_pose_workspace_rig_state SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_pose_workspace_rig_state TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_pose_workspace_rig_state SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_identity_crop_artifact SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_identity_crop_artifact TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_identity_crop_artifact SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_comfy_workflow_receipt SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_comfy_workflow_receipt TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_comfy_workflow_receipt SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_comfy_output_registration_failure SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_comfy_output_registration_failure TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_comfy_output_registration_failure SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_pose_deferred_feature SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_pose_deferred_feature TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_pose_deferred_feature SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_comfy_workflow_spec SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_comfy_workflow_spec TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_comfy_workflow_spec SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_comfy_version_metadata SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_comfy_version_metadata TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_comfy_version_metadata SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_comfy_job SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_comfy_job TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_comfy_job SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_comfy_diagnostic_bundle SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_comfy_diagnostic_bundle TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_comfy_diagnostic_bundle SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_diagnostics_validation_matrix SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_diagnostics_validation_matrix TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_diagnostics_validation_matrix SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_diagnostics_error_taxonomy SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_diagnostics_error_taxonomy TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_diagnostics_error_taxonomy SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_diagnostics_prompt_response_matrix SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_diagnostics_prompt_response_matrix TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_diagnostics_prompt_response_matrix SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_command_log SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_command_log TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_command_log SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_diagnostics_session SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_diagnostics_session TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_diagnostics_session SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_model_config SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_model_config TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_model_config SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_model_apply SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_model_apply TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_model_apply SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_synthetic_input_guard SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_synthetic_input_guard TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_synthetic_input_guard SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_work_state_projection SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_work_state_projection TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_work_state_projection SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_dcc_panel_projection SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_dcc_panel_projection TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_dcc_panel_projection SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_screenshot_artifact_storage SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_screenshot_artifact_storage TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_screenshot_artifact_storage SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_spec_drift_finding SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_spec_drift_finding TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_spec_drift_finding SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_dcc_workflow_panel_projection SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_dcc_workflow_panel_projection TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_dcc_workflow_panel_projection SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_fr_workflow_event SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_fr_workflow_event TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_fr_workflow_event SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_model_manual_section SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_model_manual_section TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_model_manual_section SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_retrieval_policy SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_retrieval_policy TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_retrieval_policy SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_self_improve_sandbox_run SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_self_improve_sandbox_run TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_self_improve_sandbox_run SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_validator_first_pass_run SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_validator_first_pass_run TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_validator_first_pass_run SCHEMAFULL PERMISSIONS NONE;\n"),
     ("DEFINE TABLE OVERWRITE atelier_model_coordination_lease SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_model_coordination_lease TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_model_coordination_lease SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_model_manual_row_merge SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_model_manual_row_merge TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_model_manual_row_merge SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_model_manual_drift_guard SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_model_manual_drift_guard TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_model_manual_drift_guard SCHEMAFULL PERMISSIONS NONE;\n"),
-    ("DEFINE TABLE OVERWRITE atelier_visual_steer_feedback SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_account_row(owner_account_id, 'fs.read') FOR create, update, delete WHERE fn::mt154_account_row(owner_account_id, 'fs.write');\nDEFINE FIELD OVERWRITE owner_account_id ON TABLE atelier_visual_steer_feedback TYPE option<record<local_accounts>> DEFAULT $auth.account_id READONLY;\n", "DEFINE TABLE OVERWRITE atelier_visual_steer_feedback SCHEMAFULL PERMISSIONS NONE;\n"),
     ("DEFINE TABLE OVERWRITE knowledge_entities SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt120_entity_read(id) OR (entity_kind = 'loom_block' AND primary_source_id = NONE AND fn::mt120_loom_block_access(entity_key, record::id(workspace_id), 'read', 'fs.read')) OR (entity_kind = 'loom_block' AND primary_source_id = NONE AND type::record('loom_blocks', entity_key).content_type = 'view_def' AND type::record('loom_blocks', entity_key).workspace_id = workspace_id AND fn::mt109_has_workspace_access(record::id(workspace_id), 'read', 'fs.read')) OR (entity_kind = 'loom_block' AND primary_source_id = NONE AND type::record('loom_blocks', entity_key).source_rich_document_id = type::record('knowledge_rich_documents', entity_key) AND type::record('knowledge_rich_documents', entity_key).workspace_id = workspace_id AND fn::mt120_document_access(entity_key, record::id(workspace_id), 'read', 'fs.read')) FOR create WHERE fn::mt120_entity_write(id, primary_source_id, workspace_id) OR (entity_kind = 'loom_block' AND primary_source_id = NONE AND fn::mt120_loom_block_access(entity_key, record::id(workspace_id), 'create', 'fs.write')) OR (entity_kind = 'loom_block' AND primary_source_id = NONE AND type::record('loom_blocks', entity_key).content_type = 'view_def' AND type::record('loom_blocks', entity_key).workspace_id = workspace_id AND fn::mt109_has_workspace_access(record::id(workspace_id), 'create', 'fs.write')) OR (entity_kind = 'loom_block' AND primary_source_id = NONE AND type::record('loom_blocks', entity_key).source_rich_document_id = type::record('knowledge_rich_documents', entity_key) AND type::record('knowledge_rich_documents', entity_key).workspace_id = workspace_id AND fn::mt120_document_access(entity_key, record::id(workspace_id), 'update', 'fs.write')) FOR update WHERE fn::mt120_entity_write(id, primary_source_id, workspace_id) FOR delete WHERE entity_kind = 'loom_block' AND primary_source_id = NONE AND fn::mt154_stage_card_projection_delete(entity_key, record::id(workspace_id)) AND fn::mt154_stage_compensation(entity_key, record::id(workspace_id)).entity_id = record::id(id);\n", "DEFINE TABLE OVERWRITE knowledge_entities SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt120_entity_read(id) OR (entity_kind = 'loom_block' AND primary_source_id = NONE AND fn::mt120_loom_block_access(entity_key, record::id(workspace_id), 'read', 'fs.read')) OR (entity_kind = 'loom_block' AND primary_source_id = NONE AND type::record('loom_blocks', entity_key).content_type = 'view_def' AND type::record('loom_blocks', entity_key).workspace_id = workspace_id AND fn::mt109_has_workspace_access(record::id(workspace_id), 'read', 'fs.read')) FOR create WHERE fn::mt120_entity_write(id, primary_source_id, workspace_id) OR (entity_kind = 'loom_block' AND primary_source_id = NONE AND fn::mt120_loom_block_access(entity_key, record::id(workspace_id), 'create', 'fs.write')) OR (entity_kind = 'loom_block' AND primary_source_id = NONE AND type::record('loom_blocks', entity_key).content_type = 'view_def' AND type::record('loom_blocks', entity_key).workspace_id = workspace_id AND fn::mt109_has_workspace_access(record::id(workspace_id), 'create', 'fs.write')) FOR update WHERE fn::mt120_entity_write(id, primary_source_id, workspace_id) FOR delete NONE;\n"),
     ("DEFINE TABLE OVERWRITE knowledge_claims SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt109_has_workspace_access(record::id(workspace_id), 'read', 'fs.read') FOR create, update, delete NONE;\n", "DEFINE TABLE OVERWRITE knowledge_claims SCHEMAFULL PERMISSIONS NONE;\n"),
     ("DEFINE TABLE OVERWRITE knowledge_claim_spans SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt109_has_workspace_access(record::id(claim_id.workspace_id), 'read', 'fs.read') FOR create, update, delete NONE;\n", "DEFINE TABLE OVERWRITE knowledge_claim_spans SCHEMAFULL PERMISSIONS NONE;\n"),
@@ -3131,158 +3006,6 @@ fn canonical_upgrade_spans(source: &str, headers: &[&str]) -> BTreeMap<usize, us
     spans
 }
 
-fn pre_argus_current_upgrade_statements(production: bool) -> String {
-    const LEDGER_HEADER: &str = "DEFINE TABLE OVERWRITE kernel_event_ledger ";
-    let required_argus = canonical_upgrade_spans(SCHEMA, &[
-        LEDGER_HEADER,
-        "DEFINE FUNCTION OVERWRITE fn::mt109_ledger_receipt(",
-    ]);
-    assert_eq!(required_argus.len(), 2, "Argus requires its exact two canonical identities");
-    let ledger_statement = required_argus
-        .iter()
-        .find_map(|(&start, &end)| {
-            let statement = &SCHEMA[start..end];
-            statement.starts_with(LEDGER_HEADER).then_some(statement)
-        })
-        .expect("Argus requires the complete canonical ledger declaration");
-    let mut source_sets = vec![(SCHEMA, PRE_ARGUS_CURRENT_BASE_HEADERS)];
-    if production {
-        source_sets.push((include_str!("model_lane_schema.surql"), PRE_ARGUS_CURRENT_MODEL_LANE_HEADERS));
-        source_sets.push((include_str!("palmistry_schema.surql"), PRE_ARGUS_CURRENT_PALMISTRY_HEADERS));
-    }
-    let mut result = String::new();
-    let mut count = 0;
-    for (index, (source, headers)) in source_sets.into_iter().enumerate() {
-        let spans = canonical_upgrade_spans(source, headers);
-        if index == 0 {
-            for (start, end) in &required_argus { assert_eq!(spans.get(start), Some(end)); }
-        }
-        for (start, end) in spans { result.push_str(&source[start..end]); result.push('\n'); count += 1; }
-    }
-    assert_eq!(count, if production { 207 } else { 90 });
-    // DX-172-GRANT-HOLDER-RESOURCE-READ-01 and MT-172: revision 172 changed these declarations, and the list before a
-    // continuation already sends them. No definition is sent twice.
-    let repeated = canonical_upgrade_spans(SCHEMA, &[
-        "DEFINE TABLE OVERWRITE protected_resources ",
-        "DEFINE FIELD OVERWRITE external_resource_id ON TABLE protected_resources ",
-        "DEFINE FIELD OVERWRITE storage_locator_hash ON TABLE protected_resources ",
-        "DEFINE FUNCTION OVERWRITE fn::mt120_workspace_create(",
-    ]);
-    let grant_spans = canonical_upgrade_spans(SCHEMA, &["DEFINE TABLE OVERWRITE resource_grants "]);
-    let (&start, &end) = grant_spans.first_key_value().expect("canonical resource_grants declaration");
-    let grant = format!("\n{}\n", &SCHEMA[start..end]);
-    let member = member_enrollment_upgrade_statements();
-    assert_eq!(result.matches(grant.as_str()).count(), 1, "Argus must emit the canonical resource_grants table once");
-    assert_eq!(member.matches(grant.as_str()).count(), 1, "member enrollment must repeat the canonical resource_grants table once");
-    let member = member.replacen(grant.as_str(), "\n", 1);
-    for continuation in [member, revision166::upgrade_statements(production)] {
-        let (before, after) = continuation
-            .split_once(ledger_statement)
-            .expect("Argus continuation repeats the canonical ledger declaration");
-        assert!(
-            (before.is_empty() || before.ends_with('\n'))
-                && after.starts_with('\n')
-                && !after.contains(ledger_statement),
-            "Argus continuation must contain one complete canonical ledger declaration",
-        );
-        let mut piece = format!("{before}{after}");
-        for (&start, &end) in &repeated {
-            let statement = &SCHEMA[start..end];
-            if result.contains(statement) {
-                piece = piece.replace(&format!("{statement}\n"), "");
-            }
-        }
-        result.push_str(&piece);
-    }
-    result
-}
-
-
-// Imported declarations are shared by every supported predecessor, including
-// the newer lineages which do not consume the revision-160 delta emitter.
-// Select their current canonical statements, never historical reconstruction
-// literals or the entire schema transaction.
-fn imported_schema_upgrade_spans() -> BTreeMap<usize, usize> {
-    let mut spans = BTreeMap::new();
-    for name in [
-        "mt109_ledger_receipt",
-        "wp012_navigation_receipt_semantics", "wp012_exact_loom_scope",
-        "wp012_search_contributors", "wp012_api_receipt", "wp012_search_evidence",
-        "wp012_model_lane_crdt_lease_receipt", "wp012_model_lane_proposal_receipt",
-        "wp012_model_lane_crdt_receipt", "wp012_model_lane_receipt",
-    ] {
-        assert!(schema_statements_enclosing(
-            &format!("DEFINE FUNCTION OVERWRITE fn::{name}("), &mut spans,
-        ) > 0, "imported function must exist: {name}");
-    }
-    for table in ["kernel_event_ledger", "knowledge_retrieval_traces"] {
-        assert!(schema_statements_enclosing(
-            &format!("DEFINE TABLE OVERWRITE {table} "), &mut spans,
-        ) > 0, "imported table replacement must exist: {table}");
-    }
-    for (table, fields) in [
-        ("assets", &[
-            "artifact_id", "artifact_binding_state", "artifact_retention_ttl_days",
-            "artifact_binding_event_id",
-        ][..]),
-        ("atelier_collection", &["created_by", "updated_by", "scoped_name_key"][..]),
-        ("atelier_collection_item", &[
-            "source_path_ref", "source_url_ref", "linked_by", "updated_by", "updated_at_utc",
-        ][..]),
-        ("atelier_media_source_provenance_ref", &["run_ref", "updated_by"][..]),
-        ("atelier_action_receipt", &["thread_id", "lease_claim_id"][..]),
-        ("kernel_event_ledger", &[
-            "owner_account_id", "actor_principal_id", "authenticated_session_id",
-            "access_space_id", "workspace_id", "authority_grant_id",
-        ][..]),
-        ("knowledge_crdt_ai_edit_proposals", &[
-            "proposal_id", "proposal_identity_key", "applied_update_id", "applied_update_sha256",
-        ][..]),
-        ("knowledge_retrieval_traces", &["contributor_manifest", "contributor_manifest.*.*"][..]),
-        ("user_manual_tool_entries", &["origin"][..]),
-        ("user_manual_feature_entries", &["origin"][..]),
-    ] {
-        for field in fields {
-            assert!(schema_statements_enclosing(
-                &format!("DEFINE FIELD OVERWRITE {field} ON TABLE {table} "), &mut spans,
-            ) > 0, "imported field must exist: {table}.{field}");
-        }
-    }
-    for (table, indexes) in [
-        ("atelier_collection", &["ux_atelier_collection_scoped_name", "idx_atelier_collection_created_by"][..]),
-        ("atelier_collection_item", &[
-            "idx_atelier_collection_item_source_path_ref", "idx_atelier_collection_item_source_url_ref",
-            "idx_atelier_collection_item_linked_by",
-        ][..]),
-        ("knowledge_crdt_ai_edit_proposals", &["pk_knowledge_crdt_ai_edit_proposals"][..]),
-    ] {
-        for index in indexes {
-            assert!(schema_statements_enclosing(
-                &format!("DEFINE INDEX OVERWRITE {index} ON TABLE {table} "), &mut spans,
-            ) > 0, "imported index must exist: {table}.{index}");
-        }
-    }
-    for line in SCHEMA.lines().filter(|line| {
-        line.starts_with("DEFINE FIELD OVERWRITE navigation_semantic_input")
-    }) {
-        assert!(schema_statements_enclosing(line, &mut spans) > 0);
-    }
-    let start = SCHEMA.find("-- CKC 0337_atelier_ckc_search_tag_notes (MT-011). pg_trgm, pgvector and the")
-        .expect("canonical imported Atelier block must exist");
-    let commit = start + SCHEMA[start..].find("COMMIT TRANSACTION;")
-        .expect("canonical imported Atelier block must terminate");
-    let (revision172_start, _) = revision171::shared_block_span();
-    let end = commit.min(revision172_start);
-    for line in SCHEMA[start..end].lines().filter(|line| line.starts_with("DEFINE ")) {
-        assert!(schema_statements_enclosing(line, &mut spans) > 0);
-    }
-    // Replay the complete current shared cohort after legacy definitions, including
-    // changed navigation guards and declarations outside the imported transaction.
-    spans.extend(canonical_upgrade_spans(SCHEMA, PRE_ARGUS_CURRENT_BASE_HEADERS));
-    spans.extend(revision166::shared_upgrade_spans());
-    spans
-}
-
 // Apply the imported closure last, within the original guarded transaction.
 // Retire the old global collection key outside the DEFINE-only delta emitter.
 // Select final canonical Member and shared Source027 declarations after legacy upgrades.
@@ -3486,42 +3209,6 @@ fn member_enrollment_upgrade_statements() -> String {
 
 const SESSION_LINEAGE_DEFAULT_BACKFILL: &str = "UPDATE authenticated_sessions SET ancestor_session_ids = ancestor_session_ids ?? [], delegation_grant_edges = delegation_grant_edges ?? [], authorization_touch_nonce = authorization_touch_nonce ?? 0 WHERE ancestor_session_ids = NONE OR delegation_grant_edges = NONE OR authorization_touch_nonce = NONE RETURN NONE;\n";
 
-fn complete_imported_schema_upgrade(mut upgrade: String) -> String {
-    let mut imported = String::from(
-        "REMOVE INDEX IF EXISTS uq_atelier_collection_1 ON TABLE atelier_collection;\n",
-    );
-    for (start, end) in imported_schema_upgrade_spans() {
-        let statement = &SCHEMA[start..end];
-        if statement.starts_with("DEFINE INDEX OVERWRITE ") {
-            // The closure owns the last canonical index build. An identical
-            // earlier build must not race it inside the same engine transaction.
-            upgrade = upgrade.replace(statement, "");
-        }
-        imported.push_str(statement);
-        imported.push('\n');
-    }
-    imported.push_str(&member_enrollment_upgrade_statements());
-    let mut imported = revision168::append_upgrade_statements(imported);
-    let mut tail = revision171::upgrade_statements_after(
-        false,
-        revision171::PriorUpgrade::MemberEnrollmentAndModelLane,
-    );
-    // Earlier paths that install the MT-154 block already emit this exact function.
-    let workflow = format!("{}\n", schema_function_definition("mt154_workflow_event"));
-    if upgrade.contains(&format!("\n{workflow}")) {
-        tail = tail.replacen(&workflow, "", 1);
-    }
-    imported.push_str(&tail);
-    // Sessions persisted before the delegated-session lineage fields existed (e.g. revision 157)
-    // carry NONE there; `DEFAULT []` applies only on CREATE, so a later record-user nonce touch
-    // would fail coercion. Backfill the declared defaults once, after their DEFINE FIELDs.
-    imported.push_str(SESSION_LINEAGE_DEFAULT_BACKFILL);
-    const STATE_UPDATE: &str = "UPDATE ONLY handshake_schema_state:primary SET";
-    assert_eq!(upgrade.matches(STATE_UPDATE).count(), 1,
-        "supported upgrade must have one guarded final state update");
-    upgrade.replacen(STATE_UPDATE, &format!("{imported}{STATE_UPDATE}"), 1)
-}
-
 /// The MT-164 revision-162 delta: every indexed grant/access function re-emitted verbatim from
 /// [`SCHEMA`], in schema order, so fresh and upgraded stores carry identical definitions.
 fn indexed_grant_upgrade_statements() -> String {
@@ -3724,8 +3411,9 @@ const PREDECESSOR_KNOWLEDGE_REGISTRY_SHA256: &str =
 // search of blocks, and the crash watcher that is connected later. Previous 79d58de470737dffc5054270e6aa5a2164951d46376f8111bad857fe77c5b3ee.
 // MT-172 the check of a session row reads the row itself. Previous 993750262767efec0c4d26c83b79aa114c9c7f8b7dc2a1208348687b84450e54.
 // Revision 173: fn::wp012_member_parent_metadata asks for a right on the administration row, fn::mt120_document_delete names its index, idx_knowledge_sources_rich_document and loom_canvas_placements.atelier_refs are new. Revision 172 keeps its own pin in schema_revision172.rs.
+// Revision 177 (MT-230): the tables of deleted CastKit code are gone; a store of an older layout is refused, not upgraded.
 pub const GENERATED_SURREALQL_SHA256: &str =
-    "f2df7cc0528d1527bb578b86c576133f7031190eb84eb6176ab05e214c4b7412";
+    "7b38a7355e7572daa73f50f815298d54b17bd55c04d13cd9815acba77918fecb";
 // MT-142 re-pin: catalog identities gained the knowledge_rich_document_title_anchors objects.
 // MT-151 re-pin: catalog identities gained the journal_key field/index and the
 // storage_graph_anchors objects.
@@ -3771,8 +3459,9 @@ pub const GENERATED_SURREALQL_SHA256: &str =
 // 723bce3b63466d2ccab127c74e15f17b336da8e5c74295cffec149a7851f8267); derived in the same way.
 // Revision 173 re-pin: 136 more identities, listed in schema_revision172.rs (previous
 // 1e3b9253144e295735c55fb5d0de207c0d556253208b46c74646eec79cda6f4a); derived in the same way.
+// Revision 177 (MT-230): derived from the new schema text by the compiled parser; previous 8f705b71bb15e86ed1496a84f57f0c3a17aae94e2065149e271e38ee000e4d8b.
 pub const DECLARATIVE_SCHEMA_CATALOG_SHA256: &str =
-    "8f705b71bb15e86ed1496a84f57f0c3a17aae94e2065149e271e38ee000e4d8b";
+    "ed222026ac7682b36d2d7adbecf161a32746eab5d8608d0de26b1dc5f01497d4";
 // MT-142 re-pin: the seed gained the rich_document_title_anchors registry row (63 rows).
 pub const KNOWLEDGE_SCHEMA_REGISTRY_SEED_SHA256: &str =
     "64d0711c5273c6eb103c3d574b2f7ee98d9d0ebfd46e9c25ad65908b46573b75";
@@ -3857,7 +3546,8 @@ pub const KNOWLEDGE_SCHEMA_REGISTRY_SEED_SHA256: &str =
 // MT-170 CURRENT schema-info pin; fresh-Mem canonical measurement on c1f8d7cd.
 // Revision 165 awaits independent BASE INFO measurement and confirmation.
 // Revision166 measured by the owning test; independent confirmation remains required.
-pub const EXPECTED_SCHEMA_INFO_SHA256: &str = "6f3dfff2786829ca4c54d54680b763289cb17deaf82867ab1fe1d87cdaac4116";
+// Revision 177 (MT-230), MEASURED by the engine on two fresh stores with equal results; previous 6f3dfff2786829ca4c54d54680b763289cb17deaf82867ab1fe1d87cdaac4116.
+pub const EXPECTED_SCHEMA_INFO_SHA256: &str = "1799bd7a787d1b68feb1913184412adc02a4e1769658c21e89906c4817578054";
 // MT-141 R9 re-pin: atelier_media_source_provenance_ref.asset_id definition changed (previous
 // value 25cd85bc8267363891ef9bcece05b2e41b4aa0762e8384f86f4a1563e1d43585, MT-150).
 // MT-141 re-pin (second hop): the atelier catalog gained atelier_saved_search_retrieval_projection
@@ -3900,14 +3590,16 @@ pub const EXPECTED_SCHEMA_INFO_SHA256: &str = "6f3dfff2786829ca4c54d54680b763289
 // MT-172 R52 re-pin (body of fn::mt109_session_row_live), CALCULATED from captured INFO rows and parser output, NOT MEASURED by the engine; previous eddb28725e92241c0e0dd35cd13cc2cdefae3fdcadfdf60a9a25b420ef2d35c6.
 // MT-172 lanes-10 a delegated login judges its own lineage with the rights of the rule, CALCULATED from captured INFO rows and parser output, NOT MEASURED by the engine; previous 0313dfc331ca5c167ff37b918f804be69253b7cce2a3d64e7008a6c1d3721ae1.
 // Altered checkpoints and repeated designations (MT-172 lanes-17), CALCULATED from captured INFO rows and parser output, NOT MEASURED by the engine; previous 42d943b4b3a0542fee61ad4bb5ffffbdfadada7afc8b12ec10e1fb5605133b66.
+// Revision 177 (MT-230), MEASURED by the engine on a fresh store; previous 2c79fb0ab54e1dd7df925283ef36d6d97e4084a6f9d8ee2e994803eaeb8047d3.
 const PRODUCTION_ATELIER_CATALOG_SHA256: &str =
-    "2c79fb0ab54e1dd7df925283ef36d6d97e4084a6f9d8ee2e994803eaeb8047d3";
+    "1ab7560c23d9f08c8249fb6490ed52716d3c4041eb63cfd6b5b5d6ce868fed10";
 // MT-172 R52 re-pin, PROJECTED from captured INFO rows and parser output, NOT MEASURED by the engine; previous 38558bd763c3ff7d879c91ff1ce4f8f8815f84ae0adbf05354f265c49f05f6d0.
 // MT-172 R52 re-pin (body of fn::mt109_session_row_live), CALCULATED from captured INFO rows and parser output, NOT MEASURED by the engine; previous ece924e9bca87ffd107318842510d85c0af4ac00b6197bafb68bb55edebb7ab5.
 // MT-172 lanes-10 a delegated login judges its own lineage with the rights of the rule, CALCULATED from captured INFO rows and parser output, NOT MEASURED by the engine; previous bbc96713ff87a5af055a546a079a953c7adf9ce53b536389ba8578d3b1606a9c.
 // Altered checkpoints and repeated designations (MT-172 lanes-17), CALCULATED from captured INFO rows and parser output, NOT MEASURED by the engine; previous 8519899ceb0fdc18487f4c56b6f61163972aea0403dda3cba3b6574534073be8.
+// Revision 177 (MT-230), MEASURED by the engine on two fresh stores with equal results; previous 869e5e8a494e322fc109812d3c3a50bcd99617b47acb92e0409ea7b75b47fc51.
 const EXPECTED_ATELIER_CATALOG_SHA256: &str =
-    "869e5e8a494e322fc109812d3c3a50bcd99617b47acb92e0409ea7b75b47fc51";
+    "2d81760bcd8e6f58b3b6e1bfffdad88385fd1b798a524e64db5a11beb3ba0b40";
 const PENDING_SCHEMA_INFO_SHA256: &str =
     "0000000000000000000000000000000000000000000000000000000000000000";
 /// Second allowlisted lineage (MT-142): every store bootstrapped at schema revision 157 before
@@ -3965,26 +3657,6 @@ const PRE_MT141_SCHEMA_INFO_SHA256: &str =
 /// `schema.surql` (proven by `mt141_upgrade_statements_match_schema`). No backfill: every row the
 /// product writer produced already carries at least one ref; a pre-existing all-NONE row would
 /// be rejected on its next write, which is the constraint's purpose.
-const MT141_SAVED_SEARCH_PROJECTION_BLOCK: &str = "\
-DEFINE TABLE OVERWRITE atelier_saved_search_retrieval_projection SCHEMAFULL PERMISSIONS NONE;
-DEFINE FIELD OVERWRITE projection_id ON TABLE atelier_saved_search_retrieval_projection TYPE uuid ASSERT ($value = record::id($this.id));
-DEFINE FIELD OVERWRITE saved_search_id ON TABLE atelier_saved_search_retrieval_projection TYPE string;
-DEFINE FIELD OVERWRITE asset_id ON TABLE atelier_saved_search_retrieval_projection TYPE string;
-DEFINE FIELD OVERWRITE content_hash ON TABLE atelier_saved_search_retrieval_projection TYPE string;
-DEFINE FIELD OVERWRITE artifact_ref ON TABLE atelier_saved_search_retrieval_projection TYPE string;
-DEFINE FIELD OVERWRITE jump_target ON TABLE atelier_saved_search_retrieval_projection TYPE string;
-DEFINE FIELD OVERWRITE tags_json ON TABLE atelier_saved_search_retrieval_projection TYPE array DEFAULT [];
-DEFINE FIELD OVERWRITE tags_json.* ON TABLE atelier_saved_search_retrieval_projection TYPE any;
-DEFINE FIELD OVERWRITE favorite ON TABLE atelier_saved_search_retrieval_projection TYPE bool DEFAULT false;
-DEFINE FIELD OVERWRITE rating ON TABLE atelier_saved_search_retrieval_projection TYPE int DEFAULT 0;
-DEFINE FIELD OVERWRITE matched_color_hex ON TABLE atelier_saved_search_retrieval_projection TYPE option<string>;
-DEFINE FIELD OVERWRITE content_tier ON TABLE atelier_saved_search_retrieval_projection TYPE option<string>;
-DEFINE FIELD OVERWRITE view_mode ON TABLE atelier_saved_search_retrieval_projection TYPE 'NSFW' | 'SFW' DEFAULT 'NSFW';
-DEFINE FIELD OVERWRITE created_at_utc ON TABLE atelier_saved_search_retrieval_projection TYPE datetime DEFAULT time::now();
-DEFINE INDEX OVERWRITE pk_atelier_saved_search_retrieval_projection ON TABLE atelier_saved_search_retrieval_projection FIELDS projection_id UNIQUE;
-DEFINE INDEX OVERWRITE uq_atelier_saved_search_retrieval_projection_1 ON TABLE atelier_saved_search_retrieval_projection FIELDS saved_search_id, asset_id UNIQUE;
-DEFINE INDEX OVERWRITE idx_atelier_saved_search_retrieval_projection_search ON TABLE atelier_saved_search_retrieval_projection FIELDS saved_search_id;
-";
 const MT141_PROVENANCE_REF_ASSERT_LINE: &str = "\
 DEFINE FIELD OVERWRITE asset_id ON TABLE atelier_media_source_provenance_ref TYPE record<atelier_media_asset> ASSERT (record::exists($value)) AND (record::id($value) = record::id($this.id)) AND ($this.source_url_ref != NONE OR $this.source_path_ref != NONE OR $this.source_note_ref != NONE OR $this.contact_sheet_ref != NONE OR $this.task_ref != NONE OR $this.run_ref != NONE) REFERENCE ON DELETE CASCADE;
 ";
@@ -4022,11 +3694,10 @@ const MT141_AI_EDIT_APPLIED_BINDING_LINES: &str = "\
 DEFINE FIELD OVERWRITE applied_update_id ON TABLE knowledge_crdt_ai_edit_proposals TYPE option<string> ASSERT $value = NONE OR string::trim($value) != '';
 DEFINE FIELD OVERWRITE applied_update_sha256 ON TABLE knowledge_crdt_ai_edit_proposals TYPE option<string> ASSERT $value = NONE OR ($value = $this.diff_sha256 AND $this.applied_update_id != NONE);
 ";
-/// The complete MT-141 lineage delta: the provenance-ref `asset_id` line, the saved-search
-/// retrieval projection block, and the V2-R2 field definitions.
+/// The MT-141 lineage delta: the provenance-ref `asset_id` line and the V2-R2 field definitions.
 fn mt141_upgrade_statements() -> String {
     format!(
-        "{MT141_PROVENANCE_REF_ASSERT_LINE}{MT141_SAVED_SEARCH_PROJECTION_BLOCK}\
+        "{MT141_PROVENANCE_REF_ASSERT_LINE}\
 {MT141_LOOM_PIN_ORDER_LINE}{MT141_QUICK_SWITCHER_SOURCE_KIND_LINE}\
 {MT141_QUICK_SWITCHER_RESULT_KIND_LINE}{MT141_BLOCK_VIEW_OUTBOX_BLOCK_LINE}\
 {MT141_AI_EDIT_APPLIED_BINDING_LINES}"
@@ -4243,18 +3914,18 @@ const DATABASE_STRUCTURE_CATEGORIES: [&str; 12] = [
 // alias assertion); no REFERENCE field.
 // MT-150 re-pin: loom_edges.event_ledger_event_id (+1 field, +1 REFERENCE field, +1 explicit
 // record::exists assertion) and idx_loom_edges_event (+1 named index); no new table.
-const TABLE_DEFINITION_COUNT: usize = 323;
+// MT-230 re-pin: -100 tables; the other counts below follow from the same source.
+const TABLE_DEFINITION_COUNT: usize = 223;
 // MT-141 V2-R2 re-pin: +2 fields (knowledge_crdt_ai_edit_proposals.applied_update_id /
 // applied_update_sha256); pin_order and the quick-switcher kind unions changed in place.
 // MT-158 re-pin: +2 fields (mt_iterations.owner_account_id, dependencies.owner_account_id; D-154-3
 // extension).
 // Revision 173: +9 (who made a workspace claim), +2 (automatic saves of a note), +1 (whose layout it is),
 // +79 (MT-225).
-const SOURCE_FIELD_DEFINITION_COUNT: usize = 3832;
-const FLEXIBLE_WILDCARD_FIELD_DEFINITION_COUNT: usize = 253;
-const FLEXIBLE_FIELD_DEFINITION_COUNT: usize = 194;
-const INTENTIONAL_UNION_ANY_FIELD_DEFINITIONS: [&str; 2] = [
-    "DEFINE FIELD OVERWRITE capability_grants ON TABLE atelier_transcript_receipt TYPE any DEFAULT [];",
+const SOURCE_FIELD_DEFINITION_COUNT: usize = 2800;
+const FLEXIBLE_WILDCARD_FIELD_DEFINITION_COUNT: usize = 168;
+const FLEXIBLE_FIELD_DEFINITION_COUNT: usize = 150;
+const INTENTIONAL_UNION_ANY_FIELD_DEFINITIONS: [&str; 1] = [
     "DEFINE FIELD OVERWRITE decisions ON TABLE knowledge_retrieval_traces TYPE any DEFAULT [];",
 ];
 const AUTHORED_FIELD_DEFINITION_COUNT: usize =
@@ -4268,9 +3939,9 @@ const FIELD_DEFINITION_COUNT: usize =
     AUTHORED_FIELD_DEFINITION_COUNT + ENGINE_GENERATED_COLLECTION_SUBTYPE_FIELD_COUNT;
 // MT-168: +1 index (protected_resources_parent_idx). Revision 173: +2 (idx_knowledge_sources_rich_document,
 // resource_grants_resource_idx), +30 (MT-225).
-const INDEX_DEFINITION_COUNT: usize = 895;
-const EVENT_DEFINITION_COUNT: usize = 50;
-const VIEW_DEFINITION_COUNT: usize = 2;
+const INDEX_DEFINITION_COUNT: usize = 630;
+const EVENT_DEFINITION_COUNT: usize = 49;
+const VIEW_DEFINITION_COUNT: usize = 1;
 const SEQUENCE_DEFINITION_COUNT: usize = 2;
 const ACCESS_DEFINITION_COUNT: usize = 6;
 // MT-158 re-pin: +1 function (fn::mt158_dependency_graph_scope).
@@ -4285,17 +3956,17 @@ const ACCESS_DEFINITION_COUNT: usize = 6;
 // Revision 173: +6 (fn::mt154_workflow_event, fn::mt064_own_proposal_read, fn::mt167_module_node, fn::mt154_claim_origin,
 // fn::mt154_claim_receipt, fn::mt154_workspace_claim).
 const FUNCTION_DEFINITION_COUNT: usize = 187;
-const SOURCE_TABLE_COUNT: usize = 320;
+const SOURCE_TABLE_COUNT: usize = 220;
 const SOURCE_VIEW_COUNT: usize = 2;
-const SOURCE_NAMED_INDEX_COUNT: usize = 623;
-const SURREAL_PRIMARY_KEY_INDEX_COUNT: usize = 271;
+const SOURCE_NAMED_INDEX_COUNT: usize = 457;
+const SURREAL_PRIMARY_KEY_INDEX_COUNT: usize = 172;
 const SURREAL_BOOTSTRAP_STATE_TABLE_COUNT: usize = 1;
 const SURREAL_BOOTSTRAP_STATE_INDEX_COUNT: usize = 1;
 // MT-141 V2-R2: loom_block_view_fr_outbox.block_id lost its cascading REFERENCE (MT-027 0362).
 // 407: DDL (non-comment) REFERENCE clauses in schema.surql at 0cfbff64 and after; the pinned 406
 // predated one added REFERENCE field (kb-c5 static count, 2026-09-24).
-const EXPLICIT_REFERENCE_EXISTENCE_ASSERTION_COUNT: usize = 419;
-const RECORD_ID_ALIAS_ASSERTION_COUNT: usize = 252;
+const EXPLICIT_REFERENCE_EXISTENCE_ASSERTION_COUNT: usize = 332;
+const RECORD_ID_ALIAS_ASSERTION_COUNT: usize = 158;
 
 static BOOTSTRAP_MUTEX: Mutex<()> = Mutex::const_new(());
 
@@ -4823,61 +4494,16 @@ const TABLE_NAMES: [&str; TABLE_DEFINITION_COUNT] = [
     "artifact_publication",
     "assets",
     "atelier_action_receipt",
-    "atelier_ai_tag_suggestion",
-    "atelier_anchor_verification_record",
-    "atelier_backup_manifest",
-    "atelier_backup_restore_preflight",
-    "atelier_bracket_link_projection",
     "atelier_bulk_operation_receipt",
-    "atelier_caption_artifact",
     "atelier_character",
-    "atelier_character_document",
-    "atelier_character_document_version",
-    "atelier_character_relationship",
-    "atelier_character_relationship_graph_projection",
-    "atelier_character_script",
     "atelier_character_tag",
     "atelier_ckc_search_projection",
     "atelier_collection",
     "atelier_collection_item",
     "atelier_collection_item_unlink_receipt",
-    "atelier_collection_metadata_application",
-    "atelier_comfy_bridge_probe",
-    "atelier_comfy_capability_registration",
-    "atelier_comfy_capability_reject",
-    "atelier_comfy_declared_output",
-    "atelier_comfy_diagnostic_bundle",
-    "atelier_comfy_fallback_marker",
-    "atelier_comfy_intake_output",
-    "atelier_comfy_job",
-    "atelier_comfy_output_registration_failure",
-    "atelier_comfy_version_metadata",
-    "atelier_comfy_workflow_receipt",
-    "atelier_comfy_workflow_spec",
     "atelier_command_corpus_blocked",
     "atelier_command_corpus_entry",
-    "atelier_command_corpus_parity_report",
-    "atelier_command_log",
-    "atelier_contact_sheet",
-    "atelier_contact_sheet_raster_export_plan",
-    "atelier_contact_sheet_svg_artifact",
-    "atelier_dcc_panel_projection",
-    "atelier_dcc_workflow_panel_projection",
-    "atelier_diagnostics_error_taxonomy",
-    "atelier_diagnostics_prompt_response_matrix",
-    "atelier_diagnostics_session",
-    "atelier_diagnostics_validation_matrix",
     "atelier_event",
-    "atelier_export_intake_link",
-    "atelier_export_manifest_entry",
-    "atelier_export_request",
-    "atelier_export_result",
-    "atelier_filesystem_health_check",
-    "atelier_filesystem_health_finding",
-    "atelier_fr_workflow_event",
-    "atelier_handler_version_matrix",
-    "atelier_identity_crop_artifact",
-    "atelier_identity_profile",
     "atelier_image_import_request",
     "atelier_intake_batch",
     "atelier_intake_item",
@@ -4885,81 +4511,30 @@ const TABLE_NAMES: [&str; TABLE_DEFINITION_COUNT] = [
     "atelier_intake_item_metadata",
     "atelier_intake_item_rejection_audit",
     "atelier_intake_request_guard",
-    "atelier_md_allowlist_policy",
-    "atelier_md_auth_context",
-    "atelier_md_checkpoint",
-    "atelier_md_download_session",
-    "atelier_md_item_state",
-    "atelier_md_output_root",
-    "atelier_md_session_receipt",
-    "atelier_media_annotation",
     "atelier_media_asset",
     "atelier_media_asset_tag",
     "atelier_media_derivative",
-    "atelier_media_probe_report",
     "atelier_media_review_metadata",
-    "atelier_media_sidecar",
     "atelier_media_source_provenance_ref",
-    "atelier_model_apply",
-    "atelier_model_config",
     "atelier_model_coordination_lease",
-    "atelier_model_manual_drift_guard",
-    "atelier_model_manual_row_merge",
-    "atelier_model_manual_section",
-    "atelier_moodboard",
-    "atelier_moodboard_export_request",
-    "atelier_moodboard_operation_receipt",
-    "atelier_orphan_manifest",
-    "atelier_orphan_manifest_item",
-    "atelier_pose_calibration",
-    "atelier_pose_context_state",
-    "atelier_pose_deferred_feature",
-    "atelier_pose_head_pose",
     "atelier_pose_rig",
     "atelier_pose_sidecar",
-    "atelier_pose_workspace_rig_state",
     "atelier_preference",
     "atelier_prompt_feedback_case",
     "atelier_prompt_feedback_export",
     "atelier_prompt_feedback_rewrite",
     "atelier_prompt_feedback_rule_pack",
     "atelier_prompt_feedback_verdict",
-    "atelier_reset_operation",
-    "atelier_retrieval_policy",
-    "atelier_saved_search",
-    "atelier_saved_search_retrieval_projection",
-    "atelier_screenshot_artifact_storage",
-    "atelier_self_improve_sandbox_run",
     "atelier_sheet_artifact_link",
     "atelier_sheet_field_value_projection",
-    "atelier_sheet_parse_snapshot",
     "atelier_sheet_version",
     "atelier_similarity_projection",
-    "atelier_similarity_rebuild_job",
-    "atelier_source_evidence_record",
-    "atelier_sourcing_binding_decision",
-    "atelier_sourcing_ingestion_receipt",
-    "atelier_sourcing_spec",
-    "atelier_spec_drift_finding",
-    "atelier_state_probe_catalog_entry",
     "atelier_stealth_capture",
     "atelier_stealth_ref",
     "atelier_stealth_window",
-    "atelier_story_beat",
-    "atelier_story_card",
-    "atelier_synthetic_input_guard",
     "atelier_tag",
     "atelier_tag_note",
-    "atelier_tag_rule",
-    "atelier_transcript_artifact",
-    "atelier_transcript_receipt",
     "atelier_trash_marker",
-    "atelier_validator_first_pass_run",
-    "atelier_version_mismatch_receipt",
-    "atelier_visual_steer_feedback",
-    "atelier_web_portfolio_export_request",
-    "atelier_web_portfolio_export_result",
-    "atelier_work_state_projection",
     "authenticated_sessions",
     "authorization_audit_events",
     "blocks",
@@ -4999,7 +4574,6 @@ const TABLE_NAMES: [&str; TABLE_DEFINITION_COUNT] = [
     "kernel_activity_span",
     "kernel_crdt_snapshots",
     "kernel_crdt_updates",
-    "kernel_diagnostic_bundle_manifest",
     "kernel_distillation_candidate",
     "kernel_event_ledger",
     "kernel_idempotency_ledger",
@@ -5011,9 +4585,6 @@ const TABLE_NAMES: [&str; TABLE_DEFINITION_COUNT] = [
     "kernel_restart_resume_report",
     "kernel_session_checkpoint",
     "kernel_session_queue",
-    "kernel_visual_diff_baseline",
-    "kernel_visual_diff_request",
-    "kernel_visual_diff_result",
     "knowledge_agent_cloud_assistance_receipts",
     "knowledge_agent_quiet_background_work",
     "knowledge_agent_recovery_receipts",
@@ -5246,10 +4817,6 @@ impl SchemaState {
             && self.source_manifest_sha256 == source
             && self.generated_surql_sha256 == generated
             && self.info_fingerprint_sha256 == info
-    }
-
-    fn is_exact_pre_routing(&self, production: bool, config: &SurrealStorageConfig) -> bool {
-        revision166::recognizes(self, production, config)
     }
 
     fn is_exact_pre_member_enrollment(&self, production: bool, config: &SurrealStorageConfig) -> bool {
@@ -6192,49 +5759,6 @@ const MODEL_REGISTRY_REOBSERVE_SHARED_DELTAS: &[(&str, &str)] = &[
 const MEMBER_PASSWORD_POLICY_GUARD: &str = r#"    IF $access NOT IN ['member_enrollment_recipient_inspection', 'member_enrollment_recipient_installer', 'member_enrollment_recipient'] { RETURN false; };
 "#;
 
-fn restore_pre_member_password_policy_schema(source: String) -> String {
-    let source = revision168::restore_shared_schema(revision169::restore_shared_schema(source));
-    const HEADER: &str = "DEFINE FUNCTION OVERWRITE fn::wp012_member_redemption_password_read($target: object) {\n";
-    let current = format!("{HEADER}{MEMBER_PASSWORD_POLICY_GUARD}");
-    assert!(source.matches(&current).count() <= 1,
-        "member password policy guard must not be duplicated in its definition");
-    source.replacen(&current, HEADER, 1)
-}
-
-fn restore_pre_routing_shared_schema(source: String) -> String {
-    let mut source = restore_pre_member_password_policy_schema(source);
-    assert!(source.matches(MODEL_REGISTRY_REBIND_SHARED_DELTA).count() <= 1,
-        "model registry rebind shared delta must not be duplicated");
-    source = source.replacen(MODEL_REGISTRY_REBIND_SHARED_DELTA, "", 1);
-    for (current, predecessor) in MODEL_REGISTRY_REOBSERVE_SHARED_DELTAS {
-        assert!(source.matches(current).count() <= 1, "model registry reobservation delta must not be duplicated");
-        source = source.replacen(current, predecessor, 1);
-    }
-    for (current, predecessor) in RECOVERY_DISCOVERY_SHARED_DELTAS {
-        assert!(source.matches(current).count() <= 1, "recovery discovery shared delta must not be duplicated");
-        source = source.replacen(current, predecessor, 1);
-    }
-    assert!(source.matches(MODEL_REGISTRY_SHARED_RECEIPT_DELTA).count() <= 1,
-        "model registry shared receipt delta must not be duplicated");
-    source = source.replacen(MODEL_REGISTRY_SHARED_RECEIPT_DELTA, "", 1);
-    for (current, predecessor) in MODEL_REGISTRY_SHARED_POLICY_DELTAS {
-        assert!(source.matches(current).count() <= 1, "model registry shared policy delta must not be duplicated");
-        source = source.replacen(current, predecessor, 1);
-    }
-    for (current, predecessor) in RECOVERY_HEAD_SHARED_FIELD_DELTAS {
-        assert!(source.matches(current).count() <= 1, "recovery head field delta must not be duplicated");
-        source = source.replacen(current, predecessor, 1);
-    }
-    assert!(source.matches(RECOVERY_SHARED_RECEIPT_DELTA).count() <= 1,
-        "recovery shared receipt delta must not be duplicated");
-    let source = source.replacen(RECOVERY_SHARED_RECEIPT_DELTA, "", 1);
-    assert!(source.matches(ROUTING_SHARED_RECEIPT_DELTA).count() <= 1,
-        "routing shared receipt delta must not be duplicated");
-    source.replacen(ROUTING_SHARED_RECEIPT_DELTA, "\n", 1)
-        .replacen("DEFINE FIELD OVERWRITE engine_profile_binding ON TABLE model_sessions TYPE option<object> FLEXIBLE;",
-            "DEFINE FIELD OVERWRITE engine_profile_binding ON TABLE model_sessions FLEXIBLE TYPE option<object>;", 1)
-}
-
 fn routing_receipt_upgrade_statements() -> String {
     format!("{}\n", schema_function_definition("wp012_model_lane_receipt"))
 }
@@ -6479,48 +6003,6 @@ const REVISION_172_PRODUCTION_CATALOG_ADDITIONS: &[&str] = &[
     "index:palmistry_watcher_adoption:palmistry_watcher_adoption_process_unique",
 ];
 
-// Both revision-166 inventories predate the shared additions in 172 and 173.
-// Keep each identity in sequence so a duplicate fails the second removal.
-static REVISION_173_SHARED_CATALOG_ADDITIONS: std::sync::LazyLock<Vec<String>> =
-    std::sync::LazyLock::new(|| {
-        revision172::ADDED
-            .iter()
-            .map(|header| catalog_identity(header).expect("revision 173 declaration header"))
-            .collect()
-    });
-
-fn revision_172_catalog_additions(production: bool) -> impl Iterator<Item = &'static str> {
-    let module_additions = if production {
-        REVISION_172_PRODUCTION_CATALOG_ADDITIONS
-    } else {
-        &[]
-    };
-    REVISION_172_SHARED_CATALOG_ADDITIONS
-        .iter()
-        .chain(module_additions)
-        .copied()
-        .chain(
-            REVISION_173_SHARED_CATALOG_ADDITIONS
-                .iter()
-                .map(String::as_str),
-        )
-}
-
-fn routing_predecessor_catalog_sha256(production: bool) -> Result<String, SurrealStorageError> {
-    let entries = if production { production_catalog_entries() } else { compiled_schema_catalog_entries() };
-    let mut entries = entries.map_err(SurrealStorageError::TransactionWorker)?
-        .into_iter().collect::<BTreeSet<_>>();
-    let routing_additions = if production { ROUTING_CATALOG_ADDITIONS } else { &[] };
-    for identity in std::iter::once(revision168::EVENT_IDENTITY)
-        .chain(routing_additions.iter().copied())
-        .chain(revision_172_catalog_additions(production))
-    {
-        if !entries.remove(identity) {
-            return Err(SurrealStorageError::TransactionWorker(format!("routing catalog delta identity missing: {identity}")));
-        }
-    }
-    Ok(compute_catalog_hash(&entries.into_iter().collect::<Vec<_>>()))
-}
 fn production_declaration_headers(source: &str) -> Result<Vec<String>, String> {
     let mut declarations = Vec::new();
     let source = source.replace(";DEFINE", ";\nDEFINE");
@@ -6669,48 +6151,6 @@ async fn production_reopen_report(storage: &SurrealStorage) -> Result<Option<Sch
         let mut response = database.query(format!("SELECT * FROM ONLY {BOOTSTRAP_STATE_ID};")).await?;
         let state: Option<SchemaState> = response.take(0)?;
         let Some(mut state) = state else { return Ok(None); };
-                if revision175::recognizes(&state, true, &database.config)
-                    || revision174::recognizes(&state, true, &database.config)
-                    || revision173::recognizes(&state, true, &database.config)
-                    || revision172::recognizes(&state, true, &database.config)
-            || revision171::recognizes(&state, true, &database.config)
-            || revision170::recognizes(&state, true, &database.config)
-            || revision169::recognizes(&state, true, &database.config)
-            || revision168::recognizes(&state, true, &database.config)
-            || state.is_exact_pre_member_password_policy(true, &database.config)
-        {
-            verify_compiled_manifest(&database).await?;
-            let observed = upgrade_workspace_claim_predecessor(&database, &state, observed, true).await?;
-            let complete = read_context_and_state(&database).await?.ok_or_else(||
-                SurrealStorageError::TransactionWorker("Workspace claim production successor receipt missing".to_owned()))?;
-            return Ok(Some(build_schema_report(
-                complete, observed, SchemaBootstrapOutcome::UpgradedSupportedPredecessor, 10,
-            )));
-        }
-        if state.is_exact_pre_routing(true, &database.config) {
-            verify_compiled_manifest(&database).await?;
-            let observed = upgrade_pre_routing(&database, &state, true).await?;
-            let complete = read_context_and_state(&database).await?
-                .ok_or_else(|| SurrealStorageError::TransactionWorker("Routing production successor receipt missing".to_owned()))?;
-            return Ok(Some(build_schema_report(complete, observed,
-                SchemaBootstrapOutcome::UpgradedSupportedPredecessor, 10)));
-        }
-        if state.is_exact_pre_member_enrollment(true, &database.config) {
-            verify_compiled_manifest(&database).await?;
-            let observed = upgrade_pre_member_enrollment(&database, &state, true).await?;
-            let complete = read_context_and_state(&database).await?
-                .ok_or_else(|| SurrealStorageError::TransactionWorker("Member production successor receipt missing".to_owned()))?;
-            return Ok(Some(build_schema_report(complete, observed,
-                SchemaBootstrapOutcome::UpgradedSupportedPredecessor, 10)));
-        }
-        if state.is_exact_pre_argus_receipt(true, &database.config) {
-            verify_compiled_manifest(&database).await?;
-            let observed = upgrade_pre_argus_receipt(&database, &state, true).await?;
-            let complete = read_context_and_state(&database).await?
-                .ok_or_else(|| SurrealStorageError::TransactionWorker("Argus production successor receipt missing".to_owned()))?;
-            return Ok(Some(build_schema_report(complete, observed,
-                SchemaBootstrapOutcome::UpgradedSupportedPredecessor, 10)));
-        }
         if !has_production_identity(&state, &database.config) { return Ok(None); }
         let observed = inspect_production_schema(&database).await?;
         verify_production_module_receipts(&database).await?;
@@ -6804,11 +6244,10 @@ pub(super) async fn finish_production_schema(storage: &SurrealStorage, outcome: 
 
 /// Installs the sole declarative Surreal schema or verifies an exact-current schema.
 ///
-/// V1 fails closed for every lower, divergent, or unknown lineage. One exact allowlisted
-/// predecessor is upgraded transactionally from its retired registry field to the declarative
-/// `schema_source` field; no deleted migration file is read or executed. The sole resumable
-/// incomplete state is the exact-current `schema_applied` receipt written after committed DDL or
-/// predecessor upgrade (on a fresh store it commits in a final short transaction after every
+/// V1 fails closed for every other, divergent, or unknown lineage: a store of another layout is
+/// refused without a change, because there is no upgrade path. The sole resumable
+/// incomplete state is the exact-current `schema_applied` receipt written after committed DDL
+/// (on a fresh store it commits in a final short transaction after every
 /// index; an interrupted fresh bootstrap resumes through
 /// [`definitions_committed_without_receipt`]). It is finalized only after complete live INFO
 /// matches the compiled fingerprint. A process-wide mutex serializes callers; each transaction
@@ -6942,107 +6381,12 @@ async fn bootstrap_schema_unbounded(
                         ensure_knowledge_schema_registry(&database).await?;
                         SchemaBootstrapOutcome::ReusedExactCurrent
                     }
-                    Some(state) if revision175::recognizes(&state, false, &database.config)
-                        || revision174::recognizes(&state, false, &database.config)
-                        || revision173::recognizes(&state, false, &database.config)
-                        || revision172::recognizes(&state, false, &database.config)
-                        || revision171::recognizes(&state, false, &database.config)
-                        || revision170::recognizes(&state, false, &database.config)
-                        || revision169::recognizes(&state, false, &database.config)
-                        || revision168::recognizes(&state, false, &database.config)
-                        || state.is_exact_pre_member_password_policy(false, &database.config) =>
-                    {
-                        let predecessor = read_schema_catalog(&database).await?;
-                        verified_observed = Some(upgrade_workspace_claim_predecessor(
-                            &database, &state, predecessor, false,
-                        ).await?);
-                        SchemaBootstrapOutcome::UpgradedSupportedPredecessor
-                    }
-                    Some(state) if state.is_exact_pre_routing(false, &database.config) => {
-                        verified_observed = Some(upgrade_pre_routing(&database, &state, false).await?);
-                        SchemaBootstrapOutcome::UpgradedSupportedPredecessor
-                    }
-                    Some(state) if state.is_exact_pre_member_enrollment(false, &database.config) => {
-                        verified_observed = Some(upgrade_pre_member_enrollment(&database, &state, false).await?);
-                        SchemaBootstrapOutcome::UpgradedSupportedPredecessor
-                    }
-                    Some(state) if state.is_exact_pre_argus_receipt(false, &database.config) => {
-                        verified_observed = Some(upgrade_pre_argus_receipt(&database, &state, false).await?);
-                        SchemaBootstrapOutcome::UpgradedSupportedPredecessor
-                    }
-                    Some(state) if state.is_exact_pre_mt168_lookup_revision(&database.config) => {
-                        verified_observed =
-                            Some(upgrade_pre_mt168_lookup_revision(&database, &state).await?);
-                        SchemaBootstrapOutcome::UpgradedSupportedPredecessor
-                    }
-                    Some(state) if state.is_exact_pre_mt170_identity_revision(&database.config) => {
-                        verified_observed =
-                            Some(upgrade_pre_mt170_identity_revision(&database, &state).await?);
-                        SchemaBootstrapOutcome::UpgradedSupportedPredecessor
-                    }
-                    Some(state) if state.is_exact_pre_indexed_grant_current(&database.config) => {
-                        verified_observed =
-                            Some(upgrade_pre_indexed_grant_current(&database, &state).await?);
-                        SchemaBootstrapOutcome::UpgradedSupportedPredecessor
-                    }
-                    Some(state) if state.is_exact_pre_document_grant_current(&database.config) => {
-                        verified_observed =
-                            Some(upgrade_pre_document_grant_current(&database, &state).await?);
-                        SchemaBootstrapOutcome::UpgradedSupportedPredecessor
-                    }
-                    Some(state) if state.is_exact_pre_standalone_loom_update_current(&database.config) => {
-                        verified_observed =
-                            Some(upgrade_pre_standalone_loom_update_current(&database, &state).await?);
-                        SchemaBootstrapOutcome::UpgradedSupportedPredecessor
-                    }
-                    Some(state) if state.is_exact_pre_canvas_receipt_current(&database.config) => {
-                        verified_observed =
-                            Some(upgrade_pre_canvas_receipt_current(&database, &state).await?);
-                        SchemaBootstrapOutcome::UpgradedSupportedPredecessor
-                    }
-                    Some(state) if state.is_exact_pre_account_setup(&database.config) => {
-                        verified_observed = Some(upgrade_pre_account_setup(&database, &state).await?);
-                        SchemaBootstrapOutcome::UpgradedSupportedPredecessor
-                    }
-                    Some(state) if state.is_exact_pre_mt141_current(&database.config) => {
-                        verified_observed =
-                            Some(upgrade_pre_mt141_current(&database, &state).await?);
-                        SchemaBootstrapOutcome::UpgradedSupportedPredecessor
-                    }
-                    Some(state) if state.is_exact_pre_mt150_current(&database.config) => {
-                        verified_observed =
-                            Some(upgrade_pre_mt150_current(&database, &state).await?);
-                        SchemaBootstrapOutcome::UpgradedSupportedPredecessor
-                    }
-                    Some(state) if state.is_exact_pre_mt109_current(&database.config) => {
-                        verified_observed = Some(upgrade_pre_mt109_current(&database, &state).await?);
-                        SchemaBootstrapOutcome::UpgradedSupportedPredecessor
-                    }
-                    Some(state) if state.is_exact_supported_predecessor(&database.config) => {
-                        verified_observed =
-                            Some(upgrade_supported_predecessor(&database, &state).await?);
-                        SchemaBootstrapOutcome::UpgradedSupportedPredecessor
-                    }
-                    Some(state) if state.is_exact_pre_mt142_current(&database.config) => {
-                        verified_observed =
-                            Some(upgrade_pre_mt142_current(&database, &state).await?);
-                        SchemaBootstrapOutcome::UpgradedSupportedPredecessor
-                    }
-                    Some(state) if state.is_exact_pre_mt151_current(&database.config) => {
-                        verified_observed =
-                            Some(upgrade_pre_mt151_current(&database, &state).await?);
-                        SchemaBootstrapOutcome::UpgradedSupportedPredecessor
-                    }
-                    Some(state) if state.is_exact_pre_mt152_current(&database.config) => {
-                        verified_observed =
-                            Some(upgrade_pre_mt152_current(&database, &state).await?);
-                        SchemaBootstrapOutcome::UpgradedSupportedPredecessor
-                    }
                     Some(state) => {
                         return fail_closed(
                             &database,
                             format!(
-                                "HANDSHAKE_SURREAL_SCHEMA_UNSUPPORTED_LINEAGE: observed={state:?}; expected_revision={SCHEMA_REVISION}"
+                                "HANDSHAKE_SURREAL_SCHEMA_UNSUPPORTED_LINEAGE: This Handshake database was made by another version of Handshake (layout revision {}, this version needs {SCHEMA_REVISION}) and cannot be used. Nothing in it was changed. Move the database folder aside and start Handshake again; it then makes a new, empty database. Details: observed={state:?}",
+                                state.revision
                             ),
                         )
                         .await;
@@ -7414,143 +6758,6 @@ async fn read_context_and_state(
     }
 }
 
-async fn upgrade_supported_predecessor(
-    database: &SurrealAdminContext<'_>,
-    predecessor_state: &SchemaState,
-) -> Result<ObservedSchema, SurrealStorageError> {
-    if !predecessor_state.is_exact_supported_predecessor(&database.config) {
-        return fail_closed(
-            database,
-            "HANDSHAKE_SURREAL_PREDECESSOR_UPGRADE_PRECONDITION_FAILED".to_owned(),
-        )
-        .await;
-    }
-    ensure_supported_predecessor_registry(database).await?;
-    let predecessor_observed = read_schema_catalog(database).await?;
-    if predecessor_observed.info_fingerprint_sha256 != PREDECESSOR_SCHEMA_INFO_SHA256 {
-        return fail_closed(
-            database,
-            format!(
-                "HANDSHAKE_SURREAL_PREDECESSOR_INFO_FINGERPRINT_MISMATCH: expected={PREDECESSOR_SCHEMA_INFO_SHA256}; observed={}",
-                predecessor_observed.info_fingerprint_sha256
-            ),
-        )
-        .await;
-    }
-
-    database
-        .query_bound(
-            complete_imported_schema_upgrade(r#"
-BEGIN TRANSACTION;
-LET $current = SELECT * FROM ONLY handshake_schema_state:primary;
-IF $current = NONE
-    OR $current.version != $schema_version
-    OR $current.revision != $predecessor_revision
-    OR $current.target_revision != $predecessor_revision
-    OR $current.namespace != $namespace
-    OR $current.database != $database
-    OR $current.source_manifest_sha256 != $source_manifest_sha256
-    OR $current.generated_surql_sha256 != $predecessor_generated_surql_sha256
-    OR $current.info_fingerprint_sha256 != $predecessor_info_fingerprint_sha256
-    OR $current.apply_state != 'complete'
-{
-    THROW 'HANDSHAKE_SURREAL_PREDECESSOR_UPGRADE_STATE_CHANGED';
-};
-DEFINE FIELD OVERWRITE schema_source ON TABLE knowledge_schema_registry TYPE string;
-UPDATE knowledge_schema_registry SET schema_source = $schema_source;
-REMOVE FIELD migration_file ON TABLE knowledge_schema_registry;
-CREATE ONLY knowledge_schema_registry:rich_document_loom_projection_0343_state CONTENT {
-    family_key: 'rich_document_loom_projection_0343_state',
-    table_name: 'knowledge_rich_document_loom_projection_0343_state',
-    record_family: 'Support',
-    authority_class: 'support',
-    schema_source: $schema_source,
-    wp_id: 'WP-KERNEL-012',
-    mt_id: 'MT-032'
-};
-DEFINE TABLE OVERWRITE knowledge_rich_document_title_anchors SCHEMAFULL PERMISSIONS NONE;
-DEFINE FIELD OVERWRITE anchor_key ON TABLE knowledge_rich_document_title_anchors TYPE string ASSERT $value = record::id($this.id);
-DEFINE FIELD OVERWRITE workspace_id ON TABLE knowledge_rich_document_title_anchors TYPE record<workspaces> ASSERT record::exists($value) REFERENCE ON DELETE CASCADE;
-DEFINE FIELD OVERWRITE title_key ON TABLE knowledge_rich_document_title_anchors TYPE string ASSERT string::trim($value) != '';
-DEFINE FIELD OVERWRITE last_rich_document_id ON TABLE knowledge_rich_document_title_anchors TYPE string ASSERT string::trim($value) != '';
-DEFINE FIELD OVERWRITE claim_nonce ON TABLE knowledge_rich_document_title_anchors TYPE string ASSERT string::trim($value) != '';
-DEFINE FIELD OVERWRITE created_at ON TABLE knowledge_rich_document_title_anchors TYPE datetime DEFAULT time::now();
-DEFINE FIELD OVERWRITE updated_at ON TABLE knowledge_rich_document_title_anchors TYPE datetime DEFAULT time::now();
-DEFINE INDEX OVERWRITE pk_knowledge_rich_document_title_anchors ON TABLE knowledge_rich_document_title_anchors FIELDS anchor_key UNIQUE;
-DEFINE INDEX OVERWRITE uq_knowledge_rich_document_title_anchors_identity ON TABLE knowledge_rich_document_title_anchors FIELDS workspace_id, title_key UNIQUE;
-CREATE ONLY knowledge_schema_registry:rich_document_title_anchors CONTENT {
-    family_key: 'rich_document_title_anchors',
-    table_name: 'knowledge_rich_document_title_anchors',
-    record_family: 'Support',
-    authority_class: 'support',
-    schema_source: $schema_source,
-    wp_id: 'WP-KERNEL-012',
-    mt_id: 'MT-142'
-};
-UPDATE ONLY handshake_schema_state:primary SET
-    revision = $schema_revision, target_revision = $schema_revision,
-    generated_surql_sha256 = $generated_surql_sha256,
-    info_fingerprint_sha256 = $pending_info_fingerprint_sha256,
-    apply_state = 'schema_applied',
-    updated_at = time::now();
-COMMIT TRANSACTION;
-"#.replace("UPDATE ONLY handshake_schema_state:primary SET", &format!("{}\nUPDATE ONLY handshake_schema_state:primary SET", post_mt109_upgrade_statements()))).as_str(),
-            PredecessorUpgradeBindings {
-                schema_version: SCHEMA_VERSION.to_owned(),
-                schema_revision: SCHEMA_REVISION,
-                predecessor_revision: PRE_ACCOUNT_SETUP_REVISION,
-                namespace: database.config.namespace().to_owned(),
-                database: database.config.database().to_owned(),
-                source_manifest_sha256: SCHEMA_LINEAGE_SHA256.to_owned(),
-                predecessor_generated_surql_sha256: PREDECESSOR_GENERATED_SURREALQL_SHA256
-                    .to_owned(),
-                predecessor_info_fingerprint_sha256: PREDECESSOR_SCHEMA_INFO_SHA256.to_owned(),
-                generated_surql_sha256: GENERATED_SURREALQL_SHA256.to_owned(),
-                pending_info_fingerprint_sha256: PENDING_SCHEMA_INFO_SHA256.to_owned(),
-                schema_source: "storage/surreal/schema.surql".to_owned(),
-            },
-        )
-        .await?;
-
-    let upgraded = match read_context_and_state(database).await? {
-        Some(state) if state.is_schema_applied_current(&database.config) => state,
-        Some(state) => {
-            return fail_closed(
-                database,
-                format!("HANDSHAKE_SURREAL_PREDECESSOR_UPGRADE_STATE_MISMATCH: {state:?}"),
-            )
-            .await;
-        }
-        None => {
-            return fail_closed(
-                database,
-                "HANDSHAKE_SURREAL_PREDECESSOR_UPGRADE_STATE_MISSING".to_owned(),
-            )
-            .await;
-        }
-    };
-    ensure_knowledge_schema_registry(database).await?;
-    let observed = inspect_schema(database).await?;
-    verify_expected_info_fingerprint(database, &observed).await?;
-    finalize_schema_state(database, &upgraded, &observed.info_fingerprint_sha256).await?;
-    match read_context_and_state(database).await? {
-        Some(state) if state.is_exact_current(&database.config) => Ok(observed),
-        Some(state) => {
-            fail_closed(
-                database,
-                format!("HANDSHAKE_SURREAL_PREDECESSOR_UPGRADE_FINAL_STATE_MISMATCH: {state:?}"),
-            )
-            .await
-        }
-        None => {
-            fail_closed(
-                database,
-                "HANDSHAKE_SURREAL_PREDECESSOR_UPGRADE_FINAL_STATE_MISSING".to_owned(),
-            )
-            .await
-        }
-    }
-}
 
 /// MT-151 phase one for both allowlisted delta lineages: materialises `journal_key` on
 /// existing journal rows in its own transaction, guarded by the exact predecessor state so it
@@ -7736,558 +6943,6 @@ async fn backfill_mt152_folder_sibling_keys(
     Ok(())
 }
 
-/// MT-142: upgrades an exact pre-MT-142 current store in place by adding only the
-/// `knowledge_rich_document_title_anchors` table and its registry row inside one transaction
-/// guarded by the exact prior state, then finalizes through the same fingerprint gate as every
-/// other lineage. Application records are untouched. MT-151: the same transaction also applies
-/// the MT-151 statements, because the finalize gate pins the current fingerprint.
-async fn upgrade_pre_mt142_current(
-    database: &SurrealAdminContext<'_>,
-    previous_state: &SchemaState,
-) -> Result<ObservedSchema, SurrealStorageError> {
-    if !previous_state.is_exact_pre_mt142_current(&database.config) {
-        return fail_closed(
-            database,
-            "HANDSHAKE_SURREAL_PRE_MT142_UPGRADE_PRECONDITION_FAILED".to_owned(),
-        )
-        .await;
-    }
-    materialise_mt151_journal_key(
-        database,
-        PRE_MT142_GENERATED_SURREALQL_SHA256,
-        PRE_MT142_SCHEMA_INFO_SHA256,
-    )
-    .await?;
-    materialise_mt152_folder_sibling_key(
-        database,
-        PRE_MT142_GENERATED_SURREALQL_SHA256,
-        PRE_MT142_SCHEMA_INFO_SHA256,
-    )
-    .await?;
-    let authority_delta = post_mt109_upgrade_statements();
-    let upgrade = format!(
-        "BEGIN TRANSACTION;\n\
-LET $current = SELECT * FROM ONLY handshake_schema_state:primary;\n\
-IF $current = NONE\n\
-    OR $current.version != $schema_version\n\
-    OR $current.revision != $predecessor_revision\n\
-    OR $current.target_revision != $predecessor_revision\n\
-    OR $current.namespace != $namespace\n\
-    OR $current.database != $database\n\
-    OR $current.source_manifest_sha256 != $source_manifest_sha256\n\
-    OR $current.generated_surql_sha256 != $predecessor_generated_surql_sha256\n\
-    OR $current.info_fingerprint_sha256 != $predecessor_info_fingerprint_sha256\n\
-    OR $current.apply_state != 'complete'\n\
-{{\n\
-    THROW 'HANDSHAKE_SURREAL_PRE_MT142_UPGRADE_STATE_CHANGED';\n\
-}};\n\
-{MT142_TITLE_ANCHOR_UPGRADE_STATEMENTS}\
-{MT151_JOURNAL_KEY_AND_GRAPH_ANCHOR_UPGRADE_STATEMENTS}\
-{MT152_FEMS_WRITE_ANCHOR_UPGRADE_STATEMENTS}\
-{MT152_LOOM_FOLDER_SIBLING_KEY_INDEX_STATEMENTS}\
-{authority_delta}\n\
-UPDATE ONLY handshake_schema_state:primary SET\n\
-    revision = $schema_revision, target_revision = $schema_revision,
-    generated_surql_sha256 = $generated_surql_sha256,\n\
-    info_fingerprint_sha256 = $pending_info_fingerprint_sha256,\n\
-    apply_state = 'schema_applied',\n\
-    updated_at = time::now();\n\
-COMMIT TRANSACTION;\n"
-    );
-    let upgrade = complete_imported_schema_upgrade(upgrade);
-    database
-        .query_bound(
-            upgrade.as_str(),
-            PredecessorUpgradeBindings {
-                schema_version: SCHEMA_VERSION.to_owned(),
-                schema_revision: SCHEMA_REVISION,
-                predecessor_revision: PRE_ACCOUNT_SETUP_REVISION,
-                namespace: database.config.namespace().to_owned(),
-                database: database.config.database().to_owned(),
-                source_manifest_sha256: SCHEMA_LINEAGE_SHA256.to_owned(),
-                predecessor_generated_surql_sha256: PRE_MT142_GENERATED_SURREALQL_SHA256.to_owned(),
-                predecessor_info_fingerprint_sha256: PRE_MT142_SCHEMA_INFO_SHA256.to_owned(),
-                generated_surql_sha256: GENERATED_SURREALQL_SHA256.to_owned(),
-                pending_info_fingerprint_sha256: PENDING_SCHEMA_INFO_SHA256.to_owned(),
-                schema_source: "storage/surreal/schema.surql".to_owned(),
-            },
-        )
-        .await?;
-
-    let upgraded = match read_context_and_state(database).await? {
-        Some(state) if state.is_schema_applied_current(&database.config) => state,
-        Some(state) => {
-            return fail_closed(
-                database,
-                format!("HANDSHAKE_SURREAL_PRE_MT142_UPGRADE_STATE_MISMATCH: {state:?}"),
-            )
-            .await;
-        }
-        None => {
-            return fail_closed(
-                database,
-                "HANDSHAKE_SURREAL_PRE_MT142_UPGRADE_STATE_MISSING".to_owned(),
-            )
-            .await;
-        }
-    };
-    ensure_knowledge_schema_registry(database).await?;
-    let observed = inspect_schema(database).await?;
-    verify_expected_info_fingerprint(database, &observed).await?;
-    finalize_schema_state(database, &upgraded, &observed.info_fingerprint_sha256).await?;
-    match read_context_and_state(database).await? {
-        Some(state) if state.is_exact_current(&database.config) => Ok(observed),
-        Some(state) => {
-            fail_closed(
-                database,
-                format!("HANDSHAKE_SURREAL_PRE_MT142_UPGRADE_FINAL_STATE_MISMATCH: {state:?}"),
-            )
-            .await
-        }
-        None => {
-            fail_closed(
-                database,
-                "HANDSHAKE_SURREAL_PRE_MT142_UPGRADE_FINAL_STATE_MISSING".to_owned(),
-            )
-            .await
-        }
-    }
-}
-
-/// MT-151: upgrades an exact MT-142 current store in place by adding `loom_blocks.journal_key`
-/// with its UNIQUE index (materialising the key on existing journal rows first) and the
-/// `storage_graph_anchors` table inside one transaction guarded by the exact prior state, then
-/// finalizes through the same fingerprint gate as every other lineage. Every other application
-/// record is untouched.
-async fn upgrade_pre_mt151_current(
-    database: &SurrealAdminContext<'_>,
-    previous_state: &SchemaState,
-) -> Result<ObservedSchema, SurrealStorageError> {
-    if !previous_state.is_exact_pre_mt151_current(&database.config) {
-        return fail_closed(
-            database,
-            "HANDSHAKE_SURREAL_PRE_MT151_UPGRADE_PRECONDITION_FAILED".to_owned(),
-        )
-        .await;
-    }
-    materialise_mt151_journal_key(
-        database,
-        PRE_MT151_GENERATED_SURREALQL_SHA256,
-        PRE_MT151_SCHEMA_INFO_SHA256,
-    )
-    .await?;
-    materialise_mt152_folder_sibling_key(
-        database,
-        PRE_MT151_GENERATED_SURREALQL_SHA256,
-        PRE_MT151_SCHEMA_INFO_SHA256,
-    )
-    .await?;
-    let authority_delta = post_mt109_upgrade_statements();
-    let upgrade = format!(
-        "BEGIN TRANSACTION;\n\
-LET $current = SELECT * FROM ONLY handshake_schema_state:primary;\n\
-IF $current = NONE\n\
-    OR $current.version != $schema_version\n\
-    OR $current.revision != $predecessor_revision\n\
-    OR $current.target_revision != $predecessor_revision\n\
-    OR $current.namespace != $namespace\n\
-    OR $current.database != $database\n\
-    OR $current.source_manifest_sha256 != $source_manifest_sha256\n\
-    OR $current.generated_surql_sha256 != $predecessor_generated_surql_sha256\n\
-    OR $current.info_fingerprint_sha256 != $predecessor_info_fingerprint_sha256\n\
-    OR $current.apply_state != 'complete'\n\
-{{\n\
-    THROW 'HANDSHAKE_SURREAL_PRE_MT151_UPGRADE_STATE_CHANGED';\n\
-}};\n\
-{MT151_JOURNAL_KEY_AND_GRAPH_ANCHOR_UPGRADE_STATEMENTS}\
-{MT152_FEMS_WRITE_ANCHOR_UPGRADE_STATEMENTS}\
-{MT152_LOOM_FOLDER_SIBLING_KEY_INDEX_STATEMENTS}\
-{authority_delta}\n\
-UPDATE ONLY handshake_schema_state:primary SET\n\
-    revision = $schema_revision, target_revision = $schema_revision,
-    generated_surql_sha256 = $generated_surql_sha256,\n\
-    info_fingerprint_sha256 = $pending_info_fingerprint_sha256,\n\
-    apply_state = 'schema_applied',\n\
-    updated_at = time::now();\n\
-COMMIT TRANSACTION;\n"
-    );
-    let upgrade = complete_imported_schema_upgrade(upgrade);
-    database
-        .query_bound(
-            upgrade.as_str(),
-            PredecessorUpgradeBindings {
-                schema_version: SCHEMA_VERSION.to_owned(),
-                schema_revision: SCHEMA_REVISION,
-                predecessor_revision: PRE_ACCOUNT_SETUP_REVISION,
-                namespace: database.config.namespace().to_owned(),
-                database: database.config.database().to_owned(),
-                source_manifest_sha256: SCHEMA_LINEAGE_SHA256.to_owned(),
-                predecessor_generated_surql_sha256: PRE_MT151_GENERATED_SURREALQL_SHA256.to_owned(),
-                predecessor_info_fingerprint_sha256: PRE_MT151_SCHEMA_INFO_SHA256.to_owned(),
-                generated_surql_sha256: GENERATED_SURREALQL_SHA256.to_owned(),
-                pending_info_fingerprint_sha256: PENDING_SCHEMA_INFO_SHA256.to_owned(),
-                schema_source: "storage/surreal/schema.surql".to_owned(),
-            },
-        )
-        .await?;
-
-    let upgraded = match read_context_and_state(database).await? {
-        Some(state) if state.is_schema_applied_current(&database.config) => state,
-        Some(state) => {
-            return fail_closed(
-                database,
-                format!("HANDSHAKE_SURREAL_PRE_MT151_UPGRADE_STATE_MISMATCH: {state:?}"),
-            )
-            .await;
-        }
-        None => {
-            return fail_closed(
-                database,
-                "HANDSHAKE_SURREAL_PRE_MT151_UPGRADE_STATE_MISSING".to_owned(),
-            )
-            .await;
-        }
-    };
-    ensure_knowledge_schema_registry(database).await?;
-    let observed = inspect_schema(database).await?;
-    verify_expected_info_fingerprint(database, &observed).await?;
-    finalize_schema_state(database, &upgraded, &observed.info_fingerprint_sha256).await?;
-    match read_context_and_state(database).await? {
-        Some(state) if state.is_exact_current(&database.config) => Ok(observed),
-        Some(state) => {
-            fail_closed(
-                database,
-                format!("HANDSHAKE_SURREAL_PRE_MT151_UPGRADE_FINAL_STATE_MISMATCH: {state:?}"),
-            )
-            .await
-        }
-        None => {
-            fail_closed(
-                database,
-                "HANDSHAKE_SURREAL_PRE_MT151_UPGRADE_FINAL_STATE_MISSING".to_owned(),
-            )
-            .await
-        }
-    }
-}
-
-/// MT-152: upgrades an exact MT-151 current store in place by adding the
-/// `fems_workspace_write_anchors` table inside one transaction guarded by the exact prior
-/// state, then finalizes through the same fingerprint gate as every other lineage. Every
-/// application record is untouched.
-async fn upgrade_pre_mt152_current(
-    database: &SurrealAdminContext<'_>,
-    previous_state: &SchemaState,
-) -> Result<ObservedSchema, SurrealStorageError> {
-    if !previous_state.is_exact_pre_mt152_current(&database.config) {
-        return fail_closed(
-            database,
-            "HANDSHAKE_SURREAL_PRE_MT152_UPGRADE_PRECONDITION_FAILED".to_owned(),
-        )
-        .await;
-    }
-    materialise_mt152_folder_sibling_key(
-        database,
-        PRE_MT152_GENERATED_SURREALQL_SHA256,
-        PRE_MT152_SCHEMA_INFO_SHA256,
-    )
-    .await?;
-    let authority_delta = post_mt109_upgrade_statements();
-    let upgrade = format!(
-        "BEGIN TRANSACTION;\n\
-LET $current = SELECT * FROM ONLY handshake_schema_state:primary;\n\
-IF $current = NONE\n\
-    OR $current.version != $schema_version\n\
-    OR $current.revision != $predecessor_revision\n\
-    OR $current.target_revision != $predecessor_revision\n\
-    OR $current.namespace != $namespace\n\
-    OR $current.database != $database\n\
-    OR $current.source_manifest_sha256 != $source_manifest_sha256\n\
-    OR $current.generated_surql_sha256 != $predecessor_generated_surql_sha256\n\
-    OR $current.info_fingerprint_sha256 != $predecessor_info_fingerprint_sha256\n\
-    OR $current.apply_state != 'complete'\n\
-{{\n\
-    THROW 'HANDSHAKE_SURREAL_PRE_MT152_UPGRADE_STATE_CHANGED';\n\
-}};\n\
-{MT152_FEMS_WRITE_ANCHOR_UPGRADE_STATEMENTS}\
-{MT152_LOOM_FOLDER_SIBLING_KEY_INDEX_STATEMENTS}\
-{authority_delta}\n\
-UPDATE ONLY handshake_schema_state:primary SET\n\
-    revision = $schema_revision, target_revision = $schema_revision,
-    generated_surql_sha256 = $generated_surql_sha256,\n\
-    info_fingerprint_sha256 = $pending_info_fingerprint_sha256,\n\
-    apply_state = 'schema_applied',\n\
-    updated_at = time::now();\n\
-COMMIT TRANSACTION;\n"
-    );
-    let upgrade = complete_imported_schema_upgrade(upgrade);
-    database
-        .query_bound(
-            upgrade.as_str(),
-            PredecessorUpgradeBindings {
-                schema_version: SCHEMA_VERSION.to_owned(),
-                schema_revision: SCHEMA_REVISION,
-                predecessor_revision: PRE_ACCOUNT_SETUP_REVISION,
-                namespace: database.config.namespace().to_owned(),
-                database: database.config.database().to_owned(),
-                source_manifest_sha256: SCHEMA_LINEAGE_SHA256.to_owned(),
-                predecessor_generated_surql_sha256: PRE_MT152_GENERATED_SURREALQL_SHA256.to_owned(),
-                predecessor_info_fingerprint_sha256: PRE_MT152_SCHEMA_INFO_SHA256.to_owned(),
-                generated_surql_sha256: GENERATED_SURREALQL_SHA256.to_owned(),
-                pending_info_fingerprint_sha256: PENDING_SCHEMA_INFO_SHA256.to_owned(),
-                schema_source: "storage/surreal/schema.surql".to_owned(),
-            },
-        )
-        .await?;
-
-    let upgraded = match read_context_and_state(database).await? {
-        Some(state) if state.is_schema_applied_current(&database.config) => state,
-        Some(state) => {
-            return fail_closed(
-                database,
-                format!("HANDSHAKE_SURREAL_PRE_MT152_UPGRADE_STATE_MISMATCH: {state:?}"),
-            )
-            .await;
-        }
-        None => {
-            return fail_closed(
-                database,
-                "HANDSHAKE_SURREAL_PRE_MT152_UPGRADE_STATE_MISSING".to_owned(),
-            )
-            .await;
-        }
-    };
-    ensure_knowledge_schema_registry(database).await?;
-    let observed = inspect_schema(database).await?;
-    verify_expected_info_fingerprint(database, &observed).await?;
-    finalize_schema_state(database, &upgraded, &observed.info_fingerprint_sha256).await?;
-    match read_context_and_state(database).await? {
-        Some(state) if state.is_exact_current(&database.config) => Ok(observed),
-        Some(state) => {
-            fail_closed(
-                database,
-                format!("HANDSHAKE_SURREAL_PRE_MT152_UPGRADE_FINAL_STATE_MISMATCH: {state:?}"),
-            )
-            .await
-        }
-        None => {
-            fail_closed(
-                database,
-                "HANDSHAKE_SURREAL_PRE_MT152_UPGRADE_FINAL_STATE_MISSING".to_owned(),
-            )
-            .await
-        }
-    }
-}
-
-/// MT-150: upgrades an exact MT-109 current store in place by adding
-/// `loom_edges.event_ledger_event_id` and `idx_loom_edges_event` inside one transaction guarded
-/// by the exact prior state, then finalizes through the same fingerprint gate as every other
-/// lineage. Every application row is untouched; pre-existing edges keep `NONE`.
-async fn upgrade_pre_mt150_current(
-    database: &SurrealAdminContext<'_>,
-    previous_state: &SchemaState,
-) -> Result<ObservedSchema, SurrealStorageError> {
-    if !previous_state.is_exact_pre_mt150_current(&database.config) {
-        return fail_closed(
-            database,
-            "HANDSHAKE_SURREAL_PRE_MT150_UPGRADE_PRECONDITION_FAILED".to_owned(),
-        )
-        .await;
-    }
-    let mt141_upgrade = mt141_upgrade_statements();
-    let document_upgrade = mt120_document_upgrade_statements();
-    let upgrade = format!(
-        "BEGIN TRANSACTION;\n\
-LET $current = SELECT * FROM ONLY handshake_schema_state:primary;\n\
-IF $current = NONE\n\
-    OR $current.version != $schema_version\n\
-    OR $current.revision != $predecessor_revision\n\
-    OR $current.target_revision != $predecessor_revision\n\
-    OR $current.namespace != $namespace\n\
-    OR $current.database != $database\n\
-    OR $current.source_manifest_sha256 != $source_manifest_sha256\n\
-    OR $current.generated_surql_sha256 != $predecessor_generated_surql_sha256\n\
-    OR $current.info_fingerprint_sha256 != $predecessor_info_fingerprint_sha256\n\
-    OR $current.apply_state != 'complete'\n\
-{{\n\
-    THROW 'HANDSHAKE_SURREAL_PRE_MT150_UPGRADE_STATE_CHANGED';\n\
-}};\n\
-{MT150_LOOM_EDGE_RECEIPT_UPGRADE_STATEMENTS}\
-{mt141_upgrade}{LOCAL_ACCOUNT_SETUP_STATEMENTS}\
-{document_upgrade}\
-UPDATE ONLY handshake_schema_state:primary SET\n\
-    revision = $schema_revision, target_revision = $schema_revision,
-    generated_surql_sha256 = $generated_surql_sha256,\n\
-    info_fingerprint_sha256 = $pending_info_fingerprint_sha256,\n\
-    apply_state = 'schema_applied',\n\
-    updated_at = time::now();\n\
-COMMIT TRANSACTION;\n"
-    );
-    let upgrade = complete_imported_schema_upgrade(upgrade);
-    database
-        .query_bound(
-            upgrade.as_str(),
-            PredecessorUpgradeBindings {
-                schema_version: SCHEMA_VERSION.to_owned(),
-                schema_revision: SCHEMA_REVISION,
-                predecessor_revision: PRE_ACCOUNT_SETUP_REVISION,
-                namespace: database.config.namespace().to_owned(),
-                database: database.config.database().to_owned(),
-                source_manifest_sha256: SCHEMA_LINEAGE_SHA256.to_owned(),
-                predecessor_generated_surql_sha256: PRE_MT150_GENERATED_SURREALQL_SHA256.to_owned(),
-                predecessor_info_fingerprint_sha256: PRE_MT150_SCHEMA_INFO_SHA256.to_owned(),
-                generated_surql_sha256: GENERATED_SURREALQL_SHA256.to_owned(),
-                pending_info_fingerprint_sha256: PENDING_SCHEMA_INFO_SHA256.to_owned(),
-                schema_source: "storage/surreal/schema.surql".to_owned(),
-            },
-        )
-        .await?;
-
-    let upgraded = match read_context_and_state(database).await? {
-        Some(state) if state.is_schema_applied_current(&database.config) => state,
-        Some(state) => {
-            return fail_closed(
-                database,
-                format!("HANDSHAKE_SURREAL_PRE_MT150_UPGRADE_STATE_MISMATCH: {state:?}"),
-            )
-            .await;
-        }
-        None => {
-            return fail_closed(
-                database,
-                "HANDSHAKE_SURREAL_PRE_MT150_UPGRADE_STATE_MISSING".to_owned(),
-            )
-            .await;
-        }
-    };
-    ensure_knowledge_schema_registry(database).await?;
-    let observed = inspect_schema(database).await?;
-    verify_expected_info_fingerprint(database, &observed).await?;
-    finalize_schema_state(database, &upgraded, &observed.info_fingerprint_sha256).await?;
-    match read_context_and_state(database).await? {
-        Some(state) if state.is_exact_current(&database.config) => Ok(observed),
-        Some(state) => {
-            fail_closed(
-                database,
-                format!("HANDSHAKE_SURREAL_PRE_MT150_UPGRADE_FINAL_STATE_MISMATCH: {state:?}"),
-            )
-            .await
-        }
-        None => {
-            fail_closed(
-                database,
-                "HANDSHAKE_SURREAL_PRE_MT150_UPGRADE_FINAL_STATE_MISSING".to_owned(),
-            )
-            .await
-        }
-    }
-}
-
-/// MT-141 R9: upgrades an exact MT-150 current store in place by re-defining
-/// `atelier_media_source_provenance_ref.asset_id` with the composite provenance-ref constraint
-/// inside one transaction guarded by the exact prior state, then finalizes through the same
-/// fingerprint gate as every other lineage. Every application row is untouched.
-async fn upgrade_pre_mt141_current(
-    database: &SurrealAdminContext<'_>,
-    previous_state: &SchemaState,
-) -> Result<ObservedSchema, SurrealStorageError> {
-    if !previous_state.is_exact_pre_mt141_current(&database.config) {
-        return fail_closed(
-            database,
-            "HANDSHAKE_SURREAL_PRE_MT141_UPGRADE_PRECONDITION_FAILED".to_owned(),
-        )
-        .await;
-    }
-    let mt141_upgrade = mt141_upgrade_statements();
-    let document_upgrade = mt120_document_upgrade_statements();
-    let upgrade = format!(
-        "BEGIN TRANSACTION;\n\
-LET $current = SELECT * FROM ONLY handshake_schema_state:primary;\n\
-IF $current = NONE\n\
-    OR $current.version != $schema_version\n\
-    OR $current.revision != $predecessor_revision\n\
-    OR $current.target_revision != $predecessor_revision\n\
-    OR $current.namespace != $namespace\n\
-    OR $current.database != $database\n\
-    OR $current.source_manifest_sha256 != $source_manifest_sha256\n\
-    OR $current.generated_surql_sha256 != $predecessor_generated_surql_sha256\n\
-    OR $current.info_fingerprint_sha256 != $predecessor_info_fingerprint_sha256\n\
-    OR $current.apply_state != 'complete'\n\
-{{\n\
-    THROW 'HANDSHAKE_SURREAL_PRE_MT141_UPGRADE_STATE_CHANGED';\n\
-}};\n\
-{mt141_upgrade}{LOCAL_ACCOUNT_SETUP_STATEMENTS}\
-{document_upgrade}\
-UPDATE ONLY handshake_schema_state:primary SET\n\
-    revision = $schema_revision, target_revision = $schema_revision,
-    generated_surql_sha256 = $generated_surql_sha256,\n\
-    info_fingerprint_sha256 = $pending_info_fingerprint_sha256,\n\
-    apply_state = 'schema_applied',\n\
-    updated_at = time::now();\n\
-COMMIT TRANSACTION;\n"
-    );
-    let upgrade = complete_imported_schema_upgrade(upgrade);
-    database
-        .query_bound(
-            upgrade.as_str(),
-            PredecessorUpgradeBindings {
-                schema_version: SCHEMA_VERSION.to_owned(),
-                schema_revision: SCHEMA_REVISION,
-                predecessor_revision: PRE_ACCOUNT_SETUP_REVISION,
-                namespace: database.config.namespace().to_owned(),
-                database: database.config.database().to_owned(),
-                source_manifest_sha256: SCHEMA_LINEAGE_SHA256.to_owned(),
-                predecessor_generated_surql_sha256: PRE_MT141_GENERATED_SURREALQL_SHA256.to_owned(),
-                predecessor_info_fingerprint_sha256: PRE_MT141_SCHEMA_INFO_SHA256.to_owned(),
-                generated_surql_sha256: GENERATED_SURREALQL_SHA256.to_owned(),
-                pending_info_fingerprint_sha256: PENDING_SCHEMA_INFO_SHA256.to_owned(),
-                schema_source: "storage/surreal/schema.surql".to_owned(),
-            },
-        )
-        .await?;
-
-    let upgraded = match read_context_and_state(database).await? {
-        Some(state) if state.is_schema_applied_current(&database.config) => state,
-        Some(state) => {
-            return fail_closed(
-                database,
-                format!("HANDSHAKE_SURREAL_PRE_MT141_UPGRADE_STATE_MISMATCH: {state:?}"),
-            )
-            .await;
-        }
-        None => {
-            return fail_closed(
-                database,
-                "HANDSHAKE_SURREAL_PRE_MT141_UPGRADE_STATE_MISSING".to_owned(),
-            )
-            .await;
-        }
-    };
-    ensure_knowledge_schema_registry(database).await?;
-    let observed = inspect_schema(database).await?;
-    verify_expected_info_fingerprint(database, &observed).await?;
-    finalize_schema_state(database, &upgraded, &observed.info_fingerprint_sha256).await?;
-    match read_context_and_state(database).await? {
-        Some(state) if state.is_exact_current(&database.config) => Ok(observed),
-        Some(state) => {
-            fail_closed(
-                database,
-                format!("HANDSHAKE_SURREAL_PRE_MT141_UPGRADE_FINAL_STATE_MISMATCH: {state:?}"),
-            )
-            .await
-        }
-        None => {
-            fail_closed(
-                database,
-                "HANDSHAKE_SURREAL_PRE_MT141_UPGRADE_FINAL_STATE_MISSING".to_owned(),
-            )
-            .await
-        }
-    }
-}
-
-
 #[derive(SurrealValue)]
 struct RoutingSuccessorBindings {
     version: String, previous_revision: i64, revision: i64,
@@ -8296,1306 +6951,6 @@ struct RoutingSuccessorBindings {
     source: String, generated: String, pending_info: String,
 }
 
-async fn upgrade_workspace_claim_predecessor(
-    database: &SurrealAdminContext<'_>,
-    previous_state: &SchemaState,
-    predecessor: ObservedSchema,
-    production: bool,
-) -> Result<ObservedSchema, SurrealStorageError> {
-    let (exact_predecessor, mismatch) = match previous_state.revision {
-        revision175::REVISION => (
-            revision175::recognizes(previous_state, production, &database.config)
-                && revision175::matches_observed_catalog(&predecessor, production),
-            "HANDSHAKE_SURREAL_REVISION_175_PREDECESSOR_MISMATCH",
-        ),
-        revision174::REVISION => (
-            revision174::recognizes(previous_state, production, &database.config)
-                && revision174::matches_observed_catalog(&predecessor, production),
-            "HANDSHAKE_SURREAL_REVISION_174_PREDECESSOR_MISMATCH",
-        ),
-        revision173::REVISION => (
-            revision173::recognizes(previous_state, production, &database.config)
-                && revision173::matches_observed_catalog(&predecessor, production),
-            "HANDSHAKE_SURREAL_REVISION_173_PREDECESSOR_MISMATCH",
-        ),
-        revision172::REVISION => (
-            revision172::recognizes(previous_state, production, &database.config)
-                && revision172::matches_observed_catalog(&predecessor, production),
-            "HANDSHAKE_SURREAL_REVISION_172_PREDECESSOR_MISMATCH",
-        ),
-        revision171::REVISION => (
-            revision171::recognizes(previous_state, production, &database.config)
-                && revision171::matches_observed_catalog(&predecessor, production),
-            "HANDSHAKE_SURREAL_REVISION_171_PREDECESSOR_MISMATCH",
-        ),
-        revision170::REVISION => (
-            revision170::recognizes(previous_state, production, &database.config)
-                && revision170::matches_observed_catalog(&predecessor, production),
-            "HANDSHAKE_SURREAL_WORKSPACE_RECEIPT_PREDECESSOR_MISMATCH",
-        ),
-        revision169::REVISION => (
-            revision169::recognizes(previous_state, production, &database.config)
-                && revision169::matches_observed_catalog(&predecessor, production),
-            "HANDSHAKE_SURREAL_CREDENTIAL_FIELD_PREDECESSOR_MISMATCH",
-        ),
-        revision168::REVISION => (
-            revision168::recognizes(previous_state, production, &database.config)
-                && revision168::matches_observed_catalog(&predecessor, production),
-            "HANDSHAKE_SURREAL_WORKSPACE_CLAIM_PREDECESSOR_MISMATCH",
-        ),
-        _ => {
-            let (_, production_fields, production_indexes) = PRE_MEMBER_PASSWORD_POLICY_PRODUCTION_INFO;
-            (
-                previous_state.is_exact_pre_member_password_policy(production, &database.config)
-                    && predecessor.info_fingerprint_sha256 == previous_state.info_fingerprint_sha256
-                    && (!production || (predecessor.fields_defined == production_fields
-                        && predecessor.indexes_defined == production_indexes)),
-                "HANDSHAKE_SURREAL_MEMBER_PASSWORD_POLICY_PREDECESSOR_MISMATCH",
-            )
-        }
-    };
-    if !exact_predecessor {
-        return fail_closed(database, mismatch.to_owned()).await;
-    }
-    if ROUTING_SUCCESSOR_BASE_INFO.is_none()
-        || (production && ROUTING_SUCCESSOR_PRODUCTION_INFO.is_none())
-    {
-        return fail_closed(database, "HANDSHAKE_SURREAL_MEMBER_PASSWORD_POLICY_INFO_UNMEASURED".to_owned()).await;
-    }
-    let resume_predecessor = previous_state.apply_state == "schema_applied"
-        && matches!(previous_state.revision,
-            revision170::REVISION
-                | revision171::REVISION
-                | revision172::REVISION
-                | revision173::REVISION
-                | revision174::REVISION
-                | revision175::REVISION
-        );
-    if resume_predecessor && !production {
-        ensure_knowledge_schema_registry(database).await?;
-    }
-    if read_knowledge_schema_registry_metadata(database).await?
-        != expected_knowledge_schema_registry_metadata().map_err(SurrealStorageError::TransactionWorker)?
-    {
-        return fail_closed(database, "HANDSHAKE_SURREAL_MEMBER_PASSWORD_POLICY_REGISTRY_MISMATCH".to_owned()).await;
-    }
-    if production {
-        verify_production_module_receipts(database).await?;
-    }
-
-    let previous_info = if resume_predecessor {
-        finalize_schema_state_bound(database, FinalizeBindings {
-            schema_version: SCHEMA_VERSION.to_owned(),
-            schema_revision: previous_state.revision,
-            namespace: database.config.namespace().to_owned(),
-            database: database.config.database().to_owned(),
-            source_manifest_sha256: previous_state.source_manifest_sha256.clone(),
-            generated_surql_sha256: previous_state.generated_surql_sha256.clone(),
-            pending_info_fingerprint_sha256: PENDING_SCHEMA_INFO_SHA256.to_owned(),
-            info_fingerprint_sha256: predecessor.info_fingerprint_sha256.clone(),
-        }).await?;
-        predecessor.info_fingerprint_sha256
-    } else {
-        previous_state.info_fingerprint_sha256.clone()
-    };
-    let source = if production { production_source_sha256() } else { SCHEMA_LINEAGE_SHA256.to_owned() };
-    let generated = if production { production_generated_sha256() } else { GENERATED_SURREALQL_SHA256.to_owned() };
-    let mut schema_delta = match previous_state.revision {
-        // The refresh of retained inputs below belongs to revision 172.
-        revision175::REVISION | revision174::REVISION | revision173::REVISION => String::new(),
-        revision172::REVISION => revision172::upgrade_statements(production),
-        revision171::REVISION | revision170::REVISION | revision169::REVISION => String::new(),
-        revision168::REVISION => revision168::append_upgrade_statements(String::new()),
-        _ => revision168::append_upgrade_statements(
-            schema_function_definition("wp012_member_redemption_password_read").to_owned(),
-        ),
-    };
-    if !matches!(
-        previous_state.revision,
-        revision171::REVISION | revision172::REVISION | revision173::REVISION | revision174::REVISION | revision175::REVISION
-    ) {
-        if previous_state.revision != revision170::REVISION {
-            schema_delta.push_str(&revision169::upgrade_statements());
-        }
-        for name in revision170::RECEIPT_FUNCTIONS {
-            schema_delta.push_str(schema_function_definition(name));
-            schema_delta.push('\n');
-        }
-    }
-    if previous_state.revision < revision172::REVISION {
-        let delta = revision171::upgrade_statements(production, &schema_delta);
-        schema_delta.push_str(&delta);
-    }
-    if previous_state.revision <= revision173::REVISION {
-        revision173::append_upgrade(&mut schema_delta);
-    }
-    // Older migrations already emit the canonical workspace-delete function.
-    if matches!(previous_state.revision, revision173::REVISION | revision174::REVISION) {
-        schema_delta.push_str(schema_function_definition("mt120_workspace_delete"));
-        schema_delta.push('\n');
-    }
-    // Earlier revisions install the complete revision-172 shared block, including this function.
-    if previous_state.revision >= revision172::REVISION {
-        schema_delta.push_str(schema_function_definition("wp012_resource_grant_holder_read"));
-        schema_delta.push('\n');
-    }
-    if production && previous_state.revision < revision172::REVISION {
-        // This path never reaches the ModelLane bootstrap and its refresh, so the inputs of retained rows are
-        // derived again here. This is a precaution: no known product path wrote such rows under revisions 164
-        // to 171. An error in the statement rolls the whole upgrade back. A damaged row whose derivation raises
-        // no error, such as a handoff without a hash, does not stop the upgrade.
-        schema_delta.push_str(super::model_lane::REVISION_172_SOURCE_INPUT_REFRESH);
-    }
-    let upgrade = format!(r#"
-BEGIN TRANSACTION;
-LET $current = SELECT * FROM ONLY handshake_schema_state:primary;
-IF $current = NONE OR $current.version != $version
- OR $current.revision != $previous_revision OR $current.target_revision != $previous_revision
- OR $current.namespace != $namespace OR $current.database != $database
- OR $current.source_manifest_sha256 != $previous_source
- OR $current.generated_surql_sha256 != $previous_generated
- OR $current.info_fingerprint_sha256 != $previous_info OR $current.apply_state != 'complete'
-{{ THROW 'HANDSHAKE_SURREAL_MEMBER_PASSWORD_POLICY_STATE_CHANGED'; }};
-{schema_delta}
-UPDATE ONLY handshake_schema_state:primary SET revision = $revision, target_revision = $revision,
- source_manifest_sha256 = $source, generated_surql_sha256 = $generated,
- info_fingerprint_sha256 = $pending_info, apply_state = 'schema_applied', updated_at = time::now();
-COMMIT TRANSACTION;
-"#);
-    database.query_bound_with_transaction_throw(upgrade, RoutingSuccessorBindings {
-        version: SCHEMA_VERSION.to_owned(),
-        previous_revision: previous_state.revision,
-        revision: SCHEMA_REVISION,
-        namespace: database.config.namespace().to_owned(),
-        database: database.config.database().to_owned(),
-        previous_source: previous_state.source_manifest_sha256.clone(),
-        previous_generated: previous_state.generated_surql_sha256.clone(),
-        previous_info,
-        source: source.clone(),
-        generated: generated.clone(),
-        pending_info: PENDING_SCHEMA_INFO_SHA256.to_owned(),
-    }, production.then_some("An error occurred: HSK-SCHEMA-172-KNOWLEDGE-ENTITY-DUPLICATE")).await?;
-
-    let observed = if production {
-        inspect_production_schema(database).await?
-    } else {
-        let observed = inspect_schema(database).await?;
-        verify_expected_info_fingerprint(database, &observed).await?;
-        observed
-    };
-    finalize_schema_state_bound(database, FinalizeBindings {
-        schema_version: SCHEMA_VERSION.to_owned(),
-        schema_revision: SCHEMA_REVISION,
-        namespace: database.config.namespace().to_owned(),
-        database: database.config.database().to_owned(),
-        source_manifest_sha256: source,
-        generated_surql_sha256: generated.clone(),
-        pending_info_fingerprint_sha256: PENDING_SCHEMA_INFO_SHA256.to_owned(),
-        info_fingerprint_sha256: observed.info_fingerprint_sha256.clone(),
-    }).await?;
-    let complete = read_context_and_state(database).await?.ok_or_else(||
-        SurrealStorageError::TransactionWorker("Member password policy successor complete receipt missing".to_owned()))?;
-    let complete_identity = if production {
-        has_production_identity(&complete, &database.config)
-    } else {
-        complete.is_exact_current(&database.config)
-    };
-    if !complete_identity || complete.generated_surql_sha256 != generated
-        || complete.apply_state != "complete"
-        || complete.info_fingerprint_sha256 != observed.info_fingerprint_sha256
-    {
-        return fail_closed(database, "HANDSHAKE_SURREAL_MEMBER_PASSWORD_POLICY_COMPLETE_MISMATCH".to_owned()).await;
-    }
-    Ok(observed)
-}
-
-async fn upgrade_pre_routing(
-    database: &SurrealAdminContext<'_>,
-    previous_state: &SchemaState,
-    production: bool,
-) -> Result<ObservedSchema, SurrealStorageError> {
-    if !previous_state.is_exact_pre_routing(production, &database.config) {
-        return fail_closed(database, "HANDSHAKE_SURREAL_PRE_ROUTING_PRECONDITION_FAILED".to_owned()).await;
-    }
-    let predecessor = read_schema_catalog(database).await?;
-    let expected_catalog = if production { revision166::PRODUCTION_CATALOG } else { revision166::BASE_CATALOG };
-    if revision166::predecessor_catalog_sha256(production)? != expected_catalog {
-        return fail_closed(database, "HANDSHAKE_SURREAL_PRE_ROUTING_SOURCE_CATALOG_MISMATCH".to_owned()).await;
-    }
-    let old_production = EXPECTED_PRODUCTION_SCHEMA_PIN;
-    if predecessor.info_fingerprint_sha256 != previous_state.info_fingerprint_sha256
-        || (production && !old_production.is_some_and(|pin|
-            predecessor.info_fingerprint_sha256 == pin.0 && predecessor.fields_defined == pin.1
-                && predecessor.indexes_defined == pin.2)) {
-        return fail_closed(database, format!(
-            "HANDSHAKE_SURREAL_PRE_ROUTING_CATALOG_MISMATCH: observed={}; fields={}; indexes={}",
-            predecessor.info_fingerprint_sha256, predecessor.fields_defined, predecessor.indexes_defined)).await;
-    }
-    if read_knowledge_schema_registry_metadata(database).await?
-        != expected_knowledge_schema_registry_metadata().map_err(SurrealStorageError::TransactionWorker)? {
-        return fail_closed(database, "HANDSHAKE_SURREAL_FIRST_PIN_REGISTRY_MISMATCH".to_owned()).await;
-    }
-    let model_lane_upgrade = if production {
-        verify_other_production_module_receipts(database).await?;
-        Some(super::model_lane::prepare_routing_model_lane_schema_upgrade(database).await?)
-    } else { None };
-    if ROUTING_SUCCESSOR_BASE_INFO.is_none()
-        || (production && ROUTING_SUCCESSOR_PRODUCTION_INFO.is_none()) {
-        return fail_closed(database, "HANDSHAKE_SURREAL_ROUTING_SUCCESSOR_INFO_UNMEASURED".to_owned()).await;
-    }
-    let source = if production { production_source_sha256() } else { SCHEMA_LINEAGE_SHA256.to_owned() };
-    let generated = if production { production_generated_sha256() } else { GENERATED_SURREALQL_SHA256.to_owned() };
-    let upgrade = format!(r#"
-BEGIN TRANSACTION;
-LET $current = SELECT * FROM ONLY handshake_schema_state:primary;
-IF $current = NONE OR $current.version != $version
- OR $current.revision != $previous_revision OR $current.target_revision != $previous_revision
- OR $current.namespace != $namespace OR $current.database != $database
- OR $current.source_manifest_sha256 != $previous_source
- OR $current.generated_surql_sha256 != $previous_generated
- OR $current.info_fingerprint_sha256 != $previous_info OR $current.apply_state != 'complete'
-{{ THROW 'HANDSHAKE_SURREAL_PRE_ROUTING_STATE_CHANGED'; }};
-{}
-{}
-{}
-{}
-UPDATE ONLY handshake_schema_state:primary SET revision = $revision, target_revision = $revision,
- source_manifest_sha256 = $source, generated_surql_sha256 = $generated,
- info_fingerprint_sha256 = $pending_info, apply_state = 'schema_applied', updated_at = time::now();
-COMMIT TRANSACTION;
-"#, revision166::upgrade_statements(production)
-        + schema_function_definition("wp012_first_owner_workspace_source")
-        + "\n" + &revision169::upgrade_statements(),
-        model_lane_upgrade.as_ref().map(|prepared| prepared.routing_sql_fragment()).unwrap_or_default(),
-        revision166::cloud_upgrade_statements(production),
-        revision171::upgrade_statements_after(production, revision171::PriorUpgrade::ModelLane));
-    let SurrealValueData::Object(mut bindings) = SurrealValue::into_value(RoutingSuccessorBindings {
-        version: SCHEMA_VERSION.to_owned(), previous_revision: PRE_ROUTING_REVISION,
-        revision: SCHEMA_REVISION, namespace: database.config.namespace().to_owned(), database: database.config.database().to_owned(),
-        previous_source: previous_state.source_manifest_sha256.clone(),
-        previous_generated: previous_state.generated_surql_sha256.clone(), previous_info: previous_state.info_fingerprint_sha256.clone(),
-        source: source.clone(), generated: generated.clone(), pending_info: PENDING_SCHEMA_INFO_SHA256.to_owned(),
-    }) else {
-        return Err(SurrealStorageError::TransactionWorker("Routing successor bindings must be an object".to_owned()));
-    };
-    if let Some(prepared) = model_lane_upgrade { prepared.append_native_bindings(&mut bindings); }
-    database.query_bound(upgrade, bindings).await?;
-    let pending = read_context_and_state(database).await?
-        .ok_or_else(|| SurrealStorageError::TransactionWorker("Routing successor pending receipt missing".to_owned()))?;
-    let pending_identity = if production { has_production_identity(&pending, &database.config) } else { pending.has_stable_v1_identity(&database.config) };
-    if !pending_identity || pending.generated_surql_sha256 != generated
-        || pending.apply_state != "schema_applied" || pending.info_fingerprint_sha256 != PENDING_SCHEMA_INFO_SHA256 {
-        return fail_closed(database, "HANDSHAKE_SURREAL_ROUTING_SUCCESSOR_PENDING_MISMATCH".to_owned()).await;
-    }
-    let observed = if production {
-        verify_production_module_receipts(database).await?;
-        inspect_production_schema(database).await?
-    } else {
-        ensure_knowledge_schema_registry(database).await?;
-        let observed = inspect_schema(database).await?;
-        verify_expected_info_fingerprint(database, &observed).await?;
-        observed
-    };
-    finalize_schema_state_bound(database, FinalizeBindings {
-        schema_version: SCHEMA_VERSION.to_owned(), schema_revision: SCHEMA_REVISION,
-        namespace: database.config.namespace().to_owned(), database: database.config.database().to_owned(),
-        source_manifest_sha256: source, generated_surql_sha256: generated.clone(),
-        pending_info_fingerprint_sha256: PENDING_SCHEMA_INFO_SHA256.to_owned(),
-        info_fingerprint_sha256: observed.info_fingerprint_sha256.clone(),
-    }).await?;
-    let complete = read_context_and_state(database).await?
-        .ok_or_else(|| SurrealStorageError::TransactionWorker("Routing successor complete receipt missing".to_owned()))?;
-    let complete_identity = if production { has_production_identity(&complete, &database.config) } else { complete.has_stable_v1_identity(&database.config) };
-    if !complete_identity || complete.generated_surql_sha256 != generated
-        || complete.apply_state != "complete" || complete.info_fingerprint_sha256 != observed.info_fingerprint_sha256 {
-        return fail_closed(database, "HANDSHAKE_SURREAL_ROUTING_SUCCESSOR_COMPLETE_MISMATCH".to_owned()).await;
-    }
-    Ok(observed)
-}
-
-async fn upgrade_pre_member_enrollment(
-    database: &SurrealAdminContext<'_>,
-    previous_state: &SchemaState,
-    production: bool,
-) -> Result<ObservedSchema, SurrealStorageError> {
-    if !previous_state.is_exact_pre_member_enrollment(production, &database.config) {
-        return fail_closed(database, "HANDSHAKE_SURREAL_PRE_MEMBER_PRECONDITION_FAILED".to_owned()).await;
-    }
-    let predecessor = read_schema_catalog(database).await?;
-    if predecessor.info_fingerprint_sha256 != previous_state.info_fingerprint_sha256
-        || (production && (predecessor.fields_defined != PRE_MEMBER_PRODUCTION_FIELDS
-            || predecessor.indexes_defined != PRE_MEMBER_PRODUCTION_INDEXES)) {
-        return fail_closed(database, format!(
-            "HANDSHAKE_SURREAL_PRE_MEMBER_CATALOG_MISMATCH: observed={}; fields={}; indexes={}",
-            predecessor.info_fingerprint_sha256, predecessor.fields_defined, predecessor.indexes_defined)).await;
-    }
-    let model_lane_upgrade = if production {
-        verify_other_production_module_receipts(database).await?;
-        Some(super::model_lane::prepare_model_lane_schema_upgrade(database).await?)
-    } else { None };
-    if ROUTING_SUCCESSOR_BASE_INFO.is_none()
-        || (production && ROUTING_SUCCESSOR_PRODUCTION_INFO.is_none()) {
-        return fail_closed(database, "HANDSHAKE_SURREAL_MEMBER_SUCCESSOR_INFO_UNMEASURED".to_owned()).await;
-    }
-    let source = if production { production_source_sha256() } else { SCHEMA_LINEAGE_SHA256.to_owned() };
-    let generated = if production { production_generated_sha256() } else { GENERATED_SURREALQL_SHA256.to_owned() };
-    // DX-172-ROW8-BEFORE-AFTER-PERMS-01: pre-member stores do not replay the PRE_ARGUS shared
-    // cohort, so re-emit the changed canonical live-session guard here.
-    // DX-172-FN-ISOLATED-VARS-01: likewise re-emit the shared and model-registry declarations
-    // whose function calls now pass the formerly ambient bindings explicitly.
-    let schema_delta = revision168::append_upgrade_statements(format!(
-        "{}\n{}{}\n{}", member_enrollment_upgrade_statements(), routing_receipt_upgrade_statements(),
-        schema_function_definition("mt109_live_session"), revision171::pre_member_reemission(production),
-    ));
-    let upgrade = format!(r#"
-BEGIN TRANSACTION;
-LET $current = SELECT * FROM ONLY handshake_schema_state:primary;
-IF $current = NONE OR $current.version != $version
- OR $current.revision != $previous_revision OR $current.target_revision != $previous_revision
- OR $current.namespace != $namespace OR $current.database != $database
- OR $current.source_manifest_sha256 != $previous_source
- OR $current.generated_surql_sha256 != $previous_generated
- OR $current.info_fingerprint_sha256 != $previous_info OR $current.apply_state != 'complete'
-{{ THROW 'HANDSHAKE_SURREAL_PRE_MEMBER_STATE_CHANGED'; }};
-{}
-{}
-{}
-{}
-UPDATE ONLY handshake_schema_state:primary SET revision = $revision, target_revision = $revision,
- source_manifest_sha256 = $source, generated_surql_sha256 = $generated,
- info_fingerprint_sha256 = $pending_info, apply_state = 'schema_applied', updated_at = time::now();
-COMMIT TRANSACTION;
-"#, schema_delta,
-        model_lane_upgrade.as_ref().map(|prepared| prepared.routing_sql_fragment()).unwrap_or_default(),
-        revision166::cloud_upgrade_statements(production),
-        revision171::upgrade_statements_after(
-            production, revision171::PriorUpgrade::MemberEnrollmentAndModelLane,
-        ));
-    let SurrealValueData::Object(mut bindings) = SurrealValue::into_value(RoutingSuccessorBindings {
-        version: SCHEMA_VERSION.to_owned(), previous_revision: PRE_MEMBER_ENROLLMENT_REVISION,
-        revision: SCHEMA_REVISION, namespace: database.config.namespace().to_owned(), database: database.config.database().to_owned(),
-        previous_source: previous_state.source_manifest_sha256.clone(),
-        previous_generated: previous_state.generated_surql_sha256.clone(), previous_info: previous_state.info_fingerprint_sha256.clone(),
-        source: source.clone(), generated: generated.clone(), pending_info: PENDING_SCHEMA_INFO_SHA256.to_owned(),
-    }) else {
-        return Err(SurrealStorageError::TransactionWorker("Member successor bindings must be an object".to_owned()));
-    };
-    if let Some(prepared) = model_lane_upgrade { prepared.append_native_bindings(&mut bindings); }
-    database.query_bound(upgrade, bindings).await?;
-    let pending = read_context_and_state(database).await?
-        .ok_or_else(|| SurrealStorageError::TransactionWorker("Member successor pending receipt missing".to_owned()))?;
-    let pending_identity = if production { has_production_identity(&pending, &database.config) } else { pending.has_stable_v1_identity(&database.config) };
-    if !pending_identity || pending.generated_surql_sha256 != generated
-        || pending.apply_state != "schema_applied" || pending.info_fingerprint_sha256 != PENDING_SCHEMA_INFO_SHA256 {
-        return fail_closed(database, "HANDSHAKE_SURREAL_MEMBER_SUCCESSOR_PENDING_MISMATCH".to_owned()).await;
-    }
-    let observed = if production {
-        verify_production_module_receipts(database).await?;
-        inspect_production_schema(database).await?
-    } else {
-        ensure_knowledge_schema_registry(database).await?;
-        let observed = inspect_schema(database).await?;
-        verify_expected_info_fingerprint(database, &observed).await?;
-        observed
-    };
-    finalize_schema_state_bound(database, FinalizeBindings {
-        schema_version: SCHEMA_VERSION.to_owned(), schema_revision: SCHEMA_REVISION,
-        namespace: database.config.namespace().to_owned(), database: database.config.database().to_owned(),
-        source_manifest_sha256: source, generated_surql_sha256: generated.clone(),
-        pending_info_fingerprint_sha256: PENDING_SCHEMA_INFO_SHA256.to_owned(),
-        info_fingerprint_sha256: observed.info_fingerprint_sha256.clone(),
-    }).await?;
-    let complete = read_context_and_state(database).await?
-        .ok_or_else(|| SurrealStorageError::TransactionWorker("Member successor complete receipt missing".to_owned()))?;
-    let complete_identity = if production { has_production_identity(&complete, &database.config) } else { complete.has_stable_v1_identity(&database.config) };
-    if !complete_identity || complete.generated_surql_sha256 != generated
-        || complete.apply_state != "complete" || complete.info_fingerprint_sha256 != observed.info_fingerprint_sha256 {
-        return fail_closed(database, "HANDSHAKE_SURREAL_MEMBER_SUCCESSOR_COMPLETE_MISMATCH".to_owned()).await;
-    }
-    Ok(observed)
-}
-
-async fn upgrade_pre_argus_receipt(
-    database: &SurrealAdminContext<'_>,
-    previous_state: &SchemaState,
-    production: bool,
-) -> Result<ObservedSchema, SurrealStorageError> {
-    if !previous_state.is_exact_pre_argus_receipt(production, &database.config) {
-        return fail_closed(database, "HANDSHAKE_SURREAL_PRE_ARGUS_PRECONDITION_FAILED".to_owned()).await;
-    }
-    let predecessor = read_schema_catalog(database).await?;
-    if predecessor.info_fingerprint_sha256 != previous_state.info_fingerprint_sha256
-        || (production && (predecessor.fields_defined != PRE_ARGUS_PRODUCTION_FIELDS
-            || predecessor.indexes_defined != PRE_ARGUS_PRODUCTION_INDEXES)) {
-        return fail_closed(database, format!(
-            "HANDSHAKE_SURREAL_PRE_ARGUS_CATALOG_MISMATCH: observed={}; fields={}; indexes={}",
-            predecessor.info_fingerprint_sha256, predecessor.fields_defined, predecessor.indexes_defined)).await;
-    }
-    let model_lane_upgrade = if production {
-        super::cloud_model_lane::verify_schema_receipt(database).await?;
-        super::palmistry::verify_schema_receipt(database).await?;
-        super::swarm_outbox::verify_schema_receipt(database).await?;
-        super::workspace_settings::verify_schema_receipt(database).await?;
-        Some(super::model_lane::prepare_model_lane_schema_upgrade(database).await?)
-    } else {
-        None
-    };
-    if ROUTING_SUCCESSOR_BASE_INFO.is_none()
-        || (production && ROUTING_SUCCESSOR_PRODUCTION_INFO.is_none()) {
-        return fail_closed(database, "HANDSHAKE_SURREAL_ARGUS_SUCCESSOR_INFO_UNMEASURED".to_owned()).await;
-    }
-    let source = if production { production_source_sha256() } else { SCHEMA_LINEAGE_SHA256.to_owned() };
-    let generated = if production { production_generated_sha256() } else { GENERATED_SURREALQL_SHA256.to_owned() };
-    let upgrade = format!(r#"
-BEGIN TRANSACTION;
-LET $current = SELECT * FROM ONLY handshake_schema_state:primary;
-IF $current = NONE OR $current.version != $version
- OR $current.revision != $previous_revision OR $current.target_revision != $previous_revision
- OR $current.namespace != $namespace OR $current.database != $database
- OR $current.source_manifest_sha256 != $previous_source
- OR $current.generated_surql_sha256 != $previous_generated
- OR $current.info_fingerprint_sha256 != $previous_info OR $current.apply_state != 'complete'
-{{ THROW 'HANDSHAKE_SURREAL_PRE_ARGUS_STATE_CHANGED'; }};
-{}
-{}
-{}
-{}
-UPDATE ONLY handshake_schema_state:primary SET revision = $revision, target_revision = $revision,
- source_manifest_sha256 = $source, generated_surql_sha256 = $generated,
- info_fingerprint_sha256 = $pending_info, apply_state = 'schema_applied', updated_at = time::now();
-COMMIT TRANSACTION;
-"#, pre_argus_current_upgrade_statements(production),
-        model_lane_upgrade.as_ref().map(|prepared| prepared.routing_sql_fragment()).unwrap_or_default(),
-        revision166::cloud_upgrade_statements(production),
-        revision171::upgrade_statements_after(
-            production, revision171::PriorUpgrade::PreArgus,
-        ));
-    let SurrealValueData::Object(mut bindings) = SurrealValue::into_value(RoutingSuccessorBindings {
-        version: SCHEMA_VERSION.to_owned(), previous_revision: PRE_ARGUS_RECEIPT_REVISION,
-        revision: SCHEMA_REVISION, namespace: database.config.namespace().to_owned(), database: database.config.database().to_owned(),
-        previous_source: previous_state.source_manifest_sha256.clone(),
-        previous_generated: previous_state.generated_surql_sha256.clone(), previous_info: previous_state.info_fingerprint_sha256.clone(),
-        source: source.clone(), generated: generated.clone(), pending_info: PENDING_SCHEMA_INFO_SHA256.to_owned(),
-    }) else {
-        return Err(SurrealStorageError::TransactionWorker("Argus successor bindings must be an object".to_owned()));
-    };
-    if let Some(prepared) = model_lane_upgrade {
-        prepared.append_native_bindings(&mut bindings);
-    }
-    database.query_bound(upgrade, bindings).await?;
-    let pending = read_context_and_state(database).await?
-        .ok_or_else(|| SurrealStorageError::TransactionWorker("Argus successor pending receipt missing".to_owned()))?;
-    let pending_identity = if production { has_production_identity(&pending, &database.config) } else { pending.has_stable_v1_identity(&database.config) };
-    if !pending_identity || pending.generated_surql_sha256 != generated
-        || pending.apply_state != "schema_applied" || pending.info_fingerprint_sha256 != PENDING_SCHEMA_INFO_SHA256 {
-        return fail_closed(database, "HANDSHAKE_SURREAL_ARGUS_SUCCESSOR_PENDING_MISMATCH".to_owned()).await;
-    }
-    let observed = if production {
-        verify_production_module_receipts(database).await?;
-        inspect_production_schema(database).await?
-    } else {
-        ensure_knowledge_schema_registry(database).await?;
-        let observed = inspect_schema(database).await?;
-        verify_expected_info_fingerprint(database, &observed).await?;
-        observed
-    };
-    finalize_schema_state_bound(database, FinalizeBindings {
-        schema_version: SCHEMA_VERSION.to_owned(), schema_revision: SCHEMA_REVISION,
-        namespace: database.config.namespace().to_owned(), database: database.config.database().to_owned(),
-        source_manifest_sha256: source, generated_surql_sha256: generated.clone(),
-        pending_info_fingerprint_sha256: PENDING_SCHEMA_INFO_SHA256.to_owned(),
-        info_fingerprint_sha256: observed.info_fingerprint_sha256.clone(),
-    }).await?;
-    let complete = read_context_and_state(database).await?
-        .ok_or_else(|| SurrealStorageError::TransactionWorker("Argus successor complete receipt missing".to_owned()))?;
-    let complete_identity = if production { has_production_identity(&complete, &database.config) } else { complete.has_stable_v1_identity(&database.config) };
-    if !complete_identity || complete.generated_surql_sha256 != generated
-        || complete.apply_state != "complete" || complete.info_fingerprint_sha256 != observed.info_fingerprint_sha256 {
-        return fail_closed(database, "HANDSHAKE_SURREAL_ARGUS_SUCCESSOR_COMPLETE_MISMATCH".to_owned()).await;
-    }
-    Ok(observed)
-}
-
-/// MT-168: upgrade only the workspace-delete lookup function from the exact revision-163 catalog.
-async fn upgrade_pre_mt168_lookup_revision(
-    database: &SurrealAdminContext<'_>,
-    previous_state: &SchemaState,
-) -> Result<ObservedSchema, SurrealStorageError> {
-    if !previous_state.is_exact_pre_mt168_lookup_revision(&database.config) {
-        return fail_closed(
-            database,
-            "HANDSHAKE_SURREAL_PRE_MT168_LOOKUP_PRECONDITION_FAILED".to_owned(),
-        )
-        .await;
-    }
-    let predecessor_observed = read_schema_catalog(database).await?;
-    if predecessor_observed.info_fingerprint_sha256 != PRE_MT168_LOOKUP_INFO_SHA256 {
-        return fail_closed(
-            database,
-            format!(
-                "HANDSHAKE_SURREAL_PRE_MT168_LOOKUP_CATALOG_MISMATCH: expected={PRE_MT168_LOOKUP_INFO_SHA256}; observed={}",
-                predecessor_observed.info_fingerprint_sha256
-            ),
-        )
-        .await;
-    }
-    let schema_upgrade_start = SCHEMA
-        .find("DEFINE FUNCTION OVERWRITE fn::mt120_workspace_delete(")
-        .expect("canonical workspace-delete function");
-    let schema_upgrade_end = schema_upgrade_start
-        + SCHEMA[schema_upgrade_start..]
-            .find("\nDEFINE FUNCTION OVERWRITE fn::mt120_document_delete(")
-            .expect("following canonical document-delete function");
-    let schema_upgrade = &SCHEMA[schema_upgrade_start..schema_upgrade_end];
-    let upgrade = format!(
-        "BEGIN TRANSACTION;\n\
-LET $current = SELECT * FROM ONLY handshake_schema_state:primary;\n\
-IF $current = NONE\n\
-    OR $current.version != $schema_version\n\
-    OR $current.revision != $predecessor_revision\n\
-    OR $current.target_revision != $predecessor_revision\n\
-    OR $current.namespace != $namespace\n\
-    OR $current.database != $database\n\
-    OR $current.source_manifest_sha256 != $source_manifest_sha256\n\
-    OR $current.generated_surql_sha256 != $predecessor_generated_surql_sha256\n\
-    OR $current.info_fingerprint_sha256 != $predecessor_info_fingerprint_sha256\n\
-    OR $current.apply_state != 'complete'\n\
-{{\n\
-    THROW 'HANDSHAKE_SURREAL_PRE_MT168_LOOKUP_STATE_CHANGED';\n\
-}};\n\
-{schema_upgrade}\n\
-UPDATE ONLY handshake_schema_state:primary SET\n\
-    revision = $schema_revision, target_revision = $schema_revision,\n\
-    generated_surql_sha256 = $generated_surql_sha256,\n\
-    info_fingerprint_sha256 = $pending_info_fingerprint_sha256,\n\
-    apply_state = 'schema_applied',\n\
-    updated_at = time::now();\n\
-COMMIT TRANSACTION;\n"
-    );
-    let upgrade = complete_imported_schema_upgrade(upgrade);
-    database
-        .query_bound(
-            upgrade.as_str(),
-            PredecessorUpgradeBindings {
-                schema_version: SCHEMA_VERSION.to_owned(),
-                schema_revision: SCHEMA_REVISION,
-                predecessor_revision: PRE_MT168_LOOKUP_REVISION,
-                namespace: database.config.namespace().to_owned(),
-                database: database.config.database().to_owned(),
-                source_manifest_sha256: SCHEMA_LINEAGE_SHA256.to_owned(),
-                predecessor_generated_surql_sha256: PRE_MT168_LOOKUP_GENERATED_SHA256.to_owned(),
-                predecessor_info_fingerprint_sha256: PRE_MT168_LOOKUP_INFO_SHA256.to_owned(),
-                generated_surql_sha256: GENERATED_SURREALQL_SHA256.to_owned(),
-                pending_info_fingerprint_sha256: PENDING_SCHEMA_INFO_SHA256.to_owned(),
-                schema_source: "storage/surreal/schema.surql".to_owned(),
-            },
-        )
-        .await?;
-
-    let upgraded = match read_context_and_state(database).await? {
-        Some(state) if state.is_schema_applied_current(&database.config) => state,
-        Some(state) => {
-            return fail_closed(
-                database,
-                format!("HANDSHAKE_SURREAL_PRE_MT168_LOOKUP_STATE_MISMATCH: {state:?}"),
-            )
-            .await;
-        }
-        None => {
-            return fail_closed(
-                database,
-                "HANDSHAKE_SURREAL_PRE_MT168_LOOKUP_STATE_MISSING".to_owned(),
-            )
-            .await;
-        }
-    };
-    ensure_knowledge_schema_registry(database).await?;
-    let observed = inspect_schema(database).await?;
-    verify_expected_info_fingerprint(database, &observed).await?;
-    finalize_schema_state(database, &upgraded, &observed.info_fingerprint_sha256).await?;
-    match read_context_and_state(database).await? {
-        Some(state) if state.is_exact_current(&database.config) => Ok(observed),
-        Some(state) => {
-            fail_closed(
-                database,
-                format!("HANDSHAKE_SURREAL_PRE_MT168_LOOKUP_FINAL_STATE_MISMATCH: {state:?}"),
-            )
-            .await
-        }
-        None => {
-            fail_closed(
-                database,
-                "HANDSHAKE_SURREAL_PRE_MT168_LOOKUP_FINAL_STATE_MISSING".to_owned(),
-            )
-            .await
-        }
-    }
-}
-
-/// MT-170: upgrade the exact revision-162 predecessor in place to the current projection
-/// identity constraints and standalone-note write guard.
-async fn upgrade_pre_mt170_identity_revision(
-    database: &SurrealAdminContext<'_>,
-    previous_state: &SchemaState,
-) -> Result<ObservedSchema, SurrealStorageError> {
-    if !previous_state.is_exact_pre_mt170_identity_revision(&database.config) {
-        return fail_closed(
-            database,
-            "HANDSHAKE_SURREAL_PRE_MT170_IDENTITY_PRECONDITION_FAILED".to_owned(),
-        )
-        .await;
-    }
-    let predecessor_observed = read_schema_catalog(database).await?;
-    if predecessor_observed.info_fingerprint_sha256 != PRE_MT170_IDENTITY_INFO_SHA256 {
-        return fail_closed(
-            database,
-            format!(
-                "HANDSHAKE_SURREAL_PRE_MT170_IDENTITY_CATALOG_MISMATCH: expected={PRE_MT170_IDENTITY_INFO_SHA256}; observed={}",
-                predecessor_observed.info_fingerprint_sha256
-            ),
-        )
-        .await;
-    }
-    let schema_upgrade = indexed_grant_upgrade_statements();
-    let upgrade = format!(
-        "BEGIN TRANSACTION;\n\
-LET $current = SELECT * FROM ONLY handshake_schema_state:primary;\n\
-IF $current = NONE\n\
-    OR $current.version != $schema_version\n\
-    OR $current.revision != $predecessor_revision\n\
-    OR $current.target_revision != $predecessor_revision\n\
-    OR $current.namespace != $namespace\n\
-    OR $current.database != $database\n\
-    OR $current.source_manifest_sha256 != $source_manifest_sha256\n\
-    OR $current.generated_surql_sha256 != $predecessor_generated_surql_sha256\n\
-    OR $current.info_fingerprint_sha256 != $predecessor_info_fingerprint_sha256\n\
-    OR $current.apply_state != 'complete'\n\
-{{\n\
-    THROW 'HANDSHAKE_SURREAL_PRE_MT170_IDENTITY_STATE_CHANGED';\n\
-}};\n\
-{schema_upgrade}\n\
-UPDATE ONLY handshake_schema_state:primary SET\n\
-    revision = $schema_revision, target_revision = $schema_revision,\n\
-    generated_surql_sha256 = $generated_surql_sha256,\n\
-    info_fingerprint_sha256 = $pending_info_fingerprint_sha256,\n\
-    apply_state = 'schema_applied',\n\
-    updated_at = time::now();\n\
-COMMIT TRANSACTION;\n"
-    );
-    let upgrade = complete_imported_schema_upgrade(upgrade);
-    database
-        .query_bound(
-            upgrade.as_str(),
-            PredecessorUpgradeBindings {
-                schema_version: SCHEMA_VERSION.to_owned(),
-                schema_revision: SCHEMA_REVISION,
-                predecessor_revision: PRE_MT170_IDENTITY_REVISION,
-                namespace: database.config.namespace().to_owned(),
-                database: database.config.database().to_owned(),
-                source_manifest_sha256: SCHEMA_LINEAGE_SHA256.to_owned(),
-                predecessor_generated_surql_sha256: PRE_MT170_IDENTITY_GENERATED_SHA256.to_owned(),
-                predecessor_info_fingerprint_sha256: PRE_MT170_IDENTITY_INFO_SHA256.to_owned(),
-                generated_surql_sha256: GENERATED_SURREALQL_SHA256.to_owned(),
-                pending_info_fingerprint_sha256: PENDING_SCHEMA_INFO_SHA256.to_owned(),
-                schema_source: "storage/surreal/schema.surql".to_owned(),
-            },
-        )
-        .await?;
-
-    let upgraded = match read_context_and_state(database).await? {
-        Some(state) if state.is_schema_applied_current(&database.config) => state,
-        Some(state) => {
-            return fail_closed(
-                database,
-                format!("HANDSHAKE_SURREAL_PRE_MT170_IDENTITY_STATE_MISMATCH: {state:?}"),
-            )
-            .await;
-        }
-        None => {
-            return fail_closed(
-                database,
-                "HANDSHAKE_SURREAL_PRE_MT170_IDENTITY_STATE_MISSING".to_owned(),
-            )
-            .await;
-        }
-    };
-    ensure_knowledge_schema_registry(database).await?;
-    let observed = inspect_schema(database).await?;
-    verify_expected_info_fingerprint(database, &observed).await?;
-    finalize_schema_state(database, &upgraded, &observed.info_fingerprint_sha256).await?;
-    match read_context_and_state(database).await? {
-        Some(state) if state.is_exact_current(&database.config) => Ok(observed),
-        Some(state) => {
-            fail_closed(
-                database,
-                format!("HANDSHAKE_SURREAL_PRE_MT170_IDENTITY_FINAL_STATE_MISMATCH: {state:?}"),
-            )
-            .await
-        }
-        None => {
-            fail_closed(
-                database,
-                "HANDSHAKE_SURREAL_PRE_MT170_IDENTITY_FINAL_STATE_MISSING".to_owned(),
-            )
-            .await
-        }
-    }
-}
-
-/// MT-164: upgrade the exact revision-161 catalog in place with only the five resolve-first
-/// grant/access functions, so existing stores carry the same definitions as a fresh install.
-async fn upgrade_pre_indexed_grant_current(
-    database: &SurrealAdminContext<'_>,
-    previous_state: &SchemaState,
-) -> Result<ObservedSchema, SurrealStorageError> {
-    if !previous_state.is_exact_pre_indexed_grant_current(&database.config) {
-        return fail_closed(
-            database,
-            "HANDSHAKE_SURREAL_PRE_INDEXED_GRANT_PRECONDITION_FAILED".to_owned(),
-        )
-        .await;
-    }
-    let predecessor_observed = read_schema_catalog(database).await?;
-    if predecessor_observed.info_fingerprint_sha256 != PRE_INDEXED_GRANT_INFO_SHA256 {
-        return fail_closed(
-            database,
-            format!(
-                "HANDSHAKE_SURREAL_PRE_INDEXED_GRANT_CATALOG_MISMATCH: expected={PRE_INDEXED_GRANT_INFO_SHA256}; observed={}",
-                predecessor_observed.info_fingerprint_sha256
-            ),
-        )
-        .await;
-    }
-    let grant_upgrade = indexed_grant_upgrade_statements();
-    let upgrade = format!(
-        "BEGIN TRANSACTION;\n\
-LET $current = SELECT * FROM ONLY handshake_schema_state:primary;\n\
-IF $current = NONE\n\
-    OR $current.version != $schema_version\n\
-    OR $current.revision != $predecessor_revision\n\
-    OR $current.target_revision != $predecessor_revision\n\
-    OR $current.namespace != $namespace\n\
-    OR $current.database != $database\n\
-    OR $current.source_manifest_sha256 != $source_manifest_sha256\n\
-    OR $current.generated_surql_sha256 != $predecessor_generated_surql_sha256\n\
-    OR $current.info_fingerprint_sha256 != $predecessor_info_fingerprint_sha256\n\
-    OR $current.apply_state != 'complete'\n\
-{{\n\
-    THROW 'HANDSHAKE_SURREAL_PRE_INDEXED_GRANT_STATE_CHANGED';\n\
-}};\n\
-{grant_upgrade}\n\
-UPDATE ONLY handshake_schema_state:primary SET\n\
-    revision = $schema_revision, target_revision = $schema_revision,\n\
-    generated_surql_sha256 = $generated_surql_sha256,\n\
-    info_fingerprint_sha256 = $pending_info_fingerprint_sha256,\n\
-    apply_state = 'schema_applied',\n\
-    updated_at = time::now();\n\
-COMMIT TRANSACTION;\n"
-    );
-    let upgrade = complete_imported_schema_upgrade(upgrade);
-    database
-        .query_bound(
-            upgrade.as_str(),
-            PredecessorUpgradeBindings {
-                schema_version: SCHEMA_VERSION.to_owned(),
-                schema_revision: SCHEMA_REVISION,
-                predecessor_revision: PRE_INDEXED_GRANT_REVISION,
-                namespace: database.config.namespace().to_owned(),
-                database: database.config.database().to_owned(),
-                source_manifest_sha256: SCHEMA_LINEAGE_SHA256.to_owned(),
-                predecessor_generated_surql_sha256: PRE_INDEXED_GRANT_GENERATED_SHA256.to_owned(),
-                predecessor_info_fingerprint_sha256: PRE_INDEXED_GRANT_INFO_SHA256.to_owned(),
-                generated_surql_sha256: GENERATED_SURREALQL_SHA256.to_owned(),
-                pending_info_fingerprint_sha256: PENDING_SCHEMA_INFO_SHA256.to_owned(),
-                schema_source: "storage/surreal/schema.surql".to_owned(),
-            },
-        )
-        .await?;
-
-    let upgraded = match read_context_and_state(database).await? {
-        Some(state) if state.is_schema_applied_current(&database.config) => state,
-        Some(state) => {
-            return fail_closed(
-                database,
-                format!("HANDSHAKE_SURREAL_PRE_INDEXED_GRANT_STATE_MISMATCH: {state:?}"),
-            )
-            .await;
-        }
-        None => {
-            return fail_closed(
-                database,
-                "HANDSHAKE_SURREAL_PRE_INDEXED_GRANT_STATE_MISSING".to_owned(),
-            )
-            .await;
-        }
-    };
-    ensure_knowledge_schema_registry(database).await?;
-    let observed = inspect_schema(database).await?;
-    verify_expected_info_fingerprint(database, &observed).await?;
-    finalize_schema_state(database, &upgraded, &observed.info_fingerprint_sha256).await?;
-    match read_context_and_state(database).await? {
-        Some(state) if state.is_exact_current(&database.config) => Ok(observed),
-        Some(state) => {
-            fail_closed(
-                database,
-                format!("HANDSHAKE_SURREAL_PRE_INDEXED_GRANT_FINAL_STATE_MISMATCH: {state:?}"),
-            )
-            .await
-        }
-        None => {
-            fail_closed(
-                database,
-                "HANDSHAKE_SURREAL_PRE_INDEXED_GRANT_FINAL_STATE_MISSING".to_owned(),
-            )
-            .await
-        }
-    }
-}
-
-/// Upgrade the exact revision-160 catalog with the document-grant function and the MT-164 indexed
-/// grant/access functions (revision 162 re-emits all five, the document grant among them).
-async fn upgrade_pre_document_grant_current(
-    database: &SurrealAdminContext<'_>,
-    previous_state: &SchemaState,
-) -> Result<ObservedSchema, SurrealStorageError> {
-    if !previous_state.is_exact_pre_document_grant_current(&database.config) {
-        return fail_closed(
-            database,
-            "HANDSHAKE_SURREAL_PRE_DOCUMENT_GRANT_PRECONDITION_FAILED".to_owned(),
-        )
-        .await;
-    }
-    let predecessor_observed = read_schema_catalog(database).await?;
-    if predecessor_observed.info_fingerprint_sha256 != PRE_DOCUMENT_GRANT_INFO_SHA256 {
-        return fail_closed(
-            database,
-            format!(
-                "HANDSHAKE_SURREAL_PRE_DOCUMENT_GRANT_CATALOG_MISMATCH: expected={PRE_DOCUMENT_GRANT_INFO_SHA256}; observed={}",
-                predecessor_observed.info_fingerprint_sha256
-            ),
-        )
-        .await;
-    }
-    let document_upgrade = indexed_grant_upgrade_statements();
-    let upgrade = format!(
-        "BEGIN TRANSACTION;\n\
-LET $current = SELECT * FROM ONLY handshake_schema_state:primary;\n\
-IF $current = NONE\n\
-    OR $current.version != $schema_version\n\
-    OR $current.revision != $predecessor_revision\n\
-    OR $current.target_revision != $predecessor_revision\n\
-    OR $current.namespace != $namespace\n\
-    OR $current.database != $database\n\
-    OR $current.source_manifest_sha256 != $source_manifest_sha256\n\
-    OR $current.generated_surql_sha256 != $predecessor_generated_surql_sha256\n\
-    OR $current.info_fingerprint_sha256 != $predecessor_info_fingerprint_sha256\n\
-    OR $current.apply_state != 'complete'\n\
-{{\n\
-    THROW 'HANDSHAKE_SURREAL_PRE_DOCUMENT_GRANT_STATE_CHANGED';\n\
-}};\n\
-{document_upgrade}\n\
-UPDATE ONLY handshake_schema_state:primary SET\n\
-    revision = $schema_revision, target_revision = $schema_revision,\n\
-    generated_surql_sha256 = $generated_surql_sha256,\n\
-    info_fingerprint_sha256 = $pending_info_fingerprint_sha256,\n\
-    apply_state = 'schema_applied',\n\
-    updated_at = time::now();\n\
-COMMIT TRANSACTION;\n"
-    );
-    let upgrade = complete_imported_schema_upgrade(upgrade);
-    database
-        .query_bound(
-            upgrade.as_str(),
-            PredecessorUpgradeBindings {
-                schema_version: SCHEMA_VERSION.to_owned(),
-                schema_revision: SCHEMA_REVISION,
-                predecessor_revision: PRE_DOCUMENT_GRANT_REVISION,
-                namespace: database.config.namespace().to_owned(),
-                database: database.config.database().to_owned(),
-                source_manifest_sha256: SCHEMA_LINEAGE_SHA256.to_owned(),
-                predecessor_generated_surql_sha256: PRE_DOCUMENT_GRANT_GENERATED_SHA256.to_owned(),
-                predecessor_info_fingerprint_sha256: PRE_DOCUMENT_GRANT_INFO_SHA256.to_owned(),
-                generated_surql_sha256: GENERATED_SURREALQL_SHA256.to_owned(),
-                pending_info_fingerprint_sha256: PENDING_SCHEMA_INFO_SHA256.to_owned(),
-                schema_source: "storage/surreal/schema.surql".to_owned(),
-            },
-        )
-        .await?;
-
-    let upgraded = match read_context_and_state(database).await? {
-        Some(state) if state.is_schema_applied_current(&database.config) => state,
-        Some(state) => {
-            return fail_closed(
-                database,
-                format!("HANDSHAKE_SURREAL_PRE_DOCUMENT_GRANT_STATE_MISMATCH: {state:?}"),
-            )
-            .await;
-        }
-        None => {
-            return fail_closed(
-                database,
-                "HANDSHAKE_SURREAL_PRE_DOCUMENT_GRANT_STATE_MISSING".to_owned(),
-            )
-            .await;
-        }
-    };
-    ensure_knowledge_schema_registry(database).await?;
-    let observed = inspect_schema(database).await?;
-    verify_expected_info_fingerprint(database, &observed).await?;
-    finalize_schema_state(database, &upgraded, &observed.info_fingerprint_sha256).await?;
-    match read_context_and_state(database).await? {
-        Some(state) if state.is_exact_current(&database.config) => Ok(observed),
-        Some(state) => {
-            fail_closed(
-                database,
-                format!("HANDSHAKE_SURREAL_PRE_DOCUMENT_GRANT_FINAL_STATE_MISMATCH: {state:?}"),
-            )
-            .await
-        }
-        None => {
-            fail_closed(
-                database,
-                "HANDSHAKE_SURREAL_PRE_DOCUMENT_GRANT_FINAL_STATE_MISSING".to_owned(),
-            )
-            .await
-        }
-    }
-}
-
-/// Revision 160 widens only standalone owned LoomBlock updates. The exact
-/// revision-159 state is upgraded in place so existing stores receive the
-/// same resource-grant predicate as fresh declarative installs.
-async fn upgrade_pre_standalone_loom_update_current(
-    database: &SurrealAdminContext<'_>,
-    previous_state: &SchemaState,
-) -> Result<ObservedSchema, SurrealStorageError> {
-    if !previous_state.is_exact_pre_standalone_loom_update_current(&database.config) {
-        return fail_closed(
-            database,
-            "HANDSHAKE_SURREAL_PRE_STANDALONE_LOOM_UPDATE_PRECONDITION_FAILED".to_owned(),
-        )
-        .await;
-    }
-    let predecessor_observed = read_schema_catalog(database).await?;
-    if predecessor_observed.info_fingerprint_sha256 != PRE_STANDALONE_LOOM_UPDATE_INFO_SHA256 {
-        return fail_closed(
-            database,
-            format!(
-                "HANDSHAKE_SURREAL_PRE_STANDALONE_LOOM_UPDATE_CATALOG_MISMATCH: expected={PRE_STANDALONE_LOOM_UPDATE_INFO_SHA256}; observed={}",
-                predecessor_observed.info_fingerprint_sha256
-            ),
-        )
-        .await;
-    }
-    let loom_upgrade = standalone_loom_update_upgrade_statement();
-    let delta_upgrade = schema_delta_upgrade_statements();
-    let upgrade = format!(
-        "BEGIN TRANSACTION;\n\
-LET $current = SELECT * FROM ONLY handshake_schema_state:primary;\n\
-IF $current = NONE\n\
-    OR $current.version != $schema_version\n\
-    OR $current.revision != $predecessor_revision\n\
-    OR $current.target_revision != $predecessor_revision\n\
-    OR $current.namespace != $namespace\n\
-    OR $current.database != $database\n\
-    OR $current.source_manifest_sha256 != $source_manifest_sha256\n\
-    OR $current.generated_surql_sha256 != $predecessor_generated_surql_sha256\n\
-    OR $current.info_fingerprint_sha256 != $predecessor_info_fingerprint_sha256\n\
-    OR $current.apply_state != 'complete'\n\
-{{\n\
-    THROW 'HANDSHAKE_SURREAL_PRE_STANDALONE_LOOM_UPDATE_STATE_CHANGED';\n\
-}};\n\
-{delta_upgrade}\n\
-{loom_upgrade}\n\
-UPDATE ONLY handshake_schema_state:primary SET\n\
-    revision = $schema_revision, target_revision = $schema_revision,\n\
-    generated_surql_sha256 = $generated_surql_sha256,\n\
-    info_fingerprint_sha256 = $pending_info_fingerprint_sha256,\n\
-    apply_state = 'schema_applied',\n\
-    updated_at = time::now();\n\
-COMMIT TRANSACTION;\n"
-    );
-    let upgrade = complete_imported_schema_upgrade(upgrade);
-    database
-        .query_bound(
-            upgrade.as_str(),
-            PredecessorUpgradeBindings {
-                schema_version: SCHEMA_VERSION.to_owned(),
-                schema_revision: SCHEMA_REVISION,
-                predecessor_revision: PRE_STANDALONE_LOOM_UPDATE_REVISION,
-                namespace: database.config.namespace().to_owned(),
-                database: database.config.database().to_owned(),
-                source_manifest_sha256: SCHEMA_LINEAGE_SHA256.to_owned(),
-                predecessor_generated_surql_sha256: PRE_STANDALONE_LOOM_UPDATE_GENERATED_SHA256
-                    .to_owned(),
-                predecessor_info_fingerprint_sha256: PRE_STANDALONE_LOOM_UPDATE_INFO_SHA256
-                    .to_owned(),
-                generated_surql_sha256: GENERATED_SURREALQL_SHA256.to_owned(),
-                pending_info_fingerprint_sha256: PENDING_SCHEMA_INFO_SHA256.to_owned(),
-                schema_source: "storage/surreal/schema.surql".to_owned(),
-            },
-        )
-        .await?;
-
-    let upgraded = match read_context_and_state(database).await? {
-        Some(state) if state.is_schema_applied_current(&database.config) => state,
-        Some(state) => {
-            return fail_closed(
-                database,
-                format!("HANDSHAKE_SURREAL_PRE_STANDALONE_LOOM_UPDATE_STATE_MISMATCH: {state:?}"),
-            )
-            .await;
-        }
-        None => {
-            return fail_closed(
-                database,
-                "HANDSHAKE_SURREAL_PRE_STANDALONE_LOOM_UPDATE_STATE_MISSING".to_owned(),
-            )
-            .await;
-        }
-    };
-    ensure_knowledge_schema_registry(database).await?;
-    let observed = inspect_schema(database).await?;
-    verify_expected_info_fingerprint(database, &observed).await?;
-    finalize_schema_state(database, &upgraded, &observed.info_fingerprint_sha256).await?;
-    match read_context_and_state(database).await? {
-        Some(state) if state.is_exact_current(&database.config) => Ok(observed),
-        Some(state) => {
-            fail_closed(
-                database,
-                format!(
-                    "HANDSHAKE_SURREAL_PRE_STANDALONE_LOOM_UPDATE_FINAL_STATE_MISMATCH: {state:?}"
-                ),
-            )
-            .await
-        }
-        None => {
-            fail_closed(
-                database,
-                "HANDSHAKE_SURREAL_PRE_STANDALONE_LOOM_UPDATE_FINAL_STATE_MISSING".to_owned(),
-            )
-            .await
-        }
-    }
-}
-
-/// Revision 159 changes only the EventLedger receipt permission function. The exact revision-158
-/// state is upgraded in place so existing stores receive the same narrow creator-session rule as
-/// a fresh declarative install.
-async fn upgrade_pre_canvas_receipt_current(
-    database: &SurrealAdminContext<'_>,
-    previous_state: &SchemaState,
-) -> Result<ObservedSchema, SurrealStorageError> {
-    if !previous_state.is_exact_pre_canvas_receipt_current(&database.config) {
-        return fail_closed(
-            database,
-            "HANDSHAKE_SURREAL_PRE_CANVAS_RECEIPT_UPGRADE_PRECONDITION_FAILED".to_owned(),
-        )
-        .await;
-    }
-    let predecessor_observed = read_schema_catalog(database).await?;
-    if predecessor_observed.info_fingerprint_sha256 != PRE_CANVAS_RECEIPT_INFO_SHA256 {
-        return fail_closed(
-            database,
-            format!(
-                "HANDSHAKE_SURREAL_PRE_CANVAS_RECEIPT_CATALOG_MISMATCH: expected={PRE_CANVAS_RECEIPT_INFO_SHA256}; observed={}",
-                predecessor_observed.info_fingerprint_sha256
-            ),
-        )
-        .await;
-    }
-    let loom_update = standalone_loom_update_upgrade_statement();
-    let receipt_upgrade = mt120_loom_receipt_upgrade_statement();
-    let delta_upgrade = schema_delta_upgrade_statements();
-    let upgrade = format!(
-        "BEGIN TRANSACTION;\n\
-LET $current = SELECT * FROM ONLY handshake_schema_state:primary;\n\
-IF $current = NONE\n\
-    OR $current.version != $schema_version\n\
-    OR $current.revision != $predecessor_revision\n\
-    OR $current.target_revision != $predecessor_revision\n\
-    OR $current.namespace != $namespace\n\
-    OR $current.database != $database\n\
-    OR $current.source_manifest_sha256 != $source_manifest_sha256\n\
-    OR $current.generated_surql_sha256 != $predecessor_generated_surql_sha256\n\
-    OR $current.info_fingerprint_sha256 != $predecessor_info_fingerprint_sha256\n\
-    OR $current.apply_state != 'complete'\n\
-{{\n\
-    THROW 'HANDSHAKE_SURREAL_PRE_CANVAS_RECEIPT_UPGRADE_STATE_CHANGED';\n\
-}};\n\
-{delta_upgrade}\n\
-{loom_update}\n\
-{receipt_upgrade}\n\
-UPDATE ONLY handshake_schema_state:primary SET\n\
-    revision = $schema_revision, target_revision = $schema_revision,\n\
-    generated_surql_sha256 = $generated_surql_sha256,\n\
-    info_fingerprint_sha256 = $pending_info_fingerprint_sha256,\n\
-    apply_state = 'schema_applied',\n\
-    updated_at = time::now();\n\
-COMMIT TRANSACTION;\n"
-    );
-    let upgrade = complete_imported_schema_upgrade(upgrade);
-    database
-        .query_bound(
-            upgrade.as_str(),
-            PredecessorUpgradeBindings {
-                schema_version: SCHEMA_VERSION.to_owned(),
-                schema_revision: SCHEMA_REVISION,
-                predecessor_revision: PRE_CANVAS_RECEIPT_REVISION,
-                namespace: database.config.namespace().to_owned(),
-                database: database.config.database().to_owned(),
-                source_manifest_sha256: SCHEMA_LINEAGE_SHA256.to_owned(),
-                predecessor_generated_surql_sha256: PRE_CANVAS_RECEIPT_GENERATED_SHA256.to_owned(),
-                predecessor_info_fingerprint_sha256: PRE_CANVAS_RECEIPT_INFO_SHA256.to_owned(),
-                generated_surql_sha256: GENERATED_SURREALQL_SHA256.to_owned(),
-                pending_info_fingerprint_sha256: PENDING_SCHEMA_INFO_SHA256.to_owned(),
-                schema_source: "storage/surreal/schema.surql".to_owned(),
-            },
-        )
-        .await?;
-
-    let upgraded = match read_context_and_state(database).await? {
-        Some(state) if state.is_schema_applied_current(&database.config) => state,
-        Some(state) => {
-            return fail_closed(
-                database,
-                format!("HANDSHAKE_SURREAL_PRE_CANVAS_RECEIPT_UPGRADE_STATE_MISMATCH: {state:?}"),
-            )
-            .await;
-        }
-        None => {
-            return fail_closed(
-                database,
-                "HANDSHAKE_SURREAL_PRE_CANVAS_RECEIPT_UPGRADE_STATE_MISSING".to_owned(),
-            )
-            .await;
-        }
-    };
-    ensure_knowledge_schema_registry(database).await?;
-    let observed = inspect_schema(database).await?;
-    verify_expected_info_fingerprint(database, &observed).await?;
-    finalize_schema_state(database, &upgraded, &observed.info_fingerprint_sha256).await?;
-    match read_context_and_state(database).await? {
-        Some(state) if state.is_exact_current(&database.config) => Ok(observed),
-        Some(state) => {
-            fail_closed(
-                database,
-                format!(
-                    "HANDSHAKE_SURREAL_PRE_CANVAS_RECEIPT_UPGRADE_FINAL_STATE_MISMATCH: {state:?}"
-                ),
-            )
-            .await
-        }
-        None => {
-            fail_closed(
-                database,
-                "HANDSHAKE_SURREAL_PRE_CANVAS_RECEIPT_UPGRADE_FINAL_STATE_MISSING".to_owned(),
-            )
-            .await
-        }
-    }
-}
-
-async fn upgrade_pre_account_setup(
-    database: &SurrealAdminContext<'_>,
-    previous_state: &SchemaState,
-) -> Result<ObservedSchema, SurrealStorageError> {
-    if !previous_state.is_exact_pre_account_setup(&database.config) {
-        return fail_closed(
-            database,
-            "HANDSHAKE_SURREAL_PRE_ACCOUNT_SETUP_UPGRADE_PRECONDITION_FAILED".to_owned(),
-        )
-        .await;
-    }
-    let mt141_upgrade = LOCAL_ACCOUNT_SETUP_STATEMENTS;
-    let document_upgrade = mt120_document_upgrade_statements();
-    let upgrade = format!(
-        "BEGIN TRANSACTION;\n\
-LET $current = SELECT * FROM ONLY handshake_schema_state:primary;\n\
-IF $current = NONE\n\
-    OR $current.version != $schema_version\n\
-    OR $current.revision != $predecessor_revision\n\
-    OR $current.target_revision != $predecessor_revision\n\
-    OR $current.namespace != $namespace\n\
-    OR $current.database != $database\n\
-    OR $current.source_manifest_sha256 != $source_manifest_sha256\n\
-    OR $current.generated_surql_sha256 != $predecessor_generated_surql_sha256\n\
-    OR $current.info_fingerprint_sha256 != $predecessor_info_fingerprint_sha256\n\
-    OR $current.apply_state != 'complete'\n\
-{{\n\
-    THROW 'HANDSHAKE_SURREAL_PRE_ACCOUNT_SETUP_UPGRADE_STATE_CHANGED';\n\
-}};\n\
-{mt141_upgrade}\
-{document_upgrade}\
-UPDATE ONLY handshake_schema_state:primary SET\n\
-    revision = $schema_revision, target_revision = $schema_revision,
-    generated_surql_sha256 = $generated_surql_sha256,\n\
-    info_fingerprint_sha256 = $pending_info_fingerprint_sha256,\n\
-    apply_state = 'schema_applied',\n\
-    updated_at = time::now();\n\
-COMMIT TRANSACTION;\n"
-    );
-    let upgrade = complete_imported_schema_upgrade(upgrade);
-    database
-        .query_bound(
-            upgrade.as_str(),
-            PredecessorUpgradeBindings {
-                schema_version: SCHEMA_VERSION.to_owned(),
-                schema_revision: SCHEMA_REVISION,
-                predecessor_revision: PRE_ACCOUNT_SETUP_REVISION,
-                namespace: database.config.namespace().to_owned(),
-                database: database.config.database().to_owned(),
-                source_manifest_sha256: SCHEMA_LINEAGE_SHA256.to_owned(),
-                predecessor_generated_surql_sha256: PRE_ACCOUNT_SETUP_GENERATED_SHA256.to_owned(),
-                predecessor_info_fingerprint_sha256: PRE_ACCOUNT_SETUP_INFO_SHA256.to_owned(),
-                generated_surql_sha256: GENERATED_SURREALQL_SHA256.to_owned(),
-                pending_info_fingerprint_sha256: PENDING_SCHEMA_INFO_SHA256.to_owned(),
-                schema_source: "storage/surreal/schema.surql".to_owned(),
-            },
-        )
-        .await?;
-
-    let upgraded = match read_context_and_state(database).await? {
-        Some(state) if state.is_schema_applied_current(&database.config) => state,
-        Some(state) => {
-            return fail_closed(
-                database,
-                format!("HANDSHAKE_SURREAL_PRE_ACCOUNT_SETUP_UPGRADE_STATE_MISMATCH: {state:?}"),
-            )
-            .await;
-        }
-        None => {
-            return fail_closed(
-                database,
-                "HANDSHAKE_SURREAL_PRE_ACCOUNT_SETUP_UPGRADE_STATE_MISSING".to_owned(),
-            )
-            .await;
-        }
-    };
-    ensure_knowledge_schema_registry(database).await?;
-    let observed = inspect_schema(database).await?;
-    verify_expected_info_fingerprint(database, &observed).await?;
-    finalize_schema_state(database, &upgraded, &observed.info_fingerprint_sha256).await?;
-    match read_context_and_state(database).await? {
-        Some(state) if state.is_exact_current(&database.config) => Ok(observed),
-        Some(state) => {
-            fail_closed(
-                database,
-                format!(
-                    "HANDSHAKE_SURREAL_PRE_ACCOUNT_SETUP_UPGRADE_FINAL_STATE_MISMATCH: {state:?}"
-                ),
-            )
-            .await
-        }
-        None => {
-            fail_closed(
-                database,
-                "HANDSHAKE_SURREAL_PRE_ACCOUNT_SETUP_UPGRADE_FINAL_STATE_MISSING".to_owned(),
-            )
-            .await
-        }
-    }
-}
 
 fn mt109_authority_upgrade_bindings(config: &SurrealStorageConfig) -> PredecessorUpgradeBindings {
     PredecessorUpgradeBindings {
@@ -9611,89 +6966,6 @@ fn mt109_authority_upgrade_bindings(config: &SurrealStorageConfig) -> Predecesso
         pending_info_fingerprint_sha256: PENDING_SCHEMA_INFO_SHA256.to_owned(),
         schema_source: "storage/surreal/schema.surql".to_owned(),
     }
-}
-
-fn mt109_authority_upgrade_query() -> String {
-    let authority_delta = post_mt109_upgrade_statements();
-    complete_imported_schema_upgrade(format!(
-        r#"
-BEGIN TRANSACTION;
-LET $current = SELECT * FROM ONLY handshake_schema_state:primary;
-IF $current = NONE
-    OR $current.version != $schema_version
-    OR $current.revision != $predecessor_revision
-    OR $current.target_revision != $predecessor_revision
-    OR $current.namespace != $namespace
-    OR $current.database != $database
-    OR $current.source_manifest_sha256 != $source_manifest_sha256
-    OR $current.generated_surql_sha256 != $predecessor_generated_surql_sha256
-    OR $current.info_fingerprint_sha256 != $predecessor_info_fingerprint_sha256
-    OR $current.apply_state != 'complete'
-{{
-    THROW 'HANDSHAKE_SURREAL_PRE_MT109_UPGRADE_STATE_CHANGED';
-}};
-{authority_delta}
-UPDATE ONLY handshake_schema_state:primary SET
-    revision = $schema_revision, target_revision = $schema_revision,
-    generated_surql_sha256 = $generated_surql_sha256,
-    info_fingerprint_sha256 = $pending_info_fingerprint_sha256,
-    apply_state = 'schema_applied',
-    updated_at = time::now();
-COMMIT TRANSACTION;
-"#
-    ))
-}
-
-async fn upgrade_pre_mt109_current(
-    database: &SurrealAdminContext<'_>,
-    previous_state: &SchemaState,
-) -> Result<ObservedSchema, SurrealStorageError> {
-    if !previous_state.is_exact_pre_mt109_current(&database.config) {
-        return fail_closed(
-            database,
-            "HANDSHAKE_SURREAL_PRE_MT109_UPGRADE_PRECONDITION_FAILED".to_owned(),
-        )
-        .await;
-    }
-    // The old receipt predates its out-of-band authority overlay. Accept only either complete
-    // observed catalog, including every access/function/permission; the receipt alone is insufficient.
-    let predecessor = read_schema_catalog(database).await?;
-    if ![
-        PRE_MT109_SCHEMA_INFO_SHA256,
-        PRE_MT109_AUTHORITY_INFO_SHA256,
-    ]
-    .contains(&predecessor.info_fingerprint_sha256.as_str())
-    {
-        return fail_closed(
-            database,
-            format!(
-                "HANDSHAKE_SURREAL_PRE_MT109_CATALOG_MISMATCH: observed={}",
-                predecessor.info_fingerprint_sha256
-            ),
-        )
-        .await;
-    }
-    database
-        .query_bound(
-            mt109_authority_upgrade_query().as_str(),
-            mt109_authority_upgrade_bindings(&database.config),
-        )
-        .await?;
-    let applied = match read_context_and_state(database).await? {
-        Some(state) if state.is_schema_applied_current(&database.config) => state,
-        other => {
-            return fail_closed(
-                database,
-                format!("HANDSHAKE_SURREAL_PRE_MT109_APPLY_STATE_MISMATCH: {other:?}"),
-            )
-            .await
-        }
-    };
-    ensure_knowledge_schema_registry(database).await?;
-    let observed = inspect_schema(database).await?;
-    verify_expected_info_fingerprint(database, &observed).await?;
-    finalize_schema_state(database, &applied, &observed.info_fingerprint_sha256).await?;
-    Ok(observed)
 }
 
 async fn finalize_schema_state(

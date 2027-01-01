@@ -12570,14 +12570,6 @@ impl HandshakeApp {
         self.current_theme
     }
 
-    /// MT-033: mutable access to the mounted Atelier/CKC side panel (for tests that seed rows so the
-    /// live-shell render shows real draggable item nodes without a backend).
-    pub fn atelier_side_panel_mut(&mut self) -> std::sync::MutexGuard<'_, AtelierSidePanel> {
-        self.atelier_side_panel
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-    }
-
     /// MT-033: the Stage pane's currently-staged content (a clone; for tests asserting the shell drain
     /// delivered routed content into the mounted pane). MT-066 REMEDIATION: reads through the ONE shared
     /// `Arc<Mutex<StagePane>>` the bottom panel and the dockable Stage pane both render.

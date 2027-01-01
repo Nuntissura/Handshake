@@ -1291,18 +1291,6 @@ pub fn normalize_sha256_hex_ref(value: &str) -> Option<(String, Sha256RefFormat)
     Some((hex_part.to_ascii_lowercase(), format))
 }
 
-/// Render a bare digest in one of the known spellings.
-pub fn format_sha256_ref(bare_hex: &str, format: Sha256RefFormat) -> String {
-    match format {
-        Sha256RefFormat::Bare => bare_hex.to_ascii_lowercase(),
-        Sha256RefFormat::ColonPrefixed => format!("sha256:{}", bare_hex.to_ascii_lowercase()),
-        Sha256RefFormat::DashPrefixed => format!("sha256-{}", bare_hex.to_ascii_lowercase()),
-        Sha256RefFormat::ArtifactUrl => {
-            format!("artifact://sha256/{}", bare_hex.to_ascii_lowercase())
-        }
-    }
-}
-
 /// True when two content hashes in any known spelling name the same digest.
 pub fn sha256_refs_match(left: &str, right: &str) -> bool {
     match (normalize_sha256_hex_ref(left), normalize_sha256_hex_ref(right)) {

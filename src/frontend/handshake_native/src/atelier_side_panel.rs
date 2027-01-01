@@ -3,13 +3,13 @@
 //! ## What this is
 //!
 //! [`AtelierSidePanel`] is the native egui side panel that lists CKC/Atelier intake batches (expandable
-//! into draggable media rows), characters (each with its moodboard documents) and the command corpus,
+//! into draggable media rows), characters and the command corpus,
 //! fetched LIVE from the EXISTING WP-KERNEL-005 atelier backend via
 //! [`crate::backend_client::AtelierClient`] (NO mocks — the rows come from real
-//! `GET /atelier/intake/batches` + `.../items`, `/atelier/characters` + `.../documents` and
+//! `GET /atelier/intake/batches` + `.../items`, `/atelier/characters` and
 //! `/atelier/command-corpus`). It is the native peer of the React `app/src/components/AtelierPanel.tsx`.
 //!
-//! Each media, character and moodboard row is an egui `dnd_drag_source` whose payload is a
+//! Each media and character row is an egui `dnd_drag_source` whose payload is a
 //! [`crate::interop::DragPayload::AtelierRef`]: dragging a row and releasing it over the rich-text editor
 //! inserts a CKC `hsLink` embed atom, or over the canvas places a `loom://` block reference. The panel
 //! itself performs NO embed/placement — it only EMITS the drag payload; the drop targets (rich editor,
@@ -25,7 +25,7 @@
 //! ## AccessKit (HBR-SWARM)
 //!
 //! - the panel container: author_id [`PANEL_AUTHOR_ID`] (`atelier-side-panel`), Role::List.
-//! - each media, character and moodboard row: author_id `atelier-item-{hex_ref}` (Role::ListItem), with
+//! - each media and character row: author_id `atelier-item-{hex_ref}` (Role::ListItem), with
 //!   `atelier-item-insert-{hex_ref}` / `atelier-item-canvas-{hex_ref}` buttons, and a description carrying
 //!   `draggable` + the resolved ref so an out-of-process agent can read the draggable reference by stable
 //!   id. AccessKit 0.21.1 has no `StartDrag` action, so the row advertises `Click` as an executable
@@ -37,8 +37,8 @@ use std::sync::{Arc, Mutex};
 use egui::accesskit;
 
 use crate::backend_client::{
-    AtelierCharacterRow, AtelierCkcCharacterDocumentRow, AtelierClient, AtelierCorpusRow,
-    AtelierItemRow, AtelierItemsCell, AtelierLaneCounts, AtelierMoodboardsCell,
+    AtelierCharacterRow, AtelierClient, AtelierCorpusRow,
+    AtelierItemRow, AtelierItemsCell, AtelierLaneCounts,
     AtelierSidePanelCell,
 };
 use crate::interop::{AtelierItemKind, AtelierRef, DragPayload};
@@ -55,8 +55,6 @@ pub const ITEM_CANVAS_AUTHOR_ID_PREFIX: &str = "atelier-item-canvas-";
 pub const BATCH_AUTHOR_ID_PREFIX: &str = "atelier-batch-";
 pub const CORPUS_AUTHOR_ID_PREFIX: &str = "atelier-corpus-";
 pub const ITEMS_RETRY_AUTHOR_ID_PREFIX: &str = "atelier-items-retry-";
-/// Author_id prefix for the button that opens or closes one character's moodboards.
-pub const CHARACTER_MOODBOARDS_AUTHOR_ID_PREFIX: &str = "atelier-character-moodboards-";
 
 /// The stable AccessKit author_id for one draggable item row. Hex-encoding the raw UTF-8 bytes keeps the
 /// suffix in `[0-9a-f]` while remaining injective (`a/b` and `a:b` can never collapse to one node id).
@@ -70,13 +68,6 @@ pub fn item_insert_author_id(item_id: &str) -> String {
 
 pub fn item_canvas_author_id(item_id: &str) -> String {
     format!("{ITEM_CANVAS_AUTHOR_ID_PREFIX}{}", stable_hex(item_id))
-}
-
-pub fn character_moodboards_author_id(character_internal_id: &str) -> String {
-    format!(
-        "{CHARACTER_MOODBOARDS_AUTHOR_ID_PREFIX}{}",
-        stable_hex(character_internal_id)
-    )
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -119,20 +110,13 @@ enum LoadState {
 /// backend reads run off the UI thread through [`AtelierClient`]; this state holds only the resolved
 /// projection + ephemeral UI state (which batch is expanded, the in-flight cells).
 pub struct AtelierSidePanel {
-    /// The atelier read client (off-thread fetches). `None` in a headless test that injects rows
-    /// directly via [`Self::with_rows`] (so a kittest never needs a live backend / runtime).
+    /// The atelier read client (off-thread fetches). `None` leaves the panel without rows.
     client: Option<AtelierClient>,
-    /// The batch rows (top-level "Media / Characters / Moodboards" section source).
+    /// The batch rows (top-level "Media / Characters" section source).
     batches: Vec<crate::backend_client::AtelierBatchRow>,
     characters: Vec<AtelierCharacterRow>,
     /// Why the character list is missing; shown in its section.
     characters_error: Option<String>,
-    /// The character whose moodboards are open, and the load result once it arrives.
-    moodboards: Option<(
-        String,
-        Option<Result<Vec<AtelierCkcCharacterDocumentRow>, String>>,
-    )>,
-    moodboards_cell: AtelierMoodboardsCell,
     /// The command-corpus rows (the "Command Corpus" section).
     corpus: Vec<AtelierCorpusRow>,
     /// The currently-expanded batch id + its loaded item rows (one batch expanded at a time, keeping the
@@ -172,16 +156,14 @@ impl AtelierSidePanel {
         Self::with_client(Some(AtelierClient::production(runtime)))
     }
 
-    /// A panel with an explicit (or no) client. `None` is the headless test path — the panel renders no
-    /// rows until [`Self::with_rows`] injects them, and never touches the network.
+    /// A panel with an explicit (or no) client. With `None` the panel renders no rows and never touches
+    /// the network.
     pub fn with_client(client: Option<AtelierClient>) -> Self {
         Self {
             client,
             batches: Vec::new(),
             characters: Vec::new(),
             characters_error: None,
-            moodboards: None,
-            moodboards_cell: Arc::new(Mutex::new(std::collections::VecDeque::new())),
             corpus: Vec::new(),
             expanded: None,
             expanded_counts: None,
@@ -200,59 +182,11 @@ impl AtelierSidePanel {
         }
     }
 
-    /// TEST SEAM: a panel pre-seeded with batches + corpus + an expanded batch's items, in the `Loaded`
-    /// state (no client, no network). Used by the kittest drag + AccessKit proofs so a headless render
-    /// shows real rows without a backend.
-    pub fn with_rows(
-        batches: Vec<crate::backend_client::AtelierBatchRow>,
-        corpus: Vec<AtelierCorpusRow>,
-        expanded: Option<(String, Vec<AtelierItemRow>)>,
-    ) -> Self {
-        let mut p = Self::with_client(None);
-        p.batches = batches;
-        p.corpus = corpus;
-        p.expanded = expanded;
-        p.state = LoadState::Loaded;
-        p
-    }
-
-    /// TEST SEAM: seed rows into an ALREADY-constructed panel (e.g. the one the live `HandshakeApp`
-    /// mounts), moving it to the `Loaded` state so a live-shell render shows real draggable item nodes
-    /// without a backend. Mirrors [`Self::with_rows`] but mutates in place rather than constructing.
-    pub fn seed_rows(
-        &mut self,
-        batches: Vec<crate::backend_client::AtelierBatchRow>,
-        corpus: Vec<AtelierCorpusRow>,
-        expanded: Option<(String, Vec<AtelierItemRow>)>,
-    ) {
-        self.invalidate_items();
-        self.batches = batches;
-        self.corpus = corpus;
-        self.expanded = expanded;
-        self.state = LoadState::Loaded;
-        self.error = None;
-        self.items_error = None;
-    }
-
-    /// TEST SEAM: seed the character rows of a panel built [`Self::with_rows`].
-    pub fn with_characters(mut self, characters: Vec<AtelierCharacterRow>) -> Self {
-        self.characters = characters;
-        self
-    }
-
-    /// Rebind a headless or stale shell panel to a live backend client. In-flight generations and
-    /// projections are invalidated so the next mounted frame loads exclusively from the new endpoint.
-    pub fn bind_client(&mut self, client: AtelierClient) {
-        self.rebind_client(Some(client));
-    }
-
     pub fn rebind_client(&mut self, client: Option<AtelierClient>) {
         self.client = client;
         self.batches.clear();
         self.characters.clear();
         self.characters_error = None;
-        self.moodboards = None;
-        self.moodboards_cell = Arc::new(Mutex::new(std::collections::VecDeque::new()));
         self.corpus.clear();
         self.expanded = None;
         self.expanded_counts = None;
@@ -276,7 +210,6 @@ impl AtelierSidePanel {
         if let Some(client) = self.client.clone() {
             self.invalidate_items();
             self.expanded = None;
-            self.moodboards = None;
             self.load_generation = self.load_generation.wrapping_add(1);
             self.state = LoadState::Loading;
             self.error = None;
@@ -392,15 +325,6 @@ impl AtelierSidePanel {
                             self.items_loading = None;
                             self.items_error = None;
                         }
-                    }
-                }
-            }
-        }
-        if let Ok(mut slot) = self.moodboards_cell.lock() {
-            while let Some((character_id, result)) = slot.pop_front() {
-                if let Some((open_id, loaded)) = &mut self.moodboards {
-                    if *open_id == character_id {
-                        *loaded = Some(result);
                     }
                 }
             }
@@ -535,9 +459,9 @@ impl AtelierSidePanel {
         }
 
         egui::ScrollArea::vertical().show(ui, |ui| {
-            // ── Section 1: Media / Characters / Moodboards (intake batches -> draggable item rows) ────
+            // ── Section 1: Media / Characters (intake batches -> draggable item rows) ────
             ui.label(
-                egui::RichText::new("Media / Characters / Moodboards")
+                egui::RichText::new("Media / Characters")
                     .strong()
                     .color(palette.text),
             );
@@ -689,7 +613,7 @@ impl AtelierSidePanel {
         }
     }
 
-    /// The character rows, each draggable, with its moodboard documents loaded when opened.
+    /// The character rows, each draggable.
     fn show_characters(&mut self, ui: &mut egui::Ui, palette: &HsPalette) {
         ui.label(
             egui::RichText::new("Characters")
@@ -718,85 +642,8 @@ impl AtelierSidePanel {
                     {
                         self.pending_actions.push_back(action);
                     }
-                    let open = self
-                        .moodboards
-                        .as_ref()
-                        .is_some_and(|(id, _)| *id == character.internal_id);
-                    let label = if open {
-                        "Hide moodboards"
-                    } else {
-                        "Show moodboards"
-                    };
-                    let toggle = ui.button(label);
-                    emit_button_node(
-                        ui,
-                        toggle.id,
-                        &character_moodboards_author_id(&character.internal_id),
-                        label,
-                    );
-                    if toggle.clicked() || accesskit_click_requested(ui, toggle.id) {
-                        self.toggle_moodboards(&character.internal_id);
-                    } else if open {
-                        self.show_moodboards(ui, palette);
-                    }
                 },
             );
-        }
-    }
-
-    fn toggle_moodboards(&mut self, character_internal_id: &str) {
-        let close = self
-            .moodboards
-            .as_ref()
-            .is_some_and(|(id, _)| id == character_internal_id);
-        self.moodboards = None;
-        if close {
-            return;
-        }
-        let loading = match &self.client {
-            Some(client) => {
-                client.fetch_moodboards(character_internal_id, Arc::clone(&self.moodboards_cell));
-                None
-            }
-            None => Some(Err("backend client unavailable".to_owned())),
-        };
-        self.moodboards = Some((character_internal_id.to_owned(), loading));
-    }
-
-    fn show_moodboards(&mut self, ui: &mut egui::Ui, palette: &HsPalette) {
-        let documents = match self
-            .moodboards
-            .as_ref()
-            .and_then(|(_, loaded)| loaded.clone())
-        {
-            None => {
-                ui.spinner();
-                ui.ctx().request_repaint();
-                return;
-            }
-            Some(Err(message)) => {
-                ui.colored_label(
-                    palette.error_text,
-                    format!("Moodboards unavailable: {message}"),
-                );
-                return;
-            }
-            Some(Ok(documents)) => documents,
-        };
-        if documents.is_empty() {
-            ui.label(egui::RichText::new("(no moodboards)").color(palette.text_subtle));
-        }
-        for document in &documents {
-            ui.indent(("atelier-moodboard", document.document_id.as_str()), |ui| {
-                let reference = AtelierRef::new(
-                    document.document_ref.clone(),
-                    AtelierItemKind::Moodboard,
-                    document.title.clone(),
-                );
-                if let Some(action) = draw_item_row(ui, &reference, "moodboard document", palette) {
-                    self.pending_actions.push_back(action);
-                }
-            });
         }
     }
 
@@ -839,7 +686,7 @@ fn item_reference(item: &AtelierItemRow) -> AtelierRef {
     reference.with_source_path(item.source_path.clone())
 }
 
-/// Draw one draggable media, character or moodboard row, its buttons and its ListItem AccessKit node.
+/// Draw one draggable media or character row, its buttons and its ListItem AccessKit node.
 fn draw_item_row(
     ui: &mut egui::Ui,
     atelier_ref: &AtelierRef,
