@@ -1872,7 +1872,9 @@
   },
   "host_lead_20261226_loss_settlement_draft": {
     "authority": "Lead under #/execution/allowed_write_paths and packet.json#/operator_delegation_20261221. Only /root/settings, serial MT-213 gate portion of the single unpublished patch at MT-203.json#/host_lead_20261226_loss_settlement_draft_extension. Retain all its constraints, the renderer exclusion, existing pins, prerequisites and adoption hold.",
-    "preimages": {"src/frontend/handshake_shell_gate/Cargo.toml": "03ace763293be45f22aec368298f41419f5ddc59"},
+    "preimages": {
+      "src/frontend/handshake_shell_gate/Cargo.toml": "03ace763293be45f22aec368298f41419f5ddc59"
+    },
     "scope": "Gate manifest feature wiring only. Preserve gate checks and production feature isolation. No donor or product edits, lock changes, builds, tests, launches, publication or adoption."
   },
   "hbr_delta_20261221": {
@@ -1894,5 +1896,21 @@
     ],
     "acceptance_ref": "#/closure_unit/acceptance_refs",
     "proof_ref": "#/proof/checks"
+  },
+  "implementation_result_20270101": {
+    "recorded_at_utc": "2027-01-01T20:37:45Z",
+    "commits": [
+      "8c7bcabc0"
+    ],
+    "branch": "feat/WP-KERNEL-012-modules",
+    "reported_by": "implementing agent; not yet checked by another agent",
+    "result": "The gate is one test program in tests/handshake_shell_gate. Nine criteria pass by measurement in an optimised build. AC213-8 is counted from the checks of MT-214. AC213-3 fails.",
+    "evidence": "Handshake_Artifacts/WP-KERNEL-012/MT-213/modules/shell-gate.json",
+    "open": [
+      "AC213-3: limit 8.33 ms. Run 1 p50 5.70, p99 10.64, max 242.98, 20 of 600 over. Run 2 p50 6.66, p99 10.01, max 35.89, 34 of 600 over. Every frame is built from nothing because kumihimo-vulkan 0.4.0 cannot keep its atlas, images and buffers",
+      "AC213-2: the typing by the Operator with the real Windows input method has not run"
+    ],
+    "lead_decision": "kumihimo-vulkan is extended in the asset to keep these between frames, in one change with the typed composition input of AC216-4. Afterwards the gate is measured again. The Operator is asked to type only then.",
+    "removed": "src/frontend/handshake_shell_gate: test code, moved to tests/handshake_shell_gate"
   }
 }
