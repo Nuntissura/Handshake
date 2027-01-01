@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::io::{Cursor, Read, Write};
+use std::io::{Cursor, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -25,7 +25,7 @@ use crate::bundles::schemas::{
     TimeRange, WorkflowNodeExecutionBundleRecord,
 };
 use crate::bundles::templates::{render_coder_prompt, render_repro_md};
-use crate::bundles::zip::{sha256_hex, BundleFileEntry};
+use crate::bundles::zip::{compute_bundle_hash, sha256_hex, BundleFileEntry};
 use crate::diagnostics::{DiagFilter, Diagnostic, DiagnosticSeverity, LinkConfidence};
 use crate::flight_recorder::{
     EventFilter, FlightRecorderActor, FlightRecorderEvent, FlightRecorderEventType,
@@ -1760,14 +1760,14 @@ async fn export_impl(
     }
     index_entries.sort_by(|a, b| a.path.cmp(&b.path));
     let bundle_index_bytes = bundle_index_json(&index_entries).map_err(map_artifact_error)?;
-    let bundle_hash = bundle_index_content_hash(&bundle_index_bytes);
+    let index_hash = bundle_index_content_hash(&bundle_index_bytes);
     files.push(BundleFileEntry {
         path: "bundle_index.json".to_string(),
         bytes: bundle_index_bytes.clone(),
         redacted: false,
     });
 
-    let manifest = BundleManifest {
+    let mut manifest = BundleManifest {
         schema_version: "1.0".to_string(),
         bundle_id: bundle_id.clone(),
         bundle_kind: "debug_bundle".to_string(),
@@ -1806,8 +1806,11 @@ async fn export_impl(
             },
         },
         missing_evidence: missing_evidence.clone(),
-        bundle_hash: bundle_hash.clone(),
+        bundle_hash: String::new(),
     };
+    // The manifest names itself by the rule the validator uses (spec 10.5.6.10); the artifact and
+    // the export record name the same files by the BundleIndex hash (spec 2.3.10.7).
+    manifest.bundle_hash = compute_bundle_hash(&manifest);
 
     let manifest_bytes = serde_json::to_vec_pretty(&manifest).map_err(|e| {
         BundleExportError::ExportFailed(format!("serialize bundle_manifest: {}", e))
@@ -1850,7 +1853,7 @@ async fn export_impl(
         created_by_job_id: export_job_id,
         source_entity_refs: Vec::new(),
         source_artifact_refs: Vec::new(),
-        content_hash: bundle_hash.clone(),
+        content_hash: index_hash.clone(),
         size_bytes: artifact_size_bytes,
         classification: if request.redaction_mode == RedactionMode::FullLocal {
             ArtifactClassification::High
@@ -1908,7 +1911,7 @@ async fn export_impl(
         &scope,
         request.redaction_mode,
         !redaction_logs.is_empty(),
-        &bundle_hash,
+        &index_hash,
         artifact_id,
         &materialized_paths,
         &output_dir,
@@ -1971,7 +1974,7 @@ fn record_export_record(
     scope: &ManifestScope,
     redaction_mode: RedactionMode,
     redactions_applied: bool,
-    bundle_hash: &str,
+    index_hash: &str,
     artifact_id: Uuid,
     materialized_paths: &[String],
     output_dir: &Path,
@@ -2030,7 +2033,7 @@ fn record_export_record(
         actor: ExportActor::HumanDev,
         job_id: export_job_id,
         source_entity_refs,
-        source_hashes: vec![bundle_hash.to_string()],
+        source_hashes: vec![index_hash.to_string()],
         display_projection_ref: None,
         export_format: "debug_bundle".to_string(),
         exporter: ExporterInfo {
@@ -2095,309 +2098,6 @@ fn validate_bundle_path(
             bundle_path.display()
         )))
     }
-}
-
-fn validate_bundle_dir(
-    bundle_dir: &Path,
-) -> Result<crate::bundles::validator::BundleValidationReport, BundleExportError> {
-    let mut findings: Vec<ValidationFinding> = Vec::new();
-
-    let manifest_path = bundle_dir.join("bundle_manifest.json");
-    let manifest_bytes = fs::read(&manifest_path).map_err(BundleExportError::IoError)?;
-    let manifest: BundleManifest = serde_json::from_slice(&manifest_bytes).map_err(|e| {
-        BundleExportError::Validation(format!("bundle_manifest.json parse error: {e}"))
-    })?;
-
-    for required in [
-        "bundle_manifest.json",
-        "bundle_index.json",
-        "env.json",
-        "trace.jsonl",
-        "diagnostics.jsonl",
-        "retention_report.json",
-        "redaction_report.json",
-        "repro.md",
-        "coder_prompt.md",
-    ] {
-        if !bundle_dir.join(required).exists() {
-            findings.push(ValidationFinding {
-                severity: FindingSeverity::Error,
-                code: "VAL-BUNDLE-001:MISSING_FILE".to_string(),
-                message: format!("Missing required file `{required}`"),
-                file: Some(required.to_string()),
-                path: None,
-            });
-        }
-    }
-
-    let has_jobs_json = bundle_dir.join("jobs.json").exists();
-    let has_job_json = bundle_dir.join("job.json").exists();
-    if !has_jobs_json && !has_job_json {
-        findings.push(ValidationFinding {
-            severity: FindingSeverity::Error,
-            code: "VAL-BUNDLE-001:MISSING_FILE".to_string(),
-            message: "Missing required file `jobs.json` OR `job.json`".to_string(),
-            file: Some("jobs.json".to_string()),
-            path: None,
-        });
-    }
-
-    // Validate manifest.files entries.
-    for file_entry in &manifest.files {
-        let path = bundle_dir.join(&file_entry.path);
-        if !path.exists() {
-            findings.push(ValidationFinding {
-                severity: FindingSeverity::Error,
-                code: "VAL-BUNDLE-002:MISSING_FILE".to_string(),
-                message: format!("Manifest references missing file `{}`", file_entry.path),
-                file: Some(file_entry.path.clone()),
-                path: None,
-            });
-            continue;
-        }
-        let bytes = fs::read(&path).map_err(BundleExportError::IoError)?;
-        let actual_sha = sha256_hex(&bytes);
-        if actual_sha != file_entry.sha256 {
-            findings.push(ValidationFinding {
-                severity: FindingSeverity::Error,
-                code: "VAL-BUNDLE-002:HASH_MISMATCH".to_string(),
-                message: format!(
-                    "File sha256 mismatch for `{}` (expected {}, got {})",
-                    file_entry.path, file_entry.sha256, actual_sha
-                ),
-                file: Some(file_entry.path.clone()),
-                path: None,
-            });
-        }
-        if bytes.len() as u64 != file_entry.size_bytes {
-            findings.push(ValidationFinding {
-                severity: FindingSeverity::Error,
-                code: "VAL-BUNDLE-002:SIZE_MISMATCH".to_string(),
-                message: format!(
-                    "File size mismatch for `{}` (expected {}, got {})",
-                    file_entry.path,
-                    file_entry.size_bytes,
-                    bytes.len()
-                ),
-                file: Some(file_entry.path.clone()),
-                path: None,
-            });
-        }
-    }
-
-    // Canonical bundle hash: sha256(bundle_index.json bytes).
-    let bundle_index_path = bundle_dir.join("bundle_index.json");
-    if let Ok(index_bytes) = fs::read(&bundle_index_path) {
-        let computed = bundle_index_content_hash(&index_bytes);
-        if computed != manifest.bundle_hash {
-            findings.push(ValidationFinding {
-                severity: FindingSeverity::Error,
-                code: "VAL-BUNDLE-003:BUNDLE_HASH_MISMATCH".to_string(),
-                message: format!(
-                    "bundle_hash mismatch (expected {}, got {})",
-                    manifest.bundle_hash, computed
-                ),
-                file: Some("bundle_index.json".to_string()),
-                path: None,
-            });
-        }
-
-        if let Ok(index_entries) = serde_json::from_slice::<Vec<BundleIndexEntry>>(&index_bytes) {
-            // Enforce sorted index (lexicographic).
-            let mut last: Option<&str> = None;
-            for entry in &index_entries {
-                if let Some(prev) = last {
-                    if entry.path.as_str() < prev {
-                        findings.push(ValidationFinding {
-                            severity: FindingSeverity::Error,
-                            code: "VAL-BUNDLE-003:INDEX_NOT_SORTED".to_string(),
-                            message: "bundle_index.json entries must be sorted by path".to_string(),
-                            file: Some("bundle_index.json".to_string()),
-                            path: None,
-                        });
-                        break;
-                    }
-                }
-                last = Some(entry.path.as_str());
-
-                let path = bundle_dir.join(&entry.path);
-                if !path.exists() {
-                    findings.push(ValidationFinding {
-                        severity: FindingSeverity::Error,
-                        code: "VAL-BUNDLE-003:INDEX_MISSING_FILE".to_string(),
-                        message: format!(
-                            "bundle_index.json references missing file `{}`",
-                            entry.path
-                        ),
-                        file: Some(entry.path.clone()),
-                        path: None,
-                    });
-                    continue;
-                }
-                let bytes = fs::read(&path).map_err(BundleExportError::IoError)?;
-                let actual_sha = sha256_hex(&bytes);
-                if actual_sha != entry.content_hash {
-                    findings.push(ValidationFinding {
-                        severity: FindingSeverity::Error,
-                        code: "VAL-BUNDLE-003:INDEX_HASH_MISMATCH".to_string(),
-                        message: format!(
-                            "bundle_index.json content_hash mismatch for `{}` (expected {}, got {})",
-                            entry.path, entry.content_hash, actual_sha
-                        ),
-                        file: Some(entry.path.clone()),
-                        path: None,
-                    });
-                }
-                if bytes.len() as u64 != entry.size_bytes {
-                    findings.push(ValidationFinding {
-                        severity: FindingSeverity::Error,
-                        code: "VAL-BUNDLE-003:INDEX_SIZE_MISMATCH".to_string(),
-                        message: format!(
-                            "bundle_index.json size_bytes mismatch for `{}` (expected {}, got {})",
-                            entry.path,
-                            entry.size_bytes,
-                            bytes.len()
-                        ),
-                        file: Some(entry.path.clone()),
-                        path: None,
-                    });
-                }
-            }
-        }
-    }
-
-    let valid = !findings
-        .iter()
-        .any(|f| f.severity == FindingSeverity::Error);
-    Ok(crate::bundles::validator::BundleValidationReport {
-        valid,
-        schema_version: manifest.schema_version.clone(),
-        findings,
-    })
-}
-
-fn validate_bundle_zip(
-    bundle_zip: &Path,
-) -> Result<crate::bundles::validator::BundleValidationReport, BundleExportError> {
-    let mut findings: Vec<ValidationFinding> = Vec::new();
-
-    let file = fs::File::open(bundle_zip)?;
-    let mut archive = zip::ZipArchive::new(file)?;
-
-    let mut entries: HashSet<String> = HashSet::new();
-    let mut manifest_bytes: Option<Vec<u8>> = None;
-    let mut index_bytes: Option<Vec<u8>> = None;
-    for idx in 0..archive.len() {
-        let mut file = archive.by_index(idx)?;
-        if file.is_dir() {
-            continue;
-        }
-        entries.insert(file.name().to_string());
-        match file.name() {
-            "bundle_manifest.json" => {
-                let mut buf = Vec::new();
-                file.read_to_end(&mut buf)?;
-                manifest_bytes = Some(buf);
-            }
-            "bundle_index.json" => {
-                let mut buf = Vec::new();
-                file.read_to_end(&mut buf)?;
-                index_bytes = Some(buf);
-            }
-            _ => {}
-        }
-    }
-
-    let manifest_bytes = manifest_bytes.ok_or_else(|| {
-        BundleExportError::Validation("bundle_manifest.json missing from zip".to_string())
-    })?;
-    let manifest: BundleManifest = serde_json::from_slice(&manifest_bytes).map_err(|e| {
-        BundleExportError::Validation(format!("bundle_manifest.json parse error: {e}"))
-    })?;
-
-    let index_bytes = index_bytes.ok_or_else(|| {
-        BundleExportError::Validation("bundle_index.json missing from zip".to_string())
-    })?;
-    let computed = bundle_index_content_hash(&index_bytes);
-    if computed != manifest.bundle_hash {
-        findings.push(ValidationFinding {
-            severity: FindingSeverity::Error,
-            code: "VAL-BUNDLE-003:BUNDLE_HASH_MISMATCH".to_string(),
-            message: format!(
-                "bundle_hash mismatch (expected {}, got {})",
-                manifest.bundle_hash, computed
-            ),
-            file: Some("bundle_index.json".to_string()),
-            path: None,
-        });
-    }
-
-    // Validate manifest.files entries (hash/size) by reading each from the archive.
-    for file_entry in &manifest.files {
-        let mut file = match archive.by_name(&file_entry.path) {
-            Ok(f) => f,
-            Err(_) => {
-                findings.push(ValidationFinding {
-                    severity: FindingSeverity::Error,
-                    code: "VAL-BUNDLE-002:MISSING_FILE".to_string(),
-                    message: format!("Manifest references missing file `{}`", file_entry.path),
-                    file: Some(file_entry.path.clone()),
-                    path: None,
-                });
-                continue;
-            }
-        };
-        let mut buf: Vec<u8> = Vec::new();
-        file.read_to_end(&mut buf)?;
-        let actual_sha = sha256_hex(&buf);
-        if actual_sha != file_entry.sha256 {
-            findings.push(ValidationFinding {
-                severity: FindingSeverity::Error,
-                code: "VAL-BUNDLE-002:HASH_MISMATCH".to_string(),
-                message: format!(
-                    "File sha256 mismatch for `{}` (expected {}, got {})",
-                    file_entry.path, file_entry.sha256, actual_sha
-                ),
-                file: Some(file_entry.path.clone()),
-                path: None,
-            });
-        }
-        if buf.len() as u64 != file_entry.size_bytes {
-            findings.push(ValidationFinding {
-                severity: FindingSeverity::Error,
-                code: "VAL-BUNDLE-002:SIZE_MISMATCH".to_string(),
-                message: format!(
-                    "File size mismatch for `{}` (expected {}, got {})",
-                    file_entry.path,
-                    file_entry.size_bytes,
-                    buf.len()
-                ),
-                file: Some(file_entry.path.clone()),
-                path: None,
-            });
-        }
-    }
-
-    let has_jobs_json = entries.contains("jobs.json");
-    let has_job_json = entries.contains("job.json");
-    if !has_jobs_json && !has_job_json {
-        findings.push(ValidationFinding {
-            severity: FindingSeverity::Error,
-            code: "VAL-BUNDLE-001:MISSING_FILE".to_string(),
-            message: "Missing required file `jobs.json` OR `job.json`".to_string(),
-            file: Some("jobs.json".to_string()),
-            path: None,
-        });
-    }
-
-    let valid = !findings
-        .iter()
-        .any(|f| f.severity == FindingSeverity::Error);
-    Ok(crate::bundles::validator::BundleValidationReport {
-        valid,
-        schema_version: manifest.schema_version.clone(),
-        findings,
-    })
 }
 
 #[async_trait]

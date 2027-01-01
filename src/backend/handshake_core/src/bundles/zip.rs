@@ -42,17 +42,19 @@ pub fn write_deterministic_zip(
     Ok(())
 }
 
-pub fn compute_bundle_hash(manifest: &BundleManifest, files: &[(String, String)]) -> String {
+/// `bundle_hash` of a manifest (spec 10.5.6.10): the manifest without its hash and the sha256 of
+/// every file it lists, in path order. The exporter and the validator both use this function.
+pub fn compute_bundle_hash(manifest: &BundleManifest) -> String {
     // manifest_without_hash: set bundle_hash to empty string for hashing
     let mut manifest_clone = manifest.clone();
     manifest_clone.bundle_hash = String::new();
     let manifest_json = serde_json::to_string(&manifest_clone).unwrap_or_else(|_| "{}".to_string());
 
-    let mut hashes = files.to_vec();
-    hashes.sort_by(|a, b| a.0.cmp(&b.0));
-    let hashes_joined = hashes
+    let mut files: Vec<_> = manifest.files.iter().collect();
+    files.sort_by(|a, b| a.path.cmp(&b.path));
+    let hashes_joined = files
         .iter()
-        .map(|(_, h)| h.as_str())
+        .map(|file| file.sha256.as_str())
         .collect::<Vec<_>>()
         .join("\n");
 

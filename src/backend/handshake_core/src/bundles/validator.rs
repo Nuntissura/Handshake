@@ -12,6 +12,7 @@ use crate::bundles::schemas::{
     RetentionReport, ScopeKind, WorkflowNodeExecutionBundleRecord,
 };
 use crate::bundles::zip::{compute_bundle_hash, sha256_hex};
+use crate::storage::artifacts::{bundle_index_json, BundleIndexEntry};
 
 #[derive(Debug, Clone)]
 pub struct BundleValidationReport {
@@ -103,6 +104,7 @@ impl ValBundleValidator {
 
 const BUNDLE_CANDIDATE_FILES: &[&str] = &[
     "bundle_manifest.json",
+    "bundle_index.json",
     "env.json",
     "jobs.json",
     "job.json",
@@ -129,6 +131,7 @@ fn validate_contents(contents: BundleContents) -> BundleValidationReport {
     // 1) Required files present
     for required in [
         "bundle_manifest.json",
+        "bundle_index.json",
         "env.json",
         "trace.jsonl",
         "diagnostics.jsonl",
@@ -438,6 +441,7 @@ fn validate_contents(contents: BundleContents) -> BundleValidationReport {
 
         // Manifest files inventory + hashes.
         let mut required_inventory_files = vec![
+            "bundle_index.json",
             "env.json",
             expected_jobs_file,
             "trace.jsonl",
@@ -575,13 +579,31 @@ fn validate_contents(contents: BundleContents) -> BundleValidationReport {
             });
         }
 
+        // bundle_index.json names exactly the manifest's files, without itself.
+        if let Some(index_bytes) = contents.bytes.get("bundle_index.json") {
+            let listed: Vec<BundleIndexEntry> = manifest
+                .files
+                .iter()
+                .filter(|file| file.path != "bundle_index.json")
+                .map(|file| BundleIndexEntry {
+                    path: file.path.clone(),
+                    content_hash: file.sha256.clone(),
+                    size_bytes: file.size_bytes,
+                })
+                .collect();
+            if bundle_index_json(&listed).ok().as_ref() != Some(index_bytes) {
+                findings.push(ValidationFinding {
+                    severity: FindingSeverity::Error,
+                    code: "VAL-BUNDLE-001:INTERNAL_MISMATCH".to_string(),
+                    message: "bundle_index.json does not match bundle_manifest.files".to_string(),
+                    file: Some("bundle_index.json".to_string()),
+                    path: None,
+                });
+            }
+        }
+
         // bundle_hash algorithm check.
-        let manifest_hashes: Vec<(String, String)> = manifest
-            .files
-            .iter()
-            .map(|f| (f.path.clone(), f.sha256.clone()))
-            .collect();
-        let computed = compute_bundle_hash(manifest, &manifest_hashes);
+        let computed = compute_bundle_hash(manifest);
         if manifest.bundle_hash != computed {
             findings.push(ValidationFinding {
                 severity: FindingSeverity::Error,
