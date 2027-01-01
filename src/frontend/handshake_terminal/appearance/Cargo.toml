@@ -1,0 +1,9 @@
+[package]
+name = "handshake_terminal_appearance"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "How the Handshake terminal looks: font, cursor, colours and contrast."
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }

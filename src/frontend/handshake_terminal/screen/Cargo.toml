@@ -1,0 +1,13 @@
+[package]
+name = "handshake_terminal_screen"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "What the Handshake terminal shows: cells, scrollback, selection, find and the marks of commands."
+
+[dependencies]
+# The emulation itself. Its programs-and-pipes half (tty, event_loop) is not used: shells run on the backend.
+alacritty_terminal = "0.26"
+base64 = "0.22"
+handshake_terminal_appearance = { path = "../appearance" }
+regex = "1"

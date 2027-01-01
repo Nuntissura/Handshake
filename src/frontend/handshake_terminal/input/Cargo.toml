@@ -1,0 +1,10 @@
+[package]
+name = "handshake_terminal_input"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "What keys, mouse and pasted text send to a program in the Handshake terminal."
+
+[dependencies]
+handshake_terminal_screen = { path = "../screen" }
+serde = { version = "1", features = ["derive"] }

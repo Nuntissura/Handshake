@@ -1,0 +1,9 @@
+[package]
+name = "handshake_terminal_suggest"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Commands, programs and paths to offer while a person types in the Handshake terminal."
+
+[dependencies]
+handshake_terminal_profiles = { path = "../profiles" }

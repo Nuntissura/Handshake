@@ -1,0 +1,95 @@
+//! The shells a person can open a terminal with, and how each is started so that it marks its commands.
+
+mod find;
+mod integration;
+mod outside;
+mod quote;
+
+use std::path::PathBuf;
+
+use serde::{Deserialize, Serialize};
+
+pub use find::installed;
+pub use outside::open_outside;
+pub use quote::{change_folder, folder_on_this_computer, quote_path, run_file};
+
+/// Decides how a shell is told to mark its commands and how names are quoted for it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Shell {
+    PowerShell,
+    Cmd,
+    /// Bash of Git for Windows, or of the system itself elsewhere.
+    Bash,
+    /// The ordinary shell of a Linux distribution in Windows.
+    Wsl,
+    Other,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Profile {
+    pub name: String,
+    pub shell: Shell,
+    pub program: PathBuf,
+    #[serde(default)]
+    pub args: Vec<String>,
+    #[serde(default)]
+    pub env: Vec<(String, String)>,
+    #[serde(default)]
+    pub icon: Option<String>,
+    #[serde(default)]
+    pub color: Option<String>,
+    /// Off when a shell does not get along with the marks.
+    #[serde(default = "yes")]
+    pub marks_commands: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// What a person set. Their own profiles come before the installed shells and replace one with the same name.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ProfileSettings {
+    pub profiles: Vec<Profile>,
+    /// Name of the profile for a new terminal. Without one the backend chooses the shell.
+    pub default: Option<String>,
+}
+
+impl ProfileSettings {
+    /// All profiles to choose from.
+    pub fn all(&self) -> Vec<Profile> {
+        let mut all = self.profiles.clone();
+        all.extend(installed().into_iter().filter(|found| self.profiles.iter().all(|own| own.name != found.name)));
+        all
+    }
+
+    pub fn default_profile(&self) -> Option<Profile> {
+        let name = self.default.as_deref()?;
+        self.all().into_iter().find(|profile| profile.name == name)
+    }
+}
+
+/// How the backend has to start a shell.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
+pub struct Launch {
+    pub program: String,
+    pub args: Vec<String>,
+    /// Added to the environment of the person.
+    pub env: Vec<(String, String)>,
+    /// PowerShell only: text it runs before the first prompt, behind Handshake's own report of the command lines. It has
+    /// no double quotes, because it becomes part of one quoted argument.
+    pub startup: Option<String>,
+}
+
+impl Profile {
+    /// The error says why this profile cannot be started.
+    pub fn launch(&self) -> Result<Launch, String> {
+        let program = self.program.to_str().ok_or("the name of the shell cannot be written as text")?.to_owned();
+        let mut launch = Launch { program, args: self.args.clone(), env: self.env.clone(), startup: None };
+        if self.marks_commands {
+            integration::add(self.shell, &mut launch);
+        }
+        Ok(launch)
+    }
+}

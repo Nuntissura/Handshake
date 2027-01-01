@@ -1,0 +1,15 @@
+# Checks of who types in the terminal of a model: handshake_terminal (MT-279). See tests/README.md.
+[workspace]
+
+[package]
+name = "handshake_terminal_checks"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dev-dependencies]
+handshake_account_checks = { path = "../handshake_account" }
+handshake_terminal_handover = { path = "../../src/frontend/handshake_terminal/handover" }
+handshake_terminal_screen = { path = "../../src/frontend/handshake_terminal/screen" }
+handshake_terminal_session = { path = "../../src/frontend/handshake_terminal/session" }
+serde_json = "1"

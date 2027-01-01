@@ -1,0 +1,10 @@
+[package]
+name = "handshake_terminal_links"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Finds file names with line numbers and web addresses in the text of the Handshake terminal."
+
+[dependencies]
+percent-encoding = "2"
+regex = "1"

@@ -1,0 +1,20 @@
+[package]
+name = "handshake_terminal_panel"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "The open terminals of a person, as the host of the Handshake terminal uses them."
+
+[dependencies]
+handshake_app_state_session = { path = "../../handshake_app_state/session" }
+handshake_terminal_appearance = { path = "../appearance" }
+handshake_terminal_handover = { path = "../handover" }
+handshake_terminal_input = { path = "../input" }
+handshake_terminal_links = { path = "../links" }
+handshake_terminal_profiles = { path = "../profiles" }
+handshake_terminal_screen = { path = "../screen" }
+handshake_terminal_session = { path = "../session" }
+handshake_terminal_suggest = { path = "../suggest" }
+handshake_terminal_tabs = { path = "../tabs" }
+serde = { version = "1", features = ["derive"] }
+tokio = { version = "1", features = ["rt"] }

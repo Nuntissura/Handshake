@@ -1,0 +1,12 @@
+[package]
+name = "handshake_terminal_profiles"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "The shells the Handshake terminal can start, and how each reports its commands."
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-registry = "0.6"
