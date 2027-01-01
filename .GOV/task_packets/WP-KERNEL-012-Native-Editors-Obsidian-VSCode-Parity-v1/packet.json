@@ -1,4 +1,22 @@
 {
+  "operator_decision_20270101_modules_branch": {
+    "schema_id": "hsk.operator_decision@1",
+    "decision_id": "WP012-MODULES-BRANCH-20270101",
+    "rule_ref": "CX-GIT-001C",
+    "decided_by": "Operator, 2027-01-01, in the start prompt of this session",
+    "operator_verbatim": "I approve one branch: feat/WP-KERNEL-012-modules, from the newest commit of feat/WP-KERNEL-012",
+    "recorded_at_utc": "2027-01-01T17:25:14Z",
+    "branch": "feat/WP-KERNEL-012-modules",
+    "base_commit": "ead4413ec928c81aa37032d2c26a7f0dd0b38647",
+    "worktree_dir": "../wt-012-modules",
+    "cargo_target_dir": "C:/.temp/WP-KERNEL-012/modules/t",
+    "purpose": "Continue WP-KERNEL-012 while the other chat finishes the cleanup build (MT-221, MT-229, MT-230, installer, first full run).",
+    "creating_session": "Development lead session for the small crates, 2027-01-01",
+    "limits": "No other branches, stashes, force pushes or changes to main. app-next-1 is not edited. New commits of feat/WP-KERNEL-012 come in by merge.",
+    "at_the_end": "Merge into feat/WP-KERNEL-012 without force, push, verify containment, remove the branch locally and on GitHub, its worktree and its cargo folder.",
+    "exception_to": "operator_decision_20261226_single_wp_branch",
+    "status": "ACTIVE"
+  },
   "operator_decision_20270101_microtask_rewrite": {
     "decided_by": "Operator, 2027-01-01, in chat with the Development Lead",
     "question": "Do you want me to apply this rewrite to the work packets and the task board, then commit and push it to `gov_kernel`?",
