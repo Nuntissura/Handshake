@@ -1,7 +1,7 @@
 {
   "schema": "hsk.technical_debt_registry@1",
   "status": "ACTIVE",
-  "updated_at": "2027-01-01T12:00:00Z",
+  "updated_at": "2027-01-01T15:00:00Z",
   "rule_ref": "CX-DEBT-001 to CX-DEBT-003 in .GOV/codex/Handshake_Codex_v1.4.md",
   "operator_words": [
     "place it in gov kernel the list and link it in the codex that this is code that needs resolvig",
@@ -90,6 +90,21 @@
       },
       "deletion_approved": false,
       "closes_when": "Everything on the approved list is gone and the CastKit functions that stay still work."
+    },
+    {
+      "id": "TECHDEBT-004",
+      "title": "First version of Handshake (phase 0.5 MVP)",
+      "scope": "Handshake (Product)",
+      "status": "OPEN",
+      "work_packet": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+      "owner": "MT-221",
+      "operator_words": "the very first phase 0.5 mvp lives somewhere in the code [...] the project expanded way beyond it. and it still caries things like the old note system, excalidraw, first itterations of projects (notes, moodboards(excalidraw) and i think very first itterations of the flight recorder too",
+      "seen_so_far": "Quick look on 2027-01-01 after the test code deletion: the old web app in app/ started on 2025-12-07 and holds the Excalidraw canvas (app/src/components/CanvasView.tsx, ExcalidrawCanvas.tsx). 332 files are left there. The word is also in storage/loom.rs, atelier_panel.rs and manual_content_editors.rs of the current product. NOT_INSPECTED: old notes and flight recorder code in the backend.",
+      "keep_in_mind": "MT-228 names five functions that still have to work in the native app, and MT-221 names more without an owner. Those need an owner or an approved cut first.",
+      "list_ref": null,
+      "deletion_approved": false,
+      "starts_when": "After MT-229. The Operator also has a new list of things that can go.",
+      "closes_when": "Everything on a list that the Operator approved is gone and the functions that stay work in the native app."
     }
   ]
 }
