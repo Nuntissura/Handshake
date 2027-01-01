@@ -10,7 +10,7 @@ use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
 
 use crate::tree::Tree;
-use crate::{FolderTrust, Limits, Program, StartError};
+use crate::{FolderTrust, Framing, Limits, Program, StartError};
 
 /// How long a program may live on after it closed its output, and how long its last text is waited for.
 const LAST_WORDS: Duration = Duration::from_secs(2);
@@ -25,6 +25,8 @@ pub enum EndReason {
     BrokenOutput,
     /// It did not read its input within the time limit.
     NotReading,
+    /// Its owner called [`Helper::end_stuck`].
+    Stuck,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -83,11 +85,24 @@ pub struct Helper {
     pid: u32,
 }
 
-/// What the program sends.
-pub struct Messages(mpsc::Receiver<Vec<u8>>);
+/// Where the program wrote a message.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Stream {
+    Stdout,
+    Stderr,
+}
+
+/// What the program sends. What it wrote before its end can still be read after it.
+pub struct Messages(mpsc::Receiver<(Stream, Vec<u8>)>);
 
 impl Messages {
+    /// The next message. With [`Limits::live_stderr`] use [`next_marked`](Self::next_marked), which tells the streams
+    /// apart.
     pub async fn next(&mut self) -> Option<Vec<u8>> {
+        self.next_marked().await.map(|(_, message)| message)
+    }
+
+    pub async fn next_marked(&mut self) -> Option<(Stream, Vec<u8>)> {
         self.0.recv().await
     }
 }
@@ -121,8 +136,9 @@ impl Helper {
         let (input, outgoing) = mpsc::unbounded_channel();
         let (incoming, messages) = mpsc::channel(64);
         tokio::spawn(write_input(Arc::clone(&shared), stdin, outgoing, limits.write));
+        let live = limits.live_stderr.then(|| incoming.clone());
         tokio::spawn(read_output(Arc::clone(&shared), stdout, incoming, limits.clone()));
-        let last_words = tokio::spawn(read_stderr(Arc::clone(&shared), stderr, limits.stderr_bytes));
+        let last_words = tokio::spawn(read_stderr(Arc::clone(&shared), stderr, live, limits.clone()));
         tokio::spawn(wait_for_end(Arc::clone(&shared), child, last_words, on_end));
         let helper = Self { shared, input: Mutex::new(Some(input)), limits: limits.clone(), pid };
         Ok((helper, Messages(messages)))
@@ -179,6 +195,11 @@ impl Helper {
         self.ended().await
     }
 
+    /// Ends it because it does not answer any more. Unlike [`kill`](Self::kill) this counts as a crash.
+    pub fn end_stuck(&self) {
+        self.shared.fail(EndReason::Stuck);
+    }
+
     /// Ends it and everything it started, without waiting.
     pub fn kill(&self) {
         self.shared.asked.store(true, Ordering::Release);
@@ -217,14 +238,14 @@ async fn write_input(
 async fn read_output(
     shared: Arc<Shared>,
     stdout: impl AsyncRead + Unpin,
-    incoming: mpsc::Sender<Vec<u8>>,
+    incoming: mpsc::Sender<(Stream, Vec<u8>)>,
     limits: Limits,
 ) {
     let mut stdout = BufReader::new(stdout);
     loop {
         match limits.framing.read(&mut stdout, limits.message_bytes).await {
             Ok(Some(message)) => {
-                if incoming.send(message).await.is_err() {
+                if incoming.send((Stream::Stdout, message)).await.is_err() {
                     // Nobody listens any more. Keep reading, so that the program does not get stuck on a full pipe.
                     let _ = tokio::io::copy(&mut stdout, &mut tokio::io::sink()).await;
                     return;
@@ -235,6 +256,9 @@ async fn read_output(
         }
     }
     drop(incoming);
+    if limits.framing == Framing::Lines {
+        return; // No protocol: it may go on without this stream.
+    }
     let mut end = shared.end.subscribe();
     let ended = tokio::time::timeout(LAST_WORDS * 2, end.wait_for(Option::is_some)).await.is_ok();
     if !ended {
@@ -242,13 +266,48 @@ async fn read_output(
     }
 }
 
-async fn read_stderr(shared: Arc<Shared>, mut stderr: impl AsyncRead + Unpin, keep: usize) {
+async fn read_stderr(
+    shared: Arc<Shared>,
+    mut stderr: impl AsyncRead + Unpin,
+    mut live: Option<mpsc::Sender<(Stream, Vec<u8>)>>,
+    limits: Limits,
+) {
     let mut part = vec![0; 8 * 1024];
+    let mut line = Vec::new();
     while let Ok(read @ 1..) = stderr.read(&mut part).await {
-        let mut kept = lock(&shared.stderr);
-        kept.extend(&part[..read]);
-        let too_many = kept.len().saturating_sub(keep);
-        kept.drain(..too_many);
+        {
+            let mut kept = lock(&shared.stderr);
+            kept.extend(&part[..read]);
+            let too_many = kept.len().saturating_sub(limits.stderr_bytes);
+            kept.drain(..too_many);
+        }
+        if live.is_none() {
+            continue;
+        }
+        for piece in part[..read].split_inclusive(|byte| *byte == b'\n') {
+            line.extend(piece);
+            // A line above the limit comes in parts.
+            if line.ends_with(b"\n") || line.len() >= limits.message_bytes {
+                deliver_line(&mut live, std::mem::take(&mut line)).await;
+            }
+        }
+    }
+    if !line.is_empty() {
+        deliver_line(&mut live, line).await;
+    }
+}
+
+async fn deliver_line(live: &mut Option<mpsc::Sender<(Stream, Vec<u8>)>>, mut line: Vec<u8>) {
+    if line.ends_with(b"\n") {
+        line.pop();
+        if line.ends_with(b"\r") {
+            line.pop();
+        }
+    }
+    if let Some(sender) = live {
+        if sender.send((Stream::Stderr, line)).await.is_err() {
+            *live = None; // Nobody listens any more.
+        }
     }
 }
 

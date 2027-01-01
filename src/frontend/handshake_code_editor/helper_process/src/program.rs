@@ -20,6 +20,7 @@ pub struct Program {
     /// The folder it runs in.
     pub folder: PathBuf,
     project: Option<PathBuf>,
+    unquoted: Option<OsString>,
 }
 
 impl Program {
@@ -32,6 +33,7 @@ impl Program {
             env: Vec::new(),
             folder: project.clone(),
             project: Some(project),
+            unquoted: None,
         }
     }
 
@@ -44,16 +46,27 @@ impl Program {
             args: Vec::new(),
             env: Vec::new(),
             project: None,
+            unquoted: None,
         }
     }
 
-    /// The project whose trust is needed.
+    /// The folder whose trust is needed. A command line always needs it, for the folder it runs in.
     pub fn project(&self) -> Option<&Path> {
-        self.project.as_deref()
+        self.project.as_deref().or(self.unquoted.as_ref().map(|_| self.folder.as_path()))
     }
 
     pub fn args<A: Into<OsString>>(mut self, args: impl IntoIterator<Item = A>) -> Self {
         self.args.extend(args.into_iter().map(Into::into));
+        self
+    }
+
+    /// Text that follows the arguments exactly as it is, for `cmd /d /s /c "<command line>"`: `cmd` has other rules for
+    /// quotes than other programs. Whoever writes this text decides what runs. Use it only for a command line that comes
+    /// from a task of a trusted folder or from the person, never with a file name or other outside text put into it. For
+    /// everything else there is [`args`](Self::args), which quotes.
+    #[cfg(windows)]
+    pub fn unquoted(mut self, text: impl Into<OsString>) -> Self {
+        self.unquoted = Some(text.into());
         self
     }
 
@@ -64,12 +77,12 @@ impl Program {
 
     /// Starts it with three pipes, without a window, as the root of a process tree of its own.
     pub(crate) fn spawn(&self, memory: Option<usize>, trust: &dyn FolderTrust) -> Result<(Child, Tree), StartError> {
-        for path in [Some(&self.path), Some(&self.folder), self.project.as_ref()].into_iter().flatten() {
+        for path in [Some(self.path.as_path()), Some(&self.folder), self.project()].into_iter().flatten() {
             if !path.is_absolute() {
-                return Err(StartError::NotAbsolute(path.clone()));
+                return Err(StartError::NotAbsolute(path.to_path_buf()));
             }
         }
-        if let Some(project) = &self.project {
+        if let Some(project) = self.project() {
             // Takes `..` out, so that the question is about the folder that is really meant.
             let project = std::path::absolute(project).map_err(StartError::Io)?;
             if !trust.is_trusted(&project) {
@@ -79,7 +92,9 @@ impl Program {
         if tokio::runtime::Handle::try_current().is_err() {
             return Err(StartError::NoRuntime);
         }
-        let mut command = Command::new(&self.path);
+        // With the separators of the system: `cmd` takes `System32/cmd.exe` in its own command line for its option `/c`.
+        let path: PathBuf = self.path.components().collect();
+        let mut command = Command::new(path);
         command
             .args(&self.args)
             .current_dir(&self.folder)
@@ -87,6 +102,10 @@ impl Program {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .kill_on_drop(true);
+        #[cfg(windows)]
+        if let Some(text) = &self.unquoted {
+            command.raw_arg(text);
+        }
         for (name, value) in &self.env {
             match value {
                 Some(value) => command.env(name, value),
@@ -108,6 +127,10 @@ pub struct Limits {
     pub write: Duration,
     /// How much of the end of its stderr is kept.
     pub stderr_bytes: usize,
+    /// Also deliver its stderr through [`Messages`](crate::Messages), line by line, whatever the framing of its output.
+    /// For programs that report there, such as cargo. The lines of both streams come in the order of arrival: two
+    /// streams have no exact common order.
+    pub live_stderr: bool,
     /// The most memory the program and everything it starts may use together. Windows only.
     pub memory: Option<usize>,
 }
@@ -120,6 +143,7 @@ impl Default for Limits {
             waiting_bytes: 64 * 1024 * 1024,
             write: Duration::from_secs(30),
             stderr_bytes: 64 * 1024,
+            live_stderr: false,
             memory: None,
         }
     }

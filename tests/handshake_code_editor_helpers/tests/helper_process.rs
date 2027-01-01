@@ -118,3 +118,25 @@ async fn a_program_that_keeps_crashing_is_not_started_without_end() {
     supervisor.allow_again();
     assert!(supervisor.start().is_ok());
 }
+
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_command_line_needs_trust_and_arrives_as_written() {
+    let folder = tempfile::tempdir().unwrap();
+    let cmd = std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join("System32/cmd.exe");
+    let mut program = Program::without_project(cmd)
+        .args(["/d", "/s", "/c"])
+        .unquoted(r#""echo "a  b"& echo "c  d"1>&2""#);
+    program.folder = folder.path().to_path_buf();
+    let limits = Limits { live_stderr: true, ..lines() };
+    let refused = Helper::start(&program, &limits, &NoFolderTrusted);
+    assert!(matches!(refused, Err(StartError::NotTrusted(_))));
+
+    let (_helper, mut messages) = Helper::start(&program, &limits, &Trusted).unwrap();
+    let mut heard = Vec::new();
+    while let Some((stream, line)) = messages.next_marked().await {
+        heard.push((stream == Stream::Stderr, String::from_utf8(line).unwrap()));
+    }
+    heard.sort();
+    assert_eq!(heard, [(false, r#""a  b""#.to_owned()), (true, r#""c  d""#.to_owned())]);
+}
