@@ -495,6 +495,11 @@ impl CapabilityRegistry {
             ]);
         }
 
+        // It reads the inputs and writes the draft, or the published file.
+        if job_kind == "workflow_run" && protocol_id == "capability_registry_build" {
+            return Ok(vec!["fs.read".to_string(), "fs.write".to_string()]);
+        }
+
         if job_kind == "locus_operation" {
             let required = match protocol_id {
                 // Core WP ops (Spec Â§2.3.15.3)

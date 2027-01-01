@@ -121,6 +121,7 @@ impl ProviderRegistry {
     /// - `OPENAI_COMPAT_MODEL` (required)
     /// - `OPENAI_COMPAT_TIER` in {`local`, `cloud`} (default: `cloud`)
     /// - `OPENAI_COMPAT_API_KEY_ENV` (optional; name of env var containing API key)
+    /// - `OPENAI_COMPAT_MAX_CONTEXT_TOKENS` (optional; the context of the server's model, default 8192)
     pub fn from_env() -> Result<Self, LlmError> {
         let provider = std::env::var("HANDSHAKE_LLM_PROVIDER")
             .ok()

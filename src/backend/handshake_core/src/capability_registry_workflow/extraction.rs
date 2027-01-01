@@ -9,7 +9,7 @@ use serde_json::{json, Value};
 use uuid::Uuid;
 
 use super::{
-    registry_external_path, sha256_hex, validate_integrity, validate_schema,
+    registry_external_path, sha256_hex, validate_integrity, validate_schema, ApprovedRegistryExport,
     CapabilityRegistryDocument, CapabilityRegistryEntry, CapabilityRegistryWorkflowError as Error,
     CapabilityRegistryWorkflowResult as Result,
 };
@@ -22,8 +22,8 @@ use crate::storage::artifacts::{
     ArtifactClassification, ArtifactLayer, ArtifactManifest, ArtifactPayloadKind,
 };
 use crate::storage::surreal::resource_authority::{
-    AuthorizationDecision, AuthorizationRequest, RegistryExtractionArtifact, ResourceAction,
-    ResourceKind, RoleAuthorityAuthInput, WorkspaceArtifactPublicationPermit,
+    AuthorizationDecision, AuthorizationRequest, ResourceAction, ResourceKind,
+    RoleAuthorityAuthInput, WorkspaceArtifactPublicationPermit,
 };
 use crate::AppState;
 
@@ -31,23 +31,25 @@ const POINTER: &str = ".GOV/spec/SPEC_CURRENT.md";
 const BASELINE: &str = "assets/capability_registry.json";
 const ENGINES: &str = "src/backend/handshake_core/mechanical_engines.json";
 const SCHEMA: &str = "src/backend/handshake_core/schemas/capability_registry.schema.json";
-const INSTRUCTION: &str = "Extract capability entries evidenced by this exact source chunk. Return JSON only, with entries (the supplied registry entry schema) and evidence (objects with capability_id and quote). Every new entry needs an exact nonempty quotation from this chunk. Preserve existing entries verbatim; never infer grants, profile membership, issuer authority, review or publication. Return empty arrays when the chunk adds no entry. Conflicting requirements must not be guessed. The complete input set is processed separately; this response is only a proposal from the identified byte range.";
+const CONFIGURATION_ENV: &str = "HANDSHAKE_CAPABILITY_REGISTRY_EXTRACTION_CONFIG";
+/// A section up to this size is a passage as a whole; of a larger one, this much around the identifier.
+const PASSAGE_BYTES: usize = 6000;
+const INSTRUCTION: &str = r#"You maintain the capability registry of Handshake. A capability is a permission with an exact identifier. The product knows the identifier named at the end, and the published registry has no entry for it. Below are the passages of the specification that name it.
+First collect the evidence: the text that names the identifier as what it is, and every rule in the passages that demands a value for its entry. A rule for "registry entries" in the same section as the identifier is such a rule. Copy each piece exactly from one line of the passages; at least one piece contains the identifier.
+Then write the entry. Each value that the evidence demands for kind, section_ref, required_capabilities, default_governance_mode or risk_class is binding; a demanded section_ref goes before the number of the section in which the rule stands. Where nothing is demanded, follow the published entries that are most alike; section_ref is then the number of the section that defines the identifier. Write display_name and tags in the style of the published entries.
+If the passages use the identifier only as something else than a capability or a registered engine, such as the name of a method, event or file, the entry is null.
+Return JSON only: {"evidence":["..."],"entry":{...} or null}. The entry must be valid as CapabilityRegistryEntry of the registry schema.
+"#;
 
+/// The server configuration names exported copies of the complete inputs, each with its hash, as the publication does.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Configuration {
-    sources: BTreeMap<String, SourceArtifact>,
+    sources: BTreeMap<String, ApprovedRegistryExport>,
     max_prompt_bytes: usize,
     max_output_tokens: u32,
     invocation_timeout_ms: u64,
     output_retention_ttl_days: u32,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct SourceArtifact {
-    artifact_id: Uuid,
-    sha256: String,
 }
 
 #[derive(Default)]
@@ -166,24 +168,18 @@ impl Drop for InvocationLease {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct ChunkProposal {
-    entries: Vec<CapabilityRegistryEntry>,
-    evidence: Vec<EntryEvidence>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct EntryEvidence {
-    capability_id: String,
-    quote: String,
+struct Proposal {
+    evidence: Vec<String>,
+    entry: Option<CapabilityRegistryEntry>,
 }
 
 struct Inputs {
-    configuration_artifact: RegistryExtractionArtifact,
+    configuration_path: PathBuf,
     configuration_hash: String,
     configuration: Configuration,
     bytes: BTreeMap<String, String>,
-    source_artifacts: Vec<RegistryExtractionArtifact>,
+    /// The identities of the modules of the specification, in the order of its manifest.
+    modules: Vec<String>,
 }
 
 fn rejected(category: &'static str) -> Error {
@@ -245,65 +241,32 @@ where
 }
 
 impl Inputs {
-    async fn load(state: &AppState, repo_root: &Path, workspace: &str) -> Result<Self> {
-        let selected = std::env::var("HANDSHAKE_CAPABILITY_REGISTRY_EXTRACTION_CONFIG_ARTIFACT_ID")
-            .map_err(|_| rejected("extraction_server_configuration_required"))?;
-        let selected = Uuid::parse_str(&selected)
-            .map_err(|_| rejected("extraction_configuration_artifact_id_invalid"))?;
-        let storage = state.surreal.clone();
-        let (configuration_artifact, configuration, bytes, source_artifacts) =
-            artifact_operation(state, workspace, move |permit| {
-                Box::pin(async move {
-                    let config = storage
-                        .read_registry_extraction_artifact(&permit, selected)
-                        .await?;
-                    let configuration: Configuration = parse(
-                        Path::new("registry-extraction-configuration"),
-                        config.payload(),
-                    )?;
-                    if configuration.output_retention_ttl_days == 0
-                        || configuration.invocation_timeout_ms == 0
-                    {
-                        return Err(rejected("extraction_configuration_limits_required"));
-                    }
-                    let mut bytes = BTreeMap::new();
-                    let mut artifacts = Vec::new();
-                    for (identity, source) in &configuration.sources {
-                        if identity.is_empty()
-                            || source.sha256.len() != 64
-                            || !source.sha256.bytes().all(|byte| byte.is_ascii_hexdigit())
-                        {
-                            return Err(rejected("extraction_source_binding"));
-                        }
-                        let artifact = storage
-                            .read_registry_extraction_artifact(&permit, source.artifact_id)
-                            .await?;
-                        if artifact.manifest().content_hash != source.sha256 {
-                            return Err(rejected("extraction_source_drift"));
-                        }
-                        let text = std::str::from_utf8(artifact.payload())
-                            .map_err(|_| rejected("extraction_source_not_utf8"))?
-                            .to_owned();
-                        bytes.insert(identity.clone(), text);
-                        artifacts.push(artifact);
-                    }
-                    Ok((config, configuration, bytes, artifacts))
-                })
-            })
-            .await?;
-        for identity in [BASELINE, ENGINES, SCHEMA] {
-            let source = configuration
-                .sources
-                .get(identity)
-                .ok_or_else(|| rejected("extraction_dependency_missing"))?;
-            if sha256_hex(&read(&registry_external_path(
-                repo_root,
-                Path::new(identity),
-            )?)?)
-                != source.sha256
-            {
-                return Err(rejected("extraction_product_dependency_drift"));
+    fn load(repo_root: &Path) -> Result<Self> {
+        let selected = PathBuf::from(
+            std::env::var_os(CONFIGURATION_ENV)
+                .ok_or_else(|| rejected("extraction_server_configuration_required"))?,
+        );
+        if !selected.is_absolute() {
+            return Err(rejected("extraction_server_configuration_required"));
+        }
+        let configuration_path = registry_external_path(Path::new(""), &selected)?;
+        let parent = configuration_path
+            .parent()
+            .ok_or_else(|| rejected("extraction_server_configuration_required"))?;
+        let configuration_bytes = read(&configuration_path)?;
+        let configuration: Configuration = parse(&configuration_path, &configuration_bytes)?;
+        if configuration.output_retention_ttl_days == 0 || configuration.invocation_timeout_ms == 0 {
+            return Err(rejected("extraction_configuration_limits_required"));
+        }
+        let mut bytes = BTreeMap::new();
+        for (identity, source) in &configuration.sources {
+            let content = read(&registry_external_path(parent, &source.path)?)?;
+            if sha256_hex(&content) != source.sha256 {
+                return Err(rejected("extraction_source_drift"));
             }
+            let text =
+                String::from_utf8(content).map_err(|_| rejected("extraction_source_not_utf8"))?;
+            bytes.insert(identity.clone(), text);
         }
         let source_json = |identity: &str| -> Result<Value> {
             let raw = bytes
@@ -315,76 +278,122 @@ impl Inputs {
         let manifest_id = pointer["current_spec"]["entrypoint_path"]
             .as_str()
             .ok_or_else(|| rejected("extraction_spec_pointer"))?;
-        let resolver_id = pointer["current_spec"]["resolver_index_path"]
-            .as_str()
-            .ok_or_else(|| rejected("extraction_spec_resolver"))?;
-        source_json(resolver_id)?;
         let manifest = source_json(manifest_id)?;
         let manifest_parent = manifest_id
             .rsplit_once('/')
             .ok_or_else(|| rejected("extraction_manifest_parent"))?
             .0;
-        let modules = manifest["modules"]
+        let mut modules = Vec::new();
+        for module in manifest["modules"]
             .as_array()
             .filter(|modules| !modules.is_empty())
-            .ok_or_else(|| rejected("extraction_spec_modules"))?;
-        let mut covered = std::collections::BTreeSet::new();
-        for module in modules {
+            .ok_or_else(|| rejected("extraction_spec_modules"))?
+        {
             let relative = module["path"]
                 .as_str()
                 .ok_or_else(|| rejected("extraction_module_path"))?;
             let identity = format!("{manifest_parent}/{relative}");
-            let text = bytes
+            let source = configuration
+                .sources
                 .get(&identity)
                 .ok_or_else(|| rejected("extraction_complete_spec_required"))?;
-            if !covered.insert(identity)
-                || Some(sha256_hex(text.as_bytes()).as_str()) != module["sha256"].as_str()
+            if modules.contains(&identity)
+                || Some(source.sha256.as_str()) != module["sha256"].as_str()
             {
                 return Err(rejected("extraction_manifest_module_binding"));
             }
+            modules.push(identity);
         }
-        Ok(Self {
-            configuration_hash: configuration_artifact.manifest().content_hash.clone(),
-            configuration_artifact,
+        let inputs = Self {
+            configuration_hash: sha256_hex(&configuration_bytes),
+            configuration_path,
             configuration,
             bytes,
-            source_artifacts,
-        })
+            modules,
+        };
+        inputs.recheck(repo_root)?;
+        Ok(inputs)
     }
 
-    async fn recheck(&self, state: &AppState, repo_root: &Path, workspace: &str) -> Result<()> {
-        let selected = std::env::var("HANDSHAKE_CAPABILITY_REGISTRY_EXTRACTION_CONFIG_ARTIFACT_ID")
-            .ok()
-            .and_then(|value| Uuid::parse_str(&value).ok());
-        if selected != Some(self.configuration_artifact.manifest().artifact_id) {
-            return Err(rejected("extraction_configuration_selection_changed"));
+    /// The sources were read once and are kept. The configuration and the three files of the product must still be them.
+    fn recheck(&self, repo_root: &Path) -> Result<()> {
+        if sha256_hex(&read(&self.configuration_path)?) != self.configuration_hash {
+            return Err(rejected("extraction_configuration_changed"));
         }
-        let mut artifacts = self.source_artifacts.clone();
-        artifacts.push(self.configuration_artifact.clone());
-        let storage = state.surreal.clone();
-        artifact_operation(state, workspace, move |permit| {
-            Box::pin(async move {
-                for artifact in &artifacts {
-                    storage
-                        .revalidate_registry_extraction_artifact(&permit, artifact)
-                        .await?;
-                }
-                Ok(())
-            })
-        })
-        .await?;
         for identity in [BASELINE, ENGINES, SCHEMA] {
-            if sha256_hex(&read(&registry_external_path(
-                repo_root,
-                Path::new(identity),
-            )?)?)
-                != self.configuration.sources[identity].sha256
-            {
+            let source = self
+                .configuration
+                .sources
+                .get(identity)
+                .ok_or_else(|| rejected("extraction_dependency_missing"))?;
+            let current = registry_external_path(repo_root, Path::new(identity))?;
+            if sha256_hex(&read(&current)?) != source.sha256 {
                 return Err(rejected("extraction_product_dependency_drift"));
             }
         }
         Ok(())
     }
+
+    /// Every passage of the specification that names the identifier literally, with the number of mentions.
+    fn passages(&self, capability_id: &str) -> (usize, String) {
+        let (mut mentions, mut passages) = (0, String::new());
+        for identity in &self.modules {
+            let text = &self.bytes[identity];
+            let mut ranges: Vec<(usize, usize)> = Vec::new();
+            for (at, _) in text.match_indices(capability_id) {
+                if !stands_alone(text, at, at + capability_id.len()) {
+                    continue;
+                }
+                mentions += 1;
+                let (start, end) = passage(text, at);
+                match ranges.last_mut() {
+                    Some(last) if start <= last.1 => last.1 = last.1.max(end),
+                    _ => ranges.push((start, end)),
+                }
+            }
+            for (start, end) in ranges {
+                passages.push_str(&format!(
+                    "Source {identity}, bytes {start} to {end}:\n{}\n\n",
+                    &text[start..end]
+                ));
+            }
+        }
+        (mentions, passages)
+    }
+}
+
+/// Whether the text from `start` to `end` is a whole identifier and no part of a longer one.
+fn stands_alone(text: &str, start: usize, end: usize) -> bool {
+    let word = |c: char| c.is_alphanumeric() || c == '_' || c == '-';
+    let before = text[..start].chars().next_back();
+    let mut after = text[end..].chars();
+    let next = after.next();
+    !before.is_some_and(|c| word(c) || c == '.' || c == ':')
+        && !next.is_some_and(word)
+        && !(matches!(next, Some('.' | ':')) && after.next().is_some_and(word))
+}
+
+/// The section around `at`, from its heading to the next one. Of a large section only the whole lines near `at`.
+fn passage(text: &str, at: usize) -> (usize, usize) {
+    let start = text[..at].rfind("\n#").map_or(0, |found| found + 1);
+    let end = text[at..].find("\n#").map_or(text.len(), |found| at + found);
+    if end - start <= PASSAGE_BYTES {
+        return (start, end);
+    }
+    let bytes = text.as_bytes();
+    let near = bytes[start..at]
+        .iter()
+        .enumerate()
+        .rev()
+        .skip(PASSAGE_BYTES / 2)
+        .find(|(_, byte)| **byte == b'\n')
+        .map_or(start, |(found, _)| start + found + 1);
+    let far = (at + PASSAGE_BYTES / 2).min(end);
+    let far = bytes[far..end]
+        .iter()
+        .position(|byte| *byte == b'\n')
+        .map_or(end, |found| far + found);
+    (near, far)
 }
 
 async fn authorize(state: &AppState, workspace: &str) -> Result<AuthorizationDecision> {
@@ -460,17 +469,9 @@ async fn write_candidates(
     inputs: &Inputs,
     outputs: Vec<(String, Vec<u8>)>,
 ) -> Result<BTreeMap<String, (ArtifactManifest, PathBuf)>> {
-    let mut sources = inputs.source_artifacts.clone();
-    sources.push(inputs.configuration_artifact.clone());
     let retention = inputs.configuration.output_retention_ttl_days;
-    let storage = state.surreal.clone();
     artifact_operation(state, workspace, move |permit| {
         Box::pin(async move {
-            for source in &sources {
-                storage
-                    .revalidate_registry_extraction_artifact(&permit, source)
-                    .await?;
-            }
             let mut result = BTreeMap::new();
             for (name, payload) in outputs {
                 let artifact_id = Uuid::now_v7();
@@ -483,22 +484,7 @@ async fn write_candidates(
                     created_at: chrono::Utc::now(),
                     created_by_job_id: Some(job_id),
                     source_entity_refs: Vec::new(),
-                    source_artifact_refs: sources
-                        .iter()
-                        .map(|source| {
-                            let manifest = source.manifest();
-                            crate::ace::ArtifactHandle::new(
-                                manifest.artifact_id,
-                                format!(
-                                    "{}/payload",
-                                    crate::storage::artifacts::artifact_root_rel(
-                                        manifest.layer,
-                                        manifest.artifact_id
-                                    )
-                                ),
-                            )
-                        })
-                        .collect(),
+                    source_artifact_refs: Vec::new(),
                     content_hash: sha256_hex(&payload),
                     size_bytes: payload.len() as u64,
                     classification: ArtifactClassification::High,
@@ -521,11 +507,6 @@ async fn write_candidates(
                 )
                 .join("payload");
                 result.insert(name, (manifest, path));
-            }
-            for source in &sources {
-                storage
-                    .revalidate_registry_extraction_artifact(&permit, source)
-                    .await?;
             }
             Ok(result)
         })
@@ -679,7 +660,7 @@ pub(crate) async fn prepare(
     workspace: &str,
 ) -> Result<Value> {
     let authority = authorize(state, workspace).await?;
-    let inputs = Inputs::load(state, repo_root, workspace).await?;
+    let inputs = Inputs::load(repo_root)?;
     let binding = state
         .llm_client
         .bind_selected_model(invocation_deadline(
@@ -729,164 +710,145 @@ pub(crate) async fn prepare(
         .map(|(identity, source)| (identity.clone(), source.sha256.clone()))
         .collect();
     let common = format!(
-        "{INSTRUCTION}\nSchema:\n{}\nExisting registry:\n{}\nMechanical engines:\n{}\n",
+        "{INSTRUCTION}Registry schema:\n{}\nPublished registry:\n{}\nMechanical engines:\n{}\n",
         inputs.bytes[SCHEMA], inputs.bytes[BASELINE], inputs.bytes[ENGINES]
     );
-    if common.len() >= inputs.configuration.max_prompt_bytes {
-        return Err(rejected(
-            "extraction_model_context_too_small_for_complete_dependencies",
-        ));
-    }
+    // The product lists its permissions; the specification says what each one is. One that the specification does not
+    // name gets no entry: nothing authorizes it.
+    let known: std::collections::BTreeSet<&String> = state
+        .capability_registry
+        .axes()
+        .iter()
+        .chain(state.capability_registry.ids())
+        .filter(|capability_id| !entries.contains_key(*capability_id))
+        .collect();
     let mut receipts = Vec::new();
-    for (identity, text) in &inputs.bytes {
-        let mut offset = 0;
-        while offset < text.len() {
-            let current = authorize(state, workspace).await?;
-            if current.account_id != authority.account_id
-                || current.principal_id != authority.principal_id
-                || current.session_id != authority.session_id
-                || current.access_space_id != authority.access_space_id
-                || current.grant_id != authority.grant_id
-                || current.resource_id != authority.resource_id
-            {
-                return Err(rejected("extraction_authority_changed"));
-            }
-            inputs.recheck(state, repo_root, workspace).await?;
-            state
-                .llm_client
-                .revalidate_model_binding(&binding)
-                .map_err(|_| rejected("extraction_model_binding_changed"))?;
-            let header = format!(
-                "{common}Source identity: {}\nSource SHA256: {}\nStart byte: {offset}\nChunk:\n",
-                serde_json::to_string(identity)
-                    .map_err(|source| Error::JsonSerialize { source })?,
-                dependencies[identity]
-            );
-            let available = inputs
-                .configuration
-                .max_prompt_bytes
-                .checked_sub(header.len())
-                .filter(|size| *size > 0)
-                .ok_or_else(|| rejected("extraction_chunk_budget"))?;
-            let mut end = offset.saturating_add(available).min(text.len());
-            while end > offset && !text.is_char_boundary(end) {
-                end -= 1;
-            }
-            if end == offset {
-                return Err(rejected("extraction_chunk_utf8_budget"));
-            }
-            let chunk = &text[offset..end];
-            let prompt = format!("{header}{chunk}");
-            let prompt_hash = sha256_hex(prompt.as_bytes());
-            let sequence = receipts.len();
-            let mut receipt = json!({
-                "event": "capability_registry_extract_started", "sequence": sequence,
-                "model_id": model_id, "prompt_sha256": prompt_hash,
-                "model_binding": binding.provenance(),
-                "job_id": job_id, "workflow_id": workflow_id, "trace_id": trace_id,
-                "source_identity": identity, "source_sha256": dependencies[identity],
-                "start_byte": offset, "end_byte": end, "input_hashes": dependencies,
-                "configuration_sha256": inputs.configuration_hash, "published": false,
-            });
-            record(
-                state,
-                trace_id,
-                job_id,
-                workflow_id,
-                workspace,
-                &current,
-                &model_id,
-                receipt.clone(),
-            )
-            .await?;
-            let response = complete_owned(
-                state,
-                CompletionRequest::new(trace_id, prompt, model_id.clone())
-                    .with_max_tokens(inputs.configuration.max_output_tokens)
-                    .with_temperature(0.0),
-                &binding,
-                inputs.configuration.invocation_timeout_ms,
-                job_id,
-                workflow_id,
-                workspace,
-                &current,
-                receipt.clone(),
-            )
-            .await?;
-            let current = authorize(state, workspace).await?;
-            inputs.recheck(state, repo_root, workspace).await?;
-            let response_name = format!("response-{sequence:06}.json");
-            let response_artifacts = write_candidates(
-                state,
-                workspace,
-                job_id,
-                &inputs,
-                vec![(response_name.clone(), response.text.as_bytes().to_vec())],
-            )
-            .await?;
-            let (response_manifest, response_path) = &response_artifacts[&response_name];
-            receipt["event"] = json!("capability_registry_extract_completed");
-            receipt["response_sha256"] = json!(sha256_hex(response.text.as_bytes()));
-            receipt["response_artifact_id"] = json!(response_manifest.artifact_id);
-            receipt["token_usage"] = json!(response.usage);
-            receipt["latency_ms"] = json!(response.latency_ms);
-            record(
-                state,
-                trace_id,
-                job_id,
-                workflow_id,
-                workspace,
-                &current,
-                &model_id,
-                receipt.clone(),
-            )
-            .await?;
-            let proposal: ChunkProposal = parse(&response_path, response.text.as_bytes())?;
-            let document = CapabilityRegistryDocument {
-                entries: proposal.entries,
-            };
-            validate_schema(
-                &schema,
-                &serde_json::to_value(&document)
-                    .map_err(|source| Error::JsonSerialize { source })?,
-            )?;
-            validate_integrity(&document)?;
-            for entry in document.entries {
-                if let Some(previous) = entries.get(&entry.capability_id) {
-                    if previous != &entry {
-                        return Err(rejected("extraction_conflicting_entry"));
-                    }
-                    continue;
-                }
-                let evidence: Vec<_> = proposal
-                    .evidence
-                    .iter()
-                    .filter(|e| e.capability_id == entry.capability_id)
-                    .collect();
-                if evidence.len() != 1
-                    || evidence[0].quote.trim().is_empty()
-                    || !chunk.contains(&evidence[0].quote)
-                {
-                    return Err(rejected("extraction_source_evidence_required"));
-                }
-                if entry
-                    .required_capabilities
-                    .iter()
-                    .any(|capability| !state.capability_registry.is_valid(capability))
-                {
-                    return Err(rejected("extraction_unknown_required_capability"));
-                }
-                entries.insert(entry.capability_id.clone(), entry);
-            }
-            receipts.push(receipt);
-            offset = end;
+    let mut without_entry = BTreeMap::new();
+    for capability_id in known {
+        let (mentions, passages) = inputs.passages(capability_id);
+        if mentions == 0 {
+            without_entry.insert(capability_id.clone(), "the specification does not name it");
+            continue;
         }
+        let current = authorize(state, workspace).await?;
+        if current.account_id != authority.account_id
+            || current.principal_id != authority.principal_id
+            || current.session_id != authority.session_id
+            || current.access_space_id != authority.access_space_id
+            || current.grant_id != authority.grant_id
+            || current.resource_id != authority.resource_id
+        {
+            return Err(rejected("extraction_authority_changed"));
+        }
+        inputs.recheck(repo_root)?;
+        let prompt = format!("{common}Passages:\n{passages}Identifier: {capability_id}\n");
+        if prompt.len() > inputs.configuration.max_prompt_bytes {
+            return Err(rejected("extraction_prompt_budget"));
+        }
+        let sequence = receipts.len();
+        let mut receipt = json!({
+            "event": "capability_registry_extract_started", "sequence": sequence,
+            "model_id": model_id, "prompt_sha256": sha256_hex(prompt.as_bytes()),
+            "model_binding": binding.provenance(),
+            "job_id": job_id, "workflow_id": workflow_id, "trace_id": trace_id,
+            "capability_id": capability_id, "mentions": mentions,
+            "passages_sha256": sha256_hex(passages.as_bytes()), "input_hashes": dependencies,
+            "configuration_sha256": inputs.configuration_hash, "published": false,
+        });
+        record(
+            state,
+            trace_id,
+            job_id,
+            workflow_id,
+            workspace,
+            &current,
+            &model_id,
+            receipt.clone(),
+        )
+        .await?;
+        let response = complete_owned(
+            state,
+            CompletionRequest::new(trace_id, prompt, model_id.clone())
+                .with_max_tokens(inputs.configuration.max_output_tokens)
+                .with_temperature(0.0),
+            &binding,
+            inputs.configuration.invocation_timeout_ms,
+            job_id,
+            workflow_id,
+            workspace,
+            &current,
+            receipt.clone(),
+        )
+        .await?;
+        let current = authorize(state, workspace).await?;
+        let response_name = format!("response-{sequence:06}.json");
+        let response_artifacts = write_candidates(
+            state,
+            workspace,
+            job_id,
+            &inputs,
+            vec![(response_name.clone(), response.text.as_bytes().to_vec())],
+        )
+        .await?;
+        let (response_manifest, response_path) = &response_artifacts[&response_name];
+        receipt["event"] = json!("capability_registry_extract_completed");
+        receipt["response_sha256"] = json!(sha256_hex(response.text.as_bytes()));
+        receipt["response_artifact_id"] = json!(response_manifest.artifact_id);
+        receipt["token_usage"] = json!(response.usage);
+        receipt["latency_ms"] = json!(response.latency_ms);
+        record(
+            state,
+            trace_id,
+            job_id,
+            workflow_id,
+            workspace,
+            &current,
+            &model_id,
+            receipt.clone(),
+        )
+        .await?;
+        let proposal: Proposal = parse(response_path, response.text.as_bytes())?;
+        receipt["evidence"] = json!(proposal.evidence);
+        receipts.push(receipt);
+        let Some(entry) = proposal.entry else {
+            without_entry.insert(
+                capability_id.clone(),
+                "the specification uses the name for something else",
+            );
+            continue;
+        };
+        if !proposal
+            .evidence
+            .iter()
+            .any(|quote| quote.contains(capability_id.as_str()))
+            || !proposal
+                .evidence
+                .iter()
+                .all(|quote| !quote.trim().is_empty() && passages.contains(quote.as_str()))
+        {
+            return Err(rejected("extraction_source_evidence_required"));
+        }
+        if &entry.capability_id != capability_id {
+            return Err(rejected("extraction_conflicting_entry"));
+        }
+        if entry
+            .required_capabilities
+            .iter()
+            .any(|capability| !state.capability_registry.is_valid(capability))
+        {
+            return Err(rejected("extraction_unknown_required_capability"));
+        }
+        entries.insert(capability_id.clone(), entry);
     }
     let current = authorize(state, workspace).await?;
-    inputs.recheck(state, repo_root, workspace).await?;
+    inputs.recheck(repo_root)?;
     let draft = CapabilityRegistryDocument {
         entries: entries.into_values().collect(),
     };
+    validate_schema(
+        &schema,
+        &serde_json::to_value(&draft).map_err(|source| Error::JsonSerialize { source })?,
+    )?;
     validate_integrity(&draft)?;
     let draft_bytes = encode(&draft)?;
     let draft_hash = sha256_hex(&draft_bytes);
@@ -907,7 +869,7 @@ pub(crate) async fn prepare(
     let provenance = json!({
         "model_id": model_id, "configuration_sha256": inputs.configuration_hash,
         "model_binding": binding.provenance(),
-        "input_hashes": dependencies, "chunks": receipts,
+        "input_hashes": dependencies, "extractions": receipts, "without_entry": without_entry,
         "draft_sha256": draft_hash, "diff_sha256": sha256_hex(&diff_bytes),
     });
     let provenance_bytes = encode(&provenance)?;
@@ -936,7 +898,7 @@ pub(crate) async fn prepare(
         "provenance_artifact_id": provenance_manifest.artifact_id,
         "draft_sha256": draft_hash, "diff_sha256": sha256_hex(&diff_bytes),
         "capability_registry_version": draft_hash, "configuration_sha256": inputs.configuration_hash,
-        "input_hashes": dependencies, "chunk_count": receipts.len(),
+        "input_hashes": dependencies, "extraction_count": receipts.len(), "without_entry": without_entry,
         "provenance_sha256": sha256_hex(&provenance_bytes),
         "human_actual_diff_reviewed": false, "published": false, "publication_receipt_confirmed": false,
     });

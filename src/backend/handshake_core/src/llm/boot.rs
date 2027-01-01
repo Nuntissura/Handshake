@@ -1116,10 +1116,16 @@ pub fn build_openai_compat_client(
         .and_then(ApiKey::from_env)
         .or_else(|| ApiKey::from_env("OPENAI_API_KEY"));
 
+    let max_context_tokens = std::env::var("OPENAI_COMPAT_MAX_CONTEXT_TOKENS")
+        .ok()
+        .and_then(|value| value.trim().parse().ok())
+        .filter(|tokens| *tokens > 0)
+        .unwrap_or(DEFAULT_OPENAI_COMPAT_MAX_CONTEXT_TOKENS);
+
     Arc::new(OpenAiCompatAdapter::new(
         resolved.base_url.clone(),
         resolved.model_id.clone(),
-        DEFAULT_OPENAI_COMPAT_MAX_CONTEXT_TOKENS,
+        max_context_tokens,
         resolved.tier,
         api_key,
         flight_recorder,

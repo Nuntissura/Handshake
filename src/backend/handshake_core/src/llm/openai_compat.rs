@@ -199,7 +199,11 @@ impl OpenAiCompatAdapter {
             builder = builder.bearer_auth(api_key.as_str());
         }
 
-        if let Some(control) = control { control.mark_dispatch(super::InvocationResourceKind::Http); }
+        if let Some(control) = control {
+            // The deadline of the invocation holds, not the one of the client.
+            builder = builder.timeout(control.deadline().saturating_duration_since(tokio::time::Instant::now()));
+            control.mark_dispatch(super::InvocationResourceKind::Http);
+        }
         let response = builder.send().await.map_err(|err| {
             LlmError::ProviderError(format!("OpenAI compat request error: {err}"))
         })?;
@@ -283,6 +287,33 @@ impl OpenAiCompatAdapter {
 
 #[async_trait]
 impl LlmClient for OpenAiCompatAdapter {
+    /// Only a server of the local tier on this computer can be bound. What is known of its model is what the configuration says.
+    async fn bind_selected_model(&self, _deadline: tokio::time::Instant) -> Result<super::BoundLlmModel, LlmError> {
+        let on_this_computer = reqwest::Url::parse(&self.base_url).ok().is_some_and(|url| match url.host_str() {
+            Some("localhost") => true,
+            Some(host) => host.trim_matches(['[', ']']).parse::<std::net::IpAddr>().is_ok_and(|ip| ip.is_loopback()),
+            None => false,
+        });
+        if self.profile.model_tier != ModelTier::Local || !on_this_computer {
+            return Err(LlmError::ProviderError("selected runtime profile binding is unavailable".into()));
+        }
+        Ok(super::BoundLlmModel {
+            profile: self.profile.clone(),
+            provenance: serde_json::json!({
+                "provider": "openai_compat", "base_url": self.base_url, "model_id": self.profile.model_id,
+                "configured_context_tokens": self.profile.max_context_tokens, "model_tier": "local",
+            }),
+            custody: Arc::new((self.base_url.clone(), self.profile.model_id.clone())),
+        })
+    }
+
+    fn revalidate_model_binding(&self, binding: &super::BoundLlmModel) -> Result<(), LlmError> {
+        match binding.custody.downcast_ref::<(String, String)>() {
+            Some((base_url, model_id)) if *base_url == self.base_url && *model_id == self.profile.model_id => Ok(()),
+            _ => Err(LlmError::ProviderError("bound model differs from the configured one".into())),
+        }
+    }
+
     async fn completion(&self, req: CompletionRequest) -> Result<CompletionResponse, LlmError> {
         self.completion_inner(req, None).await
     }

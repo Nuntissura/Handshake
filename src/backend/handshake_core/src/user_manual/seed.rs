@@ -4598,7 +4598,9 @@ fn page_external_compat_engine_import() -> NewUserManualPage {
                  - `OPENAI_COMPAT_MODEL` — required.\n\
                  - `OPENAI_COMPAT_TIER` in {`local`, `cloud`} — default `cloud`.\n\
                  - `OPENAI_COMPAT_API_KEY_ENV` — optional name of the env var holding the key; \
-                 falls back to `OPENAI_API_KEY`.\n\n\
+                 falls back to `OPENAI_API_KEY`.\n\
+                 - `OPENAI_COMPAT_MAX_CONTEXT_TOKENS` — optional context size of the server's \
+                 model; default 8192.\n\n\
                  Runtime inputs on the registration path: a `LoadSpec` whose `provider` is \
                  `ProviderKind::ExternalCompat`, whose `engine_origin` is the endpoint URL, and \
                  whose `external_engine_import` carries the signed record. Validation runs \
