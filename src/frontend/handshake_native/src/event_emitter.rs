@@ -177,27 +177,6 @@ impl NativeEditorEvent {
         }
     }
 
-    /// `document_saved`: a rich document was saved. Payload: `{ document_id, content_hash }`.
-    pub fn document_saved(
-        document_id: impl Into<String>,
-        content_hash: impl Into<String>,
-        pane_id: impl Into<String>,
-        actor_id: impl Into<String>,
-        workspace_id: impl Into<String>,
-    ) -> Self {
-        let payload = json!({
-            "document_id": document_id.into(),
-            "content_hash": content_hash.into(),
-        });
-        Self::new(
-            NativeEditorAction::DocumentSaved,
-            pane_id,
-            actor_id,
-            workspace_id,
-            payload,
-        )
-    }
-
     /// Authenticated `document_saved` emitted only after the canonical save returns its immutable
     /// EventLedger receipt and request attribution. The native event keeps its own UUID; the receipt is
     /// a separately verified causal reference.
@@ -1465,23 +1444,6 @@ impl NativeEditorEventEmitter {
     }
 
     // ── Convenience helpers (each unit-testable standalone via build_post_body) ───────────────────────
-
-    /// Emit `document_saved` (LIVE wired at the rich-text SAVE success path — MT-020).
-    pub fn emit_document_saved(
-        &self,
-        document_id: impl Into<String>,
-        content_hash: impl Into<String>,
-        pane_id: impl AsRef<str>,
-    ) -> Result<(), EmitError> {
-        let pane = pane_id.as_ref();
-        self.emit(NativeEditorEvent::document_saved(
-            document_id,
-            content_hash,
-            pane,
-            native_editor_actor_id(pane),
-            self.workspace_id.clone(),
-        ))
-    }
 
     /// Emit `code_edit` (DEFERRED live wiring — the helper is unit-proven; the code pane mounts at
     /// E11/MT-069 and calls this one-liner after a 2s debounced edit batch).
