@@ -8,6 +8,8 @@ publish = false
 
 [dev-dependencies]
 document_state = { path = "../../src/frontend/handshake_code_editor/document_state" }
+handshake_code_editor_highlight = { path = "../../src/frontend/handshake_code_editor/highlight" }
+handshake_code_editor_typing = { path = "../../src/frontend/handshake_code_editor/typing" }
 handshake_code_editor_selection = { path = "../../src/frontend/handshake_code_editor/selection" }
 handshake_code_editor_text_input = { path = "../../src/frontend/handshake_code_editor/text_input" }
 handshake_code_editor_view_model = { path = "../../src/frontend/handshake_code_editor/view_model" }

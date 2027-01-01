@@ -3,15 +3,19 @@
 //! Every call parses the whole text. tree-sitter reuses an old tree only after `Tree::edit` for every edit, and
 //! this interface gets the new text without the edits.
 
-use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::Arc;
 
-use tree_sitter::{Language, Parser, Query, QueryCursor, StreamingIterator, Tree};
+use tree_sitter::{Parser, QueryCursor, StreamingIterator, Tree};
 
-/// Semantic highlight class for a span of source text. The panel maps each variant to a theme color
-/// (`theme::HsSyntaxTokens`) — variants are deliberately a small, stable set rather than raw
-/// tree-sitter capture strings so the renderer's color table is exhaustive and theme-driven.
+use crate::grammars::{self, Compiled, Grammar};
+use crate::languages::Language;
+
+/// Text in a language, in a text, in a text: a script in HTML in Markdown.
+const EMBEDDED_DEPTH: u8 = 2;
+
+/// What a piece of text is. The screen gives each a colour, so this is a small set that does not change per
+/// language.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum HighlightScope {
     Keyword,
@@ -25,26 +29,30 @@ pub enum HighlightScope {
 }
 
 impl HighlightScope {
-    /// Map a tree-sitter capture name (e.g. `"keyword"`, `"string.special"`, `"function.method"`)
-    /// to a scope. Matches on the leading dotted segment so sub-captures
-    /// (`function.method`, `string.escape`) fold into their base scope. Unknown captures -> `Other`.
+    /// The scope of a capture name of a highlight query, such as `keyword` or `function.method`. The grammars
+    /// use the names of tree-sitter and of nvim-treesitter.
     pub fn from_capture_name(name: &str) -> Self {
-        let base = name.split('.').next().unwrap_or(name);
-        match base {
-            "keyword" => HighlightScope::Keyword,
-            "string" => HighlightScope::String,
+        match name {
+            "constant.builtin" => return HighlightScope::Keyword,
+            "text.title" => return HighlightScope::Keyword,
+            "text.literal" => return HighlightScope::String,
+            "text.uri" => return HighlightScope::Function,
+            _ => {}
+        }
+        match name.split('.').next().unwrap_or(name) {
+            "keyword" | "tag" | "boolean" | "conditional" | "storageclass" => {
+                HighlightScope::Keyword
+            }
+            "string" | "escape" => HighlightScope::String,
             "comment" => HighlightScope::Comment,
-            "number" => HighlightScope::Number,
-            // tree-sitter uses both "function" and "constructor"/"method" sub-captures for callables.
+            "number" | "float" => HighlightScope::Number,
             "function" | "constructor" | "method" => HighlightScope::Function,
-            "type" => HighlightScope::Type,
+            "type" | "attribute" => HighlightScope::Type,
             "operator" => HighlightScope::Operator,
             _ => HighlightScope::Other,
         }
     }
 
-    /// All eight scope variants, in declaration order. Lets a palette-completeness test iterate every
-    /// scope (AC-004) without re-listing the variants.
     pub const ALL: &'static [HighlightScope] = &[
         HighlightScope::Keyword,
         HighlightScope::String,
@@ -56,9 +64,7 @@ impl HighlightScope {
         HighlightScope::Other,
     ];
 
-    /// The stable lowercase string key for this scope, used in the persisted
-    /// `syntax_palette.custom` map (see the host's `SYNTAX_SCOPE_KEYS`). Round-trips
-    /// with [`from_scope_key`](HighlightScope::from_scope_key).
+    /// The name under which the person's own colour of this scope is stored.
     pub fn scope_key(self) -> &'static str {
         match self {
             HighlightScope::Keyword => "keyword",
@@ -72,366 +78,288 @@ impl HighlightScope {
         }
     }
 
-    /// Parse a scope key (the [`scope_key`](HighlightScope::scope_key) form) back to a scope; `None`
-    /// for an unknown key.
     pub fn from_scope_key(key: &str) -> Option<Self> {
         HighlightScope::ALL
             .iter()
             .copied()
-            .find(|s| s.scope_key() == key)
+            .find(|scope| scope.scope_key() == key)
     }
 }
 
-/// One highlighted span: a half-open BYTE range and its semantic scope. Byte-addressed so it aligns
-/// directly with tree-sitter (which is byte-native) and with the text buffer's public
-/// byte API; the renderer converts to char offsets via `TextBuffer::byte_to_char` before slicing
-/// (RISK-002).
+/// A byte range of the text and what it is.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HighlightSpan {
     pub byte_range: Range<usize>,
     pub scope: HighlightScope,
 }
 
-/// A `Send + Sync` wrapper over a tree-sitter `Language` (RISK-005). `Language` is `Clone` and cheap
-/// to clone (it is an `Arc`-like handle internally); wrapping it in `Arc` here makes the registry and
-/// highlighter trivially shareable across threads even if a future grammar/version weakens the
-/// auto-trait guarantees.
-#[derive(Clone)]
-pub struct SafeLanguage(Arc<Language>);
-
-impl SafeLanguage {
-    pub fn new(language: Language) -> Self {
-        Self(Arc::new(language))
-    }
-
-    /// The underlying tree-sitter language (cloned cheaply for `Parser::set_language`).
-    pub fn language(&self) -> Language {
-        (*self.0).clone()
-    }
-}
-
-// `Language` is already Send + Sync in tree-sitter 0.25; the explicit wrapper + Arc keeps the
-// highlighter Send-robust without relying on that holding in every grammar version (RISK-005).
-
-/// Maps a file extension (or language id) to a tree-sitter language + its highlight query source.
-/// Keyed on the lowercased extension; built once at startup and shared. Adding a language is a single
-/// `register` call (extensible seam for the wider language set ported from the React registry).
-pub struct LanguageRegistry {
-    by_ext: HashMap<String, RegisteredLanguage>,
-}
-
-/// A stable, language-family id used by downstream syntax-tree consumers (MT-005 folding's
-/// per-language foldable-node table) to select language-specific behavior without re-deriving it from
-/// the file extension. Maps the bundled grammars to the tree-sitter grammar family name (`"rust"` /
-/// `"javascript"`).
-pub fn language_id_for_extension(ext: &str) -> Option<&'static str> {
-    match ext.to_ascii_lowercase().as_str() {
-        "rs" => Some("rust"),
-        "js" | "jsx" | "mjs" | "cjs" => Some("javascript"),
-        _ => None,
-    }
-}
-
-/// A language + the highlight query text used to derive spans for it.
-#[derive(Clone)]
-struct RegisteredLanguage {
-    language: SafeLanguage,
-    /// tree-sitter highlight query source (a minimal subset of the grammar's `highlights.scm`).
-    query_src: Arc<str>,
-    /// The stable language-family id ([`language_id_for_extension`]) so consumers that need the
-    /// language (folding's node-type table — MT-005) can read it off the highlighter.
-    language_id: &'static str,
-}
-
-impl LanguageRegistry {
-    /// Build the latency-critical first-emission highlighter for a large document. The parser still
-    /// completes a full-document syntax tree; only the capture query is reduced to the semantic
-    /// ranges needed for an immediately useful first viewport. The complete bundled query is run by
-    /// the panel's bounded initial-highlight worker and replaces these spans atomically.
-    pub fn initial_highlighter_for_extension(&self, ext: &str) -> Option<Highlighter> {
-        let entry = self.get(ext)?;
-        let query = match entry.language_id {
-            "rust" => {
-                "(line_comment) @comment\n(block_comment) @comment\n(string_literal) @string\n(function_item name: (identifier) @function)\n(type_identifier) @type"
-            }
-            "javascript" => {
-                "(comment) @comment\n(string) @string\n(function_declaration name: (identifier) @function\n)\n(class_declaration name: (identifier) @type)"
-            }
-            _ => entry.query_src.as_ref(),
-        };
-        Highlighter::with_language_id(entry.language.clone(), query, entry.language_id)
-    }
-
-    /// An empty registry. Use [`with_bundled_languages`](Self::with_bundled_languages) for the
-    /// default Rust + JavaScript set.
-    pub fn new() -> Self {
-        Self {
-            by_ext: HashMap::new(),
-        }
-    }
-
-    /// The default registry bundling `tree-sitter-rust` and `tree-sitter-javascript`, mapped to the
-    /// extensions the React language registry used for those languages (`rs`; `js`/`jsx`/`mjs`/`cjs`).
-    /// More languages plug in later through [`register`](Self::register).
-    ///
-    /// Grammars are loaded through the `tree-sitter-language` LanguageFn shim: each grammar crate
-    /// exports `LANGUAGE: LanguageFn`, converted to a [`Language`] via `LANGUAGE.into()` (the
-    /// research-corrected 0.25 stack — NOT the deprecated `tree_sitter_*::language()` fn).
-    ///
-    /// Each language uses the grammar crate's OWN shipped `highlights.scm`
-    /// (`tree_sitter_rust::HIGHLIGHTS_QUERY` / `tree_sitter_javascript::HIGHLIGHT_QUERY`) rather than a
-    /// hand-listed token query. The shipped query is guaranteed to compile against the exact grammar
-    /// version pinned in `Cargo.lock` (a hand-listed anonymous-token query breaks across versions — e.g.
-    /// `tree-sitter-rust` represents `mut` as a named `mutable_specifier`, not an anonymous token,
-    /// so `"mut"` in a literal-keyword list would fail `Query::new` with a `NodeType` error). The shipped
-    /// queries use the standard tree-sitter capture vocabulary ([`HighlightScope::from_capture_name`]
-    /// maps `keyword`/`string`/`function`/`type`/... and folds the rest to [`HighlightScope::Other`]).
-    pub fn with_bundled_languages() -> Self {
-        let mut reg = Self::new();
-        reg.register(
-            &["rs"],
-            SafeLanguage::new(tree_sitter_rust::LANGUAGE.into()),
-            tree_sitter_rust::HIGHLIGHTS_QUERY,
-        );
-        reg.register(
-            &["js", "jsx", "mjs", "cjs"],
-            SafeLanguage::new(tree_sitter_javascript::LANGUAGE.into()),
-            tree_sitter_javascript::HIGHLIGHT_QUERY,
-        );
-        reg
-    }
-
-    /// Register `language` (with its highlight `query_src`) for one or more file extensions.
-    /// Extensions are stored lowercased so lookup is case-insensitive. The language-family id is
-    /// derived from the first extension via [`language_id_for_extension`] (falling back to `""` for an
-    /// unmapped extension), so the highlighter can report its language to folding (MT-005) without a
-    /// second lookup.
-    pub fn register(&mut self, extensions: &[&str], language: SafeLanguage, query_src: &str) {
-        let language_id = extensions
-            .first()
-            .and_then(|ext| language_id_for_extension(ext))
-            .unwrap_or("");
-        let entry = RegisteredLanguage {
-            language,
-            query_src: Arc::from(query_src),
-            language_id,
-        };
-        for ext in extensions {
-            self.by_ext.insert(ext.to_ascii_lowercase(), entry.clone());
-        }
-    }
-
-    /// Look up a language by file extension (case-insensitive). Returns `None` for an unknown
-    /// extension so the panel can fall back to plain (unhighlighted) text rather than guessing.
-    fn get(&self, ext: &str) -> Option<&RegisteredLanguage> {
-        self.by_ext.get(&ext.to_ascii_lowercase())
-    }
-
-    /// Build a [`Highlighter`] for `ext`, or `None` if the extension is unregistered or the language
-    /// fails to load into a parser (never panics — a bad grammar degrades to no highlighting).
-    pub fn highlighter_for_extension(&self, ext: &str) -> Option<Highlighter> {
-        let entry = self.get(ext)?;
-        Highlighter::with_language_id(entry.language.clone(), &entry.query_src, entry.language_id)
-    }
-}
-
-impl Default for LanguageRegistry {
-    fn default() -> Self {
-        Self::with_bundled_languages()
-    }
-}
-
-/// Owns a tree-sitter `Parser` + compiled highlight `Query` for one language, plus the cached
-/// previous `Tree` for incremental re-parse. Created via [`LanguageRegistry::highlighter_for_extension`]
-/// or [`Highlighter::new`] directly.
+/// The parser of one document and its last syntax tree.
 pub struct Highlighter {
     parser: Parser,
-    query: Query,
-    /// Capture-index to semantic-scope projection, computed once when the query is compiled. Resolving
-    /// dotted capture-name strings inside the per-token loop made large first loads spend substantial
-    /// time repeatedly splitting the same handful of names.
-    capture_scopes: Vec<HighlightScope>,
-    /// Cached previous parse tree, exposed via [`tree`](Highlighter::tree) so MT-005 folding can
-    /// derive fold regions from the SAME syntax tree (no second parse). NOT handed back to
-    /// `Parser::parse` — see [`highlight`](Highlighter::highlight) (MT-001 Wave-B: an un-edited old
-    /// tree violates the tree-sitter incremental contract and can produce wrong spans).
-    old_tree: Option<Tree>,
-    /// The stable language-family id ([`language_id_for_extension`]) this highlighter parses, so a
-    /// consumer that needs the language (folding's foldable-node table — MT-005) can read it off the
-    /// highlighter rather than re-deriving it from the extension. `""` when the language is unmapped.
+    compiled: Arc<Compiled>,
+    tree: Option<Tree>,
     language_id: &'static str,
 }
 
 impl Highlighter {
-    /// Build a highlighter from a language + its highlight query source. Returns `None` (never
-    /// panics) if the language cannot be set on the parser or the query fails to compile against the
-    /// grammar — a defensive boundary so a grammar/query mismatch degrades to "no highlighting"
-    /// rather than aborting (AC-006 spirit: fallible setup returns Option). The language id is unknown
-    /// (`""`) on this path; use [`with_language_id`](Highlighter::with_language_id) to carry it.
-    pub fn new(language: SafeLanguage, query_src: &str) -> Option<Self> {
-        Self::with_language_id(language, query_src, "")
-    }
-
-    /// Like [`new`](Highlighter::new) but records the language-family id so folding (MT-005) can read
-    /// it via [`language_id`](Highlighter::language_id).
-    pub fn with_language_id(
-        language: SafeLanguage,
-        query_src: &str,
-        language_id: &'static str,
-    ) -> Option<Self> {
-        let lang = language.language();
+    /// `None` for a language without a grammar.
+    pub fn for_language(language: &Language) -> Option<Self> {
+        let compiled = language.grammar()?.compiled()?;
         let mut parser = Parser::new();
-        parser.set_language(&lang).ok()?;
-        let query = Query::new(&lang, query_src).ok()?;
-        let capture_scopes = query
-            .capture_names()
-            .iter()
-            .map(|name| HighlightScope::from_capture_name(name))
-            .collect();
+        parser.set_language(&compiled.language).ok()?;
         Some(Self {
             parser,
-            query,
-            capture_scopes,
-            old_tree: None,
-            language_id,
+            compiled,
+            tree: None,
+            language_id: language.id,
         })
     }
 
-    /// The most recent parse [`Tree`], or `None` before the first [`highlight`](Highlighter::highlight)
-    /// call. MT-005 folding reads this to derive fold regions from the SAME tree the highlighter built
-    /// (no second parse — the fold provider walks this tree with a `TreeCursor`).
+    /// The tree of the last parse, for folding, the outline and growing a selection.
     pub fn tree(&self) -> Option<&Tree> {
-        self.old_tree.as_ref()
+        self.tree.as_ref()
     }
 
-    /// The stable language-family id this highlighter parses (`"rust"` / `"javascript"`, or `""` when
-    /// unmapped). Selects folding's foldable-node set (MT-005).
     pub fn language_id(&self) -> &'static str {
         self.language_id
     }
 
-    /// Parse `source` (UTF-8 bytes) and return its highlight spans in source order. The parse is a
-    /// FULL parse (`old_tree` is NOT handed to `Parser::parse`): tree-sitter's incremental-reparse
-    /// contract requires every edit to be applied to the old tree via `Tree::edit(InputEdit)` first,
-    /// and this API only receives the full new source — no edit deltas — so a reused un-edited tree
-    /// can silently return WRONG trees/spans (stale nodes at stale byte offsets) on the panel's
-    /// primary edit path (MT-001 Wave-B remediation; fold regions and the outline derive from this
-    /// same tree, so a wrong tree corrupts those too). Incremental re-parse returns only when the
-    /// caller can supply `InputEdit`s (tracked as MT-001 deferred perf follow-up). The new tree is
-    /// still cached for [`tree`](Highlighter::tree) consumers. Returns an empty `Vec` (never panics)
-    /// if the parse fails.
+    /// Parses `source` and returns its spans, in order and without overlap.
     pub fn highlight(&mut self, source: &[u8]) -> Vec<HighlightSpan> {
-        let tree = match self.parser.parse(source, None) {
-            Some(t) => t,
-            None => return Vec::new(),
-        };
-
-        let spans = self.collect_captures(&tree, source, None);
-        self.old_tree = Some(tree);
-        spans
+        self.highlight_range(source, 0..source.len())
     }
 
-    /// Complete a FULL tree-sitter parse, then emit only captures intersecting `byte_range`. This is
-    /// the large-file first-paint path: parsing is never deferred, while document-wide capture
-    /// projection can finish on a bounded worker after the first visible syntax ranges are available.
-    pub fn highlight_range(
-        &mut self,
-        source: &[u8],
-        byte_range: std::ops::Range<usize>,
-    ) -> Vec<HighlightSpan> {
-        let tree = match self.parser.parse(source, None) {
-            Some(tree) => tree,
-            None => return Vec::new(),
-        };
-        let spans = self.collect_captures(&tree, source, Some(byte_range));
-        self.old_tree = Some(tree);
-        spans
+    /// Parses all of `source` and returns the spans that reach into `range`.
+    pub fn highlight_range(&mut self, source: &[u8], range: Range<usize>) -> Vec<HighlightSpan> {
+        self.tree = self.parser.parse(source, None);
+        self.captures_for_current_range(source, range)
     }
 
-    /// Project captures for `byte_range` from the already parsed current tree without reparsing. Used
-    /// while a large file's document-wide background projection is still in flight so scrolling remains
-    /// immediately and correctly highlighted.
+    /// The spans that reach into `range`, from the last parse.
     pub fn captures_for_current_range(
         &self,
         source: &[u8],
-        byte_range: std::ops::Range<usize>,
+        range: Range<usize>,
     ) -> Vec<HighlightSpan> {
-        self.old_tree
-            .as_ref()
-            .map(|tree| self.collect_captures(tree, source, Some(byte_range)))
-            .unwrap_or_default()
+        let spans = |tree| self.captures_for_tree_cancellable(tree, source, range, || false);
+        self.tree.as_ref().and_then(spans).unwrap_or_default()
     }
 
-    /// Project captures from a completed tree while cooperatively observing cancellation between
-    /// capture iterations. This is the large-document worker seam: cancellation does not wait for an
-    /// entire document-wide query projection to finish, and no parser is invoked here.
+    /// The spans of a tree that was parsed elsewhere. `None` when `cancelled` became true.
     pub(crate) fn captures_for_tree_cancellable(
         &self,
         tree: &Tree,
         source: &[u8],
-        byte_range: std::ops::Range<usize>,
+        range: Range<usize>,
         mut cancelled: impl FnMut() -> bool,
     ) -> Option<Vec<HighlightSpan>> {
-        self.collect_captures_cancellable(tree, source, Some(byte_range), &mut cancelled)
+        spans_of(
+            &self.compiled,
+            tree,
+            source,
+            range,
+            EMBEDDED_DEPTH,
+            &mut cancelled,
+        )
     }
+}
 
-    fn collect_captures(
-        &self,
-        tree: &Tree,
-        source: &[u8],
-        byte_range: Option<std::ops::Range<usize>>,
-    ) -> Vec<HighlightSpan> {
-        self.collect_captures_cancellable(tree, source, byte_range, &mut || false)
-            .expect("non-cancellable capture projection cannot be cancelled")
-    }
-
-    fn collect_captures_cancellable(
-        &self,
-        tree: &Tree,
-        source: &[u8],
-        byte_range: Option<std::ops::Range<usize>>,
-        cancelled: &mut impl FnMut() -> bool,
-    ) -> Option<Vec<HighlightSpan>> {
+fn spans_of(
+    compiled: &Compiled,
+    tree: &Tree,
+    source: &[u8],
+    range: Range<usize>,
+    depth: u8,
+    cancelled: &mut dyn FnMut() -> bool,
+) -> Option<Vec<HighlightSpan>> {
+    let mut flat = Flat::default();
+    let mut cursor = QueryCursor::new();
+    cursor.set_byte_range(range.clone());
+    let mut captures = cursor.captures(&compiled.query, tree.root_node(), source);
+    while let Some((found, index)) = captures.next() {
         if cancelled() {
             return None;
         }
-        // Syntax-heavy source commonly yields roughly one capture per 4 source bytes. A bounded
-        // estimate avoids repeated Vec growth/copies during the first large-file load while keeping
-        // small files small and respecting the separate LC-05 memory gate.
-        let projected_bytes = byte_range
-            .as_ref()
-            .map(|range| range.end.saturating_sub(range.start))
-            .unwrap_or(source.len());
-        let mut spans: Vec<HighlightSpan> =
-            Vec::with_capacity((projected_bytes / 4).clamp(64, 1_000_000));
-        let mut cursor = QueryCursor::new();
-        if let Some(range) = byte_range {
-            cursor.set_byte_range(range);
-        }
-        // `QueryCursor::captures` yields the individual captures in source order directly. The older
-        // match-order path collected every match and then sorted tens of thousands of spans in Rust;
-        // that redundant O(n log n) sort dominated debug first-load latency on large generated files.
-        // The underlying C cursor mutates, so this remains a StreamingIterator.
-        let mut captures = cursor.captures(&self.query, tree.root_node(), source);
-        while let Some((query_match, capture_index)) = captures.next() {
-            if cancelled() {
-                return None;
-            }
-            let Some(cap) = query_match.captures.get(*capture_index) else {
-                continue;
-            };
-            let scope = self
-                .capture_scopes
-                .get(cap.index as usize)
+        if let Some(capture) = found.captures.get(*index) {
+            let scope = compiled
+                .scopes
+                .get(capture.index as usize)
                 .copied()
-                .unwrap_or(HighlightScope::Other);
-            let node = cap.node;
-            spans.push(HighlightSpan {
-                byte_range: node.start_byte()..node.end_byte(),
-                scope,
-            });
+                .flatten();
+            flat.open(capture.node.byte_range(), scope);
         }
-
-        Some(spans)
     }
+    let mut spans = flat.finish();
+
+    if depth == 0 {
+        return Some(spans);
+    }
+    let mut embedded = Vec::new();
+    for (grammar, part) in embedded_parts(compiled, tree, source, range.clone()) {
+        if cancelled() {
+            return None;
+        }
+        let Some(compiled) = grammar.compiled() else {
+            continue;
+        };
+        let mut parser = Parser::new();
+        let whole = tree_sitter::Range {
+            start_byte: part.start_byte(),
+            end_byte: part.end_byte(),
+            start_point: part.start_position(),
+            end_point: part.end_position(),
+        };
+        if parser.set_language(&compiled.language).is_err()
+            || parser.set_included_ranges(&[whole]).is_err()
+        {
+            continue;
+        }
+        let Some(tree) = parser.parse(source, None) else {
+            continue;
+        };
+        let inside = range.start.max(whole.start_byte)..range.end.min(whole.end_byte);
+        embedded.extend(spans_of(
+            &compiled,
+            &tree,
+            source,
+            inside,
+            depth - 1,
+            cancelled,
+        )?);
+    }
+    if !embedded.is_empty() {
+        embedded.sort_by_key(|span| span.byte_range.start);
+        spans = overlay(spans, embedded);
+    }
+    Some(spans)
+}
+
+/// The parts of the text in another language, as nodes of this tree.
+fn embedded_parts<'tree>(
+    compiled: &Compiled,
+    tree: &'tree Tree,
+    source: &[u8],
+    range: Range<usize>,
+) -> Vec<(&'static Grammar, tree_sitter::Node<'tree>)> {
+    let mut parts = Vec::new();
+    let Some(query) = &compiled.embedded else {
+        return parts;
+    };
+    let mut cursor = QueryCursor::new();
+    cursor.set_byte_range(range);
+    let mut matches = cursor.matches(query, tree.root_node(), source);
+    while let Some(found) = matches.next() {
+        let mut named = None;
+        for capture in found.captures {
+            let grammar = match query.capture_names()[capture.index as usize] {
+                "language" => {
+                    named = std::str::from_utf8(&source[capture.node.byte_range()])
+                        .ok()
+                        .and_then(Language::by_any_name);
+                    continue;
+                }
+                "content" => named.and_then(Language::grammar),
+                "markdown_inline" => Some(&grammars::MARKDOWN_INLINE),
+                id => Language::by_id(id).and_then(Language::grammar),
+            };
+            if let Some(grammar) = grammar.filter(|_| !capture.node.byte_range().is_empty()) {
+                parts.push((grammar, capture.node));
+            }
+        }
+    }
+    parts
+}
+
+/// Turns captures, which come in the order of the text and lie inside each other, into spans that follow each
+/// other. The innermost one counts.
+#[derive(Default)]
+struct Flat {
+    open: Vec<(Range<usize>, Option<HighlightScope>)>,
+    spans: Vec<HighlightSpan>,
+    /// Everything before this is in `spans`.
+    at: usize,
+}
+
+impl Flat {
+    fn open(&mut self, range: Range<usize>, scope: Option<HighlightScope>) {
+        if range.is_empty() {
+            return;
+        }
+        if let Some((last, held)) = self.open.last_mut().filter(|(last, _)| *last == range) {
+            // Two patterns name the same text: the later one counts, but a plain name never hides a better one.
+            if scope != Some(HighlightScope::Other)
+                || matches!(held, None | Some(HighlightScope::Other))
+            {
+                *held = scope;
+            }
+            debug_assert_eq!(*last, range);
+            return;
+        }
+        self.close_until(range.start);
+        self.paint_until(range.start);
+        self.open.push((range, scope));
+    }
+
+    fn close_until(&mut self, start: usize) {
+        while let Some(end) = self
+            .open
+            .last()
+            .map(|(range, _)| range.end)
+            .filter(|end| *end <= start)
+        {
+            self.paint_until(end);
+            self.open.pop();
+        }
+    }
+
+    /// Everything up to `end` has the scope of the innermost open capture.
+    fn paint_until(&mut self, end: usize) {
+        if let Some((range, scope)) = self.open.last() {
+            let painted = self.at.max(range.start)..end.min(range.end);
+            if let Some(scope) = scope.filter(|_| !painted.is_empty()) {
+                push_span(&mut self.spans, painted, scope);
+            }
+        }
+        self.at = self.at.max(end);
+    }
+
+    fn finish(mut self) -> Vec<HighlightSpan> {
+        self.close_until(usize::MAX);
+        self.spans
+    }
+}
+
+fn push_span(spans: &mut Vec<HighlightSpan>, byte_range: Range<usize>, scope: HighlightScope) {
+    match spans.last_mut() {
+        Some(last) if last.scope == scope && last.byte_range.end == byte_range.start => {
+            last.byte_range.end = byte_range.end;
+        }
+        _ => spans.push(HighlightSpan { byte_range, scope }),
+    }
+}
+
+/// `top` painted over `base`. Both are in order and without overlap, and so is the result.
+fn overlay(base: Vec<HighlightSpan>, top: Vec<HighlightSpan>) -> Vec<HighlightSpan> {
+    let mut result = Vec::with_capacity(base.len() + top.len());
+    let mut top = top.into_iter().peekable();
+    for span in base {
+        let mut at = span.byte_range.start;
+        while let Some(over) = top.next_if(|over| over.byte_range.start < span.byte_range.end) {
+            if at < over.byte_range.start {
+                push_span(&mut result, at..over.byte_range.start, span.scope);
+            }
+            at = at.max(over.byte_range.end);
+            push_span(&mut result, over.byte_range, over.scope);
+        }
+        // The last one on top can reach over the start of this span.
+        let covered = result.last().map_or(0, |last| last.byte_range.end);
+        at = at.max(covered);
+        if at < span.byte_range.end {
+            push_span(&mut result, at..span.byte_range.end, span.scope);
+        }
+    }
+    for over in top {
+        push_span(&mut result, over.byte_range, over.scope);
+    }
+    result
 }

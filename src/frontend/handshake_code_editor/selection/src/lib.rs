@@ -1,22 +1,37 @@
-//! The selection state of the Handshake code editor: its cursors and a pending box-selection drag.
+//! The selections of the Handshake code editor: its cursors, the mouse and the commands that change them.
 //!
 //! Cursor arithmetic, Unicode handling and overlap rules belong to `handshake_text_mechanics`. This crate owns
-//! the state and the editor commands that combine them. The host keeps pointer routing, hit testing, its locks,
-//! and what follows a change (highlighting, undo, popups).
+//! the state and the editor commands that combine them. The host keeps hit testing, its locks, and what follows
+//! a change of the text.
 
 mod box_drag;
+mod carets;
+mod columns;
+mod expand;
+mod history;
+pub mod lines;
+mod occurrences;
+mod pointer;
 
 pub use box_drag::{BoxBounds, BoxSelectionDrag, DragModifiers, LineColumn};
+pub use columns::ColumnStep;
+pub use pointer::ClickStreak;
 
 use handshake_text_mechanics::buffer::TextBuffer;
-use handshake_text_mechanics::cursor::{
-    find_next_occurrence, line_col_to_byte, word_at, Cursor, CursorSet, MoveDir,
-};
+use handshake_text_mechanics::cursor::{Cursor, CursorSet, MoveDir};
 
 #[derive(Debug)]
 pub struct Selections {
     pub cursors: CursorSet,
     pub box_drag: BoxSelectionDrag,
+    /// Presses in quick succession on one spot.
+    pub clicks: ClickStreak,
+    /// A selection the mouse is dragging.
+    drag: Option<pointer::PointerDrag>,
+    search: Option<occurrences::Search>,
+    block: Option<columns::Block>,
+    steps: expand::Steps,
+    history: history::History,
 }
 
 impl Default for Selections {
@@ -31,6 +46,12 @@ impl Selections {
         Self {
             cursors: CursorSet::new(),
             box_drag: BoxSelectionDrag::new(),
+            clicks: ClickStreak::default(),
+            drag: None,
+            search: None,
+            block: None,
+            steps: Vec::new(),
+            history: history::History::default(),
         }
     }
 
@@ -61,59 +82,6 @@ impl Selections {
     pub fn select_all(&mut self, buffer: &TextBuffer) {
         self.cursors
             .set_cursors(vec![Cursor::selection(0, buffer.len_bytes())], buffer);
-    }
-
-    /// One selection per line of `bounds`. A line shorter than the first column gets an empty one at its end.
-    pub fn select_box(&mut self, bounds: BoxBounds, buffer: &TextBuffer) {
-        let cursors = bounds
-            .lines()
-            .map(|line| {
-                Cursor::selection(
-                    line_col_to_byte(line, bounds.start_column, buffer),
-                    line_col_to_byte(line, bounds.end_column, buffer),
-                )
-            })
-            .collect();
-        self.cursors.set_cursors(cursors, buffer);
-    }
-
-    /// Selects the word under a bare primary caret. With a selection, adds the next occurrence of its text
-    /// that no cursor covers yet, wrapping once at the end of the document. Returns whether anything changed.
-    pub fn select_next_occurrence(&mut self, buffer: &TextBuffer) -> bool {
-        let primary = self.cursors.primary();
-        if !primary.is_selection() {
-            let word = word_at(primary.head, buffer);
-            if word.is_empty() {
-                return false;
-            }
-            self.cursors
-                .set_cursors(vec![Cursor::selection(word.start, word.end)], buffer);
-            return true;
-        }
-
-        let range = primary.range();
-        let text = buffer.to_string();
-        let needle = text.get(range.clone()).unwrap_or("");
-        if needle.is_empty() {
-            return false;
-        }
-        let covered: Vec<_> = self.cursors.cursors().iter().map(Cursor::range).collect();
-        let mut from = range.end;
-        // Every step moves past one occurrence, so the length bounds the walk even for degenerate input.
-        for _ in 0..text.len() + 2 {
-            let Some(found) = find_next_occurrence(needle, from, buffer) else {
-                return false;
-            };
-            if !covered.contains(&found) {
-                self.cursors.add_selection(found.start, found.end, buffer);
-                return true;
-            }
-            if found == range {
-                return false;
-            }
-            from = found.end.max(found.start + 1);
-        }
-        false
     }
 
     /// One caret where the primary selection began, inside a buffer that was just replaced.

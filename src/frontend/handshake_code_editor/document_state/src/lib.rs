@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
 pub use edit::{Actor, Edit, StaleEdit};
-pub use undo::{PendingUndo, UndoQueue};
+pub use undo::{EditKind, PendingUndo, UndoQueue};
 
 /// Owns one buffer and the live and durable revisions associated with it.
 pub struct DocumentState<B> {

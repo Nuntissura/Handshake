@@ -4,6 +4,7 @@
 //! and `handshake_text_mechanics`. This crate keeps the editor state built from them. The host owns the locks,
 //! the buffer revision, scrolling and painting.
 
+pub mod caret_view;
 pub mod diff;
 pub mod find;
 pub mod merge;

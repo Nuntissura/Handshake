@@ -1,0 +1,13 @@
+[package]
+name = "handshake_code_editor_typing"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Toolkit-free typing of the Handshake code editor: pairs, indent, line commands, comments, letter case and the clipboard."
+
+[dependencies]
+document_state = { path = "../document_state" }
+handshake_code_editor_highlight = { path = "../highlight" }
+handshake_code_editor_selection = { path = "../selection" }
+handshake_text_mechanics = { git = "https://github.com/Nuntissura/assets.git", rev = "cd2acf846766b3af8ab36b2538369c269047ea28", default-features = false }
+tree-sitter = "0.25"

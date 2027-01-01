@@ -158,6 +158,29 @@ impl VisualRowIndex {
         self.lines.total() - self.folded.last().map_or(0, |fold| fold.hidden_rows)
     }
 
+    /// The row that shows byte `at`. A folded region shows all of its text in one row. `buffer` is the text of the
+    /// last update.
+    pub fn row_of(&self, at: usize, buffer: &TextBuffer) -> usize {
+        let line = buffer.byte_to_line(at.min(buffer.len_bytes())).unwrap_or(0);
+        let above = self.folded.partition_point(|fold| fold.lines.start <= line);
+        let hidden_rows = match above.checked_sub(1).map(|index| &self.folded[index]) {
+            Some(fold) if fold.lines.contains(&line) => return fold.row,
+            Some(fold) => fold.hidden_rows,
+            None => 0,
+        };
+        let rows = layout_visual_rows(
+            buffer,
+            line..line + 1,
+            &self.inputs.wrap,
+            self.inputs.glyph_width,
+        );
+        let inside = rows
+            .iter()
+            .rposition(|row| row.byte_start <= at)
+            .unwrap_or(0);
+        self.lines.rows_before(line) - hidden_rows + inside
+    }
+
     /// The line that owns `row`, and how many rows of that line come before it.
     fn line_of_row(&self, row: usize) -> (usize, usize) {
         let above = self.folded.partition_point(|fold| fold.row <= row);

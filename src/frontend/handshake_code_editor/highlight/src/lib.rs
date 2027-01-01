@@ -1,13 +1,16 @@
 //! Syntax highlighting and language choice of the code editor, without a screen toolkit.
 
+mod grammars;
 mod highlighter;
 mod highlighting;
 pub mod language_mode;
+mod languages;
+mod registry;
+mod scan;
 mod span_window;
 
-pub use highlighter::{
-    language_id_for_extension, HighlightScope, HighlightSpan, Highlighter, LanguageRegistry,
-    SafeLanguage,
-};
+pub use highlighter::{HighlightScope, HighlightSpan, Highlighter};
 pub use highlighting::{Highlighting, InitialHighlightFailure, InitialHighlightStatus, Poll};
+pub use languages::{Comments, Deeper, Language};
+pub use registry::{language_id_for_extension, LanguageRegistry, SafeLanguage};
 pub use span_window::SpanWindow;

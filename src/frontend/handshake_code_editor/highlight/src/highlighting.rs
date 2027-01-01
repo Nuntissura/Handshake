@@ -8,7 +8,8 @@ use std::sync::{mpsc, Arc, Mutex, MutexGuard, OnceLock};
 
 use tree_sitter::Tree;
 
-use crate::{HighlightSpan, Highlighter, LanguageRegistry, SpanWindow};
+use crate::scan::scan;
+use crate::{HighlightSpan, Highlighter, Language, SpanWindow};
 
 const LARGE_DOCUMENT_LINES: usize = 5_000;
 const FIRST_WINDOW_LINES: usize = 256;
@@ -48,8 +49,7 @@ pub enum Poll {
 }
 
 pub struct Highlighting {
-    extension: String,
-    language_id: &'static str,
+    language: &'static Language,
     first_span_count: usize,
     inner: Mutex<Inner>,
 }
@@ -77,7 +77,7 @@ type Projection = Result<SpanWindow, InitialHighlightFailure>;
 struct Job {
     source: Arc<[u8]>,
     tree: Tree,
-    extension: String,
+    language: &'static Language,
     had_first_spans: bool,
     cancel: Arc<AtomicBool>,
     result: mpsc::Sender<Projection>,
@@ -92,21 +92,18 @@ impl Drop for Pending {
 impl Highlighting {
     /// `worker_limit` is the largest text in bytes that the worker takes.
     pub fn new(text: &str, extension: &str, worker_limit: usize) -> Self {
-        let registry = LanguageRegistry::with_bundled_languages();
+        let language = Language::by_extension(extension).unwrap_or(Language::plain());
+        Self::for_language(text, language, worker_limit)
+    }
+
+    /// For a language that the file name, the text or the person decided.
+    pub fn for_language(text: &str, language: &'static Language, worker_limit: usize) -> Self {
         let lines = text.bytes().filter(|byte| *byte == b'\n').count() + 1;
         let large = lines >= LARGE_DOCUMENT_LINES;
-        let mut highlighter = if large {
-            registry.initial_highlighter_for_extension(extension)
-        } else {
-            registry.highlighter_for_extension(extension)
-        };
-        let language_id = highlighter
-            .as_ref()
-            .map(|highlighter| highlighter.language_id())
-            .unwrap_or("");
+        let mut highlighter = Highlighter::for_language(language);
         let (mut pending, mut failure) = (None, None);
         let spans = match highlighter.as_mut() {
-            None => Vec::new(),
+            None => scan(language, text),
             Some(highlighter) if !large => highlighter.highlight(text.as_bytes()),
             Some(highlighter) => {
                 let window_end = text
@@ -126,7 +123,7 @@ impl Highlighting {
                         pending = Some(Pending::new(
                             source,
                             tree.clone(),
-                            extension,
+                            language,
                             !first.is_empty(),
                             1,
                         ));
@@ -141,8 +138,7 @@ impl Highlighting {
             (None, None) => InitialHighlightStatus::Complete,
         };
         Self {
-            extension: extension.to_owned(),
-            language_id,
+            language,
             first_span_count: spans.len(),
             inner: Mutex::new(Inner {
                 highlighter,
@@ -161,7 +157,11 @@ impl Highlighting {
 
     /// The language family of the document, empty for plain text.
     pub fn language_id(&self) -> &'static str {
-        self.language_id
+        self.language.id
+    }
+
+    pub fn language(&self) -> &'static Language {
+        self.language
     }
 
     /// How many spans were ready when the document opened.
@@ -202,9 +202,7 @@ impl Highlighting {
 
     /// Starts again with a new parser, for a change of whole lines.
     pub fn reset(&self) {
-        let fresh =
-            LanguageRegistry::with_bundled_languages().highlighter_for_extension(&self.extension);
-        self.lock().highlighter = fresh;
+        self.lock().highlighter = Highlighter::for_language(self.language);
     }
 
     /// Parses `source` unless the spans already belong to `revision`.
@@ -215,11 +213,11 @@ impl Highlighting {
         // Read before the lock: the caller locks its document for it.
         let source = source();
         let mut inner = self.lock();
-        let spans = inner
-            .highlighter
-            .as_mut()
-            .map(|highlighter| highlighter.highlight(&source));
-        inner.spans = SpanWindow::from_spans(spans.unwrap_or_default());
+        let spans = match inner.highlighter.as_mut() {
+            Some(highlighter) => highlighter.highlight(&source),
+            None => scan(self.language, &String::from_utf8_lossy(&source)),
+        };
+        inner.spans = SpanWindow::from_spans(spans);
         inner.spans_revision = revision;
     }
 
@@ -280,7 +278,7 @@ impl Highlighting {
                 let next = Pending::new(
                     source,
                     tree,
-                    &self.extension,
+                    self.language,
                     had_first_spans,
                     last.attempt + 1,
                 );
@@ -320,7 +318,7 @@ impl Pending {
     fn new(
         source: Arc<[u8]>,
         tree: Tree,
-        extension: &str,
+        language: &'static Language,
         had_first_spans: bool,
         attempt: u8,
     ) -> Self {
@@ -329,7 +327,7 @@ impl Pending {
         let job = Job {
             source: Arc::clone(&source),
             tree,
-            extension: extension.to_owned(),
+            language,
             had_first_spans,
             cancel: Arc::clone(&cancel),
             result: sender,
@@ -346,8 +344,7 @@ impl Pending {
 
 impl Job {
     fn project(&self) -> Projection {
-        let highlighter = LanguageRegistry::with_bundled_languages()
-            .highlighter_for_extension(&self.extension)
+        let highlighter = Highlighter::for_language(self.language)
             .ok_or(InitialHighlightFailure::HighlighterUnavailable)?;
         let cancelled = || self.cancel.load(Ordering::Acquire);
         let spans = highlighter
