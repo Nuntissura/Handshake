@@ -12,6 +12,7 @@ publish = false
 description = "Composition of the kernel-owned shell: the shell program (startup gate, loop, presenter, input, accessibility, heartbeat, drained shutdown) and the UI heartbeat port bound to its event loop and present path."
 
 [dependencies]
+handshake_kernel_authority = { path = "../../handshake_kernel_authority" }
 handshake_shell_window = { path = "../window" }
 handshake_shell_surface = { path = "../surface" }
 handshake_shell_input = { path = "../input" }

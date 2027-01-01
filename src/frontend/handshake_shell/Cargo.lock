@@ -639,6 +639,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "handshake_kernel_authority"
+version = "0.1.0"
+dependencies = [
+ "handshake_runtime_instance",
+ "serde_json",
+ "sha2 0.10.9",
+]
+
+[[package]]
 name = "handshake_runtime_instance"
 version = "0.1.0"
 dependencies = [
@@ -657,6 +666,7 @@ dependencies = [
  "handshake-diag-ring",
  "handshake-vulkan-renderer",
  "handshake_internal_diagnostics",
+ "handshake_kernel_authority",
  "handshake_runtime_instance",
  "handshake_shell_accessibility",
  "handshake_shell_input",

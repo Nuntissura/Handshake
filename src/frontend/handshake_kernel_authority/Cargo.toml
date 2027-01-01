@@ -1,0 +1,16 @@
+# WP-KERNEL-012 MT-222: the kernel issuer of the shell's pre-account device authority (Master Spec 15.9,
+# NATIVE-RENDER-BOOT-001 to 009). The shell depends on this crate; this crate depends on no shell, window or graphics
+# crate. Its checks are in tests/handshake_kernel_authority.
+[workspace]
+
+[package]
+name = "handshake_kernel_authority"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Kernel issuer of the renderer-only device.gpu.shell authority: one process root, one live shell generation, bound to the published capability registry entry."
+
+[dependencies]
+handshake_runtime_instance = { path = "../../backend/handshake_runtime_instance" }
+serde_json = "1"
+sha2 = "=0.10.9"
