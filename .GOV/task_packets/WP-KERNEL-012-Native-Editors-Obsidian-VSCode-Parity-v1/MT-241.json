@@ -5,14 +5,14 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-241",
   "created_at_utc": "2027-01-01T01:08:25Z",
-  "updated_at_utc": "2027-01-01T01:08:25Z",
+  "updated_at_utc": "2027-01-01T12:00:00Z",
   "identity": {
     "mt_id": "MT-241",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
     "title": "Model runs that recover after a crash",
     "group": "HSKernel and multi-model",
     "version": 1,
-    "contract_revision": 1
+    "contract_revision": 2
   },
   "governance_basis": {
     "pin_rule_ref": "packet.json#/governance_pin",
@@ -42,7 +42,8 @@
     "acceptance_refs": [
       "AC241-1",
       "AC241-2",
-      "AC241-3"
+      "AC241-3",
+      "AC241-4"
     ],
     "materialized_acceptance": [
       {
@@ -56,6 +57,10 @@
       {
         "id": "AC241-3",
         "text": "Damaged history gives an error and not a guess."
+      },
+      {
+        "id": "AC241-4",
+        "text": "Each protection of this microtask on the protection list has a small new check outside the product folders, and its entry is CLOSED: PROT-032, PROT-034."
       }
     ]
   },
@@ -100,7 +105,8 @@
         "claim_refs": [
           "AC241-1",
           "AC241-2",
-          "AC241-3"
+          "AC241-3",
+          "AC241-4"
         ],
         "command_or_method": "Show each criterion once in the running module, in its own build, on the named commit.",
         "expected": "Each criterion is seen as written.",
@@ -146,7 +152,8 @@
     "acceptance_criteria": [
       "AC241-1: After a crash or restart each run is known as running, ended or lost. Only a person or model with that right resumes it, and finished steps are not repeated.",
       "AC241-2: An output file alone never proves that a step is done; an outside action with unknown result is not repeated.",
-      "AC241-3: Damaged history gives an error and not a guess."
+      "AC241-3: Damaged history gives an error and not a guess.",
+      "AC241-4: Each protection of this microtask on the protection list has a small new check outside the product folders, and its entry is CLOSED: PROT-032, PROT-034."
     ],
     "non_goals": [
       "Studio, new mood boards and CUI Studio features",
@@ -287,5 +294,13 @@
     "review_verdict": "PENDING",
     "proof_records": [],
     "implementation_result": "NOT_IMPLEMENTED_NOT_RUN"
+  },
+  "protections": {
+    "list_ref": "WP-KERNEL-012-protections-20270101.json",
+    "ids": [
+      "PROT-032",
+      "PROT-034"
+    ],
+    "rule": "Counts under AC241-4"
   }
 }

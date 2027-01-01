@@ -5,14 +5,14 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-262",
   "created_at_utc": "2027-01-01T01:08:25Z",
-  "updated_at_utc": "2027-01-01T01:08:25Z",
+  "updated_at_utc": "2027-01-01T12:00:00Z",
   "identity": {
     "mt_id": "MT-262",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
     "title": "Notes and code editor on the new Loom",
     "group": "Loom, the base that connects everything",
     "version": 1,
-    "contract_revision": 1
+    "contract_revision": 2
   },
   "governance_basis": {
     "pin_rule_ref": "packet.json#/governance_pin",
@@ -42,7 +42,8 @@
       "AC262-2",
       "AC262-3",
       "AC262-4",
-      "AC262-5"
+      "AC262-5",
+      "AC262-6"
     ],
     "materialized_acceptance": [
       {
@@ -64,6 +65,10 @@
       {
         "id": "AC262-5",
         "text": "A work item named in a note or code comment shows a chip, grey when it is missing, and the notes that name it can be opened."
+      },
+      {
+        "id": "AC262-6",
+        "text": "Each protection of this microtask on the protection list has a small new check outside the product folders, and its entry is CLOSED: PROT-015, PROT-016, PROT-017."
       }
     ]
   },
@@ -119,7 +124,8 @@
           "AC262-2",
           "AC262-3",
           "AC262-4",
-          "AC262-5"
+          "AC262-5",
+          "AC262-6"
         ],
         "command_or_method": "Show each criterion once in the running app, on the named commit.",
         "expected": "Each criterion is seen as written.",
@@ -175,7 +181,8 @@
       "AC262-2: New screens use only the new code. The old code stays only for the app that still ships, is not a second place where records are decided, and is listed for removal in MT-220.",
       "AC262-3: Creating, editing, linking and finding a note works in the running app for a person and for a model.",
       "AC262-4: CastKit items, media and web addresses can be dragged into a note or canvas, and a selected text can be sent to Stage.",
-      "AC262-5: A work item named in a note or code comment shows a chip, grey when it is missing, and the notes that name it can be opened."
+      "AC262-5: A work item named in a note or code comment shows a chip, grey when it is missing, and the notes that name it can be opened.",
+      "AC262-6: Each protection of this microtask on the protection list has a small new check outside the product folders, and its entry is CLOSED: PROT-015, PROT-016, PROT-017."
     ],
     "non_goals": [
       "Studio, new mood boards and CUI Studio features",
@@ -332,5 +339,14 @@
     "review_verdict": "PENDING",
     "proof_records": [],
     "implementation_result": "NOT_IMPLEMENTED_NOT_RUN"
+  },
+  "protections": {
+    "list_ref": "WP-KERNEL-012-protections-20270101.json",
+    "ids": [
+      "PROT-015",
+      "PROT-016",
+      "PROT-017"
+    ],
+    "rule": "Counts under AC262-6"
   }
 }

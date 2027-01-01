@@ -1,4 +1,11 @@
 {
+  "protections_20270101": {
+    "list_ref": "WP-KERNEL-012-protections-20270101.json",
+    "ids": [
+      "PROT-048"
+    ],
+    "rule": "Extra acceptance criterion, Operator decision 2027-01-01. Each protection of this microtask on the protection list has a small new check outside the product folders, and its entry is CLOSED: PROT-048."
+  },
   "rewrite_20270101": {
     "decided_by": "Operator, 2027-01-01",
     "record_ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/WP-KERNEL-012-microtask-rewrite-20270101.json",

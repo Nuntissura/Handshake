@@ -5,14 +5,14 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-229",
   "created_at_utc": "2027-01-01T01:08:25Z",
-  "updated_at_utc": "2027-01-01T01:08:25Z",
+  "updated_at_utc": "2027-01-01T12:00:00Z",
   "identity": {
     "mt_id": "MT-229",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
-    "title": "Test code down to a short keep list",
+    "title": "All old test code removed",
     "group": "Cleanup and base",
     "version": 1,
-    "contract_revision": 1
+    "contract_revision": 2
   },
   "governance_basis": {
     "pin_rule_ref": "packet.json#/governance_pin",
@@ -36,7 +36,7 @@
     ]
   },
   "closure_unit": {
-    "outcome": "Handshake keeps only the tests that protect sign-in, privacy, storage, saving, consent, rights and isolation of models, recovery and deletion.",
+    "outcome": "All old test code is gone. What it guarded is on a list, and each new crate brings its own small checks.",
     "acceptance_refs": [
       "AC229-1",
       "AC229-2",
@@ -50,23 +50,23 @@
     "materialized_acceptance": [
       {
         "id": "AC229-1",
-        "text": "Only the tests on the keep list that the Operator approved remain."
+        "text": "All old test code on the list that the Operator approved is gone, and nothing else. A search finds no test code in product folders."
       },
       {
         "id": "AC229-2",
-        "text": "The remaining tests are outside the folders with product code and start through one command."
+        "text": "The protection list names what the old tests guarded, and the microtask that makes each new check."
       },
       {
         "id": "AC229-3",
-        "text": "Tests that need an account use one shared sign-in setup."
+        "text": "A place for new checks exists outside the product folders, sorted by crate, with one command that starts them."
       },
       {
         "id": "AC229-4",
-        "text": "Before a test is removed, one list names every function of this packet: also of the 156 passed microtasks, WP-1, CastKit and the microtasks from WP-KERNEL-017. Each has the check that stays, or the word \"none\". The Operator approves the list, and each \"none\" is shown by hand in MT-277."
+        "text": "Before a test is removed, one list names every function of this packet: also of the 156 passed microtasks, WP-1, CastKit and the microtasks from WP-KERNEL-017. The Operator approves the list, and each function is shown by hand in MT-277."
       },
       {
         "id": "AC229-5",
-        "text": "The app builds and starts, and the remaining tests pass."
+        "text": "The app builds and starts."
       },
       {
         "id": "AC229-6",
@@ -98,7 +98,7 @@
     "module_change_stage": "host_adaptation",
     "depends_on": [],
     "start_precondition": [
-      "Product commit aa90cb148 (fallback version). First step, read only: make the function list of AC229-4, the keep list and the exact deletion list. No test is removed or moved before the Operator has approved these three lists."
+      "Product commit aa90cb148 (fallback version). The lists are made. Nothing is removed before the Operator has approved the exact deletion list."
     ],
     "baseline_commit": "aa90cb148dc7e0b0a2386b88e33afee5afdb1ced",
     "baseline_role": "Fallback version of the Operator. Read the current head again at claim.",
@@ -164,7 +164,7 @@
     "next_actor": "Development Lead"
   },
   "scope": {
-    "summary": "Handshake keeps only the tests that protect sign-in, privacy, storage, saving, consent, rights and isolation of models, recovery and deletion.",
+    "summary": "All old test code is gone. What it guarded is on a list, and each new crate brings its own small checks.",
     "allowed_paths": [
       "src/backend/",
       "src/frontend/",
@@ -176,11 +176,11 @@
       ".GOV/** from the product implementation lane"
     ],
     "acceptance_criteria": [
-      "AC229-1: Only the tests on the keep list that the Operator approved remain.",
-      "AC229-2: The remaining tests are outside the folders with product code and start through one command.",
-      "AC229-3: Tests that need an account use one shared sign-in setup.",
-      "AC229-4: Before a test is removed, one list names every function of this packet: also of the 156 passed microtasks, WP-1, CastKit and the microtasks from WP-KERNEL-017. Each has the check that stays, or the word \"none\". The Operator approves the list, and each \"none\" is shown by hand in MT-277.",
-      "AC229-5: The app builds and starts, and the remaining tests pass.",
+      "AC229-1: All old test code on the list that the Operator approved is gone, and nothing else. A search finds no test code in product folders.",
+      "AC229-2: The protection list names what the old tests guarded, and the microtask that makes each new check.",
+      "AC229-3: A place for new checks exists outside the product folders, sorted by crate, with one command that starts them.",
+      "AC229-4: Before a test is removed, one list names every function of this packet: also of the 156 passed microtasks, WP-1, CastKit and the microtasks from WP-KERNEL-017. The Operator approves the list, and each function is shown by hand in MT-277.",
+      "AC229-5: The app builds and starts.",
       "AC229-6: The release installer still builds completely.",
       "AC229-7: After MT-229 each group adds only a small set of checks of the running app, which shows after every later change that the main functions still work.",
       "AC229-8: The app never hangs silently or takes the focus."
@@ -221,7 +221,7 @@
       {
         "ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-140.json",
         "title": "Remove PostgreSQL wording from the screen tests",
-        "carries": "Kept tests carry no PostgreSQL or SQLite names and use the product's own routes, not direct database access."
+        "carries": "New checks carry no PostgreSQL or SQLite names and use the product's own routes, not direct database access."
       }
     ]
   },
@@ -305,10 +305,10 @@
   "red_team": {
     "required": true,
     "risks": [
-      "RT229-1 A function breaks later and nobody sees it, because its test is gone."
+      "RT229-1 A protection breaks between the deletion and the new check, and nobody sees it."
     ],
     "minimum_controls": [
-      "RT229-1: The approved function list and the kept checks per group."
+      "RT229-1: The protection list. Until its new check exists, a change to that code is checked by hand."
     ]
   },
   "open_items": [],
@@ -316,5 +316,13 @@
     "review_verdict": "PENDING",
     "proof_records": [],
     "implementation_result": "NOT_IMPLEMENTED_NOT_RUN"
+  },
+  "deletion_list": {
+    "list_ref": "WP-KERNEL-012-test-code-to-delete-20270101.json",
+    "functions_ref": "WP-KERNEL-012-functions-20270101.json",
+    "protections_ref": "WP-KERNEL-012-protections-20270101.json",
+    "debt_ref": "TECHDEBT-001",
+    "approved": false,
+    "decision": "Operator, 2027-01-01: all old tests go; each new or split-off crate gets a few small new checks."
   }
 }

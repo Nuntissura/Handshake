@@ -5,14 +5,14 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-250",
   "created_at_utc": "2027-01-01T01:08:25Z",
-  "updated_at_utc": "2027-01-01T01:08:25Z",
+  "updated_at_utc": "2027-01-01T12:00:00Z",
   "identity": {
     "mt_id": "MT-250",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
     "title": "One consent per project for cloud models",
     "group": "HSKernel and multi-model",
     "version": 1,
-    "contract_revision": 1
+    "contract_revision": 2
   },
   "governance_basis": {
     "pin_rule_ref": "packet.json#/governance_pin",
@@ -44,7 +44,8 @@
       "AC250-2",
       "AC250-3",
       "AC250-4",
-      "AC250-5"
+      "AC250-5",
+      "AC250-6"
     ],
     "materialized_acceptance": [
       {
@@ -66,6 +67,10 @@
       {
         "id": "AC250-5",
         "text": "The standing consent works only for the takeover from a stuck model that HSKernel recorded. Redaction, locked content and a project ban on cloud go first. An unknown kind of data or unknown cost is not sent. Withdrawal revokes every receipt made under it."
+      },
+      {
+        "id": "AC250-6",
+        "text": "Each protection of this microtask on the protection list has a small new check outside the product folders, and its entry is CLOSED: PROT-019, PROT-020, PROT-021, PROT-022."
       }
     ]
   },
@@ -112,7 +117,8 @@
           "AC250-2",
           "AC250-3",
           "AC250-4",
-          "AC250-5"
+          "AC250-5",
+          "AC250-6"
         ],
         "command_or_method": "Show each criterion once in the running module, in its own build, on the named commit.",
         "expected": "Each criterion is seen as written.",
@@ -159,7 +165,8 @@
       "AC250-2: A covered request gets its own receipt and goes ahead; the person can see afterwards what was sent, when and at what cost.",
       "AC250-3: A request outside the consent is not sent and waits for a person.",
       "AC250-4: A model or a project rule cannot give or widen consent.",
-      "AC250-5: The standing consent works only for the takeover from a stuck model that HSKernel recorded. Redaction, locked content and a project ban on cloud go first. An unknown kind of data or unknown cost is not sent. Withdrawal revokes every receipt made under it."
+      "AC250-5: The standing consent works only for the takeover from a stuck model that HSKernel recorded. Redaction, locked content and a project ban on cloud go first. An unknown kind of data or unknown cost is not sent. Withdrawal revokes every receipt made under it.",
+      "AC250-6: Each protection of this microtask on the protection list has a small new check outside the product folders, and its entry is CLOSED: PROT-019, PROT-020, PROT-021, PROT-022."
     ],
     "non_goals": [
       "Studio, new mood boards and CUI Studio features",
@@ -295,5 +302,15 @@
     "review_verdict": "PENDING",
     "proof_records": [],
     "implementation_result": "NOT_IMPLEMENTED_NOT_RUN"
+  },
+  "protections": {
+    "list_ref": "WP-KERNEL-012-protections-20270101.json",
+    "ids": [
+      "PROT-019",
+      "PROT-020",
+      "PROT-021",
+      "PROT-022"
+    ],
+    "rule": "Counts under AC250-6"
   }
 }

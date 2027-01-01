@@ -5,14 +5,14 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-236",
   "created_at_utc": "2027-01-01T01:08:25Z",
-  "updated_at_utc": "2027-01-01T01:08:25Z",
+  "updated_at_utc": "2027-01-01T12:00:00Z",
   "identity": {
     "mt_id": "MT-236",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
     "title": "Models hand in work, HSKernel keeps the records",
     "group": "HSKernel and multi-model",
     "version": 1,
-    "contract_revision": 1
+    "contract_revision": 2
   },
   "governance_basis": {
     "pin_rule_ref": "packet.json#/governance_pin",
@@ -47,7 +47,8 @@
       "AC236-5",
       "AC236-6",
       "AC236-7",
-      "AC236-8"
+      "AC236-8",
+      "AC236-9"
     ],
     "materialized_acceptance": [
       {
@@ -81,6 +82,10 @@
       {
         "id": "AC236-8",
         "text": "A model's own confidence score is shown but never decides."
+      },
+      {
+        "id": "AC236-9",
+        "text": "Each protection of this microtask on the protection list has a small new check outside the product folders, and its entry is CLOSED: PROT-025, PROT-086."
       }
     ]
   },
@@ -130,7 +135,8 @@
           "AC236-5",
           "AC236-6",
           "AC236-7",
-          "AC236-8"
+          "AC236-8",
+          "AC236-9"
         ],
         "command_or_method": "Show each criterion once in the running module, in its own build, on the named commit.",
         "expected": "Each criterion is seen as written.",
@@ -180,7 +186,8 @@
       "AC236-5: A model can only propose a change to its task, rules or specification.",
       "AC236-6: The same hand-in twice counts once, and a late result never overwrites a newer one.",
       "AC236-7: Work made on an old base is refused.",
-      "AC236-8: A model's own confidence score is shown but never decides."
+      "AC236-8: A model's own confidence score is shown but never decides.",
+      "AC236-9: Each protection of this microtask on the protection list has a small new check outside the product folders, and its entry is CLOSED: PROT-025, PROT-086."
     ],
     "non_goals": [
       "Studio, new mood boards and CUI Studio features",
@@ -345,5 +352,13 @@
     "review_verdict": "PENDING",
     "proof_records": [],
     "implementation_result": "NOT_IMPLEMENTED_NOT_RUN"
+  },
+  "protections": {
+    "list_ref": "WP-KERNEL-012-protections-20270101.json",
+    "ids": [
+      "PROT-025",
+      "PROT-086"
+    ],
+    "rule": "Counts under AC236-9"
   }
 }

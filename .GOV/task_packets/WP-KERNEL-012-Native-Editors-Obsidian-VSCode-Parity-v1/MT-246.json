@@ -5,14 +5,14 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-246",
   "created_at_utc": "2027-01-01T01:08:25Z",
-  "updated_at_utc": "2027-01-01T01:08:25Z",
+  "updated_at_utc": "2027-01-01T12:00:00Z",
   "identity": {
     "mt_id": "MT-246",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
     "title": "Models that start and steer other models",
     "group": "HSKernel and multi-model",
     "version": 1,
-    "contract_revision": 1
+    "contract_revision": 2
   },
   "governance_basis": {
     "pin_rule_ref": "packet.json#/governance_pin",
@@ -48,7 +48,8 @@
       "AC246-6",
       "AC246-7",
       "AC246-8",
-      "AC246-9"
+      "AC246-9",
+      "AC246-10"
     ],
     "materialized_acceptance": [
       {
@@ -86,6 +87,10 @@
       {
         "id": "AC246-9",
         "text": "A started model cannot run destructive commands without a person's approval each time, cannot read another model's session, and runs no commands without isolation."
+      },
+      {
+        "id": "AC246-10",
+        "text": "Each protection of this microtask on the protection list has a small new check outside the product folders, and its entry is CLOSED: PROT-028."
       }
     ]
   },
@@ -137,7 +142,8 @@
           "AC246-6",
           "AC246-7",
           "AC246-8",
-          "AC246-9"
+          "AC246-9",
+          "AC246-10"
         ],
         "command_or_method": "Show each criterion once in the running module, in its own build, on the named commit.",
         "expected": "Each criterion is seen as written.",
@@ -190,7 +196,8 @@
       "AC246-6: Withdrawing a right or session of the leading model or person stops all models below it within the set time, and late results are not saved.",
       "AC246-7: Every action carries the full chain of person and models.",
       "AC246-8: Suspicious text from another model is held for a person; if the check fails, it is held too.",
-      "AC246-9: A started model cannot run destructive commands without a person's approval each time, cannot read another model's session, and runs no commands without isolation."
+      "AC246-9: A started model cannot run destructive commands without a person's approval each time, cannot read another model's session, and runs no commands without isolation.",
+      "AC246-10: Each protection of this microtask on the protection list has a small new check outside the product folders, and its entry is CLOSED: PROT-028."
     ],
     "non_goals": [
       "Studio, new mood boards and CUI Studio features",
@@ -347,5 +354,12 @@
     "review_verdict": "PENDING",
     "proof_records": [],
     "implementation_result": "NOT_IMPLEMENTED_NOT_RUN"
+  },
+  "protections": {
+    "list_ref": "WP-KERNEL-012-protections-20270101.json",
+    "ids": [
+      "PROT-028"
+    ],
+    "rule": "Counts under AC246-10"
   }
 }

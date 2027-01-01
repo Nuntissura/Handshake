@@ -5,14 +5,14 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-268",
   "created_at_utc": "2027-01-01T01:08:25Z",
-  "updated_at_utc": "2027-01-01T01:08:25Z",
+  "updated_at_utc": "2027-01-01T12:00:00Z",
   "identity": {
     "mt_id": "MT-268",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
     "title": "Characters and their sheets",
     "group": "CastKit in Atelier",
     "version": 1,
-    "contract_revision": 1
+    "contract_revision": 2
   },
   "governance_basis": {
     "pin_rule_ref": "packet.json#/governance_pin",
@@ -43,7 +43,8 @@
       "AC268-3",
       "AC268-4",
       "AC268-5",
-      "AC268-6"
+      "AC268-6",
+      "AC268-7"
     ],
     "materialized_acceptance": [
       {
@@ -69,6 +70,10 @@
       {
         "id": "AC268-6",
         "text": "Without the backend, editing is off and the screen says so."
+      },
+      {
+        "id": "AC268-7",
+        "text": "Each protection of this microtask on the protection list has a small new check outside the product folders, and its entry is CLOSED: PROT-070."
       }
     ]
   },
@@ -122,7 +127,8 @@
           "AC268-3",
           "AC268-4",
           "AC268-5",
-          "AC268-6"
+          "AC268-6",
+          "AC268-7"
         ],
         "command_or_method": "Show each criterion once in the running app, on the named commit.",
         "expected": "Each criterion is seen as written.",
@@ -179,7 +185,8 @@
       "AC268-3: A sheet can be imported and exported as text and JSON, also in the reduced form that is safe to give to a model.",
       "AC268-4: Suggestions for a field appear from values used in other sheets.",
       "AC268-5: The character is an item in Loom: it can be found, tagged and linked from a note, and an ordinary note can be linked to it.",
-      "AC268-6: Without the backend, editing is off and the screen says so."
+      "AC268-6: Without the backend, editing is off and the screen says so.",
+      "AC268-7: Each protection of this microtask on the protection list has a small new check outside the product folders, and its entry is CLOSED: PROT-070."
     ],
     "non_goals": [
       "Studio, new mood boards and CUI Studio features",
@@ -325,5 +332,12 @@
     "review_verdict": "PENDING",
     "proof_records": [],
     "implementation_result": "NOT_IMPLEMENTED_NOT_RUN"
+  },
+  "protections": {
+    "list_ref": "WP-KERNEL-012-protections-20270101.json",
+    "ids": [
+      "PROT-070"
+    ],
+    "rule": "Counts under AC268-7"
   }
 }

@@ -5,14 +5,14 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-231",
   "created_at_utc": "2027-01-01T01:08:25Z",
-  "updated_at_utc": "2027-01-01T01:08:25Z",
+  "updated_at_utc": "2027-01-01T12:00:00Z",
   "identity": {
     "mt_id": "MT-231",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
     "title": "Storage and events as small crates",
     "group": "Cleanup and base",
     "version": 1,
-    "contract_revision": 1
+    "contract_revision": 2
   },
   "governance_basis": {
     "pin_rule_ref": "packet.json#/governance_pin",
@@ -43,7 +43,8 @@
       "AC231-3",
       "AC231-4",
       "AC231-5",
-      "AC231-6"
+      "AC231-6",
+      "AC231-7"
     ],
     "materialized_acceptance": [
       {
@@ -69,6 +70,10 @@
       {
         "id": "AC231-6",
         "text": "Definitions over several lines are read correctly by one reader, and a fresh first start works."
+      },
+      {
+        "id": "AC231-7",
+        "text": "Each protection of this microtask on the protection list has a small new check outside the product folders, and its entry is CLOSED: PROT-008, PROT-012, PROT-013, PROT-014."
       }
     ]
   },
@@ -120,7 +125,8 @@
           "AC231-3",
           "AC231-4",
           "AC231-5",
-          "AC231-6"
+          "AC231-6",
+          "AC231-7"
         ],
         "command_or_method": "Show each criterion once in the running app, on the named commit.",
         "expected": "Each criterion is seen as written.",
@@ -172,7 +178,8 @@
       "AC231-3: A change in one module rebuilds only that module and what uses it; the build time before and after is written down.",
       "AC231-4: The app behaves as before.",
       "AC231-5: A change and its event are saved together or not at all; two changes at once give a clear conflict and no error 500.",
-      "AC231-6: Definitions over several lines are read correctly by one reader, and a fresh first start works."
+      "AC231-6: Definitions over several lines are read correctly by one reader, and a fresh first start works.",
+      "AC231-7: Each protection of this microtask on the protection list has a small new check outside the product folders, and its entry is CLOSED: PROT-008, PROT-012, PROT-013, PROT-014."
     ],
     "non_goals": [
       "Studio, new mood boards and CUI Studio features",
@@ -321,5 +328,15 @@
     "review_verdict": "PENDING",
     "proof_records": [],
     "implementation_result": "NOT_IMPLEMENTED_NOT_RUN"
+  },
+  "protections": {
+    "list_ref": "WP-KERNEL-012-protections-20270101.json",
+    "ids": [
+      "PROT-008",
+      "PROT-012",
+      "PROT-013",
+      "PROT-014"
+    ],
+    "rule": "Counts under AC231-7"
   }
 }

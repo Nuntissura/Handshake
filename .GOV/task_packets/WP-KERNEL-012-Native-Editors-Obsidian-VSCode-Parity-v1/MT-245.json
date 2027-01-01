@@ -5,14 +5,14 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-245",
   "created_at_utc": "2027-01-01T01:08:25Z",
-  "updated_at_utc": "2027-01-01T01:08:25Z",
+  "updated_at_utc": "2027-01-01T12:00:00Z",
   "identity": {
     "mt_id": "MT-245",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
     "title": "ACP, own API keys and permission for tools",
     "group": "HSKernel and multi-model",
     "version": 1,
-    "contract_revision": 1
+    "contract_revision": 2
   },
   "governance_basis": {
     "pin_rule_ref": "packet.json#/governance_pin",
@@ -46,7 +46,8 @@
       "AC245-3",
       "AC245-4",
       "AC245-5",
-      "AC245-6"
+      "AC245-6",
+      "AC245-7"
     ],
     "materialized_acceptance": [
       {
@@ -72,6 +73,10 @@
       {
         "id": "AC245-6",
         "text": "Each provider says what it can do, and the rest of HSKernel needs no exception for one provider."
+      },
+      {
+        "id": "AC245-7",
+        "text": "Each protection of this microtask on the protection list has a small new check outside the product folders, and its entry is CLOSED: PROT-011, PROT-026, PROT-027, PROT-029, PROT-081."
       }
     ]
   },
@@ -119,7 +124,8 @@
           "AC245-3",
           "AC245-4",
           "AC245-5",
-          "AC245-6"
+          "AC245-6",
+          "AC245-7"
         ],
         "command_or_method": "Show each criterion once in the running module, in its own build, on the named commit.",
         "expected": "Each criterion is seen as written.",
@@ -167,7 +173,8 @@
       "AC245-3: The same consent as in MT-244 applies to each of them.",
       "AC245-4: A key is kept only in the system key store.",
       "AC245-5: The same tool permission as in MT-240 applies to each of them.",
-      "AC245-6: Each provider says what it can do, and the rest of HSKernel needs no exception for one provider."
+      "AC245-6: Each provider says what it can do, and the rest of HSKernel needs no exception for one provider.",
+      "AC245-7: Each protection of this microtask on the protection list has a small new check outside the product folders, and its entry is CLOSED: PROT-011, PROT-026, PROT-027, PROT-029, PROT-081."
     ],
     "non_goals": [
       "Studio, new mood boards and CUI Studio features",
@@ -327,5 +334,16 @@
     "review_verdict": "PENDING",
     "proof_records": [],
     "implementation_result": "NOT_IMPLEMENTED_NOT_RUN"
+  },
+  "protections": {
+    "list_ref": "WP-KERNEL-012-protections-20270101.json",
+    "ids": [
+      "PROT-011",
+      "PROT-026",
+      "PROT-027",
+      "PROT-029",
+      "PROT-081"
+    ],
+    "rule": "Counts under AC245-7"
   }
 }

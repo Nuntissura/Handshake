@@ -158,6 +158,12 @@
 
 [CX-VERIFY-007] While `.GOV/roles_shared/records/COMPUTER_KNOWN_FAULTS.json` lists an open fault of the computer in use, one hardware error does not end a build, test round or MT: (a) a build step that ends with a compiler crash or a damaged output file, without a compile error in the source, is repeated unchanged, at most three times, keeping finished steps; (b) a red test runs once more alone, both results are recorded, and red twice is red; (c) a red or a build failure is attributed to the computer only on such evidence, never by assumption; (d) a program used for a final verdict or given to the Operator for daily use is built twice and compared, or built after the fault is repaired; (e) the validator is told of the open fault. This never turns a repeatable failure into a pass. (Operator 2026-12-24.)
 
+[CX-DEBT-001] No technical debt: a phase, work packet or group of microtasks is finished only when all its criteria are met, and work that builds on it does not start before that. Leftovers are not carried along silently. (Operator rule, repeated 2027-01-01; Master Spec phase closure rule in section 7.6.)
+
+[CX-DEBT-002] `.GOV/roles_shared/records/TECHNICAL_DEBT_REGISTRY.json` lists code that still has to be resolved. Read the entries for an area before changing, splitting or building on its code, and resolve them in the microtask that owns them. New leftovers found during work are added with an owner and a closing condition. A listed entry gives no permission to delete; CX-107 applies.
+
+[CX-DEBT-003] The owner microtask does not pass while its entry is open. A work packet does not close while the registry holds an open entry of that packet.
+
 [CX-EXEC-003B] CX-EXEC-003 also applies to a steering role's own rounds: a round that produces no pushed commit or verdict forces a changed approach in the next round.
 
 [CX-EXEC-006] Deliverable progress is only pushed product commits and MT status/verdict changes. A report where neither changed says `no direct progress`. Process liveness, gate exits, compiles and reports are not progress.

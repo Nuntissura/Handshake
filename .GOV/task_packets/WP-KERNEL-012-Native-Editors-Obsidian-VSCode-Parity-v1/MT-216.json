@@ -1,12 +1,26 @@
 {
+  "protections_20270101": {
+    "list_ref": "WP-KERNEL-012-protections-20270101.json",
+    "ids": [
+      "PROT-049",
+      "PROT-050",
+      "PROT-051",
+      "PROT-057",
+      "PROT-065",
+      "PROT-066",
+      "PROT-067",
+      "PROT-083"
+    ],
+    "rule": "Extra acceptance criterion, Operator decision 2027-01-01. Each protection of this microtask on the protection list has a small new check outside the product folders, and its entry is CLOSED: PROT-049, PROT-050, PROT-051, PROT-057, PROT-065, PROT-066, PROT-067, PROT-083."
+  },
   "rewrite_20270101": {
     "decided_by": "Operator, 2027-01-01",
     "record_ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/WP-KERNEL-012-microtask-rewrite-20270101.json",
     "meaning": "Stays, with the corrected criteria below",
     "disposition": "KEEP_TRIM",
-    "change_or_reason": "AC216-5: 'test count does not fall' becomes the MT-229 keep list. AC216-2: proof per feature, not a test per feature.",
+    "change_or_reason": "AC216-5: 'test count does not fall' becomes the protection list. AC216-2: proof per feature, not a test per feature.",
     "status_before": "READY",
-    "test_count_rule": "The criterion that the number of tests may not fall becomes: the tests on the approved keep list pass."
+    "test_count_rule": "The criterion that the number of tests may not fall becomes: the new checks for the protections of this microtask pass. All old tests go (Operator, 2027-01-01)."
   },
   "schema_id": "hsk.microtask_contract@2",
   "instance_policy": {

@@ -5,14 +5,14 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-247",
   "created_at_utc": "2027-01-01T01:08:25Z",
-  "updated_at_utc": "2027-01-01T01:08:25Z",
+  "updated_at_utc": "2027-01-01T12:00:00Z",
   "identity": {
     "mt_id": "MT-247",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
     "title": "Models that work in a VM",
     "group": "HSKernel and multi-model",
     "version": 1,
-    "contract_revision": 1
+    "contract_revision": 2
   },
   "governance_basis": {
     "pin_rule_ref": "packet.json#/governance_pin",
@@ -46,7 +46,8 @@
       "AC247-4",
       "AC247-5",
       "AC247-6",
-      "AC247-7"
+      "AC247-7",
+      "AC247-8"
     ],
     "materialized_acceptance": [
       {
@@ -76,6 +77,10 @@
       {
         "id": "AC247-7",
         "text": "A model cannot write outside its folder, also not through links or another drive."
+      },
+      {
+        "id": "AC247-8",
+        "text": "Each protection of this microtask on the protection list has a small new check outside the product folders, and its entry is CLOSED: PROT-030, PROT-031."
       }
     ]
   },
@@ -125,7 +130,8 @@
           "AC247-4",
           "AC247-5",
           "AC247-6",
-          "AC247-7"
+          "AC247-7",
+          "AC247-8"
         ],
         "command_or_method": "Show each criterion once in the running module, in its own build, on the named commit.",
         "expected": "Each criterion is seen as written.",
@@ -175,7 +181,8 @@
       "AC247-4: The model cannot reach files outside its project or records of HSKernel.",
       "AC247-5: Work in a VM survives a crash of the VM or the app, and work that was not handed in is never cleaned up without a question.",
       "AC247-6: The VM image with the model has a version and can be built again.",
-      "AC247-7: A model cannot write outside its folder, also not through links or another drive."
+      "AC247-7: A model cannot write outside its folder, also not through links or another drive.",
+      "AC247-8: Each protection of this microtask on the protection list has a small new check outside the product folders, and its entry is CLOSED: PROT-030, PROT-031."
     ],
     "non_goals": [
       "Studio, new mood boards and CUI Studio features",
@@ -350,5 +357,13 @@
     "review_verdict": "PENDING",
     "proof_records": [],
     "implementation_result": "NOT_IMPLEMENTED_NOT_RUN"
+  },
+  "protections": {
+    "list_ref": "WP-KERNEL-012-protections-20270101.json",
+    "ids": [
+      "PROT-030",
+      "PROT-031"
+    ],
+    "rule": "Counts under AC247-8"
   }
 }

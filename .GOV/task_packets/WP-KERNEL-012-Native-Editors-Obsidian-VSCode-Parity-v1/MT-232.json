@@ -5,14 +5,14 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-232",
   "created_at_utc": "2027-01-01T01:08:25Z",
-  "updated_at_utc": "2027-01-01T01:08:25Z",
+  "updated_at_utc": "2027-01-01T12:00:00Z",
   "identity": {
     "mt_id": "MT-232",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
     "title": "Accounts and rights as a small crate",
     "group": "Cleanup and base",
     "version": 1,
-    "contract_revision": 1
+    "contract_revision": 2
   },
   "governance_basis": {
     "pin_rule_ref": "packet.json#/governance_pin",
@@ -41,7 +41,9 @@
       "AC232-1",
       "AC232-2",
       "AC232-3",
-      "AC232-4"
+      "AC232-4",
+      "AC232-5",
+      "AC232-6"
     ],
     "materialized_acceptance": [
       {
@@ -59,6 +61,14 @@
       {
         "id": "AC232-4",
         "text": "An invitation expires, can be revoked and never gives more rights than the inviter has."
+      },
+      {
+        "id": "AC232-5",
+        "text": "Each protection of this microtask on the protection list has a small new check outside the product folders, and its entry is CLOSED: PROT-001, PROT-002, PROT-003, PROT-004, PROT-005, PROT-007, PROT-010, PROT-018, PROT-023."
+      },
+      {
+        "id": "AC232-6",
+        "text": "New checks that need an account use one shared sign-in setup, which this microtask makes with the real sign-in."
       }
     ]
   },
@@ -107,7 +117,9 @@
           "AC232-1",
           "AC232-2",
           "AC232-3",
-          "AC232-4"
+          "AC232-4",
+          "AC232-5",
+          "AC232-6"
         ],
         "command_or_method": "Show each criterion once in the running app, on the named commit.",
         "expected": "Each criterion is seen as written.",
@@ -156,7 +168,9 @@
       "AC232-1: Accounts and rights are a separate crate with a small public interface, without the big backend crate.",
       "AC232-2: Without a grant the database itself refuses, and normal requests never use the administrator login.",
       "AC232-3: The export of the governance pack checks who asks and writes only inside the allowed folder, or it is removed.",
-      "AC232-4: An invitation expires, can be revoked and never gives more rights than the inviter has."
+      "AC232-4: An invitation expires, can be revoked and never gives more rights than the inviter has.",
+      "AC232-5: Each protection of this microtask on the protection list has a small new check outside the product folders, and its entry is CLOSED: PROT-001, PROT-002, PROT-003, PROT-004, PROT-005, PROT-007, PROT-010, PROT-018, PROT-023.",
+      "AC232-6: New checks that need an account use one shared sign-in setup, which this microtask makes with the real sign-in."
     ],
     "non_goals": [
       "Studio, new mood boards and CUI Studio features",
@@ -286,5 +300,20 @@
     "review_verdict": "PENDING",
     "proof_records": [],
     "implementation_result": "NOT_IMPLEMENTED_NOT_RUN"
+  },
+  "protections": {
+    "list_ref": "WP-KERNEL-012-protections-20270101.json",
+    "ids": [
+      "PROT-001",
+      "PROT-002",
+      "PROT-003",
+      "PROT-004",
+      "PROT-005",
+      "PROT-007",
+      "PROT-010",
+      "PROT-018",
+      "PROT-023"
+    ],
+    "rule": "Counts under AC232-5"
   }
 }

@@ -15,7 +15,7 @@ snapshot_gov_kernel: ebccd5ee0d96cfce7fc913425baaa3b6598a68fd
 
 The Operator approved the [rewrite of the microtasks](WP-KERNEL-012-microtask-rewrite-20270101.json). Start there: it holds the order, where every old microtask goes, and what is not approved yet. MT-229 to MT-277 are new. WP-1 and the CastKit packet are closed as merged into this packet, not as passed.
 
-Next: make the exact list of test code to keep and to delete for MT-229, and the list of CastKit code for MT-230, both based on `aa90cb148`. Nothing is deleted before the Operator approves those lists.
+The Operator decided that all old test code goes and that each new crate gets a few small new checks. The lists are made and stand in the [technical debt registry](../../roles_shared/records/TECHNICAL_DEBT_REGISTRY.json). Next: the Operator approves the exact deletion lists of MT-229 and MT-230. Nothing is deleted before that.
 
 **Handshake (Product)**
 

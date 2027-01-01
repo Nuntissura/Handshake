@@ -1,10 +1,10 @@
 {
   "schema": "handshake.build_rules@1",
   "name": "HANDSHAKE_BUILD_RULES",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "status": "ACTIVE",
   "owner": "KERNEL_BUILDER",
-  "updated_at": "2026-12-31T23:27:28Z",
+  "updated_at": "2027-01-01T12:00:00Z",
   "purpose": "Authority registry for build-time and handoff-time gates that every Handshake product WP must demonstrate. Operationalizes interconnectivity, parallel agent + operator swarm safety, Argus visual + operator-GUI verification, quiet/non-intrusive operation, in-product UserManual currency, UserManual diagnostic linkage, and account-bound ownership/visibility/privacy for every product resource. Does NOT duplicate refinement, enrichment, Codex, AGENTS, or role-protocol authority; cite-only relationships to those surfaces.",
   "scope": {
     "trigger_phase": "build_time_and_handoff_time",
@@ -10422,7 +10422,7 @@
       "pillar": "ENGINEERING",
       "status": "ACTIVE",
       "novelty": "NEW",
-      "revision": 1,
+      "revision": 2,
       "trigger": "test_code_is_created_moved_or_retained",
       "applicability": {
         "predicate_text": "test code is created moved or retained",
@@ -10430,7 +10430,7 @@
           "testing_and_proof"
         ]
       },
-      "required_action": "Keep test code, fixtures and test-only helpers out of product source files. Place them in the owning module's own tests folder under HBR-BUILD-UNIT-001. Product builds must not compile or embed test files. Remove existing test code that breaks this rule as soon as possible, without waiting for its module to change, under the Operator's approval of the exact deletion list.",
+      "required_action": "Keep test code, fixtures and test-only helpers out of product source files. Keep product code, build files and test code in separate folders: checks live in a test area outside the product code folders, sorted by owning module. For Handshake this replaces the tests folder inside each package that HBR-BUILD-UNIT-001 names. Product builds must not compile or embed test files. Remove existing test code that breaks this rule as soon as possible, without waiting for its module to change, under the Operator's approval of the exact deletion list.",
       "instructions": {
         "001": [
           0,
@@ -10438,15 +10438,15 @@
         ],
         "002": [
           76,
-          153
+          324
         ],
         "003": [
-          153,
-          206
+          324,
+          377
         ],
         "004": [
-          206,
-          374
+          377,
+          545
         ]
       },
       "evidence_kind": "product_source_scan_and_product_build_without_test_inputs",
@@ -10460,10 +10460,10 @@
       },
       "effect": {
         "route": "behavior",
-        "inputs": "Product source tree, module tests folder and build inputs",
+        "inputs": "Product source tree, the test area and build inputs",
         "resolve": "Identify test code or fixtures reachable from product source",
         "wp": "Name the owning module of each retained test",
-        "mt": "Remove the approved test code and move retained tests to their module",
+        "mt": "Remove the approved test code and put new checks in the test area under their module",
         "accept": "Product source holds no test code and builds without test files",
         "reuse": "Reuse one source scan for all changed modules"
       },
@@ -10636,6 +10636,11 @@
       "version": "2.0.0",
       "at_utc": "2026-12-31T23:27:28Z",
       "change": "Operator-directed pivot to the stricter template (pack 55, BUILD-RULES version 35): 44 missing product rules adopted as areas 25-54, plus HBR-CHANGE-002 (align code when it is changed) and HBR-TEST-PLACEMENT-001 (no test code in product source). 12 template rules are already owned by the Codex or existing HBR rules and 4 are not adopted; see TEMPLATE_ALIGNMENT.json. All 145 earlier rules are unchanged. Open WPs keep their pins."
+    },
+    {
+      "version": "2.0.1",
+      "at_utc": "2027-01-01T12:00:00Z",
+      "change": "Operator decision 2027-01-01: HBR-TEST-PLACEMENT-001 revision 2, checks live outside the product code folders, sorted by module."
     }
   ],
   "instruction_binding": {

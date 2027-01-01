@@ -5,14 +5,14 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-277",
   "created_at_utc": "2027-01-01T01:08:25Z",
-  "updated_at_utc": "2027-01-01T01:08:25Z",
+  "updated_at_utc": "2027-01-01T12:00:00Z",
   "identity": {
     "mt_id": "MT-277",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
     "title": "WP-KERNEL-012 works as intended",
     "group": "Everything works together",
     "version": 1,
-    "contract_revision": 1
+    "contract_revision": 2
   },
   "governance_basis": {
     "pin_rule_ref": "packet.json#/governance_pin",
@@ -43,7 +43,8 @@
       "AC277-3",
       "AC277-4",
       "AC277-5",
-      "AC277-6"
+      "AC277-6",
+      "AC277-7"
     ],
     "materialized_acceptance": [
       {
@@ -69,6 +70,10 @@
       {
         "id": "AC277-6",
         "text": "No microtask counts as passed on paper alone, and no function counts as working because its code exists."
+      },
+      {
+        "id": "AC277-7",
+        "text": "The technical debt registry holds no open entry of this packet."
       }
     ]
   },
@@ -207,7 +212,8 @@
           "AC277-3",
           "AC277-4",
           "AC277-5",
-          "AC277-6"
+          "AC277-6",
+          "AC277-7"
         ],
         "command_or_method": "Show each criterion once in the running app, on the named commit.",
         "expected": "Each criterion is seen as written.",
@@ -342,7 +348,8 @@
       "AC277-3: The same works again after a crash of the app, the backend and a model.",
       "AC277-4: A second account sees nothing of the first.",
       "AC277-5: No known fault stays open that stops a function, loses data, leaks data or blocks a later module. Any other fault is on a list that the Operator has accepted.",
-      "AC277-6: No microtask counts as passed on paper alone, and no function counts as working because its code exists."
+      "AC277-6: No microtask counts as passed on paper alone, and no function counts as working because its code exists.",
+      "AC277-7: The technical debt registry holds no open entry of this packet."
     ],
     "non_goals": [
       "Studio, new mood boards and CUI Studio features",

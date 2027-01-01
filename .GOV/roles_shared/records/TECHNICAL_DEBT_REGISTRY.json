@@ -1,0 +1,88 @@
+{
+  "schema": "hsk.technical_debt_registry@1",
+  "status": "ACTIVE",
+  "updated_at": "2027-01-01T12:00:00Z",
+  "rule_ref": "CX-DEBT-001 to CX-DEBT-003 in .GOV/codex/Handshake_Codex_v1.4.md",
+  "operator_words": [
+    "place it in gov kernel the list and link it in the codex that this is code that needs resolvig",
+    "i forbid to continue to the next phase untill every criteria was met for that phase so we dont pile up debt"
+  ],
+  "meaning": "Code that is wrong, left over or unprotected and still has to be resolved. Missing specification text stays in SPEC_DEBT_REGISTRY.md.",
+  "entry_rule": "An entry is never removed. It gets status CLOSED with the commit and what was seen.",
+  "entries": [
+    {
+      "id": "TECHDEBT-001",
+      "title": "Old test code inside and around the product code",
+      "scope": "Handshake (Product)",
+      "status": "OPEN",
+      "work_packet": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+      "owner": "MT-229",
+      "list_ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/WP-KERNEL-012-test-code-to-delete-20270101.json",
+      "size": {
+        "whole_files": 1234,
+        "whole_file_lines": 769076,
+        "files_with_blocks": 795,
+        "blocks": 2112,
+        "block_lines": 247330,
+        "all_lines": 1016406
+      },
+      "deletion_approved": false,
+      "closes_when": "Everything on the approved list is gone, the app builds and starts, the installer builds, and a search finds no test code in product folders."
+    },
+    {
+      "id": "TECHDEBT-002",
+      "title": "Protections without an automatic check",
+      "scope": "Handshake (Product)",
+      "status": "OPEN",
+      "work_packet": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+      "owner": [
+        "MT-202",
+        "MT-212",
+        "MT-214",
+        "MT-216",
+        "MT-217",
+        "MT-218",
+        "MT-227",
+        "MT-231",
+        "MT-232",
+        "MT-236",
+        "MT-240",
+        "MT-241",
+        "MT-245",
+        "MT-246",
+        "MT-247",
+        "MT-250",
+        "MT-254",
+        "MT-257",
+        "MT-260",
+        "MT-261",
+        "MT-262",
+        "MT-264",
+        "MT-268"
+      ],
+      "list_ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/WP-KERNEL-012-protections-20270101.json",
+      "size": {
+        "protections": 86
+      },
+      "starts_when": "MT-229 deletes the old tests. Until then the old tests still exist.",
+      "closes_when": "Each protection on the list has a small new check with its crate and is CLOSED."
+    },
+    {
+      "id": "TECHDEBT-003",
+      "title": "Mood boards, story and unused CastKit code",
+      "scope": "Handshake (Product)",
+      "status": "OPEN",
+      "work_packet": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+      "owner": "MT-230",
+      "list_ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/WP-KERNEL-012-castkit-code-to-delete-20270101.json",
+      "size": {
+        "entries": 90,
+        "lines": 46801,
+        "of_which_test_lines_also_in_list_1": 456,
+        "database_tables": 96
+      },
+      "deletion_approved": false,
+      "closes_when": "Everything on the approved list is gone and the CastKit functions that stay still work."
+    }
+  ]
+}
