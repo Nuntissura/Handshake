@@ -1,9 +1,11 @@
 //! Document identity, save context and the saved-revision/server-version rules of the rich editor.
 //!
-//! The host owner keeps the one lock, the authenticated binding, the document, its history and its edit
-//! revision. It calls these rules while holding that lock and passes its current values in; this crate
-//! stores no second copy of them.
+//! [`DocumentEditOwner`] keeps the one lock, the account binding, the document, its history and its edit
+//! revision, and calls the rules in this file while holding that lock.
 
+mod owner;
+
+pub use owner::*;
 use uuid::Uuid;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

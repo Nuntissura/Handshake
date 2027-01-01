@@ -3,4 +3,11 @@ name = "handshake_rich_editor_embed_model"
 version = "0.1.0"
 edition = "2021"
 publish = false
-description = "Note embed identity and preview state for the Handshake rich editor."
+description = "Note embed identity, preview state and media embed state for the Handshake rich editor."
+
+[dependencies]
+handshake_rich_document_model = { git = "https://github.com/Nuntissura/assets.git", rev = "e75e34ff69ef799c805b8c3f65fbc103953318aa" }
+handshake_rich_editor_block_identity = { path = "../block_identity" }
+handshake_rich_editor_links = { path = "../links" }
+serde_json = "=1.0.151"
+handshake_asset_resolver = { path = "../../handshake_asset_resolver" }

@@ -1,11 +1,12 @@
-//! The egui side of [`crate::rich_editor::layout_requests`]: what the block painter laid out for each text
+//! The egui side of [`handshake_rich_editor_layout_requests`]: what the block painter laid out for each text
 //! block in the last frame, and its translation into the plain boxes that module works with.
 
 use std::sync::Arc;
 
 use super::line_layout;
 use crate::rich_editor::document_model::node::BlockNode;
-use crate::rich_editor::layout_requests::{Area, LineBox, TextBox};
+use handshake_rich_editor_layout_requests::{Area, LineBox, TextBox};
+use handshake_rich_editor_session::PaintedPage;
 
 /// One text block as painted.
 pub(super) struct PaintedText {
@@ -69,6 +70,28 @@ impl PaintedText {
             lines,
             spans: line_layout::inline_spans(block),
         }
+    }
+}
+
+/// The text blocks painted in one frame, in document order.
+#[derive(Default)]
+pub(super) struct PaintedTexts(pub(super) Vec<PaintedText>);
+
+impl PaintedPage for PaintedTexts {
+    fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    fn block(&self, index: usize) -> &[usize] {
+        &self.0[index].block
+    }
+
+    fn area(&self, index: usize) -> Area {
+        self.0[index].plain_area()
+    }
+
+    fn text_box(&self, index: usize, block: &BlockNode) -> TextBox {
+        self.0[index].text_box(block)
     }
 }
 

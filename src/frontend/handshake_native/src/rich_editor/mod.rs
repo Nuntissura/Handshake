@@ -19,7 +19,7 @@
 //! `split_layout`, `theme/*`, `accessibility/*`, `backend_client`) rather than
 //! re-creating shell infrastructure.
 
-pub(crate) mod block_identity;
+pub(crate) use handshake_rich_editor_block_identity as block_identity;
 pub mod daily_notes;
 pub use handshake_rich_document_model as document_model;
 pub mod document_owner;
@@ -51,8 +51,8 @@ pub mod save;
 // Caret, selection and range edits as plain functions, without a GUI toolkit, and the questions the editor
 // asks of a painted page (`selection` and `layout_requests` of the MT-217 rich-editor state split). The
 // egui renderer is one caller; another shell can be the next.
-pub mod layout_requests;
-pub mod selection;
+pub use handshake_rich_editor_layout_requests as layout_requests;
+pub use handshake_rich_editor_selection as selection;
 pub mod slash_commands;
 pub mod wikilinks;
 
@@ -409,61 +409,8 @@ pub mod interop_adapter {
 
     use crate::undo_stack::{UndoAction, UndoFn, UndoResult};
     use std::sync::{Arc, Mutex, Weak};
-    use std::time::{Duration, Instant};
 
-    /// MT-035 (E5 unified undo): the rich-text 500ms batching window (RISK-1 / MC-1). A rich-text doc
-    /// snapshot is a `serde_json::Value` clone of the whole block tree — O(n), so a per-keystroke undo
-    /// push on a large document would lag. This batcher coalesces rapid edits within
-    /// [`RICH_UNDO_BATCH_MS`] (500ms) into a SINGLE undo entry: `should_push` returns `true` only when
-    /// the window since the last pushed edit has elapsed (or the edit is the first), so N keystrokes in
-    /// the same window produce ONE undo entry, not N. The pane calls `should_push` before
-    /// [`push_rich_edit_undo`]; within a window it keeps mutating the SAME tail entry's `after` snapshot
-    /// instead (the caller updates the redo target). This is the standard typing-coalescing model VS
-    /// Code / ProseMirror use.
-    #[derive(Debug, Clone)]
-    pub struct RichUndoBatcher {
-        last_push: Option<Instant>,
-        window: Duration,
-    }
-
-    /// The rich-text undo batching window in milliseconds (RISK-1 / MC-1 contract: 500ms).
-    pub const RICH_UNDO_BATCH_MS: u64 = 500;
-
-    impl Default for RichUndoBatcher {
-        fn default() -> Self {
-            Self::new()
-        }
-    }
-
-    impl RichUndoBatcher {
-        /// A batcher with the default 500ms window.
-        pub fn new() -> Self {
-            Self {
-                last_push: None,
-                window: Duration::from_millis(RICH_UNDO_BATCH_MS),
-            }
-        }
-
-        /// True when a NEW undo entry should be pushed for an edit happening `at`: the first edit always
-        /// pushes; a later edit pushes only when the window has elapsed since the last push (so rapid
-        /// keystrokes coalesce into one entry — RISK-1). On a `true` result the batcher records `at` as
-        /// the new last-push time.
-        pub fn should_push(&mut self, at: Instant) -> bool {
-            let push = match self.last_push {
-                None => true,
-                Some(prev) => at.duration_since(prev) >= self.window,
-            };
-            if push {
-                self.last_push = Some(at);
-            }
-            push
-        }
-
-        /// Reset the window (e.g. after an explicit save / undo) so the next edit starts a fresh entry.
-        pub fn reset(&mut self) {
-            self.last_push = None;
-        }
-    }
+    pub use handshake_rich_editor_session::{RichUndoBatcher, RICH_UNDO_BATCH_MS};
 
     /// A host-supplied applier that writes a content_json snapshot back into the live rich document
     /// state `S` (the rich editor owns the doc-tree shape, so it injects HOW to apply a snapshot). Used

@@ -7,6 +7,12 @@
 //! document model uses for `SplitNode`, and it has one value per caret place, while a
 //! [`DocPosition`] has two at every border between two text runs.
 
+mod block_names;
+mod caret_run;
+
+pub use block_names::{block_author_id, block_path_hash, BLOCK_AUTHOR_ID_PREFIX};
+pub use caret_run::{add_caret_run, add_paragraph};
+
 use handshake_rich_document_model::{
     node::{BlockNode, Child, NodeKind},
     position::DocPosition,

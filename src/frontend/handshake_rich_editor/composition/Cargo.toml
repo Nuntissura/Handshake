@@ -1,0 +1,10 @@
+[package]
+name = "handshake_rich_editor_composition"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Toolkit-free input-method composition for the Handshake editors."
+
+[dependencies]
+handshake_code_editor_text_input = { path = "../../handshake_code_editor/text_input" }
+handshake_rich_document_model = { git = "https://github.com/Nuntissura/assets.git", rev = "e75e34ff69ef799c805b8c3f65fbc103953318aa" }

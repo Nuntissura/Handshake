@@ -1,0 +1,12 @@
+[package]
+name = "handshake_rich_editor_block_identity"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Persisted block identities, fragments and block references of a rich document."
+
+[dependencies]
+handshake_rich_document_model = { git = "https://github.com/Nuntissura/assets.git", rev = "e75e34ff69ef799c805b8c3f65fbc103953318aa" }
+handshake_rich_editor_export = { path = "../export" }
+serde_json = "=1.0.151"
+uuid = { version = "1", features = ["v4", "v7"] }

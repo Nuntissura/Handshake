@@ -22,9 +22,8 @@ use std::sync::Arc;
 
 use egui::{FontId, Rect, Stroke, Vec2};
 
-use crate::rich_editor::document_model::node::{BlockNode, Child, HsLinkNode, NodeKind};
+use crate::rich_editor::document_model::node::{BlockNode, NodeKind};
 use crate::rich_editor::layout_requests::Area;
-use handshake_asset_resolver::MediaEmbedKind;
 use crate::theme::HsPalette;
 
 use super::caret::{DocCaret, CARET_WIDTH_PTS};
@@ -203,89 +202,8 @@ pub(super) fn paint_block_with_embeds(
     TargetedBlockPaint { paint, target_rect, texts }
 }
 
-/// MT-014 embed dispatch seam: if `block` is a paragraph whose inline content is (only) a
-/// MEDIA-embed `hsLink` atom (`ref_kind ∈ {images, video, album, slideshow}`), return that
-/// link so the renderer can route it to the INTERACTIVE
-/// [`crate::rich_editor::embeds::embed_block_renderer::render_embed`] path (which owns an
-/// `egui::Ui` for buttons/modals) instead of this painter-only path.
-///
-/// This is the reconciled form of the MT-014 contract's "add a match arm for the embed kind":
-/// MT-011's `NodeKind` has NO `Embed` variant (embeds are the `hsLink` inline atom by `ref_kind`),
-/// so the dispatch is by inline-atom ref_kind, not by a block-kind match arm. A paragraph that
-/// also carries text is rendered as text by the normal path; only a paragraph whose sole
-/// non-whitespace inline child is a media embed is treated as an embed block (matching how the
-/// React editor inserts an embed as its own block via `insertHsLink`).
-///
-/// Returns `None` for any block that is not a standalone media embed (the normal text path runs).
-pub fn block_media_embed(block: &BlockNode) -> Option<&HsLinkNode> {
-    if !matches!(block.kind, NodeKind::Paragraph) {
-        return None;
-    }
-    let mut embed: Option<&HsLinkNode> = None;
-    for child in &block.children {
-        match child {
-            // Whitespace-only text leaves are ignored (an embed block may carry trailing
-            // whitespace); any non-whitespace text means this is a mixed paragraph -> not an
-            // embed block.
-            Child::Text(t) => {
-                if !t.text.to_string().trim().is_empty() {
-                    return None;
-                }
-            }
-            Child::HsLink(link) => {
-                // A non-media wikilink chip -> normal inline path (not an embed block).
-                MediaEmbedKind::from_ref_kind(&link.ref_kind)?;
-                if embed.is_some() {
-                    return None; // more than one embed in the block -> not a standalone embed.
-                }
-                embed = Some(link);
-            }
-            // A transclusion atom in the block means it is NOT a media embed; the renderer routes
-            // a standalone transclusion via the separate transclusion dispatch (block_transclusion).
-            Child::Transclusion(_) => return None,
-            Child::Block(_) => return None,
-        }
-    }
-    embed
-}
+pub use handshake_rich_editor_embed_model::standalone::{block_media_embed, block_transclusion};
 
-/// MT-015 transclusion dispatch seam (mirrors [`block_media_embed`]): if `block` is a paragraph
-/// whose sole non-whitespace inline child is a `loomTransclusion` atom, return that atom so the
-/// renderer can route it to the INTERACTIVE
-/// [`crate::rich_editor::wikilinks::transclusion_view::render_transclusion`] path (which owns an
-/// `egui::Ui` for the read-through preview + "Open block" / "Remove embed" buttons) instead of the
-/// painter-only path.
-///
-/// Returns `None` for any block that is not a standalone transclusion (the normal text/inline path
-/// runs, which renders a mixed-paragraph transclusion as an inline reference label via
-/// [`super::line_layout`]).
-pub fn block_transclusion(
-    block: &BlockNode,
-) -> Option<&crate::rich_editor::document_model::node::TransclusionNode> {
-    if !matches!(block.kind, NodeKind::Paragraph) {
-        return None;
-    }
-    let mut found: Option<&crate::rich_editor::document_model::node::TransclusionNode> = None;
-    for child in &block.children {
-        match child {
-            Child::Text(t) => {
-                if !t.text.to_string().trim().is_empty() {
-                    return None; // mixed paragraph -> inline path, not a standalone transclusion.
-                }
-            }
-            Child::Transclusion(t) => {
-                if found.is_some() {
-                    return None; // more than one -> not a standalone transclusion block.
-                }
-                found = Some(t);
-            }
-            // A wikilink/media atom alongside a transclusion -> not a standalone transclusion block.
-            Child::HsLink(_) => return None,
-            Child::Block(_) => return None,
-        }
-    }
-    found
-}
 
 /// Lay out and paint an inline-content block (paragraph/heading) at `top_left`, indented
 /// by `indent`. Returns the galley + paint origin when `caret_offset` is `Some` so the

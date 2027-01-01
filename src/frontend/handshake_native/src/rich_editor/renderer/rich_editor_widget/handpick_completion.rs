@@ -57,7 +57,7 @@ impl RichEditorState {
         self.handpick_template_open = false;
         if self.preedit.anchor.is_none()
             && self.wikilink_autocomplete.is_none() && self.tag_autocomplete.is_none() {
-            RichEditorWidget::refresh_slash_trigger(self);
+            self.reopen_slash_menu();
         }
     }
     pub(crate) fn begin_handpick_inline(&mut self) -> Result<(), String> {
@@ -80,11 +80,7 @@ impl RichEditorState {
         }
         if self.preedit.anchor.is_some() || self.slash_menu_opened_explicitly
             || self.slash_menu.as_ref().is_some_and(|menu| menu.prompt_active()) { return; }
-        RichEditorWidget::refresh_autocomplete_trigger(self);
-        if self.wikilink_autocomplete.is_none() { RichEditorWidget::refresh_slash_trigger(self); }
-        if self.wikilink_autocomplete.is_none() && self.slash_menu.is_none() {
-            RichEditorWidget::refresh_tag_trigger(self);
-        } else { self.tag_autocomplete = None; }
+        self.reopen_menus();
     }
 
     pub(crate) fn capture_handpick_completion(&self, fence: WritingFence, id: CompletionSnapshotId)
@@ -232,7 +228,7 @@ impl RichEditorState {
         let replacement = snapshot.replacement(plan.replacement_range())?;
         let previous = self.selection.clone();
         self.selection = replacement;
-        let applied = RichEditorWidget::insert_inline_child_at_selection_at(
+        let applied = note_session::insert_inline_child_at_selection_at(
             self, child, snapshot.context);
         if !applied {
             self.selection = previous;
@@ -248,7 +244,7 @@ impl RichEditorState {
 
 fn prefix(document: &BlockNode, caret: &DocPosition) -> Result<(String, Vec<(usize, DocPosition)>), String> {
     let (index, parent_path) = caret.path.split_last().ok_or("Notes caret has no text path")?;
-    let block = RichEditorWidget::block_at_path(document, parent_path).ok_or("Notes block changed")?;
+    let block = note_session::block_at_path(document, parent_path).ok_or("Notes block changed")?;
     if block.kind.holds_inline_content() && block.children.is_empty() && *index == 0 && caret.char_offset == 0 {
         return Ok((String::new(), vec![(0, caret.clone())]));
     }

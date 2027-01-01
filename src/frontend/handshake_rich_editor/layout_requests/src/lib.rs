@@ -1,3 +1,10 @@
+//! What the note editor asks of a laid-out page, as plain numbers in one coordinate system (y grows
+//! downwards). An offset counts every character and every inline atom as one.
+
+mod text_box;
+
+pub use text_box::{place_at, step_line, TextBox};
+
 /// A rectangle.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Area {

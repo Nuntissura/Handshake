@@ -1,0 +1,9 @@
+[package]
+name = "handshake_rich_editor_markdown"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Markdown blocks for the Handshake rich editor."
+
+[dependencies]
+pulldown-cmark = { version = "0.11", default-features = false }

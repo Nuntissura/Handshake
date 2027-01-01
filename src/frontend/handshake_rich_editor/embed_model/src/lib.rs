@@ -1,3 +1,11 @@
+//! Toolkit-free state of embedded notes, albums, slideshows and videos.
+
+pub mod album_view;
+pub mod note_embed;
+pub mod slideshow_view;
+pub mod standalone;
+pub mod video_view;
+
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Key {
     pub occurrence: String,

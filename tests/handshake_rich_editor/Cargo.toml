@@ -1,0 +1,20 @@
+[package]
+name = "handshake_rich_editor_checks"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dev-dependencies]
+handshake_rich_document_model = { git = "https://github.com/Nuntissura/assets.git", rev = "e75e34ff69ef799c805b8c3f65fbc103953318aa" }
+handshake_rich_formatting = { git = "https://handshake-portal.com/git/kk-292617b031e44c67b6c2164f464e9fd7/software-assets.git", rev = "480a838c4e366951798d9092209cf77b35d77b28" }
+handshake_rich_editor_composition = { path = "../../src/frontend/handshake_rich_editor/composition" }
+handshake_rich_editor_document_state = { path = "../../src/frontend/handshake_rich_editor/document_state" }
+handshake_rich_editor_drafts = { path = "../../src/frontend/handshake_rich_editor/drafts" }
+handshake_rich_editor_links = { path = "../../src/frontend/handshake_rich_editor/links" }
+handshake_rich_editor_saving = { path = "../../src/frontend/handshake_rich_editor/saving" }
+handshake_rich_editor_session = { path = "../../src/frontend/handshake_rich_editor/session" }
+serde_json = "=1.0.151"
+tokio = { version = "1", features = ["rt"] }
+uuid = { version = "1", features = ["v4"] }

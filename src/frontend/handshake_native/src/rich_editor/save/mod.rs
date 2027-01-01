@@ -28,9 +28,9 @@
 //! amendments (TableHeader node, inline-atom undoable transform) live in
 //! [`crate::rich_editor::document_model`], anchored to captured real backend shapes.
 
-pub mod canonical_hash;
+pub use handshake_rich_editor_saving::canonical_hash;
 pub mod conflict_ui;
-pub mod draft_manager;
-pub mod export;
+pub use handshake_rich_editor_drafts as draft_manager;
+pub use handshake_rich_editor_export as export;
 pub mod first_save;
 pub mod save_manager;

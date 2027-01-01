@@ -1,5 +1,9 @@
 //! Draft timing and recovery decisions for a single rich document.
 
+mod draft_manager;
+
+pub use draft_manager::*;
+
 use std::time::{Duration, Instant};
 
 pub const DRAFT_DEBOUNCE: Duration = Duration::from_secs(5);

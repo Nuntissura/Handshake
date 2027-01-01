@@ -41,10 +41,10 @@
 //! All of this REUSES the WP-011 shell: `theme/*` (every color a theme token, no hardcoded hex),
 //! `accessibility/*` (live AccessKit emission), and the reqwest REST stack (no new HTTP crate).
 
-pub mod autocomplete;
+pub use handshake_rich_editor_links::autocomplete;
 pub mod backlinks_panel;
 pub mod client;
-pub mod confirm;
+pub use handshake_rich_editor_links::confirm;
 pub mod inline_view;
 /// WP-KERNEL-012 MT-062: the Outgoing Links pane (the third leg of the Obsidian links triad alongside
 /// MT-015 backlinks + MT-024 unlinked mentions). Lists every wikilink/transclusion emanating FROM the
@@ -55,10 +55,10 @@ pub use handshake_wikilink_semantics::parser::legacy_native as parser;
 /// WP-KERNEL-012 MT-057: the wikilink RESOLUTION engine (exact ref/title/alias resolution + the
 /// create-from-unresolved command-bus intent) layered on the MT-015 wikilink engine. See
 /// [`resolver`].
-pub mod resolver;
+pub use handshake_rich_editor_links::resolver;
 pub mod runtime;
 /// WP-KERNEL-012 MT-045 (wave-2 remediation): the cycle-aware transclusion-chain resolver
 /// (`resolve_transclusion_chain` + typed `CycleDetected`), moved from the LR-05 perf test into
 /// product code so the transclusion RENDER path guards cyclic chains. See [`transclusion_resolver`].
-pub mod transclusion_resolver;
+pub use handshake_rich_editor_links::transclusion_resolver;
 pub mod transclusion_view;

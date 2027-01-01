@@ -1795,11 +1795,23 @@ dependencies = [
  "handshake_lsp_wire",
  "handshake_rename",
  "handshake_rich_document_model",
+ "handshake_rich_editor_block_identity",
+ "handshake_rich_editor_composition",
+ "handshake_rich_editor_daily_notes",
  "handshake_rich_editor_document_state",
  "handshake_rich_editor_drafts",
  "handshake_rich_editor_embed_model",
+ "handshake_rich_editor_export",
+ "handshake_rich_editor_find_replace",
  "handshake_rich_editor_layout_requests",
+ "handshake_rich_editor_links",
+ "handshake_rich_editor_markdown",
+ "handshake_rich_editor_outline",
+ "handshake_rich_editor_properties",
+ "handshake_rich_editor_saving",
  "handshake_rich_editor_selection",
+ "handshake_rich_editor_session",
+ "handshake_rich_editor_slash_commands",
  "handshake_rich_formatting",
  "handshake_runtime_instance",
  "handshake_signature_help",
@@ -2073,31 +2085,188 @@ dependencies = [
 ]
 
 [[package]]
+name = "handshake_rich_editor_block_identity"
+version = "0.1.0"
+dependencies = [
+ "handshake_rich_document_model",
+ "handshake_rich_editor_export",
+ "serde_json",
+ "uuid",
+]
+
+[[package]]
+name = "handshake_rich_editor_composition"
+version = "0.1.0"
+dependencies = [
+ "handshake_code_editor_text_input",
+ "handshake_rich_document_model",
+]
+
+[[package]]
+name = "handshake_rich_editor_daily_notes"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "chrono-tz",
+ "handshake_text_mechanics",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+]
+
+[[package]]
 name = "handshake_rich_editor_document_state"
 version = "0.1.0"
 dependencies = [
+ "handshake_rich_document_model",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
  "uuid",
 ]
 
 [[package]]
 name = "handshake_rich_editor_drafts"
 version = "0.1.0"
+dependencies = [
+ "handshake_rich_editor_document_state",
+ "handshake_rich_editor_saving",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+]
 
 [[package]]
 name = "handshake_rich_editor_embed_model"
 version = "0.1.0"
+dependencies = [
+ "handshake_asset_resolver",
+ "handshake_rich_document_model",
+ "handshake_rich_editor_block_identity",
+ "handshake_rich_editor_links",
+ "serde_json",
+]
+
+[[package]]
+name = "handshake_rich_editor_export"
+version = "0.1.0"
+dependencies = [
+ "base64",
+ "handshake_rich_document_model",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "handshake_rich_editor_find_replace"
+version = "0.1.0"
+dependencies = [
+ "handshake_rich_document_model",
+]
 
 [[package]]
 name = "handshake_rich_editor_layout_requests"
 version = "0.1.0"
 
 [[package]]
+name = "handshake_rich_editor_links"
+version = "0.1.0"
+dependencies = [
+ "handshake_rich_document_model",
+ "handshake_rich_editor_document_state",
+ "handshake_wikilink_semantics",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+ "uuid",
+]
+
+[[package]]
+name = "handshake_rich_editor_markdown"
+version = "0.1.0"
+dependencies = [
+ "pulldown-cmark",
+]
+
+[[package]]
+name = "handshake_rich_editor_outline"
+version = "0.1.0"
+dependencies = [
+ "handshake_rich_document_model",
+ "handshake_rich_editor_selection",
+ "serde",
+]
+
+[[package]]
+name = "handshake_rich_editor_properties"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "tokio",
+]
+
+[[package]]
+name = "handshake_rich_editor_saving"
+version = "0.1.0"
+dependencies = [
+ "handshake_rich_document_model",
+ "handshake_rich_editor_document_state",
+ "handshake_rich_editor_export",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "thiserror 2.0.21",
+ "tokio",
+]
+
+[[package]]
 name = "handshake_rich_editor_selection"
 version = "0.1.0"
 dependencies = [
  "handshake_rich_document_model",
+ "handshake_rich_editor_block_identity",
  "handshake_text_mechanics",
  "unicode-segmentation",
+]
+
+[[package]]
+name = "handshake_rich_editor_session"
+version = "0.1.0"
+dependencies = [
+ "handshake_rich_document_model",
+ "handshake_rich_editor_composition",
+ "handshake_rich_editor_document_state",
+ "handshake_rich_editor_drafts",
+ "handshake_rich_editor_embed_model",
+ "handshake_rich_editor_find_replace",
+ "handshake_rich_editor_layout_requests",
+ "handshake_rich_editor_links",
+ "handshake_rich_editor_properties",
+ "handshake_rich_editor_saving",
+ "handshake_rich_editor_selection",
+ "handshake_rich_editor_slash_commands",
+ "handshake_rich_formatting",
+ "handshake_text_mechanics",
+ "handshake_wikilink_semantics",
+ "serde_json",
+ "tokio",
+]
+
+[[package]]
+name = "handshake_rich_editor_slash_commands"
+version = "0.1.0"
+dependencies = [
+ "handshake_rich_document_model",
+ "handshake_rich_editor_links",
+ "handshake_rich_formatting",
+ "handshake_wikilink_semantics",
+ "serde_json",
 ]
 
 [[package]]

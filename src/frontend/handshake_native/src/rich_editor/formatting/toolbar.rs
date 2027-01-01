@@ -31,11 +31,10 @@
 //! (`ui.visuals().selection.bg_fill`), itself seeded from the Handshake palette, so the
 //! toolbar carries no literal color. The button glyphs use the ambient text color.
 
+pub use handshake_rich_editor_session::is_command_active;
 use egui::Id;
 
 use crate::accessibility;
-use crate::rich_editor::document_model::node::{BlockNode, Mark, NodeKind};
-use crate::rich_editor::document_model::selection::Selection;
 
 use super::commands::{self, CommandContext, FormattingCommand};
 
@@ -306,99 +305,4 @@ fn command_menu_label(cmd: &FormattingCommand) -> String {
         }
     }
     cmd.command_id().to_string()
-}
-
-/// True when a command's mark/node should render as ACTIVE (selected) at the current
-/// caret. Inline marks use the full-range active check (RISK-1 / MC-001); block-kind
-/// commands inspect the caret block's kind; list/table commands check the enclosing
-/// container kind. Commands with no meaningful active state (undo/redo, structural)
-/// return `false`.
-pub fn is_command_active(doc: &BlockNode, selection: &Selection, cmd: &FormattingCommand) -> bool {
-    match cmd {
-        FormattingCommand::ToggleBold => commands::is_mark_active(doc, selection, &Mark::Bold),
-        FormattingCommand::ToggleItalic => commands::is_mark_active(doc, selection, &Mark::Italic),
-        FormattingCommand::ToggleUnderline => {
-            commands::is_mark_active(doc, selection, &Mark::Underline)
-        }
-        FormattingCommand::ToggleStrike => commands::is_mark_active(doc, selection, &Mark::Strike),
-        FormattingCommand::ToggleCode => commands::is_mark_active(doc, selection, &Mark::Code),
-        FormattingCommand::SetParagraph => {
-            caret_block_kind_is(doc, selection, |k| matches!(k, NodeKind::Paragraph))
-        }
-        FormattingCommand::SetHeading(level) => caret_block_kind_is(
-            doc,
-            selection,
-            |k| matches!(k, NodeKind::Heading(l) if l.get() == *level),
-        ),
-        FormattingCommand::SetBlockquote => {
-            caret_is_inside_kind(doc, selection, NodeKind::Blockquote)
-        }
-        FormattingCommand::SetCodeBlock(_) => {
-            caret_block_kind_is(doc, selection, |k| matches!(k, NodeKind::CodeBlock))
-        }
-        FormattingCommand::ToggleBulletList => {
-            caret_is_inside_kind(doc, selection, NodeKind::BulletList)
-        }
-        FormattingCommand::ToggleOrderedList => {
-            caret_is_inside_kind(doc, selection, NodeKind::OrderedList)
-        }
-        FormattingCommand::ToggleTaskList => {
-            caret_is_inside_kind(doc, selection, NodeKind::TaskItem)
-        }
-        _ => false,
-    }
-}
-
-/// True when the caret's immediate block kind satisfies `pred`.
-fn caret_block_kind_is(
-    doc: &BlockNode,
-    selection: &Selection,
-    pred: impl Fn(NodeKind) -> bool,
-) -> bool {
-    let Some(block_path) = caret_block_path(selection) else {
-        return false;
-    };
-    block_at(doc, &block_path)
-        .map(|b| pred(b.kind))
-        .unwrap_or(false)
-}
-
-/// True when any ancestor of the caret block is of `kind`.
-fn caret_is_inside_kind(doc: &BlockNode, selection: &Selection, kind: NodeKind) -> bool {
-    let Some(block_path) = caret_block_path(selection) else {
-        return false;
-    };
-    let mut node = doc;
-    if node.kind == kind {
-        return true;
-    }
-    for &idx in &block_path {
-        let Some(next) = node.children.get(idx).and_then(|c| c.as_block()) else {
-            return false;
-        };
-        node = next;
-        if node.kind == kind {
-            return true;
-        }
-    }
-    false
-}
-
-/// The caret's block path (head leaf path minus the final leaf index).
-fn caret_block_path(selection: &Selection) -> Option<Vec<usize>> {
-    match selection {
-        Selection::Text { head, .. } if !head.path.is_empty() => {
-            Some(head.path[..head.path.len() - 1].to_vec())
-        }
-        _ => None,
-    }
-}
-
-/// Resolve a block path to a shared block reference.
-fn block_at<'a>(doc: &'a BlockNode, path: &[usize]) -> Option<&'a BlockNode> {
-    let mut node = doc;
-    for &idx in path {
-        node = node.children.get(idx)?.as_block()?;
-    }
-    Some(node)
 }

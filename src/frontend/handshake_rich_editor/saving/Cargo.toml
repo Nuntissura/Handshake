@@ -1,0 +1,16 @@
+[package]
+name = "handshake_rich_editor_saving"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Save, conflict and first-save state for the Handshake rich editor."
+
+[dependencies]
+handshake_rich_document_model = { git = "https://github.com/Nuntissura/assets.git", rev = "e75e34ff69ef799c805b8c3f65fbc103953318aa" }
+handshake_rich_editor_document_state = { path = "../document_state" }
+handshake_rich_editor_export = { path = "../export" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "=1.0.151"
+sha2 = "0.10"
+thiserror = "2"
+tokio = { version = "1", features = ["rt"] }

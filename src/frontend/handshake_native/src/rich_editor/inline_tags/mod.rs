@@ -35,8 +35,8 @@
 //! the `accessibility/*` live AccessKit emission, and the VERIFIED `LoomTagClient` tag-hub list + loom
 //! edges API (SurrealDB/EventLedger only — no SQLite, no backend rewrite).
 
-pub mod inline_chip;
-pub mod parser;
+pub use handshake_rich_editor_links::tag_menu as inline_chip;
+pub use handshake_rich_editor_links::tags as parser;
 
 pub use inline_chip::{
     build_tag_edge_payload, inline_tag_author_id, is_tag_link, menu_item_to_hs_link, tag_from_link,

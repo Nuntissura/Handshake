@@ -32,18 +32,18 @@ use crate::accessibility::editor_action_registry::{
     EditorActionState, PaneType as EditorPaneType, RegistrationHandle, RichDispatch,
 };
 use crate::pane_registry::{PaneFactory, PaneRenderContext, PaneType};
-use crate::rich_editor::document_model::history::UndoManager;
-use crate::rich_editor::wikilinks::autocomplete::{AutocompleteChoice, ChoiceTarget};
+use crate::rich_editor::wikilinks::autocomplete::ChoiceTarget;
 use crate::rich_editor::document_model::node::{BlockNode, Child, NodeKind};
 use crate::rich_editor::document_model::position::DocPosition;
 use crate::rich_editor::document_model::selection::Selection;
-use crate::rich_editor::selection as rich_selection;
+use crate::rich_editor::selection::CaretStep;
 use crate::theme::{HsPalette, HsTheme};
 
 use super::block_renderer::block_media_embed;
 use super::caret::{blink_visible, request_blink_repaint, DocCaret};
-use super::ime_handler::{self, ImeContext, PreeditState};
-use super::input_handler::{self, EditContext};
+use super::ime_handler::composition_event;
+use super::input_handler;
+use handshake_rich_editor_session::{self as note_session, DraftBannerOutcome, EditorSession, MenuKey, Pick};
 use super::{
     block_author_id, block_node_id, root_egui_id, BLOCK_ROLE, RICH_EDITOR_ROOT_AUTHOR_ID, ROOT_ROLE,
 };
@@ -117,25 +117,6 @@ pub enum StageEmbedSaveCompletion {
     Failed(String),
 }
 
-fn saved_content_contains_exact_hs_link(
-    saved_content: &serde_json::Value,
-    expected: &crate::rich_editor::document_model::node::HsLinkNode,
-) -> bool {
-    fn contains(
-        block: &BlockNode,
-        expected: &crate::rich_editor::document_model::node::HsLinkNode,
-    ) -> bool {
-        block.children.iter().any(|child| match child {
-            Child::HsLink(link) => link == expected,
-            Child::Block(child) => contains(child, expected),
-            Child::Text(_) | Child::Transclusion(_) => false,
-        })
-    }
-
-    crate::rich_editor::document_model::doc_json::from_json_value(saved_content)
-        .is_ok_and(|document| contains(&document, expected))
-}
-
 /// Actual block height from one fully laid-out render pass.
 #[derive(Clone, Copy, Debug)]
 pub struct RichEditorContentExtent {
@@ -154,16 +135,6 @@ impl RichEditorContentExtent {
     pub fn height(&self) -> f32 { self.height }
 }
 
-/// What a caret movement knows beyond the document position. It only holds while the caret still stands
-/// at `at`; any other change of the caret makes it void.
-struct CaretHint {
-    at: rich_selection::TextPoint,
-    /// The caret is shown at the start of a wrapped line, not at the end of the line above.
-    next_line: bool,
-    /// The column that repeated Up and Down keep aiming at.
-    goal_x: Option<f32>,
-}
-
 /// What the user is in the middle of. The app draws every page a second time after each frame, for the
 /// model snapshot, where nothing has the focus and no button is down: without this that pass closed the
 /// "/" menu, ended a selection by mouse, used up a requested focus or scroll, and recorded the undo step
@@ -174,7 +145,7 @@ struct HeldInteraction {
     editor_focus_pending: bool,
     pointer_selecting: bool,
     reveal_caret: bool,
-    painted_texts: Vec<super::painted_text::PaintedText>,
+    painted_texts: super::painted_text::PaintedTexts,
     pending_bus_undo: Vec<(serde_json::Value, serde_json::Value)>,
     pending_undo_stands_alone: bool,
     pending_scroll_block: Option<Vec<usize>>,
@@ -227,27 +198,34 @@ struct BlockFrameInput {
     wikilink_reveal: Option<(u64, u64, ChoiceTarget)>,
 }
 
-/// Blocks shown as one card (media, transclusion) have no place for a caret.
-fn takes_caret(block: &BlockNode) -> bool {
-    block_media_embed(block).is_none() && super::block_renderer::block_transclusion(block).is_none()
+/// The toolkit-free state behind this editor, seen by the view it belongs to.
+pub type NoteSession = EditorSession<Mutex<RichEditorState>>;
+
+impl std::ops::Deref for RichEditorState {
+    type Target = NoteSession;
+
+    fn deref(&self) -> &NoteSession {
+        &self.session
+    }
+}
+
+impl std::ops::DerefMut for RichEditorState {
+    fn deref_mut(&mut self) -> &mut NoteSession {
+        &mut self.session
+    }
 }
 
 /// The persistent, mutable editor state. Held behind an `Arc<Mutex<>>` by the owner
 /// (`HandshakeApp` / a test) so the per-frame [`RichEditorWidget`] borrows it; the model
 /// types are single-threaded-friendly (no internal locks) per MT-011's design.
 pub struct RichEditorState {
+    /// The open note: document, caret, menus, drafts and saving.
+    pub session: NoteSession,
     render_view_incarnation: Option<uuid::Uuid>,
     measure_content_next_render: bool,
     measured_content_extent: Option<(egui::Context, RichEditorContentExtent)>,
     authenticated_context: Option<std::sync::Arc<crate::local_account::AuthenticatedContext>>,
     owner_backend_url: String,
-    document_owner: crate::rich_editor::document_owner::DocumentEditOwner,
-    /// The current selection (caret = collapsed).
-    pub selection: Selection,
-    pub(crate) handpick_template_open: bool,
-    pub(crate) handpick_inline_open: bool,
-    /// In-progress IME composition overlay.
-    pub preedit: PreeditState,
     /// Active theme (resolved to a palette each frame).
     pub theme: HsTheme,
     /// One-shot focus request from shell navigation. The editable surface consumes this on its next
@@ -265,8 +243,6 @@ pub struct RichEditorState {
     /// `editor_prefs.reading_mode_default`; consumed by the host mount to seed the per-document
     /// `ReadingModeStore`. Default `false` (documents open editable).
     pub reading_mode_default: bool,
-    /// Actor id for transaction provenance.
-    pub actor_id: String,
     /// Stable suffix for a secondary split view of the same rich document. The deterministic primary
     /// view remains unsuffixed for compatibility; every secondary view scopes model-facing author ids.
     pub accessibility_namespace: Option<String>,
@@ -274,35 +250,7 @@ pub struct RichEditorState {
     /// view states, and the async transport. Owned HERE (the shell frame) so resolved assets +
     /// uploaded textures + paging persist across frames (impl note 5: NOT inside a renderer fn).
     pub embeds: EmbedRuntime,
-    /// MT-015 wikilink runtime: transclusion-resolution cache, backlinks state (+ generation-counter
-    /// cancellation), the autocomplete search runtime, and the off-thread delivery cells. Owned HERE
-    /// so resolved transclusions/backlinks + popup state persist across frames.
-    pub wikilinks: crate::rich_editor::wikilinks::runtime::WikilinkRuntime,
     hs_embed_cache: crate::rich_editor::hs_embeds::Cache,
-    /// MT-015 active wikilink autocomplete popup (`Some` while the operator is typing a `[[` trigger).
-    pub wikilink_autocomplete:
-        Option<crate::rich_editor::wikilinks::autocomplete::AutocompleteState>,
-    /// MT-015 editor events enqueued for the WP-011 host shell to drain + route (WikilinkActivated /
-    /// BacklinkActivated / TransclusionOpenRequested). This MT only ENQUEUES; routing is owned by the
-    /// shell (E11/MT-069). The shell drains this each frame after the editor renders.
-    pub pending_events: Vec<crate::rich_editor::wikilinks::inline_view::EditorEvent>,
-    /// MT-016 active slash-command menu (`Some` while the operator has an open `/` trigger). Owned HERE
-    /// so the popup state (filter / selection / active prompt) persists across frames; closed on focus
-    /// loss (MC-004) and on Escape / execute / the `/` being deleted.
-    pub slash_menu: Option<crate::rich_editor::slash_commands::SlashMenuState>,
-    /// Whether the picker was explicitly opened by the toolbar/AccessKit action. Explicit popups remain
-    /// usable while focus sits on their launcher or a menu row; typed `/` popups retain focus-loss close.
-    pub slash_menu_opened_explicitly: bool,
-    /// WP-KERNEL-012 MT-058 (E2 — inline `#tag` authoring): the active inline-tag autocomplete popup
-    /// (`Some` while the operator is typing a `#` trigger at a word boundary). Owned HERE so the trigger
-    /// span / query / selection persist across frames; closed on Escape / commit / the `#` being deleted
-    /// or the body ending. Mutually exclusive with the wikilink autocomplete + slash menu.
-    pub tag_autocomplete: Option<crate::rich_editor::inline_tags::TagAutocompleteState>,
-    /// WP-KERNEL-012 MT-058: the cached MT-023 tag-hub list (display names) the `#` autocomplete menu
-    /// sources its existing-tag rows from (`GET /loom/tags` — the VERIFIED route). Refreshed by the shell
-    /// when the menu opens; a free-typed NEW tag is always committable regardless (AC-006). Empty until
-    /// the shell installs the tag list (a unit/kittest seeds it directly).
-    pub tag_list: Vec<String>,
     /// WP-KERNEL-012 MT-034 (E5 — code<->note cross-refs): the open `/code-ref` code-symbol search
     /// dialog (`Some` while the operator is picking a symbol). Owned HERE so the query + results + load
     /// state persist across frames; closed on select / cancel. The workspace id + runtime it needs are
@@ -318,39 +266,13 @@ pub struct RichEditorState {
     /// WP-KERNEL-012 MT-034: the tokio runtime handle the `/code-ref` lookup spawns onto (`None` until
     /// the shell installs it; a headless test drives the dialog state directly without it).
     pub code_ref_runtime: Option<tokio::runtime::Handle>,
-    /// MT-017 document properties: the per-document metadata panel state (`None` until a document's
-    /// metadata loads — the panel renders an honest "no document loaded" placeholder until then). Owned
-    /// HERE so the title edit buffer + local tag list + collapsed state persist across frames.
-    pub properties: Option<crate::rich_editor::properties::PropertiesState>,
     /// MT-017 properties async runtime: the title-save (rename) dispatch state + the backlinks-count
     /// state with MC-004 generation cancellation + the off-thread delivery cells. Owned HERE so the
     /// save/count state persists across frames; the count NEVER overwrites `properties.doc_metadata`.
     pub properties_runtime: crate::rich_editor::properties::metadata_client::PropertiesRuntime,
-    /// MT-018 find/replace: the open find/replace panel state (`None` until Ctrl+F / Ctrl+H opens it).
-    /// Owned HERE so the query + scan result + active match + replacement persist across frames; the
-    /// scan is recomputed on open, on every query change, and after every document mutation while the
-    /// panel is open. Cleared (with all highlights) on Escape / close.
-    pub find_replace: Option<crate::rich_editor::find_replace::FindReplaceState>,
-    /// MT-020 save/draft/conflict coordinator (`None` until the shell installs the document's save
-    /// context via [`Self::set_save_context`] — until then Ctrl+S is a no-op and no draft is checked).
-    /// Owns the canonical-save state machine (incl. the 409 conflict + Keep-yours confirmation), the
-    /// `is_saving` guard, the `doc_version`, and the dirty flag.
-    pub save: Option<crate::rich_editor::save::save_manager::SaveManager>,
-    /// MT-020 draft / crash-recovery coordinator (`None` until [`Self::set_save_context`]). Owns the
-    /// draft state machine (load on mount, 5s debounced upsert, clear on save/discard) + the recovery
-    /// banner state.
-    pub draft: Option<crate::rich_editor::save::draft_manager::DraftManager>,
-    /// An explicit reopen of this ready view requests draft recovery after its document GET.
-    pub(crate) draft_reopen_context: Option<crate::rich_editor::document_owner::EditorSaveContext>,
     /// MT-020 export format-picker popup open flag (the operator clicked "Export…"). Owned HERE so the
     /// popup persists across frames until a format is chosen or it is dismissed.
     pub export_picker_open: bool,
-    /// A pane-local Save/Ctrl+S action received by a split view that does not own the canonical
-    /// SaveManager. The host mount consumes this after rendering and forwards it to the document's
-    /// single shared save authority instead of silently dropping the action.
-    deferred_shared_save_request: bool,
-    /// The first save of a note that has no document on the server yet. The shell sends it.
-    pub first_save: crate::rich_editor::save::first_save::FirstSave,
     /// MT-020 in-flight native save-dialog handle (`Some` while the operator has an export's OS save
     /// dialog open). The dialog runs on a dedicated thread (HBR-QUIET / MC-004); this handle is POLLED
     /// non-blockingly each frame in [`RichEditorWidget::drive_save_and_draft`] so the egui frame thread
@@ -362,14 +284,6 @@ pub struct RichEditorState {
     /// pane mounts and [`RichEditorPaneFactory::render`] installs the live pane id; a bare unit test that
     /// does not exercise undo leaves it unset (the bus undo wiring is then a no-op, never a fake).
     pub undo_pane_id: Option<crate::pane_registry::PaneId>,
-    /// WP-KERNEL-012 MT-035: the 500ms typing-coalescing batcher (RISK-1 / MC-1). Decides whether a
-    /// frame's edit starts a NEW unified-undo entry or coalesces into the current one so a burst of
-    /// keystrokes is ONE undo, not N. Lives HERE so the window persists across frames.
-    pub undo_batcher: crate::rich_editor::interop_adapter::RichUndoBatcher,
-    /// WP-KERNEL-012 MT-035: the content_json snapshot captured at the START of the current undo batch
-    /// (the `before` an in-window coalesced entry restores). `None` between batches; set on a fresh push
-    /// and consumed/kept while the batcher window is open.
-    pub undo_batch_before: Option<serde_json::Value>,
     /// WP-KERNEL-012 MT-041 (E7): the installed consolidated editor-action AccessKit wiring — the shared
     /// [`EditorActionRegistry`] this rich pane writes its canonical `editor.rich.<action>` nodes into,
     /// plus its stable instance handle. `None` until the host (or a kittest) installs one via
@@ -391,47 +305,10 @@ pub struct RichEditorState {
     reference_scroll_context: Option<crate::rich_editor::document_owner::EditorSaveContext>,
     paragraph_layout: paragraph_layout::ParagraphLayout,
     /// The text blocks painted in the last frame, in document order: what the caret and Up/Down go by.
-    painted_texts: Vec<super::painted_text::PaintedText>,
-    /// How the caret was last placed; see [`CaretHint`].
-    caret_hint: Option<CaretHint>,
-    /// Bring the caret into view after the next paint.
-    reveal_caret: bool,
-    /// The primary button went down on the text and is still held: moving the pointer selects.
-    pointer_selecting: bool,
-    /// The document revision the `[[`, `/` and `#` menus last looked at.
-    menus_seen_revision: Option<u64>,
-    /// Whether these menus may open: a caret that only moves next to such text opens none.
-    menus_may_open: bool,
+    painted_texts: super::painted_text::PaintedTexts,
     /// Last scroll target consumed by the mounted renderer. Retained as structured diagnostic state so
     /// tests/models can prove an Outline click reached the exact editor even after the one-shot clears.
     pub last_consumed_scroll_block: Option<Vec<usize>>,
-    /// WP-KERNEL-012 MT-020 (inline-atom undo rewire): `(before, after)` content_json snapshot pairs
-    /// for doc mutations made by the popup/prompt/dialog INSERT paths this frame (wikilink confirm,
-    /// tag commit, embed/transclusion/manual prompt confirm, code-ref select). These paths run either
-    /// BEFORE the per-frame `doc_before` snapshot (the popup key handlers) or AFTER the frame-input
-    /// diff (the render-phase prompt/dialog confirms), so the frame diff in `apply_frame_input` never
-    /// sees them — without this, a confirmed atom insert was invisible to the MT-035 unified undo bus
-    /// and a real Ctrl+Z could not remove it. [`RichEditorWidget::show`] drains the pairs at frame end
-    /// through the SAME [`RichEditorWidget::record_rich_edit_undo`] the typed-edit path uses (one undo
-    /// authority, no second stack).
-    pub pending_bus_undo: Vec<(serde_json::Value, serde_json::Value)>,
-    /// The entry waiting in `pending_bus_undo` is a cut or a paste: it is one undo step and joins
-    /// neither the typing before it nor the typing after it.
-    pending_undo_stands_alone: bool,
-    /// WP-KERNEL-012 MT-058 (tag-edge save hook): the queued tag-edge intent captured by the LIVE save
-    /// path ([`RichEditorState::request_save_for_host`] — the Ctrl+S / host-menu / pane-save funnel).
-    /// Carries the deduped inline+property tag union ([`RichEditorState::build_tag_edge_payload_for_save`])
-    /// for the document version the save dispatched. Latest-wins (a newer save's tag set supersedes an
-    /// older queued one). The actual `POST /loom/edges` dispatch stays GATED on the existing tag_hub
-    /// block-id typed blocker ([`crate::rich_editor::inline_tags::TAG_EDGE_DISPATCH_BLOCKER`]) — the
-    /// intent is queued, never silently POSTed.
-    pub pending_tag_edge_intent: Option<crate::rich_editor::inline_tags::TagEdgeIntent>,
-    /// WP-KERNEL-012 MT-035 FIX B (perf): count of frames on which `apply_frame_input` actually performed
-    /// the O(n) `doc_before`/`doc_after` content_json undo snapshot. A focused-idle caret-blink repaint has
-    /// ZERO input events and now skips the snapshot entirely, so this counter does NOT advance on idle
-    /// frames — only on frames that carry input events. Observability seam for the perf proof
-    /// (`doc_snapshot_count`), not undo authority.
-    pub doc_snapshot_count: u64,
     /// WP-KERNEL-012 MT-110 (E7 swarm-authoring, the MT-080 mirror for the rich pane): the LIVE
     /// AccessKit node id the root `Role::TextInput` editor node was emitted on THIS frame (the same
     /// per-frame `ui.unique_id()` the node carries). Captured during render so
@@ -452,21 +329,6 @@ pub struct RichEditorState {
     /// dispatch that mutated the doc, so a test can assert the swarm edit was routed through the same
     /// undoable path a typed edit uses.
     pub swarm_undo_fired_count: u64,
-    /// Last document created by the mounted parameterized slash action. Projected into AccessKit so
-    /// automation observes the production outcome instead of reconstructing it from test variables.
-    pub last_slash_created_document: Option<(String, String, bool)>,
-    /// One-shot host navigation intent for a successful create-or-reuse response. The bool is backend
-    /// authority: true means inserted, false means opened/reused an existing document.
-    pub pending_created_document_navigation: Option<(String, String, bool)>,
-    /// One-shot host status for a failed create-note request. Kept separate from the persistent inline
-    /// error so the shell surfaces the failure exactly once even when the rich tab is hidden.
-    pub pending_create_note_failure: Option<String>,
-    /// Visible failure from the asynchronous create-note-from-unresolved-link request. The backend's
-    /// typed conflict/transport reason is retained until the operator starts another create or the
-    /// next create succeeds; a failed POST must never collapse into a silently re-enabled affordance.
-    pub wikilink_create_error: Option<String>,
-    /// Visible CKC/Stage interaction failure. A failed drop or invalid route is never a silent no-op.
-    pub interop_error: Option<String>,
     /// Stage embed inserted locally but not yet proven in a successful canonical save.
     pub pending_stage_embed_save: Option<PendingStageEmbedSave>,
     /// One-shot completion drained by the shell even when this tab is hidden.
@@ -474,20 +336,6 @@ pub struct RichEditorState {
     /// Exact Route-to-Stage payload retained when the shared bus is contended, so the visible Retry
     /// control can execute the same action without losing or recomputing the operator's selection.
     pub pending_stage_route_retry: Option<crate::interop::PendingStageRoute>,
-}
-
-/// What to tell the person when a command that would lose content did nothing.
-fn refused_command_message(
-    command: &crate::rich_editor::formatting::commands::FormattingCommand,
-) -> Option<&'static str> {
-    use crate::rich_editor::formatting::commands::FormattingCommand;
-    match command {
-        FormattingCommand::SetCodeBlock(_) =>
-            Some("Only a paragraph or heading without links or tags can become a code block."),
-        FormattingCommand::DeleteRow | FormattingCommand::DeleteCol =>
-            Some("A row or column can only be deleted inside a table without merged cells or uneven rows."),
-        _ => None,
-    }
 }
 
 impl RichEditorState {
@@ -514,136 +362,6 @@ impl RichEditorState {
             && extent.pass == ctx.cumulative_pass_nr()
             && self.document_owner.current_context().ok() == Some(extent.context))
             .then_some(*extent)
-    }
-
-    pub fn document_owner(&self) -> crate::rich_editor::document_owner::DocumentEditOwner {
-        self.document_owner.clone()
-    }
-
-    pub fn document_snapshot(&self) -> Result<BlockNode, crate::rich_editor::document_owner::DocumentOwnerError> {
-        self.document_owner.document_snapshot()
-    }
-
-    pub fn history_snapshot(&self) -> Result<UndoManager, crate::rich_editor::document_owner::DocumentOwnerError> {
-        self.document_owner.history_snapshot()
-    }
-
-    pub fn with_document<R>(&self, read: impl FnOnce(&BlockNode) -> R) -> Result<R, crate::rich_editor::document_owner::DocumentOwnerError> {
-        self.document_owner.with_document(read)
-    }
-
-    pub fn attach_document_owner(&mut self, owner: crate::rich_editor::document_owner::DocumentEditOwner) -> Result<(), crate::rich_editor::document_owner::DocumentOwnerError> {
-        owner.current_context()?;
-        if let Some(existing) = self.document_owner.document_identity() {
-            if owner.document_identity().as_ref() != Some(&existing) {
-                return Err(crate::rich_editor::document_owner::DocumentOwnerError::WrongDocument);
-            }
-        }
-        self.document_owner = owner;
-        Ok(())
-    }
-
-    pub fn edit_document<R, E>(
-        &mut self,
-        mutate: impl FnOnce(&mut BlockNode, &mut UndoManager) -> Result<R, E>,
-    ) -> Result<crate::rich_editor::document_model::edit_state::EditCommit<R>, crate::rich_editor::document_owner::DocumentOwnerEditError<E>> {
-        let expected = self.document_owner.current_context()
-            .map_err(crate::rich_editor::document_owner::DocumentOwnerEditError::Owner)?;
-        let commit = self.document_owner.edit(expected, mutate)?;
-        if commit.content_changed { self.mark_document_dirty(); }
-        Ok(commit)
-    }
-
-    fn mark_document_dirty(&mut self) {
-        let owner = self.document_owner();
-        owner.with_save_gate(|gate| {
-            if gate.current_context().is_none() || !gate.is_dirty() { return; }
-            if let Some(save) = self.save.as_mut() { save.mark_dirty(); }
-            if let Some(draft) = self.draft.as_mut() { draft.mark_dirty(std::time::Instant::now()); }
-        });
-    }
-
-    fn edit_with_state<R>(
-        &mut self,
-        mutate: impl FnOnce(&mut BlockNode, &mut UndoManager, &mut Self) -> R,
-    ) -> Option<R> {
-        let owner = self.document_owner();
-        let mut candidate = owner.prepare_edit().ok()?;
-        let original_selection = self.selection.clone();
-        let original_preedit = self.preedit.clone();
-        let original_find_replace = self.find_replace.clone();
-        let original_wikilink_popup = self.wikilink_autocomplete.clone();
-        let original_tag_popup = self.tag_autocomplete.clone();
-        let (document, history) = candidate.parts_mut();
-        let output = mutate(document, history, self);
-        match owner.commit_edit(candidate) {
-            Ok(commit) => {
-                if commit.content_changed { self.mark_document_dirty(); }
-                Some(output)
-            }
-            Err(error) => {
-                self.selection = original_selection;
-                self.preedit = original_preedit;
-                self.find_replace = original_find_replace;
-                self.wikilink_autocomplete = original_wikilink_popup;
-                self.tag_autocomplete = original_tag_popup;
-                self.interop_error = Some(error.to_string());
-                None
-            }
-        }
-    }
-
-    pub fn open_document_owner(&mut self, document: BlockNode) {
-        self.document_owner.invalidate();
-        self.document_owner = crate::rich_editor::document_owner::DocumentEditOwner::new(
-            crate::rich_editor::document_owner::editable_document(document),
-        );
-        self.selection = Selection::caret(DocPosition::new(vec![0, 0], 0));
-        self.preedit = PreeditState::default();
-        self.save = None;
-        self.draft = None;
-        self.find_replace = None;
-        self.pending_events.clear();
-        self.pending_bus_undo.clear();
-        self.pending_undo_stands_alone = false;
-        self.undo_batcher.reset();
-        self.undo_batch_before = None;
-        self.wikilinks.invalidate_context();
-        self.wikilink_autocomplete = None;
-        self.tag_autocomplete = None;
-        self.pending_stage_embed_save = None;
-        self.pending_stage_embed_completion = None;
-        self.pending_stage_route_retry = None;
-        self.pending_tag_edge_intent = None;
-        self.deferred_shared_save_request = false;
-        self.first_save = Default::default();
-    }
-
-    /// Update every mounted code-link atom for one canonical symbol identity. This is used by the
-    /// note->code resolver so a real backend 404 immediately greys the persisted chip instead of only
-    /// writing a shell status string. Returns the number of matching atoms changed.
-    pub fn set_code_ref_resolved(&mut self, symbol_entity_id: &str, resolved: bool) -> usize {
-        fn visit(node: &mut BlockNode, symbol_entity_id: &str, resolved: bool) -> usize {
-            let mut changed = 0;
-            for child in &mut node.children {
-                match child {
-                    Child::Block(block) => changed += visit(block, symbol_entity_id, resolved),
-                    Child::HsLink(link)
-                        if link.ref_kind == "code" && link.ref_value == symbol_entity_id =>
-                    {
-                        if link.resolved != resolved {
-                            link.resolved = resolved;
-                            changed += 1;
-                        }
-                    }
-                    Child::Text(_) | Child::HsLink(_) | Child::Transclusion(_) => {}
-                }
-            }
-            changed
-        }
-
-        self.edit_document(|doc, _| Ok::<_, std::convert::Infallible>(visit(doc, symbol_entity_id, resolved)))
-            .map(|commit| commit.output).unwrap_or_default()
     }
 
     /// A new editor over `doc`, caret at the document start.
@@ -690,85 +408,42 @@ impl RichEditorState {
                 None,
             );
         Self {
+            session: NoteSession::new(doc, wikilinks),
             render_view_incarnation: None,
             measure_content_next_render: false,
             measured_content_extent: None,
             authenticated_context: None,
             owner_backend_url: base.to_owned(),
-            document_owner: crate::rich_editor::document_owner::DocumentEditOwner::new(doc),
-            selection: Selection::caret(DocPosition::new(vec![0, 0], 0)),
-            preedit: PreeditState::default(),
-            handpick_template_open: false,
-            handpick_inline_open: false,
             theme: HsTheme::Dark,
             editor_focus_pending: false,
             shown_read_only: false,
             editor_font_size: super::line_layout::BASE_FONT_SIZE,
             rich_keymap: crate::rich_editor::formatting::RichKeymap::default(),
             reading_mode_default: false,
-            actor_id: "operator".to_owned(),
             accessibility_namespace: None,
             embeds,
-            wikilinks,
             hs_embed_cache: Default::default(),
-            wikilink_autocomplete: None,
-            pending_events: Vec::new(),
-            slash_menu: None,
-            slash_menu_opened_explicitly: false,
-            tag_autocomplete: None,
-            tag_list: Vec::new(),
             code_symbol_search: None,
             code_symbol_search_generation: 0,
             code_ref_workspace_id: String::new(),
             code_ref_runtime: None,
-            properties: None,
             properties_runtime,
-            find_replace: None,
-            save: None,
-            draft: None,
-            draft_reopen_context: None,
             export_picker_open: false,
-            deferred_shared_save_request: false,
-            first_save: Default::default(),
             pending_file_save: None,
             undo_pane_id: None,
-            undo_batcher: crate::rich_editor::interop_adapter::RichUndoBatcher::new(),
-            undo_batch_before: None,
             editor_actions: None,
             pending_scroll_block: None,
             reference_scroll_context: None,
             paragraph_layout: paragraph_layout::ParagraphLayout::default(),
-            painted_texts: Vec::new(),
-            caret_hint: None,
-            reveal_caret: false,
-            pointer_selecting: false,
-            menus_seen_revision: None,
-            menus_may_open: true,
+            painted_texts: Default::default(),
             last_consumed_scroll_block: None,
-            pending_bus_undo: Vec::new(),
-            pending_undo_stands_alone: false,
-            pending_tag_edge_intent: None,
-            doc_snapshot_count: 0,
             live_root_node_id: None,
             live_wikilink_chip_nodes: Vec::new(),
             swarm_undo_fired_count: 0,
-            last_slash_created_document: None,
-            pending_created_document_navigation: None,
-            pending_create_note_failure: None,
-            wikilink_create_error: None,
-            interop_error: None,
             pending_stage_embed_save: None,
             pending_stage_embed_completion: None,
             pending_stage_route_retry: None,
         }
-    }
-
-    /// WP-KERNEL-012 MT-035 FIX B (perf proof): the number of frames on which `apply_frame_input` ran the
-    /// O(n) `doc_before`/`doc_after` undo snapshot. Stays flat across focused-idle repaints (empty input
-    /// events skip the snapshot) and advances by one per input-carrying frame. Read by the perf test to
-    /// prove a focused-idle large doc pays no per-frame serialization.
-    pub fn doc_snapshot_count(&self) -> u64 {
-        self.doc_snapshot_count
     }
 
     /// Request focus on the mounted editable rich surface on its next render.
@@ -785,10 +460,6 @@ impl RichEditorState {
         } else {
             false
         }
-    }
-
-    pub fn take_deferred_shared_save_request(&mut self) -> bool {
-        std::mem::take(&mut self.deferred_shared_save_request)
     }
 
     /// Current live rich document base font size.
@@ -831,64 +502,6 @@ impl RichEditorState {
         self.reading_mode_default
     }
 
-    /// WP-KERNEL-012 MT-058: install the cached MT-023 tag list (display names) the inline-tag `#`
-    /// autocomplete menu sources its existing-tag rows from (`GET /loom/tags` — the VERIFIED route the
-    /// shell fetches via [`crate::backend_client::LoomTagClient`]). The shell calls this when the editor
-    /// mounts / when the menu opens; a free-typed NEW tag is always committable regardless (AC-006), so
-    /// an empty list never blocks tag authoring.
-    pub fn set_tag_list(&mut self, tags: Vec<String>) {
-        self.tag_list = tags;
-    }
-
-    /// WP-KERNEL-012 MT-058: collect every distinct inline-tag display name in document order from the
-    /// committed `Child::HsLink(ref_kind="tag")` atoms in the document tree. This is the INLINE half of
-    /// the convergence union (RISK-004 / MC-004) — the caller unions it with the MT-017 property-panel
-    /// tag set via [`crate::rich_editor::inline_tags::build_tag_edge_payload`] at document COMMIT/SAVE
-    /// (never per keystroke). Each name is the original-case display (recovered from the chip label), so
-    /// the convergence builder normalizes them to dedupe.
-    pub fn collect_inline_tags(&self) -> Vec<String> {
-        fn walk(block: &BlockNode, out: &mut Vec<String>) {
-            for child in &block.children {
-                match child {
-                    Child::HsLink(link) if crate::rich_editor::inline_tags::is_tag_link(link) => {
-                        if let Some(tag) = crate::rich_editor::inline_tags::tag_from_link(link) {
-                            out.push(tag.name);
-                        }
-                    }
-                    Child::Block(b) => walk(b, out),
-                    _ => {}
-                }
-            }
-        }
-        let mut out = Vec::new();
-        walk(&self.document_snapshot().expect("live rich document"), &mut out);
-        out
-    }
-
-    /// WP-KERNEL-012 MT-058: build the deduped convergence tag-edge payload for a document COMMIT/SAVE —
-    /// the union of this document's inline tags ([`Self::collect_inline_tags`]) with the MT-017
-    /// property-panel tag set, deduped by normalized identity (one tag, one hub — RISK-004 / MC-004 /
-    /// AC-005). This is the payload the shell persists via `POST /loom/edges` (one edge per distinct
-    /// canonical tag) on save; the LIVE POST is gated on a managed SurrealDB store + per-canonical tag_hub
-    /// resolution (NEEDS_MANAGED_RESOURCE_PROOF), but the deduped builder output is provable standalone.
-    /// The property tags are read from the live [`crate::rich_editor::properties::PropertiesState::tags`]
-    /// when present (MT-017's local-only list — see TB-058-NORMALIZE on its persistence gap).
-    pub fn build_tag_edge_payload_for_save(
-        &self,
-    ) -> crate::rich_editor::inline_tags::TagEdgePayload {
-        let document = self.document_snapshot().expect("live rich document");
-        let references = crate::rich_editor::inline_tags::inline_chip::collect_tag_references(&document);
-        self.tag_edge_payload_for_references(&references)
-    }
-
-    fn tag_edge_payload_for_references(
-        &self,
-        references: &[crate::rich_editor::document_model::node::HsLinkNode],
-    ) -> crate::rich_editor::inline_tags::TagEdgePayload {
-        let property = self.properties.as_ref().map(|p| p.tags.clone()).unwrap_or_default();
-        crate::rich_editor::inline_tags::inline_chip::build_tag_reference_edge_payload(references, property)
-    }
-
     /// WP-KERNEL-012 MT-041 (E7): install the shared [`EditorActionRegistry`] this rich pane registers
     /// its canonical `editor.rich.<action>` nodes into. `instance_index` is the pane's stable 0-based
     /// index (>0 suffixes the author_ids `.<idx>` — RISK-041-05). Idempotent.
@@ -904,209 +517,56 @@ impl RichEditorState {
         self.editor_actions = Some((registry, handle));
     }
 
-    /// MT-020: install the live save/draft context — the production save + draft managers bound to
-    /// the active document at `doc_version`, dispatching off the app's tokio runtime. The shell calls
-    /// this when it mounts a document (the production wiring point). `base_content` seeds the draft
-    /// base hash (the server content the edits fork from); the draft load is triggered on mount.
-    pub fn set_save_context(&mut self, document_id: impl Into<String>, doc_version: u64, runtime: tokio::runtime::Handle) {
-        use crate::rich_editor::save::save_manager::{ReqwestSaveBackend, SaveManager};
-        use crate::rich_editor::save::draft_manager::DraftManager;
-        let document_id = document_id.into();
-        let owner = self.document_owner();
-        if let Err(error) = owner.bind_context(&self.wikilinks.workspace_id, &document_id,
-            &self.owner_backend_url, Some(&runtime), self.authenticated_context.clone())
-            .and_then(|_| owner.advance_context()) {
-            self.interop_error = Some(error.to_string()); return;
+    /// Shows another document here and drops what this view still held for the previous one.
+    pub fn open_document_owner(&mut self, document: BlockNode) {
+        self.session.open_document_owner(document);
+        self.pending_stage_embed_save = None;
+        self.pending_stage_embed_completion = None;
+        self.pending_stage_route_retry = None;
+    }
+
+    fn step_caret(&mut self, step: CaretStep, extend: bool) {
+        self.session.step_caret(&self.painted_texts, step, extend);
+    }
+
+    /// Sets the caret or the selection where the pointer points, and scrolls while it drags past the edge.
+    fn point_with_pointer(&mut self, ui: &egui::Ui, pointer: SurfacePointer) {
+        let (at, down, dragging, extend) = ui.input(|i| (i.pointer.interact_pos(),
+            i.pointer.primary_down(), i.pointer.is_decidedly_dragging(), i.modifiers.shift));
+        let selecting = self.pointer_selecting;
+        self.pointer_selecting = selecting && down;
+        let Some(at) = at else { return };
+        // The composed text belongs to the caret it was started at.
+        if !self.preedit.text.is_empty() {
+            return;
         }
-        let content = match owner.document_snapshot() {
-            Ok(document) => crate::rich_editor::document_model::doc_json::to_content_json_value(&document),
-            Err(error) => { self.interop_error = Some(error.to_string()); return; }
+        let clip = ui.clip_rect();
+        let on_text = clip.contains(at);
+        let press = pointer.pressed && on_text;
+        let drag = selecting && dragging && !press;
+        let clicked = on_text && (pointer.double_clicked || pointer.triple_clicked);
+        if !press && !drag && !clicked {
+            return;
+        }
+        let pick = if clicked && pointer.triple_clicked {
+            Pick::Block
+        } else if clicked {
+            Pick::Word
+        } else {
+            Pick::Caret { extend: drag || extend }
         };
-        let mut save = SaveManager::new(Arc::new(ReqwestSaveBackend::new(&self.owner_backend_url)
-            .with_authenticated_context(self.authenticated_context.clone())), Some(runtime.clone()),
-            document_id.clone(), doc_version);
-        save.set_workspace_id(self.wikilinks.workspace_id.clone());
-        let mut draft = DraftManager::production(runtime, document_id, doc_version, &content);
-        let mut mount = None;
-        let bound = owner.with_save_gate(|gate| {
-            if !save.bind_owner(gate) || !draft.bind_owner(gate) { return false; }
-            mount = draft.prepare_check_on_mount(gate);
-            self.save = Some(save); self.draft = Some(draft);
-            true
-        });
-        if !bound { self.interop_error = Some("Save/draft owner binding was rejected".to_owned()); }
-        if let Some(mount) = mount { DraftManager::launch_mount_load(mount); }
-    }
-
-    /// True when this pane has an installed MT-020 save context (a [`SaveManager`] is bound). The host
-    /// menu Save predicate / wiring consults this to decide whether to invoke the real save path or
-    /// install a save context first.
-    pub fn has_save_context(&self) -> bool {
-        self.save.is_some()
-    }
-
-    /// Drain the one-shot navigation produced by a successful mounted create-note action.
-    pub fn take_created_document_navigation(&mut self) -> Option<(String, String, bool)> {
-        self.pending_created_document_navigation.take()
-    }
-
-    /// Drain one backend create-note outcome at shell ownership, fold it into the resolver/document,
-    /// and stage exactly one navigation or typed failure for the host. This must be called independent
-    /// of rich-pane visibility; rendering is not async-delivery authority.
-    pub fn drain_create_note_outcome_for_host(&mut self) -> bool {
-        let Some(completion) = self.wikilinks.drain_create_for_host() else {
-            return false;
-        };
-        let rewrite_origin_mark = self
-            .wikilinks
-            .create_completion_matches_current(&completion);
-        self.apply_create_note_outcome(completion.outcome, rewrite_origin_mark);
-        true
-    }
-
-    /// Drain the one-shot shell status produced by a failed create-note action.
-    pub fn take_create_note_failure(&mut self) -> Option<String> {
-        self.pending_create_note_failure.take()
-    }
-
-    fn apply_create_note_outcome(
-        &mut self,
-        outcome: crate::rich_editor::wikilinks::runtime::CreateNoteOutcome,
-        rewrite_origin_mark: bool,
-    ) {
-        use crate::rich_editor::wikilinks::runtime::CreateNoteOutcome;
-        match outcome {
-            CreateNoteOutcome::Created {
-                normalized_title,
-                display_title,
-                document_id,
-                created,
-            } => {
-                self.wikilink_create_error = None;
-                self.pending_create_note_failure = None;
-                self.last_slash_created_document =
-                    Some((document_id.clone(), display_title.clone(), created));
-                self.pending_created_document_navigation =
-                    Some((document_id.clone(), display_title.clone(), created));
-                if rewrite_origin_mark {
-                    let _ = self.edit_document(|doc, _| Ok::<_, std::convert::Infallible>(crate::rich_editor::wikilinks::confirm::rewrite_mark_to_resolved(
-                        doc,
-                        &normalized_title,
-                        &document_id,
-                        &display_title,
-                    )));
-                }
-            }
-            CreateNoteOutcome::Failed {
-                normalized_title,
-                reason,
-            } => {
-                let message = format!("Could not create note '{normalized_title}': {reason}");
-                self.wikilink_create_error = Some(message.clone());
-                self.pending_create_note_failure = Some(message);
-            }
+        if !self.session.point_at(&self.painted_texts, at.x, at.y, pick) {
+            return;
         }
-    }
-
-    /// True while the MT-020 [`SaveManager`] has a canonical save in flight (`SaveState::Saving`). This
-    /// is the SaveManager's OWN state machine (set inside `request_save`), not a host-set marker — the
-    /// menu Save proof asserts THIS to show the dispatch reached the real MT-020 save entry.
-    pub fn save_is_in_flight(&self) -> bool {
-        self.first_save.is_running() || self.save.as_ref().map(|s| s.is_saving()).unwrap_or(false)
-    }
-
-    /// Open or refocus the rich editor find/replace panel from a host menu/palette command. Mirrors the
-    /// Ctrl+F/Ctrl+H behavior: preserve an existing query, focus the find field, and reveal the replace
-    /// row only when requested.
-    pub fn open_find_replace_for_host(&mut self, with_replace: bool) {
-        self.open_find_replace_with_focus(with_replace, true);
-    }
-
-    /// Open the rich-note half of app-wide shared Find without stealing focus from the active code pane.
-    /// The same native find state machine remains visible and receives the shared query/results.
-    pub fn open_find_replace_passive(&mut self, with_replace: bool) {
-        self.open_find_replace_with_focus(with_replace, false);
-    }
-
-    fn open_find_replace_with_focus(&mut self, with_replace: bool, request_focus: bool) {
-        use crate::rich_editor::find_replace::FindReplaceState;
-
-        match self.find_replace.as_mut() {
-            Some(panel) => {
-                panel.focus_find_input = request_focus;
-                if with_replace {
-                    panel.with_replace = true;
-                }
-            }
-            None => {
-                let mut panel = FindReplaceState::open(with_replace);
-                panel.focus_find_input = request_focus;
-                panel.rescan(&self.document_snapshot().expect("live rich document"));
-                self.find_replace = Some(panel);
-            }
+        if !clicked {
+            self.pointer_selecting = down;
         }
-    }
-
-    /// WP-KERNEL-012 MT-069: trigger a canonical save of the live document through the MT-020
-    /// [`SaveManager`] — the SAME entry point the rich editor's own Ctrl+S ([`RichDispatch::Save`] ->
-    /// `trigger_save`) reaches. Captures the current `content_json` from the doc (never a stale
-    /// snapshot), records it as the pending local content (so a resulting 409 conflict carries the
-    /// operator's version), and calls [`SaveManager::request_save`], which moves the manager to
-    /// `SaveState::Saving` and (with a runtime) spawns the real `PUT /knowledge/documents/{id}/save`
-    /// backend call off the frame thread. Returns `true` when the save entry was reached (a save context
-    /// is installed), `false` when no save context exists (the honest "save not yet wireable" path the
-    /// host keeps the leaf disabled for) or the manager refused the save because the note's account or
-    /// workspace changed; it then shows a failed save. No shell-local / SQLite write — the SaveManager owns the
-    /// handshake_core SurrealDB/EventLedger write (MC-004 / RISK-004).
-    ///
-    /// A new note has nothing on the server that could be saved: the shell creates its document first.
-    pub fn request_save_for_host(&mut self) -> bool {
-        use crate::rich_editor::save::first_save::FirstSave;
-        let owner = self.document_owner();
-        if owner.is_new_document() {
-            if !self.first_save.is_running() {
-                self.first_save = FirstSave::Requested;
-            }
-            return true;
+        if drag && down && !on_text {
+            let past = (clip.min.y - at.y).max(0.0) - (at.y - clip.max.y).max(0.0);
+            ui.scroll_with_delta_animation(egui::vec2(0.0, past.clamp(-40.0, 40.0)),
+                egui::style::ScrollAnimation::none());
         }
-        let snapshot = match owner.save_snapshot() {
-            Ok(snapshot) => snapshot,
-            Err(error) => { self.interop_error = Some(error.to_string()); return false; }
-        };
-        let document = match crate::rich_editor::document_model::from_json_value(snapshot.content_json()) {
-            Ok(document) => document,
-            Err(error) => { self.interop_error = Some(error.to_string()); return false; }
-        };
-        let inline_references = crate::rich_editor::inline_tags::inline_chip::collect_tag_references(&document);
-        let tag_payload = self.tag_edge_payload_for_references(&inline_references);
-        let Some(save) = self.save.as_mut() else {
-            self.deferred_shared_save_request = true;
-            return false;
-        };
-        let document_id = save.document_id().to_owned();
-        let doc_version = save.doc_version;
-        let attempt = owner.with_save_gate(|gate| save.request_save(snapshot, gate));
-        let refused = attempt.is_none()
-            && !save.is_saving() && !save.has_conflict() && !save.requires_recovery();
-        if let Some(attempt) = attempt {
-            self.pending_tag_edge_intent = Some(crate::rich_editor::inline_tags::TagEdgeIntent {
-                document_id, doc_version, payload: tag_payload, inline_references,
-                dispatch_blocked_on: crate::rich_editor::inline_tags::TAG_EDGE_DISPATCH_BLOCKER,
-            });
-            crate::rich_editor::save::save_manager::SaveManager::launch_admitted(attempt);
-        }
-        !refused
-    }
-
-    /// Store an edit that still waits for the draft debounce, because the note or the app is being left.
-    /// The returned task ends when the answer is there.
-    pub fn send_waiting_draft(&mut self) -> Option<tokio::task::JoinHandle<()>> {
-        if !self.draft.as_ref().is_some_and(|draft| draft.has_waiting_edit()) {
-            return None;
-        }
-        let document = self.document_snapshot().ok()?;
-        let content = crate::rich_editor::document_model::doc_json::to_content_json_value(&document);
-        self.draft.as_mut()?.send_upsert(content)
+        ui.ctx().request_repaint();
     }
 
     /// Drain the one-shot Stage embed save completion. The shell calls this across every stored rich
@@ -1225,21 +685,20 @@ impl RichEditorState {
             );
         self.wikilinks.backend = std::sync::Arc::clone(&backend);
         self.wikilinks.autocomplete.backend = backend;
+        let account = self.authenticated_context.clone();
         self.wikilinks.set_create_backend(std::sync::Arc::new(
             crate::rich_editor::wikilinks::runtime::KnowledgeCreateNoteBackend::with_base_url(
                 base_url,
                 format!("native-editor-{document_id}"),
             )
-            .with_authenticated_context(self.authenticated_context.clone()),
+            .with_authenticated_context(account),
         ));
     }
 
-    /// Rebind already-mounted rich editor traffic without changing its document/workspace context.
-    /// The shell's managed-backend test seam calls this before its next per-frame context refresh.
-    #[doc(hidden)]
-    pub fn rebind_wikilink_backend_for_test(&mut self, base_url: impl Into<String>) {
+    /// Sends the link traffic of an open note to another backend address; the note and its workspace stay.
+    pub fn rebind_backend(&mut self, base_url: &str) {
         let document_id = self.wikilinks.document_id.clone();
-        self.rebind_wikilink_backend(base_url.into(), &document_id);
+        self.rebind_wikilink_backend(base_url.to_owned(), &document_id);
     }
 
     fn finish_wikilink_context(
@@ -1259,11 +718,12 @@ impl RichEditorState {
         // bindings install their own endpoint-aware adapter before this shared context finalizer; a
         // later per-frame factory refresh must not silently replace it with the production default.
         if self.wikilinks.create_backend.is_none() {
+            let account = self.authenticated_context.clone();
             self.wikilinks.set_create_backend(std::sync::Arc::new(
                 crate::rich_editor::wikilinks::runtime::KnowledgeCreateNoteBackend::production(
                     format!("native-editor-{document_id}"),
                 )
-                .with_authenticated_context(self.authenticated_context.clone()),
+                .with_authenticated_context(account),
             ));
         }
         // WP-KERNEL-012 MT-057 (2): seed the resolver index from the EXISTING Loom search binding so a
@@ -1342,15 +802,6 @@ impl RichEditorState {
         self.properties_runtime.clear_document();
     }
 
-    /// MT-017 / MC-001: the CURRENT document content as the backend `content_json` BARE doc node, pulled
-    /// LIVE from the canonical document owner (NOT a cached copy). The title-save path uses the `/rename` endpoint (which
-    /// never sends a content body, so it cannot clobber content), but this accessor exists so a future
-    /// content-bearing save and the MC-001 test can read the live content (proving the editor never
-    /// holds a stale snapshot for save purposes).
-    pub fn current_content_json(&self) -> serde_json::Value {
-        crate::rich_editor::document_model::doc_json::to_content_json_value(&self.document_snapshot().expect("live rich document"))
-    }
-
     /// Install the live embed context: the workspace whose assets embeds resolve against and the
     /// tokio runtime handle resolutions spawn onto. The shell calls this when it knows the active
     /// document's workspace (the production wiring point). Replaces the embed runtime's
@@ -1372,30 +823,6 @@ impl RichEditorState {
     /// The resolved palette for the active theme (no overrides in this MT).
     pub fn palette(&self) -> HsPalette {
         self.theme.palette()
-    }
-
-    /// MT-031 (E5 melt-together): the currently selected text as `(block_idx, start, end, text)`, or
-    /// `None` for a caret or a node selection. `block_idx` is the top-level block the selection starts
-    /// in, `start` the flat offset in its text block and `end` is `start` plus the length of `text`. The
-    /// selection may span several runs, blocks, list items and table cells
-    /// ([`rich_selection::text_between`]).
-    pub fn selected_text(&self) -> Option<(usize, usize, usize, String)> {
-        if self.selection.is_collapsed() {
-            return None;
-        }
-        let document = self.document_snapshot().ok()?;
-        handshake_rich_editor_selection::selected_text(&document, &self.selection)
-    }
-
-    /// Materialize the current text selection for cross-surface routing. Unlike [`selected_text`], this
-    /// handles a range whose anchor and head are in different top-level blocks. Block boundaries are
-    /// represented by a newline in the routed payload; endpoints remain char-indexed within their
-    /// addressed leaves, so Unicode text is never byte-sliced.
-    pub fn selected_text_for_stage(&self) -> Option<String> {
-        let document = match self.document_snapshot() { Ok(document) => document, Err(_) => { return None; } };
-        handshake_rich_editor_selection::selected_text_for_stage(&document, &self.selection, |idx| {
-            self.block_plain_text(idx)
-        })
     }
 
     /// Build the exact Stage payload for the active rich editor: a real selection when present,
@@ -1423,553 +850,25 @@ impl RichEditorState {
             },
         ))
     }
-
-    /// Canonical active document identity for cross-surface routing. Runtime wikilink context is the
-    /// first source because the shell installs it on document load; SaveManager is the durable fallback.
-    pub fn active_document_id(&self) -> Option<&str> {
-        let wikilink_id = self.wikilinks.document_id.trim();
-        if !wikilink_id.is_empty() {
-            return Some(wikilink_id);
-        }
-        self.save
-            .as_ref()
-            .map(|save| save.document_id())
-            .filter(|id| !id.trim().is_empty())
-    }
-
-    /// Insert plain text through the same document-transform path the live typing loop uses. Host-level
-    /// routes (menu / command-palette Paste) call this after reading the shared InteractionBus clipboard,
-    /// so the paste mutates the real mounted document rather than only touching the bus cache.
-    pub fn insert_plain_text_for_host(&mut self, text: &str) -> bool {
-        !text.is_empty() && self.replace_selection_with_text(text)
-    }
-
-    /// Delete the current rich-text selection through the same Backspace transform the live keyboard path
-    /// uses. Host-level Cut calls this only after a successful clipboard write.
-    pub fn delete_selection_for_host(&mut self) -> bool {
-        self.replace_selection_with_text("")
-    }
-
-    /// The caret place of the selection's moving end.
-    fn caret_point(&self, document: &BlockNode) -> Option<rich_selection::TextPoint> {
-        match &self.selection {
-            Selection::Text { head, .. } => rich_selection::point_at(document, head),
-            Selection::Node { .. } => None,
-        }
-    }
-
-    /// Put the caret at `point`; `extend` keeps the other end of the selection.
-    fn place_caret(
-        &mut self,
-        document: &BlockNode,
-        point: rich_selection::TextPoint,
-        next_line: bool,
-        goal_x: Option<f32>,
-        extend: bool,
-    ) {
-        let head = rich_selection::position_at(document, &point);
-        self.selection = match &self.selection {
-            Selection::Text { anchor, .. } if extend => Selection::text(anchor.clone(), head),
-            _ => Selection::caret(head),
-        };
-        self.caret_hint = Some(CaretHint { at: point, next_line, goal_x });
-        self.reveal_caret = true;
-    }
-
-    /// The document as last painted, for [`crate::rich_editor::layout_requests`].
-    fn painted_text_box(
-        &self,
-        document: &BlockNode,
-        index: usize,
-    ) -> crate::rich_editor::layout_requests::TextBox {
-        let text = &self.painted_texts[index];
-        // A page painted before the last edit can name a block that is gone; it then has no text.
-        match rich_selection::text_block(document, &text.block) {
-            Some(block) => text.text_box(block),
-            None => text.text_box(&BlockNode::paragraph("")),
-        }
-    }
-
-    /// Place the caret or select with the pointer, by the page painted in this frame.
-    fn point_with_pointer(&mut self, ui: &egui::Ui, pointer: SurfacePointer) {
-        let (at, down, dragging, extend) = ui.input(|i| (i.pointer.interact_pos(),
-            i.pointer.primary_down(), i.pointer.is_decidedly_dragging(), i.modifiers.shift));
-        let selecting = self.pointer_selecting;
-        self.pointer_selecting = selecting && down;
-        let Some(at) = at else { return };
-        // The composed text belongs to the caret it was started at.
-        if !self.preedit.text.is_empty() {
-            return;
-        }
-        let clip = ui.clip_rect();
-        let on_text = clip.contains(at);
-        let press = pointer.pressed && on_text;
-        let drag = selecting && dragging && !press;
-        let clicked = on_text && (pointer.double_clicked || pointer.triple_clicked);
-        if !press && !drag && !clicked {
-            return;
-        }
-        let Ok(document) = self.document_snapshot() else { return };
-        let areas: Vec<_> = self.painted_texts.iter().map(|text| text.plain_area()).collect();
-        let load = |index| self.painted_text_box(&document, index);
-        let hit = crate::rich_editor::layout_requests::place_at(&areas, &load, at.x, at.y);
-        let Some((index, place)) = hit else { return };
-        let block = self.painted_texts[index].block.clone();
-        let Some(node) = rich_selection::text_block(&document, &block) else { return };
-        let (start, end) = if pointer.triple_clicked {
-            (0, rich_selection::block_len(node))
-        } else if clicked {
-            rich_selection::word_at(node, place.offset)
-        } else {
-            (place.offset, place.offset)
-        };
-        let point = |offset| rich_selection::TextPoint::new(block.clone(), offset);
-        if clicked {
-            self.place_caret(&document, point(start), false, None, false);
-            self.place_caret(&document, point(end), false, None, true);
-        } else {
-            self.place_caret(&document, point(start), place.next_line, None, drag || extend);
-            self.pointer_selecting = down;
-        }
-        // The pointer already points at what the user sees; only a drag past the edge scrolls.
-        self.reveal_caret = false;
-        if drag && down && !on_text {
-            let past = (clip.min.y - at.y).max(0.0) - (at.y - clip.max.y).max(0.0);
-            ui.scroll_with_delta_animation(egui::vec2(0.0, past.clamp(-40.0, 40.0)),
-                egui::style::ScrollAnimation::none());
-        }
-        ui.ctx().request_repaint();
-    }
-
-    /// The rectangles the selected text covers on the page painted in this frame.
-    fn selected_areas(&self) -> Vec<crate::rich_editor::layout_requests::Area> {
-        if self.selection.is_collapsed() {
-            return Vec::new();
-        }
-        let Ok(document) = self.document_snapshot() else { return Vec::new() };
-        let Some((start, end)) = rich_selection::selection_range(&document, &self.selection) else {
-            return Vec::new();
-        };
-        let mut covered = Vec::new();
-        for (index, text) in self.painted_texts.iter().enumerate() {
-            if text.block < start.block || text.block > end.block {
-                continue;
-            }
-            let from = if text.block == start.block { start.offset } else { 0 };
-            let past_end = text.block != end.block;
-            let to = if past_end {
-                rich_selection::text_block(&document, &text.block).map_or(0, rich_selection::block_len)
-            } else {
-                end.offset
-            };
-            covered.extend(self.painted_text_box(&document, index).covered(from, to, past_end));
-        }
-        covered
-    }
-
-    /// Where the caret is painted, by the layout of the last painted page.
-    fn caret_area(&self, document: &BlockNode) -> Option<crate::rich_editor::layout_requests::Area> {
-        let point = self.caret_point(document)?;
-        let painted = self.painted_texts.iter().find(|text| text.block == point.block)?;
-        painted
-            .text_box(rich_selection::text_block(document, &point.block)?)
-            .caret_area(self.caret_place(&point))
-    }
-
-    fn caret_place(
-        &self,
-        point: &rich_selection::TextPoint,
-    ) -> crate::rich_editor::layout_requests::Place {
-        crate::rich_editor::layout_requests::Place {
-            offset: point.offset,
-            next_line: self.caret_hint.as_ref().is_some_and(|hint| hint.at == *point && hint.next_line),
-        }
-    }
-
-    /// Select everything: in a table cell first the cell, then the whole note.
-    pub(crate) fn select_all(&mut self) -> bool {
-        let selected = self.with_document(|document| rich_selection::select_all(document, &self.selection));
-        let Ok(Some(selection)) = selected else { return false };
-        self.selection = selection;
-        true
-    }
-
-    /// Move the caret with an arrow key, Home or End.
-    fn step_caret(&mut self, step: rich_selection::CaretStep, extend: bool) {
-        use rich_selection::CaretStep;
-        let Ok(document) = self.document_snapshot() else { return };
-        let Some(from) = self.caret_point(&document) else { return };
-        if let Some(to) = handshake_rich_editor_selection::document_step(
-            &document, &self.selection, &from, step, extend, &takes_caret,
-        ) {
-            self.place_caret(&document, to, false, None, extend);
-            return;
-        }
-        if matches!(step, CaretStep::LineStart | CaretStep::LineEnd) {
-            let to_end = step == CaretStep::LineEnd;
-            let edge = |block: Vec<usize>| {
-                let len = rich_selection::text_block(&document, &block).map_or(0, rich_selection::block_len);
-                rich_selection::TextPoint::new(block, if to_end { len } else { 0 })
-            };
-            let (to, next_line) = {
-                let line = self.painted_texts.iter().position(|text| text.block == from.block)
-                    .and_then(|index| self.painted_text_box(&document, index).line_ends(self.caret_place(&from)));
-                match line {
-                    Some((start, end)) => {
-                        let place = if to_end { end } else { start };
-                        (rich_selection::TextPoint::new(from.block, place.offset), place.next_line)
-                    }
-                    None => (edge(from.block), false),
-                }
-            };
-            self.place_caret(&document, to, next_line, None, extend);
-            return;
-        }
-        let down = step == CaretStep::Down;
-        let texts = &self.painted_texts;
-        let load = |index| self.painted_text_box(&document, index);
-        let goal_x = self.caret_hint.as_ref().filter(|hint| hint.at == from).and_then(|hint| hint.goal_x);
-        let areas: Vec<_> = texts.iter().map(|text| text.plain_area()).collect();
-        let landed = texts.iter().position(|text| text.block == from.block).and_then(|current| {
-            crate::rich_editor::layout_requests::step_line(
-                &areas, &load, current, self.caret_place(&from), goal_x, down)
-        });
-        let landed = match landed {
-            Some(to) => {
-                let block = texts[to.area].block.clone();
-                rich_selection::text_block(&document, &block).map(|_| (
-                    rich_selection::TextPoint::new(block, to.place.offset),
-                    to.place.next_line,
-                    Some(to.goal_x),
-                ))
-            }
-            // The caret's block is not on the page (not painted yet): go by the document.
-            None => rich_selection::neighbour_block(&document, &from.block, down, &takes_caret)
-                .map(|block| (rich_selection::TextPoint::new(block, from.offset), false, None)),
-        };
-        if let Some((mut to, next_line, goal_x)) = landed {
-            let len = rich_selection::text_block(&document, &to.block).map_or(0, rich_selection::block_len);
-            to.offset = to.offset.min(len);
-            self.place_caret(&document, to, next_line, goal_x, extend);
-        }
-    }
-
-    /// After loading or undo the caret can stand where the note has no text, for example when it starts
-    /// with a list, a table or a quote. Move it to the first text then.
-    fn keep_caret_in_text(&mut self) {
-        let moved = self.with_document(|document| {
-            handshake_rich_editor_selection::recover_caret(document, &self.selection, &takes_caret)
-        });
-        if let Ok(Some(position)) = moved {
-            self.selection = Selection::caret(position);
-        }
-    }
-
-    /// Prepare the caret for typed text: a caret on a card (media, transclusion), or in a note without
-    /// any text, gets a new paragraph.
-    fn prepare_typing(&mut self) {
-        let Ok(document) = self.document_snapshot() else { return };
-        if matches!(self.selection, Selection::Text { .. }) && self.selection.is_collapsed() {
-            let on = self.caret_point(&document).map(|point| point.block);
-            let typable = on.as_deref()
-                .and_then(|path| rich_selection::text_block(&document, path))
-                .is_some_and(takes_caret);
-            if !typable {
-                self.edit_with_state(|doc, undo, state| {
-                    match rich_selection::add_paragraph(doc, on.as_deref(), &state.actor_id) {
-                        Ok((receipt, caret)) => {
-                            undo.push(receipt);
-                            state.selection = Selection::caret(rich_selection::position_at(doc, &caret));
-                        }
-                        Err(error) => {
-                            state.interop_error = Some(format!("The text could not be changed: {error}"));
-                        }
-                    }
-                });
-                return;
-            }
-        }
-        self.give_caret_a_run();
-    }
-
-    /// Make both ends of the selection edit-ready: next to an inline atom there may be no text run.
-    fn give_caret_a_run(&mut self) {
-        let Selection::Text { anchor, head } = self.selection.clone() else { return };
-        let Ok(document) = self.document_snapshot() else { return };
-        let ends = [&anchor, &head].map(|end| rich_selection::point_at(&document, end));
-        let [Some(anchor_at), Some(head_at)] = ends else { return };
-        let mut positions = vec![anchor, head];
-        positions.sort_by(|a, b| b.path.cmp(&a.path));
-        positions.dedup_by(|a, b| a.path == b.path);
-        if positions.iter().all(|at| rich_selection::leaf_exists(&document, at)) {
-            return;
-        }
-        self.edit_with_state(|doc, undo, state| {
-            for position in &positions {
-                match rich_selection::add_caret_run(doc, position, &state.actor_id) {
-                    Some(Ok(receipt)) => undo.push(receipt),
-                    Some(Err(error)) => {
-                        state.interop_error = Some(format!("The text could not be changed: {error}"));
-                        return;
-                    }
-                    None => {}
-                }
-            }
-            state.selection = Selection::text(
-                rich_selection::position_at(doc, &anchor_at),
-                rich_selection::position_at(doc, &head_at),
-            );
-        });
-    }
-
-    /// Stand a caret at the side of a run border from which the next deletion works.
-    fn settle_caret(&mut self, delete_forward: bool) {
-        if !self.selection.is_collapsed() {
-            return;
-        }
-        let Ok(document) = self.document_snapshot() else { return };
-        if let Some(point) = self.caret_point(&document) {
-            self.selection = Selection::caret(if delete_forward {
-                rich_selection::position_before_next(&document, &point)
-            } else {
-                rich_selection::position_at(&document, &point)
-            });
-        }
-    }
-
-    /// Run a formatting command, and say so when one that would lose content is refused.
-    fn run_formatting_command(
-        &mut self,
-        command: &crate::rich_editor::formatting::commands::FormattingCommand,
-    ) {
-        use crate::rich_editor::formatting::commands::{self, CommandContext};
-        let refused = self.edit_with_state(|doc, undo, state| {
-            let RichEditorState { selection, actor_id, .. } = state;
-            let mut context = CommandContext::new(doc, undo, selection, actor_id.as_str());
-            commands::dispatch(&mut context, command).is_err()
-        }).unwrap_or_default();
-        if let (true, Some(message)) = (refused, refused_command_message(command)) {
-            self.interop_error = Some(message.to_owned());
-        }
-    }
-
-    /// Make the edit that was just queued one undo step of its own (cut, paste).
-    pub(crate) fn keep_pending_undo_separate(&mut self) {
-        self.pending_undo_stands_alone = true;
-    }
-
-    /// Put `text` in place of the selection, or at the caret, as one undo step of its own. This is the
-    /// one path of cut, paste and host text inserts; the rules live in `handshake_rich_formatting::replace_range`.
-    fn replace_selection_with_text(&mut self, text: &str) -> bool {
-        let doc_before =
-            crate::rich_editor::document_model::doc_json::to_content_json_value(&self.document_snapshot().expect("live rich document"));
-        let changed = self.edit_with_state(|doc, undo, state| {
-            let range = rich_selection::selection_range(doc, &state.selection).or_else(|| {
-                let first = rich_selection::TextPoint::new(
-                    rich_selection::text_blocks(doc).into_iter().next()?, 0);
-                Some((first.clone(), first))
-            });
-            let Some((start, end)) = range else { return false };
-            if start == end && text.is_empty() {
-                return false;
-            }
-            let range = Selection::text(
-                rich_selection::position_at(doc, &start),
-                rich_selection::position_at(doc, &end),
-            );
-            let RichEditorState { selection, actor_id, .. } = &mut *state;
-            let mut context = EditContext { doc, selection, undo, actor_id: actor_id.as_str() };
-            let changed = handshake_rich_formatting::replace_range(&mut context, &range, text);
-            if !changed {
-                state.interop_error = Some("The text could not be changed here.".to_owned());
-            }
-            changed
-        }).unwrap_or_default();
-        if !changed {
-            return false;
-        }
-
-        let doc_after =
-            crate::rich_editor::document_model::doc_json::to_content_json_value(&self.document_snapshot().expect("live rich document"));
-        if doc_after == doc_before {
-            return false;
-        }
-
-        self.pending_bus_undo.push((doc_before, doc_after));
-        self.keep_pending_undo_separate();
-        self.mark_document_dirty();
-        let document = self.document_snapshot().expect("live rich document");
-        if let Some(panel) = self.find_replace.as_mut() {
-            panel.rescan(&document);
-        }
-        true
-    }
-
-    /// The plain text of the block at `idx` (for hit-testing / tests).
-    ///
-    /// ## Intentional divergence from [`crate::rich_editor::wikilinks::inline_view::chip_label`]
-    ///
-    /// An `hsLink` atom contributes its RAW text here (`label`, else `ref_kind:ref_value`) — NOT the
-    /// decorated chip text `chip_label` renders (`? …` unresolved prefix, `‹›`/`⎘` code/locus glyphs,
-    /// `(unresolved)` suffix, code-ref short-name truncation). This is deliberate, not drift:
-    /// `block_plain_text` is the STABLE MODEL projection (selection slicing by char offset, tests,
-    /// AccessKit hit-testing against document content), so its output must not change when a link's
-    /// RESOLUTION STATE flips or presentation glyphs are restyled. The PAINTED glyph/span authority
-    /// for chips is `chip_label` via `layout_block` (the MT-068 single-span rule) — presentation-layer
-    /// consumers must use that, never this. Keep the two in their lanes; do not "fix" one to match
-    /// the other.
-    pub fn block_plain_text(&self, idx: usize) -> Option<String> {
-        let document = match self.document_snapshot() { Ok(document) => document, Err(_) => { return None; } };
-        handshake_rich_editor_selection::block_plain_text(&document, idx)
-    }
-
-    /// WP-KERNEL-012 MT-056 (E2 — outline/TOC): a content-derived REVISION of the heading-relevant
-    /// document structure. The outline panel gates its tree rebuild on this value: it rebuilds ONLY when
-    /// the revision advances and does NOT rebuild on a frame where the revision is unchanged (RISK-001 /
-    /// MC-001 / AC-004 — never a per-frame rebuild).
-    ///
-    /// ## Why a content fingerprint, not an instrumented counter (reconciliation)
-    ///
-    /// The MT contract names `doc.revision()`, but the real MT-011 DocModel is a value tree with NO
-    /// revision/dirty counter, and edits flow through `apply_transaction` at ~50 decentralized call
-    /// sites (input/IME/formatting/find-replace/slash). Instrumenting all of them to bump a counter is
-    /// out of MT-056 scope and risky. Instead this is a PURE fingerprint over only the heading-relevant
-    /// data (each top-level Heading's level + plain text + ordinal position), computed from the PUBLIC
-    /// DocModel surface — no reach into DocModel internals (MC-006), no mutation-site instrumentation. A
-    /// non-heading edit (typing in a paragraph) leaves the fingerprint UNCHANGED, so the outline truly
-    /// does not rebuild then; adding/removing/retitling/re-leveling a heading changes it, firing exactly
-    /// one rebuild on the next frame.
-    pub fn doc_revision(&self) -> u64 {
-        // FNV-1a over the heading-relevant structure, in document order. Deterministic + cheap (one walk
-        // of the top-level blocks). The walk only fingerprints level + plain text + ordinal of each
-        // top-level Heading; everything else contributes nothing, so non-heading edits do not perturb it.
-        const FNV_OFFSET: u64 = 0xcbf2_9ce4_8422_2325;
-        const FNV_PRIME: u64 = 0x0000_0100_0000_01b3;
-        let mut hash = FNV_OFFSET;
-        let mut mix = |bytes: &[u8]| {
-            for &b in bytes {
-                hash ^= b as u64;
-                hash = hash.wrapping_mul(FNV_PRIME);
-            }
-        };
-        for (idx, child) in self.document_snapshot().expect("live rich document").children.iter().enumerate() {
-            let Some(block) = child.as_block() else {
-                continue;
-            };
-            if let Some(level) = block.heading_level() {
-                mix(&(idx as u64).to_le_bytes()); // ordinal position (a re-order changes the outline)
-                mix(&[level]); // heading level (a re-level changes nesting)
-                if let Some(text) = self.block_plain_text(idx) {
-                    mix(text.as_bytes()); // heading text (a retitle changes the entry label)
-                }
-                mix(&[0xff]); // entry separator
-            }
-        }
-        hash
-    }
-
-    /// WP-KERNEL-012 MT-056: resolve a stable `block_id` (the `re-block-{hash}` string from
-    /// [`super::block_author_id`]) back to its top-level block path against the LIVE document. Scans the
-    /// current top-level blocks and returns the path whose [`super::block_author_id`] matches — so the
-    /// lookup is authoritative against the live doc and is ITSELF the stale-id guard: a deleted heading's
-    /// id matches no live block, yielding `None` (RISK-003 / MC-003). O(top-level blocks); called only on
-    /// a click/Press, never per frame. The FNV path hash is one-way, so a forward scan is the correct
-    /// inverse (and it cannot resolve to a block that no longer exists).
-    pub fn block_path_from_id(&self, block_id: &str) -> Option<Vec<usize>> {
-        for idx in 0..self.document_snapshot().expect("live rich document").children.len() {
-            if self.document_snapshot().expect("live rich document").children[idx].as_block().is_some()
-                && super::block_author_id(&[idx]) == block_id
-            {
-                return Some(vec![idx]);
-            }
-        }
-        None
-    }
-
-    /// WP-KERNEL-012 MT-056: true when the top-level block at path `[idx]` still exists in the LIVE
-    /// document (the stale-`block_id` guard, RISK-003 / MC-003). The outline addresses blocks by their
-    /// top-level index path; a deleted heading leaves a dangling entry until the next revision-gated
-    /// rebuild, so click/Press first checks this and skips silently if the block is gone.
-    pub fn block_path_exists(&self, path: &[usize]) -> bool {
-        match path.first() {
-            Some(&idx) => self.document_snapshot().expect("live rich document")
-                .children
-                .get(idx)
-                .and_then(Child::as_block)
-                .is_some(),
-            None => false,
-        }
-    }
-
-    /// WP-KERNEL-012 MT-056: place an anchored whole-block selection across the top-level block at
-    /// `path` THROUGH the EXISTING MT-012 selection model — a [`Selection::Text`] spanning the block's
-    /// first text leaf from offset 0 to its end (so the heading reads as selected), falling back to a
-    /// [`Selection::Node`] whole-node selection when the block has no text leaf (an atom block). This is
-    /// the ONE selection mechanism (RISK-002 / MC-002 — no second selection path), so cross-pane (E5)
-    /// selection stays consistent. No-op when the block is gone (RISK-003 / MC-003).
-    pub fn select_block(&mut self, path: &[usize]) {
-        let document = match self.document_snapshot() { Ok(document) => document, Err(_) => { return; } };
-        let Some(&idx) = path.first() else { return };
-        let Some(block) = document.children.get(idx).and_then(Child::as_block) else {
-            return; // stale path — let the next rebuild drop the entry (MC-003).
-        };
-        // Find the first text leaf in the block so the selection covers its heading text. A heading is a
-        // single text leaf at child 0, but we scan to be robust to a marked-run split.
-        let first_text = block
-            .children
-            .iter()
-            .position(|c| c.as_text().is_some())
-            .map(|leaf_idx| {
-                (
-                    leaf_idx,
-                    block.children[leaf_idx]
-                        .as_text()
-                        .expect("checked")
-                        .text
-                        .len_chars(),
-                )
-            });
-        self.selection = match first_text {
-            Some((leaf_idx, len)) => {
-                let anchor = DocPosition::new(vec![idx, leaf_idx], 0);
-                let head = DocPosition::new(vec![idx, leaf_idx], len);
-                Selection::text(anchor, head)
-            }
-            None => Selection::node(vec![idx]),
-        };
-    }
 }
 
-/// Make `doc` equal to `target` and put the caret at what differs. `handshake_rich_formatting` knows that
-/// place for its own undo, so it gets the whole change as one step to undo.
-fn restore_with_caret_at_change(
-    doc: &mut BlockNode,
-    target: BlockNode,
-    selection: &mut Selection,
-    actor_id: &str,
-) {
-    use crate::rich_editor::document_model::transform::{ActorKind, Step, TransactionReceipt};
-    use crate::rich_editor::formatting::commands::{self, CommandContext, FormattingCommand};
-
-    let remove = (0..doc.children.len())
-        .rev()
-        .map(|index| Step::DeleteNode { parent_path: Vec::new(), index });
-    let insert = target.children.iter().enumerate().filter_map(|(index, child)| {
-        let node = child.as_block()?.clone();
-        Some(Step::InsertNode { parent_path: Vec::new(), index, node })
+/// Takes the keys of an open list out of the events. The command list leaves Tab to the editor.
+fn claim_menu_keys(events: &mut Vec<egui::Event>, tab: bool) -> Vec<MenuKey> {
+    let mut keys = Vec::new();
+    events.retain(|event| {
+        let egui::Event::Key { key, pressed: true, .. } = event else { return true };
+        let key = match key {
+            egui::Key::ArrowDown => MenuKey::Down,
+            egui::Key::ArrowUp => MenuKey::Up,
+            egui::Key::Enter => MenuKey::Enter,
+            egui::Key::Tab if tab => MenuKey::Tab,
+            egui::Key::Escape => MenuKey::Escape,
+            _ => return true,
+        };
+        keys.push(key);
+        false
     });
-    let mut change = UndoManager::new();
-    change.push(TransactionReceipt {
-        forward: Vec::new(),
-        inverse: remove.chain(insert).collect(),
-        actor_kind: ActorKind::Operator,
-        actor_id: actor_id.to_owned(),
-    });
-    let mut context = CommandContext::new(doc, &mut change, selection, actor_id);
-    if commands::dispatch(&mut context, &FormattingCommand::Undo).is_err() {
-        *selection = Selection::caret(DocPosition::new(vec![0, 0], 0));
-    }
-    *doc = target;
+    keys
 }
 
 /// WP-KERNEL-012 MT-035 (E5 — unified undo): a decoded undo/redo keyboard chord the rich pane routes
@@ -2288,10 +1187,8 @@ impl RichEditorWidget {
                         || state.slash_menu.is_some()
                         || state.tag_autocomplete.is_some()
                         || state.handpick_inline_open;
-                    let in_list = state.document_snapshot().is_ok_and(|document| {
-                        input_handler::caret_in_list(&document, &state.selection)
-                    });
-                    let claimed = rich_selection::claimed_keys(in_list, menu_open);
+                    let in_list = state.in_list();
+                    let claimed = crate::rich_editor::selection::claimed_keys(in_list, menu_open);
                     ui.memory_mut(|memory| {
                         memory.set_focus_lock_filter(surface_id, egui::EventFilter {
                             tab: claimed.tab,
@@ -2574,15 +1471,7 @@ impl RichEditorWidget {
                 // The undo/redo mutated the doc; reset the typing batch + mark dirty so the draft/save
                 // state tracks the reverted content, then repaint.
                 let mut s = self.state.lock().unwrap_or_else(|e| e.into_inner());
-                s.undo_batcher.reset();
-                s.undo_batch_before = None;
-                s.mark_document_dirty();
-                let document = s.document_snapshot().expect("live rich document");
-                let doc = &document;
-                let RichEditorState { find_replace, .. } = &mut *s;
-                if let Some(panel) = find_replace.as_mut() {
-                    panel.rescan(doc);
-                }
+                s.undo_finished();
                 drop(s);
                 ui.ctx().request_repaint();
             }
@@ -2612,7 +1501,10 @@ impl RichEditorWidget {
         // so gating the popup's Escape on `has_focus` would swallow it and leave the popup stuck open.
         // The claimed key events are removed from the event list before the normal editing path runs.
         if !state.handpick_inline_open && state.wikilink_autocomplete.is_some() {
-            events = Self::handle_autocomplete_keys(state, events, wikilink_reveal);
+            let keys = claim_menu_keys(&mut events, true);
+            if let Some(row) = state.autocomplete_keys(&keys) {
+                *wikilink_reveal = Some(row);
+            }
         }
 
         // MT-016: when the slash menu is OPEN (and no autocomplete is active, and no prompt modal is
@@ -2627,7 +1519,10 @@ impl RichEditorWidget {
                 .as_ref()
                 .is_some_and(|m| !m.prompt_active())
         {
-            events = Self::handle_slash_menu_keys(state, events);
+            let keys = claim_menu_keys(&mut events, false);
+            if state.slash_menu_keys(&keys) {
+                state.open_code_symbol_search();
+            }
         }
 
         // WP-KERNEL-012 MT-058: when the inline-tag `#` menu is OPEN (and no wikilink autocomplete /
@@ -2639,7 +1534,8 @@ impl RichEditorWidget {
             && state.slash_menu.is_none()
             && state.tag_autocomplete.is_some()
         {
-            events = Self::handle_tag_menu_keys(state, events);
+            let keys = claim_menu_keys(&mut events, true);
+            state.tag_menu_keys(&keys);
         }
 
         if !has_focus {
@@ -2704,53 +1600,17 @@ impl RichEditorWidget {
         // order: IME events through the IME handler, everything else accumulates into the
         // input decoder applied at its position.
         for ev in &events {
-            if let egui::Event::Ime(egui::ImeEvent::Commit(text)) = ev {
-                // Composed text replaces a selection, like typed text.
-                if !text.is_empty() && !state.selection.is_collapsed() {
-                    state.preedit.clear();
-                    state.edit_with_state(|doc, undo, state| {
-                        let RichEditorState { selection, actor_id, .. } = state;
-                        input_handler::apply_action(
-                            &mut EditContext { doc, selection, undo, actor_id: actor_id.as_str() },
-                            input_handler::EditAction::Insert(text.clone()));
-                    });
-                    continue;
-                }
+            if let egui::Event::Ime(ime) = ev {
+                state.compose(&composition_event(ime));
             }
-            if matches!(ev, egui::Event::Ime(egui::ImeEvent::Commit(text)) if !text.is_empty()) {
-                let before = state.selection.clone();
-                state.prepare_typing();
-                if let (Selection::Text { head: old, .. }, Selection::Text { head: new, .. }) = (&before, &state.selection) {
-                    if state.preedit.anchor.as_ref() == Some(old) { state.preedit.anchor = Some(new.clone()); }
-                }
-            }
-            if let egui::Event::Ime(ime) = ev { state.edit_with_state(|doc, undo, state| {
-                let RichEditorState {
-                    selection,
-                    preedit,
-                    actor_id,
-                    ..
-                } = state;
-                let mut ctx = ImeContext {
-                    doc,
-                    selection,
-                    undo,
-                    preedit,
-                    actor_id: actor_id.as_str(),
-                };
-                ime_handler::handle_ime_event(&mut ctx, ime);
-            }).unwrap_or_default() }
         }
         // MT-013: decode the formatting/structural CHORDS first (Ctrl+B, Ctrl+Z, Enter,
         // Ctrl+Alt+1, …) so they take precedence over plain text/nav handling — a chord
         // toggles a mark / splits a block instead of inserting a character (MT impl note
         // 3). Tab/Shift+Tab indent only when the caret is in a list (else Tab traverses
         // focus — RISK-4 / MC-004).
-        let in_list = input_handler::caret_in_list(&state.document_snapshot().expect("live rich document"), &state.selection);
-        // The start of the block, not the start of any run in it. With a selection, Backspace removes that.
-        let at_text_start = state.selection.is_collapsed() && state.document_snapshot().ok()
-            .and_then(|document| state.caret_point(&document))
-            .is_some_and(|point| point.offset == 0);
+        let in_list = state.in_list();
+        let at_text_start = state.at_text_start();
         let fmt_cmds = input_handler::decode_formatting_commands_with_keymap(
             &events,
             in_list,
@@ -2758,11 +1618,7 @@ impl RichEditorWidget {
             &state.rich_keymap,
         );
         for cmd in &fmt_cmds {
-            state.give_caret_a_run();
-            if matches!(cmd, crate::rich_editor::formatting::commands::FormattingCommand::MergeBackward) {
-                state.settle_caret(false);
-            }
-            state.run_formatting_command(cmd);
+            state.type_formatting(cmd);
         }
 
         // Decode + apply the non-IME editing/nav events. A key event already consumed by a
@@ -2770,10 +1626,10 @@ impl RichEditorWidget {
         // plain decode recognize) is filtered out here so it does not double-fire; Enter is
         // never a plain-decode action (it has no `EditAction`), so the split fires once.
         enum Input {
-            Step(rich_selection::CaretStep, bool),
+            Step(CaretStep, bool),
             Edit(input_handler::EditAction),
             /// Ctrl with Backspace or Delete: select the word that the following deletion removes.
-            SelectWord(rich_selection::CaretStep),
+            SelectWord(CaretStep),
         }
         let mut actions = Vec::new();
         for event in &events {
@@ -2788,7 +1644,7 @@ impl RichEditorWidget {
             match input_handler::decode_caret_step(event) {
                 // The arrows of an open completion list belong to that list.
                 Some((step, extend)) if !claimed => {
-                    let vertical = matches!(step, rich_selection::CaretStep::Up | rich_selection::CaretStep::Down);
+                    let vertical = matches!(step, CaretStep::Up | CaretStep::Down);
                     if !(vertical && state.handpick_inline_open) {
                         actions.push(Input::Step(step, extend));
                     }
@@ -2799,9 +1655,9 @@ impl RichEditorWidget {
                         match decoded.first() {
                             Some(input_handler::EditAction::DeleteBackward
                                 | input_handler::EditAction::DeleteBackwardWithoutMerge) if by_word =>
-                                actions.push(Input::SelectWord(rich_selection::CaretStep::WordLeft)),
+                                actions.push(Input::SelectWord(CaretStep::WordLeft)),
                             Some(input_handler::EditAction::DeleteForward) if by_word =>
-                                actions.push(Input::SelectWord(rich_selection::CaretStep::WordRight)),
+                                actions.push(Input::SelectWord(CaretStep::WordRight)),
                             _ => {}
                         }
                     }
@@ -2814,57 +1670,11 @@ impl RichEditorWidget {
         let any_edit = actions.iter()
             .any(|action| matches!(action, Input::Edit(action) if *action != input_handler::EditAction::SelectAll)) || !fmt_cmds.is_empty();
         for action in actions {
-            use input_handler::EditAction;
-            let action = match action {
-                Input::Step(step, extend) => {
-                    state.step_caret(step, extend);
-                    continue;
-                }
-                Input::SelectWord(step) => {
-                    // At the edge of a block the plain deletion joins the blocks.
-                    let inside = state.selection.is_collapsed() && state.with_document(|document| {
-                        state.caret_point(document).is_some_and(|point| {
-                            let len = rich_selection::text_block(document, &point.block)
-                                .map_or(0, rich_selection::block_len);
-                            point.offset != if step == rich_selection::CaretStep::WordRight { len } else { 0 }
-                        })
-                    }).unwrap_or(false);
-                    if inside { state.step_caret(step, true); }
-                    continue;
-                }
-                Input::Edit(EditAction::SelectAll) => {
-                    state.select_all();
-                    continue;
-                }
-                Input::Edit(action) => action,
-            };
             match action {
-                EditAction::Insert(_) => state.prepare_typing(),
-                EditAction::DeleteBackward | EditAction::DeleteBackwardWithoutMerge => {
-                    state.give_caret_a_run();
-                    state.settle_caret(false);
-                }
-                EditAction::DeleteForward => {
-                    state.give_caret_a_run();
-                    state.settle_caret(true);
-                }
-                _ => {}
+                Input::Step(step, extend) => state.step_caret(step, extend),
+                Input::SelectWord(step) => state.session.select_word(&state.painted_texts, step),
+                Input::Edit(action) => state.type_edit(action),
             }
-            state.edit_with_state(|doc, undo, state| {
-                let RichEditorState {
-                    selection,
-                    actor_id,
-                    ..
-                } = state;
-                let mut ctx = EditContext {
-                    doc,
-                    selection,
-                    undo,
-                    actor_id: actor_id.as_str(),
-                };
-                input_handler::apply_action(&mut ctx, action);
-            });
-            state.reveal_caret = true;
         }
 
         // WP-KERNEL-012 MT-035 (E5 — unified undo): if ANY input this frame (a typed/structural edit, a
@@ -2885,38 +1695,8 @@ impl RichEditorWidget {
             }
         }
 
-        // Only a changed document may open a menu below; a moved caret refines or closes an open one.
-        let revision = state.document_owner.current_context().ok().map(|context| context.edit_revision);
-        state.menus_may_open = revision != state.menus_seen_revision;
-        state.menus_seen_revision = revision;
-
-        // MT-015: after applying input, re-detect the `[[` autocomplete trigger from the caret's
-        // text-before-caret. Typing `[[` opens the popup; typing more refines the query (bumping the
-        // debounce + generation); typing/moving past `]]` (or out of the token) closes it.
-        if !state.handpick_inline_open { Self::refresh_autocomplete_trigger(state); }
-
-        // MT-016: re-detect the `/` slash-command trigger from the caret's text-before-caret. Typing
-        // `/` at the start of a blank line or after whitespace opens the menu; typing more refines the
-        // filter; backspacing the `/`, typing a space, or moving out of the token closes it (AC-1/AC-2/
-        // AC-5). Skipped while a prompt modal is active (the prompt owns the input) or the autocomplete
-        // is open (mutually exclusive surfaces).
-        if !state.handpick_inline_open && !state.handpick_template_open && state.wikilink_autocomplete.is_none()
-            && !state.slash_menu.as_ref().is_some_and(|m| m.prompt_active())
-        {
-            Self::refresh_slash_trigger(state);
-        }
-
-        // WP-KERNEL-012 MT-058: re-detect the `#` inline-tag trigger from the caret's text-before-caret.
-        // Typing `#` at a word boundary (offset 0 or after whitespace/punctuation) opens the tag menu;
-        // typing the body refines the live filter; a space / non-tag char after the body, deleting the
-        // `#`, or moving out of the token closes it (AC-001). Mutually exclusive with the wikilink
-        // autocomplete + the slash menu (those surfaces own the input when open).
-        if !state.handpick_inline_open && state.wikilink_autocomplete.is_none() && state.slash_menu.is_none() {
-            Self::refresh_tag_trigger(state);
-        } else if !state.handpick_inline_open {
-            state.tag_autocomplete = None;
-        }
-        state.menus_may_open = true;
+        // The lists behind "[[", "#" and "/" follow the text before the caret.
+        state.refresh_menus();
 
         // MT-020: any edit decoded above (text/structural action, IME commit, undo/redo, find-replace
         // replacement) may have mutated the doc. Mark the save manager dirty + start the draft
@@ -3039,44 +1819,11 @@ impl RichEditorWidget {
         let Some(pane_id) = state.undo_pane_id.clone() else {
             return; // not mounted; the bus undo wiring is inert (never faked).
         };
-        let should_push = state.undo_batcher.should_push(std::time::Instant::now());
-        // The batch-start snapshot: on a fresh push it is THIS edit's `before`; within a window it is the
-        // snapshot captured at the batch start (kept on the state).
-        let batch_before = if should_push {
-            state.undo_batch_before = Some(before.clone());
-            before.clone()
-        } else {
-            state
-                .undo_batch_before
-                .clone()
-                .unwrap_or_else(|| before.clone())
-        };
-
-        // The applier the bus closures call to write a snapshot back into the live document. It rebuilds
-        // the doc tree from content_json (the verified MT-011 round-trip), places the caret, and resets
-        // the parallel UndoManager so it cannot fight the bus (ONE authority).
+        let (should_push, batch_before) = state.batch_undo(&before, std::time::Instant::now());
         let restore: RichSnapshotApplier<std::sync::Weak<Mutex<RichEditorState>>> =
-            Arc::new(|view: &mut std::sync::Weak<Mutex<RichEditorState>>, snap| {
-                let Some(view) = view.upgrade() else {
-                    return;
-                };
-                let mut s = view.lock().unwrap_or_else(|e| e.into_inner());
-                if let Ok(doc) = crate::rich_editor::document_model::doc_json::from_json_value(snap)
-                {
-                    let doc = crate::rich_editor::document_owner::editable_document(doc);
-                    let mut selection = s.selection.clone();
-                    let actor_id = s.actor_id.clone();
-                    let restored = s.edit_document(|candidate, history| {
-                        restore_with_caret_at_change(candidate, doc, &mut selection, &actor_id);
-                        *history = UndoManager::new();
-                        Ok::<_, std::convert::Infallible>(())
-                    }).is_ok();
-                    if !restored { return; }
-                    s.selection = selection;
-                    s.reveal_caret = true;
-                    // The caret may now stand behind an old "[[", "#" or "/": that opens no menu.
-                    s.menus_seen_revision =
-                        s.document_owner.current_context().ok().map(|context| context.edit_revision);
+            Arc::new(|view: &mut std::sync::Weak<Mutex<RichEditorState>>, snapshot| {
+                if let Some(view) = view.upgrade() {
+                    view.lock().unwrap_or_else(|e| e.into_inner()).restore_snapshot(snapshot);
                 }
             });
 
@@ -3182,7 +1929,7 @@ impl RichEditorWidget {
         // (1) Root SetValue — replace the whole document body with the agent text as paragraph content.
         if let Some(value) = set_value {
             let before = to_content_json_value(&state.document_snapshot().expect("live rich document"));
-            let replacement = Self::build_doc_from_swarm_text(&value);
+            let replacement = note_session::build_doc_from_swarm_text(&value);
             if state.edit_document(|doc, _| { *doc = replacement; Ok::<_, std::convert::Infallible>(()) }).is_err() { return; }
             // The old selection may point into a removed block; reset it to the new doc start so a later
             // render never indexes a stale path.
@@ -3201,20 +1948,7 @@ impl RichEditorWidget {
                 continue;
             }
             let before = to_content_json_value(&state.document_snapshot().expect("live rich document"));
-            let applied = { state.edit_with_state(|doc, undo, state| {
-                let RichEditorState {
-                    selection,
-                    actor_id,
-                    ..
-                } = state;
-                let mut ctx = EditContext {
-                    doc,
-                    selection,
-                    undo,
-                    actor_id: actor_id.as_str(),
-                };
-                input_handler::apply_action(&mut ctx, input_handler::EditAction::Insert(value))
-            }).unwrap_or_default() };
+            let applied = state.apply(input_handler::EditAction::Insert(value));
             if applied {
                 let after = to_content_json_value(&state.document_snapshot().expect("live rich document"));
                 if after != before {
@@ -3228,7 +1962,7 @@ impl RichEditorWidget {
         // (3) Wikilink chip SetValue — the headless wikilink-target-by-id pick (no live backend search).
         for (path, value) in wikilink_targets {
             let before = to_content_json_value(&state.document_snapshot().expect("live rich document"));
-            if state.edit_document(|doc, _| Ok::<_, std::convert::Infallible>(Self::set_hs_link_ref_value(doc, &path, &value)))
+            if state.edit_document(|doc, _| Ok::<_, std::convert::Infallible>(note_session::set_hs_link_ref_value(doc, &path, &value)))
                 .map(|commit| commit.output).unwrap_or(false) {
                 let after = to_content_json_value(&state.document_snapshot().expect("live rich document"));
                 if after != before {
@@ -3245,42 +1979,6 @@ impl RichEditorWidget {
             state.mark_document_dirty();
             ui.ctx().request_repaint();
         }
-    }
-
-    /// WP-KERNEL-012 MT-110: build a `doc` block tree from the swarm agent's `SetValue` text, one
-    /// paragraph per line (lossless — a trailing newline yields a trailing empty paragraph). An empty
-    /// value yields a single empty paragraph so the doc is never child-less (the schema always expects at
-    /// least one block).
-    fn build_doc_from_swarm_text(text: &str) -> BlockNode {
-        let paragraphs: Vec<BlockNode> = if text.is_empty() {
-            vec![BlockNode::paragraph("")]
-        } else {
-            text.split('\n').map(BlockNode::paragraph).collect()
-        };
-        BlockNode::doc(paragraphs)
-    }
-
-    /// WP-KERNEL-012 MT-110: set the target `ref_value` of the hsLink atom at `path = [block_idx,
-    /// leaf_idx]` (a headless wikilink-target pick — no backend search). Marks it `resolved` so the chip
-    /// renders as a real link. Returns `false` (no-op) when the path does not resolve to an hsLink atom or
-    /// the value is unchanged, so the caller never records a phantom undo entry.
-    fn set_hs_link_ref_value(doc: &mut BlockNode, path: &[usize], value: &str) -> bool {
-        if path.len() != 2 {
-            return false;
-        }
-        let (block_idx, leaf_idx) = (path[0], path[1]);
-        let Some(Child::Block(block)) = doc.children.get_mut(block_idx) else {
-            return false;
-        };
-        let Some(Child::HsLink(link)) = block.children.get_mut(leaf_idx) else {
-            return false;
-        };
-        if link.ref_value == value {
-            return false;
-        }
-        link.ref_value = value.to_owned();
-        link.resolved = true;
-        true
     }
 
     /// MT-020: trigger a canonical save of the live document. Captures the current `content_json`
@@ -3558,7 +2256,7 @@ impl RichEditorWidget {
                 }
             }
             RichDispatch::ReplaceOne => { state.edit_with_state(|doc, undo, state| {
-                let RichEditorState {
+                let EditorSession {
                     selection,
                     find_replace,
                     ..
@@ -3573,7 +2271,7 @@ impl RichEditorWidget {
                 }
             }).unwrap_or_default() }
             RichDispatch::ReplaceAll => { state.edit_with_state(|doc, undo, state| {
-                let RichEditorState {
+                let EditorSession {
                     selection,
                     find_replace,
                     ..
@@ -3645,7 +2343,7 @@ impl RichEditorWidget {
                                 head.char_offset,
                             );
                             let outcome = { state.edit_with_state(|doc, undo, state| {
-                                let RichEditorState {
+                                let EditorSession {
                                     selection,
                                     actor_id,
                                     ..
@@ -3700,7 +2398,7 @@ impl RichEditorWidget {
                                     &state.document_snapshot().expect("live rich document"),
                                 );
                             let changed = { state.edit_with_state(|doc, undo, state| {
-                                let RichEditorState {
+                                let EditorSession {
                                     selection,
                                     actor_id,
                                     ..
@@ -3719,7 +2417,7 @@ impl RichEditorWidget {
                                     &label,
                                 )
                             }).unwrap_or_default() };
-                            Self::finish_direct_slash_payload(state, before, changed);
+                            state.finish_direct_slash_payload(before, changed);
                             ctx.request_repaint();
                             return;
                         }
@@ -3729,7 +2427,7 @@ impl RichEditorWidget {
                                     &state.document_snapshot().expect("live rich document"),
                                 );
                             let changed = { state.edit_with_state(|doc, undo, state| {
-                                let RichEditorState {
+                                let EditorSession {
                                     selection,
                                     actor_id,
                                     ..
@@ -3747,7 +2445,7 @@ impl RichEditorWidget {
                                     &code,
                                 )
                             }).unwrap_or_default() };
-                            Self::finish_direct_slash_payload(state, before, changed);
+                            state.finish_direct_slash_payload(before, changed);
                             ctx.request_repaint();
                             return;
                         }
@@ -3795,30 +2493,6 @@ impl RichEditorWidget {
         }
     }
 
-    /// Complete a direct slash payload mutation on the same save/draft/unified-undo surfaces as an
-    /// operator-selected slash command. A rejected model insertion is surfaced, never reported dirty.
-    fn finish_direct_slash_payload(
-        state: &mut RichEditorState,
-        before: serde_json::Value,
-        changed: bool,
-    ) {
-        let after = crate::rich_editor::document_model::doc_json::to_content_json_value(&state.document_snapshot().expect("live rich document"));
-        if !changed || after == before {
-            state.interop_error = Some(
-                "insert-slash-command could not insert at the current rich-editor selection"
-                    .to_owned(),
-            );
-            return;
-        }
-        state.pending_bus_undo.push((before, after));
-        state.mark_document_dirty();
-        let document = state.document_snapshot().expect("live rich document");
-        if let Some(find_replace) = state.find_replace.as_mut() {
-            find_replace.rescan(&document);
-        }
-        state.interop_error = None;
-    }
-
     /// MT-020: drive the save + draft coordinators each frame. Drains a completed off-thread save
     /// result (applying Saved/Conflict/Failed); on a successful save clears the draft + re-bases it.
     /// Drains a completed draft-load result (offering the recovery banner). Fires the debounced draft
@@ -3827,166 +2501,16 @@ impl RichEditorWidget {
     pub(crate) fn drive_save_and_draft(ctx: &egui::Context, state: &mut RichEditorState) {
         // Retry any one-shot save receipts that could not acquire/enter the bounded bus last frame.
         crate::event_emitter::flush_pending_frame_events(ctx);
-        let mut applied = false;
-        state.mark_document_dirty();
-        // Drain a completed save result.
-        let owner = state.document_owner();
-        let mut next_attempt = None;
-        let mut reopen_load = None;
-        let mut draft_cleanup = None;
-        let mut saved_events = Vec::new();
-        let mut backlinks_invalidation = None;
-        owner.with_save_gate(|gate| {
-        let transition = state.save.as_mut().map(|save| save.drain(gate));
-        let save_outcome = transition.and_then(|transition| { next_attempt = transition.next_attempt; transition.outcome });
-        if let Some(outcome) = save_outcome {
-            use crate::rich_editor::save::save_manager::SaveOutcome;
-            applied = true;
-            match outcome {
-                SaveOutcome::Saved {
-                    doc_version,
-                    backlinks_persisted: _,
-                    backlinks_warning,
-                    saved_content,
-                    workspace_id,
-                    save_receipt_event_id,
-                    attribution,
-                    saved_snapshot,
-                    ..
-                } => {
-                    if let Some(pending) = state.pending_stage_embed_save.as_ref() {
-                        if saved_content_contains_exact_hs_link(&saved_content, &pending.link) {
-                            let pending = state
-                                .pending_stage_embed_save
-                                .take()
-                                .expect("pending Stage embed was just inspected");
-                            state.pending_stage_embed_completion =
-                                Some(StageEmbedSaveCompletion::Persisted(pending));
-                        } else {
-                            let message = "Document save completed without the exact pending Stage embed tuple; success was withheld"
-                                .to_owned();
-                            state.interop_error = Some(message.clone());
-                            state.pending_stage_embed_completion =
-                                Some(StageEmbedSaveCompletion::Failed(message));
-                        }
-                    }
-                    // The canonical save landed: clear the server draft + re-base the draft manager on
-                    // the just-saved content + version (so a later edit's draft bases correctly).
-                    // MT-036 (E5 — one event ledger): emit a REAL `document_saved` FlightEvent at this
-                    // LIVE save-success call site (the MT-020 path that exists + is tested). The content
-                    // hash is recomputed locally via the MT-032 canonical writer (matches the backend's
-                    // server-side hash). The pane id is the MT-035 undo pane id; absent it (a bare unit
-                    // test that never mounted), the emit is skipped — never a fake. The emit routes off
-                    // the frame thread + bounded via the bus's installed emitter (a no-op until the shell
-                    // installs the emitter — the unmounted-pane defer policy).
-                    if let Some(pane_id) = state.undo_pane_id.clone() {
-                        let document_id = state
-                            .save
-                            .as_ref()
-                            .map(|s| s.document_id().to_owned())
-                            .unwrap_or_default();
-                        if !document_id.is_empty() {
-                            let content_hash =
-                                crate::loom_address::ContentHash::of_content_json(&saved_content)
-                                    .as_str()
-                                    .to_owned();
-                            if let Some((receipt, attribution)) = save_receipt_event_id
-                                .zip(attribution)
-                                .filter(|(_, attribution)| attribution.correlation_id.is_some())
-                            {
-                                let ev = crate::event_emitter::NativeEditorEvent::document_saved_with_receipt(
-                                    document_id,
-                                    content_hash,
-                                    receipt,
-                                    &attribution,
-                                    pane_id.as_ref(),
-                                    workspace_id,
-                                );
-                                saved_events.push(ev);
-                            } else {
-                                state.interop_error = Some(
-                                    "Document saved, but canonical EventLedger receipt attribution was unavailable; native Flight Recorder correlation was not emitted"
-                                        .to_owned(),
-                                );
-                            }
-                        }
-                    }
-                    if let Some(draft) = state.draft.as_mut() {
-                        draft_cleanup = draft.prepare_clear_after_save(&saved_snapshot, doc_version, gate);
-                    }
-                    // Saving source A can change an already-mounted target B panel. Publish one
-                    // shared invalidation so every mounted rich editor refreshes next frame. A
-                    // committed-save/index-warning is broadcast as a visible projection failure.
-                    backlinks_invalidation = Some((
-                        state.wikilinks.workspace_id.clone(),
-                        state
-                            .save
-                            .as_ref()
-                            .map(|save| save.document_id().to_owned())
-                            .unwrap_or_default(),
-                        backlinks_warning,
-                    ));
-                }
-                SaveOutcome::Conflict { .. } => {
-                    if state.pending_stage_embed_save.is_some() {
-                        state.pending_stage_embed_completion = Some(
-                            StageEmbedSaveCompletion::Failed(
-                                "Stage embed save conflicted; choose Keep Yours to retry or Keep Server to discard"
-                                    .to_owned(),
-                            ),
-                        );
-                    }
-                }
-                SaveOutcome::Failed { error, .. } => {
-                    if state.pending_stage_embed_save.is_some() {
-                        state.pending_stage_embed_completion =
-                            Some(StageEmbedSaveCompletion::Failed(format!(
-                                "Stage embed save failed and remains pending for retry: {error}"
-                            )));
-                    }
-                }
-                SaveOutcome::Stale { .. } => {},
-            }
+        let drained = state.drain_saves();
+        let mut applied = drained.applied;
+        if let Some(outcome) = drained.outcome {
+            Self::report_save(ctx, state, outcome);
         }
-        if let Some(save) = state.save.as_mut() {
-            if save.drain_recovery(gate).is_some() { applied = true; }
-        }
-        if let Some(draft) = state.draft.as_mut() {
-            let (attempt, offered) = draft.poll_recovery(gate, state.save.as_ref());
-            reopen_load = attempt;
-            applied |= offered;
-        }
-        });
-        if let Some(attempt) = reopen_load {
-            crate::rich_editor::save::draft_manager::DraftManager::launch_mount_load(attempt);
-        }
-        if let Some(attempt) = next_attempt {
-            crate::rich_editor::save::save_manager::SaveManager::launch_admitted(attempt);
-        }
-        if let Some(action) = draft_cleanup {
-            crate::rich_editor::save::draft_manager::DraftManager::launch_clear(action);
-        }
-        for event in saved_events { crate::event_emitter::dispatch_event_from_frame(ctx, event); }
-        if let Some((workspace, document, warning)) = backlinks_invalidation {
-            crate::rich_editor::wikilinks::runtime::publish_backlinks_invalidation(ctx, workspace, document, warning);
-        }
-        // Fire the debounced draft upsert if due and no save is in flight (MC-002).
-        let save_in_flight = state.save.as_ref().map(|s| s.is_saving()).unwrap_or(false);
-        let content = if state.draft.is_some() {
-            state.document_snapshot().ok().map(|document|
-                crate::rich_editor::document_model::doc_json::to_content_json_value(&document))
-        } else {
-            None
-        };
-        if let (Some(draft), Some(content)) = (state.draft.as_mut(), content) {
-            let now = std::time::Instant::now();
-            if draft.maybe_upsert(content, now, save_in_flight) {
-                applied = true;
-            }
-            // Keep animating while dirty so the debounce can fire on a later frame without new input.
-            if draft.banner_visible() || save_in_flight {
-                ctx.request_repaint_after(std::time::Duration::from_millis(250));
-            }
+        let draft = state.send_due_draft(std::time::Instant::now());
+        applied |= draft.sent;
+        // Keep looking while a save runs or a draft is offered, also without new input.
+        if draft.waiting {
+            ctx.request_repaint_after(std::time::Duration::from_millis(250));
         }
         // MT-020 (red-team RISK-4): poll the in-flight native save-dialog handle NON-BLOCKINGLY. The
         // dialog runs on a dedicated thread; `poll` returns `None` while it is still open (the frame
@@ -4006,6 +2530,87 @@ impl RichEditorWidget {
         }
         if applied {
             ctx.request_repaint();
+        }
+    }
+
+    /// Tells the rest of the shell how a save ended: the Stage embed that waited for it, the event ledger and
+    /// the backlink panels of other notes.
+    fn report_save(
+        ctx: &egui::Context,
+        state: &mut RichEditorState,
+        outcome: crate::rich_editor::save::save_manager::SaveOutcome,
+    ) {
+        use crate::rich_editor::save::save_manager::SaveOutcome;
+        match outcome {
+            SaveOutcome::Saved {
+                backlinks_warning,
+                saved_content,
+                workspace_id,
+                save_receipt_event_id,
+                attribution,
+                ..
+            } => {
+                if let Some(pending) = state.pending_stage_embed_save.take() {
+                    if note_session::saved_content_contains_exact_hs_link(&saved_content, &pending.link) {
+                        state.pending_stage_embed_completion = Some(StageEmbedSaveCompletion::Persisted(pending));
+                    } else {
+                        state.pending_stage_embed_save = Some(pending);
+                        let message = "Document save completed without the exact pending Stage embed tuple; success was withheld"
+                            .to_owned();
+                        state.interop_error = Some(message.clone());
+                        state.pending_stage_embed_completion = Some(StageEmbedSaveCompletion::Failed(message));
+                    }
+                }
+                let document_id = state.save.as_ref().map(|save| save.document_id().to_owned()).unwrap_or_default();
+                // Without a pane (never mounted) there is no one to attribute the event to.
+                if let (Some(pane_id), false) = (state.undo_pane_id.clone(), document_id.is_empty()) {
+                    let content_hash = crate::loom_address::ContentHash::of_content_json(&saved_content)
+                        .as_str()
+                        .to_owned();
+                    if let Some((receipt, attribution)) = save_receipt_event_id
+                        .zip(attribution)
+                        .filter(|(_, attribution)| attribution.correlation_id.is_some())
+                    {
+                        let event = crate::event_emitter::NativeEditorEvent::document_saved_with_receipt(
+                            document_id.clone(),
+                            content_hash,
+                            receipt,
+                            &attribution,
+                            pane_id.as_ref(),
+                            workspace_id,
+                        );
+                        crate::event_emitter::dispatch_event_from_frame(ctx, event);
+                    } else {
+                        crate::event_emitter::report_missing_save_receipt(ctx, document_id.clone());
+                        state.interop_error = Some(
+                            "Document saved, but canonical EventLedger receipt attribution was unavailable; native Flight Recorder correlation was not emitted"
+                                .to_owned(),
+                        );
+                    }
+                }
+                // Saving this note can change the backlinks another open note shows.
+                crate::rich_editor::wikilinks::runtime::publish_backlinks_invalidation(
+                    ctx,
+                    state.wikilinks.workspace_id.clone(),
+                    document_id,
+                    backlinks_warning,
+                );
+            }
+            SaveOutcome::Conflict { .. } => {
+                if state.pending_stage_embed_save.is_some() {
+                    state.pending_stage_embed_completion = Some(StageEmbedSaveCompletion::Failed(
+                        "Stage embed save conflicted; choose Keep Yours to retry or Keep Server to discard".to_owned(),
+                    ));
+                }
+            }
+            SaveOutcome::Failed { error, .. } => {
+                if state.pending_stage_embed_save.is_some() {
+                    state.pending_stage_embed_completion = Some(StageEmbedSaveCompletion::Failed(format!(
+                        "Stage embed save failed and remains pending for retry: {error}"
+                    )));
+                }
+            }
+            SaveOutcome::Stale { .. } => {}
         }
     }
 
@@ -4043,13 +2648,8 @@ impl RichEditorWidget {
     /// choice against the save manager + doc. "Keep server" rebuilds the live doc from the server
     /// content; "Keep yours" routes through the MC-003 confirmation before the overwrite.
     fn render_conflict(ui: &mut egui::Ui, state: &mut RichEditorState, palette: &HsPalette) {
-        use crate::rich_editor::save::conflict_ui::{show_conflict, ConflictOutcome};
-        let Some(save) = state.save.as_ref() else { return };
-        let owner = state.document_owner();
-        let (requires_recovery, requires_refresh) = owner.with_save_gate(|gate| (
-            save.requires_recovery() && !save.recovery_choice_ready(gate),
-            save.conflict_refresh_required(gate),
-        ));
+        use crate::rich_editor::save::conflict_ui::show_conflict;
+        let (requires_recovery, requires_refresh) = state.server_version_needed();
         if requires_recovery || requires_refresh {
             let mut reload = false;
             egui::Frame::group(ui.style()).fill(palette.surface).show(ui, |ui| {
@@ -4066,49 +2666,15 @@ impl RichEditorWidget {
                 reload = response.clicked();
             });
             if reload {
-                let snapshot = if requires_refresh { owner.save_snapshot().ok() } else { None };
-                let attempt = owner.with_save_gate(|gate| {
-                    let save = state.save.as_mut()?;
-                    if requires_recovery { save.request_recovery_load(gate) }
-                    else { save.request_conflict_refresh(snapshot?, gate) }
-                });
-                if let Some(attempt) = attempt {
-                    crate::rich_editor::save::save_manager::SaveManager::launch_recovery_load(attempt);
-                }
+                state.read_server_version();
             }
             return;
         }
-        if !save.has_conflict() { return }
+        let Some(save) = state.save.as_ref().filter(|save| save.has_conflict()) else { return };
         let outcome = show_conflict(ui, save, palette);
-        let snapshot = if matches!(outcome, ConflictOutcome::ConfirmKeepYours) {
-            owner.save_snapshot().ok()
-        } else { None };
-        let mut attempt = None;
-        owner.with_save_gate(|gate| {
-            let Some(save) = state.save.as_mut() else { return };
-            match outcome {
-                ConflictOutcome::None => {},
-                ConflictOutcome::RequestKeepYours => { save.request_keep_yours(gate); },
-                ConflictOutcome::ConfirmKeepYours => {
-                    if let Some(snapshot) = snapshot { attempt = save.confirm_keep_yours(snapshot, gate); }
-                },
-                ConflictOutcome::CancelKeepYours => save.cancel_keep_yours(gate),
-                ConflictOutcome::KeepServer => {
-                    if let Some(content) = save.keep_server(gate) {
-                        if let Some(draft) = state.draft.as_mut() {
-                            draft.recheck_after_keep_server(&content, gate);
-                        }
-                        state.selection = Selection::caret(DocPosition::new(vec![0, 0], 0));
-                        if state.pending_stage_embed_save.take().is_some() {
-                            state.pending_stage_embed_completion = Some(StageEmbedSaveCompletion::Failed(
-                                "Stage embed was discarded by Keep Server conflict resolution".to_owned()));
-                        }
-                    }
-                },
-            }
-        });
-        if let Some(attempt) = attempt {
-            crate::rich_editor::save::save_manager::SaveManager::launch_admitted(attempt);
+        if state.answer_conflict(outcome) && state.pending_stage_embed_save.take().is_some() {
+            state.pending_stage_embed_completion = Some(StageEmbedSaveCompletion::Failed(
+                "Stage embed was discarded by Keep Server conflict resolution".to_owned()));
         }
     }
 
@@ -4116,45 +2682,10 @@ impl RichEditorWidget {
     /// apply the operator's choice. "Restore draft" rebuilds the live doc from the draft content;
     /// "Discard" clears the server draft; "Keep editing" dismisses the banner without discarding.
     fn render_draft_banner(ui: &mut egui::Ui, state: &mut RichEditorState, palette: &HsPalette) {
-        use crate::rich_editor::document_model::doc_json::from_json_value;
-        use crate::rich_editor::save::conflict_ui::{show_draft_banner, DraftBannerOutcome};
-
-        let Some(draft) = state.draft.as_ref() else {
-            return;
-        };
-        if !draft.banner_visible() {
-            return;
-        }
-        let outcome = show_draft_banner(ui, draft, palette);
-        match outcome {
-            DraftBannerOutcome::None => {}
-            DraftBannerOutcome::Restore => {
-                let restored = state.draft.as_ref().and_then(|d| d.restore_draft());
-                if let Some(content) = restored {
-                    if let Ok(doc) = from_json_value(&content) {
-                        if state.edit_document(|candidate, history| {
-                            *candidate = crate::rich_editor::document_owner::editable_document(doc);
-                            *history = UndoManager::new();
-                            Ok::<_, std::convert::Infallible>(())
-                        }).is_err() { return; }
-                        state.selection = Selection::caret(DocPosition::new(vec![0, 0], 0));
-                        // Keep recovery available until the document edit succeeds.
-                        if let Some(draft) = state.draft.as_mut() {
-                            draft.dismiss_banner();
-                        }
-                    }
-                }
-            }
-            DraftBannerOutcome::Discard => {
-                if let Some(d) = state.draft.as_mut() {
-                    d.discard_draft();
-                }
-            }
-            DraftBannerOutcome::Dismiss => {
-                if let Some(d) = state.draft.as_mut() {
-                    d.dismiss_banner();
-                }
-            }
+        let Some(draft) = state.draft.as_ref().filter(|draft| draft.banner_visible()) else { return };
+        let outcome = crate::rich_editor::save::conflict_ui::show_draft_banner(ui, draft, palette);
+        if outcome != DraftBannerOutcome::None {
+            state.answer_draft_offer(outcome);
         }
     }
 
@@ -4221,364 +2752,6 @@ impl RichEditorWidget {
         state.open_find_replace_for_host(with_replace);
     }
 
-    /// Handle the autocomplete popup's navigation/confirm/cancel keys while it is open. Consumes
-    /// Up/Down (move selection), Enter/Tab (confirm the selected result -> insert the hsLink atom),
-    /// and Escape (cancel -> remove the `[[` trigger text). Returns the events that were NOT claimed
-    /// by the popup (so the normal editing path still handles plain typing that refines the query).
-    fn handle_autocomplete_keys(
-        state: &mut RichEditorState,
-        events: Vec<egui::Event>,
-        reveal: &mut Option<(u64, u64, ChoiceTarget)>,
-    ) -> Vec<egui::Event> {
-        use crate::rich_editor::wikilinks::confirm;
-
-        // Input precedes workspace reset and result delivery in render_blocks. Do not
-        // confirm a previous workspace's selection or reveal a row on refresh alone.
-        let resetting = state.wikilinks.autocomplete.reset_pending();
-        let choosing = events.iter().any(|ev| matches!(ev, egui::Event::Key {
-            key: egui::Key::ArrowDown | egui::Key::ArrowUp | egui::Key::Enter | egui::Key::Tab,
-            pressed: true, ..
-        }));
-        let rows = if choosing && !resetting {
-            state.wikilink_autocomplete.as_mut()
-                .map(|ac| state.wikilinks.autocomplete.choices(ac, &state.wikilinks.resolver_index))
-                .unwrap_or_default()
-        } else {
-            Vec::new()
-        };
-        let before = state.wikilinks.autocomplete.selected_choice(&rows)
-            .map(|row| &row.target);
-
-        let mut remaining = Vec::with_capacity(events.len());
-        for ev in events {
-            let egui::Event::Key {
-                key, pressed: true, ..
-            } = &ev
-            else {
-                remaining.push(ev);
-                continue;
-            };
-            match key {
-                egui::Key::ArrowDown | egui::Key::ArrowUp => {
-                    if let Some(ac) = state.wikilink_autocomplete.as_mut() {
-                        state.wikilinks.autocomplete.move_choice(ac, &rows, *key == egui::Key::ArrowDown);
-                    }
-                }
-                egui::Key::Enter | egui::Key::Tab => {
-                    let confirmed = state.wikilink_autocomplete.as_ref().and_then(|ac| {
-                        let row = state.wikilinks.autocomplete.selected_choice(&rows)?;
-                        Some((ac.leaf_path.clone(), ac.trigger_start_char, choice_link(row)))
-                    });
-                    if resetting || (confirmed.is_none() && !rows.is_empty()) {
-                        continue;
-                    }
-                    let mut close_popup = true;
-                    if let Some((leaf_path, trigger_start, link)) = confirmed {
-                        let caret_char = Self::caret_char_offset(state);
-                        // MT-020: snapshot around the confirm so the insert lands on the MT-035
-                        // unified undo bus (this handler runs BEFORE the frame's `doc_before`
-                        // capture, so the frame diff cannot see it).
-                        let before =
-                            crate::rich_editor::document_model::doc_json::to_content_json_value(
-                                &state.document_snapshot().expect("live rich document"),
-                            );
-                        let inserted = { state.edit_with_state(|doc, undo, state| {
-                            let RichEditorState {
-                                selection,
-                                actor_id,
-                                ..
-                            } = state;
-                            confirm::confirm_wikilink(
-                                doc,
-                                undo,
-                                selection,
-                                &leaf_path,
-                                trigger_start,
-                                caret_char,
-                                link,
-                                actor_id.as_str(),
-                            )
-                        }) };
-                        close_popup = inserted == Some(true);
-                        if inserted == Some(false) {
-                            state.interop_error = Some("Wikilink insertion failed. The popup remains open so you can retry.".to_owned());
-                        }
-                        if inserted == Some(true) {
-                            let after =
-                                crate::rich_editor::document_model::doc_json::to_content_json_value(
-                                    &state.document_snapshot().expect("live rich document"),
-                                );
-                            state.pending_bus_undo.push((before, after));
-                        }
-                    }
-                    // Enter on an empty popup closes it; a rejected edit retains the popup for retry.
-                    if close_popup { state.wikilink_autocomplete = None; }
-                }
-                egui::Key::Escape => {
-                    // Cancel: remove the `[[query` trigger text and close (AC: Escape closes + removes).
-                    if let Some(ac) = state.wikilink_autocomplete.clone() { state.edit_with_state(|doc, undo, state| {
-                        state.wikilink_autocomplete = None;
-                        let caret_char = Self::caret_char_offset(state);
-                        let RichEditorState {
-                            selection,
-                            actor_id,
-                            ..
-                        } = state;
-                        confirm::cancel_wikilink(
-                            doc,
-                            undo,
-                            selection,
-                            &ac.leaf_path,
-                            ac.trigger_start_char,
-                            caret_char,
-                            actor_id.as_str(),
-                        );
-                    }).unwrap_or_default() }
-                }
-                // Any other key (plain typing, backspace) passes through to the normal editing path,
-                // which mutates the leaf text; the trigger re-detection then refines the query.
-                _ => remaining.push(ev),
-            }
-        }
-        if let Some(ac) = &state.wikilink_autocomplete {
-            if let Some(row) = state.wikilinks.autocomplete.selected_choice(&rows) {
-                if Some(&row.target) != before {
-                    *reveal = Some((
-                        state.wikilinks.autocomplete.popup_epoch(), ac.generation, row.target.clone(),
-                    ));
-                }
-            }
-        }
-        remaining
-    }
-
-    /// Re-detect the `[[` autocomplete trigger from the caret's current text-before-caret. Opens the
-    /// popup when a new open trigger appears, updates the query (debounce/generation) when it refines,
-    /// and closes the popup when the caret leaves the open token (`]]` typed, or the trigger gone).
-    fn refresh_autocomplete_trigger(state: &mut RichEditorState) {
-        use crate::rich_editor::wikilinks::autocomplete::AutocompleteState;
-        use crate::rich_editor::wikilinks::parser::open_wikilink_query;
-
-        // The caret's text leaf + the text before the caret within it.
-        let Some((leaf_path, before)) = Self::caret_text_before(state) else {
-            state.wikilink_autocomplete = None; // no text caret -> no popup.
-            return;
-        };
-        match open_wikilink_query(&before) {
-            Some((trigger_start_char, query)) => {
-                match state.wikilink_autocomplete.as_mut() {
-                    // Same open token in the same leaf -> update the query (debounce + generation).
-                    Some(ac)
-                        if ac.leaf_path == leaf_path
-                            && ac.trigger_start_char == trigger_start_char =>
-                    {
-                        ac.set_query(query);
-                    }
-                    // A new/relocated trigger -> open a fresh popup.
-                    _ if !state.menus_may_open => state.wikilink_autocomplete = None,
-                    _ => {
-                        state.wikilinks.autocomplete.begin_popup();
-                        state.wikilink_autocomplete = Some(AutocompleteState::open(
-                            trigger_start_char,
-                            leaf_path,
-                            query,
-                        ));
-                    }
-                }
-            }
-            // No open trigger before the caret -> close the popup.
-            None => state.wikilink_autocomplete = None,
-        }
-    }
-
-    /// The caret's text leaf path + the text before the caret within that leaf (for `[[` trigger
-    /// detection). Returns `None` when the selection is not a text caret resolving to a text leaf.
-    fn caret_text_before(state: &RichEditorState) -> Option<(Vec<usize>, String)> {
-        let Selection::Text { head, .. } = &state.selection else {
-            return None;
-        };
-        let (leaf_idx, block_path) = head.path.split_last()?;
-        let document = state.document_snapshot().ok()?;
-        let mut node = &document;
-        for &idx in block_path {
-            node = node.children.get(idx)?.as_block()?;
-        }
-        let leaf = node.children.get(*leaf_idx)?.as_text()?;
-        let before = leaf.text.slice_chars(0, head.char_offset);
-        Some((head.path.clone(), before))
-    }
-
-    /// WP-KERNEL-012 MT-058: re-detect the inline-tag `#` trigger from the caret's text-before-caret.
-    /// Opens the tag menu when a new open `#` trigger appears at a word boundary, updates the live filter
-    /// when the body refines, and closes the menu when the caret leaves the open token (a space / non-tag
-    /// char typed after the body, the `#` deleted, or the trigger gone). Mirrors
-    /// [`Self::refresh_autocomplete_trigger`] for `[[`, using the egui-free
-    /// [`crate::rich_editor::inline_tags::open_tag_query`] detector (parser.rs stays AccessKit/egui-free,
-    /// AC-007). Byte-safe on multi-byte UTF-8 (the parser walks chars — RISK-003 / MC-003).
-    fn refresh_tag_trigger(state: &mut RichEditorState) {
-        use crate::rich_editor::inline_tags::{open_tag_query, TagAutocompleteState};
-
-        let Some((leaf_path, before)) = Self::caret_text_before(state) else {
-            state.tag_autocomplete = None; // no text caret -> no menu.
-            return;
-        };
-        match open_tag_query(&before) {
-            Some((trigger_start_char, query)) => {
-                match state.tag_autocomplete.as_mut() {
-                    // Same open token in the same leaf -> update the live filter (selection resets).
-                    Some(ac)
-                        if ac.leaf_path == leaf_path
-                            && ac.trigger_start_char == trigger_start_char =>
-                    {
-                        ac.set_query(query);
-                    }
-                    // A new/relocated trigger -> open a fresh menu.
-                    _ if !state.menus_may_open => state.tag_autocomplete = None,
-                    _ => {
-                        state.tag_autocomplete = Some(TagAutocompleteState::open(
-                            trigger_start_char,
-                            leaf_path,
-                            query,
-                        ));
-                    }
-                }
-            }
-            // No open trigger before the caret -> close the menu.
-            None => state.tag_autocomplete = None,
-        }
-    }
-
-    /// WP-KERNEL-012 MT-058: handle the inline-tag `#` menu's navigation/confirm/cancel keys while it is
-    /// open. Consumes Up/Down (move selection over the filtered item list), Enter/Tab (commit the
-    /// selected — or free-typed — tag as a `Child::HsLink(ref_kind="tag")` atom via the EXISTING
-    /// [`crate::rich_editor::wikilinks::confirm::confirm_wikilink`] insert), and Escape (cancel ->
-    /// close the menu and leave the `#query` as text). Returns the events NOT claimed by the menu (plain
-    /// typing that refines the filter passes through). The menu item source is the cached MT-023 tag list filtered
-    /// by the live query, ALWAYS allowing a free-typed NEW tag (AC-006).
-    fn handle_tag_menu_keys(
-        state: &mut RichEditorState,
-        events: Vec<egui::Event>,
-    ) -> Vec<egui::Event> {
-        use crate::rich_editor::inline_tags::tag_menu_items;
-
-        let mut remaining = Vec::with_capacity(events.len());
-        for ev in events {
-            let egui::Event::Key {
-                key, pressed: true, ..
-            } = &ev
-            else {
-                remaining.push(ev);
-                continue;
-            };
-            match key {
-                egui::Key::ArrowDown => {
-                    let count = state
-                        .tag_autocomplete
-                        .as_ref()
-                        .map(|ac| tag_menu_items(&ac.query, &state.tag_list).len())
-                        .unwrap_or(0);
-                    if let Some(ac) = state.tag_autocomplete.as_mut() {
-                        ac.select_next(count);
-                    }
-                }
-                egui::Key::ArrowUp => {
-                    if let Some(ac) = state.tag_autocomplete.as_mut() {
-                        ac.select_prev();
-                    }
-                }
-                egui::Key::Enter | egui::Key::Tab => {
-                    Self::commit_selected_tag(state);
-                }
-                egui::Key::Escape => {
-                    // Cancel: close the menu and leave the typed `#query` as text.
-                    state.tag_autocomplete = None;
-                }
-                // Any other key (plain typing, backspace) passes through to the normal editing path,
-                // which mutates the leaf text; the trigger re-detection then refines the filter.
-                _ => remaining.push(ev),
-            }
-        }
-        remaining
-    }
-
-    /// WP-KERNEL-012 MT-058: commit the currently-selected inline-tag menu row (or, when the menu has no
-    /// rows but the query is a valid tag, the free-typed tag) as a `Child::HsLink(ref_kind="tag")` atom
-    /// at the `#` trigger span, then close the menu. Reuses the EXISTING `confirm_wikilink` insert (the
-    /// `[[` confirm path) so the tag atom round-trips `content_json` and the caret lands after the chip.
-    /// A no-op when the resolved tag identity is empty (a bare `#` — never committed).
-    fn commit_selected_tag(state: &mut RichEditorState) {
-        use crate::rich_editor::inline_tags::{menu_item_to_hs_link, tag_menu_items, TagMenuItem};
-
-        let Some(ac) = state.tag_autocomplete.as_ref() else {
-            return;
-        };
-        let items = tag_menu_items(&ac.query, &state.tag_list);
-        // The selected row, or — when the list is empty (no existing match + an empty/invalid query) —
-        // a free-typed tag from the raw query (so Enter on a typed `#wip` with no list still commits).
-        let chosen: Option<TagMenuItem> = items.get(ac.selected).cloned().or_else(|| {
-            let q = ac.query.trim();
-            if q.is_empty() {
-                None
-            } else {
-                Some(TagMenuItem::new_tag(q))
-            }
-        });
-        let Some(item) = chosen else {
-            // Nothing to commit (empty query, no rows): just close the menu, leave the `#` as text.
-            state.tag_autocomplete = None;
-            return;
-        };
-        let link = menu_item_to_hs_link(&item);
-        // A bare `#` (empty canonical) is never committed (the atom would be identity-less).
-        if link.ref_value.is_empty() {
-            state.tag_autocomplete = None;
-            return;
-        }
-        let leaf_path = ac.leaf_path.clone();
-        let trigger_start = ac.trigger_start_char;
-        let caret_char = Self::caret_char_offset(state);
-        // MT-020: snapshot around the commit so the tag-atom insert lands on the MT-035 unified
-        // undo bus (the Enter path runs BEFORE the frame's `doc_before` capture and the click path
-        // runs in the render phase — the frame diff sees neither).
-        let before =
-            crate::rich_editor::document_model::doc_json::to_content_json_value(&state.document_snapshot().expect("live rich document"));
-        let inserted = { state.edit_with_state(|doc, undo, state| {
-            let RichEditorState {
-                selection,
-                actor_id,
-                ..
-            } = state;
-            crate::rich_editor::wikilinks::confirm::confirm_wikilink(
-                doc,
-                undo,
-                selection,
-                &leaf_path,
-                trigger_start,
-                caret_char,
-                link,
-                actor_id.as_str(),
-            )
-        }) };
-        if inserted == Some(true) {
-            let after =
-                crate::rich_editor::document_model::doc_json::to_content_json_value(&state.document_snapshot().expect("live rich document"));
-            state.pending_bus_undo.push((before, after));
-        }
-        if inserted == Some(true) {
-            state.tag_autocomplete = None;
-        } else if inserted == Some(false) {
-            state.interop_error = Some("Tag insertion failed. The popup remains open so you can retry.".to_owned());
-        }
-    }
-
-    /// The caret's in-leaf char offset (the head's `char_offset`), or 0 for a non-text selection.
-    fn caret_char_offset(state: &RichEditorState) -> usize {
-        match &state.selection {
-            Selection::Text { head, .. } => head.char_offset,
-            Selection::Node { .. } => 0,
-        }
-    }
-
     /// WP-KERNEL-012 MT-033 (E5 — CKC drag-in): insert `link` (a CKC/Atelier embed built from the dropped
     /// item, an `hsLink` atom by CKC `refKind`) as an inline atom at the caret, splitting the caret's text
     /// leaf so the atom lands at the exact drop position (text before stays in the original leaf; text
@@ -4635,7 +2808,7 @@ impl RichEditorWidget {
         Self::ensure_stage_embed_save_available(state)?;
         let current =
             crate::rich_editor::document_model::doc_json::to_content_json_value(&state.document_snapshot().expect("live rich document"));
-        if !saved_content_contains_exact_hs_link(&current, &pending.link) {
+        if !note_session::saved_content_contains_exact_hs_link(&current, &pending.link) {
             return Err(
                 "canonical Stage embed save requested before the exact hsLink was published"
                     .to_owned(),
@@ -4653,692 +2826,10 @@ impl RichEditorWidget {
         state: &mut RichEditorState,
         link: crate::rich_editor::document_model::node::HsLinkNode,
     ) -> bool {
-        Self::insert_inline_child_at_selection(
+        note_session::insert_inline_child_at_selection(
             state,
             crate::rich_editor::document_model::node::Child::HsLink(link),
         )
-    }
-
-    /// Insert one inline child at the live selection/caret. Selection replacement, including a range
-    /// spanning sibling rich blocks, is represented by exactly one document transaction and therefore
-    /// produces exactly one model receipt and one shared-undo snapshot pair.
-    fn insert_inline_child_at_selection(
-        state: &mut RichEditorState,
-        inserted_child: crate::rich_editor::document_model::node::Child,
-    ) -> bool {
-        let Ok(expected) = state.document_owner.current_context() else { return false };
-        Self::insert_inline_child_at_selection_at(state, inserted_child, expected)
-    }
-
-    fn insert_inline_child_at_selection_at(
-        state: &mut RichEditorState,
-        inserted_child: crate::rich_editor::document_model::node::Child,
-        expected: crate::rich_editor::document_owner::EditorSaveContext,
-    ) -> bool {
-        let owner = state.document_owner();
-        let mut candidate = match owner.prepare_edit() { Ok(candidate) if candidate.context() == expected => candidate, _ => return false };
-        let document = candidate.parts_mut().0.clone();
-        use crate::rich_editor::document_model::node::{Child, TextLeaf};
-        use crate::rich_editor::document_model::position::DocPosition;
-        use crate::rich_editor::document_model::transform::{
-            apply_transaction, ActorKind, Step, Transaction,
-        };
-
-        // A cross-block text selection is supported when both endpoint blocks are siblings under the
-        // same container. The replacement block keeps the start block's kind/attrs, the unselected start
-        // prefix, and the unselected end suffix; all covered sibling blocks are replaced atomically.
-        let selected_cross_block_range = (|| match &state.selection {
-            Selection::Text { anchor, head } if anchor != head => {
-                let (anchor_leaf_idx, anchor_block_path) = anchor.path.split_last()?;
-                let (head_leaf_idx, head_block_path) = head.path.split_last()?;
-                let (anchor_block_idx, anchor_container) = anchor_block_path.split_last()?;
-                let (head_block_idx, head_container) = head_block_path.split_last()?;
-                if anchor_container != head_container || anchor_block_idx == head_block_idx {
-                    None
-                } else {
-                    let anchor_leaf = Self::block_at_path(&document, anchor_block_path)?
-                        .children
-                        .get(*anchor_leaf_idx)?
-                        .as_text()?;
-                    let head_leaf = Self::block_at_path(&document, head_block_path)?
-                        .children
-                        .get(*head_leaf_idx)?
-                        .as_text()?;
-                    let anchor_offset = anchor.char_offset.min(anchor_leaf.text.len_chars());
-                    let head_offset = head.char_offset.min(head_leaf.text.len_chars());
-                    if anchor_block_idx < head_block_idx {
-                        Some((
-                            anchor_container.to_vec(),
-                            *anchor_block_idx,
-                            *anchor_leaf_idx,
-                            anchor_offset,
-                            *head_block_idx,
-                            *head_leaf_idx,
-                            head_offset,
-                        ))
-                    } else {
-                        Some((
-                            anchor_container.to_vec(),
-                            *head_block_idx,
-                            *head_leaf_idx,
-                            head_offset,
-                            *anchor_block_idx,
-                            *anchor_leaf_idx,
-                            anchor_offset,
-                        ))
-                    }
-                }
-            }
-            Selection::Text { .. } | Selection::Node { .. } => None,
-        })();
-
-        // Normalize a live text selection to one inline-content parent. Cross-block ranges are handled
-        // separately above; this branch retains the existing exact same-block replacement behavior.
-        let selected_text_range = match &state.selection {
-            Selection::Text { anchor, head } if anchor != head => {
-                let Some((anchor_idx, anchor_parent)) = anchor.path.split_last() else {
-                    return false;
-                };
-                let Some((head_idx, head_parent)) = head.path.split_last() else {
-                    return false;
-                };
-                if anchor_parent != head_parent {
-                    None
-                } else {
-                    let Some(parent) = Self::block_at_path(&document, anchor_parent) else {
-                        return false;
-                    };
-                    let Some(anchor_leaf) =
-                        parent.children.get(*anchor_idx).and_then(Child::as_text)
-                    else {
-                        return false;
-                    };
-                    let Some(head_leaf) = parent.children.get(*head_idx).and_then(Child::as_text)
-                    else {
-                        return false;
-                    };
-                    let anchor_offset = anchor.char_offset.min(anchor_leaf.text.len_chars());
-                    let head_offset = head.char_offset.min(head_leaf.text.len_chars());
-                    let (start_idx, start_offset, end_idx, end_offset) =
-                        if (*anchor_idx, anchor_offset) <= (*head_idx, head_offset) {
-                            (*anchor_idx, anchor_offset, *head_idx, head_offset)
-                        } else {
-                            (*head_idx, head_offset, *anchor_idx, anchor_offset)
-                        };
-                    Some((
-                        anchor_parent.to_vec(),
-                        start_idx,
-                        start_offset,
-                        end_idx,
-                        end_offset,
-                    ))
-                }
-            }
-            Selection::Text { .. } | Selection::Node { .. } => None,
-        };
-
-        // Never degrade an unsupported non-collapsed range into a caret insertion. In particular,
-        // endpoint blocks in different nested containers need a structural merge policy that this
-        // transaction does not provide; inserting at `head` would preserve the selection's old bytes
-        // and recreate the exact silent fallback/caret-insertion defect this path is meant to close.
-        let has_noncollapsed_text_selection = matches!(
-            &state.selection,
-            Selection::Text { anchor, head } if anchor != head
-        );
-        if has_noncollapsed_text_selection
-            && selected_text_range.is_none()
-            && selected_cross_block_range.is_none()
-        {
-            return false;
-        }
-
-        // A loaded empty paragraph has a synthetic `[block, 0]` caret but no text leaf. Validate a
-        // collapsed selected leaf before using it; otherwise fall back to an existing inline leaf, and
-        // finally to the empty inline block. This keeps the documented empty-document path real.
-        let selected_leaf = match &state.selection {
-            Selection::Text { head, .. } => {
-                head.path.split_last().and_then(|(leaf_idx, parent)| {
-                    Self::block_at_path(&document, parent)
-                        .and_then(|block| block.children.get(*leaf_idx))
-                        .and_then(Child::as_text)
-                        .map(|_| (head.path.clone(), head.char_offset))
-                })
-            }
-            Selection::Node { .. } => None,
-        };
-        let selected_empty_parent = match &state.selection {
-            Selection::Text { head, .. } => head.path.split_last().and_then(|(_, parent_path)| {
-                Self::block_at_path(&document, parent_path)
-                    .filter(|block| block.kind.holds_inline_content() && block.children.is_empty())
-                    .map(|_| parent_path.to_vec())
-            }),
-            Selection::Node { .. } => None,
-        };
-        // An empty selected paragraph owns the caret even when a later paragraph contains text. Only
-        // use the document-wide leaf fallback when the selection does not identify such an empty block.
-        let leaf_target = if selected_text_range.is_none() && selected_cross_block_range.is_none() {
-            selected_leaf.or_else(|| {
-                selected_empty_parent
-                    .is_none()
-                    .then(|| Self::first_inline_leaf_path(&document))
-                    .flatten()
-            })
-        } else {
-            None
-        };
-
-        // Build one transaction. A range in one text leaf removes `[start,end)` and re-hosts its tail;
-        // a range spanning formatted inline runs trims both endpoints and deletes the intervening atoms
-        // in descending index order. A collapsed target retains the existing split-at-caret behavior.
-        // An empty paragraph gets the atom plus an empty text leaf so the resulting caret stays valid.
-        let (parent_path, trailing_idx, steps) = if let Some((
-            container_path,
-            start_block_idx,
-            start_leaf_idx,
-            start_offset,
-            end_block_idx,
-            end_leaf_idx,
-            end_offset,
-        )) = selected_cross_block_range
-        {
-            let start_block_path = [container_path.as_slice(), &[start_block_idx]].concat();
-            let end_block_path = [container_path.as_slice(), &[end_block_idx]].concat();
-            let Some(start_block) = Self::block_at_path(&document, &start_block_path) else {
-                return false;
-            };
-            let Some(end_block) = Self::block_at_path(&document, &end_block_path) else {
-                return false;
-            };
-            if !start_block.kind.holds_inline_content() || !end_block.kind.holds_inline_content() {
-                return false;
-            }
-            let Some(start_leaf) = start_block
-                .children
-                .get(start_leaf_idx)
-                .and_then(Child::as_text)
-            else {
-                return false;
-            };
-            let Some(end_leaf) = end_block
-                .children
-                .get(end_leaf_idx)
-                .and_then(Child::as_text)
-            else {
-                return false;
-            };
-
-            let mut replacement = start_block.clone();
-            let mut children = start_block.children[..start_leaf_idx].to_vec();
-            if start_offset > 0 {
-                let mut prefix = start_leaf.clone();
-                prefix.text.remove(start_offset, prefix.text.len_chars());
-                children.push(Child::Text(prefix));
-            }
-            children.push(inserted_child.clone());
-            let inserted_idx = children.len() - 1;
-
-            let mut suffix = Vec::new();
-            if end_offset < end_leaf.text.len_chars() {
-                let mut tail = end_leaf.clone();
-                tail.text.remove(0, end_offset);
-                suffix.push(Child::Text(tail));
-            }
-            suffix.extend_from_slice(&end_block.children[end_leaf_idx + 1..]);
-            let trailing_idx = inserted_idx + 1;
-            if suffix.first().and_then(Child::as_text).is_none() {
-                children.push(Child::Text(TextLeaf::new("")));
-            }
-            children.extend(suffix);
-            replacement.children = children;
-
-            let mut steps = Vec::with_capacity(end_block_idx - start_block_idx + 2);
-            for _ in start_block_idx..=end_block_idx {
-                steps.push(Step::DeleteNode {
-                    parent_path: container_path.clone(),
-                    index: start_block_idx,
-                });
-            }
-            steps.push(Step::InsertNode {
-                parent_path: container_path.clone(),
-                index: start_block_idx,
-                node: replacement,
-            });
-            (start_block_path, trailing_idx, steps)
-        } else if let Some((parent_path, start_idx, start_offset, end_idx, end_offset)) =
-            selected_text_range
-        {
-            let Some(parent) = Self::block_at_path(&document, &parent_path) else {
-                return false;
-            };
-            let Some(start_leaf) = parent.children.get(start_idx).and_then(Child::as_text) else {
-                return false;
-            };
-            let start_len = start_leaf.text.len_chars();
-            if start_idx == end_idx {
-                let tail_text = start_leaf
-                    .text
-                    .to_string()
-                    .chars()
-                    .skip(end_offset)
-                    .collect::<String>();
-                let needs_new_trailing = parent
-                    .children
-                    .get(start_idx + 1)
-                    .map(|child| child.as_text().is_none())
-                    .unwrap_or(true);
-                let insert_at = start_idx + 1;
-                let trailing_idx = insert_at + 1;
-                let mut steps = Vec::with_capacity(3);
-                steps.push(Step::DeleteText {
-                    path: [parent_path.as_slice(), &[start_idx]].concat(),
-                    start: start_offset,
-                    end: start_len,
-                });
-                steps.push(Step::InsertInlineChild {
-                    parent_path: parent_path.clone(),
-                    index: insert_at,
-                    child: inserted_child.clone(),
-                });
-                if needs_new_trailing {
-                    steps.push(Step::InsertInlineChild {
-                        parent_path: parent_path.clone(),
-                        index: trailing_idx,
-                        child: Child::Text(TextLeaf::new(&tail_text)),
-                    });
-                } else if !tail_text.is_empty() {
-                    steps.push(Step::InsertText {
-                        path: [parent_path.as_slice(), &[trailing_idx]].concat(),
-                        char_offset: 0,
-                        text: tail_text,
-                    });
-                }
-                (parent_path, trailing_idx, steps)
-            } else {
-                let Some(end_leaf) = parent.children.get(end_idx).and_then(Child::as_text) else {
-                    return false;
-                };
-                let end_len = end_leaf.text.len_chars();
-                let mut steps = Vec::with_capacity(end_idx - start_idx + 3);
-                if start_offset < start_len {
-                    steps.push(Step::DeleteText {
-                        path: [parent_path.as_slice(), &[start_idx]].concat(),
-                        start: start_offset,
-                        end: start_len,
-                    });
-                }
-                if end_offset > 0 {
-                    steps.push(Step::DeleteText {
-                        path: [parent_path.as_slice(), &[end_idx]].concat(),
-                        start: 0,
-                        end: end_offset.min(end_len),
-                    });
-                }
-                for index in ((start_idx + 1)..end_idx).rev() {
-                    steps.push(Step::DeleteInlineChild {
-                        parent_path: parent_path.clone(),
-                        index,
-                    });
-                }
-                let insert_at = start_idx + 1;
-                steps.push(Step::InsertInlineChild {
-                    parent_path: parent_path.clone(),
-                    index: insert_at,
-                    child: inserted_child.clone(),
-                });
-                (parent_path, insert_at + 1, steps)
-            }
-        } else if let Some((leaf_path, caret_char)) = leaf_target {
-            let Some((leaf_idx, parent_path)) = leaf_path.split_last() else {
-                return false;
-            };
-            let Some(parent) = Self::block_at_path(&document, parent_path) else {
-                return false;
-            };
-            let Some(leaf) = parent.children.get(*leaf_idx).and_then(Child::as_text) else {
-                return false;
-            };
-            let len = leaf.text.len_chars();
-            let split = caret_char.min(len);
-            let tail_text = if split < len {
-                Some(
-                    leaf.text
-                        .to_string()
-                        .chars()
-                        .skip(split)
-                        .collect::<String>(),
-                )
-            } else {
-                None
-            };
-            let needs_new_trailing = parent
-                .children
-                .get(*leaf_idx + 1)
-                .map(|child| child.as_text().is_none())
-                .unwrap_or(true);
-            let insert_at = *leaf_idx + 1;
-            let trailing_idx = insert_at + 1;
-            let trailing_text = tail_text.clone().unwrap_or_default();
-            let mut steps = Vec::with_capacity(3);
-            if tail_text.is_some() {
-                steps.push(Step::DeleteText {
-                    path: leaf_path.clone(),
-                    start: split,
-                    end: len,
-                });
-            }
-            steps.push(Step::InsertInlineChild {
-                parent_path: parent_path.to_vec(),
-                index: insert_at,
-                child: inserted_child.clone(),
-            });
-            if needs_new_trailing {
-                steps.push(Step::InsertInlineChild {
-                    parent_path: parent_path.to_vec(),
-                    index: trailing_idx,
-                    child: Child::Text(TextLeaf::new(&trailing_text)),
-                });
-            } else if !trailing_text.is_empty() {
-                let mut tail_leaf_path = parent_path.to_vec();
-                tail_leaf_path.push(trailing_idx);
-                steps.push(Step::InsertText {
-                    path: tail_leaf_path,
-                    char_offset: 0,
-                    text: trailing_text,
-                });
-            }
-            (parent_path.to_vec(), trailing_idx, steps)
-        } else {
-            let Some(parent_path) =
-                selected_empty_parent.or_else(|| Self::first_inline_block_path(&document))
-            else {
-                return false;
-            };
-            let steps = vec![
-                Step::InsertInlineChild {
-                    parent_path: parent_path.clone(),
-                    index: 0,
-                    child: inserted_child.clone(),
-                },
-                Step::InsertInlineChild {
-                    parent_path: parent_path.clone(),
-                    index: 1,
-                    child: Child::Text(TextLeaf::new("")),
-                },
-            ];
-            (parent_path, 1, steps)
-        };
-
-        // Apply atomically + record on BOTH undo authorities: the model-level UndoManager receipt and the
-        // MT-035 unified bus snapshot pair (drained at frame end through `record_rich_edit_undo`).
-        let before = crate::rich_editor::document_model::doc_json::to_content_json_value(&document);
-        let tx = Transaction::new(steps, ActorKind::Operator, state.actor_id.as_str());
-        let (doc, history) = candidate.parts_mut();
-        let Ok(receipt) = apply_transaction(doc, tx) else { return false };
-        history.push(receipt);
-        let after = crate::rich_editor::document_model::doc_json::to_content_json_value(doc);
-        match owner.commit_edit(candidate) {
-            Ok(_) => {
-                state.pending_bus_undo.push((before, after));
-                // Mark the document dirty so the embed is persisted on the next save (AC-2 round-trip).
-                state.mark_document_dirty();
-                let mut caret_path = parent_path;
-                caret_path.push(trailing_idx);
-                state.selection = Selection::caret(DocPosition::new(caret_path, 0));
-                true
-            }
-            Err(_) => false, // rolled back — the doc is untouched, nothing is on either undo surface.
-        }
-    }
-
-    /// Resolve a block `path` (child indices from the doc root) to a block node (read-only; used by the
-    /// transactional insert paths to gather pre-state facts before building steps).
-    fn block_at_path<'a>(doc: &'a BlockNode, path: &[usize]) -> Option<&'a BlockNode> {
-        let mut node = doc;
-        for &idx in path {
-            node = node.children.get(idx)?.as_block()?;
-        }
-        Some(node)
-    }
-
-    /// The path + end-offset of the first inline-content block's last text leaf, for an embed dropped when
-    /// no text caret is active. `None` when the doc has no inline-content block with a text leaf.
-    fn first_inline_leaf_path(doc: &BlockNode) -> Option<(Vec<usize>, usize)> {
-        for (bi, child) in doc.children.iter().enumerate() {
-            let Some(block) = child.as_block() else {
-                continue;
-            };
-            if !block.kind.holds_inline_content() {
-                continue;
-            }
-            // Find the last text leaf in this block.
-            for (li, c) in block.children.iter().enumerate().rev() {
-                if let Some(t) = c.as_text() {
-                    return Some((vec![bi, li], t.text.len_chars()));
-                }
-            }
-        }
-        None
-    }
-
-    fn first_inline_block_path(doc: &BlockNode) -> Option<Vec<usize>> {
-        doc.children.iter().enumerate().find_map(|(index, child)| {
-            child
-                .as_block()
-                .filter(|block| block.kind.holds_inline_content())
-                .map(|_| vec![index])
-        })
-    }
-
-    /// MT-016: claim the slash menu's nav/confirm/cancel keys while it is open. Up/Down move the
-    /// selection (clamped to the filtered length), Enter executes the selected command, Escape cancels
-    /// (closing the menu and leaving the `/` in the text — AC-5). Returns the events NOT claimed (so
-    /// plain typing that refines the filter still reaches the editing path, and the filter is then
-    /// re-detected by [`Self::refresh_slash_trigger`]).
-    fn handle_slash_menu_keys(
-        state: &mut RichEditorState,
-        events: Vec<egui::Event>,
-    ) -> Vec<egui::Event> {
-        use crate::rich_editor::slash_commands::menu::SlashMenuOutcome;
-        use crate::rich_editor::slash_commands::registry::filter_slash_commands;
-
-        let mut remaining = Vec::with_capacity(events.len());
-        let mut decisive: SlashMenuOutcome = SlashMenuOutcome::None;
-        for ev in events {
-            let egui::Event::Key {
-                key, pressed: true, ..
-            } = &ev
-            else {
-                remaining.push(ev);
-                continue;
-            };
-            match key {
-                egui::Key::ArrowDown | egui::Key::ArrowUp => {
-                    if let Some(menu) = state.slash_menu.as_mut() {
-                        let filtered = filter_slash_commands(&menu.filter);
-                        if !filtered.is_empty() {
-                            let max = filtered.len() as i64 - 1;
-                            let delta = if matches!(key, egui::Key::ArrowDown) {
-                                1
-                            } else {
-                                -1
-                            };
-                            let cur = (menu.selected as i64).min(max);
-                            menu.selected = (cur + delta).clamp(0, max) as usize;
-                        }
-                    }
-                }
-                egui::Key::Enter => {
-                    if let Some(menu) = state.slash_menu.as_ref() {
-                        let filtered = filter_slash_commands(&menu.filter);
-                        if !filtered.is_empty() {
-                            decisive =
-                                SlashMenuOutcome::Execute(menu.selected.min(filtered.len() - 1));
-                        } else {
-                            decisive = SlashMenuOutcome::Cancel;
-                        }
-                    }
-                }
-                egui::Key::Escape => {
-                    decisive = SlashMenuOutcome::Cancel;
-                }
-                // Any other key (plain typing, backspace) passes through; the trigger re-detection
-                // then refines/closes the menu from the resulting leaf text.
-                _ => remaining.push(ev),
-            }
-        }
-        match decisive {
-            SlashMenuOutcome::Execute(idx) => Self::execute_slash_selection(state, idx),
-            SlashMenuOutcome::Cancel => {
-                // AC-5: Escape (or Enter on an empty list) closes the menu, leaving the `/` in the text.
-                state.slash_menu = None;
-                state.slash_menu_opened_explicitly = false;
-            }
-            SlashMenuOutcome::None => {}
-        }
-        remaining
-    }
-
-    /// MT-016: execute the slash command at `filtered_index` into the CURRENTLY filtered list, via the
-    /// executor. Translates the executor outcome into editor state: `Done` closes the menu;
-    /// `OpenPrompt` keeps the menu open carrying the prompt (the list hides, the modal shows);
-    /// `OpenWikilinkAutocomplete` closes the menu (the autocomplete refresh then opens the popup).
-    ///
-    /// WP-KERNEL-012 MT-035 (wave-2 remediation): the WHOLE execution is snapshotted `(before, after)`
-    /// and queued on `pending_bus_undo` when the doc actually changed, so a `Done` outcome
-    /// (SetBlock / InsertNode / InsertTemplate — e.g. `/divider`) lands on the MT-035 unified undo bus
-    /// exactly like the prompt-confirm path. Both call sites — the popup Enter (input phase, BEFORE the
-    /// frame's `doc_before` capture) and the menu-row click (render phase, AFTER the frame-input diff)
-    /// — run where the frame diff cannot see them, so without this pair a real Ctrl+Z could not revert
-    /// a slash-inserted block. The diff-gated push also covers the transactional trigger-text removal
-    /// the deferred outcomes (OpenPrompt / OpenWikilinkAutocomplete / OpenCodeSymbolSearch) perform at
-    /// execute time (the same invisible-mutation class); a no-op execution pushes nothing.
-    fn execute_slash_selection(state: &mut RichEditorState, filtered_index: usize) {
-        use crate::rich_editor::slash_commands::executor::{
-            execute_slash_command, execute_slash_command_without_trigger, SlashExecContext,
-            SlashExecOutcome,
-        };
-        use crate::rich_editor::slash_commands::registry::filter_slash_commands;
-
-        let Some(menu) = state.slash_menu.clone() else {
-            return;
-        };
-        let filtered = filter_slash_commands(&menu.filter);
-        let Some(cmd) = filtered.get(filtered_index).copied() else {
-            state.slash_menu = None;
-            state.slash_menu_opened_explicitly = false;
-            return;
-        };
-        let opened_explicitly = state.slash_menu_opened_explicitly;
-        let before =
-            crate::rich_editor::document_model::doc_json::to_content_json_value(&state.document_snapshot().expect("live rich document"));
-        let outcome = { state.edit_with_state(|doc, undo, state| {
-            let RichEditorState {
-                selection,
-                actor_id,
-                ..
-            } = state;
-            let mut ctx = SlashExecContext {
-                doc,
-                history: undo,
-                selection,
-                actor_id: actor_id.as_str(),
-            };
-            if opened_explicitly {
-                execute_slash_command_without_trigger(&mut ctx, &menu, cmd)
-            } else {
-                execute_slash_command(&mut ctx, &menu, cmd)
-            }
-        }).unwrap_or(SlashExecOutcome::Done { changed: false }) };
-        let after = crate::rich_editor::document_model::doc_json::to_content_json_value(&state.document_snapshot().expect("live rich document"));
-        if after != before {
-            state.pending_bus_undo.push((before, after));
-        }
-        match outcome {
-            SlashExecOutcome::Done { .. } => {
-                state.slash_menu = None;
-                state.slash_menu_opened_explicitly = false;
-            }
-            SlashExecOutcome::OpenPrompt(prompt) => {
-                // Keep the menu open carrying the prompt; the list hides and the modal renders.
-                if let Some(m) = state.slash_menu.as_mut() {
-                    m.prompt = Some(prompt);
-                }
-            }
-            SlashExecOutcome::OpenWikilinkAutocomplete => {
-                // The `[[` was inserted; close the slash menu and let the autocomplete refresh take it.
-                state.slash_menu = None;
-                state.slash_menu_opened_explicitly = false;
-            }
-            SlashExecOutcome::OpenCodeSymbolSearch => {
-                // MT-034: close the slash menu and open the code-symbol search dialog (scoped to the
-                // editor's code-ref workspace + runtime context). The dialog renders next frame; on
-                // select it inserts a `code` hsLink atom at the caret (where the `/code-ref` was).
-                state.slash_menu = None;
-                state.slash_menu_opened_explicitly = false;
-                state.open_code_symbol_search();
-            }
-        }
-    }
-
-    /// MT-016: re-detect the `/` slash-command trigger from the caret's text-before-caret. Opens the
-    /// menu when a new open `/` trigger appears (at a blank-line start or after whitespace, never inside
-    /// a URL/path — RISK-1/MC-001), updates the filter when it refines, and closes the menu when the
-    /// trigger is gone (the `/` was backspaced, a space ended the token, or the caret moved out).
-    fn refresh_slash_trigger(state: &mut RichEditorState) {
-        use crate::rich_editor::slash_commands::{
-            caret_char_offset, caret_leaf_text, open_slash_trigger, SlashMenuState,
-        };
-
-        // Toolbar/AccessKit opening deliberately does not insert a `/` character. Its menu is closed by
-        // execute/cancel, not by the detector that owns only document-authored slash tokens.
-        if state.slash_menu_opened_explicitly {
-            return;
-        }
-
-        let Ok(document) = state.document_snapshot() else {
-            state.slash_menu = None;
-            return;
-        };
-        // The caret's leaf text + the caret's char offset within it.
-        let (Some((leaf_path, leaf_text)), Some(caret_char)) = (
-            caret_leaf_text(&document, &state.selection),
-            caret_char_offset(&state.selection),
-        ) else {
-            state.slash_menu = None; // no text caret -> no menu.
-            return;
-        };
-        // A prompt modal owns the input — never touch the menu while one is up.
-        let prompt_active = state.slash_menu.as_ref().is_some_and(|m| m.prompt_active());
-        if prompt_active {
-            return;
-        }
-        match open_slash_trigger(&leaf_text, caret_char) {
-            Some((trigger_char, filter)) => {
-                // Is the existing menu the SAME open token (same leaf + trigger char)?
-                let same_token = state.slash_menu.as_ref().is_some_and(|m| {
-                    m.trigger_leaf_path == leaf_path && m.trigger_char == trigger_char
-                });
-                if same_token {
-                    // Refine the filter in place (reset the selection on a change).
-                    if let Some(menu) = state.slash_menu.as_mut() {
-                        if menu.filter != filter {
-                            menu.filter = filter;
-                            menu.selected = 0;
-                        }
-                    }
-                } else if !state.menus_may_open {
-                    state.slash_menu = None;
-                } else {
-                    // A new/relocated trigger -> open a fresh menu.
-                    let mut menu = SlashMenuState::open(leaf_path, trigger_char);
-                    menu.filter = filter;
-                    state.slash_menu = Some(menu);
-                    state.slash_menu_opened_explicitly = false;
-                }
-            }
-            // No open trigger -> close the menu.
-            None => state.slash_menu = None,
-        }
     }
 
     /// Paint ONE inline wikilink chip: a colored rounded rect at the (scroll-adjusted) glyph span +
@@ -5684,11 +3175,12 @@ impl RichEditorWidget {
             .id_salt(("properties-header", &doc_key))
             .default_open(false) // AC-1: collapsed by default.
             .show(ui, |ui| {
-                if let Some(props) = &mut state.properties {
+                let RichEditorState { session, properties_runtime, .. } = &mut *state;
+                if let Some(props) = &mut session.properties {
                     // Borrow the panel pieces. The clipboard sink wraps the egui context (production
                     // surface); a headless test injects a mock via a direct `PropertiesPanel` call.
                     let clipboard = EguiClipboard::new(ui.ctx().clone());
-                    PropertiesPanel::new(props, &mut state.properties_runtime, &clipboard, palette)
+                    PropertiesPanel::new(props, properties_runtime, &clipboard, palette)
                         .show(ui);
                 } else {
                     // Honest empty state — no document metadata loaded yet. NOT a spinner (the panel
@@ -5823,7 +3315,7 @@ impl RichEditorWidget {
                                 if commit.content_changed { state.mark_document_dirty(); }
                             }
                             Err(error) => {
-                                state.interop_error = Some(refused_command_message(&command)
+                                state.interop_error = Some(note_session::refused_command_message(&command)
                                     .map_or_else(|| format!(
                                         "Toolbar command {} was rejected: {error:?}", command.command_id(),
                                     ), str::to_owned));
@@ -5887,23 +3379,25 @@ impl RichEditorWidget {
         // MT-015: drain any off-thread wikilink resolutions (transclusion / backlinks) + autocomplete
         // search results into their caches BEFORE rendering, with generation-counter cancellation
         // (MC-004). Then, while a popup is open, issue the debounced search (MC-002).
-        let mut wikilink_applied = state.wikilinks.observe_backlinks_invalidation(ui.ctx());
+        let mut wikilink_applied = state.wikilinks
+            .observe_backlinks_invalidation(&crate::rich_editor::wikilinks::runtime::backlinks_log(ui.ctx()));
         if wikilink_applied { state.hs_embed_cache.clear(); }
         if state.wikilinks.drain() {
             wikilink_applied = true;
         }
-        if state
+        let session = &mut state.session;
+        if session
             .wikilinks
             .autocomplete
-            .drain(&mut state.wikilink_autocomplete)
+            .drain(&mut session.wikilink_autocomplete)
         {
             wikilink_applied = true;
         }
         // Create-note outcomes are drained by the shell host, independent of rich-tab visibility.
-        if let Some(ac) = state.wikilink_autocomplete.as_mut() {
+        if let Some(ac) = session.wikilink_autocomplete.as_mut() {
             // The autocomplete runtime lives inside the wikilink runtime; borrow it to issue the
             // debounced search for the current query (no-op until the 150ms window elapses).
-            state
+            session
                 .wikilinks
                 .autocomplete
                 .maybe_search(ac, std::time::Instant::now());
@@ -5972,7 +3466,7 @@ impl RichEditorWidget {
         state.measured_content_extent = None;
         let measurement_context = state.document_owner.current_context().ok();
         let embed_document = state.document_snapshot().expect("live rich document");
-        let mut embed_frame = state.hs_embed_cache.frame(&state.document_owner,
+        let mut embed_frame = state.hs_embed_cache.frame(&state.session.document_owner,
             state.authenticated_context.clone(), &state.owner_backend_url, &embed_document,
             ui.spacing().interact_size.y);
         let mut embed_actions = Vec::new();
@@ -6016,14 +3510,14 @@ impl RichEditorWidget {
                 let near_caret = caret_block.map(|caret| {
                     let has_text = |idx: &usize| {
                         document.children.get(*idx).and_then(Child::as_block).is_some_and(|block| {
-                            takes_caret(block) && !rich_selection::text_blocks(block).is_empty()
+                            handshake_rich_editor_embed_model::standalone::takes_caret(block) && !crate::rich_editor::selection::text_blocks(block).is_empty()
                         })
                     };
                     let before = (0..caret).rev().find(has_text).unwrap_or(caret);
                     let after = (caret + 1..document.children.len()).find(has_text).unwrap_or(caret);
                     before..=after
                 });
-                state.painted_texts.clear();
+                state.painted_texts.0.clear();
                 for (idx, child) in document.children.iter().enumerate() {
                     let Some(block) = child.as_block() else { continue };
 
@@ -6187,7 +3681,7 @@ impl RichEditorWidget {
                     );
                     let bp = painted.paint;
                     if virtualizable { state.paragraph_layout.record(idx, bp.height); }
-                    super::painted_text::nest(&mut state.painted_texts, painted.texts, Some(idx),
+                    super::painted_text::nest(&mut state.painted_texts.0, painted.texts, Some(idx),
                         egui::Rangef::new(top.x, top.x + content_width));
 
                     // WP-KERNEL-012 MT-043: expose an operator- and AccessKit-reachable route from
@@ -6414,16 +3908,15 @@ impl RichEditorWidget {
                 if !read_only {
                     state.point_with_pointer(ui, pointer);
                     let fill = crate::rich_editor::find_replace::highlight_layer::highlight_fill(palette, false);
-                    for area in state.selected_areas() {
+                    for area in state.session.selected_areas(&state.painted_texts) {
                         painter.rect_filled(egui::Rect::from_min_max(egui::pos2(area.left, area.top),
                             egui::pos2(area.right, area.bottom)), 0.0, fill);
                     }
                 }
                 let reveal = std::mem::take(&mut state.reveal_caret);
                 let caret_area = (!read_only)
-                    .then(|| state.document_snapshot().ok())
-                    .flatten()
-                    .and_then(|document| state.caret_area(&document));
+                    .then(|| state.session.caret_area(&state.painted_texts))
+                    .flatten();
                 if let Some(at) = caret_area {
                     if state.selection.is_collapsed() && blink_on {
                         super::block_renderer::paint_caret_at(&painter, at, palette, base_font_size);
@@ -6440,7 +3933,7 @@ impl RichEditorWidget {
         let caret_area_out = editor_scroll.inner;
         let edit_column = editor_scroll.inner_rect.intersect(ui.clip_rect());
 
-        state.hs_embed_cache.dispatch_visible(&embed_frame, state.wikilinks.runtime.as_ref(), ui.ctx());
+        state.hs_embed_cache.dispatch_visible(&embed_frame, state.session.wikilinks.runtime.as_ref(), ui.ctx());
         for action in embed_actions {
             state.apply_hs_embed_action(action, embed_frame.context, read_only);
         }
@@ -6585,7 +4078,7 @@ impl RichEditorWidget {
                 let before =
                     crate::rich_editor::document_model::doc_json::to_content_json_value(&state.document_snapshot().expect("live rich document"));
                 let inserted = { state.edit_with_state(|doc, undo, state| {
-                    let RichEditorState {
+                    let EditorSession {
                         selection,
                         actor_id,
                         ..
@@ -6644,14 +4137,14 @@ impl RichEditorWidget {
         wikilink_reveal: Option<(u64, u64, ChoiceTarget)>,
     ) {
         use crate::rich_editor::wikilinks::autocomplete::SearchPhase;
-        use crate::rich_editor::wikilinks::confirm;
         use crate::rich_editor::wikilinks::inline_view::candidate_author_id;
 
-        let Some(ac) = state.wikilink_autocomplete.as_mut() else {
+        let session = &mut state.session;
+        let Some(ac) = session.wikilink_autocomplete.as_mut() else {
             return;
         };
-        let runtime = &mut state.wikilinks.autocomplete;
-        let choices = runtime.choices(ac, &state.wikilinks.resolver_index);
+        let runtime = &mut session.wikilinks.autocomplete;
+        let choices = runtime.choices(ac, &session.wikilinks.resolver_index);
         let selected_target = runtime.selected_choice(&choices).map(|row| &row.target);
         let epoch = runtime.popup_epoch();
         let reveal = wikilink_reveal.as_ref().is_some_and(|(popup, generation, target)| {
@@ -6739,7 +4232,7 @@ impl RichEditorWidget {
                                 confirmed = Some((
                                     ac.leaf_path.clone(),
                                     ac.trigger_start_char,
-                                    choice_link(row),
+                                    note_session::choice_link(row),
                                 ));
                             }
                         }
@@ -6756,38 +4249,7 @@ impl RichEditorWidget {
             });
 
         if let Some((leaf_path, trigger_start, link)) = confirmed {
-            let caret_char = Self::caret_char_offset(state);
-            // MT-020: snapshot around the click-confirm so the insert lands on the MT-035 unified
-            // undo bus (this runs in the render phase, after the frame-input diff).
-            let before =
-                crate::rich_editor::document_model::doc_json::to_content_json_value(&state.document_snapshot().expect("live rich document"));
-            let inserted = { state.edit_with_state(|doc, undo, state| {
-                let RichEditorState {
-                    selection,
-                    actor_id,
-                    ..
-                } = state;
-                confirm::confirm_wikilink(
-                    doc,
-                    undo,
-                    selection,
-                    &leaf_path,
-                    trigger_start,
-                    caret_char,
-                    link,
-                    actor_id.as_str(),
-                )
-            }) };
-            if inserted == Some(true) {
-                let after =
-                    crate::rich_editor::document_model::doc_json::to_content_json_value(&state.document_snapshot().expect("live rich document"));
-                state.pending_bus_undo.push((before, after));
-            }
-            if inserted == Some(true) {
-                state.wikilink_autocomplete = None;
-            } else if inserted == Some(false) {
-                state.interop_error = Some("Wikilink insertion failed. The popup remains open so you can retry.".to_owned());
-            }
+            state.confirm_wikilink(&leaf_path, trigger_start, link);
         }
     }
 
@@ -6861,7 +4323,7 @@ impl RichEditorWidget {
             if let Some(ac_mut) = state.tag_autocomplete.as_mut() {
                 ac_mut.selected = i;
             }
-            Self::commit_selected_tag(state);
+            state.commit_selected_tag();
         }
     }
 
@@ -6907,7 +4369,7 @@ impl RichEditorWidget {
                             &state.document_snapshot().expect("live rich document"),
                         );
                     let inserted = { state.edit_with_state(|doc, undo, state| {
-                        let RichEditorState {
+                        let EditorSession {
                             selection,
                             actor_id,
                             ..
@@ -6973,7 +4435,9 @@ impl RichEditorWidget {
         let outcome = render_slash_menu(ui, &menu, palette, caret_pixel);
         match outcome {
             SlashMenuOutcome::Execute(idx) => {
-                Self::execute_slash_selection(state, idx);
+                if state.run_slash_command(idx) {
+                    state.open_code_symbol_search();
+                }
                 ui.ctx().request_repaint();
             }
             SlashMenuOutcome::Cancel => {
@@ -7004,19 +4468,6 @@ struct ChipPaintOutcome {
     /// `Some(node id)` when this chip advertised the swarm SetValue action (editable path + plain
     /// wikilink chip); `None` otherwise (reading mode, or a tag/code/locus specialized chip).
     swarm_node_id: Option<egui::Id>,
-}
-
-/// Navigation and click confirmation insert the same routing identity and canonical title.
-fn choice_link(row: &AutocompleteChoice) -> crate::rich_editor::document_model::node::HsLinkNode {
-    let mut link = crate::rich_editor::document_model::node::HsLinkNode::new(
-        row.target.0.clone(),
-        row.target.1.clone(),
-        row.title.clone(),
-    );
-    if row.resolved_note {
-        link.resolved = true;
-    }
-    link
 }
 
 /// One wikilink chip to paint: the local glyph-span rect (galley-local, top=0), the link node, and

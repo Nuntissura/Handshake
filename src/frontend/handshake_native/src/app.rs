@@ -16581,7 +16581,7 @@ impl HandshakeApp {
             rich_state
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .rebind_wikilink_backend_for_test(base_url);
+                .rebind_backend(base_url);
         }
         if let Ok(mut slot) = self.rich_doc_load_cell.lock() {
             slot.clear();
@@ -28965,7 +28965,7 @@ impl HandshakeApp {
             }
             let journal = self.journals_left.remove(workspace).unwrap_or_else(|| {
                 let store =
-                    crate::rich_editor::daily_notes::journal_store::JournalStore::production_with_account(
+                    crate::rich_editor::daily_notes::journal_store::production_with_account(
                         workspace.to_owned(),
                         rt.clone(),
                         &self.rich_doc_base_url,

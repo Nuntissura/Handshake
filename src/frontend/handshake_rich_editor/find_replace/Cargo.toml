@@ -1,0 +1,9 @@
+[package]
+name = "handshake_rich_editor_find_replace"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Find and replace state for the Handshake rich editor."
+
+[dependencies]
+handshake_rich_document_model = { git = "https://github.com/Nuntissura/assets.git", rev = "e75e34ff69ef799c805b8c3f65fbc103953318aa" }

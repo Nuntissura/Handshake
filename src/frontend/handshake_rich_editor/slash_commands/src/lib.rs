@@ -1,0 +1,276 @@
+//! The `/` menu: when it opens, its filter and prompt, and what each command does.
+
+// WP-KERNEL-012 MT-034 (E5 — code<->note cross-refs): the `/code-ref` code-symbol search dialog state
+// + off-thread lookup. On select it inserts a `code`-kind hsLink atom (executor::insert_code_ref_atom).
+pub mod executor;
+pub mod registry;
+
+
+use handshake_rich_document_model::node::{BlockNode, Child};
+use handshake_rich_document_model::selection::Selection;
+
+/// The AccessKit author_id of the slash-menu popup container (AC-6 / MT scope: popup =
+/// `slash-menu`, Role::Menu). A swarm agent addresses the open menu by this stable key.
+pub const SLASH_MENU_AUTHOR_ID: &str = "slash-menu";
+
+/// The AccessKit author_ids of the slash-menu list scrollbars.
+///
+/// egui creates an interaction widget for BOTH axes unconditionally, and the shown one senses
+/// click-and-drag — an interactive node with role `Unknown` and no author_id, which the HBR-SWARM
+/// gate (`accessibility::registry`) panics on. They are named rather than hidden because the list is
+/// genuinely scrollable: the catalog carries more commands than [`SLASH_MENU_MAX_VISIBLE`], so an
+/// agent driving the menu needs a real handle on the bar.
+pub const SLASH_MENU_SCROLLBAR_H_AUTHOR_ID: &str = "slash-menu-scrollbar-h";
+pub const SLASH_MENU_SCROLLBAR_V_AUTHOR_ID: &str = "slash-menu-scrollbar-v";
+
+/// The AccessKit author_id of the prompt modal surface (the Area move-response behind the
+/// dialog). Named because Window::anchor leaves the Area interactable, so egui builds a clickable
+/// node for it that would otherwise carry no author_id.
+pub const SLASH_PROMPT_SURFACE_AUTHOR_ID: &str = "slash-prompt-surface";
+
+/// The author_id PREFIX for each menu item row (`slash-item-{id}`, AC-7 / MT scope:
+/// Role::MenuItem). The full id is `{SLASH_ITEM_AUTHOR_ID_PREFIX}{cmd.id}`.
+pub const SLASH_ITEM_AUTHOR_ID_PREFIX: &str = "slash-item-";
+
+
+
+/// The author_id of the embed/transclusion/manual-insert PROMPT modal dialog (the
+/// `egui::Window` opened by `OpenEmbedPrompt` / `OpenTransclusionPrompt` /
+/// `OpenManualInsertPrompt`). A single fixed id covers the one-at-a-time modal.
+pub const SLASH_PROMPT_DIALOG_AUTHOR_ID: &str = "slash-prompt-dialog";
+
+/// The author_id of the prompt modal's text input field.
+pub const SLASH_PROMPT_INPUT_AUTHOR_ID: &str = "slash-prompt-input";
+
+/// The author_id of the prompt modal's confirm (Ok) button.
+pub const SLASH_PROMPT_OK_AUTHOR_ID: &str = "slash-prompt-ok";
+
+/// The author_id of the prompt modal's cancel button.
+pub const SLASH_PROMPT_CANCEL_AUTHOR_ID: &str = "slash-prompt-cancel";
+
+/// WP-KERNEL-012 MT-034: the author_id of the code-symbol search dialog (`/code-ref`), Role::Dialog.
+pub const CODE_SYMBOL_SEARCH_AUTHOR_ID: &str = "code-symbol-search";
+
+/// WP-KERNEL-012 MT-034: the author_id of the code-symbol search dialog's text input, Role::TextField.
+pub const CODE_SYMBOL_SEARCH_INPUT_AUTHOR_ID: &str = "code-symbol-search-input";
+
+/// WP-KERNEL-012 MT-034: the author_id PREFIX for one code-symbol search result row
+/// (`code-symbol-result-{symbol_entity_id}`), Role::ListItem.
+pub const CODE_SYMBOL_RESULT_AUTHOR_ID_PREFIX: &str = "code-symbol-result-";
+
+
+
+
+/// Build the stable AccessKit author_id for a code-symbol search result row.
+pub fn code_symbol_result_author_id(symbol_entity_id: &str) -> String {
+    format!("{CODE_SYMBOL_RESULT_AUTHOR_ID_PREFIX}{symbol_entity_id}")
+}
+
+/// Build the stable AccessKit author_id for the menu row of command `id`.
+pub fn slash_item_author_id(id: &str) -> String {
+    format!("{SLASH_ITEM_AUTHOR_ID_PREFIX}{id}")
+}
+
+/// The live state of an open slash-command menu, stored on `RichEditorState.slash_menu`
+/// (`Some` while the menu is open). Owns the trigger position, the typed filter, the
+/// selected row index, and — when a command opened a prompt — the active [`SlashPrompt`].
+///
+/// The trigger position is captured at OPEN time and never recomputed from a live selection
+/// (RISK-3 / MC-003): `trigger_leaf_path` + `trigger_char` address the `/` char, so the
+/// executor deletes exactly `[trigger_char, trigger_char + 1 + filter.chars().count())`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SlashMenuState {
+    /// The block path of the text leaf the `/` trigger lives in.
+    pub trigger_leaf_path: Vec<usize>,
+    /// The CHAR offset of the `/` trigger char within that leaf (the delete-range anchor).
+    pub trigger_char: usize,
+    /// The filter text typed AFTER the `/` (drives the catalog filter; its char length is
+    /// the second half of the delete range — RISK-3).
+    pub filter: String,
+    /// The highlighted row index into the CURRENTLY filtered list (clamped before use).
+    pub selected: usize,
+    /// When a selected command opened a prompt modal (embed/transclusion/manual insert),
+    /// this carries its state; the menu list is hidden while a prompt is active.
+    pub prompt: Option<SlashPrompt>,
+}
+
+impl SlashMenuState {
+    /// Open a fresh menu for a `/` at `trigger_char` in the leaf at `trigger_leaf_path`,
+    /// with an empty filter and the first row selected.
+    pub fn open(trigger_leaf_path: Vec<usize>, trigger_char: usize) -> Self {
+        Self {
+            trigger_leaf_path,
+            trigger_char,
+            filter: String::new(),
+            selected: 0,
+            prompt: None,
+        }
+    }
+
+    /// The char length of the `/`+filter trigger text the executor must delete: 1 (the `/`)
+    /// plus the filter's char count. Computed from the SNAPSHOTTED filter (RISK-3 / MC-003),
+    /// never a live selection.
+    pub fn trigger_delete_len(&self) -> usize {
+        1 + self.filter.chars().count()
+    }
+
+    /// True when a prompt modal is currently active (the menu list is suppressed).
+    pub fn prompt_active(&self) -> bool {
+        self.prompt.is_some()
+    }
+}
+
+/// An active prompt modal opened by a slash command (embed ref-value, transclusion ref, or
+/// raw manual node JSON). A single `egui::Window` with one text input + Ok/Cancel, reusing
+/// the `context_menu_surfaces.rs` dialog pattern — NOT a file picker (the operator types or
+/// pastes the value directly, MT impl note 4).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SlashPrompt {
+    /// Which prompt this is (drives the title, placeholder, and the confirm action).
+    pub kind: SlashPromptKind,
+    /// The current text the operator has typed into the modal's input.
+    pub input: String,
+}
+
+impl SlashPrompt {
+    /// Build a fresh empty prompt of `kind`.
+    pub fn new(kind: SlashPromptKind) -> Self {
+        Self {
+            kind,
+            input: String::new(),
+        }
+    }
+
+    /// The modal title for this prompt kind.
+    pub fn title(&self) -> &'static str {
+        match self.kind {
+            SlashPromptKind::Embed(ek) => match ek {
+                registry::EmbedKind::Image => "Insert image embed",
+                registry::EmbedKind::Slideshow => "Insert slideshow embed",
+                registry::EmbedKind::Album => "Insert album embed",
+                registry::EmbedKind::Video => "Insert video embed",
+            },
+            SlashPromptKind::Transclusion => "Insert transclusion",
+            SlashPromptKind::ManualInsert => "Manual node insert (raw JSON)",
+        }
+    }
+
+    /// The input field placeholder/hint for this prompt kind.
+    pub fn hint(&self) -> &'static str {
+        match self.kind {
+            SlashPromptKind::Embed(_) => "asset id (or comma-separated ids)",
+            SlashPromptKind::Transclusion => "loom block id",
+            SlashPromptKind::ManualInsert => r#"{"type":"paragraph","content":[…]}"#,
+        }
+    }
+}
+
+/// The kind of prompt modal a slash command opened.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SlashPromptKind {
+    /// Embed a CKC media asset of the given [`registry::EmbedKind`] (MT-014 `hsLink` atom).
+    Embed(registry::EmbedKind),
+    /// Insert a `loomTransclusion` atom (MT-015) referencing a loom block id.
+    Transclusion,
+    /// Insert a raw node JSON (advanced; swarm-agent surface).
+    ManualInsert,
+}
+
+/// True when typing a `/` at char offset `caret_char` inside `leaf` SHOULD open the slash
+/// menu (red-team RISK-1 / MC-001). The trigger fires when the `/` is at the very start of
+/// the leaf OR the char immediately before it is whitespace; it does NOT fire when the
+/// preceding char is a URL/path char (a letter, digit, `:`, `.`, `/`, `-`, `_`), so a `/`
+/// typed inside `http://foo` or `src/app.ts` never opens the menu.
+///
+/// `caret_char` is the offset of the `/` ITSELF (the char position just typed). `leaf_text`
+/// is the leaf's text AFTER the `/` was inserted, so the char at `caret_char` is the `/` and
+/// `caret_char - 1` is the char before it.
+pub fn slash_trigger_fires(leaf_text: &str, caret_char: usize) -> bool {
+    // The char immediately before the `/`. If the `/` is at the document/leaf start, there
+    // is no preceding char and the trigger fires (start of a blank line).
+    if caret_char == 0 {
+        return true;
+    }
+    let prev = leaf_text.chars().nth(caret_char - 1);
+    match prev {
+        None => true, // defensive: offset past the text -> treat as start.
+        Some(c) if c.is_whitespace() => true,
+        // A URL/path/word char before the `/` -> do NOT trigger (RISK-1).
+        Some(_) => false,
+    }
+}
+
+/// Resolve the text leaf addressed by a `Selection`'s caret head, returning the leaf's path
+/// and its full text. `None` when the selection is not a text caret resolving to a leaf.
+/// Used by the widget to detect a `/` trigger and to refresh the filter as the operator
+/// continues typing.
+pub fn caret_leaf_text(doc: &BlockNode, selection: &Selection) -> Option<(Vec<usize>, String)> {
+    let Selection::Text { head, .. } = selection else {
+        return None;
+    };
+    let (leaf_idx, block_path) = head.path.split_last()?;
+    let mut node = doc;
+    for &idx in block_path {
+        node = node.children.get(idx)?.as_block()?;
+    }
+    let leaf = node.children.get(*leaf_idx)?.as_text()?;
+    Some((head.path.clone(), leaf.text.to_string()))
+}
+
+/// The caret's in-leaf char offset, or `None` for a non-text selection.
+pub fn caret_char_offset(selection: &Selection) -> Option<usize> {
+    match selection {
+        Selection::Text { head, .. } => Some(head.char_offset),
+        Selection::Node { .. } => None,
+    }
+}
+
+/// Inspect the caret leaf for an OPEN `/` trigger token and return `(trigger_char, filter)`
+/// when one is present BEFORE the caret. The trigger is the LAST `/` before the caret that
+/// (a) passes [`slash_trigger_fires`] and (b) has no whitespace between it and the caret
+/// (typing a space after `/foo` closes the menu — the token ended). `filter` is the text
+/// between the `/` and the caret.
+///
+/// Returns `None` when there is no open trigger (no `/`, the `/` was URL/path-embedded, or a
+/// space/newline broke the token), which the widget uses to CLOSE the menu.
+pub fn open_slash_trigger(leaf_text: &str, caret_char: usize) -> Option<(usize, String)> {
+    let chars: Vec<char> = leaf_text.chars().collect();
+    if caret_char == 0 || caret_char > chars.len() {
+        return None;
+    }
+    // Scan backwards from just before the caret for the `/` that opened the token. Stop at
+    // the first whitespace (the token cannot span a space) — if we hit whitespace before a
+    // `/`, there is no open trigger.
+    let mut i = caret_char; // exclusive upper bound of the filter text
+    while i > 0 {
+        let c = chars[i - 1];
+        if c == '/' {
+            // Found the candidate trigger at i-1. It must satisfy the trigger guard
+            // (start-of-leaf or whitespace-preceded, not URL/path-embedded).
+            let trigger_char = i - 1;
+            // Build the leaf-prefix string up to and including the `/` so the guard sees the
+            // same preceding-char context.
+            if slash_trigger_fires(leaf_text, trigger_char) {
+                let filter: String = chars[i..caret_char].iter().collect();
+                return Some((trigger_char, filter));
+            }
+            return None; // a URL/path `/` — no menu.
+        }
+        if c.is_whitespace() {
+            return None; // whitespace between caret and any `/` -> token closed.
+        }
+        i -= 1;
+    }
+    None
+}
+
+/// Collect every block child of a parsed template/manual `doc` node into an owned `Vec` of
+/// [`BlockNode`]s (dropping any stray non-block children defensively). The executor inserts
+/// these after the caret's block.
+pub fn doc_block_children(doc: &BlockNode) -> Vec<BlockNode> {
+    doc.children
+        .iter()
+        .filter_map(Child::as_block)
+        .cloned()
+        .collect()
+}

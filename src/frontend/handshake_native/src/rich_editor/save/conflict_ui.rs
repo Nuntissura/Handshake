@@ -27,6 +27,7 @@
 //! frame — so the frame thread NEVER blocks while the dialog is open (the app stays responsive).
 //! This is the user-initiated, reviewed HBR-QUIET exception (never automatic focus theft).
 
+pub use handshake_rich_editor_session::{ConflictOutcome, DraftBannerOutcome};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
@@ -99,22 +100,6 @@ pub fn take_open_merge_request(ctx: &egui::Context) -> bool {
 }
 
 // ── Conflict UI outcome ─────────────────────────────────────────────────────────────────────────
-
-/// What the conflict surface decided this frame. The host (`rich_editor_widget`) applies it against
-/// the save manager + doc.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ConflictOutcome {
-    /// No decision this frame.
-    None,
-    /// "Keep yours" clicked — the host calls [`SaveManager::request_keep_yours`] (shows the confirm).
-    RequestKeepYours,
-    /// The keep-yours confirmation was accepted — the host calls [`SaveManager::confirm_keep_yours`].
-    ConfirmKeepYours,
-    /// The keep-yours confirmation was cancelled — the host calls [`SaveManager::cancel_keep_yours`].
-    CancelKeepYours,
-    /// "Keep server" clicked — the host calls [`SaveManager::keep_server`] and rebuilds the doc.
-    KeepServer,
-}
 
 /// Render the conflict message, in the pane of its note, when [`SaveManager`] is in a conflict (or its keep-yours
 /// confirmation). Returns the [`ConflictOutcome`] the host applies. When the manager is not in a
@@ -276,19 +261,6 @@ fn render_block_list(
 }
 
 // ── Draft-recovery banner ───────────────────────────────────────────────────────────────────────
-
-/// What the draft banner decided this frame.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum DraftBannerOutcome {
-    /// No decision.
-    None,
-    /// "Restore draft" — the host calls [`DraftManager::restore_draft`] and rebuilds the doc.
-    Restore,
-    /// "Discard" — the host calls [`DraftManager::discard_draft`].
-    Discard,
-    /// The banner was dismissed without discarding — [`DraftManager::dismiss_banner`].
-    Dismiss,
-}
 
 /// Render the "Draft recovery" banner when [`DraftManager::banner_visible`]. Returns the operator's
 /// choice. Reuses the theme palette; the banner + its two buttons are addressable by the contract

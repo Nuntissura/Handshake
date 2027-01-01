@@ -12603,6 +12603,7 @@ impl crate::rich_editor::save::save_manager::SaveBackend for RichDocSaveBackend 
             client
                 .load_document(&headers, &document_id)
                 .await
+                .map(|response| response.document)
                 .map_err(doc_error_to_save_error)
         })
     }

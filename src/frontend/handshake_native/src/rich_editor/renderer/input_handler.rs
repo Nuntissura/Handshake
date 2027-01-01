@@ -17,12 +17,10 @@
 //! validated/clamped against the addressed leaf length HERE, at the input layer, so an
 //! off-by-one is caught at the source rather than masked by the rope's silent clamp.
 
-use crate::rich_editor::document_model::node::{BlockNode, Child, NodeKind};
-use crate::rich_editor::document_model::selection::Selection;
-use crate::rich_editor::formatting::commands::{self, CommandContext, FormattingCommand};
+use crate::rich_editor::formatting::commands::FormattingCommand;
 use crate::rich_editor::formatting::keymap;
 
-pub use handshake_rich_formatting::{EditAction, EditContext};
+pub use handshake_rich_formatting::EditAction;
 
 /// A decoded find/replace panel shortcut (MT-018): Ctrl+F opens the find-only panel, Ctrl+H opens
 /// the find+replace panel. Kept as an explicit enum (not applied inline) so the mapping is
@@ -241,29 +239,6 @@ pub fn decode_events_excluding_formatting_with_keymap(
     actions
 }
 
-/// Apply one [`EditAction`] to the edit context, returning `true` when the document or
-/// selection changed. The canonical engine records text mutations in the undo manager;
-/// caret moves only update the selection.
-pub fn apply_action(ctx: &mut EditContext<'_>, action: EditAction) -> bool {
-    handshake_rich_formatting::apply_action(ctx, action, &mut NativeActionHost)
-}
-
-struct NativeActionHost;
-
-impl handshake_rich_formatting::ActionHost for NativeActionHost {
-    fn merge_backward(&mut self, ctx: &mut EditContext<'_>) -> bool {
-        apply_formatting_command(ctx, &FormattingCommand::MergeBackward)
-    }
-
-    fn prev_grapheme_boundary_chars(&self, text: &str, char_offset: usize) -> usize {
-        crate::text_intl::grapheme::prev_grapheme_boundary_chars(text, char_offset)
-    }
-
-    fn next_grapheme_boundary_chars(&self, text: &str, char_offset: usize) -> usize {
-        crate::text_intl::grapheme::next_grapheme_boundary_chars(text, char_offset)
-    }
-}
-
 /// Decode the formatting/structural chords from this frame's events into ordered
 /// [`FormattingCommand`]s via the MT-013 [`keymap`]. Pure mapping (no doc mutation), so
 /// it is unit-testable without a live egui context. The widget calls this BEFORE the
@@ -316,46 +291,4 @@ pub fn decode_formatting_commands_with_keymap(
         }
     }
     out
-}
-
-/// Apply a decoded [`FormattingCommand`] through the MT-013 command layer, returning
-/// `true` when the doc/selection changed. The command builds + applies a `Transaction`
-/// and pushes the undo receipt itself. `MergeBackward` is the one chord that may be a
-/// benign no-op (caret not at block start) — its return reflects whether anything moved.
-pub fn apply_formatting_command(ctx: &mut EditContext<'_>, cmd: &FormattingCommand) -> bool {
-    let before_doc_ptr = ctx.doc.clone();
-    let before_sel = ctx.selection.clone();
-    let mut cctx = CommandContext::new(ctx.doc, ctx.undo, ctx.selection, ctx.actor_id);
-    let ran = commands::dispatch(&mut cctx, cmd).is_ok();
-    // A command that errored (e.g. a context guard) is reported as "no change". A command
-    // that ran is a change iff the doc or selection actually moved (MergeBackward at a
-    // non-boundary is an Ok no-op).
-    ran && (before_doc_ptr != *ctx.doc || before_sel != *ctx.selection)
-}
-
-/// True when the caret sits inside a list (`bullet_list`/`ordered_list`) or a list/task
-/// item — used to gate the Tab/Shift+Tab indent chords (RISK-4 / MC-004). Walks the
-/// caret's block-path prefix looking for a list/list-item ancestor.
-pub fn caret_in_list(doc: &BlockNode, selection: &Selection) -> bool {
-    let Selection::Text { head, .. } = selection else {
-        return false;
-    };
-    if head.path.is_empty() {
-        return false;
-    }
-    let block_path = &head.path[..head.path.len() - 1];
-    let mut node = doc;
-    for &idx in block_path {
-        let Some(next) = node.children.get(idx).and_then(Child::as_block) else {
-            return false;
-        };
-        node = next;
-        if matches!(
-            node.kind,
-            NodeKind::BulletList | NodeKind::OrderedList | NodeKind::ListItem | NodeKind::TaskItem
-        ) {
-            return true;
-        }
-    }
-    false
 }

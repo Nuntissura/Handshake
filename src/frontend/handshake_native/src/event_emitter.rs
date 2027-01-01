@@ -552,6 +552,8 @@ pub enum EmitError {
         event_id: String,
         workspace_id: String,
     },
+    /// A note was saved, but the backend sent no receipt for it, so no event could be made.
+    MissingSaveReceipt { document_id: String },
     /// The transport POST failed (backend unreachable / non-2xx). Carries the reason.
     Transport(String),
     /// The ordered worker did not return a persistence receipt inside the caller's hard bound. The
@@ -586,6 +588,10 @@ impl std::fmt::Display for EmitError {
             } => write!(
                 f,
                 "pending frame-event queue overflow: event_id={event_id}, workspace={workspace_id}"
+            ),
+            EmitError::MissingSaveReceipt { document_id } => write!(
+                f,
+                "document saved without a receipt, no event was sent: document={document_id}"
             ),
             EmitError::Transport(r) => write!(f, "emit transport failure: {r}"),
             EmitError::PersistenceTimeout {
@@ -717,6 +723,7 @@ fn record_emit_failure_diagnostic(entry: &EmitErrorEntry) {
         // recording the token, the path, or any event payload.
         EmitError::MissingSessionBinding { .. } => 8,
         EmitError::SessionRejected { .. } => 9,
+        EmitError::MissingSaveReceipt { .. } => 10,
     };
     let timestamp_nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -781,6 +788,16 @@ impl PendingFrameEvent {
 /// overflow reporting. Rebinding a workspace never detaches failures from the visible pane.
 pub fn install_frame_error_ring(ctx: &egui::Context, ring: ErrorRing) {
     ctx.data_mut(|data| data.insert_temp(frame_error_ring_id(), ring));
+}
+
+/// Shows a save that came back without a receipt among the emit failures of the Flight Recorder pane.
+pub fn report_missing_save_receipt(ctx: &egui::Context, document_id: String) {
+    if let Some(ring) = ctx.data(|data| data.get_temp::<ErrorRing>(frame_error_ring_id())) {
+        ring.push(EmitErrorEntry {
+            action: NativeEditorAction::DocumentSaved.as_str().to_owned(),
+            error: EmitError::MissingSaveReceipt { document_id },
+        });
+    }
 }
 
 fn queue_pending_frame_event(ctx: &egui::Context, pending_event: PendingFrameEvent) {
