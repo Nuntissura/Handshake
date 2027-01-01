@@ -31,8 +31,9 @@ lint:
 	cd app; pnpm run lint
 	cargo clippy --manifest-path src/backend/handshake_core/Cargo.toml --all-targets --all-features --target-dir "{{CARGO_TARGET_DIR}}"
 
+# Run the checks under tests/. Says so when there are none.
 test:
-	cargo test --manifest-path src/backend/handshake_core/Cargo.toml --target-dir "{{CARGO_TARGET_DIR}}"
+	node tests/run.mjs
 
 # Fail if any required docs are missing (navigation pack + shared tooling guardrails + resilience)
 docs-check:
@@ -53,11 +54,10 @@ validate:
 	just scaffold-check
 	just codex-check-test
 	cd app; pnpm run lint
-	cd app; pnpm test
 	cd app; pnpm run depcruise
 	cd src/backend/handshake_core; cargo fmt
 	cargo clippy --manifest-path src/backend/handshake_core/Cargo.toml --all-targets --all-features --target-dir "{{CARGO_TARGET_DIR}}"
-	cargo test --manifest-path src/backend/handshake_core/Cargo.toml --target-dir "{{CARGO_TARGET_DIR}}"
+	node tests/run.mjs
 	cargo deny --manifest-path src/backend/handshake_core/Cargo.toml check advisories licenses bans sources
 
 # Codex guardrails: prevent direct fetch in components, println/eprintln in backend, and doc drift.

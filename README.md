@@ -39,7 +39,7 @@ This is optional background reading. It is not the authoritative governance entr
 - **Shared product assets**  
   `assets/`
 
-- **Top-level tests / placeholders / harnesses**  
+- **Checks (sorted by owning crate, outside the product code)**  
   `tests/`
 
 ---
@@ -63,12 +63,10 @@ pnpm -C app tauri dev
 
 ## Testing
 
-```bash
-cargo test --manifest-path src/backend/handshake_core/Cargo.toml
-```
+There are no product tests yet; the first new crate brings its own. This runs every check under `tests/` and says so when there are none:
 
 ```bash
-pnpm -C app test
+node tests/run.mjs
 ```
 
 ```bash
