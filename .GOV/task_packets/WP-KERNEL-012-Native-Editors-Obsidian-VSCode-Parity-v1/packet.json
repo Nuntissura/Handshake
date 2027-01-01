@@ -19467,5 +19467,25 @@
         "Delete the six files in src/backend/handshake_core/src/dependency_policy/: cui_gate.rs, input_registry.rs, manifest_tripwires.rs, mod.rs, runtime_dependency_allowlist.json, source_tripwires.rs"
       ]
     }
+  },
+  "operator_direction_notes_settings_dependencies_20270102": {
+    "recorded_at_utc": "2027-01-01T23:46:00Z",
+    "by": "Operator, in chat, 2027-01-02",
+    "words": [
+      "make sure that all dependencies are downloaded in a fresh install of handshake.",
+      "and that the settings page has a subtab for notes module and a sub tab for its dependencies. also make sure other vs code or obsidian like settings are in there."
+    ],
+    "lead_decisions": [
+      "A fresh install gets every dependency by itself. Starting the installation, which shows the list and the total size, is the person's agreement; no question per helper. This replaces the question per helper of AC281-5 for the fixed list.",
+      "Something outside the fixed list, or a newer version than the fixed one, still needs a person's yes.",
+      "AI models are chosen in Engine Profiles and are not part of this list.",
+      "Settings > Notes, with a sub tab Dependencies under it; the settings of stock Obsidian and VS Code are in the same tree."
+    ],
+    "microtasks": [
+      "MT-319 (new)",
+      "MT-281",
+      "MT-299",
+      "MT-200"
+    ]
   }
 }

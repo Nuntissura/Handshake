@@ -41,7 +41,9 @@
       "AC299-3",
       "AC299-4",
       "AC299-5",
-      "AC299-6"
+      "AC299-6",
+      "AC299-7",
+      "AC299-8"
     ],
     "materialized_acceptance": [
       {
@@ -67,6 +69,14 @@
       {
         "id": "AC299-6",
         "text": "A first page and a searchable help explain the app."
+      },
+      {
+        "id": "AC299-7",
+        "text": "Settings has a sub tab Notes, and under it a sub tab Dependencies (MT-319). Both are found with the search field and by models through the same names."
+      },
+      {
+        "id": "AC299-8",
+        "text": "Every setting of stock Obsidian and stock VS Code on the settings list has a place in this tree and works, or the list says with a reason why Handshake does not have it. A setting without effect is not shown."
       }
     ]
   },
@@ -86,7 +96,8 @@
     "module_change_stage": "host_adaptation",
     "depends_on": [
       "MT-200",
-      "MT-280"
+      "MT-280",
+      "MT-319"
     ],
     "start_precondition": null,
     "baseline_commit": "a2cbf7266",
@@ -167,7 +178,9 @@
           "AC299-3",
           "AC299-4",
           "AC299-5",
-          "AC299-6"
+          "AC299-6",
+          "AC299-7",
+          "AC299-8"
         ],
         "command_or_method": "Show each criterion once in the running app, on the named commit.",
         "expected": "Each criterion is seen as written.",
@@ -190,7 +203,8 @@
     "status": "PENDING",
     "depends_on": [
       "MT-200",
-      "MT-280"
+      "MT-280",
+      "MT-319"
     ],
     "blocks": [],
     "active": false,
@@ -217,10 +231,13 @@
       "AC299-3: The command list shows shortcuts, recent and pinned commands.",
       "AC299-4: The menu bar has the groups of VS Code; the right mouse button and the three dots show what can be done there.",
       "AC299-5: Messages have actions, can be read again and can be switched off. Output of each program has its own list.",
-      "AC299-6: A first page and a searchable help explain the app."
+      "AC299-6: A first page and a searchable help explain the app.",
+      "AC299-7: Settings has a sub tab Notes, and under it a sub tab Dependencies (MT-319). Both are found with the search field and by models through the same names.",
+      "AC299-8: Every setting of stock Obsidian and stock VS Code on the settings list has a place in this tree and works, or the list says with a reason why Handshake does not have it. A setting without effect is not shown."
     ],
     "non_goals": [
       "Extension stores and third-party extensions"
     ]
-  }
+  },
+  "operator_direction_ref_20270102": "packet.json#/operator_direction_notes_settings_dependencies_20270102"
 }

@@ -62,7 +62,8 @@
       },
       {
         "id": "AC281-5",
-        "text": "A missing helper is named with what it does; it is downloaded only after a person agrees, in a fixed version with a checksum, and can be rolled back."
+        "text": "A helper on the fixed list of MT-319 is there after a fresh install. A missing or damaged one is named with what it does and can be fetched again, in a fixed version with a checksum, and can be rolled back. A helper outside the list is downloaded only after a person agrees.",
+        "previous_text_20270102": "A missing helper is named with what it does; it is downloaded only after a person agrees, in a fixed version with a checksum, and can be rolled back."
       },
       {
         "id": "AC281-6",
@@ -166,11 +167,12 @@
       "AC281-2: JSON, YAML, TOML, Markdown, HTML and CSS are checked and formatted by own Rust, without a helper program.",
       "AC281-3: All helper programs run through one adapter; a slow or crashed helper never blocks typing and leaves no process behind.",
       "AC281-4: No program starts for a project before a person trusted its folder.",
-      "AC281-5: A missing helper is named with what it does; it is downloaded only after a person agrees, in a fixed version with a checksum, and can be rolled back.",
+      "AC281-5: A helper on the fixed list of MT-319 is there after a fresh install. A missing or damaged one is named with what it does and can be fetched again, in a fixed version with a checksum, and can be rolled back. A helper outside the list is downloaded only after a person agrees.",
       "AC281-6: An edit proposed by a helper over several files is shown first and can be undone as one action."
     ],
     "non_goals": [
       "Extension stores and third-party extensions"
     ]
-  }
+  },
+  "operator_direction_ref_20270102": "packet.json#/operator_direction_notes_settings_dependencies_20270102"
 }
