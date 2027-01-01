@@ -149,9 +149,12 @@
         "MT-217",
         "MT-218",
         "MT-200",
-        "MT-199"
+        "MT-199",
+        "MT-281",
+        "MT-282",
+        "MT-283"
       ],
-      "note_20270101": "MT-278 added by the Operator on 2027-01-01. It starts after MT-232. MT-279 and MT-280 opened by the lead for functions of the old app (MT-221); they start after MT-214."
+      "note_20270101": "MT-278 added by the Operator on 2027-01-01. It starts after MT-232. MT-279 and MT-280 opened by the lead for functions of the old app (MT-221); they start after MT-214. MT-281 to MT-283 opened by the lead for stock parity (packet.json#/operator_direction_stock_parity_20270101); their logic starts now, their screens after MT-214."
     },
     {
       "step": 6,

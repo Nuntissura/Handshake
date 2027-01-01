@@ -82,7 +82,7 @@
     "depends_on": [
       "MT-214"
     ],
-    "start_precondition": null,
+    "start_precondition": "Logic without screen code started on 2027-01-01; the screen follows after MT-214.",
     "baseline_commit": "e3923d403",
     "baseline_role": "Read the current head again at claim.",
     "work_area": [
@@ -131,12 +131,12 @@
     "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
   },
   "lifecycle": {
-    "status": "PENDING",
+    "status": "IN_PROGRESS",
     "depends_on": [
       "MT-214"
     ],
     "blocks": [],
-    "active": false,
+    "active": true,
     "validator_verdict": "PENDING",
     "claimed_by": null,
     "completed_by": null,

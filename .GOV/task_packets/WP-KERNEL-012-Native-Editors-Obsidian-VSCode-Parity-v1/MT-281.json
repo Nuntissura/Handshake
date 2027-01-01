@@ -1,0 +1,176 @@
+{
+  "schema_id": "hsk.microtask_contract@1",
+  "schema_version": "microtask_contract_v1",
+  "contract_authority": "PRIMARY_MACHINE_READABLE",
+  "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+  "mt_id": "MT-281",
+  "created_at_utc": "2027-01-01T22:08:35Z",
+  "updated_at_utc": "2027-01-01T22:08:35Z",
+  "identity": {
+    "mt_id": "MT-281",
+    "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+    "title": "One adapter for language helpers, and built-in languages",
+    "group": "Stock parity",
+    "version": 1,
+    "contract_revision": 1
+  },
+  "governance_basis": {
+    "pin_rule_ref": "packet.json#/governance_pin",
+    "build_rules_version_at_authoring": "2.0.0 (.GOV/roles_shared/records/HANDSHAKE_BUILD_RULES.json)",
+    "opened_by": "Development Lead, under packet.json#/operator_delegation_20270101",
+    "decision_ref": "packet.json#/operator_direction_stock_parity_20270101"
+  },
+  "context_capsule": {
+    "specification_anchor_refs": [
+      ".GOV/spec/SPEC_CURRENT.md (v02.235)"
+    ],
+    "read_context": [
+      "packet.json#/operator_direction_stock_parity_20270101",
+      "Handshake_Artifacts/WP-KERNEL-012/parity/vscode.json",
+      "Handshake_Artifacts/WP-KERNEL-012/parity/vscode-extensions.json"
+    ],
+    "module_maintenance_refs": [
+      "MT-281.json#/execution/module_change_stage"
+    ]
+  },
+  "closure_unit": {
+    "outcome": "A person gets completion, errors, navigation and formatting in the languages of the list, through own Rust or one shared adapter.",
+    "acceptance_refs": [
+      "AC281-1",
+      "AC281-2",
+      "AC281-3",
+      "AC281-4",
+      "AC281-5",
+      "AC281-6"
+    ],
+    "materialized_acceptance": [
+      {
+        "id": "AC281-1",
+        "text": "Rust, Python, TypeScript, JavaScript, C and C++ give completion, errors, go to definition, rename and formatting in the editor."
+      },
+      {
+        "id": "AC281-2",
+        "text": "JSON, YAML, TOML, Markdown, HTML and CSS are checked and formatted by own Rust, without a helper program."
+      },
+      {
+        "id": "AC281-3",
+        "text": "All helper programs run through one adapter; a slow or crashed helper never blocks typing and leaves no process behind."
+      },
+      {
+        "id": "AC281-4",
+        "text": "No program starts for a project before a person trusted its folder."
+      },
+      {
+        "id": "AC281-5",
+        "text": "A missing helper is named with what it does; it is downloaded only after a person agrees, in a fixed version with a checksum, and can be rolled back."
+      },
+      {
+        "id": "AC281-6",
+        "text": "An edit proposed by a helper over several files is shown first and can be undone as one action."
+      }
+    ]
+  },
+  "model_routing": {
+    "model_tier": "strong",
+    "tier_reason": "Split into picotasks at claim; small models take the picotasks.",
+    "sized_for_declared_tier": true,
+    "escalate_to_tier_on_blocker": "strong"
+  },
+  "attempt_budget": {
+    "max_attempts_per_failing_check": 2,
+    "written_diagnosis_required_before_further_attempts": true,
+    "exhausted_budget_outcome": "blocked_with_diagnosis"
+  },
+  "execution": {
+    "lane": "planned_implementation",
+    "module_change_stage": "host_adaptation",
+    "depends_on": [
+      "MT-214"
+    ],
+    "start_precondition": "Logic can start now; the screen follows after MT-214.",
+    "baseline_commit": "a2cbf7266",
+    "baseline_role": "Read the current head again at claim.",
+    "work_area": [
+      "src/backend/",
+      "src/frontend/",
+      "Cargo files",
+      "the folder for tests outside the product code"
+    ],
+    "allowed_write_paths": [],
+    "allowed_write_paths_note": "The lead grants the exact files at claim, inside work_area, with one writer per file.",
+    "forbidden_write_paths": [
+      ".GOV/** from the product implementation lane",
+      "Any path that the lead has not granted"
+    ],
+    "reuse_first": "Move code that already works before writing new code. Old code that is touched follows HBR-CHANGE-002.",
+    "foreground_or_interactive_tools_forbidden": true
+  },
+  "proof": {
+    "rule": "The running app or module shows each criterion once. Keep at most a few automated checks: only for rights, privacy, saving, recovery or deletion. No test that only tests another test.",
+    "checks": [
+      {
+        "check_id": "MT281-RUN",
+        "executor_role": "KERNEL_BUILDER",
+        "claim_refs": [
+          "AC281-1",
+          "AC281-2",
+          "AC281-3",
+          "AC281-4",
+          "AC281-5",
+          "AC281-6"
+        ],
+        "command_or_method": "Show each criterion once in the running app, on the named commit.",
+        "expected": "Each criterion is seen as written.",
+        "evidence_required": [
+          "Commit",
+          "What was seen per criterion"
+        ]
+      }
+    ],
+    "independent_review_required": true,
+    "duplicate_parent_proof_forbidden": true
+  },
+  "authority_files": {
+    "microtask_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-281.json",
+    "packet_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/packet.json",
+    "codex": ".GOV/codex/Handshake_Codex_v1.4.md",
+    "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
+  },
+  "lifecycle": {
+    "status": "IN_PROGRESS",
+    "depends_on": [
+      "MT-214"
+    ],
+    "blocks": [],
+    "active": true,
+    "validator_verdict": "PENDING",
+    "claimed_by": null,
+    "completed_by": null,
+    "next_actor": "Development Lead",
+    "needed_before": "End of WP-KERNEL-012"
+  },
+  "scope": {
+    "summary": "A person gets completion, errors, navigation and formatting in the languages of the list, through own Rust or one shared adapter.",
+    "allowed_paths": [
+      "src/backend/",
+      "src/frontend/",
+      "Cargo files",
+      "the folder for tests outside the product code"
+    ],
+    "allowed_paths_status": "AREA_ONLY; exact files are granted at claim",
+    "forbidden_paths": [
+      ".GOV/** from the product implementation lane"
+    ],
+    "acceptance_criteria": [
+      "AC281-1: Rust, Python, TypeScript, JavaScript, C and C++ give completion, errors, go to definition, rename and formatting in the editor.",
+      "AC281-2: JSON, YAML, TOML, Markdown, HTML and CSS are checked and formatted by own Rust, without a helper program.",
+      "AC281-3: All helper programs run through one adapter; a slow or crashed helper never blocks typing and leaves no process behind.",
+      "AC281-4: No program starts for a project before a person trusted its folder.",
+      "AC281-5: A missing helper is named with what it does; it is downloaded only after a person agrees, in a fixed version with a checksum, and can be rolled back.",
+      "AC281-6: An edit proposed by a helper over several files is shown first and can be undone as one action."
+    ],
+    "non_goals": [
+      "Extension stores and third-party extensions"
+    ]
+  }
+}

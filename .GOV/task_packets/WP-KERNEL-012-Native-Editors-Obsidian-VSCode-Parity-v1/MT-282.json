@@ -1,0 +1,169 @@
+{
+  "schema_id": "hsk.microtask_contract@1",
+  "schema_version": "microtask_contract_v1",
+  "contract_authority": "PRIMARY_MACHINE_READABLE",
+  "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+  "mt_id": "MT-282",
+  "created_at_utc": "2027-01-01T22:08:35Z",
+  "updated_at_utc": "2027-01-01T22:08:35Z",
+  "identity": {
+    "mt_id": "MT-282",
+    "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+    "title": "Run and debug programs",
+    "group": "Stock parity",
+    "version": 1,
+    "contract_revision": 1
+  },
+  "governance_basis": {
+    "pin_rule_ref": "packet.json#/governance_pin",
+    "build_rules_version_at_authoring": "2.0.0 (.GOV/roles_shared/records/HANDSHAKE_BUILD_RULES.json)",
+    "opened_by": "Development Lead, under packet.json#/operator_delegation_20270101",
+    "decision_ref": "packet.json#/operator_direction_stock_parity_20270101"
+  },
+  "context_capsule": {
+    "specification_anchor_refs": [
+      ".GOV/spec/SPEC_CURRENT.md (v02.235)"
+    ],
+    "read_context": [
+      "packet.json#/operator_direction_stock_parity_20270101",
+      "Handshake_Artifacts/WP-KERNEL-012/parity/vscode.json",
+      "Handshake_Artifacts/WP-KERNEL-012/parity/vscode-extensions.json"
+    ],
+    "module_maintenance_refs": [
+      "MT-282.json#/execution/module_change_stage"
+    ]
+  },
+  "closure_unit": {
+    "outcome": "A person runs and debugs a program without leaving Handshake.",
+    "acceptance_refs": [
+      "AC282-1",
+      "AC282-2",
+      "AC282-3",
+      "AC282-4",
+      "AC282-5"
+    ],
+    "materialized_acceptance": [
+      {
+        "id": "AC282-1",
+        "text": "A person starts a Rust, C++, Python or JavaScript program, stops at a breakpoint, steps through it and sees variables and the call stack."
+      },
+      {
+        "id": "AC282-2",
+        "text": "Breakpoints can have a condition, count or message, and move with the text."
+      },
+      {
+        "id": "AC282-3",
+        "text": "Tasks and start settings of VS Code (tasks.json, launch.json) are read, and errors in the output become a list that opens the right line."
+      },
+      {
+        "id": "AC282-4",
+        "text": "\"Run this file\" works for the languages of the list."
+      },
+      {
+        "id": "AC282-5",
+        "text": "Nothing of a project starts before a person trusted its folder, and stopping leaves no process behind."
+      }
+    ]
+  },
+  "model_routing": {
+    "model_tier": "strong",
+    "tier_reason": "Split into picotasks at claim; small models take the picotasks.",
+    "sized_for_declared_tier": true,
+    "escalate_to_tier_on_blocker": "strong"
+  },
+  "attempt_budget": {
+    "max_attempts_per_failing_check": 2,
+    "written_diagnosis_required_before_further_attempts": true,
+    "exhausted_budget_outcome": "blocked_with_diagnosis"
+  },
+  "execution": {
+    "lane": "planned_implementation",
+    "module_change_stage": "host_adaptation",
+    "depends_on": [
+      "MT-214"
+    ],
+    "start_precondition": "Logic can start now; the screen follows after MT-214.",
+    "baseline_commit": "a2cbf7266",
+    "baseline_role": "Read the current head again at claim.",
+    "work_area": [
+      "src/backend/",
+      "src/frontend/",
+      "Cargo files",
+      "the folder for tests outside the product code"
+    ],
+    "allowed_write_paths": [],
+    "allowed_write_paths_note": "The lead grants the exact files at claim, inside work_area, with one writer per file.",
+    "forbidden_write_paths": [
+      ".GOV/** from the product implementation lane",
+      "Any path that the lead has not granted"
+    ],
+    "reuse_first": "Move code that already works before writing new code. Old code that is touched follows HBR-CHANGE-002.",
+    "foreground_or_interactive_tools_forbidden": true
+  },
+  "proof": {
+    "rule": "The running app or module shows each criterion once. Keep at most a few automated checks: only for rights, privacy, saving, recovery or deletion. No test that only tests another test.",
+    "checks": [
+      {
+        "check_id": "MT282-RUN",
+        "executor_role": "KERNEL_BUILDER",
+        "claim_refs": [
+          "AC282-1",
+          "AC282-2",
+          "AC282-3",
+          "AC282-4",
+          "AC282-5"
+        ],
+        "command_or_method": "Show each criterion once in the running app, on the named commit.",
+        "expected": "Each criterion is seen as written.",
+        "evidence_required": [
+          "Commit",
+          "What was seen per criterion"
+        ]
+      }
+    ],
+    "independent_review_required": true,
+    "duplicate_parent_proof_forbidden": true
+  },
+  "authority_files": {
+    "microtask_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-282.json",
+    "packet_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/packet.json",
+    "codex": ".GOV/codex/Handshake_Codex_v1.4.md",
+    "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
+  },
+  "lifecycle": {
+    "status": "IN_PROGRESS",
+    "depends_on": [
+      "MT-214"
+    ],
+    "blocks": [],
+    "active": true,
+    "validator_verdict": "PENDING",
+    "claimed_by": null,
+    "completed_by": null,
+    "next_actor": "Development Lead",
+    "needed_before": "End of WP-KERNEL-012"
+  },
+  "scope": {
+    "summary": "A person runs and debugs a program without leaving Handshake.",
+    "allowed_paths": [
+      "src/backend/",
+      "src/frontend/",
+      "Cargo files",
+      "the folder for tests outside the product code"
+    ],
+    "allowed_paths_status": "AREA_ONLY; exact files are granted at claim",
+    "forbidden_paths": [
+      ".GOV/** from the product implementation lane"
+    ],
+    "acceptance_criteria": [
+      "AC282-1: A person starts a Rust, C++, Python or JavaScript program, stops at a breakpoint, steps through it and sees variables and the call stack.",
+      "AC282-2: Breakpoints can have a condition, count or message, and move with the text.",
+      "AC282-3: Tasks and start settings of VS Code (tasks.json, launch.json) are read, and errors in the output become a list that opens the right line.",
+      "AC282-4: \"Run this file\" works for the languages of the list.",
+      "AC282-5: Nothing of a project starts before a person trusted its folder, and stopping leaves no process behind."
+    ],
+    "non_goals": [
+      "Extension stores and third-party extensions"
+    ]
+  }
+}
