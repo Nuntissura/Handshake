@@ -38,9 +38,7 @@
     "acceptance_refs": [
       "AC318-1",
       "AC318-2",
-      "AC318-3",
-      "AC318-4",
-      "AC318-5"
+      "AC318-3"
     ],
     "materialized_acceptance": [
       {
@@ -54,14 +52,6 @@
       {
         "id": "AC318-3",
         "text": "Ports of that computer are shown and can be opened."
-      },
-      {
-        "id": "AC318-4",
-        "text": "Settings, shortcuts and snippets can be kept the same on two computers through a place that the person owns."
-      },
-      {
-        "id": "AC318-5",
-        "text": "This computer can be reached from another device only after the person switched that on, and it can be stopped at once."
       }
     ]
   },
@@ -128,9 +118,7 @@
     ],
     "parity_rows": [
       "V-167",
-      "V-200",
-      "V-201",
-      "V-202"
+      "V-200"
     ]
   },
   "proof": {
@@ -142,9 +130,7 @@
         "claim_refs": [
           "AC318-1",
           "AC318-2",
-          "AC318-3",
-          "AC318-4",
-          "AC318-5"
+          "AC318-3"
         ],
         "command_or_method": "Show each criterion once in the running app, on the named commit.",
         "expected": "Each criterion is seen as written.",
@@ -191,12 +177,12 @@
     "acceptance_criteria": [
       "AC318-1: A folder in WSL, in a container or over SSH opens, with editor, search, terminal, Git and debugger.",
       "AC318-2: When the line breaks, nothing typed is lost, and the work goes on after it returns.",
-      "AC318-3: Ports of that computer are shown and can be opened.",
-      "AC318-4: Settings, shortcuts and snippets can be kept the same on two computers through a place that the person owns.",
-      "AC318-5: This computer can be reached from another device only after the person switched that on, and it can be stopped at once."
+      "AC318-3: Ports of that computer are shown and can be opened."
     ],
     "non_goals": [
-      "Extension stores and third-party extensions"
+      "Extension stores and third-party extensions",
+      "Reaching this computer from another device",
+      "Keeping settings the same on two computers"
     ]
   }
 }

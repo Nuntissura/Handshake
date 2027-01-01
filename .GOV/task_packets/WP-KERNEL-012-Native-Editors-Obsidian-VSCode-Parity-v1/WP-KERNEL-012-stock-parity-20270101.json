@@ -149,9 +149,7 @@
   {
    "id": "O-020",
    "function": "Embed a web page (iframe), a YouTube video or a tweet.",
-   "microtask": [
-    "MT-317"
-   ]
+   "excluded": "Goes to Stage, Master Spec 10.13"
   },
   {
    "id": "O-021",
@@ -787,9 +785,7 @@
   {
    "id": "O-118",
    "function": "Open web pages in a tab inside the app, with reader view, ad blocking and save as note (Web viewer).",
-   "microtask": [
-    "MT-317"
-   ]
+   "excluded": "Goes to Stage, Master Spec 10.13"
   },
   {
    "id": "O-119",
@@ -2046,9 +2042,7 @@
   {
    "id": "V-132",
    "function": "Preview local HTML in a built-in browser with developer tools.",
-   "microtask": [
-    "MT-317"
-   ]
+   "excluded": "Goes to Stage, Master Spec 10.13"
   },
   {
    "id": "V-133",
@@ -2521,16 +2515,12 @@
   {
    "id": "V-201",
    "function": "Serve this machine through a tunnel and reach it from a browser or another device.",
-   "microtask": [
-    "MT-318"
-   ]
+   "excluded": "Operator approval package: no way in from outside, no syncing of settings"
   },
   {
    "id": "V-202",
    "function": "Sync settings, shortcuts, snippets, tasks and profiles between machines.",
-   "microtask": [
-    "MT-318"
-   ]
+   "excluded": "Operator approval package: no way in from outside, no syncing of settings"
   },
   {
    "id": "V-203",
@@ -2963,5 +2953,11 @@
     "VE-36"
    ]
   }
- ]
+ ],
+ "counts_after_approval_package": {
+  "functions": 388,
+  "in_code": 51,
+  "with_microtask": 316,
+  "excluded": 21
+ }
 }

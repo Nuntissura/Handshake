@@ -158,7 +158,7 @@
     "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
   },
   "lifecycle": {
-    "status": "PENDING",
+    "status": "SUPERSEDED",
     "depends_on": [
       "MT-301",
       "MT-291"
@@ -168,7 +168,7 @@
     "validator_verdict": "PENDING",
     "claimed_by": null,
     "completed_by": null,
-    "next_actor": "Development Lead",
+    "next_actor": null,
     "needed_before": "End of WP-KERNEL-012"
   },
   "scope": {
@@ -189,5 +189,9 @@
     "non_goals": [
       "Extension stores and third-party extensions"
     ]
+  },
+  "moved_to": {
+    "owner": "Stage, Master Spec 10.13",
+    "basis": "packet.json#/operator_direction_stock_parity_20270101/approval_package"
   }
 }

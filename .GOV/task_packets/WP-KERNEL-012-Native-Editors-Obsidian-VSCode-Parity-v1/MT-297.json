@@ -85,7 +85,7 @@
     "lane": "planned_implementation",
     "module_change_stage": "host_adaptation",
     "depends_on": [],
-    "start_precondition": null,
+    "start_precondition": "Design and code can start now; staging follows after the running Kumihimo change of MT-213.",
     "baseline_commit": "a2cbf7266",
     "baseline_role": "Read the current head again at claim.",
     "work_area": [
@@ -178,10 +178,10 @@
     "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
   },
   "lifecycle": {
-    "status": "PENDING",
+    "status": "IN_PROGRESS",
     "depends_on": [],
     "blocks": [],
-    "active": false,
+    "active": true,
     "validator_verdict": "PENDING",
     "claimed_by": null,
     "completed_by": null,
@@ -208,5 +208,12 @@
     "non_goals": [
       "Extension stores and third-party extensions"
     ]
+  },
+  "operator_approval_branches": {
+    "operator_verbatim": "Approve package",
+    "covers": "Temporary Kumihimo branches of the asset workflow for this microtask only: codex/asset-*, codex/stage-* in its private clones and the upload to codex/handpick before review",
+    "remove_when": "Merged into feat/WP-KERNEL-012 and the released revision is in the Portal Asset Library and read back; the lead gives the word",
+    "branches_made": [],
+    "removed": []
   }
 }

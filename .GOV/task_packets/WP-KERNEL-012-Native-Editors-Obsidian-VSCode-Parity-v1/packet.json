@@ -19455,6 +19455,17 @@
     "later_idea_ghidra": {
       "operator_verbatim": "ok no ghidra clone then start working on the rest, use parallel agents.",
       "status": "DROPPED"
+    },
+    "approval_package": {
+      "operator_verbatim": "Approve package",
+      "approved_at": "2027-01-01",
+      "points": [
+        "Master Spec text of WP-KERNEL-012-spec-changes-draft-20270101.md, applied only after the trial of the note form succeeds",
+        "Web pages inside Handshake (MT-317) go to Stage, Master Spec 10.13",
+        "Left out: reaching this computer from another device (V-201 or V-202) and keeping settings the same on two computers; folders on another computer stay in",
+        "Temporary Kumihimo branches for MT-297, removed only after the code is merged into feat/WP-KERNEL-012 and the released revision is in the Portal Asset Library and read back",
+        "Delete the six files in src/backend/handshake_core/src/dependency_policy/: cui_gate.rs, input_registry.rs, manifest_tripwires.rs, mod.rs, runtime_dependency_allowlist.json, source_tripwires.rs"
+      ]
     }
   }
 }
