@@ -193,7 +193,10 @@
     "write_scope_source": "allowed_write_paths",
     "product_worktree": "../wtc-WP-KERNEL-012",
     "product_branch": "feat/WP-KERNEL-012",
-    "depends_on": ["MT-186", "MT-185"],
+    "depends_on": [
+      "MT-186",
+      "MT-185"
+    ],
     "start_precondition": "The holder of assets/capability_registry.json (MT-185) records the hand-over or runs the publication itself. If MT-185 publishes first, its two R2 entries are in the baseline; if not, the extraction diff contains them too and the reviewer sees both.",
     "allowed_write_paths": [
       "assets/capability_registry.json (only by the governed workflow's own publication step, never by hand)"
@@ -681,7 +684,10 @@
     "extra_keys": "Keys outside the V2 shape (wp_id, mt_id, gui_obligation, resource_privacy_obligation, hbr_obligations, hbr_int_009_tier_obligations, handoff, ownership_check_20261125, operator_direction_20261125) follow the V2 instances in WP-KERNEL-STUDIO.",
     "pin": "WP-KERNEL-012 is pinned at 896f4e15 (packet.json#/governance_pin). V2 and the HBR-HOST rows postdate that pin; they bind this new MT through the 2026-11-25 dispatch and re-judge no settled verdict. Explicit Operator confirmation of that adoption is an open item (CX-GOV-PIN-002)."
   },
-  "lifecycle": {"depends_on": ["MT-185"], 
+  "lifecycle": {
+    "depends_on": [
+      "MT-185"
+    ],
     "phase": "ready",
     "status": "READY",
     "blocked_on": null,
@@ -859,5 +865,24 @@
       }
     ],
     "for_the_validator": "Judge AC219-1 against the version that SPEC_CURRENT.md names. If you find that not permissible, tell the host lead before the run, not after it."
+  },
+  "operator_review_20270102": {
+    "operator_verbatim": "Yes, publish",
+    "asked": "May I publish the Handshake permissions list with these 7 additions: yes or no?",
+    "approved_at": "2027-01-02",
+    "draft_sha256": "4b7dd30e10e2d1417becef866c65e282691253ce3ded91e608fd8a8488558bd1",
+    "diff_sha256": "e72e670440bdc86fbbc8b0b9b153bfe8cf36d4a40b4b5da73c2e7c9d49e6ed6b",
+    "replaces_sha256": "75a43ff027231f517bc3263aed2ba9aa8b1db51c9dc72e7f7ddf8feec3e91af2",
+    "added": [
+      "artifact.read",
+      "device.gpu.shell",
+      "diagnostics.watcher.adopt_existing",
+      "engine.comfyui",
+      "model_lane.navigation.read",
+      "model_lane.recovery.execute",
+      "stage.jobs.enqueue"
+    ],
+    "covers": "Only this draft and diff; another hash needs a new review",
+    "evidence": "Handshake_Artifacts/WP-KERNEL-012/MT-219/modules/review-1/"
   }
 }
