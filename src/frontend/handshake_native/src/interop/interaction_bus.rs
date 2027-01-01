@@ -603,9 +603,15 @@ pub struct InteractionBus {
     undo_runtime: Option<tokio::runtime::Handle>,
     /// WP-KERNEL-012 MT-036 (E5 — one event ledger): the single native-editor event emitter, co-located
     /// with the shared bus so every surface emits through ONE producer to ONE ledger. `None` until the
-    /// shell installs it via [`Self::set_event_emitter`]; a pane calling [`Self::emit_event`] before the
-    /// shell installs it is an honest no-op (never a fake emit), matching the unmounted-pane defer policy.
+    /// shell installs it via [`Self::set_event_emitter`]; an event passed to [`Self::emit_event`] before
+    /// that waits in `events_awaiting_emitter`.
     event_emitter: Option<crate::event_emitter::NativeEditorEventEmitter>,
+    /// Events that arrived while no emitter was installed, oldest first, at most `EMIT_PERMITS`. Each
+    /// carries its workspace id and is sent only when that workspace's emitter is installed.
+    events_awaiting_emitter: VecDeque<crate::event_emitter::NativeEditorEvent>,
+    /// Events that could not be kept, at most `EMIT_PERMITS`. Moved into the shared error ring (the red
+    /// list of the FlightRecorderPane) when the next emitter is installed.
+    unreported_emit_failures: VecDeque<crate::event_emitter::EmitErrorEntry>,
     /// Workspace emitters retained for the app session so a completion captured in workspace A can
     /// drain after any number of later workspace switches without being relabeled or losing A's trace.
     /// App teardown drops the map and closes every worker; every generation shares one error ring.
@@ -658,6 +664,8 @@ impl InteractionBus {
             undo_transition_log: VecDeque::new(),
             undo_runtime: None,
             event_emitter: None,
+            events_awaiting_emitter: VecDeque::new(),
+            unreported_emit_failures: VecDeque::new(),
             event_emitters_by_workspace: BTreeMap::new(),
             event_emitter_workspace_order: VecDeque::new(),
             surface_registry: crate::surface_extension_seam::EditorSurfaceRegistry::new(),
@@ -1539,8 +1547,8 @@ impl InteractionBus {
     // ── One event ledger across surfaces (MT-036) ──────────────────────────────────────────────────────
 
     /// Install the single native-editor event emitter (the shell calls this once at startup with the
-    /// production emitter bound to the app runtime + backend). Until installed, [`Self::emit_event`] is an
-    /// honest no-op (never a fake emit) — matching the unmounted-pane defer policy.
+    /// production emitter bound to the app runtime + backend). Events of this workspace that waited for an
+    /// emitter are sent here in order.
     pub fn set_event_emitter(&mut self, emitter: crate::event_emitter::NativeEditorEventEmitter) {
         let workspace = emitter.workspace_id().to_owned();
         // One workspace keeps one emitter/session generation for the lifetime of this bus. In an
@@ -1567,7 +1575,19 @@ impl InteractionBus {
                 self.event_emitters_by_workspace.remove(&expired);
             }
         }
+        for failure in self.unreported_emit_failures.drain(..) {
+            active.error_ring().push(failure);
+        }
         self.event_emitter = Some(active);
+        let (ready, waiting): (VecDeque<_>, VecDeque<_>) = self
+            .events_awaiting_emitter
+            .drain(..)
+            .partition(|event| event.workspace_id == workspace);
+        self.events_awaiting_emitter = waiting;
+        for event in ready {
+            // The emitter writes its own refusals to the error ring.
+            let _ = self.emit_event_result(event);
+        }
     }
 
     /// Borrow the installed event emitter, if any (tests / the FlightRecorderPane reading the error ring).
@@ -1606,8 +1626,40 @@ impl InteractionBus {
         Ok(())
     }
 
-    pub fn emit_event(&self, event: crate::event_emitter::NativeEditorEvent) -> bool {
-        self.emit_event_result(event).is_ok()
+    /// Emit an event, or keep it until the shell installs the emitter of its workspace. Returns `true`
+    /// when the event was accepted or kept. An event that cannot be kept (the queue is full, or no
+    /// workspace is bound) is reported in the error ring once an emitter is installed.
+    pub fn emit_event(&mut self, mut event: crate::event_emitter::NativeEditorEvent) -> bool {
+        use crate::event_emitter::{EmitError, EmitErrorEntry, EMIT_PERMITS};
+
+        if self.event_emitter.is_some()
+            || self
+                .event_emitters_by_workspace
+                .contains_key(&event.workspace_id)
+        {
+            return self.emit_event_result(event).is_ok();
+        }
+        if event.workspace_id.trim().is_empty() {
+            event.workspace_id = self.workspace_id.clone();
+        }
+        let action = event.action.as_str().to_owned();
+        let error = if event.workspace_id.trim().is_empty() {
+            EmitError::Backpressure("event-emitter-not-installed".to_owned())
+        } else if self.events_awaiting_emitter.len() >= EMIT_PERMITS {
+            EmitError::PendingOverflow {
+                event_id: event.event_id,
+                workspace_id: event.workspace_id,
+            }
+        } else {
+            self.events_awaiting_emitter.push_back(event);
+            return true;
+        };
+        if self.unreported_emit_failures.len() >= EMIT_PERMITS {
+            self.unreported_emit_failures.pop_front();
+        }
+        self.unreported_emit_failures
+            .push_back(EmitErrorEntry { action, error });
+        false
     }
 
     // ── Designed extension-seam registry (MT-036, DESIGN-ONLY) ───────────────────────────────────────────
@@ -1927,9 +1979,9 @@ impl InteractionBus {
     /// chord path emitted, so palette + cross-pane undo were SILENT and `UndoScope::CrossPane` was
     /// dead-in-prod; now the emit lives at the four bus choke points and NO call site emits separately.
     /// Routes through [`Self::emit_event`] so the design-only future-surface registry fan-out stays wired.
-    /// Honest no-op until the shell installs the emitter (unmounted-pane defer). `pane_label` is the
+    /// Waits in the bus until the shell installs the emitter. `pane_label` is the
     /// originating pane slug (empty for a pure cross-pane action -> `DEFAULT_ACTOR_ID`).
-    fn emit_undo_fired_event(&self, scope: crate::event_emitter::UndoScope, pane_label: &str) {
+    fn emit_undo_fired_event(&mut self, scope: crate::event_emitter::UndoScope, pane_label: &str) {
         let workspace_id = self
             .event_emitter()
             .map(|e| e.workspace_id().to_owned())
