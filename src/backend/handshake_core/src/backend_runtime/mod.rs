@@ -4,7 +4,10 @@ use crate::{
     atelier::AtelierStore,
     capabilities::CapabilityRegistry,
     diagnostics::DiagnosticsStore,
-    flight_recorder::{surreal::SurrealFlightRecorder, FlightRecorder},
+    flight_recorder::{
+        event_ledger::EventLedgerFlightRecorderMirror, surreal::SurrealFlightRecorder,
+        FlightRecorder,
+    },
     llm::{boot::resolve_default_llm_client, LlmClient},
     logging,
     model_runtime::{ModelRegistryStore, ScopedModelRegistryAuthority},
@@ -546,7 +549,10 @@ async fn run(
         ).await);
         retain_on_error!(record_startup_recovery_report(&restart_report));
         let storage = control_plane.database.clone();
-        let flight_recorder: Arc<dyn FlightRecorder> = recorder.clone();
+        // Terminal events also get a receipt in the EventLedger.
+        let flight_recorder: Arc<dyn FlightRecorder> = Arc::new(
+            EventLedgerFlightRecorderMirror::new(recorder.clone(), storage.clone()),
+        );
         let diagnostics: Arc<dyn DiagnosticsStore> = recorder.clone();
         // WP-KERNEL-012 MT-138: fail closed before serving Atelier routes unless
         // every canonical atelier_* table is present, then project the builtin CKC

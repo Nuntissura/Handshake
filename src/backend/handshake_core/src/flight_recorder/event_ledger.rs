@@ -5,7 +5,9 @@ use chrono::{DateTime, Utc};
 use serde_json::{json, Value};
 
 use crate::kernel::{KernelActor, KernelEvent, KernelEventType, NewKernelEvent};
+use crate::storage::surreal::{current_record_user_scope, with_current_record_user_scope};
 use crate::storage::{Database, StorageResult};
+use crate::swarm_orchestration::resource_scope::ResourceScopeQuery;
 
 use super::{
     EventFilter, FlightRecorder, FlightRecorderActor, FlightRecorderEvent, FlightRecorderEventType,
@@ -23,6 +25,9 @@ const TERMINAL_MIRROR_SOURCE: &str = "terminal_event_ledger_mirror";
 /// The terminal runtime already emits canonical `terminal_command` FR events,
 /// so this adapter preserves the existing FR sink and adds durable kernel
 /// ledger receipts keyed by terminal session id.
+///
+/// The receipt is written in the background, so the terminal does not wait for the ledger and no
+/// command fails because of it. A receipt that is not written is logged as an error.
 pub struct EventLedgerFlightRecorderMirror {
     inner: Arc<dyn FlightRecorder>,
     event_sink: Arc<dyn KernelEventSink>,
@@ -40,14 +45,39 @@ impl EventLedgerFlightRecorderMirror {
         Self { inner, event_sink }
     }
 
-    async fn mirror_terminal_event(
-        &self,
-        event: &FlightRecorderEvent,
-    ) -> Result<(), RecorderError> {
-        if event.event_type != FlightRecorderEventType::TerminalCommand {
-            return Ok(());
-        }
+    /// A new task does not inherit the login of a request, so it is carried on: the ledger decides
+    /// with the rights of that login whether it takes the receipt.
+    fn mirror_in_background(&self, event: FlightRecorderEvent) {
+        let event_sink = Arc::clone(&self.event_sink);
+        let login = current_record_user_scope();
+        tokio::spawn(async move {
+            let append = Self::mirror_terminal_event(event_sink.as_ref(), &event);
+            let mirrored = match login {
+                Some(login) => with_current_record_user_scope(login, append).await,
+                None => append.await,
+            };
+            match mirrored {
+                Ok(receipt) => tracing::info!(
+                    target: "handshake_core::flight_recorder",
+                    event_id = %event.event_id,
+                    receipt_event_id = %receipt.event_id,
+                    terminal_session_id = %receipt.aggregate_id,
+                    "terminal event mirrored to the EventLedger"
+                ),
+                Err(error) => tracing::error!(
+                    target: "handshake_core::flight_recorder",
+                    event_id = %event.event_id,
+                    %error,
+                    "a terminal event has no EventLedger receipt"
+                ),
+            }
+        });
+    }
 
+    async fn mirror_terminal_event(
+        event_sink: &dyn KernelEventSink,
+        event: &FlightRecorderEvent,
+    ) -> Result<KernelEvent, RecorderError> {
         let session_id = terminal_session_id(event).ok_or_else(|| {
             RecorderError::InvalidEvent(
                 "terminal EventLedger mirror requires session_id".to_string(),
@@ -84,16 +114,14 @@ impl EventLedgerFlightRecorderMirror {
         .build()
         .map_err(|err| RecorderError::InvalidEvent(err.to_string()))?;
 
-        self.event_sink
+        event_sink
             .append_kernel_event(kernel_event)
             .await
             .map_err(|err| {
                 RecorderError::SinkError(format!(
                     "terminal EventLedger mirror append failed: {err}"
                 ))
-            })?;
-
-        Ok(())
+            })
     }
 }
 
@@ -117,8 +145,12 @@ impl KernelEventSink for DatabaseKernelEventSink {
 impl FlightRecorder for EventLedgerFlightRecorderMirror {
     async fn record_event(&self, event: FlightRecorderEvent) -> Result<(), RecorderError> {
         event.validate()?;
+        if event.event_type != FlightRecorderEventType::TerminalCommand {
+            return self.inner.record_event(event).await;
+        }
         self.inner.record_event(event.clone()).await?;
-        self.mirror_terminal_event(&event).await
+        self.mirror_in_background(event);
+        Ok(())
     }
 
     fn recorder_store(&self) -> Option<super::surreal::SurrealFlightRecorder> {
@@ -149,6 +181,25 @@ impl FlightRecorder for EventLedgerFlightRecorderMirror {
         self.inner
             .list_session_scoped_events(session_id, from, to)
             .await
+    }
+
+    async fn list_session_events_for_scope(
+        &self,
+        session_id: &str,
+        from: Option<DateTime<Utc>>,
+        to: Option<DateTime<Utc>>,
+        scope: ResourceScopeQuery,
+    ) -> Result<Vec<FlightRecorderEvent>, RecorderError> {
+        self.inner
+            .list_session_events_for_scope(session_id, from, to, scope)
+            .await
+    }
+
+    async fn list_resource_scoped_events(
+        &self,
+        scope: ResourceScopeQuery,
+    ) -> Result<Vec<FlightRecorderEvent>, RecorderError> {
+        self.inner.list_resource_scoped_events(scope).await
     }
 }
 
