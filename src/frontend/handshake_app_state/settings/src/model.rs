@@ -85,14 +85,14 @@ pub struct AppKeybindingAction {
 /// the quick switcher (`Mod-p`) and the command palette (`Mod-Shift-p`).
 pub const APP_KEYBINDING_ACTIONS: &[AppKeybindingAction] = &[
     AppKeybindingAction {
-        id: "app.quick_switcher.open",
+        id: crate::shortcut::QUICK_SWITCHER,
         label: "Quick Switcher",
         description: "Open the workspace-wide quick switcher.",
         default_chord: "Mod-p",
         keywords: &["quick", "switcher", "open", "workspace", "search"],
     },
     AppKeybindingAction {
-        id: "app.command_palette.open",
+        id: crate::shortcut::COMMAND_PALETTE,
         label: "Command Palette",
         description: "Open app-level commands.",
         default_chord: "Mod-Shift-p",

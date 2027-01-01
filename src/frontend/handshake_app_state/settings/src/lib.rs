@@ -7,6 +7,7 @@ pub mod model;
 pub mod preferences;
 mod problem;
 mod saving;
+pub mod shortcut;
 
 pub use problem::{Operation, Problem};
 pub use saving::{Answer, NotStored, Notice, Request, SaveError, Settings, Update, Waiting, Wake, WakeReason, SAVE_DELAY};

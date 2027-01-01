@@ -651,6 +651,8 @@ pub struct MenuBar {
     state: MenuBarState,
     windows: Vec<MenuWindow>,
     document_formatter: bool,
+    palette_shortcut: String,
+    switcher_shortcut: String,
 }
 
 /// One open pane, listed in WINDOW under the module it was opened with.
@@ -705,7 +707,16 @@ impl MenuBar {
             state,
             windows: Vec::new(),
             document_formatter: false,
+            palette_shortcut: String::new(),
+            switcher_shortcut: String::new(),
         }
+    }
+
+    /// The shortcuts of the command palette and the quick switcher, as the settings have them.
+    pub(crate) fn with_shortcuts(mut self, palette: String, switcher: String) -> Self {
+        self.palette_shortcut = palette;
+        self.switcher_shortcut = switcher;
+        self
     }
 
     pub(crate) fn with_document_formatter(mut self, available: bool) -> Self {
@@ -1168,7 +1179,7 @@ impl MenuBar {
                     ui,
                     "menu.edit.command-palette",
                     "Command Palette",
-                    Some("Ctrl+Shift+P"),
+                    Some(self.palette_shortcut.as_str()),
                     true,
                     MenuBarAction::EditorCommand(
                         crate::command_registry::CMD_WORKBENCH_SHOW_COMMANDS,
@@ -1179,7 +1190,7 @@ impl MenuBar {
                     ui,
                     "menu.edit.quick-switcher",
                     "Quick Switcher",
-                    Some("Ctrl+P"),
+                    Some(self.switcher_shortcut.as_str()),
                     true,
                     MenuBarAction::EditorCommand(crate::command_registry::CMD_WORKBENCH_QUICK_OPEN),
                     action,
@@ -1393,7 +1404,7 @@ impl MenuBar {
                     ui,
                     "menu.view.open-quick-switcher",
                     "Open Quick Switcher",
-                    Some("Ctrl+P"),
+                    Some(self.switcher_shortcut.as_str()),
                     true,
                     MenuBarAction::OpenQuickSwitcher,
                     action,
@@ -1431,7 +1442,7 @@ impl MenuBar {
                     ui,
                     "menu.go.quick-switcher",
                     "Quick Switcher",
-                    Some("Ctrl+P"),
+                    Some(self.switcher_shortcut.as_str()),
                     true,
                     MenuBarAction::OpenQuickSwitcher,
                     action,
@@ -1440,7 +1451,7 @@ impl MenuBar {
                     ui,
                     "menu.go.command-palette",
                     "Command Palette",
-                    Some("Ctrl+Shift+P"),
+                    Some(self.palette_shortcut.as_str()),
                     true,
                     MenuBarAction::OpenCommandPalette,
                     action,
@@ -1806,7 +1817,7 @@ impl MenuBar {
                     ui,
                     "menu.operator.command-palette",
                     "Open Command Palette",
-                    Some("Ctrl+Shift+P"),
+                    Some(self.palette_shortcut.as_str()),
                     true,
                     MenuBarAction::OpenCommandPalette,
                     action,

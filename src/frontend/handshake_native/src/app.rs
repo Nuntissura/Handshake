@@ -25,6 +25,7 @@ mod problems_view;
 mod sidebar;
 mod tags;
 
+use handshake_app_state_settings::shortcut;
 use handshake_backend_connection::Authorize as _;
 use handshake_backend_settings::SettingsBackend;
 use observed_actions::{find_result_open, host_mount, routed_locus_ref, search_result_open, DispatchGate};
@@ -4588,35 +4589,7 @@ impl HandshakeApp {
                     None,
                 ),
             crate::command_registry::CMD_VIEW_OUTLINE => {
-                let launching_document = self.active_rich_document_binding();
-                let Ok(mut registry) = self.pane_registry.lock() else {
-                    return false;
-                };
-                let Ok(mut outline) = self.editor_mounts.secondary.outline_panel.lock() else {
-                    return false;
-                };
-                let outline_id = PaneId::from(crate::pane_registry::OUTLINE_PANE_ID);
-                let existing = registry.get(&outline_id);
-                let document_id = match launching_document {
-                    Some((pane_id, document_id)) => {
-                        self.editor_mounts
-                            .rich_documents
-                            .set_active_view(Some(&document_id), Some(&pane_id));
-                        if existing.is_some_and(|pane| pane.content_id.as_ref() == Some(&document_id)) {
-                            return true;
-                        }
-                        *outline = crate::rich_editor::outline_panel::OutlinePanel::new();
-                        Some(document_id)
-                    }
-                    None if existing.is_some() => return true,
-                    None => None,
-                };
-                // The split layout renders this registry pane beside the launching Notes tab.
-                crate::pane_registry::register_outline_pane(
-                    &mut registry,
-                    self.active_project_id.clone(),
-                    document_id,
-                );
+                self.open_outline();
                 true
             }
             crate::command_registry::CMD_VIEW_GRAPH => self.open_content_on_active_pane(
@@ -6204,6 +6177,59 @@ impl HandshakeApp {
     fn retain_lane_diagnostics_state(&self, is_mounted: &dyn Fn(&PaneId) -> bool) {
         if let Some(factory) = self.factories.get(&PaneType::SwarmLaneDiagnostics) {
             factory.retain_pane_state(is_mounted);
+        }
+    }
+
+    /// Takes the key press of an app action out of this frame's input. All modifiers must match.
+    fn take_shortcut(&self, ctx: &egui::Context, action: &str) -> bool {
+        let Some(wanted) = self.settings.state.current.shortcut(action) else { return false };
+        let Some(wanted_key) = egui::Key::from_name(&wanted.key) else { return false };
+        ctx.input_mut(|input| {
+            let pressed = input.events.iter().position(|event| {
+                matches!(event, egui::Event::Key { key, pressed: true, modifiers, .. }
+                    if *key == wanted_key
+                        && modifiers.command == wanted.command
+                        && modifiers.alt == wanted.alt
+                        && modifiers.shift == wanted.shift)
+            });
+            pressed.map(|index| input.events.remove(index)).is_some()
+        })
+    }
+
+    /// The outline has a pane of its own beside the note, with a tab like every other pane: a pane
+    /// without one cannot be saved with the layout.
+    fn open_outline(&mut self) {
+        let outline = PaneId::from(crate::pane_registry::OUTLINE_PANE_ID);
+        let kind = crate::editor_pane_factories::placeholder_pane_type(
+            crate::editor_pane_factories::OUTLINE_PANE_LABEL,
+        );
+        let shown = self.tab_bar_states.get(&outline)
+            .and_then(|bar| bar.tabs.iter().find(|tab| tab.pane_type == kind))
+            .map(|tab| tab.content_id.clone());
+        let document = match self.active_rich_document_binding() {
+            Some((pane, document)) => {
+                self.editor_mounts.rich_documents.set_active_view(Some(&document), Some(&pane));
+                Some(document)
+            }
+            None => shown.clone().flatten(),
+        };
+        if shown.as_ref() != Some(&document) {
+            *self.editor_mounts.secondary.outline_panel.lock().unwrap_or_else(|p| p.into_inner()) =
+                crate::rich_editor::outline_panel::OutlinePanel::new();
+        }
+        let bar = self.tab_bar_states.entry(outline.clone())
+            .or_insert_with(|| TabBarState::new(outline.clone(), Vec::new()));
+        bar.active_index = match bar.tabs.iter().position(|tab| tab.pane_type == kind) {
+            Some(index) => index,
+            None => {
+                bar.tabs.push(TabState::new(kind));
+                bar.tabs.len() - 1
+            }
+        };
+        bar.tabs[bar.active_index].content_id = document.clone();
+        let mut registry = self.pane_registry.lock().unwrap_or_else(|p| p.into_inner());
+        if registry.get(&outline).is_none() {
+            crate::pane_registry::register_outline_pane(&mut registry, self.active_project_id.clone(), document);
         }
     }
 
@@ -20546,6 +20572,8 @@ impl HandshakeApp {
             self.shutdown_mcp_server();
             return;
         }
+        // A language server stops over its pipes, and these belong to the runtime.
+        self.editor_mounts.code_documents.shutdown_all_lsp_clients();
         let runtime_deadline = std::time::Instant::now() + self.background_runtime_shutdown_timeout;
         self.shutdown_background_runtime_tasks(runtime_deadline);
         // The backend needs the live native channel to authenticate this last request.
@@ -21930,40 +21958,13 @@ impl HandshakeApp {
             ctx.request_repaint();
         }
 
-        // ── Command palette chord (MT-016): Ctrl+Shift+P toggles the palette ──────────────────────────
-        // "Mod" = Ctrl on Windows/Linux, Cmd on macOS — egui's `Modifiers::COMMAND` maps to the platform
-        // accelerator, so `COMMAND + SHIFT + P` is the cross-platform "Mod-Shift-P" chord from the React
-        // `APP_KEYBINDING_ACTIONS` default. `consume_key` swallows the chord so it does not also reach the
-        // global keymap / editor layer (red-team R4/MC4 — no double-fire). Handled BEFORE the menu bar
-        // renders so the toggle is applied this frame.
-        // RED-TEAM R1/MC1 (MT-018): while the settings dialog is open, a keybinding text input may be
-        // focused and the user may type a chord like "Mod-p" / "Mod-Shift-p" INTO it. Do not let the
-        // global chord handler steal those keystrokes (which would open the palette/switcher mid-edit and
-        // swallow the character). Skip global chord handling entirely while settings is open; the dialog
-        // owns keyboard input then.
+        // While the settings are open their shortcut fields take the keys.
         let suppress_global_chords = self.settings_open;
-        let palette_chord = !suppress_global_chords
-            && ctx.input_mut(|i| {
-                i.consume_key(
-                    egui::Modifiers::COMMAND | egui::Modifiers::SHIFT,
-                    egui::Key::P,
-                )
-            });
-        if palette_chord {
+        if !suppress_global_chords && self.take_shortcut(ctx, shortcut::COMMAND_PALETTE) {
             self.toggle_command_palette();
             ctx.request_repaint();
         }
-
-        // ── Quick switcher chord (MT-017): Ctrl+P (Mod-P) toggles the switcher ─────────────────────────
-        // "Mod" = Ctrl on Windows/Linux, Cmd on macOS — egui's `Modifiers::COMMAND` maps to the platform
-        // accelerator, so `COMMAND + P` is the cross-platform "Mod-P" chord (the React
-        // `app.quick_switcher.open` default). DISTINCT from the command-palette chord above (Mod-Shift-P),
-        // which is why this is handled separately and consumes its own key. `consume_key` swallows the
-        // chord so it does not also reach the global keymap / editor layer (no double-fire). Handled
-        // BEFORE the menu bar renders so the toggle is applied this frame.
-        let switcher_chord = !suppress_global_chords
-            && ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::P));
-        if switcher_chord {
+        if !suppress_global_chords && self.take_shortcut(ctx, shortcut::QUICK_SWITCHER) {
             self.toggle_quick_switcher();
             ctx.request_repaint();
         }
@@ -21991,7 +21992,15 @@ impl HandshakeApp {
         // keyboard and menu saves share the mounted RichEditor SaveManager and the knowledge-documents
         // backend adapter. The rich editor also handles Ctrl+S when focused; consuming here keeps one
         // app-level save path and avoids a double PUT.
+        // With another shortcut chosen for saving code, the code editor takes that one itself.
+        let save_moved = self.settings.state.current.editor_chord_override("code.save")
+            .and_then(|chord| handshake_code_editor_text_input::keymap_settings::KeymapSettings::chord_from_str(chord).ok())
+            .is_some_and(|chord| {
+                use handshake_code_editor_text_input::{keymap::mod_chord, Key};
+                chord != mod_chord(Key::S, false, false)
+            });
         let save_chord = !suppress_global_chords
+            && !(save_moved && matches!(self.active_editor_target(ctx), Some(ActiveEditorTarget::Code)))
             && ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::S));
         if save_chord {
             self.dispatch_palette_action(ctx, crate::command_registry::CMD_EDITOR_FILE_SAVE);
@@ -22063,7 +22072,9 @@ impl HandshakeApp {
                 && self.active_mounted_code_panel().format_menu_descriptors()[0].enabled;
             (state, available)
         };
+        let label = |action| self.settings.state.current.shortcut(action).map(|keys| keys.label()).unwrap_or_default();
         let bar = MenuBar::new(menu_state)
+            .with_shortcuts(label(shortcut::COMMAND_PALETTE), label(shortcut::QUICK_SWITCHER))
             .with_document_formatter(document_formatter)
             .with_windows(self.menu_windows());
         let menu_action = if let Some(mut ui) = menu_row {
@@ -23693,11 +23704,6 @@ async fn wait_for_all(tasks: Vec<tokio::task::JoinHandle<()>>) {
 impl Drop for HandshakeApp {
     fn drop(&mut self) {
         self.shutdown_kumihimo();
-        // `rt` is declared before `editor_mounts`, so Rust would otherwise destroy the runtime first
-        // and only then drop the store/panel-owned LspClients. Reclaim EVERY registered and mounted
-        // transport explicitly while the runtime is live; the operation de-duplicates shared clients,
-        // is idempotent, and later Arc drops see no child.
-        self.editor_mounts.code_documents.shutdown_all_lsp_clients();
         self.shutdown_runtime_once();
     }
 }

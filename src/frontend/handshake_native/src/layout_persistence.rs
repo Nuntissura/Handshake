@@ -60,7 +60,7 @@ pub fn validate_snapshot(snapshot:&LayoutSnapshot)->Result<(),LayoutError> {
             }
         }
         for pane in &window.active {
-            let bar=snapshot.tab_bars.get(pane).ok_or_else(||invalid("pane has no tab owner"))?;
+            let bar=snapshot.tab_bars.get(pane).ok_or_else(||invalid(&format!("pane {pane} has no tab bar")))?;
             if bar.pane_id!=*pane || (!bar.tabs.is_empty()&&bar.active_index>=bar.tabs.len()) {
                 return Err(invalid("tab owner or active index is invalid"));
             }
