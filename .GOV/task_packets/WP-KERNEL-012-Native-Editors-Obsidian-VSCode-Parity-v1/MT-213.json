@@ -1912,5 +1912,13 @@
     ],
     "lead_decision": "kumihimo-vulkan is extended in the asset to keep these between frames, in one change with the typed composition input of AC216-4. Afterwards the gate is measured again. The Operator is asked to type only then.",
     "removed": "src/frontend/handshake_shell_gate: test code, moved to tests/handshake_shell_gate"
+  },
+  "operator_approval_branches_20270101": {
+    "recorded_at_utc": "2027-01-01T20:50:03Z",
+    "operator_verbatim": "Yes, allow them",
+    "covers": "One Kumihimo change (kept frames for AC213-3, typed composition input for AC216-4): the temporary local branches codex/asset-* and codex/stage-* that the create-assets workflow makes in its private clones, the temporary Handshake clone with its own branch for the consumer check, the upload of the staged change to codex/handpick before the independent review, and deleting exactly those branches and work copies afterwards.",
+    "does_not_cover": "Any other branch, a release before the independent review, or deleting anything this change did not make",
+    "branches_made": [],
+    "removed": []
   }
 }
