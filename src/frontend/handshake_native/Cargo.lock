@@ -1779,6 +1779,8 @@ dependencies = [
  "handshake_asset_resolver",
  "handshake_code_editor_files",
  "handshake_code_editor_highlight",
+ "handshake_code_editor_intelligence",
+ "handshake_code_editor_language_server",
  "handshake_code_editor_panels_model",
  "handshake_code_editor_selection",
  "handshake_code_editor_text_input",
@@ -1927,6 +1929,31 @@ dependencies = [
  "tree-sitter",
  "tree-sitter-javascript",
  "tree-sitter-rust",
+]
+
+[[package]]
+name = "handshake_code_editor_intelligence"
+version = "0.1.0"
+dependencies = [
+ "handshake_code_editor_panels_model",
+ "handshake_lsp_wire",
+ "handshake_signature_help",
+ "lsp-types",
+ "serde",
+ "tokio",
+]
+
+[[package]]
+name = "handshake_code_editor_language_server"
+version = "0.1.0"
+dependencies = [
+ "handshake_code_editor_intelligence",
+ "handshake_code_editor_panels_model",
+ "handshake_lsp_wire",
+ "lsp-types",
+ "palmistry_launch",
+ "serde_json",
+ "tokio",
 ]
 
 [[package]]

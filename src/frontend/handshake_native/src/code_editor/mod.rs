@@ -65,18 +65,8 @@ pub use handshake_text_mechanics::cursor;
 pub mod diff_editor_panel;
 pub use handshake_diff_merge as diff_engine;
 pub mod editor_view;
-// WP-KERNEL-012 MT-071 (E11 — VS Code status-bar parity): EOL / indent / encoding / render-whitespace
-// file-metadata model. Pure, egui-free logic over the document text; the per-document STATE hangs off
-// the MT-010 doc model (panel.rs), and the status-bar segments (top_menu_bar.rs) read it. EOL convert
-// is ONE undo step via the panel's whole-buffer `set_text` (the MT-035/050 single-undo pattern).
-pub mod file_meta;
 pub use handshake_find_replace as find_replace;
 pub use handshake_code_structure::folding;
-// WP-KERNEL-012 MT-071 (E11 — VS Code status-bar parity): language-mode detection + per-document
-// override. Strict precedence UserOverride > Shebang > Content > Extension layered ABOVE the MT-001
-// extension-only highlight.rs path; `available_languages()` is sourced from the MT-001 LanguageRegistry
-// so the picker set matches the highlighter. The override slot hangs off the MT-010 doc model (panel.rs).
-pub mod language_mode;
 // WP-KERNEL-012 MT-050 (E1 — VS Code parity): Format Document (Alt+Shift+F) + Format Selection. Owns the
 // LSP-TextEdit-to-buffer applier (descending-offset, UTF-16-correct), the single-undo grouping at the
 // panel boundary, the formatter-capability gate, and the menu descriptors. DELEGATES the descending-offset
@@ -85,13 +75,8 @@ pub mod language_mode;
 pub mod formatting;
 pub use handshake_gutter::gutter;
 pub mod highlight;
-// WP-KERNEL-012 MT-052 (E1 — VS Code parity): jump history (the Navigate Back / Forward stack behind
-// Alt+Left / Alt+Right). Pure, egui-free, in-memory session state recording cross-file cursor positions
-// at the four navigation-jump sites (goto-def / references / outline / goto-line). VS Code semantics:
-// forward-tail truncation on a new jump, cross-file path retention, coalescing, cap at 50. No persistence.
-pub mod jump_history;
 pub mod keymap;
-pub mod keymap_settings;
+pub use handshake_code_editor_text_input::keymap_settings;
 // WP-KERNEL-012 MT-051 (E1 — VS Code parity): Line-edit buffer transforms behind the MT-010 keymap. The
 // real handlers for ToggleComment / DuplicateLine / MoveLineUp/Down / DeleteLine / IndentLine /
 // DedentLine / InsertTab — pure functions on the MT-001 TextBuffer + MT-003 CursorSet (no backend). Each
@@ -99,13 +84,8 @@ pub mod keymap_settings;
 // line_to_byte/byte_to_line (RISK-002), and is recorded as ONE undo entry at the panel/factory bus
 // boundary (the MT-035/050 single-undo pattern, RISK-003).
 pub use handshake_text_mechanics::line_ops;
-pub mod lsp_client;
+pub use handshake_code_editor_language_server as lsp_client;
 pub mod minimap;
-// WP-KERNEL-012 MT-052 (E1 — VS Code parity): diagnostic traversal (the F8 / Shift+F8 core behind Go to
-// Next/Previous Problem). Pure functions over the MT-007 gutter `GutterMarker` store (REUSED, never a
-// parallel marker type) with strict before/after comparison + wraparound; ordering matches
-// ProblemsView.tsx so F8 order equals the Problems-list order.
-pub mod navigation;
 // WP-KERNEL-012 MT-034 (E5 — code<->note cross-refs): the "Notes mentioning this symbol" side panel.
 // The native-only reverse-direction surface (the React CodeSymbolPanel has only the definition + file
 // lens). Lists rich docs that reference the focused symbol via interop::find_notes_referencing_symbol;
@@ -154,11 +134,10 @@ pub use code_actions::{
     CODE_EDITOR_QUICKFIX_MENU_AUTHOR_ID, MAX_QUICKFIX_NODES, NO_ACTIONS_TEXT,
 };
 pub use code_nav::{
-    code_symbol_staleness_label, markdown_for_symbol, staleness_marker_for, symbol_file_path,
-    CodeFileLensResponse, CodeNavCache, CodeNavClient, CodeStaleness, CodeSymbolDefinition,
-    CodeSymbolNavProjection, CodeSymbolReferencesResponse, CodeSymbolResponse, CompletionItem,
-    CompletionKind, HoverResult as CodeNavHoverResult, Location as CodeNavLocation,
-    COMPLETION_DEBOUNCE_MS, HOVER_DWELL_MS, LOOKUP_CACHE_TTL, SYMBOL_LOOKUP_LIMIT,
+    code_symbol_staleness_label, markdown_for_symbol, symbol_file_path, CodeFileLensResponse,
+    CodeNavCache, CodeNavClient, CodeStaleness, CodeSymbolDefinition, CodeSymbolNavProjection,
+    CodeSymbolReferencesResponse, CompletionItem, CompletionKind, LOOKUP_CACHE_TTL,
+    SYMBOL_LOOKUP_LIMIT,
 };
 pub use cursor::{
     byte_to_line_col, find_next_occurrence, line_col_to_byte, word_at, Cursor, CursorSet, MoveDir,
@@ -178,7 +157,7 @@ pub use editor_view::{
     CODE_EDITOR_COMPLETION_ITEM_AUTHOR_PREFIX, CODE_EDITOR_COMPLETION_POPUP_AUTHOR_ID,
     CODE_EDITOR_HOVER_AUTHOR_ID, CODE_EDITOR_HOVER_GOTODEF_AUTHOR_ID,
 };
-pub use file_meta::{detect_indent, Encoding, Eol, IndentKind, IndentStyle, RenderWhitespace};
+pub use document_state::file_meta::{detect_indent, Encoding, Eol, IndentKind, IndentStyle, RenderWhitespace};
 pub use find_replace::{FindEngine, FindQuery, Match, MAX_PATTERN_LEN, REPLACE_ALL_CAP};
 pub use folding::{FoldProvider, FoldRegion, FoldSet, FoldableNodeTypes};
 pub use formatting::{
@@ -197,14 +176,14 @@ pub use highlight::{
     language_id_for_extension, resolve_scope_color, HighlightScope, HighlightSpan, Highlighter,
     LanguageRegistry, SafeLanguage,
 };
-pub use jump_history::{
+pub use handshake_text_mechanics::jump_history::{
     JumpEntry, JumpHistory, COALESCE_LINE_TOLERANCE, MAX_ENTRIES as MAX_JUMP_ENTRIES,
 };
 pub use keymap::{mod_chord, mod_is_ctrl, CodeEditorAction, KeyBinding, KeyChord, Keymap};
-pub use keymap_settings::{
+pub use handshake_code_editor_text_input::keymap_settings::{
     keymap_settings_path, KeymapOverride, KeymapSettings, KeymapSettingsError,
 };
-pub use language_mode::{
+pub use handshake_code_editor_highlight::language_mode::{
     available_languages, detect_language, DetectionSource, LanguageDetection, LanguageId,
 };
 pub use line_ops::{
@@ -217,7 +196,7 @@ pub use lsp_client::{
     SHUTDOWN_TIMEOUT,
 };
 pub use minimap::{Minimap, MinimapResponse, DEFAULT_MINIMAP_WIDTH};
-pub use navigation::BufferPosition;
+pub use handshake_text_mechanics::navigation::BufferPosition;
 pub use note_refs_panel::{
     render_note_refs_panel, row_author_id as note_ref_row_author_id, NoteRefsState,
     PANEL_AUTHOR_ID as NOTE_REFS_PANEL_AUTHOR_ID,
@@ -253,8 +232,7 @@ pub use render_decorations::{
     indent_guide_x, indent_level_of, BracketMatch, BRACKET_SCAN_CAP_BYTES,
 };
 pub use signature_help::{
-    active_parameter_from_commas, render_signature_popup, signature_from_code_nav_symbol,
-    signature_label_runs, ParamSpan, SignatureHelpState, SignatureInfo, SignatureSource,
+    render_signature_popup, signature_label_runs, ParamSpan, SignatureHelpState, SignatureInfo, SignatureSource,
     CODE_EDITOR_SIGNATURE_HELP_AUTHOR_ID, SIGNATURE_HELP_TRIGGER_CHARS,
 };
 pub use sticky_scroll::{StickyHeader, StickyScroll, StickyScrollConfig};

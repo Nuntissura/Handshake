@@ -50,7 +50,7 @@ use std::collections::{HashMap, HashSet};
 
 use super::commands::FormattingCommand;
 use crate::code_editor::keymap::{chord_from_egui, KeyChord};
-use crate::code_editor::keymap_settings::KeymapSettings;
+use handshake_code_editor_text_input::keymap_settings::KeymapSettings;
 
 /// Runtime rich-editor keymap. Defaults mirror [`resolve_shortcut`]; workspace-scoped `rich.*`
 /// overrides replace the command's default chord and are then used by the mounted input handler.

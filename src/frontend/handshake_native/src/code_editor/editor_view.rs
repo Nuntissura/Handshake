@@ -26,6 +26,8 @@
 
 use egui::accesskit;
 
+use handshake_code_editor_intelligence::locations::CodeNavigationLocation;
+
 use crate::mcp::action::serialize_observer_click_target;
 
 use super::code_nav::CompletionItem;
@@ -215,28 +217,8 @@ impl CompletionPopup {
     }
 }
 
-/// The hover-tooltip transient state, owned by the panel. Present only while a hover is showing.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CodeNavigationLocation {
-    /// Canonical LSP URI when available. CodeNav targets also retain their symbol-key path below.
-    pub uri: String,
-    /// Filesystem path derived from the authoritative symbol key or URI. Relative CodeNav paths stay
-    /// relative so the host can resolve them against its workspace rather than the current document.
-    pub path: Option<String>,
-    pub range: lsp_types::Range,
-}
-
-#[derive(Debug, Clone, Default)]
-pub struct HoverState {
-    /// The markdown body to render (heading + kind + key + staleness + optional doc).
-    pub markdown: String,
-    /// The display name (the AC-006 text the test asserts the tooltip value contains).
-    pub display_name: String,
-    /// The cursor pixel position the tooltip anchors near (top-left), so it floats at the hovered word.
-    pub anchor: egui::Pos2,
-    /// Lossless go-to-definition target. URI/path/range supports both same-file and cross-file links.
-    pub definition_target: Option<CodeNavigationLocation>,
-}
+/// What the hover shows, with the place on screen where it was asked.
+pub type HoverState = handshake_code_editor_intelligence::hover::HoverState<egui::Pos2>;
 
 /// What the hover tooltip wants the panel to do after a frame.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -140,6 +140,8 @@ handshake_code_editor_panels_model = { path = "../handshake_code_editor/panels_m
 handshake_code_editor_files = { path = "../handshake_code_editor/files" }
 handshake_code_editor_highlight = { path = "../handshake_code_editor/highlight" }
 handshake_code_editor_text_input = { path = "../handshake_code_editor/text_input" }
+handshake_code_editor_intelligence = { path = "../handshake_code_editor/intelligence" }
+handshake_code_editor_language_server = { path = "../handshake_code_editor/language_server" }
 handshake-workspace-activation = { path = "workspace_activation" }
 
 hex = "0.4"

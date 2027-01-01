@@ -313,7 +313,7 @@ pub fn validate_editor_keybinding_change(
         .iter()
         .find(|candidate| candidate.id == action_id)
         .ok_or_else(|| format!("Unknown editor action '{action_id}'"))?;
-    let chord = crate::code_editor::keymap_settings::KeymapSettings::chord_from_str(chord_text)
+    let chord = handshake_code_editor_text_input::keymap_settings::KeymapSettings::chord_from_str(chord_text)
         .map_err(|error| format!("Invalid keybinding for '{}': {error}", action.label))?;
 
     for candidate in catalog
@@ -324,7 +324,7 @@ pub fn validate_editor_keybinding_change(
             .editor_chord_override(&candidate.id)
             .unwrap_or(&candidate.default_chord);
         let Ok(existing) =
-            crate::code_editor::keymap_settings::KeymapSettings::chord_from_str(effective)
+            handshake_code_editor_text_input::keymap_settings::KeymapSettings::chord_from_str(effective)
         else {
             continue;
         };
@@ -339,11 +339,11 @@ pub fn validate_editor_keybinding_change(
 }
 
 fn format_keybinding_default(binding: &KeyBinding) -> String {
-    let first = crate::code_editor::keymap_settings::KeymapSettings::chord_to_str(&binding.chord);
+    let first = handshake_code_editor_text_input::keymap_settings::KeymapSettings::chord_to_str(&binding.chord);
     match binding.second {
         Some(second) => format!(
             "{first} {}",
-            crate::code_editor::keymap_settings::KeymapSettings::chord_to_str(&second)
+            handshake_code_editor_text_input::keymap_settings::KeymapSettings::chord_to_str(&second)
         ),
         None => first,
     }

@@ -1,3 +1,3 @@
 [workspace]
-members = ["document_state", "files", "highlight", "panels_model", "selection", "text_input", "view_model"]
+members = ["document_state", "files", "highlight", "intelligence", "language_server", "panels_model", "selection", "text_input", "view_model"]
 resolver = "2"

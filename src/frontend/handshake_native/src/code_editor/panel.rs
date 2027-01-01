@@ -59,13 +59,31 @@
 //! state (RISK-004).
 
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use document_state::file_meta;
 use document_state::{Actor, DocumentState, Edit, StaleEdit, UndoQueue};
 use egui::accesskit;
+use handshake_code_editor_highlight::language_mode;
+use handshake_code_editor_intelligence::completion::{
+    self, index_can_complete, CompletionReply, CompletionTrigger,
+};
+use handshake_code_editor_intelligence::diagnostics::DiagnosticsFeed;
+use handshake_code_editor_intelligence::hover::{self, HoverDwell, HoverReply};
+use handshake_code_editor_intelligence::locations::{
+    resolve_definition, resolve_references, CodeNavigationLocation, CodeReferenceItem,
+    SHOWN_REFERENCES,
+};
+use handshake_code_editor_intelligence::notes::{self, NoteReferences, Place};
+use handshake_code_editor_intelligence::signature::{self, Call, CalledSymbol};
+use handshake_code_editor_intelligence::symbols::{
+    stale_symbol, CodeNavCache, CodeSymbolNavProjection,
+};
+use handshake_code_editor_intelligence::{Delivery, RequestIdentity, Requests};
+use handshake_signature_help::scanner::active_parameter_from_commas;
 use handshake_code_editor_highlight::{
     Highlighting, InitialHighlightFailure, InitialHighlightStatus, Poll, SpanWindow,
 };
@@ -73,11 +91,11 @@ use handshake_code_editor_panels_model::navigation::{next_problem, previous_prob
 pub use handshake_code_editor_panels_model::GotoLineState;
 use handshake_code_editor_panels_model::{
     find_enclosing_open_paren, identifier_before, normalized_path_key, path_from_lsp_uri,
-    same_lsp_document_uri, CodeIntelligenceRequestIdentity,
 };
 use handshake_code_editor_selection::{BoxBounds, DragModifiers, LineColumn, Selections};
 pub use handshake_code_editor_view_model::find::FindState;
 use handshake_code_editor_text_input::{Composition, Preedit};
+use handshake_code_editor_view_model::outline::OutlineState;
 use handshake_code_editor_view_model::visual_rows::{RowInputs, RowWindow, VisualRowIndex};
 
 use crate::accessibility::editor_action_registry::{
@@ -85,7 +103,7 @@ use crate::accessibility::editor_action_registry::{
     RegistrationHandle, CODE_ACTION_CATALOG,
 };
 use crate::interop::cross_ref::{
-    find_code_ref_notes_with, FindNotesHttp, FindNotesSearch, SymbolDwellTracker,
+    CrossRefError, FindNotesHttp, FindNotesSearch, NoteRef, SymbolDwellTracker,
 };
 use crate::interop::InteractionBus;
 use crate::mcp::action::{
@@ -94,19 +112,15 @@ use crate::mcp::action::{
 use crate::pane_registry::{PaneFactory, PaneId, PaneRenderContext, PaneType};
 use crate::theme::HsSyntaxTokens;
 
-use super::note_refs_panel::{render_note_refs_panel, NoteRefsState, OPEN_PENDING_AUTHOR_ID};
+use super::note_refs_panel::{render_note_refs_panel, OPEN_PENDING_AUTHOR_ID};
 
 use super::buffer::TextBuffer;
-use super::code_nav::{
-    preferred_symbol_for_identifier_in_file, staleness_marker_for, symbol_file_path, CodeNavCache,
-    CodeNavClient, CodeSymbolNavProjection, CodeSymbolReferencesResponse, CompletionItem,
-    COMPLETION_DEBOUNCE_MS, HOVER_DWELL_MS, SYMBOL_LOOKUP_LIMIT,
-};
+use super::code_nav::{CodeNavClient, CodeRefNotes, CompletionItem};
 use super::cursor::{
     byte_to_line_col, line_col_to_byte, word_at, Cursor, CursorSet, MAX_ACCESSKIT_CURSORS,
 };
 use super::editor_view::{
-    completion_item_author_id, CodeNavigationLocation, CompletionOutcome, CompletionPopup,
+    completion_item_author_id, CompletionOutcome, CompletionPopup,
     CompletionState, HoverOutcome, HoverState, HoverTooltip, CODE_EDITOR_COMPLETION_ACCEPT_EFFECT,
     CODE_EDITOR_COMPLETION_OBSERVER_AUTHOR_ID,
 };
@@ -153,20 +167,16 @@ use super::gutter::{
     GutterPaintRow, GutterResponse,
 };
 use super::highlight::{HighlightScope, HighlightSpan};
-use super::jump_history::{JumpEntry, JumpHistory};
+use handshake_text_mechanics::jump_history::{JumpEntry, JumpHistory};
 use super::keymap::{chord_from_egui, CodeEditorAction, KeyChord, Keymap};
-use super::keymap_settings::{keymap_settings_path, KeymapSettings};
+use handshake_code_editor_text_input::keymap_settings::{keymap_settings_path, KeymapSettings};
 use super::line_ops;
-use super::lsp_client::{
-    LspClient, LspCompletionItem, PublishedDiagnostics, MAX_LSP_CONTENT_BYTES,
-};
+use super::lsp_client::{LspClient, PublishedDiagnostics, MAX_LSP_CONTENT_BYTES};
 use super::minimap::Minimap;
 use handshake_text_mechanics::navigation::BufferPosition;
 use super::outline::{OutlineItem, OutlineProvider};
 use super::rename::{self, PreviewAction, RenameApplyReport, RenameState, WorkspaceEditPreview};
-use super::signature_help::{
-    active_parameter_from_commas, render_signature_popup, SignatureHelpState,
-};
+use super::signature_help::{render_signature_popup, SignatureHelpState};
 // MT-054 editor-chrome decorations: bracket match / pair-colorize + indent-guide geometry, and the
 // word-wrap VisualRow layout math. Pure over the buffer; the panel paint path consumes them.
 use super::render_decorations::{
@@ -290,12 +300,6 @@ pub const MAX_ACCESSKIT_FOLDS: usize = 64;
 /// on a diagnostic line (RISK-001 / MC-001 — only fire once the cursor has settled + only on a line that
 /// carries >=1 diagnostic, never per idle frame). ~300ms matches the VS Code lightbulb dwell.
 pub const CODE_ACTION_REST_MS: u64 = 300;
-
-/// MT-034: the bounded timeout (ms) for the BEST-EFFORT word->symbol_key resolution the code->notes
-/// dwell does before the find-notes search. If the code-nav backend is slow/unreachable, the dwell falls
-/// back to searching the raw caret word rather than pinning the NoteRefsPanel in Loading on a stuck
-/// connect (the MT-015 no-perpetual-spinner lesson — the off-thread task always completes promptly).
-pub const SYMBOL_KEY_LOOKUP_TIMEOUT_MS: u64 = 1500;
 
 /// MT-006 navigation-aid fixed AccessKit `NodeId`s for the default (single-instance) panel. A fresh
 /// band (370..372) never collides with the container/scroll/text (200/201/202), cursor (210..274),
@@ -611,24 +615,7 @@ pub struct CodeEditorPanel {
     /// match the fold regions are reused (no re-walk every frame). `0` until the first computation.
     fold_version: AtomicU64,
     extension: String,
-    /// MT-006 outline (symbol tree) cache: the symbols extracted from the SAME tree-sitter tree the
-    /// highlighter built (no second parse — MC-002), recomputed only when the buffer version moves
-    /// (tracked by `outline_version`). Behind a `Mutex` for the same `Sync` reason as the buffer.
-    outline_items: Mutex<Vec<OutlineItem>>,
-    /// The `buffer_version` the outline was last computed for. When it lags `buffer_version` the next
-    /// access recomputes the outline from the highlighter's current tree (MC-002). `0` until first
-    /// computed.
-    outline_version: AtomicU64,
-    /// One-shot default-visibility decision deferred until the first outline derivation. Buffer load
-    /// returns as soon as tree-sitter has emitted syntax ranges; fold/outline tree walks are independent
-    /// consumers and must not delay that first usable editor state.
-    outline_default_pending: std::sync::atomic::AtomicBool,
-    /// The host hides the outline here (the sides of a diff): the person's choice does not apply.
-    outline_hidden_by_host: std::sync::atomic::AtomicBool,
-    /// MT-006: whether the outline side panel is shown (RISK-001 / MC-001 — hideable so the center
-    /// editor keeps a usable width). Default ON for a language with symbols; the toggle button + the
-    /// `set_show_outline` API flip it. Atomic so the `&self` render path / agent can flip it.
-    show_outline: std::sync::atomic::AtomicBool,
+    outline: Mutex<OutlineState>,
     /// MT-006: whether the minimap side panel is shown (RISK-001 / MC-001 — hideable). Default ON; the
     /// toggle button + `set_show_minimap` flip it.
     show_minimap: std::sync::atomic::AtomicBool,
@@ -725,10 +712,8 @@ pub struct CodeEditorPanel {
     /// this observer to a fresh Ready generation. Only a successful click outcome advances it to the
     /// matching Applied generation; keyboard acceptance deliberately does not claim a Click receipt.
     completion_observer: Mutex<CompletionObserverState>,
-    completion_visible_identity: Mutex<Option<CodeIntelligenceRequestIdentity>>,
     /// MT-008 hover tooltip state. `None` when no hover is showing; `Some` while the tooltip is open.
     hover_state: Mutex<Option<HoverState>>,
-    hover_visible_identity: Mutex<Option<CodeIntelligenceRequestIdentity>>,
     /// MT-008 Handshake backend code-nav client (the fallback intelligence source). Reused for
     /// completion + hover + go-to-def + references when no LSP server is attached. Cheap to clone.
     code_nav_client: Mutex<CodeNavClient>,
@@ -739,62 +724,17 @@ pub struct CodeEditorPanel {
     /// `Mutex` so the `&self` render/input path can drive it under the `Sync` panel; an `Arc` so the
     /// off-thread completion/hover task can hold it across an await.
     lsp_client: Mutex<Arc<LspClient>>,
-    /// Monotonic identity of the newest completion request. Every trigger attempt increments it,
-    /// including attempts that short-circuit, so a response for an older prefix can never become the
-    /// current popup after the caret/prefix has moved on.
-    completion_generation: AtomicU64,
-    /// Monotonic identity of the newest hover request. Kept separate from completion so the two
-    /// independent overlays do not invalidate one another.
-    hover_generation: AtomicU64,
-    /// Monotonic identities for F12 and Shift+F12. Navigation results are rejected when their request
-    /// generation, buffer, caret, document, or workspace no longer matches the live panel.
-    definition_generation: AtomicU64,
-    references_generation: Arc<AtomicU64>,
+    completion_requests: Requests<CompletionReply<egui::Pos2>>,
+    hover_requests: Requests<HoverReply<egui::Pos2>>,
+    /// Where a definition is, and the pane that asked for it.
+    definition_requests: Requests<(Option<CodeNavigationLocation>, Option<PaneId>)>,
+    reference_requests: Requests<Vec<CodeReferenceItem>>,
     /// MT-008 active workspace id used for the backend code-nav lookups (empty = no workspace bound,
     /// so code-nav requests are skipped — the React `activeWorkspaceId() == null` short-circuit).
     workspace_id: Mutex<String>,
-    /// MT-008 instant of the last buffer edit (implementation note 2). The completion trigger only
-    /// fires when this is at least [`COMPLETION_DEBOUNCE_MS`] in the past, so fast typing does not flood
-    /// the backend (RISK-002). `None` until the first edit.
-    last_edit_instant: Mutex<Option<std::time::Instant>>,
-    /// MT-008 hover-dwell tracker (implementation note 3): the `(cursor_byte_offset, since, fired)` the
-    /// cursor has rested at. A hover request fires once per settled offset after the dwell exceeds
-    /// [`HOVER_DWELL_MS`], preventing repeated backend lookups every frame while the caret is parked.
-    /// `None` when no dwell is in progress.
-    hover_dwell: Mutex<Option<(usize, std::time::Instant, bool)>>,
-    /// MT-008 off-thread completion result delivery cell. The LSP-first/fallback task writes a
-    /// generation-tagged delivery here; the next `show` validates it before updating `completion_state`
-    /// (HBR-QUIET — the egui thread never blocks on either intelligence source).
-    completion_result: CompletionResultCell,
-    /// MT-008 off-thread hover result delivery cell. The LSP-first/fallback task writes a
-    /// generation-tagged delivery here; the next `show` validates it before updating `hover_state`.
-    hover_result: HoverResultCell,
-    /// MT-008 off-thread code-nav symbol delivery queue used by the explicit raw-result injection seam.
-    /// Live completion/hover fallback batches travel with their generation-tagged deliveries so stale
-    /// requests cannot mutate the cache or staleness gutter.
-    code_nav_symbols_result: CodeNavSymbolsResultCell,
-    /// MT-010 off-thread go-to-definition result cell (F12). A spawned `lookup_symbols` task writes the
-    /// resolved 0-based definition line here; the next `show` drains it and calls `navigate_to_line`.
-    /// Reuses the MT-008 code-nav client + the MT-006 line-navigation path (no new backend surface).
-    goto_def_result: GotoDefResultCell,
-    /// MT-010 off-thread references result cell (Shift+F12). LSP and CodeNav deliveries are normalized
-    /// into the same actionable overlay on the next frame.
-    references_result: ReferencesResultCell,
-    /// MT-010 the most recent CodeNav ShowReferences result (callers + callees), exposed alongside the
-    /// normalized overlay for backend-specific inspection.
-    last_references: Mutex<Option<CodeSymbolReferencesResponse>>,
-    /// Most recent LSP definition/references, retaining URI + range instead of discarding cross-file
-    /// identity or flattening locations to a line number.
-    last_definition_target: Mutex<Option<CodeNavigationLocation>>,
-    last_lsp_references: Mutex<Vec<CodeNavigationLocation>>,
+    hover_dwell: Mutex<HoverDwell>,
     reference_items: Mutex<Vec<CodeReferenceItem>>,
-    references_visible_identity: Mutex<Option<CodeIntelligenceRequestIdentity>>,
-    /// Independent broadcast subscription for this panel. Shared LSP clients therefore fan diagnostics
-    /// out to every open pane instead of handing the stream to whichever pane drains first.
-    lsp_diagnostics_rx: Mutex<Option<tokio::sync::broadcast::Receiver<PublishedDiagnostics>>>,
-    /// Last accepted version per current document URI. This prevents a delayed same-document diagnostic
-    /// set from replacing markers for a newer local buffer generation.
-    lsp_diagnostics_version: Mutex<Option<(String, i64)>>,
+    diagnostics_feed: Mutex<DiagnosticsFeed>,
     /// MT-008 the app's tokio runtime handle, injected by the host (the same per-component injection
     /// pattern `BackendClient`/`ProjectTree`/`QuickSwitcher` use — see [`set_runtime`](Self::set_runtime)).
     /// The LIVE render/input loop reads it to drive the off-thread completion/hover triggers from
@@ -803,13 +743,7 @@ pub struct CodeEditorPanel {
     /// loop is a graceful no-op (the synthetic `open_completion`/`open_hover` test paths still work), so
     /// a runtime-less unit/kittest harness renders without spawning backend tasks.
     runtime: Mutex<Option<tokio::runtime::Handle>>,
-    /// MT-008 "a completion request is armed this frame" flag. `process_cursor_input` sets it on
-    /// Ctrl+Space or a completion trigger character (`.`/`:`/`_`); the per-frame
-    /// [`pump_code_intelligence`](Self::pump_code_intelligence) consumes it (take + reset) and fires the
-    /// debounced backend completion lookup. An atomic so the `&self` input path can arm it under the
-    /// `Sync` panel without holding a lock across the input loop.
-    completion_request: AtomicU8,
-    automatic_completion_cursor: Mutex<Option<usize>>,
+    completion_trigger: Mutex<CompletionTrigger>,
 
     // ── MT-047 signature help (parameter hints) ───────────────────────────────────────────────────
     /// MT-047 the live signature-help popup state. `None` when no popup is open; `Some` while showing.
@@ -817,23 +751,14 @@ pub struct CodeEditorPanel {
     /// characters / Ctrl+Shift+Space / dismissal) and the off-thread result drain mutate it. Behind a
     /// `Mutex` for the same `Sync` reason as the buffer.
     signature_help_state: Mutex<Option<SignatureHelpState>>,
-    /// MT-047 off-thread signature-help result delivery cell. A spawned LSP-then-code-nav task writes the
-    /// resolved [`SignatureHelpState`] here; the next frame's drain swaps it into `signature_help_state`
-    /// (HBR-QUIET — the egui thread never blocks on the LSP/backend; the MT-008 delivery-cell shape).
-    /// `Arc<Mutex<..>>` so the spawned task + the UI thread share it.
-    signature_help_result: SignatureHelpResultCell,
+    signature_help_result: Arc<Mutex<Option<SignatureHelpState>>>,
     /// MT-047 "a signature-help request is armed this frame" flag, set by `process_cursor_input` on a
     /// `(`/`,` trigger character or the Ctrl+Shift+Space manual shortcut; consumed (take + reset) by the
     /// per-frame `pump_code_intelligence` which fires the off-thread LSP-then-fallback request. An atomic
     /// so the `&self` input path arms it under the `Sync` panel without holding a lock across the input
     /// loop (the same shape as `completion_request`).
     signature_help_request: std::sync::atomic::AtomicBool,
-    /// MT-047 cached fallback signature per `(call-target identifier, open_paren_byte)` for the popup
-    /// lifetime (RISK-002 / MC-002), so re-triggering on each comma in the same call does NOT re-hit
-    /// `/knowledge/code/symbols`. `None` until the first fallback resolves. An `Arc<Mutex<..>>` so the
-    /// off-thread resolve task writes the freshly-resolved symbol straight into it (the UI thread reads
-    /// it on the next trigger).
-    signature_fallback_cache: SignatureFallbackCache,
+    called_symbol: CalledSymbol,
     /// MT-047 (AC-002 dismissal) whether the code TEXT surface currently holds focus, mirrored each frame
     /// from the pane factory's `has_focus` (`ui.memory().focused()` == the pane's egui id) BEFORE `show()`
     /// runs. The per-frame signature-help dismissal guard closes the popup when this is `false` (the editor
@@ -985,7 +910,7 @@ pub struct CodeEditorPanel {
     /// while the language is auto-detected; `Some(family_id)` once the user picks one from the status-bar
     /// language picker. Read by [`resolved_language`](Self::resolved_language) (override beats shebang /
     /// content / extension — RISK-003) and persists across re-render + re-focus (RISK-004).
-    language_override: Mutex<Option<super::language_mode::LanguageId>>,
+    language_override: Mutex<Option<language_mode::LanguageId>>,
     /// MT-071 (perf, adversarial-review must-fix #4) the cached resolved language keyed on
     /// `(buffer_version, override)`. [`resolved_language`](Self::resolved_language) is called every frame
     /// the status bar renders; without a cache it would `buffer().to_string()` the WHOLE document each
@@ -995,18 +920,18 @@ pub struct CodeEditorPanel {
     resolved_language_cache: Mutex<
         Option<(
             u64,
-            Option<super::language_mode::LanguageId>,
-            super::language_mode::LanguageDetection,
+            Option<language_mode::LanguageId>,
+            language_mode::LanguageDetection,
         )>,
     >,
     /// MT-071 the document's active line-ending style (LF / CRLF). Seeded from the buffer on build
-    /// ([`Eol::detect`](super::file_meta::Eol::detect)); the status-bar EOL segment + its "Convert to
+    /// ([`Eol::detect`](file_meta::Eol::detect)); the status-bar EOL segment + its "Convert to
     /// LF/CRLF" actions read + set it. Behind a `Mutex` for the same `Sync` reason as the buffer.
-    eol: Mutex<super::file_meta::Eol>,
+    eol: Mutex<file_meta::Eol>,
     /// MT-071 the document's active text encoding (default UTF-8). The status-bar encoding segment shows
     /// it and "Reopen with Encoding" re-decodes the on-disk bytes under the chosen encoding through the
     /// MT-010 load path (no backend call — RISK-005).
-    encoding: Mutex<super::file_meta::Encoding>,
+    encoding: Mutex<file_meta::Encoding>,
     /// MT-071 the render-whitespace toggle. `true` makes the MT-001 editor DRAW path render middots for
     /// spaces + arrows for tabs; the status-bar whitespace segment flips it. Atomic so the `&self` draw
     /// path / an agent reads it without locking.
@@ -1077,13 +1002,7 @@ pub struct CodeEditorPanel {
     /// Set by [`toggle_minimap`](Self::toggle_minimap) so the host writes the choice to the preference, as
     /// for the wrap toggle.
     minimap_toggled_by_user: std::sync::atomic::AtomicBool,
-    /// MT-054 PERF CAP (adversarial-review hardening): the cached wrap-row COUNT index that lets the paint
-    /// path compute `show_rows`' total visual-row count + map a visual-row index back to its visible line
-    /// WITHOUT re-wrapping the whole post-fold document every frame. Recomputed only when its key changes
-    /// (buffer edit, wrap toggle / column / viewport-width change, glyph-width change, or fold-state
-    /// change) — NOT on a scroll / hover / idle repaint. On a cache hit the per-frame scroll-count lookup
-    /// is O(1) and the per-frame paint materializes ONLY the logical lines intersecting the painted visual
-    /// row window (O(window), not O(document)). `None` until the first wrap frame builds it.
+    /// The rows of the wrapped document; None until it is shown wrapped.
     wrap_row_index: Mutex<Option<VisualRowIndex>>,
 
     // ── MT-010 Monaco-parity keymap (the SINGLE key dispatch authority) ───────────────────────────
@@ -1139,33 +1058,12 @@ pub struct CodeEditorPanel {
     /// Default OFF (it loads only on a symbol dwell; an empty panel adds nothing but width until then —
     /// the operator toggles it on). Atomic so the `&self` render path / an agent can flip it.
     show_note_refs: std::sync::atomic::AtomicBool,
-    /// MT-034: the async load state of the NoteRefsPanel for the currently-dwelled symbol. The render
-    /// path reads it; [`pump_note_refs`](Self::pump_note_refs) sets it to `Loading` when it fires a
-    /// search and the drain swaps in the delivered `Loaded`/`Failed` result. Behind a `Mutex` for the
-    /// same `Sync` reason as the buffer.
-    note_refs_state: Mutex<NoteRefsState>,
+    note_references: Mutex<NoteReferences<NoteRef, CrossRefError>>,
     /// MT-034: the 800ms cursor-dwell debounce (RISK-3 / MC-3 — fire the notes search ONCE per dwell, never
     /// per cursor move / per frame). [`pump_note_refs`](Self::pump_note_refs) calls `observe` each frame
     /// with the word under the caret; a dwell crossing fires the off-thread search. Behind a `Mutex` for
     /// the same `Sync` reason as the buffer.
     note_refs_dwell: Mutex<SymbolDwellTracker>,
-    /// MT-034: the symbol KEY the NoteRefsPanel last loaded/loads for (the panel header text + the search
-    /// query). `None` until the first dwell. Distinct from the raw caret word — it is the resolved
-    /// `symbol_key` from `lookup_symbols` (the precise multi-token `path#Symbol` that cuts false positives
-    /// — RISK-1). Behind a `Mutex` for the same `Sync` reason as the buffer.
-    note_refs_focused_symbol: Mutex<Option<String>>,
-    /// MT-034 off-thread find-notes result delivery cell: a spawned `find_notes_referencing_symbol` task
-    /// writes the resolved [`NoteRefsState`] (`Loaded`/`Failed`) here; the next frame's drain swaps it into
-    /// `note_refs_state` (HBR-QUIET — the egui thread never blocks on the backend; the MT-008 delivery-cell
-    /// shape). `Arc<Mutex<..>>` so the spawned task + the UI thread share it.
-    note_refs_result: NoteRefsResultCell,
-    /// Exact active request identity. A delivery must match all fields before it can update the panel.
-    note_refs_active_request: Mutex<Option<NoteRefsRequestStamp>>,
-    /// Monotonic ownership generation for NoteRefs requests.
-    note_refs_generation: AtomicU64,
-    /// Last workspace/file/cursor context observed by the dwell pump. Any change invalidates in-flight
-    /// work immediately, including a move within the same identifier.
-    note_refs_observed_context: Mutex<Option<(String, String, usize)>>,
     /// MT-034 the find-notes search backend (injectable so a kittest drives the live dwell->search->panel
     /// path with a counted in-memory mock and NO backend, the MT-014/MT-015 fetcher-trait pattern). The
     /// production default is [`FindNotesHttp`] (the verified `POST /workspaces/{ws}/loom/search-v2` route).
@@ -1199,25 +1097,6 @@ pub struct CodeEditorPanel {
     /// test-only shortcut).
     live_find_node_id: Mutex<Option<egui::Id>>,
 }
-
-/// MT-034 off-thread find-notes result delivery cell: the resolved [`NoteRefsState`] written by a spawned
-/// `find_notes_referencing_symbol` task and drained on the next frame into `note_refs_state`. Aliased so
-/// the panel field type stays legible (clippy `type_complexity`).
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct NoteRefsRequestStamp {
-    workspace_id: String,
-    symbol: String,
-    generation: u64,
-}
-
-#[derive(Clone, Debug)]
-struct NoteRefsDelivery {
-    stamp: NoteRefsRequestStamp,
-    symbol_key: Option<String>,
-    state: NoteRefsState,
-}
-
-type NoteRefsResultCell = Arc<Mutex<Vec<NoteRefsDelivery>>>;
 
 /// MT-010 one cached AccessKit command-node descriptor: the fixed `node_id`, the `code_editor_cmd_*`
 /// author_id, the chord-annotated label, and the action it dispatches. Built once per keymap version
@@ -1259,153 +1138,6 @@ enum ContextOutcome {
     /// No contextual override applies; fall through to the plain single-chord binding.
     FallThrough,
 }
-
-/// A code-nav fallback batch travels with the response that produced it. This keeps stale response
-/// batches from updating the cache or gutter after their request identity is no longer current.
-type CodeNavFallbackBatch = (String, Vec<CodeSymbolNavProjection>);
-
-#[derive(Debug)]
-struct CompletionDelivery {
-    request: CodeIntelligenceRequestIdentity,
-    anchor: egui::Pos2,
-    items: Vec<CompletionItem>,
-    code_nav_batch: Option<CodeNavFallbackBatch>,
-}
-
-#[derive(Debug)]
-struct HoverDelivery {
-    request: CodeIntelligenceRequestIdentity,
-    hover: Option<HoverState>,
-    code_nav_batch: Option<CodeNavFallbackBatch>,
-}
-
-#[derive(Debug)]
-struct GotoDefinitionDelivery {
-    request: CodeIntelligenceRequestIdentity,
-    target: Option<CodeNavigationLocation>,
-    origin_pane: Option<PaneId>,
-}
-
-#[derive(Debug)]
-enum ReferencesPayload {
-    Lsp(Vec<CodeNavigationLocation>),
-    CodeNav {
-        raw: CodeSymbolReferencesResponse,
-        items: Vec<CodeReferenceItem>,
-    },
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct CodeReferenceItem {
-    label: String,
-    target: CodeNavigationLocation,
-}
-
-#[derive(Debug)]
-struct ReferencesDelivery {
-    request: CodeIntelligenceRequestIdentity,
-    payload: ReferencesPayload,
-}
-
-/// MT-008 off-thread completion result delivery cell. The generation-aware replacement rule prevents
-/// an older task that finishes last from overwriting a newer undrained response.
-type CompletionResultCell = Arc<Mutex<Option<CompletionDelivery>>>;
-
-/// MT-008 off-thread hover result delivery cell, with the same generation-aware replacement rule.
-type HoverResultCell = Arc<Mutex<Option<HoverDelivery>>>;
-
-/// MT-008 explicit raw code-nav symbol injection queue, drained on the next frame for staleness markers
-/// and cache. Workspace identity is captured at enqueue time so a later workspace switch cannot attribute
-/// the batch to the wrong cache key. Live fallback batches travel with their request identity.
-type CodeNavSymbolsResultCell = Arc<Mutex<Vec<(String, String, Vec<CodeSymbolNavProjection>)>>>;
-
-/// MT-010 off-thread go-to-definition result cell: the 0-based target buffer line written by a spawned
-/// `lookup_symbols` task (F12 / GoToDefinition) and drained on the next frame to `navigate_to_line`.
-type GotoDefResultCell = Arc<Mutex<Option<GotoDefinitionDelivery>>>;
-
-/// MT-010 off-thread references result cell. LSP locations and CodeNav callers/callees are normalized
-/// into the same actionable reference items before the next UI-frame drain.
-type ReferencesResultCell = Arc<Mutex<Option<ReferencesDelivery>>>;
-
-const COMPLETION_REQUEST_NONE: u8 = 0;
-const COMPLETION_REQUEST_AUTOMATIC: u8 = 1;
-const COMPLETION_REQUEST_EXPLICIT: u8 = 2;
-
-fn navigation_location_from_lsp(location: lsp_types::Location) -> CodeNavigationLocation {
-    let path = path_from_lsp_uri(&location.uri).map(|path| path.to_string_lossy().to_string());
-    CodeNavigationLocation {
-        uri: location.uri.to_string(),
-        path,
-        range: location.range,
-    }
-}
-
-fn code_nav_location_from_symbol(
-    symbol: &CodeSymbolNavProjection,
-    current_file_path: &str,
-) -> Option<CodeNavigationLocation> {
-    let definition = symbol.definition.as_ref()?;
-    let start_line = definition.line_start?.checked_sub(1)? as u32;
-    let end_line = definition
-        .line_end
-        .and_then(|line| line.checked_sub(1))
-        .unwrap_or(start_line as i64) as u32;
-    // The symbol key owns the target file. `source_id` is only a fallback for older projections whose
-    // key did not embed a path; never substitute the currently open document URI.
-    let target_path = symbol_file_path(&symbol.symbol_key).or_else(|| {
-        definition
-            .source_id
-            .as_ref()
-            .filter(|source| !source.trim().is_empty())
-            .cloned()
-    })?;
-    let target = std::path::PathBuf::from(&target_path);
-    let current = std::path::PathBuf::from(current_file_path);
-    let resolved = if target.is_absolute() {
-        target
-    } else if !current_file_path.trim().is_empty() && current.ends_with(&target) {
-        current
-    } else {
-        current
-            .parent()
-            .into_iter()
-            .flat_map(|parent| parent.ancestors())
-            .map(|ancestor| ancestor.join(&target))
-            .find(|candidate| candidate.exists())
-            .unwrap_or(target)
-    };
-    let uri = if resolved.is_absolute() {
-        lsp_types::Url::from_file_path(&resolved)
-            .ok()
-            .map(|uri| uri.to_string())
-    } else {
-        Some(format!(
-            "file:///{}",
-            resolved
-                .to_string_lossy()
-                .replace('\\', "/")
-                .trim_start_matches('/')
-        ))
-    }?;
-    Some(CodeNavigationLocation {
-        uri,
-        path: Some(resolved.to_string_lossy().to_string()),
-        range: lsp_types::Range::new(
-            lsp_types::Position::new(start_line, 0),
-            lsp_types::Position::new(end_line, 0),
-        ),
-    })
-}
-
-/// MT-047 off-thread signature-help result delivery cell: the resolved [`SignatureHelpState`] written by
-/// a spawned LSP-then-code-nav task and drained on the next frame into `signature_help_state`. Aliased so
-/// the panel field type stays legible (clippy `type_complexity`).
-type SignatureHelpResultCell = Arc<Mutex<Option<SignatureHelpState>>>;
-
-/// MT-047 fallback-signature cache: the resolved code-nav symbol keyed by `(call-target identifier,
-/// open_paren_byte)` so commas in the same call reuse it instead of re-hitting `/knowledge/code/symbols`
-/// (RISK-002 / MC-002). `Arc<Mutex<..>>` so the off-thread resolve task writes it directly.
-type SignatureFallbackCache = Arc<Mutex<Option<(String, usize, CodeSymbolNavProjection)>>>;
 
 /// MT-048 off-thread rename result delivery cell: the resolved rename outcome written by a spawned
 /// LSP-`textDocument/rename`-then-fallback task and drained on the next frame into `rename_state`. The
@@ -1525,8 +1257,7 @@ impl CodeEditorPanel {
         let len_lines = buffer.len_lines();
         let highlighting = Highlighting::new(text, extension, MAX_LSP_CONTENT_BYTES);
         let fold_set = FoldSet::new();
-        let outline_items = Vec::new();
-        let outline_default_pending = highlighting.tree().is_some();
+        let outline_opens_by_itself = highlighting.tree().is_some();
         // MT-007 breakpoint publish channel: unbounded so `send` never blocks; the receiver is parked
         // until a future DAP client subscribes (RISK-003 non-blocking discard-on-disconnect publish).
         let (breakpoint_sender, breakpoint_receiver) = mpsc::channel::<BreakpointEvent>();
@@ -1537,8 +1268,8 @@ impl CodeEditorPanel {
         // MT-071: detect the document's EOL + indent style from its text on open so the status-bar
         // segments + the Tab key reflect the file's real metadata from frame 1 (defaults LF / Spaces 4
         // when ambiguous — MC-007). Pure string analysis, no backend.
-        let detected_eol = super::file_meta::Eol::detect(text);
-        let detected_indent = super::file_meta::detect_indent(text);
+        let detected_eol = file_meta::Eol::detect(text);
+        let detected_indent = file_meta::detect_indent(text);
         let initial_completion_observer_context = completion_observer_context(&instance, "", "");
         Self {
             // The revision starts at 1 and the initial spans are cached AT revision 1, so the first render
@@ -1576,11 +1307,7 @@ impl CodeEditorPanel {
             // tree walk against the already-parsed version-1 tree without a second parse.
             fold_version: AtomicU64::new(0),
             extension: extension.to_ascii_lowercase(),
-            outline_items: Mutex::new(outline_items),
-            outline_version: AtomicU64::new(0),
-            outline_default_pending: std::sync::atomic::AtomicBool::new(outline_default_pending),
-            outline_hidden_by_host: std::sync::atomic::AtomicBool::new(false),
-            show_outline: std::sync::atomic::AtomicBool::new(false),
+            outline: Mutex::new(OutlineState::new(outline_opens_by_itself)),
             show_minimap: std::sync::atomic::AtomicBool::new(true),
             goto_line_state: Mutex::new(None),
             // MT-053: the in-file symbol palette starts closed; sticky scroll uses the VS Code default
@@ -1616,40 +1343,26 @@ impl CodeEditorPanel {
                 initial_completion_observer_context,
                 0,
             )),
-            completion_visible_identity: Mutex::new(None),
             hover_state: Mutex::new(None),
-            hover_visible_identity: Mutex::new(None),
             code_nav_client: Mutex::new(CodeNavClient::production()),
             code_nav_cache: Mutex::new(CodeNavCache::new()),
             lsp_client: Mutex::new(Arc::new(LspClient::disabled())),
-            completion_generation: AtomicU64::new(0),
-            hover_generation: AtomicU64::new(0),
-            definition_generation: AtomicU64::new(0),
-            references_generation: Arc::new(AtomicU64::new(0)),
+            completion_requests: Requests::default(),
+            hover_requests: Requests::default(),
+            definition_requests: Requests::default(),
+            reference_requests: Requests::default(),
             workspace_id: Mutex::new(String::new()),
-            last_edit_instant: Mutex::new(None),
-            hover_dwell: Mutex::new(None),
-            completion_result: Arc::new(Mutex::new(None)),
-            hover_result: Arc::new(Mutex::new(None)),
-            code_nav_symbols_result: Arc::new(Mutex::new(Vec::new())),
-            goto_def_result: Arc::new(Mutex::new(None)),
-            references_result: Arc::new(Mutex::new(None)),
-            last_references: Mutex::new(None),
-            last_definition_target: Mutex::new(None),
-            last_lsp_references: Mutex::new(Vec::new()),
+            hover_dwell: Mutex::default(),
             reference_items: Mutex::new(Vec::new()),
-            references_visible_identity: Mutex::new(None),
-            lsp_diagnostics_rx: Mutex::new(None),
-            lsp_diagnostics_version: Mutex::new(None),
+            diagnostics_feed: Mutex::default(),
             runtime: Mutex::new(None),
-            completion_request: AtomicU8::new(COMPLETION_REQUEST_NONE),
-            automatic_completion_cursor: Mutex::new(None),
+            completion_trigger: Mutex::default(),
             // MT-047 signature help: closed until a trigger fires; the delivery cell + request flag start
             // empty; the fallback cache is empty until the first code-nav fallback resolves.
             signature_help_state: Mutex::new(None),
             signature_help_result: Arc::new(Mutex::new(None)),
             signature_help_request: std::sync::atomic::AtomicBool::new(false),
-            signature_fallback_cache: Arc::new(Mutex::new(None)),
+            called_symbol: CalledSymbol::default(),
             // MT-047 (AC-002): assume focused until the factory mirrors real pane focus each frame, so a
             // direct-`show()` harness (no factory) never spuriously dismisses the popup.
             code_surface_focused: std::sync::atomic::AtomicBool::new(true),
@@ -1699,7 +1412,7 @@ impl CodeEditorPanel {
             tab_size: AtomicU64::new(detected_indent.size.max(1) as u64),
             insert_spaces: std::sync::atomic::AtomicBool::new(matches!(
                 detected_indent.kind,
-                super::file_meta::IndentKind::Spaces
+                file_meta::IndentKind::Spaces
             )),
             // MT-035 live text-edit undo: empty until a real typing/deletion/IME/newline path mutates.
             undo: Mutex::default(),
@@ -1714,7 +1427,7 @@ impl CodeEditorPanel {
             // edit or an override change, so the per-frame status-bar resolve is a cheap key compare.
             resolved_language_cache: Mutex::new(None),
             eol: Mutex::new(detected_eol),
-            encoding: Mutex::new(super::file_meta::Encoding::default()),
+            encoding: Mutex::new(file_meta::Encoding::default()),
             render_whitespace: std::sync::atomic::AtomicBool::new(false),
             // MT-035: render-whitespace MODE (0=None default), plus the sticky-scroll + line-number visibility
             // toggles (both default ENABLED, matching the always-on pre-MT-035 behavior).
@@ -1756,13 +1469,8 @@ impl CodeEditorPanel {
             // only on a symbol dwell). The dwell tracker + delivery cell start empty; the find-notes
             // backend defaults to the verified live search-v2 route (a test injects a mock).
             show_note_refs: std::sync::atomic::AtomicBool::new(false),
-            note_refs_state: Mutex::new(NoteRefsState::Idle),
+            note_references: Mutex::default(),
             note_refs_dwell: Mutex::new(SymbolDwellTracker::new()),
-            note_refs_focused_symbol: Mutex::new(None),
-            note_refs_result: Arc::new(Mutex::new(Vec::new())),
-            note_refs_active_request: Mutex::new(None),
-            note_refs_generation: AtomicU64::new(0),
-            note_refs_observed_context: Mutex::new(None),
             find_notes_backend: Mutex::new(Arc::new(FindNotesHttp::production())),
             note_refs_dwell_threshold: Mutex::new(std::time::Duration::from_millis(
                 crate::interop::NOTE_REFS_DWELL_MS,
@@ -1877,28 +1585,20 @@ impl CodeEditorPanel {
         // at that exact caret during the debounce window (`.a`, `::na`, `_id`). Cursor movement,
         // selection replacement, deletion, file/workspace changes, and every non-insertion refresh
         // still cancel it through the existing invalidation paths.
-        let automatic_continuation = self.completion_request.load(Ordering::Relaxed)
-            == COMPLETION_REQUEST_AUTOMATIC
-            && *self
-                .automatic_completion_cursor
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                == Some(self.primary_cursor_offset())
-            && {
-                let (start, end) = self.primary_selection_bytes();
-                start == end
-            };
+        let automatic_continuation = {
+            let (start, end) = self.primary_selection_bytes();
+            start == end
+                && self
+                    .lock_completion_trigger()
+                    .is_automatic_at(self.primary_cursor_offset())
+        };
         let applied =
             self.change_buffer(|buffer| self.lock_selections().cursors.insert_at_all(text, buffer));
         if applied > 0 {
             self.refresh();
             if automatic_continuation {
-                self.completion_request
-                    .store(COMPLETION_REQUEST_AUTOMATIC, Ordering::Relaxed);
-                *self
-                    .automatic_completion_cursor
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner()) = Some(self.primary_cursor_offset());
+                let cursor = self.primary_cursor_offset();
+                self.lock_completion_trigger().arm_automatic(cursor);
             }
         }
         applied
@@ -1970,13 +1670,13 @@ impl CodeEditorPanel {
     }
 
     /// The line ending this document is saved with, when its text alone does not tell it.
-    pub(crate) fn set_eol(&self, eol: super::file_meta::Eol) {
+    pub(crate) fn set_eol(&self, eol: file_meta::Eol) {
         *self.eol.lock().unwrap_or_else(|e| e.into_inner()) = eol;
     }
 
     /// Take the content of the file as the text of this tab, as one step that Undo takes back.
     pub fn replace_text_from_disk(&self, text: &str) {
-        *self.eol.lock().unwrap_or_else(|e| e.into_inner()) = super::file_meta::Eol::detect(text);
+        *self.eol.lock().unwrap_or_else(|e| e.into_inner()) = file_meta::Eol::detect(text);
         self.apply_text_edit_undoable("code: take the file's version", |panel| {
             panel.set_text(text);
             1
@@ -2421,13 +2121,16 @@ impl CodeEditorPanel {
         }
     }
 
-    /// Any user-visible fold-state change invalidates secondary layout caches that key off folded
-    /// content. The FoldSet owns visible-line map invalidation; the panel owns wrap row indexing.
+    /// The wrapped rows follow the folds.
     fn fold_state_changed(&self) {
-        *self
+        if let Some(index) = self
             .wrap_row_index
             .lock()
-            .unwrap_or_else(|e| e.into_inner()) = None;
+            .unwrap_or_else(|e| e.into_inner())
+            .as_mut()
+        {
+            index.folds_changed();
+        }
     }
 
     /// Fold the region at the primary cursor's line (Ctrl+Shift+[). Convenience wrapper that resolves
@@ -2452,44 +2155,35 @@ impl CodeEditorPanel {
 
     // ── MT-006 outline (symbol tree) API ──────────────────────────────────────────────────────────
 
-    /// Recompute the outline symbols iff the buffer version moved since they were last computed
-    /// (MC-002: do NOT re-walk the tree every frame, and reuse the SAME tree the highlighter already
-    /// parsed — no second parse). Call AFTER [`ensure_highlight_cache`](Self::ensure_highlight_cache)
-    /// so the tree reflects the current buffer.
+    /// The symbols follow the text. They come from the tree that the highlighter already built.
     fn ensure_outline(&self) {
-        let version = self.document.revision();
-        if self.outline_version.load(Ordering::Relaxed) == version {
-            return; // outline already current for this buffer version (MC-002).
+        let revision = self.document.revision();
+        if self.lock_outline().is_current(revision) {
+            return;
         }
-        let items = {
-            match self.highlighting.tree() {
-                Some(tree) => {
-                    let buffer = self.document.lock_buffer();
-                    OutlineProvider::compute(&tree, &buffer, self.highlighting.language_id())
-                }
-                None => Vec::new(),
+        let items = match self.highlighting.tree() {
+            Some(tree) => {
+                let buffer = self.document.lock_buffer();
+                OutlineProvider::compute(&tree, &buffer, self.highlighting.language_id())
             }
+            None => Vec::new(),
         };
-        if self.outline_default_pending.swap(false, Ordering::AcqRel) && !items.is_empty() {
-            self.show_outline.store(true, Ordering::Release);
-        }
-        *self.outline_items.lock().unwrap_or_else(|e| e.into_inner()) = items;
-        self.outline_version.store(version, Ordering::Relaxed);
+        self.lock_outline().set_items(revision, items);
     }
 
-    /// A snapshot of the current outline symbols (recomputing first if the buffer version moved). For
-    /// tests / the outline panel / later MTs (in-file symbol jump — MT-053).
+    fn lock_outline(&self) -> std::sync::MutexGuard<'_, OutlineState> {
+        self.outline.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The symbols of the document as it is now.
     pub fn outline_items(&self) -> Vec<OutlineItem> {
         self.ensure_outline();
-        self.outline_items
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone()
+        self.lock_outline().items().to_vec()
     }
 
     /// Whether the outline side panel is currently shown.
     pub fn is_outline_shown(&self) -> bool {
-        self.show_outline.load(Ordering::Relaxed)
+        self.lock_outline().is_shown()
     }
 
     /// Whether the minimap side panel is currently shown.
@@ -2497,17 +2191,14 @@ impl CodeEditorPanel {
         self.show_minimap.load(Ordering::Relaxed)
     }
 
-    /// Show / hide the outline side panel (RISK-001 / MC-001 — keep the center editor usable on small
-    /// screens). The toggle button + a swarm agent both drive this.
+    /// Show / hide the outline side panel.
     pub fn set_show_outline(&self, shown: bool) {
-        self.show_outline.store(shown, Ordering::Relaxed);
+        self.lock_outline().set_shown(shown);
     }
 
     /// Hide the outline of a panel that is part of another view; the person's choice does not open it.
     pub fn hide_outline_for_host(&self) {
-        self.outline_hidden_by_host.store(true, Ordering::Release);
-        self.outline_default_pending.store(false, Ordering::Release);
-        self.set_show_outline(false);
+        self.lock_outline().hide_for_host();
     }
 
     /// Show / hide the minimap side panel (RISK-001 / MC-001).
@@ -2517,10 +2208,9 @@ impl CodeEditorPanel {
 
     /// Toggle the outline panel visibility; returns the new state.
     pub fn toggle_outline(&self) -> bool {
-        let next = !self.is_outline_shown();
-        // A choice stands: the first look at the symbols does not open the outline over it.
-        self.outline_default_pending.store(false, Ordering::Release);
-        self.set_show_outline(next);
+        let mut outline = self.lock_outline();
+        let next = !outline.is_shown();
+        outline.choose(next);
         next
     }
 
@@ -3142,10 +2832,10 @@ impl CodeEditorPanel {
                 .resolved_language_cache
                 .lock()
                 .unwrap_or_else(|e| e.into_inner()) = None;
-            *self
-                .lsp_diagnostics_version
+            self.diagnostics_feed
                 .lock()
-                .unwrap_or_else(|e| e.into_inner()) = None;
+                .unwrap_or_else(|e| e.into_inner())
+                .forget_version();
             self.cancel_automatic_completion();
             self.close_completion();
             self.close_hover();
@@ -3332,12 +3022,11 @@ impl CodeEditorPanel {
             .code_nav_client
             .lock()
             .unwrap_or_else(|e| e.into_inner()) = client;
-        // Reject any response already in flight from the previous client before it can repopulate the
-        // freshly cleared cache. The next trigger obtains a newer generation from these same counters.
-        self.completion_generation.fetch_add(1, Ordering::Relaxed);
-        self.hover_generation.fetch_add(1, Ordering::Relaxed);
-        self.definition_generation.fetch_add(1, Ordering::Relaxed);
-        self.references_generation.fetch_add(1, Ordering::Relaxed);
+        // An answer of the previous client no longer counts, so it cannot fill the cache again.
+        self.completion_requests.begin();
+        self.hover_requests.begin();
+        self.definition_requests.begin();
+        self.reference_requests.begin();
         self.code_nav_cache
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -3350,37 +3039,22 @@ impl CodeEditorPanel {
         self.reset_note_refs_context();
     }
 
-    /// Replace the LSP client (e.g. install a configured language server, or a mock LSP in a test). The
-    /// default is [`LspClient::disabled`] (graceful empty results — AC-004).
+    /// Replace the language server. The default is [`LspClient::disabled`], which answers nothing.
     pub fn set_lsp_client(&self, client: Arc<LspClient>) {
         if let Some(uri) = self.lsp_uri() {
             client.seed_injected_document_sync(&uri);
         }
         *self
-            .lsp_diagnostics_rx
+            .diagnostics_feed
             .lock()
-            .unwrap_or_else(|e| e.into_inner()) = Some(client.subscribe_diagnostics());
-        *self
-            .lsp_diagnostics_version
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()) = None;
+            .unwrap_or_else(|e| e.into_inner()) =
+            DiagnosticsFeed::new(client.subscribe_diagnostics());
         *self.lsp_client.lock().unwrap_or_else(|e| e.into_inner()) = client;
         self.set_format_request(None);
-        self.completion_generation.fetch_add(1, Ordering::Relaxed);
-        self.hover_generation.fetch_add(1, Ordering::Relaxed);
-        self.definition_generation.fetch_add(1, Ordering::Relaxed);
-        self.references_generation.fetch_add(1, Ordering::Relaxed);
         self.close_completion();
         self.close_hover();
         self.close_references();
-        *self
-            .last_definition_target
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()) = None;
-        self.last_lsp_references
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clear();
+        self.definition_requests.begin();
     }
 
     /// A clone of the current LSP client handle (for the diagnostics-drain wiring + tests).
@@ -3451,53 +3125,28 @@ impl CodeEditorPanel {
         self.drain_lsp_diagnostics();
         self.invalidate_stale_code_intelligence_overlays();
 
-        if self.completion_request.load(Ordering::Relaxed) == COMPLETION_REQUEST_AUTOMATIC {
-            let anchored_cursor = *self
-                .automatic_completion_cursor
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
-            if anchored_cursor != Some(self.primary_cursor_offset()) {
-                self.cancel_automatic_completion();
-            }
-        }
-
         let Some(runtime) = self.runtime_handle() else {
-            // No runtime injected: clear any armed completion / signature-help request so it does not
-            // fire later, and skip the off-thread triggers (the synthetic open_completion/open_hover/
-            // open_signature_help test paths and the diagnostics drain above still work without a
-            // runtime).
-            self.completion_request
-                .store(COMPLETION_REQUEST_NONE, Ordering::Relaxed);
-            *self
-                .automatic_completion_cursor
-                .lock()
-                .unwrap_or_else(|e| e.into_inner()) = None;
+            // Nothing can be asked; what was armed must not fire later.
+            self.lock_completion_trigger().disarm();
             self.signature_help_request.store(false, Ordering::Relaxed);
             return;
         };
 
-        // HOVER: advance the dwell clock for the live caret offset; on a dwell hit, fetch the hover for
-        // the word under the caret (a no-op when the caret is not in a word / no workspace is bound).
-        let offset = self.primary_cursor_offset();
-        if self.update_hover_dwell(offset) {
+        let cursor = self.primary_cursor_offset();
+        let rested = self
+            .hover_dwell
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .rested(cursor);
+        if rested {
             let word = self.word_at_primary_cursor();
             if !word.is_empty() {
                 self.trigger_hover(&runtime, &word);
             }
         }
 
-        // COMPLETION: an explicit Ctrl+Space bypasses debounce; an automatic trigger character remains
-        // armed until the debounce expires instead of being consumed and lost on the first frame.
-        let request_mode = self.completion_request.load(Ordering::Relaxed);
-        let ready = request_mode == COMPLETION_REQUEST_EXPLICIT
-            || (request_mode == COMPLETION_REQUEST_AUTOMATIC && self.completion_debounce_elapsed());
-        if ready {
-            self.completion_request
-                .store(COMPLETION_REQUEST_NONE, Ordering::Relaxed);
-            *self
-                .automatic_completion_cursor
-                .lock()
-                .unwrap_or_else(|e| e.into_inner()) = None;
+        let completion_ready = self.lock_completion_trigger().take_ready(cursor);
+        if completion_ready {
             let word = self.word_at_primary_cursor();
             self.trigger_completion(&runtime, &word);
         }
@@ -3653,24 +3302,17 @@ impl CodeEditorPanel {
             .completion_state
             .lock()
             .unwrap_or_else(|e| e.into_inner()) = Some(CompletionState::new(items, anchor));
-        *self
-            .completion_visible_identity
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()) = Some(self.current_code_intelligence_identity(
-            self.completion_generation.load(Ordering::Relaxed),
+        self.completion_requests.show(self.request_identity(
+            self.completion_requests.generation(),
             String::new(),
         ));
     }
 
     /// Close the completion popup (Escape / after accept / no items).
     pub fn close_completion(&self) {
-        self.completion_generation.fetch_add(1, Ordering::Relaxed);
+        self.completion_requests.close();
         *self
             .completion_state
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()) = None;
-        *self
-            .completion_visible_identity
             .lock()
             .unwrap_or_else(|e| e.into_inner()) = None;
     }
@@ -3766,23 +3408,16 @@ impl CodeEditorPanel {
     /// Open the hover tooltip with `state` (the deterministic path the dwell trigger + tests use).
     pub fn open_hover(&self, state: HoverState) {
         *self.hover_state.lock().unwrap_or_else(|e| e.into_inner()) = Some(state);
-        *self
-            .hover_visible_identity
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()) = Some(self.current_code_intelligence_identity(
-            self.hover_generation.load(Ordering::Relaxed),
+        self.hover_requests.show(self.request_identity(
+            self.hover_requests.generation(),
             String::new(),
         ));
     }
 
     /// Close the hover tooltip (cursor moved / Escape / after go-to-def).
     pub fn close_hover(&self) {
-        self.hover_generation.fetch_add(1, Ordering::Relaxed);
+        self.hover_requests.close();
         *self.hover_state.lock().unwrap_or_else(|e| e.into_inner()) = None;
-        *self
-            .hover_visible_identity
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()) = None;
     }
 
     // ── MT-047 signature help (parameter hints) — public API + triggers ───────────────────────────
@@ -3820,10 +3455,7 @@ impl CodeEditorPanel {
             .signature_help_state
             .lock()
             .unwrap_or_else(|e| e.into_inner()) = None;
-        *self
-            .signature_fallback_cache
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()) = None;
+        self.called_symbol.clear();
     }
 
     /// Mirror whether the code TEXT surface currently holds focus (AC-002 dismissal — scope step 8). The
@@ -3891,108 +3523,34 @@ impl CodeEditorPanel {
         identifier_before(&prefix)
     }
 
-    /// Spawn the off-thread signature-help request: try the LSP server first (when one supports it),
-    /// then fall back to the Handshake backend code-nav symbol under the call target. Delivers the
-    /// resolved [`SignatureHelpState`] into `signature_help_result` (drained next frame). A no-op when
-    /// the cursor is not inside a call (`active_call_open_paren` is `None`). The egui thread never blocks
-    /// (HBR-QUIET): both the LSP request and the backend lookup run on the injected runtime.
-    ///
-    /// `anchor_byte` (the call's open-paren) keys the popup so a comma UPDATES the open popup rather than
-    /// opening a second one (RISK-002). The fallback signature is cached per `(identifier, anchor_byte)`
-    /// so commas in the same call do NOT re-hit `/knowledge/code/symbols` (RISK-002 / MC-002).
+    /// Asks for the parameters of the call the caret is in; outside a call the popup closes.
     pub fn trigger_signature_help(&self, runtime: &tokio::runtime::Handle) {
-        let cursor_byte = self.primary_cursor_offset();
-        let Some(open_paren_byte) = self.active_call_open_paren(cursor_byte) else {
-            // Cursor is not inside a call: nothing to show; close any stale popup.
+        let cursor = self.primary_cursor_offset();
+        let Some(open_paren) = self.active_call_open_paren(cursor) else {
             self.close_signature_help();
             return;
         };
-        // Compute the fallback active parameter locally from the top-level comma count between the
-        // open-paren and the cursor (RISK-001 / AC-007). The LSP path overrides this with the server's
-        // active_parameter when it answers.
-        let slice = self.with_buffer(|b| {
-            b.byte_slice_to_string(open_paren_byte..cursor_byte.min(b.len_bytes()))
-        });
-        let active_parameter = active_parameter_from_commas(&slice, open_paren_byte, cursor_byte);
-        let identifier = self.call_target_identifier(open_paren_byte);
-
-        let uri = self.lsp_uri();
-        let position = self.lsp_position_at(cursor_byte);
-        let lsp_client = self.lsp_client();
-        let code_nav = self
-            .code_nav_client
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone();
-        let workspace_id = self.workspace_id();
-        let cell = Arc::clone(&self.signature_help_result);
-        let fallback_cache = Arc::clone(&self.signature_fallback_cache);
-        // The cached fallback symbol (if any) for THIS exact call site, so a comma re-trigger reuses it
-        // instead of re-hitting the backend (RISK-002 / MC-002).
-        let cached_fallback = {
-            let guard = fallback_cache.lock().unwrap_or_else(|e| e.into_inner());
-            match guard.as_ref() {
-                Some((id, paren, sym)) if *id == identifier && *paren == open_paren_byte => {
-                    Some(sym.clone())
-                }
-                _ => None,
-            }
+        let arguments =
+            self.with_buffer(|b| b.byte_slice_to_string(open_paren..cursor.min(b.len_bytes())));
+        let call = Call {
+            open_paren,
+            target: self.call_target_identifier(open_paren),
+            active_parameter: active_parameter_from_commas(&arguments, open_paren, cursor),
         };
-
+        let uri = self.lsp_uri();
+        let position = self.lsp_position_at(cursor);
+        let server = self.lsp_client();
+        let index = self.code_nav_client();
+        let workspace_id = self.workspace_id();
+        let known = self.called_symbol.clone();
+        let result = Arc::clone(&self.signature_help_result);
         runtime.spawn(async move {
-            // 1) LSP path: only issues a request when the server declared signatureHelpProvider (the
-            // client's `signature_help` short-circuits to None otherwise). A present response wins.
-            if let Some(uri) = uri.as_deref() {
-                if let Some(help) = lsp_client.signature_help(uri, position).await {
-                    if let Some(state) = SignatureHelpState::from_lsp(&help, open_paren_byte) {
-                        if let Ok(mut slot) = cell.lock() {
-                            *slot = Some(state);
-                        }
-                        return;
-                    }
-                }
-            }
-            // 2) Code-nav fallback: reuse the cached symbol for this call site, else resolve it once and
-            // cache it against (identifier, open_paren_byte) so later commas reuse it (RISK-002).
-            let symbol = if let Some(sym) = cached_fallback {
-                Some(sym)
-            } else if !workspace_id.is_empty() && !identifier.is_empty() {
-                let matches = code_nav
-                    .lookup_symbols(&workspace_id, &identifier, 5)
-                    .await
-                    .unwrap_or_default();
-                // `lookup_symbols` is a PREFIX query, so `add` also matches `address`/`add_one`. Prefer
-                // an EXACT `display_name == identifier` match (the backend `display_name` is the bare
-                // call-target name) so the popup names the symbol actually being called; only if no
-                // exact match exists do we fall back to the first prefix match (better than nothing).
-                // This is the value-bearing half of the contract's `get_symbol` resolve step: the
-                // per-entity `get_symbol` round-trip is skipped because it returns the SAME bare
-                // `display_name` the lookup already carries (no richer parameter data exists — the
-                // code-nav parameter-signature gap is the named NEEDS_MANAGED_RESOURCE_PROOF resource),
-                // so it would add a backend round-trip without adding any signature content.
-                let best = matches
-                    .iter()
-                    .find(|m| m.display_name == identifier)
-                    .cloned()
-                    .or_else(|| matches.into_iter().next());
-                if let Some(sym) = &best {
-                    if let Ok(mut slot) = fallback_cache.lock() {
-                        *slot = Some((identifier.clone(), open_paren_byte, sym.clone()));
-                    }
-                }
-                best
-            } else {
-                None
-            };
-            let Some(symbol) = symbol else {
-                return; // no LSP, no symbol -> nothing renders (graceful, no panic — AC-003/AC-008).
-            };
-            if let Some(state) =
-                super::signature_help::from_code_nav(&symbol, open_paren_byte, active_parameter)
-            {
-                if let Ok(mut slot) = cell.lock() {
-                    *slot = Some(state);
-                }
+            let server = uri
+                .as_deref()
+                .map(|uri| (server.as_ref(), uri, position));
+            let state = signature::resolve(server, &index, &workspace_id, &call, &known).await;
+            if state.is_some() {
+                *result.lock().unwrap_or_else(|e| e.into_inner()) = state;
             }
         });
     }
@@ -5126,30 +4684,30 @@ impl CodeEditorPanel {
 
     // ── MT-071 file-metadata API (status-bar segments: language / EOL / indent / encoding / whitespace) ──
 
-    /// MT-071: the current indent style as a typed [`IndentStyle`](super::file_meta::IndentStyle),
+    /// MT-071: the current indent style as a typed [`IndentStyle`](file_meta::IndentStyle),
     /// derived from the REUSED MT-051 `(tab_size, insert_spaces)` slot (not a parallel store — RISK-004).
     /// The Indent status-bar segment reads this; "Convert indentation" / "Change tab size" write it back
     /// via [`set_indent_style`](Self::set_indent_style).
-    pub fn indent_style(&self) -> super::file_meta::IndentStyle {
+    pub fn indent_style(&self) -> file_meta::IndentStyle {
         let (size, insert_spaces) = self.indent_settings();
         let kind = if insert_spaces {
-            super::file_meta::IndentKind::Spaces
+            file_meta::IndentKind::Spaces
         } else {
-            super::file_meta::IndentKind::Tabs
+            file_meta::IndentKind::Tabs
         };
-        super::file_meta::IndentStyle { kind, size }
+        file_meta::IndentStyle { kind, size }
     }
 
     /// MT-071: set the active indent style (tabs-vs-spaces + size). Writes the REUSED MT-051 indent slot
     /// so the Tab key's editing behavior follows immediately (AC-003) — Tabs inserts a literal tab,
     /// Spaces inserts `size` spaces. No parallel store (RISK-004/MC-004).
-    pub fn set_indent_style(&self, style: super::file_meta::IndentStyle) {
-        let insert_spaces = matches!(style.kind, super::file_meta::IndentKind::Spaces);
+    pub fn set_indent_style(&self, style: file_meta::IndentStyle) {
+        let insert_spaces = matches!(style.kind, file_meta::IndentKind::Spaces);
         self.set_indent_settings(style.size, insert_spaces);
     }
 
     /// MT-071: the document's active line-ending style (LF / CRLF). The status-bar EOL segment reads it.
-    pub fn eol(&self) -> super::file_meta::Eol {
+    pub fn eol(&self) -> file_meta::Eol {
         *self.eol.lock().unwrap_or_else(|e| e.into_inner())
     }
 
@@ -5161,7 +4719,7 @@ impl CodeEditorPanel {
     /// SAME unified-undo bus boundary every code edit records at (no per-line edits, no parallel undo
     /// stack). Records the new EOL on the doc model. Returns `true` when the buffer text changed (a no-op
     /// when the document is already in the target EOL, so re-running is idempotent).
-    pub fn convert_eol(&self, target: super::file_meta::Eol) -> bool {
+    pub fn convert_eol(&self, target: file_meta::Eol) -> bool {
         let before = self.buffer().to_string();
         let after = target.rewrite(&before);
         *self.eol.lock().unwrap_or_else(|e| e.into_inner()) = target;
@@ -5181,18 +4739,18 @@ impl CodeEditorPanel {
 
     /// MT-071: the document's active text encoding (default UTF-8). The status-bar encoding segment
     /// reads it.
-    pub fn encoding(&self) -> super::file_meta::Encoding {
+    pub fn encoding(&self) -> file_meta::Encoding {
         *self.encoding.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     /// MT-071: re-decode the document's ON-DISK bytes under `encoding` and reload the buffer (the
     /// "Reopen with Encoding" action). Reads the file at the panel's `file_path` IN-PROCESS, decodes it
-    /// under the chosen encoding ([`Encoding::decode`](super::file_meta::Encoding::decode) — BOM-aware),
+    /// under the chosen encoding ([`Encoding::decode`](file_meta::Encoding::decode) — BOM-aware),
     /// and installs the text via [`set_text`](Self::set_text). NO backend call (RISK-005). Records the
     /// new encoding on the doc model. Returns `Ok(())` on success, or `Err(message)` when there is no
     /// file path or the bytes cannot be read — a TYPED outcome the segment surfaces (never a silent
     /// no-op, never a backend rewrite). The undo records as one whole-buffer entry like any reload.
-    pub fn reopen_with_encoding(&self, encoding: super::file_meta::Encoding) -> Result<(), String> {
+    pub fn reopen_with_encoding(&self, encoding: file_meta::Encoding) -> Result<(), String> {
         let path = self.file_path();
         if path.trim().is_empty() {
             return Err(
@@ -5217,12 +4775,12 @@ impl CodeEditorPanel {
     /// document was loaded under, e.g. by the MT-010 load path that already decoded the bytes). The
     /// status-bar segment reads it. Distinct from [`reopen_with_encoding`](Self::reopen_with_encoding),
     /// which re-reads + re-decodes the file.
-    pub fn set_encoding(&self, encoding: super::file_meta::Encoding) {
+    pub fn set_encoding(&self, encoding: file_meta::Encoding) {
         *self.encoding.lock().unwrap_or_else(|e| e.into_inner()) = encoding;
     }
 
     /// MT-071: the per-document user language override, or `None` while auto-detecting.
-    pub fn language_override(&self) -> Option<super::language_mode::LanguageId> {
+    pub fn language_override(&self) -> Option<language_mode::LanguageId> {
         self.language_override
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -5235,7 +4793,7 @@ impl CodeEditorPanel {
     /// grammar is a follow-on once more grammars are bundled; the override is recorded + reported now so
     /// the status-bar segment + the resolver honor the user's choice — the contract's "override sticks per
     /// document".)
-    pub fn set_language_override(&self, lang: Option<super::language_mode::LanguageId>) {
+    pub fn set_language_override(&self, lang: Option<language_mode::LanguageId>) {
         *self
             .language_override
             .lock()
@@ -5245,8 +4803,8 @@ impl CodeEditorPanel {
     /// MT-071: resolve the document's language with the strict precedence `UserOverride > Shebang >
     /// Content > Extension` (RISK-003), reading the override off the doc model and the shebang/content
     /// off the live buffer. The status-bar language segment shows
-    /// [`detected.display_label()`](super::language_mode::LanguageId::display_label) + a source hint.
-    pub fn resolved_language(&self) -> super::language_mode::LanguageDetection {
+    /// [`detected.display_label()`](language_mode::LanguageId::display_label) + a source hint.
+    pub fn resolved_language(&self) -> language_mode::LanguageDetection {
         let override_id = self.language_override();
         // Perf cache (must-fix #4): the status bar resolves the language every frame. Recompute ONLY when
         // the buffer version bumped (an edit) or the override changed; otherwise return the cached
@@ -5276,8 +4834,8 @@ impl CodeEditorPanel {
     /// caches). Copies the buffer ONCE per cache miss (an edit / override change), not per frame.
     fn compute_resolved_language(
         &self,
-        override_id: Option<super::language_mode::LanguageId>,
-    ) -> super::language_mode::LanguageDetection {
+        override_id: Option<language_mode::LanguageId>,
+    ) -> language_mode::LanguageDetection {
         let full_text = self.buffer().to_string();
         // The first line is enough for the shebang sniff; cap the bytes so a huge buffer does not copy
         // its whole head needlessly (the detector only reads the first line of `first_bytes`).
@@ -5301,7 +4859,7 @@ impl CodeEditorPanel {
         } else {
             Some(synthesized.as_str())
         };
-        super::language_mode::detect_language(
+        language_mode::detect_language(
             override_id.as_ref(),
             path_opt,
             &first_bytes,
@@ -5739,455 +5297,113 @@ impl CodeEditorPanel {
         self.screen_pos_for_line_col(line, 0, glyph_width)
     }
 
-    /// Build completion items from backend code-nav symbol projections (the React `suggestions.map`).
-    /// The deterministic mapping the off-thread completion task + tests use.
-    pub fn completions_from_symbols(symbols: &[CodeSymbolNavProjection]) -> Vec<CompletionItem> {
-        symbols.iter().map(CompletionItem::from_symbol).collect()
-    }
-
-    /// Push warning gutter markers for every NOT-FRESH symbol projection (AC-007): the native port of
-    /// `refreshHandshakeCodeIntelligenceMarkers`'s staleness branch. Each stale symbol with a definition
-    /// span yields a Warning marker on its line. Replaces the current diagnostic markers via the MT-007
-    /// [`push_diagnostics`] slot (so a swarm agent / a screenshot sees the staleness dot in the gutter).
-    /// Returns the number of markers pushed. A diagnostics push does NOT bump `buffer_version` (the
-    /// MT-007 perf invariant).
-    pub fn push_staleness_markers(&self, symbols: &[CodeSymbolNavProjection]) -> usize {
-        let markers: Vec<GutterMarker> = symbols.iter().filter_map(staleness_marker_for).collect();
-        let count = markers.len();
+    /// Marks every symbol whose index is not fresh in the gutter.
+    fn push_staleness_markers(&self, symbols: &[CodeSymbolNavProjection]) {
+        let markers = symbols
+            .iter()
+            .filter_map(stale_symbol)
+            .map(|(line, message)| {
+                GutterMarker::diagnostic(line, DiagnosticSeverity::Warning, message)
+            })
+            .collect();
         self.push_diagnostics(markers);
-        count
     }
 
-    /// Drain the LSP `publishDiagnostics` channel and map any pending notification onto the gutter via
-    /// [`push_diagnostics`] (AC-008). Called each frame (cheap when empty). Only the diagnostics whose
-    /// URI matches this panel's file are applied; the editor maps `range.start.line` (0-based) to a gutter
-    /// line and the LSP severity to a [`DiagnosticSeverity`]. Returns the number of markers pushed if a
-    /// notification was drained, else `None` (no notification this frame — leave the markers as-is).
+    /// Shows the newest problems that the language server reported for this document in the gutter. Returns how
+    /// many, or None without a new report.
     pub fn drain_lsp_diagnostics(&self) -> Option<usize> {
-        let expected_uri = self.format_uri()?;
-        let needs_subscription = self
-            .lsp_diagnostics_rx
+        let uri = self.format_uri()?;
+        let published = self
+            .diagnostics_feed
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .is_none();
-        if needs_subscription {
-            let receiver = {
-                // Every panel gets its own broadcast cursor, including panels that share one client.
-                let client = self.lsp_client.lock().unwrap_or_else(|e| e.into_inner());
-                client.subscribe_diagnostics()
-            };
-            *self
-                .lsp_diagnostics_rx
-                .lock()
-                .unwrap_or_else(|e| e.into_inner()) = Some(receiver);
-        }
-        let live_buffer_version = self.document.revision() as i64;
-        let prior_version = self
-            .lsp_diagnostics_version
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .as_ref()
-            .filter(|(uri, _)| same_lsp_document_uri(&expected_uri, uri))
-            .map(|(_, version)| *version);
-        let mut latest: Option<PublishedDiagnostics> = None;
-        if let Some(rx) = self
-            .lsp_diagnostics_rx
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .as_mut()
-        {
-            loop {
-                let published = match rx.try_recv() {
-                    Ok(published) => published,
-                    Err(tokio::sync::broadcast::error::TryRecvError::Lagged(_)) => continue,
-                    Err(tokio::sync::broadcast::error::TryRecvError::Empty)
-                    | Err(tokio::sync::broadcast::error::TryRecvError::Closed) => break,
-                };
-                if !same_lsp_document_uri(&expected_uri, &published.uri) {
-                    continue;
-                }
-                handshake_code_editor_panels_model::select_diagnostics(
-                    &mut latest,
-                    published,
-                    live_buffer_version,
-                    prior_version,
-                    |candidate| candidate.version,
-                );
-            }
-        }
-        let published = latest?;
-        if let Some(version) = published.version {
-            *self
-                .lsp_diagnostics_version
-                .lock()
-                .unwrap_or_else(|e| e.into_inner()) = Some((expected_uri, version));
-        }
+            .take_latest(&uri, self.document.revision(), || {
+                self.lsp_client().subscribe_diagnostics()
+            })?;
         let markers = lsp_diagnostics_to_markers(&published);
         let count = markers.len();
         self.push_diagnostics(markers);
         Some(count)
     }
 
-    /// Mark a buffer edit happened now (the completion-debounce clock — implementation note 2).
-    pub fn mark_edit_now(&self) {
-        *self
-            .last_edit_instant
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()) = Some(std::time::Instant::now());
+    fn mark_edit_now(&self) {
+        self.lock_completion_trigger().edited();
     }
 
-    /// True when the completion debounce window ([`COMPLETION_DEBOUNCE_MS`]) has elapsed since the last
-    /// edit (or no edit has happened) — i.e. it is safe to fire a completion request (RISK-002).
-    pub fn completion_debounce_elapsed(&self) -> bool {
-        match *self
-            .last_edit_instant
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-        {
-            Some(at) => at.elapsed() >= std::time::Duration::from_millis(COMPLETION_DEBOUNCE_MS),
-            None => true,
-        }
-    }
-
-    /// Spawn an off-thread completion request for `prefix`, asking the configured/running LSP first and
-    /// using the Handshake code-nav lookup only when LSP is absent, unavailable, or returns no items.
-    /// Every delivery carries its request generation + buffer/caret/document/workspace identity; the UI
-    /// drain rejects stale responses before they can replace a newer popup. `runtime` is the app's tokio
-    /// handle (the egui thread never blocks — HBR-QUIET).
+    /// Asks what can be written at the caret, where `prefix` is already there.
     pub fn trigger_completion(&self, runtime: &tokio::runtime::Handle, prefix: &str) {
         self.close_completion();
-        let generation = self.completion_generation.fetch_add(1, Ordering::Relaxed) + 1;
-        let workspace_id = self.workspace_id();
-        let lsp = self.lsp_client();
-        let document_uri = self.lsp_uri();
-        let lsp_available = (lsp.is_configured() || lsp.is_running()) && document_uri.is_some();
-        // Empty/one-character prefixes are valid LSP completion requests. The two-character floor is
-        // solely a CodeNav fallback load guard.
-        let code_nav_eligible = !workspace_id.is_empty() && prefix.chars().count() >= 2;
-        if !lsp_available && !code_nav_eligible {
+        let request = self.request_identity(self.completion_requests.begin(), prefix.to_owned());
+        let server = self.server_for(&request);
+        if server.is_none() && !index_can_complete(&request.workspace_id, prefix) {
             return;
         }
-        let cursor_byte = self.primary_cursor_offset();
-        let request = CodeIntelligenceRequestIdentity {
-            generation,
-            buffer_version: self.document.revision(),
-            cursor_byte,
-            document_uri,
-            workspace_id: workspace_id.clone(),
-            query: prefix.to_owned(),
-        };
-        let anchor = self
-            .cursor_screen_pos()
-            .unwrap_or_else(|| egui::pos2(40.0, 40.0));
-        // Capture a possible fallback cache hit now. It is deliberately NOT delivered before the LSP
-        // request: configured LSP is the primary authority even when CodeNav has cached data.
-        let cached_fallback = code_nav_eligible
-            .then(|| {
-                self.code_nav_cache
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .get(&workspace_id, prefix)
-            })
-            .flatten();
-        let code_nav = self
-            .code_nav_client
+        let cached = self
+            .code_nav_cache
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .clone();
-        let cell = Arc::clone(&self.completion_result);
-        let position = self.lsp_position_at(cursor_byte);
+            .get(&request.workspace_id, prefix);
+        let position = self.lsp_position_at(request.cursor_byte);
+        let anchor = self.popup_anchor();
+        let index = self.code_nav_client();
+        let replies = self.completion_requests.sender();
         runtime.spawn(async move {
-            let lsp_items = if lsp_available {
-                lsp.completion_after_sync(
-                    request.document_uri.as_deref().unwrap_or_default(),
-                    position,
-                )
-                .await
-            } else {
-                Vec::new()
-            };
-            let (items, code_nav_batch) = if lsp_items.is_empty() {
-                let symbols = if let Some(cached) = cached_fallback {
-                    cached
-                } else if !code_nav_eligible {
-                    Vec::new()
-                } else {
-                    code_nav
-                        .lookup_symbols(&request.workspace_id, &request.query, SYMBOL_LOOKUP_LIMIT)
-                        .await
-                        .unwrap_or_default()
-                };
-                let items = symbols.iter().map(CompletionItem::from_symbol).collect();
-                let batch = code_nav_eligible.then(|| (request.query.clone(), symbols));
-                (items, batch)
-            } else {
-                (
-                    lsp_items.iter().map(Self::completion_from_lsp).collect(),
-                    None,
-                )
-            };
-            let delivery = CompletionDelivery {
-                request,
+            let reply = completion::resolve(
+                server.as_deref(),
+                &index,
+                &request,
+                position,
+                cached,
                 anchor,
-                items,
-                code_nav_batch,
-            };
-            if let Ok(mut slot) = cell.lock() {
-                let replace = slot
-                    .as_ref()
-                    .map(|current| delivery.request.can_replace(&current.request))
-                    .unwrap_or(true);
-                if replace {
-                    *slot = Some(delivery);
-                }
-            }
+            )
+            .await;
+            replies.send(request, reply);
         });
     }
 
-    /// Map the LSP completion vocabulary into the popup's shared item vocabulary.
-    fn completion_from_lsp(item: &LspCompletionItem) -> CompletionItem {
-        let kind = match item.kind {
-            Some(7 | 8 | 22) => super::code_nav::CompletionKind::Class,
-            Some(13 | 20) => super::code_nav::CompletionKind::Enum,
-            Some(5 | 10) => super::code_nav::CompletionKind::Field,
-            Some(9 | 17 | 19) => super::code_nav::CompletionKind::Module,
-            Some(6 | 11 | 12 | 21) => super::code_nav::CompletionKind::Variable,
-            _ => super::code_nav::CompletionKind::Function,
-        };
-        let detail = item.detail.clone().unwrap_or_else(|| "LSP".to_owned());
-        CompletionItem {
-            label: item.label.clone(),
-            insert_text: item.insert_text.clone(),
-            kind,
-            detail: detail.clone(),
-            documentation: detail,
-            symbol_entity_id: String::new(),
-        }
+    fn popup_anchor(&self) -> egui::Pos2 {
+        self.cursor_screen_pos()
+            .unwrap_or_else(|| egui::pos2(40.0, 40.0))
     }
 
-    /// Update the hover-dwell tracker for the current cursor byte offset and return `true` once per
-    /// settled offset after the cursor has rested at the SAME offset for at least [`HOVER_DWELL_MS`]
-    /// (implementation note 3). A cursor move resets the dwell. The editor calls this each frame with the
-    /// live cursor offset; on a `true` it calls [`trigger_hover`](Self::trigger_hover) to fetch the hover.
-    pub fn update_hover_dwell(&self, cursor_byte_offset: usize) -> bool {
-        let mut guard = self.hover_dwell.lock().unwrap_or_else(|e| e.into_inner());
-        match guard.as_mut() {
-            Some((offset, since, fired)) if *offset == cursor_byte_offset => {
-                if *fired {
-                    return false;
-                }
-                if since.elapsed() >= std::time::Duration::from_millis(HOVER_DWELL_MS) {
-                    *fired = true;
-                    true
-                } else {
-                    false
-                }
-            }
-            _ => {
-                // New offset (or first dwell): restart the dwell clock.
-                *guard = Some((cursor_byte_offset, std::time::Instant::now(), false));
-                false
-            }
-        }
-    }
-
-    /// Spawn an off-thread hover request for `word`, asking LSP first and falling back to Handshake
-    /// code-nav only when LSP is absent, unavailable, or empty. The generation + live-state identity is
-    /// validated on delivery so an older hover cannot replace a newer caret/document result.
-    pub fn trigger_hover(&self, runtime: &tokio::runtime::Handle, word: &str) {
-        self.close_hover();
-        let generation = self.hover_generation.fetch_add(1, Ordering::Relaxed) + 1;
-        let workspace_id = self.workspace_id();
-        if word.trim().is_empty() {
-            return;
-        }
-        let lsp = self.lsp_client();
-        let document_uri = self.lsp_uri();
-        let lsp_available = (lsp.is_configured() || lsp.is_running()) && document_uri.is_some();
-        if !lsp_available && workspace_id.is_empty() {
-            return;
-        }
-        let cursor_byte = self.primary_cursor_offset();
-        let request = CodeIntelligenceRequestIdentity {
-            generation,
-            buffer_version: self.document.revision(),
-            cursor_byte,
-            document_uri,
-            workspace_id: workspace_id.clone(),
-            query: word.to_owned(),
-        };
-        let anchor = self
-            .cursor_screen_pos()
-            .unwrap_or_else(|| egui::pos2(40.0, 40.0));
-        let code_nav = self
-            .code_nav_client
+    fn code_nav_client(&self) -> CodeNavClient {
+        self.code_nav_client
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .clone();
-        let cell = Arc::clone(&self.hover_result);
-        let position = self.lsp_position_at(cursor_byte);
-        let current_file_path = self.file_path();
+            .clone()
+    }
+
+    /// The language server, when it can be asked about the document of `request`.
+    fn server_for(&self, request: &RequestIdentity) -> Option<Arc<LspClient>> {
+        let server = self.lsp_client();
+        let available = server.is_configured() || server.is_running();
+        (available && request.document_uri.is_some()).then_some(server)
+    }
+
+    /// Asks about `word` at the caret.
+    pub fn trigger_hover(&self, runtime: &tokio::runtime::Handle, word: &str) {
+        self.close_hover();
+        let request = self.request_identity(self.hover_requests.begin(), word.to_owned());
+        let server = self.server_for(&request);
+        if word.trim().is_empty() || (server.is_none() && request.workspace_id.is_empty()) {
+            return;
+        }
+        let position = self.lsp_position_at(request.cursor_byte);
+        let anchor = self.popup_anchor();
+        let index = self.code_nav_client();
+        let file_path = self.file_path();
+        let replies = self.hover_requests.sender();
         runtime.spawn(async move {
-            if lsp_available {
-                if let Some(lsp_hover) = lsp
-                    .hover_after_sync(
-                        request.document_uri.as_deref().unwrap_or_default(),
-                        position,
-                    )
-                    .await
-                {
-                    let base_hover = HoverState {
-                        markdown: lsp_hover.value,
-                        display_name: request.query.clone(),
-                        anchor,
-                        definition_target: None,
-                    };
-                    let delivery = HoverDelivery {
-                        hover: Some(base_hover.clone()),
-                        request: request.clone(),
-                        code_nav_batch: None,
-                    };
-                    if let Ok(mut slot) = cell.lock() {
-                        let replace = slot
-                            .as_ref()
-                            .map(|current| delivery.request.can_replace(&current.request))
-                            .unwrap_or(true);
-                        if replace {
-                            *slot = Some(delivery);
-                        }
-                    }
-                    // Preserve the hover immediately, then enrich it with the lossless definition target
-                    // when the server resolves one. A slow definition request never withholds hover text.
-                    if let Some(location) = lsp
-                        .goto_definition_after_sync(
-                            request.document_uri.as_deref().unwrap_or_default(),
-                            position,
-                        )
-                        .await
-                    {
-                        let mut linked_hover = base_hover;
-                        linked_hover.definition_target =
-                            Some(navigation_location_from_lsp(location));
-                        let linked = HoverDelivery {
-                            hover: Some(linked_hover),
-                            request,
-                            code_nav_batch: None,
-                        };
-                        if let Ok(mut slot) = cell.lock() {
-                            let replace = slot
-                                .as_ref()
-                                .map(|current| linked.request.can_replace(&current.request))
-                                .unwrap_or(true);
-                            if replace {
-                                *slot = Some(linked);
-                            }
-                        }
-                    }
-                    return;
-                }
-            }
-            if request.workspace_id.is_empty() {
-                let delivery = HoverDelivery {
-                    request,
-                    hover: None,
-                    code_nav_batch: None,
-                };
-                if let Ok(mut slot) = cell.lock() {
-                    let replace = slot
-                        .as_ref()
-                        .map(|current| delivery.request.can_replace(&current.request))
-                        .unwrap_or(true);
-                    if replace {
-                        *slot = Some(delivery);
-                    }
-                }
-                return;
-            }
-            // Prefix results are backend-key ordered; bind the exact identifier before a sibling such
-            // as `address` so hover content and its definition link describe the word under the caret.
-            let symbols = code_nav
-                .lookup_symbols(&request.workspace_id, &request.query, 5)
-                .await
-                .unwrap_or_default();
-            let code_nav_batch = Some((request.query.clone(), symbols.clone()));
-            let Some(lookup_symbol) = preferred_symbol_for_identifier_in_file(
-                symbols,
-                &request.query,
-                &current_file_path,
-            ) else {
-                let delivery = HoverDelivery {
-                    request,
-                    hover: None,
-                    code_nav_batch,
-                };
-                if let Ok(mut slot) = cell.lock() {
-                    let replace = slot
-                        .as_ref()
-                        .map(|current| delivery.request.can_replace(&current.request))
-                        .unwrap_or(true);
-                    if replace {
-                        *slot = Some(delivery);
-                    }
-                }
-                return;
-            };
-            let symbol = if lookup_symbol.symbol_entity_id.is_empty() {
-                lookup_symbol
-            } else {
-                match code_nav.get_symbol(&lookup_symbol.symbol_entity_id).await {
-                    Ok(resp)
-                        if !resp.symbol.symbol_entity_id.is_empty()
-                            || !resp.symbol.display_name.is_empty() =>
-                    {
-                        resp.symbol
-                    }
-                    _ => lookup_symbol,
-                }
-            };
-            let lens_doc = if let (Some(path), Some(staleness)) = (
-                symbol_file_path(&symbol.symbol_key),
-                symbol.staleness.as_ref(),
-            ) {
-                match (
-                    staleness.indexed_content_hash.as_deref(),
-                    staleness.indexed_parser_version.as_deref(),
-                ) {
-                    (Some(hash), Some(parser_version)) => code_nav
-                        .get_file_lens(&workspace_id, &path, hash, parser_version)
-                        .await
-                        .ok()
-                        .and_then(|lens| {
-                            lens.entries
-                                .iter()
-                                .find(|entry| entry.symbol_entity_id == symbol.symbol_entity_id)
-                                .and_then(|entry| entry.doc.clone())
-                        }),
-                    _ => None,
-                }
-            } else {
-                None
-            };
-            let definition_target = code_nav_location_from_symbol(&symbol, &current_file_path);
-            let markdown = super::code_nav::markdown_for_symbol(&symbol, lens_doc.as_deref());
-            let delivery = HoverDelivery {
+            hover::resolve(
+                server.as_deref(),
+                &index,
                 request,
-                hover: Some(HoverState {
-                    markdown,
-                    display_name: symbol.display_name.clone(),
-                    anchor,
-                    definition_target,
-                }),
-                code_nav_batch,
-            };
-            if let Ok(mut slot) = cell.lock() {
-                let replace = slot
-                    .as_ref()
-                    .map(|current| delivery.request.can_replace(&current.request))
-                    .unwrap_or(true);
-                if replace {
-                    *slot = Some(delivery);
-                }
-            }
+                position,
+                anchor,
+                &file_path,
+                replies,
+            )
+            .await;
         });
     }
 
@@ -6589,10 +5805,8 @@ impl CodeEditorPanel {
         // central editor (the existing container -> scroll -> text scope) renders in the remaining
         // space afterward, unchanged.
         // The outline is shown or hidden as the person last had it, in every code pane.
-        let follows_person = !self.outline_hidden_by_host.load(Ordering::Acquire);
-        if let Some(shown) = crate::person_view::kept_section(ui.ctx(), CODE_OUTLINE_SECTION).filter(|_| follows_person) {
-            self.outline_default_pending.store(false, Ordering::Release);
-            self.set_show_outline(shown);
+        if let Some(shown) = crate::person_view::kept_section(ui.ctx(), CODE_OUTLINE_SECTION) {
+            self.lock_outline().follow_person(shown);
         }
         let show_outline = self.is_outline_shown();
         let show_minimap = self.is_minimap_shown();
@@ -6623,7 +5837,7 @@ impl CodeEditorPanel {
             );
             if outline_resp.clicked() {
                 let shown = self.toggle_outline();
-                if follows_person {
+                if self.lock_outline().follows_person() {
                     crate::person_view::keep_section(ui.ctx(), CODE_OUTLINE_SECTION, shown);
                 }
             }
@@ -6907,14 +6121,13 @@ impl CodeEditorPanel {
                 // MT-054 PERF CAP (adversarial-review hardening): the `show_rows` row count under wrap
                 // comes from the CACHED prefix-sum wrap-row index — NOT from eagerly building every
                 // VisualRow in the document every frame (the O(document)/frame regression the review
-                // caught). `ensure_wrap_row_index` rebuilds the index only on a key miss (edit / fold /
-                // toggle / resize / metric change); a scroll / hover / idle repaint is a cache hit and
-                // O(1). The per-row paint inside the closure then materializes ONLY the painted window's
+                // caught). `ensure_wrap_row_index` lays out the changed lines after an edit and all
+                // lines after a resize or metric change; a scroll / hover / idle repaint lays out none. The per-row paint inside the closure then materializes ONLY the painted window's
                 // lines (RISK-001 / MC-001 — paint + scrollbar still share ONE source of truth, the index;
                 // RISK-006 / MC-006 — wrap OFF skips the index entirely so the MT-002 baseline is
                 // unchanged).
                 let scroll_row_count = if wrap_enabled {
-                    self.ensure_wrap_row_index(visible_lines, &wrap_cfg, glyph_width)
+                    self.ensure_wrap_row_index(&wrap_cfg, glyph_width)
                 } else {
                     visible_lines
                 };
@@ -7100,7 +6313,7 @@ impl CodeEditorPanel {
         // workspace, so a headless harness renders cleanly. The drain runs every frame so a result that
         // landed while the panel was briefly hidden is still picked up when it re-shows.
         self.pump_note_refs();
-        self.drain_note_refs();
+        self.lock_note_references().take_answer();
 
         // MT-049 LIVE quick-fix loop: install the result receiver (once), drain any delivered code-action
         // result onto the controller (lights the bulb / opens the menu), fire a Ctrl+./context-menu request
@@ -7137,16 +6350,9 @@ impl CodeEditorPanel {
         }
     }
 
-    fn completion_request_is_current(&self, request: &CodeIntelligenceRequestIdentity) -> bool {
-        self.code_intelligence_state_is_current(request, &self.completion_generation)
-    }
-
-    fn current_code_intelligence_identity(
-        &self,
-        generation: u64,
-        query: String,
-    ) -> CodeIntelligenceRequestIdentity {
-        CodeIntelligenceRequestIdentity {
+    /// A request for the document and the caret as they are now.
+    fn request_identity(&self, generation: u64, query: String) -> RequestIdentity {
+        RequestIdentity {
             generation,
             buffer_version: self.document.revision(),
             cursor_byte: self.primary_cursor_offset(),
@@ -7156,66 +6362,62 @@ impl CodeEditorPanel {
         }
     }
 
-    fn cancel_automatic_completion(&self) {
-        let _ = self.completion_request.compare_exchange(
-            COMPLETION_REQUEST_AUTOMATIC,
-            COMPLETION_REQUEST_NONE,
-            Ordering::Relaxed,
-            Ordering::Relaxed,
-        );
-        *self
-            .automatic_completion_cursor
+    fn lock_completion_trigger(&self) -> std::sync::MutexGuard<'_, CompletionTrigger> {
+        self.completion_trigger
             .lock()
-            .unwrap_or_else(|e| e.into_inner()) = None;
+            .unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn cancel_automatic_completion(&self) {
+        self.lock_completion_trigger().cancel_automatic();
     }
 
     fn invalidate_stale_code_intelligence_overlays(&self) {
-        let completion_stale = self
-            .completion_visible_identity
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .as_ref()
-            .map(|identity| !self.completion_request_is_current(identity))
-            .unwrap_or(false);
-        if completion_stale {
+        if self.is_outdated(&self.completion_requests) {
             self.close_completion();
         }
-        let hover_stale = self
-            .hover_visible_identity
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .as_ref()
-            .map(|identity| !self.hover_request_is_current(identity))
-            .unwrap_or(false);
-        if hover_stale {
+        if self.is_outdated(&self.hover_requests) {
             self.close_hover();
         }
     }
 
-    fn hover_request_is_current(&self, request: &CodeIntelligenceRequestIdentity) -> bool {
-        self.code_intelligence_state_is_current(request, &self.hover_generation)
-    }
-
-    fn definition_request_is_current(&self, request: &CodeIntelligenceRequestIdentity) -> bool {
-        self.code_intelligence_state_is_current(request, &self.definition_generation)
-    }
-
-    fn references_request_is_current(&self, request: &CodeIntelligenceRequestIdentity) -> bool {
-        self.code_intelligence_state_is_current(request, &self.references_generation)
-    }
-
-    fn code_intelligence_state_is_current(
-        &self,
-        request: &CodeIntelligenceRequestIdentity,
-        generation: &AtomicU64,
-    ) -> bool {
+    fn is_current<T>(&self, request: &RequestIdentity, requests: &Requests<T>) -> bool {
         request.is_current(
-            generation.load(Ordering::Relaxed),
+            requests.generation(),
             || self.document.revision(),
             || self.primary_cursor_offset(),
             || self.lsp_uri(),
             || self.workspace_id(),
         )
+    }
+
+    /// Whether what is on screen belongs to an older text, caret or document.
+    fn is_outdated<T>(&self, requests: &Requests<T>) -> bool {
+        requests
+            .shown()
+            .is_some_and(|request| !self.is_current(&request, requests))
+    }
+
+    /// The waiting answer, when it still belongs to the text, caret and document.
+    fn take_current<T>(&self, requests: &Requests<T>) -> Option<Delivery<T>> {
+        requests
+            .take()
+            .filter(|delivery| self.is_current(&delivery.request, requests))
+    }
+
+    /// Keeps what the code index answered and marks the symbols that are out of date.
+    fn remember_symbols(
+        &self,
+        request: &RequestIdentity,
+        symbols: Option<Vec<CodeSymbolNavProjection>>,
+    ) {
+        if let Some(symbols) = symbols {
+            self.push_staleness_markers(&symbols);
+            self.code_nav_cache
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .put(&request.workspace_id, &request.query, symbols);
+        }
     }
 
     /// MT-008: drain the off-thread completion/hover result cells into the popup state and render the
@@ -7225,178 +6427,47 @@ impl CodeEditorPanel {
     /// navigates. Emits the `code_editor_completion_popup` ListBox + `code_editor_completion_item_{n}`
     /// Option nodes (AC-005) and the `code_editor_hover` Tooltip node (AC-006).
     fn render_code_intelligence(&self, ui: &egui::Ui) {
-        // Drain delivered completion items into the popup state (HBR-QUIET — the spawn delivered them
-        // off-thread; here we just swap them in on the UI thread).
-        let delivered_symbol_batches = {
-            let mut guard = self
-                .code_nav_symbols_result
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
-            std::mem::take(&mut *guard)
-        };
-        let had_symbol_batches = !delivered_symbol_batches.is_empty();
-        let mut delivered_symbols = Vec::new();
-        for (workspace_id, prefix, symbols) in delivered_symbol_batches {
-            delivered_symbols.extend(symbols.iter().cloned());
-            self.code_nav_cache
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .put(workspace_id, prefix, symbols);
-        }
-        if had_symbol_batches {
-            self.push_staleness_markers(&delivered_symbols);
-        }
-        if let Some(delivery) = self
-            .completion_result
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .take()
-        {
-            if self.completion_request_is_current(&delivery.request) {
-                if let Some((prefix, symbols)) = delivery.code_nav_batch {
-                    self.code_nav_cache
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner())
-                        .put(&delivery.request.workspace_id, prefix, symbols.clone());
-                    self.push_staleness_markers(&symbols);
-                }
-                if delivery.items.is_empty() {
-                    self.close_completion();
-                } else {
-                    self.reset_completion_observer_for_popup();
-                    let visible_identity = delivery.request.clone();
-                    *self
-                        .completion_state
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner()) =
-                        Some(CompletionState::new(delivery.items, delivery.anchor));
-                    *self
-                        .completion_visible_identity
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner()) = Some(visible_identity);
-                }
-            }
-        }
-        // Drain a delivered hover result.
-        if let Some(delivery) = self
-            .hover_result
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .take()
-        {
-            if self.hover_request_is_current(&delivery.request) {
-                if let Some((prefix, symbols)) = delivery.code_nav_batch {
-                    self.code_nav_cache
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner())
-                        .put(&delivery.request.workspace_id, prefix, symbols.clone());
-                    self.push_staleness_markers(&symbols);
-                }
-                if let Some(hover) = delivery.hover {
-                    *self.hover_state.lock().unwrap_or_else(|e| e.into_inner()) = Some(hover);
-                    *self
-                        .hover_visible_identity
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner()) = Some(delivery.request);
-                } else {
-                    self.close_hover();
-                }
-            }
-        }
-        // Drain a delivered go-to-definition target (F12): jump the caret + scroll to the def line.
-        if let Some(delivery) = self
-            .goto_def_result
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .take()
-        {
-            if self.definition_request_is_current(&delivery.request) {
+        if let Some(Delivery { request, value }) = self.take_current(&self.completion_requests) {
+            self.remember_symbols(&request, value.symbols);
+            if value.items.is_empty() {
+                self.close_completion();
+            } else {
+                self.reset_completion_observer_for_popup();
                 *self
-                    .last_definition_target
+                    .completion_state
                     .lock()
-                    .unwrap_or_else(|e| e.into_inner()) = delivery.target.clone();
-                if let Some(target) = delivery.target {
-                    self.apply_code_navigation_target_from_origin(target, delivery.origin_pane);
-                }
+                    .unwrap_or_else(|e| e.into_inner()) =
+                    Some(CompletionState::new(value.items, value.anchor));
+                self.completion_requests.show(request);
             }
         }
-        // Drain a delivered references result (Shift+F12) into one actionable overlay regardless of
-        // whether LSP or CodeNav produced the locations.
-        if let Some(delivery) = self
-            .references_result
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .take()
-        {
-            if self.references_request_is_current(&delivery.request) {
-                match delivery.payload {
-                    ReferencesPayload::Lsp(locations) => {
-                        if locations.is_empty() {
-                            self.close_references();
-                            ui.ctx().data_mut(|data| {
-                                data.insert_temp(egui::Id::new(crate::code_explorer::NOTHING_FOUND_FLAG), true)
-                            });
-                        } else {
-                            let items = locations
-                                .iter()
-                                .cloned()
-                                .map(|target| CodeReferenceItem {
-                                    label: target
-                                        .path
-                                        .clone()
-                                        .unwrap_or_else(|| target.uri.clone()),
-                                    target,
-                                })
-                                .collect();
-                            *self
-                                .last_lsp_references
-                                .lock()
-                                .unwrap_or_else(|e| e.into_inner()) = locations;
-                            *self
-                                .last_references
-                                .lock()
-                                .unwrap_or_else(|e| e.into_inner()) = None;
-                            *self
-                                .reference_items
-                                .lock()
-                                .unwrap_or_else(|e| e.into_inner()) = items;
-                            *self
-                                .references_visible_identity
-                                .lock()
-                                .unwrap_or_else(|e| e.into_inner()) = Some(delivery.request);
-                        }
-                    }
-                    ReferencesPayload::CodeNav { raw, items } => {
-                        if items.is_empty() {
-                            self.close_references();
-                            ui.ctx().data_mut(|data| {
-                                data.insert_temp(egui::Id::new(crate::code_explorer::NOTHING_FOUND_FLAG), true)
-                            });
-                        } else {
-                            tracing::debug!(
-                                total = raw.total(),
-                                "code editor: CodeNav references delivered"
-                            );
-                            *self
-                                .last_references
-                                .lock()
-                                .unwrap_or_else(|e| e.into_inner()) = Some(raw);
-                            self.last_lsp_references
-                                .lock()
-                                .unwrap_or_else(|e| e.into_inner())
-                                .clear();
-                            *self
-                                .reference_items
-                                .lock()
-                                .unwrap_or_else(|e| e.into_inner()) = items;
-                            *self
-                                .references_visible_identity
-                                .lock()
-                                .unwrap_or_else(|e| e.into_inner()) = Some(delivery.request);
-                        }
-                    }
-                }
+        if let Some(Delivery { request, value }) = self.take_current(&self.hover_requests) {
+            self.remember_symbols(&request, value.symbols);
+            if value.hover.is_some() {
+                *self.hover_state.lock().unwrap_or_else(|e| e.into_inner()) = value.hover;
+                self.hover_requests.show(request);
+            } else {
+                self.close_hover();
             }
+        }
+        if let Some(delivery) = self.take_current(&self.definition_requests) {
+            if let (Some(target), origin_pane) = delivery.value {
+                self.apply_code_navigation_target_from_origin(target, origin_pane);
+            }
+        }
+        if let Some(delivery) = self.take_current(&self.reference_requests) {
+            if delivery.value.is_empty() {
+                ui.ctx().data_mut(|data| {
+                    data.insert_temp(
+                        egui::Id::new(crate::code_explorer::NOTHING_FOUND_FLAG),
+                        true,
+                    )
+                });
+            }
+            *self
+                .reference_items
+                .lock()
+                .unwrap_or_else(|e| e.into_inner()) = delivery.value;
         }
 
         // Render the completion popup (a no-op when closed). The panel owns the state; the popup is a
@@ -7468,7 +6539,7 @@ impl CodeEditorPanel {
                             node.set_label("Code references".to_owned());
                             node.set_value(format!("{reference_count} references"));
                         });
-                        for (index, item) in references.iter().take(20).enumerate() {
+                        for (index, item) in references.iter().take(SHOWN_REFERENCES).enumerate() {
                             let link = ui.link(format!(
                                 "{} — {}:{}",
                                 item.label,
@@ -9301,18 +8372,11 @@ impl CodeEditorPanel {
 
     // ── MT-054 word-wrap rendering ────────────────────────────────────────────────────────────────
 
-    /// The number of wrapped rows, from an index that is rebuilt only when one of its inputs changed. Scroll,
-    /// hover and idle frames never walk the document.
-    fn ensure_wrap_row_index(
-        &self,
-        visible_lines: usize,
-        cfg: &WrapConfig,
-        glyph_width: f32,
-    ) -> usize {
+    /// The number of wrapped rows. After an edit only the changed lines are laid out; scroll, hover and idle
+    /// frames lay out nothing.
+    fn ensure_wrap_row_index(&self, cfg: &WrapConfig, glyph_width: f32) -> usize {
         let inputs = RowInputs {
             buffer_revision: self.document.revision(),
-            fold_revision: self.fold_version.load(Ordering::Relaxed),
-            visible_lines,
             wrap: *cfg,
             glyph_width,
         };
@@ -9320,18 +8384,21 @@ impl CodeEditorPanel {
             .wrap_row_index
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        if let Some(current) = index.as_ref().filter(|index| index.is_current(&inputs)) {
-            return current.total_rows();
-        }
         let buffer = self.document.lock_buffer();
-        let mut folds = self.fold_set.lock().unwrap_or_else(|e| e.into_inner());
-        index
-            .insert(VisualRowIndex::build(inputs, &buffer, &mut folds))
-            .total_rows()
+        let folds = self.fold_set.lock().unwrap_or_else(|e| e.into_inner());
+        match index.as_mut() {
+            Some(index) => {
+                index.update(inputs, &buffer, &folds);
+                index.total_rows()
+            }
+            None => index
+                .insert(VisualRowIndex::build(inputs, &buffer, &folds))
+                .total_rows(),
+        }
     }
 
     /// The painted rows of a wrapped document. Lays out only the lines on screen, from the index that
-    /// [`ensure_wrap_row_index`](Self::ensure_wrap_row_index) built for the same inputs this frame.
+    /// [`ensure_wrap_row_index`](Self::ensure_wrap_row_index) brought up to date this frame.
     fn wrap_rows_for_window(&self, row_range: std::ops::Range<usize>) -> RowWindow {
         let index = self
             .wrap_row_index
@@ -9340,9 +8407,7 @@ impl CodeEditorPanel {
         let Some(index) = index.as_ref() else {
             return RowWindow::default();
         };
-        let buffer = self.document.lock_buffer();
-        let mut folds = self.fold_set.lock().unwrap_or_else(|e| e.into_inner());
-        index.window(row_range, &buffer, &mut folds)
+        index.window(row_range, &self.document.lock_buffer())
     }
 
     /// MT-054: paint the ALREADY-WINDOWED visual rows under word wrap. `window_rows` are exactly the
@@ -11642,7 +10707,7 @@ impl CodeEditorPanel {
     pub fn apply_language_picker_selection(
         &self,
         ctx: &egui::Context,
-        language: super::language_mode::LanguageId,
+        language: language_mode::LanguageId,
     ) -> bool {
         let origin = ctx.data_mut(|data| {
             let id = egui::Id::new("code-language-picker-origin");
@@ -12234,12 +11299,7 @@ impl CodeEditorPanel {
             A::FormatSelection => self.request_format_selection(),
             // ── Code intelligence (existing MT-008 handlers) ──
             A::TriggerCompletion => {
-                self.completion_request
-                    .store(COMPLETION_REQUEST_EXPLICIT, Ordering::Relaxed);
-                *self
-                    .automatic_completion_cursor
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner()) = None;
+                self.lock_completion_trigger().arm_explicit();
             }
             A::AcceptCompletion => {
                 self.accept_completion();
@@ -12354,22 +11414,12 @@ impl CodeEditorPanel {
         }
     }
 
-    /// Request a go-to-definition at the primary caret (F12). Looks up the symbol under the caret via the
-    /// MT-008 [`CodeNavClient::lookup_symbols`] off-thread, and when the matched symbol carries a
-    /// definition span, delivers its 0-based line into [`goto_def_result`](Self::goto_def_result) so the
-    /// next frame jumps there via [`navigate_to_line`](Self::navigate_to_line) (the SAME path the hover
-    /// "Go to definition" link already uses). A graceful no-op without a bound workspace/runtime or when
-    /// the caret is not in a word (HBR-QUIET — never blocks the egui thread, never steals focus).
+    /// Asks where the word at the caret is defined (F12); the next frame goes there.
     fn request_go_to_definition(&self) {
         tracing::debug!("code editor: GoToDefinition (F12) dispatched");
         let Some(runtime) = self.runtime_handle() else {
             return;
         };
-        let generation = self.definition_generation.fetch_add(1, Ordering::Relaxed) + 1;
-        *self
-            .last_definition_target
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()) = None;
         *self
             .pending_cross_file_jump
             .lock()
@@ -12378,233 +11428,63 @@ impl CodeEditorPanel {
             .pending_cross_file_jump_origin
             .lock()
             .unwrap_or_else(|e| e.into_inner()) = None;
-        let workspace_id = self.workspace_id();
-        let word = self.word_at_primary_cursor();
-        let lsp = self.lsp_client();
-        let document_uri = self.lsp_uri();
-        let lsp_available = (lsp.is_configured() || lsp.is_running()) && document_uri.is_some();
-        if !lsp_available && (workspace_id.is_empty() || word.is_empty()) {
+        let Some((request, server)) = self.location_request(self.definition_requests.begin())
+        else {
             return;
-        }
-        let cursor_byte = self.primary_cursor_offset();
-        let request = CodeIntelligenceRequestIdentity {
-            generation,
-            buffer_version: self.document.revision(),
-            cursor_byte,
-            document_uri,
-            workspace_id: workspace_id.clone(),
-            query: word.clone(),
         };
-        let position = self.lsp_position_at(cursor_byte);
-        let client = self
-            .code_nav_client
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone();
-        let cell = Arc::clone(&self.goto_def_result);
-        let current_file_path = self.file_path();
+        let position = self.lsp_position_at(request.cursor_byte);
+        let index = self.code_nav_client();
+        let file_path = self.file_path();
         let origin_pane = self
             .host_render_pane_id
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .clone();
+        let replies = self.definition_requests.sender();
         runtime.spawn(async move {
-            let mut target = if lsp_available {
-                lsp.goto_definition_after_sync(
-                    request.document_uri.as_deref().unwrap_or_default(),
-                    position,
-                )
-                .await
-                .map(navigation_location_from_lsp)
-            } else {
-                None
-            };
-            if target.is_none() && !request.workspace_id.is_empty() && !request.query.is_empty() {
-                let symbols = client
-                    .lookup_symbols(&request.workspace_id, &request.query, 5)
-                    .await
-                    .unwrap_or_default();
-                target = preferred_symbol_for_identifier_in_file(
-                    symbols,
-                    &request.query,
-                    &current_file_path,
-                )
-                .and_then(|symbol| code_nav_location_from_symbol(&symbol, &current_file_path));
-            }
-            if let Ok(mut slot) = cell.lock() {
-                let delivery = GotoDefinitionDelivery {
-                    request,
-                    target,
-                    origin_pane,
-                };
-                let replace = slot
-                    .as_ref()
-                    .map(|current| delivery.request.can_replace(&current.request))
-                    .unwrap_or(true);
-                if replace {
-                    *slot = Some(delivery);
-                }
-            }
+            let target =
+                resolve_definition(server.as_deref(), &index, &request, position, &file_path)
+                    .await;
+            replies.send(request, (target, origin_pane));
         });
     }
 
-    /// Request show-references at the primary caret (Shift+F12). LSP is primary; CodeNav resolves the
-    /// symbol and its callers/callees as fallback. Both sources deliver normalized, clickable targets
-    /// into the same AccessKit overlay. Graceful no-op without either an LSP document or a bound CodeNav
-    /// workspace/runtime and word under the caret.
+    /// A request for the word at the caret, when something can answer it.
+    fn location_request(
+        &self,
+        generation: u64,
+    ) -> Option<(RequestIdentity, Option<Arc<LspClient>>)> {
+        let request = self.request_identity(generation, self.word_at_primary_cursor());
+        let server = self.server_for(&request);
+        let index_can_answer = !request.workspace_id.is_empty() && !request.query.is_empty();
+        (server.is_some() || index_can_answer).then_some((request, server))
+    }
+
+    /// Asks where the word at the caret is used (Shift+F12); the next frame lists the places.
     fn request_show_references(&self) {
         tracing::debug!("code editor: ShowReferences (Shift+F12) dispatched");
         self.close_references();
         let Some(runtime) = self.runtime_handle() else {
             return;
         };
-        let generation = self.references_generation.fetch_add(1, Ordering::Relaxed) + 1;
-        *self
-            .last_references
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()) = None;
-        let workspace_id = self.workspace_id();
-        let word = self.word_at_primary_cursor();
-        let lsp = self.lsp_client();
-        let document_uri = self.lsp_uri();
-        let lsp_available = (lsp.is_configured() || lsp.is_running()) && document_uri.is_some();
-        if !lsp_available && (workspace_id.is_empty() || word.is_empty()) {
+        let Some((request, server)) = self.location_request(self.reference_requests.begin())
+        else {
             return;
-        }
-        let cursor_byte = self.primary_cursor_offset();
-        let request = CodeIntelligenceRequestIdentity {
-            generation,
-            buffer_version: self.document.revision(),
-            cursor_byte,
-            document_uri,
-            workspace_id: workspace_id.clone(),
-            query: word.clone(),
         };
-        let position = self.lsp_position_at(cursor_byte);
-        let client = self
-            .code_nav_client
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone();
-        let cell = Arc::clone(&self.references_result);
-        let current_file_path = self.file_path();
-        let references_generation = Arc::clone(&self.references_generation);
-        self.last_lsp_references
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clear();
+        let position = self.lsp_position_at(request.cursor_byte);
+        let index = self.code_nav_client();
+        let file_path = self.file_path();
+        let replies = self.reference_requests.sender();
         runtime.spawn(async move {
-            let lsp_locations = if lsp_available {
-                lsp.references_after_sync(
-                    request.document_uri.as_deref().unwrap_or_default(),
-                    position,
-                )
-                .await
-            } else {
-                Vec::new()
-            };
-            let payload = if !lsp_locations.is_empty() {
-                ReferencesPayload::Lsp(
-                    lsp_locations
-                        .into_iter()
-                        .map(navigation_location_from_lsp)
-                        .collect(),
-                )
-            } else if !request.workspace_id.is_empty() && !request.query.is_empty() {
-                let symbols = client
-                    .lookup_symbols(&request.workspace_id, &request.query, 5)
-                    .await
-                    .unwrap_or_default();
-                let refs = if let Some(entity_id) = preferred_symbol_for_identifier_in_file(
-                    symbols,
-                    &request.query,
-                    &current_file_path,
-                )
-                .map(|symbol| symbol.symbol_entity_id)
-                .filter(|id| !id.is_empty())
-                {
-                    client.get_references(&entity_id).await.unwrap_or_default()
-                } else {
-                    CodeSymbolReferencesResponse::default()
-                };
-                // The overlay renders at most twenty rows. Never issue hidden N+1 traffic for entries
-                // the operator cannot see, and cap concurrent backend resolves at four so a large graph
-                // cannot monopolize the runtime. Every task rechecks the shared generation before and
-                // after its request; the outer poll aborts the set within 25 ms after dismissal/state
-                // invalidation rather than waiting for the HTTP timeout of a stale request.
-                let expected_generation = request.generation;
-                let limiter = Arc::new(tokio::sync::Semaphore::new(4));
-                let mut pending = tokio::task::JoinSet::new();
-                for (index, reference) in refs
-                    .callers
-                    .iter()
-                    .chain(refs.callees.iter())
-                    .filter(|reference| !reference.symbol_entity_id.is_empty())
-                    .take(20)
-                    .enumerate()
-                {
-                    let client = client.clone();
-                    let limiter = Arc::clone(&limiter);
-                    let generation = Arc::clone(&references_generation);
-                    let entity_id = reference.symbol_entity_id.clone();
-                    let reference_label = reference.display_name.clone();
-                    let current_file_path = current_file_path.clone();
-                    pending.spawn(async move {
-                        let _permit = limiter.acquire_owned().await.ok()?;
-                        if generation.load(Ordering::Relaxed) != expected_generation {
-                            return None;
-                        }
-                        let response = client.get_symbol(&entity_id).await.ok()?;
-                        if generation.load(Ordering::Relaxed) != expected_generation {
-                            return None;
-                        }
-                        let target =
-                            code_nav_location_from_symbol(&response.symbol, &current_file_path)?;
-                        Some((
-                            index,
-                            CodeReferenceItem {
-                                label: if reference_label.is_empty() {
-                                    response.symbol.display_name.clone()
-                                } else {
-                                    reference_label
-                                },
-                                target,
-                            },
-                        ))
-                    });
-                }
-                let mut indexed_items = Vec::new();
-                while !pending.is_empty() {
-                    tokio::select! {
-                        joined = pending.join_next() => {
-                            if let Some(Ok(Some(item))) = joined {
-                                indexed_items.push(item);
-                            }
-                        }
-                        _ = tokio::time::sleep(Duration::from_millis(25)) => {}
-                    }
-                    if references_generation.load(Ordering::Relaxed) != expected_generation {
-                        pending.abort_all();
-                        while pending.join_next().await.is_some() {}
-                        return;
-                    }
-                }
-                indexed_items.sort_by_key(|(index, _)| *index);
-                let items = indexed_items.into_iter().map(|(_, item)| item).collect();
-                ReferencesPayload::CodeNav { raw: refs, items }
-            } else {
-                ReferencesPayload::Lsp(Vec::new())
-            };
-            if let Ok(mut slot) = cell.lock() {
-                let delivery = ReferencesDelivery { request, payload };
-                let replace = slot
-                    .as_ref()
-                    .map(|current| delivery.request.can_replace(&current.request))
-                    .unwrap_or(true);
-                if replace {
-                    *slot = Some(delivery);
-                }
-            }
+            resolve_references(
+                server.as_deref(),
+                &index,
+                request,
+                position,
+                &file_path,
+                replies,
+            )
+            .await;
         });
     }
 
@@ -12624,29 +11504,6 @@ impl CodeEditorPanel {
         self.trigger_hover(&runtime, &word);
     }
 
-    /// The most recent CodeNav ShowReferences result (callers + callees), or `None` if the current
-    /// overlay came from LSP or no CodeNav references request has completed.
-    pub fn last_references(&self) -> Option<CodeSymbolReferencesResponse> {
-        self.last_references
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone()
-    }
-
-    pub fn last_definition_target(&self) -> Option<CodeNavigationLocation> {
-        self.last_definition_target
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone()
-    }
-
-    pub fn last_lsp_references(&self) -> Vec<CodeNavigationLocation> {
-        self.last_lsp_references
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone()
-    }
-
     pub fn reference_author_id(&self, index: usize) -> String {
         self.suffixed(&format!("code_editor_reference_{index}"))
     }
@@ -12659,23 +11516,11 @@ impl CodeEditorPanel {
     }
 
     pub fn close_references(&self) {
-        self.references_generation.fetch_add(1, Ordering::Relaxed);
+        self.reference_requests.close();
         self.reference_items
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .clear();
-        self.last_lsp_references
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clear();
-        *self
-            .last_references
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()) = None;
-        *self
-            .references_visible_identity
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()) = None;
     }
 
     pub fn activate_reference(&self, index: usize) -> bool {
@@ -12779,20 +11624,12 @@ impl CodeEditorPanel {
         self.set_show_note_refs(now);
     }
 
-    /// A snapshot of the current NoteRefsPanel load state (for tests / the render path).
-    pub fn note_refs_state(&self) -> NoteRefsState {
-        self.note_refs_state
+    fn lock_note_references(
+        &self,
+    ) -> std::sync::MutexGuard<'_, NoteReferences<NoteRef, CrossRefError>> {
+        self.note_references
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .clone()
-    }
-
-    /// The symbol key the NoteRefsPanel currently tracks (the dwelled symbol), or `None`.
-    pub fn note_refs_focused_symbol(&self) -> Option<String> {
-        self.note_refs_focused_symbol
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone()
     }
 
     /// Inject a find-notes search backend (a kittest injects a counted in-memory mock so the live
@@ -12819,278 +11656,67 @@ impl CodeEditorPanel {
             .unwrap_or_else(|e| e.into_inner()) = threshold;
     }
 
-    /// Invalidate every NoteRefs result tied to the previous workspace/file/caret context. The
-    /// generation bump is the async delivery fence: a late A result cannot overwrite a newer B
-    /// request, including after a workspace switch.
-    fn invalidate_note_refs_request(&self) {
-        self.note_refs_generation.fetch_add(1, Ordering::Relaxed);
-        *self
-            .note_refs_active_request
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()) = None;
-        self.note_refs_result
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clear();
-        *self
-            .note_refs_state
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()) = NoteRefsState::Idle;
-        *self
-            .note_refs_focused_symbol
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()) = None;
+    /// Another caret place, text, file or workspace: nothing found before belongs to it.
+    fn reset_note_refs_context(&self) {
+        self.lock_note_references().reset();
+        self.reset_note_refs_dwell();
+    }
+
+    fn reset_note_refs_dwell(&self) {
         *self
             .note_refs_dwell
             .lock()
             .unwrap_or_else(|e| e.into_inner()) = SymbolDwellTracker::new();
     }
 
-    fn reset_note_refs_context(&self) {
-        self.invalidate_note_refs_request();
-        *self
-            .note_refs_observed_context
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()) = None;
-    }
-
-    /// MT-034 LIVE code->notes pump: drive the cursor-dwell debounce from the running frame and, on a
-    /// dwell crossing (the cursor settled on a NEW symbol for >= [`crate::interop::NOTE_REFS_DWELL_MS`]),
-    /// fire the find-notes search OFF-THREAD (RISK-3 / MC-3 — the search fires ONCE per dwell, never per
-    /// cursor move / per frame; the debounce suppresses backend spam). The result lands in
-    /// [`note_refs_result`](Self::note_refs_result) and the next frame's [`drain_note_refs`](Self::drain_note_refs)
-    /// swaps it into `note_refs_state`.
-    ///
-    /// Resolution: the dwelled WORD is resolved to a `symbol_key` via the SAME MT-008
-    /// [`CodeNavClient::lookup_symbols`] path go-to-definition uses, then the precise `symbol_key`
-    /// (`path#Symbol`, not a bare word) is the find-notes query — this is the RISK-1 false-positive
-    /// mitigation (a qualified key, restricted to rich-doc content types).
-    ///
-    /// A graceful no-op when: the panel is hidden, no runtime is injected, no workspace is bound, or the
-    /// caret is not in a word — so a runtime-less / workspace-less harness renders cleanly while a live
-    /// host with a workspace gets real code->notes intelligence. The dwell tracker is driven even while
-    /// the panel is hidden is AVOIDED (we skip when hidden so a hidden panel costs nothing).
+    /// Searches the notes that link to the symbol at the caret, once the caret rested there. Nothing happens while
+    /// the panel is hidden.
     fn pump_note_refs(&self) {
         if !self.is_note_refs_shown() {
             return;
         }
         let Some(runtime) = self.runtime_handle() else {
-            return; // runtime-less harness: nothing to spawn (graceful).
+            return;
         };
-        let workspace_id = self.workspace_id();
-        if workspace_id.is_empty() {
+        let place = Place {
+            workspace_id: self.workspace_id(),
+            file_path: self.file_path(),
+            cursor: self.primary_cursor_offset(),
+        };
+        if place.workspace_id.is_empty() {
             return;
         }
-        let file_path = self.file_path();
-        let context = (
-            workspace_id.clone(),
-            file_path.clone(),
-            self.primary_cursor_offset(),
-        );
-        let context_changed = {
-            let mut observed = self
-                .note_refs_observed_context
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
-            let changed = observed.as_ref() != Some(&context);
-            *observed = Some(context);
-            changed
-        };
-        if context_changed {
-            self.invalidate_note_refs_request();
+        if self.lock_note_references().moved_to(place) {
+            self.reset_note_refs_dwell();
             return;
         }
-        // Observe the word under the caret this frame; the dwell tracker fires ONCE per dwell crossing.
         let word = self.word_at_primary_cursor();
-        let current = if word.is_empty() {
-            None
-        } else {
-            Some(word.as_str())
-        };
         let threshold = *self
             .note_refs_dwell_threshold
             .lock()
             .unwrap_or_else(|e| e.into_inner());
-        let fired = {
-            let mut dwell = self
-                .note_refs_dwell
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
-            dwell.observe_with_threshold(current, std::time::Instant::now(), threshold)
-        };
-        let Some(dwelled_word) = fired else {
-            return; // no dwell crossing this frame -> no search (the debounce suppressed it).
-        };
-
-        // A dwell crossed: bind the request to the exact workspace/file/caret generation before the
-        // async work starts. Only this stamp may commit its delivery.
-        let generation = self.note_refs_generation.fetch_add(1, Ordering::Relaxed) + 1;
-        let requested_symbol = format!("{}#{}", file_path.replace('\\', "/"), dwelled_word);
-        let stamp = NoteRefsRequestStamp {
-            workspace_id: workspace_id.clone(),
-            symbol: requested_symbol,
-            generation,
-        };
-        *self
-            .note_refs_active_request
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()) = Some(stamp.clone());
-        *self
-            .note_refs_state
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()) = NoteRefsState::Loading;
-        *self
-            .note_refs_focused_symbol
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()) = Some(dwelled_word.clone());
-
-        let client = self
-            .code_nav_client
+        let rested = self
+            .note_refs_dwell
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .clone();
-        let backend = Arc::clone(
+            .observe_with_threshold(
+                (!word.is_empty()).then_some(word.as_str()),
+                Instant::now(),
+                threshold,
+            );
+        let Some((request, answers)) =
+            rested.and_then(|word| self.lock_note_references().begin(word))
+        else {
+            return;
+        };
+        let index = self.code_nav_client();
+        let notes = CodeRefNotes(Arc::clone(
             &self
                 .find_notes_backend
                 .lock()
                 .unwrap_or_else(|e| e.into_inner()),
-        );
-        let cell = Arc::clone(&self.note_refs_result);
-        let ws = workspace_id.clone();
-        let request_stamp = stamp.clone();
-        let request_file_path = file_path.clone();
-        runtime.spawn(async move {
-            let lookup = tokio::time::timeout(
-                std::time::Duration::from_millis(SYMBOL_KEY_LOOKUP_TIMEOUT_MS),
-                client.lookup_symbols(&ws, &dwelled_word, SYMBOL_LOOKUP_LIMIT),
-            )
-            .await;
-            let (projection, candidate_summary) = match lookup {
-                Ok(Ok(syms)) => {
-                    let candidate_summary = syms
-                        .iter()
-                        .map(|symbol| format!("{} [{}]", symbol.display_name, symbol.symbol_key))
-                        .collect::<Vec<_>>()
-                        .join(", ");
-                    let projection = preferred_symbol_for_identifier_in_file(
-                        syms,
-                        &dwelled_word,
-                        &request_file_path,
-                    )
-                    .filter(|symbol| !symbol.symbol_entity_id.trim().is_empty())
-                    .filter(|symbol| !symbol.symbol_key.trim().is_empty())
-                    .filter(|symbol| {
-                        let Some(candidate) = symbol_file_path(&symbol.symbol_key) else {
-                            return false;
-                        };
-                        let mut current = request_file_path.replace('\\', "/");
-                        let mut candidate = candidate.replace('\\', "/");
-                        #[cfg(windows)]
-                        {
-                            current.make_ascii_lowercase();
-                            candidate.make_ascii_lowercase();
-                        }
-                        !current.is_empty()
-                            && (current == candidate || current.ends_with(&format!("/{candidate}")))
-                    });
-                    (projection, candidate_summary)
-                }
-                Ok(Err(error)) => {
-                    let delivery = NoteRefsDelivery {
-                        stamp: request_stamp,
-                        symbol_key: None,
-                        state: NoteRefsState::Failed(
-                            crate::interop::cross_ref::CrossRefError::Backend(error.to_string()),
-                        ),
-                    };
-                    if let Ok(mut slot) = cell.lock() {
-                        slot.push(delivery);
-                    }
-                    return;
-                }
-                Err(_) => {
-                    let delivery = NoteRefsDelivery {
-                        stamp: request_stamp,
-                        symbol_key: None,
-                        state: NoteRefsState::Failed(
-                            crate::interop::cross_ref::CrossRefError::Backend(
-                                "symbol lookup timed out".to_owned(),
-                            ),
-                        ),
-                    };
-                    if let Ok(mut slot) = cell.lock() {
-                        slot.push(delivery);
-                    }
-                    return;
-                }
-            };
-            let Some(projection) = projection else {
-                let delivery = NoteRefsDelivery {
-                    stamp: request_stamp,
-                    symbol_key: None,
-                    state: NoteRefsState::Failed(
-                        crate::interop::cross_ref::CrossRefError::NotFound(format!(
-                            "no exact symbol projection for '{}' in '{}'; candidates=[{}]",
-                            dwelled_word, request_file_path, candidate_summary
-                        )),
-                    ),
-                };
-                if let Ok(mut slot) = cell.lock() {
-                    slot.push(delivery);
-                }
-                return;
-            };
-            let symbol_key = projection.symbol_key.clone();
-            let state = match find_code_ref_notes_with(
-                backend.as_ref(),
-                &projection.symbol_entity_id,
-                &symbol_key,
-                &ws,
-            )
-            .await
-            {
-                Ok(notes) => NoteRefsState::Loaded(notes),
-                Err(e) => NoteRefsState::Failed(e),
-            };
-            if let Ok(mut slot) = cell.lock() {
-                slot.push(NoteRefsDelivery {
-                    stamp: request_stamp,
-                    symbol_key: Some(symbol_key),
-                    state,
-                });
-            }
-        });
-    }
-
-    /// MT-034: drain a delivered find-notes result into `note_refs_state` (HBR-QUIET — the spawn delivered
-    /// it off-thread; here we just swap it in on the UI thread). A no-op when nothing was delivered.
-    fn drain_note_refs(&self) {
-        let deliveries: Vec<_> = self
-            .note_refs_result
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .drain(..)
-            .collect();
-        let active = self
-            .note_refs_active_request
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone();
-        let workspace = self.workspace_id();
-        if let Some(delivery) = deliveries.into_iter().rev().find(|delivery| {
-            active.as_ref() == Some(&delivery.stamp) && workspace == delivery.stamp.workspace_id
-        }) {
-            if let Some(symbol_key) = delivery.symbol_key {
-                *self
-                    .note_refs_focused_symbol
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner()) = Some(symbol_key);
-            }
-            *self
-                .note_refs_state
-                .lock()
-                .unwrap_or_else(|e| e.into_inner()) = delivery.state;
-        }
+        ));
+        runtime.spawn(async move { notes::resolve(&index, &notes, request, answers).await });
     }
 
     /// MT-034: render the NoteRefsPanel into `ui` (the right-sidebar surface) and route a clicked note row
@@ -13104,9 +11730,11 @@ impl CodeEditorPanel {
             crate::theme::HsTheme::Light
         };
         let palette = theme.palette();
-        let state = self.note_refs_state();
-        let focused = self.note_refs_focused_symbol();
-        if let Some(doc_id) = render_note_refs_panel(ui, &state, focused.as_deref(), &palette) {
+        let clicked = {
+            let shown = self.lock_note_references();
+            render_note_refs_panel(ui, shown.state(), shown.symbol(), &palette)
+        };
+        if let Some(doc_id) = clicked {
             *self
                 .pending_note_ref_open
                 .lock()
@@ -13322,17 +11950,8 @@ impl CodeEditorPanel {
                     }
                     if local_only { continue; }
                     if text.chars().any(|c| matches!(c, '.' | ':' | '_')) {
-                        self.completion_request
-                            .fetch_max(COMPLETION_REQUEST_AUTOMATIC, Ordering::Relaxed);
-                        if self.completion_request.load(Ordering::Relaxed)
-                            == COMPLETION_REQUEST_AUTOMATIC
-                        {
-                            *self
-                                .automatic_completion_cursor
-                                .lock()
-                                .unwrap_or_else(|e| e.into_inner()) =
-                                Some(self.primary_cursor_offset());
-                        }
+                        let cursor = self.primary_cursor_offset();
+                        self.lock_completion_trigger().arm_automatic(cursor);
                     }
                     // MT-047 signature help: an open-paren OPENS the popup at a new call site; a comma
                     // UPDATES the active parameter of the open popup (the pump keys it by the call's

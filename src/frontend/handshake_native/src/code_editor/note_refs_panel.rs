@@ -57,31 +57,9 @@ pub const TITLE_TRUNCATE: usize = 40;
 /// The max chars an excerpt is truncated to in a row (keeps a row single-line).
 pub const EXCERPT_TRUNCATE: usize = 80;
 
-/// The async load state of the note-refs panel for the currently-focused symbol. The code pane owns
-/// this, sets it to [`Loading`](NoteRefsState::Loading) when it fires a search, and replaces it with
-/// the delivered [`Loaded`](NoteRefsState::Loaded) / [`Failed`](NoteRefsState::Failed) result.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub enum NoteRefsState {
-    /// No symbol focused yet / no search dispatched. A neutral, NON-animating placeholder.
-    #[default]
-    Idle,
-    /// A `find_notes_referencing_symbol` search is in flight (the only animating state).
-    Loading,
-    /// The search resolved. The vec MAY be empty (an honest "no notes reference this symbol" state).
-    Loaded(Vec<NoteRef>),
-    /// The search failed (a typed error chip; fail-closed, never blank).
-    Failed(CrossRefError),
-}
-
-impl NoteRefsState {
-    /// The number of loaded note refs (0 unless [`Loaded`](NoteRefsState::Loaded)).
-    pub fn count(&self) -> usize {
-        match self {
-            NoteRefsState::Loaded(notes) => notes.len(),
-            _ => 0,
-        }
-    }
-}
+/// What the panel shows for the symbol at the caret.
+pub type NoteRefsState =
+    handshake_code_editor_intelligence::notes::NoteRefsState<NoteRef, CrossRefError>;
 
 /// Truncate `s` to at most `max` chars, appending an ellipsis when it was cut (char-correct so a
 /// multi-byte boundary is never split). An empty string passes through unchanged.

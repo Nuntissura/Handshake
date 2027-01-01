@@ -8,4 +8,5 @@ pub mod diff;
 pub mod find;
 pub mod merge;
 pub mod minimap;
+pub mod outline;
 pub mod visual_rows;

@@ -1,0 +1,14 @@
+[package]
+name = "handshake_code_editor_intelligence"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Toolkit-free code intelligence of the Handshake code editor: completion, hover, signature help, definitions, references and note references, behind ports for the language server, the code index and the notes."
+
+[dependencies]
+handshake_code_editor_panels_model = { path = "../panels_model" }
+handshake_lsp_wire = { git = "https://github.com/Nuntissura/assets.git", rev = "61d2481b1a01d7f1d400633e983e3244662db436" }
+handshake_signature_help = { git = "https://github.com/Nuntissura/assets.git", rev = "558844d5b81abe30651f94d193ac0bf76165b9cd" }
+lsp-types = "0.95"
+serde = { version = "1", features = ["derive"] }
+tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }

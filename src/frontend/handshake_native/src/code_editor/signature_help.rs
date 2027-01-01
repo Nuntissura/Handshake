@@ -1,56 +1,12 @@
-//! Signature help (parameter hints) for the native code editor (WP-KERNEL-012 MT-047 — E1 VS Code
-//! parity).
-//!
-//! This is a PURE ADDITION layered on top of MT-008's LSP JSON-RPC transport ([`super::lsp_client`])
-//! and the Handshake backend code-nav client ([`super::code_nav`]). While the user types a function
-//! call, signature help is requested automatically on an open-paren `(` or a comma `,` trigger (or
-//! manually via Ctrl+Shift+Space), and the active parameter is rendered emphasized in a small floating
-//! popup anchored just ABOVE the cursor line (VS Code parity).
-//!
-//! ## Transport-agnostic state ([`SignatureHelpState`])
-//!
-//! Two sources both produce the SAME [`SignatureHelpState`] so the renderer never branches on origin:
-//! - LSP `textDocument/signatureHelp` -> [`SignatureHelpState::from_lsp`] (the field-correct
-//!   `lsp_types::SignatureHelp` shape: `signatures`, `active_signature`, `active_parameter`, and each
-//!   `ParameterInformation.label` is a [`lsp_types::ParameterLabel`] — `Simple(String)` OR
-//!   `LabelOffsets([u32; 2])`; BOTH are handled — RISK-005 / MC-005).
-//! - the Handshake backend code-nav symbol under the cursor -> [`from_code_nav`]
-//!   (the FALLBACK when no language server is attached or the server returns an empty/None response).
-//!   The fallback signature label is built from the REAL backend fields the code-nav client returns
-//!   (`display_name` + any parenthesized parameter list it carries) — NOT an assumed `params` field,
-//!   which the backend `CodeSymbolNavProjection` does not have (the verify-over-prose discipline).
-//!
-//! ## The active-parameter comma scanner ([`active_parameter_from_commas`])
-//!
-//! On the fallback path the active parameter is computed LOCALLY by counting the top-level commas
-//! between the call's open-paren and the cursor. It is a DEPTH-AWARE scanner: commas nested inside
-//! `()`, `[]`, `{}`, generic `<>` angle brackets, string literals, and char literals are SKIPPED
-//! (RISK-001 / MC-001 / AC-007). This is the same kind of scanner used to find the active call site.
-//!
-//! ## Non-focus-stealing popup (RISK-003 / MC-003 / HBR-QUIET)
-//!
-//! The popup renders as a NON-modal [`egui::Area`] on the [`egui::Order::Tooltip`] order. It does NOT
-//! request focus and does NOT consume the editor's keyboard input on the frame it opens, so the editor
-//! processes keystrokes FIRST (the panel input handler runs before this is drawn) and the character
-//! that triggered the popup still lands — the same class of focus bug MT-008's completion popup had to
-//! avoid. AccessKit emits a `Role::Tooltip` node with `author_id = "code_editor_signature_help"` whose
-//! value carries the active signature label so a no-context swarm agent reads the hint without pixels
-//! (AC-005 / MC-006).
+//! Draws the popup with the parameters of the call being typed. What it shows is in
+//! `handshake_code_editor_intelligence::signature`.
 
 use egui::accesskit;
 
-use super::code_nav::CodeSymbolNavProjection;
-
+pub use handshake_code_editor_intelligence::signature::SIGNATURE_HELP_TRIGGER_CHARS;
 pub use handshake_signature_help::model::{
     signature_label_runs, ParamSpan, SignatureHelpState, SignatureInfo, SignatureSource,
 };
-pub use handshake_signature_help::scanner::{active_parameter_from_commas, top_level_paren_args};
-
-/// The trigger characters that initiate / retrigger a signature-help request while typing a call. The
-/// open-paren OPENS the popup at a new call site; the comma UPDATES the active parameter of the popup
-/// already open at that call site (keyed by the open-paren byte — see the panel). Named + documented as
-/// the MT contract requires; the server's declared `triggerCharacters` override these when present.
-pub const SIGNATURE_HELP_TRIGGER_CHARS: [char; 2] = ['(', ','];
 
 /// The stable AccessKit author_id for the signature-help popup root node (a `Role::Tooltip`, mirroring
 /// the MT-008 hover-tooltip convention). A swarm agent addresses the hint by this id and reads the
@@ -61,69 +17,6 @@ pub const CODE_EDITOR_SIGNATURE_HELP_AUTHOR_ID: &str = "code_editor_signature_he
 /// MT-008 overlay band (completion popup 600.., completion items 601..665, hover 680/681) so the
 /// signature popup never collides with another overlay node id.
 const SIGNATURE_HELP_NODE_ID: u64 = 700;
-
-/// Build the FALLBACK state from a Handshake backend code-nav symbol projection (AC-003). The label
-/// and parameters are derived from the REAL backend fields (`display_name` and any parenthesized
-/// parameter list it carries) — see [`signature_from_code_nav_symbol`]. `active_parameter` is the
-/// locally-computed top-level comma count (the panel passes it). Returns `None` when the symbol
-/// yields no usable signature label (the popup then shows nothing — never a panic, AC-008).
-pub fn from_code_nav(
-    symbol: &CodeSymbolNavProjection,
-    anchor_byte: usize,
-    active_parameter: usize,
-) -> Option<SignatureHelpState> {
-    let signature = signature_from_code_nav_symbol(symbol)?;
-    let mut state = SignatureHelpState {
-        signatures: vec![signature],
-        active_signature: 0,
-        active_parameter,
-        anchor_byte,
-        source: SignatureSource::CodeNavFallback,
-    };
-    state.clamp_active_parameter();
-    Some(state)
-}
-
-/// Build a synthetic [`SignatureInfo`] from a backend code-nav symbol projection for the fallback path
-/// (AC-003).
-///
-/// REAL-SHAPE DISCLOSURE (Spec-Realism Gate sub-rule 2 — verify-over-prose): the backend
-/// `CodeSymbolNavProjection` has NO literal `params` field AND its `display_name` is a BARE identifier,
-/// not a signature. The backend sets `display_name: symbol.name.clone()`
-/// (`knowledge_code_index/engine.rs:781`) and `ExtractedSymbol.name` is documented as "Simple
-/// identifier, e.g. `render`" (`knowledge_code_index/symbols.rs:79-80`); neither
-/// `GET /knowledge/code/symbols/:entity_id` nor `.../spans` returns a parameter signature or the source
-/// text to derive one. So against the CURRENT real backend this function ALWAYS takes the bare-name
-/// branch: the fallback popup shows the call target with ZERO parameters (better than nothing — it still
-/// names what is being called), and the parameter-hint behavior is the code-nav
-/// `NEEDS_MANAGED_RESOURCE_PROOF` gap (a parameter-bearing fallback needs a NEW backend route, which is a
-/// typed blocker, NOT a frontend-faked signature).
-///
-/// FORWARD-COMPAT (no-cost): if `display_name` ever DOES carry a parenthesized parameter list (e.g. a
-/// future server/adapter that emits `add(a: i32, b: i32)` or `fn add(a: i32, b: i32) -> i32`), the
-/// parameter spans are parsed from it via the same depth-aware argument split the comma scanner uses
-/// (generics/nested types do not split a parameter). This branch is retained purely as a forward path;
-/// it is NOT asserted to fire against the current real backend. Returns `None` only for an empty name.
-pub fn signature_from_code_nav_symbol(symbol: &CodeSymbolNavProjection) -> Option<SignatureInfo> {
-    let name = symbol.display_name.trim();
-    if name.is_empty() {
-        return None;
-    }
-    let label = name.to_owned();
-    // Find the FIRST top-level '(' and its matching ')' in the display name; the content between them
-    // is the parameter list (split at top-level commas). Absent -> a bare-name signature.
-    let params = match top_level_paren_args(&label) {
-        Some(args) => args,
-        None => {
-            return Some(SignatureInfo {
-                label,
-                parameters: Vec::new(),
-                documentation: None,
-            })
-        }
-    };
-    Some(SignatureInfo::from_label_and_param_strings(label, params))
-}
 
 /// Render the floating signature-help popup at the cursor and register its AccessKit metadata.
 ///

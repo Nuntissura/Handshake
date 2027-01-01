@@ -2089,8 +2089,8 @@ impl MenuBar {
 // shell applies it" discipline the menu bar uses).
 // ═════════════════════════════════════════════════════════════════════════════════════════════════
 
-use crate::code_editor::file_meta::{Encoding, Eol, IndentKind, IndentStyle};
-use crate::code_editor::language_mode::{DetectionSource, LanguageId};
+use document_state::file_meta::{Encoding, Eol, IndentKind, IndentStyle};
+use handshake_code_editor_highlight::language_mode::{DetectionSource, LanguageId};
 
 /// The five editor-metadata segments, left-to-right in the right cluster. The order is the MT-071
 /// contract order (LanguageMode, Eol, Indent, Encoding, RenderWhitespace).
@@ -2192,7 +2192,7 @@ impl EditorMetaSegmentState {
         Self {
             language_label: detection.detected.display_label(),
             language_source: detection.source,
-            available_languages: crate::code_editor::language_mode::available_languages(),
+            available_languages: handshake_code_editor_highlight::language_mode::available_languages(),
             eol: panel.eol(),
             indent: panel.indent_style(),
             encoding: panel.encoding(),

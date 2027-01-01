@@ -33,6 +33,8 @@
 //! [`SHUTDOWN_TIMEOUT`] before killing the child, so closing the editor never leaks a zombie
 //! language-server process (RISK-001 / MC-001).
 
+mod port;
+
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::process::Stdio;
@@ -320,7 +322,7 @@ impl ActiveChildRequestWatch {
             std::fs::create_dir_all(parent)?;
         }
         std::fs::write(&liveness_path, b"1\n")?;
-        crate::diagnostics::enqueue_palmistry_child_liveness_file(
+        palmistry_launch::enqueue_palmistry_child_liveness_file(
             pid,
             child_session_id,
             &liveness_path,
@@ -336,13 +338,13 @@ impl ActiveChildRequestWatch {
 
     fn complete(mut self) {
         let _ = std::fs::write(&self.liveness_path, b"2\n");
-        crate::diagnostics::enqueue_palmistry_child_deregister(self.pid, self.child_session_id);
+        palmistry_launch::enqueue_palmistry_child_deregister(self.pid, self.child_session_id);
         self.deregister_on_drop = false;
         let _ = std::fs::remove_file(&self.liveness_path);
     }
 
     fn cancel(mut self) {
-        crate::diagnostics::enqueue_palmistry_child_deregister(self.pid, self.child_session_id);
+        palmistry_launch::enqueue_palmistry_child_deregister(self.pid, self.child_session_id);
         self.deregister_on_drop = false;
         let _ = std::fs::remove_file(&self.liveness_path);
     }
@@ -351,7 +353,7 @@ impl ActiveChildRequestWatch {
 impl Drop for ActiveChildRequestWatch {
     fn drop(&mut self) {
         if self.deregister_on_drop {
-            crate::diagnostics::enqueue_palmistry_child_deregister(self.pid, self.child_session_id);
+            palmistry_launch::enqueue_palmistry_child_deregister(self.pid, self.child_session_id);
             let _ = std::fs::remove_file(&self.liveness_path);
         }
     }
@@ -472,7 +474,7 @@ impl LspClient {
     /// Seed the document barrier for an already-initialized injected transport. Production-discovered
     /// clients are not running when installed, so this path is used by deterministic in-memory tests
     /// and explicit host injections that already completed their own document handshake.
-    pub(crate) fn seed_injected_document_sync(&self, uri: &str) {
+    pub fn seed_injected_document_sync(&self, uri: &str) {
         let is_injected_transport = self
             .transport
             .lock()
@@ -958,7 +960,7 @@ impl LspClient {
     /// `CodeActionParams { textDocument, range, context }` and deserializes the response array, where each
     /// element may be a bare `Command` OR a full `CodeAction` (LSP allows both — RISK-003). Returns the raw
     /// `Vec<CodeActionOrCommand>` so the caller normalizes BOTH forms via
-    /// [`crate::code_editor::code_actions::normalize_code_actions`]. When no server is attached, the request
+    /// `code_actions::normalize_code_actions`. When no server is attached, the request
     /// errors/times out, or the response is null/garbled, returns an EMPTY `Vec` — never a panic, never an
     /// error surfaced to the operator (AC-006 graceful degradation). Reuses the SAME
     /// `request()` -> framed write -> `read_loop` -> `route_message` path every other LSP request uses.
