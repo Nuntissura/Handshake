@@ -104,7 +104,15 @@
       "list_ref": null,
       "deletion_approved": false,
       "starts_when": "After MT-229. The Operator also has a new list of things that can go.",
-      "closes_when": "Everything on a list that the Operator approved is gone and the functions that stay work in the native app."
+      "closes_when": "Everything on a list that the Operator approved is gone and the functions that stay work in the native app.",
+      "likely_cuts": {
+        "operator_words": "the font system most like will go too and will be introduced again later in studio, same for the downloader. most like removed and added back in cleanly under the stage module",
+        "standing": "Intention, not yet a final decision and no approval to delete.",
+        "items": [
+          "Font system: out now, back later in Studio",
+          "Media downloader: out now, back later in the Stage module"
+        ]
+      }
     }
   ]
 }
