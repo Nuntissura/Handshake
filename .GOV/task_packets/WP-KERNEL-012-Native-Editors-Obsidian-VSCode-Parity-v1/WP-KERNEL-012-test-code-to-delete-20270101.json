@@ -7,16 +7,17 @@
  "commit": "aa90cb148dc7e0b0a2386b88e33afee5afdb1ced",
  "operator_decision": "All old test code goes. Each new or split-off crate gets a few small new checks (2027-01-01).",
  "totals": {
-  "whole_files": 1234,
-  "whole_file_lines": 769076,
+  "whole_files": 1239,
+  "whole_file_lines": 776495,
   "files_with_blocks": 795,
   "blocks": 2112,
   "block_lines": 247330,
-  "all_lines": 1016406
+  "all_lines": 1023825
  },
  "rules": [
   "Line numbers are those of the named commit.",
   "Product code never goes: on a line in partly_test_lines only the marked argument or field is removed.",
+  "Under #[cfg(not(test))] or #[cfg(not(feature = ...))] the code is product code: remove only the attribute, never the code. The same holds for any(test, feature = \"app-runtime\") and engine features.",
   "Nothing outside this list is deleted. If the build needs more, it is added to the list and approved first.",
   "After deletion the app builds and starts, the installer builds, and a search finds no test code in product folders."
  ],
@@ -109,6 +110,11 @@
    "file": "app/playwright.dependency.config.ts",
    "lines": 53,
    "why": "only test code uses it"
+  },
+  {
+   "file": "app/scripts/check-worker-bundling.mjs",
+   "lines": 201,
+   "why": "checks only the deleted test pages"
   },
   {
    "file": "app/src-tauri/src/swarm.rs",
@@ -685,6 +691,11 @@
    "why": "simulator that plays test scenarios; the installer does not ship it"
   },
   {
+   "file": "src/backend/handshake_core/src/bin/mt046_token_probe.rs",
+   "lines": 245,
+   "why": "program that nothing uses"
+  },
+  {
    "file": "src/backend/handshake_core/src/bin/mt249_code_intelligence_fixture.rs",
    "lines": 231,
    "why": "program that exists only for tests"
@@ -739,6 +750,11 @@
    "file": "src/backend/handshake_core/src/knowledge_retrieval/fixtures.rs",
    "lines": 144,
    "why": "test data"
+  },
+  {
+   "file": "src/backend/handshake_core/src/llm/in_memory.rs",
+   "lines": 193,
+   "why": "its module line is test-only"
   },
   {
    "file": "src/backend/handshake_core/src/mex/conformance.rs",
@@ -837,6 +853,11 @@
    "lines": 4790
   },
   {
+   "file": "src/backend/handshake_core/src/storage/surreal/schema_pre_mt109.surql",
+   "lines": 5216,
+   "why": "only a test loads it; the hash constant at schema.rs:5754 stays"
+  },
+  {
    "file": "src/backend/handshake_core/src/storage/surreal/schema_pre_mt109_authority.surql",
    "lines": 285,
    "why": "only test code uses it"
@@ -848,6 +869,11 @@
   {
    "file": "src/backend/handshake_core/src/storage/surreal/schema_revision166_upgrade_tests.rs",
    "lines": 603
+  },
+  {
+   "file": "src/backend/handshake_core/src/storage/surreal/test_inspector.rs",
+   "lines": 1564,
+   "why": "its module line is test-only"
   },
   {
    "file": "src/backend/handshake_core/src/storage/tests.rs",
@@ -29398,62 +29424,74 @@
   {
    "file": "src/backend/handshake_core/src/storage/mod.rs",
    "line": "48",
-   "fix": "Delete the module line."
+   "fix": "Delete the module line.",
+   "why": "`pub mod tests;` has no cfg gate: 4,500 lines of test code are in the shipped program, and the product recorder uses a type from it."
   },
   {
    "file": "src/backend/handshake_core/src/flight_recorder/surreal.rs",
    "line": "299",
-   "fix": "Delete line 298-299, the function at 847-855, the parameter at 865, line 885 and the None argument at 844."
+   "fix": "Delete line 298-299, the function at 847-855, the parameter at 865, line 885 and the None argument at 844.",
+   "why": "The product struct has a field of type storage::tests::EmbeddedTestBackend (also 850-855 new_for_test and 865 open)."
   },
   {
    "file": "src/backend/handshake_core/src/lib.rs",
    "line": "149",
-   "fix": "Delete the module line, after HBR_SWARM_002_LOOP_CAP has moved."
+   "fix": "Delete the module line, after HBR_SWARM_002_LOOP_CAP has moved.",
+   "why": "`pub mod test_harness;` is ungated (about 9,800 lines) and the product uses it at run time. Do not delete it as a whole."
   },
   {
    "file": "src/backend/handshake_core/src/swarm_orchestration/ids.rs",
    "line": "472",
-   "fix": "First move the constant HBR_SWARM_002_LOOP_CAP (1000) to swarm_orchestration."
+   "fix": "First move the constant HBR_SWARM_002_LOOP_CAP (1000) to swarm_orchestration.",
+   "why": "The product limit on the number of started models is read from test_harness::invariants::HBR_SWARM_002_LOOP_CAP."
   },
   {
    "file": "src/backend/handshake_core/src/lib.rs",
    "line": "5",
-   "fix": "Delete lines 1-6."
+   "fix": "Delete lines 1-6.",
+   "why": "#[path] to tests/surreal_test_store_support/mod.rs for the unit tests of swarm_orchestration."
   },
   {
    "file": "src/backend/handshake_core/src/storage/surreal/preferences.rs",
    "line": "1094",
-   "fix": "Delete the module mt196_local_execution_authority_contract (lines 1090-1096)."
+   "fix": "Delete the module mt196_local_execution_authority_contract (lines 1090-1096).",
+   "why": "include! of tests/local_execution_authority_surreal_tests.rs under cfg(test or test-utils): every build with test-utils breaks when that file goes."
   },
   {
    "file": "src/backend/handshake_core/src/storage/surreal/schema.rs",
    "line": "3500",
-   "fix": "Goes with the old schema-upgrade tests. Delete those tests and the fixture in one step; check first that the surrounding function is test-only."
+   "fix": "Goes with the old schema-upgrade tests. Delete those tests and the fixture in one step; check first that the surrounding function is test-only.",
+   "why": "include_str! of tests/fixtures/schema_pre_argus_restore_hunks.json."
   },
   {
    "file": "src/backend/handshake_core/src/storage/surreal/schema.rs",
    "line": "4320",
-   "fix": "Goes with the old schema-upgrade tests. Delete those tests and the fixture in one step; check first that the surrounding function is test-only."
+   "fix": "Goes with the old schema-upgrade tests. Delete those tests and the fixture in one step; check first that the surrounding function is test-only.",
+   "why": "include_str! of tests/fixtures/schema_pre_round08_restore_hunks.json."
   },
   {
    "file": "src/backend/handshake_core/src/storage/surreal/schema.rs",
    "line": "5050",
-   "fix": "Goes with the old schema-upgrade tests. Delete those tests and the fixture in one step; check first that the surrounding function is test-only."
+   "fix": "Goes with the old schema-upgrade tests. Delete those tests and the fixture in one step; check first that the surrounding function is test-only.",
+   "why": "include_str! of tests/fixtures/schema_pre_backlink_update_only_hunks.json (also line 5062)."
   },
   {
    "file": "src/backend/handshake_core/src/storage/surreal/schema.rs",
    "line": "17926",
-   "fix": "Goes with the old schema-upgrade tests. Delete those tests and the fixture in one step; check first that the surrounding function is test-only."
+   "fix": "Goes with the old schema-upgrade tests. Delete those tests and the fixture in one step; check first that the surrounding function is test-only.",
+   "why": "include_str! of tests/fixtures/schema_pre_mt141.surql."
   },
   {
    "file": "src/backend/handshake_core/src/storage/surreal/schema.rs",
    "line": "18952",
-   "fix": "Goes with the old schema-upgrade tests. Delete those tests and the fixture in one step; check first that the surrounding function is test-only."
+   "fix": "Goes with the old schema-upgrade tests. Delete those tests and the fixture in one step; check first that the surrounding function is test-only.",
+   "why": "include_str! of tests/fixtures/schema_revision_164.json."
   },
   {
    "file": "src/backend/handshake_core/src/storage/surreal/schema.rs",
    "line": "13433",
-   "fix": "Delete both lines with the files."
+   "fix": "Delete both lines with the files.",
+   "why": "include! of schema_revision166_first_pin_tests.rs and schema_revision166_upgrade_tests.rs (13433-13434)."
   },
   {
    "file": "src/backend/handshake_core/src/api/code_nav_index.rs",
@@ -29503,32 +29541,38 @@
   {
    "file": "src/backend/handshake_core/src/storage/surreal.rs",
    "line": "65",
-   "fix": "All test-only module lines go; each is in the block list."
+   "fix": "All test-only module lines go; each is in the block list.",
+   "why": "Nine mt136_* proof modules (lines 64-81) exist only for tests, behind cfg(test or surreal-test-support)."
   },
   {
    "file": "src/backend/handshake_core/src/flight_recorder/mod.rs",
    "line": "14",
-   "fix": "Delete module, field and hooks together."
+   "fix": "Delete module, field and hooks together.",
+   "why": "shutdown_proof is product-side test code behind test-utils; surreal.rs has a proof_control field and hooks for it."
   },
   {
    "file": "src/backend/handshake_core/src/flight_recorder/mod.rs",
    "line": "386",
-   "fix": "Delete the fixture with the test."
+   "fix": "Delete the fixture with the test.",
+   "why": "route_corpus_tests reads tests/fixtures/flight_recorder_route_corpus.json."
   },
   {
    "file": "src/backend/handshake_core/src/storage/surreal/model_lane.rs",
    "line": "2918",
-   "fix": "Delete these test hooks."
+   "fix": "Delete these test hooks.",
+   "why": "Test-only functions behind surreal-test-support take IsolatedSurrealTestStore from test_harness (2918, 5461-5610)."
   },
   {
    "file": "src/backend/handshake_core/src/swarm_orchestration/model_lane.rs",
    "line": "3451",
-   "fix": "Same as above."
+   "fix": "Same as above.",
+   "why": "Same test-only functions (3451-3601)."
   },
   {
    "file": "src/backend/handshake_core/src/api/knowledge_documents.rs",
    "line": "101",
-   "fix": "Delete them with their tests."
+   "fix": "Delete them with their tests.",
+   "why": "Product code has test switches (fail after save, pause points) for document tests."
   },
   {
    "file": "src/backend/handshake_core/src/api/authority.rs",
@@ -29543,7 +29587,7 @@
   {
    "file": "src/backend/handshake_core/Cargo.toml",
    "line": "69",
-   "fix": "Check whether the entry still has a user."
+   "fix": "Delete the entry with its file mt046_token_probe.rs."
   },
   {
    "file": "src/backend/handshake_core/Cargo.toml",
@@ -29553,52 +29597,62 @@
   {
    "file": "src/backend/handshake_core/Cargo.toml",
    "line": "107",
-   "fix": "Delete the program (and its [[bin]] entry if it has one) together with its users, never alone."
+   "fix": "Delete the program (and its [[bin]] entry if it has one) together with its users, never alone.",
+   "why": "Program mt249_code_intelligence_fixture exists only for tests; used by the matching browser test in tests/visual or tests/dependency_policy."
   },
   {
    "file": "src/backend/handshake_core/Cargo.toml",
    "line": "113",
-   "fix": "Delete the program (and its [[bin]] entry if it has one) together with its users, never alone."
+   "fix": "Delete the program (and its [[bin]] entry if it has one) together with its users, never alone.",
+   "why": "Program mt250_workspace_search_fixture exists only for tests; used by the matching browser test in tests/visual or tests/dependency_policy."
   },
   {
    "file": "src/backend/handshake_core/Cargo.toml",
    "line": "119",
-   "fix": "Delete the program (and its [[bin]] entry if it has one) together with its users, never alone."
+   "fix": "Delete the program (and its [[bin]] entry if it has one) together with its users, never alone.",
+   "why": "Program mt253_source_control_fixture exists only for tests; used by the matching browser test in tests/visual or tests/dependency_policy."
   },
   {
    "file": "src/backend/handshake_core/Cargo.toml",
    "line": "125",
-   "fix": "Delete the program (and its [[bin]] entry if it has one) together with its users, never alone."
+   "fix": "Delete the program (and its [[bin]] entry if it has one) together with its users, never alone.",
+   "why": "Program mt254_debug_session_fixture exists only for tests; used by the matching browser test in tests/visual or tests/dependency_policy."
   },
   {
    "file": "src/backend/handshake_core/Cargo.toml",
    "line": "131",
-   "fix": "Delete the program (and its [[bin]] entry if it has one) together with its users, never alone."
+   "fix": "Delete the program (and its [[bin]] entry if it has one) together with its users, never alone.",
+   "why": "Program mt261_loom_canvas_fixture exists only for tests; used by the matching browser test in tests/visual or tests/dependency_policy."
   },
   {
    "file": "src/backend/handshake_core/Cargo.toml",
    "line": "137",
-   "fix": "Delete the program (and its [[bin]] entry if it has one) together with its users, never alone."
+   "fix": "Delete the program (and its [[bin]] entry if it has one) together with its users, never alone.",
+   "why": "Program mt262_block_collection_views_fixture exists only for tests; used by the matching browser test in tests/visual or tests/dependency_policy."
   },
   {
    "file": "src/backend/handshake_core/Cargo.toml",
    "line": "157",
-   "fix": "Delete the program (and its [[bin]] entry if it has one) together with its users, never alone."
+   "fix": "Delete the program (and its [[bin]] entry if it has one) together with its users, never alone.",
+   "why": "Program focus-audit-probe exists only for tests; used by app/playwright.config.ts, tests/visual/focus_audit_driver.ts, tests/visual/global_setup.ts."
   },
   {
    "file": "src/backend/handshake_core/Cargo.toml",
    "line": "162",
-   "fix": "Delete the program (and its [[bin]] entry if it has one) together with its users, never alone."
+   "fix": "Delete the program (and its [[bin]] entry if it has one) together with its users, never alone.",
+   "why": "Program cwd-probe exists only for tests; used by tests/operator_chat_capture_tests.rs."
   },
   {
    "file": "src/backend/handshake_core/Cargo.toml",
    "line": "167",
-   "fix": "Delete the program (and its [[bin]] entry if it has one) together with its users, never alone."
+   "fix": "Delete the program (and its [[bin]] entry if it has one) together with its users, never alone.",
+   "why": "Program cli-bridge-sleep-fixture exists only for tests; used by src/model_runtime/cloud/official_cli_bridge.rs tests and cloud_model_lane_policy_surreal_tests.rs:5214 (env!, so that file does not compile without it)."
   },
   {
    "file": "src/backend/handshake_core/Cargo.toml",
    "line": "173",
-   "fix": "Delete the program (and its [[bin]] entry if it has one) together with its users, never alone."
+   "fix": "Delete the program (and its [[bin]] entry if it has one) together with its users, never alone.",
+   "why": "Program cli-bridge-tree-fixture exists only for tests; used by src/model_runtime/cloud/official_cli_bridge.rs tests."
   },
   {
    "file": "src/backend/handshake_core/src/atelier/state_probe.rs",
@@ -29613,72 +29667,86 @@
   {
    "file": "src/backend/handshake_core/src/diagnostics/product_anchor_matrix.rs",
    "line": "75",
-   "fix": "Delete the module, or remove the test paths."
+   "fix": "Delete the module, or remove the test paths.",
+   "why": "proof_refs name test files (12 lines); line 226 checks that they exist when a repository folder is given. Only tests were found calling it."
   },
   {
    "file": "src/backend/handshake_core/src/kernel/coder_handoff_validation_request.rs",
    "line": "204",
-   "fix": "Remove or replace."
+   "fix": "Remove or replace.",
+   "why": "Names a deleted test file and three cargo test commands (204, 232, 236, 240)."
   },
   {
    "file": "src/backend/handshake_core/src/kernel/local_model_microtask_loop.rs",
    "line": "293",
-   "fix": "Remove or replace."
+   "fix": "Remove or replace.",
+   "why": "Product code hands out `cargo test --test ...` commands for deleted tests (293-294)."
   },
   {
    "file": "src/backend/handshake_core/src/kernel/validator_finding_report_contract.rs",
    "line": "793",
-   "fix": "Remove or replace."
+   "fix": "Remove or replace.",
+   "why": "Names a cargo test command for a deleted test."
   },
   {
    "file": "src/backend/handshake_core/src/kernel/model_manual.rs",
    "line": "46",
-   "fix": "Change the text."
+   "fix": "Change the text.",
+   "why": "Manual text with a cargo test command for kernel tests."
   },
   {
    "file": "src/backend/handshake_core/src/user_manual/seed.rs",
    "line": "855",
-   "fix": "Remove these fields; renew the manual version or hash if the product needs that."
+   "fix": "Remove these fields; renew the manual version or hash if the product needs that.",
+   "why": "The built-in manual names deleted tests in 126 lines, such as proof_tests and commands. Compiles, but the manual becomes wrong."
   },
   {
    "file": "src/backend/handshake_core/src/user_manual/migration_plan.rs",
    "line": "174",
-   "fix": "Remove the field or the finished migration plan."
+   "fix": "Remove the field or the finished migration plan.",
+   "why": "migration_test names deleted tests in 24 lines."
   },
   {
    "file": "src/backend/handshake_core/src/workflows.rs",
    "line": "16177",
-   "fix": "Decide on another default check."
+   "fix": "Decide on another default check.",
+   "why": "The product runs `cargo test` on this crate as the default check of a microtask without its own checks. With few tests left it passes almost without checking."
   },
   {
    "file": "src/backend/handshake_core/src/knowledge_memory/mod.rs",
    "line": "23",
-   "fix": "Delete with its tests; build the program first without it."
+   "fix": "Delete with its tests; build the program first without it.",
+   "why": "`pub mod fixtures;` is ungated and no product code was found using it; only tests do."
   },
   {
    "file": "src/backend/handshake_core/src/knowledge_retrieval/mod.rs",
    "line": "40",
-   "fix": "Delete with its tests; build the program first without it."
+   "fix": "Delete with its tests; build the program first without it.",
+   "why": "`pub mod fixtures;` is ungated and no product code was found using it; only tests do."
   },
   {
    "file": "src/backend/handshake_core/src/user_manual/mod.rs",
    "line": "42",
-   "fix": "Delete with its tests; build the program first without it."
+   "fix": "Delete with its tests; build the program first without it.",
+   "why": "`pub mod fixtures;` is ungated and no product code was found using it; only tests do."
   },
   {
    "file": "src/backend/handshake_core/src/mex/mod.rs",
    "line": "7",
-   "fix": "Delete lines 7 and 14. No product code uses it."
+   "fix": "Delete lines 7 and 14. No product code uses it.",
+   "why": "`pub mod conformance;` (re-exported at line 14) and operator_foreground/mod.rs:11 `pub mod keyboard_inject_test;` are ungated, test-like modules. Product use NOT confirmed."
   },
   {
    "file": "src/backend/handshake_core/src/knowledge_code_index/mod.rs",
    "line": "84",
-   "fix": "Do not delete by name."
+   "fix": "Do not delete by name.",
+   "why": "tests_map.rs is a product feature (finds tests in the user's code), not a test. backend_runtime/proof_transport.rs and kernel/proof are product code too."
   },
   {
    "file": "src/backend/handshake_core/build.rs",
    "line": "16",
-   "fix": "No break. Remove the manifest step when the proof run is gone."
+   "fix": "No break. Remove the manifest step when the proof run is gone.",
+   "why": "Does not name tests, but lists every file of the working tree at each build, for an old proof run."
   },
   {
    "file": ".github/workflows/ci.yml",
@@ -29688,42 +29756,50 @@
   {
    "file": ".github/workflows/ci.yml",
    "line": "160",
-   "fix": "Delete the step."
+   "fix": "Delete the step.",
+   "why": "Runs the deleted test storage_conformance."
   },
   {
    "file": ".github/workflows/ci.yml",
    "line": "163",
-   "fix": "Delete the step."
+   "fix": "Delete the step.",
+   "why": "Runs the deleted test mcp_e2e_tests."
   },
   {
    "file": ".github/workflows/ci.yml",
    "line": "196",
-   "fix": "Run the scanner directly in the workflow before mex_tests goes."
+   "fix": "Run the scanner directly in the workflow before mex_tests goes.",
+   "why": "The secret scan of the project runs through the test program mex_tests. Deleting it stops this security check."
   },
   {
    "file": ".github/workflows/ci.yml",
    "line": "235",
-   "fix": "Run the scanner directly in the workflow before mex_tests goes."
+   "fix": "Run the scanner directly in the workflow before mex_tests goes.",
+   "why": "The vulnerability scan of the project runs through the test program mex_tests. Deleting it stops this security check."
   },
   {
    "file": ".github/workflows/ci.yml",
    "line": "278",
-   "fix": "Run the scanner directly in the workflow before mex_tests goes."
+   "fix": "Run the scanner directly in the workflow before mex_tests goes.",
+   "why": "The parts list (SBOM) of the project runs through the test program mex_tests. Deleting it stops this security check."
   },
   {
    "file": ".github/workflows/ci.yml",
    "line": "315",
-   "fix": "Run the scanner directly in the workflow before mex_tests goes."
+   "fix": "Run the scanner directly in the workflow before mex_tests goes.",
+   "why": "The licence scan of the project runs through the test program mex_tests. Deleting it stops this security check."
   },
   {
    "file": ".github/workflows/ci.yml",
    "line": "382",
-   "fix": "Delete the step."
+   "fix": "Delete the step.",
+   "why": "Puts a broken probe file in the backend tests folder to test the checker itself."
   },
   {
    "file": ".github/workflows/ci.yml",
    "line": "374",
-   "fix": "Delete the step."
+   "fix": "Delete the step.",
+   "why": "Requires at least one integration test."
   },
   {
    "file": ".github/workflows/sandbox-cross-platform-gating-check.yml",
@@ -29738,7 +29814,8 @@
   {
    "file": "README.md",
    "line": "67",
-   "fix": "Change the text: there is no test command until the first new crate brings one."
+   "fix": "Change the text: there is no test command until the first new crate brings one.",
+   "why": "Same command without features."
   },
   {
    "file": "app/scripts/check-dependency-policy.mjs",
@@ -29748,392 +29825,469 @@
   {
    "file": "app/src/lib/dependency_policy/runtime_dependency_allowlist.json",
    "line": "222",
-   "fix": "Remove the entry when that file goes."
+   "fix": "Remove the entry when that file goes.",
+   "why": "Names src/storage/tests.rs as an allowed exception."
   },
   {
    "file": "src/frontend/handshake_native/Cargo.toml",
    "line": "499",
-   "fix": "Remove the [[test]] block in the same change that deletes the file."
+   "fix": "Remove the [[test]] block in the same change that deletes the file.",
+   "why": "Explicit [[test]] entry. Cargo refuses the whole manifest when its file is gone, so the app itself no longer builds."
   },
   {
    "file": "src/frontend/handshake_native/Cargo.toml",
    "line": "511",
-   "fix": "Remove the [[test]] block in the same change that deletes the file."
+   "fix": "Remove the [[test]] block in the same change that deletes the file.",
+   "why": "Explicit [[test]] entry. Cargo refuses the whole manifest when its file is gone, so the app itself no longer builds."
   },
   {
    "file": "src/frontend/handshake_native/Cargo.toml",
    "line": "516",
-   "fix": "Remove the [[test]] block in the same change that deletes the file."
+   "fix": "Remove the [[test]] block in the same change that deletes the file.",
+   "why": "Explicit [[test]] entry. Cargo refuses the whole manifest when its file is gone, so the app itself no longer builds."
   },
   {
    "file": "src/frontend/handshake_native/Cargo.toml",
    "line": "521",
-   "fix": "Remove the [[test]] block in the same change that deletes the file."
+   "fix": "Remove the [[test]] block in the same change that deletes the file.",
+   "why": "Explicit [[test]] entry. Cargo refuses the whole manifest when its file is gone, so the app itself no longer builds."
   },
   {
    "file": "src/frontend/handshake_native/Cargo.toml",
    "line": "526",
-   "fix": "Remove the [[test]] block in the same change that deletes the file."
+   "fix": "Remove the [[test]] block in the same change that deletes the file.",
+   "why": "Explicit [[test]] entry. Cargo refuses the whole manifest when its file is gone, so the app itself no longer builds."
   },
   {
    "file": "src/frontend/handshake_native/Cargo.toml",
    "line": "540",
-   "fix": "Remove the [[test]] block in the same change that deletes the file."
+   "fix": "Remove the [[test]] block in the same change that deletes the file.",
+   "why": "Explicit [[test]] entry. Cargo refuses the whole manifest when its file is gone, so the app itself no longer builds."
   },
   {
    "file": "src/frontend/handshake_native/Cargo.toml",
    "line": "545",
-   "fix": "Remove the [[test]] block in the same change that deletes the file."
+   "fix": "Remove the [[test]] block in the same change that deletes the file.",
+   "why": "Explicit [[test]] entry. Cargo refuses the whole manifest when its file is gone, so the app itself no longer builds."
   },
   {
    "file": "src/frontend/handshake_native/Cargo.toml",
    "line": "550",
-   "fix": "Remove the [[test]] block in the same change that deletes the file."
+   "fix": "Remove the [[test]] block in the same change that deletes the file.",
+   "why": "Explicit [[test]] entry. Cargo refuses the whole manifest when its file is gone, so the app itself no longer builds."
   },
   {
    "file": "src/frontend/handshake_native/diag_ring/Cargo.toml",
    "line": "35",
-   "fix": "Remove the [[test]] block. Then the feature 'evidence' and src/three_tier_evidence.rs serve only proofs and can go too."
+   "fix": "Remove only the [[test]] block. Keep the feature \"evidence\" and serde, they are product code."
   },
   {
    "file": "src/frontend/handshake_host_ports/Cargo.toml",
    "line": "10",
-   "fix": "Remove \"focus_audit\" from members and refresh Cargo.lock."
+   "fix": "Remove \"focus_audit\" from members and refresh Cargo.lock.",
+   "why": "Workspace member focus_audit is missing after its crate is deleted; no host-port crate loads then."
   },
   {
    "file": "src/backend/handshake_core/src/user_manual/seed.rs",
    "line": "8658",
-   "fix": "Remove the command from the manual text. Check manual-hash or seed-version rules first."
+   "fix": "Remove the command from the manual text. Check manual-hash or seed-version rules first.",
+   "why": "The in-app manual prints a cargo test command for handshake_native_composition_tests. It still compiles, but the manual gives a command that fails."
   },
   {
    "file": "src/backend/handshake_core/src/user_manual/seed.rs",
    "line": "9156",
-   "fix": "Remove the command from the manual text. Check manual-hash or seed-version rules first."
+   "fix": "Remove the command from the manual text. Check manual-hash or seed-version rules first.",
+   "why": "The in-app manual prints a cargo test command for handshake_native_composition_tests. It still compiles, but the manual gives a command that fails."
   },
   {
    "file": "src/backend/handshake_core/src/user_manual/seed.rs",
    "line": "11094",
-   "fix": "Remove the command from the manual text. Check manual-hash or seed-version rules first."
+   "fix": "Remove the command from the manual text. Check manual-hash or seed-version rules first.",
+   "why": "The in-app manual prints a cargo test command for handshake_native_composition_tests. It still compiles, but the manual gives a command that fails."
   },
   {
    "file": "src/backend/handshake_core/src/user_manual/seed.rs",
    "line": "11306",
-   "fix": "Remove the command from the manual text. Check manual-hash or seed-version rules first."
+   "fix": "Remove the command from the manual text. Check manual-hash or seed-version rules first.",
+   "why": "The in-app manual prints a cargo test command for handshake_native_composition_tests. It still compiles, but the manual gives a command that fails."
   },
   {
    "file": "src/backend/handshake_core/src/user_manual/seed.rs",
    "line": "11378",
-   "fix": "Remove the command from the manual text. Check manual-hash or seed-version rules first."
+   "fix": "Remove the command from the manual text. Check manual-hash or seed-version rules first.",
+   "why": "The in-app manual prints a cargo test command for handshake_native_composition_tests. It still compiles, but the manual gives a command that fails."
   },
   {
    "file": "src/backend/handshake_core/src/user_manual/seed.rs",
    "line": "2455",
-   "fix": "Remove the sentence."
+   "fix": "Remove the sentence.",
+   "why": "The in-app manual names a proof script tests/run_mt027_*.ps1 that is deleted."
   },
   {
    "file": "src/frontend/handshake_shell_gate/src/main.rs",
    "line": "64",
-   "fix": "Its tests go. The gate program itself stays until MT-213 and MT-214 no longer need it."
+   "fix": "Its tests go. The gate program itself stays until MT-213 and MT-214 no longer need it.",
+   "why": "Fine, no test file. The crate is an evaluation gate with its own binary; nothing depends on it. All its tests can go. Whether the crate itself (with the kumihimo_frame painter) is still wanted is not decided here."
   },
   {
    "file": "src/frontend/handshake_native/src/lib.rs",
    "line": "174",
-   "fix": "Remove lines 171-175."
+   "fix": "Remove lines 171-175.",
+   "why": "#[cfg(test)] #[path] into the tests folder; used by inline tests in internal_diagnostics.rs (3254, 3263) and waiting_items.rs (1122)."
   },
   {
    "file": "src/frontend/handshake_native/src/app.rs",
    "line": "57",
-   "fix": "Remove the mod line and its attributes with the test file."
+   "fix": "Remove the mod line and its attributes with the test file.",
+   "why": "#[path] to a test file; the file is KEPT."
   },
   {
    "file": "src/frontend/handshake_native/src/app/note_reference_navigation.rs",
    "line": "172",
-   "fix": "Remove the mod line and its attributes with the test file."
+   "fix": "Remove the mod line and its attributes with the test file.",
+   "why": "#[cfg(test)] mod line for a separate test file. The app still builds; only cargo test breaks."
   },
   {
    "file": "src/frontend/handshake_native/src/backend_client/companion.rs",
    "line": "463",
-   "fix": "Remove the mod line and its attributes with the test file."
+   "fix": "Remove the mod line and its attributes with the test file.",
+   "why": "#[cfg(test)] mod line for a separate test file. The app still builds; only cargo test breaks."
   },
   {
    "file": "src/frontend/handshake_native/src/rich_editor/block_identity.rs",
    "line": "146",
-   "fix": "Remove the mod line and its attributes with the test file."
+   "fix": "Remove the mod line and its attributes with the test file.",
+   "why": "#[cfg(test)] mod line for a separate test file. The app still builds; only cargo test breaks."
   },
   {
    "file": "src/frontend/handshake_native/src/rich_editor/block_identity/references.rs",
    "line": "71",
-   "fix": "Remove the mod line and its attributes with the test file."
+   "fix": "Remove the mod line and its attributes with the test file.",
+   "why": "#[cfg(test)] mod line for a separate test file. The app still builds; only cargo test breaks."
   },
   {
    "file": "src/frontend/handshake_native/src/rich_editor/hs_embeds/mod.rs",
    "line": "85",
-   "fix": "Remove the mod line and its attributes with the test file."
+   "fix": "Remove the mod line and its attributes with the test file.",
+   "why": "#[cfg(test)] mod line for a separate test file. The app still builds; only cargo test breaks."
   },
   {
    "file": "src/frontend/handshake_native/src/rich_editor/hs_embeds/runtime.rs",
    "line": "135",
-   "fix": "Remove the mod line and its attributes with the test file."
+   "fix": "Remove the mod line and its attributes with the test file.",
+   "why": "#[cfg(test)] mod line for a separate test file. The app still builds; only cargo test breaks."
   },
   {
    "file": "src/frontend/handshake_native/src/rich_editor/hs_embeds/view.rs",
    "line": "101",
-   "fix": "Remove the mod line and its attributes with the test file."
+   "fix": "Remove the mod line and its attributes with the test file.",
+   "why": "#[cfg(test)] mod line for a separate test file. The app still builds; only cargo test breaks."
   },
   {
    "file": "src/frontend/handshake_native/src/rich_editor/renderer/block_renderer.rs",
    "line": "1012",
-   "fix": "Remove the mod line and its attributes with the test file."
+   "fix": "Remove the mod line and its attributes with the test file.",
+   "why": "#[cfg(test)] mod line for a separate test file. The app still builds; only cargo test breaks."
   },
   {
    "file": "src/frontend/handshake_native/src/rich_editor/renderer/block_renderer.rs",
    "line": "1015",
-   "fix": "Remove the mod line and its attributes with the test file."
+   "fix": "Remove the mod line and its attributes with the test file.",
+   "why": "#[cfg(test)] mod line for a separate test file. The app still builds; only cargo test breaks."
   },
   {
    "file": "src/frontend/handshake_native/src/rich_editor/renderer/block_renderer/containers.rs",
    "line": "153",
-   "fix": "Remove the mod line and its attributes with the test file."
+   "fix": "Remove the mod line and its attributes with the test file.",
+   "why": "#[cfg(test)] mod line for a separate test file. The app still builds; only cargo test breaks."
   },
   {
    "file": "src/frontend/handshake_native/src/rich_editor/renderer/rich_editor_widget/hs_embed_actions.rs",
    "line": "66",
-   "fix": "Remove the mod line and its attributes with the test file."
+   "fix": "Remove the mod line and its attributes with the test file.",
+   "why": "#[cfg(test)] mod line for a separate test file. The app still builds; only cargo test breaks."
   },
   {
    "file": "src/frontend/handshake_native/src/rich_editor/renderer/rich_editor_widget/paragraph_layout.rs",
    "line": "70",
-   "fix": "Remove the mod line and its attributes with the test file."
+   "fix": "Remove the mod line and its attributes with the test file.",
+   "why": "#[cfg(test)] mod line for a separate test file. The app still builds; only cargo test breaks."
   },
   {
    "file": "src/frontend/handshake_native/src/rich_editor/renderer/rich_editor_widget/reference_scroll.rs",
    "line": "46",
-   "fix": "Remove the mod line and its attributes with the test file."
+   "fix": "Remove the mod line and its attributes with the test file.",
+   "why": "#[cfg(test)] mod line for a separate test file. The app still builds; only cargo test breaks."
   },
   {
    "file": "src/frontend/handshake_native/src/search_rail/composition/completion_provider.rs",
    "line": "246",
-   "fix": "Remove the mod line and its attributes with the test file."
+   "fix": "Remove the mod line and its attributes with the test file.",
+   "why": "#[cfg(test)] mod line for a separate test file. The app still builds; only cargo test breaks."
   },
   {
    "file": "src/frontend/handshake_native/src/search_rail/composition/native_completion.rs",
    "line": "425",
-   "fix": "Remove the mod line and its attributes with the test file."
+   "fix": "Remove the mod line and its attributes with the test file.",
+   "why": "#[cfg(test)] mod line for a separate test file. The app still builds; only cargo test breaks."
   },
   {
    "file": "src/frontend/handshake_native/vulkan-renderer/src/owner.rs",
    "line": "31",
-   "fix": "Remove the mod line and its attributes with the test file."
+   "fix": "Remove the mod line and its attributes with the test file.",
+   "why": "#[cfg(test)] mod line for a separate test file. The app still builds; only cargo test breaks."
   },
   {
    "file": "src/frontend/handshake_native/vulkan-renderer/src/owner.rs",
    "line": "34",
-   "fix": "Remove the mod line and its attributes with the test file."
+   "fix": "Remove the mod line and its attributes with the test file.",
+   "why": "#[cfg(test)] mod line for a separate test file. The app still builds; only cargo test breaks."
   },
   {
    "file": "src/frontend/handshake_native/vulkan-renderer/src/owner.rs",
    "line": "37",
-   "fix": "Remove the mod line and its attributes with the test file."
+   "fix": "Remove the mod line and its attributes with the test file.",
+   "why": "#[cfg(test)] mod line for a separate test file. The app still builds; only cargo test breaks."
   },
   {
    "file": "src/frontend/handshake_native/vulkan-renderer/src/owner.rs",
    "line": "40",
-   "fix": "Remove the mod line and its attributes with the test file."
+   "fix": "Remove the mod line and its attributes with the test file.",
+   "why": "#[cfg(test)] mod line for a separate test file. The app still builds; only cargo test breaks."
   },
   {
    "file": "src/frontend/handshake_native/vulkan-renderer/src/owner.rs",
    "line": "44",
-   "fix": "Remove the mod line and its attributes with the test file."
+   "fix": "Remove the mod line and its attributes with the test file.",
+   "why": "#[cfg(test)] mod line for a separate test file. The app still builds; only cargo test breaks."
   },
   {
    "file": "src/frontend/handshake_native/vulkan-renderer/src/owner.rs",
    "line": "47",
-   "fix": "Remove the mod line and its attributes with the test file."
+   "fix": "Remove the mod line and its attributes with the test file.",
+   "why": "#[cfg(test)] mod line for a separate test file. The app still builds; only cargo test breaks."
   },
   {
    "file": "src/frontend/handshake_native/vulkan-renderer/src/owner.rs",
    "line": "49",
-   "fix": "Remove the mod line and its attributes with the test file."
+   "fix": "Remove the mod line and its attributes with the test file.",
+   "why": "#[cfg(test)] mod line for a separate test file. The app still builds; only cargo test breaks."
   },
   {
    "file": "src/frontend/handshake_native/vulkan-renderer/src/owner.rs",
    "line": "52",
-   "fix": "Remove the mod line and its attributes with the test file."
+   "fix": "Remove the mod line and its attributes with the test file.",
+   "why": "#[cfg(test)] mod line for a separate test file. The app still builds; only cargo test breaks."
   },
   {
    "file": "src/frontend/handshake_code_editor/view_model/src/lib.rs",
    "line": "13",
-   "fix": "Remove the mod line and its attributes with the test file."
+   "fix": "Remove the mod line and its attributes with the test file.",
+   "why": "#[cfg(test)] mod line for a separate test file. The app still builds; only cargo test breaks."
   },
   {
    "file": "src/frontend/handshake_shell/accessibility/src/lib.rs",
    "line": "78",
-   "fix": "Remove the mod line and its attributes with the test file."
+   "fix": "Remove the mod line and its attributes with the test file.",
+   "why": "#[cfg(test)] mod line for a separate test file. The app still builds; only cargo test breaks."
   },
   {
    "file": "src/frontend/handshake_shell/accessibility/src/lib.rs",
    "line": "82",
-   "fix": "Remove the mod line and its attributes with the test file."
+   "fix": "Remove the mod line and its attributes with the test file.",
+   "why": "#[cfg(test)] mod line for a separate test file. The app still builds; only cargo test breaks."
   },
   {
    "file": "src/frontend/handshake_shell/accessibility/src/platform.rs",
    "line": "124",
-   "fix": "Remove the mod line and its attributes with the test file."
+   "fix": "Remove the mod line and its attributes with the test file.",
+   "why": "#[cfg(test)] mod line for a separate test file. The app still builds; only cargo test breaks."
   },
   {
    "file": "src/frontend/handshake_shell/shell/src/gpu_diagnostics.rs",
    "line": "265",
-   "fix": "Remove the mod line and its attributes with the test file."
+   "fix": "Remove the mod line and its attributes with the test file.",
+   "why": "#[cfg(test)] mod line for a separate test file. The app still builds; only cargo test breaks."
   },
   {
    "file": "src/frontend/handshake_shell/shell/src/program.rs",
    "line": "1159",
-   "fix": "Remove the mod line and its attributes with the test file."
+   "fix": "Remove the mod line and its attributes with the test file.",
+   "why": "#[cfg(test)] mod line for a separate test file. The app still builds; only cargo test breaks."
   },
   {
    "file": "src/frontend/handshake_shell/window/src/platform/mod.rs",
    "line": "20",
-   "fix": "Remove the mod line and its attributes with the test file."
+   "fix": "Remove the mod line and its attributes with the test file.",
+   "why": "#[cfg(test)] mod line for a separate test file. The app still builds; only cargo test breaks."
   },
   {
    "file": "src/frontend/handshake_shell/input/src/ime.rs",
    "line": "757",
-   "fix": "Remove the mod line and its attributes with the test file."
+   "fix": "Remove the mod line and its attributes with the test file.",
+   "why": "mod line of a test file that is KEPT (trimmed)."
   },
   {
    "file": "src/frontend/handshake_shell/input/src/tracker.rs",
    "line": "549",
-   "fix": "Remove the mod line and its attributes with the test file."
+   "fix": "Remove the mod line and its attributes with the test file.",
+   "why": "mod line of a test file that is KEPT (trimmed)."
   },
   {
    "file": "src/frontend/handshake_shell/window/src/platform/clipboard.rs",
    "line": "530",
-   "fix": "Remove the mod line and its attributes with the test file."
+   "fix": "Remove the mod line and its attributes with the test file.",
+   "why": "mod line of a test file that is KEPT (trimmed)."
   },
   {
    "file": "src/frontend/handshake_native/src/local_account/session.rs",
    "line": "345",
-   "fix": "Remove the mod line and its attributes with the test file."
+   "fix": "Remove the mod line and its attributes with the test file.",
+   "why": "mod line of a test file that is KEPT (trimmed)."
   },
   {
    "file": "src/frontend/handshake_native/src/diagnostics/mod.rs",
    "line": "83",
-   "fix": "Remove module, file and feature."
+   "fix": "Remove module, file and feature.",
+   "why": "test_seams module and feature diag-test-seams exist only for tests."
   },
   {
    "file": "src/frontend/handshake_native/Cargo.toml",
    "line": "109",
-   "fix": "Remove them after the deletion, with the cfg lines that use them (many in app.rs and backend_client.rs)."
+   "fix": "Remove them after the deletion, with the cfg lines that use them (many in app.rs and backend_client.rs).",
+   "why": "Features integration, integration_tests, wgpu_screenshots and diag-test-seams serve tests only."
   },
   {
    "file": "src/frontend/handshake_native/src/local_account.rs",
    "line": "71",
-   "fix": "Remove the test-only helpers. Let the compiler find the rest."
+   "fix": "Remove the test-only helpers. Let the compiler find the rest.",
+   "why": "One of about 230 *_for_test functions in the product code. Unused ones stay as dead code."
   },
   {
    "file": "src/frontend/handshake_native/build.rs",
    "line": "42",
-   "fix": "Remove the stamp. Nothing breaks if it stays."
+   "fix": "Remove the stamp. Nothing breaks if it stays.",
+   "why": "Build script stamps a value only the deleted speed proof reads."
   },
   {
    "file": "src/frontend/handshake_native/src/main.rs",
    "line": "223",
-   "fix": "Remove the switch and its function (from line 585)."
+   "fix": "Remove the switch and its function (from line 585).",
+   "why": "Command-line switch that only a deleted palmistry test uses."
   },
   {
    "file": "src/frontend/palmistry/src/main.rs",
    "line": "162",
-   "fix": "Remove the switch and its function."
+   "fix": "Remove the switch and its function.",
+   "why": "Command-line switch that only deleted palmistry tests use."
   },
   {
    "file": "src/frontend/handshake_native/src/manual_content_editors.rs",
    "line": "1018",
-   "fix": "Remove the sentence."
+   "fix": "Remove the sentence.",
+   "why": "Manual text tells the reader to run a deleted proof script (run_mt045_perf_proof.ps1)."
   },
   {
    "file": "src/frontend/handshake_native/src/manual_content_editors.rs",
    "line": "1760",
-   "fix": "Remove the sentence. Check manual-hash rules."
+   "fix": "Remove the sentence. Check manual-hash rules.",
+   "why": "Manual text tells the reader to run a deleted proof script (run_mt027_argus_proof.ps1)."
   },
   {
    "file": "src/frontend/handshake_native/src/quiet_mode/focus_guard.rs",
    "line": "104",
-   "fix": "Update the comment."
+   "fix": "Update the comment.",
+   "why": "Comment names a deleted test."
   },
   {
    "file": "installer/windows/BUNDLED_DEPS_POLICY.md",
    "line": "36",
-   "fix": "Change the text; the same in src/frontend/handshake_native/installer/windows/BUNDLED_DEPS_POLICY.md lines 22 and 112."
+   "fix": "Change the text; the same in src/frontend/handshake_native/installer/windows/BUNDLED_DEPS_POLICY.md lines 22 and 112.",
+   "why": "Policy says this test checks the font checksums and the program's DLL list. After deletion nothing checks them."
   },
   {
    "file": ".github/workflows/ci.yml",
    "line": "121",
-   "fix": "Remove the step."
+   "fix": "Remove the step.",
+   "why": "vitest ends with an error when there are no test files, so CI turns red."
   },
   {
    "file": "justfile",
    "line": "56",
-   "fix": "Remove the line."
+   "fix": "Remove the line.",
+   "why": "The 'validate' recipe fails for the same reason."
   },
   {
    "file": "app/package.json",
    "line": "12",
-   "fix": "Remove the script. Afterwards prune vitest, jsdom, @testing-library/*, @playwright/test, playwright, pixelmatch and pngjs, after checking app/scripts for playwright use (handshake-screenshot-capture.mjs)."
+   "fix": "Remove the script. Afterwards remove the test packages that have no user left. Keep playwright while screenshot:capture uses it.",
+   "why": "Script runs deleted tests."
   },
   {
    "file": "app/package.json",
    "line": "13",
-   "fix": "Remove the script. Afterwards prune vitest, jsdom, @testing-library/*, @playwright/test, playwright, pixelmatch and pngjs, after checking app/scripts for playwright use (handshake-screenshot-capture.mjs)."
+   "fix": "Remove the script. Afterwards remove the test packages that have no user left. Keep playwright while screenshot:capture uses it.",
+   "why": "Script runs deleted tests."
   },
   {
    "file": "app/package.json",
    "line": "14",
-   "fix": "Remove the script. Afterwards prune vitest, jsdom, @testing-library/*, @playwright/test, playwright, pixelmatch and pngjs, after checking app/scripts for playwright use (handshake-screenshot-capture.mjs)."
+   "fix": "Remove the script. Afterwards remove the test packages that have no user left. Keep playwright while screenshot:capture uses it.",
+   "why": "Script runs deleted tests."
   },
   {
    "file": "app/package.json",
    "line": "15",
-   "fix": "Remove the script. Afterwards prune vitest, jsdom, @testing-library/*, @playwright/test, playwright, pixelmatch and pngjs, after checking app/scripts for playwright use (handshake-screenshot-capture.mjs)."
+   "fix": "Remove the script. Afterwards remove the test packages that have no user left. Keep playwright while screenshot:capture uses it.",
+   "why": "Script runs deleted tests."
   },
   {
    "file": "app/tsconfig.json",
    "line": "16",
-   "fix": "Drop this type."
+   "fix": "Drop this type.",
+   "why": "If vitest is removed, 'tsc' in 'pnpm build' stops with an error."
   },
   {
    "file": "app/vite.config.ts",
    "line": "13",
-   "fix": "Remove the test block."
+   "fix": "Remove the test block.",
+   "why": "Points to app/src/setupTests.ts."
   },
   {
    "file": "app/src/lib/dependency_policy/runtime_dependency_allowlist.json",
    "line": "171",
-   "fix": "Keep the file; remove the eight test paths."
+   "fix": "Keep the file; remove the eight test paths.",
+   "why": "This file is READ BY THE BACKEND (dependency_policy/mod.rs:51); it must stay even when app/** goes. Lines 171-178 list deleted tests as exempt paths."
   },
   {
    "file": "app/src-tauri/src/commands/testing.rs",
    "line": "1",
-   "fix": "Do not delete by name pattern."
+   "fix": "Do not delete by name pattern.",
+   "why": "Product command file, not a test, despite its name."
   },
   {
    "file": "src/backend/handshake_core/src/diagnostics/product_anchor_matrix.rs",
    "line": "225",
-   "fix": "Stop checking proof_refs for existence (lines 75-167 list them, 219-231 check them)."
+   "fix": "Stop checking proof_refs for existence (lines 75-167 list them, 219-231 check them).",
+   "why": "At run time it checks that listed backend test files exist. When they are gone, each surface is reported as missing."
   },
   {
    "file": "src/backend/handshake_core/src/hbr/applicability.rs",
    "line": "22",
-   "fix": "Remove the pattern."
+   "fix": "Remove the pattern.",
+   "why": "Path pattern only; harmless when the folder is gone."
   },
   {
    "file": "src/backend/handshake_core/src/operator_foreground/mod.rs",
    "line": "11",
-   "fix": "remove the module line"
+   "fix": "remove the module line",
+   "why": "loads a file that is deleted"
   },
   {
    "file": "src/backend/handshake_core/src/atelier/state_probe.rs",
    "line": "1417, 1472",
-   "fix": "names the file as text; goes with list 3"
+   "fix": "names the file as text; goes with list 3",
+   "why": "loads a file that is deleted"
   },
   {
    "file": "src/backend/handshake_core/src/model_manual/content.rs",
@@ -30157,8 +30311,80 @@
   },
   {
    "file": "src/frontend/handshake_native/diag_ring/src/lib.rs",
-   "line": "42-44, 53-66",
-   "fix": "Remove the evidence module, its export and its feature in Cargo.toml."
+   "line": "42-44, 53-54, 62-66",
+   "fix": "Remove only the module three_tier_evidence and its export. Keep the feature \"evidence\" and serde: the JSON form of DiagEvent in schema.rs is product code for Palmistry and the app."
+  },
+  {
+   "file": "src/backend/handshake_core/Cargo.toml",
+   "line": "415",
+   "fix": "Delete this entry.",
+   "why": "test mcp_gate_tests"
+  },
+  {
+   "file": "src/backend/handshake_core/Cargo.toml",
+   "line": "557",
+   "fix": "Delete this entry.",
+   "why": "test crash_recovery_e2e"
+  },
+  {
+   "file": "src/backend/handshake_core/Cargo.toml",
+   "line": "589",
+   "fix": "Delete this entry.",
+   "why": "test terminal_session_tests"
+  },
+  {
+   "file": "src/backend/handshake_core/Cargo.toml",
+   "line": "634",
+   "fix": "Delete this entry.",
+   "why": "test knowledge_documents_api_tests"
+  },
+  {
+   "file": "src/backend/handshake_core/Cargo.toml",
+   "line": "732",
+   "fix": "Delete this entry.",
+   "why": "test knowledge_ingestion_api_tests"
+  },
+  {
+   "file": "src/backend/handshake_core/Cargo.toml",
+   "line": "887",
+   "fix": "Delete this entry.",
+   "why": "test kernel_crdt_snapshot_surreal_tests"
+  },
+  {
+   "file": "src/backend/handshake_core/Cargo.toml",
+   "line": "907",
+   "fix": "Delete this entry.",
+   "why": "test local_account_http_setup_tests"
+  },
+  {
+   "file": "app/package.json",
+   "line": "9",
+   "fix": "Remove the script build:harness."
+  },
+  {
+   "file": "app/package.json",
+   "line": "16",
+   "fix": "Remove the script check:worker-bundling and app/scripts/check-worker-bundling.mjs."
+  },
+  {
+   "file": "app/scripts/check-dependency-policy.mjs",
+   "line": "290-300",
+   "fix": "Remove the part that reads deleted files."
+  },
+  {
+   "file": "app/scripts/lib/portable_artifacts_check.mjs",
+   "line": "111-120, 138, 149-157",
+   "fix": "Remove the part that reads the deleted config files."
+  },
+  {
+   "file": "justfile",
+   "line": "60",
+   "fix": "Remove the line."
+  },
+  {
+   "file": "src/backend/handshake_core/src/swarm_orchestration/mod.rs",
+   "line": "17",
+   "fix": "Point the comment to the new place of the constant."
   }
  ]
 }

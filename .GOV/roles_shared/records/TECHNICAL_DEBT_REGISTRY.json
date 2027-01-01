@@ -19,12 +19,12 @@
       "owner": "MT-229",
       "list_ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/WP-KERNEL-012-test-code-to-delete-20270101.json",
       "size": {
-        "whole_files": 1234,
-        "whole_file_lines": 769076,
+        "whole_files": 1239,
+        "whole_file_lines": 776495,
         "files_with_blocks": 795,
         "blocks": 2112,
         "block_lines": 247330,
-        "all_lines": 1016406
+        "all_lines": 1023825
       },
       "deletion_approved": false,
       "closes_when": "Everything on the approved list is gone, the app builds and starts, the installer builds, and a search finds no test code in product folders."
