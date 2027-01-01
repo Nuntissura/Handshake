@@ -988,10 +988,8 @@ const WORKBENCH_LAYOUT_SHAPE_VALIDATION_ERROR: &str =
     "workbench layout_state must match hsk.workbench_layout_state@1 renderable shape";
 const WORKBENCH_LAYOUT_PANE_IDS: [&str; 4] = ["pane-a", "pane-b", "pane-c", "pane-d"];
 const WORKBENCH_LAYOUT_MODULE_IDS: [&str; 6] = ["MAIN", "CKC", "INGEST", "STAGE", "LAB", "STUDIO"];
-const WORKBENCH_LAYOUT_TAB_IDS: [&str; 17] = [
+const WORKBENCH_LAYOUT_TAB_IDS: [&str; 15] = [
     "workspace",
-    "media-downloader",
-    "fonts",
     "flight-recorder",
     "kernel-dcc",
     "inference-lab",

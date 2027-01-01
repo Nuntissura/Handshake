@@ -5436,12 +5436,12 @@ pub struct HandshakeApp {
     /// dispatched after that GET drains so a late durable submit cannot be hidden by request coalescing.
     memory_proposal_review_refresh_deferred: Option<(String, u64)>,
     memory_proposal_review_retry: Option<(String, u64)>,
-    /// WP-KERNEL-012 MT-100: last native terminal-launch outcome. The current reachable PTY surface is
-    /// legacy Tauri IPC-only, so launching from RUN or the palette records a compact `EndpointMissing`
+    /// WP-KERNEL-012 MT-100: last native terminal-launch outcome. The backend offers no address
+    /// for the PTY surface yet, so launching from RUN or the palette records a compact `EndpointMissing`
     /// status here instead of fabricating a terminal session or silently doing nothing.
     terminal_launch_status: Option<String>,
     /// WP-KERNEL-012 MT-101: model-session launch client for the real reachable `/jobs` request. `None`
-    /// in no-runtime tests; the direct-spawn IPC-only blocker is still available as a pure typed result.
+    /// in no-runtime tests; the direct-spawn blocker is still available as a pure typed result.
     model_session_launch_client: Option<crate::backend_client::ModelSessionLaunchClient>,
     /// Delivery cell for the off-thread MT-101 `POST /jobs` model-session request.
     model_session_launch_cell: crate::backend_client::ModelSessionLaunchCell,
@@ -5449,7 +5449,7 @@ pub struct HandshakeApp {
     /// or the command palette, and keeps one-shot launch fields out of Settings.
     model_session_launch_dialog: Option<ModelSessionLaunchDialogState>,
     /// Last MT-101 visible launch outcome. The text always distinguishes `/jobs` creation from the
-    /// IPC-only direct repo-folder spawn blocker.
+    /// direct repo-folder spawn blocker.
     model_session_launch_status: Option<String>,
     /// Last direct-spawn blocker paired with the current/last MT-101 `/jobs` attempt. Kept separately so
     /// async job completion cannot drop the exact probed URL needed for state recovery.
@@ -5893,10 +5893,6 @@ pub enum ExplorerRenameTarget {
         document_id: String,
         expected_updated_at: Option<String>,
     },
-    Canvas {
-        canvas_id: String,
-        expected_updated_at: Option<String>,
-    },
 }
 
 impl ExplorerRenameTarget {
@@ -5904,7 +5900,6 @@ impl ExplorerRenameTarget {
         match self {
             Self::LoomBlock { block_id, .. } => format!("loom-block:{block_id}"),
             Self::Document { document_id, .. } => format!("rich-document:{document_id}"),
-            Self::Canvas { canvas_id, .. } => format!("canvas:{canvas_id}"),
         }
     }
 }
@@ -6021,8 +6016,6 @@ fn build_default_factories() -> HashMap<PaneType, Box<dyn PaneFactory>> {
         PaneType::UserManual,
         PaneType::CodeSymbol,
         PaneType::SourceControl,
-        PaneType::MediaDownloader,
-        PaneType::FontManager,
         PaneType::FlightRecorder,
         PaneType::VisualDebugger,
         PaneType::LoomSearchV2,
@@ -6459,7 +6452,6 @@ fn install_editor_mounts(map: &mut HashMap<PaneType, Box<dyn PaneFactory>>) -> E
 /// `register_*_pane` record uses, so a docked secondary pane renders the real widget instead of a
 /// placeholder.
 struct AtelierEditorPaneMount {
-    pane_type: PaneType,
     modules: Arc<Mutex<HashMap<PaneId, ModuleId>>>,
     canvas: Arc<crate::editor_pane_factories::CanvasBoardPaneMount>,
     atelier: Arc<crate::atelier_panel::AtelierPanelPaneMount>,
@@ -6467,15 +6459,18 @@ struct AtelierEditorPaneMount {
 
 impl PaneFactory for AtelierEditorPaneMount {
     fn pane_type(&self) -> PaneType {
-        self.pane_type.clone()
+        PaneType::AtelierEditor
     }
 
     fn render(&self, ui: &mut egui::Ui, ctx: &PaneRenderContext) {
-        let module = self.modules.lock().unwrap_or_else(|p| p.into_inner())
-            .get(&ctx.record.pane_id).copied();
-        if self.pane_type == PaneType::MediaDownloader
-            || (ctx.record.content_id.is_none()
-                && matches!(module, Some(ModuleId::Ckc | ModuleId::Ingest)))
+        let module = self
+            .modules
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .get(&ctx.record.pane_id)
+            .copied();
+        if ctx.record.content_id.is_none()
+            && matches!(module, Some(ModuleId::Ckc | ModuleId::Ingest))
         {
             self.atelier.render(ui, ctx);
         } else {
@@ -6534,14 +6529,14 @@ fn install_secondary_mounts(
         Arc::clone(&palette),
         Arc::clone(&canvas_events),
     ));
-    for pane_type in [PaneType::AtelierEditor, PaneType::MediaDownloader] {
-        map.insert(pane_type.clone(), Box::new(AtelierEditorPaneMount {
-            pane_type,
+    map.insert(
+        PaneType::AtelierEditor,
+        Box::new(AtelierEditorPaneMount {
             modules: Arc::clone(&atelier_modules),
             canvas: Arc::clone(&canvas_mount),
             atelier: Arc::clone(&atelier),
-        }));
-    }
+        }),
+    );
 
     // ── Graph view — REMEDIATION: its OWN key (Placeholder "Graph View"), NOT PaneType::KernelDcc.
     // The old KernelDcc registration hijacked quick-switcher WP/MT navigation (the WP:/MT: content id
@@ -12754,7 +12749,7 @@ impl HandshakeApp {
     }
 
     /// Drain the shell event bus (MT-014 FIX-B) and apply each event to the live project tree so a
-    /// document / canvas / bookmark deleted from another surface disappears with no stale row. Called
+    /// document / bookmark deleted from another surface disappears with no stale row. Called
     /// once per frame at the top of [`ui`](Self::ui), before the tree renders. Returns the number of
     /// events that actually removed a row (for tests / repaint scheduling).
     pub fn drain_shell_events(&mut self) -> usize {
@@ -12768,9 +12763,6 @@ impl HandshakeApp {
             let did_remove = match event {
                 ShellEvent::DocumentDeleted { document_id } => {
                     self.left_rail.project_tree.remove_document(&document_id)
-                }
-                ShellEvent::CanvasDeleted { canvas_id } => {
-                    self.left_rail.project_tree.remove_canvas(&canvas_id)
                 }
                 ShellEvent::BookmarkRemoved { block_id } => {
                     self.left_rail.project_tree.remove_bookmark(&block_id)
@@ -21325,11 +21317,10 @@ impl HandshakeApp {
         match err {
             backend_client::TerminalLaunchError::EndpointMissing {
                 probed_path,
-                ipc_channel,
                 request,
                 ..
             } => format!(
-                "Terminal: EndpointMissing {probed_path} (PTY runtime terminal/** is IPC-only via {ipc_channel}); requested cwd={} shell={}",
+                "Terminal: EndpointMissing {probed_path} (the backend does not offer it yet); requested cwd={} shell={}",
                 request.cwd, request.shell
             ),
         }
@@ -21340,23 +21331,18 @@ impl HandshakeApp {
     ) -> String {
         match err {
             backend_client::ModelSessionLaunchError::EndpointMissing {
-                ipc_channel,
                 probed_url,
                 request,
                 ..
             } => {
                 let local_load = if request.provider == backend_client::ModelSessionProvider::Local
                 {
-                    format!(
-                        "; LocalModelLoadEndpointMissing {} (local GGUF load is IPC-only in {}; no native HTTP local-model load route)",
-                        backend_client::MODEL_SESSION_LOCAL_MODEL_LOAD_IPC_CHANNEL,
-                        backend_client::MODEL_SESSION_LOCAL_MODEL_LOAD_IPC_OWNER
-                    )
+                    "; LocalModelLoadEndpointMissing (the backend has no address to load a local model)".to_owned()
                 } else {
                     String::new()
                 };
                 format!(
-                    "Model session: EndpointMissing {ipc_channel} (direct spawn with wrapper is IPC-only; probed {probed_url}){local_load}"
+                    "Model session: EndpointMissing (direct spawn with wrapper has no backend address yet; probed {probed_url}){local_load}"
                 )
             }
             backend_client::ModelSessionLaunchError::InvalidRequest { field, reason } => {
@@ -21505,7 +21491,7 @@ impl HandshakeApp {
         let direct_status = self
             .model_session_launch_direct_status
             .as_deref()
-            .unwrap_or("EndpointMissing kernel_swarm_spawn_session");
+            .unwrap_or("EndpointMissing");
         let session_id = self
             .model_session_launch_last_session_id
             .as_deref()
@@ -22521,7 +22507,7 @@ impl HandshakeApp {
         &self.left_rail
     }
 
-    /// Mutable view of the left rail (tests seed the project tree's documents/canvases directly, with no
+    /// Mutable view of the left rail (tests seed the project tree's documents directly, with no
     /// live backend, via `left_rail_mut().project_tree.set_content(...)`).
     pub fn left_rail_mut(&mut self) -> &mut LeftRail {
         &mut self.left_rail
@@ -22702,10 +22688,6 @@ impl HandshakeApp {
             LeftRailEvent::OpenDocument(doc_id) => {
                 self.open_content_on_active_pane(PaneType::LoomWikiPage, Some(doc_id))
             }
-            LeftRailEvent::OpenCanvas(canvas_id) => {
-                // Canvases open on the Atelier editor surface (the canvas editor), carrying the id.
-                self.open_content_on_active_pane(PaneType::AtelierEditor, Some(canvas_id))
-            }
             LeftRailEvent::OpenBookmark {
                 document_id,
                 block_id,
@@ -22754,23 +22736,6 @@ impl HandshakeApp {
                     origin: ExplorerRenameOrigin::ProjectTree,
                     target: ExplorerRenameTarget::Document {
                         document_id,
-                        expected_updated_at,
-                    },
-                    text: current_title,
-                    operation_id: None,
-                });
-                true
-            }
-            LeftRailEvent::RenameCanvas {
-                canvas_id,
-                current_title,
-                expected_updated_at,
-            } => {
-                self.rename_error = None;
-                self.pending_rename = Some(PendingRename {
-                    origin: ExplorerRenameOrigin::ProjectTree,
-                    target: ExplorerRenameTarget::Canvas {
-                        canvas_id,
                         expected_updated_at,
                     },
                     text: current_title,
@@ -23072,30 +23037,6 @@ impl HandshakeApp {
                             });
                         }
                     });
-                    self.pending_rename = Some(pending);
-                }
-                ExplorerRenameTarget::Canvas {
-                    canvas_id,
-                    expected_updated_at,
-                } => {
-                    let Some(runtime) = self.runtime_handle.clone() else {
-                        self.rename_error =
-                            Some("Rename unavailable (no backend runtime)".to_owned());
-                        self.left_rail.project_tree.cabinet_rename_unstarted(operation.operation_id, self.rename_error.clone().unwrap_or_else(|| "Rename did not start".to_owned()));
-                        pending.operation_id = None;
-                        self.pending_rename = Some(pending);
-                        return;
-                    };
-                    self.rename_error = None;
-                    crate::backend_client::CanvasTitleClient::production(runtime)
-                        .with_authenticated_context(self.local_account.context.clone())
-                        .rename_canvas(
-                            &canvas_id,
-                            &new_title,
-                            expected_updated_at.as_deref(),
-                            operation,
-                            self.rename_cell.clone(),
-                        );
                     self.pending_rename = Some(pending);
                 }
             }
@@ -35216,7 +35157,7 @@ impl HandshakeApp {
 
     /// WP-KERNEL-012 MT-101: compact status-bar mirror of the model-session launch outcome. It must stay
     /// honest: `/jobs` creation is reported as job creation, and direct repo-folder session spawn remains
-    /// `EndpointMissing kernel_swarm_spawn_session` until a native bridge exists.
+    /// `EndpointMissing` until a native bridge exists.
     fn model_session_launch_status_segment(&self, ui: &mut egui::Ui) {
         let Some(text) = self.model_session_launch_status.as_deref() else {
             return;

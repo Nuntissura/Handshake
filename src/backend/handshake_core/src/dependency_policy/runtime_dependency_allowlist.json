@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "wp_id": "WP-KERNEL-009-Project-Knowledge-Index-Loom-Rich-Editor-v1",
   "mt_id": "MT-017",
-  "description": "Machine-readable runtime dependency allowlist for Handshake product code. Declares the only allowed classes of external runtime inputs (operator-provided model/tensor/CUI-portable artifacts, all operator-gated) and the forbidden runtime dependency classes (outside apps, external daemons, Docker-default paths, SQLite, Redis/Valkey, CDN-loaded runtime assets). Consumed by: app/src/lib/dependency_policy/allowlist.ts (typed accessor), app/scripts/lib/dependency_policy_scans.mjs (tripwire scanners), app/scripts/check-dependency-policy.mjs (validator hook, MT-032), app/scripts/generate-third-party-notices.mjs (MT-029), and src/backend/handshake_core/src/dependency_policy/mod.rs (Rust counterpart parity test). This file is product code, not governance: it gates what the shipped product may depend on at runtime.",
+  "description": "Machine-readable runtime dependency allowlist for Handshake product code. Declares the only allowed classes of external runtime inputs (operator-provided model/tensor/CUI-portable artifacts, all operator-gated) and the forbidden runtime dependency classes (outside apps, external daemons, Docker-default paths, SQLite, Redis/Valkey, CDN-loaded runtime assets). Read by src/backend/handshake_core/src/dependency_policy/mod.rs. This file is product code, not governance: it gates what the shipped product may depend on at runtime.",
   "allowed_external_runtime_inputs": [
     {
       "kind": "model_gguf",

@@ -1108,7 +1108,6 @@ struct BlockRow {
     block_id: String,
     workspace_id: RecordId,
     content_type: String,
-    document_id: Option<RecordId>,
     asset_id: Option<RecordId>,
     title: Option<String>,
     original_filename: Option<String>,
@@ -1142,7 +1141,6 @@ fn block_to_domain(row: BlockRow) -> StorageResult<LoomBlock> {
         block_id: row.block_id,
         workspace_id: record_key(row.workspace_id, "workspaces")?,
         content_type: LoomBlockContentType::from_str(&row.content_type)?,
-        document_id: opt_record_key(row.document_id, "documents")?,
         asset_id: opt_record_key(row.asset_id, ASSETS_TABLE)?,
         title: row.title,
         original_filename: row.original_filename,
@@ -1179,7 +1177,6 @@ struct BlockContent {
     block_id: String,
     workspace_id: RecordId,
     content_type: String,
-    document_id: Option<RecordId>,
     asset_id: Option<RecordId>,
     title: Option<String>,
     original_filename: Option<String>,
@@ -1225,7 +1222,6 @@ fn block_content(
         block_id: id,
         workspace_id: thing("workspaces", block.workspace_id),
         content_type: block.content_type.as_str().to_owned(),
-        document_id: block.document_id.map(|id| thing("documents", id)),
         asset_id: block.asset_id.map(|id| thing(ASSETS_TABLE, id)),
         title: block.title,
         original_filename: block.original_filename,
@@ -1277,7 +1273,6 @@ pub(crate) async fn create_loom_block(
         block_id: id.clone(),
         workspace_id: block.workspace_id.clone(),
         content_type: block.content_type.clone(),
-        document_id: block.document_id.clone(),
         asset_id: block.asset_id.clone(),
         title: block.title.clone(),
         original_filename: block.original_filename.clone(),
@@ -1350,7 +1345,6 @@ pub(crate) async fn get_or_create_daily_journal_block(
         block_id: Some(id.clone()),
         workspace_id: workspace_id.to_owned(),
         content_type: LoomBlockContentType::Journal,
-        document_id: None,
         asset_id: None,
         title: Some(title),
         original_filename: None,
@@ -1364,7 +1358,6 @@ pub(crate) async fn get_or_create_daily_journal_block(
         block_id: id.clone(),
         workspace_id: workspace_id.to_owned(),
         content_type: block.content_type.clone(),
-        document_id: None,
         asset_id: None,
         title: block.title.clone(),
         original_filename: None,
@@ -3009,7 +3002,6 @@ struct KnowledgeEntitySearchRow {
 #[derive(SurrealValue)]
 struct RichDocumentSearchRow {
     rich_document_id: String,
-    document_id: Option<RecordId>,
     title: String,
     schema_version: String,
     doc_version: i64,
@@ -3115,7 +3107,6 @@ fn loom_block_score(
             filters,
             &[
                 block.block_id.as_str(),
-                block.document_id.as_deref().unwrap_or_default(),
                 block.original_filename.as_deref().unwrap_or_default(),
                 block.title.as_deref().unwrap_or_default(),
             ],
@@ -3474,8 +3465,7 @@ fn loom_document_score(
     filters: &LoomSearchFilters,
     row: &RichDocumentSearchRow,
 ) -> StorageResult<Option<f64>> {
-    let document_id = opt_record_key(row.document_id.clone(), "documents")?.unwrap_or_default();
-    if !loom_search_path_matches(filters, &[&row.rich_document_id, &document_id, &row.title]) {
+    if !loom_search_path_matches(filters, &[&row.rich_document_id, &row.title]) {
         return Ok(None);
     }
     let content = note_plain_text(&row.content_json);
@@ -3483,11 +3473,7 @@ fn loom_document_score(
         matcher,
         fuzzy_query,
         &[row.title.as_str()],
-        &[
-            row.rich_document_id.as_str(),
-            document_id.as_str(),
-            content.as_str(),
-        ],
+        &[row.rich_document_id.as_str(), content.as_str()],
     ))
 }
 
@@ -3534,7 +3520,7 @@ async fn document_rows(
 ) -> StorageResult<Vec<StoredValue>> {
     scoped_rows(
         storage,
-        "SELECT rich_document_id, document_id, title, schema_version, doc_version, authority_label, content_json FROM knowledge_rich_documents WHERE workspace_id = $workspace AND deleted_at = NONE;",
+        "SELECT rich_document_id, title, schema_version, doc_version, authority_label, content_json FROM knowledge_rich_documents WHERE workspace_id = $workspace AND deleted_at = NONE;",
         WorkspaceBinding {
             workspace: thing("workspaces", workspace_id),
         },
@@ -4028,7 +4014,6 @@ fn document_result(
     query: &str,
     filters: &LoomSearchFilters,
 ) -> StorageResult<LoomGraphSearchResult> {
-    let document_id = opt_record_key(row.document_id, "documents")?;
     Ok(LoomGraphSearchResult {
         result_kind: LoomSearchResultKind::KnowledgeEntity,
         source_kind: LoomSearchSourceKind::Document,
@@ -4040,7 +4025,6 @@ fn document_result(
         metadata: json!({
             "authority_table": "knowledge_rich_documents",
             "rich_document_id": row.rich_document_id,
-            "document_id": document_id,
             "schema_version": row.schema_version,
             "doc_version": row.doc_version,
             "authority_label": row.authority_label,

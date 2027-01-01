@@ -10,7 +10,7 @@
 //!
 //! 1. ACTIVITY ICONS — an always-visible 32px icon strip: Files / Notes. Clicking an
 //!    icon toggles that section's expansion in the panel below (VS Code activity-bar model).
-//! 2. PROJECT TREE — the active project's documents + canvases as a paper-strip tree
+//! 2. PROJECT TREE — the active project's documents + bookmarks as a paper-strip tree
 //!    ([`crate::project_tree::ProjectTree`]). Clicking a row opens it in the active pane.
 //! 3. ACTIVE-WINDOW QUICK LINKS — the "Windows" list of open pane tabs
 //!    ([`crate::quick_links::ActiveWindowQuickLinks`]). Clicking a row focuses that pane + tab.
@@ -119,8 +119,6 @@ impl LeftRailState {
 pub enum LeftRailEvent {
     /// A project-tree row was clicked: open this document in the active pane.
     OpenDocument(String),
-    /// A project-tree row was clicked: open this canvas in the active pane.
-    OpenCanvas(String),
     /// A Bookmarks-group row was clicked (MT-014 FIX-A): open the pinned content on the active pane.
     /// When `document_id` is `Some`, open it as that document; otherwise open the pinned Loom block by
     /// `block_id` (matching React `handleOpenBookmark`).
@@ -140,12 +138,6 @@ pub enum LeftRailEvent {
     /// Rename a knowledge document through its dedicated document endpoint.
     RenameDocument {
         document_id: String,
-        current_title: String,
-        expected_updated_at: Option<String>,
-    },
-    /// Rename a canvas through its dedicated title endpoint with optimistic concurrency.
-    RenameCanvas {
-        canvas_id: String,
         current_title: String,
         expected_updated_at: Option<String>,
     },
@@ -281,7 +273,6 @@ impl LeftRail {
                                 ProjectTreeEvent::OpenDocument(id) => {
                                     LeftRailEvent::OpenDocument(id)
                                 }
-                                ProjectTreeEvent::OpenCanvas(id) => LeftRailEvent::OpenCanvas(id),
                                 ProjectTreeEvent::OpenBookmark {
                                     document_id,
                                     block_id,
@@ -308,15 +299,6 @@ impl LeftRail {
                                     expected_updated_at,
                                 } => LeftRailEvent::RenameDocument {
                                     document_id,
-                                    current_title,
-                                    expected_updated_at,
-                                },
-                                ProjectTreeEvent::RenameCanvas {
-                                    canvas_id,
-                                    current_title,
-                                    expected_updated_at,
-                                } => LeftRailEvent::RenameCanvas {
-                                    canvas_id,
                                     current_title,
                                     expected_updated_at,
                                 },

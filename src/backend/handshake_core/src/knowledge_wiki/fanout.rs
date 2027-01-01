@@ -145,7 +145,6 @@ impl WikiFanOutEngine {
                         s.title.as_deref(),
                         &s.content_type,
                         s.full_text_index.as_deref(),
-                        s.document_id.as_deref(),
                         s.asset_id.as_deref(),
                         s.content_hash.as_deref(),
                     )

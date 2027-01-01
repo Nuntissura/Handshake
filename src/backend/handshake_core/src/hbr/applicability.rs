@@ -17,7 +17,6 @@ const TAG_GLOBS: &[(&str, &[&str])] = &[
     ("model_invocation", &["**/model_runtime/**"]),
     ("crdt", &["**/kernel/crdt/**"]),
     ("process_lifecycle", &["**/process_ledger/**"]),
-    ("automation_surface", &["app/src-tauri/**"]),
 ];
 
 #[derive(Debug, Clone, Deserialize)]

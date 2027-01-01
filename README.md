@@ -3,7 +3,7 @@
 Local-first desktop app that combines workspaces, documents, canvases, governed workflows, and later local AI/model-assisted runtime features.
 
 This repo contains:
-- the desktop shell (`app/`, Tauri + React + TypeScript)
+- the native desktop app (`src/frontend/handshake_native/`, Rust + egui)
 - the Rust backend (`src/backend/handshake_core/`)
 - the governance/workflow system (`.GOV/`)
 
@@ -27,8 +27,8 @@ This is optional background reading. It is not the authoritative governance entr
 
 ## Repository Layout
 
-- **Desktop app (Tauri + React + TS)**  
-  `app/`
+- **Native desktop app (Rust + egui)**  
+  `src/frontend/handshake_native/`
 
 - **Backend crate (Rust, health + API logic)**  
   `src/backend/handshake_core/`
@@ -46,17 +46,10 @@ This is optional background reading. It is not the authoritative governance entr
 
 ## Development Commands
 
-You can use the `just` shortcuts when available, or call the underlying commands directly.
+The installer script holds the exact build commands of the three programs (native app, backend, crash watcher):
 
 ```bash
-# Start the desktop app in dev mode
-just dev
-```
-
-Equivalent direct command:
-
-```bash
-pnpm -C app tauri dev
+src/frontend/handshake_native/installer/windows/build_installer.ps1
 ```
 
 ---
@@ -76,10 +69,6 @@ just validate
 ---
 
 ## Linting
-
-```bash
-pnpm -C app run lint
-```
 
 ```bash
 just lint

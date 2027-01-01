@@ -91,7 +91,7 @@ const KERNEL002_CRDT_OPTIONS: &[CrdtOptionAssessment] = &[
         fit_notes: "Best fit for Kernel002 because the app already depends on yjs and Tiptap collaboration packages, Yjs has editor bindings for Tiptap/ProseMirror, update/state-vector APIs, persistence providers, and network-agnostic sync semantics.",
         rejected_or_deferred_because: "",
         risks: "Browser CRDT state can be mistaken for authority; schema drift can silently drop unsupported Tiptap nodes; server-side validation needs byte/hash discipline until Rust replay is wired.",
-        reuse_opportunities: "Reuse app/package.json yjs dependency, Tiptap collaboration dependency, current REST boundary, and embedded SurrealDB/EventLedger write-box storage.",
+        reuse_opportunities: "Reuse current REST boundary, and embedded SurrealDB/EventLedger write-box storage.",
     },
     CrdtOptionAssessment {
         library: CrdtLibrary::Yrs,
@@ -148,7 +148,5 @@ const KERNEL002_CRDT_RESEARCH_SOURCES: &[&str] = &[
     "https://automerge.org/docs/reference/under-the-hood/storage/",
     "https://tiptap.dev/docs/collaboration/getting-started/overview",
     "https://tiptap.dev/docs/editor/extensions/functionality/collaboration",
-    "app/package.json",
-    "app/src/components/TiptapEditor.tsx",
     "src/backend/handshake_core/Cargo.toml",
 ];

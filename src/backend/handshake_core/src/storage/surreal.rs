@@ -43,12 +43,9 @@ mod first_owner_bootstrap_transaction;
 mod ai_job_store;
 mod ai_ready_store;
 mod block_view_store;
-mod blocks;
 mod bridge_store;
 mod calendar_store;
-mod canvas_store;
 mod database;
-mod documents;
 pub(crate) mod event_ledger;
 mod governance_check_store;
 mod kb003_store;
@@ -1752,19 +1749,10 @@ impl SurrealDataContext<'_> {
     where
         R: surrealdb::types::SurrealValue,
     {
-        Ok(match self.transaction { Some(transaction) => transaction.select(table).await?, None => self.client.select(table).await? })
-    }
-
-    /// Deletes one record, returning it when it existed.
-    pub(crate) async fn delete_one<R>(
-        &self,
-        table: &str,
-        id: &str,
-    ) -> Result<Option<R>, SurrealStorageError>
-    where
-        R: surrealdb::types::SurrealValue,
-    {
-        Ok(match self.transaction { Some(transaction) => transaction.delete((table, id)).await?, None => self.client.delete((table, id)).await? })
+        Ok(match self.transaction {
+            Some(transaction) => transaction.select(table).await?,
+            None => self.client.select(table).await?,
+        })
     }
 
     /// Runs a parameterized SurrealQL statement and returns the rows of the

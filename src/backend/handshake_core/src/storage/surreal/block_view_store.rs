@@ -274,7 +274,6 @@ struct BlockCreateContent {
     /// MT-109 C3: the creating account session of a record-user saved view (NONE for root).
     created_in_session_id: Option<RecordId>,
     content_type: String,
-    document_id: Option<RecordId>,
     asset_id: Option<RecordId>,
     title: Option<String>,
     original_filename: Option<String>,
@@ -488,7 +487,6 @@ pub(crate) async fn create_block_view(
                 block_id: block_id.to_owned(),
                 workspace_id: workspace_id.to_owned(),
                 content_type: LoomBlockContentType::ViewDef,
-                document_id: None,
                 asset_id: None,
                 title: title.clone(),
                 original_filename: None,
@@ -514,7 +512,6 @@ pub(crate) async fn create_block_view(
         created_in_session_id: super::current_record_user_scope()
             .map(|scope| RecordId::new("authenticated_sessions", scope.session_id)),
         content_type: "view_def".to_owned(),
-        document_id: None,
         asset_id: None,
         title: title.clone(),
         original_filename: None,

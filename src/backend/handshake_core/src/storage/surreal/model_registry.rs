@@ -1525,19 +1525,6 @@ impl SurrealModelRegistryStore {
         decode_active_selection(one(rows, "active selection mutation")?)
     }
 
-    pub async fn persist_and_read_back(
-        &self,
-        scope: &ExactResourceScopeAttribution,
-        registration: &ModelRegistration,
-    ) -> Result<PersistedModelRegistration, ModelRegistryPersistenceError> {
-        let mut rows = self
-            .persist_boot_set_and_read_back(scope, std::slice::from_ref(registration))
-            .await?;
-        Ok(rows
-            .pop()
-            .expect("single registration preserves cardinality"))
-    }
-
     pub async fn rebind_selection_after_verified_unload(
         &self,
         scope: &ExactResourceScopeAttribution,

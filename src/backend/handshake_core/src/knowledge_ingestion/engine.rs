@@ -1470,7 +1470,6 @@ impl IngestionEngine {
                 relative_path: Some(normalized_path.to_string()),
                 asset_id: None,
                 loom_block_id: None,
-                document_id: None,
                 content_hash: hashes.raw_sha256.clone(),
                 size_bytes: Some(size_bytes),
                 provenance,

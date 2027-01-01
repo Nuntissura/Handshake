@@ -5,7 +5,7 @@
 //! (Claude Code / Codex CLI / gemini-cli) a real swarm cloud runtime. Its
 //! `generate()` streams the CLI subprocess's raw stdout LIVE as
 //! [`GeneratedToken`]s, so the existing swarm capture seam
-//! (`app/src-tauri/src/commands/swarm_runtime.rs`) — which fans EVERY runtime's
+//! — which fans EVERY runtime's
 //! generated token stream into the bound `CaptureSink` → terminal panel +
 //! Flight Recorder — automatically mirrors the CLI's stdout into the in-app
 //! terminal with no new capture wiring.

@@ -52,8 +52,6 @@ pub enum PaneType {
     UserManual,
     CodeSymbol,
     SourceControl,
-    MediaDownloader,
-    FontManager,
     FlightRecorder,
     VisualDebugger,
     /// WP-KERNEL-012 MT-028: the native LoomSearchV2 hybrid-search surface (E4 Search).
@@ -94,8 +92,6 @@ impl PaneType {
             PaneType::UserManual => "User Manual".to_owned(),
             PaneType::CodeSymbol => "Code Symbol".to_owned(),
             PaneType::SourceControl => "Source Control".to_owned(),
-            PaneType::MediaDownloader => "Media Downloader".to_owned(),
-            PaneType::FontManager => "Font Manager".to_owned(),
             PaneType::FlightRecorder => "Flight Recorder".to_owned(),
             PaneType::VisualDebugger => "Visual Debugger".to_owned(),
             PaneType::LoomSearchV2 => "Notes Search".to_owned(),
@@ -109,15 +105,13 @@ impl PaneType {
 
     /// The TAB label for this surface — the React `TAB_LABEL_BY_ID` mapping (`app/src/App.tsx`).
     /// Deliberately distinct from [`PaneType::label`]: tabs use the SHORT React tab labels
-    /// (e.g. `Fonts`, `Journal`, `Atelier`) where the pane container uses the longer descriptive
-    /// label (`Font Manager`, `Loom Daily Journal`, `Atelier Editor`). MT-007's tab bar renders the
+    /// (e.g. `Journal`, `Atelier`) where the pane container uses the longer descriptive
+    /// label (`Loom Daily Journal`, `Atelier Editor`). MT-007's tab bar renders the
     /// tab label; the pane AccessKit container keeps using `label()`. Returns a `&'static str` so the
     /// non-placeholder variants are zero-allocation.
     pub fn default_label(&self) -> &str {
         match self {
             PaneType::Workspace => "Workspace",
-            PaneType::MediaDownloader => "Media Downloader",
-            PaneType::FontManager => "Fonts",
             PaneType::FlightRecorder => "Flight Recorder",
             PaneType::KernelDcc => "Kernel DCC",
             PaneType::InferenceLab => "Inference Lab",

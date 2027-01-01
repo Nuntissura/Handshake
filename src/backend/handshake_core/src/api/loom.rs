@@ -206,7 +206,7 @@ pub fn routes(state: AppState) -> Router {
             get(get_loom_block_knowledge_bridge_authenticated),
         )
         // MT-258: note transclusion read-through. Resolves a block to its SOURCE
-        // rich document (loom_blocks.document_id -> knowledge_rich_documents) so
+        // rich document (the document with the same id) so
         // an embedding host doc renders the source content WITHOUT copying it.
         .route(
             "/workspaces/:workspace_id/loom/blocks/:block_id/transclusion",
@@ -499,8 +499,6 @@ struct CreateLoomBlockRequest {
     block_id: Option<String>,
     content_type: LoomBlockContentType,
     #[serde(default)]
-    document_id: Option<String>,
-    #[serde(default)]
     asset_id: Option<String>,
     #[serde(default)]
     title: Option<String>,
@@ -533,7 +531,6 @@ async fn create_record_user_loom_block(
         block_id: payload.block_id,
         workspace_id: workspace_id.clone(),
         content_type: payload.content_type.clone(),
-        document_id: payload.document_id,
         asset_id: payload.asset_id.clone(),
         title: payload.title.clone(),
         original_filename: None,
@@ -898,7 +895,6 @@ async fn open_daily_journal(
                     block_id: None,
                     workspace_id: workspace_id.clone(),
                     content_type: LoomBlockContentType::Journal,
-                    document_id: None,
                     asset_id: None,
                     title: Some(title),
                     original_filename: None,
@@ -1052,7 +1048,7 @@ async fn get_loom_block_knowledge_bridge_inner(
 /// MT-258: a note-transclusion read-through. Given a host doc that embeds a
 /// LoomBlock as an atom node, the host editor needs the SOURCE document's live
 /// content to render the embed. This resolves the block's source rich document
-/// (`loom_blocks.document_id` -> `knowledge_rich_documents`) and returns its
+/// (the `knowledge_rich_documents` row with the block's id) and returns its
 /// current content JSON + version. The host doc NEVER persists this body; it
 /// keeps only the atom node carrying `block_id`, so editing the source through
 /// `save_knowledge_rich_document_version` flows to ONE authority document.
@@ -1071,8 +1067,7 @@ struct LoomTransclusionResponse {
     /// content was read through; `false` is a typed, visible unresolved state
     /// (never a silent blank).
     resolved: bool,
-    /// A typed reason when `resolved` is false (no document_id, or the
-    /// referenced rich document row is missing).
+    /// A typed reason when `resolved` is false (the block has no rich document).
     #[serde(skip_serializing_if = "Option::is_none")]
     unresolved_reason: Option<&'static str>,
 }
@@ -1114,33 +1109,21 @@ async fn get_loom_block_transclusion_inner(
     // The rich-document authority lives on the KnowledgeStore implemented by
     // the embedded SurrealDB database, mirroring the
     // knowledge_documents API's `db_for`. Native RichDocuments have a same-ID
-    // LoomBlock projection (`block_id == rich_document_id`) and no legacy
-    // `document_id`; imported legacy blocks continue to resolve through their
-    // `documents` anchor. Both are real embedded-store authority paths.
+    // LoomBlock projection (`block_id == rich_document_id`).
     let knowledge_db = crate::storage::surreal::SurrealDatabase::new(state.surreal.clone());
-    let document = if let Some(document_id) = block.document_id.as_deref() {
-        crate::storage::knowledge::KnowledgeStore::get_knowledge_rich_document_by_document_id(
-            &knowledge_db,
-            &workspace_id,
-            document_id,
-        )
-        .await
-        .map_err(map_storage_error)?
-    } else {
-        crate::storage::knowledge::KnowledgeStore::get_knowledge_rich_document(
-            &knowledge_db,
-            &block.block_id,
-        )
-        .await
-        .map_err(map_storage_error)?
-        .filter(|document| document.workspace_id == workspace_id)
-    };
+    let document = crate::storage::knowledge::KnowledgeStore::get_knowledge_rich_document(
+        &knowledge_db,
+        &block.block_id,
+    )
+    .await
+    .map_err(map_storage_error)?
+    .filter(|document| document.workspace_id == workspace_id);
 
     let Some(document) = document else {
         return Ok(Json(LoomTransclusionResponse {
             block_id,
             workspace_id,
-            source_document_id: block.document_id,
+            source_document_id: None,
             source_doc_version: None,
             content_json: None,
             resolved: false,
@@ -2057,7 +2040,6 @@ async fn import_markdown_to_loom(
                 .create_knowledge_rich_document(
                     crate::storage::knowledge::NewKnowledgeRichDocument {
                         workspace_id: workspace_id.clone(),
-                        document_id: None,
                         title,
                         schema_version:
                             crate::knowledge_document::block_tree::DOCUMENT_SCHEMA_VERSION
@@ -3381,7 +3363,6 @@ async fn ensure_edge_target_exists(
                         block_id: Some(target_block_id.to_string()),
                         workspace_id: workspace_id.to_string(),
                         content_type,
-                        document_id: None,
                         asset_id: None,
                         title: Some(title),
                         original_filename: None,
@@ -3878,7 +3859,6 @@ async fn import_loom_asset_inner(
                 block_id: None,
                 workspace_id: workspace_id.clone(),
                 content_type: LoomBlockContentType::File,
-                document_id: None,
                 asset_id: Some(asset.asset_id.clone()),
                 title: None,
                 original_filename: payload.original_filename.clone(),
@@ -5947,7 +5927,6 @@ async fn create_canvas_board_inner(
         block_id: None,
         workspace_id: workspace_id.clone(),
         content_type: LoomBlockContentType::Canvas,
-        document_id: None,
         asset_id: None,
         title: payload.title.clone(),
         original_filename: None,
@@ -6316,7 +6295,6 @@ async fn create_canvas_card(
                 &database,
                 crate::storage::knowledge::NewKnowledgeRichDocument {
                     workspace_id: workspace_id.clone(),
-                    document_id: None,
                     title,
                     schema_version: crate::knowledge_document::block_tree::DOCUMENT_SCHEMA_VERSION
                         .to_owned(),

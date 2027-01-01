@@ -86,7 +86,6 @@ const KNOWLEDGE_RICH_DOCUMENTS_TABLE: &str = "knowledge_rich_documents";
 pub struct RichDocRecord {
     pub rich_document_id: String,
     pub workspace_id: RecordId,
-    pub document_id: Option<RecordId>,
     pub title: String,
     pub schema_version: String,
     pub doc_version: i64,
@@ -110,7 +109,6 @@ pub fn rich_document_to_domain(record: RichDocRecord) -> StorageResult<Knowledge
         block_id: record.rich_document_id.clone(),
         rich_document_id: record.rich_document_id,
         workspace_id: record_key(record.workspace_id)?,
-        document_id: opt_record_key(record.document_id)?,
         title: record.title,
         schema_version: record.schema_version,
         doc_version: record.doc_version,
@@ -692,7 +690,6 @@ pub struct SourceRecord {
     pub relative_path: Option<String>,
     pub asset_id: Option<RecordId>,
     pub loom_block_id: Option<RecordId>,
-    pub document_id: Option<RecordId>,
     pub content_hash: String,
     pub size_bytes: Option<i64>,
     pub provenance: JsonValue,
@@ -716,7 +713,6 @@ pub fn source_to_domain(record: SourceRecord) -> StorageResult<KnowledgeSource> 
         relative_path: record.relative_path,
         asset_id: opt_record_key(record.asset_id)?,
         loom_block_id: opt_record_key(record.loom_block_id)?,
-        document_id: opt_record_key(record.document_id)?,
         content_hash: record.content_hash,
         size_bytes: record.size_bytes,
         provenance: record.provenance,
@@ -942,6 +938,6 @@ pub async fn upsert_entity_attempt(
                     .await
 }
 
-pub const SOURCE_UPSERT_STATEMENT: &str = "IF $relative_path != NONE AND (SELECT VALUE id FROM knowledge_sources WHERE root_id = $root_id AND relative_path = $relative_path LIMIT 1)[0] != NONE { RETURN UPDATE knowledge_sources SET content_hash = $content_hash, size_bytes = $size_bytes, provenance = $provenance, permission_scope = $permission_scope, redaction_state = $redaction_state, source_modified_at = $source_modified_at, parser_status = 'pending', extraction_status = 'pending', stale = false, updated_at = time::now() WHERE root_id = $root_id AND relative_path = $relative_path RETURN AFTER; } ELSE { RETURN CREATE type::record('knowledge_sources', $source_id) CONTENT { source_id: $source_id, workspace_id: $workspace, root_id: $root_id, source_kind: $source_kind, relative_path: $relative_path, asset_id: $asset_id, loom_block_id: $loom_block_id, document_id: $document_id, content_hash: $content_hash, size_bytes: $size_bytes, provenance: $provenance, permission_scope: $permission_scope, redaction_state: $redaction_state, source_modified_at: $source_modified_at } RETURN AFTER; };";
+pub const SOURCE_UPSERT_STATEMENT: &str = "IF $relative_path != NONE AND (SELECT VALUE id FROM knowledge_sources WHERE root_id = $root_id AND relative_path = $relative_path LIMIT 1)[0] != NONE { RETURN UPDATE knowledge_sources SET content_hash = $content_hash, size_bytes = $size_bytes, provenance = $provenance, permission_scope = $permission_scope, redaction_state = $redaction_state, source_modified_at = $source_modified_at, parser_status = 'pending', extraction_status = 'pending', stale = false, updated_at = time::now() WHERE root_id = $root_id AND relative_path = $relative_path RETURN AFTER; } ELSE { RETURN CREATE type::record('knowledge_sources', $source_id) CONTENT { source_id: $source_id, workspace_id: $workspace, root_id: $root_id, source_kind: $source_kind, relative_path: $relative_path, asset_id: $asset_id, loom_block_id: $loom_block_id, content_hash: $content_hash, size_bytes: $size_bytes, provenance: $provenance, permission_scope: $permission_scope, redaction_state: $redaction_state, source_modified_at: $source_modified_at } RETURN AFTER; };";
 
 const KNOWLEDGE_INDEX_RUNS_TABLE: &str = "knowledge_index_runs";

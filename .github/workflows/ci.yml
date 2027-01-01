@@ -59,20 +59,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
-        with:
-          version: 9
-
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: "20"
-          cache: "pnpm"
-          cache-dependency-path: app/pnpm-lock.yaml
-
-      - name: Install frontend deps
-        run: pnpm -C app install --frozen-lockfile
 
       - name: Install ripgrep and Linux build deps
         run: sudo apt-get update && sudo apt-get install -y ripgrep libdbus-1-dev pkg-config
@@ -87,12 +77,10 @@ jobs:
 
       - name: Codex checks
         run: |
-          echo "Disallow direct fetch in app/src (outside lib/api.ts)..."
-          rg -n "\\bfetch\\s*\\(" app/src | rg -v "app/src/lib/api.ts" && exit 1 || exit 0
           echo "Disallow println!/eprintln! in backend..."
           rg -n "eprintln!|println!" src/backend/handshake_core/src && exit 1 || exit 0
           echo "Hard boundary: product code must not reference .GOV/ ..."
-          rg -n "\\.GOV[/\\\\]" app/src src/backend/handshake_core/src && exit 1 || exit 0
+          rg -n "\\.GOV[/\\\\]" src/backend/handshake_core/src && exit 1 || exit 0
           echo "Docs must not reference legacy Codex versions (v0.5-v0.7)..."
           rg -n "Codex v0\\.5|Codex v0\\.6|Codex v0\\.7|Handshake Codex v0\\.5|Handshake Codex v0\\.6|Handshake Codex v0\\.7" .GOV --glob '!.GOV/task_packets/**' --glob '!.GOV/refinements/**' && exit 1 || exit 0
           rg -n "Codex v0\\.5|Codex v0\\.6|Codex v0\\.7|Handshake Codex v0\\.5|Handshake Codex v0\\.6|Handshake Codex v0\\.7" .GOV/task_packets/README.md && exit 1 || exit 0
@@ -103,19 +91,13 @@ jobs:
           echo "In Progress task packets must include coder claim fields..."
           node .GOV/roles_shared/checks/task-packet-claim-check.mjs
           echo "TODOs must include HSK issue tags..."
-          rg -n --pcre2 "TODO(?!\\(HSK-\\d+\\))" app/src src/backend .GOV/roles .GOV/roles_shared .GOV/tools --glob "!.GOV/roles_shared/scripts/fixtures/**" --glob "!.GOV/roles_shared/scripts/dev/codex-check-test.mjs" && exit 1 || exit 0
+          rg -n --pcre2 "TODO(?!\\(HSK-\\d+\\))" src/backend .GOV/roles .GOV/roles_shared .GOV/tools --glob "!.GOV/roles_shared/scripts/fixtures/**" --glob "!.GOV/roles_shared/scripts/dev/codex-check-test.mjs" && exit 1 || exit 0
 
       - name: Git hygiene (build/cache artifacts)
         run: node .GOV/roles/validator/checks/validator-git-hygiene.mjs
 
       - name: Codex check tests
         run: node .GOV/roles_shared/scripts/dev/codex-check-test.mjs
-
-      - name: Frontend lint
-        run: pnpm -C app run lint
-
-      - name: Frontend architecture (dependency-cruiser)
-        run: pnpm -C app run depcruise
 
       - name: Setup Rust toolchain
         uses: dtolnay/rust-toolchain@stable
@@ -354,24 +336,6 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
-        with:
-          version: 9
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: "20"
-          cache: "pnpm"
-          cache-dependency-path: app/pnpm-lock.yaml
-
-      - name: Install frontend deps
-        run: pnpm -C app install --frozen-lockfile
-
-      - name: Frontend audit
-        run: pnpm -C app audit --audit-level high
 
       - name: Setup Rust toolchain
         uses: dtolnay/rust-toolchain@stable

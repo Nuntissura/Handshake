@@ -454,29 +454,7 @@ pub fn routes(state: AppState) -> Router {
         .with_state(state)
 }
 
-/// The document that the job names. The runner of `doc_summarize` and `doc_edit` reads the one in
-/// `job_inputs.doc_id` and ends as completed when that names none, so these two kinds are refused
-/// unless it names a document and `doc_id` names no other. For every other kind `doc_id` alone counts.
-fn job_document<'a>(
-    payload: &'a CreateJobRequest,
-    job_kind: &JobKind,
-) -> Result<Option<&'a str>, JobRouteError> {
-    let named = payload.doc_id.as_deref();
-    if !matches!(job_kind, JobKind::DocSummarize | JobKind::DocEdit) {
-        return Ok(named);
-    }
-    let read = match payload.job_inputs.as_ref() {
-        Some(inputs) => inputs.get("doc_id").and_then(Value::as_str),
-        None => named,
-    };
-    match read {
-        Some(read) if named.unwrap_or(read) == read => Ok(Some(read)),
-        _ => Err(job_denied()),
-    }
-}
-
-async fn prepare_job_input(
-    state: &AppState,
+fn prepare_job_input(
     payload: &CreateJobRequest,
     workspace_id: String,
     job_kind: JobKind,
@@ -490,23 +468,19 @@ async fn prepare_job_input(
     }) {
         return Err(job_denied());
     }
-    let mut entity_refs = vec![EntityRef {
+    let entity_refs = vec![EntityRef {
         entity_id: workspace_id.clone(),
         entity_kind: "workspace".to_string(),
     }];
-    if let Some(doc_id) = job_document(payload, &job_kind)? {
-        let doc = state
-            .storage
-            .get_document(doc_id)
-            .await
-            .map_err(|_| job_denied())?;
-        if doc.workspace_id != workspace_id {
-            return Err(job_denied());
-        }
-        entity_refs.push(EntityRef {
-            entity_id: doc.id,
-            entity_kind: "document".to_string(),
-        });
+    // The documents that a job could name are gone: a job that names one is refused, and so are the two kinds that
+    // needed one.
+    let names_document = payload.doc_id.is_some()
+        || payload
+            .job_inputs
+            .as_ref()
+            .is_some_and(|inputs| inputs.get("doc_id").is_some());
+    if names_document || matches!(job_kind, JobKind::DocSummarize | JobKind::DocEdit) {
+        return Err(job_denied());
     }
     Ok(NewAiJob {
         trace_id: uuid::Uuid::now_v7(),
@@ -520,10 +494,7 @@ async fn prepare_job_input(
         planned_operations: Vec::new(),
         status_reason: "queued".to_string(),
         metrics: JobMetrics::zero(),
-        job_inputs: payload
-            .job_inputs
-            .clone()
-            .or_else(|| payload.doc_id.as_ref().map(|id| json!({ "doc_id": id }))),
+        job_inputs: payload.job_inputs.clone(),
     })
 }
 
@@ -538,7 +509,7 @@ pub async fn prepare_job_admission(
     let session = crate::api::authority::authenticated_session_credentials(&state, &headers)
         .await
         .map_err(|_| JobAdmissionError::Denied)?;
-    let (workspace_id, scope) = job_workspace_authority(
+    let (workspace_id, _) = job_workspace_authority(
         &state,
         &headers,
         request_workspace(&payload),
@@ -557,14 +528,8 @@ pub async fn prepare_job_admission(
         .map_err(|_| JobAdmissionError::InvalidCommand("capability profile unavailable"))?
         .id
         .clone();
-    let input = state
-        .surreal
-        .with_record_user_scope(
-            scope,
-            prepare_job_input(&state, &payload, workspace_id, job_kind, profile_id),
-        )
-        .await
-        .map_err(admission_error)?;
+    let input =
+        prepare_job_input(&payload, workspace_id, job_kind, profile_id).map_err(admission_error)?;
     crate::jobs::prepare_job_admission(state, session, input).await
 }
 

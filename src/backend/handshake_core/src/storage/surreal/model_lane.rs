@@ -3334,14 +3334,6 @@ macro_rules! model_lane_derived_schema_refresh {
     () => { concat!(model_lane_source_input_refresh!("", ""), " UPDATE kernel_event_ledger SET navigation_semantic_input = fn::wp012_navigation_receipt_semantics($this, $wp012_recovery_discovery_only) WHERE navigation_semantic_input != fn::wp012_navigation_receipt_semantics($this, $wp012_recovery_discovery_only);") };
 }
 
-/// Revision 172 derives another stored input for messages, context handoffs and context artifacts, for runs
-/// with a failstate code and for recovery events with a failure kind. The upgrade from revisions 167 to 171 runs this in its own transaction. Every other row
-/// derives the same value as before and is not written. `wp012_run_attachment_update` lets this update of a run
-/// pass because it changes nothing but the derived input; lanes, whose every update it checks as a transition, are
-/// left out by name. `kernel_event_ledger` derives the same value and is not touched.
-pub(super) const REVISION_172_SOURCE_INPUT_REFRESH: &str = model_lane_source_input_refresh!(
-    "record_kind IN ['run', 'message', 'context_handoff', 'context_artifact', 'recovery_event'] AND ", " RETURN NONE");
-
 /// A CRDT row statement whose second literal follows the EventLedger payload members.
 /// `navigation_read` never sees `payload`, so there the members are projected as values no canonical
 /// row can carry, and `prove_navigation_crdt_*` replaces them only after the payload hash proves them.
@@ -3490,108 +3482,6 @@ impl SurrealStorage {
         tokio::time::timeout(limit, read).await.unwrap_or_else(|_| {
             Err(SurrealStorageError::StatementTimeout { waited_ms: limit.as_millis() })
         })
-    }
-}
-
-#[derive(SurrealValue)]
-pub(super) struct PreparedModelLaneSchemaUpgrade {
-    model_row: surrealdb::types::Object,
-    global_row: surrealdb::types::Object,
-    registry: ModelLaneSchemaRegistryInputs,
-    schema_version: String,
-    schema_revision: i64,
-}
-
-pub(super) async fn prepare_model_lane_schema_upgrade(
-    database: &super::SurrealAdminContext<'_>,
-) -> Result<PreparedModelLaneSchemaUpgrade, SurrealStorageError> {
-    prepare_model_lane_schema_upgrade_from(database, RUN_MEMORY_PREVIOUS_SCHEMA_VERSION,
-        RUN_MEMORY_PREVIOUS_SCHEMA_REVISION, "model-lane schema upgrade requires the complete v8 primary receipt").await
-}
-
-pub(super) async fn prepare_routing_model_lane_schema_upgrade(
-    database: &super::SurrealAdminContext<'_>,
-) -> Result<PreparedModelLaneSchemaUpgrade, SurrealStorageError> {
-    prepare_model_lane_schema_upgrade_from(database, ROUTING_PREVIOUS_SCHEMA_VERSION,
-        ROUTING_PREVIOUS_SCHEMA_REVISION, "routing schema upgrade requires the complete v9 primary receipt").await
-}
-
-async fn prepare_model_lane_schema_upgrade_from(
-    database: &super::SurrealAdminContext<'_>, version: &'static str, revision: i64, reason: &'static str,
-) -> Result<PreparedModelLaneSchemaUpgrade, SurrealStorageError> {
-    let mut bindings = surrealdb::types::Object::new();
-    bindings.insert("schema_version", version.to_owned());
-    bindings.insert("schema_revision", revision);
-    let mut response = database.query_bound(
-        "SELECT * FROM model_lane_schema_state WHERE id = model_lane_schema_state:primary AND schema_version = $schema_version AND schema_revision = $schema_revision AND apply_state = 'complete';",
-        bindings,
-    ).await?;
-    let mut rows: Vec<surrealdb::types::Object> = response.take(0)?;
-    if rows.len() != 1 {
-        return Err(SurrealStorageError::InvalidModelLaneRecord {
-            reason,
-        });
-    }
-    let model_row = rows.remove(0);
-    let mut response = database.query("SELECT * FROM ONLY handshake_schema_state:primary;").await?;
-    let global_row: Option<surrealdb::types::Object> = response.take(0)?;
-    let global_row = global_row.ok_or(SurrealStorageError::InvalidModelLaneRecord {
-        reason: "model-lane schema upgrade requires the existing global receipt",
-    })?;
-    Ok(PreparedModelLaneSchemaUpgrade {
-        model_row,
-        global_row,
-        registry: model_lane_schema_registry_inputs(database).await?,
-        schema_version: SCHEMA_VERSION.to_owned(),
-        schema_revision: SCHEMA_REVISION,
-    })
-}
-
-impl PreparedModelLaneSchemaUpgrade {
-    pub(super) fn routing_sql_fragment(&self) -> String {
-        format!("{}\n{}", SCHEMA, self.sql_fragment())
-    }
-
-    pub(super) fn sql_fragment(&self) -> &'static str {
-        concat!(
-            r#"
-LET $model_upgrade = $wp012_model_lane_upgrade;
-LET $model_before = SELECT * FROM ONLY model_lane_schema_state:primary;
-LET $global_before = SELECT * FROM ONLY handshake_schema_state:primary;
-IF $model_before != $model_upgrade.model_row OR $global_before != $model_upgrade.global_row {
-    THROW 'model-lane schema upgrade receipt changed';
-};
-LET $sessions = SELECT record::id(account_id) AS owner_account_id, record::id(principal_id) AS actor_principal_id, record::id(id) AS authenticated_session_id, record::id(access_space_id) AS access_space_id FROM authenticated_sessions;
-IF array::len($sessions) != array::len($model_upgrade.registry.sources) {
-    THROW 'model-lane schema upgrade session sources changed';
-};
-FOR $source IN $model_upgrade.registry.sources {
-    IF array::len($sessions[WHERE $this = $source.session]) != 1 {
-        THROW 'model-lane schema upgrade session source changed';
-    };
-    LET $workspaces = SELECT external_resource_id AS workspace_id FROM protected_resources WHERE resource_kind = 'workspace' AND owner_account_id = type::record('local_accounts', $source.session.owner_account_id) AND access_space_id = type::record('access_spaces', $source.session.access_space_id) AND lifecycle_state = 'active';
-    IF array::len($workspaces) != array::len($source.workspaces) {
-        THROW 'model-lane schema upgrade workspace sources changed';
-    };
-    FOR $workspace IN $source.workspaces {
-        IF array::len($workspaces[WHERE $this = $workspace]) != array::len($source.workspaces[WHERE $this = $workspace]) {
-            THROW 'model-lane schema upgrade workspace source changed';
-        };
-    };
-};
-"#,
-            model_lane_derived_schema_refresh!(),
-            " FOR $registry_seed IN $model_upgrade.registry.seeds { LET $record_id = $registry_seed.record_id; LET $seed = $registry_seed.seed; ",
-            model_lane_registry_seed_write!(),
-            r#"
-};
-UPDATE ONLY model_lane_schema_state:primary SET schema_version = $model_upgrade.schema_version, schema_revision = $model_upgrade.schema_revision, apply_state = 'complete';
-"#
-        )
-    }
-
-    pub(super) fn append_native_bindings(self, bindings: &mut surrealdb::types::Object) {
-        bindings.insert("wp012_model_lane_upgrade", self);
     }
 }
 

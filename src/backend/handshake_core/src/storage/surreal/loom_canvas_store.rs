@@ -97,7 +97,6 @@ struct OwnedLoomBlockContent {
     authenticated_session_id: String,
     access_space_id: String,
     content_type: String,
-    document_id: Option<RecordId>,
     asset_id: Option<RecordId>,
     title: Option<String>,
     original_filename: Option<String>,
@@ -462,7 +461,6 @@ fn stage_compensation_creator(workspace_id: &str) -> StorageResult<Option<Record
 struct StageDocumentRow {
     rich_document_id: String,
     workspace_id: RecordId,
-    document_id: Option<RecordId>,
     title: String,
     schema_version: String,
     doc_version: i64,
@@ -497,7 +495,6 @@ struct StageBlockOwnershipRow {
     title: Option<String>,
     content_type: String,
     content_hash: Option<String>,
-    document_id: Option<RecordId>,
     asset_id: Option<RecordId>,
     original_filename: Option<String>,
     pinned: bool,
@@ -1059,7 +1056,6 @@ pub(crate) async fn create_record_user_loom_bundle(
         block_id: block_id.clone(),
         workspace_id: workspace_id.to_owned(),
         content_type: block.content_type.clone(),
-        document_id: block.document_id.clone(),
         asset_id: block.asset_id.clone(),
         title: block.title.clone(),
         original_filename: block.original_filename.clone(),
@@ -1154,10 +1150,6 @@ pub(crate) async fn create_record_user_loom_bundle(
         authenticated_session_id: exact.authenticated_session_id.to_string(),
         access_space_id: exact.access_space_id.to_string(),
         content_type: preview.content_type.as_str().to_owned(),
-        document_id: preview
-            .document_id
-            .clone()
-            .map(|id| RecordId::new("documents", id)),
         asset_id: preview
             .asset_id
             .clone()
@@ -1790,7 +1782,7 @@ async fn stage_replay(
                 Box::pin(async move {
                     database
                         .query_first(
-                            "SELECT rich_document_id, workspace_id, document_id, title, schema_version, \
+                            "SELECT rich_document_id, workspace_id, title, schema_version, \
                                doc_version, content_json, content_sha256, crdt_document_id, \
                                crdt_snapshot_id, promotion_receipt_event_id, projection_refs, project_ref, \
                                folder_ref, authority_label, owner_actor_kind, owner_actor_id, deleted_at, \
@@ -1839,11 +1831,11 @@ const STAGE_RECORD_USER_CREATE_SQL: &str = "BEGIN TRANSACTION; \
     IF (SELECT VALUE id FROM $artifact WHERE workspace_id = $workspace AND content_sha256 = $provenance_sha256 AND manifest_ref = $provenance_manifest_ref AND correlation_id = $provenance_correlation_id)[0] = NONE { THROW 'HSK-CANVAS-STAGE-AUTHORITY'; }; \
     IF (SELECT VALUE id FROM $canvas WHERE workspace_id = $workspace)[0] = NONE { THROW 'HSK-CANVAS-BOARD-NOT-FOUND'; }; \
     IF array::len((SELECT id FROM loom_canvas_placements WHERE workspace_id = $workspace AND canvas_block_id = $canvas AND stage_provenance_key = $stage_provenance_key)) != 0 { THROW 'HSK-CANVAS-STAGE-PROVENANCE-CONFLICT'; }; \
-    CREATE $document CONTENT { created_in_session_id: $creator, rich_document_id: $document_id, workspace_id: $workspace, document_id: NONE, title: $document_title, schema_version: $schema_version, doc_version: 1, content_json: $content_json, content_sha256: $content_sha256, crdt_document_id: NONE, crdt_snapshot_id: NONE, promotion_receipt_event_id: NONE, projection_refs: [], project_ref: NONE, folder_ref: NONE, authority_label: 'promoted', owner_actor_kind: NONE, owner_actor_id: NONE, deleted_at: NONE, created_at: $written_at, updated_at: $written_at } RETURN NONE; \
+    CREATE $document CONTENT { created_in_session_id: $creator, rich_document_id: $document_id, workspace_id: $workspace, title: $document_title, schema_version: $schema_version, doc_version: 1, content_json: $content_json, content_sha256: $content_sha256, crdt_document_id: NONE, crdt_snapshot_id: NONE, promotion_receipt_event_id: NONE, projection_refs: [], project_ref: NONE, folder_ref: NONE, authority_label: 'promoted', owner_actor_kind: NONE, owner_actor_id: NONE, deleted_at: NONE, created_at: $written_at, updated_at: $written_at } RETURN NONE; \
     CREATE $owned_resource SET resource_kind = 'rich_document', external_resource_id = $document_id, owner_account_id = $creator.account_id, created_by_principal_id = $creator.principal_id, created_in_session_id = $creator, creator_grant_id = $owned_grant, access_space_id = $creator.access_space_id, parent_resource_id = $parent, schema_version = 1, lifecycle_state = 'active', policy_version = $creator.policy_version, classification = 'account_private', storage_locator_hash = $locator_hash, created_at = time::now(), updated_at = time::now() RETURN NONE; \
     CREATE $owned_grant SET account_id = $creator.account_id, principal_id = $creator.principal_id, access_space_id = $creator.access_space_id, resource_id = $owned_resource, actions = ['read', 'create', 'update', 'delete'], capability_ids = ['fs.read', 'fs.write'], delegation_chain = $creator.delegation_chain, status = 'active', grant_version = 1, policy_version = $creator.policy_version, expires_at = NONE, revoked_at = NONE, created_at = time::now(), updated_at = time::now() RETURN NONE; \
     IF array::len((SELECT VALUE id FROM $document WHERE rich_document_id = $document_id AND workspace_id = $workspace AND content_sha256 = $content_sha256 AND doc_version = 1 AND created_in_session_id = $creator)) != 1 OR array::len((SELECT VALUE id FROM $owned_resource WHERE resource_kind = 'rich_document' AND owner_account_id = $creator.account_id AND created_by_principal_id = $creator.principal_id AND created_in_session_id = $creator AND creator_grant_id = $owned_grant AND access_space_id = $creator.access_space_id AND parent_resource_id = $parent AND lifecycle_state = 'active')) != 1 OR array::len((SELECT VALUE id FROM $owned_grant WHERE account_id = $creator.account_id AND principal_id = $creator.principal_id AND access_space_id = $creator.access_space_id AND resource_id = $owned_resource AND actions = ['read', 'create', 'update', 'delete'] AND capability_ids = ['fs.read', 'fs.write'] AND delegation_chain = $creator.delegation_chain AND status = 'active')) != 1 { THROW 'HSK-403-PROTECTED-RESOURCE'; }; \
-    IF array::len((CREATE $block CONTENT { block_id: $document_id, workspace_id: $workspace, source_rich_document_id: $document, owner_account_id: $index_content.owner_account_id, actor_principal_id: $index_content.actor_principal_id, authenticated_session_id: $index_content.authenticated_session_id, access_space_id: $index_content.access_space_id, content_type: 'note', document_id: NONE, asset_id: NONE, title: $document_title, original_filename: NONE, content_hash: $content_sha256, pinned: false, favorite: false, pin_order: NONE, journal_date: NONE, last_job_id: NONE, last_workflow_id: NONE, last_actor_id: $actor_id, edit_event_id: $edit_event_id, last_actor_kind: $actor_kind, created_at: $written_at, updated_at: $written_at, imported_at: NONE, backlink_count: 0, mention_count: 0, tag_count: 0, derived_json: $derived_json, preview_status: 'none', thumbnail_asset_id: NONE, proxy_asset_id: NONE } RETURN VALUE id)) != 1 { THROW 'HSK-403-PROTECTED-RESOURCE'; }; \
+    IF array::len((CREATE $block CONTENT { block_id: $document_id, workspace_id: $workspace, source_rich_document_id: $document, owner_account_id: $index_content.owner_account_id, actor_principal_id: $index_content.actor_principal_id, authenticated_session_id: $index_content.authenticated_session_id, access_space_id: $index_content.access_space_id, content_type: 'note', asset_id: NONE, title: $document_title, original_filename: NONE, content_hash: $content_sha256, pinned: false, favorite: false, pin_order: NONE, journal_date: NONE, last_job_id: NONE, last_workflow_id: NONE, last_actor_id: $actor_id, edit_event_id: $edit_event_id, last_actor_kind: $actor_kind, created_at: $written_at, updated_at: $written_at, imported_at: NONE, backlink_count: 0, mention_count: 0, tag_count: 0, derived_json: $derived_json, preview_status: 'none', thumbnail_asset_id: NONE, proxy_asset_id: NONE } RETURN VALUE id)) != 1 { THROW 'HSK-403-PROTECTED-RESOURCE'; }; \
     IF $index_event != NONE { \
       IF array::len((CREATE type::record('kernel_event_ledger', $index_event.event_id) CONTENT $index_event RETURN VALUE id)) != 1 { THROW 'HSK-403-PROTECTED-RESOURCE'; }; \
       IF array::len((CREATE $search CONTENT $index_content RETURN VALUE id)) != 1 { THROW 'HSK-403-PROTECTED-RESOURCE'; }; \
@@ -2094,7 +2086,7 @@ async fn create_stage_canvas_card_attempt(
                            THROW 'HSK-CANVAS-STAGE-PROVENANCE-CONFLICT'; \
                          }; \
                          CREATE $document CONTENT { rich_document_id: $document_id, \
-                           workspace_id: $workspace, document_id: NONE, title: $document_title, \
+                           workspace_id: $workspace, title: $document_title, \
                            schema_version: $schema_version, doc_version: 1, content_json: $content_json, \
                            content_sha256: $content_sha256, crdt_document_id: NONE, crdt_snapshot_id: NONE, \
                            promotion_receipt_event_id: NONE, projection_refs: [], project_ref: NONE, \
@@ -2103,7 +2095,7 @@ async fn create_stage_canvas_card_attempt(
                          }; \
                          CREATE $block CONTENT { block_id: $document_id, workspace_id: $workspace, \
                            source_rich_document_id: $document, \
-                           content_type: 'note', document_id: NONE, asset_id: NONE, title: $document_title, \
+                           content_type: 'note', asset_id: NONE, title: $document_title, \
                            original_filename: NONE, content_hash: $content_sha256, pinned: false, favorite: false, \
                            pin_order: NONE, journal_date: NONE, last_job_id: NONE, last_workflow_id: NONE, \
                            last_actor_id: $actor_id, edit_event_id: $edit_event_id, last_actor_kind: $actor_kind, \
@@ -2251,7 +2243,7 @@ async fn read_stage_document(
             Box::pin(async move {
                 database
                     .query_first(
-                        "SELECT rich_document_id, workspace_id, document_id, title, schema_version, \
+                        "SELECT rich_document_id, workspace_id, title, schema_version, \
                            doc_version, content_json, content_sha256, crdt_document_id, crdt_snapshot_id, \
                            promotion_receipt_event_id, projection_refs, project_ref, folder_ref, \
                            authority_label, owner_actor_kind, owner_actor_id, deleted_at, created_at, updated_at \
@@ -2308,7 +2300,7 @@ async fn read_stage_block_ownership(
             Box::pin(async move {
                 database
                     .query_first(
-                        "SELECT title, content_type, content_hash, document_id, asset_id, original_filename, \
+                        "SELECT title, content_type, content_hash, asset_id, original_filename, \
                            pinned, favorite, pin_order, journal_date, last_job_id, last_workflow_id, \
                            last_actor_id, edit_event_id, last_actor_kind, imported_at, backlink_count, \
                            mention_count, tag_count, derived_json, preview_status, thumbnail_asset_id, \
@@ -2405,7 +2397,7 @@ const STAGE_RECORD_USER_COMPENSATION_SQL: &str = "BEGIN TRANSACTION; \
       THROW 'HSK-CANVAS-STAGE-COMPENSATION-PLACEMENT'; \
     }; \
     IF array::len((SELECT id FROM $document WHERE workspace_id = $workspace \
-      AND rich_document_id = $block_id AND document_id = NONE \
+      AND rich_document_id = $block_id \
       AND title = $expected_title AND schema_version = $schema_version \
       AND doc_version = 1 AND content_json = $content_json \
       AND content_sha256 = $content_sha256 AND crdt_document_id = NONE \
@@ -2424,7 +2416,7 @@ const STAGE_RECORD_USER_COMPENSATION_SQL: &str = "BEGIN TRANSACTION; \
     }; \
     IF array::len((SELECT id FROM $block WHERE workspace_id = $workspace \
       AND title = $expected_title AND content_type = 'note' \
-      AND content_hash = $content_sha256 AND document_id = NONE AND asset_id = NONE \
+      AND content_hash = $content_sha256 AND asset_id = NONE \
       AND original_filename = NONE AND pinned = false AND favorite = false \
       AND pin_order = NONE AND journal_date = NONE AND last_job_id = NONE \
       AND last_workflow_id = NONE AND last_actor_id = NONE \
@@ -2615,7 +2607,6 @@ async fn compensate_stage_canvas_card_attempt(
         ))?;
     if document.rich_document_id != card.placed_block_id
         || record_key(document.workspace_id.clone(), WORKSPACES)? != card.workspace_id
-        || document.document_id.is_some()
         || document.title != expected_title
         || document.schema_version != DOCUMENT_SCHEMA_VERSION
         || document.doc_version != 1
@@ -2660,7 +2651,6 @@ async fn compensate_stage_canvas_card_attempt(
     if block.title.as_deref() != Some(expected_title.as_str())
         || block.content_type != "note"
         || block.content_hash.as_deref() != Some(expected_sha.as_str())
-        || block.document_id.is_some()
         || block.asset_id.is_some()
         || block.original_filename.is_some()
         || block.pinned
@@ -2831,7 +2821,7 @@ async fn compensate_stage_canvas_card_attempt(
                            THROW 'HSK-CANVAS-STAGE-COMPENSATION-PLACEMENT'; \
                          }; \
                          IF array::len((SELECT id FROM $document WHERE workspace_id = $workspace \
-                           AND rich_document_id = $block_id AND document_id = NONE \
+                           AND rich_document_id = $block_id \
                            AND title = $expected_title AND schema_version = $schema_version \
                            AND doc_version = 1 AND content_json = $content_json \
                            AND content_sha256 = $content_sha256 AND crdt_document_id = NONE \
@@ -2850,7 +2840,7 @@ async fn compensate_stage_canvas_card_attempt(
                          }; \
                          IF array::len((SELECT id FROM $block WHERE workspace_id = $workspace \
                            AND title = $expected_title AND content_type = 'note' \
-                           AND content_hash = $content_sha256 AND document_id = NONE AND asset_id = NONE \
+                           AND content_hash = $content_sha256 AND asset_id = NONE \
                            AND original_filename = NONE AND pinned = false AND favorite = false \
                            AND pin_order = NONE AND journal_date = NONE AND last_job_id = NONE \
                            AND last_workflow_id = NONE AND last_actor_id = NONE \

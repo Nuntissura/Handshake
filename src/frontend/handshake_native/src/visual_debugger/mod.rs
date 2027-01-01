@@ -662,8 +662,6 @@ fn pane_type_key(pane_type: &PaneType) -> String {
         PaneType::UserManual => "UserManual",
         PaneType::CodeSymbol => "CodeSymbol",
         PaneType::SourceControl => "SourceControl",
-        PaneType::MediaDownloader => "MediaDownloader",
-        PaneType::FontManager => "FontManager",
         PaneType::FlightRecorder => "FlightRecorder",
         PaneType::VisualDebugger => "VisualDebugger",
         PaneType::LoomSearchV2 => "LoomSearchV2",

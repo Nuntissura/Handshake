@@ -1902,18 +1902,6 @@ pub trait KnowledgeStore: Send + Sync {
         rich_document_id: &str,
     ) -> StorageResult<Option<KnowledgeRichDocument>>;
 
-    /// MT-258 transclusion: resolve the rich document that ANCHORS to a legacy
-    /// `documents` row (its `document_id` foreign-key anchor) within a
-    /// workspace. A LoomBlock's `document_id` is that same legacy anchor, so a
-    /// note block resolves to its source rich document by this join — no new
-    /// table, no new column. The newest anchored revision wins when more than
-    /// one rich document shares an anchor.
-    async fn get_knowledge_rich_document_by_document_id(
-        &self,
-        workspace_id: &str,
-        document_id: &str,
-    ) -> StorageResult<Option<KnowledgeRichDocument>>;
-
     async fn get_knowledge_rich_document_draft(
         &self,
         rich_document_id: &str,
@@ -2553,7 +2541,6 @@ pub struct WikiLoomBlockState {
     pub title: Option<String>,
     pub content_type: String,
     pub full_text_index: Option<String>,
-    pub document_id: Option<String>,
     pub asset_id: Option<String>,
     pub content_hash: Option<String>,
 }

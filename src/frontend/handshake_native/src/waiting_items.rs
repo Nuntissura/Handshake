@@ -115,7 +115,6 @@ impl Job {
             "doc_summarize" => "Document summary",
             "locus_operation" => "Work packet change",
             "loom_preview_generate" => "Preview picture",
-            "media_downloader" => "Media download",
             "micro_task_execution" => "Micro task run",
             "model_run" => "Model session",
             "sheet_transform" => "Sheet change",
@@ -155,10 +154,6 @@ impl Job {
                 let model = show(text("model_id")?);
                 let prompt = text("prompt").map(|prompt| format!(" with the text: {}", show(prompt)));
                 Some(format!("model {model}{}", prompt.unwrap_or_default()))
-            }
-            "media_downloader" => {
-                let sources = texts("sources").collect::<Vec<_>>().join(", ");
-                (!sources.is_empty()).then(|| show(&sources))
             }
             _ => None,
         }
@@ -239,11 +234,10 @@ impl Job {
         if self.state == "stalled" {
             lines.push("Handshake closed or changed the workspace while it ran.".to_owned());
         }
-        lines.extend(self.what_runs(str::to_owned).map(|what| format!("It runs: {what}")));
-        let sign_in = self.job_inputs.as_ref().and_then(|inputs| inputs["auth"]["mode"].as_str());
-        if self.job_kind == "media_downloader" && sign_in.is_some_and(|mode| mode != "none") {
-            lines.push("It uses a stored sign-in for the site.".to_owned());
-        }
+        lines.extend(
+            self.what_runs(str::to_owned)
+                .map(|what| format!("It runs: {what}")),
+        );
         if self.input_is_set("env_overrides") {
             // Neither names nor values: they can be secrets.
             lines.push("It also sets environment values.".to_owned());

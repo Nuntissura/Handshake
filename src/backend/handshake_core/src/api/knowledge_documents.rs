@@ -1048,7 +1048,6 @@ async fn create_document(
 
     let new_document = NewKnowledgeRichDocument {
         workspace_id: body.workspace_id,
-        document_id: None,
         title: body.title,
         schema_version,
         content_json,
@@ -1592,7 +1591,6 @@ async fn import_document(
         &db,
         NewKnowledgeRichDocument {
             workspace_id: body.workspace_id,
-            document_id: None,
             title: body.title,
             schema_version: crate::knowledge_document::block_tree::DOCUMENT_SCHEMA_VERSION
                 .to_string(),

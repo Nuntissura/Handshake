@@ -728,7 +728,7 @@ fn page_startup_and_run_commands() -> NewUserManualPage {
                  tab Jobs\" (`waiting-items.show-jobs`) opens the tab.\n\n\
                  The tab `Jobs` has one row for each thing, or says \"Nothing waits for you.\":\n\
                  - \"Start again\" (`jobs-pane.<pane id>.job.<job id>.start-again`) stands only at an \
-                 interrupted terminal command, model session or media download, and the row says what it runs. \
+                 interrupted terminal command or model session, and the row says what it runs. \
                  What it had already done may be done a second time. If no answer to \"Start again\" came, the \
                  row says that it is not known yet whether it started. Wait until the job was read again, about \
                  30 seconds later, before you start anything a second time. Until then the row has neither \
@@ -749,8 +749,7 @@ fn page_startup_and_run_commands() -> NewUserManualPage {
                  id>.work.<execution id>.<stage id>.open`), which opens it there, see [[operator-chat-launch]].\n\
                  - Under \"Stopped\" stand the jobs that you set aside, and jobs and work that cannot be \
                  continued from this window, each with the reason.\n\
-                 - Ids and codes are under \"Details\" of each row. There a media download that signs in also \
-                 says \"It uses a stored sign-in for the site.\"",
+                 - Ids and codes are under \"Details\" of each row.",
             ),
             section(
                 "workflows",
@@ -1040,10 +1039,6 @@ fn page_backend_navigation_and_identity() -> NewUserManualPage {
     }
 }
 
-/// MT-155: title of the product-screenshot-capture route section.
-const MT155_SCREENSHOT_SECTION_TITLE: &str =
-    "Product screenshot capture route: session, capability, timeout";
-
 fn page_permissions_and_safety() -> NewUserManualPage {
     NewUserManualPage {
         slug: "permissions-and-safety".into(),
@@ -1117,64 +1112,6 @@ fn page_permissions_and_safety() -> NewUserManualPage {
                  jails start again, but the record of its grants is lost and Handshake no longer revokes \
                  them: check the rights of the directories by hand. Read-only binds \
                  and files never receive the logon SID entry, and Everyone/Authenticated Users are never granted.",
-            ),
-            section_with_json(
-                "safety",
-                MT155_SCREENSHOT_SECTION_TITLE,
-                "`POST /kernel/product_screenshot_capture/execute` starts local processes (`node \
-                 --version`, then the Playwright capture adapter), so it is authorized before \
-                 anything runs (MT-155):\n\n\
-                 - No account session, or a session token without the live native channel \
-                 binding: HTTP 401 `{\"error\":\"HSK-401-SESSION-REQUIRED\"}`. This status is \
-                 local to this route; every other protected route keeps the constant 403.\n\
-                 - An authenticated session whose delegated capabilities do not contain exactly \
-                 `kernel.product_screenshot_capture.execute`: HTTP 403 \
-                 `{\"error\":\"HSK-403-PROTECTED-RESOURCE\"}`. The capability is granted to no \
-                 account by default (not in the Owner setup list); `*` and prefix patterns are \
-                 not accepted.\n\
-                 - Denied requests spawn nothing and parse no body.\n\
-                 - The executable (`node`, resolved by the server) and the adapter script \
-                 (`app/scripts/handshake-screenshot-capture.mjs`) are chosen by the server. A \
-                 body `node_binary` or `adapter_script_path` other than those defaults is \
-                 rejected with 400 `kernel_product_screenshot_capture_caller_path_rejected`.\n\
-                 - Each child process runs off the async executor with a 120 s wall-clock bound \
-                 and no console window. On expiry it is killed and reaped and the route answers \
-                 504 `kernel_product_screenshot_capture_timeout`; a dropped request kills the \
-                 child too.\n\
-                 - An authorized run keeps the response shape; `receipt.initiated_by` and \
-                 `proof.initiated_by` (and the durable receipt file) name the session principal \
-                 (`actor_id`, `session_id`).\n\
-                 - A `request.request_id` is single-use. After the checks above and before any \
-                 child process or artifact write, the route atomically reserves it \
-                 (`<artifact root>/reservations/<request_id>.reserved`, created only if absent). \
-                 A request_id that is already reserved or already has a screenshot, metadata, \
-                 receipt or adapter output is rejected with 409 \
-                 `kernel_product_screenshot_capture_request_id_conflict` (`RequestIdConflict`) for \
-                 every caller, the original principal included; nothing is spawned and no file is \
-                 overwritten. Screenshot, metadata and receipt files are only ever created new. \
-                 The reservation is kept after a failed or timed-out capture.\n\
-                 - Artifacts go under `<HANDSHAKE_ARTIFACTS_ROOT>/handshake-product/screenshots` \
-                 when that variable is absolute.\n\n\
-                 Recovery: 401 -> sign in (account session + channel binding); 403 -> have the \
-                 Operator provision a principal with the capability; 504 -> check the adapter \
-                 and the page under capture, then retry with a new request_id; 409 -> send a new, \
-                 unused request_id (never reuse one, even after a failure); 400 with \
-                 `AdapterDependencyMissing` -> \
-                 install Node 20+ / run `pnpm install` in `app/`.",
-                json!({
-                    "route": "POST /kernel/product_screenshot_capture/execute",
-                    "handler": "api/kernel.rs execute_product_screenshot_capture_api",
-                    "capability": "kernel.product_screenshot_capture.execute",
-                    "default_grant": "none",
-                    "wildcard_accepted": false,
-                    "anonymous": {"status": 401, "body": {"error": "HSK-401-SESSION-REQUIRED"}},
-                    "missing_capability": {"status": 403, "body": {"error": "HSK-403-PROTECTED-RESOURCE"}},
-                    "caller_path_rejection": {"status": 400, "code": "kernel_product_screenshot_capture_caller_path_rejected"},
-                    "timeout": {"seconds": 120, "status": 504, "code": "kernel_product_screenshot_capture_timeout", "error_variant": "AdapterTimedOut"},
-                    "request_id_conflict": {"status": 409, "code": "kernel_product_screenshot_capture_request_id_conflict", "error_variant": "RequestIdConflict", "reservation": "<artifact root>/reservations/<request_id>.reserved", "single_use": true, "owner_exception": false, "released_on_failure": false},
-                    "server_defaults": {"node_binary": "node", "adapter_script_path": "app/scripts/handshake-screenshot-capture.mjs"},
-                    "attribution_fields": ["receipt.initiated_by.actor_id", "receipt.initiated_by.session_id", "proof.initiated_by.actor_id", "proof.initiated_by.session_id"]
-                }),
             ),
             section_with_json(
                 "safety",
@@ -1445,7 +1382,6 @@ fn page_permissions_and_safety() -> NewUserManualPage {
             for group in [
                 SurfaceGroup::Jobs,
                 SurfaceGroup::DocumentBreakpoints,
-                SurfaceGroup::ProductScreenshotCapture,
             ] {
                 anchors.extend(group_route_anchors(group));
             }
@@ -6627,15 +6563,12 @@ fn page_model_lane_launch_adapters() -> NewUserManualPage {
                     ],
                     "forbidden_launch_authority": [
                         "direct endpoint",
-                        "app/src",
-                        "app/src-tauri",
                         "frontend IPC",
                         "terminal-only",
                         "unmanaged external model-server proof"
                     ],
                     "reference_only_non_authority": [
                         "docs/model-manual",
-                        "app/MODEL_MANUAL.md",
                         "npm/JavaScript proof"
                     ]
                 }),
@@ -6643,18 +6576,7 @@ fn page_model_lane_launch_adapters() -> NewUserManualPage {
             section(
                 "navigation",
                 "Product entrypoints",
-                "Tauri IPC (`kernel_swarm_spawn_session`) and a scheduled spin-up of the old desktop app \
-                 (`app/src-tauri`) are request sources only, not launch authority. That app starts no model \
-                 session. It has no signed-in account and so no model lane store. A manual start and a resume \
-                 end with an error that says that this app cannot start model sessions any more, before anything \
-                 is created. A local and cloud pair \
-                 and an escalation to the cloud return an answer that holds this text as the error of the \
-                 attempt. A schedule can still be added, listed, exported and removed. When a scheduled start is \
-                 due, the Flight Recorder gets the fire and a note with the same trace id that the start was \
-                 refused; \
-                 without a recorder both go only to stderr. The native app does not have all of these kinds of \
-                 start yet.\n\n\
-                 Without a `ModelLaneStore` model launch startup fails closed. A coordinator with a store \
+                "Without a `ModelLaneStore` model launch startup fails closed. A coordinator with a store \
                  attaches a core-generated Dexterity contract through \
                  `DexterityLaunchContract::attach_to_spawn_request`, which sets \
                  `SpawnRequest::with_dexterity_launch` plus the WP/MT lineage before \
@@ -6667,7 +6589,7 @@ fn page_model_lane_launch_adapters() -> NewUserManualPage {
                 "A Dexterity launch fails closed when `ModelLaneStore` is absent, a \
                  ModelLaneStore-backed coordinator is called without \
                  `SpawnRequest::with_dexterity_launch`, a BYOK provider lacks explicit \
-                 provider/projection/consent refs, a direct endpoint or frontend/Tauri/terminal-only \
+                 provider/projection/consent refs, a direct endpoint or frontend/terminal-only \
                  launch bypass is requested, cancellation or reclaim metadata is missing, no \
                  process/no-OS ownership boundary exists, or an unsupported tool capability is \
                  requested. Startup failure records carry \
@@ -8801,8 +8723,8 @@ fn page_legacy_bridge() -> NewUserManualPage {
                  phases:\n\n\
                  - **P1 (this WP)**: canonical `user_manual` module + embedded SurrealDB authority + \
                  aliases + receipts (DONE by MT-193..MT-208).\n\
-                 - **P2 (frontend lane)**: rename Tauri commands \
-                 (`model_manual_get` -> canonical `/usermanual` routes), app help surface.\n\
+                 - **P2 (frontend lane)**: done: the first desktop app with its Tauri commands was removed; \
+                 use the `/usermanual` routes.\n\
                  - **P3 (later WP)**: retire the static legacy module files.",
                 json!({
                     "rows": plan.rows
@@ -9151,13 +9073,6 @@ fn group_common_errors(group: SurfaceGroup) -> Vec<String> {
             "400 (workspace_id missing or not the document's workspace)".into(),
             "409 (a source_url and line pair is repeated; nothing changes)".into(),
         ],
-        SurfaceGroup::ProductScreenshotCapture => vec![
-            "401 HSK-401-SESSION-REQUIRED (no account session or no live channel binding)".into(),
-            "403 HSK-403-PROTECTED-RESOURCE (the exact capability is not delegated)".into(),
-            "400 kernel_product_screenshot_capture_caller_path_rejected (caller chose the binary or adapter)".into(),
-            "409 kernel_product_screenshot_capture_request_id_conflict (request_id already used)".into(),
-            "504 kernel_product_screenshot_capture_timeout (child process killed after its wall-clock bound)".into(),
-        ],
     }
 }
 
@@ -9246,10 +9161,6 @@ fn group_recovery_steps(group: SurfaceGroup) -> Vec<String> {
         ],
         SurfaceGroup::DocumentBreakpoints => vec![
             "Re-read the set (GET), correct the body, and PUT the whole set again; a refused PUT changes nothing".into(),
-        ],
-        SurfaceGroup::ProductScreenshotCapture => vec![
-            "Retry only with a new, unused request_id; check the adapter and the page under capture after a 504".into(),
-            "403: have the Operator provision a principal with the exact capability".into(),
         ],
     }
 }
@@ -9434,7 +9345,6 @@ fn seed_feature_entries() -> Vec<UserManualFeatureEntry> {
         SurfaceGroup::KernelEvents,
         SurfaceGroup::Jobs,
         SurfaceGroup::DocumentBreakpoints,
-        SurfaceGroup::ProductScreenshotCapture,
     ] {
         let tool_ids: Vec<String> = wp009_surface_registry()
             .iter()

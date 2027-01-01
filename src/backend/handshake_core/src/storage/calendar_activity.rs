@@ -75,7 +75,6 @@ struct DailyNoteBindings {
 #[derive(SurrealValue)]
 struct DailyNoteRow {
     block_id: String,
-    document_id: Option<RecordId>,
 }
 
 #[derive(Clone)]
@@ -228,7 +227,7 @@ impl CalendarActivityStore {
                 Box::pin(async move {
                     database
                         .query_first(
-                            "SELECT block_id, document_id FROM loom_blocks \
+                            "SELECT block_id FROM loom_blocks \
                              WHERE workspace_id = $workspace AND content_type = 'journal' \
                              AND journal_date = $journal_date LIMIT 1;",
                             bindings,
@@ -238,11 +237,7 @@ impl CalendarActivityStore {
             })
             .await
             .map_err(|error| StorageError::Database(error.to_string()))?;
-        row.map(|row| match row.document_id {
-            Some(record) => record_key(record, "daily-note document"),
-            None => Ok(row.block_id),
-        })
-        .transpose()
+        Ok(row.map(|row| row.block_id))
     }
 }
 

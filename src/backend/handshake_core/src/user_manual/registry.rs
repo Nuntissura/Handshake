@@ -54,8 +54,6 @@ pub enum SurfaceGroup {
     Jobs,
     /// Durable debugger breakpoints per rich document (MT-157).
     DocumentBreakpoints,
-    /// Product screenshot capture; starts local processes (MT-155).
-    ProductScreenshotCapture,
 }
 
 impl SurfaceGroup {
@@ -81,7 +79,6 @@ impl SurfaceGroup {
             Self::KernelEvents => "kernel_events",
             Self::Jobs => "jobs",
             Self::DocumentBreakpoints => "document_breakpoints",
-            Self::ProductScreenshotCapture => "product_screenshot_capture",
         }
     }
 
@@ -106,9 +103,7 @@ impl SurfaceGroup {
             Self::Atelier => "atelier-storage-authority",
             // The page that anchors the aggregate route and explains the receipt reads.
             Self::KernelEvents => "rich-documents-surface",
-            Self::Jobs | Self::DocumentBreakpoints | Self::ProductScreenshotCapture => {
-                "permissions-and-safety"
-            }
+            Self::Jobs | Self::DocumentBreakpoints => "permissions-and-safety",
         }
     }
 
@@ -137,8 +132,7 @@ impl SurfaceGroup {
             | Self::Atelier
             | Self::KernelEvents
             | Self::Jobs
-            | Self::DocumentBreakpoints
-            | Self::ProductScreenshotCapture => false,
+            | Self::DocumentBreakpoints => false,
         }
     }
 }
@@ -2157,7 +2151,7 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "POST",
         "/jobs",
         "Create a job and run it as the requesting account in the named workspace.",
-        "Account session with the workspace's fs.write grant. JSON job_kind, protocol_id, workspace_id (or job_inputs.workspace_id / job_inputs.wsid), optional doc_id and job_inputs. doc_summarize and doc_edit need a document that the account can read, named in job_inputs.doc_id, or in doc_id when job_inputs is absent; if both name one, it must be the same. Otherwise the answer is the constant 403, also when job_inputs names no document or its doc_id is no text, and no job is stored.",
+        "Account session with the workspace's fs.write grant. JSON job_kind, protocol_id, workspace_id (or job_inputs.workspace_id / job_inputs.wsid) and optional job_inputs. A request that names a document (doc_id), or the retired kinds doc_summarize and doc_edit, is rejected and no job is stored.",
         "JSON workflow run. A rejected or failed job request other than the 403 denial answers a plain-text message instead of JSON, so check the body type and not only the status. If your request ends before the answer, the job goes on. Look it up with GET /jobs before you send it again, otherwise a second job runs beside it."
     ),
     surface!(
@@ -2223,16 +2217,6 @@ const SURFACES: &[SurfaceDescriptor] = &[
         "Replace the whole breakpoint set of one rich document and append one EventLedger receipt.",
         "Account session with the document's Update + fs.write grant; JSON workspace_id (the document's workspace) and breakpoints (source_url, line, condition, verified).",
         "JSON rich_document_id and the stored breakpoints."
-    ),
-    // -- product screenshot capture (api/kernel.rs) -------------------------
-    surface!(
-        "kernel.product_screenshot_capture.execute",
-        SurfaceGroup::ProductScreenshotCapture,
-        "POST",
-        "/kernel/product_screenshot_capture/execute",
-        "Capture one product screenshot by starting the server-chosen local Playwright adapter.",
-        "Account session whose delegated capabilities contain exactly kernel.product_screenshot_capture.execute; JSON request (single-use request_id) and source_url.",
-        "JSON artifact, durable receipt, proof and execution receipt naming the session principal."
     ),
     // -- WP-1 live orchestration debug console (api/console_stream.rs) -------
     surface!(

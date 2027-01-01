@@ -324,22 +324,20 @@ pub fn entity_content_hash(entity: &KnowledgeEntity, source_content_hash: Option
 /// flag pages stale). Field-level variant shared by the compile-time stamper
 /// (`&LoomBlock`) and the drift-time recompute (`WikiLoomBlockState`) so the
 /// two sides can never diverge.
-#[allow(clippy::too_many_arguments)]
 pub fn loom_block_state_content_hash(
     title: Option<&str>,
     content_type: &str,
     full_text_index: Option<&str>,
-    document_id: Option<&str>,
     asset_id: Option<&str>,
     content_hash: Option<&str>,
 ) -> String {
     sha256_hex(
         format!(
-            "wiki_loom_block_v1|{}|{}|{}|{}|{}|{}",
+            // The empty place belonged to a removed field; it stays so that stored hashes keep their value.
+            "wiki_loom_block_v1|{}|{}|{}||{}|{}",
             title.unwrap_or(""),
             content_type,
             full_text_index.unwrap_or(""),
-            document_id.unwrap_or(""),
             asset_id.unwrap_or(""),
             content_hash.unwrap_or(""),
         )
@@ -353,7 +351,6 @@ pub fn loom_block_content_hash(block: &LoomBlock) -> String {
         block.title.as_deref(),
         block.content_type.as_str(),
         block.derived.full_text_index.as_deref(),
-        block.document_id.as_deref(),
         block.asset_id.as_deref(),
         block.content_hash.as_deref(),
     )

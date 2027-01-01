@@ -1027,17 +1027,8 @@ pub fn shared_http_client() -> reqwest::Client {
 }
 
 /// WP-KERNEL-012 MT-100: planned native HTTP terminal-session route. The real PTY runtime exists today
-/// in `handshake_core::terminal` and is exposed through legacy Tauri IPC
-/// `kernel_terminal_create_session`, but the native Rust frontend is a separate process and has no HTTP
-/// `/terminal/*` surface to call.
+/// in `handshake_core::terminal`, but the backend has no HTTP `/terminal/*` surface to call.
 pub const TERMINAL_LAUNCH_PROBED_PATH: &str = "/terminal/sessions";
-
-/// The existing terminal session spawn channel. This is evidence for the typed blocker: terminal launch
-/// is built behind Tauri IPC, not behind a native-reachable HTTP route.
-pub const TERMINAL_LAUNCH_IPC_CHANNEL: &str = "kernel_terminal_create_session";
-
-/// Source owner of the currently reachable terminal runtime bridge.
-pub const TERMINAL_LAUNCH_IPC_OWNER: &str = "app/src-tauri/src/commands/terminal.rs";
 
 /// WP-KERNEL-012 MT-101: reachable native job-creation path for a model-session launch.
 pub const MODEL_SESSION_JOBS_PATH: &str = "/jobs";
@@ -1051,24 +1042,9 @@ pub const MODEL_SESSION_JOBS_PATH: &str = "/jobs";
 /// mis-scoped or folder-less launch is rejected server-side rather than silently defaulted.
 pub const MODEL_SESSION_PROTOCOL_ID: &str = "protocol-default";
 
-/// Native-declared direct-spawn route that does not exist today. The direct repo-folder session spawn
-/// with wrapper is only exposed through Tauri IPC, so probing this path always returns EndpointMissing.
+/// Native-declared direct-spawn route that does not exist today. The backend has no address
+/// for the direct repo-folder session spawn with wrapper, so this path always returns EndpointMissing.
 pub const MODEL_SESSION_DIRECT_SPAWN_PROBED_PATH: &str = "/swarm/sessions";
-
-/// The existing direct session spawn channel in the legacy Tauri command layer.
-pub const MODEL_SESSION_LAUNCH_IPC_CHANNEL: &str = "kernel_swarm_spawn_session";
-
-/// Source owner of the reachable IPC command for direct repo-folder model session spawn.
-pub const MODEL_SESSION_LAUNCH_IPC_OWNER: &str = "app/src-tauri/src/commands/swarm_runtime.rs";
-
-/// The local GGUF/runtime load channel that exists only in the legacy Tauri command layer. A native
-/// local-provider model-session launch must name this exact missing bridge until a native HTTP route
-/// exists or a live operator-surface proof shows the model is loaded/running through another real path.
-pub const MODEL_SESSION_LOCAL_MODEL_LOAD_IPC_CHANNEL: &str = "kernel_model_runtime_load";
-
-/// Source owner of the reachable IPC command for local model runtime loading.
-pub const MODEL_SESSION_LOCAL_MODEL_LOAD_IPC_OWNER: &str =
-    "app/src-tauri/src/commands/model_runtime.rs";
 
 #[cfg(target_os = "windows")]
 const DEFAULT_TERMINAL_SHELL: &str = "pwsh.exe";
@@ -1131,7 +1107,7 @@ impl TerminalLaunchClient {
     }
 
     /// Attempt to open a terminal session in `cwd`. Today this returns the honest typed blocker because
-    /// the PTY session runtime is reachable only through Tauri IPC, not through native HTTP.
+    /// the PTY session runtime has no HTTP address.
     #[allow(clippy::result_large_err)]
     pub fn open_workspace_terminal(
         &self,
@@ -1141,8 +1117,6 @@ impl TerminalLaunchClient {
         Err(TerminalLaunchError::EndpointMissing {
             probed_path: TERMINAL_LAUNCH_PROBED_PATH.to_owned(),
             probed_url: self.probed_url(),
-            ipc_channel: TERMINAL_LAUNCH_IPC_CHANNEL,
-            ipc_owner: TERMINAL_LAUNCH_IPC_OWNER,
             request,
         })
     }
@@ -1160,8 +1134,6 @@ pub enum TerminalLaunchError {
     EndpointMissing {
         probed_path: String,
         probed_url: String,
-        ipc_channel: &'static str,
-        ipc_owner: &'static str,
         request: TerminalLaunchRequest,
     },
 }
@@ -1183,12 +1155,10 @@ impl fmt::Display for TerminalLaunchError {
         match self {
             Self::EndpointMissing {
                 probed_path,
-                ipc_channel,
-                ipc_owner,
                 ..
             } => write!(
                 f,
-                "EndpointMissing: native terminal launch needs HTTP {probed_path}; current PTY runtime terminal/** is IPC-only via {ipc_channel} in {ipc_owner}"
+                "EndpointMissing: native terminal launch needs HTTP {probed_path}; the backend does not offer it yet"
             ),
         }
     }
@@ -1331,8 +1301,7 @@ impl ModelSessionLaunchRequest {
     }
 }
 
-/// The direct-spawn request that would be passed to `kernel_swarm_spawn_session` if a native HTTP bridge
-/// existed. It is preserved inside [`ModelSessionLaunchError::EndpointMissing`] for state recovery and
+/// The direct-spawn request that would be sent if the backend had an address for it. It is preserved inside [`ModelSessionLaunchError::EndpointMissing`] for state recovery and
 /// no-context model debugging.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModelSessionDirectSpawnRequest {
@@ -1419,7 +1388,7 @@ impl ModelSessionJobResult {
 pub type ModelSessionLaunchCell = Arc<Mutex<Option<Result<ModelSessionJobResult, String>>>>;
 
 /// Native client for MT-101 model-session launch. It owns the real reachable `POST /jobs` request and
-/// separately exposes the typed blocker for direct repo-folder spawn, which is IPC-only today.
+/// separately exposes the typed blocker for direct repo-folder spawn, which has no backend address yet.
 #[derive(Clone)]
 pub struct ModelSessionLaunchClient {
     client: reqwest::Client,
@@ -1513,7 +1482,7 @@ impl ModelSessionLaunchClient {
         Ok(spec)
     }
 
-    /// The direct repo-folder-bound spawn remains IPC-only. This path intentionally never returns a fake
+    /// The direct repo-folder-bound spawn has no backend address. This path intentionally never returns a fake
     /// session id.
     #[allow(clippy::result_large_err)]
     pub fn direct_spawn_workspace(
@@ -1524,8 +1493,6 @@ impl ModelSessionLaunchClient {
         Err(ModelSessionLaunchError::EndpointMissing {
             probed_path: MODEL_SESSION_DIRECT_SPAWN_PROBED_PATH.to_owned(),
             probed_url: Self::direct_spawn_probed_url(base_url),
-            ipc_channel: MODEL_SESSION_LAUNCH_IPC_CHANNEL,
-            ipc_owner: MODEL_SESSION_LAUNCH_IPC_OWNER,
             request: ModelSessionDirectSpawnRequest::from(request),
         })
     }
@@ -1548,8 +1515,6 @@ pub enum ModelSessionLaunchError {
     EndpointMissing {
         probed_path: String,
         probed_url: String,
-        ipc_channel: &'static str,
-        ipc_owner: &'static str,
         request: ModelSessionDirectSpawnRequest,
     },
 }
@@ -1566,22 +1531,15 @@ impl fmt::Display for ModelSessionLaunchError {
             Self::InvalidRequest { field, reason } => {
                 write!(f, "InvalidRequest: {field}: {reason}")
             }
-            Self::EndpointMissing {
-                ipc_channel,
-                ipc_owner,
-                request,
-                ..
-            } => {
+            Self::EndpointMissing { request, .. } => {
                 write!(
                     f,
-                    "EndpointMissing: direct repo-folder model session spawn with wrapper is IPC-only via {ipc_channel} in {ipc_owner}"
+                    "EndpointMissing: direct repo-folder model session spawn with wrapper has no backend address yet"
                 )?;
                 if request.provider == ModelSessionProvider::Local {
                     write!(
                         f,
-                        "; LocalModelLoadEndpointMissing: local model load is IPC-only via {} in {}; no native HTTP local-model load route is exposed to the Rust frontend",
-                        MODEL_SESSION_LOCAL_MODEL_LOAD_IPC_CHANNEL,
-                        MODEL_SESSION_LOCAL_MODEL_LOAD_IPC_OWNER
+                        "; LocalModelLoadEndpointMissing: the backend has no address to load a local model"
                     )?;
                 }
                 Ok(())
@@ -2014,105 +1972,6 @@ impl LoomBlockClient {
                     operation,
                     result: delivered,
                 });
-            }
-        });
-    }
-}
-
-/// Off-thread client for the canvas title mutation route. The optional `expected_updated_at` token
-/// provides optimistic concurrency: a stale explorer row receives HTTP 409 and stays open with the
-/// backend error instead of overwriting another editor's rename.
-#[derive(Clone)]
-pub struct CanvasTitleClient {
-    client: reqwest::Client,
-    base_url: String,
-    runtime: tokio::runtime::Handle,
-    authenticated_context: AccountContext,
-}
-
-impl CanvasTitleClient {
-    pub fn new(base_url: impl Into<String>, runtime: tokio::runtime::Handle) -> Self {
-        Self {
-            client: shared_http_client(),
-            base_url: base_url.into(),
-            runtime,
-            authenticated_context: None,
-        }
-    }
-
-    /// MT-153 C3: every route this client calls runs as the account record user and returns the
-    /// constant 403 without the account session headers. Bind the immutable account context; with none,
-    /// every request fails with "Account login required" before any socket is opened.
-    pub fn with_authenticated_context(mut self, context: AccountContext) -> Self {
-        self.authenticated_context = context;
-        self
-    }
-
-    pub fn production(runtime: tokio::runtime::Handle) -> Self {
-        Self::new(BACKEND_BASE_URL, runtime)
-    }
-
-    pub fn rename_request(
-        &self,
-        canvas_id: &str,
-        new_title: &str,
-        expected_updated_at: Option<&str>,
-    ) -> RequestSpec {
-        let mut body = serde_json::json!({ "title": new_title });
-        if let Some(expected) = expected_updated_at {
-            body["expected_updated_at"] = serde_json::Value::String(expected.to_owned());
-        }
-        RequestSpec {
-            method: HttpMethod::Patch,
-            url: format!("{}/canvases/{}", self.base_url, canvas_id),
-            body: Some(body),
-        }
-    }
-
-    pub fn rename_canvas(
-        &self,
-        canvas_id: &str,
-        new_title: &str,
-        expected_updated_at: Option<&str>,
-        operation: RenameOperation,
-        cell: RenameDeliveryCell,
-    ) {
-        let spec = self.rename_request(canvas_id, new_title, expected_updated_at);
-        let client = self.client.clone();
-        let fallback_title = new_title.to_owned();
-        let account = self.authenticated_context.clone();
-        self.runtime.spawn(async move {
-            let result = async {
-                let context =
-                    account.ok_or_else(|| AppError::Http("Account login required".to_owned()))?;
-                let response = send_canvas_request(
-                    &client,
-                    Some(context.clone()),
-                    client
-                        .patch(&spec.url)
-                        .timeout(Duration::from_secs(5))
-                        .json(&spec.body.unwrap_or_default()),
-                )
-                .await?;
-                let status = response.status();
-                let value = canvas_response_json(&context, response).await?;
-                if !status.is_success() {
-                    let detail = value
-                        .get("error")
-                        .and_then(|value| value.as_str())
-                        .unwrap_or("canvas rename failed");
-                    return Err(AppError::Http(format!("HTTP {status}: {detail}")));
-                }
-                Ok(value
-                    .get("title")
-                    .and_then(|value| value.as_str())
-                    .unwrap_or(&fallback_title)
-                    .to_owned())
-            }
-            .await
-            .map_err(|error| error.to_string());
-            if let Ok(mut queue) = cell.lock() {
-                queue.push_back(RenameDelivery { operation, result });
             }
         });
     }

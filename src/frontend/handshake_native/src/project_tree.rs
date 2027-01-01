@@ -2,18 +2,18 @@
 //!
 //! ## What this provides
 //!
-//! A collapsible tree of the active project's **documents** and **canvases**, rendered inside the
+//! A collapsible tree of the active project's **documents** and **bookmarks**, rendered inside the
 //! left activity rail ([`crate::left_rail`]). It replaces (and upgrades) the React
-//! `WorkspaceSidebar` document/canvas list (`app/src/components/WorkspaceSidebar.tsx` lines
+//! `WorkspaceSidebar` document list (`app/src/components/WorkspaceSidebar.tsx` lines
 //! 426-465) with a real, paper-strip tree: each row's label background is only as wide as the label
 //! text (variable width, NOT a full-row fill), with the label right-aligned within its strip and a
-//! folder chevron at the left edge of each group header. Clicking a document/canvas row reports an
+//! folder chevron at the left edge of each group header. Clicking a document row reports an
 //! [`ProjectTreeEvent`] the caller turns into an "open in the active pane" action.
 //!
 //! ## Data sources (reuse the existing backend over HTTP, never re-implement it)
 //!
 //! - documents: `GET /knowledge/documents?workspace_id={id}` (RichDocument authority id + token);
-//! - canvases:  `GET /workspaces/{id}/canvases`  (React `api.ts` `listCanvases`).
+//! - bookmarks: `GET /workspaces/{id}/loom/views/pins`.
 //!
 //! Loading is asynchronous: a `tokio` task per `workspace_id` change sends its result back over an
 //! `std::sync::mpsc` channel that [`ProjectTree::poll`] drains each frame with `try_recv()` — the
@@ -25,10 +25,10 @@
 //! ## Stable AccessKit ids (out-of-process steering)
 //!
 //! The tree CONTAINER gets a fixed `NodeId` ([`PROJECT_TREE_NODE_ID`] = 89, `Role::Tree`). The two
-//! group HEADERS (Documents / Canvases) and each leaf ROW are DYNAMIC (their count varies as the
+//! group HEADERS (Documents / Bookmarks) and each leaf ROW are DYNAMIC (their count varies as the
 //! project's content changes), so each derives its `egui::Id` from its stable author_id STRING
-//! (`project-tree.doc.{slug}` / `project-tree.canvas.{slug}` / `project-tree.group.{documents|
-//! canvases}`) via [`egui::Id::new`] — the same dynamic-count pattern the per-pane tabs and project
+//! (`project-tree.doc.{slug}` / `project-tree.group.{documents|
+//! bookmarks}`) via [`egui::Id::new`] — the same dynamic-count pattern the per-pane tabs and project
 //! tabs use. The leaf slug strips a content id to `[a-z0-9-]` so a slash/space/UTF-8 id can never
 //! produce a malformed author_id (red-team RISK: invalid id chars). Each leaf is a `Role::TreeItem`
 //! with `Action::Click`; each group header is a `Role::TreeItem` with `Action::Click` (expand/
@@ -60,7 +60,7 @@ pub const PROJECT_TREE_AUTHOR_ID: &str = "project-tree";
 /// Fixed AccessKit/egui `NodeId` for the BOOKMARKS group CONTAINER node (`Role::Tree`, MT-014 FIX-A).
 ///
 /// Occupies the FRESH band slot 91 — above the quick-links container (90) and strictly below the pane
-/// id base (100). The Bookmarks group renders below the Documents/Canvases groups inside the Files
+/// id base (100). The Bookmarks group renders below the Documents group inside the Files
 /// panel; its container carries this stable id so an out-of-process model can address the bookmarks
 /// region directly. Individual bookmark ROWS are DYNAMIC (count varies with pins) and derive their
 /// `egui::Id` from `project-tree.bookmark.{slug}`. The collision test in `accessibility::registry`
@@ -80,27 +80,6 @@ pub struct DocumentSummary {
 }
 
 impl DocumentSummary {
-    pub fn new(id: impl Into<String>, title: impl Into<String>) -> Self {
-        Self {
-            id: id.into(),
-            title: title.into(),
-            updated_at: None,
-        }
-    }
-}
-
-/// One project canvas, reduced to the two fields the tree needs (mirrors the React `CanvasSummary`
-/// shape mapped from `GET /workspaces/{id}/canvases`).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct CanvasSummary {
-    pub id: String,
-    pub title: String,
-    /// Backend concurrency token used by canvas title rename. `None` only for directly-seeded legacy
-    /// tests; production list responses always provide it.
-    pub updated_at: Option<String>,
-}
-
-impl CanvasSummary {
     pub fn new(id: impl Into<String>, title: impl Into<String>) -> Self {
         Self {
             id: id.into(),
@@ -149,12 +128,11 @@ impl BookmarkSummary {
     }
 }
 
-/// What the operator clicked in the tree this frame: open a document or a canvas (by id) in the
+/// What the operator clicked in the tree this frame: open a document (by id) in the
 /// active pane. Returned to [`crate::left_rail::LeftRail`], which the app turns into a pane action.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ProjectTreeEvent {
     OpenDocument(String),
-    OpenCanvas(String),
     /// A Bookmarks-group row was clicked (MT-014 FIX-A). Carries the (document_id, block_id) the
     /// caller opens: when `document_id` is `Some`, open that document (matching React
     /// `handleOpenBookmark`); otherwise open the pinned Loom block by `block_id`.
@@ -163,7 +141,7 @@ pub enum ProjectTreeEvent {
         block_id: String,
     },
     /// MT-020 explorer-row context menu: "Copy Path" — copy the row's stable id/path to the clipboard.
-    /// Carries the id the caller writes to the clipboard (the document/canvas id or the bookmark block
+    /// Carries the id the caller writes to the clipboard (the document id or the bookmark block
     /// id), so no backend call is involved.
     CopyPath(String),
     /// MT-020 explorer-row context menu: rename a bookmark's Loom block through its typed handler.
@@ -179,32 +157,22 @@ pub enum ProjectTreeEvent {
         current_title: String,
         expected_updated_at: Option<String>,
     },
-    /// Rename a canvas through the dedicated canvas title route with optimistic concurrency.
-    RenameCanvas {
-        canvas_id: String,
-        current_title: String,
-        expected_updated_at: Option<String>,
-    },
     /// WP-KERNEL-012 MT-033 (E5 — route-to-Stage): "Route to Stage" on a Document row. Carries the
     /// document id + title so the app routes it to the Stage pane via the MT-031 Route-to-Stage command
     /// (`InteractionBus::route_to_stage(StageContent::Document(..))`). Only produced for a Document row
-    /// (the Stage pane displays a routed document); canvas/bookmark rows' item is disabled.
+    /// (the Stage pane displays a routed document); bookmark rows' item is disabled.
     RouteToStage {
         document_id: String,
         title: String,
     },
 }
 
-/// The loaded content payload for one workspace: documents, canvases, and bookmarks (pinned Loom
+/// The loaded content payload for one workspace: documents and bookmarks (pinned Loom
 /// blocks). Bundled so a single async load delivers all three over one channel message.
-type LoadedContent = (
-    Vec<DocumentSummary>,
-    Vec<CanvasSummary>,
-    Vec<BookmarkSummary>,
-);
+type LoadedContent = (Vec<DocumentSummary>, Vec<BookmarkSummary>);
 
 /// The async load result delivered over the channel: which `load_id` it belongs to (for staleness
-/// rejection) and the loaded documents + canvases + bookmarks, or an error string.
+/// rejection) and the loaded documents + bookmarks, or an error string.
 struct LoadResult {
     load_id: u64,
     payload: Result<LoadedContent, String>,
@@ -212,7 +180,7 @@ struct LoadResult {
 
 /// The left-rail project tree widget + its state.
 ///
-/// Owns the loaded document/canvas lists, the per-workspace load lifecycle (load_id + channel),
+/// Owns the loaded document and bookmark lists, the per-workspace load lifecycle (load_id + channel),
 /// the Cabinet projection, and a width cache for the paper-strip labels. It
 /// does NOT own pane state — clicking a leaf is reported as a [`ProjectTreeEvent`] the app applies.
 pub struct ProjectTree {
@@ -230,7 +198,6 @@ pub struct ProjectTree {
     /// The workspace whose content is loaded / loading. `None` until the first workspace is set.
     workspace_id: Option<String>,
     documents: Vec<DocumentSummary>,
-    canvases: Vec<CanvasSummary>,
     /// Pinned Loom blocks shown in the Bookmarks group (MT-014 FIX-A), loaded from
     /// `GET /workspaces/{id}/loom/views/pins`.
     bookmarks: Vec<BookmarkSummary>,
@@ -291,7 +258,6 @@ impl ProjectTree {
             authenticated_context: None,
             workspace_id: None,
             documents: Vec::new(),
-            canvases: Vec::new(),
             bookmarks: Vec::new(),
             loading: false,
             error: None,
@@ -316,8 +282,16 @@ impl ProjectTree {
         };
         if self.cabinet.source_is_current(&scope, self.cabinet_generation, self.cabinet_source_revision) { return Ok(()); }
         let mut entries = Vec::new();
-        for (index, (slug, title)) in [("documents", "Documents"), ("canvases", "Canvases"), ("bookmarks", "Bookmarks")].into_iter().enumerate() {
-            let mut entry = Entry::new(format!("project-tree.group.{slug}"), None, title, EntryKind::Folder);
+        for (index, (slug, title)) in [("documents", "Documents"), ("bookmarks", "Bookmarks")]
+            .into_iter()
+            .enumerate()
+        {
+            let mut entry = Entry::new(
+                format!("project-tree.group.{slug}"),
+                None,
+                title,
+                EntryKind::Folder,
+            );
             entry.order = index as i64;
             entry.capabilities = cabinet_host::capabilities(false, false, false);
             entries.push(entry);
@@ -325,13 +299,6 @@ impl ProjectTree {
         for (index, doc) in self.documents.iter().enumerate() {
             let mut entry = Entry::new(format!("document:{}", doc.id), Some("project-tree.group.documents".into()), &doc.title, EntryKind::Leaf);
             entry.resource_id = format!("rich-document:{}", doc.id);
-            entry.order = index as i64;
-            entry.capabilities = cabinet_host::capabilities(true, true, false);
-            entries.push(entry);
-        }
-        for (index, canvas) in self.canvases.iter().enumerate() {
-            let mut entry = Entry::new(format!("canvas:{}", canvas.id), Some("project-tree.group.canvases".into()), &canvas.title, EntryKind::Leaf);
-            entry.resource_id = format!("canvas:{}", canvas.id);
             entry.order = index as i64;
             entry.capabilities = cabinet_host::capabilities(true, true, false);
             entries.push(entry);
@@ -346,8 +313,9 @@ impl ProjectTree {
         let initial = self.cabinet.model().is_none();
         self.cabinet.sync(scope, self.cabinet_generation, self.cabinet_source_revision, entries, true)?;
         if initial {
-            for group in ["documents", "canvases", "bookmarks"] {
-                self.cabinet.projection_expand(&format!("project-tree.group.{group}"), true)?;
+            for group in ["documents", "bookmarks"] {
+                self.cabinet
+                    .projection_expand(&format!("project-tree.group.{group}"), true)?;
             }
         }
         Ok(())
@@ -402,11 +370,6 @@ impl ProjectTree {
         &self.documents
     }
 
-    /// Read-only canvas list (for tests / the caller).
-    pub fn canvases(&self) -> &[CanvasSummary] {
-        &self.canvases
-    }
-
     /// Read-only bookmark list (for tests / the caller).
     pub fn bookmarks(&self) -> &[BookmarkSummary] {
         &self.bookmarks
@@ -430,31 +393,28 @@ impl ProjectTree {
         self.loading = false;
     }
 
-    /// Directly seed the document + canvas lists (tests / a non-HTTP caller). Clears the loading /
+    /// Directly seed the document list (tests / a non-HTTP caller). Clears the loading /
     /// error state and refreshes the width cache so the tree renders immediately with no backend.
     /// Leaves the bookmark list unchanged (use [`set_content_with_bookmarks`](Self::set_content_with_bookmarks)
     /// to seed bookmarks too).
-    pub fn set_content(&mut self, documents: Vec<DocumentSummary>, canvases: Vec<CanvasSummary>) {
+    pub fn set_content(&mut self, documents: Vec<DocumentSummary>) {
         self.cabinet_source_revision = self.cabinet_source_revision.wrapping_add(1);
         self.documents = documents;
-        self.canvases = canvases;
         self.loading = false;
         self.error = None;
         self.width_cache.clear();
     }
 
-    /// Directly seed documents + canvases + bookmarks (tests / a non-HTTP caller). The full-content
-    /// twin of [`set_content`](Self::set_content) used when a caller has all three lists (the same
+    /// Directly seed documents + bookmarks (tests / a non-HTTP caller). The full-content
+    /// twin of [`set_content`](Self::set_content) used when a caller has both lists (the same
     /// shape the async load delivers).
     pub fn set_content_with_bookmarks(
         &mut self,
         documents: Vec<DocumentSummary>,
-        canvases: Vec<CanvasSummary>,
         bookmarks: Vec<BookmarkSummary>,
     ) {
         self.cabinet_source_revision = self.cabinet_source_revision.wrapping_add(1);
         self.documents = documents;
-        self.canvases = canvases;
         self.bookmarks = bookmarks;
         self.loading = false;
         self.error = None;
@@ -474,7 +434,6 @@ impl ProjectTree {
         self.cabinet_active_resource = None;
         self.cabinet_rename_identity = None;
         self.documents.clear();
-        self.canvases.clear();
         self.bookmarks.clear();
         self.width_cache.clear();
         self.error = None;
@@ -497,7 +456,6 @@ impl ProjectTree {
         self.running = None;
         self.load_id = self.load_id.wrapping_add(1);
         self.documents.clear();
-        self.canvases.clear();
         self.bookmarks.clear();
     }
 
@@ -515,7 +473,7 @@ impl ProjectTree {
         }
     }
 
-    /// Spawn the async document + canvas fetch for the current workspace on `runtime`, stamping a
+    /// Spawn the async document + bookmark fetch for the current workspace on `runtime`, stamping a
     /// fresh `load_id`. Results arrive on `self.rx`; [`poll`](Self::poll) applies them only if the
     /// `load_id` still matches (staleness rejection).
     fn spawn_load(&mut self, runtime: &tokio::runtime::Handle) {
@@ -603,19 +561,6 @@ impl ProjectTree {
         removed
     }
 
-    /// Remove a canvas from the loaded list by id (mirrors `handshake:canvas-deleted`). Returns
-    /// `true` if a row was removed.
-    pub fn remove_canvas(&mut self, canvas_id: &str) -> bool {
-        let before = self.canvases.len();
-        self.canvases.retain(|c| c.id != canvas_id);
-        let removed = self.canvases.len() != before;
-        if removed {
-            self.cabinet_source_revision = self.cabinet_source_revision.wrapping_add(1);
-            self.width_cache.clear();
-        }
-        removed
-    }
-
     /// Remove a bookmark from the loaded list by its block id (mirrors the React
     /// `handshake:loom-bookmarks-changed` removal). Returns `true` if a row was removed.
     pub fn remove_bookmark(&mut self, block_id: &str) -> bool {
@@ -662,18 +607,16 @@ impl ProjectTree {
                 // A rename that began meanwhile reads the list itself when it is done.
                 _ if quiet && self.cabinet.host_operation().is_some() => {}
                 Err(error) if quiet => tracing::warn!(%error, "project tree refresh failed"),
-                Ok((documents, canvases, bookmarks)) if quiet && self.shows(&documents, &canvases, &bookmarks) => {
+                Ok((documents, bookmarks)) if quiet && self.shows(&documents, &bookmarks) => {
                     // The same rows: only the change times for a rename are new.
                     self.documents = documents;
-                    self.canvases = canvases;
                     self.bookmarks = bookmarks;
                     self.error = None;
                 }
-                Ok((documents, canvases, bookmarks)) => {
+                Ok((documents, bookmarks)) => {
                     self.cabinet.canonical_refetch();
                     self.cabinet_source_revision = self.cabinet_source_revision.wrapping_add(1);
                     self.documents = documents;
-                    self.canvases = canvases;
                     self.bookmarks = bookmarks;
                     self.error = None;
                     self.width_cache.clear();
@@ -685,11 +628,18 @@ impl ProjectTree {
         }
     }
 
-    fn shows(&self, documents: &[DocumentSummary], canvases: &[CanvasSummary], bookmarks: &[BookmarkSummary]) -> bool {
-        self.documents.iter().map(|row| (&row.id, &row.title)).eq(documents.iter().map(|row| (&row.id, &row.title)))
-            && self.canvases.iter().map(|row| (&row.id, &row.title)).eq(canvases.iter().map(|row| (&row.id, &row.title)))
-            && self.bookmarks.iter().map(|row| (&row.block_id, &row.title, &row.kind, &row.document_id))
-                .eq(bookmarks.iter().map(|row| (&row.block_id, &row.title, &row.kind, &row.document_id)))
+    fn shows(&self, documents: &[DocumentSummary], bookmarks: &[BookmarkSummary]) -> bool {
+        self.documents
+            .iter()
+            .map(|row| (&row.id, &row.title))
+            .eq(documents.iter().map(|row| (&row.id, &row.title)))
+            && self
+                .bookmarks
+                .iter()
+                .map(|row| (&row.block_id, &row.title, &row.kind, &row.document_id))
+                .eq(bookmarks
+                    .iter()
+                    .map(|row| (&row.block_id, &row.title, &row.kind, &row.document_id)))
     }
 
     /// Render the tree into `ui` and return `Some(event)` when a leaf row was clicked this frame.
@@ -698,7 +648,6 @@ impl ProjectTree {
     /// - a "Loading..." label while a load is in flight and no content has arrived yet;
     /// - an inline error label + a Retry button when the last load failed;
     /// - the Documents group (chevron header + paper-strip leaf rows);
-    /// - the Canvases group (chevron header + paper-strip leaf rows).
     ///
     /// `colors` carries the active-theme tokens so the tree flips dark<->light with the shell.
     pub fn show(
@@ -722,11 +671,7 @@ impl ProjectTree {
         let container_id = unsafe { egui::Id::from_high_entropy_bits(PROJECT_TREE_NODE_ID) };
 
         // Loading affordance (only while in-flight with nothing yet to show).
-        if self.loading
-            && self.documents.is_empty()
-            && self.canvases.is_empty()
-            && self.error.is_none()
-        {
+        if self.loading && self.documents.is_empty() && self.error.is_none() {
             ui.colored_label(colors.muted_text, "Loading\u{2026}");
         }
 
@@ -782,7 +727,6 @@ impl ProjectTree {
         if let Some(id) = self.cabinet_revealed.take() {
             let group = match id.split_once(':') {
                 Some(("document", _)) => "documents",
-                Some(("canvas", _)) => "canvases",
                 _ => "bookmarks",
             };
             crate::person_view::keep_section(ui.ctx(), &format!("project-tree.group.{group}"), true);
@@ -831,50 +775,7 @@ impl ProjectTree {
             }
         }
 
-        // Canvases group.
-        let (expanded, changed) = Self::group_header(
-            ui,
-            "Canvases",
-            "canvases",
-            self.canvases.len(),
-            colors,
-            &mut self.cabinet,
-        );
-        self.opened |= changed && expanded;
-        if changed {
-            if let Some(model) = self.cabinet.model() { visible = model.projected_rows().iter().map(|row| row.id.clone()).collect(); }
-        }
-        if expanded {
-            for canvas in &self.canvases {
-                let author_id = format!("project-tree.canvas.{}", stable_part(&canvas.id));
-                let entry_id = format!("canvas:{}", canvas.id);
-                if !visible.contains(&entry_id) { continue; }
-                let width = *self
-                    .width_cache
-                    .entry(author_id.clone())
-                    .or_insert_with(|| measure_label(ui, &canvas.title));
-                let row_resp = ui.add_enabled_ui(self.cabinet.navigation_available(), |ui| paper_strip_row(ui, &canvas.title, &author_id, width, colors)).inner;
-                self.cabinet.row_navigation(ui, &row_resp, &entry_id);
-                if row_resp.clicked() && self.cabinet.select_for_open(ui, &row_resp, &entry_id) && self.cabinet.request(cabinet::Operation::Open { id: entry_id.clone() }).is_ok() {
-                    row_resp.request_focus();
-                    event = Some(ProjectTreeEvent::OpenCanvas(canvas.id.clone()));
-                }
-                let target = ExplorerRowTarget {
-                    kind: ExplorerRowKind::Canvas,
-                    id: canvas.id.clone(),
-                    title: canvas.title.clone(),
-                    document_id: None,
-                    expected_updated_at: canvas.updated_at.clone(),
-                };
-                if let Some(menu_event) = row_context_menu(ui, &row_resp, &target, self.cabinet.navigation_available()) {
-                    event = Some(menu_event);
-                }
-                let selected = self.cabinet.model().is_some_and(|model| model.is_selected(&entry_id));
-                paint_tree_state(ui, &row_resp, selected, colors);
-            }
-        }
-
-        // Bookmarks group (MT-014 FIX-A): pinned Loom blocks, rendered below the document/canvas tree
+        // Bookmarks group (MT-014 FIX-A): pinned Loom blocks, rendered below the document tree
         // inside the Files panel. Each row shows the bookmark title + a kind badge ([document] /
         // [file] / [tag_hub] / [journal] / [block]) and, when clicked, opens the owning document (if
         // any) or the pinned block (matching React `handleOpenBookmark`).
@@ -1151,12 +1052,12 @@ fn paper_strip_row(
 }
 
 /// The identity of an explorer row for the MT-020 right-click menu: the row [`ExplorerRowKind`], the
-/// id the menu copies/opens (`content_id` for a document/canvas, `block_id` for a bookmark), the title
+/// id the menu copies/opens (`content_id` for a document, `block_id` for a bookmark), the title
 /// for the rename seed, and the optional owning `document_id` (bookmark only) so the Open action can
 /// reuse the existing `OpenBookmark` event semantics.
 struct ExplorerRowTarget {
     kind: ExplorerRowKind,
-    /// The stable id the menu copies + opens (document/canvas id or bookmark block id).
+    /// The stable id the menu copies + opens (document id or bookmark block id).
     id: String,
     /// The display title (rename seed).
     title: String,
@@ -1200,11 +1101,6 @@ fn row_context_menu(
                     current_title: target.title.clone(),
                     expected_updated_at: target.expected_updated_at.clone(),
                 },
-                ExplorerMenuAction::RenameCanvas => ProjectTreeEvent::RenameCanvas {
-                    canvas_id: target.id.clone(),
-                    current_title: target.title.clone(),
-                    expected_updated_at: target.expected_updated_at.clone(),
-                },
                 ExplorerMenuAction::RouteToStage => ProjectTreeEvent::RouteToStage {
                     document_id: target.id.clone(),
                     title: target.title.clone(),
@@ -1224,7 +1120,6 @@ fn row_context_menu(
 fn open_event_for(target: &ExplorerRowTarget) -> ProjectTreeEvent {
     match target.kind {
         ExplorerRowKind::Document => ProjectTreeEvent::OpenDocument(target.id.clone()),
-        ExplorerRowKind::Canvas => ProjectTreeEvent::OpenCanvas(target.id.clone()),
         ExplorerRowKind::Bookmark => ProjectTreeEvent::OpenBookmark {
             document_id: target.document_id.clone(),
             block_id: target.id.clone(),
@@ -1232,7 +1127,7 @@ fn open_event_for(target: &ExplorerRowTarget) -> ProjectTreeEvent {
     }
 }
 
-/// Slugify a content id to `[a-z0-9-]` so a document/canvas id containing spaces, slashes, or UTF-8
+/// Slugify a content id to `[a-z0-9-]` so a document id containing spaces, slashes, or UTF-8
 /// can never produce a malformed AccessKit author_id (red-team RISK: invalid id chars). Mirrors the
 /// React `stableIdPart()` (`app/src/App.tsx` lines 345-352): lowercase, replace every run of
 /// non-`[a-z0-9]` with a single `-`, and trim leading/trailing `-`. An id that slugs to empty (all
@@ -1271,7 +1166,7 @@ pub struct ProjectTreeColors {
     pub row_hover_bg: egui::Color32,
     /// Leaf row label text.
     pub row_text: egui::Color32,
-    /// Group-header (Documents / Canvases) text.
+    /// Group-header (Documents / Bookmarks) text.
     pub group_text: egui::Color32,
     /// Muted text for the "Loading..." affordance.
     pub muted_text: egui::Color32,
@@ -1279,8 +1174,8 @@ pub struct ProjectTreeColors {
     pub error: egui::Color32,
 }
 
-/// Load a workspace's rich documents + canvases + bookmarks over the existing backend HTTP API.
-/// Sequential reads (`/knowledge/documents?workspace_id={id}`, `/workspaces/{id}/canvases`,
+/// Load a workspace's rich documents + bookmarks over the existing backend HTTP API.
+/// Sequential reads (`/knowledge/documents?workspace_id={id}` and
 /// `/workspaces/{id}/loom/views/pins`), each deserialized via `serde_json::Value` so this adds no
 /// dependency on the `handshake_core` crate's types — the same pattern `project_tabs::fetch_workspaces`
 /// uses. Rows missing an `id` are skipped (a malformed row must not fail the whole load); a missing
@@ -1299,8 +1194,6 @@ pub async fn load_project_content_authenticated(
 ) -> Result<LoadedContent, AppError> {
     let client = crate::backend_client::shared_http_client();
     let documents = fetch_rich_document_summaries(base_url, workspace_id, account.clone()).await?;
-    let canvases =
-        fetch_summaries(&client, base_url, workspace_id, "canvases", account.clone()).await?;
     let bookmarks = fetch_bookmarks(&client, base_url, workspace_id, account).await?;
     let documents = documents
         .into_iter()
@@ -1310,15 +1203,7 @@ pub async fn load_project_content_authenticated(
             updated_at,
         })
         .collect();
-    let canvases = canvases
-        .into_iter()
-        .map(|(id, title, updated_at)| CanvasSummary {
-            id,
-            title,
-            updated_at,
-        })
-        .collect();
-    Ok((documents, canvases, bookmarks))
+    Ok((documents, bookmarks))
 }
 
 async fn fetch_rich_document_summaries(
@@ -1452,55 +1337,4 @@ fn bookmark_kind(document_id: Option<&str>, content_type: &str) -> String {
         "file" | "tag_hub" | "journal" => content_type.to_owned(),
         _ => "block".to_owned(),
     }
-}
-
-/// GET `/workspaces/{id}/{kind}` and map the JSON array to `(id, title)` pairs. `kind` is
-/// `"documents"` or `"canvases"`. A non-success status or a parse failure is an error, never a panic.
-async fn fetch_summaries(
-    client: &reqwest::Client,
-    base_url: &str,
-    workspace_id: &str,
-    kind: &str,
-    account: Option<std::sync::Arc<crate::local_account::AuthenticatedContext>>,
-) -> Result<Vec<(String, String, Option<String>)>, AppError> {
-    let url = format!("{base_url}/workspaces/{workspace_id}/{kind}");
-    let resp = crate::local_account::AuthenticatedRequest::new(
-        client.clone(),
-        account,
-        client.get(&url).timeout(std::time::Duration::from_secs(5)),
-    )
-    .send()
-    .await
-    .map_err(|e| AppError::Http(e.to_string()))?;
-    if !resp.status().is_success() {
-        return Err(AppError::Http(format!(
-            "non-success status {}",
-            resp.status()
-        )));
-    }
-    let v: serde_json::Value = resp
-        .json()
-        .await
-        .map_err(|e| AppError::Parse(e.to_string()))?;
-    let arr = v
-        .as_array()
-        .ok_or_else(|| AppError::Parse(format!("expected a JSON array of {kind}")))?;
-    let rows = arr
-        .iter()
-        .filter_map(|row| {
-            let id = row.get("id").and_then(|x| x.as_str())?;
-            let title = row
-                .get("title")
-                .and_then(|x| x.as_str())
-                .or_else(|| row.get("name").and_then(|x| x.as_str()))
-                .unwrap_or(id)
-                .to_owned();
-            let updated_at = row
-                .get("updated_at")
-                .and_then(|value| value.as_str())
-                .map(ToOwned::to_owned);
-            Some((id.to_owned(), title, updated_at))
-        })
-        .collect();
-    Ok(rows)
 }

@@ -875,8 +875,8 @@ an open workspace, and Handshake looks again every 30 seconds. It says how many 
 read. It also says how many things have stopped (waiting-items.stopped) until you have opened the tab Jobs, \
 and \"Not everything that waits could be read.\" when that is so. \"Show all in the tab Jobs\" \
 (waiting-items.show-jobs) opens the tab. There is one row for each thing, or \"Nothing waits for you.\". \
-\"Start again\" (jobs-pane.<pane id>.job.<job id>.start-again) stands only at an interrupted terminal command, \
-model session or media download, and the row says what it runs; what it had already done may be done a \
+\"Start again\" (jobs-pane.<pane id>.job.<job id>.start-again) stands only at an interrupted terminal command \
+or model session, and the row says what it runs; what it had already done may be done a \
 second time. If no answer to \"Start again\" came, the row says that it is not known yet whether it started; \
 wait until it was read again, about 30 seconds later, before you start anything a second time. Until then \
 the row has neither \"Start again\" nor \"Close\". \"Not now\" (jobs-pane.<pane id>.job.<job id>.not-now) sets the \
@@ -891,8 +891,7 @@ that stopping was asked for until the job reads as cancelled; a provider may sti
 already sent. Work that waits in Operator Chat has \"Look at the work\" \
 (jobs-pane.<pane id>.work.<execution id>.<stage id>.open), which opens it there. Under \"Stopped\" stand the \
 jobs that you set aside, and jobs and work that cannot be continued from this window, each with the reason. \
-Ids and codes are under \"Details\" of each row; there a media download that signs in also says that it uses a \
-stored sign-in for the site.\n\n\
+Ids and codes are under \"Details\" of each row.\n\n\
 Operator Chat shows at the top the work that waits for an answer, one card at a time \
 (operator-chat.waiting). A card shows which model made the work, what was asked and the work itself. The \
 card never changes to other work by itself. After an answer, or when the work is gone or has changed, one \
@@ -952,11 +951,10 @@ single source used by Model Session in Workspace Folder. It is stored with the p
 workspace and comes back after a restart, for that person only. A folder that is gone is reported, and the path \
 field stays empty until another one is chosen. \
 The terminal launch does not fabricate a PTY: it records terminal-launch-status with 'EndpointMissing: native terminal launch \
-needs HTTP /terminal/sessions' because current PTY reach is Tauri IPC-only. The backend PTY runtime exists in \
+needs HTTP /terminal/sessions' because the backend offers no address for it yet. The backend PTY runtime exists in \
 handshake_core terminal/** and its TerminalRequest carries cwd plus command/args for the shell wrapper, but \
 native Handshake currently has no reachable HTTP /terminal/sessions route and no native terminal client; the \
-typed native reach is EndpointMissing / IPC-only, with Tauri IPC kernel_terminal_create_session as the \
-existing working reach in the legacy app path. The command palette exposes the same runnable Terminal: Open \
+typed native reach is EndpointMissing. The command palette exposes the same runnable Terminal: Open \
 in Workspace Folder row as terminal.open-workspace and lands in the same terminal-launch-status blocker. A \
 model should click menu.run.terminal or run terminal.open-workspace, then read terminal-launch-status. Do not \
 claim a terminal opened (the visible text is 'Terminal: Not available in this version.'; the full text is the \
@@ -991,10 +989,9 @@ real follow-up message path, not a canned prompt in job_inputs. The same session
 model-session-launch-status for state recovery. That proves job creation plus durable model-session \
 correlation; live local or cloud execution remains NEEDS_MANAGED_RESOURCE_PROOF until a managed \
 handshake_core returns runtime state. \
-The direct repo-folder-bound session spawn with wrapper remains IPC-only via kernel_swarm_spawn_session in \
-app/src-tauri/src/commands/swarm_runtime.rs, and local GGUF load remains IPC-only via kernel_model_runtime_load \
-in app/src-tauri/src/commands/model_runtime.rs. For Local provider launches, model-session-launch-status must \
-therefore include LocalModelLoadEndpointMissing kernel_model_runtime_load unless a real managed backend has \
+The direct repo-folder-bound session spawn with wrapper has no backend address yet, and local GGUF load has none \
+either. For Local provider launches, model-session-launch-status must \
+therefore include LocalModelLoadEndpointMissing unless a real managed backend has \
 returned loaded/running local-model proof through a native route. The native frontend surfaces these blockers \
 rather than fabricating a running model, local GGUF load, or cloud run result. A model must not fabricate a \
 session id as proof of runtime state; the request session_id is correlation only until a managed backend returns \
@@ -3036,7 +3033,7 @@ pub fn agent_tool_rows() -> Vec<AgentToolRow> {
             surface: ManualSurface::Terminal,
             action_label: "Open terminal launch blocker",
             mcp_tool: "click_widget",
-            description: "click_widget{target:'menu.run.terminal'} records terminal-launch-status as EndpointMissing until a native HTTP /terminal/sessions route exists; current reach is legacy Tauri IPC / IPC-only.",
+            description: "click_widget{target:'menu.run.terminal'} records terminal-launch-status as EndpointMissing until a native HTTP /terminal/sessions route exists.",
         },
         AgentToolRow {
             author_id: crate::app::TERMINAL_LAUNCH_STATUS_AUTHOR_ID,
@@ -3106,14 +3103,14 @@ pub fn agent_tool_rows() -> Vec<AgentToolRow> {
             surface: ManualSurface::Model,
             action_label: "Submit model-session launch",
             mcp_tool: "click_widget",
-            description: "click_widget{target:'model-session-launch.start'} issues real POST /jobs when fields are valid and records EndpointMissing for direct kernel_swarm_spawn_session spawn.",
+            description: "click_widget{target:'model-session-launch.start'} issues real POST /jobs when fields are valid and records EndpointMissing for the direct spawn.",
         },
         AgentToolRow {
             author_id: crate::app::MODEL_SESSION_LAUNCH_STATUS_AUTHOR_ID,
             surface: ManualSurface::Model,
             action_label: "Read model-session launch status",
             mcp_tool: "list_widgets",
-            description: "list_widgets surfaces model-session-launch-status after launch; it distinguishes POST /jobs job creation from NEEDS_MANAGED_RESOURCE_PROOF and EndpointMissing kernel_swarm_spawn_session.",
+            description: "list_widgets surfaces model-session-launch-status after launch; it distinguishes POST /jobs job creation from NEEDS_MANAGED_RESOURCE_PROOF and EndpointMissing.",
         },
         AgentToolRow {
             author_id: "menu.models.operator-chat",

@@ -252,7 +252,7 @@ const APP_COMMANDS: &[AppCommand] = &[
         id: CMD_MODEL_SESSION_LAUNCH_WORKSPACE,
         kind: CommandKind::App,
         label: "Model Session: Launch in Workspace Folder",
-        description: "Open a compact launch dialog that issues real POST /jobs for model_run and reports EndpointMissing for direct repo-folder spawn while it remains Tauri IPC-only.",
+        description: "Open a compact launch dialog that issues real POST /jobs for model_run and reports EndpointMissing for direct repo-folder spawn while the backend has no address for it.",
         keywords: &[
             "model",
             "session",
@@ -265,7 +265,6 @@ const APP_COMMANDS: &[AppCommand] = &[
             "wrapper",
             "jobs",
             "endpointmissing",
-            "kernel_swarm_spawn_session",
         ],
         stable_id: MODEL_SESSION_LAUNCH_WORKSPACE_STABLE_ID,
         disabled: false,
@@ -274,7 +273,7 @@ const APP_COMMANDS: &[AppCommand] = &[
         id: CMD_TERMINAL_OPEN_WORKSPACE,
         kind: CommandKind::App,
         label: "Terminal: Open in Workspace Folder",
-        description: "Runs the native terminal launch affordance; until HTTP /terminal/sessions exists it surfaces EndpointMissing with the current Tauri IPC-only reach.",
+        description: "Runs the native terminal launch affordance; until HTTP /terminal/sessions exists it surfaces EndpointMissing.",
         keywords: &[
             "terminal",
             "shell",

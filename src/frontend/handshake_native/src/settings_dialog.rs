@@ -1583,13 +1583,13 @@ fn render_feature_settings(ui: &mut egui::Ui, feature: PaneType, state: &mut Eng
         PaneType::RuntimeChat => "Chat is unavailable. No dedicated preference.",
         PaneType::OperatorChatLaunch => "Choose models, profiles and folders in Operator Chat / Launch. Provider access and concurrency use shared settings.",
         PaneType::Wp1OrchestrationConsole => "Opening from Settings is unavailable. Filters remain in the console.",
-        PaneType::AtelierEditor | PaneType::MediaDownloader => "Open Atelier and expand Settings / Defaults for Atelier, CastKit, PoseKit and Ingest defaults.",
+        PaneType::AtelierEditor => "Open Atelier and expand Settings / Defaults for Atelier, CastKit, PoseKit and Ingest defaults.",
         PaneType::ModelRuntime => "Model selection and lifecycle controls are in Model Runtime. Engine Profiles and Cloud Models are shared settings.",
         PaneType::Swarm => "Concurrency is in Swarm settings. This native board view is unavailable; the startup option is saved but not applied.",
         PaneType::SwarmLaneDiagnostics => "Run, lane and message filters are in Swarm Lane Diagnostics.",
         PaneType::FlightRecorder => "No dedicated preference. Flight Recorder follows the active workspace and actor.",
         PaneType::VisualDebugger => "Use Visual Debugger or shared Diagnostics.",
-        PaneType::KernelDcc | PaneType::InferenceLab | PaneType::FontManager => "Configuration is unavailable in this native view.",
+        PaneType::KernelDcc | PaneType::InferenceLab => "Configuration is unavailable in this native view.",
         _ => "Settings controls are unavailable here.",
     };
     let response = ui.add(egui::Label::new(note).wrap());
@@ -1625,7 +1625,7 @@ fn render_feature_settings(ui: &mut egui::Ui, feature: PaneType, state: &mut Eng
         PaneType::SwarmLaneDiagnostics | PaneType::FlightRecorder | PaneType::VisualDebugger => {
             shared_section_link(ui, state, "diagnostics", "Diagnostics");
         }
-        PaneType::AtelierEditor | PaneType::MediaDownloader => {
+        PaneType::AtelierEditor => {
             ui.label("Defaults: landing tab, book mode, PoseKit framing and markers, and Ingest tags and policy. Facial review stays in Ingest.");
         }
         _ => {}

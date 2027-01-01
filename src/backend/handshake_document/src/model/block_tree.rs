@@ -31,9 +31,7 @@ use serde_json::{json, Map, Value};
 
 use handshake_storage_support::canonical_json::sha256_hex;
 
-/// The WP-009 RichDocument schema-version token this model targets. Mirrors the
-/// frontend `WP009_RICH_DOCUMENT_SCHEMA_VERSION` (`rich_document_v1`,
-/// app/src/lib/tiptap/extension_set.ts). A document whose `schema_version`
+/// The WP-009 RichDocument schema-version token this model targets. A document whose `schema_version`
 /// differs is a schema-migration signal (spec 7.1.1.8).
 pub const DOCUMENT_SCHEMA_VERSION: &str = "rich_document_v1";
 

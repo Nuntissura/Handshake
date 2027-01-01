@@ -38,9 +38,6 @@ pub static FEATURE_GROUPS: &[ManualFeatureGroup] = &[
             "process_ledger_reclaim",
             "process_ledger_staleness_reclaim",
             "diagnostics_capture_headless",
-            "visual_debug_dom_snapshot",
-            "visual_debug_console_stream_start",
-            "visual_debug_console_stream_stop",
             "backend_inspector_read",
             "kernel_inspector_port",
             "kernel_inspector_list_sessions",
@@ -167,12 +164,8 @@ pub static FEATURE_GROUPS: &[ManualFeatureGroup] = &[
     ManualFeatureGroup {
         id: "diagnostics_gui_verification_checklist",
         title: "GUI Verification Checklist",
-        description: "Model-visible GUI verification surface: DOM snapshots and stable element ids, console/exception streams, and product screenshot capture, covering readability, control discoverability, navigation coherence, no-overlap layout, responsive layout, visible state, and stable identifiers. (MT-159)",
+        description: "Model-visible GUI verification surface of the native app: the UI tree with stable author ids (argus.inspect), window capture without focus (argus.screenshot) and the visual debugging loop, covering readability, control discoverability, navigation coherence, no-overlap layout, responsive layout, visible state, and stable identifiers. (MT-159)",
         commands: &[
-            "visual_debug_dom_snapshot",
-            "visual_debug_console_stream_start",
-            "visual_debug_console_stream_stop",
-            "kernel_product_screenshot_capture_execute",
             "kernel_visual_debugging_loop_project",
         ],
     },
@@ -259,7 +252,7 @@ pub static COMMAND_REFERENCE: &[CommandReference] = &[
     CommandReference {
         id: "model_manual_get",
         name: "model_manual_get",
-        status: CommandStatus::Wired,
+        status: CommandStatus::Planned,
         ipc_channel: Some("kernel.model_manual.get"),
         tauri_command: Some("model_manual_get"),
         schema_fields: &[
@@ -285,7 +278,7 @@ pub static COMMAND_REFERENCE: &[CommandReference] = &[
     CommandReference {
         id: "model_manual_list_commands",
         name: "model_manual_list_commands",
-        status: CommandStatus::Wired,
+        status: CommandStatus::Planned,
         ipc_channel: Some("kernel.model_manual.list_commands"),
         tauri_command: Some("model_manual_list_commands"),
         schema_fields: &["id", "name", "status", "ipc_channel", "tauri_command"],
@@ -299,7 +292,7 @@ pub static COMMAND_REFERENCE: &[CommandReference] = &[
     CommandReference {
         id: "model_manual_search",
         name: "model_manual_search",
-        status: CommandStatus::Wired,
+        status: CommandStatus::Planned,
         ipc_channel: Some("kernel.model_manual.search"),
         tauri_command: Some("model_manual_search"),
         schema_fields: &["query", "results", "command_id", "workflow_id"],
@@ -529,86 +522,6 @@ pub static COMMAND_REFERENCE: &[CommandReference] = &[
         ],
     },
     CommandReference {
-        id: "visual_debug_dom_snapshot",
-        name: "kernel_visual_debug_dom_snapshot",
-        status: CommandStatus::Wired,
-        ipc_channel: Some("kernel.visual_debug.dom_snapshot"),
-        tauri_command: Some("kernel_visual_debug_dom_snapshot"),
-        schema_fields: &[
-            "kind",
-            "selector",
-            "root",
-            "node_id",
-            "node_name",
-            "attributes",
-            "children",
-            "stable_element_id",
-        ],
-        cli_flag: None,
-        description: "Return a CDP DOM.getDocument or selector-scoped DOM.describeNode snapshot for diagnostics without foreground interaction.",
-        expected_input: "DomScope JSON: { kind: 'full' } or { kind: 'selector', selector: '<css selector>' }.",
-        expected_output: "DomTree JSON with owned nodes, attributes, children, and stable_element_id populated only from data-testid.",
-        common_errors: &[
-            "WebView2 CDP port unavailable",
-            "selector did not match any element",
-            "CDP DOM response omitted node data",
-        ],
-        recovery_steps: &[
-            "Check kernel_visual_debug_launch_config for the active CDP port",
-            "Retry with a data-testid selector from the current route",
-            "Use the screenshot command to confirm the renderer loaded before snapshotting",
-        ],
-    },
-    CommandReference {
-        id: "visual_debug_console_stream_start",
-        name: "kernel_visual_debug_console_stream_start",
-        status: CommandStatus::Wired,
-        ipc_channel: Some("kernel.visual_debug.console_stream.start"),
-        tauri_command: Some("kernel_visual_debug_console_stream_start"),
-        schema_fields: &[
-            "stream_id",
-            "kind",
-            "level",
-            "message",
-            "timestamp",
-            "stack",
-        ],
-        cli_flag: None,
-        description: "Start a WebView2 CDP Runtime console/exception stream and emit console_event payloads to the diagnostics panel.",
-        expected_input: "ConsoleScope JSON: { kind: 'all' }.",
-        expected_output: "Object containing a UUID v7 stream_id; subsequent console_event payloads contain stream_id, kind, message, timestamp, and optional stack.",
-        common_errors: &[
-            "WebView2 CDP port unavailable",
-            "CDP Runtime.enable failed",
-            "diagnostics event listener not registered",
-        ],
-        recovery_steps: &[
-            "Check kernel_visual_debug_launch_config for the active CDP port",
-            "Restart the stream and subscribe to console_event before injecting diagnostics actions",
-        ],
-    },
-    CommandReference {
-        id: "visual_debug_console_stream_stop",
-        name: "kernel_visual_debug_console_stream_stop",
-        status: CommandStatus::Wired,
-        ipc_channel: Some("kernel.visual_debug.console_stream.stop"),
-        tauri_command: Some("kernel_visual_debug_console_stream_stop"),
-        schema_fields: &["stream_id", "stopped"],
-        cli_flag: None,
-        description: "Stop a running WebView2 CDP Runtime console/exception stream and unregister its in-memory task handle.",
-        expected_input: "The stream_id returned by kernel_visual_debug_console_stream_start.",
-        expected_output: "Object with stopped flag indicating whether a matching stream was found and aborted.",
-        common_errors: &[
-            "Unknown stream_id",
-            "stream already stopped",
-            "console stream registry unavailable",
-        ],
-        recovery_steps: &[
-            "Treat false stopped as idempotent cleanup",
-            "Start a fresh stream before the next visual diagnostics capture",
-        ],
-    },
-    CommandReference {
         id: "backend_inspector_read",
         name: "backend_inspector_read",
         status: CommandStatus::Planned,
@@ -631,7 +544,7 @@ pub static COMMAND_REFERENCE: &[CommandReference] = &[
     CommandReference {
         id: "kernel_inspector_port",
         name: "kernel_inspector_port",
-        status: CommandStatus::Wired,
+        status: CommandStatus::Planned,
         ipc_channel: Some("kernel.inspector.port"),
         tauri_command: Some("kernel_inspector_port"),
         schema_fields: &["port"],
@@ -644,14 +557,14 @@ pub static COMMAND_REFERENCE: &[CommandReference] = &[
             "inspector port state mutex poisoned",
         ],
         recovery_steps: &[
-            "Verify Tauri Builder manages InspectorPortState",
+            "Verify the application host manages InspectorPortState",
             "Fall back to in-process kernel.inspector.* IPC commands when no port is running",
         ],
     },
     CommandReference {
         id: "kernel_inspector_list_sessions",
         name: "kernel_inspector_list_sessions",
-        status: CommandStatus::Wired,
+        status: CommandStatus::Planned,
         ipc_channel: Some("kernel.inspector.list_sessions"),
         tauri_command: Some("kernel_inspector_list_sessions"),
         schema_fields: &["id", "state", "model_id", "active_process_count"],
@@ -664,14 +577,14 @@ pub static COMMAND_REFERENCE: &[CommandReference] = &[
             "session list is empty before a governed run starts",
         ],
         recovery_steps: &[
-            "Verify Tauri Builder manages Arc<dyn InspectorReadV1>",
+            "Verify the application host manages Arc<dyn InspectorReadV1>",
             "Start or resume a governed session before expecting active rows",
         ],
     },
     CommandReference {
         id: "kernel_inspector_session_state",
         name: "kernel_inspector_session_state",
-        status: CommandStatus::Wired,
+        status: CommandStatus::Planned,
         ipc_channel: Some("kernel.inspector.session_state"),
         tauri_command: Some("kernel_inspector_session_state"),
         schema_fields: &[
@@ -697,7 +610,7 @@ pub static COMMAND_REFERENCE: &[CommandReference] = &[
     CommandReference {
         id: "kernel_inspector_event_ledger_tail",
         name: "kernel_inspector_event_ledger_tail",
-        status: CommandStatus::Wired,
+        status: CommandStatus::Planned,
         ipc_channel: Some("kernel.inspector.event_ledger_tail"),
         tauri_command: Some("kernel_inspector_event_ledger_tail"),
         schema_fields: &[
@@ -725,7 +638,7 @@ pub static COMMAND_REFERENCE: &[CommandReference] = &[
     CommandReference {
         id: "kernel_inspector_process_ledger_active",
         name: "kernel_inspector_process_ledger_active",
-        status: CommandStatus::Wired,
+        status: CommandStatus::Planned,
         ipc_channel: Some("kernel.inspector.process_ledger_active"),
         tauri_command: Some("kernel_inspector_process_ledger_active"),
         schema_fields: &["process_uuid", "session_id", "engine_kind", "status"],
@@ -745,7 +658,7 @@ pub static COMMAND_REFERENCE: &[CommandReference] = &[
     CommandReference {
         id: "kernel_inspector_trace_projection",
         name: "kernel_inspector_trace_projection",
-        status: CommandStatus::Wired,
+        status: CommandStatus::Planned,
         ipc_channel: Some("kernel.inspector.trace_projection"),
         tauri_command: Some("kernel_inspector_trace_projection"),
         schema_fields: &[
@@ -776,7 +689,7 @@ pub static COMMAND_REFERENCE: &[CommandReference] = &[
     CommandReference {
         id: "kernel_inspector_loaded_models",
         name: "kernel_inspector_loaded_models",
-        status: CommandStatus::Wired,
+        status: CommandStatus::Planned,
         ipc_channel: Some("kernel.inspector.loaded_models"),
         tauri_command: Some("kernel_inspector_loaded_models"),
         schema_fields: &["model_id", "adapter_id", "process_uuid", "loaded_at_utc"],
@@ -796,7 +709,7 @@ pub static COMMAND_REFERENCE: &[CommandReference] = &[
     CommandReference {
         id: "inspector_replay_drive",
         name: "inspector_replay_drive",
-        status: CommandStatus::Wired,
+        status: CommandStatus::Planned,
         ipc_channel: Some("/inspector/v1/replay-drive"),
         tauri_command: None,
         schema_fields: &[
@@ -965,7 +878,7 @@ pub static COMMAND_REFERENCE: &[CommandReference] = &[
     CommandReference {
         id: "memory_calibration_snapshot",
         name: "kernel_memory_calibration_snapshot",
-        status: CommandStatus::Wired,
+        status: CommandStatus::Planned,
         ipc_channel: Some("kernel.memory_calibration.snapshot"),
         tauri_command: Some("kernel_memory_calibration_snapshot"),
         schema_fields: &[
@@ -1369,32 +1282,6 @@ pub static COMMAND_REFERENCE: &[CommandReference] = &[
         ],
     },
     // MT-159: GUI verification checklist surfaces.
-    CommandReference {
-        id: "kernel_product_screenshot_capture_execute",
-        name: "kernel.product_screenshot_capture.execute",
-        status: CommandStatus::Wired,
-        ipc_channel: Some("kernel.product_screenshot_capture.execute"),
-        tauri_command: None,
-        schema_fields: &[
-            "request_id",
-            "scope",
-            "screenshot_artifact_ref",
-            "execution_proof",
-            "stored_in_artifact_system",
-        ],
-        cli_flag: None,
-        description: "Registered KernelActionCatalogV1 action (src/kernel/action_catalog.rs, product_screenshot_capture execute action) that captures a product screenshot through a browser adapter for GUI verification (readability, no-overlap layout, visible state) without stealing operator foreground. Backed by execute_product_screenshot_capture in src/kernel/product_screenshot_capture.rs.",
-        expected_input: "A ProductScreenshotRequestV1 with a capture scope.",
-        expected_output: "A ProductScreenshotExecutionResultV1 with a screenshot artifact ref and durable execution proof stored in the artifact system.",
-        common_errors: &[
-            "browser adapter unavailable",
-            "capture requested a foreground window",
-        ],
-        recovery_steps: &[
-            "Use the headless browser adapter capture path",
-            "Confirm the screenshot artifact ref was stored before asserting GUI state",
-        ],
-    },
     CommandReference {
         id: "kernel_visual_debugging_loop_project",
         name: "kernel.visual_debugging_loop.project",
@@ -1868,13 +1755,13 @@ pub static WORKFLOWS: &[ManualWorkflow] = &[
         id: "diagnostics_gui_verification_checklist",
         title: "GUI Verification Checklist (MT-159)",
         prerequisites: &[
-            "WebView2 CDP port available",
-            "Product screenshot browser adapter available",
+            "Handshake Native runs with its local MCP binding and you hold its session token",
+            "UserManual page core-workflows read, section Steer a native window with Argus (GET /usermanual/pages/core-workflows)",
         ],
         steps: &[
-            "Snapshot the DOM with visual_debug_dom_snapshot and confirm stable element ids (data-testid) for discoverability and stable identifiers.",
-            "Start visual_debug_console_stream_start to catch console/exception noise, then stop it with visual_debug_console_stream_stop.",
-            "Capture a product screenshot with kernel.product_screenshot_capture.execute to verify readability, no overlap, responsive layout, and visible state without stealing focus.",
+            "List the windows with argus.list_windows and choose one with closing false and snapshot_available true.",
+            "Read its UI tree with argus.inspect and confirm that every control has a unique author_id, for discoverability and stable identifiers.",
+            "Capture the window with argus.screenshot to verify readability, no overlap, responsive layout, and visible state without stealing focus.",
             "Project the visual debugging loop with kernel.visual_debugging_loop.project to compare against the baseline.",
         ],
         expected_outcome: "GUI readability, discoverability, navigation, no-overlap layout, responsiveness, visible state, and stable ids are all verified through observable, non-intrusive surfaces.",

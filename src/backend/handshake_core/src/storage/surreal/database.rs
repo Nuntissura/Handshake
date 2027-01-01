@@ -962,60 +962,6 @@ impl Database for SurrealDatabase {
         self.storage.get_workspace(id).await
     }
 
-    async fn list_documents(&self, workspace_id: &str) -> StorageResult<Vec<Document>> {
-        self.storage.list_documents(workspace_id).await
-    }
-
-    async fn get_document(&self, doc_id: &str) -> StorageResult<Document> {
-        self.storage.get_document(doc_id).await
-    }
-
-    async fn create_document(
-        &self,
-        ctx: &WriteContext,
-        doc: NewDocument,
-    ) -> StorageResult<Document> {
-        self.storage.create_document(ctx, doc).await
-    }
-
-    async fn delete_document(&self, ctx: &WriteContext, doc_id: &str) -> StorageResult<()> {
-        self.storage.delete_document(ctx, doc_id).await
-    }
-
-    async fn get_blocks(&self, doc_id: &str) -> StorageResult<Vec<Block>> {
-        self.storage.get_blocks(doc_id).await
-    }
-
-    async fn get_block(&self, block_id: &str) -> StorageResult<Block> {
-        self.storage.get_block(block_id).await
-    }
-
-    async fn create_block(&self, ctx: &WriteContext, block: NewBlock) -> StorageResult<Block> {
-        self.storage.create_block(ctx, block).await
-    }
-
-    async fn update_block(
-        &self,
-        ctx: &WriteContext,
-        block_id: &str,
-        data: BlockUpdate,
-    ) -> StorageResult<()> {
-        self.storage.update_block(ctx, block_id, data).await
-    }
-
-    async fn delete_block(&self, ctx: &WriteContext, block_id: &str) -> StorageResult<()> {
-        self.storage.delete_block(ctx, block_id).await
-    }
-
-    async fn replace_blocks(
-        &self,
-        ctx: &WriteContext,
-        document_id: &str,
-        blocks: Vec<NewBlock>,
-    ) -> StorageResult<Vec<Block>> {
-        self.storage.replace_blocks(ctx, document_id, blocks).await
-    }
-
     async fn create_asset(&self, ctx: &WriteContext, asset: NewAsset) -> StorageResult<Asset> {
         let asset_id = uuid::Uuid::now_v7().to_string();
         let metadata = self.mutation_metadata(ctx, &asset_id).await?;
@@ -2016,42 +1962,6 @@ impl Database for SurrealDatabase {
         source_id: &str,
     ) -> StorageResult<()> {
         super::calendar_store::delete_source(&self.storage, ctx, workspace_id, source_id).await
-    }
-
-    async fn create_canvas(&self, ctx: &WriteContext, canvas: NewCanvas) -> StorageResult<Canvas> {
-        super::canvas_store::create(&self.storage, ctx, canvas).await
-    }
-
-    async fn list_canvases(&self, workspace_id: &str) -> StorageResult<Vec<Canvas>> {
-        super::canvas_store::list(&self.storage, workspace_id).await
-    }
-
-    async fn get_canvas_with_graph(&self, canvas_id: &str) -> StorageResult<CanvasGraph> {
-        super::canvas_store::get_graph(&self.storage, canvas_id).await
-    }
-
-    async fn rename_canvas(
-        &self,
-        ctx: &WriteContext,
-        canvas_id: &str,
-        title: &str,
-        expected_updated_at: Option<DateTime<Utc>>,
-    ) -> StorageResult<Canvas> {
-        super::canvas_store::rename(&self.storage, ctx, canvas_id, title, expected_updated_at).await
-    }
-
-    async fn update_canvas_graph(
-        &self,
-        ctx: &WriteContext,
-        canvas_id: &str,
-        nodes: Vec<NewCanvasNode>,
-        edges: Vec<NewCanvasEdge>,
-    ) -> StorageResult<CanvasGraph> {
-        super::canvas_store::update_graph(&self.storage, ctx, canvas_id, nodes, edges).await
-    }
-
-    async fn delete_canvas(&self, ctx: &WriteContext, canvas_id: &str) -> StorageResult<()> {
-        super::canvas_store::delete(&self.storage, ctx, canvas_id).await
     }
 
     async fn create_ai_bronze_record(

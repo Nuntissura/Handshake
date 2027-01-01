@@ -34,19 +34,10 @@ use std::{
     time::Duration,
 };
 use tokio::net::TcpListener;
-use tower_http::cors::{AllowOrigin, Any, CorsLayer};
 
 /// How long the Flight Recorder keeps its rows.
 const FLIGHT_RECORDER_RETENTION_DAYS: u32 = 7;
 
-/// The only web pages that may read an answer of this backend: the window of the desktop app in `app`
-/// (tauri.conf.json), installed and from its development server. Programs send no origin.
-const OWN_WEB_ORIGINS: [&str; 4] = [
-    "http://tauri.localhost",
-    "https://tauri.localhost",
-    "tauri://localhost",
-    "http://localhost:1420",
-];
 const HTTP_CONNECTION_DRAIN_TIMEOUT: Duration = Duration::from_secs(30);
 /// Longer than the 60 seconds that the engine allows one write.
 #[cfg(feature = "os-keychain")]
@@ -315,11 +306,6 @@ async fn run(
     } else { None };
     std::env::remove_var(api::account_scope::PRODUCT_LOCAL_RESOURCE_SCOPE_ENV);
 
-    let cors = CorsLayer::new()
-        .allow_origin(AllowOrigin::list(OWN_WEB_ORIGINS.map(axum::http::HeaderValue::from_static)))
-        .allow_methods(Any)
-        .allow_headers(Any);
-
     // The database is EMBEDDED. `init_control_plane_storage_with_config` below
     // opens Handshake's own in-process SurrealDB store, so there is no cluster
     // to start or adopt, no console window to suppress, no connection string to
@@ -478,7 +464,8 @@ async fn run(
                     None => dispatch_router(api::user_manual::routes_without_workspace(), request).await,
                 }
             }
-        }).layer(cors);
+        },
+    );
     #[cfg(feature = "os-keychain")]
     let app = app
         .layer(axum::Extension(Arc::clone(&recipient_runtime)))

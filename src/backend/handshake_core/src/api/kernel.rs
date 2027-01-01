@@ -6,22 +6,8 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
-use std::sync::{
-    atomic::{AtomicBool, Ordering},
-    Arc,
-};
 
 use crate::flight_recorder::{EventFilter, FlightRecorderEvent, FlightRecorderEventType};
-use crate::kernel::product_screenshot_capture::{
-    capture_product_screenshot_from_browser_adapter_with_options,
-    product_screenshot_route_defaults, reserve_product_screenshot_request,
-    ProductScreenshotAdapterRunOptionsV1, ProductScreenshotArtifactV1,
-    ProductScreenshotBrowserAdapterConfigV1, ProductScreenshotDurableReceiptV1,
-    ProductScreenshotExecutionError, ProductScreenshotExecutionProofV1,
-    ProductScreenshotExecutionReceiptV1, ProductScreenshotInitiatorV1, ProductScreenshotRequestV1,
-    PRODUCT_SCREENSHOT_API_COMMAND_REF, PRODUCT_SCREENSHOT_CAPTURE_EXECUTE_CAPABILITY,
-    PRODUCT_SCREENSHOT_DEFAULT_ADAPTER_SCRIPT_PATH, PRODUCT_SCREENSHOT_DEFAULT_NODE_BINARY,
-};
 use crate::kernel::session_spawn_tree_dcc::{
     project_session_spawn_tree_dcc, SessionAnnounceBackBadgeV1, SessionRuntimeState,
     SessionSpawnMode, SessionSpawnRuntimeRecordV1, SessionSpawnTreeDccV1,
@@ -76,23 +62,6 @@ pub struct DccGovernedActionTriggerResponse {
     pub approval_posture: crate::kernel::action_envelope::ApprovalPosture,
     pub expected_write_box_kinds: Vec<String>,
     pub receipt_ref: String,
-}
-
-#[derive(Debug, Deserialize)]
-pub struct ProductScreenshotCaptureExecuteRequest {
-    pub request: ProductScreenshotRequestV1,
-    pub source_url: String,
-    pub adapter_script_path: Option<String>,
-    pub node_binary: Option<String>,
-}
-
-#[derive(Debug, Serialize)]
-pub struct ProductScreenshotCaptureExecuteResponse {
-    pub schema_id: &'static str,
-    pub artifact: ProductScreenshotArtifactV1,
-    pub durable_receipt: ProductScreenshotDurableReceiptV1,
-    pub proof: ProductScreenshotExecutionProofV1,
-    pub receipt: ProductScreenshotExecutionReceiptV1,
 }
 
 #[derive(Debug, Deserialize)]
@@ -549,154 +518,6 @@ fn project_session_spawn_tree_api(
     }))
 }
 
-/// MT-155 AC-155-2: route-local anonymous status body. Every other route keeps
-/// `api::authority::constant_denial` (403).
-pub const PRODUCT_SCREENSHOT_SESSION_REQUIRED_ERROR: &str = "HSK-401-SESSION-REQUIRED";
-
-/// Signals the blocking capture worker to kill and reap its child when the request future is
-/// dropped (client disconnect / cancellation).
-struct CancelCaptureOnDrop(Arc<AtomicBool>);
-
-impl Drop for CancelCaptureOnDrop {
-    fn drop(&mut self) {
-        self.0.store(true, Ordering::SeqCst);
-    }
-}
-
-/// MT-155 (Master Spec 02-system-architecture:2758 deny by default, :2776 capability checks).
-/// Order is load-bearing: authenticate (401), check the delegated capability (403), then parse the
-/// body; nothing is spawned before both checks pass. The executable and script are server-side.
-pub async fn execute_product_screenshot_capture_api(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    body: axum::body::Bytes,
-) -> Result<Json<ProductScreenshotCaptureExecuteResponse>, axum::response::Response> {
-    use axum::response::IntoResponse;
-
-    let session =
-        match crate::api::authority::authenticated_session_credentials(&state, &headers).await {
-            Ok(session) => session.context,
-            Err(_) => {
-                tracing::warn!(
-                    target: "handshake_core::product_screenshot_capture",
-                    reason = "session_required",
-                    "product screenshot capture denied"
-                );
-                return Err((
-                    StatusCode::UNAUTHORIZED,
-                    Json(serde_json::json!({ "error": PRODUCT_SCREENSHOT_SESSION_REQUIRED_ERROR })),
-                )
-                    .into_response());
-            }
-        };
-    if !crate::api::authority::session_holds_capability(
-        &session,
-        PRODUCT_SCREENSHOT_CAPTURE_EXECUTE_CAPABILITY,
-    ) {
-        tracing::warn!(
-            target: "handshake_core::product_screenshot_capture",
-            reason = "capability_missing",
-            capability = PRODUCT_SCREENSHOT_CAPTURE_EXECUTE_CAPABILITY,
-            session_id = %session.session_id,
-            "product screenshot capture denied"
-        );
-        return Err(crate::api::authority::constant_denial().into_response());
-    }
-
-    let request: ProductScreenshotCaptureExecuteRequest =
-        serde_json::from_slice(&body).map_err(|err| {
-            api_error(
-                StatusCode::BAD_REQUEST,
-                "kernel_product_screenshot_capture_request_invalid",
-                err.to_string(),
-            )
-            .into_response()
-        })?;
-    let caller_chose_binary = request
-        .node_binary
-        .as_deref()
-        .is_some_and(|value| value != PRODUCT_SCREENSHOT_DEFAULT_NODE_BINARY);
-    let caller_chose_script = request
-        .adapter_script_path
-        .as_deref()
-        .is_some_and(|value| value != PRODUCT_SCREENSHOT_DEFAULT_ADAPTER_SCRIPT_PATH);
-    if caller_chose_binary || caller_chose_script {
-        return Err(api_error(
-            StatusCode::BAD_REQUEST,
-            "kernel_product_screenshot_capture_caller_path_rejected",
-            "node_binary and adapter_script_path are chosen by the server; omit them",
-        )
-        .into_response());
-    }
-
-    let defaults = product_screenshot_route_defaults();
-    let cancel = Arc::new(AtomicBool::new(false));
-    let _cancel_on_drop = CancelCaptureOnDrop(cancel.clone());
-    let options = ProductScreenshotAdapterRunOptionsV1 {
-        timeout: defaults.timeout,
-        initiated_by: Some(ProductScreenshotInitiatorV1 {
-            actor_id: session.actor_id.clone(),
-            session_id: session.session_id.clone(),
-        }),
-        cancel: Some(cancel),
-    };
-    let ProductScreenshotCaptureExecuteRequest {
-        request: capture_request,
-        source_url,
-        ..
-    } = request;
-    let result = tokio::task::spawn_blocking(move || {
-        // FAIL_V7 B2: reserve the request_id before anything is spawned or written; a reused
-        // request_id (any principal, the same one included) is a 409 and never overwrites.
-        reserve_product_screenshot_request(&defaults.artifact_root, &capture_request.request_id)?;
-        capture_product_screenshot_from_browser_adapter_with_options(
-            &capture_request,
-            ProductScreenshotBrowserAdapterConfigV1 {
-                source_url,
-                adapter_script_path: defaults.adapter_script_path,
-                node_binary: defaults.node_binary,
-                command_or_api_ref: PRODUCT_SCREENSHOT_API_COMMAND_REF.to_string(),
-            },
-            &defaults.artifact_root,
-            &options,
-        )
-    })
-    .await
-    .map_err(|_| {
-        api_error(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "kernel_product_screenshot_capture_worker_failed",
-            "capture worker did not complete",
-        )
-        .into_response()
-    })?
-    .map_err(|err| {
-        let (status, code) = match err {
-            ProductScreenshotExecutionError::AdapterTimedOut { .. } => (
-                StatusCode::GATEWAY_TIMEOUT,
-                "kernel_product_screenshot_capture_timeout",
-            ),
-            ProductScreenshotExecutionError::RequestIdConflict { .. } => (
-                StatusCode::CONFLICT,
-                "kernel_product_screenshot_capture_request_id_conflict",
-            ),
-            _ => (
-                StatusCode::BAD_REQUEST,
-                "kernel_product_screenshot_capture_execute_failed",
-            ),
-        };
-        api_error(status, code, format!("{err:?}")).into_response()
-    })?;
-
-    Ok(Json(ProductScreenshotCaptureExecuteResponse {
-        schema_id: "hsk.kernel.product_screenshot_capture_execute_result@1",
-        artifact: result.artifact,
-        durable_receipt: result.durable_receipt,
-        proof: result.proof,
-        receipt: result.receipt,
-    }))
-}
-
 /// The in-memory registry holds every account's sessions and carries no owner. The owner is on the
 /// durable `model_sessions` row (readable only through its job's workspace grant), so a session is
 /// projected only when the calling account's record user can read that row. Call it inside the
@@ -1081,10 +902,6 @@ pub fn routes(state: AppState) -> Router {
         .route(
             "/kernel/session_spawn_tree_dcc_projection",
             post(session_spawn_tree_dcc_projection),
-        )
-        .route(
-            "/kernel/product_screenshot_capture/execute",
-            post(execute_product_screenshot_capture_api),
         )
         .with_state(state)
 }

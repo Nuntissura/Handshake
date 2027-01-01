@@ -1906,36 +1906,6 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_memory_metadata($scope
     RETURN array::filter($metadata, |$row| { $row != NONE AND $row != NULL; });
 };
 
-DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_memory_block_metadata_access($row: object, $wp012_original_resource: any, $wp012_original_grant: any, $wp012_original_session: any, $wp012_original_workspace: any, $wp012_original_capability: any, $wp012_original_action: any, $wp012_original_purpose: any, $wp012_original_subject_kind: any, $wp012_original_subject_id: any, $wp012_fences: any, $wp012_routing_original: any, $wp012_routing_prior: any, $wp012_routing_ack: any, $wp012_promotion_original: any, $navigation_selection: any, $run_attachment: any, $execution: any, $attempt: any, $outbox: any, $extra_events: any, $expected_claim: any, $has_expected_claim: any, $expected_revision: any, $run_id: any) {
-    LET $wp012_navigation_memory_metadata_only = true;
-    LET $scope = { owner_account_id: record::id($auth.account_id), actor_principal_id: record::id($auth.principal_id),
-        authenticated_session_id: record::id($auth.id), access_space_id: record::id($auth.access_space_id), workspace_id: $wp012_original_workspace };
-    IF $wp012_original_purpose != 'navigation_read' OR $navigation_selection = NONE
-        OR !fn::wp012_model_lane_original_operation($scope, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id)
-        OR !type::is_string(record::id($row.id)) OR $row.id != type::record('blocks', record::id($row.id))
-        OR !type::is_string(record::id($row.document_id)) OR $row.document_id != type::record('documents', record::id($row.document_id)) { RETURN false; };
-    LET $row_document_id = $row.document_id;
-    LET $documents = SELECT VALUE id FROM documents WHERE id = $row_document_id
-        AND workspace_id = type::record('workspaces', $scope.workspace_id) LIMIT 2;
-    IF array::len($documents) != 1 OR !fn::mt120_document_access(record::id($row.document_id), $scope.workspace_id, 'read', 'fs.read') { RETURN false; };
-    LET $packs = fn::wp012_model_lane_navigation_memory_metadata($scope, $navigation_selection, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);
-    LET $sources = array::flatten(array::map($packs, |$pack| { $pack.source_membership; }));
-    RETURN array::len(array::filter($sources, |$source| {
-        $source.kind = 'doc_block' AND type::is_string($source.id) AND $source.id = record::id($row.id);
-    })) > 0;
-};
-
-DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_memory_document_metadata_access($row: object, $wp012_original_resource: any, $wp012_original_grant: any, $wp012_original_session: any, $wp012_original_workspace: any, $wp012_original_capability: any, $wp012_original_action: any, $wp012_original_purpose: any, $wp012_original_subject_kind: any, $wp012_original_subject_id: any, $navigation_selection: any) {
-    LET $wp012_navigation_memory_metadata_only = true;
-    LET $scope = { owner_account_id: record::id($auth.account_id), actor_principal_id: record::id($auth.principal_id),
-        authenticated_session_id: record::id($auth.id), access_space_id: record::id($auth.access_space_id), workspace_id: $wp012_original_workspace };
-    IF $wp012_original_purpose != 'navigation_read' OR $navigation_selection = NONE
-        OR !fn::wp012_model_lane_original_operation($scope, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id)
-        OR !type::is_string(record::id($row.id)) OR $row.id != type::record('documents', record::id($row.id))
-        OR $row.workspace_id != type::record('workspaces', $scope.workspace_id) { RETURN false; };
-    RETURN fn::mt120_document_access(record::id($row.id), $scope.workspace_id, 'read', 'fs.read');
-};
-
 DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_memory_document_links($scope: object, $selection: object, $wp012_original_resource: any, $wp012_original_grant: any, $wp012_original_session: any, $wp012_original_workspace: any, $wp012_original_capability: any, $wp012_original_action: any, $wp012_original_purpose: any, $wp012_original_subject_kind: any, $wp012_original_subject_id: any, $wp012_fences: any, $wp012_routing_original: any, $wp012_routing_prior: any, $wp012_routing_ack: any, $wp012_promotion_original: any, $navigation_selection: any, $run_attachment: any, $execution: any, $attempt: any, $outbox: any, $extra_events: any, $expected_claim: any, $has_expected_claim: any, $expected_revision: any, $run_id: any) {
     LET $wp012_navigation_memory_metadata_only = true;
     IF $selection = NONE OR $selection != $navigation_selection OR $wp012_original_purpose != 'navigation_read'
@@ -1944,22 +1914,17 @@ DEFINE FUNCTION OVERWRITE fn::wp012_model_lane_navigation_memory_document_links(
     LET $sources = array::flatten(array::map($packs, |$pack| { $pack.source_membership; }));
     LET $doc_sources = array::filter($sources, |$source| { $source.kind = 'doc_block' AND type::is_string($source.id) AND string::trim($source.id) != ''; });
     -- Rows are read outside the closures; inside array::map the operation parameters are absent.
-    LET $block_keys = array::distinct(array::map($doc_sources, |$source| { type::record('blocks', $source.id) }));
-    LET $block_rows = SELECT id, document_id, created_at, updated_at FROM $block_keys
-        WHERE type::is_string(record::id(id)) AND type::is_string(record::id(document_id))
-        AND document_id = type::record('documents', record::id(document_id));
-    LET $document_keys = array::distinct(array::map($block_rows, |$block| { $block.document_id }));
-    LET $document_rows = SELECT id, workspace_id FROM $document_keys
-        WHERE type::is_string(record::id(id)) AND id = type::record('documents', record::id(id))
+    LET $document_keys = array::distinct(array::map($doc_sources, |$source| { type::record('knowledge_rich_documents', $source.id) }));
+    LET $document_rows = SELECT id, workspace_id, created_at, updated_at FROM $document_keys
+        WHERE type::is_string(record::id(id)) AND id = type::record('knowledge_rich_documents', record::id(id))
         AND workspace_id = type::record('workspaces', $scope.workspace_id)
+        AND deleted_at = NONE
         AND fn::mt120_document_access(record::id(id), $scope.workspace_id, 'read', 'fs.read');
     LET $resolved = array::filter(array::map($doc_sources, |$source| {
-        LET $blocks = array::filter($block_rows, |$block| { record::id($block.id) = $source.id });
-        IF array::len($blocks) != 1 OR $blocks[0].created_at = NONE OR $blocks[0].updated_at = NONE { RETURN NONE; };
-        LET $documents = array::filter($document_rows, |$document| { $document.id = $blocks[0].document_id });
-        IF array::len($documents) != 1 { RETURN NONE; };
-        RETURN { source_id: $source.id, block_key: record::id($blocks[0].id), document_key: record::id($documents[0].id),
-            created_at: $blocks[0].created_at, updated_at: $blocks[0].updated_at };
+        LET $documents = array::filter($document_rows, |$document| { record::id($document.id) = $source.id });
+        IF array::len($documents) != 1 OR $documents[0].created_at = NONE OR $documents[0].updated_at = NONE { RETURN NONE; };
+        RETURN { source_id: $source.id, block_key: record::id($documents[0].id), document_key: record::id($documents[0].id),
+            created_at: $documents[0].created_at, updated_at: $documents[0].updated_at };
     }), |$link| { $link != NONE AND $link != NULL; });
     LET $canonical_links = array::distinct($resolved);
     RETURN SELECT source_id, block_key, document_key, created_at, updated_at FROM $canonical_links

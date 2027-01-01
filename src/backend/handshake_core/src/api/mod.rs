@@ -218,7 +218,7 @@ pub fn routes_with_scoped_operator_chat(
     routes
 }
 
-use axum::{routing::get, Router};
+use axum::Router;
 
 use crate::AppState;
 
@@ -232,7 +232,6 @@ pub mod atelier_ckc_sheets;
 pub mod authority;
 pub mod bundles;
 pub mod calendar;
-pub mod canvases;
 pub mod code_nav_index;
 pub mod console_stream;
 pub mod debug_adapter;
@@ -249,7 +248,6 @@ pub mod companion;
 pub mod knowledge_memory;
 pub mod knowledge_retrieval;
 pub mod locus;
-pub mod logs;
 pub mod loom;
 pub mod memory;
 pub mod model_access;
@@ -287,7 +285,6 @@ pub fn routes(state: AppState) -> Router {
         crate::AccountBootstrapState::from(&state),
     );
     let locus_routes = locus::routes(state.clone());
-    let canvas_routes = canvases::routes(state.clone());
     let job_routes = jobs::routes(state.clone());
     let loom_routes = loom::routes(state.clone());
     let flight_recorder_routes = flight_recorder::routes(state.clone());
@@ -315,17 +312,6 @@ pub fn routes(state: AppState) -> Router {
     let stage_routes = stage::routes(state.clone());
     let terminal_routes = terminal::routes(state.clone());
     let debug_adapter_routes = debug_adapter::routes(state.clone());
-    let log_routes = Router::new()
-        .route(
-            "/logs/tail",
-            authority::mounted_caller_only(
-                Some(crate::AccountBootstrapState::from(&state)),
-                "fs.read",
-                crate::storage::surreal::resource_authority::ResourceAction::Read,
-                get(logs::tail_logs),
-            ),
-        )
-        .with_state(state.clone());
 
     authority_routes
         .merge(navigation_routes)
@@ -337,8 +323,6 @@ pub fn routes(state: AppState) -> Router {
         .merge(code_nav_index_routes)
         .merge(console_stream_routes)
         .merge(locus_routes)
-        .merge(canvas_routes)
-        .merge(log_routes)
         .merge(job_routes)
         .merge(loom_routes)
         .merge(diagnostics_routes)

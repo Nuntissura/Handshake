@@ -156,10 +156,8 @@ pub async fn index_document_into_knowledge_index(
                     relative_path: None,
                     asset_id: None,
                     loom_block_id: None,
-                    // The schema's document_id column FKs the LEGACY documents
-                    // table; the KRD linkage is provenance-keyed (see
+                    // The link to the document is provenance-keyed (see
                     // get_knowledge_source_by_document_id).
-                    document_id: None,
                     content_hash: document.content_sha256.clone(),
                     size_bytes: Some(document.content_json.to_string().len() as i64),
                     provenance: json!({

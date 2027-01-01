@@ -194,7 +194,6 @@ pub struct KnowledgeSource {
     pub relative_path: Option<String>,
     pub asset_id: Option<String>,
     pub loom_block_id: Option<String>,
-    pub document_id: Option<String>,
     pub content_hash: String,
     pub size_bytes: Option<i64>,
     pub provenance: Value,
@@ -218,7 +217,6 @@ pub struct NewKnowledgeSource {
     pub relative_path: Option<String>,
     pub asset_id: Option<String>,
     pub loom_block_id: Option<String>,
-    pub document_id: Option<String>,
     /// SHA-256 hex digest of the source content (lowercase, 64 chars).
     pub content_hash: String,
     pub size_bytes: Option<i64>,
@@ -393,7 +391,6 @@ pub struct KnowledgeRichDocument {
     pub block_id: String,
     pub workspace_id: String,
     /// Optional anchor to the legacy `documents` surface.
-    pub document_id: Option<String>,
     pub title: String,
     /// ProseMirror/Tiptap schema version token (e.g. `hsk_richdoc_v1`).
     pub schema_version: String,
@@ -431,7 +428,6 @@ pub struct KnowledgeRichDocument {
 #[derive(Clone, Debug, Default, Serialize)]
 pub struct NewKnowledgeRichDocument {
     pub workspace_id: String,
-    pub document_id: Option<String>,
     pub title: String,
     pub schema_version: String,
     pub content_json: Value,

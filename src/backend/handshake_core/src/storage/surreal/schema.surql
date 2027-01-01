@@ -103,114 +103,6 @@ DEFINE EVENT OVERWRITE mt109_workspace_reconciliation_queue ON TABLE workspaces
         CREATE $queue SET resource_kind = 'reconciliation_queue', external_resource_id = 'mt109-protected-reconciliation:' + $external, owner_account_id = $service_principal.account_id, created_by_principal_id = $service_principal.id, created_in_session_id = NONE, access_space_id = $service_space.id, creator_grant_id = $grant, parent_resource_id = $service_root.id, schema_version = 1, lifecycle_state = 'active', policy_version = math::max([$service_principal.policy_version, $service_space.policy_version, $service_root.policy_version]), classification = 'restricted', storage_locator_hash = crypto::sha256('reconciliation_queue:' + $external), created_at = time::now(), updated_at = time::now() RETURN NONE;
         CREATE $grant SET account_id = $service_principal.account_id, principal_id = $service_principal.id, access_space_id = $service_space.id, resource_id = $queue, actions = ['reconcile'], capability_ids = ['fr.ingest.native_editor','memory.commit'], delegation_chain = [record::id($service_principal.id)], status = 'active', grant_version = 1, policy_version = $queue.policy_version, expires_at = NONE, revoked_at = NONE, created_at = time::now(), updated_at = time::now() RETURN NONE;
     };
-DEFINE TABLE OVERWRITE documents SCHEMAFULL PERMISSIONS FOR select WHERE fn::wp012_model_lane_navigation_memory_document_metadata_access($this, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $navigation_selection) FOR create, update, delete NONE;
-DEFINE FIELD OVERWRITE workspace_id ON TABLE documents TYPE record<workspaces> ASSERT record::exists($value) REFERENCE ON DELETE CASCADE PERMISSIONS FOR select WHERE fn::wp012_model_lane_navigation_memory_document_metadata_access($this, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $navigation_selection);
-DEFINE FIELD OVERWRITE title ON TABLE documents TYPE string PERMISSIONS FOR select NONE;
-DEFINE FIELD OVERWRITE last_job_id ON TABLE documents TYPE option<string> PERMISSIONS FOR select NONE;
-DEFINE FIELD OVERWRITE last_workflow_id ON TABLE documents TYPE option<string> PERMISSIONS FOR select NONE;
-DEFINE FIELD OVERWRITE last_actor_id ON TABLE documents TYPE option<string> PERMISSIONS FOR select NONE;
-DEFINE FIELD OVERWRITE edit_event_id ON TABLE documents TYPE string DEFAULT '00000000-0000-0000-0000-000000000000' PERMISSIONS FOR select NONE;
-DEFINE FIELD OVERWRITE last_actor_kind ON TABLE documents TYPE string DEFAULT 'SYSTEM' PERMISSIONS FOR select NONE;
-DEFINE FIELD OVERWRITE created_at ON TABLE documents TYPE datetime DEFAULT time::now() PERMISSIONS FOR select NONE;
-DEFINE FIELD OVERWRITE updated_at ON TABLE documents TYPE datetime DEFAULT time::now() PERMISSIONS FOR select NONE;
-DEFINE EVENT OVERWRITE enforce_actor_job_consistency ON TABLE documents
-    WHEN ($event = 'CREATE' OR $event = 'UPDATE')
-      AND $after.last_actor_kind = 'AI' AND $after.last_job_id = NONE
-    THEN { THROW 'documents.last_job_id is required when last_actor_kind is AI'; };
-
-DEFINE TABLE OVERWRITE blocks SCHEMAFULL PERMISSIONS FOR select WHERE fn::wp012_model_lane_navigation_memory_block_metadata_access($this, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id) FOR create, update, delete NONE;
-DEFINE FIELD OVERWRITE document_id ON TABLE blocks TYPE record<documents> ASSERT record::exists($value) REFERENCE ON DELETE CASCADE PERMISSIONS FOR select WHERE fn::wp012_model_lane_navigation_memory_block_metadata_access($this, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);
-DEFINE FIELD OVERWRITE kind ON TABLE blocks TYPE string PERMISSIONS FOR select NONE;
-DEFINE FIELD OVERWRITE sequence ON TABLE blocks TYPE int PERMISSIONS FOR select NONE;
-DEFINE FIELD OVERWRITE raw_content ON TABLE blocks TYPE string PERMISSIONS FOR select NONE;
-DEFINE FIELD OVERWRITE display_content ON TABLE blocks TYPE string PERMISSIONS FOR select NONE;
-DEFINE FIELD OVERWRITE derived_content ON TABLE blocks TYPE object FLEXIBLE DEFAULT {} PERMISSIONS FOR select NONE;
-DEFINE FIELD OVERWRITE derived_content.* ON TABLE blocks TYPE any PERMISSIONS FOR select NONE;
-DEFINE FIELD OVERWRITE last_job_id ON TABLE blocks TYPE option<string> PERMISSIONS FOR select NONE;
-DEFINE FIELD OVERWRITE last_workflow_id ON TABLE blocks TYPE option<string> PERMISSIONS FOR select NONE;
-DEFINE FIELD OVERWRITE last_actor_id ON TABLE blocks TYPE option<string> PERMISSIONS FOR select NONE;
-DEFINE FIELD OVERWRITE edit_event_id ON TABLE blocks TYPE string DEFAULT '00000000-0000-0000-0000-000000000000' PERMISSIONS FOR select NONE;
-DEFINE FIELD OVERWRITE last_actor_kind ON TABLE blocks TYPE string DEFAULT 'SYSTEM' PERMISSIONS FOR select NONE;
-DEFINE FIELD OVERWRITE sensitivity ON TABLE blocks TYPE option<string> PERMISSIONS FOR select NONE;
-DEFINE FIELD OVERWRITE exportable ON TABLE blocks TYPE option<bool> DEFAULT true PERMISSIONS FOR select NONE;
-DEFINE FIELD OVERWRITE created_at ON TABLE blocks TYPE datetime DEFAULT time::now() PERMISSIONS FOR select WHERE fn::wp012_model_lane_navigation_memory_block_metadata_access($this, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);
-DEFINE FIELD OVERWRITE updated_at ON TABLE blocks TYPE datetime DEFAULT time::now() PERMISSIONS FOR select WHERE fn::wp012_model_lane_navigation_memory_block_metadata_access($this, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action, $wp012_original_purpose, $wp012_original_subject_kind, $wp012_original_subject_id, $wp012_fences, $wp012_routing_original, $wp012_routing_prior, $wp012_routing_ack, $wp012_promotion_original, $navigation_selection, $run_attachment, $execution, $attempt, $outbox, $extra_events, $expected_claim, $has_expected_claim, $expected_revision, $run_id);
-DEFINE EVENT OVERWRITE enforce_actor_job_consistency ON TABLE blocks
-    WHEN ($event = 'CREATE' OR $event = 'UPDATE')
-      AND $after.last_actor_kind = 'AI' AND $after.last_job_id = NONE
-    THEN { THROW 'blocks.last_job_id is required when last_actor_kind is AI'; };
-
--- MT-154 (02-system-architecture.md:2758/2773/2776, LM-RLS-001/002): legacy canvases are workspace-scoped;
--- viewers read, members create/edit, admins delete; an owner's workspace delete may remove them.
-DEFINE TABLE OVERWRITE canvases SCHEMAFULL
-    PERMISSIONS FOR select WHERE fn::mt109_has_workspace_access(record::id(workspace_id), 'read', 'fs.read')
-                FOR create WHERE fn::mt109_has_workspace_access(record::id(workspace_id), 'create', 'fs.write')
-                FOR update WHERE fn::mt109_has_workspace_access(record::id(workspace_id), 'update', 'fs.write')
-                FOR delete WHERE fn::mt109_has_workspace_access(record::id(workspace_id), 'delete', 'fs.write')
-                    OR fn::mt120_workspace_delete(record::id(workspace_id));
-DEFINE FIELD OVERWRITE workspace_id ON TABLE canvases TYPE record<workspaces> ASSERT record::exists($value) REFERENCE ON DELETE CASCADE;
-DEFINE FIELD OVERWRITE title ON TABLE canvases TYPE string;
-DEFINE FIELD OVERWRITE last_job_id ON TABLE canvases TYPE option<string>;
-DEFINE FIELD OVERWRITE last_workflow_id ON TABLE canvases TYPE option<string>;
-DEFINE FIELD OVERWRITE last_actor_id ON TABLE canvases TYPE option<string>;
-DEFINE FIELD OVERWRITE edit_event_id ON TABLE canvases TYPE string DEFAULT '00000000-0000-0000-0000-000000000000';
-DEFINE FIELD OVERWRITE last_actor_kind ON TABLE canvases TYPE string DEFAULT 'SYSTEM';
-DEFINE FIELD OVERWRITE created_at ON TABLE canvases TYPE datetime DEFAULT time::now();
-DEFINE FIELD OVERWRITE updated_at ON TABLE canvases TYPE datetime DEFAULT time::now();
-DEFINE EVENT OVERWRITE enforce_actor_job_consistency ON TABLE canvases
-    WHEN ($event = 'CREATE' OR $event = 'UPDATE')
-      AND $after.last_actor_kind = 'AI' AND $after.last_job_id = NONE
-    THEN { THROW 'canvases.last_job_id is required when last_actor_kind is AI'; };
-
--- MT-154: canvas children inherit their canvas's workspace authority. Replacing a canvas graph is an edit
--- of the canvas (PUT /canvases/:id authorizes update), so child rows are removable by update or delete.
-DEFINE TABLE OVERWRITE canvas_nodes SCHEMAFULL
-    PERMISSIONS FOR select WHERE fn::mt109_has_workspace_access(record::id(canvas_id.workspace_id), 'read', 'fs.read')
-                FOR create WHERE fn::mt109_has_workspace_access(record::id(canvas_id.workspace_id), 'update', 'fs.write')
-                FOR update WHERE fn::mt109_has_workspace_access(record::id(canvas_id.workspace_id), 'update', 'fs.write')
-                FOR delete WHERE fn::mt109_has_workspace_access(record::id(canvas_id.workspace_id), 'update', 'fs.write')
-                    OR fn::mt109_has_workspace_access(record::id(canvas_id.workspace_id), 'delete', 'fs.write')
-                    OR fn::mt120_workspace_delete(record::id(canvas_id.workspace_id));
-DEFINE FIELD OVERWRITE canvas_id ON TABLE canvas_nodes TYPE record<canvases> ASSERT record::exists($value) REFERENCE ON DELETE CASCADE;
-DEFINE FIELD OVERWRITE kind ON TABLE canvas_nodes TYPE string;
-DEFINE FIELD OVERWRITE position_x ON TABLE canvas_nodes TYPE float;
-DEFINE FIELD OVERWRITE position_y ON TABLE canvas_nodes TYPE float;
-DEFINE FIELD OVERWRITE data ON TABLE canvas_nodes TYPE object FLEXIBLE DEFAULT {};
-DEFINE FIELD OVERWRITE data.* ON TABLE canvas_nodes TYPE any;
-DEFINE FIELD OVERWRITE last_job_id ON TABLE canvas_nodes TYPE option<string>;
-DEFINE FIELD OVERWRITE last_workflow_id ON TABLE canvas_nodes TYPE option<string>;
-DEFINE FIELD OVERWRITE last_actor_id ON TABLE canvas_nodes TYPE option<string>;
-DEFINE FIELD OVERWRITE edit_event_id ON TABLE canvas_nodes TYPE string DEFAULT '00000000-0000-0000-0000-000000000000';
-DEFINE FIELD OVERWRITE last_actor_kind ON TABLE canvas_nodes TYPE string DEFAULT 'SYSTEM';
-DEFINE FIELD OVERWRITE created_at ON TABLE canvas_nodes TYPE datetime DEFAULT time::now();
-DEFINE FIELD OVERWRITE updated_at ON TABLE canvas_nodes TYPE datetime DEFAULT time::now();
-DEFINE EVENT OVERWRITE enforce_actor_job_consistency ON TABLE canvas_nodes
-    WHEN ($event = 'CREATE' OR $event = 'UPDATE')
-      AND $after.last_actor_kind = 'AI' AND $after.last_job_id = NONE
-    THEN { THROW 'canvas_nodes.last_job_id is required when last_actor_kind is AI'; };
-
-DEFINE TABLE OVERWRITE canvas_edges SCHEMAFULL
-    PERMISSIONS FOR select WHERE fn::mt109_has_workspace_access(record::id(canvas_id.workspace_id), 'read', 'fs.read')
-                FOR create WHERE fn::mt109_has_workspace_access(record::id(canvas_id.workspace_id), 'update', 'fs.write')
-                FOR update WHERE fn::mt109_has_workspace_access(record::id(canvas_id.workspace_id), 'update', 'fs.write')
-                FOR delete WHERE fn::mt109_has_workspace_access(record::id(canvas_id.workspace_id), 'update', 'fs.write')
-                    OR fn::mt109_has_workspace_access(record::id(canvas_id.workspace_id), 'delete', 'fs.write')
-                    OR fn::mt120_workspace_delete(record::id(canvas_id.workspace_id));
-DEFINE FIELD OVERWRITE canvas_id ON TABLE canvas_edges TYPE record<canvases> ASSERT record::exists($value) REFERENCE ON DELETE CASCADE;
-DEFINE FIELD OVERWRITE from_node_id ON TABLE canvas_edges TYPE record<canvas_nodes> ASSERT record::exists($value) REFERENCE ON DELETE CASCADE;
-DEFINE FIELD OVERWRITE to_node_id ON TABLE canvas_edges TYPE record<canvas_nodes> ASSERT record::exists($value) REFERENCE ON DELETE CASCADE;
-DEFINE FIELD OVERWRITE kind ON TABLE canvas_edges TYPE string;
-DEFINE FIELD OVERWRITE last_job_id ON TABLE canvas_edges TYPE option<string>;
-DEFINE FIELD OVERWRITE last_workflow_id ON TABLE canvas_edges TYPE option<string>;
-DEFINE FIELD OVERWRITE last_actor_id ON TABLE canvas_edges TYPE option<string>;
-DEFINE FIELD OVERWRITE edit_event_id ON TABLE canvas_edges TYPE string DEFAULT '00000000-0000-0000-0000-000000000000';
-DEFINE FIELD OVERWRITE last_actor_kind ON TABLE canvas_edges TYPE string DEFAULT 'SYSTEM';
-DEFINE FIELD OVERWRITE created_at ON TABLE canvas_edges TYPE datetime DEFAULT time::now();
-DEFINE FIELD OVERWRITE updated_at ON TABLE canvas_edges TYPE datetime DEFAULT time::now();
-DEFINE EVENT OVERWRITE enforce_actor_job_consistency ON TABLE canvas_edges
-    WHEN ($event = 'CREATE' OR $event = 'UPDATE')
-      AND $after.last_actor_kind = 'AI' AND $after.last_job_id = NONE
-    THEN { THROW 'canvas_edges.last_job_id is required when last_actor_kind is AI'; };
 
 -- 0002-0011 AI jobs, workflow persistence, and historical normalization.
 DEFINE TABLE OVERWRITE ai_jobs SCHEMAFULL PERMISSIONS FOR select WHERE fn::mt154_job_access(entity_refs, job_inputs, 'read', 'fs.read') OR fn::mt154_job_access(entity_refs, job_inputs, 'read', 'fr.read') FOR create WHERE fn::mt154_job_access(entity_refs, job_inputs, 'create', 'fs.write') OR (job_kind = 'debug_bundle_export' AND fn::mt154_job_access(entity_refs, job_inputs, 'read', 'fr.read')) FOR update WHERE fn::mt154_job_access(entity_refs, job_inputs, 'update', 'fs.write') OR (job_kind = 'debug_bundle_export' AND fn::mt154_job_access(entity_refs, job_inputs, 'read', 'fr.read')) FOR delete NONE;
@@ -593,7 +485,6 @@ DEFINE FIELD OVERWRITE workspace_id ON TABLE loom_blocks TYPE record<workspaces>
 DEFINE FIELD OVERWRITE created_in_session_id ON TABLE loom_blocks TYPE option<record<authenticated_sessions>> REFERENCE ON DELETE REJECT;
 -- 0334_loom_canvas_boards widens this allow-list with the canvas-board kind.
 DEFINE FIELD OVERWRITE content_type ON TABLE loom_blocks TYPE 'note' | 'file' | 'annotated_file' | 'tag_hub' | 'journal' | 'canvas' | 'view_def' | 'ckc_character';
-DEFINE FIELD OVERWRITE document_id ON TABLE loom_blocks TYPE option<record<documents>> ASSERT $value = NONE OR record::exists($value) REFERENCE ON DELETE UNSET;
 DEFINE FIELD OVERWRITE asset_id ON TABLE loom_blocks TYPE option<record<assets>> ASSERT $value = NONE OR record::exists($value) REFERENCE ON DELETE UNSET;
 DEFINE FIELD OVERWRITE title ON TABLE loom_blocks TYPE option<string>;
 DEFINE FIELD OVERWRITE original_filename ON TABLE loom_blocks TYPE option<string>;
@@ -2148,7 +2039,6 @@ DEFINE FIELD OVERWRITE source_kind ON TABLE knowledge_sources TYPE 'file' | 'ass
 DEFINE FIELD OVERWRITE relative_path ON TABLE knowledge_sources TYPE option<string>;
 DEFINE FIELD OVERWRITE asset_id ON TABLE knowledge_sources TYPE option<record<assets>> ASSERT $value = NONE OR record::exists($value) REFERENCE ON DELETE CASCADE;
 DEFINE FIELD OVERWRITE loom_block_id ON TABLE knowledge_sources TYPE option<record<loom_blocks>> ASSERT $value = NONE OR record::exists($value) REFERENCE ON DELETE CASCADE;
-DEFINE FIELD OVERWRITE document_id ON TABLE knowledge_sources TYPE option<record<documents>> ASSERT $value = NONE OR record::exists($value) REFERENCE ON DELETE CASCADE;
 DEFINE FIELD OVERWRITE content_hash ON TABLE knowledge_sources TYPE string ASSERT string::len($value) = 64;
 DEFINE FIELD OVERWRITE size_bytes ON TABLE knowledge_sources TYPE option<int>;
 DEFINE FIELD OVERWRITE provenance ON TABLE knowledge_sources TYPE object FLEXIBLE DEFAULT {};
@@ -2405,7 +2295,6 @@ DEFINE TABLE OVERWRITE knowledge_rich_documents SCHEMAFULL
 -- MT109_AUTHORITY_END
 DEFINE FIELD OVERWRITE rich_document_id ON TABLE knowledge_rich_documents TYPE string ASSERT $value = record::id($this.id);
 DEFINE FIELD OVERWRITE workspace_id ON TABLE knowledge_rich_documents TYPE record<workspaces> ASSERT record::exists($value) REFERENCE ON DELETE CASCADE;
-DEFINE FIELD OVERWRITE document_id ON TABLE knowledge_rich_documents TYPE option<record<documents>> ASSERT $value = NONE OR record::exists($value) REFERENCE ON DELETE UNSET;
 DEFINE FIELD OVERWRITE title ON TABLE knowledge_rich_documents TYPE string ASSERT string::trim($value) != '';
 DEFINE FIELD OVERWRITE schema_version ON TABLE knowledge_rich_documents TYPE string ASSERT string::trim($value) != '';
 DEFINE FIELD OVERWRITE doc_version ON TABLE knowledge_rich_documents TYPE int DEFAULT 1 ASSERT $value >= 1;
@@ -5966,7 +5855,7 @@ THEN {
             AND array::len($after.projection_refs) = array::len($before.projection_refs) + 1
             AND array::slice($after.projection_refs, 0, array::len($before.projection_refs)) = $before.projection_refs
             AND $before.rich_document_id = $after.rich_document_id AND $before.workspace_id = $after.workspace_id
-            AND $before.document_id = $after.document_id AND $before.title = $after.title
+            AND $before.title = $after.title
             AND $before.schema_version = $after.schema_version AND $before.doc_version = $after.doc_version
             AND $before.content_json = $after.content_json AND $before.content_sha256 = $after.content_sha256
             AND $before.crdt_document_id = $after.crdt_document_id AND $before.crdt_snapshot_id = $after.crdt_snapshot_id
@@ -8721,10 +8610,6 @@ FOR $block IN $workspace_delete_rows_2 {
         };
     };
 };
--- Legacy generic sources have no account-bound resource kind in this producer; never delete them by workspace membership alone.
-IF array::len(SELECT id FROM documents WHERE workspace_id = $workspace) > 0 {
-    RETURN false;
-};
 -- MT-153/MT-154/MT-157 (Operator decision 2026-09-22 extended as C2 did): rows of the account-scoped Loom,
 -- calendar, Stage, Canvas and breakpoint surfaces can only be created by holders of this workspace's grants,
 -- so the owner's delete removes them through their workspace REFERENCE ON DELETE CASCADE.
@@ -8732,8 +8617,6 @@ IF array::len(SELECT id FROM documents WHERE workspace_id = $workspace) > 0 {
 -- itself, whoever made it, before the blocks; the table lets the holder of the delete right do that. The item stays.
 IF array::len(SELECT id FROM ai_bronze_records WHERE workspace_id = $workspace) > 0 { RETURN false; };
 IF array::len(SELECT id FROM ai_silver_records WHERE workspace_id = $workspace) > 0 { RETURN false; };
-IF array::len(SELECT id FROM blocks WHERE document_id IN (SELECT VALUE id FROM documents WHERE workspace_id = $workspace)) > 0 { RETURN false; };
-IF array::len(SELECT id FROM documents WHERE workspace_id = $workspace) > 0 { RETURN false; };
 IF array::len(SELECT id FROM knowledge_claim_conflicts WHERE claim_id IN (SELECT VALUE id FROM knowledge_claims WHERE workspace_id = $workspace)) > 0 { RETURN false; };
 IF array::len(SELECT id FROM knowledge_claim_spans WHERE claim_id IN (SELECT VALUE id FROM knowledge_claims WHERE workspace_id = $workspace)) > 0 { RETURN false; };
 IF array::len(SELECT id FROM knowledge_claims WHERE workspace_id = $workspace) > 0 { RETURN false; };
@@ -8756,13 +8639,6 @@ IF array::len(SELECT id FROM knowledge_semantic_catalog_entries WHERE workspace_
 IF array::len(SELECT id FROM loom_canvas_boards WHERE (workspace_id = $workspace OR block_id.workspace_id = $workspace) AND (workspace_id = $workspace AND block_id.workspace_id = $workspace) != true) > 0 { RETURN false; };
 IF array::len(SELECT id FROM loom_canvas_placements WHERE (workspace_id = $workspace OR canvas_block_id.workspace_id = $workspace OR placed_block_id.workspace_id = $workspace) AND (workspace_id = $workspace AND canvas_block_id.workspace_id = $workspace AND placed_block_id.workspace_id = $workspace) != true) > 0 { RETURN false; };
 IF array::len(SELECT id FROM loom_canvas_visual_edges WHERE (workspace_id = $workspace OR canvas_block_id.workspace_id = $workspace OR from_placement_id.workspace_id = $workspace OR to_placement_id.workspace_id = $workspace) AND (workspace_id = $workspace AND canvas_block_id.workspace_id = $workspace AND from_placement_id.workspace_id = $workspace AND to_placement_id.workspace_id = $workspace AND from_placement_id.canvas_block_id = canvas_block_id AND to_placement_id.canvas_block_id = canvas_block_id) != true) > 0 { RETURN false; };
-IF array::len(SELECT id FROM documents WHERE workspace_id IN (SELECT VALUE id FROM workspaces WHERE id = $workspace) AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
-IF array::len(SELECT id FROM blocks WHERE document_id IN (SELECT VALUE id FROM documents WHERE workspace_id = $workspace) AND (document_id IN (SELECT VALUE id FROM documents WHERE workspace_id = $workspace)) != true) > 0 { RETURN false; };
-IF array::len(SELECT id FROM canvases WHERE workspace_id IN (SELECT VALUE id FROM workspaces WHERE id = $workspace) AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
-IF array::len(SELECT id FROM canvas_nodes WHERE canvas_id IN (SELECT VALUE id FROM canvases WHERE workspace_id = $workspace) AND (canvas_id IN (SELECT VALUE id FROM canvases WHERE workspace_id = $workspace)) != true) > 0 { RETURN false; };
-IF array::len(SELECT id FROM canvas_edges WHERE canvas_id IN (SELECT VALUE id FROM canvases WHERE workspace_id = $workspace) AND (canvas_id IN (SELECT VALUE id FROM canvases WHERE workspace_id = $workspace)) != true) > 0 { RETURN false; };
-IF array::len(SELECT id FROM canvas_edges WHERE from_node_id IN (SELECT VALUE id FROM canvas_nodes WHERE canvas_id IN (SELECT VALUE id FROM canvases WHERE workspace_id = $workspace)) AND (canvas_id IN (SELECT VALUE id FROM canvases WHERE workspace_id = $workspace)) != true) > 0 { RETURN false; };
-IF array::len(SELECT id FROM canvas_edges WHERE to_node_id IN (SELECT VALUE id FROM canvas_nodes WHERE canvas_id IN (SELECT VALUE id FROM canvases WHERE workspace_id = $workspace)) AND (canvas_id IN (SELECT VALUE id FROM canvases WHERE workspace_id = $workspace)) != true) > 0 { RETURN false; };
 IF array::len(SELECT id FROM ai_bronze_records WHERE workspace_id IN (SELECT VALUE id FROM workspaces WHERE id = $workspace) AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
 IF array::len(SELECT id FROM ai_silver_records WHERE workspace_id IN (SELECT VALUE id FROM workspaces WHERE id = $workspace) AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
 IF array::len(SELECT id FROM ai_silver_records WHERE bronze_ref IN (SELECT VALUE id FROM ai_bronze_records WHERE workspace_id = $workspace) AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
@@ -8780,7 +8656,6 @@ IF array::len(SELECT id FROM knowledge_sources WHERE workspace_id IN (SELECT VAL
 IF array::len(SELECT id FROM knowledge_sources WHERE root_id IN (SELECT VALUE id FROM knowledge_source_roots WHERE workspace_id = $workspace) AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
 IF array::len(SELECT id FROM knowledge_sources WHERE asset_id IN (SELECT VALUE id FROM assets WHERE workspace_id = $workspace) AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
 IF array::len(SELECT id FROM knowledge_sources WHERE loom_block_id IN $mt121_block_ids AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
-IF array::len(SELECT id FROM knowledge_sources WHERE document_id IN (SELECT VALUE id FROM documents WHERE workspace_id = $workspace) AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
 IF array::len(SELECT id FROM knowledge_index_runs WHERE workspace_id IN (SELECT VALUE id FROM workspaces WHERE id = $workspace) AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
 IF array::len(SELECT id FROM knowledge_spans WHERE source_id IN (SELECT VALUE id FROM knowledge_sources WHERE workspace_id = $workspace) AND (source_id IN (SELECT VALUE id FROM knowledge_sources WHERE workspace_id = $workspace)) != true) > 0 { RETURN false; };
 IF array::len(SELECT id FROM knowledge_entities WHERE workspace_id IN (SELECT VALUE id FROM workspaces WHERE id = $workspace) AND (workspace_id = $workspace) != true) > 0 { RETURN false; };
@@ -9223,7 +9098,6 @@ DEFINE FUNCTION OVERWRITE fn::mt154_workflow_event($event: string, $source: stri
 DEFINE FUNCTION OVERWRITE fn::mt154_workspace_event($event: string, $source: string, $aggregate: string, $aggregate_id: string, $payload: object, $capability: string, $action: string) {
     RETURN fn::mt154_calendar_event($event, $source, $aggregate, $aggregate_id, $payload, $capability, $action)
         OR fn::mt154_stage_event($event, $source, $aggregate, $aggregate_id, $payload, $capability, $action)
-        OR fn::mt154_canvas_event($event, $source, $aggregate, $aggregate_id, $payload, $capability, $action)
         OR fn::mt154_preference_event($event, $source, $aggregate, $aggregate_id, $payload, $capability, $action)
         OR fn::mt154_knowledge_event($event, $source, $aggregate, $aggregate_id, $payload, $capability, $action)
         OR fn::mt154_workflow_event($event, $source, $aggregate, $aggregate_id, $payload, $capability, $action)
@@ -9316,10 +9190,6 @@ DEFINE FUNCTION OVERWRITE fn::mt154_stage_placement_delete($placement_id: string
 DEFINE FUNCTION OVERWRITE fn::mt154_stage_card_projection_delete($document: string, $workspace: string) {
     RETURN fn::mt120_document_access($document, $workspace, 'delete', 'fs.write')
         AND fn::mt154_stage_compensation($document, $workspace) != NONE;
-};
--- Canvas (legacy /canvases API): the routes append no kernel_event_ledger receipt; deny-by-default.
-DEFINE FUNCTION OVERWRITE fn::mt154_canvas_event($event: string, $source: string, $aggregate: string, $aggregate_id: string, $payload: object, $capability: string, $action: string) {
-    RETURN false;
 };
 DEFINE FUNCTION OVERWRITE fn::mt154_preference_event($event: string, $source: string, $aggregate: string, $aggregate_id: string, $payload: object, $capability: string, $action: string) {
     RETURN $event = 'PREFERENCE_RECORD_CHANGED' AND $source = 'preferences' AND $aggregate = 'preference_record'

@@ -93,13 +93,12 @@ impl ModuleId {
             .map_or(self.definition().label, |(_, label)| *label)
     }
 
-    /// The tab a switch to this module opens. The default tabs of MAIN, STAGE and LAB have no content yet, so these open
+    /// The tab a switch to this module opens. The default tabs of MAIN and LAB have no content yet, so these open
     /// on their first tab that has; take the arm out when the page is built. MAIN passes over the Journal, which
     /// creates the note of the day when it opens.
     pub fn start_tab(self) -> PaneType {
         match self {
             ModuleId::Main => PaneType::LoomWikiPage,
-            ModuleId::Stage => PaneType::FlightRecorder,
             ModuleId::Lab => PaneType::ModelRuntime,
             _ => self.definition().default_tab.clone(),
         }
@@ -200,26 +199,24 @@ pub const MODULE_DEFINITIONS: [ModuleDefinition; 6] = [
         label: "INGEST",
         data_id: "module-ingest",
         tabs: &[
-            PaneType::MediaDownloader,
-            PaneType::FontManager,
+            PaneType::AtelierEditor,
             PaneType::FlightRecorder,
             PaneType::VisualDebugger,
             PaneType::Problems,
         ],
-        default_tab: PaneType::MediaDownloader,
+        default_tab: PaneType::AtelierEditor,
     },
     ModuleDefinition {
         id: ModuleId::Stage,
         label: "STAGE",
         data_id: "module-stage",
         tabs: &[
-            PaneType::FontManager,
             PaneType::InferenceLab,
             PaneType::VisualDebugger,
             PaneType::FlightRecorder,
             PaneType::Problems,
         ],
-        default_tab: PaneType::FontManager,
+        default_tab: PaneType::FlightRecorder,
     },
     ModuleDefinition {
         id: ModuleId::Lab,
@@ -230,7 +227,6 @@ pub const MODULE_DEFINITIONS: [ModuleDefinition; 6] = [
             PaneType::ModelRuntime,
             PaneType::Swarm,
             PaneType::SwarmLaneDiagnostics,
-            PaneType::FontManager,
             PaneType::KernelDcc,
             PaneType::UserManual,
         ],
@@ -245,7 +241,6 @@ pub const MODULE_DEFINITIONS: [ModuleDefinition; 6] = [
             PaneType::Swarm,
             PaneType::SwarmLaneDiagnostics,
             PaneType::InferenceLab,
-            PaneType::FontManager,
             PaneType::KernelDcc,
             PaneType::UserManual,
         ],
@@ -308,8 +303,6 @@ impl ModuleSwitcher {
 pub fn pane_type_tab_id(pane_type: &PaneType) -> &'static str {
     match pane_type {
         PaneType::Workspace => "workspace",
-        PaneType::MediaDownloader => "media-downloader",
-        PaneType::FontManager => "fonts",
         PaneType::FlightRecorder => "flight-recorder",
         PaneType::KernelDcc => "kernel-dcc",
         PaneType::InferenceLab => "inference-lab",

@@ -314,131 +314,6 @@ pub struct NewWorkspace {
     pub name: String,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct Document {
-    pub id: String,
-    pub workspace_id: String,
-    pub title: String,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
-}
-
-#[derive(Clone, Debug)]
-pub struct NewDocument {
-    pub workspace_id: String,
-    pub title: String,
-}
-
-/// Document block with content and classification metadata.
-///
-/// Classification fields support ACE runtime validators [HSK-ACE-VAL-100]:
-/// - `sensitivity`: Content sensitivity level ("low"|"medium"|"high"|"unknown")
-/// - `exportable`: Whether content can be sent to cloud models
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct Block {
-    pub id: String,
-    pub document_id: String,
-    pub kind: String,
-    pub sequence: i64,
-    pub raw_content: String,
-    pub display_content: String,
-    pub derived_content: Value,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
-    /// Content sensitivity level [HSK-ACE-VAL-100]
-    /// Values: "low", "medium", "high", "unknown" (NULL treated as "unknown")
-    pub sensitivity: Option<String>,
-    /// Whether content can be exported to cloud models [HSK-ACE-VAL-100]
-    /// NULL or true = exportable, false = local-only
-    pub exportable: Option<bool>,
-}
-
-#[derive(Clone, Debug)]
-pub struct NewBlock {
-    pub id: Option<String>,
-    pub document_id: String,
-    pub kind: String,
-    pub sequence: i64,
-    pub raw_content: String,
-    pub display_content: Option<String>,
-    pub derived_content: Option<Value>,
-    /// Content sensitivity level [HSK-ACE-VAL-100]
-    pub sensitivity: Option<String>,
-    /// Whether content can be exported to cloud models [HSK-ACE-VAL-100]
-    pub exportable: Option<bool>,
-}
-
-#[derive(Clone, Debug)]
-pub struct BlockUpdate {
-    pub kind: Option<String>,
-    pub sequence: Option<i64>,
-    pub raw_content: Option<String>,
-    pub display_content: Option<String>,
-    pub derived_content: Option<Value>,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct Canvas {
-    pub id: String,
-    pub workspace_id: String,
-    pub title: String,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct CanvasNode {
-    pub id: String,
-    pub canvas_id: String,
-    pub kind: String,
-    pub position_x: f64,
-    pub position_y: f64,
-    pub data: Value,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct CanvasEdge {
-    pub id: String,
-    pub canvas_id: String,
-    pub from_node_id: String,
-    pub to_node_id: String,
-    pub kind: String,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
-}
-
-#[derive(Clone, Debug)]
-pub struct NewCanvas {
-    pub workspace_id: String,
-    pub title: String,
-}
-
-#[derive(Clone, Debug)]
-pub struct NewCanvasNode {
-    pub id: Option<String>,
-    pub kind: String,
-    pub position_x: f64,
-    pub position_y: f64,
-    pub data: Option<Value>,
-}
-
-#[derive(Clone, Debug)]
-pub struct NewCanvasEdge {
-    pub id: Option<String>,
-    pub from_node_id: String,
-    pub to_node_id: String,
-    pub kind: String,
-}
-
-#[derive(Clone, Debug, Serialize, Deserialize)]
-pub struct CanvasGraph {
-    pub canvas: Canvas,
-    pub nodes: Vec<CanvasNode>,
-    pub edges: Vec<CanvasEdge>,
-}
-
 /// [HSK-GC-001] Artifact classification for retention policies.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum ArtifactKind {
@@ -608,7 +483,6 @@ pub enum JobKind {
     AsrTranscribe,
     ModelRun,
     WorkflowRun,
-    MediaDownloader,
     MicroTaskExecution,
     SpecRouter,
     LocusOperation,
@@ -633,7 +507,6 @@ impl JobKind {
             JobKind::AsrTranscribe => "asr_transcribe",
             JobKind::ModelRun => "model_run",
             JobKind::WorkflowRun => "workflow_run",
-            JobKind::MediaDownloader => "media_downloader",
             JobKind::MicroTaskExecution => "micro_task_execution",
             JobKind::SpecRouter => "spec_router",
             JobKind::LocusOperation => "locus_operation",
@@ -659,7 +532,6 @@ impl FromStr for JobKind {
             "asr_transcribe" => Ok(JobKind::AsrTranscribe),
             "model_run" => Ok(JobKind::ModelRun),
             "workflow_run" => Ok(JobKind::WorkflowRun),
-            "media_downloader" => Ok(JobKind::MediaDownloader),
             "micro_task_execution" => Ok(JobKind::MicroTaskExecution),
             "spec_router" => Ok(JobKind::SpecRouter),
             "locus_operation" => Ok(JobKind::LocusOperation),
@@ -680,9 +552,6 @@ pub fn validate_job_contract(
     protocol_id: &str,
 ) -> StorageResult<()> {
     const MICRO_TASK_EXECUTOR_V1_ID: &str = "micro_task_executor_v1";
-    const MD_BATCH_PROTOCOL_ID_V0: &str = "hsk.media_downloader.batch.v0";
-    const MD_CONTROL_PROTOCOL_ID_V0: &str = "hsk.media_downloader.control.v0";
-    const MD_COOKIE_IMPORT_PROTOCOL_ID_V0: &str = "hsk.media_downloader.cookie_import.v0";
     const LOOM_PREVIEW_GENERATE_PROTOCOL_ID_V1: &str = "hsk.loom.preview_generate@v1";
 
     let is_mte_profile = profile_id == MICRO_TASK_EXECUTOR_V1_ID;
@@ -704,17 +573,6 @@ pub fn validate_job_contract(
     if (is_mte_profile || is_mte_protocol) && !is_mte_kind {
         return Err(StorageError::Validation(
             "invalid job contract: micro_task_executor_v1 requires job_kind micro_task_execution",
-        ));
-    }
-
-    let is_md_kind = matches!(job_kind, JobKind::MediaDownloader);
-    let is_md_protocol = protocol_id == MD_BATCH_PROTOCOL_ID_V0
-        || protocol_id == MD_CONTROL_PROTOCOL_ID_V0
-        || protocol_id == MD_COOKIE_IMPORT_PROTOCOL_ID_V0;
-
-    if is_md_kind && !is_md_protocol {
-        return Err(StorageError::Validation(
-            "invalid job contract: media_downloader requires protocol_id hsk.media_downloader.{batch|control|cookie_import}.v0",
         ));
     }
 
@@ -1695,32 +1553,8 @@ pub trait Database: Send + Sync {
     async fn get_workspace(&self, id: &str) -> StorageResult<Option<Workspace>>;
 
     // Document operations
-    async fn list_documents(&self, workspace_id: &str) -> StorageResult<Vec<Document>>;
-    async fn get_document(&self, doc_id: &str) -> StorageResult<Document>;
-    async fn create_document(
-        &self,
-        ctx: &WriteContext,
-        doc: NewDocument,
-    ) -> StorageResult<Document>;
-    async fn delete_document(&self, ctx: &WriteContext, doc_id: &str) -> StorageResult<()>;
 
     // Block operations
-    async fn get_blocks(&self, doc_id: &str) -> StorageResult<Vec<Block>>;
-    async fn get_block(&self, block_id: &str) -> StorageResult<Block>;
-    async fn create_block(&self, ctx: &WriteContext, block: NewBlock) -> StorageResult<Block>;
-    async fn update_block(
-        &self,
-        ctx: &WriteContext,
-        block_id: &str,
-        data: BlockUpdate,
-    ) -> StorageResult<()>;
-    async fn delete_block(&self, ctx: &WriteContext, block_id: &str) -> StorageResult<()>;
-    async fn replace_blocks(
-        &self,
-        ctx: &WriteContext,
-        document_id: &str,
-        blocks: Vec<NewBlock>,
-    ) -> StorageResult<Vec<Block>>;
 
     // Loom (WP-1-Loom-MVP-v1)
     async fn create_asset(&self, ctx: &WriteContext, asset: NewAsset) -> StorageResult<Asset>;
@@ -2736,28 +2570,6 @@ pub trait Database: Send + Sync {
         workspace_id: &str,
         source_id: &str,
     ) -> StorageResult<()>;
-
-    // Canvas operations
-    async fn create_canvas(&self, ctx: &WriteContext, canvas: NewCanvas) -> StorageResult<Canvas>;
-    async fn list_canvases(&self, workspace_id: &str) -> StorageResult<Vec<Canvas>>;
-    async fn get_canvas_with_graph(&self, canvas_id: &str) -> StorageResult<CanvasGraph>;
-    /// Rename a canvas, optionally guarded by the caller's last-seen `updated_at`. A stale timestamp
-    /// returns [`StorageError::Conflict`] instead of overwriting a concurrent edit.
-    async fn rename_canvas(
-        &self,
-        ctx: &WriteContext,
-        canvas_id: &str,
-        title: &str,
-        expected_updated_at: Option<DateTime<Utc>>,
-    ) -> StorageResult<Canvas>;
-    async fn update_canvas_graph(
-        &self,
-        ctx: &WriteContext,
-        canvas_id: &str,
-        nodes: Vec<NewCanvasNode>,
-        edges: Vec<NewCanvasEdge>,
-    ) -> StorageResult<CanvasGraph>;
-    async fn delete_canvas(&self, ctx: &WriteContext, canvas_id: &str) -> StorageResult<()>;
 
     // AI-Ready Data Architecture (Â§2.3.14)
     async fn create_ai_bronze_record(

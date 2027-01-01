@@ -140,7 +140,6 @@ tokio = { version = "1", features = ["macros", "rt-multi-thread", "process", "sy
 # Cargo.lock; declared directly so product code can name it. tokio-util 0.7 has
 # no `sync` cargo feature (the sync module is unconditional), so none is listed.
 tokio-util = "0.7"
-tower-http = { version = "0.6", features = ["cors"] }
 surrealdb = { version = "=3.2.0", default-features = false, features = ["kv-rocksdb"] }
 uuid = { version = "1", features = ["v4", "v7", "fast-rng", "serde"] }
 chrono = { version = "0.4", features = ["serde", "clock"] }

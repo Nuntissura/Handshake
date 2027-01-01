@@ -173,7 +173,7 @@ pub const GO_FORWARD_AUTHOR_ID: &str = "menu-go-forward";
 pub const GO_SYMBOL_IN_FILE_AUTHOR_ID: &str = "menu-go-symbol-in-file";
 
 /// WP-KERNEL-012 MT-101 RUN-menu launch leaf. It opens the compact in-app model-session launch dialog;
-/// the actual reachable backend path is `POST /jobs`, and direct repo-folder spawn remains IPC-only.
+/// the actual reachable backend path is `POST /jobs`, and direct repo-folder spawn has no backend address yet.
 pub const MENU_RUN_MODEL_SESSION_LAUNCH_AUTHOR_ID: &str = "menu.run.model-session-launch";
 
 /// WP-KERNEL-012 MT-069/HBR-MAN: operator-facing FILE/EDIT/GO editor leaves that the UserManual documents

@@ -333,7 +333,6 @@ pub struct LoomBlock {
     pub block_id: String,
     pub workspace_id: String,
     pub content_type: LoomBlockContentType,
-    pub document_id: Option<String>,
     pub asset_id: Option<String>,
     pub title: Option<String>,
     pub original_filename: Option<String>,
@@ -371,7 +370,6 @@ pub struct NewLoomBlock {
     pub block_id: Option<String>,
     pub workspace_id: String,
     pub content_type: LoomBlockContentType,
-    pub document_id: Option<String>,
     pub asset_id: Option<String>,
     pub title: Option<String>,
     pub original_filename: Option<String>,
@@ -1112,8 +1110,7 @@ pub const LOOM_GLOBAL_GRAPH_DEFAULT_HUB_DEGREE: u32 = 50;
 /// children), the blocks tagged with it, and its backlink count.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct LoomTagHub {
-    /// The tag_hub LoomBlock (its title is the tag name; it carries its own
-    /// content like any note via its document_id).
+    /// The tag_hub LoomBlock (its title is the tag name).
     pub block: LoomBlock,
     /// Direct child tags: blocks that are the SOURCE of a SUB_TAG edge whose
     /// TARGET is this tag (the nested-tag hierarchy, [LM-TAG-003]).

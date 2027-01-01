@@ -1,15 +1,13 @@
 //! WP-KERNEL-009 / NativeDependencyAndPackaging — runtime dependency policy.
 //!
-//! Rust counterpart of the machine-readable runtime dependency allowlist at
-//! `app/src/lib/dependency_policy/runtime_dependency_allowlist.json` (MT-017).
+//! Reader of the machine-readable runtime dependency allowlist at
+//! `src/backend/handshake_core/src/dependency_policy/runtime_dependency_allowlist.json` (MT-017).
 //!
 //! This module owns:
 //! - the typed [`RuntimeInputKind`] vocabulary for operator-provided external
 //!   runtime inputs (model/GGUF/tensor/CUI-portable artifacts) — MT-017/MT-023;
 //! - the `CuiPortableGate` operator gate, default closed — MT-022;
 //! - the `RuntimeInputRegistry` declare-before-use boundary — MT-023;
-//! - parity tests that read the frontend allowlist JSON so the TS and Rust
-//!   sides cannot drift silently — MT-017;
 //! - manifest/lockfile tripwires for forbidden dependency classes (SQLite et
 //!   al.) — MT-025;
 //! - native parser bundling proof (tree-sitter grammars statically compiled,
@@ -41,12 +39,12 @@ use std::path::{Path, PathBuf};
 use serde::Deserialize;
 use thiserror::Error;
 
-/// Schema id of the allowlist JSON document (must match the frontend copy).
+/// Schema id of the allowlist JSON document.
 pub const ALLOWLIST_SCHEMA: &str = "handshake.runtime_dependency_allowlist@1";
 
 /// Repo-root-relative path of the allowlist document (single data authority).
 pub const ALLOWLIST_RELATIVE_PATH: &str =
-    "app/src/lib/dependency_policy/runtime_dependency_allowlist.json";
+    "src/backend/handshake_core/src/dependency_policy/runtime_dependency_allowlist.json";
 
 #[derive(Debug, Error)]
 pub enum DependencyPolicyError {

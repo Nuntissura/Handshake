@@ -76,7 +76,6 @@ use handshake_document_surreal::{
 };
 
 const WORKSPACES_TABLE: &str = "workspaces";
-const DOCUMENTS_TABLE: &str = "documents";
 const ASSETS_TABLE: &str = "assets";
 const LOOM_BLOCKS_TABLE: &str = "loom_blocks";
 const KERNEL_EVENT_LEDGER_TABLE: &str = "kernel_event_ledger";
@@ -818,7 +817,6 @@ struct WikiLoomBlockRecord {
     title: Option<String>,
     content_type: String,
     derived_json: JsonValue,
-    document_id: Option<RecordId>,
     asset_id: Option<RecordId>,
     content_hash: Option<String>,
 }
@@ -1400,7 +1398,6 @@ pub(super) async fn document_index_write(
         block_id: document_id.to_owned(),
         workspace_id: workspace_id.to_owned(),
         content_type: crate::storage::LoomBlockContentType::Note,
-        document_id: None,
         asset_id: None,
         title: Some(search_text.to_owned()),
         original_filename: None,
@@ -2087,7 +2084,6 @@ async fn create_rich_document_transaction(
         rich_document_id: rich_document_id.clone(),
         block_id: rich_document_id.clone(),
         workspace_id: new_document.workspace_id.clone(),
-        document_id: new_document.document_id.clone(),
         title: new_document.title.clone(),
         schema_version: new_document.schema_version.clone(),
         doc_version: 1,
@@ -2137,7 +2133,7 @@ async fn create_rich_document_transaction(
     .await?;
     let statement = format!(
         "BEGIN TRANSACTION;\n\
-         CREATE type::record('knowledge_rich_documents', $doc_id) CONTENT {{ rich_document_id: $doc_id, workspace_id: $workspace, document_id: $legacy_document_id, title: $doc_title, schema_version: $schema_version, content_json: $content_json, content_sha256: $doc_content_sha256, crdt_document_id: $crdt_document_id, crdt_snapshot_id: $crdt_snapshot_id, promotion_receipt_event_id: $promotion_receipt, project_ref: $project_ref, folder_ref: $folder_ref, authority_label: $authority_label, owner_actor_kind: $owner_actor_kind, owner_actor_id: $owner_actor_id }} RETURN AFTER;\n\
+         CREATE type::record('knowledge_rich_documents', $doc_id) CONTENT {{ rich_document_id: $doc_id, workspace_id: $workspace, title: $doc_title, schema_version: $schema_version, content_json: $content_json, content_sha256: $doc_content_sha256, crdt_document_id: $crdt_document_id, crdt_snapshot_id: $crdt_snapshot_id, promotion_receipt_event_id: $promotion_receipt, project_ref: $project_ref, folder_ref: $folder_ref, authority_label: $authority_label, owner_actor_kind: $owner_actor_kind, owner_actor_id: $owner_actor_id }} RETURN AFTER;\n\
          {LOOM_PROJECTION_STATEMENT}\n\
          {SEARCH_PROJECTION_STATEMENT}\n\
          CREATE knowledge_rich_document_versions CONTENT {{ rich_document_id: type::record('knowledge_rich_documents', $doc_id), doc_version: 1, schema_version: $schema_version, content_json: $content_json, content_sha256: $doc_content_sha256, crdt_snapshot_id: $crdt_snapshot_id, promotion_receipt_event_id: $promotion_receipt }} RETURN NONE;\n\
@@ -2147,10 +2143,6 @@ async fn create_rich_document_transaction(
     );
     let mut binds = vec![
         b("doc_id", rich_document_id.clone()),
-        b(
-            "legacy_document_id",
-            opt_thing(DOCUMENTS_TABLE, new_document.document_id.as_deref()),
-        ),
         b("schema_version", new_document.schema_version.clone()),
         b("content_json", new_document.content_json.clone()),
         b("crdt_document_id", new_document.crdt_document_id.clone()),
@@ -2921,10 +2913,6 @@ impl KnowledgeStore for SurrealDatabase {
                         b(
                             "loom_block_id",
                             opt_thing(LOOM_BLOCKS_TABLE, new_source.loom_block_id.as_deref()),
-                        ),
-                        b(
-                            "document_id",
-                            opt_thing(DOCUMENTS_TABLE, new_source.document_id.as_deref()),
                         ),
                         b("content_hash", new_source.content_hash.clone()),
                         b("size_bytes", new_source.size_bytes),
@@ -4322,24 +4310,6 @@ impl KnowledgeStore for SurrealDatabase {
         rich_document_id: &str,
     ) -> StorageResult<Option<KnowledgeRichDocument>> {
         read_live_rich_document(self.storage(), rich_document_id).await
-    }
-
-    async fn get_knowledge_rich_document_by_document_id(
-        &self,
-        workspace_id: &str,
-        document_id: &str,
-    ) -> StorageResult<Option<KnowledgeRichDocument>> {
-        query_first_row::<RichDocRecord>(
-            self.storage(),
-            "SELECT * FROM knowledge_rich_documents WHERE workspace_id = $workspace AND document_id = type::record('documents', $document_id) AND deleted_at = NONE ORDER BY updated_at DESC, rich_document_id DESC LIMIT 1;",
-            vec![
-                b("workspace", thing(WORKSPACES_TABLE, workspace_id)),
-                b("document_id", document_id.to_owned()),
-            ],
-        )
-        .await?
-        .map(rich_document_to_domain)
-        .transpose()
     }
 
     async fn get_knowledge_rich_document_draft(
@@ -6135,7 +6105,7 @@ impl SurrealDatabase {
         }
         let rows: Vec<WikiLoomBlockRecord> = query_rows(
             self.storage(),
-            "SELECT block_id, title, content_type, derived_json, document_id, asset_id, content_hash FROM loom_blocks WHERE workspace_id = $workspace AND block_id IN $block_ids;",
+            "SELECT block_id, title, content_type, derived_json, asset_id, content_hash FROM loom_blocks WHERE workspace_id = $workspace AND block_id IN $block_ids;",
             vec![
                 b("workspace", thing(WORKSPACES_TABLE, workspace_id)),
                 b("block_ids", block_ids.to_vec()),
@@ -6154,7 +6124,6 @@ impl SurrealDatabase {
                     title: row.title,
                     content_type: row.content_type,
                     full_text_index,
-                    document_id: opt_record_key(row.document_id)?,
                     asset_id: opt_record_key(row.asset_id)?,
                     content_hash: row.content_hash,
                 })

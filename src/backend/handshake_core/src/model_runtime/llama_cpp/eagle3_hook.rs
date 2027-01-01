@@ -30,13 +30,7 @@
 //!   4. [ ] In every per-adapter `ModelCapabilities` publisher, derive
 //!          `supports_eagle3` from `eagle3_available()` (or hard-code
 //!          `true` if the adapter is itself the publisher).
-//!   5. [ ] Remove the deferral badge wiring in
-//!          `app/src/lib/ipc/speculative.ts::specModeOptions` (the
-//!          `eagle3_deferred` branch becomes `eagle3` and gates on
-//!          `supportsEagle3`).
-//!   6. [ ] Remove the deferral note in
-//!          `app/src/components/inference_lab/SpeculativeDecodingPanel.tsx`.
-//!   7. [ ] In `model_runtime/techniques/speculative_decoding.rs` the
+//!   5. [ ] In `model_runtime/techniques/speculative_decoding.rs` the
 //!          existing `validate_mode` Eagle3 arm already accepts when
 //!          `supports_eagle3` is true; no change needed there.
 

@@ -165,7 +165,6 @@ impl WikiDriftChecker {
                     state.title.as_deref(),
                     &state.content_type,
                     state.full_text_index.as_deref(),
-                    state.document_id.as_deref(),
                     state.asset_id.as_deref(),
                     state.content_hash.as_deref(),
                 );

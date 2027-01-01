@@ -128,7 +128,6 @@ struct CompileSourceSnapshot {
     title: Option<String>,
     content_type: String,
     full_text_index: Option<String>,
-    document_id: Option<RecordId>,
     asset_id: Option<RecordId>,
     content_hash: Option<String>,
     updated_at: Datetime,
@@ -394,10 +393,6 @@ async fn compile_loom_wiki_projection_attempt(
             title: block.title.clone(),
             content_type: block.content_type.as_str().to_owned(),
             full_text_index: block.derived.full_text_index.clone(),
-            document_id: block
-                .document_id
-                .as_ref()
-                .map(|id| thing("documents", id.clone())),
             asset_id: block
                 .asset_id
                 .as_ref()
@@ -438,7 +433,7 @@ async fn compile_loom_wiki_projection_attempt(
             Box::pin(async move {
                 database
                     .query_values_at::<ProjectionRow, _>(
-                        "BEGIN TRANSACTION; FOR $source IN $sources { LET $actual = (SELECT title, content_type, derived_json.full_text_index AS full_text_index, document_id, asset_id, content_hash, updated_at FROM ONLY $source.block WHERE workspace_id = $workspace); IF $actual = NONE OR $actual.title != $source.title OR $actual.content_type != $source.content_type OR $actual.full_text_index != $source.full_text_index OR $actual.document_id != $source.document_id OR $actual.asset_id != $source.asset_id OR $actual.content_hash != $source.content_hash OR $actual.updated_at != $source.updated_at { THROW 'HSK-LOOM-WIKI-SNAPSHOT-CHANGED'; }; }; LET $current_ledger_version = (SELECT VALUE event_sequence FROM kernel_event_ledger ORDER BY event_sequence DESC LIMIT 1)[0] ?? 0; IF $current_ledger_version != $expected_ledger_version { THROW 'HSK-LOOM-WIKI-LEDGER-CHANGED'; }; IF (SELECT VALUE id FROM knowledge_wiki_projections WHERE workspace_id = $workspace AND projection_kind = 'wiki_page' AND title = $title LIMIT 1)[0] != NONE { IF array::len((UPDATE knowledge_wiki_projections SET source_records = $source_records, rendered_content = $rendered_content, rebuild_status = 'fresh', staleness_hash = $staleness_hash, rebuild_receipt_event_id = NONE, last_rebuilt_at = time::now(), page_type = NONE, compile_stamp = $compile_stamp, compile_recipe = $compile_recipe, page_links = $page_links, updated_at = time::now() WHERE workspace_id = $workspace AND projection_kind = 'wiki_page' AND title = $title RETURN VALUE id)) = 0 { THROW 'HSK-403-PROTECTED-RESOURCE'; }; } ELSE { IF array::len((CREATE type::record('knowledge_wiki_projections', $projection_id) CONTENT { projection_id: $projection_id, workspace_id: $workspace, projection_kind: 'wiki_page', title: $title, source_records: $source_records, rendered_content: $rendered_content, rebuild_status: 'fresh', staleness_hash: $staleness_hash, rebuild_receipt_event_id: NONE, last_rebuilt_at: time::now(), page_type: NONE, compile_stamp: $compile_stamp, compile_recipe: $compile_recipe, page_links: $page_links } RETURN VALUE id)) != 1 { THROW 'HSK-403-PROTECTED-RESOURCE'; }; }; COMMIT TRANSACTION; SELECT projection_id, workspace_id, title, source_records, rendered_content, rebuild_status, staleness_hash, page_type, compile_stamp, page_links, created_at, updated_at FROM knowledge_wiki_projections WHERE workspace_id = $workspace AND projection_kind = 'wiki_page' AND title = $title LIMIT 1;",
+                        "BEGIN TRANSACTION; FOR $source IN $sources { LET $actual = (SELECT title, content_type, derived_json.full_text_index AS full_text_index, asset_id, content_hash, updated_at FROM ONLY $source.block WHERE workspace_id = $workspace); IF $actual = NONE OR $actual.title != $source.title OR $actual.content_type != $source.content_type OR $actual.full_text_index != $source.full_text_index OR $actual.asset_id != $source.asset_id OR $actual.content_hash != $source.content_hash OR $actual.updated_at != $source.updated_at { THROW 'HSK-LOOM-WIKI-SNAPSHOT-CHANGED'; }; }; LET $current_ledger_version = (SELECT VALUE event_sequence FROM kernel_event_ledger ORDER BY event_sequence DESC LIMIT 1)[0] ?? 0; IF $current_ledger_version != $expected_ledger_version { THROW 'HSK-LOOM-WIKI-LEDGER-CHANGED'; }; IF (SELECT VALUE id FROM knowledge_wiki_projections WHERE workspace_id = $workspace AND projection_kind = 'wiki_page' AND title = $title LIMIT 1)[0] != NONE { IF array::len((UPDATE knowledge_wiki_projections SET source_records = $source_records, rendered_content = $rendered_content, rebuild_status = 'fresh', staleness_hash = $staleness_hash, rebuild_receipt_event_id = NONE, last_rebuilt_at = time::now(), page_type = NONE, compile_stamp = $compile_stamp, compile_recipe = $compile_recipe, page_links = $page_links, updated_at = time::now() WHERE workspace_id = $workspace AND projection_kind = 'wiki_page' AND title = $title RETURN VALUE id)) = 0 { THROW 'HSK-403-PROTECTED-RESOURCE'; }; } ELSE { IF array::len((CREATE type::record('knowledge_wiki_projections', $projection_id) CONTENT { projection_id: $projection_id, workspace_id: $workspace, projection_kind: 'wiki_page', title: $title, source_records: $source_records, rendered_content: $rendered_content, rebuild_status: 'fresh', staleness_hash: $staleness_hash, rebuild_receipt_event_id: NONE, last_rebuilt_at: time::now(), page_type: NONE, compile_stamp: $compile_stamp, compile_recipe: $compile_recipe, page_links: $page_links } RETURN VALUE id)) != 1 { THROW 'HSK-403-PROTECTED-RESOURCE'; }; }; COMMIT TRANSACTION; SELECT projection_id, workspace_id, title, source_records, rendered_content, rebuild_status, staleness_hash, page_type, compile_stamp, page_links, created_at, updated_at FROM knowledge_wiki_projections WHERE workspace_id = $workspace AND projection_kind = 'wiki_page' AND title = $title LIMIT 1;",
                         bindings,
                         6,
                     )
@@ -991,7 +986,6 @@ struct BlockRow {
     block_id: String,
     workspace_id: RecordId,
     content_type: String,
-    document_id: Option<RecordId>,
     asset_id: Option<RecordId>,
     title: Option<String>,
     original_filename: Option<String>,
@@ -1025,7 +1019,6 @@ fn block_to_domain(row: BlockRow) -> StorageResult<LoomBlock> {
         block_id: row.block_id,
         workspace_id: record_key(row.workspace_id, WORKSPACES)?,
         content_type: LoomBlockContentType::from_str(&row.content_type)?,
-        document_id: opt_record_key(row.document_id, "documents")?,
         asset_id: opt_record_key(row.asset_id, "assets")?,
         title: row.title,
         original_filename: row.original_filename,

@@ -2577,13 +2577,7 @@ impl SurrealStorage {
                     "workspace" if entity.entity_id != auth.workspace_id => {
                         return Err(JobAdmissionError::Denied);
                     }
-                    "document" => {
-                        let document = self.get_document(&entity.entity_id).await
-                            .map_err(|_| JobAdmissionError::Denied)?;
-                        if document.workspace_id != auth.workspace_id {
-                            return Err(JobAdmissionError::Denied);
-                        }
-                    }
+                    "document" => return Err(JobAdmissionError::Denied),
                     _ => {}
                 }
             }

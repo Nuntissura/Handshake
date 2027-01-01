@@ -803,8 +803,8 @@ struct EmptyBindings {}
 // LAW-CORPUS-PARITY-002 fixes the mechanical corpus source-of-truth as (a) the
 // preload command registry (the names the renderer is allowed to call) and (b)
 // the backend IPC handler set. In Handshake-native terms that is the
-// `handshake_invoke_handlers!` registration list in `app/src-tauri/src/lib.rs`
-// (every `#[tauri::command]` the webview can invoke). `BUILTIN_COMMAND_CORPUS`
+// `handshake_invoke_handlers!` registration list of the first desktop app, which
+// was removed (MT-230); the rows keep its command names. `BUILTIN_COMMAND_CORPUS`
 // below is the typed action-catalog enumeration of that full surface --
 // one row per registered handler -- and
 // [`AtelierStore::bootstrap_builtin_command_corpus`] projects it into the
@@ -837,7 +837,7 @@ pub const CORPUS_GOVERNED_INVOCATION_FAMILY: &str = "atelier.command_corpus.gove
 struct BuiltinCommandSpec {
     /// Stable action id == the registered Tauri command / preload name.
     action_id: &'static str,
-    /// Owning backend module (the `app/src-tauri` handler module), never "ui".
+    /// Owning backend module (the handler module of the first desktop app), never "ui".
     owner: &'static str,
     corpus_source: CorpusSource,
     execution_class: ExecutionClass,
@@ -873,24 +873,12 @@ mod builtin_table {
     }
 
     /// The full builtin corpus: one row per handler registered in
-    /// `handshake_invoke_handlers!` (`app/src-tauri/src/lib.rs`), in
-    /// registration order. `BOTH` marks commands also invoked from the
-    /// renderer (`app/src`); `IPC` marks handler-only registrations.
+    /// `handshake_invoke_handlers!` of the first desktop app, in
+    /// registration order. `BOTH` marks commands also invoked from its
+    /// renderer; `IPC` marks handler-only registrations.
     pub(super) const ROWS: &[BuiltinCommandSpec] = &[
         // -- app shell (lib.rs root handlers) --
         row("greet", "app_shell", IPC, PURE, false),
-        row("md_output_root_dir_get", "app_shell", BOTH, PURE, false),
-        row("md_output_root_dir_set", "app_shell", BOTH, WRITE, false),
-        row("md_sessions_list", "app_shell", BOTH, PURE, false),
-        row("md_session_create", "app_shell", BOTH, WRITE, false),
-        row("md_session_open", "app_shell", BOTH, WRITE, false),
-        row("md_session_export_cookies", "app_shell", BOTH, WRITE, false),
-        // -- fonts --
-        row("fonts_bootstrap_pack", "fonts", BOTH, WRITE, false),
-        row("fonts_rebuild_manifest", "fonts", IPC, WRITE, false),
-        row("fonts_list", "fonts", BOTH, PURE, false),
-        row("fonts_import", "fonts", BOTH, WRITE, false),
-        row("fonts_remove", "fonts", BOTH, WRITE, false),
         // -- foreground warning --
         row(
             "foreground_warning_emit",

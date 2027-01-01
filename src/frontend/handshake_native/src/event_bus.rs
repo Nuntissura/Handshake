@@ -33,8 +33,6 @@ use std::sync::mpsc::{Receiver, Sender};
 pub enum ShellEvent {
     /// A document was deleted elsewhere (React `handshake:document-deleted`). Drop its tree row.
     DocumentDeleted { document_id: String },
-    /// A canvas was deleted elsewhere (React `handshake:canvas-deleted`). Drop its tree row.
-    CanvasDeleted { canvas_id: String },
     /// A bookmark/pin was removed elsewhere (React `handshake:loom-bookmarks-changed`). Drop its row.
     BookmarkRemoved { block_id: String },
     /// A favorite was removed. Consumers that project favorites can refresh without conflating the

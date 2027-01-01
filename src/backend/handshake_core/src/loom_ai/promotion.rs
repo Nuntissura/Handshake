@@ -458,7 +458,6 @@ async fn promote_artifact(
                         block_id: None,
                         workspace_id: suggestion.workspace_id.clone(),
                         content_type: LoomBlockContentType::TagHub,
-                        document_id: None,
                         asset_id: None,
                         title: Some(tag),
                         original_filename: None,

@@ -60,11 +60,11 @@
 //!
 //! - **explorer row** — NOW WIRED here as Surface 4. A prior pass deferred it on the false premise that
 //!   "no file-explorer-row widget exists" — but [`crate::project_tree`] already renders interactive
-//!   document/canvas/bookmark rows that carry a stable author_id + a `content_id`/`block_id`. The menu
+//!   document/bookmark rows that carry a stable author_id + a `content_id`/`block_id`. The menu
 //!   reuses that EXISTING row identity, so no scaffolding is involved. `open` reuses the existing
-//!   `OpenDocument`/`OpenCanvas`/`OpenBookmark` events; `copy_path` copies the row's stable id to the
+//!   `OpenDocument`/`OpenBookmark` events; `copy_path` copies the row's stable id to the
 //!   clipboard; `rename` dispatches by row kind: Bookmarks use the Loom-block PATCH and Documents use
-//!   `POST /knowledge/documents/:document_id/rename`; Canvases use `PATCH /canvases/:canvas_id`.
+//!   `POST /knowledge/documents/:document_id/rename`.
 //!   `reveal_in_graph` is
 //!   rendered DISABLED + disclosed because WP-011 has NO graph/loom-view pane surface to reveal into
 //!   (no `PaneType::LoomGraph` / graph view exists — verified) — disclosed, not faked.
@@ -342,22 +342,20 @@ pub mod explorer_ids {
     pub const REVEAL_IN_GRAPH: &str = "explorer.reveal_in_graph";
     /// WP-KERNEL-012 MT-033 (E5 — route-to-Stage): "Route to Stage" sends the row's document/canvas to
     /// the Stage pane via the shared MT-031 InteractionBus Route-to-Stage command. ENABLED only for a
-    /// Document row (the Stage pane's `Document` content variant routes a rich document by id); a Canvas
-    /// or Bookmark row's Route-to-Stage is disabled + disclosed (the Stage pane displays a routed
-    /// DOCUMENT / selection / CKC item — a canvas/bookmark stage surface is a later MT).
+    /// Document row (the Stage pane's `Document` content variant routes a rich document by id); a
+    /// Bookmark row's Route-to-Stage is disabled + disclosed (the Stage pane displays a routed
+    /// DOCUMENT / selection / CKC item — a bookmark stage surface is a later MT).
     pub const ROUTE_TO_STAGE: &str = "explorer.route_to_stage";
 }
 
 /// The kind of project-tree row a context menu is being built for. Drives target-typed rename
-/// dispatch: Bookmark ids use the Loom-block route, Document ids use the knowledge-document route,
-/// and Canvas ids use the canvas title route. `open` is always available.
+/// dispatch: Bookmark ids use the Loom-block route and Document ids use the knowledge-document
+/// route. `open` is always available.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExplorerRowKind {
     /// A Documents-group row (`OpenDocument`). Its document id is routed to the dedicated knowledge-
     /// document rename handler, never to the Loom-block rename handler.
     Document,
-    /// A Canvases-group row (`OpenCanvas`). Its id is routed to the dedicated canvas title handler.
-    Canvas,
     /// A Bookmarks-group row (`OpenBookmark`). Backed by a genuine `LoomBlock.block_id`, so rename
     /// PATCHes that block via the verified endpoint.
     Bookmark,
@@ -365,8 +363,7 @@ pub enum ExplorerRowKind {
 
 /// A typed action a confirmed explorer-row menu id maps to. Only the ENABLED ids have variants:
 /// `reveal_in_graph` is future-target (no graph view surface in WP-011), so it has NO variant and can
-/// never fire. Rename is target-typed so a document id cannot accidentally reach the Loom-block PATCH;
-/// canvas rename uses its dedicated title-update route.
+/// never fire. Rename is target-typed so a document id cannot accidentally reach the Loom-block PATCH.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ExplorerMenuAction {
     /// Open the row's content on the active pane (reuses the existing open events).
@@ -377,10 +374,8 @@ pub enum ExplorerMenuAction {
     Rename,
     /// Rename a knowledge document via `POST /knowledge/documents/:document_id/rename`.
     RenameDocument,
-    /// Rename a canvas via `PATCH /canvases/:canvas_id`.
-    RenameCanvas,
     /// MT-033: route the row's DOCUMENT to the Stage pane via the MT-031 Route-to-Stage command. Only
-    /// produced for a Document row (the Stage pane displays a routed document by id); a Canvas/Bookmark
+    /// produced for a Document row (the Stage pane displays a routed document by id); a Bookmark
     /// row's Route-to-Stage item is disabled, so this never fires for them.
     RouteToStage,
 }
@@ -391,22 +386,17 @@ pub enum ExplorerMenuAction {
 /// `PaneType`).
 pub fn explorer_context_items(kind: ExplorerRowKind) -> Vec<ContextMenuItem> {
     let rename = match kind {
-        ExplorerRowKind::Bookmark | ExplorerRowKind::Document | ExplorerRowKind::Canvas => {
+        ExplorerRowKind::Bookmark | ExplorerRowKind::Document => {
             ContextMenuItem::action(explorer_ids::RENAME, "Rename")
         }
     };
     // MT-033: "Route to Stage" — ENABLED only for a Document row (the Stage pane's `Document` content
-    // variant routes a rich document by id). A Canvas/Bookmark row's Route-to-Stage is disabled +
-    // disclosed (the Stage pane displays a routed document/selection/CKC item; a canvas/bookmark stage
+    // variant routes a rich document by id). A Bookmark row's Route-to-Stage is disabled +
+    // disclosed (the Stage pane displays a routed document/selection/CKC item; a bookmark stage
     // route is a later MT) — honest enable/disable, never faked.
     let route_to_stage = match kind {
         ExplorerRowKind::Document => {
             ContextMenuItem::action(explorer_ids::ROUTE_TO_STAGE, "Route to Stage")
-        }
-        ExplorerRowKind::Canvas => {
-            ContextMenuItem::action(explorer_ids::ROUTE_TO_STAGE, "Route to Stage").disabled(
-                "Routing a canvas to the Stage pane is a later MT (Stage displays documents)",
-            )
         }
         ExplorerRowKind::Bookmark => {
             ContextMenuItem::action(explorer_ids::ROUTE_TO_STAGE, "Route to Stage").disabled(
@@ -440,14 +430,13 @@ pub fn explorer_action_for_id(id: &str, kind: ExplorerRowKind) -> Option<Explore
         explorer_ids::RENAME => match kind {
             ExplorerRowKind::Bookmark => Some(ExplorerMenuAction::Rename),
             ExplorerRowKind::Document => Some(ExplorerMenuAction::RenameDocument),
-            ExplorerRowKind::Canvas => Some(ExplorerMenuAction::RenameCanvas),
         },
         // MT-033: Route-to-Stage fires ONLY for a Document row (the Stage pane displays a routed
-        // document); a Canvas/Bookmark row's item is disabled, so even a confirmed id maps to None
+        // document); a Bookmark row's item is disabled, so even a confirmed id maps to None
         // (belt-and-braces second line of defence, mirroring the rename gating).
         explorer_ids::ROUTE_TO_STAGE => match kind {
             ExplorerRowKind::Document => Some(ExplorerMenuAction::RouteToStage),
-            ExplorerRowKind::Canvas | ExplorerRowKind::Bookmark => None,
+            ExplorerRowKind::Bookmark => None,
         },
         _ => None,
     }

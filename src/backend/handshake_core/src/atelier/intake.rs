@@ -899,7 +899,7 @@ const FIND_AUDIT_STATEMENT: &str = concat!(
 );
 
 const GET_LOOM_BLOCK_STATEMENT: &str = "SELECT record::id(workspace_id) AS workspace_id, \
-            (document_id != NONE OR asset_id != NONE) AS has_source \
+            (asset_id != NONE) AS has_source \
      FROM $loom_block_ref LIMIT 1;";
 const GET_LOOM_PROJECTION_STATEMENT: &str =
     "SELECT record::id(item_id) AS item_id, record::id(loom_block_id) AS loom_block_id, \
