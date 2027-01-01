@@ -14,8 +14,7 @@
 //!     renamed feature whose targets include `dep:rusqlite`) that the
 //!     direct-name scan cannot see.
 //!
-//! Honest scope note (mirrors the node-side test
-//! `app/src/lib/dependency_policy/no_sqlite_regression.test.ts`): Cargo.lock
+//! Honest scope note: Cargo.lock
 //! and cargo metadata's resolve graph both hold feature-UNION entries — sqlx
 //! ships an optional `sqlx-sqlite`, so `libsqlite3-sys` appears there while
 //! remaining INERT. Union presence is therefore reported as an advisory, not

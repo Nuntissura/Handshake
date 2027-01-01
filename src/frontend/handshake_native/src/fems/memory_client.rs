@@ -52,15 +52,10 @@
 //! accepted (serde aliases on the id/kind fields + a fallback single-`source` object) so the widget /
 //! transport / clamp / AccessKit fixtures keep proving those contracts unchanged.
 //!
-//! ## Proof posture: golden backend-shape decode + mock transport; live managed-SurrealDB fetch is separate
+//! ## Shape
 //!
-//! The decode tests in `tests/test_relevant_memory.rs` include a GOLDEN decode of the backend's own FEMS
-//! item serialization (`tests/fixtures/memory_capsule_e2e/sample_fems_items.json`) through THIS
-//! deserializer, proving the client decodes the real `ace::MemoryPack` item shape with LIVE provenance —
-//! the old `id`/`kind`/`source` model could NOT (it fails with `missing field id`). The in-process mock
-//! `TcpListener` proves transport + the 404 typed-blocker fallback + the defensive <=24 clamp + the
-//! render/AccessKit contract. The end-to-end fetch against the running managed-SurrealDB MT-109 route stays
-//! `NEEDS_MANAGED_RESOURCE_PROOF` (batched separately).
+//! The client reads the real `ace::MemoryPack` item shape of the backend. A 404 becomes a typed blocker,
+//! and at most 24 items are kept.
 //!
 //! ## Reuse, no second HTTP stack (RISK-006/MC-005)
 //!

@@ -631,8 +631,8 @@ fn main() -> eframe::Result<()> {
         .init();
 
     // HBR-QUIET (MT-030): assert the quiet-operation guard is installed before the event loop. In
-    // debug builds this logs the active invariant; the binding enforcement is the source audit in
-    // tests/test_focus_audit_quiet.rs (the shell makes no Win32 foreground/input-injection call).
+    // debug builds this logs the active invariant; the only check is the ban in clippy.toml (the
+    // shell makes no Win32 foreground/input-injection call).
     focus_guard::assert_quiet_mode_installed();
 
     // The panic hook, ring and watcher share the process-start session. Only backend adoption of

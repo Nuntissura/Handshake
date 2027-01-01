@@ -72,7 +72,7 @@
 //!   WP-012 scope), so there is no surface to attach an editor context menu to. Recorded as a WP-012
 //!   deferral rather than scaffolded here.
 
-use crate::context_menu::{ContextMenu, ContextMenuItem, MenuItemKind};
+use crate::context_menu::{ContextMenu, ContextMenuItem};
 
 // ─────────────────────────────────────────────────────────────────────────────────────────────────
 // Surface 1: pane tab
@@ -1494,18 +1494,6 @@ pub(crate) fn editor_body_action_with_formatter(
     }
 }
 
-/// The five required code-editor-body entry ids, in menu order, for the no-dead-handler audit (AC-070-5
-/// / MC-070-1). A test walks each one with full availability and asserts it resolves to a real
-/// `EditorBodyMenuAction` — never `None` (a no-op) — and that every required id is one of the stable
-/// reused author_ids (no parallel id scheme).
-pub const EDITOR_BODY_REQUIRED_IDS: &[&str] = &[
-    editor_body_ids::RENAME_SYMBOL,
-    editor_body_ids::QUICK_FIX,
-    editor_body_ids::FORMAT_SELECTION,
-    editor_body_ids::PEEK_DEFINITION,
-    editor_body_ids::CREATE_NOTE_FROM_LINK,
-];
-
 // ─────────────────────────────────────────────────────────────────────────────────────────────────
 // Surface 12: canvas / loom node (MT-070 editor-node menu)
 // ─────────────────────────────────────────────────────────────────────────────────────────────────
@@ -1712,13 +1700,12 @@ pub fn node_navigation_target(
 /// (so a disabled/dead entry can never fire — AC-070-5). Reuses the WP-011 primitive verbatim — NO new
 /// menu-rendering infrastructure (AC-070-7 / RISK-070-4).
 ///
-/// UNUSED-IN-PROD CONVENIENCE WRAPPER (not dead — exercised by `tests/test_context_menu_surfaces.rs`):
+/// UNUSED CONVENIENCE WRAPPER: the product does not use it, and no test does either:
 /// the LIVE code-editor body (`code_editor/panel.rs::render_editor_context_menu`) does NOT call this
 /// wrapper. It builds the menu from the lower-level `editor_body_context_items(...)` directly so it can
 /// append the MT-046 "Copy as note reference" entry after the MT-070 list, then maps confirmed ids with
 /// `editor_body_action_for_id`. This wrapper packages the same build+show+map for a caller that wants the
-/// bare MT-070 list without the extra entry; it stays as a tested convenience surface + the node-menu
-/// twin's symmetry.
+/// bare MT-070 list without the extra entry.
 pub fn show_editor_body_menu(
     response: &egui::Response,
     availability: EditorBodyAvailability,
@@ -1760,24 +1747,3 @@ fn enabled_or(item: ContextMenuItem, enabled: bool, reason: &'static str) -> Con
 // ─────────────────────────────────────────────────────────────────────────────────────────────────
 // Shared id-collection helper for the audit test
 // ─────────────────────────────────────────────────────────────────────────────────────────────────
-
-/// Collect every item id from a built item list (skipping separators), recursing one level into any
-/// submenu (V1 nesting depth). Used by the stable-id audit test.
-pub fn collect_item_ids(items: &[ContextMenuItem]) -> Vec<&'static str> {
-    let mut ids = Vec::new();
-    for item in items {
-        match &item.kind {
-            MenuItemKind::Separator => {}
-            MenuItemKind::Action => ids.push(item.id),
-            MenuItemKind::Submenu(children) => {
-                ids.push(item.id);
-                for child in children {
-                    if !matches!(child.kind, MenuItemKind::Separator) {
-                        ids.push(child.id);
-                    }
-                }
-            }
-        }
-    }
-    ids
-}

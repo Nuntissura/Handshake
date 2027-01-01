@@ -9,7 +9,7 @@
 //! MT-030 navigation bus ALREADY EXISTS as [`crate::quick_switcher::ShellNavigator`] (the
 //! `open_document` / `open_loom_block` / `open_code_symbol` / `open_work_packet` / `open_micro_task` /
 //! `open_user_manual_page` / `open_wiki_page` seams), and MT-079 wired the two editor-pane seams to the
-//! REAL mounted editor panes (proven by `app::tests` / `test_app_host_mount.rs`). The `HandshakeApp`
+//! REAL mounted editor panes. The `HandshakeApp`
 //! shell IS the `ShellNavigator`, and its `open_navigator_tab` primitive de-dupes + activates + FOCUSES
 //! the target pane by stable id.
 //!
@@ -57,8 +57,7 @@
 //! `CanvasEvent::NodeMenu` the host drains into `route_node_menu_action`. MT-079 additionally routes
 //! quick-switcher / link selections by calling the `ShellNavigator` `open_*` seams DIRECTLY (a second,
 //! independent satisfaction of AC-070-3); this bus is the node-menu click-through. A missing/closed pane
-//! is a typed [`NavError`] on the same nav-status surface the quick switcher uses, never a panic. The
-//! `test_navigation_bus.rs` proofs drive [`dispatch`] against a REAL `HandshakeApp`.
+//! is a typed [`NavError`] on the same nav-status surface the quick switcher uses, never a panic.
 
 use crate::pane_registry::PaneId;
 use crate::quick_switcher::{NavDispatchOutcome, ShellNavigator};

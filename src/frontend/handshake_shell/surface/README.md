@@ -23,7 +23,6 @@ headless frames, failure modes.
 | `src/shell.rs` | `PresentConfig`, `ShellApp`, `Shell`, `PresentReport`, `WindowPresentation` |
 | `src/watch.rs` | `PresentWatch`: present progress for a watcher on any thread (MT-215 HB-4) |
 | `src/error.rs` | `PresentError`, closed codes |
-| `examples/first_frame.rs` | one quiet window on the Operator's desktop, by hand only |
 
 ## What draws a frame
 
@@ -99,14 +98,3 @@ start with `node tests/run.mjs`. There are none for this crate yet.
 Not provable on a private desktop: presentation on a desktop the Operator sees (a private desktop is never composed on screen), real
 monitors and DPI, occlusion, a physical device failure, the unavailable-device screen, frame
 pacing under load. Those need native x64 and a real desktop.
-
-## The example
-
-```text
-cargo run --manifest-path src/frontend/handshake_shell/Cargo.toml -p handshake_shell_surface --example first_frame -- --show-on-my-desktop
-```
-
-Only by hand. Without the flag it opens nothing. The window is quiet: no foreground, no focus, no taskbar button, at the
-bottom of the Z order. It closes after 30 s (`--seconds N`) or with its close button, and prints `HSK_SHELL_*` receipt
-lines: device, swapchain (format, present mode, images, extent), the readback comparison of the presented frame, the
-counters. It is not the product: no `device.gpu.shell`, no kernel issuer (MT-214 S5).

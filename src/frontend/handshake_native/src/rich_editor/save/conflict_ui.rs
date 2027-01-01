@@ -21,8 +21,7 @@
 //!
 //! ## File-save sink (HBR-QUIET / MC-004 / red-team RISK-4)
 //!
-//! The real OS file dialog steals focus and blocks, so it is a thin, user-initiated shell. A
-//! headless test uses [`PathFileSaveSink`] (writes to a path, never opens a dialog). The real
+//! The real OS file dialog steals focus and blocks, so it is a thin, user-initiated shell. The real
 //! [`NativeFileSaveSink::spawn`] runs `rfd` on a DEDICATED std::thread (NOT the egui frame thread)
 //! and RETURNS IMMEDIATELY with a [`PendingFileSave`] handle the host POLLS non-blockingly each
 //! frame — so the frame thread NEVER blocks while the dialog is open (the app stays responsive).
@@ -378,43 +377,6 @@ fn emit_button_id(ui: &egui::Ui, resp: &egui::Response, author_id: &str) {
 
 // ── File save sink (mockable; HBR-QUIET) ────────────────────────────────────────────────────────
 
-/// A SYNCHRONOUS, non-dialog destination an export's bytes are written to — used by the headless
-/// tests so the export-to-bytes core is exercised end-to-end without focus-stealing OS UI. The
-/// PRODUCTION path does NOT use this trait: the real OS dialog steals focus + blocks, so it goes
-/// through [`NativeFileSaveSink::spawn`] (a dedicated thread + a [`PendingFileSave`] the host polls
-/// non-blockingly each frame), never a synchronous call on the egui frame thread (MC-004 / RISK-4).
-pub trait FileSaveSink {
-    /// Persist `output` (its bytes, suggested filename, MIME). Returns the path written, or `None`
-    /// if the write failed. Implementations of THIS trait write directly to a known path and never
-    /// open a dialog, so they are safe to call synchronously (the headless test sink).
-    fn save(&self, output: &ExportOutput) -> Option<PathBuf>;
-}
-
-/// A headless file-save sink that writes the export bytes to a fixed directory under the suggested
-/// filename — NEVER opens a dialog. Used by the unit/kittest tests so the export-to-bytes core is
-/// exercised end-to-end without focus-stealing OS UI (HBR-QUIET).
-#[derive(Debug, Clone)]
-pub struct PathFileSaveSink {
-    /// The directory exports are written into.
-    pub dir: PathBuf,
-}
-
-impl PathFileSaveSink {
-    /// Build a sink writing into `dir` (created on first save).
-    pub fn new(dir: impl Into<PathBuf>) -> Self {
-        Self { dir: dir.into() }
-    }
-}
-
-impl FileSaveSink for PathFileSaveSink {
-    fn save(&self, output: &ExportOutput) -> Option<PathBuf> {
-        std::fs::create_dir_all(&self.dir).ok()?;
-        let path = self.dir.join(&output.filename);
-        std::fs::write(&path, &output.content).ok()?;
-        Some(path)
-    }
-}
-
 /// The production file-save dialog launcher: opens the native `rfd` save dialog on a DEDICATED
 /// std::thread (NOT the egui frame thread — MC-004 / HBR-QUIET / red-team RISK-4) and writes the
 /// bytes to the chosen path. This is the user-initiated, reviewed HBR-QUIET exception: it runs ONLY
@@ -481,11 +443,4 @@ impl PendingFileSave {
         self.slot.lock().ok().and_then(|mut s| s.take())
     }
 
-    /// TEST SEAM: a pre-resolved handle (no real dialog) so a headless test can assert the poll-drain
-    /// contract without opening OS UI.
-    pub fn resolved_for_test(path: Option<PathBuf>) -> Self {
-        Self {
-            slot: Arc::new(Mutex::new(Some(path))),
-        }
-    }
 }

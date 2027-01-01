@@ -7,10 +7,6 @@
 // loudly if the document drifts instead of silently scanning nothing.
 //
 // Consumers:
-//   - allowlist.test.ts                  (MT-017 consumption gate)
-//   - bundled_library_policy.test.ts     (MT-018)
-//   - package_lock_audit.test.ts         (MT-019)
-//   - docker/sqlite tripwire tests       (MT-024 / MT-025)
 //   - app/scripts/lib/dependency_policy_scans.mjs (shared scanners)
 //   - app/scripts/check-dependency-policy.mjs     (MT-032 validator hook)
 //   - src/backend/handshake_core/src/dependency_policy/mod.rs (Rust parity)
@@ -98,10 +94,10 @@ export interface BuiltOutputScanException {
 
 /**
  * HARDENED (H3, adversarial-review finding): precise, exact-path allowlist of
- * the policy data/scanner/test files that legitimately embed forbidden-pattern
+ * the policy data/scanner files that legitimately embed forbidden-pattern
  * literals. Replaces the blanket "dependency_policy" substring exemption that
- * silently excluded the real product file
- * app/src/harness/dependency_policy_harness.tsx from the source tripwires.
+ * silently excluded any product file whose path contained it from the source
+ * tripwires.
  */
 export interface ScanSelfExemptPaths {
   description?: string;

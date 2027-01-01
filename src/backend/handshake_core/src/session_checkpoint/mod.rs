@@ -34,5 +34,5 @@ pub use restart::{
 };
 pub use writer::{
     CheckpointHandle, CheckpointSink, CheckpointWriter, CheckpointWriterConfig,
-    CheckpointWriterError, InMemoryCheckpointSink, StateSnapshotter, SurrealCheckpointSink,
+    CheckpointWriterError, StateSnapshotter, SurrealCheckpointSink,
 };

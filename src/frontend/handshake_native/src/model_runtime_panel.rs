@@ -26,16 +26,6 @@ pub const AUTHOR_ID_PREFIX: &str = "model-runtime.registry";
 
 static PROCESS_LEDGER_NAVIGATION: OnceLock<Mutex<Option<String>>> = OnceLock::new();
 
-/// Test/diagnostic receipt for the last exact ledger URI selected. Production
-/// rendering uses the transport-backed inline record query.
-pub fn take_process_ledger_navigation_request() -> Option<String> {
-    PROCESS_LEDGER_NAVIGATION
-        .get_or_init(|| Mutex::new(None))
-        .lock()
-        .ok()
-        .and_then(|mut request| request.take())
-}
-
 pub type ModelRuntimeRegistryCell =
     Arc<Mutex<Option<Result<ModelRuntimeRegistryProjection, String>>>>;
 pub type ModelRuntimeControlCell = Arc<Mutex<Option<Result<ModelRuntimeControlReceipt, String>>>>;

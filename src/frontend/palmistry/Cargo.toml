@@ -9,7 +9,7 @@
 #
 # Standalone [workspace] table: the repo has NO root cargo workspace (see the handshake-native +
 # diag_ring Cargo.toml headers — each crate stands alone as its own workspace root). This crate mirrors
-# that convention so `cargo build -p palmistry` / `cargo test -p palmistry` run from this dir resolve
+# that convention so `cargo build -p palmistry` run from this dir resolves
 # cleanly without being pulled into another crate's workspace.
 [workspace]
 
@@ -106,10 +106,7 @@ chrono = { version = "0.4", default-features = false, features = ["clock", "std"
 # (Win32_UI_WindowsAndMessaging is already enabled in handshake-native) so the dependency graph stays
 # consistent. (minidumper/minidump-writer/crash-context are added in MT-092, NOT here.)
 [target.'cfg(windows)'.dependencies]
-# MT-091 remediation adds Win32_System_LibraryLoader (GetModuleHandleW) + Win32_Graphics_Gdi
-# (WNDCLASSW carries an HBRUSH, so windows-sys gates it behind the Gdi feature) for the LIVE
-# hung-window probe test's child window host (tests/test_freeze_detect.rs registers + creates a REAL
-# top-level window in a re-exec'd child process, pumps, then blocks its pump).
+# Win32_System_LibraryLoader and Win32_Graphics_Gdi served the window of a deleted test. Nothing uses them now.
 windows-sys = { version = "0.61", features = [
     "Wdk_Foundation",
     "Wdk_Storage_FileSystem",

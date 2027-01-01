@@ -20,7 +20,7 @@ mod containers;
 
 use std::sync::Arc;
 
-use egui::{Color32, FontId, Rect, Stroke, Vec2};
+use egui::{FontId, Rect, Stroke, Vec2};
 
 use crate::rich_editor::document_model::node::{BlockNode, Child, HsLinkNode, NodeKind};
 use crate::rich_editor::layout_requests::Area;
@@ -644,13 +644,6 @@ pub fn paint_preedit(
         overall_rect,
         caret_rect,
     })
-}
-
-/// A small helper for tests / callers: a fully-transparent color sentinel is never used;
-/// the theme always supplies real colors. Kept private to avoid leaking a literal.
-#[allow(dead_code)]
-const fn _no_color() -> Color32 {
-    Color32::TRANSPARENT
 }
 
 // ── MT-059 shared per-span styling shim ───────────────────────────────────────────────────────────────

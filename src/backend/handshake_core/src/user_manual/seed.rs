@@ -5009,8 +5009,7 @@ fn page_swarm_budget_and_spawn_rejection() -> NewUserManualPage {
                  `FR-EVT-SWARM-BREAKER-TRIPPED`.\n\
                  - Tier-2 internal_diagnostics: DEFERRED-with-reason. A rejected spawn is \
                  refused BEFORE any ModelLaneRun exists, so it cannot be carried by the \
-                 per-run HBR-INT-009 envelope that the `wp1.model_lane.*` behaviors declare as \
-                 RUN_LEVEL_WIRED. Today the operator-visible signal is the Flight Recorder \
+                 per-run HBR-INT-009 envelope. Today the operator-visible signal is the Flight Recorder \
                  record plus the NON-AUTHORITATIVE console tee. Follow-up ref: \
                  `internal-diagnostics://wp1/swarm-budget/spawn-rejection`.\n\
                  - Tier-3 Palmistry: DEFERRED-with-reason, for the same reason: there is no \
@@ -7772,35 +7771,20 @@ fn page_model_lane_recovery() -> NewUserManualPage {
                  would add their two run-level observations is not active yet: for a \
                  run started in Operator Chat, Handshake records Flight Recorder as \
                  WIRED and the other two tiers as DEFERRED-with-reason, and they stay \
-                 that way. There is no separate observation for each of the \
-                 24 wp1.model_lane.* behaviors: every per-behavior UserManual \
-                 coverage row references that single run-level envelope (coverage \
-                 posture RUN_LEVEL_WIRED), and `verify_model_lane_behavior_evidence` \
-                 holds only when the run's durable run-level records exist — absent, \
-                 deferred or Flight-Recorder-only evidence fails closed. A tier that is \
+                 that way. There is one record per run, not one per behavior. \
+                 Flight-Recorder-only evidence does not pass the check. A tier that is \
                  genuinely unavailable in a worktree is instead recorded as \
                  NOT_APPLICABLE-with-reason or DEFERRED-with-reason with a \
                  follow_up_ref, never silently skipped.",
             ),
             section(
                 "safety",
-                "Tier-to-evidence-URI binding and diagnostic privacy",
-                "Each HBR-INT-009 tier is bound to exactly ONE evidence URI and \
-                 `verify_diagnostic_tier_evidence_uri` rejects any other: Tier-1 \
-                 Flight Recorder must use `eventledger://kernel/`, Tier-2 \
-                 internal_diagnostics must use `internal-diagnostics://session/`, \
-                 and Tier-3 Palmistry must use `palmistry-observation://session/`. \
-                 Offering one tier's scheme as another tier's evidence is refused \
-                 with `DIAGNOSTIC_EVIDENCE_CROSS_TIER_SCHEME_SUBSTITUTION`, because \
-                 Tier-2 is Handshake's own in-process self-diagnostics ring while \
-                 Tier-3 is the external out-of-process watcher that survives a \
-                 freeze or crash: they observe different failure classes and are \
-                 never interchangeable. A URI with no bound diagnostic scheme is \
-                 refused with `DIAGNOSTIC_EVIDENCE_UNBOUND_SCHEME` and the right \
-                 scheme under the wrong root with \
-                 `DIAGNOSTIC_EVIDENCE_WRONG_AUTHORITY_ROOT`. The run-level gate also \
-                 requires each tier record to be WIRED, since RUN_LEVEL_WIRED is a \
-                 liveness claim. Diagnostic privacy (HBR-PRIV-004/HBR-PRIV-005): \
+                "Diagnostic privacy",
+                "Tier-2 internal_diagnostics is Handshake's own in-process \
+                 self-diagnostics ring, while Tier-3 Palmistry is the external \
+                 out-of-process watcher that survives a freeze or crash: they \
+                 observe different failure classes and never replace each other. \
+                 Diagnostic privacy (HBR-PRIV-004/HBR-PRIV-005): \
                  `model_lane_diagnostic_tier_statuses` rows carry the migration-0363 \
                  scope columns `owner_account_id`, `actor_principal_id`, \
                  `authenticated_session_id`, `access_space_id`, and `workspace_id`, \
@@ -8037,38 +8021,18 @@ fn page_model_lane_diagnostics() -> NewUserManualPage {
                  would add their two run-level observations is not active yet: for a \
                  run started in Operator Chat, Handshake records Flight Recorder as \
                  WIRED and the other two tiers as DEFERRED-with-reason, and they stay \
-                 that way. There is no separate \
-                 observation for each of the 24 wp1.model_lane.* behaviors: every \
-                 per-behavior UserManual coverage row references that single \
-                 run-level envelope (coverage posture RUN_LEVEL_WIRED), and \
-                 `verify_model_lane_behavior_evidence` holds only when the run's \
-                 durable run-level records exist — absent, deferred or \
-                 Flight-Recorder-only evidence fails closed. A tier that is genuinely unavailable in a \
+                 that way. There is one record per run, not one per behavior. \
+                 Flight-Recorder-only evidence does not pass the check. A tier that is genuinely unavailable in a \
                  worktree is instead recorded as NOT_APPLICABLE-with-reason or \
                  DEFERRED-with-reason with a follow_up_ref, never silently skipped.",
             ),
             section(
                 "safety",
-                "Tier-to-evidence-URI binding and diagnostic privacy",
-                "Each HBR-INT-009 tier is bound to exactly ONE evidence URI and \
-                 `verify_diagnostic_tier_evidence_uri` rejects any other: Tier-1 \
-                 Flight Recorder must use `eventledger://kernel/`, Tier-2 \
-                 internal_diagnostics must use `internal-diagnostics://session/`, \
-                 and Tier-3 Palmistry must use `palmistry-observation://session/`. \
-                 Offering one tier's scheme as another tier's evidence is refused \
-                 with `DIAGNOSTIC_EVIDENCE_CROSS_TIER_SCHEME_SUBSTITUTION`, because \
-                 Tier-2 is Handshake's own in-process self-diagnostics ring (panic \
-                 hook, UI-thread heartbeat, frame-time, CPU/RSS/GPU counters) while \
-                 Tier-3 is the external out-of-process watcher that survives a \
-                 freeze or crash: they observe different failure classes and are \
-                 never interchangeable, so a run that only produced Palmistry \
-                 observations has no in-process diagnostics coverage at all. A URI \
-                 with no bound diagnostic scheme is refused with \
-                 `DIAGNOSTIC_EVIDENCE_UNBOUND_SCHEME` and the right scheme under the \
-                 wrong root with `DIAGNOSTIC_EVIDENCE_WRONG_AUTHORITY_ROOT`. The \
-                 machine-readable coverage matrix `hsk.user_manual_behavior_coverage@1` \
-                 carries that binding alongside every behavior row, so a serialized \
-                 matrix cannot advertise a looser contract than the compiled gate. \
+                "Diagnostic privacy",
+                "Tier-2 internal_diagnostics is Handshake's own in-process \
+                 self-diagnostics ring, while Tier-3 Palmistry is the external \
+                 out-of-process watcher that survives a freeze or crash: they \
+                 observe different failure classes and never replace each other. \
                  Diagnostic privacy (HBR-PRIV-004/HBR-PRIV-005): \
                  `model_lane_diagnostic_tier_statuses` rows carry the migration-0363 \
                  scope columns `owner_account_id`, `actor_principal_id`, \
@@ -8450,33 +8414,6 @@ fn page_model_lane_validation_harness() -> NewUserManualPage {
                  React, TypeScript, Tauri/WebView, terminal scrollback, provider chat history, \
                  and chat memory are not authority.",
             ),
-            section_with_json(
-                "schema",
-                "Behavior coverage matrix",
-                "The Rust function `model_lane_behavior_coverage_matrix()` is the \
-                 machine-readable coverage matrix for this WP. It is keyed by behavior_id and \
-                 carries schema/event family, runtime surface id, UserManual page/tool id, \
-                 EventLedger/FlightRecorder evidence path, internal_diagnostics posture, \
-                 Palmistry posture, deferred reason, and follow-up ref. It is a declaration, not \
-                 a proof: no command, route or screen runs its verification function, and some \
-                 rows still name manual entries that were removed.",
-                json!({
-                    "schema_id": "hsk.user_manual_behavior_coverage@1",
-                    "matrix_function": "user_manual::model_lane_behavior_coverage_matrix",
-                    "verification_function": "user_manual::verify_model_lane_behavior_coverage",
-                    "computed_consistency": "BehaviorCoverageRow::self_consistency_result -> Result<BehaviorConsistencyProof, Vec<BehaviorCoverageError>>",
-                    "runtime_anchor_registry": "compiled internal Rust function/type anchors plus wp009_surface_registry route anchors",
-                    "required_tiers": ["flight_recorder", "internal_diagnostics", "palmistry"],
-                    "palmistry_policy": "WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, and \
-                 Handshake imports the signed reports of freezes and crashes while its watcher is connected; follow_up_ref remains a stable diagnostic correlation URI",
-                    "authority_inputs": [
-                        "ModelLaneStore::schema_registry_rows",
-                        "UserManualStore::list_pages",
-                        "UserManualStore::list_tool_entries",
-                        "kernel_event_ledger"
-                    ]
-                }),
-            ),
             section(
                 "inputs_outputs",
                 "Inputs and outputs",
@@ -8486,7 +8423,7 @@ fn page_model_lane_validation_harness() -> NewUserManualPage {
                  cancellation refs, recovery checkpoints, diagnostic tier rows, and MT runtime \
                  status rows. Outputs are ModelLaneRun/ModelLane/ModelLaneMessage rows, \
                  EventLedger event IDs/sequences, diagnostics projections, recovery replay \
-                 status, Rust UserManual behavior coverage matrix entries, and native AccessKit author IDs \
+                 status, and native AccessKit author IDs \
                  visible to Argus. Message payload bindings and their ModelLaneMessage are \
                  persisted together, so a terminal-write rejection cannot leave a detached \
                  ArtifactStore payload authority row.",
@@ -8559,11 +8496,6 @@ fn page_model_lane_validation_harness() -> NewUserManualPage {
             page_link("model-lane-cloud-projection-consent"),
             page_link("model-lane-recovery"),
             page_link("model-lane-diagnostics"),
-            NewManualAnchor {
-                anchor_kind: "primitive",
-                anchor_value: "hsk.user_manual_behavior_coverage@1".into(),
-                http_method: "",
-            },
         ],
     }
 }

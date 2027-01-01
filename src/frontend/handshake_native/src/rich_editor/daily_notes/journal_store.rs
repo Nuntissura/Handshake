@@ -637,10 +637,7 @@ pub struct JournalReady {
 }
 
 impl JournalReady {
-    /// Build a Ready payload for `date` with `block` + optional `doc`, save Idle, not creating. A
-    /// public seam (mirroring `RichEditorState::with_properties`) so a screenshot test in the external
-    /// integration-test crate can construct a deterministic Ready state WITHOUT a live backend or async
-    /// timing (the `#[cfg(test)]` `stage_*` seams are only visible to in-crate unit tests).
+    /// Build a Ready payload for `date` with `block` + optional `doc`, save Idle, not creating.
     pub fn new(
         date: impl Into<String>,
         block: JournalBlock,
@@ -1214,29 +1211,6 @@ impl JournalStore {
         }
 
         applied
-    }
-
-    /// Seed the state machine directly into Ready (a public test seam: a screenshot/AccessKit test in
-    /// the external integration crate sets a deterministic Ready state with no live backend / async
-    /// timing). The production path reaches Ready only through `open` + `drain`.
-    pub fn seed_ready(&mut self, ready: JournalReady) {
-        self.state = JournalState::Ready(Box::new(ready));
-    }
-
-    /// Seed the state machine directly into Error for `date` with `kind` (public test seam).
-    pub fn seed_error(&mut self, date: impl Into<String>, kind: JournalError) {
-        self.state = JournalState::Error {
-            date: date.into(),
-            kind,
-        };
-    }
-
-    /// Seed the state machine directly into Loading for `date` (public test seam — renders the spinner
-    /// deterministically without a live runtime; the production path enters Loading only inside `open`
-    /// when a runtime can dispatch the fetch, so this seam never causes a perpetual headless spinner in
-    /// production code — it is only ever called by a single-frame `step()` screenshot test).
-    pub fn seed_loading(&mut self, date: impl Into<String>) {
-        self.state = JournalState::Loading { date: date.into() };
     }
 
     /// The date currently displayed by the state machine (Loading / Ready / Error all carry one).

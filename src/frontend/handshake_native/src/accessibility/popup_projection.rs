@@ -11,7 +11,7 @@
 //! model could not see, target, or steer any context menu.
 //!
 //! MT-121 sized the capture viewport, which fixed COORDINATES only and deliberately left this gap
-//! open (`tests/test_mcp_snapshot_viewport.rs`). This module closes it.
+//! open. This module closes it.
 //!
 //! ## Why ONE mechanism is enough (AC-135-2 — no per-menu allowlist)
 //!

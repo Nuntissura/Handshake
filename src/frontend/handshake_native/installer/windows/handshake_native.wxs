@@ -30,7 +30,7 @@
 
   HBR-MAN: this manifest is the human-reviewable component list the installer ships; it must be reviewed
   before the installer is signed/released. The exhaustive per-file component set is produced by
-  HarvestDirectory at build time from the staging tree, which is itself audited by bundled_deps_audit.rs.
+  HarvestDirectory at build time from the staging tree.
 -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
      xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">

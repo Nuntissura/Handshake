@@ -225,13 +225,6 @@ impl<'a> RetrievalTraceExporter<'a> {
         }
     }
 
-    /// Override the size limit. Useful for tests that synthesize an
-    /// oversize bundle and want to verify the typed `TooLarge` error.
-    pub fn with_max_bytes(mut self, max_bytes: usize) -> Self {
-        self.max_bytes = max_bytes;
-        self
-    }
-
     pub fn export(
         &self,
         trace_id: Uuid,

@@ -10,8 +10,7 @@
 //!
 //! This file is the SHARED, Tauri-free piece (mirroring the search/aggregator
 //! split): it owns the pure markdown+json render, the redaction pass, and the
-//! safe-filename helper, so it is unit-testable in `cargo test -p handshake_core`
-//! with no Tauri runtime. The IPC surface + IO glue (read/fetch/write) live in
+//! safe-filename helper, and needs no Tauri runtime. The IPC surface + IO glue (read/fetch/write) live in
 //! the app crate.
 //!
 //! ## Secret safety (the load-bearing contract)

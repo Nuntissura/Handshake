@@ -492,8 +492,7 @@ pub struct LoopMetricSnapshot {
 /// by MT-148. It composes the [`LoopIteration`] state machine across many
 /// iterations and exposes the slots downstream MTs wire into. The struct
 /// is intentionally non-atomic: callers that want concurrent access wrap
-/// it in `Arc<Mutex<SelfImprovementLoop>>` — see MT-148 concurrency tests
-/// in `tests/self_improve_loop_core_tests.rs`.
+/// it in `Arc<Mutex<SelfImprovementLoop>>`.
 #[derive(Debug)]
 pub struct SelfImprovementLoop {
     /// Currently in-flight iteration, if any.

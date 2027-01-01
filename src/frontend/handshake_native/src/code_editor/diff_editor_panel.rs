@@ -28,9 +28,8 @@
 //!
 //! ## Colors (MT-007 theme-guard, CONTROL-4)
 //!
-//! The translucent diff-block backgrounds use [`egui::Color32::from_rgba_unmultiplied`] — the
-//! SANCTIONED form the no-hardcoded-hex guard (`tests/test_theme.rs`) does NOT flag (it flags only
-//! the opaque from-rgb / WHITE / BLACK forms). The contract names these exact RGBA values:
+//! The translucent diff-block backgrounds use [`egui::Color32::from_rgba_unmultiplied`], not the
+//! opaque from-rgb / WHITE / BLACK forms. The contract names these exact RGBA values:
 //! Added=(0,255,0,30), Removed=(255,0,0,30), Modified=(255,200,0,30). The inline prefix and
 //! merge-label foreground colors are theme-sourced through [`HsSyntaxTokens`].
 
@@ -149,7 +148,6 @@ pub struct DiffEditorPanel {
 
 struct DiffComputationState {
     generation: u64,
-    backgrounded: bool,
     pending: Option<mpsc::Receiver<DiffComputationResult>>,
     failure: Option<String>,
 }
@@ -177,7 +175,7 @@ impl DiffEditorPanel {
     pub fn diff(left: TextBuffer, right: TextBuffer, extension: &str) -> Self {
         let left_text = left.to_string();
         let right_text = right.to_string();
-        let (diff, pending, backgrounded) = diff_or_background(1, &left_text, &right_text);
+        let (diff, pending) = diff_or_background(1, &left_text, &right_text);
         let line_map = build_line_map(&diff);
         let left_panel = Arc::new(CodeEditorPanel::with_instance(
             &left_text, extension, "left",
@@ -203,7 +201,6 @@ impl DiffEditorPanel {
             diff: Mutex::new(diff),
             diff_computation: Mutex::new(DiffComputationState {
                 generation: 1,
-                backgrounded,
                 pending,
                 failure: None,
             }),
@@ -225,7 +222,7 @@ impl DiffEditorPanel {
         let local_text = local.to_string();
         let remote_text = remote.to_string();
         // The side-by-side panes show local (left) vs remote (right) in merge mode.
-        let (diff, pending, backgrounded) = diff_or_background(1, &local_text, &remote_text);
+        let (diff, pending) = diff_or_background(1, &local_text, &remote_text);
         let line_map = build_line_map(&diff);
         let blocks = MergeEngine::three_way(&base, &local, &remote);
         let merged = MergeEngine::apply(&base, &local, &remote, &blocks);
@@ -255,7 +252,6 @@ impl DiffEditorPanel {
             diff: Mutex::new(diff),
             diff_computation: Mutex::new(DiffComputationState {
                 generation: 1,
-                backgrounded,
                 pending,
                 failure: None,
             }),
@@ -942,14 +938,10 @@ fn diff_or_background(
     generation: u64,
     left_text: &str,
     right_text: &str,
-) -> (
-    Vec<DiffBlock>,
-    Option<mpsc::Receiver<DiffComputationResult>>,
-    bool,
-) {
+) -> (Vec<DiffBlock>, Option<mpsc::Receiver<DiffComputationResult>>) {
     let line_count = line_count(left_text).max(line_count(right_text));
     if line_count <= BACKGROUND_DIFF_LINE_THRESHOLD {
-        return (DiffEngine::diff_text(left_text, right_text), None, false);
+        return (DiffEngine::diff_text(left_text, right_text), None);
     }
 
     let left = left_text.to_owned();
@@ -959,7 +951,7 @@ fn diff_or_background(
         let blocks = DiffEngine::diff_text(&left, &right);
         let _ = tx.send(DiffComputationResult { generation, blocks });
     });
-    (Vec::new(), Some(rx), true)
+    (Vec::new(), Some(rx))
 }
 
 fn line_count(text: &str) -> usize {

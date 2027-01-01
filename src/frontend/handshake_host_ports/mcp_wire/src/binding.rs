@@ -486,33 +486,6 @@ pub fn remove_binding(owner: &McpBinding) -> Result<(), BindingError> {
     }
 }
 
-/// Restore a binding displaced by a scoped test/helper only if the canonical record still names the
-/// exact binding that helper installed. A newer app publication wins and is never overwritten.
-pub fn restore_binding_if_current(
-    installed: &McpBinding,
-    previous: Option<&McpBinding>,
-) -> Result<(), BindingError> {
-    let path = binding_path();
-    let _binding_lock = acquire_binding_lock(&path)?;
-    let current = match std::fs::read_to_string(&path) {
-        Ok(json) => serde_json::from_str::<McpBinding>(&json)
-            .map_err(|error| BindingError(format!("parse current {}: {error}", path.display())))?,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        Err(error) => return Err(BindingError(format!("read {}: {error}", path.display()))),
-    };
-    if current != *installed {
-        return Ok(());
-    }
-    match previous {
-        Some(binding) => atomic_replace(&path, binding.to_json_string()?.as_bytes()),
-        None => match std::fs::remove_file(&path) {
-            Ok(()) => Ok(()),
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            Err(error) => Err(BindingError(format!("remove {}: {error}", path.display()))),
-        },
-    }
-}
-
 /// Apply owner-only permissions before the temporary binding file is atomically published. Failure is
 /// fatal because the file contains the full UI-steering session token.
 fn restrict_to_owner(path: &std::path::Path) -> Result<(), BindingError> {

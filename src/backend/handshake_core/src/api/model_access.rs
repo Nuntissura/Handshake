@@ -48,11 +48,7 @@
 //! The service is resolved through a [`CloudAccessProvider`] held on
 //! [`ModelAccessState`], NOT hardcoded to [`CloudModelAccess::production`]. The
 //! real server wires [`ModelAccessState::production_with_cli_runtime`] after
-//! the canonical launch graph is pinned (plus the OS keychain); a route test
-//! injects an in-memory-vault-backed provider via
-//! [`ModelAccessState::with_provider_and_cli_auth_probe`] and mounts [`routes`]
-//! directly — it never builds a full [`crate::AppState`], touches the host
-//! keychain, or invokes an installed CLI.
+//! the canonical launch graph is pinned (plus the OS keychain).
 
 use std::sync::Arc;
 
@@ -493,20 +489,6 @@ impl ModelAccessState {
             owner: None, authority: None, component_only: true,
             provider,
             cli_auth_probe: Arc::new(UnavailableCliAuthProbe),
-            cli_login_sessions: unavailable_login_sessions(),
-        }
-    }
-
-    /// Wire both seams explicitly. Route tests use a typed fake auth probe, so
-    /// they never inspect host credential files or invoke installed CLIs.
-    pub fn with_provider_and_cli_auth_probe(
-        provider: Arc<dyn CloudAccessProvider>,
-        cli_auth_probe: Arc<dyn CliBridgeAuthStatusProbe>,
-    ) -> Self {
-        Self {
-            owner: None, authority: None, component_only: true,
-            provider,
-            cli_auth_probe,
             cli_login_sessions: unavailable_login_sessions(),
         }
     }

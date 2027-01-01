@@ -281,12 +281,6 @@ impl LeaseRegistry {
         }
     }
 
-    /// Diagnostic: number of resources currently holding at least one lease. Used by the concurrency
-    /// harness to assert no exclusive holder leaked after a run, and available to a live diagnostic
-    /// surface that wants to surface current lease pressure.
-    pub fn active_resource_count(&self) -> usize {
-        self.inner.lock().unwrap_or_else(|p| p.into_inner()).len()
-    }
 }
 
 /// An acquired lease. Holds its slot in the [`LeaseRegistry`] until dropped; `Drop` releases it so a

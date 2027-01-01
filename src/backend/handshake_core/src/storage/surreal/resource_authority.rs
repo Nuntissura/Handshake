@@ -5850,29 +5850,6 @@ impl SigninParams {
     }
 }
 
-fn resource_authority_test_base_schema() -> [&'static str; 3] {
-    let schema = include_str!("schema.surql");
-    [
-        schema
-            .split_once("-- 0001_init")
-            .and_then(|(_, tail)| tail.split_once("-- 0002-0011"))
-            .map(|(block, _)| block)
-            .expect("compiled schema contains the 0001 base-table range"),
-        schema
-            .split_once("-- 0018_kernel_event_ledger")
-            .and_then(|(_, tail)| tail.split_once("-- 0019_kernel_session_queue"))
-            .map(|(block, _)| block)
-            .expect("compiled schema contains the 0018 event-ledger range"),
-        schema
-            .split_once(
-                "-- 0345_fems_memory_workspace_authority. The historical legacy server backend",
-            )
-            .and_then(|(_, tail)| tail.split_once("-- 0353_calendar_lossless_temporal_contract"))
-            .map(|(block, _)| block)
-            .expect("compiled schema contains the 0345-0352 FEMS authority range"),
-    ]
-}
-
 #[derive(Clone, Debug)]
 pub(crate) struct RecordUserScope {
     pub(crate) grant_id: Option<String>,
@@ -6063,44 +6040,6 @@ impl SurrealStorage {
 }
 
 impl SurrealStorage {
-    pub(crate) async fn bootstrap_resource_authority_test_base_schema(
-        &self,
-    ) -> Result<(), ResourceAuthorityError> {
-        let namespace = self.config().namespace().to_owned();
-        let database = self.config().database().to_owned();
-        self.with_lease(move |client| {
-            Box::pin(async move {
-                let authority = client.clone();
-                authority.use_ns(namespace).use_db(database).await?;
-                for block in resource_authority_test_base_schema() {
-                    authority.query(block).await?.check()?;
-                }
-                Ok(())
-            })
-        })
-        .await?;
-        Ok(())
-    }
-
-    pub(crate) async fn bootstrap_resource_authority_schema(
-        &self,
-    ) -> Result<(), ResourceAuthorityError> {
-        let namespace = self.config().namespace().to_owned();
-        let database = self.config().database().to_owned();
-        self.with_lease(move |client| {
-            Box::pin(async move {
-                let authority = client.clone();
-                authority.use_ns(namespace).use_db(database.clone()).await?;
-                authority
-                    .query(super::schema::bounded_resource_authority_schema_statements())
-                    .await?
-                    .check()?;
-                Ok(())
-            })
-        })
-        .await?;
-        Ok(())
-    }
 
     #[allow(clippy::too_many_arguments)]
     pub async fn provision_principal(

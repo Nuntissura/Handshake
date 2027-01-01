@@ -9,8 +9,8 @@
 //! durable sources.
 //!
 //! This file is the SHARED, Tauri-free piece: it owns the typed
-//! [`SessionTranscriptEntry`] enum + the deterministic merge algorithm so it is
-//! unit-testable in `cargo test -p handshake_core` without a Tauri runtime. The
+//! [`SessionTranscriptEntry`] enum + the deterministic merge algorithm
+//! and needs no Tauri runtime. The
 //! IPC surface + source wiring lives in the app's
 //! `commands/session_transcript.rs`.
 //!

@@ -1324,15 +1324,6 @@ impl LoomCanvasBoard {
         self.last_canvas_rect
     }
 
-    /// WP-KERNEL-012 MT-061: convert a CANVAS-space point to its exact SCREEN coordinate using the last
-    /// rendered canvas origin (so a proof harness can click the real handle/card without guessing the
-    /// layout offset). Returns `None` before the first render. Mirrors [`Self::canvas_to_screen`] with the
-    /// recorded origin.
-    pub fn canvas_point_to_screen(&self, canvas: Pos2) -> Option<Pos2> {
-        self.last_canvas_rect
-            .map(|rect| self.canvas_to_screen(canvas, rect.min.to_vec2()))
-    }
-
     /// WP-KERNEL-012 MT-061: the derived section layer for the CURRENT placements + section labels (the
     /// frames drawn behind the cards). Re-derived on demand so a removed/cleared group's frame disappears.
     pub fn section_layer(&self) -> crate::graph::canvas_sections::SectionLayer {

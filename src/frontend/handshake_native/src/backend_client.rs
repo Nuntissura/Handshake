@@ -1648,9 +1648,6 @@ fn model_session_jobs_request(
     })
 }
 
-/// Health probe (CONTROL-2). Kept as a full URL for the existing MT-002 health wiring.
-pub const HEALTH_URL: &str = "http://127.0.0.1:37501/health";
-
 /// Per-request timeout for the layout endpoint. A save must not hang the UI thread; on timeout the
 /// transport returns a TRANSIENT [`LayoutError::Transport`] the persistence manager retries.
 const LAYOUT_REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
@@ -4357,22 +4354,6 @@ impl CanvasBoardClient {
     pub fn new(base_url: impl Into<String>, runtime: tokio::runtime::Handle) -> Self {
         Self {
             client: shared_http_client(),
-            base_url: base_url.into(),
-            runtime,
-            authenticated_context: None,
-        }
-    }
-
-    /// Build over an explicitly owned HTTP pool. Production uses [`Self::new`]
-    /// and its one shared pool; integration proofs use this constructor to
-    /// model independent native processes with no shared in-memory state.
-    pub fn with_http_client(
-        base_url: impl Into<String>,
-        runtime: tokio::runtime::Handle,
-        client: reqwest::Client,
-    ) -> Self {
-        Self {
-            client,
             base_url: base_url.into(),
             runtime,
             authenticated_context: None,
@@ -11617,8 +11598,8 @@ async fn post_loom_search_v2(
 //     `Vec<LoomGraphSearchResult>` carrying source_kind/result_kind/ref_id/title/excerpt/metadata/block).
 //     This is what the React `searchLoomGraph()` actually calls (api.ts:1320-1341) — NOT the plain
 //     `/loom/search` (handler `search_loom_blocks` -> `Vec<{block,score}>` with NO source_kind/ref_id,
-//     so it cannot satisfy documentIdFromHit). Verified params (loom.rs `LoomSearchQueryParams` +
-//     api.test.ts:771): q, source_kinds (comma-joined), tag_ids, mention_ids, case_sensitive,
+//     so it cannot satisfy documentIdFromHit). Verified params (loom.rs `LoomSearchQueryParams`):
+//     q, source_kinds (comma-joined), tag_ids, mention_ids, case_sensitive,
 //     whole_word, `regex` (NOT isRegex), path, limit (server-capped at 500), offset.
 //   - BOOKMARKS bind `GET/PUT /workspaces/{ws}/search-bookmarks` (api/workspaces.rs:61-62,806-869). GET
 //     returns `{workspace_id, bookmark_state:Option<Value>, ..}`; PUT body is `{bookmark_state:Value}`.

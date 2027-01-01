@@ -21,8 +21,7 @@
 //!     via [`BackpressureGuard::with_allow_sample_rate`] so saturation trends
 //!     surface before the cap trips.
 //!  2. The token bucket consumes time via the injectable [`BackpressureClock`]
-//!     trait. Production wires [`SystemClock`]; tests inject a deterministic
-//!     [`FixedClock`] so race + boundary assertions are reproducible.
+//!     trait. Production wires [`SystemClock`].
 //!  3. The default config constants are linked to spec §5.7.3 in this module's
 //!     header and on [`BackpressureConfig::default`].
 
@@ -171,9 +170,7 @@ pub enum BackpressureError {
     InboxQuery(#[from] MailboxError),
 }
 
-/// Injectable clock for the token bucket. Production wires
-/// [`SystemClock`]; tests use [`FixedClock`] to make race + boundary
-/// assertions deterministic.
+/// Injectable clock for the token bucket. Production wires [`SystemClock`].
 pub trait BackpressureClock: Send + Sync {
     fn now(&self) -> DateTime<Utc>;
 }
@@ -185,37 +182,6 @@ pub struct SystemClock;
 impl BackpressureClock for SystemClock {
     fn now(&self) -> DateTime<Utc> {
         Utc::now()
-    }
-}
-
-/// Deterministic clock for tests. The held instant can be advanced via
-/// [`FixedClock::set`]; cloning shares the inner cell so multiple subsystems
-/// see the same advance.
-#[derive(Debug, Clone)]
-pub struct FixedClock {
-    inner: Arc<Mutex<DateTime<Utc>>>,
-}
-
-impl FixedClock {
-    pub fn new(t0: DateTime<Utc>) -> Self {
-        Self {
-            inner: Arc::new(Mutex::new(t0)),
-        }
-    }
-
-    pub fn set(&self, t: DateTime<Utc>) {
-        *self.inner.lock().unwrap() = t;
-    }
-
-    pub fn advance(&self, delta: chrono::Duration) {
-        let mut g = self.inner.lock().unwrap();
-        *g += delta;
-    }
-}
-
-impl BackpressureClock for FixedClock {
-    fn now(&self) -> DateTime<Utc> {
-        *self.inner.lock().unwrap()
     }
 }
 
@@ -284,8 +250,7 @@ pub struct BackpressureGuard {
     allow_sample_rate: u32,
     /// Monotonic Allow counter used for deterministic sampling.
     allow_counter: AtomicU64,
-    /// Injectable clock — production wires `Arc<SystemClock>`, tests inject
-    /// `Arc<FixedClock>` (red_team minimum_controls #2).
+    /// Injectable clock — production wires `Arc<SystemClock>`.
     clock: Arc<dyn BackpressureClock>,
 }
 
@@ -300,13 +265,6 @@ impl BackpressureGuard {
             allow_counter: AtomicU64::new(0),
             clock: Arc::new(SystemClock),
         }
-    }
-
-    /// Inject a custom clock — required by tests that want deterministic
-    /// token-bucket math (red_team minimum_controls #2).
-    pub fn with_clock(mut self, clock: Arc<dyn BackpressureClock>) -> Self {
-        self.clock = clock;
-        self
     }
 
     /// Attach a FlightRecorder so Deny decisions emit

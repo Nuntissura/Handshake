@@ -16,8 +16,7 @@
 //! 1. **HBR-QUIET (AC-014-2).** The spawn is headless: `CREATE_NO_WINDOW` (no console flash), stdio
 //!    redirected to null (never inherits / steals the console), and NO `SetForegroundWindow` / focus
 //!    steal anywhere. This reuses the EXACT subprocess-spawn discipline the crate already uses for the
-//!    MT-088 LSP server (`creation_flags(0x0800_0000)` in `code_editor/lsp_client.rs`). The product-wide
-//!    focus ban (`tests/test_focus_audit_quiet.rs`, which scans every `src/**/*.rs`) covers this file.
+//!    MT-088 LSP server (`creation_flags(0x0800_0000)` in `code_editor/lsp_client.rs`).
 //! 2. **NOT kill-on-job-close (AC-014-3).** Palmistry is spawned FREE-STANDING via a plain
 //!    `std::process::Command::spawn`, which on Windows does NOT add the child to any Win32 Job Object.
 //!    We deliberately add NO job membership (see [`SPAWN_NOT_KILL_ON_JOB_CLOSE`]) so a kill-on-job-close
@@ -251,9 +250,8 @@ pub fn control_socket_name(session_id: &str) -> String {
 /// to `[A-Za-z0-9_-]` (everything else becomes `_`), truncate to 40 chars (the AF_UNIX `sun_path`
 /// 108-byte budget), and place `hsk-crash-<token>.sock` under the OS temp dir. minidumper binds an
 /// AF_UNIX FILESYSTEM-path socket on every platform (including Windows 10+), so this is a real file
-/// path, never a `\\.\pipe\` name. The two derivations are pinned EQUAL by the cross-crate wire test
-/// in `tests/test_crash_client_install.rs` (palmistry is a dev-dependency there); a drift on either
-/// side fails that pin instead of silently leaving the crash client unarmed.
+/// path, never a `\\.\pipe\` name. The two derivations must stay EQUAL; no test checks that, and a
+/// drift on either side leaves the crash client unarmed.
 pub fn crash_socket_path(control_socket: &str) -> String {
     let token: String = control_socket
         .chars()
@@ -1823,42 +1821,6 @@ fn signed_bootstrap<S: PalmistryLaunchSession + ?Sized>(
         native_descriptor: descriptor.clone(),
         parent_os_creation_time_100ns,
     })
-}
-
-/// The watcher argument vector the signed launch would pass, built through the same validation and command builder
-/// as [`launch_palmistry_signed_at`], without spawning anything (the host-conformance seam: two hosts with the same
-/// inputs must get the same vector). Not a launch entry point.
-#[doc(hidden)]
-#[allow(clippy::too_many_arguments)]
-pub fn signed_watcher_argv_without_spawn<S: PalmistryLaunchSession + ?Sized>(
-    exe: &Path,
-    session: &S,
-    ring_path: &Path,
-    control_socket: &str,
-    native_lease: &handshake_runtime_instance::EmbeddedRuntimeInstanceLease,
-    process_instance_id: uuid::Uuid,
-    launch_nonce: [u8; 16],
-    signing_seed: zeroize::Zeroizing<Vec<u8>>,
-    transport_public_key: [u8; 32],
-) -> io::Result<Vec<std::ffi::OsString>> {
-    let bootstrap = signed_bootstrap(
-        session,
-        ring_path,
-        native_lease,
-        process_instance_id,
-        launch_nonce,
-        signing_seed,
-        transport_public_key,
-    )?;
-    let command = build_watcher_command(
-        exe,
-        session,
-        ring_path,
-        control_socket,
-        std::process::id(),
-        Some(&bootstrap),
-    );
-    Ok(command.get_args().map(std::ffi::OsStr::to_os_string).collect())
 }
 
 /// Build the watcher command (argv, stdio, creation flags) for one launch. The one place the argv is made: both

@@ -54,11 +54,6 @@ pub fn new_ulid() -> String {
     encode_ulid(((now_ms & 0xFFFF_FFFF_FFFF) << 80) | random_bits)
 }
 
-/// Build a ULID at an exact timestamp (deterministic-ordering tests).
-pub fn ulid_at(now_ms: u64, random_bits: u128) -> String {
-    encode_ulid(((now_ms as u128 & 0xFFFF_FFFF_FFFF) << 80) | (random_bits & ((1 << 80) - 1)))
-}
-
 /// Typed lease scopes (MT-041 seed: workspace|document|source_root|index_run).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

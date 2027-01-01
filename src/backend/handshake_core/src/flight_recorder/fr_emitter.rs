@@ -38,8 +38,7 @@
 //! Spec invariant (master-spec v02.186 §5 observability):
 //!  - "failures are never silently dropped" — [`SpanFrEmitter::on_span_failed`]
 //!    bypasses sampling when `force_emit_failures` is true (the default).
-//!  - Drop-on-panic semantics: tested by an integration test under
-//!    `tests/observability_fr_integration_tests.rs`. The SpanGuard Drop in
+//!  - Drop-on-panic semantics: the SpanGuard Drop in
 //!    `spans.rs` calls the emitter unconditionally, so the panic unwind
 //!    path executes the same recorder write.
 

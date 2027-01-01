@@ -23,7 +23,7 @@
 //!   `backlinks_panel.rs` does it): every entry + section container carries a stable, de-duplicated
 //!   `author_id` so swarm agents can address rows deterministically (RISK-004/MC-004).
 //! - The WP-011 theme tokens ([`crate::theme::HsPalette`]): every color is a semantic token; NO
-//!   `Color32` literal lives here (CONTROL-4, grep-enforced by `tests/test_theme.rs`).
+//!   `Color32` literal lives here (CONTROL-4).
 //! - The backend is touched READ-ONLY through the two already-bound GETs
 //!   (`GET /knowledge/documents/{id}` for `content_json`, `GET /loom/blocks/{id}` to resolve targets);
 //!   this MT adds NO endpoint and NO SQLite (RISK-007/MC-007). Resolution runs OFF the egui render

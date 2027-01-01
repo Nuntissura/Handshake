@@ -29,14 +29,12 @@
 //!
 //! The ring's heartbeat slot takes one publisher, and the sink is the port's for good. [`ShellHeartbeat::open`]
 //! refuses a second heartbeat on a loop while the first lives ([`OpenRefused::AlreadyOpen`]); the port reaches its sink
-//! only with a token only the port makes (`ui_heartbeat::PortToken`); and `tests/source_scan.rs` reads every workspace
-//! member from the manifests and fails on any other writer of the slot, a second port or a second ring writer in
-//! product code.
+//! only with a token only the port makes (`ui_heartbeat::PortToken`). Product code must hold no other writer of the slot, no second port
+//! and no second ring writer; nothing checks that by itself.
 //!
 //! # What a beat waits for (MT-215 E6, N2)
 //!
-//! Nothing. The beat path allocates nothing (`tests/heartbeat_loop.rs` and `tests/heartbeat_present.rs` count it) and
-//! takes no lock (`tests/beat_path_locks.rs` scans it), so it is wait-free in the sense AC215-6 asks for: the port
+//! Nothing. The beat path allocates nothing and takes no lock, so it is wait-free in the sense AC215-6 asks for: the port
 //! publishes the beat before it reads the frames; it reads each watched window's wait with one atomic load
 //! (`PresentWatch::frame_wanted_for`); and it asks the wake lane for the next wake with `try_lock` and an atomic
 //! hand-off, so a pool thread that holds the lane's slot, which it does for arithmetic only and never across a call into

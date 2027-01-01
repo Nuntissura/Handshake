@@ -444,14 +444,6 @@ pub mod interop_adapter {
             }
         }
 
-        /// A batcher with an explicit window (focused tests use a tiny window).
-        pub fn with_window(window: Duration) -> Self {
-            Self {
-                last_push: None,
-                window,
-            }
-        }
-
         /// True when a NEW undo entry should be pushed for an edit happening `at`: the first edit always
         /// pushes; a later edit pushes only when the window has elapsed since the last push (so rapid
         /// keystrokes coalesce into one entry — RISK-1). On a `true` result the batcher records `at` as

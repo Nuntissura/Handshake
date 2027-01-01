@@ -12,15 +12,6 @@
 //! seeding distillation triples via the production
 //! `FlightRecorder::record_event` path is schema-safe and survives the
 //! existing payload validator without migration.
-//!
-//! Tests in `tests/distillation_corpus_extractor_tests.rs` compose this
-//! adapter against a real `SurrealFlightRecorder` (`new_in_memory(7)`)
-//! end-to-end through `CorpusExtractor::extract` to discharge the
-//! Sub-rule 2 obligation: the adversarial / validator round on MT-119
-//! flagged the prior in-memory `MockLedger` / `OneTriple` test stubs as
-//! the trait-plus-mock anti-pattern and required a real-FlightRecorder
-//! composition test analogous to MT-143's
-//! `capsule_builder_composes_with_real_fems_mt_handoff_retriever` test.
 
 use std::sync::Arc;
 

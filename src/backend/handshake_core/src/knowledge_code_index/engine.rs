@@ -44,9 +44,9 @@ use crate::storage::knowledge::{
     derive_knowledge_relationship_id, new_knowledge_id, KnowledgeCodeLanguage,
     KnowledgeCodeParseStatus, KnowledgeCodeRepairReason, KnowledgeEdgeType, KnowledgeEntityKind,
     KnowledgeExtractionStatus, KnowledgeIndexRunCounts, KnowledgeIndexRunOutcome,
-    KnowledgeParserStatus, KnowledgePermissionScope, KnowledgeRedactionState, KnowledgeSourceKind,
+    KnowledgeParserStatus,
     KnowledgeSpanKind, KnowledgeStore, NewKnowledgeCodeRepairEntry, NewKnowledgeEdge,
-    NewKnowledgeEntity, NewKnowledgeSource, NewKnowledgeSpan, UpsertKnowledgeCodeFile,
+    NewKnowledgeEntity, NewKnowledgeSpan, UpsertKnowledgeCodeFile,
 };
 use crate::storage::surreal::event_ledger::{append, prepare_event, LedgerWrite, LedgerBulkInsert};
 use crate::storage::surreal::owner_index_write::{
@@ -3121,39 +3121,6 @@ impl CodeIndexEngine {
         .await
     }
 
-    /// Register a code/config source row for content (mirrors the ingestion
-    /// engine's source upsert) so the fixtures + nav tests have a `source_id`
-    /// to index against without running the full ingestion pass. The source is
-    /// a `file`-kind KnowledgeSource under the given root.
-    pub async fn register_code_source(
-        &self,
-        workspace_id: &str,
-        root_id: Option<&str>,
-        relative_path: &str,
-        text: &str,
-    ) -> CodeIndexResult<String> {
-        let source = self
-            .db
-            .upsert_knowledge_source(NewKnowledgeSource {
-                workspace_id: workspace_id.to_string(),
-                root_id: root_id.map(|s| s.to_string()),
-                source_kind: KnowledgeSourceKind::File,
-                relative_path: Some(relative_path.to_string()),
-                asset_id: None,
-                loom_block_id: None,
-                document_id: None,
-                content_hash: sha256_hex(text.as_bytes()),
-                size_bytes: Some(text.len() as i64),
-                provenance: json!({
-                    "discovered_by": "knowledge_code_index_test_register",
-                }),
-                permission_scope: KnowledgePermissionScope::Workspace,
-                redaction_state: KnowledgeRedactionState::None,
-                source_modified_at: None,
-            })
-            .await?;
-        Ok(source.source_id)
-    }
 }
 
 /// A symbol resolved to its durable ids.

@@ -300,8 +300,3 @@ where
         Ok(Self::from_exact(server_scope.exact().clone()))
     }
 }
-
-/// Shape of the denial body, for tests and for the UserManual entry.
-pub fn rejection_body_shape() -> serde_json::Value {
-    json!({ "error": MISSING_SCOPE_CODE, "detail": "<fixed hint, never resource metadata>" })
-}

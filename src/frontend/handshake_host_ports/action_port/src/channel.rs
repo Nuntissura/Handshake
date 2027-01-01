@@ -38,7 +38,7 @@ use crate::host::{ActionEffectTicket, ActionHost};
 /// rejected promptly rather than buffering unboundedly.
 pub const DEFAULT_ACTION_CAPACITY: usize = 64;
 
-/// The maximum number of actions a single [`ActionChannel::drain_into_events`] call will emit in one
+/// The maximum number of actions a single drain will emit in one
 /// frame. Implements the red-team "action flood" control: even a full queue cannot push more than this
 /// many actions into a single egui frame, so one frame's input is always bounded.
 pub const MAX_ACTIONS_PER_BURST: usize = 16;
@@ -1447,31 +1447,6 @@ impl<H: ActionHost> ActionChannel<H> {
             );
             events.push(H::action_event(pending.outcome.request.clone()));
             self.in_flight.push(pending);
-        }
-        events
-    }
-
-    /// Legacy in-process test seam. Production uses [`Self::drain_revalidated_into_events`]. This
-    /// retains source compatibility for focused widget tests that construct their own already-current
-    /// snapshot and immediately inject the event.
-    #[doc(hidden)]
-    pub fn drain_into_events(&mut self) -> Vec<H::Event> {
-        let mut events = Vec::new();
-        let take = self.queue.len().min(self.burst_limit());
-        for _ in 0..take {
-            let Some(pending) = self.queue.pop_front() else {
-                break;
-            };
-            self.update_receipt(
-                pending.outcome.receipt_id,
-                ActionReceiptStatus::Indeterminate,
-                None,
-                Some(
-                    "legacy dispatch seam has no post-render observation; effect is unverified"
-                        .to_owned(),
-                ),
-            );
-            events.push(H::action_event(pending.outcome.request.clone()));
         }
         events
     }

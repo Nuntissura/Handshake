@@ -16,8 +16,8 @@
 # workspace nested under this crate dir, consumed here via a `path = "diag_ring"` dependency. Because it
 # lives inside this crate's directory tree AND declares its own `[workspace]`, cargo would otherwise try
 # to absorb it as a member and error "multiple workspace roots in the same workspace". `exclude` keeps it
-# standalone (so `cargo test -p handshake-diag-ring` from its own dir still resolves cleanly, as MT-081
-# designed) while this crate consumes it purely as a path dependency.
+# standalone (so cargo run from its own dir still resolves cleanly, as MT-081 designed) while this
+# crate consumes it purely as a path dependency.
 [workspace]
 exclude = ["diag_ring", "workspace_activation"]
 
@@ -268,10 +268,9 @@ pulldown-cmark = { version = "0.11", default-features = false }
 # (Windows: the Win32 IFileSaveDialog COM API; no wry/webview dependency, unlike tauri-plugin-dialog).
 # It is the ONLY new dependency family MT-020 adds — `sha2` (canonical draft hash) and `base64` (HTML
 # self-contained data: URLs) are ALREADY workspace deps (declared above for MT-027). The dialog is a
-# thin, USER-INITIATED shell behind the mockable `FileSaveSink` trait: the real `rfd::FileDialog` runs
-# on a DEDICATED std::thread (NOT the egui frame thread — HBR-QUIET / MC-004), never on a background or
-# automated run, so it can never steal OS focus during model-driven testing. Headless tests use the
-# `PathFileSaveSink` (writes to a path, no dialog), so `rfd` is exercised only on a real operator click.
+# thin, USER-INITIATED shell: the real `rfd::FileDialog` runs on a DEDICATED std::thread (NOT the egui
+# frame thread — HBR-QUIET / MC-004), never on a background or automated run, so it can never steal OS
+# focus during model-driven work.
 # Pure-Rust crate wrapping native OS dialogs; Cargo.lock pins the resolved version. Default features
 # are kept: on Windows the default backend is the native Win32 IFileDialog COM API (no GTK/portal dep
 # is pulled on Windows). The synchronous `FileDialog::save_file()` is used on the dedicated dialog
@@ -360,22 +359,8 @@ interprocess = "2"
 # The host selects Vulkan only through Kumihimo's strict NativeBackend configuration.
 # Compiled backend support does not permit runtime API fallback.
 wgpu = { version = "=27.0.1", default-features = false, features = ["vulkan"] }
-# MT-030 ADDS the `Win32_UI_Accessibility` feature (NOT a new crate — windows-sys is already the dep)
-# so the LIVE focus audit (tests/test_focus_audit_live.rs, #[ignore]) can install a REAL
-# WINEVENT_SYSTEM_FOREGROUND hook via SetWinEventHook / UnhookWinEvent / WINEVENTPROC / HWINEVENTHOOK
-# (those items live under Win32::UI::Accessibility in windows-sys 0.61). The WH_KEYBOARD_LL keyboard
-# hook, its KBDLLHOOKSTRUCT / LLKHF_INJECTED constants, and the message-pump fns (GetMessageW /
-# PeekMessageW / TranslateMessage / DispatchMessageW / PostThreadMessageW) already live under the
-# Win32_UI_WindowsAndMessaging feature enabled below. No new dependency family is introduced.
-#
-# MT-030 HARDENING ADDS the `Win32_UI_Input_KeyboardAndMouse` feature so the LIVE audit's TEST HARNESS
-# (tests/test_focus_audit_live.rs, #[ignore]) can emit exactly ONE controlled real keystroke via
-# `SendInput` (carrying a known TEST dwExtraInfo cookie) to PROVE the WH_KEYBOARD_LL hook is genuinely
-# live (CTRL-030-05: total_key_events > 0) before trusting an empty app-injection result. This is
-# TEST-HARNESS code under tests/ only — the product focus-ban (clippy disallowed-methods + the
-# tests/test_focus_audit_quiet.rs source scan, which walks only src/) still forbids SendInput in
-# product src/. NOT a new dependency family: windows-sys is already the dep; this only enables an
-# additional feature module that was previously listed in clippy.toml as a not-yet-reachable ban path.
+# `Win32_UI_Accessibility` and `Win32_UI_Input_KeyboardAndMouse` were added for focus tests that are
+# gone. No code in src uses them now. The focus ban in clippy.toml still forbids SendInput.
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_Graphics_Gdi",

@@ -32,7 +32,7 @@ pub mod thread;
 
 pub use backpressure::{
     BackpressureClock, BackpressureConfig, BackpressureDecision, BackpressureError,
-    BackpressureGuard, BackpressureReceipt, DenyReason as BackpressureDenyReason, FixedClock,
+    BackpressureGuard, BackpressureReceipt, DenyReason as BackpressureDenyReason,
     SystemClock,
 };
 pub use exporter::{ExportReport, MailboxExporter, MailboxExporterConfig};

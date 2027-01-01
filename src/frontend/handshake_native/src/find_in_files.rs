@@ -16,8 +16,8 @@
 //!   (`app/src/lib/api.ts:1320-1341`) and the ONLY one returning the `source_kind`/`ref_id` shape this
 //!   panel needs. The plain `/loom/search` (handler `search_loom_blocks`) returns `Vec<{block, score}>`
 //!   with no `source_kind`/`ref_id`, so it CANNOT satisfy the documentId-from-hit logic — it is the
-//!   wrong endpoint despite the contract naming it. Verified params (api/loom.rs `LoomSearchQueryParams`
-//!   + api.test.ts:771): `q, source_kinds (comma-joined), tag_ids, mention_ids, case_sensitive,
+//!   wrong endpoint despite the contract naming it. Verified params (api/loom.rs `LoomSearchQueryParams`):
+//!   `q, source_kinds (comma-joined), tag_ids, mention_ids, case_sensitive,
 //!   whole_word, regex (NOTE: `regex`, not `isRegex`), path, limit, offset`.
 //! - **Rich-document load/save** binds `GET /knowledge/documents/{id}` + `PUT /knowledge/documents/
 //!   {id}/save` `{expected_version, content_json}` (the MT-017/020 VERIFIED routes the React

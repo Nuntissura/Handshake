@@ -32,7 +32,7 @@ impl std::fmt::Display for MicroTaskJobId {
 /// the compact wire form (`t7b`, `t7b_alt`, ...). Without these explicit
 /// renames, write-via-`as_str` and read-via-`serde::from_value` would disagree
 /// and silently corrupt the round-trip for any tier with a letter-digit-letter
-/// shape. MT-184 `tests/micro_task_job_tests.rs` locks the wire form.
+/// shape.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum EscalationTier {
     #[serde(rename = "t7b")]

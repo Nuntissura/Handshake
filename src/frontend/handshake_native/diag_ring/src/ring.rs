@@ -42,7 +42,7 @@
 //! is non-portable and unnecessary.
 
 use std::fs::{File, OpenOptions};
-use std::io::{self, Seek, SeekFrom, Write};
+use std::io;
 use std::path::Path;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
@@ -475,17 +475,6 @@ pub fn default_backing_path(session_id: &str) -> std::path::PathBuf {
         })
         .collect();
     std::env::temp_dir().join(format!("handshake-diag-{safe}.ring"))
-}
-
-/// Internal helper used by tests to write a single byte at an offset (e.g. to corrupt magic for the
-/// foreign-map refusal test). Not part of the public ring protocol.
-#[doc(hidden)]
-pub fn debug_corrupt_byte(path: &Path, offset: u64, value: u8) -> io::Result<()> {
-    let mut file = OpenOptions::new().read(true).write(true).open(path)?;
-    file.seek(SeekFrom::Start(offset))?;
-    file.write_all(&[value])?;
-    file.flush()?;
-    Ok(())
 }
 
 /// Additive v2 layout; existing v1 writer/reader and their golden bytes remain unchanged.

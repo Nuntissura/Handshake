@@ -120,17 +120,6 @@ impl ConsoleStreamPaneFactory {
         }
     }
 
-    /// Test seam: seed the delivery buffer with entries (rendered on the next
-    /// frame through the SAME live-append path as the SSE tail).
-    pub fn with_entries(entries: Vec<ConsoleStreamEntry>) -> Self {
-        Self {
-            state: Arc::new(Mutex::new(ConsolePaneUiState::default())),
-            buffer: Arc::new(Mutex::new(entries.into_iter().collect())),
-            status: Arc::new(Mutex::new(ConsoleStreamConnectionState::Offline)),
-            transport: None,
-        }
-    }
-
     /// The shared delivery buffer (production wires the SSE client into it; tests
     /// can push directly).
     pub fn buffer(&self) -> ConsoleStreamBuffer {

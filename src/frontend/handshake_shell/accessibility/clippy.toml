@@ -1,7 +1,5 @@
-# HBR-QUIET: the window crate's ban, for both Win32 bindings this crate sees (windows-sys for its own two reads, windows
-# for the tests' UI Automation client). Clippy resolves these at the call site; tests/source_scan.rs always runs. The
-# window crate's test support, compiled into the tests here, shows and places a control window of its own on the private
-# desktop with windows-sys; ShowWindow and SetWindowPos of this crate's own files are banned by the source scan instead.
+# HBR-QUIET: the window crate's ban, for both Win32 bindings (windows-sys for this crate's own two reads, and windows).
+# Clippy resolves these at the call site and is the only check.
 disallowed-methods = [
     { path = "windows_sys::Win32::UI::WindowsAndMessaging::SetForegroundWindow", reason = "HBR-QUIET: no foregrounding", allow-invalid = true },
     { path = "windows_sys::Win32::UI::WindowsAndMessaging::BringWindowToTop", reason = "HBR-QUIET: no foregrounding", allow-invalid = true },

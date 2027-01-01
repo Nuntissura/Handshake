@@ -35,9 +35,8 @@
 //! # Theme tokens only (CONTROL-4 / AC-007-5)
 //!
 //! Every colour comes from the live [`HsPalette`] (`palette.text`, `palette.text_subtle`,
-//! `palette.surface`, `palette.diagnostics.*`, ...). There is NO opaque colour literal in this file
-//! (the grep guard in `tests/test_theme.rs` flags the opaque-RGB construction form outside
-//! `theme/palette.rs` / `theme/syntax.rs`); severity colours come from `palette.diagnostics`.
+//! `palette.surface`, `palette.diagnostics.*`, ...). There is NO opaque colour literal in this file:
+//! those live in `theme/palette.rs` / `theme/syntax.rs`. Severity colours come from `palette.diagnostics`.
 
 use egui::accesskit;
 

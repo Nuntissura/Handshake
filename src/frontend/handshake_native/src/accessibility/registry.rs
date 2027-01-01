@@ -673,9 +673,7 @@ fn is_interactive(node: &accesskit::Node) -> bool {
 /// gate actually examined widgets rather than trivially passing on an empty tree.
 ///
 /// # Panics
-/// Panics if any interactive node has no `author_id`. A negative test (in
-/// `tests/test_accesskit_ids.rs`) proves the panic fires via `catch_unwind` so the gate cannot be
-/// silently removed, and a positive test proves the real shell passes it.
+/// Panics if any interactive node has no `author_id`.
 pub fn assert_no_unnamed_interactive(update: &accesskit::TreeUpdate) -> usize {
     let mut interactive_count = 0usize;
     for (node_id, node) in &update.nodes {

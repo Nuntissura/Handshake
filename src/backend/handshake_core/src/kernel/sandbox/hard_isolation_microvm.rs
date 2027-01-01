@@ -32,16 +32,6 @@ impl MicroVmAdapterStub {
         }
     }
 
-    /// Test/integration override for the detected host. Production callers must
-    /// not use this; it exists so tests can assert "UNSUPPORTED on Windows"
-    /// regardless of the actual build target.
-    pub fn with_forced_host(host: HostKind) -> Self {
-        Self {
-            forced_host: Some(host),
-            probe_candidates: default_microvm_probe_candidates(host),
-        }
-    }
-
     fn host(&self) -> HostKind {
         self.forced_host.unwrap_or_else(HostPlatformProbe::detect)
     }

@@ -27,8 +27,8 @@ by `Cargo.toml` (`workspace.metadata.handshake-native.installer`) and `build.rs`
 # Bundle Layout (exe-relative)
 
 The installer stages all assets next to the native binary. Both the WiX MSI and the zip fallback install
-this exact tree, and `installer::check_bundle_integrity` (runtime) + `bundled_deps_audit.rs` (build-time)
-verify it. The canonical list lives in code at `src/installer/mod.rs::REQUIRED_ASSETS` — this table must
+this exact tree, and `installer::check_bundle_integrity` verifies it at run time; there is no build-time check.
+The canonical list lives in code at `src/installer/mod.rs::REQUIRED_ASSETS` — this table must
 stay in sync with that constant (the constant is authoritative).
 
 ```text
@@ -60,8 +60,8 @@ stay in sync with that constant (the constant is authoritative).
 4. does not install or start a database service; and
 5. ships the exact SurrealDB BUSL notices in `installer/windows/licenses/`.
 
-`installer::check_bundle_integrity` requires the backend binary itself. `bundled_deps_audit.rs` rejects
-legacy PostgreSQL utilities, SQLite utilities, a standalone `surreal.exe`, and `bundled/postgres/`.
+`installer::check_bundle_integrity` requires the backend binary itself. Do not ship
+legacy PostgreSQL utilities, SQLite utilities, a standalone `surreal.exe`, or `bundled/postgres/`;
 
 </topic>
 

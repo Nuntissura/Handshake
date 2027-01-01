@@ -12,8 +12,7 @@
 //! - the connection with the backend stays here ([`advance_watcher_connection`]), because it uses
 //!   `crate::internal_diagnostics` and `crate::local_account`; its state lives in the handle's host slot.
 //!
-//! HBR-QUIET, launch order, wire, signing, timing, ring layout and watcher behaviour are the launcher crate's and
-//! are covered by its tests plus the source scans in `tests/test_palmistry_launch.rs`.
+//! HBR-QUIET, launch order, wire, signing, timing, ring layout and watcher behaviour are the launcher crate's.
 
 pub use ::palmistry_launch::*;
 

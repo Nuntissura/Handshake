@@ -186,10 +186,8 @@ pub fn hub_add_result_author_id(block_id: &str) -> String {
 /// NOTE the no-hardcode-theme-token invariant: these are CHIP-IDENTITY colors derived from a tag's title
 /// hash, not semantic theme tokens — they intentionally do not come from [`HsPalette`] (a tag's identity
 /// hue must be stable across themes so the same tag always looks the same). The identity-hue `Color32`
-/// literals therefore live in the sanctioned `theme/palette.rs` (the no-hardcoded-color guard,
-/// `tests/test_theme.rs` `no_hardcoded_color32_outside_theme_module`, exempts `palette.rs`/`syntax.rs`
-/// ONLY; relocated there 2026-06-23 after the guard correctly flagged the inline literals here — the
-/// earlier "the guard allows from_rgb here" claim was wrong). `TAG_CHIP_PALETTE_LEN == 12`.
+/// literals therefore live in the sanctioned `theme/palette.rs`; colours live only in `palette.rs`/`syntax.rs`.
+/// `TAG_CHIP_PALETTE_LEN == 12`.
 fn tag_chip_palette() -> [Color32; TAG_CHIP_PALETTE_LEN] {
     crate::theme::palette::tag_chip_palette()
 }

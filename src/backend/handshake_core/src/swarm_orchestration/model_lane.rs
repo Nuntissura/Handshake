@@ -45,7 +45,7 @@ use crate::kernel::{
 };
 use crate::model_runtime::ProviderKind;
 use crate::storage::surreal::{
-    bootstrap_cloud_model_lane_schema, CloudModelLaneRecordKind, CloudModelLaneScope,
+    CloudModelLaneRecordKind, CloudModelLaneScope,
     CloudModelLaneStore, CloudModelLaneStoredRow, ModelLaneRecordKind as SurrealRecordKind,
     ModelLaneScope as SurrealModelLaneScope, RecoveryBodyStep, SurrealCrdtLeaseClaimOutcome,
     SurrealCrdtUpdateAppendOutcome, SurrealModelLaneCrdtEventWrite, SurrealModelLaneCrdtGuard,
@@ -711,17 +711,6 @@ impl ModelLaneStore {
             #[cfg(feature = "runtime-full")]
             ended_authority_requests: Arc::default(),
         }
-    }
-
-    /// Binds a facade to the shared embedded store after provisioning the
-    /// cloud-lane authority schema on it, so cloud policy proofs run against
-    /// exactly the namespace/database the caller injected.
-    pub async fn new_surreal_cloud_authority_only(
-        access: ResourceAccessContext,
-        storage: SurrealStorage,
-    ) -> ModelLaneResult<Self> {
-        bootstrap_cloud_model_lane_schema(&storage).await?;
-        Ok(Self::new(storage, access))
     }
 
     pub fn with_model_catalog(mut self, catalog: Arc<crate::model_runtime::ModelCatalog>) -> Self {

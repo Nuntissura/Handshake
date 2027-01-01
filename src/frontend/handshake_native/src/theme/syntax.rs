@@ -57,9 +57,9 @@ pub use handshake_gutter::HsDiagnosticTokens;
 // The settings Syntax section offers Muted | Standard | Custom modes. Muted and
 // Standard are FIXED Color32 tables; Custom layers per-scope overrides over the
 // Standard table. These tables live HERE in syntax.rs — one of the two sanctioned
-// homes for Color32 literals (CONTROL-4, grep-enforced by tests/test_theme.rs) —
+// homes for Color32 literals (CONTROL-4) —
 // so settings_editor_section.rs / code_editor::highlight.rs hold ZERO Color32
-// literals (which would trip the no-hardcode invariant).
+// literals.
 //
 // Each table maps EVERY one of the eight HighlightScope variants (Keyword, String,
 // Comment, Number, Function, Type, Operator, Other) to a concrete color, with NO

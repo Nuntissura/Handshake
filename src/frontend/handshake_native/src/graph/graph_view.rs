@@ -801,26 +801,12 @@ impl LoomGraphView {
         }
     }
 
-    /// MT-060: the cached edge degree for `block_id` (the value the painter uses for size-by-degree),
-    /// or 0 when the node is absent from the cache. Reads the SAME map the painter reads, so a test
-    /// asserting this matches exactly what renders (must-fix / MC-4 perf cache).
-    pub fn node_degree_cached(&self, block_id: &str) -> usize {
-        self.node_degrees.get(block_id).copied().unwrap_or(0)
-    }
-
     /// The canvas [`Rect`] the last [`Self::show`] allocated (the area the nodes/edges paint into, AFTER
     /// the MT-060 control panel consumed its left strip). `None` before the first render. A host/test uses
     /// this to map a node's world position to its screen position with the SAME transform the widget uses,
     /// rather than guessing the canvas centre (which moved when the control panel took left space).
     pub fn canvas_rect(&self) -> Option<Rect> {
         self.last_canvas_rect
-    }
-
-    /// MT-060: the group colour the painter will use for `block_id`, or `None` when no enabled group
-    /// matches (the painter then falls back to the `content_type` colour). Reads the SAME cached overlay
-    /// the painter reads, so a test asserting this matches exactly what renders.
-    pub fn group_color_for(&self, block_id: &str) -> Option<Color32> {
-        self.group_colors.get(block_id).copied()
     }
 
     /// MT-060: the visibility overlay value the painter will use for `block_id` (test/host visibility into

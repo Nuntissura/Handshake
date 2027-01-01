@@ -5,17 +5,13 @@
 //! [`TransclusionResolveError::CycleDetected`] the moment an id repeats — it NEVER loops forever and
 //! NEVER panics. `max_depth` bounds non-cyclic but pathologically long chains.
 //!
-//! ## Product placement (the wave-2 remediation)
+//! ## Who uses it
 //!
-//! The resolver originally lived ONLY inside `tests/test_perf_large_rich.rs` (the LR-05 perf proof),
-//! so no production render path was cycle-guarded. It now lives HERE, in product code:
 //! - [`crate::rich_editor::wikilinks::runtime::WikilinkRuntime::detect_transclusion_cycle`] walks the
 //!   live transclusion cache with it, and
 //! - [`crate::rich_editor::wikilinks::transclusion_view::render_transclusion`] renders a VISIBLE
 //!   cycle indicator (suppressing the read-through preview) when the chain starting at the rendered
 //!   node is cyclic — instead of resolving/painting a cyclic chain unguarded.
-//! The LR-05 perf tests (`tests/test_perf_large_rich.rs`) now import THIS product symbol, so the
-//! perf proof and the product guard are one algorithm, not a test-only fork.
 
 use std::collections::HashSet;
 

@@ -10,7 +10,7 @@
 //!   Widgets (inactive): bg_stroke
 
 use crate::theme::palette::HsPalette;
-use egui::{Color32, Context, Stroke, Visuals};
+use egui::{Context, Stroke, Visuals};
 
 /// Build egui `Visuals` from a resolved palette and install them on `ctx`.
 ///
@@ -54,12 +54,5 @@ fn set_widget_colors(visuals: &mut Visuals, palette: &HsPalette) {
 
     w.hovered.bg_fill = palette.accent_soft;
     w.hovered.fg_stroke = Stroke::new(1.5_f32, palette.accent);
-}
-
-/// Equality probe used by the theme tests: does `ctx`'s installed visuals' `panel_fill`
-/// match the expected background? (Lets the headless test prove `apply_to_ctx` actually
-/// reached the context without a GPU/pixel readback.)
-pub fn installed_panel_fill(ctx: &Context) -> Color32 {
-    ctx.style().visuals.panel_fill
 }
 

@@ -24,7 +24,7 @@
 //! char — never mid-word and never inside a URL/path (`http://`, `src/app.ts`). The
 //! [`slash_trigger_fires`] guard inspects the char immediately before the `/` and refuses
 //! when it is a non-whitespace URL/path char (a letter, digit, `:`, `.`, `/`, `-`, `_`).
-//! A `cargo test` with `http://foo` proves no menu opens.
+//! `http://foo` opens no menu.
 //!
 //! ## Caret-snapshot discipline (red-team RISK-3 / MC-003)
 //!
@@ -254,14 +254,6 @@ pub fn slash_trigger_fires(leaf_text: &str, caret_char: usize) -> bool {
         // A URL/path/word char before the `/` -> do NOT trigger (RISK-1).
         Some(_) => false,
     }
-}
-
-/// True when `c` is a char that, when it precedes a `/`, marks the `/` as part of a URL or
-/// path rather than a fresh slash-command trigger. Exposed for the unit test that documents
-/// the guard's vocabulary; the trigger itself only needs the whitespace check above (any
-/// non-whitespace preceding char suppresses the trigger), but this names the intent.
-pub fn is_url_or_path_char(c: char) -> bool {
-    c.is_alphanumeric() || matches!(c, ':' | '.' | '/' | '-' | '_')
 }
 
 /// Resolve the text leaf addressed by a `Selection`'s caret head, returning the leaf's path

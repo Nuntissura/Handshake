@@ -74,7 +74,7 @@ pub use attribution::{
     agent_id_for_token, ActionLog, AttributedAction, ACTION_LOG_CAPACITY, AGENT_ID_HEX_LEN,
 };
 pub use binding::{
-    binding_path, remove_binding, restore_binding_if_current, write_binding, BindingError,
+    binding_path, remove_binding, write_binding, BindingError,
     McpBinding, BINDING_FILE_NAME,
 };
 pub use host::EguiHost;

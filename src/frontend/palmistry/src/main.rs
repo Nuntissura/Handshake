@@ -35,7 +35,6 @@ use palmistry::{
     hung_window_probe, lifecycle, ring_reader, survivor_store,
 };
 
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -75,10 +74,6 @@ const CONTROL_ERROR_BACKOFF: Duration = Duration::from_millis(50);
 const CONTROL_ERROR_CEILING: u32 = 64;
 
 fn main() {
-    // Handle the headless probe flags BEFORE the normal watcher config parse (which rejects unknown args).
-    if let Some(code) = handle_probe_flags() {
-        std::process::exit(code);
-    }
 
     // Palmistry's own logging, separate from Handshake's. RUST_LOG / PALMISTRY_LOG controllable; quiet
     // by default so a spawned sibling does not spam. Never opens a window (HBR-QUIET).
@@ -122,142 +117,6 @@ fn main() {
             std::process::exit(EXIT_CONFIG_ERROR);
         }
     }
-}
-
-// ----------------------------------------------------------------------------------------------------
-// MT-092 hardening — the CROSS-PROCESS crash proof seams (the §6.13.6 out-of-process invariant proven
-// across a REAL process boundary, against the SHIPPED `CrashServerHandler`).
-// ----------------------------------------------------------------------------------------------------
-//
-// `--crash-server-probe` runs the REAL production `CrashServerHandler` through
-// `minidumper::Server::run` and, on a captured dump, writes the REAL RICH `CrashRecord`
-// (`CrashRecord::with_minidump` + `persist_crash_record`, naming the thread id captured by the handler's
-// own `on_message`).
-
-/// Dispatch the headless crash-proof probe flags. Returns `Some(exit_code)` when a probe flag was handled
-/// (the caller exits with it) or `None` to fall through to the normal watcher launch. Only the FIRST
-/// recognized probe flag is acted on; ordinary watcher args (`--parent-pid`, env-driven launch) are left
-/// for `PalmistryConfig::parse_from_process`.
-fn handle_probe_flags() -> Option<i32> {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    match args.first().map(String::as_str) {
-        // `--crash-server-probe <socket> <dump_path> <record_path>`: run the REAL CrashServerHandler.
-        Some("--crash-server-probe") => Some(run_crash_server_probe(&args[1..])),
-        // `--child-stall-helper <liveness_path>`: write one progress tick, then stay alive silently.
-        Some("--child-stall-helper") => Some(run_child_stall_helper(&args[1..])),
-        _ => None,
-    }
-}
-
-/// CHILD-STALL HELPER (MT-106 capstone). Writes a single file-counter progress tick, then stays alive
-/// without advancing it. A test launches this as a REAL child process and Palmistry confirms
-/// process-alive + no-progress through the normal child registry. It never opens a window and the parent
-/// test kills it with a bounded `try_wait` loop.
-fn run_child_stall_helper(args: &[String]) -> i32 {
-    let path = match args {
-        [p] => PathBuf::from(p),
-        _ => {
-            eprintln!("palmistry --child-stall-helper needs <liveness_path>; got {args:?}");
-            return EXIT_CONFIG_ERROR;
-        }
-    };
-    if let Some(parent) = path.parent() {
-        if let Err(err) = std::fs::create_dir_all(parent) {
-            eprintln!("child-stall-helper: could not create liveness parent dir: {err}");
-            return 1;
-        }
-    }
-    if let Err(err) = std::fs::write(&path, b"1\n") {
-        eprintln!("child-stall-helper: could not write initial progress: {err}");
-        return 1;
-    }
-    loop {
-        std::thread::sleep(Duration::from_secs(60));
-    }
-}
-
-/// SERVER PROBE (the SHIPPED handler under a real process boundary). Binds a `minidumper::Server` on
-/// `args[0]` (socket), runs the REAL [`CrashServerHandler`] (writing the dump to `args[1]`), and on a
-/// captured dump persists the REAL RICH [`CrashRecord`] to `args[2]` — exactly the production
-/// `with_minidump` + `persist`-shaped record, naming the faulting thread id the handler's own `on_message`
-/// captured. Exits 0 once a dump is captured + the record is written, 1 on any failure. Used by the
-/// cross-process test; never opens a window.
-fn run_crash_server_probe(args: &[String]) -> i32 {
-    let (socket, dump_path, record_path) = match args {
-        [s, d, r] => (s.clone(), PathBuf::from(d), PathBuf::from(r)),
-        _ => {
-            eprintln!(
-                "palmistry --crash-server-probe needs <socket> <dump_path> <record_path>; got {args:?}"
-            );
-            return EXIT_CONFIG_ERROR;
-        }
-    };
-
-    // Construct the SHIPPED handler (not an inline copy) so the test exercises the real
-    // create_minidump_file / on_minidump_created / on_message + captured/thread-id latches.
-    let handler = CrashServerHandler::new(dump_path.clone());
-    let captured = handler.captured_flag();
-    let thread_id = handler.faulting_thread_id_handle();
-    let write_error = handler.write_error_handle();
-
-    let mut server = match default_crash_server(&socket) {
-        Ok(s) => s,
-        Err(err) => {
-            eprintln!("crash-server-probe: bind failed on '{socket}': {err}");
-            return 1;
-        }
-    };
-    // Signal readiness on stdout so the test parent can launch the client only after the bind succeeds
-    // (avoids a connect race). A single line; the test reads it before spawning the client probe.
-    println!("CRASH_SERVER_PROBE_READY");
-    let _ = std::io::stdout().flush();
-
-    // minidumper's `shutdown` flag STOPS the loop when `true`; start it `false` so the server keeps
-    // accepting until the handler returns `LoopAction::Exit` (after the first dump). (The inverted polarity
-    // is the production bug this probe exists to catch — see the `crash_shutdown` flag in `run_watcher`.)
-    let shutdown = Arc::new(AtomicBool::new(false));
-    if let Err(err) = server.run(
-        Box::new(handler),
-        &shutdown,
-        Some(CRASH_SERVER_STALE_TIMEOUT),
-    ) {
-        eprintln!("crash-server-probe: server loop error: {err}");
-        return 1;
-    }
-
-    if !captured.load(Ordering::SeqCst) {
-        let err = write_error
-            .lock()
-            .ok()
-            .and_then(|s| s.clone())
-            .unwrap_or_else(|| "no dump captured (client never requested one)".to_string());
-        eprintln!("crash-server-probe: no minidump captured: {err}");
-        return 1;
-    }
-
-    // Write the REAL RICH crash record naming the dump + the faulting thread id the SHIPPED handler's
-    // on_message captured. This is the production `with_minidump` shape (detection=CrashContextMinidump).
-    let faulting_thread_id = thread_id.load(Ordering::SeqCst);
-    let record = CrashRecord::with_minidump(
-        "crash-server-probe",
-        std::process::id(),
-        faulting_thread_id,
-        dump_path.clone(),
-        None,
-        &[],
-    );
-    let json = match serde_json::to_string_pretty(&record) {
-        Ok(j) => j,
-        Err(err) => {
-            eprintln!("crash-server-probe: record serialize failed: {err}");
-            return 1;
-        }
-    };
-    if let Err(err) = std::fs::write(&record_path, json) {
-        eprintln!("crash-server-probe: record write failed: {err}");
-        return 1;
-    }
-    0
 }
 
 /// Options controlling how `run_watcher` opens its OS resources. The defaults are the real production

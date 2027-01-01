@@ -141,45 +141,6 @@ export declare function scanForbiddenSourceTripwires(args: {
   readErrors: Array<{ path: string; error: string }>;
 };
 export declare function npmManifestDependencyNames(packageJsonText: string): string[];
-export declare function externalWorkerLoads(
-  content: string,
-  path: string,
-): Array<{ path: string; site: string; url: string }>;
-export declare function partitionCdnHits(args: {
-  content: string;
-  relPath: string;
-  pattern: string;
-  allowlist: AllowlistDocument;
-}): {
-  violations: Array<{ path: string; pattern: string; offset: number }>;
-  exempted: Array<{ path: string; pattern: string; dependency: string; marker: string }>;
-};
-export declare function assertSingleOccurrenceExceptions(args: {
-  files: Array<{ relPath: string; content: string }>;
-  allowlist: AllowlistDocument;
-}): {
-  perPattern: Array<{
-    pattern: string;
-    count: number;
-    max: number;
-    ok: boolean;
-    locations: Array<{ path: string; count: number }>;
-  }>;
-  violations: Array<{
-    pattern: string;
-    count: number;
-    max: number;
-    dependency: string;
-    locations: Array<{ path: string; count: number }>;
-    detail: string;
-  }>;
-};
-export declare function normalizeSplitHostLiterals(content: string): string;
-export declare function scanSplitHostCdn(args: {
-  content: string;
-  relPath: string;
-  patterns: string[];
-}): Array<{ path: string; pattern: string; kind: string }>;
 export declare function cargoManifestDependencyNames(cargoTomlText: string): string[];
 export declare function cargoLockPackageNames(cargoLockText: string): string[];
 export declare function pnpmLockPackageNames(pnpmLockText: string): string[];

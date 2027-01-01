@@ -1,5 +1,5 @@
 # HBR-QUIET: the same ban as src/frontend/handshake_native/clippy.toml, plus the calls winit would make for us. Clippy
-# resolves these at the call site; tests/test_focus_ban.rs is the source scan that always runs.
+# resolves these at the call site and is the only check.
 disallowed-methods = [
     { path = "windows_sys::Win32::UI::WindowsAndMessaging::SetForegroundWindow", reason = "HBR-QUIET: no foregrounding", allow-invalid = true },
     { path = "windows_sys::Win32::UI::WindowsAndMessaging::BringWindowToTop", reason = "HBR-QUIET: no foregrounding", allow-invalid = true },

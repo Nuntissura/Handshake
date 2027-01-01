@@ -149,40 +149,6 @@ pub trait CheckpointSink: Send + Sync {
     ) -> Result<u64, CheckpointWriterError>;
 }
 
-/// In-memory `CheckpointSink` for tests. Production wires
-/// [`SurrealCheckpointSink`] (below), which writes checkpoint rows into the
-/// embedded SurrealDB `kernel_session_checkpoint` table.
-pub struct InMemoryCheckpointSink {
-    pub written: Mutex<Vec<SessionCheckpoint>>,
-}
-
-impl InMemoryCheckpointSink {
-    pub fn new() -> Self {
-        Self {
-            written: Mutex::new(Vec::new()),
-        }
-    }
-}
-
-impl Default for InMemoryCheckpointSink {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-#[async_trait::async_trait]
-impl CheckpointSink for InMemoryCheckpointSink {
-    async fn write_batch(
-        &self,
-        batch: Vec<SessionCheckpoint>,
-    ) -> Result<u64, CheckpointWriterError> {
-        let mut buf = self.written.lock().await;
-        let n = batch.len() as u64;
-        buf.extend(batch);
-        Ok(n)
-    }
-}
-
 const SESSION_CHECKPOINT_TABLE: &str = "kernel_session_checkpoint";
 
 /// One `kernel_session_checkpoint` record.

@@ -24,8 +24,7 @@
 // Usage:
 //   node scripts/generate-third-party-notices.mjs            # (re)write file
 //   node scripts/generate-third-party-notices.mjs --check    # regenerate +
-//       diff against the committed file; exit 1 on drift (MT-032 hook + the
-//       vitest third_party_notices.test.ts call this)
+//       diff against the committed file; exit 1 on drift (MT-032 hook)
 //   node scripts/generate-third-party-notices.mjs --stdout   # print JSON
 //
 // Failure modes (all hard errors, never silently skipped):

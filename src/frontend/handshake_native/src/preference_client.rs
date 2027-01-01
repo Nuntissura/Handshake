@@ -88,26 +88,6 @@ pub const PREF_EDITOR_SYNTAX_CUSTOM_COLORS: &str = "view-defaults.editor.syntax-
 /// Editor keybinding overrides. `json-object` { action_id: chord }.
 pub const PREF_EDITOR_KEYBINDING_OVERRIDES: &str = "view-defaults.editor.keybinding-overrides";
 
-/// Every editor preference id, in registry order. Used by tests + the projection completeness check.
-pub const EDITOR_PREFERENCE_IDS: &[&str] = &[
-    PREF_EDITOR_FONT_SIZE,
-    PREF_EDITOR_TAB_SIZE,
-    PREF_EDITOR_INSERT_SPACES,
-    PREF_EDITOR_WORD_WRAP,
-    PREF_EDITOR_WORD_WRAP_COLUMN,
-    PREF_EDITOR_RENDER_WHITESPACE,
-    PREF_EDITOR_MINIMAP_ENABLED,
-    PREF_EDITOR_STICKY_SCROLL,
-    PREF_EDITOR_LINE_NUMBERS,
-    PREF_EDITOR_LINE_HEIGHT,
-    PREF_EDITOR_BRACKET_MATCHING,
-    PREF_EDITOR_INDENT_GUIDES,
-    PREF_EDITOR_READING_MODE_DEFAULT,
-    PREF_EDITOR_SYNTAX_PALETTE_MODE,
-    PREF_EDITOR_SYNTAX_CUSTOM_COLORS,
-    PREF_EDITOR_KEYBINDING_OVERRIDES,
-];
-
 // ── Wire shapes (subset of the backend JSON the frontend consumes) ────────────────────────────────
 
 /// A structured validation failure surfaced to the UI (SET-REC-002). Mirrors the backend

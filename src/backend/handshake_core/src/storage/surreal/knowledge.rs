@@ -275,8 +275,7 @@ fn title_anchor_statement(slot: &str) -> String {
 /// only while a live document in the workspace holds the normalized title.
 /// The SurrealQL normalization (`string::lowercase` -> `string::words` ->
 /// `array::join`) is the exact image of [`normalize_rich_document_title`]
-/// (trim, lowercase, collapse whitespace), proven against case and whitespace
-/// variants by `tests/mt152_anchor_reclamation_tests.rs`. The UPSERT precedes
+/// (trim, lowercase, collapse whitespace). The UPSERT precedes
 /// the conditional DELETE so the key is in the transaction's write set even
 /// when no row existed (a legacy title never touched since MT-142) - a bare
 /// DELETE of an absent record writes nothing and would leave a concurrent
@@ -871,11 +870,8 @@ struct RichDocumentDeleteTombstoneRow {
 /// `KnowledgeStore` method: deletion owns EventLedger, RichDocument, source,
 /// backlink, Loom, and Canvas records in one transaction and must not be
 /// decomposed by a provider-neutral caller.
-// `pub` (MT-152 I-152-1): the anchor-reclamation race proof in
-// `tests/mt152_anchor_reclamation_tests.rs` drives the atomic delete directly
-// on two `SurrealDatabase` wrappers, so the delete entrypoint and its outcome
-// are crate-external; the operation stays Surreal-specific and is still not
-// part of the provider-neutral `KnowledgeStore` trait.
+// The operation is Surreal-specific and is not part of the provider-neutral
+// `KnowledgeStore` trait.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KnowledgeRichDocumentDeleteOutcome {
     pub receipt_event_id: String,
@@ -1645,21 +1641,6 @@ impl SurrealDatabase {
         )
         .await?;
         rows.into_iter().map(entity_to_domain).collect()
-    }
-
-    /// Public code-symbol lookup retained for fixture and integration consumers.
-    /// The argument order matches the former storage API while execution stays
-    /// entirely inside the embedded SurrealDB query above.
-    pub async fn lookup_code_symbols(
-        &self,
-        workspace_id: &str,
-        name: Option<&str>,
-        path: Option<&str>,
-        prefix: Option<&str>,
-        limit: i64,
-    ) -> StorageResult<Vec<KnowledgeEntity>> {
-        self.lookup_knowledge_code_symbols(workspace_id, name, prefix, path, limit)
-            .await
     }
 
     /// `KnowledgeStore::save_knowledge_rich_document_version` that also writes `receipt` in the

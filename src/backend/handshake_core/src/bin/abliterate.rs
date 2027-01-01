@@ -2,9 +2,9 @@
 //!
 //! Operator-facing entrypoint for offline weight orthogonalisation. The
 //! binary lives here; the algorithm + safetensors I/O orchestration live
-//! in `handshake_core::distillation::abliterate`. The hot-path invariant
-//! (`distillation::abliterate` MUST NOT be referenced from any runtime
-//! `generate.rs`) is enforced by `tests/abliterate_tool_tests.rs`.
+//! in `handshake_core::distillation::abliterate`. The hot-path invariant:
+//! `distillation::abliterate` MUST NOT be referenced from any runtime
+//! `generate.rs`. No test checks this.
 //!
 //! Per WP-KERNEL-004 wp_validator_final_disposition the model I/O path
 //! uses the Candle safetensors adapter (option_c), so this binary is

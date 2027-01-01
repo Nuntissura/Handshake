@@ -7,9 +7,8 @@
 //! defect." This registry is the enforcement substrate:
 //!
 //! * Every WP-009 model-callable HTTP surface is a [`SurfaceDescriptor`] row.
-//! * The MT-195 gate test (`tests/user_manual_storage_tests.rs`) fails when a
-//!   registry row has no `http_route` anchor on a seeded UserManual page —
-//!   adding a surface here without seeding coverage breaks the build.
+//! * A registry row needs an `http_route` anchor on a seeded UserManual page.
+//!   The freshness check reports a missing one; no test breaks the build.
 //! * The MT-204 freshness check flips the direction: an `http_route` anchor
 //!   with no registry row is a `dangling_anchor` (stale docs), and a registry
 //!   row without an anchor is an `uncovered_surface`.
@@ -2376,26 +2375,3 @@ const ACCESS_POINTS: &[AccessPoint] = &[
         note: "Native manual pane that both menu entries open. It shows the manual of the native editors that is built into the app, with its own topics and search, and makes no backend request. The pages of this manual are not in it: read them over /usermanual/pages.",
     },
 ];
-
-/// Substitute `:params` in a registered route with plausible probe values so
-/// the doc-vs-runtime test can drive the real router. Unknown ids are FINE —
-/// a handler 404/400 still proves the route+method are mounted; only a
-/// router-level 404 (empty body) or 405 marks the documentation stale.
-pub fn probe_path(route: &str) -> String {
-    route
-        .split('/')
-        .map(|segment| match segment {
-            s if s.starts_with(':') => match s {
-                ":workspace_id" => "WS-PROBE",
-                ":view_type" => "documents",
-                ":format" => "markdown",
-                ":area" => "index",
-                ":slug" => "manual-toc",
-                ":doc_version" => "1",
-                _ => "PROBE-ID",
-            },
-            other => other,
-        })
-        .collect::<Vec<_>>()
-        .join("/")
-}

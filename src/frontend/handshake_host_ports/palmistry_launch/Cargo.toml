@@ -4,7 +4,7 @@
 # runtime-instance lease, completes the signed ready handshake, registers child liveness and requests shutdown with
 # acknowledgement. Moved out of the egui host unchanged (launch order, wire, signing, timing, ring layout and watcher
 # behaviour are the MT-094 launcher's); no new watcher, ring or recorder. No GUI toolkit, window library, GPU API or
-# `handshake-native` may enter this crate's closure (HBR-HOST-001); `tests/test_toolkit_free.rs` pins that.
+# `handshake-native` may enter this crate's closure (HBR-HOST-001). Nothing checks this by itself.
 #
 # Production host locks keep the launcher on the same dependency versions. The UUID range also permits
 # the exact 1.24.1 version required by the Native composition tests; production hosts remain locked to 1.23.3.

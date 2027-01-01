@@ -4,14 +4,12 @@
 //!
 //! HBR-QUIET requires that the native shell NEVER steals OS focus, NEVER pops a window to the
 //! foreground, and NEVER hijacks keyboard input during model-driven or background operation. This
-//! module is the **runtime/compile-time anchor** for that guarantee; the **enforcement** lives in the
-//! companion source-audit test `tests/test_focus_audit_quiet.rs`, which scans `src/` for any
-//! focus-stealing Win32 API and fails the build if one appears outside the focus-safe allow-list.
+//! module is the **runtime/compile-time anchor** for that guarantee: it holds the list and the token.
+//! The only check is the ban in `clippy.toml`; nothing here makes a build fail.
 //!
-//! ## Why a source-audit (logical) guard, not a live Win32-hook spawn
+//! ## Why the shell is focus-safe
 //!
-//! The shell is proven focus-safe **by construction**, so the strongest, most deterministic proof is
-//! a static guarantee, not a live observation:
+//! The shell is focus-safe **by construction**:
 //!
 //! - The native shell calls NO Win32 foreground/input-injection API at all. Screenshot capture
 //!   (`mcp::screenshot`) uses the exact-HWND Windows Graphics Capture compositor API; it changes no
@@ -22,25 +20,20 @@
 //! - The MCP steering channel's `focus` action maps to `accesskit::Action::Focus` — **in-app widget
 //!   keyboard focus** for AccessKit navigation — never an OS-window foreground call.
 //!
-//! A live hook (WINEVENT_SYSTEM_FOREGROUND / WH_KEYBOARD_LL) is GPU- and on-screen-window-bound: it
-//! requires a real visible window and a windowing session, which the headless `cargo test` host does
-//! not provide, and the test would either silently pass on "no events" (a false PASS) or be skipped.
-//! A source-scan that FAILS the build the moment a banned API is introduced is a stronger, gameable-
-//! resistant invariant for the default test suite. This guard is GPU-free and never renders.
+//! This guard is GPU-free and never renders.
 //!
 //! ## The `ForegroundExceptionToken`
 //!
 //! If a future feature ever legitimately needs to foreground a window (e.g. an explicit operator
 //! "bring Handshake to front" command), it must construct a [`ForegroundExceptionToken`] via
 //! [`request_foreground_exception`] with a stated reason. The token is the single auditable choke
-//! point: the source-audit allow-list keys on it, so foregrounding without a token fails the audit.
+//! point for such a feature.
 
 /// The set of Win32 APIs that steal OS focus, foreground a window, or inject input. Introducing a
 /// call to any of these into `src/frontend/**` is an HBR-QUIET violation unless it is gated behind a
-/// [`ForegroundExceptionToken`] and recorded in the audit allow-list.
+/// [`ForegroundExceptionToken`].
 ///
-/// This list is the single source of truth shared by this module's doc-contract and the source-audit
-/// test (`tests/test_focus_audit_quiet.rs`), so the banned set cannot drift between the two.
+/// Keep this list and the ban in `clippy.toml` equal by hand.
 pub const BANNED_FOCUS_APIS: &[&str] = &[
     "SetForegroundWindow",
     "BringWindowToTop",

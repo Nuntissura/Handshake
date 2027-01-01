@@ -130,12 +130,3 @@ pub fn reconstruct_projection(inputs: ReplayInputsV1<'_>) -> DccSandboxProjectio
             .collect(),
     }
 }
-
-/// Declarative contract: which kinds of inputs are FORBIDDEN at replay time.
-/// Held as a constant so audits and the MT-016 unit test can assert by name.
-pub const FORBIDDEN_REPLAY_INPUT_KINDS: &[&str] = &[
-    "provider_chat_transcript",
-    "terminal_scrollback",
-    "transient_runtime_log",
-    "in_memory_session_state",
-];

@@ -11,9 +11,7 @@
 //! 5. drives the blink repaint ONLY while focused (RISK-3 idle-CPU guard).
 //!
 //! HBR-QUIET: the widget never calls `request_user_attention` / any OS focus grab; it
-//! only ever requests an egui repaint (and only when focused). The
-//! `no_focus_steal_calls` source test in `tests/test_rich_editor_widget.rs` greps this
-//! module to prove it.
+//! only ever requests an egui repaint (and only when focused).
 //!
 //! Shell reuse: [`RichEditorPaneFactory`] implements the WP-011 `PaneFactory` so the
 //! editor mounts through the EXISTING `pane_registry` / `split_layout` host
@@ -655,8 +653,7 @@ impl RichEditorState {
     /// empty workspace id. The shell installs the real workspace id + runtime handle via
     /// [`Self::set_embed_context`] when it mounts the editor (so an embed actually resolves);
     /// a unit/kittest that does not exercise resolution leaves it as-is (an embed then shows the
-    /// fail-closed resolving spinner / typed chip, never a panic). A test may inject a mock
-    /// fetcher via [`Self::with_embed_runtime`].
+    /// fail-closed resolving spinner / typed chip, never a panic).
     pub fn new(doc: BlockNode) -> Self {
         let base = crate::backend_client::BACKEND_BASE_URL;
         let embeds = EmbedRuntime::new_production(
@@ -670,7 +667,7 @@ impl RichEditorState {
         // + document id via [`Self::set_wikilink_context`] when it mounts a document (so transclusion/
         // backlinks/autocomplete actually resolve); a unit/kittest that does not exercise resolution
         // leaves it as-is (a transclusion then shows the fail-closed spinner / typed chip, never a
-        // panic). A test injects a mock backend via [`Self::with_wikilink_runtime`].
+        // panic).
         let wikilinks = crate::rich_editor::wikilinks::runtime::WikilinkRuntime::new(
             String::new(),
             std::sync::Arc::new(
@@ -682,8 +679,7 @@ impl RichEditorState {
         // handle. The shell installs the live workspace/document + runtime handle via
         // [`Self::set_properties_context`] when it loads a document's metadata (so a title rename +
         // backlinks-count actually dispatch); a unit/kittest that does not exercise the backend leaves
-        // it as-is (no perpetual Saving/Loading without a runtime — the no-spinner discipline). A test
-        // injects a mock backend + seeded PropertiesState via [`Self::with_properties`].
+        // it as-is (no perpetual Saving/Loading without a runtime — the no-spinner discipline).
         let properties_runtime =
             crate::rich_editor::properties::metadata_client::PropertiesRuntime::new(
                 std::sync::Arc::new(
@@ -1119,18 +1115,6 @@ impl RichEditorState {
         self.pending_stage_embed_completion.take()
     }
 
-    /// TEST SEAM: install pre-built save + draft managers (with mock backends + no runtime) so the
-    /// conflict window / draft banner / Ctrl+S flow can be exercised headlessly.
-    pub fn with_save_managers(
-        mut self,
-        save: crate::rich_editor::save::save_manager::SaveManager,
-        draft: crate::rich_editor::save::draft_manager::DraftManager,
-    ) -> Self {
-        self.save = Some(save);
-        self.draft = Some(draft);
-        self
-    }
-
     /// Install the live wikilink context: the workspace + document the transclusion/backlinks/
     /// autocomplete resolve against, and the tokio runtime handle resolutions spawn onto. The shell
     /// calls this when it knows the active document (the production wiring point). Setting the
@@ -1326,15 +1310,6 @@ impl RichEditorState {
         );
     }
 
-    /// Replace the entire wikilink runtime (test seam: inject a mock backend / pre-seeded caches).
-    pub fn with_wikilink_runtime(
-        mut self,
-        wikilinks: crate::rich_editor::wikilinks::runtime::WikilinkRuntime,
-    ) -> Self {
-        self.wikilinks = wikilinks;
-        self
-    }
-
     /// MT-017: install the live properties context — the loaded document metadata (so the panel shows
     /// the real fields), the document id (so the backlinks-count + rename dispatch target the right
     /// document), and the tokio runtime handle dispatches spawn onto. The shell calls this when it
@@ -1367,18 +1342,6 @@ impl RichEditorState {
         self.properties_runtime.clear_document();
     }
 
-    /// Replace the properties state + runtime (test seam: inject a seeded `PropertiesState` + a mock
-    /// metadata backend so the panel renders real fields and the title-save round-trips headlessly).
-    pub fn with_properties(
-        mut self,
-        properties: crate::rich_editor::properties::PropertiesState,
-        runtime: crate::rich_editor::properties::metadata_client::PropertiesRuntime,
-    ) -> Self {
-        self.properties_runtime = runtime;
-        self.properties = Some(properties);
-        self
-    }
-
     /// MT-017 / MC-001: the CURRENT document content as the backend `content_json` BARE doc node, pulled
     /// LIVE from the canonical document owner (NOT a cached copy). The title-save path uses the `/rename` endpoint (which
     /// never sends a content body, so it cannot clobber content), but this accessor exists so a future
@@ -1401,34 +1364,9 @@ impl RichEditorState {
         self.embeds.runtime = Some(runtime);
     }
 
-    /// Replace the entire embed runtime (test seam: inject a mock fetcher / pre-seeded caches).
-    pub fn with_embed_runtime(mut self, embeds: EmbedRuntime) -> Self {
-        self.embeds = embeds;
-        self
-    }
-
     /// An empty note: one empty paragraph with the caret in it.
     pub fn blank() -> Self {
         Self::new(BlockNode::doc(vec![BlockNode::paragraph("")]))
-    }
-
-    /// A demo document for the AC-1 vertical-slice proof: an h1 heading, then a paragraph
-    /// "Hello world" with the word "world" bold. The kittest screenshot renders this.
-    pub fn demo() -> Self {
-        use crate::rich_editor::document_model::node::{Mark, TextLeaf};
-        let heading = BlockNode::heading(1, "Heading One");
-        let para = BlockNode::with_children(
-            NodeKind::Paragraph,
-            vec![
-                Child::Text(TextLeaf::new("Hello ")),
-                Child::Text(TextLeaf::with_marks("world", vec![Mark::Bold])),
-            ],
-        );
-        let doc = BlockNode::doc(vec![heading, para]);
-        // Caret at the end of the paragraph's bold run so the demo shows a live caret.
-        let mut s = Self::new(doc);
-        s.selection = Selection::caret(DocPosition::new(vec![1, 1], 5));
-        s
     }
 
     /// The resolved palette for the active theme (no overrides in this MT).

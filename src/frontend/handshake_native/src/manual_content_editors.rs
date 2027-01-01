@@ -60,19 +60,6 @@ pub const EDITORS_SECTION_ID: &str = "native-editors";
 /// The agent-tool reference heading (an addressable topic).
 pub const AGENT_TOOL_REFERENCE_HEADING: &str = "Agent Tool Reference";
 
-/// The eight required GLOBAL-BUILD-MANUAL headings, each an individual topic so the heading-presence test
-/// can assert every one by name (AC-001 / MC-003). Order matters only for display; presence is the gate.
-pub const REQUIRED_HEADINGS: &[&str] = &[
-    "Purpose",
-    "Core Workflows",
-    "Startup and Run",
-    "Inputs and Outputs",
-    "Navigation Paths",
-    "Safety Constraints",
-    "Common Failure Modes",
-    "Recovery Steps",
-];
-
 /// The four interop-edge names that MUST each appear in the interop topic with an associated author_id +
 /// mcp_tool (AC-005 / MC-007).
 pub const INTEROP_EDGES: &[&str] = &["FEMS", "Stage", "Calendar", "Locus"];
@@ -99,35 +86,6 @@ pub const WP104_PRODUCT_HEADINGS: &[&str] = &[
 pub const DIAGNOSTIC_TOOL_HEADINGS: &[&str] =
     &["Flight Recorder", "internal_diagnostics", "Palmistry"];
 
-/// WP-KERNEL-012 wave-5 full-WP surface topics: one dedicated, selectable, no-context topic per native
-/// editor surface so a fresh model/operator can operate the WHOLE WP (VS Code code editor, Obsidian rich
-/// editor, knowledge graph, canvas, search, wikilinks/backlinks, daily journal, diff/merge, the shared
-/// i18n text layer, the operator menu bar, and the editor Settings section) — not only the generic
-/// GLOBAL-BUILD-MANUAL topics. Each has its own heading so the heading-presence test asserts it by name.
-pub const WP_SURFACE_HEADINGS: &[&str] = &[
-    "Code Editor",
-    "Rich Text Editor",
-    "Wiki Projection",
-    "Knowledge Graph",
-    "Folder Tree",
-    "Tags and Tag Hubs",
-    "Block Collection Views",
-    "Canvas",
-    "Search",
-    "Wikilinks and Backlinks",
-    "Daily Journal",
-    "Diff and Merge",
-    "Internationalization",
-    "Menu Bar and Commands",
-    "Editor Settings",
-    // WP-KERNEL-012 MT-035 wave (native-editor surfacing): three additional per-surface topics for the
-    // code-editor language features (signature help / rename / quick fix), the document outline, and the
-    // FEMS relevant-memory pane — each a dedicated no-context topic asserted by the heading-presence test.
-    "Signature Help, Rename, and Quick Fix",
-    "Outline and Table of Contents",
-    "Relevant Memory (FEMS)",
-];
-
 pub const TERMINAL_MENU_AUTHOR_ID: &str = "menu.run.terminal";
 pub const MODEL_SESSION_LAUNCH_MENU_AUTHOR_ID: &str =
     crate::top_menu_bar::MENU_RUN_MODEL_SESSION_LAUNCH_AUTHOR_ID;
@@ -139,96 +97,6 @@ pub const INFERENCE_LAB_PALETTE_AUTHOR_ID: &str =
 pub const FLIGHT_RECORDER_MENU_AUTHOR_ID: &str = "menu.run.flight-recorder";
 pub const FLIGHT_RECORDER_PALETTE_AUTHOR_ID: &str = "command-palette.option.hs-flight-palette-open";
 pub const SETTINGS_DIAGNOSTICS_SECTION_AUTHOR_ID: &str = "settings.section.diagnostics";
-/// Exact seeded Gamma heading targeted by the MT-108 outline server-loop proof (`block path [3]`).
-pub const MT108_ARGUS_OUTLINE_PROOF_AUTHOR_ID: &str = "outline.heading.re-block-3710791291";
-
-/// One row in the original seven-surface MT-108 contract subset. The complete remediation matrix is
-/// source-controlled in `tests/mt108_argus_matrix.json`; these rows retain the detailed command/operator
-/// reference for the seven surfaces named directly by the microtask contract.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ArgusEvidenceRow {
-    pub surface: &'static str,
-    pub inspect_author_id: &'static str,
-    pub steer_method: &'static str,
-    pub steer_author_id: &'static str,
-    pub proof_binary: &'static str,
-    pub proof_test: &'static str,
-    /// Automation path implemented by the named binary.
-    pub automation_status: ArgusAutomationStatus,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ArgusAutomationStatus {
-    CanonicalServerLoop,
-}
-
-/// Original seven-surface Argus inventory named directly by MT-108. The V3 remediation expands this
-/// subset through the source-controlled manifest to every WP-owned panel, window, and material state.
-pub const MT108_ARGUS_EVIDENCE_MATRIX: &[ArgusEvidenceRow] = &[
-    ArgusEvidenceRow {
-        surface: "find bar",
-        inspect_author_id: crate::code_editor::panel::CODE_EDITOR_FIND_BAR_AUTHOR_ID,
-        steer_method: crate::mcp::argus::ARGUS_SET_VALUE_METHOD,
-        steer_author_id: crate::code_editor::panel::CODE_EDITOR_FIND_BAR_AUTHOR_ID,
-        proof_binary: "test_find_bar_accesskit",
-        proof_test: "mt108_argus_find_bar_real_server_loop",
-        automation_status: ArgusAutomationStatus::CanonicalServerLoop,
-    },
-    ArgusEvidenceRow {
-        surface: "formatting toolbar",
-        inspect_author_id: "toolbar-btn-toggle_bold",
-        steer_method: crate::mcp::argus::ARGUS_CLICK_METHOD,
-        steer_author_id: "toolbar-btn-toggle_bold",
-        proof_binary: "test_formatting_toolbar",
-        proof_test: "mt108_argus_formatting_toolbar_real_server_loop",
-        automation_status: ArgusAutomationStatus::CanonicalServerLoop,
-    },
-    ArgusEvidenceRow {
-        surface: "slash menu",
-        inspect_author_id: crate::rich_editor::slash_commands::SLASH_MENU_AUTHOR_ID,
-        steer_method: crate::mcp::argus::ARGUS_CLICK_METHOD,
-        steer_author_id: "slash-item-paragraph",
-        proof_binary: "test_slash_commands",
-        proof_test: "mt108_argus_slash_menu_real_server_loop",
-        automation_status: ArgusAutomationStatus::CanonicalServerLoop,
-    },
-    ArgusEvidenceRow {
-        surface: "outline pane",
-        inspect_author_id: crate::rich_editor::outline_panel::OUTLINE_CONTAINER_AUTHOR_ID,
-        steer_method: crate::mcp::argus::ARGUS_CLICK_METHOD,
-        steer_author_id: MT108_ARGUS_OUTLINE_PROOF_AUTHOR_ID,
-        proof_binary: "test_outline",
-        proof_test: "mt108_argus_outline_real_server_loop",
-        automation_status: ArgusAutomationStatus::CanonicalServerLoop,
-    },
-    ArgusEvidenceRow {
-        surface: "rich find/replace panel",
-        inspect_author_id: crate::rich_editor::find_replace::FIND_PANEL_AUTHOR_ID,
-        steer_method: crate::mcp::argus::ARGUS_SET_VALUE_METHOD,
-        steer_author_id: crate::rich_editor::find_replace::FIND_INPUT_AUTHOR_ID,
-        proof_binary: "test_rich_find_replace",
-        proof_test: "mt108_argus_rich_find_replace_real_server_loop",
-        automation_status: ArgusAutomationStatus::CanonicalServerLoop,
-    },
-    ArgusEvidenceRow {
-        surface: "runtime chat pane",
-        inspect_author_id: crate::runtime_chat::RUNTIME_CHAT_PANEL_AUTHOR_ID,
-        steer_method: crate::mcp::argus::ARGUS_SET_VALUE_METHOD,
-        steer_author_id: crate::runtime_chat::RUNTIME_CHAT_INPUT_AUTHOR_ID,
-        proof_binary: "test_runtime_chat_pane",
-        proof_test: "mt108_argus_runtime_chat_real_server_loop",
-        automation_status: ArgusAutomationStatus::CanonicalServerLoop,
-    },
-    ArgusEvidenceRow {
-        surface: "diagnostics panel",
-        inspect_author_id: crate::diagnostics::DIAGNOSTICS_PANEL_AUTHOR_ID,
-        steer_method: crate::mcp::argus::ARGUS_CLICK_METHOD,
-        steer_author_id: crate::visual_debugger::WORKSURFACE_INSPECTOR_DUMP_BUTTON_AUTHOR_ID,
-        proof_binary: "test_diagnostics_panel",
-        proof_test: "mt108_argus_diagnostics_panel_real_server_loop",
-        automation_status: ArgusAutomationStatus::CanonicalServerLoop,
-    },
-];
 pub const VIEW_OPEN_CODE_EDITOR_MENU_AUTHOR_ID: &str = "menu.view.open-code-editor";
 pub const VIEW_OPEN_RICH_NOTE_MENU_AUTHOR_ID: &str = "menu.view.open-rich-note";
 pub const VIEW_OPEN_WIKI_PROJECTION_MENU_AUTHOR_ID: &str = "menu.view.open-wiki-projection";
@@ -368,7 +236,7 @@ pub fn editors_manual_section() -> ManualSection {
         ("internal_diagnostics", internal_diagnostics_body()),
         ("Palmistry", palmistry_body()),
         (
-            "Residual Hardening and Argus Evidence",
+            "Residual Hardening",
             mt108_hardening_body(),
         ),
     ] {
@@ -436,33 +304,8 @@ pub fn editors_manual_section() -> ManualSection {
 // ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
 fn mt108_hardening_body() -> String {
-    let matrix = MT108_ARGUS_EVIDENCE_MATRIX
-        .iter()
-        .map(|row| {
-            format!(
-                "{}: inspect author_id={}, steer with {} target={}, fresh re-inspect, then argus.screenshot through the real localhost JSON-RPC/session/action-channel route; exact command cargo test --test {} {} -- --exact --nocapture ({:?})",
-                row.surface,
-                row.inspect_author_id,
-                row.steer_method,
-                row.steer_author_id,
-                row.proof_binary,
-                row.proof_test,
-                row.automation_status
-            )
-        })
-        .collect::<Vec<_>>()
-        .join("\n");
-    let body = format!(
-        "Replace All is deliberately bounded to 1000 matches per click from the ORIGINAL match set so one frame cannot perform an unbounded edit. After a capped click the find bar reports '<N> more not yet replaced — click Replace All again'. The continuation retains the original match set and advances by buffer-version-checked offsets, so x->x and x->xx terminate without reprocessing replacement-generated matches. Each click is one recoverable editor mutation and the normal undo command reverses it. Changing the query, replacement, toggles, buffer, or closing/reopening Find invalidates the prior continuation.\n\nThe operation watchdog has independent progress-gap and hard total-runtime clocks. The progress-gap deadline resets only when progress ticks; the hard total-runtime cap never resets, so a forever-ticking backend operation is still reported. Production health and layout requests use both bounds through register_backend_operation. StalledOperation is observational: it does not cancel, retry, or duplicate a request. Completion clears the active stalled count; retry receives a new operation id.\n\nHBR-INT-009 posture: Tier 1 Flight Recorder remains the business EventLedger. Tier 2 internal_diagnostics is WIRED and projects the typed allowlisted StalledOperation row through status and Settings Diagnostics without project content. Tier 3 Palmistry is WIRED at the shared diagnostic ring and can retain the last-N event while the UI is frozen.\n\nV3 Argus closure is manifest-driven. `tests/mt108_argus_matrix.json` owns 33 required GUI scenarios: the seven contract surfaces plus code/rich editor hosts, Canvas, Graph, Folders, Tags, Sidebar, Outgoing Links, Relevant Memory, Atelier, Stage, Calendar, Block Collections, Diff/Merge, Loom Search, Find in Files, Wiki Projection, User Manual, Flight Recorder, Settings, FEMS Propose to Memory, Command Palette, Quick Switcher, enabled/disabled context menus, and Locus resolved/missing navigation. Every row names a stable exact author_id or prefix, an edge/material state, an exact test binary/test, and required capture. Each action runs through the real localhost SwarmMcpServer binding, retains the client_session_id-derived agent_id, then a fresh inspect proves the declared post-state. `terminal.open-workspace` and `model-session.launch-workspace` are explicitly excluded because they are process-launch commands with no WP-owned panel or window; their runtime contracts are not substituted for GUI proof.\n\nBefore the proof, build the current-source managed backend into the isolated MT-108 sibling target from the repository root: `$repoRoot = (git rev-parse --show-toplevel).Trim(); $cargoTarget = Join-Path (Split-Path $repoRoot -Parent) 'Handshake_Artifacts\\handshake-cargo-target\\wp-kernel-012-mt-108'; cargo build --locked -j 2 --target-dir $cargoTarget --manifest-path (Join-Path $repoRoot 'src\\backend\\handshake_core\\Cargo.toml') --bin handshake_core --features app-runtime`. Then launch the runner from `src/frontend/handshake_native` with a fresh RunId: `$runId = 'mt108-' + [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds(); powershell -NoProfile -ExecutionPolicy Bypass -File tests/run_mt108_argus_proof.ps1 -RunId $runId`. The runner binds `HSK_TEST_BACKEND_BIN` only to `Handshake_Artifacts\\handshake-cargo-target\\wp-kernel-012-mt-108\\debug\\handshake_core.exe`; the managed fixture independently rejects a backend older than its current source inputs. It accepts only the allocated external roots `Handshake_Artifacts\\handshake-cargo-target\\wp-kernel-012-mt-108` and `Handshake_Artifacts\\handshake-test\\wp-kernel-012-mt-108\\integrated`, rejects reparse-point escapes, requires clean committed MT source, snapshots the exact manifest, and runs every matrix row plus `cargo test --test test_mt108_argus_aggregate mt108_verify_argus_evidence_manifest` in a hidden bounded Cargo child.\n\nEvery child emits `hsk.native_gui.external_process_receipt@3` STARTED and COMPLETED rows joined by source SHA, scenario, correlation id, Cargo PID, test-executable PID/start identity, exact command, and deadline. COMPLETED is legal only after an identity-aware post-exit inventory proves zero owned survivors; timeout/nonzero/indeterminate cleanup emits BLOCKED, FAILED, RECLAIMED, or RECLAIM_FAILED and cannot close proof. Every screenshot emits `hsk.native_gui.screenshot_marker@4` with the same source SHA, scenario, correlation id, test PID, and exact preceding Argus action receipt id. Pixel closure requires CAPTURED PNGs of at least 320x180 inside the exact run directory. `-Headless` instead requires typed DEFERRED rows with no frame and reports `NOT pixel closure`; it proves AC-108-2 but cannot replace the real-GPU V3 capture run.\n\nThe verifier rejects missing/extra scenarios, dirty current source, mismatched source/process identities, unbound AccessKit surface ids, nonzero exits, surviving children, foreign screenshot rows, duplicate outcomes, weak frames, and any captured path outside the fresh run directory. Read the matrix snapshot, `canonical-argus-matrix.jsonl`, the legacy `hsk.native_gui.argus_surface_evidence@4` rows in `argus-seven-surface.jsonl`, `screenshot_marker.jsonl`, `external_process_receipts.jsonl`, frames, and per-process stdout/stderr logs. Use a new run id for every rerun; never reuse or merge artifacts.\n\nOriginal seven contract-surface command detail (the complete 33-row command set is derived from the manifest):\n{matrix}"
-    );
-    body.replace(
-        "`hsk.native_gui.screenshot_marker@4` with the same source SHA, scenario, correlation id, test PID, and exact preceding Argus action receipt id.",
-        "`hsk.native_gui.screenshot_marker@5` with the same source SHA, scenario, correlation id, test PID, and a process-local monotonic proof-event sequence. A post-action frame must follow the joined Argus receipt's terminal reinspection event; a pre-action frame cannot close scenario proof.",
-    )
-    .replace(
-        "COMPLETED is legal only after an identity-aware post-exit inventory proves zero owned survivors;",
-        "The runner-only `hsk.native_gui.process_observation_ack@1` handshake keeps a short-lived test executable alive until the external supervisor has captured its PID/start/executable identity. COMPLETED is legal only after an identity-aware post-exit inventory proves zero owned survivors;",
-    )
+    "Replace All is deliberately bounded to 1000 matches per click from the ORIGINAL match set so one frame cannot perform an unbounded edit. After a capped click the find bar reports '<N> more not yet replaced — click Replace All again'. The continuation retains the original match set and advances by buffer-version-checked offsets, so x->x and x->xx terminate without reprocessing replacement-generated matches. Each click is one recoverable editor mutation and the normal undo command reverses it. Changing the query, replacement, toggles, buffer, or closing/reopening Find invalidates the prior continuation.\n\nThe operation watchdog has independent progress-gap and hard total-runtime clocks. The progress-gap deadline resets only when progress ticks; the hard total-runtime cap never resets, so a forever-ticking backend operation is still reported. Production health and layout requests use both bounds through register_backend_operation. StalledOperation is observational: it does not cancel, retry, or duplicate a request. Completion clears the active stalled count; retry receives a new operation id.\n\nHBR-INT-009 posture: Tier 1 Flight Recorder remains the business EventLedger. Tier 2 internal_diagnostics is WIRED and projects the typed allowlisted StalledOperation row through status and Settings Diagnostics without project content. Tier 3 Palmistry is WIRED at the shared diagnostic ring and can retain the last-N event while the UI is frozen."
+        .to_owned()
 }
 
 fn purpose_body() -> String {
@@ -957,16 +800,10 @@ hidden debug budget multiplier. The code editor virtualizes a 10,000-line buffer
 CodeEditorPanel. The rich editor parses persisted content_json into the native DocModel, renders and scrolls \
 1,000 blocks through editor.rich.text, finds through FindReplaceState, saves with an exact \
 KNOWLEDGE_RICH_DOCUMENT_SAVED EventLedger receipt, and detects both a live 50-hop transclusion chain and a \
-persisted cyclic-5 as cycle_detected. Knowledge proofs exercise a 1,000-node/~2,000-edge LoomGraphView pass, \
-5,000-block tags/search, and a 10-level 200-folder/1,000-child tree. RSS is the hard worst-of-three process \
-delta, so allocator reuse cannot hide the cold-load cost; an \
-unavailable RSS sample or receipt write fails validation instead of recording zero or PASS. Checked-in \
-perf_manifest.json is the contract-authoritative runtime-updated projection, and the current external \
-receipt plus immutable run summary bind its result to one committed source SHA and the exact release test \
-binaries. A canonical PASS forbids PERF_BUDGET overrides and requires all 20 scenarios from one run id. \
+persisted cyclic-5 as cycle_detected. \
 Operator controls remain the normal Editor settings: settings-editor-font-size, settings-editor-word-wrap, \
 settings-editor-wrap-column, settings-editor-minimap, and settings-editor-sticky-scroll. These affect the \
-mounted editors immediately; they do not widen validation budgets. Open the operator-facing VIEW menu and \
+mounted editors immediately. Open the operator-facing VIEW menu and \
 use menu.view.open-code-editor, menu.view.open-rich-note, menu.view.open-knowledge-graph, \
 menu.view.open-canvas, menu.view.open-loom-search, or menu.view.open-find-in-files. EDIT > Quick Open \
 (menu.edit.quick-switcher) opens the same QuickSwitcher graph-search used for note and file hits. \

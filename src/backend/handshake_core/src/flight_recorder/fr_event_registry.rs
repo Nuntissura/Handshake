@@ -16,9 +16,8 @@
 //!  - [`FrEventRegistry`] — wire-format manifest (serialisable to the
 //!    `handshake.fr_event_registry@1` schema) that mirrors the Rust enum
 //!    byte-for-byte. The matching JSON manifest lives at
-//!    `.GOV/roles_shared/records/FR_EVENT_REGISTRY.json` and the alignment
-//!    test in `tests/fr_event_registry_tests.rs` asserts the two sides do
-//!    not drift.
+//!    `.GOV/roles_shared/records/FR_EVENT_REGISTRY.json`. Nothing checks that
+//!    the two stay equal: change both by hand in the same commit.
 //!
 //! Adopter obligations (per MT-198 red-team controls): MT-182, MT-186,
 //! MT-188, MT-189, MT-191, MT-192, MT-193, MT-195 switch every free-form
@@ -52,9 +51,8 @@ pub const FR_EVENT_REGISTRY_ADDED_IN_WP: &str = "WP-KERNEL-004";
 /// families that already adopted the registry on prior MT-196 ship.
 ///
 /// Variants are intentionally non-exhaustive at the type level — adding a
-/// new variant is a breaking source change, the alignment test in
-/// `tests/fr_event_registry_tests.rs` forces the JSON manifest to update in
-/// the same commit, and downstream `match` sites must add a new arm.
+/// new variant is a breaking source change: the JSON manifest must be changed
+/// by hand in the same commit, and downstream `match` sites must add a new arm.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FrEventId {
@@ -298,8 +296,7 @@ pub struct FrEventRegistry {
 impl FrEventRegistry {
     /// Build the in-memory registry from the Rust enum. The matching JSON
     /// manifest in `.GOV/roles_shared/records/FR_EVENT_REGISTRY.json` is
-    /// generated from this source via the alignment test in
-    /// `tests/fr_event_registry_tests.rs`.
+    /// kept equal by hand.
     pub fn from_rust_enum() -> Self {
         let events = FrEventId::all()
             .iter()

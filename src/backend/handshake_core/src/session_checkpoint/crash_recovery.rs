@@ -1,8 +1,7 @@
 //! MT-195 Crash recovery integration test harness module.
 //!
 //! Provides a `CrashRecoveryHarness` that drives one failure-mode scenario at
-//! a time. Executable embedded-SurrealDB close/reopen coverage lives in
-//! `tests/crash_recovery_e2e/runtime_chaos.rs`. This module owns the
+//! a time. This module owns the
 //! failure-mode taxonomy and deterministic in-process coverage for scenarios
 //! that do not require taking the storage authority offline.
 

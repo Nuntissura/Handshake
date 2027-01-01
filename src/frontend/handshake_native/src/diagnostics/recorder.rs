@@ -88,12 +88,6 @@ impl DiagnosticsRecorder {
         Self::new(Some(RecorderRingWriter::V1(writer)))
     }
 
-    /// Construct a recorder with NO ring writer — the graceful-degradation instance (AC-002-3): records
-    /// buffer in-process only and never touch a ring. Exposed for the no-writer instance proof.
-    pub fn in_process_only() -> Self {
-        Self::new(None)
-    }
-
     /// Buffer one typed event and publish it through the installed writer, if present.
     pub fn record(&self, event: DiagEvent) {
         let mut recording = self.events.lock_recording();

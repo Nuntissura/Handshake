@@ -366,7 +366,7 @@ table { border-collapse: collapse; } td, th { border: 1px solid #999; padding: 0
 /**
  * Exports the editor document JSON to the PRIMARY HTML projection (DEC-003).
  * Near-lossless: importHtml() on the result reproduces the identical document
- * structure (proven in export_formats.test.ts).
+ * structure.
  */
 export async function exportHtml(
   docJson: JSONContent,

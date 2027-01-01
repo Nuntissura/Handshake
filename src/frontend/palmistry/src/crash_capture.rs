@@ -131,33 +131,6 @@ impl CrashRecord {
         }
     }
 
-    /// Build a rich (CrashContext-driven) crash record naming the out-of-process minidump file.
-    pub fn with_minidump(
-        session_id: &str,
-        process_id: u32,
-        faulting_thread_id: u64,
-        minidump_path: PathBuf,
-        last_heartbeat: Option<Heartbeat>,
-        last_events: &[DiagEvent],
-    ) -> Self {
-        let (hb_counter, hb_ts) = match last_heartbeat {
-            Some(hb) => (hb.counter, hb.timestamp_nanos),
-            None => (0, 0),
-        };
-        Self {
-            session_id: session_id.to_string(),
-            detection: CrashDetection::CrashContextMinidump,
-            crash_event_code: DiagEventCode::CrashDetected.as_u16(),
-            process_id,
-            faulting_thread_id,
-            exit_code: None,
-            last_heartbeat_counter: hb_counter,
-            last_heartbeat_ts_nanos: hb_ts,
-            last_event_count: last_events.len() as u32,
-            minidump_path: Some(minidump_path),
-            recorded_at_unix_ms: now_unix_ms(),
-        }
-    }
 }
 
 /// Wall-clock millis since the UNIX epoch (best-effort; 0 on a clock error). A numeric timestamp, not
@@ -197,9 +170,7 @@ pub fn safe_session_token(session_id: &str) -> String {
 /// THE RENDEZVOUS RULE (MT-092/MT-094): the CLIENT (handshake-native,
 /// `diagnostics::crash_socket_path`) derives the SAME path with the SAME rule from the SAME
 /// `--control-socket` base name so the two processes rendezvous with no extra configuration. The two
-/// derivations are pinned EQUAL by a cross-crate wire test
-/// (handshake_native/tests/test_crash_client_install.rs). Lives in the LIBRARY crate (moved from the
-/// binary's `main.rs`) so both the binary and the cross-crate tests import ONE implementation.
+/// derivations must stay EQUAL. Lives in the LIBRARY crate, so there is ONE implementation.
 pub fn crash_socket_path(control_socket: &str) -> String {
     crash_socket_path_for_token(&safe_session_token(control_socket))
 }

@@ -19,7 +19,7 @@
 //!   canonical save), draft clear on save/discard, and the recovery state machine.
 //! - [`first_save`] — the first save of a new note, which creates its document.
 //! - [`conflict_ui`] — the egui conflict window, the draft-recovery banner, the export format
-//!   picker, and the mockable [`conflict_ui::FileSaveSink`] (the real `rfd` dialog runs on a
+//!   picker, and the export file save (the real `rfd` dialog runs on a
 //!   dedicated thread — HBR-QUIET).
 //!
 //! Everything REUSES the WP-011 shell layers: the theme palette (no hardcoded hex), the

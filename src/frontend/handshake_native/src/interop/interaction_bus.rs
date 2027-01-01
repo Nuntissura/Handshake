@@ -1570,11 +1570,6 @@ impl InteractionBus {
         self.event_emitter = Some(active);
     }
 
-    /// Number of retained workspace emitter generations (diagnostics + reclamation proof).
-    pub fn retained_event_emitter_workspace_count(&self) -> usize {
-        self.event_emitters_by_workspace.len()
-    }
-
     /// Borrow the installed event emitter, if any (tests / the FlightRecorderPane reading the error ring).
     pub fn event_emitter(&self) -> Option<&crate::event_emitter::NativeEditorEventEmitter> {
         self.event_emitter.as_ref()

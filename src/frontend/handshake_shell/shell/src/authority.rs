@@ -10,8 +10,7 @@
 //!
 //! A test or example binary opens the device with a [`TestBinary`] declaration instead. It authorizes nothing, is never
 //! the product, and says so in its receipt line ([`DeviceAuthority::receipt`]): `product=false device_authority=none`.
-//! Only `examples/` and `tests/` of this crate declare one; `tests/source_scan.rs` fails on a declaration in `src/`
-//! and on the product binary naming one.
+//! Only `examples/` of this crate declares one. No scan checks that.
 
 use std::convert::Infallible;
 

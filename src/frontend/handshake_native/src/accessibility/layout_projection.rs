@@ -48,8 +48,7 @@
 //!   Excluding the whole temporary partition, rather than listing the handle types known today,
 //!   means a handle added later cannot cross either. The capture pass creates its own fresh
 //!   instances of these stores on first use and drops them with its context. egui's own temporary
-//!   layout caches (`Grid` column sizes, menu-bar state, tooltip timing) stay behind with them; the
-//!   published-vs-rendered bounds guards in `tests/test_mcp_snapshot_viewport.rs` measure the result.
+//!   layout caches (`Grid` column sizes, menu-bar state, tooltip timing) stay behind with them.
 //! * Focus, pointer interaction state (drag/click in progress) and the open-popup slot. Focus and
 //!   interaction carry INTENT, not layout: replaying an in-progress drag or a focused text field into
 //!   a pass that runs the shell's `ui()` could re-apply that intent. The open popup has its own

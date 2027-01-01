@@ -834,7 +834,7 @@ impl WikilinkRuntime {
     /// the seed cell and [`Self::drain`] applies them next frame.
     ///
     /// Idempotent + storm-safe: a no-op while a seed is already in flight (`resolver_seeding`) or there
-    /// is no workspace/runtime (headless: the test stages the seed directly via [`Self::stage_resolver_seed`]).
+    /// is no workspace/runtime.
     /// This adds NO new endpoint — it read-throughs the SAME `search()` the autocomplete dropdown uses
     /// (AC-007 / MC-006: no SQLite, no backend edit).
     pub fn seed_resolver_index_from_search(&mut self, query: &str, limit: usize) {
@@ -886,26 +886,6 @@ impl WikilinkRuntime {
                 slot.push_back((context_generation, workspace_id, document_id, result));
             }
         });
-    }
-
-    /// TEST SEAM: stage a resolver-index seed delivery into the cell (so a headless test drives
-    /// [`Self::drain`]'s seed-fold without a tokio runtime / real backend). Mirrors the other
-    /// `stage_*` seams.
-    #[doc(hidden)]
-    pub fn stage_resolver_seed(&mut self, pairs: Vec<(String, String)>) {
-        self.resolver_seeding = true;
-        self.resolver_seed_cell.lock().unwrap().push_back((
-            self.context_generation,
-            self.workspace_id.clone(),
-            self.document_id.clone(),
-            Ok(pairs),
-        ));
-    }
-
-    /// True while a resolver-index seed search is in flight (the idempotency guard; read by a test that
-    /// proves a re-mount does not re-issue a seed while one is already running).
-    pub fn is_seeding_resolver_index(&self) -> bool {
-        self.resolver_seeding
     }
 
     /// Whether the current workspace's resolver seed completed successfully. A successful empty seed
@@ -1071,18 +1051,6 @@ impl WikilinkRuntime {
                 return Some(completion.outcome);
             }
         }
-    }
-
-    /// TEST SEAM: stage a create-note outcome into the create cell (so a headless test drives
-    /// [`Self::drain_create`] without a tokio runtime / real backend).
-    #[doc(hidden)]
-    pub fn stage_create(&self, outcome: CreateNoteOutcome) {
-        self.create_cell.lock().unwrap().push_back((
-            self.context_generation,
-            self.workspace_id.clone(),
-            self.document_id.clone(),
-            outcome,
-        ));
     }
 
     // ── Test seams (headless: stage a delivery without a tokio runtime) ──────────────────────────

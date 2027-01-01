@@ -1279,15 +1279,14 @@ pub struct CodeEditorPanel {
     /// WP-KERNEL-012 MT-035 wave-7: whether the matching-bracket highlight renders (the shell threads
     /// `editor_prefs.bracket_matching` in via
     /// [`set_bracket_matching_enabled`](Self::set_bracket_matching_enabled)). Default `true` (the highlight
-    /// was always on before). When `false`, [`matching_bracket_at`](Self::matching_bracket_at) returns
-    /// `None` and `paint_chrome_decorations` skips the matched-bracket box. Atomic so the `&self` draw path
+    /// was always on before). When `false`, `paint_chrome_decorations` skips the matched-bracket box. Atomic
+    /// so the `&self` draw path
     /// reads it without locking.
     bracket_matching_enabled: std::sync::atomic::AtomicBool,
     /// WP-KERNEL-012 MT-035 wave-7: whether vertical indent-guide lines render (the shell threads
     /// `editor_prefs.indent_guides` in via [`set_indent_guides_enabled`](Self::set_indent_guides_enabled)).
     /// Default `true` (indent guides were always on before). When `false`, `paint_chrome_decorations`
-    /// skips the indent-guide pass and [`indent_guide_count_for_line`](Self::indent_guide_count_for_line)
-    /// reports `0`. Atomic so the `&self` draw path reads it without locking.
+    /// skips the indent-guide pass. Atomic so the `&self` draw path reads it without locking.
     indent_guides_enabled: std::sync::atomic::AtomicBool,
 
     // ── MT-054 editor chrome: word wrap + bracket match/colorize + indent guides ──────────────────
@@ -4172,9 +4171,8 @@ impl CodeEditorPanel {
 
     /// Inject the app's tokio runtime handle so the LIVE render/input loop can drive the off-thread
     /// completion/hover triggers (the same per-component injection pattern `BackendClient` and
-    /// `ProjectTree` use). The host calls this once after building the panel (e.g. from
-    /// `HandshakeApp::set_runtime_handle`). Until it is set, the live code-intelligence loop is a
-    /// graceful no-op (a runtime-less test harness renders without spawning backend tasks).
+    /// `ProjectTree` use). The host calls this once after building the panel. Until it is set, the live
+    /// code-intelligence loop is a graceful no-op.
     pub fn set_runtime(&self, handle: tokio::runtime::Handle) {
         *self.runtime.lock().unwrap_or_else(|e| e.into_inner()) = Some(handle);
     }
@@ -5068,15 +5066,6 @@ impl CodeEditorPanel {
 
     // ── MT-049 Code actions / quick fixes (the lightbulb) — public API + triggers ─────────────────
 
-    /// True when the quick-fix popup menu is currently open (the deterministic observation point for the
-    /// AC-005 interaction proof).
-    pub fn is_quickfix_menu_open(&self) -> bool {
-        self.code_action_controller
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .is_menu_open()
-    }
-
     /// True when line `line` carries at least one available code action (drives the gutter lightbulb —
     /// AC-003 / AC-006). False while idle / on a line with no actions / with no LSP attached.
     pub fn has_quickfix_on_line(&self, line: usize) -> bool {
@@ -5084,34 +5073,6 @@ impl CodeEditorPanel {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .has_actions_on_line(line)
-    }
-
-    /// The titles of the actions currently in the quick-fix list (the deterministic observation point for
-    /// the AC-001/AC-004 proofs). Empty when idle / no actions.
-    pub fn quickfix_action_titles(&self) -> Vec<String> {
-        let guard = self
-            .code_action_controller
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        match guard.state() {
-            Some(s) => s.actions.iter().map(|a| a.title.clone()).collect(),
-            None => Vec::new(),
-        }
-    }
-
-    /// Install a resolved action list directly (the deterministic path the kittest/unit proofs use, the
-    /// same way `open_signature_help` feeds synthetic state). `open_menu` opens the popup immediately.
-    pub fn set_quickfix_actions(
-        &self,
-        line: usize,
-        actions: Vec<code_actions::CodeActionItem>,
-        open_menu: bool,
-    ) {
-        let version = self.document.revision();
-        self.code_action_controller
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .set_actions(line, version, actions, open_menu);
     }
 
     /// Close the quick-fix menu (Escape / apply / focus loss).
@@ -5274,7 +5235,7 @@ impl CodeEditorPanel {
     /// delivered result, (3) fires a Ctrl+. / context-menu request when one is armed, and (4) advances the
     /// cursor-rest debounce and fires a passive request when the caret has rested ~300ms on a diagnostic
     /// line (RISK-001 / MC-001 — never per idle frame; cancel on a line change). A graceful no-op without an
-    /// injected runtime (a headless harness drives the deterministic `set_quickfix_actions` path instead).
+    /// injected runtime.
     fn pump_code_actions(&self) {
         // (1) Install the result receiver on the controller once (one consumer per channel).
         if let Some(rx) = self
@@ -5296,7 +5257,7 @@ impl CodeEditorPanel {
 
         let Some(runtime) = self.runtime_handle() else {
             // No runtime: the off-thread request path is unavailable. Consume any Ctrl+. arm so it does not
-            // linger, and skip the cursor-rest trigger (the deterministic tests drive set_quickfix_actions).
+            // linger, and skip the cursor-rest trigger.
             self.quick_fix_request.store(false, Ordering::Relaxed);
             return;
         };
@@ -5477,19 +5438,6 @@ impl CodeEditorPanel {
             AppliedAction::NoOp => {}
         }
         Some(applied)
-    }
-
-    /// MT-049 (RISK-005 / MC-005): the LAST cross-file quick-fix apply outcome recorded by
-    /// [`apply_quickfix`](Self::apply_quickfix). `None` until a chosen action with cross-file edits has been
-    /// applied; thereafter `Ok(report)` when every cross-file write succeeded, or `Err(message)` (the
-    /// `RenameError` text naming the failing URI) when a cross-file to-disk write failed — surfaced, never
-    /// silently dropped. The observation point a swarm agent / a unit test reads to prove the cross-file
-    /// error path is taken (the in-file edit still applies regardless).
-    pub fn last_quickfix_cross_file_result(&self) -> Option<Result<RenameApplyReport, String>> {
-        self.last_quickfix_cross_file
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone()
     }
 
     // ── MT-050 Format Document / Format Selection — public API + triggers ──────────────────────────
@@ -6393,8 +6341,7 @@ impl CodeEditorPanel {
     }
 
     /// WP-KERNEL-012 MT-035 wave-7: enable/disable the matching-bracket highlight. When `false`,
-    /// [`matching_bracket_at`](Self::matching_bracket_at) returns `None` and `paint_chrome_decorations`
-    /// paints no matched-bracket box.
+    /// `paint_chrome_decorations` paints no matched-bracket box.
     pub fn set_bracket_matching_enabled(&self, enabled: bool) {
         self.bracket_matching_enabled
             .store(enabled, Ordering::Relaxed);
@@ -6407,16 +6354,14 @@ impl CodeEditorPanel {
     }
 
     /// WP-KERNEL-012 MT-035 wave-7: enable/disable the indent-guide lines. When `false`,
-    /// `paint_chrome_decorations` skips the guide pass and
-    /// [`indent_guide_count_for_line`](Self::indent_guide_count_for_line) reports `0`.
+    /// `paint_chrome_decorations` skips the guide pass.
     pub fn set_indent_guides_enabled(&self, enabled: bool) {
         self.indent_guides_enabled.store(enabled, Ordering::Relaxed);
     }
 
-    /// The gated matching-bracket computation shared by the render path (which passes its already-held
-    /// buffer lock) and the public [`matching_bracket_at`](Self::matching_bracket_at) accessor. Returns the
-    /// `(open_byte, close_byte)` of the pair the caret at `cursor_byte` is on/next to, or `None` when the
-    /// toggle is OFF or no bracket is adjacent. One logic path so the render and the test never drift.
+    /// The gated matching-bracket computation of the render path (which passes its already-held buffer
+    /// lock). Returns the `(open_byte, close_byte)` of the pair the caret at `cursor_byte` is on/next to, or
+    /// `None` when the toggle is OFF or no bracket is adjacent.
     fn matching_bracket_pair(
         &self,
         buffer: &TextBuffer,
@@ -6431,29 +6376,6 @@ impl CodeEditorPanel {
                  close_byte,
              }| (open_byte, close_byte),
         )
-    }
-
-    /// WP-KERNEL-012 MT-035 wave-7: the `(open_byte, close_byte)` of the bracket pair the caret at
-    /// `cursor_byte` is on/next to (VS Code adjacency), gated by the bracket-matching toggle — `None` when
-    /// the toggle is OFF or no bracket is adjacent. This is the SAME gated computation the
-    /// `paint_chrome_decorations` matched-bracket box uses, exposed so a test can prove the toggle drives
-    /// the mounted panel BOTH directions without manipulating cursor state.
-    pub fn matching_bracket_at(&self, cursor_byte: usize) -> Option<(usize, usize)> {
-        let buffer = self.document.lock_buffer();
-        self.matching_bracket_pair(&buffer, cursor_byte)
-    }
-
-    /// WP-KERNEL-012 MT-035 wave-7: the number of vertical indent guides that WOULD be drawn for
-    /// `buffer_line` (equal to the line's indent level — `paint_chrome_decorations` draws one guide per
-    /// level `1..=level`), gated by the indent-guides toggle — `0` when the toggle is OFF. Exposed so a
-    /// test can prove the toggle drives the mounted panel BOTH directions.
-    pub fn indent_guide_count_for_line(&self, buffer_line: usize) -> usize {
-        if !self.indent_guides_enabled() {
-            return 0;
-        }
-        let (tab_width, _) = self.indent_settings();
-        let buffer = self.document.lock_buffer();
-        indent_level_of(&buffer, buffer_line, tab_width.max(1))
     }
 
     // ── MT-054 word wrap (Alt+Z) — toggle + state ─────────────────────────────────────────────────
@@ -7084,63 +7006,6 @@ impl CodeEditorPanel {
         });
     }
 
-    /// The screen position of the CENTER of the gutter row that paints buffer `line` on the most recent
-    /// frame, or `None` if that line was not painted (off-screen) / no frame has rendered. The
-    /// deterministic basis for the AC-005 gutter-click test (compute the exact pixel to click for a
-    /// known line). Targets the breakpoint sub-column (left of the gutter) so the click lands on the
-    /// breakpoint area, not the line-number or diagnostic column.
-    pub fn gutter_breakpoint_pos_for_line(&self, line: usize) -> Option<egui::Pos2> {
-        let rows = self
-            .last_gutter_paint_rows
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        let geometry = (*self
-            .last_gutter_geometry
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()))?;
-        let rect = (*self
-            .last_gutter_rect
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()))?;
-        let row_idx = rows
-            .iter()
-            .position(|row| row.line == line && row.is_first_fragment)?;
-        let y =
-            geometry.origin.y + row_idx as f32 * geometry.line_height + geometry.line_height * 0.5;
-        // Click in the breakpoint sub-column (a little right of the strip's left edge).
-        let x = rect.left() + 12.0;
-        Some(egui::pos2(x, y))
-    }
-
-    /// The screen position of the CENTER of the FOLD sub-column for buffer `line` on the most recent
-    /// frame (the fold triangle is left-of-number; this returns its center x), or `None` if the line was
-    /// not painted. The basis for the AC-006 gutter fold-click test.
-    pub fn gutter_fold_pos_for_line(&self, line: usize) -> Option<egui::Pos2> {
-        let rows = self
-            .last_gutter_paint_rows
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        let geometry = (*self
-            .last_gutter_geometry
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()))?;
-        let rect = (*self
-            .last_gutter_rect
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()))?;
-        let config = *self.gutter_config.lock().unwrap_or_else(|e| e.into_inner());
-        let row_idx = rows
-            .iter()
-            .position(|row| row.line == line && row.is_first_fragment)?;
-        let y =
-            geometry.origin.y + row_idx as f32 * geometry.line_height + geometry.line_height * 0.5;
-        // The fold column sits after the breakpoint column. Mirror `gutter::Gutter::render`'s anchors.
-        let breakpoint_w = if config.show_breakpoints { 16.0 } else { 0.0 };
-        let fold_w = crate::code_editor::gutter::fold_column_width(geometry.char_width);
-        let x = rect.left() + 4.0 + breakpoint_w + fold_w * 0.5;
-        Some(egui::pos2(x, y))
-    }
-
     /// The stable AccessKit author_id for this panel's minimap, with the instance suffix when present.
     pub fn minimap_author_id(&self) -> String {
         self.suffixed(CODE_EDITOR_MINIMAP_AUTHOR_ID)
@@ -7249,16 +7114,6 @@ impl CodeEditorPanel {
     /// the first render `frame_lines_rendered` is 0; `buffer_len_lines` is always the document size.
     pub fn perf_stats(&self) -> PerfStats {
         *self.perf.lock().unwrap_or_else(|e| e.into_inner())
-    }
-
-    /// The measured row height used by the live virtualized painter. Exposed as a diagnostic seam so
-    /// performance proofs can derive a viewport-relative paint cap instead of relying on a magic row
-    /// count. `None` until the first frame has measured the configured monospace font.
-    pub fn measured_line_height_px(&self) -> Option<f32> {
-        *self
-            .line_height_px
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
     }
 
     /// The line index range painted on the most recent `show` — the exact `row_range`
@@ -9074,17 +8929,6 @@ impl CodeEditorPanel {
         }
     }
 
-    /// MT-070/MT-057: drain the staged create-note-from-link intent (the `[[title]]` the confirmed menu
-    /// entry captured). The host/shell routes it to the MT-057 create-note handler; a test drains it to
-    /// prove the entry fired its REAL handler. `None` when nothing is staged.
-    /// MT-109 C2 (diagnosis e): `(confirms, confirms_that_staged)` for the create-note entry.
-    pub fn create_note_confirm_counts(&self) -> (usize, usize) {
-        (
-            self.create_note_confirms.load(Ordering::Relaxed),
-            self.create_note_confirms_staged.load(Ordering::Relaxed),
-        )
-    }
-
     pub fn take_pending_create_note_link(&self) -> Option<String> {
         self.pending_create_note_link
             .lock()
@@ -10669,8 +10513,7 @@ impl CodeEditorPanel {
             }
         };
         // MT-035 wave-7: the indent-guide pass is gated by the `editor_prefs.indent_guides` toggle the shell
-        // threads in via `set_indent_guides_enabled`. When OFF, no guides are painted (and
-        // `indent_guide_count_for_line` reports 0) — the toggle drives a real, visible chrome change.
+        // threads in via `set_indent_guides_enabled`. When OFF, no guides are painted.
         if self.indent_guides_enabled() {
             match wrap_rows {
                 None => {
@@ -10756,8 +10599,7 @@ impl CodeEditorPanel {
         // 3) MATCHING-BRACKET HIGHLIGHT: a rounded box behind the two matched brackets when the cursor is
         //    adjacent to a bracket (VS Code adjacency). Painted last so it sits on top. MT-035 wave-7: gated
         //    by the `editor_prefs.bracket_matching` toggle via the shared `matching_bracket_pair` helper —
-        //    when OFF it returns None and no box is painted (the same gate `matching_bracket_at` exposes to
-        //    tests, so render + test never drift).
+        //    when OFF it returns None and no box is painted.
         let cursor_byte = {
             let selections = self.lock_selections();
             let set = &selections.cursors;
@@ -12234,17 +12076,6 @@ impl CodeEditorPanel {
         let x = g.left + col as f32 * glyph_width + glyph_width * 0.25;
         let y = g.top + row_offset as f32 * g.line_height + g.line_height * 0.5;
         Some(egui::pos2(x, y))
-    }
-
-    /// The cached monospace glyph width measured on the last `show` (px), or `None` before the first
-    /// frame. Test/support observability seam: lets existing kittest proofs compute click pixels with the
-    /// SAME width the overlay uses.
-    #[doc(hidden)]
-    pub fn measured_glyph_width(&self) -> Option<f32> {
-        *self
-            .glyph_width_px
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
     }
 
     fn pointer_to_line_column(

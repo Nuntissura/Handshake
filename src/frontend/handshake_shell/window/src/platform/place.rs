@@ -1,4 +1,4 @@
-//! The only place that shows, hides, orders, moves or destroys a window (tests/test_focus_ban.rs).
+//! The only place that shows, hides, orders, moves or destroys a window.
 //!
 //! Every call says whether it activates. Only [`show`] with a plan that activates does, and only `policy` makes one.
 //! Every other call runs inside the activation guard's `still`, so whatever the operating system or the window library

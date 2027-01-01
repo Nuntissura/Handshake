@@ -10,7 +10,7 @@
 //! CONTROL-2 hand-computed example `(6,35,17,46)` is inconsistent — it truncated the green
 //! channel but rounded the blue channel; egui's authoritative result for
 //! `rgba(34,197,94,0.18)` is `(6,36,17,46)`. Using egui's function avoids the "subtly wrong
-//! premultiplied alpha" defect RISK-2 warns about; see test_theme.rs for the deviation note.)
+//! premultiplied alpha" defect RISK-2 warns about.)
 
 use crate::theme::syntax::{HsDiagnosticTokens, HsSyntaxTokens};
 use egui::Color32;
@@ -100,9 +100,8 @@ pub struct HsPalette {
     /// Background fill for a `<mark>…</mark>` search-highlight run in the LoomSearchV2 results
     /// (WP-KERNEL-012 MT-028). Ported from the React parity reference's `<mark>` amber
     /// (`rgb(255, 214, 0)`). Defined HERE (a sanctioned `Color32` home) rather than in
-    /// `loom_search_v2.rs` because the no-hardcoded-color guard (`tests/test_theme.rs`
-    /// `no_hardcoded_color32_outside_theme_module`) flags `Color32::from_rgb(` outside
-    /// palette.rs/syntax.rs (the MT-028 THEME-GUARD correction). The highlight text run reads this
+    /// `loom_search_v2.rs` because colours live only in palette.rs/syntax.rs (the MT-028
+    /// THEME-GUARD correction). The highlight text run reads this
     /// token for its `TextFormat::background`, so the panel widget holds no color literal. Identical
     /// across themes: the amber reads against both the light and dark result-row surfaces, matching the
     /// React surface's single `<mark>` colour.
@@ -410,9 +409,7 @@ fn parse_rgba_components(inner: &str) -> Option<Color32> {
 /// A stable 12-hue identity palette for tag chips (WP-KERNEL-012 MT-023; relocated here 2026-06-23).
 /// A tag's chip color is a hash of its title (data-driven identity), NOT a theme token, so the same
 /// tag always looks the same across light/dark. It lives in palette.rs because that is a sanctioned
-/// home for `Color32` literals: the no-hardcoded-color guard (`tests/test_theme.rs`
-/// `no_hardcoded_color32_outside_theme_module`) exempts `palette.rs`/`syntax.rs` only. It was moved
-/// out of `graph/tags_panel.rs`, which the guard correctly flagged (CONTROL-4).
+/// home for `Color32` literals: colours live only in `palette.rs`/`syntax.rs` (CONTROL-4).
 pub fn tag_chip_palette() -> [Color32; 12] {
     [
         Color32::from_rgb(0xE5, 0x39, 0x35), // red
@@ -437,9 +434,8 @@ pub const GRAPH_GROUP_PALETTE_LEN: usize = 8;
 /// default color is assigned by its discovery order modulo this palette (a deterministic, theme-stable
 /// identity hue), NOT a semantic theme token — the same group key always reads with the same hue across
 /// light/dark so the graph legend and node coloring are consistent. It lives in `palette.rs` because
-/// that is the sanctioned home for `Color32` literals: the no-hardcoded-color guard
-/// (`tests/test_theme.rs` `no_hardcoded_color32_outside_theme_module`) exempts `palette.rs`/`syntax.rs`
-/// ONLY, so the MT-060 "NO `Color32::from_rgb` literal in graph_controls.rs/graph_view.rs" control
+/// that is the sanctioned home for `Color32` literals: colours live only in `palette.rs`/`syntax.rs`,
+/// so the MT-060 "NO `Color32::from_rgb` literal in graph_controls.rs/graph_view.rs" control
 /// (CONTROL-4) is satisfied by sourcing every group hue from this function. The hues are a distinct,
 /// evenly-spaced subset reusing the tag-chip vocabulary so a tag group's default graph hue is in the
 /// same visual family as its chip (interop legibility).
@@ -465,8 +461,7 @@ pub const CANVAS_SECTION_PALETTE_LEN: usize = 8;
 /// group's discovery order modulo this palette (a deterministic, theme-stable identity hue), NOT a
 /// semantic theme token — the same group_id always reads with the same frame hue across light/dark so the
 /// canvas grouping is visually stable. It lives in `palette.rs` because that is the sanctioned home for
-/// `Color32` literals: the no-hardcoded-color guard (`tests/test_theme.rs`
-/// `no_hardcoded_color32_outside_theme_module`) exempts `palette.rs`/`syntax.rs` ONLY, so the MT-061
+/// `Color32` literals: colours live only in `palette.rs`/`syntax.rs`, so the MT-061
 /// CONTROL-4 "NO `Color32::from_rgb` literal in canvas_board.rs / canvas_sections.rs" requirement is
 /// satisfied by sourcing every frame hue from this function. The hues reuse the graph-group vocabulary so
 /// a canvas section reads in the same visual family as its graph/tag group (interop legibility). The

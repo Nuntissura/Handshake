@@ -265,18 +265,6 @@ impl FairScheduler {
             .map(|(_, j)| j)
     }
 
-    /// The SurrealQL the priority claim executes, exposed so the test surface
-    /// can assert the claim shape without a live store.
-    ///
-    /// Replaces `claim_next_priority_sql`. The priority arithmetic is no longer
-    /// part of the statement text (see [`Self::priority`]), so what is asserted
-    /// here is the part that carries the concurrency guarantee: the claim's
-    /// `state = 'queued'` predicate and the `RETURN AFTER` that reports whether
-    /// this caller won.
-    pub fn claim_next_priority_surql(&self) -> &'static str {
-        PRIORITY_CLAIM_QUERY
-    }
-
     /// The fairness-window aggregate the scheduler reads before ranking.
     pub fn wp_claims_surql(&self) -> &'static str {
         WP_CLAIMS_QUERY

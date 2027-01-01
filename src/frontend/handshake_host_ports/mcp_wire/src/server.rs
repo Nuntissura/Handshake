@@ -14,7 +14,7 @@
 //! - `snapshot: Arc<Mutex<UiTreeSnapshot>>` — the latest UI-tree snapshot the UI frame loop publishes
 //!   each frame. `list_widgets` clones it; `click_widget`/`set_value` resolve their target against it.
 //! - `channel: Arc<Mutex<ActionChannel>>` — the bounded action queue. The server ENQUEUES resolved
-//!   actions; the UI frame loop DRAINS them via `drain_into_events` and feeds them to the host.
+//!   actions; the UI frame loop DRAINS them and feeds them to the host.
 //! - `token: SessionToken` — the per-session HMAC secret; checked on EVERY request before any tool runs.
 //!
 //! The screenshot capture is the focus-safe OS-window grab ([`crate::mcp::screenshot::capture_handshake_window`]).
@@ -45,7 +45,7 @@ use tokio::net::TcpListener;
 use tokio::sync::watch;
 
 use crate::argus::{ArgusMethod, WindowSnapshotRegistry, MAIN_WINDOW_ID};
-use crate::attribution::{ActionLog, ACTION_LOG_CAPACITY};
+use crate::attribution::{ACTION_LOG_CAPACITY};
 use crate::binding::{self, McpBinding};
 use crate::host::{ExtensionDispatch, ExtensionReply, ReceiptFields, WireHost};
 use crate::leases::LeaseRegistry;
@@ -465,13 +465,6 @@ impl<H: WireHost> SwarmMcpServer<H> {
         &self.binding
     }
 
-    /// MT-028: the shared attributed-action audit log every connection appends to. The live shell /
-    /// diagnostics drain this for a post-hoc trace of which agent steered which widget; the concurrent
-    /// harness test asserts the entry count + per-agent attribution after driving N clients.
-    pub fn action_log(&self) -> &ActionLog {
-        self.safety.log()
-    }
-
     /// MT-028: the shared lease registry every connection contends on (for diagnostics / tests).
     pub fn leases(&self) -> &LeaseRegistry {
         self.safety.leases()
@@ -620,28 +613,6 @@ where
         }).await?;
     }
     Ok(())
-}
-
-/// Parse + dispatch a single request line into a JSON-RPC response value. `async` because the dispatch
-/// now AWAITS the per-widget lease (yielding the tokio worker instead of blocking it); the parse + rate
-/// limit path stays synchronous. Rate-limit and envelope-parse failures map to well-formed JSON-RPC
-/// errors. Tests `await` it on a current-thread runtime.
-#[doc(hidden)]
-pub async fn handle_line<H: WireHost>(
-    line: &str,
-    state: &ServerState<H>,
-    session: &McpSession<H>,
-    limiter: &mut RateLimiter,
-) -> serde_json::Value {
-    let (_shutdown, mut shutdown_rx) = watch::channel(false);
-    let mut extension = H::ExtensionState::default();
-    match handle_connection_line(line, state, session, limiter, &mut extension, &mut shutdown_rx)
-        .await
-        .unwrap()
-    {
-        ConnectionReply::Ordinary(value) => value,
-        ConnectionReply::Extension(_) => panic!("an extension reply requires a live authenticated writer"),
-    }
 }
 
 enum ConnectionReply {

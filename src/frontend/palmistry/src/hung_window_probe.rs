@@ -66,15 +66,11 @@ pub trait HungWindowProbe: Send {
 
 /// A test/headless fake: returns a fixed [`ProbeResult`] every call. Lets the double-signal gate be
 /// proven deterministically (stale + NotResponding => Frozen; stale + Responding => Suspected-only)
-/// without a real Win32 message pump — the MT's required injection seam ("a `HungWindowProbe` trait so a
-/// headless/non-Windows test can inject a fake probe result"). It is the live probe on the
-/// `#[cfg(not(windows))]` build (where no real Win32 window exists) and is constructed by the in-crate
-/// `#[cfg(test)]` freeze-detector unit tests on every platform.
+/// without a real Win32 message pump. It is the live probe on the `#[cfg(not(windows))]` build (where no
+/// real Win32 window exists).
 ///
-/// `#[allow(dead_code)]`: on a Windows NON-test build both consumers are `cfg`-disabled (the real
-/// `Win32HungWindowProbe` is used instead, and the unit tests are `cfg(test)`-only), so the bin-only
-/// Windows compile sees no caller. The allow is scoped + documented rather than deleting a contractually-
-/// required seam; the type IS exercised under `cargo test` (the gate clippy `--all-targets` runs).
+/// `#[allow(dead_code)]`: on Windows the real `Win32HungWindowProbe` is used instead, so that build sees
+/// no caller.
 #[allow(dead_code)]
 pub struct FakeHungWindowProbe {
     result: ProbeResult,

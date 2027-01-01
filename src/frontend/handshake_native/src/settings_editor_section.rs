@@ -1426,9 +1426,3 @@ fn set_author_id_and_label(ui: &egui::Ui, widget_id: egui::Id, author_id: &str, 
         node.set_label(label);
     });
 }
-
-/// True when `role` is one AccessKit assigns to an interactive control (so the MT-025 interactive-naming
-/// gate must see an author_id on it). Exposed for the section's own AccessKit tests.
-pub fn is_control_role(role: accesskit::Role) -> bool {
-    crate::accessibility::INTERACTIVE_ROLES.contains(&role)
-}

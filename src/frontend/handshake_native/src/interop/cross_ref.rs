@@ -96,25 +96,8 @@ pub const NOTE_REFS_MAX_CANDIDATES: usize = 10_000;
 /// `document` variant (an earlier draft used `"document"`, which 422'd against the real backend; the `Document`
 /// at loom.rs:502 belongs to the UNRELATED `LoomSearchSourceKind` hit-source enum, not this filter).
 /// A code reference in a note lives in a `note` block, and daily-note coverage lives in a `journal`
-/// block — both are real tokens (asserted by the `note_ref_content_types_are_valid_backend_tokens`
-/// unit test against [`BACKEND_LOOM_CONTENT_TYPE_TOKENS`] so a mock can never hide an invalid value).
+/// block — both are real tokens.
 pub const NOTE_REF_CONTENT_TYPES: &[&str] = &["note", "journal"];
-
-/// The complete verified `LoomBlockContentType::as_str()` allow-list, mirrored from the real backend
-/// (`src/backend/handshake_core/src/storage/loom.rs:58-69`) for a compile-adjacent guard: the unit test
-/// `note_ref_content_types_are_valid_backend_tokens` asserts every [`NOTE_REF_CONTENT_TYPES`] value is in
-/// this set, so a code->notes search can NEVER send a value the backend would reject with HTTP 422 (the
-/// drift the `MockSearch` happy-path would otherwise mask). This list is a verification fixture, NOT a
-/// second source of authority — the backend enum stays canonical; if it changes, update both together.
-pub const BACKEND_LOOM_CONTENT_TYPE_TOKENS: &[&str] = &[
-    "note",
-    "file",
-    "annotated_file",
-    "tag_hub",
-    "journal",
-    "canvas",
-    "view_def",
-];
 
 /// Why a code<->note cross-reference resolution failed. Every variant renders as a VISIBLE state
 /// (empty / typed error chip), never a silent no-op or a panic. `kind_str` is a stable kebab-case

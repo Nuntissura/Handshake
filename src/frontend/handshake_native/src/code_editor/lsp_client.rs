@@ -56,7 +56,7 @@ pub use handshake_lsp_wire::framing::{
 pub use handshake_lsp_wire::protocol::{
     published_diagnostics_from_lsp, HoverResult, LspCompletionItem, LspDiagnostic, PublishedDiagnostics,
 };
-use handshake_lsp_wire::framing::{self as transport, read_one_frame};
+use handshake_lsp_wire::framing::{self as transport};
 use handshake_lsp_wire::protocol::{
     completion_item_from_lsp, hover_contents_to_string, position_params, JsonRpcResponse,
 };
@@ -503,10 +503,6 @@ pub struct LspClient {
     /// supports it (otherwise it falls back to the code-nav signature). `None` until `initialize`
     /// completes (or when no server is configured — the graceful disabled path).
     server_capabilities: Mutex<Option<ServerCapabilities>>,
-    /// TEST-ONLY: the mock server's read half of the in-memory transport (installed by
-    /// `install_test_transport`). Production never sets this; it exists so a test can read the framed
-    /// request the client emitted before writing the framed response on the SAME real request path.
-    test_server_read: Mutex<Option<tokio::io::DuplexStream>>,
 }
 
 impl LspClient {
@@ -528,7 +524,6 @@ impl LspClient {
             diagnostics_tx,
             runtime: Mutex::new(None),
             server_capabilities: Mutex::new(None),
-            test_server_read: Mutex::new(None),
         }
     }
 
@@ -636,130 +631,6 @@ impl LspClient {
     /// Allocate the next JSON-RPC request id.
     fn alloc_id(&self) -> i64 {
         self.next_id.fetch_add(1, Ordering::Relaxed)
-    }
-
-    /// TEST HOOK (MT-047 / AC-001): install an in-memory duplex-pipe transport (NO OS process) wired to
-    /// THIS client's real `request()` pending table + reader loop, and return the SERVER side of the
-    /// pipe (read the framed request, write the framed response). This drives the EXACT production
-    /// `request()` -> framed write -> `read_loop` -> `route_message` path a real stdio server would,
-    /// so a test feeding a `textDocument/signatureHelp` response proves the real request/response
-    /// routing (not a parallel reimplementation). The returned duplex half is the mock server's
-    /// stdin(write)/stdout(read): the test reads the client's request bytes from it and writes the
-    /// response frame back.
-    pub fn install_test_transport(&self) -> tokio::io::DuplexStream {
-        self.install_test_transport_with_state(true)
-    }
-
-    /// TEST HOOK: install the same in-memory transport before the initialize handshake has completed.
-    /// Paired with [`initialize_test_transport`] to prove concurrent first-initialize calls serialize.
-    #[doc(hidden)]
-    pub fn install_uninitialized_test_transport(&self) -> tokio::io::DuplexStream {
-        self.install_test_transport_with_state(false)
-    }
-
-    fn install_test_transport_with_state(&self, initialized: bool) -> tokio::io::DuplexStream {
-        // client_to_server: the client writes requests here; the mock server reads them.
-        // server_to_client: the mock server writes responses here; the client's reader reads them.
-        let (client_write, server_read) = tokio::io::duplex(64 * 1024);
-        let (server_write, client_read) = tokio::io::duplex(64 * 1024);
-        let pending: Arc<Mutex<HashMap<i64, oneshot::Sender<JsonRpcResponse>>>> =
-            Arc::new(Mutex::new(HashMap::new()));
-        // Spawn the REAL reader loop on the client_read half wired to this client's pending table +
-        // diagnostics channel — identical to the production reader.
-        let reader_pending = Arc::clone(&pending);
-        let reader_pending_cleanup = Arc::clone(&pending);
-        let alive = Arc::new(AtomicBool::new(true));
-        let reader_alive = Arc::clone(&alive);
-        let diagnostics_tx = self.diagnostics_tx.clone();
-        tokio::spawn(async move {
-            transport::read_loop(client_read, reader_pending, diagnostics_tx).await;
-            reader_alive.store(false, Ordering::Release);
-            reader_pending_cleanup
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .clear();
-        });
-        self.start_attempted.store(true, Ordering::Release);
-        self.initialized.store(initialized, Ordering::Release);
-        *self.runtime.lock().unwrap_or_else(|e| e.into_inner()) = Some(Handle::current());
-        *self.transport.lock().unwrap_or_else(|e| e.into_inner()) = Some(Transport {
-            stdin: Arc::new(tokio::sync::Mutex::new(
-                Box::new(client_write) as Box<dyn tokio::io::AsyncWrite + Send + Unpin>
-            )),
-            child: None, // no OS process for an in-memory transport.
-            child_pid: None,
-            pending,
-            alive,
-        });
-        // The mock server reads requests from `server_read` and writes responses to `server_write`;
-        // join them into one duplex-like pair the test drives. We return the write half here and the
-        // read half via the companion accessor; to keep a single return, splice them with a small
-        // pump task is overkill — instead return the server_write and stash server_read for the test
-        // to read through `read_test_request`. Simpler: return server_write; the test uses
-        // `read_test_request` to pull the request bytes.
-        *self
-            .test_server_read
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()) = Some(server_read);
-        server_write
-    }
-
-    /// TEST HOOK: run the initialize/initialized handshake over an already attached in-memory
-    /// transport. It uses the production initialization mutex and double-check, so concurrent callers
-    /// emit exactly one initialize request and all observe the completed state.
-    #[doc(hidden)]
-    pub async fn initialize_test_transport(&self) -> bool {
-        if self.is_running() {
-            return true;
-        }
-        let _initialize_guard = self.initialize_guard.lock().await;
-        if self.is_running() {
-            return true;
-        }
-        self.initializing.store(true, Ordering::Release);
-        let transport_alive = self
-            .transport
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .as_ref()
-            .map(|transport| transport.alive.load(Ordering::Acquire))
-            .unwrap_or(false);
-        if !transport_alive {
-            self.initializing.store(false, Ordering::Release);
-            return false;
-        }
-        let params = serde_json::json!({
-            "processId": std::process::id(),
-            "rootUri": null,
-            "capabilities": {},
-            "clientInfo": { "name": "handshake-native-editor" }
-        });
-        if self.request("initialize", params).await.is_none() {
-            self.initializing.store(false, Ordering::Release);
-            return false;
-        }
-        self.notify("initialized", serde_json::json!({})).await;
-        self.initialized.store(true, Ordering::Release);
-        self.initializing.store(false, Ordering::Release);
-        true
-    }
-
-    /// TEST HOOK (MT-047): read the next framed JSON-RPC request the client wrote over the test
-    /// transport (installed by [`install_test_transport`]). Returns the parsed request `Value`, or
-    /// `None` on EOF. The test calls this to observe the request before writing the response.
-    pub async fn read_test_request(&self) -> Option<Value> {
-        let mut reader = self
-            .test_server_read
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .take()?;
-        let result = read_one_frame(&mut reader).await;
-        // Park the reader back for any subsequent reads.
-        *self
-            .test_server_read
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()) = Some(reader);
-        result
     }
 
     /// Lazily spawn the server (if configured and not already running) and run the `initialize`

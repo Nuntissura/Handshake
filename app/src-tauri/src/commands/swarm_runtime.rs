@@ -1002,15 +1002,6 @@ impl SwarmRuntimeState {
         self.committed_memory_ceiling_bytes
     }
 
-    /// Override the resume-template store with one bound to an explicit path.
-    /// Builder-style; used by tests so a spawn persists into a `tempfile::tempdir`
-    /// the test then reads back (the `production()` constructors root it at the
-    /// app_data_root, which is `""` in the explicit-cloud test seam).
-    pub fn with_spawn_template_store(mut self, store: SpawnTemplateStore) -> Self {
-        self.spawn_template_store = store;
-        self
-    }
-
     pub fn with_cloud_assistance_recorder(
         mut self,
         recorder: Arc<dyn CloudAssistanceReceiptRecorder>,
@@ -3736,11 +3727,4 @@ fn parse_instance_id(value: &str) -> Result<ModelInstanceId, String> {
         .parse()
         .map_err(|error| format!("invalid instance index in instance_id: {error}"))?;
     Ok(ModelInstanceId::new(model_id, instance))
-}
-
-/// Map a [`SwarmError`] kind check helper used by tests to assert the cloud
-/// not-configured path surfaces honestly through the command layer.
-#[allow(dead_code)]
-fn is_provider_not_configured(error: &SwarmError) -> bool {
-    matches!(error, SwarmError::ProviderNotConfigured { .. })
 }

@@ -485,13 +485,6 @@ impl JournalPanelState {
         false
     }
 
-    /// Save if that is due at `now`, computing the live editor content ONCE. Kept for the unit tests
-    /// that drive the timer directly without rendering.
-    pub fn tick_auto_save(&mut self, now: Instant) -> bool {
-        let content = self.current_content_json();
-        self.tick_auto_save_with(content, now)
-    }
-
     /// The single per-frame auto-save driver wired into [`JournalPanelWidget::show`] (the must-fix
     /// review's required runtime wiring). Each frame it:
     /// 1. computes the live editor content ONCE (so the whole document is serialized at most once per

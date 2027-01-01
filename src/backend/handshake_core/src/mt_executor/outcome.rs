@@ -251,9 +251,7 @@ impl Default for DistillationThreshold {
 }
 
 impl DistillationThreshold {
-    /// Evaluate whether the given outcome warrants emission. Adversarial:
-    /// off-by-one at the boundary is asserted in
-    /// `tests/mt_outcome_tests.rs::mt_188_distillation_threshold_off_by_one`.
+    /// Evaluate whether the given outcome warrants emission.
     pub fn evaluate(self, job: &MicroTaskJob, outcome: &MtOutcome) -> bool {
         let kind_ok = if self.success_only {
             matches!(outcome.outcome_kind, MtOutcomeKind::Success)

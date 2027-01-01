@@ -24,7 +24,7 @@ use handshake_app_state_layout::{LayoutChangeDetector, LayoutLoadOwnership};
 
 use crate::accessibility::{self, ChromeWidget};
 use crate::atelier_side_panel::AtelierSidePanel;
-use crate::backend_client::{self, HealthInfo, WorkbenchLayoutClient, HEALTH_URL};
+use crate::backend_client::{self, HealthInfo, WorkbenchLayoutClient};
 use crate::code_editor::code_nav::CodeNavClient;
 use crate::code_editor::keymap::CodeEditorAction;
 use crate::code_editor::panel::{CodeEditorHostCommand, CodeEditorPanel};
@@ -36,7 +36,7 @@ use crate::error::AppError;
 use crate::event_bus::{new_shell_event_bus, ShellEvent, ShellEventReceiver, ShellEventSender};
 use crate::layout_persistence::{
     DrawersState, LayoutPersistenceManager, LayoutPersistenceStatus, LayoutSnapshot,
-    LayoutTransport, PopOutSnapshot,
+    PopOutSnapshot,
 };
 use crate::left_rail::{LeftRail, LeftRailColors, LeftRailEvent};
 use crate::mcp::startup::{
@@ -3849,17 +3849,6 @@ impl Drop for ActiveLayoutWorkerGuard {
     }
 }
 
-/// Deterministic MT-088 race seam for the real layout-load worker. Tests can arm the next load so it
-/// pauses after the network/manager result exists but before it enters the generation-guarded
-/// publication section. This proves an OLD client worker is still live after a replacement generation
-/// publishes without depending on the five-second HTTP timeout or a server-retained socket.
-#[derive(Default)]
-struct LayoutLoadPublicationPause {
-    arm_next: std::sync::atomic::AtomicBool,
-    paused_generation: std::sync::atomic::AtomicU64,
-    release: std::sync::atomic::AtomicBool,
-}
-
 /// Debounce quiet period for the settings save (MT-018, red-team R2): a `PUT /workspaces/{id}/settings`
 /// fires this long after the LAST settings change so rapid keybinding edits coalesce into one request.
 /// 500ms per the MT implementation note. A dialog close FLUSHES any pending save immediately (MC2).
@@ -3892,28 +3881,6 @@ pub const HEALTH_REPROBE_INTERVAL: std::time::Duration = std::time::Duration::fr
 /// real monitor size. Large enough that a legitimate position is never clamped on the first frame.
 const DEFAULT_MONITOR_EXTENT: egui::Rect =
     egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(10_000.0, 10_000.0));
-
-/// A transport that never persists, for headless/test shells with no running backend. `load` always
-/// reports "no stored layout" (first run) and `save` silently succeeds, so a test shell that does not
-/// inject a stub transport keeps the seeded default layout and never makes a network call.
-#[derive(Debug, Default)]
-struct NullLayoutTransport;
-
-impl LayoutTransport for NullLayoutTransport {
-    fn load(
-        &self,
-        _workspace_id: &str,
-    ) -> Result<Option<serde_json::Value>, crate::layout_persistence::LayoutError> {
-        Ok(None)
-    }
-    fn save(
-        &self,
-        _workspace_id: &str,
-        _layout_state: serde_json::Value,
-    ) -> Result<(), crate::layout_persistence::LayoutError> {
-        Ok(())
-    }
-}
 
 pub enum HealthDisplayState {
     Loading,
@@ -4885,11 +4852,6 @@ pub struct HandshakeApp {
     /// as slow — RISK-005-1). It keeps last/min/max + p50/p95 stats for the Diagnostics Panel (MT-087)
     /// and emits a typed `SlowFrame` event (debounced) when a frame's work exceeds the slow threshold.
     frame_timer: crate::diagnostics::FrameTimer,
-    /// WP-KERNEL-012 MT-085 TEST SEAM: extra synthetic WORK injected inside `self.ui(ctx)` so a kittest
-    /// can drive a REAL slow frame from the live frame path (AC-005-2) without test-only branches in the
-    /// production frame-time measurement. Always `0` now: nothing sets it. The measurement wraps `self.ui(ctx)`, so the
-    /// injected sleep lands INSIDE the measured work window exactly like real heavy UI work would.
-    extra_frame_work_micros: u64,
     /// WP-KERNEL-012 MT-086 (D2 — internal_diagnostics, Tier 2 resource counters, §5.8.2/§5.8.4). The
     /// per-process CPU%/RSS sampler, ticked once per [`eframe::App::update`] frame behind a bounded ~1s
     /// cadence gate (NOT every frame). It refreshes ONLY this process's pid and emits a typed
@@ -4899,7 +4861,7 @@ pub struct HandshakeApp {
     resource_sampler: crate::diagnostics::ResourceSampler,
     /// WP-KERNEL-012 MT-086: the STATIC GPU/driver identity captured ONCE in [`HandshakeApp::new`] from
     /// `cc.wgpu_render_state` (the EXISTING eframe wgpu adapter — no second device). `Some` in the wgpu
-    /// production/kittest shell; `None` in the headless `with_health` shell (no `CreationContext`). The
+    /// production shell; `None` without a wgpu render state. The
     /// integer codes (vendor/device/device_type/backend) are ring-safe; the human driver strings live
     /// here ONLY for the panel's hardware line (never pushed into the typed ring — AC-006-3).
     gpu_info: Option<crate::diagnostics::GpuInfo>,
@@ -5042,12 +5004,6 @@ pub struct HandshakeApp {
     /// Current resolver request per `(origin pane, origin source content)`. Superseding pane B never
     /// cancels or consumes pane A's pending resolver.
     code_ref_nav_pending: HashMap<CodeNavigationScope, (u64, String)>,
-    /// WP-KERNEL-012 MT-069 REMEDIATION: optional synchronous export file-save sink (TEST SEAM). `None`
-    /// in production (exports go through the NativeFileSaveSink rfd dialog on a dedicated thread); a
-    /// kittest installs a [`crate::rich_editor::save::conflict_ui::PathFileSaveSink`] so an export click
-    /// writes real bytes without opening OS UI (HBR-QUIET).
-    export_save_sink:
-        Option<Arc<dyn crate::rich_editor::save::conflict_ui::FileSaveSink + Send + Sync>>,
     /// Persisted split fractions for the 2x2 pane grid (MT-006). Serialized into the layout snapshot
     /// by MT-009. Initialized to [`SplitWeights::WORK_SURFACE_START`].
     split_weights: SplitWeights,
@@ -5118,9 +5074,6 @@ pub struct HandshakeApp {
     layout_load_cell: Arc<Mutex<Option<LayoutLoadResult>>>,
     /// Layout load ownership shared with the worker under the host publication gate.
     layout_load_ownership: Arc<LayoutLoadOwnership>,
-    /// Test-only control state for a deterministic old-generation-completes-last publication race.
-    /// Production never arms it, so the worker pays one false atomic swap and continues immediately.
-    layout_load_publication_pause: Arc<LayoutLoadPublicationPause>,
     /// WP-KERNEL-012 MT-088: the DEBOUNCED backend-reachability state — `true` once the app has observed
     /// the backend as unreachable and has NOT yet seen it recover. The typed diagnostic transition events
     /// are emitted on the EDGES only (RISK-008-4 / AC-008-3): `BackendUnreachable` once on the
@@ -5227,8 +5180,7 @@ pub struct HandshakeApp {
     /// `GET/POST quick-switcher/recents` against the REAL SurrealDB backend. A synchronous seam
     /// ([`crate::quick_switcher::LoomGraphSearchTransport`]) so the search state machine stays
     /// unit-testable; the production [`crate::quick_switcher::LoomGraphSearchClient`] bridges async onto
-    /// the app's tokio runtime. `None` in the headless/test shell (no runtime) — a test injects a stub
-    /// via [`set_quick_switcher_transport`](Self::set_quick_switcher_transport).
+    /// the app's tokio runtime. `None` without a runtime.
     quick_switcher_transport: Option<Arc<dyn crate::quick_switcher::LoomGraphSearchTransport>>,
     /// The MT-017 debounce/sequence state machine. Ticked each open frame with the live query; emits a
     /// [`crate::quick_switcher::SearchAction`] the app spawns on the runtime.
@@ -5299,9 +5251,6 @@ pub struct HandshakeApp {
     cloud_uncertain_login_owners: Vec<(u64, u64, String, Option<String>)>,
     cloud_login_cancel_pending: Option<(u64, String)>,
     cloud_revisions: HashMap<String, u64>,
-    last_cli_login_launch: Option<(String, Vec<String>)>,
-    last_cli_login_input: Option<(String, String)>,
-    suppress_cli_login_launch: bool,
     cli_login_poll_in_flight: Arc<std::sync::atomic::AtomicBool>,
     settings_detached: bool,
     /// Actual detached content context, retained only to clear private widget undo on host exits.
@@ -5330,9 +5279,7 @@ pub struct HandshakeApp {
     workspace_settings: crate::workspace_settings::WorkspaceSettingsState,
     /// The persisted settings transport (MT-018): the REAL `GET`/`PUT /workspaces/{id}/settings` REST
     /// surface bridged onto the app runtime (the MT-009 `WorkbenchLayoutClient` pattern). `None` in the
-    /// headless/test shell (no runtime); a test injects a stub via [`set_settings_transport`].
-    ///
-    /// [`set_settings_transport`]: HandshakeApp::set_settings_transport
+    /// shell without a runtime.
     settings_transport: Option<Arc<dyn crate::workspace_settings::SettingsTransport>>,
     /// The project whose settings have been loaded into `workspace_settings`. `None` until the first
     /// load; when it differs from `active_project_id` the next frame loads the new project's settings.
@@ -5383,9 +5330,7 @@ pub struct HandshakeApp {
     /// WP-KERNEL-012 MT-072 (FAIL_V2 remediation): the canonical PreferenceRecord transport (Master
     /// Spec §10.17). Editor preferences read from / write through this typed `view-defaults.editor.*`
     /// surface (`/workspaces/:id/preferences`) instead of the opaque `/settings` document. `None` in the
-    /// headless/test shell (no runtime); a test injects a stub via [`set_preference_transport`].
-    ///
-    /// [`set_preference_transport`]: HandshakeApp::set_preference_transport
+    /// shell without a runtime.
     preference_transport: Option<Arc<dyn crate::preference_client::PreferenceTransport>>,
     /// WP-KERNEL-012 MT-072 (validation V4 item 8): the resolved SET-REC-001 `source` + `revision`
     /// for each editor preference id, projected from the canonical SurrealDB PreferenceRecord surface
@@ -5577,7 +5522,7 @@ pub struct HandshakeApp {
     /// MT-023 off-thread client for the drawer card data (verified `/loom/views/all` view-count +
     /// `/loom/journals/{today}` daily-journal endpoints — the contract's `table`/`calendar`/`total` were
     /// STALE). `None` in the no-runtime test shell (the cards then show their pre-fetch state and never do
-    /// I/O); a test injects a runtime via [`set_runtime_handle`](Self::set_runtime_handle).
+    /// I/O).
     drawer_data_client: Option<crate::backend_client::DrawerDataClient>,
     /// The async cell the spawned drawer fetches write `(kind, Ok/Err)` into; drained (try_lock) each
     /// frame and folded into the matching card (HBR-QUIET — the network ran off the UI thread). One slot:
@@ -5591,8 +5536,7 @@ pub struct HandshakeApp {
     /// surface toggled `bottom_drawer_open`: the affordance, the left-rail stash button, or the palette).
     drawer_prev_open: bool,
     /// MT-024 off-thread client for the drawer CARD ACTION backend mutations (pin/discard/stow/
-    /// attach-evidence — all VERIFIED endpoints). `None` in the no-runtime test shell; a test injects a
-    /// runtime via [`set_runtime_handle`](Self::set_runtime_handle). Genuinely CONSUMED by
+    /// attach-evidence — all VERIFIED endpoints). `None` without a runtime. Genuinely CONSUMED by
     /// [`apply_drawer_action`](Self::apply_drawer_action).
     drawer_action_client: Option<crate::backend_client::DrawerActionClient>,
     /// The cell the spawned drawer-action tasks write `Ok(())`/`Err(msg)` into; drained each frame into
@@ -6220,7 +6164,6 @@ struct SecondaryMountHandles {
     /// touching the network, so rapid navigation coalesces to the newest block and workspace switches
     /// cancel hidden pending work.
     sidebar_active_debounce_seq: Arc<std::sync::atomic::AtomicU64>,
-    sidebar_backend_base_url: Arc<Mutex<Option<String>>>,
     sidebar_pins_cell: crate::backend_client::SidebarBlockListCell,
     sidebar_pins_seq: std::sync::atomic::AtomicU64,
     sidebar_favorites_cell: crate::backend_client::SidebarBlockListCell,
@@ -6889,7 +6832,6 @@ fn install_secondary_mounts(
         sidebar_fetched: std::sync::atomic::AtomicBool::new(false),
         sidebar_workspace_epoch: std::sync::atomic::AtomicU64::new(0),
         sidebar_active_debounce_seq: Arc::new(std::sync::atomic::AtomicU64::new(0)),
-        sidebar_backend_base_url: Arc::new(Mutex::new(None)),
         sidebar_pins_cell: Arc::new(Mutex::new(VecDeque::new())),
         sidebar_pins_seq: std::sync::atomic::AtomicU64::new(0),
         sidebar_favorites_cell: Arc::new(Mutex::new(VecDeque::new())),
@@ -7394,7 +7336,6 @@ impl HandshakeApp {
             // MT-085: the per-frame frame-time tracker starts empty (all-zero stats) and is fed the
             // WORK time of `self.ui(ctx)` once per frame; no synthetic test work in production.
             frame_timer: crate::diagnostics::FrameTimer::new(),
-            extra_frame_work_micros: 0,
             // MT-086: the per-process CPU%/RSS sampler (current pid only) ticked at a bounded ~1s cadence
             // in `update`, and the GPU identity captured once above from cc.wgpu_render_state.
             resource_sampler: crate::diagnostics::ResourceSampler::new(),
@@ -7451,7 +7392,6 @@ impl HandshakeApp {
             code_ref_nav_cell: Arc::new(Mutex::new(VecDeque::new())),
             code_ref_nav_generation: 0,
             code_ref_nav_pending: HashMap::new(),
-            export_save_sink: None,
             kumihimo_host: None,
             split_weights: SplitWeights::WORK_SURFACE_START,
             active_pane: None,
@@ -7479,7 +7419,6 @@ impl HandshakeApp {
             // (assume reachable until the first `/health` result settles it — no spurious "recovered").
             layout_load_cell: Arc::new(Mutex::new(None)),
             layout_load_ownership: Arc::new(LayoutLoadOwnership::default()),
-            layout_load_publication_pause: Arc::new(LayoutLoadPublicationPause::default()),
             backend_down: false,
             // MT-088: the ctor already fired ONE `/health` poll above; arm the next re-probe so a
             // down/up transition is continuously observed (the seed for the typed transition events).
@@ -7541,9 +7480,6 @@ impl HandshakeApp {
             cloud_uncertain_login_owners: Vec::new(),
             cloud_login_cancel_pending: None,
             cloud_revisions: HashMap::new(),
-            last_cli_login_launch: None,
-            last_cli_login_input: None,
-            suppress_cli_login_launch: false,
             cli_login_poll_in_flight: Arc::new(std::sync::atomic::AtomicBool::new(false)),
             settings_detached: false,
             settings_detached_context: None,
@@ -7903,8 +7839,7 @@ impl HandshakeApp {
 
     /// WP-KERNEL-012 MT-086: the STATIC GPU/driver identity captured once at startup from
     /// `cc.wgpu_render_state` (the Diagnostics Panel's hardware line, §5.8.4). `Some` when the shell was
-    /// built on the wgpu renderer (production + the wgpu kittest harness); `None` in the headless
-    /// `with_health` shell. Exposed so the panel and the AC-006-3 kittest read the captured identity.
+    /// built on the wgpu renderer; `None` otherwise. The Diagnostics Panel reads the captured identity.
     pub fn gpu_info(&self) -> Option<&crate::diagnostics::GpuInfo> {
         self.gpu_info.as_ref()
     }
@@ -12392,430 +12327,6 @@ impl HandshakeApp {
         }
     }
 
-    /// Test/headless constructor: preset health and no backend needed. The app owns one background
-    /// runtime worker so concrete mounted panes can complete bounded async work without a caller driving
-    /// `block_on`; no health/workspace/backend task is started automatically. The layout manager is wired
-    /// with a [`NullLayoutTransport`] (no network), so the seeded default remains until a test injects a
-    /// stub transport via [`set_layout_manager`].
-    ///
-    /// [`set_layout_manager`]: HandshakeApp::set_layout_manager
-    pub fn with_health(state: HealthDisplayState) -> Self {
-        let rt = tokio::runtime::Builder::new_multi_thread()
-            .worker_threads(1)
-            .enable_all()
-            .build()
-            .expect("build tokio runtime");
-        let layout_manager = Arc::new(Mutex::new(LayoutPersistenceManager::new(
-            Box::new(NullLayoutTransport),
-            LAYOUT_SAVE_DEBOUNCE,
-        )));
-        // MT-014 FIX-B: the in-process shell event bus (same construction as the production ctor).
-        let (event_bus_tx, event_bus_rx) = new_shell_event_bus();
-        // MT-028: install the CONCRETE LoomSearchV2 pane factory over its placeholder here too, so a
-        // headless/test shell opens the REAL panel via the registry-dispatched pane (AC-9). The
-        // owned background runtime handle bridges bounded pane work without requiring a test to drive the
-        // runtime manually. No pane starts network work until an operator/test action requests it.
-        let problems = problems_view::Problems::default();
-        let (
-            factories,
-            loom_search_v2_shared,
-            find_in_files_shared,
-            find_in_files_state,
-            runtime_chat_panel,
-            editor_mounts,
-        ) = build_factories_with_loom_search_v2(&problems, rt.handle().clone(), HsTheme::Dark.palette());
-        // Headless proofs write in a note with sample text; the product starts with an empty one.
-        editor_mounts.rich_documents.set_start_note(RichEditorState::demo);
-        // MT-066 REMEDIATION: the bottom Stage panel and the dockable Stage pane share ONE StagePane.
-        let stage_pane_shared = Arc::clone(&editor_mounts.secondary.stage);
-        let atelier_side_panel_shared = Arc::clone(&editor_mounts.secondary.atelier_side_panel);
-        let mcp_snapshot = Arc::new(Mutex::new(empty_snapshot()));
-        let mcp_action_channel = Arc::new(Mutex::new(crate::mcp::ActionChannel::new()));
-        let mcp_windows = Arc::new(Mutex::new(crate::mcp::WindowSnapshotRegistry::new(
-            mcp_snapshot.clone(),
-            mcp_action_channel.clone(),
-        )));
-        Self {
-            health_status: state,
-            backend_health_url: HEALTH_URL.to_owned(),
-            rt: Some(rt),
-            background_runtime_shutdown_timeout: BACKGROUND_RUNTIME_SHUTDOWN_TIMEOUT,
-            health_handle: None,
-            // Headless/test shell: NO diagnostics ring writer is created (graceful degradation — the
-            // process-global recorder buffers in-process only; a test that wants ring read-back installs
-            // its own writer directly). MT-082 AC-002-3.
-            diag_session: None,
-            // WP-KERNEL-012 MT-094: the headless/test shell never launches the external watcher (the
-            // launch lives in `main()`, which this constructor bypasses).
-            palmistry: None,
-            diagnostic_provenance: None,
-            // MT-084: the heartbeat still bumps every frame in the headless shell; with no ring writer
-            // installed the publish is a silent no-op (AC-004-5), but the in-app frame_counter advances
-            // exactly as in production, and the monotonic clock starts at construction.
-            frame_counter: 0,
-            heartbeat_clock: std::time::Instant::now(),
-            // MT-085: same frame-time tracker as production (the headless shell runs the SAME `update`
-            // frame-time measurement; with no ring writer installed a SlowFrame emit is an in-process
-            // buffer record only — the live-frame kittest reads it back via `diagnostics::snapshot_last_n`).
-            frame_timer: crate::diagnostics::FrameTimer::new(),
-            extra_frame_work_micros: 0,
-            // MT-086: the headless shell runs the SAME CPU/RSS sampler (current pid only) on the same
-            // bounded cadence; with no ring writer installed the ResourceSample emit is an in-process
-            // buffer record only. No `CreationContext` here, so no GPU identity is captured (gpu_info None).
-            resource_sampler: crate::diagnostics::ResourceSampler::new(),
-            gpu_info: None,
-            current_theme: HsTheme::Dark,
-            last_applied_theme: None,
-            pane_registry: Arc::new(Mutex::new(seeded_registry())),
-            factories,
-            loom_search_v2_shared,
-            find_in_files_shared,
-            find_in_files_state,
-            shared_find_projection_key: None,
-            shared_find_code_entries: Vec::new(),
-            shared_find_note_entries: Vec::new(),
-            runtime_chat_panel,
-            editor_mounts,
-            local_account: crate::local_account::AccountUi::default(),
-            account_has_private_state: false,
-            rich_doc_base_url: backend_client::BACKEND_BASE_URL.to_owned(),
-            native_editor_participant_actor_id:
-                crate::event_emitter::new_native_editor_host_actor_id(),
-            rich_doc_load_cell: Arc::new(Mutex::new(VecDeque::new())),
-            note_loads: notes::Notes::default(),
-            pending_note_references: HashMap::new(),
-            code_document_load_cell: Arc::new(Mutex::new(VecDeque::new())),
-            code_document_load_generation: 0,
-            code_document_context_epoch: 0,
-            code_document_last_context: None,
-            code_document_load_pending: HashMap::new(),
-            code_document_save_cell: Arc::new(Mutex::new(VecDeque::new())),
-            code_document_saves_in_flight: std::collections::HashSet::new(),
-            code_document_saves_queued: HashMap::new(),
-            code_document_saved_versions: HashMap::new(),
-            rich_code_block_bindings: HashMap::new(),
-            pending_rich_code_block_saves: HashMap::new(),
-            code_document_source_ids: HashMap::new(),
-            pending_dirty_code_tab_close: None,
-            new_notes: Default::default(),
-            code_files: Default::default(),
-            problems,
-            layout_restore: Default::default(),
-            stored_layout: Default::default(),
-            layout_save_failed: false,
-            pending_tab_close_batch: VecDeque::new(),
-            code_document_close_after_save: HashMap::new(),
-            last_editor_command: None,
-            deferred_code_commands: VecDeque::new(),
-            lsp_attach: LspAttachState::NotProbed,
-            lsp_attach_by_language: HashMap::new(),
-            lsp_doc_sync: HashMap::new(),
-            lsp_retry_not_before_by_language: HashMap::new(),
-            code_ref_nav_client: CodeNavClient::production(),
-            code_ref_nav_cell: Arc::new(Mutex::new(VecDeque::new())),
-            code_ref_nav_generation: 0,
-            code_ref_nav_pending: HashMap::new(),
-            export_save_sink: None,
-            kumihimo_host: None,
-            split_weights: SplitWeights::WORK_SURFACE_START,
-            active_pane: None,
-            tab_bar_states: default_tab_bar_states(),
-            popout_manager: PopOutManager::new(),
-            popout_argus_epochs: HashMap::new(),
-            pop_out_request: None,
-            active_project_id: DEFAULT_PROJECT_ID.to_owned(),
-            workspace_activation: WorkspaceActivationState::default(),
-            disconnected_editor: None,
-            layout_manager,
-            loaded_project_id: None,
-            layout_dirty_signal: false,
-            save_in_flight: Arc::new(std::sync::atomic::AtomicBool::new(false)),
-            layout_workers: Vec::new(),
-            layout_shutdown: Arc::new(std::sync::atomic::AtomicBool::new(false)),
-            layout_publication_gate: Arc::new(Mutex::new(())),
-            // WP-KERNEL-012 MT-088: same off-thread layout-load cell + guard + backend-reachability state
-            // as the production ctor. The headless shell wires a `NullLayoutTransport` (load -> Ok(None)),
-            // so a load resolves instantly to "keep default" with no network and never marks backend_down.
-            layout_load_cell: Arc::new(Mutex::new(None)),
-            layout_load_ownership: Arc::new(LayoutLoadOwnership::default()),
-            layout_load_publication_pause: Arc::new(LayoutLoadPublicationPause::default()),
-            backend_down: false,
-            // Headless/test shell: no runtime to spawn a `/health` re-probe on, so none is armed (the
-            // preset `health_status` is the fixed reachability for the session).
-            health_next_poll_at: None,
-            // MT-088: captured lazily on the first frame (top of `ui`), exactly as the production shell —
-            // so an off-thread layout-load/save worker wakes the kittest UI on completion (event-driven).
-            frame_ctx: None,
-            monitor_extent: DEFAULT_MONITOR_EXTENT,
-            last_seen_layout: LayoutChangeDetector::default(),
-            project_tabs: default_project_tabs(),
-            browser_import: Default::default(),
-            workspace_root_dialog: None,
-            // Headless/test shell: no background fetch (no runtime to spawn on). A test seeds tabs
-            // directly via `project_tabs_mut`.
-            workspaces_handle: None,
-            module_switcher: ModuleSwitcher::new(ModuleId::Main),
-            left_rail: LeftRail::new(),
-            left_rail_open: true,
-            bottom_drawer_open: false,
-            // Headless/test shell: the current-thread runtime cannot spawn background loads, so the
-            // project tree is seeded directly via `left_rail_mut().project_tree.set_content(...)`.
-            runtime_handle: None,
-            event_bus_rx,
-            event_bus_tx,
-            view_mode: ViewMode::Nsfw,
-            command_palette_open: false,
-            command_palette_open_count: 0,
-            quick_switcher_open: false,
-            quick_switcher_open_count: 0,
-            quick_switcher_snapshot_query: String::new(),
-            quick_switcher_explicit_search_submission: None,
-            // Headless/test shell: no runtime to bridge a live transport onto. A test injects a stub
-            // via `set_quick_switcher_transport`; without one, the switcher shows the empty/no-result
-            // state and never performs I/O.
-            quick_switcher_transport: None,
-            quick_switcher_search: crate::quick_switcher::SearchManager::default(),
-            quick_switcher_results_cell: Arc::new(Mutex::new(None)),
-            quick_switcher_recents: Vec::new(),
-            quick_switcher_recents_pending: false,
-            quick_switcher_recents_cell: Arc::new(Mutex::new(None)),
-            quick_switcher_record_recent_cell: Arc::new(Mutex::new(None)),
-            quick_switcher_recents_error: None,
-            quick_switcher_nav_status: None,
-            nav_pending_label: None,
-            pending_backlink_open_retry: VecDeque::new(),
-            settings_open: false,
-            engine_profiles: crate::settings_dialog::EngineProfilesSettingsState::default(),
-            engine_profiles_response: None,
-            operator_chat_inventory_refresh: None,
-            waiting_items: crate::waiting_items::WaitingItems::default(),
-            cloud_models: crate::settings_dialog::CloudModelsSettingsState::default(),
-            swarm_model_sessions: crate::settings_dialog::SwarmModelSessionsSettingsState::default(),
-            swarm_concurrency_epoch: 0,
-            swarm_concurrency_pending: None,
-            swarm_concurrency_refresh_pending: false,
-            swarm_concurrency_poll_after: None,
-            cloud_access_client: None,
-            cloud_access_cell: Arc::new(Mutex::new(Vec::new())),
-            cloud_access_refresh_pending: false,
-            cloud_refresh_in_flight: Arc::new(std::sync::atomic::AtomicBool::new(false)),
-            cloud_epoch: 0,
-            cloud_panel_generation: 0,
-            cloud_host_generation: 0,
-            cloud_cli_start_in_flight: false,
-            cloud_uncertain_login_owners: Vec::new(),
-            cloud_login_cancel_pending: None,
-            cloud_revisions: HashMap::new(),
-            last_cli_login_launch: None,
-            last_cli_login_input: None,
-            suppress_cli_login_launch: true,
-            cli_login_poll_in_flight: Arc::new(std::sync::atomic::AtomicBool::new(false)),
-            settings_detached: false,
-            settings_detached_context: None,
-            settings_detached_exit_pending: None,
-            settings_effect_context: None,
-
-            settings_diagnostics_force_open: false,
-            settings_open_count: 0,
-            settings_snapshot_query: String::new(),
-            workspace_settings: crate::workspace_settings::default_workspace_settings_state(),
-            // Headless/test shell: no runtime to bridge a live transport onto. A test injects a stub via
-            // `set_settings_transport`; without one, the dialog shows the seeded defaults + never does I/O.
-            settings_transport: None,
-            settings_loaded_project_id: None,
-            launch_pages: None,
-            settings_workspace_generation: 0,
-            settings_load_pending: false,
-            settings_durable_baselines: HashMap::new(),
-            settings_unsaved_by_workspace: HashMap::new(),
-            settings_retry_snapshots: HashMap::new(),
-            settings_save_queue: VecDeque::new(),
-            settings_failures: HashMap::new(),
-            settings_load_cell: Arc::new(Mutex::new(None)),
-            settings_save_cell: Arc::new(Mutex::new(None)),
-            settings_save_due_at: None,
-            settings_io_in_flight: Arc::new(std::sync::atomic::AtomicBool::new(false)),
-            settings_io_handle: None,
-            settings_persist_error: None,
-            settings_retry_operation: None,
-            settings_retry: Default::default(),
-            // Headless/test shell: no runtime to bridge a live preference transport onto. A test injects
-            // a stub via `set_preference_transport`; without one, editor-preference writes are a no-op.
-            preference_transport: None,
-            editor_preference_provenance: Default::default(),
-            preference_write_queue: VecDeque::new(),
-            preference_io_cell: Arc::new(Mutex::new(None)),
-            preference_io_in_flight: Arc::new(std::sync::atomic::AtomicBool::new(false)),
-            preference_io_handle: None,
-            preference_in_flight_write: None,
-            preference_retry_write: None,
-            worksurface_inspector_last_dump: None,
-            worksurface_inspector_pending: None,
-            pending_theme_change: None,
-            about_open: false,
-            reset_layout_pending: None,
-            // Headless/test shell: no runtime to bridge the rename PATCH onto, so rename is a disclosed
-            // no-op (a test injects a runtime via `set_runtime_handle` if it wants live rename).
-            loom_block_client: None,
-            rename_cell: Arc::new(Mutex::new(VecDeque::new())),
-            rename_operation_sequence: 0,
-            pending_rename: None,
-            rename_error: None,
-            pending_memory_proposal: None,
-            pending_memory_proposal_emitter: None,
-            memory_proposal_operation: None,
-            memory_proposal_status: None,
-            memory_proposal_status_value: None,
-            last_editor_memory_context: None,
-            last_editor_document_by_pane: HashMap::new(),
-            memory_proposal_submit_cell: Arc::new(Mutex::new(VecDeque::new())),
-            memory_proposal_submit_pending: false,
-            memory_proposal_review_target: None,
-            memory_proposal_submitted_text: None,
-            memory_proposal_review_cell: Arc::new(Mutex::new(VecDeque::new())),
-            memory_proposal_review_operation: None,
-            memory_proposal_review_list_cell: Arc::new(Mutex::new(VecDeque::new())),
-            memory_proposal_review_refresh: None,
-            memory_proposal_review_refresh_deferred: None,
-            memory_proposal_review_retry: None,
-            terminal_launch_status: None,
-            model_session_launch_client: None,
-            model_session_launch_cell: Arc::new(Mutex::new(None)),
-            model_session_launch_dialog: None,
-            model_session_launch_status: None,
-            model_session_launch_direct_status: None,
-            model_session_launch_last_session_id: None,
-            model_session_launch_pending: false,
-            // Headless/test shell: no runtime to bridge the SCM/canvas clients onto. A test injects a
-            // runtime via `set_runtime_handle` if it wants live calls; without one these stay None.
-            source_control_client: None,
-            scm_receipt_cell: Arc::new(Mutex::new(None)),
-            scm_text_cell: Arc::new(Mutex::new(None)),
-            scm_display_text: None,
-            scm_error: None,
-            canvas_client: None,
-            canvas_op_cell: Arc::new(Mutex::new(None)),
-            canvas_error: None,
-            canvas_board_errors: HashMap::new(),
-            canvas_compensation_errors: HashMap::new(),
-            canvas_create_sequence: 0,
-            canvas_latest_create_sequence: HashMap::new(),
-            loom_flag_cell: Arc::new(Mutex::new(None)),
-            loom_flag_error: None,
-            statusbar_hidden: std::collections::HashSet::new(),
-            // MT-022: the rail emits a RailQuery intent into this lock-guarded slot (AC-022-9); it makes
-            // no backend call, so the headless shell needs no transport — only the shared slot.
-            search_rail_query: Arc::new(Mutex::new(None)),
-            handpick_header: crate::search_rail::HandpickHost::default(),
-            // MT-023: headless/test shell — no runtime to bridge the drawer-data client onto, so card
-            // fetches are a disclosed no-op (the cards show their pre-fetch state). A test injects a
-            // runtime via `set_runtime_handle` to drive live fetches.
-            drawer: crate::stash_shelf::DrawerStashShelf::new(),
-            drawer_data_client: None,
-            drawer_data_cell: Arc::new(Mutex::new(None)),
-            drawer_fetch_pending: false,
-            drawer_prev_open: false,
-            // MT-024: headless/test shell — no runtime, so the card-action client is None (the persisting
-            // actions then surface a disclosed "no backend runtime" error instead of panicking). A test
-            // injects a runtime via `set_runtime_handle` to drive live action dispatch.
-            drawer_action_client: None,
-            drawer_action_cell: Arc::new(Mutex::new(None)),
-            drawer_action_error: None,
-            drawer_intents: Arc::new(Mutex::new(DrawerIntents::default())),
-            active_job_id: None,
-            confirm_discard: None,
-            drawer_action_success: None,
-            drawer_action_in_flight: None,
-            // MT-027: the headless/test shell does NOT bind the OS transport (no multi-thread runtime,
-            // no OS window). The shared channel/snapshot/token still exist so a test can drive the MCP
-            // dispatch + frame-drain steering loop in-process; the over-the-wire test binds its OWN
-            // `SwarmMcpServer` on a `#[tokio::test]` runtime.
-            mcp_server: None,
-            mcp_durability: Arc::new(Mutex::new(None)),
-            mcp_durability_generation: 0,
-            mcp_action_channel,
-            mcp_snapshot,
-            mcp_windows,
-            mcp_open_top_menu: None,
-            mcp_open_top_menu_state: None,
-            mcp_open_document_formatter: None,
-            mcp_atelier_menu_open: false,
-            mt033_argus_action_completion: Mt033ArgusActionCompletion::default(),
-            mt034_argus_action_completion: Mt034ArgusActionCompletion::default(),
-            mt034_last_resolved_code_ref: None,
-            mt035_argus_action_completion: Mt035ArgusActionCompletion::default(),
-            mt036_flight_recorder_open_completion: Mt036FlightRecorderOpenCompletion::default(),
-            mt079_host_mount_completion: Mt079HostMountCompletion::default(),
-            mt046_quick_switcher_open_completion: Mt046QuickSwitcherOpenCompletion::default(),
-            mt046_quick_switcher_search_completion: Mt046QuickSwitcherSearchCompletion::default(),
-            mt046_ckc_module_completion: Mt046CkcModuleCompletion::default(),
-            mt042_graph_open_completion: Mt042GraphOpenCompletion::default(),
-            mt024_sidebar_pin_removal_completion: Mt024SidebarPinRemovalCompletion::default(),
-            mt064_fems_proposal_flow_completion: Mt064FemsProposalFlowCompletion::default(),
-            mt065_fems_swarm_flow_completion: Mt065FemsSwarmFlowCompletion::default(),
-            mt065_prior_memory_pack: Mt065MemoryPackState::default(),
-            mt028_loom_search_open_completion: Mt028LoomSearchOpenCompletion::default(),
-            mt029_find_result_open_completion: Mt029FindResultOpenCompletion::default(),
-            mt029_find_result_routed: None,
-            mt028_loom_search_routed: None,
-            mt068_locus_ref_open_completion: Mt068LocusRefOpenCompletion::default(),
-            mt068_locus_ref_routed: None,
-            mt117_interop_action_completion: Mt117InteropActionCompletion::default(),
-            mt117_save_readback_cell: Arc::new(Mutex::new(None)),
-            mt064_prior_selection_fingerprint: Mt064SelectionState::default().value(),
-            mt064_prior_proposal_operation_id: "none".to_owned(),
-            mcp_token: crate::mcp::SessionToken::generate(),
-            capturing_snapshot: false,
-            ime_allowed_sent: false,
-            // MT-033: headless/test shell — no runtime to bridge the atelier client onto, so the panel has
-            // no client (it renders no rows + never touches the network; a test injects rows via the
-            // `atelier_side_panel_mut` accessor + `with_rows`-style state if it wants seeded rows). The
-            // panel stays mounted but CLOSED by default so the fresh default frame is editor/chat-focused.
-            atelier_side_panel: atelier_side_panel_shared,
-            atelier_panel_open: false,
-            stage_pane: stage_pane_shared,
-            stage_panel_open: false,
-            stage_embed_back_base_url: None,
-            stage_embed_target: None,
-            stage_embed_target_epoch: Arc::new(std::sync::atomic::AtomicU64::new(0)),
-            stage_embed_back_in_flight: Arc::new(std::sync::atomic::AtomicBool::new(false)),
-            stage_embed_ui_queue: Arc::new(Mutex::new(Vec::new())),
-            stage_embed_ledger_retry: None,
-            event_emitter_bound_ws: None,
-            native_editor_error_ring: crate::event_emitter::ErrorRing::new(),
-            undo_history_open: false,
-            journal_bound_ws: None,
-            journals_left: HashMap::new(),
-            calendar_fetch_key: None,
-            calendar_request_generation: Arc::new(std::sync::atomic::AtomicU64::new(0)),
-            graph_fetched_ws: None,
-            graph_links_revision: None,
-            graph_refresh_generation: None,
-            graph_refreshed_at: None,
-            graph_request_generation: 0,
-            graph_expected_request: None,
-            graph_data_cell: Arc::new(Mutex::new(std::collections::VecDeque::new())),
-            canvas_request_generation: 0,
-            canvas_request_sequence: 0,
-            canvas_expected_request: None,
-            canvas_data_cell: Arc::new(Mutex::new(std::collections::VecDeque::new())),
-            canvas_live_block_generation: 0,
-            canvas_live_block_cells: Vec::new(),
-            canvas_create_cells: Vec::new(),
-            canvas_removal_cells: Vec::new(),
-            canvas_viewport_cells: Vec::new(),
-            canvas_viewport_sends: Vec::new(),
-            choices_not_stored: Arc::default(),
-            canvas_compensation_cell: Arc::new(Mutex::new(std::collections::VecDeque::new())),
-            canvas_text_card_block_ids: std::collections::HashSet::new(),
-            canvas_op_cells: Vec::new(),
-            graph_op_cells: Vec::new(),
-            graph_edge_create_cells: Vec::new(),
-            outgoing_links_raw: Vec::new(),
-            outgoing_links_index_watermark: None,
-        }
-    }
-
     /// The shared MCP action channel (MT-027): the slot the out-of-process server enqueues into and the
     /// frame loop drains. Exposed so a test (or the over-the-wire server) can share the SAME channel the
     /// running shell drains, proving a connected client steers the live app.
@@ -13286,12 +12797,6 @@ impl HandshakeApp {
         &self.tab_bar_states
     }
 
-    /// Mutable view of the per-pane tab-bar state (for tests that seed a multi-tab pane before
-    /// driving a frame, and for future agent/operator tab mutation).
-    pub fn tab_bar_states_mut(&mut self) -> &mut HashMap<PaneId, TabBarState> {
-        &mut self.tab_bar_states
-    }
-
     fn dispatch_find_in_files_target_on_pane(
         &mut self,
         pane_id: &PaneId,
@@ -13507,12 +13012,6 @@ impl HandshakeApp {
     /// The project whose layout this shell currently shows (MT-009).
     pub fn active_project_id(&self) -> &str {
         &self.active_project_id
-    }
-
-    /// Exact entity currently owned by the explorer rename dialog. Exposed for deterministic
-    /// integration proof that row ids cannot cross backend handler boundaries.
-    pub fn pending_explorer_rename_target(&self) -> Option<&ExplorerRenameTarget> {
-        self.pending_rename.as_ref().map(|pending| &pending.target)
     }
 
     /// Read-only view of the top project-tab strip (MT-011): tests assert the project list, active id,
@@ -15374,19 +14873,18 @@ impl HandshakeApp {
     /// WP-KERNEL-012 MT-069 REMEDIATION: run the REAL document export for `format` on the mounted rich
     /// document — `export_document` (the MT-020 export-to-bytes core) then the file-save sink. The four
     /// FILE > Export Document menu items route here with their NAMED format (previously they silently
-    /// invoked the plain SaveManager save — the lying-enabled path). Production writes through
-    /// [`NativeFileSaveSink::spawn`] (the rfd dialog on a dedicated thread — HBR-QUIET, user-initiated)
-    /// unless another [`FileSaveSink`] is installed. Either way the outcome lands in
+    /// invoked the plain SaveManager save — the lying-enabled path). It writes through
+    /// [`NativeFileSaveSink::spawn`] (the rfd dialog on a dedicated thread — HBR-QUIET, user-initiated).
+    /// The outcome lands in
     /// `state.pending_file_save` (the SAME pollable slot the rich editor's own export picker fills), so
     /// the export is observable. Returns `true` when export bytes were produced.
     ///
     /// [`NativeFileSaveSink::spawn`]: crate::rich_editor::save::conflict_ui::NativeFileSaveSink::spawn
-    /// [`FileSaveSink`]: crate::rich_editor::save::conflict_ui::FileSaveSink
     fn export_active_document(
         &mut self,
         format: crate::rich_editor::save::export::ExportFormat,
     ) -> bool {
-        use crate::rich_editor::save::conflict_ui::{NativeFileSaveSink, PendingFileSave};
+        use crate::rich_editor::save::conflict_ui::{NativeFileSaveSink};
         use crate::rich_editor::save::export::{export_document, AssetByteSource};
 
         // Refuse to export a document whose authoritative GET has not landed.
@@ -15441,14 +14939,7 @@ impl HandshakeApp {
             &assets,
         ) {
             Ok(output) => {
-                if let Some(sink) = &self.export_save_sink {
-                    // Test sink: synchronous write, pre-resolved handle (no OS dialog — HBR-QUIET).
-                    let written = sink.save(&output);
-                    state.pending_file_save = Some(PendingFileSave::resolved_for_test(written));
-                } else {
-                    // Production: the rfd save dialog on a dedicated thread, polled non-blockingly.
-                    state.pending_file_save = Some(NativeFileSaveSink::spawn(&output));
-                }
+                state.pending_file_save = Some(NativeFileSaveSink::spawn(&output));
                 true
             }
             Err(err) => {
@@ -15560,14 +15051,6 @@ impl HandshakeApp {
         let server = crate::code_editor::TextBuffer::new(&server_text);
         let local = crate::code_editor::TextBuffer::new(&local_text);
         self.open_diff(server, local, "json")
-    }
-
-    /// WP-KERNEL-012 MT-009 REMEDIATION: the mounted diff/merge slot (test observability — a kittest
-    /// proves the operator route populated a REAL panel the mounted pane renders).
-    pub fn mounted_diff_slot(
-        &self,
-    ) -> Arc<Mutex<Option<std::sync::Arc<crate::code_editor::DiffEditorPanel>>>> {
-        Arc::clone(&self.editor_mounts.secondary.diff_slot)
     }
 
     /// Invalidate one exact split-pane Notes view without disturbing another ready/dirty view of the
@@ -15860,21 +15343,6 @@ impl HandshakeApp {
         }
     }
 
-    /// MT-099: install a freshly loaded backend document into the mounted rich editor and bind its
-    /// SaveManager/DraftManager to the same knowledge-documents route family used for the GET.
-    fn apply_loaded_rich_document(
-        &mut self,
-        doc: backend_client::RichDocBody,
-    ) -> Result<(), String> {
-        self.ensure_rich_document_workspace();
-        let pane_id = self
-            .active_rich_document_binding()
-            .filter(|(_, active_document_id)| active_document_id == &doc.document_id)
-            .map(|(pane_id, _)| pane_id)
-            .unwrap_or_else(|| "primary".to_owned());
-        self.apply_loaded_rich_document_to_view(doc, &pane_id)
-    }
-
     fn admit_rich_document_load_failure(
         &mut self,
         token: crate::rich_editor::document_owner::RichDocumentLoadToken,
@@ -16146,65 +15614,6 @@ impl HandshakeApp {
         }
     }
 
-    /// Inject a quick-switcher transport (MT-017) for tests/headless: a stub
-    /// [`crate::quick_switcher::LoomGraphSearchTransport`] drives the switcher with no live backend.
-    pub fn set_quick_switcher_transport(
-        &mut self,
-        transport: Arc<dyn crate::quick_switcher::LoomGraphSearchTransport>,
-    ) {
-        self.quick_switcher_transport = Some(transport);
-    }
-
-    /// Inject a tokio runtime handle (MT-017 tests): the headless `with_health` shell does not expose its
-    /// owned worker to general async clients, so a kittest supplies the explicit handle those clients use.
-    pub fn set_runtime_handle(&mut self, handle: tokio::runtime::Handle) {
-        // Build the Loom-block rename client onto the injected runtime so an injected-runtime shell
-        // (kittest) gets live off-thread rename too (MT-020).
-        self.loom_block_client = Some(crate::backend_client::LoomBlockClient::production(
-            handle.clone(),
-        ));
-        // MT-021: bridge the SCM + canvas off-thread clients onto the injected runtime too, so an
-        // injected-runtime shell (kittest) gets live source-control + canvas calls.
-        self.source_control_client = Some(crate::backend_client::SourceControlClient::production(
-            handle.clone(),
-        ));
-        self.canvas_client = Some(crate::backend_client::CanvasClient::production(
-            handle.clone(),
-        ));
-        // MT-101: bridge the model-session launch client onto the injected runtime so tests can point it
-        // at a capture backend and prove the real `/jobs` request.
-        self.model_session_launch_client = Some(
-            crate::backend_client::ModelSessionLaunchClient::production(handle.clone()),
-        );
-        // MT-022: the rail makes NO backend call (AC-022-9), so there is no rail transport to bridge onto
-        // the runtime — the rail emits its RailQuery intent into `search_rail_query` silently.
-        // MT-023: bridge the drawer-data client onto the injected runtime so an injected-runtime shell
-        // (kittest) gets live off-thread card fetches.
-        self.drawer_data_client = Some(crate::backend_client::DrawerDataClient::production(
-            handle.clone(),
-        ));
-        // MT-024: bridge the drawer card-action client onto the injected runtime so an injected-runtime
-        // shell (kittest) gets live off-thread pin/discard/stow/attach-evidence dispatch.
-        self.drawer_action_client = Some(crate::backend_client::DrawerActionClient::production(
-            handle.clone(),
-        ));
-        self.rebind_atelier_client(Some(
-            crate::backend_client::AtelierClient::production(handle.clone())
-                .with_authenticated_context(self.local_account.context.clone()),
-        ));
-        // MT-098: Runtime Chat deliberately stays on `self.rt`, whose owner is this HandshakeApp.
-        // `set_runtime_handle` accepts a caller-owned test handle and stores only a clone; rebinding chat
-        // to it would let the caller drop the runtime while the mounted pane remains alive, producing a
-        // cancelled spawn with no delivery and a permanent Probing state.
-        self.runtime_handle = Some(handle);
-
-        // WP-KERNEL-012 MT-008 REMEDIATION: discover + attach the REAL language server for the mounted
-        // code pane's language now that a runtime exists to drive the async client. rust-analyzer on
-        // PATH -> a real LspClient installed via set_lsp_client (spawned lazily on the first didOpen);
-        // absent -> the HONEST typed absent-state (the panel keeps its graceful disabled client).
-        self.attach_lsp_for_mounted_code_pane();
-    }
-
     /// WP-KERNEL-012 MT-008 REMEDIATION: probe the host PATH for the mounted code document's language
     /// server and install it on the mounted [`CodeEditorPanel`]. Idempotent for the same language; a
     /// language change replaces and drops the old client so a Rust server never receives another
@@ -16266,13 +15675,6 @@ impl HandshakeApp {
     /// honest live surface a test/operator/agent reads — `Attached` vs the typed `Absent`).
     pub fn lsp_attach_state(&self) -> LspAttachState {
         self.lsp_attach.clone()
-    }
-
-    /// WP-KERNEL-012 MT-008 REMEDIATION: the `(uri, buffer_version)` watermark the host drive loop last
-    /// pushed to the LSP server (`None` until the first didOpen). Test-observability surface.
-    pub fn lsp_doc_sync_watermark(&self) -> Option<(String, u64)> {
-        let (content_id, _) = self.active_code_panel_and_content_id();
-        self.lsp_doc_sync.get(&content_id).cloned()
     }
 
     /// WP-KERNEL-012 MT-008 REMEDIATION: the per-frame LSP document-sync pump, called from
@@ -16490,15 +15892,8 @@ impl HandshakeApp {
         self.code_ref_nav_client = client;
     }
 
-    /// WP-KERNEL-012 MT-079: the Arc-shared code panel behind the MOUNTED code pane (the AC-079-3 proof
-    /// drives this SAME panel — e.g. seeds a unified-undo entry then dispatches Undo through the bus and
-    /// observes the panel state mutate).
-    pub fn mounted_code_panel(&self) -> Arc<CodeEditorPanel> {
-        Arc::clone(&self.editor_mounts.code_panel)
-    }
-
-    /// The code panel selected by the active CodeSymbol tab. Unlike [`mounted_code_panel`], this
-    /// follows file-backed tabs opened by cross-file navigation.
+    /// The code panel selected by the active CodeSymbol tab. This follows file-backed tabs opened by
+    /// cross-file navigation.
     pub fn active_mounted_code_panel(&self) -> Arc<CodeEditorPanel> {
         self.active_code_panel_and_content_id().1
     }
@@ -16663,12 +16058,6 @@ impl HandshakeApp {
             && origin_context_epoch == self.code_document_context_epoch
     }
 
-    /// WP-KERNEL-012 MT-079: the Arc-shared rich editor state behind the MOUNTED Notes pane (the AC-079-5
-    /// proof enqueues a `pending_events` entry on this SAME state and asserts it reaches the nav bus).
-    pub fn mounted_rich_state(&self) -> Arc<Mutex<RichEditorState>> {
-        self.active_rich_state()
-    }
-
     /// Open the concrete wiki projection last bound for the active workspace. If the binding belongs to
     /// another workspace (or no projection is bound), open truthful wiki discovery instead of carrying
     /// stale cross-workspace identity into a pane that cannot load or save the requested page.
@@ -16703,21 +16092,6 @@ impl HandshakeApp {
         true
     }
 
-    /// WP-KERNEL-012 MT-080: the Arc-shared canvas board behind the MOUNTED canvas pane (the AC-080-2 proof
-    /// enqueues a `CanvasEvent` on this SAME board and asserts the host PATCH/re-fetch path fires).
-    pub fn mounted_canvas_events(
-        &self,
-    ) -> Arc<Mutex<Vec<crate::graph::canvas_board::CanvasEvent>>> {
-        Arc::clone(&self.editor_mounts.secondary.canvas_events)
-    }
-
-    /// WP-KERNEL-012 W3 (MT-026 remediation): the Arc-shared canvas BOARD state behind the mounted
-    /// canvas pane (the wire-capture proofs seed `visual_edges`/workspace on the SAME board the host
-    /// routing reads, e.g. the RemoveEdge visual-vs-semantic route split).
-    pub fn mounted_canvas_board(&self) -> Arc<Mutex<crate::graph::canvas_board::LoomCanvasBoard>> {
-        Arc::clone(&self.editor_mounts.secondary.canvas_board)
-    }
-
     /// WP-KERNEL-012 MT-027: the Arc-shared block collection view behind the mounted collection pane.
     pub fn mounted_block_collection_view(
         &self,
@@ -16732,18 +16106,6 @@ impl HandshakeApp {
         Arc::clone(&self.editor_mounts.secondary.collection_events)
     }
 
-    /// WP-KERNEL-012 W3 (MT-026 remediation): how many canvas mutation op cells are currently
-    /// in flight (pushed by `route_canvas_events`, consumed by the feed drain when resolved). The
-    /// wire-capture proofs park the runtime so dispatched ops stay in flight, making this an exact
-    /// count of the host dispatches an event batch produced — a drained-queue assertion alone cannot
-    /// distinguish "routed to a dispatch" from "swallowed by a dead catch-all" (the W2 audit finding).
-    pub fn canvas_op_cells_in_flight(&self) -> usize {
-        self.canvas_op_cells.len()
-            + self.canvas_create_cells.len()
-            + self.canvas_removal_cells.len()
-            + self.canvas_viewport_cells.len()
-    }
-
     fn next_canvas_create_sequence(&mut self, workspace_id: &str, canvas_block_id: &str) -> u64 {
         self.canvas_create_sequence = self.canvas_create_sequence.wrapping_add(1).max(1);
         self.canvas_latest_create_sequence.insert(
@@ -16751,21 +16113,6 @@ impl HandshakeApp {
             self.canvas_create_sequence,
         );
         self.canvas_create_sequence
-    }
-
-    /// WP-KERNEL-012 MT-080: the Arc-shared graph view behind the MOUNTED graph pane (the AC-080-3 proof
-    /// puts the view in Local mode + enqueues a `DepthChanged` and asserts the depth re-query carries the
-    /// new `max_depth`).
-    pub fn mounted_graph_view(&self) -> Arc<Mutex<crate::graph::graph_view::LoomGraphView>> {
-        Arc::clone(&self.editor_mounts.secondary.graph_view)
-    }
-
-    /// WP-KERNEL-012 MT-080: the Arc-shared outgoing-links nav queue behind the MOUNTED outgoing-links pane
-    /// (the AC-080-5 proof seeds a resolved link, clicks it, and asserts a nav target reaches this queue).
-    pub fn mounted_outgoing_links(
-        &self,
-    ) -> Arc<Mutex<crate::rich_editor::wikilinks::outgoing_links_panel::OutgoingLinksPanel>> {
-        Arc::clone(&self.editor_mounts.secondary.outgoing_links)
     }
 
     /// WP-KERNEL-012 MT-080: the Arc-shared relevant-memory panel behind the mounted relevant-memory pane.
@@ -17593,13 +16940,6 @@ impl HandshakeApp {
         }
     }
 
-    /// WP-KERNEL-012 MT-079: the shared session-context cell the editor mounts read each frame (tests
-    /// assert the shell pushed the active workspace + runtime into it so the editors thread real session
-    /// context on mount — AC-079-2).
-    pub fn editor_session_context(&self) -> SharedSessionContext {
-        Arc::clone(&self.editor_mounts.session)
-    }
-
     /// WP-KERNEL-012 MT-079: the last code-editor host-routed command the shell drained (Save /
     /// OpenCommandPalette). `None` until one is dispatched. The dispatch-observability surface for the
     /// AC-079-3 Save path. The host now snapshots and atomically writes the active disk-backed code
@@ -17840,12 +17180,6 @@ impl HandshakeApp {
         self.runtime_handle = Some(handle);
     }
 
-    /// Directly seed the quick-switcher recents key list (MT-017) for tests asserting recents-first
-    /// ordering without a live backend.
-    pub fn set_quick_switcher_recents(&mut self, recents: Vec<String>) {
-        self.quick_switcher_recents = recents;
-    }
-
     /// Close the quick switcher (MT-017). Used by the overlay's Escape / Close / backdrop dismiss and
     /// after a jump. Safe to call when already closed.
     pub fn close_quick_switcher(&mut self) {
@@ -17873,12 +17207,6 @@ impl HandshakeApp {
     /// The last transient quick-switcher recents error, if any (MT-017), for tests + the status row.
     pub fn quick_switcher_recents_error(&self) -> Option<&str> {
         self.quick_switcher_recents_error.as_deref()
-    }
-
-    /// The current quick-switcher graph-search results (MT-017), for tests asserting the search
-    /// delivered hits. Unordered (the overlay applies recents-first ordering at render time).
-    pub fn quick_switcher_search_results(&self) -> &[crate::quick_switcher::LoomGraphSearchHit] {
-        self.quick_switcher_search.results()
     }
 
     /// The active pane id, if any (MT-006 focus). Read by tests asserting a jump landed, and by future
@@ -19019,15 +18347,6 @@ impl HandshakeApp {
         self.drawer_action_success
     }
 
-    /// Whether a Discard is currently ARMED awaiting in-app confirmation (MT-024 BLOCKER FIX / HBR-STOP /
-    /// RISK-024-A), with the target block id if so. Readable by tests: a `Some` proves the menu's Discard
-    /// item ARMED the confirm gate instead of dispatching the DELETE.
-    pub fn confirm_discard_block_id(&self) -> Option<&str> {
-        self.confirm_discard
-            .as_ref()
-            .map(|(_, t)| t.block_id.as_str())
-    }
-
     /// Set the active job id an Attach-evidence action records against (MT-024 AC-024-9). `None` disables
     /// the backend call (the action then shows a "no active job" message).
     pub fn set_active_job_id(&mut self, job_id: Option<String>) {
@@ -19166,24 +18485,6 @@ impl HandshakeApp {
     /// clears after a Save is dispatched — the key never lingers in the UI).
     pub fn cloud_key_draft_is_empty(&self, provider: &str) -> bool {
         self.cloud_models.key_draft_is_empty(provider)
-    }
-
-    /// MT-015 accessor: the last CLI-bridge official-login command launched (program, args).
-    pub fn last_cli_login_launch(&self) -> Option<&(String, Vec<String>)> {
-        self.last_cli_login_launch.as_ref()
-    }
-
-    /// MT-015 v5: the last operator answer submitted through the in-app login
-    /// panel (provider id + answer text), for tests and diagnostics.
-    pub fn last_cli_login_input(&self) -> Option<&(String, String)> {
-        self.last_cli_login_input.as_ref()
-    }
-
-    /// MT-015 test helper: control whether a CLI-bridge login actually spawns a terminal. Tests keep this
-    /// suppressed so a login click records the intent without opening a focus-stealing console.
-    #[doc(hidden)]
-    pub fn set_suppress_cli_login_launch(&mut self, suppress: bool) {
-        self.suppress_cli_login_launch = suppress;
     }
 
     fn clear_cloud_edit_state(&mut self) {
@@ -19434,11 +18735,9 @@ impl HandshakeApp {
     }
 
     fn launch_cli_bridge_login(&mut self, provider: &str) -> bool {
-        let command = match provider {
-            "claude_code" => ("claude", vec!["auth".to_owned(), "login".to_owned()]),
-            "codex" => ("codex", vec!["login".to_owned()]),
-            _ => return false,
-        };
+        if !matches!(provider, "claude_code" | "codex") {
+            return false;
+        }
         // A live login must be stopped or finish before another replaces its owner.
         if self.cloud_models.login_panel().is_some_and(|p| {
             !p.state.is_terminal() && !(p.session_id.is_empty() && p.error.is_some())
@@ -19457,10 +18756,6 @@ impl HandshakeApp {
             .unwrap_or_else(|| provider.to_owned());
         self.cloud_login_cancel_pending = None;
         self.cloud_models.open_login_panel(provider, &label);
-        self.last_cli_login_launch = Some((command.0.to_owned(), command.1));
-        if self.suppress_cli_login_launch {
-            return false;
-        }
         let (Some(client), Some(handle)) = (
             self.cloud_access_client.clone(),
             self.runtime_handle.clone(),
@@ -19525,13 +18820,6 @@ impl HandshakeApp {
                 .set_login_error("No live login session to answer or stop.");
             return false;
         };
-        // The test observation is confined to the explicitly suppressed headless shell.
-        if self.suppress_cli_login_launch {
-            if let Some(input) = input.as_ref() {
-                self.last_cli_login_input = Some((provider.to_owned(), input.to_string()));
-            }
-            return false;
-        }
         let (Some(client), Some(handle)) = (
             self.cloud_access_client.clone(),
             self.runtime_handle.clone(),
@@ -19802,25 +19090,6 @@ impl HandshakeApp {
 
     pub fn workspace_settings(&self) -> &crate::workspace_settings::WorkspaceSettingsState {
         &self.workspace_settings
-    }
-
-    /// Inject a settings transport (MT-018) for tests/headless: a stub
-    /// [`crate::workspace_settings::SettingsTransport`] drives the persistence with no live backend.
-    pub fn set_settings_transport(
-        &mut self,
-        transport: Arc<dyn crate::workspace_settings::SettingsTransport>,
-    ) {
-        self.settings_transport = Some(transport);
-    }
-
-    /// Inject a canonical PreferenceRecord transport (MT-072 FAIL_V2) for tests/headless: a stub
-    /// [`crate::preference_client::PreferenceTransport`] captures the PUT/reset/list the editor settings
-    /// dialog drives, so the UI-wiring round-trip is provable without a live server.
-    pub fn set_preference_transport(
-        &mut self,
-        transport: Arc<dyn crate::preference_client::PreferenceTransport>,
-    ) {
-        self.preference_transport = Some(transport);
     }
 
     /// The last transient settings persistence error, if any (MT-018), for tests + the status row.
@@ -20268,12 +19537,6 @@ impl HandshakeApp {
         }
         // Keep the queue moving.
         self.flush_preference_write_now();
-    }
-
-    /// The number of queued + in-flight preference writes (tests: assert the write path is exercised).
-    #[doc(hidden)]
-    pub fn preference_write_queue_len(&self) -> usize {
-        self.preference_write_queue.len()
     }
 
     /// Schedule a debounced settings `PUT` (MT-018, red-team R2): a flush fires
@@ -35167,17 +34430,9 @@ impl HandshakeApp {
         }) else {
             return;
         };
-        // Claim the deterministic test seam at generation creation. Claiming it after `mgr.load` would
-        // let whichever concurrent generation completed first consume the process-wide arm, making the
-        // supposedly targeted generation race depend on socket timing.
-        let pause_before_publication = self
-            .layout_load_publication_pause
-            .arm_next
-            .swap(false, std::sync::atomic::Ordering::SeqCst);
         let project = project_id.to_owned();
         let manager = self.layout_manager.clone();
         let cell = self.layout_load_cell.clone();
-        let publication_pause = Arc::clone(&self.layout_load_publication_pause);
         let shutdown = self.layout_shutdown.clone();
         let publication_gate = self.layout_publication_gate.clone();
         let operation_handle = crate::diagnostics::register_backend_operation();
@@ -35200,21 +34455,6 @@ impl HandshakeApp {
                 let mut mgr = manager.lock().unwrap_or_else(|p| p.into_inner());
                 (mgr.load(&project), !mgr.last_load_was_unanswered())
             };
-            if pause_before_publication {
-                publication_pause
-                    .paused_generation
-                    .store(generation.as_u64(), std::sync::atomic::Ordering::SeqCst);
-                while !publication_pause
-                    .release
-                    .load(std::sync::atomic::Ordering::SeqCst)
-                    && !shutdown.load(std::sync::atomic::Ordering::SeqCst)
-                {
-                    std::thread::sleep(BACKGROUND_WORKER_SHUTDOWN_POLL);
-                }
-                publication_pause
-                    .paused_generation
-                    .store(0, std::sync::atomic::Ordering::SeqCst);
-            }
             {
                 // Publication and its event-driven wake are one shutdown-serialized critical section.
                 // Teardown cannot raise the shutdown edge between eligibility and the cell write/wake.
@@ -38697,15 +37937,6 @@ impl eframe::App for HandshakeApp {
         // and FLOOD the bounded ring with false SlowFrame events. Timing the WORK inside `update` is
         // small on an idle frame regardless of the wait, so the idle keep-alive never flags.
         let work_start = std::time::Instant::now();
-        // MT-085 test seam: a kittest may inject synthetic work so a REAL slow frame flags from this live
-        // path (AC-005-2). `0` in production — a single `if` with no sleep, so the measurement is
-        // unchanged for the shipped binary. The sleep lands INSIDE the measured window, exactly like
-        // heavy real UI work.
-        if self.extra_frame_work_micros > 0 {
-            std::thread::sleep(std::time::Duration::from_micros(
-                self.extra_frame_work_micros,
-            ));
-        }
         self.ui(ctx);
         let frame_work = work_start.elapsed();
         // Record the frame's work time + (debounced) emit a typed SlowFrame if it exceeded the slow

@@ -4,8 +4,7 @@
 //! outside this module (`theme/palette.rs` and `theme/syntax.rs`). Widget code consumes
 //! semantic tokens (`palette.bg`, `palette.accent`, `palette.syntax.keyword`, ...) so the
 //! whole app can switch dark/light at runtime and accept per-workspace token overrides
-//! without touching widget code. (CONTROL-4: the no-hardcode invariant is grep-enforced
-//! by `tests/test_theme.rs`.)
+//! without touching widget code (CONTROL-4).
 //!
 //! Token values are ported verbatim from the legacy React app's CSS custom properties
 //! (`app/src/App.css` `:root` for light, `[data-theme='dark']` for dark) so the native

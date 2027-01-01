@@ -161,7 +161,7 @@
     "cargo_lockfiles": ["src/backend/handshake_core/Cargo.lock", "app/src-tauri/Cargo.lock"]
   },
   "scan_self_exempt_paths": {
-    "description": "HARDENED (H3, external-validator finding): replaces a blanket excludePathSubstrings:['dependency_policy','dependency-policy'] exemption that was so broad it silently excluded the REAL product runtime file app/src/harness/dependency_policy_harness.tsx (and any other product file whose path merely contains the substring) from the CDN + docker source tripwires. Only the EXACT policy-data, scanner, and test files below — which legitimately embed forbidden-pattern literals as data or negative-test fixtures — are exempt from those source scans. Every other product source file (including dependency_policy_harness.tsx) is scanned like any other product source. Paths are repo-relative and matched EXACTLY (no substring widening).",
+    "description": "HARDENED (H3, external-validator finding): replaces a blanket excludePathSubstrings:['dependency_policy','dependency-policy'] exemption that was so broad it silently excluded any product file whose path merely contains the substring from the CDN + docker source tripwires. Only the EXACT policy-data and scanner files below — which legitimately embed forbidden-pattern literals as data — are exempt from those source scans. Every other product source file is scanned like any other product source. Paths are repo-relative and matched EXACTLY (no substring widening).",
     "paths": [
       "src/backend/handshake_core/src/dependency_policy/input_registry.rs",
       "src/backend/handshake_core/src/dependency_policy/manifest_tripwires.rs",

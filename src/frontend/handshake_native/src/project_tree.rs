@@ -1057,7 +1057,7 @@ pub const PROJECT_TREE_RETRY_AUTHOR_ID: &str = "project-tree.retry";
 fn measure_label(ui: &egui::Ui, label: &str) -> f32 {
     // The galley color does not affect layout width; use egui's PLACEHOLDER sentinel (the "decided
     // later" color) rather than a hardcoded color literal so this measurement helper sources no real
-    // color outside the palette module (theme-hygiene gate in test_theme.rs).
+    // color outside the palette module.
     let galley = ui.painter().layout_no_wrap(
         label.to_owned(),
         egui::FontId::proportional(13.0),

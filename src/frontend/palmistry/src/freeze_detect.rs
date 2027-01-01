@@ -229,12 +229,6 @@ impl FreezeDetector {
         }
     }
 
-    /// The same detector with another limit for the time to the first frame. For tests.
-    pub fn with_start_limit(mut self, start_limit: Duration) -> Self {
-        self.start_limit = start_limit;
-        self
-    }
-
     /// The app has not drawn its first frame. Only a start beyond the limit whose window does not answer, or
     /// that has no window, is reported.
     fn poll_start(&mut self, now: Instant, probe: &dyn HungWindowProbe) -> FreezeState {

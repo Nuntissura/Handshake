@@ -1,10 +1,7 @@
 // WP-KERNEL-009 / NativeDependencyAndPackaging — shared dependency-policy scanners.
 //
-// Single implementation of the tripwire scans consumed by BOTH:
-//   - vitest tests under app/src/lib/dependency_policy/*.test.ts
-//     (MT-018 bundled-library policy, MT-024 docker tripwire, MT-025 sqlite
-//     tripwire, MT-019 lock audit), and
-//   - the MT-032 validator hook app/scripts/check-dependency-policy.mjs.
+// Single implementation of the tripwire scans consumed by the MT-032 validator
+// hook app/scripts/check-dependency-policy.mjs.
 //
 // Data authority: app/src/lib/dependency_policy/runtime_dependency_allowlist.json
 // (MT-017). Every scan derives its patterns from that document; nothing is
@@ -60,9 +57,9 @@ export function loadAllowlist(repoRoot) {
 
 /**
  * Repo-relative paths that legitimately embed forbidden-pattern literals as
- * policy DATA or negative-test FIXTURES (H3). Matched EXACTLY — no substring
- * widening — so a real product file (e.g. dependency_policy_harness.tsx) whose
- * path merely contains "dependency_policy" is NOT exempted from source scans.
+ * policy DATA (H3). Matched EXACTLY — no substring widening — so a product
+ * file whose path merely contains "dependency_policy" is NOT exempted from
+ * source scans.
  */
 export function selfExemptPathSet(allowlist) {
   return new Set(allowlist.scan_self_exempt_paths?.paths ?? []);
@@ -215,9 +212,9 @@ export function scanDockerDefault({ repoRoot, allowlist }) {
     files,
     patterns: cls.source_scan_patterns,
     exceptPathPrefixes: allowlist.docker_opt_in_exceptions.map((e) => e.path_prefix),
-    // H3: precise policy-data/fixture allowlist (exact paths), NOT a broad
-    // substring that would also exempt real product files like
-    // app/src/harness/dependency_policy_harness.tsx.
+    // H3: precise policy-data allowlist (exact paths), NOT a broad substring
+    // that would also exempt a product file whose path only contains
+    // "dependency_policy".
     exactExemptPaths: selfExemptPathSet(allowlist),
   });
 }
@@ -287,9 +284,9 @@ export function scanCdnReferences({ repoRoot, allowlist }) {
     repoRoot,
     files,
     patterns: cls.source_scan_patterns,
-    // H3: precise policy-data/fixture allowlist (exact paths). The product
-    // surface app/src/harness/dependency_policy_harness.tsx is now scanned like
-    // any other product source instead of being blanket-exempted by substring.
+    // H3: precise policy-data allowlist (exact paths). A product file whose
+    // path only contains "dependency_policy" is scanned like any other product
+    // source.
     exactExemptPaths: selfExemptPathSet(allowlist),
   });
 }
@@ -573,183 +570,6 @@ export function cargoTreeProvesAbsent({ manifestDir, crateName }) {
     .split(/\r?\n/)
     .filter((l) => l.trim().length > 0 && !l.startsWith("warning:"));
   return meaningful.length === 0;
-}
-
-/**
- * MT-027 — finds worker-load sites in built JS whose URL argument is a
- * LITERAL http(s) origin: `new Worker("https://...")`,
- * `new Worker(new URL("https://...", ...))`, `importScripts("https://...")`.
- * Bundled-local loads (relative URLs resolved against import.meta.url /
- * self.location) are the only allowed form. Doc-comment URLs near a worker
- * call (e.g. the MDN links TypeScript ships next to its importScripts
- * mentions) are NOT loads and are not flagged; dynamic non-literal loads
- * cannot be resolved statically and are covered by the MT-030 runtime proof
- * (network cut, zero external requests).
- */
-export function externalWorkerLoads(content, path) {
-  const violations = [];
-  const sitePattern =
-    /(?:new\s+(?:Shared)?Worker|importScripts)\s*\(\s*(?:new\s+URL\s*\(\s*)?["'`](https?:\/\/[^"'`]+)/g;
-  for (const match of content.matchAll(sitePattern)) {
-    violations.push({
-      path,
-      site: match[0].slice(0, 80),
-      url: match[1].slice(0, 160),
-    });
-  }
-  return violations;
-}
-
-/**
- * MT-027 — applies the allowlist's built_output_scan_exceptions to occurrences
- * of a forbidden CDN pattern in built-output text: a hit is exempt only when
- * the exception's required_context_marker appears within max_marker_distance
- * characters (self-verifying scope — the exception cannot widen to unrelated
- * occurrences of the same pattern). Returns repo-relative paths via `relPath`.
- */
-export function partitionCdnHits({ content, relPath, pattern, allowlist }) {
-  const exceptions = allowlist.built_output_scan_exceptions ?? [];
-  const violations = [];
-  const exempted = [];
-  let index = 0;
-  const lowered = content.toLowerCase();
-  while ((index = lowered.indexOf(pattern, index)) !== -1) {
-    const applicable = exceptions.find((exc) => {
-      if (exc.pattern !== pattern) return false;
-      // H1: forward_only windows require the marker to PRECEDE the hit (the real
-      // Excalidraw shape is `"ASSETS_FALLBACK_URL",`+esm.sh, marker ~30 chars
-      // before). A forward-only window therefore looks BACKWARD from the hit and
-      // does not extend past it, so a second hostile esm.sh AFTER the marker
-      // cannot borrow the marker on its right.
-      const from = Math.max(0, index - exc.max_marker_distance);
-      const to = exc.forward_only
-        ? index
-        : Math.min(content.length, index + exc.max_marker_distance);
-      return content.slice(from, to).includes(exc.required_context_marker);
-    });
-    if (applicable) {
-      exempted.push({
-        path: relPath,
-        pattern,
-        dependency: applicable.dependency,
-        marker: applicable.required_context_marker,
-      });
-    } else {
-      violations.push({ path: relPath, pattern, offset: index });
-    }
-    index += pattern.length;
-  }
-  return { violations, exempted };
-}
-
-/** Counts case-insensitive occurrences of `needle` in `text`. */
-function countOccurrences(text, needle) {
-  if (!needle) return 0;
-  const lowered = text.toLowerCase();
-  const lneedle = needle.toLowerCase();
-  let n = 0;
-  let i = 0;
-  while ((i = lowered.indexOf(lneedle, i)) !== -1) {
-    n += 1;
-    i += lneedle.length;
-  }
-  return n;
-}
-
-/**
- * H1 — single-occurrence whitelist for marker-exempted CDN patterns. For each
- * built_output_scan_exception that declares max_total_occurrences, counts that
- * pattern across the WHOLE dist tree (all provided {relPath, content} files)
- * and FAILS when the total exceeds the cap — regardless of marker proximity.
- * This closes the proximity-window evasion: a second hostile esm.sh planted
- * near the legitimate ASSETS_FALLBACK_URL marker is rejected because there can
- * be at most ONE esm.sh in the entire product dist.
- *
- * Returns { perPattern: [{pattern, count, max, ok, locations}], violations }.
- */
-export function assertSingleOccurrenceExceptions({ files, allowlist }) {
-  const exceptions = (allowlist.built_output_scan_exceptions ?? []).filter(
-    (exc) => typeof exc.max_total_occurrences === "number",
-  );
-  const perPattern = [];
-  const violations = [];
-  for (const exc of exceptions) {
-    let count = 0;
-    const locations = [];
-    for (const { relPath, content } of files) {
-      const c = countOccurrences(content, exc.pattern);
-      if (c > 0) {
-        count += c;
-        locations.push({ path: relPath, count: c });
-      }
-    }
-    const ok = count <= exc.max_total_occurrences;
-    perPattern.push({
-      pattern: exc.pattern,
-      count,
-      max: exc.max_total_occurrences,
-      ok,
-      locations,
-    });
-    if (!ok) {
-      violations.push({
-        pattern: exc.pattern,
-        count,
-        max: exc.max_total_occurrences,
-        dependency: exc.dependency,
-        locations,
-        detail: `${exc.pattern} occurs ${count}x in built output but the marker exception permits at most ${exc.max_total_occurrences}; a hostile occurrence cannot hide beside the legitimate ${exc.dependency} fallback`,
-      });
-    }
-  }
-  return { perPattern, violations };
-}
-
-/**
- * H4 — split-host string-concatenation normalization for BUILT output. Minified
- * bundlers leave concatenations like `"https://cdn." + "jsdelivr.net"` intact;
- * a literal-substring CDN scan misses them. This collapses adjacent
- * string-literal concatenations (`"a" + "b"` → `"ab"`, including `+` across
- * whitespace/newlines, single/double/backtick quotes) so the host re-forms as a
- * contiguous substring the CDN-pattern scan then catches. Conservative: it only
- * joins string-literal-to-string-literal `+` joins and never alters non-string
- * tokens, so it cannot fabricate a host that was not spelled across adjacent
- * literals. Intended for app/dist built output where split-host evasion matters.
- */
-export function normalizeSplitHostLiterals(content) {
-  // Collapse `"..." + "..."` (and ' / ` quoted) repeatedly until stable, so a
-  // 3+ part split ("https://cdn." + "js" + "delivr.net") fully re-forms.
-  const joinPattern = /(["'`])([^"'`]*)\1\s*\+\s*(["'`])([^"'`]*)\3/g;
-  let prev;
-  let out = content;
-  let guard = 0;
-  do {
-    prev = out;
-    // Re-emit as a double-quoted literal carrying the concatenated text. The
-    // quote style of the result is irrelevant — only the inner text is scanned.
-    out = out.replace(joinPattern, (_m, _q1, a, _q2, b) => `"${a}${b}"`);
-    guard += 1;
-  } while (out !== prev && guard < 50);
-  return out;
-}
-
-/**
- * H4 — scans normalized built-output text for CDN host patterns that only
- * appear once adjacent string literals are concatenated. Returns split-host
- * hits that are NOT already present as contiguous substrings in the raw content
- * (those are the literal-scan's job), so this reports the EVASION cases only.
- */
-export function scanSplitHostCdn({ content, relPath, patterns }) {
-  const rawLower = content.toLowerCase();
-  const normalizedLower = normalizeSplitHostLiterals(content).toLowerCase();
-  const hits = [];
-  for (const pattern of patterns) {
-    const p = pattern.toLowerCase();
-    if (normalizedLower.includes(p) && !rawLower.includes(p)) {
-      hits.push({ path: relPath, pattern, kind: "split-host-concatenation" });
-    }
-  }
-  return hits;
 }
 
 /**

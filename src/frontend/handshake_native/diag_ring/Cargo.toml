@@ -11,7 +11,7 @@
 #
 # Standalone [workspace] table: the repo has NO root cargo workspace (see the handshake-native
 # Cargo.toml header), so each crate stands alone as its own workspace root. This crate mirrors that
-# convention so `cargo test -p handshake-diag-ring` run from this dir resolves cleanly without being
+# convention so `cargo build -p handshake-diag-ring` run from this dir resolves cleanly without being
 # pulled into handshake-native's or palmistry's workspace.
 #
 # Pure substrate: NO tokio, NO egui, NO reqwest. memmap2 = the OS shared-memory map; bytemuck =

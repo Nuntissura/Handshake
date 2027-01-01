@@ -32,8 +32,7 @@
 //! ## Theme tokens (CONTROL-4)
 //!
 //! Every frame color comes from [`crate::theme::palette::canvas_section_palette`] (a sanctioned `Color32`
-//! home). This module constructs NO `Color32` literal — the no-hardcoded-color guard
-//! (`tests/test_theme.rs`) exempts only `palette.rs`/`syntax.rs`.
+//! home). This module constructs NO `Color32` literal: colours live only in `palette.rs`/`syntax.rs`.
 //!
 //! ## AccessKit (HBR-SWARM)
 //!

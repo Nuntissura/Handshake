@@ -1,16 +1,5 @@
-# WP-KERNEL-011 MT-031 — generated native-GUI proof artifacts.
-#
-# The integration tests (installer_build_smoke.rs, bundled_deps_audit.rs, focus-audit tests, etc.)
-# regenerate JSON reports under tests/native_gui/artifacts/ on every run. They are reproducible build
-# outputs, not source, so committing them dirties the tree on each test run. Ignore them here.
-#
-# NOTE: focus_audit_quiet_report.json (MT-030) was already committed before this rule existed; git keeps
-# tracking already-tracked files even when ignored, so that file is unaffected until KERNEL_BUILDER runs
-# `git rm --cached` on the generated reports at commit time. New report files stay untracked.
+# JSON reports of old native-GUI test runs that may still be on disk.
 /tests/native_gui/artifacts/*_report.json
 
-# WP-KERNEL-012 MT-001 — code-editor panel screenshot proof (PT-003).
-# tests/test_code_editor_panel.rs regenerates MT-001-panel-basic.png under test_output/ on every run
-# and ALSO mirrors it to the external artifacts root (../Handshake_Artifacts/handshake-test/...). The
-# PNG is a reproducible test output, not source (CX-212E), so it must not be committed into the repo.
+# Screenshots of old test runs that may still be on disk.
 /test_output/

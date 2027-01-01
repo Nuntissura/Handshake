@@ -1,11 +1,7 @@
 //! `palmistry` library crate — the Tier 3 EXTERNAL out-of-process watcher's reusable modules
 //! (WP-KERNEL-012 MT-089..MT-093, Master Spec v02.196 §6.13).
 //!
-//! The watcher BINARY (`src/main.rs`) is a thin entrypoint over these modules; exposing them as a library
-//! lets the integration tests under `tests/` (e.g. `test_survivor_store.rs`, `test_fr_forward.rs`) drive
-//! the REAL production types directly (a `[bin]`-only crate's items are not importable by `tests/`). The
-//! binary and the tests therefore exercise the SAME code — no test-only reimplementation of the store /
-//! forwarder logic.
+//! The watcher BINARY (`src/main.rs`) is a thin entrypoint over these modules.
 //!
 //! Module map:
 //! - [`cli`] — argument/env intake (MT-089).

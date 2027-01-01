@@ -48,7 +48,7 @@ use crate::user_manual::migration_plan::naming_migration_plan;
 use crate::user_manual::projection::{
     render_builtin_page_markdown, render_page_html, render_page_markdown,
 };
-use crate::user_manual::registry::{user_manual_access_points, wp009_surface_registry};
+use crate::user_manual::registry::{user_manual_access_points};
 use crate::user_manual::seed::{ensure_seeded, QUICKSTART_AREAS};
 use crate::user_manual::spec_seed::spec_enrichment_seed;
 use crate::user_manual::store::{ManualSource, UserManualStore, LIST_CAP};
@@ -724,17 +724,4 @@ async fn resync(
     let db = db_for(&state);
     let report = ensure_seeded(&db).await.map_err(storage_error)?;
     Ok(Json(json!({"resync": report})))
-}
-
-// ---------------------------------------------------------------------------
-// Registry self-check helper exposed for tests (not a route).
-// ---------------------------------------------------------------------------
-
-/// The registry rows for THIS module's own routes — used by the
-/// doc-vs-runtime test to confirm the manual documents itself accurately.
-pub fn own_registry_rows() -> Vec<&'static crate::user_manual::registry::SurfaceDescriptor> {
-    wp009_surface_registry()
-        .iter()
-        .filter(|s| s.route.starts_with("/usermanual"))
-        .collect()
 }

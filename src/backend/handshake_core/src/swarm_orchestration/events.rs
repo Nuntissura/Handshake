@@ -8,9 +8,8 @@
 //!
 //! ## FR-EVT-SWARM-* registry note
 //!
-//! The canonical `FrEventId` enum + its JSON manifest live under `.GOV/` and
-//! are locked by an alignment test (`tests/fr_event_registry_tests.rs`) that
-//! fails CI if the Rust enum and the on-disk manifest drift. This backend wave
+//! The canonical `FrEventId` enum and its JSON manifest under `.GOV/` must be
+//! kept equal by hand; no test fails when they drift. This backend wave
 //! is constrained to product code only and must not edit `.GOV/`. So the
 //! FR-EVT-SWARM-* identifiers are defined here as their own self-contained,
 //! round-trippable constant table ([`SwarmFrEventId`]) — the same shape and

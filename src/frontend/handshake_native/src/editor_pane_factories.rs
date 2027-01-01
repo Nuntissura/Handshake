@@ -201,8 +201,6 @@ pub fn is_new_note_id(content_id: &str) -> bool {
 pub struct RichEditorDocumentStore {
     /// The start note and its view incarnation. The first save gives it a document, and an empty note takes its place.
     base: Mutex<(Arc<Mutex<RichEditorState>>, uuid::Uuid)>,
-    /// Makes the start note of a workspace.
-    start_note: Mutex<fn() -> RichEditorState>,
     /// `(document_id, pane_id)` keeps two split views of the same document from sharing selection,
     /// scroll, popup, or accessibility-registration state.
     #[allow(clippy::type_complexity)]
@@ -230,7 +228,6 @@ impl RichEditorDocumentStore {
     pub fn new(base_state: Arc<Mutex<RichEditorState>>) -> Self {
         Self {
             base: Mutex::new((base_state, uuid::Uuid::now_v7())),
-            start_note: Mutex::new(RichEditorState::blank),
             states: Mutex::new(BTreeMap::new()),
             view_incarnations: Mutex::new(BTreeMap::new()),
             document_authority_views: Mutex::new(BTreeMap::new()),
@@ -263,17 +260,9 @@ impl RichEditorDocumentStore {
         self.base.lock().unwrap_or_else(|e| e.into_inner()).1
     }
 
-    /// Let every workspace start with the note `start_note` makes. The headless test shell writes in the
-    /// sample note; the product starts with an empty one.
-    pub(crate) fn set_start_note(&self, start_note: fn() -> RichEditorState) {
-        *self.start_note.lock().unwrap_or_else(|e| e.into_inner()) = start_note;
-        *self.base_state().lock().unwrap_or_else(|e| e.into_inner()) = start_note();
-    }
-
     /// The start note that follows `previous`, with its operator settings and its place in the action registry.
     fn next_start_note(&self, previous: &mut RichEditorState) -> RichEditorState {
-        let start_note = *self.start_note.lock().unwrap_or_else(|e| e.into_inner());
-        let mut next = start_note();
+        let mut next = RichEditorState::blank();
         next.theme = previous.theme;
         next.editor_font_size = previous.editor_font_size;
         next.rich_keymap = previous.rich_keymap.clone();
@@ -1329,12 +1318,6 @@ impl CodeEditorDocumentStore {
     pub fn lsp_clients(&self) -> Vec<Arc<crate::code_editor::lsp_client::LspClient>> {
         let clients = self.lsp_clients_by_language.lock().unwrap_or_else(|error| error.into_inner());
         clients.values().cloned().collect()
-    }
-
-    /// Deterministic collision-free AccessKit namespace for a document identity (test/diagnostic
-    /// seam used to prove the same files receive the same identities regardless of open order).
-    pub fn instance_namespace_for_content_id(content_id: &str) -> String {
-        document_instance_namespace(content_id)
     }
 
     /// Remove a file-backed panel only after its tab has actually closed. The base/untitled panel is
