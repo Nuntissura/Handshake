@@ -311,7 +311,7 @@ const TEST_MAX_CLAIMS: u32 = 4;
 /// do not exist.
 fn policy_of(authority: &DeviceAuthority) -> QuotaPolicy {
     match authority {
-        DeviceAuthority::Issued(issued) => issued.unreachable(),
+        DeviceAuthority::Issued(issued) => issued.quota_policy(),
         DeviceAuthority::Test(_) => test_policy(),
     }
 }
