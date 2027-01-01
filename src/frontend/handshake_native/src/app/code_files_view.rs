@@ -1,6 +1,6 @@
 //! The screen side of code files: it joins the toolkit-free logic of `code_documents` to the tabs and
 //! draws the questions. No file is read or written on the drawing thread.
-use super::code_documents::{self as documents, Baseline, Baselines, OnDisk, Seen, Stamp, Watch};
+use super::code_documents::{self as documents, Baseline, Baselines, Decision, OnDisk, Seen, Stamp, Watch};
 use super::*;
 
 const LOOK_EVERY: std::time::Duration = std::time::Duration::from_secs(1);
@@ -119,9 +119,8 @@ impl HandshakeApp {
     /// an existing one is replaced. True when the window was opened.
     pub(super) fn save_code_as(&mut self, ctx: &egui::Context, pane_id: Option<PaneId>) -> bool {
         let asked = super::code_explorer_view::asked_now(ctx);
-        if super::code_explorer_view::by_model(ctx) {
-            self.quick_switcher_nav_status =
-                Some("Only the person at this computer picks where a file is saved.".to_owned());
+        if let Some(why) = Decision::PickSaveTarget.refused(super::code_explorer_view::by_model(ctx)) {
+            self.quick_switcher_nav_status = Some(why.to_owned());
             return false;
         }
         let (content_id, panel) = self.code_panel_in(pane_id.as_ref());
@@ -184,7 +183,7 @@ impl HandshakeApp {
                     // What the person agreed to replace: a change after this is not written over.
                     documents::disk_hash(&target).and_then(|seen| {
                         documents::save_as(seen, &text, form, eol, |bytes, still| {
-                            atomic_save_code_document(&target, bytes, still)
+                            documents::atomic_save(&target, bytes, still)
                         })
                     })
                 };
@@ -388,10 +387,11 @@ impl HandshakeApp {
         });
         let Some(choice) = choice else { return };
         ctx.request_repaint();
-        if matches!(choice, ConflictChoice::KeepMine) && super::code_explorer_view::by_model(ctx) {
-            self.quick_switcher_nav_status =
-                Some("Only the person at this computer writes over the other change.".to_owned());
-            return;
+        if matches!(choice, ConflictChoice::KeepMine) {
+            if let Some(why) = Decision::OverwriteOutsideChange.refused(super::code_explorer_view::by_model(ctx)) {
+                self.quick_switcher_nav_status = Some(why.to_owned());
+                return;
+            }
         }
         match (choice, theirs) {
             (ConflictChoice::KeepMine, Some(theirs)) => {

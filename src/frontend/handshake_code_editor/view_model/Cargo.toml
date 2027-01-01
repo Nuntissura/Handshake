@@ -8,5 +8,6 @@ description = "Toolkit-free view models of the Handshake code editor: find match
 # The same asset revisions as the native host, so both see one set of types.
 [dependencies]
 handshake_code_structure = { git = "https://github.com/Nuntissura/assets.git", rev = "a7938150463bf4d62e2830fb3c2fa08eb63a4875" }
+handshake_diff_merge = { git = "https://github.com/Nuntissura/assets.git", rev = "7e6c64c529575b69ea3f30bc5bab42a133e5ee66" }
 handshake_find_replace = { git = "https://github.com/Nuntissura/assets.git", rev = "cf676f2422aedcfef1e213f3a18118ad4f8c441a" }
 handshake_text_mechanics = { git = "https://github.com/Nuntissura/assets.git", rev = "cd2acf846766b3af8ab36b2538369c269047ea28", default-features = false }

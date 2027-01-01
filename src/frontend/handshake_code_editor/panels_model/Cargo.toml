@@ -3,4 +3,11 @@ name = "handshake_code_editor_panels_model"
 version = "0.1.0"
 edition = "2021"
 publish = false
-description = "Completion and request state for the Handshake code editor."
+description = "Toolkit-free state of the code editor's panels: completion, rename, quick fixes, formatting, go to line and language server locations."
+
+[dependencies]
+handshake_rename = { git = "https://github.com/Nuntissura/assets.git", rev = "6992220ed3668b754baee488fb2d22500f2aa35d" }
+handshake_text_mechanics = { git = "https://github.com/Nuntissura/assets.git", rev = "cd2acf846766b3af8ab36b2538369c269047ea28", default-features = false }
+lsp-types = "0.95"
+serde_json = "=1.0.151"
+tree-sitter = "0.25"

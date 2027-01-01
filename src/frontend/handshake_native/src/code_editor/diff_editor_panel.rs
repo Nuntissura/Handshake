@@ -39,9 +39,11 @@ use std::time::Duration;
 
 use egui::accesskit;
 
+use handshake_code_editor_view_model::merge::MergeState;
+
 use super::buffer::TextBuffer;
 use super::diff_engine::{
-    DiffBlock, DiffEngine, DiffStatus, MergeBlock, MergeChoice, MergeEngine, MergeStatus,
+    DiffBlock, DiffEngine, DiffStatus, MergeBlock, MergeChoice, MergeStatus,
 };
 use super::panel::CodeEditorPanel;
 use crate::pane_registry::{PaneFactory, PaneRenderContext, PaneType};
@@ -157,16 +159,6 @@ struct DiffComputationResult {
     blocks: Vec<DiffBlock>,
 }
 
-/// Three-way merge state for [`DiffMode::Merge`].
-struct MergeState {
-    base: TextBuffer,
-    local: TextBuffer,
-    remote: TextBuffer,
-    blocks: Vec<MergeBlock>,
-    /// The merged output buffer, recomputed whenever a block's `chosen` changes.
-    merged: TextBuffer,
-}
-
 impl DiffEditorPanel {
     /// Construct a diff panel for two documents in [`DiffMode::SideBySide`]. `extension` selects the
     /// grammar for both panes (e.g. `"rs"`). The two `CodeEditorPanel`s are built with disjoint
@@ -224,8 +216,6 @@ impl DiffEditorPanel {
         // The side-by-side panes show local (left) vs remote (right) in merge mode.
         let (diff, pending) = diff_or_background(1, &local_text, &remote_text);
         let line_map = build_line_map(&diff);
-        let blocks = MergeEngine::three_way(&base, &local, &remote);
-        let merged = MergeEngine::apply(&base, &local, &remote, &blocks);
         let left_panel = Arc::new(CodeEditorPanel::with_instance(
             &local_text,
             extension,
@@ -260,13 +250,7 @@ impl DiffEditorPanel {
                 line_map,
                 ..Default::default()
             }),
-            merge: Mutex::new(Some(MergeState {
-                base,
-                local,
-                remote,
-                blocks,
-                merged,
-            })),
+            merge: Mutex::new(Some(MergeState::new(base, local, remote))),
         }
     }
 
@@ -345,7 +329,7 @@ impl DiffEditorPanel {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .as_ref()
-            .map(|m| m.blocks.clone())
+            .map(|m| m.blocks().to_vec())
             .unwrap_or_default()
     }
 
@@ -355,7 +339,7 @@ impl DiffEditorPanel {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .as_ref()
-            .map(|m| m.merged.to_string())
+            .map(|m| m.merged().to_string())
     }
 
     /// Resolve the merge block at index `block_idx` with `choice` and recompute the merged buffer
@@ -364,11 +348,7 @@ impl DiffEditorPanel {
     pub fn accept_merge_choice(&self, block_idx: usize, choice: MergeChoice) {
         let mut guard = self.merge.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(state) = guard.as_mut() {
-            if let Some(block) = state.blocks.get_mut(block_idx) {
-                block.chosen = Some(choice);
-                state.merged =
-                    MergeEngine::apply(&state.base, &state.local, &state.remote, &state.blocks);
-            }
+            state.choose(block_idx, choice);
         }
     }
 
@@ -420,12 +400,7 @@ impl DiffEditorPanel {
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .as_ref()
-            .map(|m| {
-                m.blocks
-                    .iter()
-                    .filter(|b| b.status == MergeStatus::Conflict)
-                    .count()
-            })
+            .map(|m| m.conflict_count())
             .unwrap_or(0)
     }
 

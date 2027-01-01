@@ -59,20 +59,26 @@
 //! state (RISK-004).
 
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use document_state::DocumentState;
+use document_state::{Actor, DocumentState, Edit, StaleEdit, UndoQueue};
 use egui::accesskit;
+use handshake_code_editor_highlight::{
+    Highlighting, InitialHighlightFailure, InitialHighlightStatus, Poll, SpanWindow,
+};
+use handshake_code_editor_panels_model::navigation::{next_problem, previous_problem};
+pub use handshake_code_editor_panels_model::GotoLineState;
 use handshake_code_editor_panels_model::{
-    find_enclosing_open_paren, identifier_before, CodeIntelligenceRequestIdentity,
+    find_enclosing_open_paren, identifier_before, normalized_path_key, path_from_lsp_uri,
+    same_lsp_document_uri, CodeIntelligenceRequestIdentity,
 };
 use handshake_code_editor_selection::{BoxBounds, DragModifiers, LineColumn, Selections};
 pub use handshake_code_editor_view_model::find::FindState;
+use handshake_code_editor_text_input::{Composition, Preedit};
 use handshake_code_editor_view_model::visual_rows::{RowInputs, RowWindow, VisualRowIndex};
-use tree_sitter::Tree;
 
 use crate::accessibility::editor_action_registry::{
     CodeDispatch, EditorActionRegistry, EditorActionState, PaneType as EditorPaneType,
@@ -118,6 +124,16 @@ pub struct CodeEditorHostCommand {
 
 static CODE_PANEL_INCARNATION_COUNTER: AtomicU64 = AtomicU64::new(1);
 
+fn composition_from_egui(event: &egui::ImeEvent) -> Composition {
+    match event {
+        egui::ImeEvent::Enabled => Composition::Enabled,
+        egui::ImeEvent::Preedit(text) => Composition::Preedit { text: text.clone(), cursor: None },
+        egui::ImeEvent::Commit(text) if text.is_empty() => Composition::Cancel,
+        egui::ImeEvent::Commit(text) => Composition::Commit(text.clone()),
+        egui::ImeEvent::Disabled => Composition::Disabled,
+    }
+}
+
 fn drag_modifiers(modifiers: egui::Modifiers) -> DragModifiers {
     DragModifiers {
         alt: modifiers.alt,
@@ -136,16 +152,16 @@ use super::gutter::{
     DiagnosticSeverity, Gutter, GutterConfig, GutterGeometry, GutterMarker, GutterMarkerKind,
     GutterPaintRow, GutterResponse,
 };
-use super::highlight::{HighlightScope, HighlightSpan, Highlighter, LanguageRegistry};
+use super::highlight::{HighlightScope, HighlightSpan};
 use super::jump_history::{JumpEntry, JumpHistory};
-use super::keymap::{CodeEditorAction, KeyChord, Keymap};
+use super::keymap::{chord_from_egui, CodeEditorAction, KeyChord, Keymap};
 use super::keymap_settings::{keymap_settings_path, KeymapSettings};
 use super::line_ops;
 use super::lsp_client::{
     LspClient, LspCompletionItem, PublishedDiagnostics, MAX_LSP_CONTENT_BYTES,
 };
 use super::minimap::Minimap;
-use super::navigation::{next_diagnostic, prev_diagnostic, BufferPosition};
+use handshake_text_mechanics::navigation::BufferPosition;
 use super::outline::{OutlineItem, OutlineProvider};
 use super::rename::{self, PreviewAction, RenameApplyReport, RenameState, WorkspaceEditPreview};
 use super::signature_help::{
@@ -171,7 +187,6 @@ pub const CODE_EDITOR_TEXT_AUTHOR_ID: &str = "editor.code.text";
 /// first [`MAX_ACCESSKIT_CURSORS`] cursors are surfaced (RISK-004 / MC-004).
 pub const CODE_EDITOR_CURSOR_AUTHOR_PREFIX: &str = "code_editor_cursor_";
 
-const CODE_TEXT_UNDO_BATCH_WINDOW: Duration = Duration::from_millis(500);
 
 /// MT-004 find/replace author_ids. The find input is `code_editor_find_bar` (the MT contract names
 /// `Role::SearchBox`, which does NOT exist in accesskit 0.21 — `Role::SearchInput` is the field-correct
@@ -417,181 +432,6 @@ pub struct PerfStats {
     pub frame_lines_wrapped: usize,
 }
 
-#[derive(Clone, Debug, Default)]
-struct HighlightSpanWindow {
-    spans: Vec<HighlightSpan>,
-    prefix_max_end: Vec<usize>,
-}
-
-impl HighlightSpanWindow {
-    fn from_spans(spans: Vec<HighlightSpan>) -> Self {
-        let mut prefix_max_end = Vec::with_capacity(spans.len());
-        let mut max_end = 0usize;
-        for span in &spans {
-            max_end = max_end.max(span.byte_range.end);
-            prefix_max_end.push(max_end);
-        }
-        Self {
-            spans,
-            prefix_max_end,
-        }
-    }
-
-    fn overlapping(
-        &self,
-        win_start: usize,
-        win_end: usize,
-    ) -> impl Iterator<Item = &HighlightSpan> {
-        let bounds = if win_end <= win_start {
-            0..0
-        } else {
-            let begin = self
-                .prefix_max_end
-                .partition_point(|max_end| *max_end <= win_start);
-            let end = self
-                .spans
-                .partition_point(|span| span.byte_range.start < win_end);
-            begin..end
-        };
-        self.spans[bounds]
-            .iter()
-            .filter(move |span| span.byte_range.end > win_start)
-    }
-}
-
-const INITIAL_HIGHLIGHT_PENDING: u8 = 0;
-const INITIAL_HIGHLIGHT_COMPLETE: u8 = 1;
-const INITIAL_HIGHLIGHT_FAILED: u8 = 2;
-const INITIAL_HIGHLIGHT_QUEUE_CAPACITY: usize = 8;
-const INITIAL_HIGHLIGHT_MAX_ATTEMPTS: u8 = 2;
-const INITIAL_HIGHLIGHT_MAX_SOURCE_BYTES: usize = MAX_LSP_CONTENT_BYTES;
-
-fn initial_highlight_source_is_worker_eligible(source_bytes: usize) -> bool {
-    source_bytes <= INITIAL_HIGHLIGHT_MAX_SOURCE_BYTES
-}
-
-/// Stable, race-proof state for the large-document initial highlight projection. `Complete` is stored
-/// with release ordering only after the completed span window has been installed in the cache.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum InitialHighlightStatus {
-    Pending,
-    Complete,
-    Failed,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum InitialHighlightFailure {
-    WorkerUnavailable,
-    WorkerPanicked,
-    QueueSaturated,
-    HighlighterUnavailable,
-    EmptyProjection,
-    Cancelled,
-    SourceTooLarge,
-    StaleDelivery,
-}
-
-enum InitialHighlightDelivery {
-    Success {
-        version: u64,
-        generation: u64,
-        window: HighlightSpanWindow,
-    },
-    Error {
-        version: u64,
-        generation: u64,
-        failure: InitialHighlightFailure,
-    },
-}
-
-struct InitialHighlightJob {
-    source: Arc<[u8]>,
-    tree: Tree,
-    extension: String,
-    version: u64,
-    generation: u64,
-    had_initial_spans: bool,
-    cancel: Arc<std::sync::atomic::AtomicBool>,
-    result_tx: mpsc::Sender<InitialHighlightDelivery>,
-}
-
-fn initial_highlight_worker_sender() -> Option<&'static mpsc::SyncSender<InitialHighlightJob>> {
-    static SENDER: std::sync::OnceLock<Option<mpsc::SyncSender<InitialHighlightJob>>> =
-        std::sync::OnceLock::new();
-    SENDER
-        .get_or_init(|| {
-            let (tx, rx) =
-                mpsc::sync_channel::<InitialHighlightJob>(INITIAL_HIGHLIGHT_QUEUE_CAPACITY);
-            std::thread::Builder::new()
-                .name("code-highlight-worker".to_owned())
-                .spawn(move || {
-                    while let Ok(job) = rx.recv() {
-                        let delivery = if job.cancel.load(Ordering::Acquire) {
-                            InitialHighlightDelivery::Error {
-                                version: job.version,
-                                generation: job.generation,
-                                failure: InitialHighlightFailure::Cancelled,
-                            }
-                        } else {
-                            let projected =
-                                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                                    let highlighter = LanguageRegistry::with_bundled_languages()
-                                        .highlighter_for_extension(&job.extension)
-                                        .ok_or(InitialHighlightFailure::HighlighterUnavailable)?;
-                                    let mut cancellation_checks = 0_usize;
-                                    let spans = highlighter.captures_for_tree_cancellable(
-                                        &job.tree,
-                                        &job.source,
-                                        0..job.source.len(),
-                                        || {
-                                            cancellation_checks += 1;
-                                            job.cancel.load(Ordering::Acquire)
-                                        },
-                                    )
-                                    .ok_or(InitialHighlightFailure::Cancelled)?;
-                                    if spans.is_empty() && job.had_initial_spans {
-                                        return Err(InitialHighlightFailure::EmptyProjection);
-                                    }
-                                    Ok(HighlightSpanWindow::from_spans(spans))
-                                }));
-                            match projected {
-                                Ok(Ok(window)) if !job.cancel.load(Ordering::Acquire) => {
-                                    InitialHighlightDelivery::Success {
-                                        version: job.version,
-                                        generation: {
-                                            {
-                                                job.generation
-                                            }
-                                        },
-                                        window,
-                                    }
-                                }
-                                Ok(Ok(_)) => InitialHighlightDelivery::Error {
-                                    version: job.version,
-                                    generation: job.generation,
-                                    failure: InitialHighlightFailure::Cancelled,
-                                },
-                                Ok(Err(failure)) => InitialHighlightDelivery::Error {
-                                    version: job.version,
-                                    generation: job.generation,
-                                    failure,
-                                },
-                                Err(_) => InitialHighlightDelivery::Error {
-                                    version: job.version,
-                                    generation: job.generation,
-                                    failure: InitialHighlightFailure::WorkerPanicked,
-                                },
-                            }
-                        };
-                        let _ = job.result_tx.send(delivery);
-                    }
-                })
-                .ok()
-                .map(|_| tx)
-        })
-        .as_ref()
-}
-
 /// Map a [`HighlightScope`] to a color from the active theme's syntax tokens — NEVER a hardcoded hex
 /// literal. `Other` falls back to the editor foreground (`punctuation` token, which the theme derives
 /// from the palette's `text_subtle`). Backed by the theme layer per the MT implementation note.
@@ -671,49 +511,12 @@ fn lsp_diagnostics_to_markers(published: &PublishedDiagnostics) -> Vec<GutterMar
 }
 
 
-#[derive(Clone)]
-struct PendingCodeTextUndo {
-    before: TextBuffer,
-    after: TextBuffer,
-    description: &'static str,
-    replace_tail: bool,
-}
-
 #[derive(Debug)]
 struct PendingCodeEditMutationReceipt {
     line_delta: i64,
     pane_id: Option<PaneId>,
     workspace_id: String,
     file_path: String,
-}
-
-#[derive(Default)]
-struct CodeTextUndoBatcher {
-    batch_before: Option<TextBuffer>,
-    last_edit_at: Option<Instant>,
-}
-
-impl CodeTextUndoBatcher {
-    fn observe_edit(&mut self, before: TextBuffer, now: Instant) -> (TextBuffer, bool) {
-        let replace_tail = self
-            .last_edit_at
-            .is_some_and(|last| now.duration_since(last) <= CODE_TEXT_UNDO_BATCH_WINDOW);
-        if replace_tail {
-            let batch_before = self.batch_before.clone().unwrap_or_else(|| before.clone());
-            self.batch_before = Some(batch_before.clone());
-            self.last_edit_at = Some(now);
-            (batch_before, true)
-        } else {
-            self.batch_before = Some(before.clone());
-            self.last_edit_at = Some(now);
-            (before, false)
-        }
-    }
-
-    fn reset(&mut self) {
-        self.batch_before = None;
-        self.last_edit_at = None;
-    }
 }
 
 /// The native code-editor panel widget. Holds the document buffer + highlighter and renders the
@@ -727,36 +530,13 @@ impl CodeTextUndoBatcher {
 /// egui UI thread, so contention is nil — the locks exist only to satisfy the `Sync` bound the shell
 /// trait requires (no fork of the trait, per the MT "reuse the WP-011 shell, do not fork" rule).
 pub struct CodeEditorPanel {
-    /// The document buffer, its revision (`buffer_version` in this file) and the revision last known to
-    /// match durable storage. The toolkit-free state both hosts share (MT-216 S1). The buffer sits behind
-    /// a lock so an input-driven edit can mutate it through the `&self` render path while the panel stays
-    /// `Sync`. The highlight cache is valid only while it matches the revision, so undo and redo must bump
-    /// it too (RISK-002). `load_file` sets the durable baseline and a successful host save advances it.
+    /// The text, its revisions and its edits.
     document: DocumentState<TextBuffer>,
-    /// `None` when the document's extension has no registered grammar (plain text, no highlighting).
-    highlighter: Mutex<Option<Highlighter>>,
+    /// Syntax tree and spans of the document, per revision.
+    highlighting: Highlighting,
     /// Process-monotonic host identity. Unlike an `Arc` address this cannot be reused after close,
     /// so delayed save completions cannot ABA-match a reopened panel allocation.
     host_incarnation: u64,
-    /// Cached highlight spans + the `buffer_version` they were computed for (MT-002 step 3). Recomputed
-    /// only when the version changes, so the render path never re-parses every frame.
-    highlight_cache: Mutex<Option<(HighlightSpanWindow, u64)>>,
-    /// Large initial documents complete their full parse synchronously. Their immutable source and a
-    /// clone of that completed tree are queued only after construction, so no second parse or worker
-    /// contention can precede the first highlighted-range emission.
-    initial_highlight_job: Mutex<Option<InitialHighlightJob>>,
-    initial_highlight_rx: Mutex<Option<mpsc::Receiver<InitialHighlightDelivery>>>,
-    #[allow(clippy::type_complexity)]
-    initial_highlight_source: Mutex<Option<(Arc<[u8]>, u64, u64)>>,
-    initial_highlight_cancel: Mutex<Option<Arc<std::sync::atomic::AtomicBool>>>,
-    initial_highlight_generation: AtomicU64,
-    initial_highlight_attempt: AtomicU8,
-    initial_highlight_status: AtomicU8,
-    initial_highlight_failure: Mutex<Option<InitialHighlightFailure>>,
-    initial_highlight_poll: Mutex<()>,
-    /// Immutable count captured before a background delivery can replace the cache. Performance proof
-    /// code uses this instead of a polling cache read, eliminating the old first/full-span race.
-    initial_span_count: usize,
     /// Cached measured monospace line height (px), set on the first `show` from the row height of the
     /// EXACT live [`Self::mono_font`] galley the glyphs are painted with (MT-054 row-pitch
     /// unit fix — one unit for painted rows, `show_rows` stride, gutter, overlays, and decorations).
@@ -830,16 +610,6 @@ pub struct CodeEditorPanel {
     /// next `show` recomputes the regions from the highlighter's current tree (MT impl note 3); on a
     /// match the fold regions are reused (no re-walk every frame). `0` until the first computation.
     fold_version: AtomicU64,
-    /// The stable language-family id (`"rust"` / `"javascript"`, or `""` when unmapped) used to select
-    /// folding's foldable-node table (MT-005). Captured at build time from the document extension so
-    /// the fold provider does not re-derive it every frame.
-    language_id: &'static str,
-    /// The document's file extension (lowercased), captured at build time so a structural buffer
-    /// replacement (MT-051 line transforms) can rebuild a FRESH highlighter for the same grammar. The
-    /// tree-sitter highlighter re-parses incrementally from its cached tree (highlight.rs); a transform
-    /// that replaces whole lines without an `InputEdit` would leave that cached tree describing offsets
-    /// past the new (shorter) buffer and panic on re-highlight. Rebuilding the highlighter resets its
-    /// incremental state to a clean FULL parse (see `reset_highlighter`).
     extension: String,
     /// MT-006 outline (symbol tree) cache: the symbols extracted from the SAME tree-sitter tree the
     /// highlighter built (no second parse — MC-002), recomputed only when the buffer version moves
@@ -1186,18 +956,17 @@ pub struct CodeEditorPanel {
     /// (the MT-035/050 wrap-not-fork pattern; no parallel undo stack). Only the latest is kept (a second
     /// transform before the drain supersedes; the host applies them in order so the newest pair is correct).
     pending_line_op_undo: Mutex<Option<(&'static str, String, String)>>,
-    /// Pending text-edit undo deliveries in command order. Typing continuations merge only with their
-    /// undrained burst; discrete replacements remain separate. The mounted factory drains this queue
-    /// into the existing shared `InteractionBus` undo authority.
-    pending_text_edit_undo: Mutex<VecDeque<PendingCodeTextUndo>>,
+    /// The undo steps that the factory still has to put on the shared history.
+    undo: Mutex<UndoQueue<TextBuffer>>,
     /// MT-036/MT-069 code-edit producer receipt. Every successful product mutation adds its exact line
     /// delta here; the mounted factory drains the accumulated delta into the existing two-second
     /// trailing-edge Flight Recorder batch. A zero delta is meaningful (an in-line edit still emits), while
     /// failed, cancelled, and byte-for-byte no-op paths never stage a receipt.
     pending_code_edit_receipts: Mutex<VecDeque<PendingCodeEditMutationReceipt>>,
-    /// MT-035 code-side typing batcher. Edits inside the same 500ms burst replace the pane's local undo
-    /// tail so one Ctrl+Z reverts to the first pre-burst snapshot instead of stepping per character.
-    text_edit_undo_batcher: Mutex<CodeTextUndoBatcher>,
+    /// Whether a model gives the input of this frame.
+    model_acts: AtomicBool,
+    /// The text that the open rename was made for.
+    rename_edit: Mutex<Option<Edit>>,
     /// MT-051 the operator's `editor.tabSize` (one indent unit = this many spaces when `insert_spaces`).
     /// Sourced from the editor-settings layer via [`set_indent_settings`](Self::set_indent_settings);
     /// defaults to VS Code's 4. Atomic so the `&self` dispatch reads it without locking. Never hardcoded
@@ -1417,7 +1186,7 @@ pub struct CodeEditorPanel {
     /// inserts, via the proven char-correct `insert_text` path); painting it preserves the same
     /// double-insert invariant the rich editor uses. Behind a `Mutex` for the `Sync` panel (the `&self`
     /// input path mutates it; the `&self` render path reads it).
-    preedit: Mutex<String>,
+    preedit: Mutex<Preedit>,
     /// WP-KERNEL-012 MT-080 (AC-080-6 / MT-043 swarm-authoring): the LIVE `egui::Id` of the text-input node
     /// recorded each frame by the render path (the node is emitted on `ui.unique_id()` inside the text
     /// scope, NOT on `text_id()`, so the swarm-action consumer must read action requests at this exact id —
@@ -1562,75 +1331,6 @@ const COMPLETION_REQUEST_NONE: u8 = 0;
 const COMPLETION_REQUEST_AUTOMATIC: u8 = 1;
 const COMPLETION_REQUEST_EXPLICIT: u8 = 2;
 
-fn decode_percent_encoded_path(path: &str) -> Option<std::path::PathBuf> {
-    let bytes = path.as_bytes();
-    let mut decoded = Vec::with_capacity(bytes.len());
-    let mut index = 0;
-    while index < bytes.len() {
-        if bytes[index] == b'%' {
-            let high = *bytes.get(index + 1)?;
-            let low = *bytes.get(index + 2)?;
-            let hex = |byte: u8| match byte {
-                b'0'..=b'9' => Some(byte - b'0'),
-                b'a'..=b'f' => Some(byte - b'a' + 10),
-                b'A'..=b'F' => Some(byte - b'A' + 10),
-                _ => None,
-            };
-            decoded.push((hex(high)? << 4) | hex(low)?);
-            index += 3;
-        } else {
-            decoded.push(bytes[index]);
-            index += 1;
-        }
-    }
-    let decoded = String::from_utf8(decoded).ok()?;
-    Some(std::path::PathBuf::from(
-        decoded.replace('/', std::path::MAIN_SEPARATOR_STR),
-    ))
-}
-
-fn path_from_lsp_uri(uri: &lsp_types::Url) -> Option<std::path::PathBuf> {
-    uri.to_file_path().ok().or_else(|| {
-        // A platform-neutral server may emit `file:///sibling.rs`. Windows cannot convert that URI to
-        // an absolute path because it has no drive letter. Preserve the decoded relative path; the
-        // navigation application step anchors it against the current document directory.
-        (uri.scheme() == "file")
-            .then(|| uri.path().trim_start_matches('/'))
-            .filter(|path| !path.is_empty())
-            .and_then(decode_percent_encoded_path)
-    })
-}
-
-fn normalized_path_key(path: &std::path::Path) -> String {
-    let mut key = path.to_string_lossy().replace('\\', "/");
-    while key.contains("//") {
-        key = key.replace("//", "/");
-    }
-    #[cfg(windows)]
-    {
-        key.make_ascii_lowercase();
-    }
-    key
-}
-
-fn same_lsp_document_uri(expected: &str, actual: &str) -> bool {
-    if expected == actual {
-        return true;
-    }
-    let Some(expected) = lsp_types::Url::parse(expected).ok() else {
-        return false;
-    };
-    let Some(actual) = lsp_types::Url::parse(actual).ok() else {
-        return false;
-    };
-    match (path_from_lsp_uri(&expected), path_from_lsp_uri(&actual)) {
-        (Some(expected), Some(actual)) => {
-            normalized_path_key(&expected) == normalized_path_key(&actual)
-        }
-        _ => expected == actual,
-    }
-}
-
 fn navigation_location_from_lsp(location: lsp_types::Location) -> CodeNavigationLocation {
     let path = path_from_lsp_uri(&location.uri).map(|path| path.to_string_lossy().to_string());
     CodeNavigationLocation {
@@ -1719,7 +1419,7 @@ struct FormatRequest {
     client: Arc<LspClient>,
     uri: String,
     workspace: String,
-    revision: u64,
+    edit: Edit,
     selection: (usize, usize),
     range: Option<super::lsp_client::LspRange>,
     buffer: TextBuffer,
@@ -1751,54 +1451,6 @@ type MinimapRowCache = (
     bool,
     Option<crate::workspace_settings::SyntaxPalette>,
 );
-
-/// MT-006 go-to-line palette state. Owned by [`CodeEditorPanel`] behind a `Mutex`; present only while
-/// the palette is open (Ctrl+G). The modal pre-populates `input` with the current cursor line; on Enter
-/// the panel parses it, clamps to the buffer, and scrolls. `parsed` caches the last successful parse so
-/// the modal can show validity feedback without re-parsing every frame.
-#[derive(Clone, Debug, Default)]
-pub struct GotoLineState {
-    /// The text typed into the go-to-line input (a 1-based line number, as the user sees line numbers).
-    pub input: String,
-    /// The last successfully-parsed 0-based buffer line from `input`, or `None` when `input` is empty
-    /// or not a valid line number (AC-002: non-numeric input parses to `None` -> no navigation, no
-    /// crash). Recomputed by [`GotoLineState::reparse`] whenever `input` changes.
-    pub parsed: Option<usize>,
-}
-
-impl GotoLineState {
-    /// Build a state pre-populated with the 1-based form of `cursor_line` (0-based), the VS Code
-    /// behavior of seeding the input with the current line.
-    fn for_cursor_line(cursor_line: usize) -> Self {
-        let one_based = cursor_line.saturating_add(1);
-        let mut s = Self {
-            input: one_based.to_string(),
-            parsed: None,
-        };
-        s.reparse(usize::MAX); // clamp computed against the live buffer at submit; seed parsed now.
-        s
-    }
-
-    /// Re-parse `input` into a 0-based buffer line, clamping to `0..len_lines` (RISK-003 / MC-003 —
-    /// `0`, negative, and past-the-end inputs clamp without panic; non-numeric inputs yield `None`).
-    /// `len_lines` is the live buffer line count (pass `usize::MAX` to defer the clamp to submit time).
-    /// Sets + returns `self.parsed`.
-    fn reparse(&mut self, len_lines: usize) -> Option<usize> {
-        // Parse as i64 so a leading '-' or '0' is handled deterministically (RISK-003). 1-based input.
-        let trimmed = self.input.trim();
-        self.parsed = match trimmed.parse::<i64>() {
-            Ok(n) => {
-                // Clamp the 1-based number to 1..=len_lines, then convert to 0-based. n<=0 clamps to
-                // line 1 (0-based 0); n>len clamps to the last line.
-                let max_one_based = len_lines.min(i64::MAX as usize) as i64;
-                let clamped = n.clamp(1, max_one_based.max(1));
-                Some((clamped - 1).max(0) as usize)
-            }
-            Err(_) => None, // non-numeric -> no navigation (AC-002)
-        };
-        self.parsed
-    }
-}
 
 /// Screen-space geometry of the painted row window for one frame (MT-003 overlay positioning). The
 /// overlay maps a `(line, col)` to a pixel rect using these: `x = left + col * glyph_width`,
@@ -1854,22 +1506,6 @@ fn completion_observer_context(instance: &str, workspace_id: &str, file_path: &s
     )
 }
 
-impl Drop for CodeEditorPanel {
-    fn drop(&mut self) {
-        if let Ok(cancel_slot) = self.initial_highlight_cancel.get_mut() {
-            if let Some(cancel) = cancel_slot.take() {
-                cancel.store(true, Ordering::Release);
-            }
-        }
-        if let Ok(job_slot) = self.initial_highlight_job.get_mut() {
-            *job_slot = None;
-        }
-        if let Ok(source_slot) = self.initial_highlight_source.get_mut() {
-            *source_slot = None;
-        }
-    }
-}
-
 impl CodeEditorPanel {
     /// Build a panel for `text` with `extension` deciding the grammar (e.g. `"rs"`, `"js"`). An
     /// unknown extension yields a plain (unhighlighted) panel rather than failing.
@@ -1887,77 +1523,10 @@ impl CodeEditorPanel {
     fn build(text: &str, extension: &str, instance: String) -> Self {
         let buffer = TextBuffer::new(text);
         let len_lines = buffer.len_lines();
-        let registry = LanguageRegistry::with_bundled_languages();
-        const LARGE_INITIAL_HIGHLIGHT_LINES: usize = 5_000;
-        const FIRST_HIGHLIGHT_WINDOW_LINES: usize = 256;
-        let mut highlighter = if len_lines >= LARGE_INITIAL_HIGHLIGHT_LINES {
-            registry.initial_highlighter_for_extension(extension)
-        } else {
-            registry.highlighter_for_extension(extension)
-        };
-        // Capture the language id from the highlighter (it carries the stable family id), so the fold
-        // provider selects the right foldable-node set without re-deriving it every frame (MT-005).
-        let language_id = highlighter
-            .as_ref()
-            .map(|hl| hl.language_id())
-            .unwrap_or("");
-        // Complete the required full tree-sitter parse and emit syntax ranges before returning from the
-        // buffer-load call. Fold regions and outline symbols are independent projections over that SAME
-        // cached tree; derive them lazily on first use/show so they cannot delay first highlighted-range
-        // availability. Their version 0 sentinels below force exactly one derivation for buffer version 1.
-        let mut initial_highlight_job = None;
-        let mut initial_highlight_rx = None;
-        let mut initial_highlight_source = None;
-        let mut initial_highlight_cancel = None;
-        let mut initial_highlight_failure = None;
-        let spans = if len_lines >= LARGE_INITIAL_HIGHLIGHT_LINES && highlighter.is_some() {
-            let window_end = buffer
-                .line_to_byte(FIRST_HIGHLIGHT_WINDOW_LINES.min(len_lines))
-                .unwrap_or_else(|| buffer.len_bytes());
-            let initial = highlighter
-                .as_mut()
-                .map(|hl| hl.highlight_range(text.as_bytes(), 0..window_end))
-                .unwrap_or_default();
-            if !initial_highlight_source_is_worker_eligible(text.len()) {
-                initial_highlight_failure = Some(InitialHighlightFailure::SourceTooLarge);
-            } else if let Some(tree) = highlighter.as_ref().and_then(|hl| hl.tree().cloned()) {
-                let source: Arc<[u8]> = Arc::from(text.as_bytes());
-                let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
-                let (result_tx, result_rx) = mpsc::channel();
-                initial_highlight_job = Some(InitialHighlightJob {
-                    source: Arc::clone(&source),
-                    tree,
-                    extension: extension.to_owned(),
-                    version: 1,
-                    generation: 1,
-                    had_initial_spans: !initial.is_empty(),
-                    cancel: Arc::clone(&cancel),
-                    result_tx,
-                });
-                initial_highlight_rx = Some(result_rx);
-                initial_highlight_source = Some((source, 1, 1));
-                initial_highlight_cancel = Some(cancel);
-            } else {
-                initial_highlight_failure = Some(InitialHighlightFailure::HighlighterUnavailable);
-            }
-            initial
-        } else {
-            highlighter
-                .as_mut()
-                .map(|hl| hl.highlight(text.as_bytes()))
-                .unwrap_or_default()
-        };
-        let initial_span_count = spans.len();
-        let initial_highlight_status = if initial_highlight_job.is_some() {
-            INITIAL_HIGHLIGHT_PENDING
-        } else if initial_highlight_failure.is_some() {
-            INITIAL_HIGHLIGHT_FAILED
-        } else {
-            INITIAL_HIGHLIGHT_COMPLETE
-        };
+        let highlighting = Highlighting::new(text, extension, MAX_LSP_CONTENT_BYTES);
         let fold_set = FoldSet::new();
         let outline_items = Vec::new();
-        let outline_default_pending = highlighter.is_some();
+        let outline_default_pending = highlighting.tree().is_some();
         // MT-007 breakpoint publish channel: unbounded so `send` never blocks; the receiver is parked
         // until a future DAP client subscribes (RISK-003 non-blocking discard-on-disconnect publish).
         let (breakpoint_sender, breakpoint_receiver) = mpsc::channel::<BreakpointEvent>();
@@ -1975,7 +1544,7 @@ impl CodeEditorPanel {
             // The revision starts at 1 and the initial spans are cached AT revision 1, so the first render
             // is a cache hit (no re-parse) and any later edit bumps to 2+ to invalidate.
             document: DocumentState::new(buffer),
-            highlighter: Mutex::new(highlighter),
+            highlighting,
             host_incarnation: CODE_PANEL_INCARNATION_COUNTER
                 .fetch_update(
                     std::sync::atomic::Ordering::Relaxed,
@@ -1983,17 +1552,6 @@ impl CodeEditorPanel {
                     |current| current.checked_add(1),
                 )
                 .expect("code editor panel incarnation space exhausted"),
-            highlight_cache: Mutex::new(Some((HighlightSpanWindow::from_spans(spans), 1))),
-            initial_highlight_job: Mutex::new(initial_highlight_job),
-            initial_highlight_rx: Mutex::new(initial_highlight_rx),
-            initial_highlight_source: Mutex::new(initial_highlight_source),
-            initial_highlight_cancel: Mutex::new(initial_highlight_cancel),
-            initial_highlight_generation: AtomicU64::new(1),
-            initial_highlight_attempt: AtomicU8::new(1),
-            initial_highlight_status: AtomicU8::new(initial_highlight_status),
-            initial_highlight_failure: Mutex::new(initial_highlight_failure),
-            initial_highlight_poll: Mutex::new(()),
-            initial_span_count,
             line_height_px: Mutex::new(None),
             perf: Mutex::new(PerfStats {
                 frame_lines_rendered: 0,
@@ -2017,7 +1575,6 @@ impl CodeEditorPanel {
             // Fold/outline projections are intentionally deferred until first use; version 0 forces a
             // tree walk against the already-parsed version-1 tree without a second parse.
             fold_version: AtomicU64::new(0),
-            language_id,
             extension: extension.to_ascii_lowercase(),
             outline_items: Mutex::new(outline_items),
             outline_version: AtomicU64::new(0),
@@ -2145,9 +1702,10 @@ impl CodeEditorPanel {
                 super::file_meta::IndentKind::Spaces
             )),
             // MT-035 live text-edit undo: empty until a real typing/deletion/IME/newline path mutates.
-            pending_text_edit_undo: Mutex::new(VecDeque::new()),
+            undo: Mutex::default(),
             pending_code_edit_receipts: Mutex::new(VecDeque::new()),
-            text_edit_undo_batcher: Mutex::new(CodeTextUndoBatcher::default()),
+            model_acts: AtomicBool::new(false),
+            rename_edit: Mutex::new(None),
             // MT-071 file-metadata: seed EOL from the buffer (LF default — MC-007); language override
             // none (auto-detect); encoding UTF-8; render-whitespace off. These hang off the doc model so
             // they survive re-render + re-focus and the language resolver / draw path read them.
@@ -2211,7 +1769,7 @@ impl CodeEditorPanel {
             )),
             pending_note_ref_open: Mutex::new(None),
             // MT-076 IME: no composition in progress on a fresh panel (overlay-only; never in the buffer).
-            preedit: Mutex::new(String::new()),
+            preedit: Mutex::default(),
             live_find_node_id: Mutex::new(None),
         }
     }
@@ -2330,14 +1888,10 @@ impl CodeEditorPanel {
                 let (start, end) = self.primary_selection_bytes();
                 start == end
             };
-        let applied = {
-            let mut buffer = self.document.lock_buffer();
-            self.lock_selections()
-                .cursors
-                .insert_at_all(text, &mut buffer)
-        };
+        let applied =
+            self.change_buffer(|buffer| self.lock_selections().cursors.insert_at_all(text, buffer));
         if applied > 0 {
-            self.refresh(); // bump version + recompute highlights (RISK-002 invalidation).
+            self.refresh();
             if automatic_continuation {
                 self.completion_request
                     .store(COMPLETION_REQUEST_AUTOMATIC, Ordering::Relaxed);
@@ -2350,61 +1904,16 @@ impl CodeEditorPanel {
         applied
     }
 
-    /// WP-KERNEL-012 MT-076 (E13 IME): handle one [`egui::ImeEvent`] for the code editor, mirroring the
-    /// rich editor's `ime_handler`:
-    /// - `Enabled` / `Preedit(s)` -> set the OVERLAY preedit text (NO buffer mutation — RISK-1 / MC-1).
-    /// - `Commit(s)` -> CLEAR the preedit overlay, then INSERT `s` at every cursor via the proven
-    ///   char-correct [`insert_text`](Self::insert_text) path (the ONE place code text is produced), so a
-    ///   composed CJK string lands char-correct and the caret advances past it. An EMPTY commit (cancel)
-    ///   just clears the overlay with no insert (AC3).
-    /// - `Disabled` -> clear the overlay (composition cancelled), no buffer change.
-    ///
-    /// Returns `true` when the buffer was mutated (a non-empty Commit), so the caller marks the edit.
-    /// The preedit is overlay-only: it is painted underlined at the primary caret by
-    /// [`paint_cursor_overlay`](Self::paint_cursor_overlay) and is never in the buffer, so the
-    /// double-insert bug that MT-012 fixed cannot recur here.
-    pub fn handle_ime_event(&self, event: &egui::ImeEvent) -> bool {
-        match event {
-            egui::ImeEvent::Enabled => {
-                self.set_preedit(String::new());
-                false
-            }
-            egui::ImeEvent::Preedit(s) => {
-                self.set_preedit(s.clone());
-                false
-            }
-            egui::ImeEvent::Commit(s) => {
-                // Clear the overlay BEFORE inserting so the preedit text and the commit can never both
-                // land (the preedit is overlay-only, so this is just dropping the overlay). An empty
-                // commit is the cancel path: clear, no insert.
-                self.set_preedit(String::new());
-                if s.is_empty() {
-                    return false;
-                }
-                let applied = self.insert_text(s);
-                applied > 0
-            }
-            egui::ImeEvent::Disabled => {
-                self.set_preedit(String::new());
-                false
-            }
-        }
+    /// Follows the composition of the input method. The composed text is only shown at the caret; a commit
+    /// inserts it at every cursor. Returns whether the text changed.
+    pub fn compose(&self, step: Composition) -> bool {
+        let committed = self.preedit.lock().unwrap_or_else(|e| e.into_inner()).apply(step);
+        committed.is_some_and(|text| self.insert_text(&text) > 0)
     }
 
-    /// MT-076: the current IME composition (preedit) text, or empty when no composition is active. Read
-    /// by the render overlay and by tests asserting the cancel/commit clears it.
+    /// The composed text that is shown at the caret, empty without a composition.
     pub fn preedit(&self) -> String {
-        self.preedit
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone()
-    }
-
-    /// MT-076: replace the IME preedit overlay text (internal; the input path + `handle_ime_event` drive
-    /// it). Setting it triggers no buffer mutation and no highlight refresh — the preedit is a paint-only
-    /// overlay, so it does not bump `buffer_version`.
-    fn set_preedit(&self, text: String) {
-        *self.preedit.lock().unwrap_or_else(|e| e.into_inner()) = text;
+        self.preedit.lock().unwrap_or_else(|e| e.into_inner()).text().to_owned()
     }
 
     /// Replace the WHOLE buffer with a rope snapshot and re-highlight (MT-035 undo-snapshot restore).
@@ -2415,17 +1924,42 @@ impl CodeEditorPanel {
     /// the new length so a restored shorter document never leaves an out-of-range caret (panic-free —
     /// AC-006 spirit). Returns the new byte length.
     pub fn set_buffer_snapshot(&self, snapshot: TextBuffer) -> usize {
-        let new_len = {
-            let mut buffer = self.document.lock_buffer();
-            *buffer = snapshot;
-            let len = buffer.len_bytes();
-            // A restored shorter document must not keep a cursor past its end.
-            self.lock_selections().collapse_into(&buffer);
-            len
-        };
+        let new_len = snapshot.len_bytes();
+        self.change_buffer(|buffer| self.replace_buffer(buffer, snapshot));
         self.refresh();
         self.reset_note_refs_context();
         new_len
+    }
+
+    /// Puts `text` in the document if that still has the text that `edit` was made for.
+    fn set_text_for(&self, edit: &Edit, text: &str) -> Result<(), StaleEdit> {
+        let next = TextBuffer::new(text);
+        self.document.apply(edit, |buffer| (self.replace_buffer(buffer, next) > 0, ()))?;
+        self.refresh();
+        self.reset_note_refs_context();
+        Ok(())
+    }
+
+    /// Returns 1, the number of changed places: the whole text.
+    fn replace_buffer(&self, buffer: &mut TextBuffer, next: TextBuffer) -> usize {
+        *buffer = next;
+        // A shorter document must not keep a cursor past its end.
+        self.lock_selections().collapse_into(buffer);
+        1
+    }
+
+    fn actor(&self) -> Actor {
+        if self.model_acts.load(Ordering::Relaxed) {
+            Actor::Model
+        } else {
+            Actor::Person
+        }
+    }
+
+    /// Every change of the text that is made for the text as it is now. The caller then calls
+    /// [`Self::refresh`].
+    fn change_buffer(&self, change: impl FnOnce(&mut TextBuffer) -> usize) -> usize {
+        self.document.edit_now(self.actor(), change)
     }
 
     /// Replace the WHOLE buffer with `text` and re-highlight (MT-035 undo-snapshot restore). External
@@ -2453,10 +1987,8 @@ impl CodeEditorPanel {
     /// Delete at every cursor (selection, else the char before the caret — Backspace), then
     /// re-highlight. Returns the number of deletions applied.
     pub fn delete_text(&self) -> usize {
-        let applied = {
-            let mut buffer = self.document.lock_buffer();
-            self.lock_selections().cursors.delete_at_all(&mut buffer)
-        };
+        let applied =
+            self.change_buffer(|buffer| self.lock_selections().cursors.delete_at_all(buffer));
         if applied > 0 {
             self.refresh();
         }
@@ -2632,12 +2164,11 @@ impl CodeEditorPanel {
             }
         };
         let before = self.buffer();
-        let applied = {
-            let mut buffer = self.document.lock_buffer();
-            FindEngine::replace_one(&mut buffer, &target, &replacement)
-        };
+        let applied = self.change_buffer(|buffer| {
+            usize::from(FindEngine::replace_one(buffer, &target, &replacement))
+        }) > 0;
         if applied {
-            self.refresh(); // re-highlight (RISK-002 invalidation, edit changed the buffer)
+            self.refresh();
             self.refresh_find_matches(); // RISK-003: recompute the now-stale match list
             if let Some(state) = self.lock_find().as_mut() {
                 state.forget_replace_all();
@@ -2652,7 +2183,7 @@ impl CodeEditorPanel {
     /// text that equals or contains the query cannot make the next click restart at the top.
     pub fn replace_all(&self) -> usize {
         self.refresh_stale_find_matches();
-        let revision = self.document.revision_acquire();
+        let revision = self.document.revision();
         let batch = self
             .lock_find()
             .as_mut()
@@ -2661,16 +2192,15 @@ impl CodeEditorPanel {
             return 0;
         };
         let before = self.buffer();
-        let applied = {
-            let mut buffer = self.document.lock_buffer();
-            FindEngine::replace_all(&mut buffer, &batch.matches, &batch.replacement)
-        };
+        let applied = self.change_buffer(|buffer| {
+            FindEngine::replace_all(buffer, &batch.matches, &batch.replacement)
+        });
         if applied == batch.matches.len() && applied > 0 {
             self.refresh();
             self.refresh_find_matches();
             self.record_discrete_text_edit_undo(before, self.buffer(), "Replace All");
         }
-        let revision = self.document.revision_acquire();
+        let revision = self.document.revision();
         if let Some(state) = self.lock_find().as_mut() {
             state.finish_replace_batch(&batch, applied, revision);
         }
@@ -2678,7 +2208,7 @@ impl CodeEditorPanel {
     }
 
     fn refresh_stale_find_matches(&self) {
-        let revision = self.document.revision_acquire();
+        let revision = self.document.revision();
         let stale = self
             .lock_find()
             .as_ref()
@@ -2699,7 +2229,7 @@ impl CodeEditorPanel {
     /// stale-buffer check. A no-op when the bar is closed.
     fn refresh_find_matches(&self) {
         let buffer = self.document.lock_buffer();
-        let revision = self.document.revision_acquire();
+        let revision = self.document.revision();
         if let Some(state) = self.lock_find().as_mut() {
             state.search(&buffer, revision);
         }
@@ -2709,11 +2239,7 @@ impl CodeEditorPanel {
     /// span set, recomputing it first if the buffer version moved since the last cache fill.
     pub fn spans(&self) -> Vec<HighlightSpan> {
         self.ensure_highlight_cache();
-        self.highlight_cache
-            .lock()
-            .ok()
-            .and_then(|c| c.as_ref().map(|(spans, _)| spans.spans.clone()))
-            .unwrap_or_default()
+        self.highlighting.spans()
     }
 
     /// Number of currently cached highlight ranges without cloning the span vector. This polls the
@@ -2721,26 +2247,14 @@ impl CodeEditorPanel {
     /// [`initial_span_count`](Self::initial_span_count) instead.
     pub fn span_count(&self) -> usize {
         self.ensure_highlight_cache();
-        self.highlight_cache
-            .lock()
-            .ok()
-            .and_then(|cache| cache.as_ref().map(|(spans, _)| spans.spans.len()))
-            .unwrap_or_default()
+        self.highlighting.span_count()
     }
 
     /// Number of ranges emitted by the foreground parse, before any document-wide worker delivery.
     /// This value is immutable, so a fast worker cannot race a performance proof into observing the
     /// completed count as if it were the first-emission count.
     pub fn initial_span_count(&self) -> usize {
-        self.initial_span_count
-    }
-
-    fn initial_highlight_status_value(&self) -> InitialHighlightStatus {
-        match self.initial_highlight_status.load(Ordering::Acquire) {
-            INITIAL_HIGHLIGHT_COMPLETE => InitialHighlightStatus::Complete,
-            INITIAL_HIGHLIGHT_FAILED => InitialHighlightStatus::Failed,
-            _ => InitialHighlightStatus::Pending,
-        }
+        self.highlighting.first_span_count()
     }
 
     /// Poll and return the initial projection state. Polling preserves the previous headless behavior:
@@ -2748,14 +2262,11 @@ impl CodeEditorPanel {
     /// construction itself remains free of background contention until first emission has returned.
     pub fn initial_highlight_status(&self) -> InitialHighlightStatus {
         let _pending = self.poll_initial_highlight();
-        self.initial_highlight_status_value()
+        self.highlighting.status()
     }
 
     pub fn initial_highlight_failure(&self) -> Option<InitialHighlightFailure> {
-        *self
-            .initial_highlight_failure
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
+        self.highlighting.failure()
     }
 
     /// Whether the initial large-file document-wide capture projection has replaced the first-window
@@ -2770,283 +2281,22 @@ impl CodeEditorPanel {
     /// with the `Arc`-held render panel.
     pub fn refresh(&self) {
         self.cancel_automatic_completion();
-        {
-            // Serialize invalidation with result ingestion: an old generation can neither overwrite a
-            // newly edited cache nor change its terminal status after this critical section.
-            let _poll_guard = self
-                .initial_highlight_poll
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
-            if let Some(cancel) = self
-                .initial_highlight_cancel
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .take()
-            {
-                cancel.store(true, Ordering::Release);
-            }
-            self.initial_highlight_generation
-                .fetch_add(1, Ordering::AcqRel);
-            self.document.bump_revision();
-            self.initial_highlight_status
-                .store(INITIAL_HIGHLIGHT_COMPLETE, Ordering::Release);
-            *self
-                .initial_highlight_job
-                .lock()
-                .unwrap_or_else(|e| e.into_inner()) = None;
-            *self
-                .initial_highlight_rx
-                .lock()
-                .unwrap_or_else(|e| e.into_inner()) = None;
-            *self
-                .initial_highlight_source
-                .lock()
-                .unwrap_or_else(|e| e.into_inner()) = None;
-        }
+        self.highlighting.invalidate();
         self.invalidate_stale_code_intelligence_overlays();
         self.ensure_highlight_cache();
-    }
-
-    /// Reconstruct a bounded worker job from the retained immutable source and completed tree. This
-    /// method performs no query work; retry scheduling therefore remains O(1) on the UI thread.
-    fn schedule_initial_highlight_retry(&self, version: u64, generation: u64) -> bool {
-        let next_attempt = self
-            .initial_highlight_attempt
-            .load(Ordering::Acquire)
-            .saturating_add(1);
-        if next_attempt > INITIAL_HIGHLIGHT_MAX_ATTEMPTS {
-            return false;
-        }
-        let source = self
-            .initial_highlight_source
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .as_ref()
-            .filter(|(_, source_version, source_generation)| {
-                *source_version == version && *source_generation == generation
-            })
-            .map(|(source, _, _)| Arc::clone(source));
-        let Some(source) = source else {
-            return false;
-        };
-        if !initial_highlight_source_is_worker_eligible(source.len()) {
-            return false;
-        }
-        let tree = self
-            .highlighter
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .as_ref()
-            .and_then(|highlighter| highlighter.tree().cloned());
-        let Some(tree) = tree else {
-            return false;
-        };
-        if let Some(cancel) = self
-            .initial_highlight_cancel
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .take()
-        {
-            cancel.store(true, Ordering::Release);
-        }
-        let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
-        let (result_tx, result_rx) = mpsc::channel();
-        *self
-            .initial_highlight_job
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()) = Some(InitialHighlightJob {
-            source,
-            tree,
-            extension: self.extension.clone(),
-            version,
-            generation,
-            had_initial_spans: self.initial_span_count > 0,
-            cancel: Arc::clone(&cancel),
-            result_tx,
-        });
-        *self
-            .initial_highlight_rx
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()) = Some(result_rx);
-        *self
-            .initial_highlight_cancel
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()) = Some(cancel);
-        self.initial_highlight_attempt
-            .store(next_attempt, Ordering::Release);
-        true
-    }
-
-    fn release_initial_highlight_resources(&self) {
-        *self
-            .initial_highlight_job
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()) = None;
-        *self
-            .initial_highlight_source
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()) = None;
-        *self
-            .initial_highlight_rx
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()) = None;
-        if let Some(cancel) = self
-            .initial_highlight_cancel
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .take()
-        {
-            cancel.store(true, Ordering::Release);
-        }
     }
 
     /// Fold a completed large-file background capture projection into the version-1 cache. Returns
     /// `true` while the worker is still pending so the host can request another quiet repaint.
     fn poll_initial_highlight(&self) -> bool {
-        if self.initial_highlight_status_value() != InitialHighlightStatus::Pending {
-            return false;
+        match self.highlighting.poll(self.document.revision()) {
+            Poll::Pending => true,
+            Poll::Installed => {
+                *self.minimap_row_cache.lock().unwrap_or_else(|e| e.into_inner()) = None;
+                false
+            }
+            Poll::Idle => false,
         }
-        let _poll_guard = self
-            .initial_highlight_poll
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        if self.initial_highlight_status_value() != InitialHighlightStatus::Pending {
-            return false;
-        }
-
-        let enqueue_failure = {
-            let mut pending_job = self
-                .initial_highlight_job
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
-            match pending_job.take() {
-                Some(job) => {
-                    let injected_unavailable = false;
-                    if injected_unavailable {
-                        Some(InitialHighlightDelivery::Error {
-                            version: job.version,
-                            generation: job.generation,
-                            failure: InitialHighlightFailure::WorkerUnavailable,
-                        })
-                    } else if let Some(sender) = initial_highlight_worker_sender() {
-                        match sender.try_send(job) {
-                            Ok(()) => None,
-                            Err(mpsc::TrySendError::Full(job)) => {
-                                *pending_job = Some(job);
-                                *self
-                                    .initial_highlight_failure
-                                    .lock()
-                                    .unwrap_or_else(|e| e.into_inner()) =
-                                    Some(InitialHighlightFailure::QueueSaturated);
-                                return true;
-                            }
-                            Err(mpsc::TrySendError::Disconnected(job)) => {
-                                Some(InitialHighlightDelivery::Error {
-                                    version: job.version,
-                                    generation: job.generation,
-                                    failure: InitialHighlightFailure::WorkerUnavailable,
-                                })
-                            }
-                        }
-                    } else {
-                        Some(InitialHighlightDelivery::Error {
-                            version: job.version,
-                            generation: job.generation,
-                            failure: InitialHighlightFailure::WorkerUnavailable,
-                        })
-                    }
-                }
-                None => None,
-            }
-        };
-
-        let delivery = enqueue_failure.or_else(|| {
-            let mut receiver = self
-                .initial_highlight_rx
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
-            let Some(rx) = receiver.as_ref() else {
-                return Some(InitialHighlightDelivery::Error {
-                    version: self.document.revision_acquire(),
-                    generation: self.initial_highlight_generation.load(Ordering::Acquire),
-                    failure: InitialHighlightFailure::WorkerUnavailable,
-                });
-            };
-            match rx.try_recv() {
-                Ok(delivery) => {
-                    *receiver = None;
-                    Some(delivery)
-                }
-                Err(mpsc::TryRecvError::Empty) => None,
-                Err(mpsc::TryRecvError::Disconnected) => {
-                    *receiver = None;
-                    Some(InitialHighlightDelivery::Error {
-                        version: self.document.revision_acquire(),
-                        generation: self.initial_highlight_generation.load(Ordering::Acquire),
-                        failure: InitialHighlightFailure::WorkerUnavailable,
-                    })
-                }
-            }
-        });
-        let Some(delivery) = delivery else {
-            return true;
-        };
-
-        let version = self.document.revision_acquire();
-        let generation = self.initial_highlight_generation.load(Ordering::Acquire);
-        let window = match delivery {
-            InitialHighlightDelivery::Success {
-                version: delivered_version,
-                generation: delivered_generation,
-                window,
-            } if delivered_version == version && delivered_generation == generation => Some(window),
-            InitialHighlightDelivery::Error {
-                version: delivered_version,
-                generation: delivered_generation,
-                failure,
-            } if delivered_version == version && delivered_generation == generation => {
-                *self
-                    .initial_highlight_failure
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner()) = Some(failure);
-                if failure != InitialHighlightFailure::Cancelled
-                    && self.schedule_initial_highlight_retry(version, generation)
-                {
-                    return true;
-                }
-                None
-            }
-            _ => {
-                *self
-                    .initial_highlight_failure
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner()) =
-                    Some(InitialHighlightFailure::StaleDelivery);
-                if self.schedule_initial_highlight_retry(version, generation) {
-                    return true;
-                }
-                None
-            }
-        };
-
-        if let Some(window) = window {
-            *self
-                .highlight_cache
-                .lock()
-                .unwrap_or_else(|e| e.into_inner()) = Some((window, version));
-            *self
-                .minimap_row_cache
-                .lock()
-                .unwrap_or_else(|e| e.into_inner()) = None;
-            self.initial_highlight_status
-                .store(INITIAL_HIGHLIGHT_COMPLETE, Ordering::Release);
-        } else {
-            // The foreground window remains useful. A failed full projection must never erase it.
-            self.initial_highlight_status
-                .store(INITIAL_HIGHLIGHT_FAILED, Ordering::Release);
-        }
-        self.release_initial_highlight_resources();
-        false
     }
 
     /// Recompute the highlight cache iff it is missing or stale (its stored version != the current
@@ -3055,32 +2305,7 @@ impl CodeEditorPanel {
     /// (MT-002 step 3).
     fn ensure_highlight_cache(&self) {
         let _pending = self.poll_initial_highlight();
-        let version = self.document.revision();
-        {
-            let cache = self
-                .highlight_cache
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
-            if matches!(cache.as_ref(), Some((_, v)) if *v == version) {
-                return; // cache hit: no re-parse this frame (MT-002 step 3).
-            }
-        }
-        // Miss: parse once, under the highlighter lock, then store the spans at this version.
-        let bytes = self.with_buffer(|b| b.to_bytes());
-        let spans = match self
-            .highlighter
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .as_mut()
-        {
-            Some(hl) => hl.highlight(&bytes),
-            None => Vec::new(),
-        };
-        *self
-            .highlight_cache
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()) =
-            Some((HighlightSpanWindow::from_spans(spans), version));
+        self.highlighting.ensure(self.document.revision(), || self.with_buffer(|buffer| buffer.to_bytes()));
     }
 
     /// Recompute the fold regions iff the buffer version moved since they were last computed (MT-005
@@ -3097,11 +2322,10 @@ impl CodeEditorPanel {
         }
         // Recompute from the highlighter's current tree (no second parse).
         let regions = {
-            let highlighter = self.highlighter.lock().unwrap_or_else(|e| e.into_inner());
-            match highlighter.as_ref().and_then(|hl| hl.tree()) {
+            match self.highlighting.tree() {
                 Some(tree) => {
                     let buffer = self.document.lock_buffer();
-                    FoldProvider::new().compute(tree, &buffer, self.language_id)
+                    FoldProvider::new().compute(&tree, &buffer, self.highlighting.language_id())
                 }
                 None => Vec::new(),
             }
@@ -3238,11 +2462,10 @@ impl CodeEditorPanel {
             return; // outline already current for this buffer version (MC-002).
         }
         let items = {
-            let highlighter = self.highlighter.lock().unwrap_or_else(|e| e.into_inner());
-            match highlighter.as_ref().and_then(|hl| hl.tree()) {
+            match self.highlighting.tree() {
                 Some(tree) => {
                     let buffer = self.document.lock_buffer();
-                    OutlineProvider::compute(tree, &buffer, self.language_id)
+                    OutlineProvider::compute(&tree, &buffer, self.highlighting.language_id())
                 }
                 None => Vec::new(),
             }
@@ -3617,29 +2840,25 @@ impl CodeEditorPanel {
         JumpEntry::new(self.file_path(), self.primary_caret_position())
     }
 
-    /// Go to the NEXT diagnostic marker (F8). Reads the live MT-007 gutter marker store + the primary
-    /// caret, asks [`next_diagnostic`] for the first marker strictly after the caret (wrapping at the
-    /// end), and on `Some(pos)` RECORDS the pre-jump location (so Navigate Back returns here) then moves
-    /// the caret to that line via the shared [`navigate_to_line`](Self::navigate_to_line) primitive. A
-    /// graceful no-op (no record, no move) when there are no diagnostics — `next_diagnostic` returns
-    /// `None`.
+    /// Go to the next problem (F8), or from the last one to the first. Navigate Back returns here.
     fn go_to_next_diagnostic(&self) {
-        let markers = self.diagnostic_markers();
-        let cursor = self.primary_caret_position();
-        if let Some(target) = next_diagnostic(&markers, cursor) {
-            self.record_jump_origin();
-            self.navigate_to_line(target.line);
-        }
+        self.go_to_problem(next_problem(self.problem_lines(), self.primary_cursor_line()));
     }
 
-    /// Go to the PREVIOUS diagnostic marker (Shift+F8). Symmetric to
-    /// [`go_to_next_diagnostic`](Self::go_to_next_diagnostic) via [`prev_diagnostic`].
+    /// Go to the previous problem (Shift+F8), or from the first one to the last.
     fn go_to_prev_diagnostic(&self) {
-        let markers = self.diagnostic_markers();
-        let cursor = self.primary_caret_position();
-        if let Some(target) = prev_diagnostic(&markers, cursor) {
+        self.go_to_problem(previous_problem(self.problem_lines(), self.primary_cursor_line()));
+    }
+
+    fn problem_lines(&self) -> Vec<usize> {
+        let is_problem = |marker: &GutterMarker| matches!(marker.kind, GutterMarkerKind::Diagnostic(_));
+        self.diagnostic_markers().iter().filter(|marker| is_problem(marker)).map(|marker| marker.line).collect()
+    }
+
+    fn go_to_problem(&self, line: Option<usize>) {
+        if let Some(line) = line {
             self.record_jump_origin();
-            self.navigate_to_line(target.line);
+            self.navigate_to_line(line);
         }
     }
 
@@ -4848,16 +4067,17 @@ impl CodeEditorPanel {
     /// On success the rename state becomes `Editing` with the input pre-filled + select-all-on-open armed.
     pub fn begin_rename_at_cursor(&self) {
         let cursor_byte = self.primary_cursor_offset();
+        *self.rename_edit.lock().unwrap_or_else(|e| e.into_inner()) =
+            Some(self.document.begin_edit(self.actor()));
         // Ensure the highlight tree reflects the current buffer before resolving (cache hit when unchanged).
         self.ensure_highlight_cache();
         let new_state = {
-            let highlighter = self.highlighter.lock().unwrap_or_else(|e| e.into_inner());
-            match highlighter.as_ref().and_then(|hl| hl.tree()) {
+            match self.highlighting.tree() {
                 Some(tree) => {
                     let buffer = self.document.lock_buffer();
                     // No backend symbol entity id is resolved here (the local fallback works off the
                     // identifier text); the off-thread request resolves it for the LSP path. Empty is fine.
-                    rename::begin_rename(tree, &buffer, cursor_byte, "")
+                    rename::begin_rename(&tree, &buffer, cursor_byte, "")
                 }
                 None => None, // an unhighlighted/plain document has no parse tree -> no tree-sitter rename.
             }
@@ -4968,11 +4188,10 @@ impl CodeEditorPanel {
     /// parse tree (the SAFE local source for the no-LSP single-file fallback — RISK-006, never a
     /// word-scan). Empty when the document has no parse tree (a plain/unhighlighted document).
     fn identifier_occurrences_in_buffer(&self, name: &str) -> Vec<std::ops::Range<usize>> {
-        let highlighter = self.highlighter.lock().unwrap_or_else(|e| e.into_inner());
-        match highlighter.as_ref().and_then(|hl| hl.tree()) {
+        match self.highlighting.tree() {
             Some(tree) => {
                 let buffer = self.document.lock_buffer();
-                rename::identifier_occurrences(tree, &buffer, name)
+                rename::identifier_occurrences(&tree, &buffer, name)
             }
             None => Vec::new(),
         }
@@ -4993,6 +4212,17 @@ impl CodeEditorPanel {
         // Apply: open-buffer files for THIS document route to the in-memory TextBuffer; any other
         // open-buffer URI is unknown to this panel (a multi-pane host would route it — out of this MT's
         // single-panel scope), so it reads the panel's buffer only for the self uri.
+        let edit = self.rename_edit.lock().unwrap_or_else(|e| e.into_inner()).take();
+        let edit = edit.unwrap_or_else(|| self.document.begin_edit(self.actor()));
+        let stale = || {
+            *self.rename_state.lock().unwrap_or_else(|e| e.into_inner()) = RenameState::Error {
+                message: "The text changed after this rename was prepared. Nothing was renamed in it. Start the rename again.".to_owned(),
+            };
+        };
+        if self.document.revision() != edit.revision {
+            stale();
+            return None;
+        }
         let buffer_text = self.with_buffer(|b| b.to_string());
         let mut new_self_text: Option<String> = None;
         let result = rename::apply_preview(
@@ -5018,7 +4248,10 @@ impl CodeEditorPanel {
             Ok(report) => {
                 // Install the renamed text back into THIS document's buffer + re-highlight (AC-002).
                 if let Some(text) = new_self_text {
-                    self.set_text(&text);
+                    if self.set_text_for(&edit, &text).is_err() {
+                        stale();
+                        return None;
+                    }
                     self.record_code_edit_mutation_text(&buffer_text, &text);
                 }
                 *self.rename_state.lock().unwrap_or_else(|e| e.into_inner()) = RenameState::Idle;
@@ -5339,7 +4572,7 @@ impl CodeEditorPanel {
         let self_uri = self
             .lsp_uri()
             .unwrap_or_else(|| format!("file:///{}", self.file_path().trim_start_matches('/')));
-        let live_version = self.document.revision();
+        let edit = self.document.begin_edit(self.actor());
 
         // Apply against a working copy of the buffer + cursors (so the MT-048 apply path mutates them), then
         // install the result back into the panel + re-highlight (AC-002). Holding the controller + buffer
@@ -5351,7 +4584,7 @@ impl CodeEditorPanel {
                 .unwrap_or_else(|e| e.into_inner());
             let mut buffer = self.document.snapshot();
             let mut cursors = self.lock_selections().cursors.clone();
-            match controller.apply_selected(&mut buffer, &mut cursors, &self_uri, live_version) {
+            match controller.apply_selected(&mut buffer, &mut cursors, &self_uri, edit.revision) {
                 Ok(applied) => Some((applied, buffer.to_string())),
                 Err(code_actions::CodeActionError::StaleBuffer) => {
                     // RISK-007 / MC-007: the buffer changed; re-request for the same line and reject the apply.
@@ -5375,7 +4608,7 @@ impl CodeEditorPanel {
             AppliedAction::Edit { cross_file, .. } => {
                 // Install the in-file result back into the panel buffer + re-highlight (AC-002).
                 let before = self.buffer().to_string();
-                self.set_text(&new_text);
+                self.set_text_for(&edit, &new_text).ok()?;
                 self.record_code_edit_mutation_text(&before, &new_text);
                 // Route any cross-file edits through MT-048's multi-file/atomic apply (RISK-005 / MC-005).
                 // The result MUST be surfaced, NEVER discarded: the in-file edit already committed via
@@ -5445,7 +4678,7 @@ impl CodeEditorPanel {
     /// MT-050: the buffer's resolved language id (e.g. `"rust"`), the gate `formatter_available` consults.
     /// Empty for a plain/unhighlighted document (no grammar -> no formatter).
     pub fn language_id(&self) -> String {
-        self.language_id.to_owned()
+        self.highlighting.language_id().to_owned()
     }
 
     /// MT-050: the document URI for a formatting request (`file://`), or `None` for an in-memory buffer with
@@ -5570,7 +4803,7 @@ impl CodeEditorPanel {
             return;
         }
         let Some(uri) = self.format_uri() else { return };
-        let revision = self.document.revision_acquire();
+        let edit = self.document.begin_edit(self.actor());
         let buffer = self.buffer();
         let selection = self.primary_selection_bytes();
         let range = if selection_only {
@@ -5584,7 +4817,7 @@ impl CodeEditorPanel {
             client,
             uri,
             workspace: self.workspace_id(),
-            revision,
+            edit,
             selection,
             range,
             buffer,
@@ -5592,7 +4825,7 @@ impl CodeEditorPanel {
     }
 
     fn format_is_current(&self, request: &FormatRequest) -> bool {
-        self.document.revision_acquire() == request.revision
+        self.document.revision() == request.edit.revision
             && self.primary_selection_bytes() == request.selection
             && self.workspace_id() == request.workspace
             && Arc::ptr_eq(&self.lsp_client(), &request.client)
@@ -5600,9 +4833,9 @@ impl CodeEditorPanel {
     }
 
     fn pump_formatting(&self, ctx: &egui::Context) {
-        let revision = self.document.revision_acquire();
+        let revision = self.document.revision();
         self.drain_format_result();
-        if self.document.revision_acquire() != revision {
+        if self.document.revision() != revision {
             ctx.request_repaint();
         }
         let request = {
@@ -5669,20 +4902,24 @@ impl CodeEditorPanel {
                 if let Some(after) = formatted {
                     if after != before {
                         let next = TextBuffer::new(&after);
-                        let previous = {
-                            let mut buffer = self.document.lock_buffer();
+                        let edit = match &request {
+                            Some(request) => request.edit,
+                            None => self.document.begin_edit(self.actor()),
+                        };
+                        let applied = self.document.apply(&edit, |buffer| {
                             let mut selections = self.lock_selections();
                             let selection = selections.cursors.primary().range();
-                            if request.as_ref().is_some_and(|request| {
-                                self.document.revision_acquire() != request.revision
-                                    || (selection.start, selection.end) != request.selection
-                            }) || buffer.len_bytes() != before.len() || buffer.to_string() != before {
-                                return;
+                            let moved = request.as_ref().is_some_and(|request| {
+                                (selection.start, selection.end) != request.selection
+                            });
+                            if moved || buffer.len_bytes() != before.len() || buffer.to_string() != before {
+                                return (false, None);
                             }
-                            let previous = std::mem::replace(&mut *buffer, next.clone());
-                            selections.collapse_into(&buffer);
-                            previous
-                        };
+                            let previous = std::mem::replace(buffer, next.clone());
+                            selections.collapse_into(buffer);
+                            (true, Some(previous))
+                        });
+                        let Ok(Some(previous)) = applied else { return };
                         drop(state);
                         self.refresh();
                         self.reset_note_refs_context();
@@ -5709,14 +4946,12 @@ impl CodeEditorPanel {
 
     /// Take one pending format snapshot. The factory drains the entire ordered queue under the bus lock.
     pub fn take_pending_format_undo(&self) -> Option<(String, String)> {
-        let mut pending = self
-            .pending_text_edit_undo
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        let index = pending.iter().rposition(|edit| edit.description == FORMAT_UNDO)?;
-        let edit = pending.remove(index)?;
-        drop(pending);
+        let edit = self.undo_queue().take_last(FORMAT_UNDO)?;
         Some((edit.before.to_string(), edit.after.to_string()))
+    }
+
+    fn undo_queue(&self) -> std::sync::MutexGuard<'_, UndoQueue<TextBuffer>> {
+        self.undo.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     fn record_discrete_text_edit_undo(
@@ -5725,9 +4960,9 @@ impl CodeEditorPanel {
         after: TextBuffer,
         description: &'static str,
     ) {
-        self.reset_text_edit_undo_batch_timing();
-        self.record_text_edit_undo(before, after, description);
-        self.reset_text_edit_undo_batch_timing();
+        if self.record_code_edit_mutation(&before, &after) {
+            self.undo_queue().record_alone(before, after, description);
+        }
     }
 
     fn record_text_edit_undo(
@@ -5736,41 +4971,9 @@ impl CodeEditorPanel {
         after: TextBuffer,
         description: &'static str,
     ) {
-        self.record_text_edit_undo_at(before, after, description, Instant::now());
-    }
-
-    fn record_text_edit_undo_at(
-        &self,
-        before: TextBuffer,
-        after: TextBuffer,
-        description: &'static str,
-        now: Instant,
-    ) {
-        if !self.record_code_edit_mutation(&before, &after) {
-            return;
+        if self.record_code_edit_mutation(&before, &after) {
+            self.undo_queue().record(before, after, description, Instant::now());
         }
-        let (batch_before, replace_tail) = self
-            .text_edit_undo_batcher
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .observe_edit(before, now);
-        let mut pending = self
-            .pending_text_edit_undo
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        if replace_tail {
-            if let Some(tail) = pending.back_mut() {
-                tail.after = after;
-                tail.description = description;
-                return;
-            }
-        }
-        pending.push_back(PendingCodeTextUndo {
-            before: batch_before,
-            after,
-            description,
-            replace_tail,
-        });
     }
 
     /// Record one successful code-buffer mutation for the MT-036 Flight Recorder producer. The return
@@ -5854,18 +5057,7 @@ impl CodeEditorPanel {
     }
 
     fn has_pending_text_edit_undo(&self) -> bool {
-        !self
-            .pending_text_edit_undo
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .is_empty()
-    }
-
-    fn take_pending_text_edit_undo(&self) -> Option<PendingCodeTextUndo> {
-        self.pending_text_edit_undo
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .pop_front()
+        !self.undo_queue().is_empty()
     }
 
     /// Drain only while the caller holds the shared bus, before a later edit publishes its undo.
@@ -5875,7 +5067,8 @@ impl CodeEditorPanel {
         pane_id: PaneId,
     ) -> bool {
         let mut drained = false;
-        while let Some(pending) = self.take_pending_text_edit_undo() {
+        loop {
+            let Some(pending) = self.undo_queue().take_next() else { break };
             if !drained {
                 bus.set_focus_owner(pane_id.clone());
             }
@@ -5898,14 +5091,7 @@ impl CodeEditorPanel {
     }
 
     pub fn reset_text_edit_undo_batch(&self) {
-        self.text_edit_undo_batcher
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .reset();
-        self.pending_text_edit_undo
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clear();
+        self.undo_queue().clear();
     }
 
     /// WP-KERNEL-012 MT-035 FIX A (undo-history corruption): clear ONLY the typing-coalescer timing so the
@@ -5916,10 +5102,7 @@ impl CodeEditorPanel {
     /// `interop_adapter::push_code_edit_undo` — the single boundary EVERY non-typing code-edit undo entry is
     /// pushed through — so a `type -> format -> type` burst inside the 500ms window keeps all three entries.
     pub fn reset_text_edit_undo_batch_timing(&self) {
-        self.text_edit_undo_batcher
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .reset();
+        self.undo_queue().break_batch();
     }
 
     // ── MT-051 line-edit buffer transforms — settings + dispatch + single-undo ─────────────────────────
@@ -6015,6 +5198,12 @@ impl CodeEditorPanel {
             return Err(
                 "Reopen with Encoding needs a saved file (this buffer is in-memory)".to_owned(),
             );
+        }
+        // The text of the file takes the place of what is in the tab.
+        if self.saved_buffer_version() != self.document.revision() {
+            let why = "Not reopened: this file has unsaved changes. Save the file or undo the changes, then reopen it.";
+            self.set_format_toast(why.to_owned());
+            return Err(why.to_owned());
         }
         let bytes = std::fs::read(&path)
             .map_err(|e| format!("Reopen with Encoding: cannot read {path}: {e}"))?;
@@ -6473,7 +5662,7 @@ impl CodeEditorPanel {
     /// is the SAME stable family id the highlighter carries (RISK-007 — no second language enum).
     fn line_edit_context(&self) -> line_ops::LineEditContext {
         let (tab_size, insert_spaces) = self.indent_settings();
-        line_ops::LineEditContext::new(self.language_id, tab_size, insert_spaces)
+        line_ops::LineEditContext::new(self.highlighting.language_id(), tab_size, insert_spaces)
     }
 
     /// MT-051: run a `line_ops` transform with single-undo coalescing (AC-007 / RISK-003). Snapshots the
@@ -6490,12 +5679,10 @@ impl CodeEditorPanel {
         let ctx = self.line_edit_context();
         // Snapshot BEFORE (ropey clone is O(1) — the MT-035 single-undo pattern).
         let before = self.with_buffer(|b| b.to_string());
-        let changed = {
-            let mut buffer = self.document.lock_buffer();
-            let mut selections = self.lock_selections();
-            transform(&mut buffer, &mut selections.cursors, &ctx)
-        };
-        if !changed {
+        let changed = self.change_buffer(|buffer| {
+            usize::from(transform(buffer, &mut self.lock_selections().cursors, &ctx))
+        });
+        if changed == 0 {
             return false;
         }
         let after = self.with_buffer(|b| b.to_string());
@@ -6527,9 +5714,7 @@ impl CodeEditorPanel {
     /// (plain text, no highlighting). Cheap: the grammar load is a pointer copy + a query compile, done only
     /// on an explicit edit, never per frame.
     fn reset_highlighter(&self) {
-        let fresh =
-            LanguageRegistry::with_bundled_languages().highlighter_for_extension(&self.extension);
-        *self.highlighter.lock().unwrap_or_else(|e| e.into_inner()) = fresh;
+        self.highlighting.reset();
     }
 
     /// MT-051: take the queued line-transform undo snapshot `(description, before, after)` the factory
@@ -6596,7 +5781,7 @@ impl CodeEditorPanel {
                 .lock()
                 .unwrap_or_else(|e| e.into_inner()) = Some(receiver);
         }
-        let live_buffer_version = self.document.revision_acquire() as i64;
+        let live_buffer_version = self.document.revision() as i64;
         let prior_version = self
             .lsp_diagnostics_version
             .lock()
@@ -7078,19 +6263,11 @@ impl CodeEditorPanel {
         // Miss (edit / resize / theme flip): fetch the cached highlight spans (no extra parse — the
         // highlight cache is already current) and run the single O(spans) color pass, then cache it.
         let colors = {
-            let span_cache = self
-                .highlight_cache
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
-            let empty: Vec<HighlightSpan> = Vec::new();
-            let spans = span_cache
-                .as_ref()
-                .map(|(s, _)| s.spans.as_slice())
-                .unwrap_or(&empty);
+            let spans = self.highlighting.spans();
             let buffer = self.document.lock_buffer();
             Minimap::compute_row_colors(
                 &buffer,
-                spans,
+                &spans,
                 painted_rows,
                 ratio,
                 dark_mode,
@@ -7273,6 +6450,7 @@ impl CodeEditorPanel {
 
     /// Render the mounted text without workspace commands, service pumps or pending host results.
     pub(crate) fn show_local_input(&self, ui: &mut egui::Ui) {
+        self.model_acts.store(crate::app::model_is_acting(ui.ctx()), Ordering::Relaxed);
         let syntax = syntax_tokens_for(ui.visuals());
         let line_height = self.line_height(ui);
         let glyph_width = self.glyph_width(ui);
@@ -7311,6 +6489,7 @@ impl CodeEditorPanel {
     /// the viewport (plus overscan) are painted, so a 100k-line file stays within the frame budget
     /// (MT-002). Safe to call every frame; recomputes highlights only on a buffer-version change.
     pub fn show(&self, ui: &mut egui::Ui) {
+        self.model_acts.store(crate::app::model_is_acting(ui.ctx()), Ordering::Relaxed);
         if self.poll_initial_highlight() {
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_millis(16));
@@ -8765,11 +7944,9 @@ impl CodeEditorPanel {
         self.ensure_highlight_cache();
         let cursor_byte = self.primary_cursor_offset();
         let symbol_under_cursor = {
-            let highlighter = self.highlighter.lock().unwrap_or_else(|e| e.into_inner());
-            highlighter
-                .as_ref()
-                .and_then(|hl| hl.tree())
-                .and_then(|tree| rename::identifier_range_at(tree, cursor_byte))
+            self.highlighting
+                .tree()
+                .and_then(|tree| rename::identifier_range_at(&tree, cursor_byte))
                 .is_some()
         };
         let cursor_line = self.primary_cursor_line();
@@ -8866,11 +8043,9 @@ impl CodeEditorPanel {
             .map(|(start, _, _)| *start)
             .unwrap_or_else(|| self.primary_cursor_offset());
         let identifier_range = {
-            let highlighter = self.highlighter.lock().unwrap_or_else(|e| e.into_inner());
-            highlighter
-                .as_ref()
-                .and_then(|hl| hl.tree())
-                .and_then(|tree| rename::identifier_range_at(tree, probe_byte))
+            self.highlighting
+                .tree()
+                .and_then(|tree| rename::identifier_range_at(&tree, probe_byte))
         }?;
         if selection
             .as_ref()
@@ -10083,11 +9258,7 @@ impl CodeEditorPanel {
                 // composition state (reuses the existing editable text node — no new tree). When idle the value
                 // is the unchanged line count.
                 let author = text_author.to_owned();
-                let preedit = self
-                    .preedit
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .clone();
+                let preedit = self.preedit();
                 let value = if preedit.is_empty() {
                     format!("{total_lines} lines")
                 } else {
@@ -10337,7 +9508,7 @@ impl CodeEditorPanel {
         &self,
         ui: &mut egui::Ui,
         row: &VisualRow,
-        visible_spans: &HighlightSpanWindow,
+        visible_spans: &SpanWindow,
         syntax: &HsSyntaxTokens,
     ) {
         let frag_start = row.byte_start;
@@ -11309,53 +10480,9 @@ impl CodeEditorPanel {
     /// one starts past the window end. This bounds per-frame span work to the visible window rather
     /// than the whole document (MT-002 step 3). Spans are cloned out so the cache lock is not held
     /// across the egui layout calls in `render_line`.
-    fn spans_in_byte_window(&self, win_start: usize, win_end: usize) -> HighlightSpanWindow {
-        if win_end <= win_start {
-            return HighlightSpanWindow::default();
-        }
+    fn spans_in_byte_window(&self, win_start: usize, win_end: usize) -> SpanWindow {
         let _pending = self.poll_initial_highlight();
-        if self.initial_highlight_status_value() == InitialHighlightStatus::Pending {
-            let _poll_guard = self
-                .initial_highlight_poll
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
-            if self.initial_highlight_status_value() == InitialHighlightStatus::Pending {
-                let version = self.document.revision_acquire();
-                let generation = self.initial_highlight_generation.load(Ordering::Acquire);
-                let source = self
-                    .initial_highlight_source
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .as_ref()
-                    .filter(|(_, source_version, source_generation)| {
-                        *source_version == version && *source_generation == generation
-                    })
-                    .map(|(source, _, _)| Arc::clone(source));
-                if let Some(source) = source {
-                    let spans = self
-                        .highlighter
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner())
-                        .as_ref()
-                        .map(|highlighter| {
-                            highlighter.captures_for_current_range(
-                                &source,
-                                win_start.min(source.len())..win_end.min(source.len()),
-                            )
-                        })
-                        .unwrap_or_default();
-                    return HighlightSpanWindow::from_spans(spans);
-                }
-            }
-        }
-        let cache = self
-            .highlight_cache
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        let Some((spans, _)) = cache.as_ref() else {
-            return HighlightSpanWindow::default();
-        };
-        HighlightSpanWindow::from_spans(spans.overlapping(win_start, win_end).cloned().collect())
+        self.highlighting.window(self.document.revision(), win_start, win_end)
     }
 
     fn code_static_label(ui: &mut egui::Ui, text: egui::RichText) -> egui::Response {
@@ -11518,7 +10645,7 @@ impl CodeEditorPanel {
         &self,
         ui: &mut egui::Ui,
         line_idx: usize,
-        visible_spans: &HighlightSpanWindow,
+        visible_spans: &SpanWindow,
         syntax: &HsSyntaxTokens,
     ) {
         let (line_text_owned, line_start_byte) = self.with_buffer(|b| {
@@ -11947,11 +11074,7 @@ impl CodeEditorPanel {
         // FontId the rows use, underlined, over a subtle theme-tinted background (no hex literal — the
         // selection tint reuse / theme tokens). A no-op when the composition is empty or the caret is
         // scrolled off the painted window.
-        let preedit = self
-            .preedit
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone();
+        let preedit = self.preedit();
         if !preedit.is_empty() {
             let primary = cursors.primary();
             // MT-054 Task-B: anchor the IME preedit at the primary caret in BOTH modes (wrap maps the
@@ -12804,7 +11927,7 @@ impl CodeEditorPanel {
             };
             if local_only {
                 use CodeEditorAction as A;
-                if let Some(action) = keymap.resolve(KeyChord::from_modifiers(*key, modifiers)) {
+                if let Some(action) = keymap.resolve(chord_from_egui(*key, modifiers)) {
                     if matches!(action,
                         A::MoveCursorLeft | A::MoveCursorRight | A::MoveCursorUp | A::MoveCursorDown
                         | A::MoveCursorWordLeft | A::MoveCursorWordRight | A::MoveCursorLineStart
@@ -12828,7 +11951,7 @@ impl CodeEditorPanel {
                 }
                 continue;
             }
-            let chord = KeyChord::from_modifiers(*key, modifiers);
+            let chord = chord_from_egui(*key, modifiers);
 
             // 1) If a two-chord prefix is pending, this chord must be the SECOND chord.
             let pending_prefix = self
@@ -13186,12 +12309,8 @@ impl CodeEditorPanel {
     /// never fall into Backspace semantics — the prior compose-and-delete path ate the preceding char
     /// at EOF (fixed per adversarial review).
     fn delete_forward(&self) -> usize {
-        let applied = {
-            let mut buffer = self.document.lock_buffer();
-            self.lock_selections()
-                .cursors
-                .delete_forward_at_all(&mut buffer)
-        };
+        let applied = self
+            .change_buffer(|buffer| self.lock_selections().cursors.delete_forward_at_all(buffer));
         if applied > 0 {
             self.refresh();
         }
@@ -13201,10 +12320,8 @@ impl CodeEditorPanel {
     /// Delete the word to the left (`to_left`) or right of each cursor (Ctrl+Backspace / Ctrl+Delete):
     /// extend each bare caret over the adjacent word, then delete.
     fn delete_word(&self, to_left: bool) -> usize {
-        let applied = {
-            let mut buffer = self.document.lock_buffer();
-            self.lock_selections().delete_word(to_left, &mut buffer)
-        };
+        let applied =
+            self.change_buffer(|buffer| self.lock_selections().delete_word(to_left, buffer));
         if applied > 0 {
             self.refresh();
         }
@@ -14247,7 +13364,7 @@ impl CodeEditorPanel {
                         continue;
                     }
                     let before = self.buffer();
-                    if self.handle_ime_event(ime) {
+                    if self.compose(composition_from_egui(ime)) {
                         // A non-empty commit mutated the buffer — mark the edit (debounce clock) so the
                         // MT-008 completion + MT-035 dirty/draft tracking treat it like typed text.
                         self.record_text_edit_undo(before, self.buffer(), "code: ime commit");

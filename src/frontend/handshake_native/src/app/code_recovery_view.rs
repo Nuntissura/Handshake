@@ -1,6 +1,6 @@
 //! Unsaved code survives: it is kept beside the account while it is typed, asked about when Handshake
 //! closes, and put back into its tab after a crash. The files are handled by `code_documents`.
-use super::code_documents::{self as documents, Baseline, Keeper, Unsaved};
+use super::code_documents::{self as documents, Baseline, Decision, Keeper, Unsaved};
 use super::code_files_view::{is_dirty, named_button};
 use super::*;
 use crate::code_editor::Eol;
@@ -391,10 +391,11 @@ impl HandshakeApp {
         let choice = unsaved_close_dialog(ctx, "Unsaved code", &message, "code-leaving-dialog", "code-leaving");
         let Some(choice) = choice else { return };
         ctx.request_repaint();
-        if matches!(choice, UnsavedCloseChoice::Discard) && super::code_explorer_view::by_model(ctx) {
-            self.quick_switcher_nav_status =
-                Some("Only the person at this computer discards unsaved code.".to_owned());
-            return;
+        if matches!(choice, UnsavedCloseChoice::Discard) {
+            if let Some(why) = Decision::DiscardUnsaved.refused(super::code_explorer_view::by_model(ctx)) {
+                self.quick_switcher_nav_status = Some(why.to_owned());
+                return;
+            }
         }
         match choice {
             UnsavedCloseChoice::Save => {

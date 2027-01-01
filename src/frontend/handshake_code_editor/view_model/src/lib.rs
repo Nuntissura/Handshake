@@ -6,5 +6,6 @@
 
 pub mod diff;
 pub mod find;
+pub mod merge;
 pub mod minimap;
 pub mod visual_rows;

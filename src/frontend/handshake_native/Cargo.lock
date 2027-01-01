@@ -1777,8 +1777,11 @@ dependencies = [
  "handshake_app_state_layout",
  "handshake_app_state_operations",
  "handshake_asset_resolver",
+ "handshake_code_editor_files",
+ "handshake_code_editor_highlight",
  "handshake_code_editor_panels_model",
  "handshake_code_editor_selection",
+ "handshake_code_editor_text_input",
  "handshake_code_editor_view_model",
  "handshake_code_structure",
  "handshake_context_menu_egui",
@@ -1845,8 +1848,6 @@ dependencies = [
  "unicode-segmentation",
  "uuid",
  "wgpu",
- "windows 0.61.3",
- "windows-core 0.61.2",
  "windows-sys 0.61.2",
  "zeroize",
 ]
@@ -1892,8 +1893,40 @@ dependencies = [
 ]
 
 [[package]]
+name = "handshake_code_editor_files"
+version = "0.1.0"
+dependencies = [
+ "dirs",
+ "document_state",
+ "handshake_app_state_document_lifecycle",
+ "handshake_text_mechanics",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "windows 0.61.3",
+ "windows-core 0.61.2",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "handshake_code_editor_highlight"
+version = "0.1.0"
+dependencies = [
+ "tree-sitter",
+ "tree-sitter-javascript",
+ "tree-sitter-rust",
+]
+
+[[package]]
 name = "handshake_code_editor_panels_model"
 version = "0.1.0"
+dependencies = [
+ "handshake_rename",
+ "handshake_text_mechanics",
+ "lsp-types",
+ "serde_json",
+ "tree-sitter",
+]
 
 [[package]]
 name = "handshake_code_editor_selection"
@@ -1903,10 +1936,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "handshake_code_editor_text_input"
+version = "0.1.0"
+dependencies = [
+ "dirs",
+ "serde",
+ "serde_json",
+ "tracing",
+]
+
+[[package]]
 name = "handshake_code_editor_view_model"
 version = "0.1.0"
 dependencies = [
  "handshake_code_structure",
+ "handshake_diff_merge",
  "handshake_find_replace",
  "handshake_text_mechanics",
 ]

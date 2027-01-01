@@ -202,7 +202,7 @@ pub use jump_history::{
 };
 pub use keymap::{mod_chord, mod_is_ctrl, CodeEditorAction, KeyBinding, KeyChord, Keymap};
 pub use keymap_settings::{
-    key_from_str, keymap_settings_path, KeymapOverride, KeymapSettings, KeymapSettingsError,
+    keymap_settings_path, KeymapOverride, KeymapSettings, KeymapSettingsError,
 };
 pub use language_mode::{
     available_languages, detect_language, DetectionSource, LanguageDetection, LanguageId,
@@ -217,7 +217,7 @@ pub use lsp_client::{
     SHUTDOWN_TIMEOUT,
 };
 pub use minimap::{Minimap, MinimapResponse, DEFAULT_MINIMAP_WIDTH};
-pub use navigation::{next_diagnostic, prev_diagnostic, BufferPosition, DiagnosticNavigator};
+pub use navigation::BufferPosition;
 pub use note_refs_panel::{
     render_note_refs_panel, row_author_id as note_ref_row_author_id, NoteRefsState,
     PANEL_AUTHOR_ID as NOTE_REFS_PANEL_AUTHOR_ID,
@@ -241,7 +241,7 @@ pub use panel::{CODE_EDITOR_WRAP_TOGGLE_AUTHOR_ID, EDITOR_WRAP_TOGGLE_NODE_ID};
 pub use rename::{
     apply_preview, apply_text_edits_to_buffer, apply_text_edits_to_string, begin_rename,
     identifier_occurrences, identifier_range_at, is_identifier_kind,
-    references_lack_precise_ranges, render_inline_input, render_no_lsp_banner, render_preview,
+    render_inline_input, render_no_lsp_banner, render_preview,
     write_file_atomic, FileEditPreview, LspRange, PreviewAction, PreviewHunk, RenameApplyReport,
     RenameError, RenameState, TextEdit as RenameTextEdit, WorkspaceEditPreview,
     CODE_EDITOR_CTX_RENAME_SYMBOL_AUTHOR_ID, CODE_EDITOR_RENAME_APPLY_AUTHOR_ID,

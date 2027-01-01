@@ -49,7 +49,7 @@ use egui::{Key, Modifiers};
 use std::collections::{HashMap, HashSet};
 
 use super::commands::FormattingCommand;
-use crate::code_editor::keymap::KeyChord;
+use crate::code_editor::keymap::{chord_from_egui, KeyChord};
 use crate::code_editor::keymap_settings::KeymapSettings;
 
 /// Runtime rich-editor keymap. Defaults mirror [`resolve_shortcut`]; workspace-scoped `rich.*`
@@ -118,7 +118,7 @@ impl RichKeymap {
     /// Resolve one live egui key event through the current workspace-scoped map.
     pub fn resolve(&self, modifiers: &Modifiers, key: Key) -> Option<FormattingCommand> {
         self.bindings
-            .get(&KeyChord::from_modifiers(key, modifiers))
+            .get(&chord_from_egui(key, modifiers))
             .cloned()
     }
 

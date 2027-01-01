@@ -1,0 +1,20 @@
+[package]
+name = "handshake_code_editor_files"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Toolkit-free handling of code files: open, save, outside changes, safety copies, new, rename and delete."
+
+[dependencies]
+dirs = "5"
+document_state = { path = "../document_state" }
+handshake_app_state_document_lifecycle = { path = "../../handshake_app_state/document_lifecycle" }
+handshake_text_mechanics = { git = "https://github.com/Nuntissura/assets.git", rev = "cd2acf846766b3af8ab36b2538369c269047ea28", default-features = false }
+serde = { version = "1", features = ["derive"] }
+serde_json = "=1.0.151"
+sha2 = "0.10"
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Com", "Win32_UI_Shell"] }
+windows-core = "0.61"
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }

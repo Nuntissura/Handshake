@@ -1,5 +1,15 @@
 //! Popup selection and asynchronous request identity for the Handshake code editor.
 
+pub mod code_actions;
+pub mod formatting;
+mod goto_line;
+mod lsp_uri;
+pub mod navigation;
+pub mod rename;
+
+pub use goto_line::GotoLineState;
+pub use lsp_uri::{normalized_path_key, path_from_lsp_uri, same_lsp_document_uri};
+
 /// The completion-popup transient state, owned by the panel (the same ownership split the command
 /// palette uses). Present only while a completion is showing.
 #[derive(Debug, Clone)]
