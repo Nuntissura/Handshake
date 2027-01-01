@@ -184,7 +184,7 @@ hashes and the exit codes in the log; cargo does not write the commit.
 - `handshake_core.exe` and `palmistry.exe` need Microsoft's Visual C++ runtime (`VCRUNTIME140.dll`, `MSVCP140.dll`). The installer does
   not bring it, so on a clean computer they may not start (TECHDEBT-008). `handshake-native.exe` does not need it.
 - It needs the WiX extension `WixToolset.Util.wixext` of the same version as WiX.
-- WiX 5.0.2 is the last version without the maintenance-fee licence; their downloads ask a monthly fee from
+- WiX 5.0.2 is the last version without the maintenance-fee licence; the downloads of 6 and 7 ask a monthly fee from
   users who earn money with it. The source file uses the WiX 4 format, which version 5 should read (not proven).
 - `installer/windows/` in the root holds an older second copy of the script and the source file; the two source files differ.
   Use the copy in `handshake_native`.
