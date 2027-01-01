@@ -2862,7 +2862,7 @@
      6231
     ]
    ],
-   "why": "The whole read block of the character documents and is_pending_ckc_document_id. Also the imports at 16-17 and the field ckc_character_document_cell (7746, 7825)."
+   "why": "The whole read block of the character documents and is_pending_ckc_document_id. Also, in the imports at 16-17, only the names AtelierCkcCharacterDocumentCell and AtelierCkcCharacterDocumentRow and the field ckc_character_document_cell (7746, 7825)."
   },
   {
    "kind": "left without a user",
@@ -2873,7 +2873,7 @@
      40
     ]
    ],
-   "why": "Only the import of the deleted types."
+   "why": "Take only the name AtelierCkcCharacterDocumentRow out of line 40. The other names there stay."
   },
   {
    "kind": "left without a user",
@@ -2922,7 +2922,7 @@
      1211
     ]
    ],
-   "why": "as_text_card, set_section_labels, set_board and set_mutation_policy: only mood boards called them. The canvas of Loom stays."
+   "why": "as_text_card, set_section_labels, set_board and set_mutation_policy: only mood boards called them. The canvas of Loom stays. Move the comment of line 1198 to mutation_interactions_allowed (1230). Reword the mood board status texts at 1213-1228 and the comments at 961-962, 996-997 and 2337-2340."
   },
   {
    "kind": "left without a user",
@@ -2970,7 +2970,7 @@
    "kind": "left without a user",
    "file": "src/backend/handshake_core/src/atelier/downloader.rs",
    "lines": "WHOLE FILE",
-   "why": "Only imports and empty blocks stay behind. Also mod.rs:80."
+   "why": "Only imports and empty blocks stay behind. Also atelier/mod.rs:80 and the whole import atelier/image_import.rs 17-19."
   },
   {
    "kind": "left without a user",
@@ -3199,5 +3199,6 @@
    "why": "Calls of the old web app to deleted routes; no screen uses them.",
    "decision": "Stays here; goes with the old web app (MT-221)."
   }
- ]
+ ],
+ "independent_check": "GREEN after these corrections, 2027-01-01, by reading and scripts; nothing was compiled."
 }
