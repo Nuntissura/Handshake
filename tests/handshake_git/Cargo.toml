@@ -1,0 +1,16 @@
+# Checks of handshake_git (MT-279): only what can lose work or show sign-in details. See tests/README.md.
+[workspace]
+
+[package]
+name = "handshake_git_checks"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[[test]]
+name = "no_loss"
+path = "tests/no_loss.rs"
+
+[dependencies]
+handshake_git = { path = "../../src/backend/handshake_git" }
+tempfile = "3"

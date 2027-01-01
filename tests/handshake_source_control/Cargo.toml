@@ -1,0 +1,16 @@
+# Checks of handshake_source_control (MT-279): merging must not lose a line. See tests/README.md.
+[workspace]
+
+[package]
+name = "handshake_source_control_checks"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[[test]]
+name = "merge"
+path = "tests/merge.rs"
+
+[dependencies]
+handshake_git = { path = "../../src/backend/handshake_git", default-features = false }
+handshake_source_control = { path = "../../src/frontend/handshake_source_control" }

@@ -1,0 +1,14 @@
+# WP-KERNEL-012 MT-279: what the source control screen shows and asks. It draws nothing and starts nothing.
+[workspace]
+
+[package]
+name = "handshake_source_control"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "State of the source control screen: groups of changes, message, graph, blame, line markers and merging."
+
+[dependencies]
+# Only its requests, answers and line comparison; not the part that starts Git.
+handshake_git = { path = "../../backend/handshake_git", default-features = false }
+serde = { version = "1", features = ["derive"] }

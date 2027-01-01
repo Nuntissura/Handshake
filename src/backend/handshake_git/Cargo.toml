@@ -1,0 +1,27 @@
+# WP-KERNEL-012 MT-279: what the source control server does with Git beyond status, staging of whole files and commit.
+#
+# It starts the installed `git` program. The two libraries were weighed and not taken (2027-01-01):
+# - gix 0.91 has no push, no stash, no rebase, no hooks and cannot remove a worktree.
+# - git2 0.22 asks this program for user name and password in a callback. Here they must stay with Git's own
+#   credential helper. It also does not run hooks or the filters that a person configured.
+# The server already starts the same program for its other routes, so both see one configuration.
+[workspace]
+
+[package]
+name = "handshake_git"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Git actions for source control: lines, branches, remotes, stashes, tags, worktrees, history, graph, conflicts."
+
+[features]
+default = ["program"]
+# Without it only the requests, the answers and the line comparison remain, for the screen.
+program = ["dep:sha2", "dep:trash"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+sha2 = { version = "0.10", optional = true }
+similar = "2"
+# From 5.4.2 a file that does not fit in the Recycle Bin stays where it is instead of being deleted for good.
+trash = { version = "5.4.2", optional = true, default-features = false, features = ["coinit_apartmentthreaded"] }
