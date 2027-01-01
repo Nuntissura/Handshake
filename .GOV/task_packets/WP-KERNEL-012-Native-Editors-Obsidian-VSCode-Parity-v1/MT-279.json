@@ -1,0 +1,170 @@
+{
+  "schema_id": "hsk.microtask_contract@1",
+  "schema_version": "microtask_contract_v1",
+  "contract_authority": "PRIMARY_MACHINE_READABLE",
+  "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+  "mt_id": "MT-279",
+  "created_at_utc": "2027-01-01T21:20:21Z",
+  "updated_at_utc": "2027-01-01T21:20:21Z",
+  "identity": {
+    "mt_id": "MT-279",
+    "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+    "title": "Terminal and source control in the app",
+    "group": "New Vulkan shell",
+    "version": 1,
+    "contract_revision": 1
+  },
+  "governance_basis": {
+    "pin_rule_ref": "packet.json#/governance_pin",
+    "build_rules_version_at_authoring": "2.0.0 (.GOV/roles_shared/records/HANDSHAKE_BUILD_RULES.json)",
+    "opened_by": "Development Lead, under packet.json#/operator_delegation_20270101",
+    "decision_ref": "MT-221.json#/functions_without_native_screen_20270101"
+  },
+  "context_capsule": {
+    "specification_anchor_refs": [
+      ".GOV/spec/SPEC_CURRENT.md (v02.235)"
+    ],
+    "read_context": [
+      "MT-221.json#/functions_without_native_screen_20270101",
+      "Backend routes exist: handshake_core/src/api/terminal.rs:74. The native button fails without calling them: backend_client.rs:1112-1123 at 075cc0faf",
+      "source_control.rs in the native app; PaneType::SourceControl has only a placeholder"
+    ],
+    "module_maintenance_refs": [
+      "MT-279.json#/execution/module_change_stage"
+    ]
+  },
+  "closure_unit": {
+    "outcome": "A person works in a terminal and with Git without leaving Handshake.",
+    "acceptance_refs": [
+      "AC279-1",
+      "AC279-2",
+      "AC279-3",
+      "AC279-4",
+      "AC279-5"
+    ],
+    "materialized_acceptance": [
+      {
+        "id": "AC279-1",
+        "text": "A person opens a terminal in the folder of the project, types in it, restarts and closes it, and has several open in tabs."
+      },
+      {
+        "id": "AC279-2",
+        "text": "A file name with a line number or a web address in the terminal can be opened with a click."
+      },
+      {
+        "id": "AC279-3",
+        "text": "A person can watch the terminal of a model, take it over and give it back, only with the right for it; every change of hands is recorded."
+      },
+      {
+        "id": "AC279-4",
+        "text": "Source control shows changed files, differences, who changed a line, and branches; a person stages and commits from it."
+      },
+      {
+        "id": "AC279-5",
+        "text": "The logic is in small crates without drawing code, and the terminal never takes the focus by itself."
+      }
+    ]
+  },
+  "model_routing": {
+    "model_tier": "strong",
+    "tier_reason": "Split into picotasks at claim; small models take the picotasks.",
+    "sized_for_declared_tier": true,
+    "escalate_to_tier_on_blocker": "strong"
+  },
+  "attempt_budget": {
+    "max_attempts_per_failing_check": 2,
+    "written_diagnosis_required_before_further_attempts": true,
+    "exhausted_budget_outcome": "blocked_with_diagnosis"
+  },
+  "execution": {
+    "lane": "planned_implementation",
+    "module_change_stage": "host_adaptation",
+    "depends_on": [
+      "MT-214"
+    ],
+    "start_precondition": null,
+    "baseline_commit": "e3923d403",
+    "baseline_role": "Read the current head again at claim.",
+    "work_area": [
+      "src/backend/",
+      "src/frontend/",
+      "Cargo files",
+      "the folder for tests outside the product code"
+    ],
+    "allowed_write_paths": [],
+    "allowed_write_paths_note": "The lead grants the exact files at claim, inside work_area, with one writer per file.",
+    "forbidden_write_paths": [
+      ".GOV/** from the product implementation lane",
+      "Any path that the lead has not granted"
+    ],
+    "reuse_first": "Move code that already works before writing new code. Old code that is touched follows HBR-CHANGE-002.",
+    "foreground_or_interactive_tools_forbidden": true
+  },
+  "proof": {
+    "rule": "The running app or module shows each criterion once. Keep at most a few automated checks: only for rights, privacy, saving, recovery or deletion. No test that only tests another test.",
+    "checks": [
+      {
+        "check_id": "MT279-RUN",
+        "executor_role": "KERNEL_BUILDER",
+        "claim_refs": [
+          "AC279-1",
+          "AC279-2",
+          "AC279-3",
+          "AC279-4",
+          "AC279-5"
+        ],
+        "command_or_method": "Show each criterion once in the running app, on the named commit.",
+        "expected": "Each criterion is seen as written.",
+        "evidence_required": [
+          "Commit",
+          "What was seen per criterion"
+        ]
+      }
+    ],
+    "independent_review_required": true,
+    "duplicate_parent_proof_forbidden": true
+  },
+  "authority_files": {
+    "microtask_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-279.json",
+    "packet_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/packet.json",
+    "codex": ".GOV/codex/Handshake_Codex_v1.4.md",
+    "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
+  },
+  "lifecycle": {
+    "status": "PENDING",
+    "depends_on": [
+      "MT-214"
+    ],
+    "blocks": [],
+    "active": false,
+    "validator_verdict": "PENDING",
+    "claimed_by": null,
+    "completed_by": null,
+    "next_actor": "Development Lead",
+    "needed_before": "Step 7 of the order (the switch to the Vulkan app)."
+  },
+  "scope": {
+    "summary": "A person works in a terminal and with Git without leaving Handshake.",
+    "allowed_paths": [
+      "src/backend/",
+      "src/frontend/",
+      "Cargo files",
+      "the folder for tests outside the product code"
+    ],
+    "allowed_paths_status": "AREA_ONLY; exact files are granted at claim",
+    "forbidden_paths": [
+      ".GOV/** from the product implementation lane"
+    ],
+    "acceptance_criteria": [
+      "AC279-1: A person opens a terminal in the folder of the project, types in it, restarts and closes it, and has several open in tabs.",
+      "AC279-2: A file name with a line number or a web address in the terminal can be opened with a click.",
+      "AC279-3: A person can watch the terminal of a model, take it over and give it back, only with the right for it; every change of hands is recorded.",
+      "AC279-4: Source control shows changed files, differences, who changed a line, and branches; a person stages and commits from it.",
+      "AC279-5: The logic is in small crates without drawing code, and the terminal never takes the focus by itself."
+    ],
+    "non_goals": [
+      "Measuring memory of other programs",
+      "The permission to open the graphics device (MT-222) and its publication (MT-219)"
+    ]
+  }
+}

@@ -44,7 +44,10 @@
       "AC254-3",
       "AC254-4",
       "AC254-5",
-      "AC254-6"
+      "AC254-6",
+      "AC254-7",
+      "AC254-8",
+      "AC254-9"
     ],
     "materialized_acceptance": [
       {
@@ -70,6 +73,18 @@
       {
         "id": "AC254-6",
         "text": "Each protection of this microtask on the protection list has a small new check outside the product folders, and its entry is CLOSED: PROT-058."
+      },
+      {
+        "id": "AC254-7",
+        "text": "The person adds a model name to a provider, switches it off and on or removes it, while the key stays. Deleting a key asks first."
+      },
+      {
+        "id": "AC254-8",
+        "text": "The person sets up another command-line model program, tests it, changes it and removes it, without editing a file."
+      },
+      {
+        "id": "AC254-9",
+        "text": "The person reads what the process of a running model prints."
       }
     ]
   },
@@ -121,7 +136,10 @@
           "AC254-3",
           "AC254-4",
           "AC254-5",
-          "AC254-6"
+          "AC254-6",
+          "AC254-7",
+          "AC254-8",
+          "AC254-9"
         ],
         "command_or_method": "Show each criterion once in the running app, on the named commit.",
         "expected": "Each criterion is seen as written.",
@@ -171,7 +189,10 @@
       "AC254-3: Consent, limits and the cost per project can be seen and changed.",
       "AC254-4: Tool connections that failed, were stopped or have an unknown result are shown, and can be tried again.",
       "AC254-5: The manual explains all functions of HSKernel, with the usual failures and what to do.",
-      "AC254-6: Each protection of this microtask on the protection list has a small new check outside the product folders, and its entry is CLOSED: PROT-058."
+      "AC254-6: Each protection of this microtask on the protection list has a small new check outside the product folders, and its entry is CLOSED: PROT-058.",
+      "AC254-7: The person adds a model name to a provider, switches it off and on or removes it, while the key stays. Deleting a key asks first.",
+      "AC254-8: The person sets up another command-line model program, tests it, changes it and removes it, without editing a file.",
+      "AC254-9: The person reads what the process of a running model prints."
     ],
     "non_goals": [
       "Studio, new mood boards and CUI Studio features",
@@ -375,5 +396,13 @@
       "PROT-058"
     ],
     "rule": "Counts under AC254-6"
+  },
+  "lead_addition_20270101": {
+    "criteria": [
+      "AC254-7",
+      "AC254-8",
+      "AC254-9"
+    ],
+    "why": "The old web app could do this and no microtask held it (MT-221)."
   }
 }

@@ -1,0 +1,177 @@
+{
+  "schema_id": "hsk.microtask_contract@1",
+  "schema_version": "microtask_contract_v1",
+  "contract_authority": "PRIMARY_MACHINE_READABLE",
+  "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+  "mt_id": "MT-280",
+  "created_at_utc": "2027-01-01T21:20:21Z",
+  "updated_at_utc": "2027-01-01T21:20:21Z",
+  "identity": {
+    "mt_id": "MT-280",
+    "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+    "title": "Shortcuts, health and debug export",
+    "group": "New Vulkan shell",
+    "version": 1,
+    "contract_revision": 1
+  },
+  "governance_basis": {
+    "pin_rule_ref": "packet.json#/governance_pin",
+    "build_rules_version_at_authoring": "2.0.0 (.GOV/roles_shared/records/HANDSHAKE_BUILD_RULES.json)",
+    "opened_by": "Development Lead, under packet.json#/operator_delegation_20270101",
+    "decision_ref": "MT-221.json#/functions_without_native_screen_20270101"
+  },
+  "context_capsule": {
+    "specification_anchor_refs": [
+      ".GOV/spec/SPEC_CURRENT.md (v02.235)"
+    ],
+    "read_context": [
+      "MT-221.json#/functions_without_native_screen_20270101",
+      "Saved but without effect at 075cc0faf: shortcuts (app.rs:35551-35575), start page (settings_dialog.rs:1588)",
+      "The comments in theme/palette.rs and theme/mod.rs still say \"ported verbatim\"; correct them"
+    ],
+    "module_maintenance_refs": [
+      "MT-280.json#/execution/module_change_stage"
+    ]
+  },
+  "closure_unit": {
+    "outcome": "A person changes shortcuts, sees whether Handshake is healthy and can hand over a debug file.",
+    "acceptance_refs": [
+      "AC280-1",
+      "AC280-2",
+      "AC280-3",
+      "AC280-4",
+      "AC280-5",
+      "AC280-6"
+    ],
+    "materialized_acceptance": [
+      {
+        "id": "AC280-1",
+        "text": "A person changes a keyboard shortcut or puts it back, and it works at once and after a restart."
+      },
+      {
+        "id": "AC280-2",
+        "text": "A person chooses which page opens at the start, the overview of models included."
+      },
+      {
+        "id": "AC280-3",
+        "text": "One page shows the health of the backend and the database, recent events and the last log lines, without passwords, keys or content."
+      },
+      {
+        "id": "AC280-4",
+        "text": "When a required program is missing, the app says which one and what to do."
+      },
+      {
+        "id": "AC280-5",
+        "text": "A person exports a debug file to a chosen place; it holds no passwords, keys or content, and says what was left out."
+      },
+      {
+        "id": "AC280-6",
+        "text": "The logic is in small crates without drawing code."
+      }
+    ]
+  },
+  "model_routing": {
+    "model_tier": "strong",
+    "tier_reason": "Split into picotasks at claim; small models take the picotasks.",
+    "sized_for_declared_tier": true,
+    "escalate_to_tier_on_blocker": "strong"
+  },
+  "attempt_budget": {
+    "max_attempts_per_failing_check": 2,
+    "written_diagnosis_required_before_further_attempts": true,
+    "exhausted_budget_outcome": "blocked_with_diagnosis"
+  },
+  "execution": {
+    "lane": "planned_implementation",
+    "module_change_stage": "host_adaptation",
+    "depends_on": [
+      "MT-214"
+    ],
+    "start_precondition": null,
+    "baseline_commit": "e3923d403",
+    "baseline_role": "Read the current head again at claim.",
+    "work_area": [
+      "src/backend/",
+      "src/frontend/",
+      "Cargo files",
+      "the folder for tests outside the product code"
+    ],
+    "allowed_write_paths": [],
+    "allowed_write_paths_note": "The lead grants the exact files at claim, inside work_area, with one writer per file.",
+    "forbidden_write_paths": [
+      ".GOV/** from the product implementation lane",
+      "Any path that the lead has not granted"
+    ],
+    "reuse_first": "Move code that already works before writing new code. Old code that is touched follows HBR-CHANGE-002.",
+    "foreground_or_interactive_tools_forbidden": true
+  },
+  "proof": {
+    "rule": "The running app or module shows each criterion once. Keep at most a few automated checks: only for rights, privacy, saving, recovery or deletion. No test that only tests another test.",
+    "checks": [
+      {
+        "check_id": "MT280-RUN",
+        "executor_role": "KERNEL_BUILDER",
+        "claim_refs": [
+          "AC280-1",
+          "AC280-2",
+          "AC280-3",
+          "AC280-4",
+          "AC280-5",
+          "AC280-6"
+        ],
+        "command_or_method": "Show each criterion once in the running app, on the named commit.",
+        "expected": "Each criterion is seen as written.",
+        "evidence_required": [
+          "Commit",
+          "What was seen per criterion"
+        ]
+      }
+    ],
+    "independent_review_required": true,
+    "duplicate_parent_proof_forbidden": true
+  },
+  "authority_files": {
+    "microtask_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-280.json",
+    "packet_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/packet.json",
+    "codex": ".GOV/codex/Handshake_Codex_v1.4.md",
+    "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
+  },
+  "lifecycle": {
+    "status": "PENDING",
+    "depends_on": [
+      "MT-214"
+    ],
+    "blocks": [],
+    "active": false,
+    "validator_verdict": "PENDING",
+    "claimed_by": null,
+    "completed_by": null,
+    "next_actor": "Development Lead",
+    "needed_before": "Step 7 of the order (the switch to the Vulkan app)."
+  },
+  "scope": {
+    "summary": "A person changes shortcuts, sees whether Handshake is healthy and can hand over a debug file.",
+    "allowed_paths": [
+      "src/backend/",
+      "src/frontend/",
+      "Cargo files",
+      "the folder for tests outside the product code"
+    ],
+    "allowed_paths_status": "AREA_ONLY; exact files are granted at claim",
+    "forbidden_paths": [
+      ".GOV/** from the product implementation lane"
+    ],
+    "acceptance_criteria": [
+      "AC280-1: A person changes a keyboard shortcut or puts it back, and it works at once and after a restart.",
+      "AC280-2: A person chooses which page opens at the start, the overview of models included.",
+      "AC280-3: One page shows the health of the backend and the database, recent events and the last log lines, without passwords, keys or content.",
+      "AC280-4: When a required program is missing, the app says which one and what to do.",
+      "AC280-5: A person exports a debug file to a chosen place; it holds no passwords, keys or content, and says what was left out.",
+      "AC280-6: The logic is in small crates without drawing code."
+    ],
+    "non_goals": [
+      "Measuring memory of other programs",
+      "The permission to open the graphics device (MT-222) and its publication (MT-219)"
+    ]
+  }
+}

@@ -1056,13 +1056,14 @@
     ]
   },
   "functions_without_native_screen_20270101": {
-    "status": "Each row with a decision is settled by it. Rows without a decision are still open.",
+    "status": "Each row is settled by its decision.",
     "source": "Reading of 98b4585be; not run",
     "rows": [
       {
         "feature": "Drawing canvas",
         "could": "draw on an Excalidraw canvas and save it",
-        "native": "Free drawing (pen, shapes) does not exist natively. Loom boards hold cards and lines."
+        "native": "Free drawing (pen, shapes) does not exist natively. Loom boards hold cards and lines.",
+        "decision": "Studio, after WP-KERNEL-012. Decided by the lead."
       },
       {
         "feature": "Timeline",
@@ -1074,13 +1075,13 @@
         "feature": "Status and debug panel",
         "could": "see backend health, database, recent events and backend log lines",
         "native": "No backend log lines in the native app.",
-        "decision": "Owner: New small microtask after MT-214: health, log lines, missing-program warning, debug export"
+        "decision": "Owner: MT-280"
       },
       {
         "feature": "Dependency failure banner",
         "could": "be told that a required program is missing",
         "native": "No counterpart found.",
-        "decision": "Owner: New small microtask after MT-214: health, log lines, missing-program warning, debug export"
+        "decision": "Owner: MT-280"
       },
       {
         "feature": "Evidence drawer",
@@ -1092,7 +1093,7 @@
         "feature": "Debug bundle export",
         "could": "export a debug bundle and save it",
         "native": "No export screen at this commit (app/debug_bundle.rs is absent here); the backend route stays.",
-        "decision": "Owner: New small microtask after MT-214: health, log lines, missing-program warning, debug export"
+        "decision": "Owner: MT-280"
       },
       {
         "feature": "Governance pack export",
@@ -1128,13 +1129,13 @@
         "feature": "Source control",
         "could": "status, diff, blame, branches, stage and commit",
         "native": "source_control.rs exists, but no pane shows it at this commit: PaneType::SourceControl has only the placeholder (app.rs:6023).",
-        "decision": "Owner: New small microtask after MT-214: terminal and source control"
+        "decision": "Owner: MT-279"
       },
       {
         "feature": "Terminal panel",
         "could": "open a terminal, search it, follow links",
         "native": "No terminal screen in the native sources at this commit; the census names files that are not here.",
-        "decision": "Owner: New small microtask after MT-214: terminal and source control"
+        "decision": "Owner: MT-279"
       },
       {
         "feature": "Inference lab",
@@ -1163,7 +1164,21 @@
       {
         "feature": "Partly compared only",
         "could": "settings, model access and consent prompts, swarm board, terminal search",
-        "native": "MT-221 census marks these as partly compared. Not checked action by action here."
+        "native": "MT-221 census marks these as partly compared. Not checked action by action here.",
+        "decision": {
+          "compared": "Action by action on 2027-01-01, by reading aa90cb148 and 075cc0faf; not run",
+          "shortcuts, start page": "MT-280",
+          "command-line model programs, model names per provider, output of a model process": "MT-254 (AC254-7 to AC254-9)",
+          "stop from a list, overview, switch between running models": "MT-240, MT-254",
+          "resume with its settings": "MT-241, MT-244",
+          "hand-over when a local model fails": "MT-248, MT-250",
+          "isolated VM": "MT-247",
+          "memory limit per start": "MT-242",
+          "sessions: list, search, replay, export": "MT-228 (AC228-6)",
+          "consent questions": "MT-244, MT-250",
+          "instance number and swarm id by hand": "Dropped: the tree of models (AC254-2) takes their place",
+          "terminal search": "The old app had none"
+        }
       },
       {
         "feature": "Fonts and media downloader",
@@ -1214,5 +1229,11 @@
     "AC221-3": "Replaced likewise: every outside user of the old app (CI, allow lists, docs) points to what exists now, and the guards that must stay work without it.",
     "vulnerabilities": "Severity 7.0 or higher, or unreadable, stops a release. Exceptions only in one file with a reason and an end date.",
     "partly_compared_rows_and_colours": "Being compared action by action"
+  },
+  "palette_comparison_20270101": {
+    "compared": 26,
+    "equal": 17,
+    "different": "9 dark values. 162127 and f4b98b are named as design colours in MT-197; the change is deliberate (commit f909c2cb1).",
+    "verdict_on_AC221-4": "The palette has one place with provenance; its comments are corrected in MT-280."
   }
 }

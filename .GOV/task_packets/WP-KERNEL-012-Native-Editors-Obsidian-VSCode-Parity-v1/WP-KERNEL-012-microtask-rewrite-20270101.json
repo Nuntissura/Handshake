@@ -142,6 +142,8 @@
         "MT-219",
         "MT-222",
         "MT-278",
+        "MT-279",
+        "MT-280",
         "MT-213",
         "MT-216",
         "MT-217",
@@ -149,7 +151,7 @@
         "MT-200",
         "MT-199"
       ],
-      "note_20270101": "MT-278 added by the Operator on 2027-01-01. It starts after MT-232."
+      "note_20270101": "MT-278 added by the Operator on 2027-01-01. It starts after MT-232. MT-279 and MT-280 opened by the lead for functions of the old app (MT-221); they start after MT-214."
     },
     {
       "step": 6,
