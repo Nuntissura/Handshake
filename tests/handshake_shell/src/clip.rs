@@ -71,7 +71,7 @@ unsafe extern "system" fn sequence() -> u32 {
 /// Redirect every clipboard function this program imports. Fails when one the window crate uses was not found, and then
 /// no clipboard may be used.
 pub fn install() -> Result<(), String> {
-    let ours: [(&CStr, *const c_void); 9] = [
+    redirect(&[
         (c"OpenClipboard", open as _),
         (c"CloseClipboard", close as _),
         (c"EmptyClipboard", empty as _),
@@ -81,8 +81,12 @@ pub fn install() -> Result<(), String> {
         (c"IsClipboardFormatAvailable", has as _),
         (c"GetClipboardOwner", owner as _),
         (c"GetClipboardSequenceNumber", sequence as _),
-    ];
-    let mut found = [false; 9];
+    ])
+}
+
+/// Put our functions in place of the system's that this program imports, by name.
+pub fn redirect(ours: &[(&CStr, *const c_void)]) -> Result<(), String> {
+    let mut found = vec![false; ours.len()];
     // SAFETY: this program's own loaded image, walked as its headers describe; each slot holds a function of the same
     // signature as the one put there.
     unsafe {

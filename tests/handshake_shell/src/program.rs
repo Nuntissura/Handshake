@@ -1,17 +1,19 @@
 //! The runs of the shell program, each with the real signed watcher.
 //!
 //! `full`: four windows through their life, read by an assistive tool, typed into, idle, frozen and closed. `hold`: runs
-//! until it is killed. `panic`: crashes with two windows open. `lose`: runs while the Vulkan layer loses devices.
+//! until it is killed. `panic`: crashes with two windows open. `lose`: runs while the Vulkan layer loses devices. `refused`
+//! and `revoked`: see `revoked.rs`. `model`: see `model.rs`.
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use handshake_kernel_authority::Revoker;
 use handshake_shell::palmistry::{self, Started};
 use handshake_shell::{
-    run_program, Action, Argus, DetachedSpec, DeviceAuthority, EndAfter, ExitKind, ProgramConfig, ProgramOutcome,
-    TestBinary, WatcherAck, WindowKind,
+    run_program, Action, Argus, DetachedSpec, EndAfter, ExitKind, IssuedAuthority, ProgramConfig, ProgramOutcome,
+    ShutdownWatcher, WatcherAck, WindowKind,
 };
 use handshake_shell_window::{LogicalSize, PhysicalPosition, Placement};
 use mcp_wire::plain::PlainUi;
@@ -19,37 +21,37 @@ use windows_sys::Win32::Foundation::{HWND, RECT};
 use windows_sys::Win32::System::Diagnostics::Debug::SetUnhandledExceptionFilter;
 use windows_sys::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    FindWindowW, GetForegroundWindow, GetWindowRect, IsIconic, PostMessageW, SendMessageTimeoutW, SetWindowPos,
-    ShowWindowAsync, SMTO_NORMAL, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SW_SHOWMINNOACTIVE,
+    FindWindowW, GetGUIThreadInfo, GetWindowRect, GetWindowThreadProcessId, IsIconic, PostMessageW, SendMessageTimeoutW,
+    SetWindowPos, ShowWindowAsync, GUITHREADINFO, SMTO_NORMAL, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOZORDER, SW_SHOWMINNOACTIVE,
     SW_SHOWNOACTIVATE, WM_CLOSE, WM_DPICHANGED, WM_KEYDOWN, WM_KEYUP, WM_KILLFOCUS, WM_NCACTIVATE, WM_NULL, WM_SETFOCUS,
 };
 
 use crate::screen::{Reader, Requests, Screen};
-use crate::{check, wide};
+use crate::{check, model, revoked, wide};
 
-const ROOT: &str = "hsk check root";
+pub const ROOT: &str = "hsk check root";
 const CLOSED: &str = "hsk check closed pane";
-const PANE: &str = "hsk check pane";
+pub const PANE: &str = "hsk check pane";
 const SETTINGS: &str = "hsk check settings";
 const FROZEN: &str = "hsk check frozen pane";
 /// More frames than the steps before the idle time draw.
 const FRAMES_BEFORE_FREEZE: u64 = 300;
 const IDLE: Duration = Duration::from_secs(7);
 
-fn open(kind: WindowKind, title: &str) -> Action {
+pub fn open(kind: WindowKind, title: &str) -> Action {
     Action::Open(DetachedSpec::new(kind, title, LogicalSize::new(200.0, 120.0)).expect("a detached window"))
 }
 
-fn setting(name: &str) -> String {
+pub fn setting(name: &str) -> String {
     std::env::var(name).unwrap_or_else(|_| panic!("{name} is missing"))
 }
 
-fn window(title: &str) -> HWND {
+pub fn window(title: &str) -> HWND {
     // SAFETY: the title outlives the call.
     unsafe { FindWindowW(std::ptr::null(), wide(title).as_ptr()) }
 }
 
-fn wait(what: &str, limit: Duration, done: impl Fn() -> bool) -> bool {
+pub fn wait(what: &str, limit: Duration, done: impl Fn() -> bool) -> bool {
     let start = Instant::now();
     while !done() {
         if start.elapsed() > limit {
@@ -61,12 +63,12 @@ fn wait(what: &str, limit: Duration, done: impl Fn() -> bool) -> bool {
     true
 }
 
-fn pause(millis: u64) {
+pub fn pause(millis: u64) {
     std::thread::sleep(Duration::from_millis(millis));
 }
 
 /// A counter of the Vulkan layer.
-fn layer(counter: &std::ffi::CStr) -> u64 {
+pub fn layer(counter: &std::ffi::CStr) -> u64 {
     // SAFETY: the layer is loaded while the shell has a device, and its counters take nothing and give a u64.
     unsafe {
         let module = GetModuleHandleW(wide("vulkan_layer.dll").as_ptr());
@@ -82,7 +84,7 @@ fn resize(window: HWND, width: i32, height: i32) {
 }
 
 /// Draw: each new size needs a frame.
-fn keep_drawing(until: impl Fn() -> bool) {
+pub fn keep_drawing(until: impl Fn() -> bool) {
     let root = window(ROOT);
     let start = Instant::now();
     for turn in 0.. {
@@ -112,6 +114,19 @@ fn crash_handler() -> usize {
     }
 }
 
+/// Whether the shell made one of its windows the active one. No person works on a hidden desktop, so this shows that the
+/// quiet windows do not activate themselves, not how they behave beside a person's window.
+fn activated(root: HWND) -> bool {
+    // SAFETY: a structure of the size it names, and a window of this process.
+    unsafe {
+        let mut state: GUITHREADINFO = std::mem::zeroed();
+        state.cbSize = size_of::<GUITHREADINFO>() as u32;
+        let read = GetGUIThreadInfo(GetWindowThreadProcessId(root, std::ptr::null_mut()), &mut state) != 0;
+        check(read, || "the active window cannot be read".into());
+        !state.hwndActive.is_null()
+    }
+}
+
 /// Everything that happens to the windows of the `full` run, from another thread, as another program would do it.
 fn drive(requests: &Requests, blocked: &AtomicBool, release: &AtomicBool) {
     let second = Duration::from_secs(1);
@@ -133,6 +148,7 @@ fn drive(requests: &Requests, blocked: &AtomicBool, release: &AtomicBool) {
             Err(error) => check(false, || format!("{title} could not be read: {error}")),
         }
     }
+    check(!activated(root), || "showing or reading a quiet window made it active".into());
     let acted = reader.act(root);
     check(acted.is_ok(), || format!("the tool could not act: {acted:?}"));
     pause(300);
@@ -196,12 +212,12 @@ fn drive(requests: &Requests, blocked: &AtomicBool, release: &AtomicBool) {
     // SAFETY: as above.
     unsafe {
         check(layer(c"hsk_device_waits") == 0, || "the whole device was waited for while drawing".into());
-        check(!all.iter().any(|title| GetForegroundWindow() == window(title)), || "a quiet window is in front".into());
+        check(!activated(root), || "a quiet window made itself active".into());
         PostMessageW(root, WM_CLOSE, 0, 0);
     }
 }
 
-fn configure(run: &str, config: &mut ProgramConfig) -> Option<std::thread::JoinHandle<()>> {
+fn configure(run: &str, config: &mut ProgramConfig, revoker: Revoker) -> Option<std::thread::JoinHandle<()>> {
     config.title = ROOT.to_owned();
     config.size = LogicalSize::new(400.0, 260.0);
     config.placement = Some(Placement::At(PhysicalPosition::new(40, 40)));
@@ -262,6 +278,9 @@ fn configure(run: &str, config: &mut ProgramConfig) -> Option<std::thread::JoinH
                 Ok(())
             }));
         }
+        "refused" => {}
+        "revoked" => return Some(revoked::configure(config, revoker)),
+        "model" => return Some(model::configure(config)),
         _ => {
             config.plan = two;
             config.end_after = EndAfter { time: Some(Duration::from_secs(30)), frames_presented: Some(120) };
@@ -282,7 +301,7 @@ fn full(outcome: &ProgramOutcome) {
     let facts = [
         ("ended clean", outcome.kind == ExitKind::Clean),
         ("five windows, all gone", run.windows_created == 5 && run.windows_destroyed == 5 && run.windows_left == 0),
-        ("never in front", run.quiet_broken == 0),
+        ("no quiet window became active", run.quiet_broken == 0),
         ("one device for all", report.ledger_generations == 1 && report.ledger_admitted == 5 && report.claims_peak == 4),
         ("the others went on after one closed", report.survivors_presented == Some(true)),
         ("the plan was carried out", report.plan_done && report.plan_refused == 0 && report.key_reuse == 0),
@@ -300,25 +319,40 @@ fn full(outcome: &ProgramOutcome) {
     }
 }
 
+/// The watcher of the run. It is asked at the end of a clean shutdown, while the program still has all it keeps.
+struct Last<W>(W);
+
+impl<W: ShutdownWatcher> ShutdownWatcher for Last<W> {
+    fn acknowledge_shutdown(&self) -> WatcherAck {
+        check(IssuedAuthority::released(), || "at shutdown: the permission is still held".into());
+        self.0.acknowledge_shutdown()
+    }
+}
+
 pub fn run(run: &str) -> i32 {
     std::panic::set_hook(Box::new(|panic| eprintln!("HOOK {panic}")));
     let handler = crash_handler();
-    let authority = DeviceAuthority::Test(TestBinary::declare("handshake_shell_checks"));
-    println!("{}", authority.receipt());
+    let authority = IssuedAuthority::for_checks();
+    let revoker = authority.revoker();
+    if run == "refused" {
+        revoker.revoke();
+    }
     let started = palmistry::start(Some(&PathBuf::from(setting("HSK_DIR")).join("run.ring")));
     println!("{}", started.state_line());
     let Started { ring, watcher, lease, .. } = started;
     check(watcher.confirmed(), || "the watcher did not prove who it is".into());
     let mut config = ProgramConfig::new(ring);
-    let driver = configure(run, &mut config);
-    let outcome = run_program(config, authority, Box::new(watcher));
+    let driver = configure(run, &mut config, revoker);
+    let outcome = run_program(config, authority, Box::new(Last(watcher)));
     drop(lease);
     if let Some(driver) = driver {
         check(driver.join().is_ok(), || "the steps stopped early".into());
     }
     check(crash_handler() == handler, || "the crash handler was changed".into());
-    if run == "full" {
-        full(&outcome);
+    match run {
+        "full" => full(&outcome),
+        "refused" | "revoked" => revoked::judge(run, &outcome),
+        _ => {}
     }
     if let Some(state) = &outcome.unavailable {
         println!("{}\n{}", state.line(), state.text());

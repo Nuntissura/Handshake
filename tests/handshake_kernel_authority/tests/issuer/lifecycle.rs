@@ -1,16 +1,10 @@
-//! AC222-3, AC222-4, AC222-5: one root, one live generation, and who GPU work belongs to after its end. A process
-//! has one root, so this file is one check.
+//! AC222-3, AC222-4: one root and one live generation. A process has one root, so this file is one check. What a
+//! revocation does to GPU work (AC222-5) is checked in the running shell: `tests/handshake_shell`, run `revoked`.
 
 use std::path::Path;
-use std::sync::Arc;
 
 use handshake_kernel_authority::{
     Attribution, Denial, IssueRefusal, ProcessRoot, RegistryRefusal,
-};
-use handshake_vulkan_renderer::{
-    AuthorizationProvenance, ClaimLedger, ClaimRequest, ClientId, DeviceKey,
-    ModuleId, NullDiagnostics, OperationId, OperationKind, PolicyRevision, QuotaPolicy,
-    SettleOutcome, Settlement,
 };
 
 const PRODUCT_REGISTRY: &str =
@@ -53,35 +47,8 @@ fn only_the_live_generation_of_the_one_root_stands() {
         IssueRefusal::Registry(RegistryRefusal::Unpublished)
     );
 
-    // Work in flight at a revocation stays with the GPU owner, which alone settles it.
-    let ledger = ClaimLedger::new(
-        QuotaPolicy::Configured {
-            revision: PolicyRevision(1),
-            limit_bytes: 1024,
-            max_claims: 2,
-            max_in_flight_per_claim: 2,
-        },
-        Arc::new(NullDiagnostics),
-    );
-    let device = ledger.bind_device(DeviceKey {
-        vendor_id: 1,
-        device_id: 1,
-        device_uuid: [1; 16],
-    });
-    let client = ledger.attach(ModuleId(214), ClientId(1)).unwrap();
     let third = root.begin_generation();
     third.standing().unwrap();
-    let claim = client
-        .admit(&ClaimRequest {
-            operation: OperationKind::Display,
-            operation_id: OperationId(1),
-            reserve_bytes: 512,
-            provenance: AuthorizationProvenance([0; 32]),
-        })
-        .unwrap();
-    let submission = client.begin_submission(&claim).unwrap();
-    let before = ledger.usage();
-
     // Revoked from elsewhere while the shell runs: nothing new is admitted from then on.
     let revoker = third.revoker();
     std::thread::spawn({
@@ -91,14 +58,6 @@ fn only_the_live_generation_of_the_one_root_stands() {
     .join()
     .unwrap();
     assert_eq!(third.standing(), Err(Denial::Revoked));
-    assert_eq!(ledger.usage(), before, "the revocation touched the owner's work");
-    assert_eq!((before.in_flight, before.reserved_bytes), (1, 512));
-
-    let settlement = Settlement::clean(SettleOutcome::Completed);
-    assert!(client.settle(&claim, settlement).is_err(), "settled in flight");
-    assert_eq!(ledger.resolve_through(device, submission.sequence()), 1);
-    client.settle(&claim, settlement).unwrap();
-    assert_eq!(ledger.usage().charged_bytes, 0);
 
     // A revoker reaches only its own generation, and the first reason of an end stays.
     let fourth = root.begin_generation();

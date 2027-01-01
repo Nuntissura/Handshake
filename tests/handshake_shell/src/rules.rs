@@ -3,6 +3,7 @@
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use handshake_shell_input::{
@@ -18,7 +19,7 @@ use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetActiveWindow;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    PostMessageW, WM_DROPFILES, WM_IME_COMPOSITION, WM_IME_ENDCOMPOSITION, WM_IME_STARTCOMPOSITION, WM_KEYDOWN,
+    PostMessageW, WM_CHAR, WM_DROPFILES, WM_IME_COMPOSITION, WM_IME_ENDCOMPOSITION, WM_IME_STARTCOMPOSITION, WM_KEYDOWN,
     WM_KILLFOCUS, WM_NCACTIVATE, WM_SETFOCUS,
 };
 
@@ -41,6 +42,18 @@ struct Rules {
     stamps: RefCell<Vec<InputStamp>>,
     printed: RefCell<Vec<String>>,
     dropped: RefCell<Vec<PathBuf>>,
+    /// The text events, and whether each counts as the person's.
+    texts: RefCell<Vec<(String, bool)>>,
+}
+
+/// Windows says of every message that it is from the keyboard. No hardware key reaches a hidden desktop, so this stands
+/// for one; a text message must not count by it.
+static KEYBOARD: AtomicBool = AtomicBool::new(false);
+
+unsafe extern "system" fn message_source(source: *mut [i32; 2]) -> i32 {
+    // INPUT_MESSAGE_SOURCE: IMDT_KEYBOARD, IMO_HARDWARE.
+    *source = [1, 1];
+    i32::from(KEYBOARD.load(Ordering::SeqCst))
 }
 
 fn same<T: PartialEq + std::fmt::Debug>(what: &str, got: T, wanted: T) {
@@ -176,6 +189,26 @@ impl Rules {
         same("copy", control.write_clipboard(&source, "late"), Err(ClipboardError::NeedsOperator));
     }
 
+    /// The person types a letter.
+    fn a_person(&self, control: &Control) {
+        same("show", control.command(&CommandSource::host(8), self.key(0), show(false)), Ok(()));
+        self.texts.borrow_mut().clear();
+        KEYBOARD.store(true, Ordering::SeqCst);
+        self.post(&[(WM_NCACTIVATE, 1, 0), (WM_SETFOCUS, 0, 0), (WM_KEYDOWN, 0x51, 0x0010_0001)]);
+    }
+
+    /// The person presses F5, and another program posts a character right behind it.
+    fn a_posted_character(&self) {
+        self.post(&[(WM_KEYDOWN, 0x74, 0x003F_0001), (WM_CHAR, usize::from(b'x'), 0x003F_0001)]);
+    }
+
+    fn typed(&self) {
+        KEYBOARD.store(false, Ordering::SeqCst);
+        let typed: Vec<_> = self.texts.borrow().iter().map(|(text, own)| (text.to_lowercase(), *own)).collect();
+        same("the key's text and the posted one", typed, vec![("q".to_owned(), true), ("x".to_owned(), false)]);
+        self.post(&[(WM_KILLFOCUS, 0, 0)]);
+    }
+
     /// The person composes text with an input method.
     fn compose(&self, control: &Control) {
         let window = self.key(0);
@@ -247,6 +280,8 @@ impl ShellHost for Rules {
                     self.printed.borrow_mut().push(printed);
                 }
                 WindowEvent::Text(text) => {
+                    let own = text.stamp.origin() == Origin::OperatorDevice;
+                    self.texts.borrow_mut().push((text.text.as_str().to_owned(), own));
                     self.stamps.borrow_mut().push(text.stamp);
                     self.printed.borrow_mut().push(printed);
                 }
@@ -265,8 +300,13 @@ impl ShellHost for Rules {
         match self.step.get() {
             1 => self.a_model(control),
             2 => self.another_program(control),
-            3 => self.compose(control),
-            4 => self.a_model_while_composing(control),
+            3 => self.a_person(control),
+            4 => self.a_posted_character(),
+            5 => {
+                self.typed();
+                self.compose(control);
+            }
+            6 => self.a_model_while_composing(control),
             _ => {
                 self.ended();
                 for key in self.keys.borrow().iter() {
@@ -289,7 +329,7 @@ impl Rules {
 }
 
 pub fn run() -> i32 {
-    if let Err(missing) = clip::install() {
+    if let Err(missing) = clip::install().and_then(|()| clip::redirect(&[(c"GetCurrentInputMessageSource", message_source as _)])) {
         // The Operator's clipboard would be opened: stop.
         check(false, || missing);
         return 1;
@@ -297,6 +337,6 @@ pub fn run() -> i32 {
     let config = LoopConfig { launched_by_operator: true, ..LoopConfig::default() };
     let rules = Rc::new(Rules::default());
     let report = run_loop(config, rules.clone());
-    check(report.is_ok() && rules.step.get() == 5, || format!("step {}: {report:?}", rules.step.get()));
+    check(report.is_ok() && rules.step.get() == 7, || format!("step {}: {report:?}", rules.step.get()));
     0
 }

@@ -2,8 +2,7 @@
 //!
 //! It opens the GPU device only under `device.gpu.shell` and the kernel issuer's binding, through
 //! [`handshake_shell::run_product`]. The capability is not published yet (`handshake_shell::MISSING`), so today it prints
-//! one typed refusal line and exits with [`ExitKind::NoDeviceAuthority`]: no device, window, ring or thread was made. It declares no test
-//! authority, its root is an Operator window that takes the focus once at the Operator's launch and whose close ends the
+//! one typed refusal line and exits with [`ExitKind::NoDeviceAuthority`]: no device, window, ring or thread was made. Its root is an Operator window that takes the focus once at the Operator's launch and whose close ends the
 //! process (WP012-SHELL-ROOT-WINDOW-20261127).
 //!
 //! Options (read only after the gate passed, so a refused start parses nothing): `--diag-ring <path>` is the version 2

@@ -19,17 +19,24 @@
 //! apart (it comes inside one), which is where the loop and every loop the host runs from an event or a wake take
 //! messages out.
 //!
+//! The hook also notes the text each key press gives, before the system makes its character messages: the system's own
+//! answer for that key and the keys held with it, without using up a waiting accent (`ToUnicode`, flag 4). Only
+//! character messages that are this text, in this order, are the key's ([`is_typed`]); any program can post others.
+//!
 //! Lifetime as `guard.rs`: installed on the loop's thread before the window library makes its first window, removed
 //! when the loop is over, also when it unwinds. One per thread. The hook neither panics nor unwinds into the system.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
+use std::collections::VecDeque;
 use std::marker::PhantomData;
 
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::System::Threading::GetCurrentThreadId;
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetKeyboardState, ToUnicode};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, InSendMessageEx, SetWindowsHookExW, UnhookWindowsHookEx, HC_ACTION, HHOOK,
-    ISMEX_NOSEND, MSG, PM_REMOVE, WH_GETMESSAGE,
+    ISMEX_NOSEND, MSG, PM_REMOVE, WH_GETMESSAGE, WM_CHAR, WM_DEADCHAR, WM_KEYDOWN, WM_KEYUP, WM_SYSCHAR,
+    WM_SYSDEADCHAR, WM_SYSKEYDOWN, WM_SYSKEYUP,
 };
 
 /// How a message reached the window procedure that handles it.
@@ -57,6 +64,8 @@ struct Taken {
 struct State {
     hook: Cell<HHOOK>,
     newest: Cell<Option<Taken>>,
+    /// What the newest key message still has to give; `None` stands for an accent that waits for its letter.
+    text: RefCell<VecDeque<Option<u16>>>,
 }
 
 thread_local! {
@@ -149,6 +158,48 @@ fn decide(matched: Option<bool>, inside_sent: bool) -> Arrival {
     }
 }
 
+/// Whether this character message is the next text of the newest key. Anything else ends what that key may give.
+pub(super) fn is_typed(message: u32, wparam: WPARAM) -> bool {
+    STATE
+        .try_with(|state| {
+            let mut text = state.text.borrow_mut();
+            let typed = match (text.pop_front(), message) {
+                (Some(None), WM_DEADCHAR | WM_SYSDEADCHAR) => true,
+                (Some(Some(unit)), WM_CHAR | WM_SYSCHAR) => usize::from(unit) == wparam,
+                _ => false,
+            };
+            if !typed {
+                text.clear();
+            }
+            typed
+        })
+        .unwrap_or(false)
+}
+
+/// The text of a key press that was just taken out of the queue; none for a release.
+fn text_of(message: &MSG) -> VecDeque<Option<u16>> {
+    if !matches!(message.message, WM_KEYDOWN | WM_SYSKEYDOWN) {
+        return VecDeque::new();
+    }
+    let (mut held, mut units) = ([0u8; 256], [0u16; 16]);
+    // SAFETY: buffers of the sizes given, which outlive the calls. Flag 4: the keyboard's state is not changed.
+    let count = unsafe {
+        GetKeyboardState(held.as_mut_ptr());
+        ToUnicode(
+            message.wParam as u32,
+            (message.lParam >> 16) as u32 & 0xFF,
+            held.as_ptr(),
+            units.as_mut_ptr(),
+            units.len() as i32,
+            4,
+        )
+    };
+    match usize::try_from(count) {
+        Ok(count) => units.iter().take(count).copied().map(Some).collect(),
+        Err(_) => VecDeque::from([None]),
+    }
+}
+
 unsafe extern "system" fn on_get_message(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     // A negative code goes on unseen (getmsgproc, `code`); `lparam` points to the message only for HC_ACTION.
     if code == HC_ACTION as i32 && (wparam as u32 & PM_REMOVE) != 0 && lparam != 0 {
@@ -161,7 +212,13 @@ unsafe extern "system" fn on_get_message(code: i32, wparam: WPARAM, lparam: LPAR
             lparam: message.lParam,
             inside_sent: inside_sent(),
         };
-        let _ = STATE.try_with(|state| state.newest.set(Some(taken)));
+        let key = matches!(message.message, WM_KEYDOWN | WM_KEYUP | WM_SYSKEYDOWN | WM_SYSKEYUP);
+        let _ = STATE.try_with(|state| {
+            state.newest.set(Some(taken));
+            if key {
+                state.text.replace(text_of(message));
+            }
+        });
     }
     let hook = STATE.try_with(|state| state.hook.get()).unwrap_or(0);
     // SAFETY: the values as they came, to the next hook in the chain.

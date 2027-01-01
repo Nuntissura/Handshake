@@ -896,29 +896,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "handshake_shell"
-version = "0.1.0"
-dependencies = [
- "frame_capture",
- "handshake-diag-ring",
- "handshake-vulkan-renderer",
- "handshake_internal_diagnostics",
- "handshake_kernel_authority",
- "handshake_runtime_instance",
- "handshake_shell_accessibility",
- "handshake_shell_input",
- "handshake_shell_surface",
- "handshake_shell_window",
- "mcp_wire",
- "palmistry_launch",
- "rand 0.9.4",
- "semantic_snapshot",
- "ui_heartbeat",
- "uuid",
- "zeroize",
-]
-
-[[package]]
 name = "handshake_shell_accessibility"
 version = "0.1.0"
 dependencies = [
@@ -939,7 +916,9 @@ dependencies = [
  "frame_capture",
  "handshake-diag-ring",
  "handshake-vulkan-renderer",
- "handshake_shell",
+ "handshake_internal_diagnostics",
+ "handshake_kernel_authority",
+ "handshake_runtime_instance",
  "handshake_shell_accessibility",
  "handshake_shell_input",
  "handshake_shell_surface",
@@ -951,12 +930,14 @@ dependencies = [
  "palmistry",
  "palmistry-control-protocol",
  "palmistry_launch",
+ "rand 0.9.4",
  "semantic_snapshot",
  "serde",
  "serde_json",
  "tokio",
  "tracing",
  "tracing-subscriber",
+ "ui_heartbeat",
  "uuid",
  "windows",
  "windows-sys 0.61.2",

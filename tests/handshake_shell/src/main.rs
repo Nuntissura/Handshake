@@ -4,6 +4,7 @@
 //! `shell_host <run> NAME=value...`: each pair is put into its environment first.
 
 mod clip;
+mod model;
 mod program;
 mod revoked;
 mod rules;
@@ -53,7 +54,6 @@ fn main() {
     assert!(desktop().starts_with("hsk_shell_checks"), "only the checks start this, on a hidden desktop");
     let code = match run.as_str() {
         "rules" => rules::run(),
-        "revoked" => revoked::run(),
         _ => program::run(&run),
     };
     println!("DONE");

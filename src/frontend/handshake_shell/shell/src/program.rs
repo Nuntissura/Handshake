@@ -7,10 +7,9 @@
 //!
 //! # Startup (AC214-10)
 //!
-//! [`run_program`] is the one place the device is opened, from a [`DeviceAuthority`]. The product reaches it only
+//! [`run_program`] is the one place the device is opened, from an [`IssuedAuthority`]. The product gets one only
 //! through [`crate::run_product`], which refuses without `device.gpu.shell` under the kernel issuer, so a refused start
-//! has opened no device, window or ring. A test or example binary reaches it with a [`crate::TestBinary`] and its
-//! receipt says `product=false device_authority=none`. A device that is missing or rejected ends the program with
+//! has opened no device, window or ring. A device that is missing or rejected ends the program with
 //! [`ExitKind::DeviceUnavailable`] and the owner's typed reason.
 //!
 //! The issuer is asked again before the device opens, before each new window claim and before a lost device is replaced.
@@ -88,16 +87,15 @@ use handshake_shell_accessibility::{AccessReport, Accessibility, SemanticFrame};
 use handshake_shell_input::{InputReport, InputTracker};
 use handshake_shell_surface::{
     ContentRefusal, DeviceEvent, PresentConfig, PresentHost, PresentReport, Shell, ShellApp,
-    DEFAULT_RESERVE_PER_WINDOW,
 };
 use handshake_shell_window::{
     CommandSource, Control, DispatchedWake, Event, LogicalSize, LoopConfig, LoopError, Placement,
     Refusal, RunReport, WakeLane, WindowClass, WindowCommand, WindowEvent, WindowKey, WindowSpec,
 };
-use handshake_vulkan_renderer::{LedgerCounters, ModuleId, PolicyRevision, QuotaPolicy};
+use handshake_vulkan_renderer::{LedgerCounters, ModuleId};
 
 use crate::argus::Argus;
-use crate::authority::DeviceAuthority;
+use crate::authority::IssuedAuthority;
 use crate::gpu_diagnostics::{GpuDiagnostics, Observation};
 use crate::heartbeat::{DeviceLossRing, RingHeartbeat, ShellHeartbeat};
 use crate::outcome::{conclude, may_acknowledge, shutdown_settled, ExitKind};
@@ -140,7 +138,7 @@ pub struct ProgramConfig {
     /// Detached panes and detached Settings stay quiet windows whatever this is.
     pub class: WindowClass,
     /// The Operator started this process to work in it: the root is activated once, with the launch authority, when it
-    /// is first shown. Only for an Operator root of the product; a test binary's run ignores it.
+    /// is first shown. Only for an Operator root.
     pub launched_by_operator: bool,
     /// Where the window goes; the primary monitor's centre when `None`.
     pub placement: Option<Placement>,
@@ -158,7 +156,7 @@ pub struct ProgramConfig {
 }
 
 impl ProgramConfig {
-    /// A quiet 960 by 600 window, centred on the primary monitor, until it is closed. What tests and examples use.
+    /// A quiet 960 by 600 window, centred on the primary monitor, until it is closed.
     pub fn new(ring: Option<DiagRingWriterV2>) -> Self {
         Self {
             title: "Handshake shell".to_owned(),
@@ -307,54 +305,22 @@ impl ProgramOutcome {
     }
 }
 
-/// The claims the test binaries' quota holds at once: the root window, two detached panes and a detached Settings
-/// window (AC214-8), each with the product's reservation.
-const TEST_MAX_CLAIMS: u32 = 4;
-
 /// Whether `authority` still permits new graphics work; `None` once the shutdown let it go.
-fn permission(authority: Option<&DeviceAuthority>) -> Result<(), &'static str> {
-    match authority {
-        Some(DeviceAuthority::Issued(issued)) => issued.admit().map(|_| ()).map_err(Denial::code),
-        Some(DeviceAuthority::Test(_)) => Ok(()),
-        None => Err(Denial::ShutDown.code()),
-    }
-}
-
-/// The quota the test binaries' claims run under: room for [`TEST_MAX_CLAIMS`] windows' claims, each reserving
-/// [`DEFAULT_RESERVE_PER_WINDOW`], and their frames. The product's comes from the kernel issuer and Core's ledger, which
-/// do not exist.
-fn policy_of(authority: &DeviceAuthority) -> QuotaPolicy {
-    match authority {
-        DeviceAuthority::Issued(issued) => issued.quota_policy(),
-        DeviceAuthority::Test(_) => test_policy(),
-    }
-}
-
-/// The test binaries' quota: [`TEST_MAX_CLAIMS`] claims of [`DEFAULT_RESERVE_PER_WINDOW`] each.
-fn test_policy() -> QuotaPolicy {
-    QuotaPolicy::Configured {
-        revision: PolicyRevision(1),
-        limit_bytes: u64::from(TEST_MAX_CLAIMS) * DEFAULT_RESERVE_PER_WINDOW,
-        max_claims: TEST_MAX_CLAIMS,
-        max_in_flight_per_claim: 16,
-    }
+fn permission(authority: Option<&IssuedAuthority>) -> Result<(), &'static str> {
+    let authority = authority.ok_or(Denial::ShutDown.code())?;
+    authority.admit().map(|_| ()).map_err(Denial::code)
 }
 
 /// Open the device under `authority` and run the shell until it closes. The only place the device is opened.
 ///
 /// The ring writer in `config` is the heartbeat's. `watcher` is asked to acknowledge only when the shutdown settled and no typed failure ended the run.
 pub fn run_program(
-    mut config: ProgramConfig,
-    authority: DeviceAuthority,
+    config: ProgramConfig,
+    authority: IssuedAuthority,
     watcher: Box<dyn ShutdownWatcher>,
 ) -> ProgramOutcome {
-    // A test binary never has an Operator window or a launch activation, whatever its config says (HBR-QUIET).
-    if matches!(authority, DeviceAuthority::Test(_)) {
-        config.class = WindowClass::Quiet;
-        config.launched_by_operator = false;
-    }
     let launched_by_operator = config.launched_by_operator && config.class == WindowClass::Operator;
-    let present = PresentConfig::new(policy_of(&authority), MODULE);
+    let present = PresentConfig::new(authority.quota_policy(), MODULE);
     if let Err(denied) = permission(Some(&authority)) {
         return ProgramOutcome::without_loop(ExitKind::NoDeviceAuthority, Some(denied));
     }
@@ -419,7 +385,7 @@ struct DeferredWakes {
 struct ProgramApp {
     config: Config,
     /// Let go, and so revoked, when the shutdown begins.
-    authority: RefCell<Option<DeviceAuthority>>,
+    authority: RefCell<Option<IssuedAuthority>>,
     origin: Instant,
     watcher: Box<dyn ShutdownWatcher>,
     ring: RefCell<Option<DiagRingWriterV2>>,
@@ -469,7 +435,7 @@ struct Config {
 }
 
 impl ProgramApp {
-    fn new(config: ProgramConfig, authority: DeviceAuthority, watcher: Box<dyn ShutdownWatcher>) -> Self {
+    fn new(config: ProgramConfig, authority: IssuedAuthority, watcher: Box<dyn ShutdownWatcher>) -> Self {
         let ProgramConfig {
             title,
             size,

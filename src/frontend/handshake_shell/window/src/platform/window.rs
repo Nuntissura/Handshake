@@ -557,10 +557,10 @@ impl Window {
         core.push_window(self.key, WindowEvent::ModalLoop { kind, began });
     }
 
-    /// Where an input message came from; nothing for any other message. Text, which the system makes of a key, takes
-    /// the origin of the newest key when the operating system does not say (MT-214 S3); the input method's composition
-    /// messages take a key's only during that key's own dispatch, and are not attributed otherwise (E6-F4).
-    fn origin_of(&self, message: u32) -> MessageOrigin {
+    /// Where an input message came from; nothing for any other message. Text that the system made of the newest key
+    /// (`retrieval.rs`) takes that key's origin (MT-214 S3); the input method's composition messages take a key's only
+    /// during that key's own dispatch, and are not attributed otherwise (E6-F4).
+    fn origin_of(&self, message: u32, wparam: WPARAM, arrival: Arrival) -> MessageOrigin {
         let kind = MessageKind::of(message);
         if kind == MessageKind::Other {
             return MessageOrigin::NONE;
@@ -581,10 +581,13 @@ impl Window {
         } else {
             UNSAID
         };
+        let typed = kind == MessageKind::Text
+            && arrival == Arrival::Queue
+            && retrieval::is_typed(message, wparam);
         let from = attributed(
             kind,
             reported,
-            self.key_origin.get(),
+            self.key_origin.get().filter(|_| typed),
             self.dispatching_key.get(),
         );
         if kind == MessageKind::Key {
@@ -640,20 +643,21 @@ impl MessageKind {
     }
 }
 
-/// Where a message of `kind` counts as from. `reported`: what the operating system said; `newest_key`: the newest key
-/// message's origin; `dispatching_key`: that of the keyboard message the window library is handling now, if any. The
+/// Where a message of `kind` counts as from. `reported`: what the operating system said; `typed_by`: the
+/// origin of the key that gave this text; `dispatching_key`: that of the keyboard message the window library is
+/// handling now, if any. Text without its key is never the Operator's, whatever was reported: anybody can post it. The
 /// input method's messages never take the newest key's: anybody can post them, and the key gate covers keys only, so
 /// they take a key's origin only from inside that key's own dispatch (MT-214 E6-F4), and are otherwise not attributed,
 /// whatever was reported for them; never the Operator's that `CommandSource::from_input` could use.
 fn attributed(
     kind: MessageKind,
     reported: (Origin, DeviceKind),
-    newest_key: Option<(Origin, DeviceKind)>,
+    typed_by: Option<(Origin, DeviceKind)>,
     dispatching_key: Option<(Origin, DeviceKind)>,
 ) -> (Origin, DeviceKind) {
-    match (kind, newest_key) {
-        (MessageKind::Ime, _) => dispatching_key.unwrap_or(UNSAID),
-        (MessageKind::Text, Some(key)) if reported.0 == Origin::Unattributed => key,
+    match kind {
+        MessageKind::Ime => dispatching_key.unwrap_or(UNSAID),
+        MessageKind::Text => typed_by.unwrap_or(UNSAID),
         _ => reported,
     }
 }
@@ -691,9 +695,9 @@ unsafe extern "system" fn hook(
     };
     let arrival = retrieval::arrival(hwnd, message, wparam, lparam);
     // Nested messages have origins of their own; this one's is put back when they are done.
-    let outer = core.set_message(window.origin_of(message));
+    let outer = core.set_message(window.origin_of(message, wparam, arrival));
     // A key's own dispatch: what the input method sends meanwhile takes its origin (MT-214 E6-F4). Not a character the
-    // system made of a key, whose origin is the newest key's.
+    // system made of a key, which has that key's origin.
     let outer_key = (MessageKind::of(message) == MessageKind::Key).then(|| {
         let current = core.message();
         window

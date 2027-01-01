@@ -32,7 +32,7 @@ no canonical product name is verified). Its checks: `node tests/run.mjs handshak
 | Rule | Where |
 | --- | --- |
 | The device opens only under `device.gpu.shell` and the kernel issuer; without them a typed refusal, exit code 7, nothing opened | `src/authority.rs` (`run_product`), `src/main.rs` |
-| A test binary says `product=false device_authority=none` in its first line | `DeviceAuthority::receipt` |
+| No other authority exists in this crate. The checks compile these sources with their own `authority` module, which wraps the same issuer | `tests/handshake_shell/src/lib.rs` |
 | Missing or rejected device: typed end `device_unavailable` (4) with the owner's key | `src/program.rs` (`run_program`) |
 | A missing presenter slot at creation keeps the window hidden. The root ends with `no_window` (5). A detached window closes alone and increments `plan_refused`. A slot with a retryable configuration error can still present | `ProgramApp::created` |
 | A caller that draws sets `ProgramConfig::content` (`ContentInstaller`). The program calls it once for each window with a presenter slot, before the first show, and the caller installs its provider there with `Shell::set_content`. A refused installation ends with `no_window` (5) and that window is never shown. Without it every window is the cleared frame; the product binary sets none | `ProgramApp::created` |
@@ -43,7 +43,7 @@ Exit codes: 0 clean, 2 usage, 3 unsupported, 4 device unavailable, 5 no window, 
 shutdown unsettled, 9 watcher not acknowledged, 10 heartbeat refused (`ExitKind`).
 
 Missing from other MTs (nothing was invented): `device.gpu.shell` in the capability registry (MT-219 is not published);
-Core's installation-wide quota ledger (the test binaries use their own policy).
+Core's installation-wide quota ledger (the checks use their own policy).
 
 ## The Palmistry session (MT-214 S7, AC214-11)
 
@@ -81,6 +81,6 @@ estimates produce no row. These three measures overlap and must be read separate
 
 Root window (WP012-SHELL-ROOT-WINDOW-20261127, "Operator window, closes app"): the product binary opens its root with
 `ProgramConfig::operator_root`: `WindowClass::Operator`, activated once with the launch authority (`Authority::Launch`)
-when first shown, and closing it ends the process. Detached panes and Settings stay quiet. Test binaries keep the
-quiet root (`run_program` makes a `TestBinary` quiet whatever its config says). The launch
+when first shown, and closing it ends the process. Detached panes and Settings stay quiet. `ProgramConfig::new`
+gives a quiet root, which the checks use. The launch
 activation itself needs a real desktop. A start without a confirmed watcher shows `watcher=not_connected` in the end line.

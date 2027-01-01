@@ -37,11 +37,14 @@ fn only_the_person_moves_their_window_their_clipboard_and_their_text() {
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
-/// MT-222's permission, asked for each new claim: once it ends, no new window gets one and no lost device is replaced;
-/// the window that has one goes on and settles.
+/// MT-222's permission in the real program: without it no device opens; once it ends, no new window gets a claim and no
+/// lost device is replaced, and the window that has one goes on and settles. Every clean run checks that it is let go
+/// when the shutdown begins.
 #[test]
 fn a_revoked_permission_stops_new_graphics_work() {
-    let wrong = Host::start("revoked", &[]).finish(60).problems(0);
+    let (refused, revoked) = (Host::start("refused", &[]), Host::start("revoked", &[]));
+    let mut wrong = refused.finish(60).problems(7);
+    wrong.extend(revoked.finish(60).problems(4));
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 

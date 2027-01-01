@@ -7,9 +7,8 @@
 //! caller-supplied identity, serialized decision, registry label or capability string can stand in for the issuer's value
 //! (NATIVE-RENDER-BOOT-002).
 //!
-//! A test or example binary opens the device with a [`TestBinary`] declaration instead. It authorizes nothing, is never
-//! the product, and says so in its receipt line ([`DeviceAuthority::receipt`]): `product=false device_authority=none`.
-//! Only the checks in `tests/handshake_shell` declare one. No scan checks that.
+//! Nothing else in this crate opens the device, and no other authority exists in it. The checks compile the shell's
+//! sources with an authority of their own in place of this file (`tests/handshake_shell/src/lib.rs`).
 
 use handshake_kernel_authority::{
     Attribution, Denial, IssueRefusal, ProcessRoot, Revoker, ShellAuthority,
@@ -55,60 +54,18 @@ impl IssuedAuthority {
     pub fn quota_policy(&self) -> QuotaPolicy {
         QuotaPolicy::Unavailable
     }
-}
 
-/// A test or example binary's own declaration that it opens the device without the product's authority.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct TestBinary {
-    name: &'static str,
-}
-
-impl TestBinary {
-    /// Declare it, by the name its receipt carries.
-    pub const fn declare(name: &'static str) -> Self {
-        Self { name }
-    }
-
-    /// The name in the receipt.
-    pub const fn name(self) -> &'static str {
-        self.name
-    }
-}
-
-/// What a program was started under.
-#[derive(Debug)]
-#[non_exhaustive]
-pub enum DeviceAuthority {
-    /// The product: `device.gpu.shell` under the kernel issuer.
-    Issued(IssuedAuthority),
-    /// A test or example binary: nothing is authorized.
-    Test(TestBinary),
-}
-
-impl DeviceAuthority {
-    /// Whether this is the product's authority.
-    pub fn is_product(&self) -> bool {
-        matches!(self, Self::Issued(_))
-    }
-
-    /// The first line a binary prints: what it runs under. A test binary says it is not the product and has no device
-    /// authority.
+    /// The first line the product prints: what it runs under.
     pub fn receipt(&self) -> String {
-        match self {
-            Self::Issued(issued) => match issued.admit() {
-                Ok(by) => format!(
-                    "HSK_SHELL_RECEIPT binary=product product=true device_authority={CAPABILITY} purpose=renderer_only \
-                     process={} birth={} generation={}",
-                    by.process_id, by.process_birth_100ns, by.shell_generation
-                ),
-                Err(denial) => format!(
-                    "HSK_SHELL_RECEIPT binary=product product=true device_authority=none denied={}",
-                    denial.code()
-                ),
-            },
-            Self::Test(test) => format!(
-                "HSK_SHELL_RECEIPT binary=test name={} product=false device_authority=none capability_required={CAPABILITY}",
-                test.name()
+        match self.admit() {
+            Ok(by) => format!(
+                "HSK_SHELL_RECEIPT binary=product product=true device_authority={CAPABILITY} purpose=renderer_only \
+                 process={} birth={} generation={}",
+                by.process_id, by.process_birth_100ns, by.shell_generation
+            ),
+            Err(denial) => format!(
+                "HSK_SHELL_RECEIPT binary=product product=true device_authority=none denied={}",
+                denial.code()
             ),
         }
     }
@@ -171,6 +128,6 @@ fn issue() -> Result<IssuedAuthority, IssueRefusal> {
 /// # Errors
 ///
 /// [`StartupRefusal`], with `run` not called.
-pub fn run_product<R>(run: impl FnOnce(DeviceAuthority) -> R) -> Result<R, StartupRefusal> {
-    resolve_product().map(|issued| run(DeviceAuthority::Issued(issued)))
+pub fn run_product<R>(run: impl FnOnce(IssuedAuthority) -> R) -> Result<R, StartupRefusal> {
+    resolve_product().map(run)
 }

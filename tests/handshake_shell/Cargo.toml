@@ -10,6 +10,13 @@ version = "0.1.0"
 edition = "2021"
 publish = false
 
+# The shell's own sources with the checks' authority: the product crate has none that the checks could use.
+[lib]
+name = "handshake_shell"
+path = "src/lib.rs"
+test = false
+doctest = false
+
 [[bin]]
 name = "shell_host"
 path = "src/main.rs"
@@ -25,7 +32,10 @@ name = "vulkan_layer"
 crate-type = ["cdylib"]
 
 [dependencies]
-handshake_shell = { path = "../../src/frontend/handshake_shell/shell" }
+handshake_kernel_authority = { path = "../../src/frontend/handshake_kernel_authority" }
+handshake_runtime_instance = { path = "../../src/backend/handshake_runtime_instance" }
+handshake_internal_diagnostics = { path = "../../src/frontend/handshake_internal_diagnostics" }
+ui_heartbeat = { path = "../../src/frontend/handshake_host_ports/ui_heartbeat" }
 handshake_shell_window = { path = "../../src/frontend/handshake_shell/window" }
 handshake_shell_input = { path = "../../src/frontend/handshake_shell/input" }
 handshake_shell_surface = { path = "../../src/frontend/handshake_shell/surface" }
@@ -40,6 +50,7 @@ handshake-vulkan-renderer = { path = "../../src/frontend/handshake_native/vulkan
 ash = { version = "=0.38.0", default-features = false, features = ["std"] }
 crash-handler = "0.7"
 minidump = "0.26"
+rand = "=0.9.4"
 tokio = { version = "1", features = ["rt-multi-thread"] }
 windows = { version = "=0.61.3", features = ["Win32_System_Com", "Win32_System_Variant", "Win32_UI_Accessibility"] }
 # What the watcher's own main.rs uses.
