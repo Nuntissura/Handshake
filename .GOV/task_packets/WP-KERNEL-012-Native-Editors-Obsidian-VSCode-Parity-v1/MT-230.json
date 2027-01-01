@@ -274,7 +274,16 @@
     "question": "Do you approve deleting everything on list 1 (test leftovers) and list 2 (mood boards, story and unused CastKit code) from the Handshake product branch feat/WP-KERNEL-012: both approved, only list 1, or not yet?",
     "list_commit": "1ae296198",
     "list_sha256_lf": "cd30259f63ad9db6550d0e213f36e14102c23f88e6dc8a420162a6fe6bc04fa7",
-    "not_covered": "Moving the existing database folder aside: show the Operator the exact folder and ask first."
+    "not_covered": "Nothing left: the existing database folder had its own approval, see existing_database.",
+    "existing_database": {
+      "folder": "%LOCALAPPDATA%/handshake/handshake-surreal",
+      "contents": "14 database files, about 0.1 MB, last changed 2026-09-01; nothing else",
+      "action": "deleted 2027-01-01 instead of moved aside",
+      "by": "Operator, in chat, 2027-01-01",
+      "words": "yes",
+      "question": "Do you also approve permanently deleting the old Handshake database folder C:\\Users\\Ilja Smets\\AppData\\Local\\handshake\\handshake-surreal: approved, or keep it for now?",
+      "read_back": "Folder gone; the folders next to it are still there."
+    }
   },
   "result_20270101": {
     "product_commit": "98b4585be6675c0108afded5602f90fdaf334b24",
