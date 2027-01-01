@@ -1,4 +1,12 @@
 {
+  "rewrite_20270101": {
+    "decided_by": "Operator, 2027-01-01",
+    "record_ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/WP-KERNEL-012-microtask-rewrite-20270101.json",
+    "meaning": "Stays, with the corrected criteria below",
+    "disposition": "KEEP_TRIM",
+    "change_or_reason": "Leaves out mood boards and story; CKC becomes CastKit. Only tests on the keep list need a replacement. Its last step, after its pass and before MT-220, is the switch to the new shell. Waits for MT-212, MT-228, MT-255, MT-265 and MT-274, so that no screen is missing at the switch.",
+    "status_before": "PENDING"
+  },
   "schema_id": "hsk.microtask_contract@1",
   "schema_version": "microtask_contract_v1",
   "contract_authority": "PRIMARY_MACHINE_READABLE",
@@ -187,7 +195,12 @@
       "MT-215",
       "MT-216",
       "MT-217",
-      "MT-218"
+      "MT-218",
+      "MT-212",
+      "MT-228",
+      "MT-255",
+      "MT-265",
+      "MT-274"
     ],
     "allowed_write_paths": [
       "src/frontend/handshake_native/tests/",
@@ -347,7 +360,12 @@
       "MT-199",
       "MT-200",
       "MT-201",
-      "MT-203"
+      "MT-203",
+      "MT-212",
+      "MT-228",
+      "MT-255",
+      "MT-265",
+      "MT-274"
     ],
     "blocks": [],
     "active": false,
