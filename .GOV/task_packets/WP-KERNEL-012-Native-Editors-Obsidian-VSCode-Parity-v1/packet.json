@@ -19453,8 +19453,8 @@
       }
     },
     "later_idea_ghidra": {
-      "operator_verbatim": "is a ghidra clone in rust too much too ask?",
-      "lead_advice": "Not in WP-KERNEL-012. Possible later as a module of its own, with our own windows and the Ghidra decompiler as a helper program. Question only; no work."
+      "operator_verbatim": "ok no ghidra clone then start working on the rest, use parallel agents.",
+      "status": "DROPPED"
     }
   }
 }
