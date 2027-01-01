@@ -179,7 +179,8 @@
       "AC231-4: The app behaves as before.",
       "AC231-5: A change and its event are saved together or not at all; two changes at once give a clear conflict and no error 500.",
       "AC231-6: Definitions over several lines are read correctly by one reader, and a fresh first start works.",
-      "AC231-7: Each protection of this microtask on the protection list has a small new check outside the product folders, and its entry is CLOSED: PROT-008, PROT-012, PROT-013, PROT-014."
+      "AC231-7: Each protection of this microtask on the protection list has a small new check outside the product folders, and its entry is CLOSED: PROT-008, PROT-012, PROT-013, PROT-014.",
+      "AC231-8: The product holds no SQL, PostgreSQL, SQLite or DuckDB code, files or screen texts. Every function of the 68 old SQL files exists in SurrealDB or is recorded as not needed with the reason. Checks that block SQL from returning stay and also cover PostgreSQL and .sql files. Support for SQL as a language in the user's own files is not affected."
     ],
     "non_goals": [
       "Studio, new mood boards and CUI Studio features",
@@ -338,5 +339,10 @@
       "PROT-014"
     ],
     "rule": "Counts under AC231-7"
+  },
+  "operator_direction_sql_20270101": {
+    "by": "Operator, in chat, 2027-01-01",
+    "words": "sql, postrgesql should all be rewritten to use the surrealdb , this is one of wp kernel 012 main goals, so delete and remove that code and replace it function with something that fits surrealdb",
+    "adds": "AC231-8"
   }
 }

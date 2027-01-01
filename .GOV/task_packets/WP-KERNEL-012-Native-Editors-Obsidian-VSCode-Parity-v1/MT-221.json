@@ -1155,5 +1155,19 @@
         "native": "Decided and listed separately."
       }
     ]
+  },
+  "operator_approval_sql_removal_20270101": {
+    "by": "Operator, in chat, 2027-01-01",
+    "words": "sql, postrgesql should all be rewritten to use the surrealdb , this is one of wp kernel 012 main goals, so delete and remove that code and replace it function with something that fits surrealdb",
+    "delete": [
+      "src/backend/handshake_core/migrations (56 .sql files)",
+      "src/backend/handshake_core/src/storage/surreal/source_wave (12 .sql files)"
+    ],
+    "criteria_owner": "MT-231 AC231-8",
+    "limits": [
+      "The current flight recorder stays",
+      "Checks that block SQL from returning stay"
+    ],
+    "status": "IN_PROGRESS"
   }
 }
