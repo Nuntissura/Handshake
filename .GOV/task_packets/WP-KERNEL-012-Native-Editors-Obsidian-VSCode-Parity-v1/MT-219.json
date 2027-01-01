@@ -884,5 +884,22 @@
     ],
     "covers": "Only this draft and diff; another hash needs a new review",
     "evidence": "Handshake_Artifacts/WP-KERNEL-012/MT-219/modules/review-1/"
+  },
+  "publication_20270102": {
+    "state": "PUBLISHED, independent check still to come",
+    "commit": "76d1196ac",
+    "sha256": "4b7dd30e10e2d1417becef866c65e282691253ce3ded91e608fd8a8488558bd1",
+    "entries": 44,
+    "product_job": "01a2d384-5ce6-7f21-bc7a-d6029ef58ef6",
+    "seen": [
+      "Read back: same as the reviewed draft",
+      "Earlier list kept",
+      "Review and publish events are in the Flight Recorder",
+      "The real window program gets device.gpu.shell with this list and is refused with the old, a changed or no list"
+    ],
+    "not_seen": [
+      "Opening the window and the graphics card with it"
+    ],
+    "evidence": "Handshake_Artifacts/WP-KERNEL-012/MT-219/modules/"
   }
 }
