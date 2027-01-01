@@ -165,5 +165,25 @@
       "AI models (chosen in Engine Profiles)",
       "Installing programs in Windows or changing PATH"
     ]
+  },
+  "lead_decisions_20270102": {
+    "recorded_at_utc": "2027-01-01T23:56:50Z",
+    "inventory": "Handshake_Artifacts/WP-KERNEL-012/MT-319/inventory.json (40 items; 22 on the fixed list, 1,042,421,642 bytes compressed)",
+    "decisions": [
+      "Everything essential and useful comes with the first install, because the Operator asked for all dependencies.",
+      "Rust GNU toolchain with llvm-mingw as the private compiler for Rust, C and C++; no Microsoft build tools. A toolchain that the person already has is offered first.",
+      "WSL, Ubuntu and the Linux sandbox need administrator rights and a restart: a separate step after a person's yes, offered in Dependencies and at first use.",
+      "The VC++ runtime goes beside the programs that need it, as its licence allows; to be shown on a clean Windows.",
+      "Codex CLI, Claude Code and the libraries for training are fetched at a person's request, not in the first install. Claude Code is never shipped by us.",
+      "Podman instead of Docker Desktop. Pyrefly is dropped. vsdbg, Pylance and the Microsoft C/C++ extension are not used.",
+      "A computer without vulkan-1.dll gets a readable message that a graphics driver is missing."
+    ],
+    "gaps": [
+      "The catalogue lacks Git, Node, Python, debugpy and the compilers",
+      "Git, Node and Python are only searched on PATH",
+      "No resume of a broken download",
+      "One agreement per helper instead of one for the list",
+      "Running a file has no case for C and C++"
+    ]
   }
 }
