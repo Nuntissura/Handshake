@@ -97,8 +97,8 @@ typed text and paths.
 
 ## Checks
 
-The old tests of this crate were removed. New checks belong in `tests/` at the root of the repository, sorted by crate, and
-start with `node tests/run.mjs`. There are none for this crate yet.
+The checks of the five shell crates are in `tests/handshake_shell/` at the root of the repository. Start them with
+`node tests/run.mjs handshake_shell`.
 
 Cannot be checked quietly: the move and size loop (needs a pressed button or moves the cursor), real
 keyboard, pointer, wheel and touchpad input (needs injection), and with it the Operator's close gesture and the hand-on

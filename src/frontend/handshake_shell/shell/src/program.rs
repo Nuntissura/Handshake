@@ -13,6 +13,10 @@
 //! receipt says `product=false device_authority=none`. A device that is missing or rejected ends the program with
 //! [`ExitKind::DeviceUnavailable`] and the owner's typed reason.
 //!
+//! The issuer is asked again before the device opens, before each new window claim and before a lost device is replaced.
+//! The authority is dropped when the shutdown begins, which revokes it. Work already admitted is the graphics ledger's
+//! until it settles.
+//!
 //! # What the loop does
 //!
 //! - `LoopStarted`: the heartbeat opens on the ring (if the caller gave one) and starts, a wake lane takes the
@@ -79,6 +83,7 @@ use handshake_diag_ring::ring::DiagRingWriterV2;
 use handshake_diag_ring::schema::DiagEventV2;
 use handshake_diag_ring::{DiagEvent, DiagEventCode, DiagPhase, DiagSeverity};
 use handshake_internal_diagnostics::TypedRecorder;
+use handshake_kernel_authority::Denial;
 use handshake_shell_accessibility::{AccessReport, Accessibility, SemanticFrame};
 use handshake_shell_input::{InputReport, InputTracker};
 use handshake_shell_surface::{
@@ -306,6 +311,15 @@ impl ProgramOutcome {
 /// window (AC214-8), each with the product's reservation.
 const TEST_MAX_CLAIMS: u32 = 4;
 
+/// Whether `authority` still permits new graphics work; `None` once the shutdown let it go.
+fn permission(authority: Option<&DeviceAuthority>) -> Result<(), &'static str> {
+    match authority {
+        Some(DeviceAuthority::Issued(issued)) => issued.admit().map(|_| ()).map_err(Denial::code),
+        Some(DeviceAuthority::Test(_)) => Ok(()),
+        None => Err(Denial::ShutDown.code()),
+    }
+}
+
 /// The quota the test binaries' claims run under: room for [`TEST_MAX_CLAIMS`] windows' claims, each reserving
 /// [`DEFAULT_RESERVE_PER_WINDOW`], and their frames. The product's comes from the kernel issuer and Core's ledger, which
 /// do not exist.
@@ -341,7 +355,10 @@ pub fn run_program(
     }
     let launched_by_operator = config.launched_by_operator && config.class == WindowClass::Operator;
     let present = PresentConfig::new(policy_of(&authority), MODULE);
-    let app = Rc::new(ProgramApp::new(config, watcher));
+    if let Err(denied) = permission(Some(&authority)) {
+        return ProgramOutcome::without_loop(ExitKind::NoDeviceAuthority, Some(denied));
+    }
+    let app = Rc::new(ProgramApp::new(config, authority, watcher));
     let host = match PresentHost::open(present, app.gpu.sink(), app.clone()) {
         Ok(host) => host,
         Err(reason) => {
@@ -401,6 +418,8 @@ struct DeferredWakes {
 
 struct ProgramApp {
     config: Config,
+    /// Let go, and so revoked, when the shutdown begins.
+    authority: RefCell<Option<DeviceAuthority>>,
     origin: Instant,
     watcher: Box<dyn ShutdownWatcher>,
     ring: RefCell<Option<DiagRingWriterV2>>,
@@ -450,7 +469,7 @@ struct Config {
 }
 
 impl ProgramApp {
-    fn new(config: ProgramConfig, watcher: Box<dyn ShutdownWatcher>) -> Self {
+    fn new(config: ProgramConfig, authority: DeviceAuthority, watcher: Box<dyn ShutdownWatcher>) -> Self {
         let ProgramConfig {
             title,
             size,
@@ -473,6 +492,7 @@ impl ProgramApp {
                 placement,
                 end_after,
             },
+            authority: RefCell::new(Some(authority)),
             origin,
             watcher,
             ring: RefCell::new(ring),
@@ -1015,6 +1035,10 @@ impl ProgramApp {
 }
 
 impl ShellApp for ProgramApp {
+    fn may_claim(&self) -> Result<(), &'static str> {
+        permission(self.authority.borrow().as_ref())
+    }
+
     fn on_event(&self, shell: &Shell<'_>, event: &Event) {
         let control = shell.control();
         self.follow_input(control, event);
@@ -1049,6 +1073,7 @@ impl ShellApp for ProgramApp {
                 self.book.borrow_mut().closed(*window);
             }
             Event::ShutdownBegan => {
+                self.authority.borrow_mut().take();
                 if let Some(mut adapter) = self.argus.borrow_mut().take() {
                     self.count(|counts| counts.argus_observations_dropped = adapter.shutdown());
                     adapter.record(&self.recorder, self.observation_ring.borrow().as_ref(), self.origin);

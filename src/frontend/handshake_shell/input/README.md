@@ -83,8 +83,8 @@ TSF: winit has none; TSF input methods reach IMM32 applications through the syst
 
 ## Checks
 
-The old tests of this crate were removed. New checks belong in `tests/` at the root of the repository, sorted by crate, and
-start with `node tests/run.mjs`. There are none for this crate yet.
+The checks of the five shell crates are in `tests/handshake_shell/` at the root of the repository. Start them with
+`node tests/run.mjs handshake_shell`.
 
 Needs the Operator's desktop and x64 hardware (HBR-QUIET-004, MT-202): real typing on real layouts (dead keys, AltGr),
 a real input method (Japanese, Chinese, Korean) and its candidate window placement at 100 %, 150 % and across monitors,

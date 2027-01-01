@@ -357,12 +357,16 @@ pub(super) fn scale(hwnd: HWND) -> ScaleFactor {
 
 /// The foreground window. Where the desktop reports none (one that receives no input, or a moment in which the
 /// activation moves), the active window of this thread stands for it, so a window of ours that is active is treated
-/// as the one the Operator works in.
+/// as the one the Operator works in. Not a hidden one: the last window of a thread stays its active window when it is
+/// hidden, and nobody works in it.
 fn foreground_window() -> HWND {
-    // SAFETY: no arguments, read only, both.
+    // SAFETY: plain values, read only.
     unsafe {
         match GetForegroundWindow() {
-            0 => GetActiveWindow(),
+            0 => match GetActiveWindow() {
+                active if IsWindowVisible(active) != 0 => active,
+                _ => 0,
+            },
             foreground => foreground,
         }
     }

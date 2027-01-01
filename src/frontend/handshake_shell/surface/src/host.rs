@@ -54,7 +54,7 @@ impl PresentHost {
         let options = OwnerOptions { presentation: true };
         let owner = GpuOwner::open_with(config.policy, options, diagnostics)?;
         Ok(Rc::new(Self {
-            core: Core::new(owner, config),
+            core: Core::new(owner, config, app.clone()),
             app,
         }))
     }
@@ -119,6 +119,8 @@ impl PresentHost {
 
 pub(crate) struct Core {
     owner: GpuOwner,
+    /// Asked for the permission of new graphics work, and nothing else.
+    app: Rc<dyn ShellApp>,
     config: PresentConfig,
     /// The owner proves the end of old swapchains by their own present fences; otherwise later presents prove it.
     present_fences: bool,
@@ -149,13 +151,14 @@ pub(crate) struct Core {
 }
 
 impl Core {
-    fn new(owner: GpuOwner, config: PresentConfig) -> Self {
+    fn new(owner: GpuOwner, config: PresentConfig, app: Rc<dyn ShellApp>) -> Self {
         let present_fences = owner
             .identity()
             .extensions
             .contains(&"VK_EXT_swapchain_maintenance1");
         Self {
             owner,
+            app,
             config,
             present_fences,
             deadline_ends: Cell::new(0),
@@ -281,7 +284,12 @@ impl Core {
             return;
         };
         let target = ShellWindowTarget::counted(token, Arc::clone(&self.released));
-        match Slot::open(&self.owner, &self.config, key, Box::new(target)) {
+        let opened = self
+            .app
+            .may_claim()
+            .map_err(PresentError::Denied)
+            .and_then(|()| Slot::open(&self.owner, &self.config, key, Box::new(target)));
+        match opened {
             Ok(mut slot) => {
                 self.count(|report| report.surfaces_made += 1);
                 // A refusal stays the window's error; its first frame configures again.

@@ -92,8 +92,8 @@ channel, the rounding the Vulkan specification allows for a float to normalized 
 
 ## Checks
 
-The old tests of this crate were removed. New checks belong in `tests/` at the root of the repository, sorted by crate, and
-start with `node tests/run.mjs`. There are none for this crate yet.
+The checks of the five shell crates are in `tests/handshake_shell/` at the root of the repository. Start them with
+`node tests/run.mjs handshake_shell`.
 
 Not provable on a private desktop: presentation on a desktop the Operator sees (a private desktop is never composed on screen), real
 monitors and DPI, occlusion, a physical device failure, the unavailable-device screen, frame

@@ -12,6 +12,9 @@ use crate::readback::ReadbackError;
 pub enum PresentError {
     /// The owner issued no client handle for the window.
     Attach(AttachRefusal),
+    /// The application has no permission for a new claim, for its stated reason ([`crate::ShellApp::may_claim`]): the
+    /// owner was not asked.
+    Denied(&'static str),
     /// The window's Display claim was not admitted: no quota policy, or no room in it.
     Admission(AdmissionDenial),
     /// The owner made no surface on the window.
@@ -42,6 +45,7 @@ impl PresentError {
     pub fn code(self) -> &'static str {
         match self {
             Self::Attach(_) => "surface.attach",
+            Self::Denied(_) => "surface.denied",
             Self::Admission(_) => "surface.admission",
             Self::Surface(_) => "surface.create",
             Self::NoToken => "surface.no_token",
@@ -55,10 +59,11 @@ impl PresentError {
         }
     }
 
-    /// The owner's own code inside, when there is one.
+    /// The code inside, of the owner or of the application's permission, when there is one.
     pub fn owner_key(self) -> Option<&'static str> {
         match self {
             Self::Attach(refusal) => Some(refusal.key()),
+            Self::Denied(reason) => Some(reason),
             Self::Admission(denial) => Some(denial.key()),
             Self::Surface(refusal) => Some(refusal.key()),
             Self::Configure(refusal) | Self::Frame(refusal) => Some(refusal.key()),

@@ -82,8 +82,8 @@ for a window are dropped when the window closes, is destroyed, or the loop ends.
 
 ## Checks
 
-The old tests of this crate were removed. New checks belong in `tests/` at the root of the repository, sorted by crate, and
-start with `node tests/run.mjs`. There are none for this crate yet.
+The checks of the five shell crates are in `tests/handshake_shell/` at the root of the repository. Start them with
+`node tests/run.mjs handshake_shell`.
 
 Left for the x64 PC and a real desktop: Narrator or another screen reader against an Operator window, a real
 per-monitor DPI change across monitors, S4-Q1, and the timing of

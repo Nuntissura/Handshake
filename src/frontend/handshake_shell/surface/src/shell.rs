@@ -214,8 +214,17 @@ pub struct WindowPresentation {
     pub last_error: Option<PresentError>,
 }
 
-/// The application on top of the presenter. Both methods run on the loop's thread.
+/// The application on top of the presenter. Every method runs on the loop's thread.
 pub trait ShellApp {
+    /// Whether the application still has the permission for new graphics work. Asked right before each new window claim
+    /// and before a lost device is replaced; work already admitted goes on and settles in the owner's ledger.
+    ///
+    /// # Errors
+    ///
+    /// A stable name of the reason. The window gets no claim and no surface ([`PresentError::Denied`]), or the recovery
+    /// is given up.
+    fn may_claim(&self) -> Result<(), &'static str>;
+
     /// Every event of the loop, after the presenter took from it what it needs. Frames of windows opened with
     /// [`Shell::open_window`] were answered already; frames of other windows are the application's.
     fn on_event(&self, shell: &Shell<'_>, event: &Event);

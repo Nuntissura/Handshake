@@ -155,6 +155,12 @@ impl Core {
         if waiting {
             return self.retry("content_retirement");
         }
+        // A new device is new graphics work: a permission that ended opens none.
+        if let Err(reason) = self.app.may_claim() {
+            let why = GaveUp::Rebind(reason);
+            self.recover(|recovery| recovery.give_up(why));
+            return self.gave_up(why);
+        }
         let generation = match self.owner.rebind_device() {
             Ok(generation) => {
                 self.count(|report| report.device_rebinds += 1);

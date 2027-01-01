@@ -81,6 +81,7 @@
 //! | [`DeviceEvent::Lost`] | the owner reported the device lost; every window's surface is released | none: the presenter recovers it |
 //! | [`DeviceEvent::Rebound`] | the owner replaced the device; each window has a surface on it and draws again | none |
 //! | [`DeviceEvent::GaveUp`] | the owner or a claim kept refusing, or the device was lost again and again | the host shows the typed reason; no other renderer exists |
+//! | [`PresentError::Denied`] | the application has no permission for a new claim ([`ShellApp::may_claim`]) | the window gets no surface; windows that have a claim go on |
 //! | [`PresentError::Rebind`] | one window's claim could not be moved or its surface not made on the new device | the window stays without frames; the others are unaffected |
 //! | [`PresentReport::finish_refused`] grows | a window target is still held at the end | check `RunReport::windows_left` after the bounded drain and keep outstanding ownership recorded |
 //! | [`PresentReading::never_presents`] | frames are wanted and none is presented | the renderer's or the GPU's failure, or the loop stopped |
