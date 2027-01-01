@@ -6966,10 +6966,13 @@ DEFINE FUNCTION OVERWRITE fn::wp012_first_owner_workspace_sources($row: object) 
         OR array::map($o.memory_surfaces, |$surface| $surface.kind) != ['memory_pack','memory_proposal','memory_commit_report','memory_item','memory_item_count']
         { RETURN false; };
     LET $receipt_session = $row.first_workspace_session;
-    LET $granted = IF $receipt_session.delegated_capabilities CONTAINS '*' AND $row.operator_principal.delegated_capabilities CONTAINS '*'
+    -- Inside a select permission a closure asks with the rights of the reader, so the records are read before it.
+    LET $session_caps = $receipt_session.delegated_capabilities;
+    LET $principal_caps = $row.operator_principal.delegated_capabilities;
+    LET $granted = IF $session_caps CONTAINS '*' AND $principal_caps CONTAINS '*'
         { $o.capabilities } ELSE { array::filter($o.capabilities, |$capability|
-            ($receipt_session.delegated_capabilities CONTAINS '*' OR $receipt_session.delegated_capabilities CONTAINS $capability)
-            AND ($row.operator_principal.delegated_capabilities CONTAINS '*' OR $row.operator_principal.delegated_capabilities CONTAINS $capability)) };
+            ($session_caps CONTAINS '*' OR $session_caps CONTAINS $capability)
+            AND ($principal_caps CONTAINS '*' OR $principal_caps CONTAINS $capability)) };
     IF $row.first_workspace_grant.capability_ids != $granted
         OR $row.first_workspace_grant.actions != ['create','read','update','delete']
         OR !fn::wp012_first_owner_workspace_source($row, $o.fr, $o.fr_grant,
