@@ -82,9 +82,10 @@ pub const SCHEMA_REVISION: i64 = 178;
 // The ledger entry of an approval is found (MT-172 lanes-36), CALCULATED, NOT MEASURED by an engine: fn::wp012_promotion_receipt. Previous 07b2499b.
 // Revision 173 measured by the MT-153 R08 engine capture. Revision 172 retains its own pins.
 // Revision 177 (MT-230), MEASURED by the engine on two fresh stores with equal results; previous 1bb359cfb0a83cb3e9ea823ecac80484fb72fd896644a1e3c40af017113f02dc.
+// Revision 178 (MT-230): MEASURED by the engine on a fresh store; previous d93a6e89940b595a06d16713ba56c41e54fdce1cb9a8f57bce8cc5ec4259c29c.
 const ROUTING_SUCCESSOR_PRODUCTION_INFO: Option<(&str, usize, usize)> = Some((
-    "d93a6e89940b595a06d16713ba56c41e54fdce1cb9a8f57bce8cc5ec4259c29c",
-    3632,
+    "f91c8db40342b354684f6075e30b61720b803842d1b5c39a2bdef2da8c3c0ba2",
+    3571,
     710,
 ));
 // MT-172 R52 re-pin, PROJECTED from captured INFO rows and parser output, NOT MEASURED by the engine; previous 650260ea958d4a4f6758f1776636b48bf50c442d41923256486e44fbee7d7c7b.
@@ -94,8 +95,9 @@ const ROUTING_SUCCESSOR_PRODUCTION_INFO: Option<(&str, usize, usize)> = Some((
 // Altered checkpoints and repeated designations (MT-172 lanes-17), CALCULATED from captured INFO rows and parser output, NOT MEASURED by the engine; previous b97481e13e66a9257bff2ecada642911e4645b1352dda7c1382689c560764752.
 // Revision 173 measured by the MT-153 R08 engine capture. Revision 172 retains its own pins.
 // Revision 177 (MT-230), MEASURED by the engine on two fresh stores with equal results; previous 39c17668b58bc9728a8e7acaa5aeaae0876b348517e903d20c571b1a3782daff.
+// Revision 178 (MT-230): MEASURED by the engine on a fresh store; previous 1799bd7a787d1b68feb1913184412adc02a4e1769658c21e89906c4817578054.
 const ROUTING_SUCCESSOR_BASE_INFO: Option<&str> =
-    Some("1799bd7a787d1b68feb1913184412adc02a4e1769658c21e89906c4817578054");
+    Some("d2763f3a260d771b8a5ea6211e7c1206d63c24cdd0689b7032aed245632198f0");
 // Revision 174. Reconstruct the prior predicates before applying the older Loom deltas.
 
 // Apply the imported closure last, within the original guarded transaction.
@@ -251,8 +253,9 @@ pub const SCHEMA_LINEAGE_SHA256: &str =
 // MT-172 the check of a session row reads the row itself. Previous 993750262767efec0c4d26c83b79aa114c9c7f8b7dc2a1208348687b84450e54.
 // Revision 173: fn::wp012_member_parent_metadata asks for a right on the administration row, fn::mt120_document_delete names its index, idx_knowledge_sources_rich_document and loom_canvas_placements.atelier_refs are new. Revision 172 keeps its own pin in schema_revision172.rs.
 // Revision 177 (MT-230): the tables of deleted CastKit code are gone; a store of an older layout is refused, not upgraded.
+// Revision 178 (MT-230): the tables of the first-version notes and canvases are gone, CRDT rows refuse a change; previous 7b38a7355e7572daa73f50f815298d54b17bd55c04d13cd9815acba77918fecb.
 pub const GENERATED_SURREALQL_SHA256: &str =
-    "7b38a7355e7572daa73f50f815298d54b17bd55c04d13cd9815acba77918fecb";
+    "4fb7cc1c65ce61192c65d760e9a834fcc2da6a2072dd25f78909573a56842d6b";
 // MT-142 re-pin: catalog identities gained the knowledge_rich_document_title_anchors objects.
 // MT-151 re-pin: catalog identities gained the journal_key field/index and the
 // storage_graph_anchors objects.
@@ -299,8 +302,9 @@ pub const GENERATED_SURREALQL_SHA256: &str =
 // Revision 173 re-pin: 136 more identities, listed in schema_revision172.rs (previous
 // 1e3b9253144e295735c55fb5d0de207c0d556253208b46c74646eec79cda6f4a); derived in the same way.
 // Revision 177 (MT-230): derived from the new schema text by the compiled parser; previous 8f705b71bb15e86ed1496a84f57f0c3a17aae94e2065149e271e38ee000e4d8b.
+// Revision 178 (MT-230): derived from the new schema text by the compiled parser; previous ed222026ac7682b36d2d7adbecf161a32746eab5d8608d0de26b1dc5f01497d4.
 pub const DECLARATIVE_SCHEMA_CATALOG_SHA256: &str =
-    "ed222026ac7682b36d2d7adbecf161a32746eab5d8608d0de26b1dc5f01497d4";
+    "4e929276f862db4cae63454db20789d82e1e7a87f142ab1ad8cb3c2eecd348df";
 // MT-142 re-pin: the seed gained the rich_document_title_anchors registry row (63 rows).
 pub const KNOWLEDGE_SCHEMA_REGISTRY_SEED_SHA256: &str =
     "64d0711c5273c6eb103c3d574b2f7ee98d9d0ebfd46e9c25ad65908b46573b75";
@@ -386,7 +390,8 @@ pub const KNOWLEDGE_SCHEMA_REGISTRY_SEED_SHA256: &str =
 // Revision 165 awaits independent BASE INFO measurement and confirmation.
 // Revision166 measured by the owning test; independent confirmation remains required.
 // Revision 177 (MT-230), MEASURED by the engine on two fresh stores with equal results; previous 6f3dfff2786829ca4c54d54680b763289cb17deaf82867ab1fe1d87cdaac4116.
-pub const EXPECTED_SCHEMA_INFO_SHA256: &str = "1799bd7a787d1b68feb1913184412adc02a4e1769658c21e89906c4817578054";
+// Revision 178 (MT-230): MEASURED by the engine on a fresh store; previous 1799bd7a787d1b68feb1913184412adc02a4e1769658c21e89906c4817578054.
+pub const EXPECTED_SCHEMA_INFO_SHA256: &str = "d2763f3a260d771b8a5ea6211e7c1206d63c24cdd0689b7032aed245632198f0";
 // MT-141 R9 re-pin: atelier_media_source_provenance_ref.asset_id definition changed (previous
 // value 25cd85bc8267363891ef9bcece05b2e41b4aa0762e8384f86f4a1563e1d43585, MT-150).
 // MT-141 re-pin (second hop): the atelier catalog gained atelier_saved_search_retrieval_projection
