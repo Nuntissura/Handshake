@@ -28,11 +28,13 @@ $line } } } catch {}";
 /// cmd knows no end of a command and no exit code in its prompt. `$E\` ends a mark.
 const CMD: &str = r"$E]633;D$E\$E]9;9;$P$E\$E]633;A$E\$P$G$E]633;B$E\";
 
-/// Bash reports the line from its history after it ran. The end of the prompt is marked in PS1, as often as another
-/// script sets that anew.
-const BASH: &str = r#"__hs_exit=$?; __hs_last=$(HISTTIMEFORMAT= history 1); if [ -n "$__hs_seen" ] && [ "$__hs_last" != "$__hs_seen" ]; then printf '\e]633;E;%s\a' "$(printf '%s' "$__hs_last" | sed '1s/^ *[0-9]*[* ] //' | base64 | tr -d '\r\n')"; fi; __hs_seen=${__hs_last:-none}; printf '\e]633;D;%s\a\e]7;file://localhost%s\a\e]633;A\a' "$__hs_exit" "${PWD//%/%25}"; case $PS1 in *'633;B'*) ;; *) PS1=$PS1'\[\e]633;B\a\]' ;; esac"#;
-/// Written when a line starts to run.
-const BASH_OUTPUT: &str = r"\e]633;C\a";
+/// The end of the prompt is marked in PS1, as often as another script sets that anew. There it also notes the number
+/// that the next line gets in the history.
+const BASH: &str = r#"__hs_exit=$?; unset __hs_next; printf '\e]633;D;%s\a\e]7;file://localhost%s\a\e]633;A\a' "$__hs_exit" "${PWD//%/%25}"; case $PS1 in *'633;B'*) ;; *) PS1=$PS1'\[\e]633;B\a\]${BASH:$((__hs_next=\!,0)):0}' ;; esac"#;
+
+/// Written between reading a line and running it. The line is reported from the history, if it was added there: a line
+/// that was loaded from the history file or kept out of the history has a lower number.
+const BASH_OUTPUT: &str = r#"$(__hs_last=$(HISTTIMEFORMAT= history 1); if [ -n "${__hs_next:-}" ] && [[ $__hs_last =~ ^\ *([0-9]+)[*\ ]\ (.*)$ ]] && [ "${BASH_REMATCH[1]}" -ge "$__hs_next" ]; then printf '\\033]633;E;%s\\007' "$(printf '%s' "${BASH_REMATCH[2]}" | base64 | tr -d '\\r\\n')"; fi)\e]633;C\a"#;
 
 pub fn add(shell: Shell, launch: &mut Launch) {
     let mut set = |name: &str, value: &str| {

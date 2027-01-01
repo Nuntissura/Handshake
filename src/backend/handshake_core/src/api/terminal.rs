@@ -415,15 +415,23 @@ mod command_log {
 
     const START: &[u8] = b"\x1b]633;E;";
     const LONGEST: usize = 64 * 1024;
+    /// The history handler only remembers which lines it keeps, because an older PSReadLine (the one
+    /// of Windows PowerShell) also calls it for every line of the saved history and of other
+    /// terminals. Reported is the line that the read at the prompt returns: the entered one.
     /// No double quote may appear here: the script is one quoted argument.
     #[cfg(windows)]
-    const REPORT: &str = "try { $o = (Get-PSReadLineOption).AddToHistoryHandler; \
+    const REPORT: &str = "try { & { $read = $function:PSConsoleHostReadLine; if ($read) { \
+        $kept = New-Object 'System.Collections.Generic.Dictionary[string,bool]'; \
+        $o = (Get-PSReadLineOption).AddToHistoryHandler; \
         Set-PSReadLineOption -AddToHistoryHandler ({ param($line) \
         $keep = if ($o) { $o.Invoke($line) } else { $true }; \
-        if (('' + $keep) -notin 'False','SkipAdding','MemoryOnly') { \
+        $kept[$line] = ('' + $keep) -notin 'False','SkipAdding','MemoryOnly'; \
+        $keep }.GetNewClosure()); \
+        $function:global:PSConsoleHostReadLine = { $line = & $read; \
+        if ($line -is [string] -and $kept.ContainsKey($line) -and $kept[$line]) { \
         [Console]::Write([string][char]27 + ']633;E;' + \
         [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($line)) + [char]7) }; \
-        $keep }.GetNewClosure()) } catch {}";
+        $kept.Clear(); $line }.GetNewClosure() } } } catch {}";
 
     /// The person's shell and the arguments that make it report its commands.
     pub fn shell() -> (Option<String>, Vec<String>) {
