@@ -72,8 +72,17 @@ const LOSS_NOTICE_PAUSE: Duration = Duration::from_secs(60);
 const EVENT_COLUMNS: &str = "event_id, trace_id, timestamp, ingest_sequence, actor, actor_id, \
     event_type, job_id, workflow_id, model_id, model_session_id, wsids, activity_span_id, \
     session_span_id, capability_id, policy_decision_id, payload";
-const NEWEST_EVENTS_FIRST: &str = " ORDER BY timestamp DESC, ingest_sequence DESC, event_id DESC";
+/// The order of the time index, so that a bounded read stops at its window.
+const NEWEST_EVENTS_FIRST: &str = " ORDER BY timestamp DESC, ingest_sequence DESC";
 const OLDEST_EVENTS_FIRST: &str = " ORDER BY timestamp ASC, ingest_sequence ASC, event_id ASC";
+
+/// The kinds of event that [`memory_receipt_key`] gives a key.
+const MEMORY_RECEIPT_KINDS: [&str; 4] = [
+    "memory_write_proposed",
+    "memory_write_reviewed",
+    "memory_write_committed",
+    "memory_pack_built",
+];
 
 /// The scope that ingestion stamps into the payload of an event.
 const EVENT_SCOPE_FIELDS: [&str; 5] = [
@@ -788,6 +797,21 @@ fn filter_conditions(filter: &EventFilter, bindings: &mut Object) -> Vec<String>
     conditions
 }
 
+/// The events as a source that is read over the index of the narrowest condition of `filter`, or
+/// else from the newest event on.
+fn indexed_events(filter: &EventFilter) -> String {
+    let index = if filter.trace_id.is_some() {
+        "trace_id"
+    } else if filter.job_id.is_some() {
+        "job_id"
+    } else if filter.model_session_id.is_some() {
+        "model_session_id"
+    } else {
+        "timestamp"
+    };
+    format!("{EVENTS} WITH INDEX idx_flight_recorder_events_{index}")
+}
+
 fn surface_diagnostics() -> String {
     format!(
         "LET $surface_diagnostics = (SELECT VALUE <string>diagnostic_id FROM {DIAGNOSTICS} \
@@ -817,6 +841,14 @@ fn where_clause(conditions: &[String]) -> String {
     }
 }
 
+/// The ids of the newest events of `source`, at most one result window.
+fn newest_event_ids(source: &str, condition: &str) -> String {
+    format!(
+        "SELECT VALUE event_id FROM (SELECT event_id, timestamp, ingest_sequence FROM {source}\
+         {condition}{NEWEST_EVENTS_FIRST}{EVENT_WINDOW});"
+    )
+}
+
 /// The second privacy layer: exact authorization of a decoded event. A malformed or partly
 /// attributed payload fails closed.
 fn authorized(event: &FlightRecorderEvent, scope: &ResourceScopeQuery) -> bool {
@@ -844,6 +876,11 @@ impl SurrealFlightRecorder {
         let drain: Arc<dyn RecorderDrain> = inner.clone();
         storage.drain_recorder_on_shutdown(Arc::downgrade(&drain) as Weak<dyn RecorderDrain>);
         Ok(Self { inner })
+    }
+
+    /// The days that this recorder keeps its rows.
+    pub fn retention_days(&self) -> u32 {
+        self.inner.retention_days
     }
 
     /// The store this recorder writes to.
@@ -1017,6 +1054,41 @@ impl SurrealFlightRecorder {
             .collect())
     }
 
+    /// Runs `statement` on those of the events `$found` that the login of the request may read. The
+    /// store checks the grant for each row that it touches, so a login reads only one window of rows.
+    async fn readable<T>(
+        &self,
+        statement: String,
+        found: &[Uuid],
+    ) -> Result<Vec<T>, RecorderError>
+    where
+        T: SurrealValue,
+    {
+        if found.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut bindings = Object::new();
+        let records: Vec<_> = found.iter().map(|id| event_record(EVENTS, *id)).collect();
+        bind(&mut bindings, "found", records);
+        self.rows(RecorderSession::Request, statement, bindings, 0)
+            .await
+    }
+
+    /// Whether the login of the request may read the diagnostic `id`.
+    pub(crate) async fn diagnostic_readable(&self, id: Uuid) -> Result<bool, RecorderError> {
+        let mut bindings = Object::new();
+        bind(&mut bindings, "diagnostic", event_record(DIAGNOSTICS, id));
+        Ok(!self
+            .rows::<Uuid>(
+                RecorderSession::Request,
+                "SELECT VALUE diagnostic_id FROM $diagnostic;".to_string(),
+                bindings,
+                0,
+            )
+            .await?
+            .is_empty())
+    }
+
     /// The newest events that match `filter`; with a `reader` also bound to its principal and access
     /// space. `proven` are events without scope that the caller has proven to be the reader's.
     async fn query_events(
@@ -1062,25 +1134,38 @@ impl SurrealFlightRecorder {
                 bind(&mut bindings, "proven", proven.to_vec());
             }
             conditions.push(condition);
+            // Nobody reads an event without a workspace, so it must not fill the window.
+            conditions.push("wsids != []".to_string());
         }
 
         let source = match filter.event_id {
             Some(event_id) => {
                 bind(&mut bindings, "event_row", event_record(EVENTS, event_id));
-                "$event_row"
+                "$event_row".to_string()
             }
-            None => EVENTS,
+            None => indexed_events(&filter),
         };
-        statement.push_str(&format!(
-            "SELECT {EVENT_COLUMNS} FROM {source}{}{NEWEST_EVENTS_FIRST}{EVENT_WINDOW};",
-            where_clause(&conditions)
-        ));
-        let session = if resource_scope.is_some() {
-            RecorderSession::Request
+        let condition = where_clause(&conditions);
+        let mut events = if resource_scope.is_some() {
+            statement.push_str(&newest_event_ids(&source, &condition));
+            let found = self
+                .rows::<Uuid>(RecorderSession::Writer, statement, bindings, index)
+                .await?;
+            self.readable::<StoredEventRow>(
+                format!("SELECT {EVENT_COLUMNS} FROM $found{NEWEST_EVENTS_FIRST};"),
+                &found,
+            )
+            .await?
         } else {
-            RecorderSession::Writer
-        };
-        let mut events = self.events_from(session, statement, bindings, index).await?;
+            statement.push_str(&format!(
+                "SELECT {EVENT_COLUMNS} FROM {source}{condition}{NEWEST_EVENTS_FIRST}{EVENT_WINDOW};"
+            ));
+            self.rows::<StoredEventRow>(RecorderSession::Writer, statement, bindings, index)
+                .await?
+        }
+        .into_iter()
+        .map(decode_event)
+        .collect::<Vec<_>>();
         if let Some(scope) = &resource_scope {
             events.retain(|event| {
                 (proven.contains(&event.event_id) && !names_author(&event.payload))
@@ -1108,7 +1193,7 @@ impl SurrealFlightRecorder {
         self.query_events(filter, Some(reader), proven).await
     }
 
-    /// The memory events 001 to 004 that match `filter` and carry no scope, newest first, each with
+    /// The memory events 001 to 004 that match `filter` and carry no scope, each with
     /// the idempotency key of the receipt that the login of its author stored. Their payload is a
     /// closed contract without scope fields, so the receipt is the only proof of the author. The
     /// scope in `filter` is not used: this names rows of every author and is not for a caller.
@@ -1135,17 +1220,27 @@ impl SurrealFlightRecorder {
             bind(&mut bindings, "event_id", event_id);
         }
         conditions.push("memory_receipt_key != NONE".to_string());
-        statement.push_str(&format!(
-            "SELECT event_id, memory_receipt_key FROM (SELECT event_id, memory_receipt_key, timestamp, \
-             ingest_sequence FROM {EVENTS}{}{NEWEST_EVENTS_FIRST});",
-            where_clause(&conditions)
-        ));
-        Ok(self
-            .rows::<Receipt>(RecorderSession::Writer, statement, bindings, index)
-            .await?
-            .into_iter()
-            .map(|receipt| (receipt.event_id, receipt.memory_receipt_key))
-            .collect())
+        // One read over the index for each kind that has a receipt, instead of one over all events.
+        for kind in MEMORY_RECEIPT_KINDS {
+            statement.push_str(&format!(
+                "SELECT event_id, memory_receipt_key FROM {EVENTS} \
+                 WITH INDEX idx_flight_recorder_events_event_type{} AND event_type = '{kind}'; ",
+                where_clause(&conditions)
+            ));
+        }
+        let mut results = self
+            .run(RecorderSession::Writer, statement, bindings)
+            .await?;
+        let mut receipts = Vec::new();
+        for kind in 0..MEMORY_RECEIPT_KINDS.len() {
+            let found: Vec<Receipt> = results.take(index + kind).map_err(sink)?;
+            receipts.extend(
+                found
+                    .into_iter()
+                    .map(|receipt| (receipt.event_id, receipt.memory_receipt_key)),
+            );
+        }
+        Ok(receipts)
     }
 
     /// The newest events that match `filter` and were recorded inside a request of one of
@@ -1176,12 +1271,15 @@ impl SurrealFlightRecorder {
         conditions.push("owner_session_id IN $owner_sessions".to_string());
         bind(&mut bindings, "owner_workspace", workspace_id);
         bind(&mut bindings, "owner_sessions", sessions.to_vec());
-        statement.push_str(&format!(
-            "SELECT VALUE event_id FROM (SELECT event_id, timestamp, ingest_sequence FROM {EVENTS}{}\
-             {NEWEST_EVENTS_FIRST}{EVENT_WINDOW});",
-            where_clause(&conditions)
+        conditions.push("wsids != []".to_string());
+        statement.push_str(&newest_event_ids(
+            &indexed_events(&filter),
+            &where_clause(&conditions),
         ));
-        self.rows(RecorderSession::Request, statement, bindings, index)
+        let found = self
+            .rows::<Uuid>(RecorderSession::Writer, statement, bindings, index)
+            .await?;
+        self.readable("SELECT VALUE event_id FROM $found;".to_string(), &found)
             .await
     }
 
@@ -1770,16 +1868,6 @@ enum Stored {
     Missing,
 }
 
-/// [`commit`], which a test can make fail.
-async fn store(
-    storage: &SurrealStorage,
-    state: &QueueState,
-    rows: &[&Row],
-) -> Result<Vec<Stored>, SurrealStorageError> {
-    let _ = state;
-    commit(storage, rows).await
-}
-
 /// A row that the writer holds.
 struct Held {
     /// Place in the order of arrival.
@@ -1798,7 +1886,7 @@ async fn write_rows(storage: &SurrealStorage, state: &QueueState, held: &mut Vec
     let mut outcomes: Vec<Option<Stored>> = vec![None; rows.len()];
     let mut refused = Vec::new();
     let mut unproven = 0;
-    match store(storage, state, &rows).await {
+    match commit(storage, &rows).await {
         Ok(all) => {
             for (slot, outcome) in outcomes.iter_mut().zip(all) {
                 *slot = Some(outcome);
@@ -1818,7 +1906,7 @@ async fn write_rows(storage: &SurrealStorage, state: &QueueState, held: &mut Vec
             if !matches!(error, SurrealStorageError::StatementTimeout { .. }) {
                 let mut wrote = false;
                 for (index, row) in rows.iter().enumerate() {
-                    match store(storage, state, std::slice::from_ref(row)).await {
+                    match commit(storage, std::slice::from_ref(row)).await {
                         Ok(one) => {
                             outcomes[index] = one.first().copied();
                             wrote = true;
@@ -2041,7 +2129,14 @@ impl FlightRecorder for SurrealFlightRecorder {
     }
 
     async fn enforce_retention(&self) -> Result<u64, RecorderError> {
-        self.purge_older_than_window(Utc::now()).await
+        let deleted = self.purge_older_than_window(Utc::now()).await?;
+        tracing::info!(
+            target: "handshake_core::flight_recorder",
+            deleted,
+            retention_days = self.retention_days(),
+            "Flight Recorder retention ran"
+        );
+        Ok(deleted)
     }
 
     async fn list_events(

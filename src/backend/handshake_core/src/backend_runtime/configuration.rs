@@ -97,13 +97,38 @@ pub(super) fn init_janitor_config() -> JanitorConfig {
     }
 }
 
+/// The days that the Flight Recorder keeps its rows: `HANDSHAKE_FLIGHT_RECORDER_RETENTION_DAYS`,
+/// whole days from 1 to 36500 (default: 7).
+fn flight_recorder_retention_days() -> u32 {
+    const NAME: &str = "HANDSHAKE_FLIGHT_RECORDER_RETENTION_DAYS";
+    let Some(value) = std::env::var_os(NAME) else {
+        return FLIGHT_RECORDER_RETENTION_DAYS;
+    };
+    match value.to_str().and_then(|value| value.trim().parse().ok()) {
+        Some(days @ 1..=36_500) => days,
+        _ => {
+            tracing::warn!(
+                target: "handshake_core",
+                setting = NAME,
+                default_days = FLIGHT_RECORDER_RETENTION_DAYS,
+                "the setting is not a number of days from 1 to 36500; the default is used"
+            );
+            FLIGHT_RECORDER_RETENTION_DAYS
+        }
+    }
+}
+
 /// The Flight Recorder in the control-plane store. Files that an earlier build wrote below the data
 /// directory stay where they are and are not read.
 pub(super) fn init_flight_recorder(
     storage: SurrealStorage,
 ) -> Result<Arc<SurrealFlightRecorder>, Box<dyn std::error::Error>> {
-    let recorder = SurrealFlightRecorder::new(storage, FLIGHT_RECORDER_RETENTION_DAYS)?;
-    tracing::info!(target: "handshake_core", "flight recorder ready");
+    let recorder = SurrealFlightRecorder::new(storage, flight_recorder_retention_days())?;
+    tracing::info!(
+        target: "handshake_core",
+        retention_days = recorder.retention_days(),
+        "flight recorder ready"
+    );
 
     Ok(Arc::new(recorder))
 }

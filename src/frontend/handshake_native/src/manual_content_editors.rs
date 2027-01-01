@@ -750,8 +750,8 @@ transport failure. HBR-INT-009 diagnostic posture for Locus: Flight Recorder/Eve
 WIRED through the structured locus_ref_resolved event after successful forward resolution and the \
 locus_reverse_lookup event when persisted referencing documents are found. Inspect those events by \
 workspace and locus_uri to confirm the read sequence. Flight Recorder reads and native-editor writes are \
-capability-gated, so present the live native-MCP session credential in x-hsk-session-token; an absent, \
-forged, or stale binding fails closed with 401 and must never be read as an empty recorder. Their \
+capability-gated, so present the signed-in account session in x-hsk-session-token and the live native-MCP \
+token of the binding file in x-hsk-channel-binding-token; an absent, forged, or stale one fails closed with 401 and must never be read as an empty recorder. Their \
 EventLedger mirror rows are workspace-partitioned as \
 native-editor-fr-pending:{workspace_id}:{event_id} and native-editor-fr-complete:{workspace_id}:{event_id}. \
 Failed resolution emits no fabricated success event, \
@@ -1107,9 +1107,10 @@ fr-event-{event_id} and shows action, actor_id, and RFC3339 timestamp. A canonic
 mt036.flight-recorder-open-completion only after a fresh projected tree contains flight-recorder-pane. On open, and whenever Refresh is \
 pressed through flight-recorder.refresh, the shell issues GET /api/flight_recorder with only \
 wsid=<active workspace>. That read is authorized, not anonymous: the whole flight-recorder route group \
-is behind fail-closed capability middleware, so the shell also sends the x-hsk-session-token header \
-carrying the per-session native-MCP token read fresh from the on-disk binding \
-{local_app_data}/handshake/swarm_mcp_binding.json. A missing, malformed, or stale binding fails closed \
+is behind fail-closed capability middleware, so the shell also sends two headers: \
+x-hsk-session-token carries the session of the signed-in account, and x-hsk-channel-binding-token carries \
+the native-MCP token read fresh from the on-disk binding \
+{local_app_data}/handshake/swarm_mcp_binding.json. A missing, malformed, or stale one of the two fails closed \
 with 401 HSK-401-FR-SESSION and the pane shows the typed failure at flight-recorder.load-failure; it \
 never renders an empty pane as if no events existed. With a valid session, an omitted or blank wsid \
 is denied by the exact-resource broker with 403 HSK-403-PROTECTED-RESOURCE, so the shell refuses \
@@ -1131,7 +1132,7 @@ flight-recorder.emit-error-{index}. Editor Settings therefore exposes \
 settings-editor-flight-recorder-posture: Flight Recorder has no dedicated preference or disable toggle. \
 Ingestion is workspace-scoped and capability-gated: the shell posts to \
 POST /api/workspaces/{workspace_id}/flight_recorder/native_editor_event with the same \
-x-hsk-session-token native-MCP credential, and the path segment is the workspace authority. The \
+two headers, and the path segment is the workspace authority. The \
 unscoped native-editor ingestion route no longer exists. \
 The native POST envelope is closed: schema_version=hsk.native_editor@0.1; event_id=non-nil UUID; \
 ts_utc=RFC3339; kind=one accepted action; pane_id=non-empty string; \
@@ -1139,7 +1140,7 @@ actor_id, actor_kind and workspace_id are NOT client authority - each is optiona
 must exactly equal the authenticated context or the request is rejected 403 HSK-403-FR-ACTOR-SPOOF / \
 403 HSK-403-FR-WORKSPACE before any durable write; the shell OMITS all three so the server derives \
 them (actor_id=the principal of the signed-in account, \
-actor_kind=optional human|agent|system derived as human for an operator binding, workspace_id from the \
+actor_kind=optional human|agent|system derived from the signed-in session, workspace_id from the \
 path); surface=optional non-empty string (otherwise pane_id); \
 session_id=optional non-nil UUID; work_packet_id=optional non-empty string; payload=an object no larger than 64 KiB. \
 Each action payload is also closed and required-key typed: document_saved={document_id:string, \
@@ -1164,7 +1165,7 @@ locus_reverse_lookup. Unknown actions, unknown payload fields, missing required 
 UUIDs/timestamps, and cross-identity rows fail closed. The reader skips unrelated traffic and quarantines \
 malformed native-editor or FEMS candidates with an operator-visible rejection reason instead of displaying \
 them as trusted history. Actor attribution is explicit and SERVER-derived: the durable row's actor_id is \
-minted by the backend from the authenticated native-MCP binding, never from anything the client sends. \
+the principal of the signed-in account session, taken by the backend, never from anything the client sends. \
 The shell's own local identity - it binds human edits to \
 native_editor_human and never reuses the last model-launch request as if it were a live actor lease - now \
 drives only local routing, the payload receipt fields, and the error ring. An \

@@ -16,7 +16,8 @@ use crate::bundles::redactor::SecretRedactor;
 use crate::bundles::schemas::{
     AvailableCounts, BundleDiagnostic, BundleDiagnosticSeverity, BundleEnv, BundleJob,
     BundleJobError, BundleJobMetrics, BundleJobStatus, BundleLinkConfidence, BundleManifest,
-    BundleManifestFile, EvidenceGap, ExpiredEvidence, ExportableDiagnostic, ExportableFilter,
+    BundleManifestFile, EvidenceGap, ExpiredDiagnostic, ExpiredEvidence, ExpiredRange,
+    ExportableDiagnostic, ExportableFilter,
     ExportableInventory, ExportableJob, ExportableRange, ExportableWorkflowNodeExecution,
     ExportableWorkflowRun, ImpactLevel, IncludedCounts, ManifestScope, MissingEvidence,
     MissingEvidenceKind, MissingEvidenceReason, PlatformInfo, PlatformInfoMinimal,
@@ -143,6 +144,21 @@ fn job_status_from_state(state: &JobState) -> BundleJobStatus {
         JobState::Failed | JobState::Poisoned => BundleJobStatus::Failed,
         JobState::Cancelled => BundleJobStatus::Cancelled,
     }
+}
+
+/// The workspace that a job names.
+fn job_workspace(job: &AiJob) -> Option<String> {
+    job.entity_refs
+        .iter()
+        .find(|r| r.entity_kind == "workspace")
+        .map(|r| r.entity_id.clone())
+        .or_else(|| {
+            job.job_inputs
+                .as_ref()
+                .and_then(|v| v.get("wsid"))
+                .and_then(|v| v.as_str())
+                .map(|s| s.to_string())
+        })
 }
 
 fn job_matches_wsid(job: &AiJob, wsid: &str) -> bool {
@@ -381,7 +397,7 @@ impl DefaultDebugBundleExporter {
             config: crate::bundles::schemas::EnvConfig {
                 model_runtime: "unknown".to_string(),
                 default_model: None,
-                flight_recorder_retention_days: 7,
+                flight_recorder_retention_days: self.retention_days(),
             },
             feature_flags: Vec::new(),
             redaction_note: match redaction_mode {
@@ -609,9 +625,42 @@ impl DefaultDebugBundleExporter {
         }
     }
 
+    fn retention_days(&self) -> u32 {
+        self.state
+            .flight_recorder
+            .recorder_store()
+            .map_or(7, |store| store.retention_days())
+    }
+
+    /// Recorder rows from before this time are removed.
+    fn retention_cutoff(&self) -> DateTime<Utc> {
+        Utc::now() - Duration::days(i64::from(self.retention_days()))
+    }
+
+    /// Whether an export for `workspace` may hold `diagnostic`. One without a workspace belongs to
+    /// the person who reported it. Without a `workspace` the export is not bound to a request.
+    async fn diagnostic_in_workspace(
+        &self,
+        diagnostic: &Diagnostic,
+        workspace: Option<&str>,
+    ) -> Result<bool, BundleExportError> {
+        let Some(workspace) = workspace else {
+            return Ok(true);
+        };
+        match (&diagnostic.wsid, self.state.flight_recorder.recorder_store()) {
+            (Some(wsid), _) => Ok(wsid == workspace),
+            (None, Some(store)) => store
+                .diagnostic_readable(diagnostic.id)
+                .await
+                .map_err(|e| BundleExportError::ExportFailed(e.to_string())),
+            (None, None) => Ok(false),
+        }
+    }
+
     async fn collect_diagnostics(
         &self,
         scope: &BundleScope,
+        workspace: Option<&str>,
     ) -> Result<(Vec<Diagnostic>, Vec<MissingEvidence>), BundleExportError> {
         let mut missing = Vec::new();
         let diagnostics = match scope {
@@ -619,13 +668,26 @@ impl DefaultDebugBundleExporter {
                 let parsed = Uuid::parse_str(diagnostic_id).map_err(|_| {
                     BundleExportError::InvalidScope("diagnostic_id must be a UUID".to_string())
                 })?;
-                match self.state.diagnostics.get_diagnostic(parsed).await {
+                let found = match self.state.diagnostics.get_diagnostic(parsed).await {
+                    Ok(diag) if !self.diagnostic_in_workspace(&diag, workspace).await? => {
+                        Err(StorageError::NotFound("diagnostic"))
+                    }
+                    found => found,
+                };
+                match found {
                     Ok(diag) => vec![diag],
                     Err(StorageError::NotFound(_)) => {
+                        // The id holds the time of the report.
+                        let expired = reported_at(parsed)
+                            .is_some_and(|reported| reported < self.retention_cutoff());
                         missing.push(MissingEvidence {
                             kind: MissingEvidenceKind::Diagnostic,
                             id: diagnostic_id.clone(),
-                            reason: MissingEvidenceReason::NotFound,
+                            reason: if expired {
+                                MissingEvidenceReason::RetentionExpired
+                            } else {
+                                MissingEvidenceReason::NotFound
+                            },
                         });
                         Vec::new()
                     }
@@ -693,6 +755,7 @@ impl DefaultDebugBundleExporter {
         &self,
         scope: &BundleScope,
         diagnostics: &[Diagnostic],
+        workspace: Option<&str>,
     ) -> Result<Vec<FlightRecorderEvent>, BundleExportError> {
         let mut filter = EventFilter::default();
         match scope {
@@ -700,53 +763,36 @@ impl DefaultDebugBundleExporter {
                 filter.job_id = Some(job_id.clone());
             }
             BundleScope::Problem { .. } => {
-                if let Some(diag) = diagnostics.first() {
-                    if let Some(job_id) = diag.job_id.clone() {
-                        filter.job_id = Some(job_id);
-                    } else {
-                        filter.from = Some(diag.timestamp - Duration::hours(1));
-                        filter.to = Some(diag.timestamp + Duration::hours(1));
-                    }
+                // Without the diagnostic nothing says which events belong to the problem.
+                let Some(diag) = diagnostics.first() else {
+                    return Ok(Vec::new());
+                };
+                if let Some(job_id) = diag.job_id.clone() {
+                    filter.job_id = Some(job_id);
+                } else {
+                    filter.wsid = workspace.map(str::to_owned).or_else(|| diag.wsid.clone());
+                    filter.from = Some(diag.timestamp - Duration::hours(1));
+                    filter.to = Some(diag.timestamp + Duration::hours(1));
                 }
             }
             BundleScope::WorkflowRun { .. } | BundleScope::WorkflowNodeExecution { .. } => {}
-            BundleScope::TimeWindow {
-                start,
-                end,
-                wsid: _,
-            } => {
+            BundleScope::TimeWindow { start, end, wsid } => {
                 filter.from = Some(*start);
                 filter.to = Some(*end);
+                filter.wsid = wsid.clone();
             }
-            BundleScope::Workspace { .. } => {
+            BundleScope::Workspace { wsid } => {
+                filter.wsid = Some(wsid.clone());
                 filter.from = Some(Utc::now() - Duration::hours(24));
                 filter.to = Some(Utc::now());
             }
         }
 
-        let events = self
-            .state
+        self.state
             .flight_recorder
             .list_events(filter)
             .await
-            .map_err(|e| BundleExportError::ExportFailed(e.to_string()))?;
-
-        let filtered = match scope {
-            BundleScope::Workspace { wsid } => events
-                .into_iter()
-                .filter(|evt| evt.wsids.iter().any(|w| w == wsid))
-                .collect(),
-            BundleScope::WorkflowRun { .. } | BundleScope::WorkflowNodeExecution { .. } => events,
-            BundleScope::TimeWindow {
-                wsid: Some(wsid), ..
-            } => events
-                .into_iter()
-                .filter(|evt| evt.wsids.iter().any(|w| w == wsid))
-                .collect(),
-            _ => events,
-        };
-
-        Ok(filtered)
+            .map_err(|e| BundleExportError::ExportFailed(e.to_string()))
     }
 
     async fn collect_jobs(
@@ -936,18 +982,7 @@ impl DefaultDebugBundleExporter {
         events: &[FlightRecorderEvent],
         redaction_mode: RedactionMode,
     ) -> BundleJob {
-        let wsid = job
-            .entity_refs
-            .iter()
-            .find(|r| r.entity_kind == "workspace")
-            .map(|r| r.entity_id.clone())
-            .or_else(|| {
-                job.job_inputs
-                    .as_ref()
-                    .and_then(|v| v.get("wsid"))
-                    .and_then(|v| v.as_str())
-                    .map(|s| s.to_string())
-            });
+        let wsid = job_workspace(job);
         let doc_id = job
             .entity_refs
             .iter()
@@ -1045,18 +1080,37 @@ impl DefaultDebugBundleExporter {
         &self,
         available: AvailableCounts,
         missing: &[MissingEvidence],
+        evidence_from: Option<DateTime<Utc>>,
+        evidence_to: Option<DateTime<Utc>>,
     ) -> RetentionReport {
-        RetentionReport {
+        let retention_days = self.retention_days();
+        let kept = Duration::days(i64::from(retention_days));
+        let cutoff = self.retention_cutoff();
+        let expired_diagnostics = missing
+            .iter()
+            .filter(|m| {
+                matches!(m.kind, MissingEvidenceKind::Diagnostic)
+                    && m.reason == MissingEvidenceReason::RetentionExpired
+            })
+            .filter_map(|m| {
+                let reported = reported_at(Uuid::parse_str(&m.id).ok()?)?;
+                Some(ExpiredDiagnostic {
+                    diagnostic_id: m.id.clone(),
+                    expired_at: reported + kept,
+                })
+            })
+            .collect();
+        let mut report = RetentionReport {
             report_generated_at: Utc::now(),
             retention_policy: RetentionPolicy {
-                flight_recorder_days: 7,
-                diagnostics_days: 30,
+                flight_recorder_days: retention_days,
+                diagnostics_days: retention_days,
                 job_metadata_days: 30,
             },
             available,
             expired: ExpiredEvidence {
                 jobs: Vec::new(),
-                diagnostics: Vec::new(),
+                diagnostics: expired_diagnostics,
                 event_ranges: Vec::new(),
             },
             evidence_gaps: missing
@@ -1067,7 +1121,26 @@ impl DefaultDebugBundleExporter {
                     impact: ImpactLevel::Medium,
                 })
                 .collect(),
+        };
+        if let Some(start) = evidence_from.filter(|start| *start < cutoff) {
+            let end = evidence_to.map_or(cutoff, |to| to.min(cutoff));
+            report.expired.event_ranges.push(ExpiredRange {
+                start,
+                end,
+                count: 0,
+            });
+            report.evidence_gaps.push(EvidenceGap {
+                kind: "event".to_string(),
+                description: format!(
+                    "events from {} to {} are older than the retention of {} days; how many there were is not known",
+                    start.to_rfc3339(),
+                    end.to_rfc3339(),
+                    retention_days
+                ),
+                impact: ImpactLevel::Medium,
+            });
         }
+        report
     }
 
     fn build_redaction_report(
@@ -1139,6 +1212,12 @@ impl DefaultDebugBundleExporter {
     }
 }
 
+/// The time in an id of the kind that Handshake gives a diagnostic (UUID version 7).
+fn reported_at(id: Uuid) -> Option<DateTime<Utc>> {
+    let (seconds, nanos) = id.get_timestamp()?.to_unix();
+    DateTime::from_timestamp(i64::try_from(seconds).ok()?, nanos)
+}
+
 /// Records one event without delaying the export. A new task does not inherit the login of the
 /// request, so it is carried on for exactly this event, which then belongs to that person.
 fn record_in_background(state: &AppState, event: FlightRecorderEvent) {
@@ -1202,6 +1281,21 @@ async fn export_impl(
 
     let mut scope = exporter.build_manifest_scope(&request.scope);
     let redactor = SecretRedactor::new();
+    // The workspace for which the request was authorized.
+    let workspace = match export_job_id {
+        Some(job_id) => {
+            let job = exporter
+                .state
+                .storage
+                .get_ai_job(&job_id.to_string())
+                .await
+                .map_err(|e| BundleExportError::ExportFailed(format!("export job: {e}")))?;
+            Some(job_workspace(&job).ok_or_else(|| {
+                BundleExportError::Validation("the export job names no workspace".to_string())
+            })?)
+        }
+        None => None,
+    };
 
     let (diagnostics_raw, missing_evidence, mut events_raw, jobs_raw, workflow_nodes_raw) =
         match &request.scope {
@@ -1259,9 +1353,11 @@ async fn export_impl(
             }
             _ => {
                 let (diagnostics_raw, mut missing_evidence) =
-                    exporter.collect_diagnostics(&request.scope).await?;
+                    exporter
+                        .collect_diagnostics(&request.scope, workspace.as_deref())
+                        .await?;
                 let mut events_raw = exporter
-                    .collect_events(&request.scope, &diagnostics_raw)
+                    .collect_events(&request.scope, &diagnostics_raw, workspace.as_deref())
                     .await?;
                 events_raw.sort_by(|a, b| {
                     a.timestamp
@@ -1383,8 +1479,24 @@ async fn export_impl(
         diagnostics: diagnostics.len() as u32,
         events: events_raw.len() as u32,
     };
-    let mut retention_report =
-        exporter.build_retention_report(available_counts.clone(), &missing_evidence);
+    let (evidence_from, evidence_to) = match &request.scope {
+        BundleScope::TimeWindow { start, end, .. } => (Some(*start), Some(*end)),
+        BundleScope::Workspace { .. } => (Some(Utc::now() - Duration::hours(24)), None),
+        _ => (
+            jobs_raw
+                .iter()
+                .map(|job| job.created_at)
+                .chain(diagnostics_raw.iter().map(|d| d.timestamp))
+                .min(),
+            None,
+        ),
+    };
+    let mut retention_report = exporter.build_retention_report(
+        available_counts.clone(),
+        &missing_evidence,
+        evidence_from,
+        evidence_to,
+    );
     if let Some(truncated) = truncated_event_count {
         retention_report.evidence_gaps.push(EvidenceGap {
             kind: "event_limit".to_string(),

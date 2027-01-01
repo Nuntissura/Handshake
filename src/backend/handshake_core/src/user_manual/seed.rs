@@ -3102,8 +3102,11 @@ fn page_embedded_store_recovery() -> NewUserManualPage {
                  (`dropped`, `failed`, `conflicts`); the system event has no workspace, so the event \
                  list of a workspace does not show it. \
                  A normal close writes the queue and waits at most five seconds.\n\n\
-                 Retention is 7 days and has no setting. The backend removes older rows when it starts \
-                 and then every `JANITOR_INTERVAL_SECS` (default 3600).\n\n\
+                 Retention is 7 days. `HANDSHAKE_FLIGHT_RECORDER_RETENTION_DAYS` sets another number of \
+                 whole days, from 1 to 36500, at the start of the backend. The backend removes older \
+                 rows when it starts and then every `JANITOR_INTERVAL_SECS` (default 3600), and logs \
+                 how many. A diagnostic stays while an event names it. A debug bundle names evidence \
+                 that is older than the retention in `retention_report.json`.\n\n\
                  Reading over the API needs a signed-in account with `fr.read` on the workspace, and \
                  the list holds the events of that account. A debug bundle is a copy; \
                  the store stays the authority.\n\n\

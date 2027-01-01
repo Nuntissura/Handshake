@@ -159,7 +159,7 @@ pub enum SessionTranscriptEntry {
     },
     /// A process-lifecycle row, derived from FR events carrying
     /// `payload.process_uuid` (swarm `SessionSpawned`/`SessionCompleted`). The
-    /// Postgres process ledger is write-only + off-app-data-root, so the honest
+    /// process ledger is not read here, so the honest
     /// portable process signal is these FR-derived rows.
     #[serde(rename_all = "camelCase")]
     Process {
