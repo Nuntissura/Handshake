@@ -192,7 +192,12 @@
       "title": "Backend and Palmistry need the Visual C++ runtime, and the installer does not bring it",
       "owner": "MT-229",
       "seen": "Release programs of 98b4585be name VCRUNTIME140.dll (both), MSVCP140.dll and VCRUNTIME140_1.dll (backend). Only handshake-native.exe has the runtime built in. Not tried on a clean computer.",
-      "closes_when": "An installed copy starts on a Windows without the Visual C++ runtime."
+      "closes_when": "An installed copy starts on a Windows without the Visual C++ runtime.",
+      "operator_decision": {
+        "by": "Operator, in chat, 2027-01-01",
+        "words": "this is not accepted debt",
+        "meaning": "Solve it now, in the release build that is being made; do not postpone it."
+      }
     }
   ]
 }
