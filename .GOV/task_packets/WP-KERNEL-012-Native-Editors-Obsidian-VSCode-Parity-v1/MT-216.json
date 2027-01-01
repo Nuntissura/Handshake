@@ -2298,5 +2298,22 @@
     ],
     "acceptance_ref": "#/closure_unit/acceptance_refs",
     "proof_ref": "#/proof/checks"
+  },
+  "operator_approval_deletion_20270101": {
+    "by": "Operator, in chat, 2027-01-01",
+    "words": "Yes, delete them",
+    "condition": "Once nothing uses them any more",
+    "files": [
+      "src/frontend/handshake_native/src/app/code_documents.rs",
+      "src/frontend/handshake_native/src/code_editor/file_meta.rs",
+      "src/frontend/handshake_native/src/code_editor/jump_history.rs",
+      "src/frontend/handshake_native/src/code_editor/keymap_settings.rs",
+      "src/frontend/handshake_native/src/code_editor/language_mode.rs",
+      "src/frontend/handshake_native/src/code_editor/navigation.rs"
+    ],
+    "deleted_by": {
+      "app/code_documents.rs": "MT-218",
+      "the other five": "MT-216"
+    }
   }
 }

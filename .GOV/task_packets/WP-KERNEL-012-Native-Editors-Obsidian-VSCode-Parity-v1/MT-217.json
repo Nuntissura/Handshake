@@ -1324,7 +1324,7 @@
   },
   "host_lead_20261226_rich_links_alias_draft_r2": {
     "authority": "MT-212.json#/host_lead_20261226_rich_links_alias_draft_r2. Preserve R1 SHA256 20bd5e87c47cf938535be393c4cc3e60d0f74d4b8c13d6d9180582c241c38ec6. Only /root/storage may exclusively create one unpublished unapplied Handshake_Artifacts/WP-KERNEL-012/MT-217/rich-links-alias-6bab7e4ce-r2.patch, verified absent. Same candidate, serial preimages in order, scope and guards as #/host_lead_20261226_rich_links_alias_draft.",
-    "review": "Independent R1 HOLD. Preserve public AutocompleteState struct literals and selected backend index semantics. Keep merged choice identity in private runtime only. Widget 4512\u20134529 opens new or relocated triggers at generation zero. Prior same-workspace delivery can match the new popup at autocomplete.rs 271\u2013286.",
+    "review": "Independent R1 HOLD. Preserve public AutocompleteState struct literals and selected backend index semantics. Keep merged choice identity in private runtime only. Widget 4512–4529 opens new or relocated triggers at generation zero. Prior same-workspace delivery can match the new popup at autocomplete.rs 271–286.",
     "repair": "Isolate queued and in-flight deliveries by fresh delivery cell or unique epoch for each new or relocated popup. Preserve unchanged token updates, 150 ms debounce, context and generation guards, stable merged selection and no stale confirmation. Independent R2 review required. No product edits, Gameplan writes, launches or builds."
   },
   "host_lead_20261226_rich_links_alias_draft": {
@@ -1334,7 +1334,7 @@
       "wikilinks/autocomplete.rs 48f402fe62284cef0af02826bae1470efa51a119",
       "renderer/rich_editor_widget.rs e766a4976692731eca63456f9f56b30316062c8c"
     ],
-    "scope": "MT-015 selectable list and MT-057 AC-005. Widget 4403\u20134429 omits clickable alias rows at 6818\u20136929. Use one backend-first, deduplicated list for painting, arrows, Enter/Tab and click. Preserve default selection, query semantics, candidate ordering, canonical titles, resolved note identity and backend kind and block identity. Track selection by identity across resolver and search delivery including reorder and duplicates. Never silently confirm a replacement target.",
+    "scope": "MT-015 selectable list and MT-057 AC-005. Widget 4403–4429 omits clickable alias rows at 6818–6929. Use one backend-first, deduplicated list for painting, arrows, Enter/Tab and click. Preserve default selection, query semantics, candidate ordering, canonical titles, resolved note identity and backend kind and block identity. Track selection by identity across resolver and search delivery including reorder and duplicates. Never silently confirm a replacement target.",
     "guards": "Preserve generation and workspace rejection, reset, Escape, clamping, empty and denied edits, undo, focus, AccessKit identities, R3 geometry and manual scroll with actual arrow-change reveal only. Keep 70 plus two fields, KG-03 custody, formats, tests, other files and all prior proof. No product edits, Gameplan writes, launches or builds.",
     "hold": "Independent review of alias-only, mixed, duplicate, reordered, removed and stale results and keyboard/click equivalence required. No application until current proof handback, independent clearance and separate lead release. No runtime verdict."
   },
@@ -1406,5 +1406,23 @@
     ],
     "acceptance_ref": "#/closure_unit/acceptance_refs",
     "proof_ref": "#/proof/checks"
+  },
+  "implementation_result_20270101": {
+    "recorded_at_utc": "2027-01-01T18:47:54Z",
+    "commit": "bd3d31c18",
+    "branch": "feat/WP-KERNEL-012-modules",
+    "reported_by": "implementing agent; not yet checked by another agent",
+    "result": "State and logic of the note editor are in 17 crates without a screen toolkit. Crates and native library compile, 8 checks pass against a pretend server.",
+    "open": [
+      "AC217-2: the moved features have not been used in the running app",
+      "PROT-069: the question before closing a new note is in app/new_note.rs (MT-218) and has no check",
+      "Real saves to the backend are not shown"
+    ],
+    "show_in_app": [
+      "Type, close at once, reopen, restore, save",
+      "Change one note in two windows and save both",
+      "New note, type, close: the app asks first",
+      "Slash menu, links, tags, find and replace, table, reading mode, outline, daily note, export, input method"
+    ]
   }
 }
