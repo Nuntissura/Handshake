@@ -18,3 +18,7 @@ node tests/run.mjs <crate_name>
 ```
 
 The command ends with an error when a check fails, and says so when there are no checks.
+
+`supply_chain` is not about one crate. It refuses SQL databases in every Cargo.lock of the repository, and CI uses it to
+judge the vulnerability and licence reports. An exception for a vulnerability goes in
+`tests/supply_chain/vulnerability_exceptions.toml` and nowhere else.

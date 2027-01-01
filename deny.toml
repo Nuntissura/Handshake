@@ -1,9 +1,8 @@
 [advisories]
 db-urls = ["https://github.com/RustSec/advisory-db"]
-ignore = [
-    "RUSTSEC-2025-0119", # number_prefix
-    "RUSTSEC-2024-0436", # paste
-]
+# Notices, not vulnerabilities. The vulnerability scan in CI shows them; they do not stop a release.
+unmaintained = "none"
+unsound = "none"
 yanked = "deny"
 
 [licenses]
@@ -21,14 +20,29 @@ allow = [
   "Unicode-DFS-2016",
   "Unicode-3.0",
   "CDLA-Permissive-2.0",
+  "0BSD",
+  "BSL-1.0",
+  # Fonts. Their licence text has to come with the app.
+  "OFL-1.1",
+  "Ubuntu-font-1.0",
 ]
 confidence-threshold = 0.8
+# Our own crates: they have `publish = false` and no licence.
+private = { ignore = true }
 
 [[licenses.clarify]]
 crate = "ring"
 expression = "ISC AND MIT AND OpenSSL"
 license-files = [
   { path = "LICENSE", hash = 0xbd0eed23 },
+]
+
+# Qualcomm's GenieX has its licence text, BSD-3-Clause, at the top of its repository, not in the crate.
+[[licenses.clarify]]
+crate = "model-manager-core"
+expression = "BSD-3-Clause"
+license-files = [
+  { path = "../../../../LICENSE", hash = 0x3fca3e3e },
 ]
 
 # SurrealDB's database crates are source-available under BUSL-1.1. Keep these

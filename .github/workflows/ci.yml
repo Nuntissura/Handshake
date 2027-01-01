@@ -104,6 +104,11 @@ jobs:
         with:
           components: rustfmt, clippy
 
+      - name: Package checks (no SQL database in any lock file)
+        env:
+          RUSTUP_TOOLCHAIN: stable
+        run: node tests/run.mjs supply_chain
+
       - name: Rust fmt check
         working-directory: src/backend/handshake_core
         run: cargo fmt -- --check
@@ -170,11 +175,14 @@ jobs:
           export PATH="$GOPATH_BIN:$PATH"
           osv-scanner --version
 
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
       - name: Scan for vulnerabilities
-        env:
-          HSK_RELEASE_MODE: ${{ startsWith(github.ref, 'refs/tags/') }}
         run: |
           set -euo pipefail
+          # Exceptions are written in tests/supply_chain/vulnerability_exceptions.toml only; the scanner has its own file for them.
+          if [ -n "$(git ls-files '*osv-scanner.toml')" ]; then echo "::error::osv-scanner.toml is not allowed"; exit 1; fi
           out=data/mex_supply_chain/vuln_scan
           report="$out/osv.report.json"
           mkdir -p "$out"
@@ -184,40 +192,8 @@ jobs:
           echo "osv-scanner exit code: $code"
           if [ "$code" -gt 1 ]; then exit "$code"; fi
           test -s "$report"
-          python3 - "$report" <<'PY'
-          import json, os, sys
-
-          found = {}
-
-          def score(entry):
-              best = None
-              for item in entry.get("severity") or []:
-                  if isinstance(item, dict) and "CVSS" in str(item.get("type")):
-                      try:
-                          value = float(item.get("score"))
-                      except (TypeError, ValueError):
-                          continue
-                      best = value if best is None else max(best, value)
-              return best
-
-          def walk(node):
-              if isinstance(node, list):
-                  for item in node:
-                      walk(item)
-              elif isinstance(node, dict):
-                  if str(node.get("id")).startswith(("CVE-", "GHSA-", "OSV-")):
-                      found.setdefault(node["id"], score(node))
-                  for item in node.values():
-                      walk(item)
-
-          with open(sys.argv[1], encoding="utf-8") as handle:
-              walk(json.load(handle))
-          high = sorted(key for key, value in found.items() if value is not None and value >= 7.0)
-          print(f"vulnerabilities={len(found)} high={len(high)}")
-          if high:
-              level = "error" if os.environ["HSK_RELEASE_MODE"] == "true" else "warning"
-              print(f"::{level}::High severity vulnerabilities: {', '.join(high)}")
-          PY
+          # High, critical and unreadable severities fail the job.
+          cargo run --quiet --locked --manifest-path tests/supply_chain/Cargo.toml -- vulnerabilities "$report" "$(date -u +%F)"
 
       - name: Upload scan reports
         if: always()
@@ -285,9 +261,10 @@ jobs:
           python -m pip install "scancode-toolkit==${SCANCODE_TOOLKIT_VERSION}"
           scancode --version
 
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
       - name: Scan licences
-        env:
-          HSK_RELEASE_MODE: ${{ startsWith(github.ref, 'refs/tags/') }}
         run: |
           set -euo pipefail
           out=data/mex_supply_chain/license_scan
@@ -298,30 +275,8 @@ jobs:
           scancode --license --strip-root --timeout 1200 --json-pp "$report" . --ignore .git --ignore node_modules --ignore target --ignore data || code=$?
           echo "scancode exit code: $code"
           test -s "$report"
-          python3 - "$report" <<'PY'
-          import json, os, sys
-
-          unknown = set()
-
-          def walk(node):
-              if isinstance(node, str):
-                  if "unknown" in node.lower() or node.lower() == "noassertion":
-                      unknown.add(node)
-              elif isinstance(node, list):
-                  for item in node:
-                      walk(item)
-              elif isinstance(node, dict):
-                  for item in node.values():
-                      walk(item)
-
-          with open(sys.argv[1], encoding="utf-8") as handle:
-              report = json.load(handle)
-          walk(report.get("files", report))
-          print(f"unknown_license_signals={len(unknown)}")
-          if unknown:
-              level = "error" if os.environ["HSK_RELEASE_MODE"] == "true" else "warning"
-              print(f"::{level}::Unknown licence signals: {len(unknown)}; see the uploaded report")
-          PY
+          # A licence that deny.toml does not allow, or an unknown one, fails the job.
+          cargo run --quiet --locked --manifest-path tests/supply_chain/Cargo.toml -- licences "$report"
 
       - name: Upload scan reports
         if: always()
@@ -348,6 +303,16 @@ jobs:
 
       - name: Rust dependency policy
         run: cargo deny --manifest-path src/backend/handshake_core/Cargo.toml check advisories licenses bans sources
+
+      - name: Licences of the packages in every lock file
+        if: always()
+        run: |
+          failed=0
+          for lock in $(git ls-files '*Cargo.lock'); do
+            echo "$lock"
+            cargo deny --locked --manifest-path "${lock%.lock}.toml" --config deny.toml check licenses || failed=1
+          done
+          exit "$failed"
 
   cross-platform-build:
     runs-on: ubuntu-latest
