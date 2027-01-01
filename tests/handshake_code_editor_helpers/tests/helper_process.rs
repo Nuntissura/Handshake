@@ -140,3 +140,21 @@ async fn a_command_line_needs_trust_and_arrives_as_written() {
     heard.sort();
     assert_eq!(heard, [(false, r#""a  b""#.to_owned()), (true, r#""c  d""#.to_owned())]);
 }
+
+/// Only where the PowerShell of the Microsoft Store is installed.
+#[cfg(windows)]
+#[tokio::test(flavor = "multi_thread")]
+async fn a_program_of_the_store_does_not_start() {
+    let link = Path::new(&std::env::var_os("LOCALAPPDATA").unwrap()).join("Microsoft/WindowsApps/pwsh.exe");
+    if link.symlink_metadata().is_err() {
+        println!("not checked: {} is not there", link.display());
+        return;
+    }
+    let project = tempfile::tempdir().unwrap();
+    let mark = project.path().join("ran");
+    let program = Program::for_project(&link, project.path()).args(["-NoProfile", "-Command", "New-Item ran"]);
+    let refused = Helper::start(&program, &lines(), &Trusted);
+    assert!(matches!(refused, Err(StartError::FromStore(_))));
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    assert!(!mark.exists());
+}

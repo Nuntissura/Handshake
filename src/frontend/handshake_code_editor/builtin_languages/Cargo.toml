@@ -1,0 +1,21 @@
+[package]
+name = "handshake_code_editor_builtin_languages"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Formats and checks JSON, YAML, TOML, Markdown, HTML, XML and CSS in the Handshake code editor without another program."
+
+[dependencies]
+dprint-plugin-json = "0.28.4"
+dprint-plugin-markdown = "0.31.1"
+jsonc-parser = "0.35"
+malva = "0.16.2"
+markup_fmt = "0.28"
+percent-encoding = "2"
+pretty_yaml = "0.6"
+pulldown-cmark = { version = "0.13", default-features = false }
+quick-xml = "0.42"
+raffia = "0.13"
+saphyr-parser = "0.5"
+taplo = { version = "0.14", default-features = false }
+yaml_parser = "0.3"

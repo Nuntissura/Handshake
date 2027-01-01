@@ -112,7 +112,7 @@ impl Program {
                 None => command.env_remove(name),
             };
         }
-        Tree::spawn(&mut command, memory).map_err(StartError::Io)
+        Tree::spawn(&mut command, memory)
     }
 }
 
@@ -154,6 +154,8 @@ pub enum StartError {
     /// The person has not trusted this project folder.
     NotTrusted(PathBuf),
     NotAbsolute(PathBuf),
+    /// A program of the Microsoft Store: what it starts would go on after it. None of its code has run.
+    FromStore(PathBuf),
     /// It crashed a moment ago; try again after this time.
     Waiting(Duration),
     /// It crashed too often. `stderr` is the end of what it wrote the last time.
@@ -168,6 +170,11 @@ impl fmt::Display for StartError {
         match self {
             Self::NotTrusted(folder) => write!(f, "the folder {} is not trusted", folder.display()),
             Self::NotAbsolute(path) => write!(f, "{} is not an absolute path", path.display()),
+            Self::FromStore(path) => write!(
+                f,
+                "{} comes from the Microsoft Store, and what it starts could not be stopped; install it from its maker",
+                path.display()
+            ),
             Self::Waiting(time) => write!(f, "it crashed; the next start is in {} ms", time.as_millis()),
             Self::TooManyCrashes { stderr } if stderr.trim().is_empty() => write!(f, "it crashed too often"),
             Self::TooManyCrashes { stderr } => write!(f, "it crashed too often: {}", stderr.trim()),

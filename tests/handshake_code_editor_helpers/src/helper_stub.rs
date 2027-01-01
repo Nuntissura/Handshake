@@ -33,6 +33,7 @@ fn main() {
             print!("Content-Length: 10\r\n\r\nhalf");
             std::io::stdout().flush().unwrap();
         }
+        Some("--version") => println!("1.0"),
         other => panic!("unknown behaviour {other:?}"),
     }
 }

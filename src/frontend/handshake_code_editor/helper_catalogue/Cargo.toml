@@ -1,0 +1,10 @@
+[package]
+name = "handshake_code_editor_helper_catalogue"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Which part of Handshake or which helper program serves each programming language, how a helper is started, and where an installed one is."
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "=1.0.151"

@@ -4,6 +4,8 @@ use std::io;
 
 use tokio::process::{Child, Command};
 
+use crate::StartError;
+
 #[cfg(windows)]
 pub(crate) use windows::Tree;
 
@@ -15,7 +17,8 @@ mod windows {
     use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
     use std::ptr;
 
-    use windows_sys::Win32::Foundation::INVALID_HANDLE_VALUE;
+    use windows_sys::Win32::Foundation::{APPMODEL_ERROR_NO_PACKAGE, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::Storage::Packaging::Appx::GetPackageFullName;
     use windows_sys::Win32::System::Diagnostics::ToolHelp::{
         CreateToolhelp32Snapshot, Thread32First, Thread32Next, TH32CS_SNAPTHREAD, THREADENTRY32,
     };
@@ -34,12 +37,16 @@ mod windows {
     pub(crate) struct Tree(OwnedHandle);
 
     impl Tree {
-        pub(crate) fn spawn(command: &mut Command, memory: Option<usize>) -> io::Result<(Child, Self)> {
-            let tree = Self::new(memory)?;
+        pub(crate) fn spawn(command: &mut Command, memory: Option<usize>) -> Result<(Child, Self), StartError> {
+            let tree = Self::new(memory).map_err(StartError::Io)?;
             // It starts suspended, so that it cannot start another process before it is in the job.
             command.creation_flags(CREATE_NO_WINDOW | CREATE_SUSPENDED);
-            let mut child = command.spawn()?;
-            if let Err(error) = tree.take_in(&child) {
+            let mut child = command.spawn().map_err(StartError::Io)?;
+            let taken_in = match is_from_store(&child) {
+                true => Err(StartError::FromStore(command.as_std().get_program().into())),
+                false => tree.take_in(&child).map_err(StartError::Io),
+            };
+            if let Err(error) = taken_in {
                 let _ = child.start_kill();
                 return Err(error);
             }
@@ -87,6 +94,17 @@ mod windows {
             // SAFETY: the handle is valid while `self` lives. A job without processes is no error.
             unsafe { TerminateJobObject(self.0.as_raw_handle(), 1) };
         }
+    }
+
+    /// Windows takes the children of a program of the Microsoft Store out of our job, so we could not end them.
+    /// The process tells it, because such a program can also be reached through a link elsewhere.
+    fn is_from_store(child: &Child) -> bool {
+        let Some(process) = child.raw_handle() else {
+            return false;
+        };
+        let mut length = 0;
+        // SAFETY: the handle is valid while `child` lives; with a length of zero nothing is written.
+        unsafe { GetPackageFullName(process, &mut length, ptr::null_mut()) != APPMODEL_ERROR_NO_PACKAGE }
     }
 
     /// Lets the suspended process run. The standard library does not give the handle of its first thread.
@@ -138,9 +156,10 @@ mod unix {
     pub(crate) struct Tree(i32);
 
     impl Tree {
-        pub(crate) fn spawn(command: &mut Command, _memory: Option<usize>) -> io::Result<(Child, Self)> {
-            let child = command.process_group(0).spawn()?;
-            let group = child.id().ok_or_else(|| io::Error::other("the process has already ended"))?;
+        pub(crate) fn spawn(command: &mut Command, _memory: Option<usize>) -> Result<(Child, Self), StartError> {
+            let child = command.process_group(0).spawn().map_err(StartError::Io)?;
+            let ended = || StartError::Io(io::Error::other("the process has already ended"));
+            let group = child.id().ok_or_else(ended)?;
             Ok((child, Self(group as i32)))
         }
 
