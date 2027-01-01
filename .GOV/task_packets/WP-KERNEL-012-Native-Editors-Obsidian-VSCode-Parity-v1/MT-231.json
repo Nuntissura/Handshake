@@ -344,5 +344,10 @@
     "by": "Operator, in chat, 2027-01-01",
     "words": "sql, postrgesql should all be rewritten to use the surrealdb , this is one of wp kernel 012 main goals, so delete and remove that code and replace it function with something that fits surrealdb",
     "adds": "AC231-8"
+  },
+  "operator_direction_database_contents_20270101": {
+    "by": "Operator, in chat, 2027-01-01",
+    "words": "we have never used the app for actual work, only tests. so i do not care what happends to the current or old db contents. after wp kernel 012 it does matter",
+    "meaning": "Until WP-KERNEL-012 is finished, contents of Handshake databases may be lost or deleted and no code to carry old data over is needed. After it, data must be kept."
   }
 }
