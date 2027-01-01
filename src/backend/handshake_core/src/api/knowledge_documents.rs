@@ -2118,18 +2118,6 @@ impl handshake_document::operations::DocumentHost for OperationHost<'_> {
     fn minted_by_principal(&self) -> Option<&str> {
         self.ctx.minted_by_principal.as_deref()
     }
-    fn take_backlink_failure(&self, id: &str) -> bool {
-        {
-            let _ = id;
-            false
-        }
-    }
-    fn take_embed_failure(&self, id: &str) -> bool {
-        {
-            let _ = id;
-            false
-        }
-    }
     async fn record_saved_receipt(
         &self,
         id: &str,

@@ -19,9 +19,9 @@
 //!
 //! The whole flight-recorder route group is behind fail-closed capability middleware:
 //!
-//! * Every request MUST carry the `x-hsk-session-token` header holding the per-session native-MCP
-//!   token from the canonical on-disk binding ([`crate::mcp::binding_path`]). No token, a forged
-//!   token, or a binding whose recorded owner process is gone is `401 HSK-401-FR-SESSION`.
+//! * Every request carries the signed-in account session (`x-hsk-session-token`) and the channel
+//!   token of this app, both set by [`crate::local_account::AuthenticatedContext::authorize`].
+//!   Without a valid session the answer is `401 HSK-401-FR-SESSION`.
 //! * `actor_id`, `actor_kind` and `workspace_id` are NO LONGER client authority. This client OMITS
 //!   all three: the path segment carries the workspace and the authenticated binding carries the
 //!   actor, so the server fills them. A client-authored value that disagrees is rejected `403`
@@ -948,71 +948,6 @@ pub trait EventLedgerTransport: Send + Sync {
         &self,
         event: NativeEditorEvent,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), EmitError>> + Send>>;
-}
-
-/// The header the MT-109 flight-recorder capability middleware authenticates against. Its value is the
-/// per-session native-MCP token published in the on-disk binding.
-pub const HSK_HEADER_SESSION_TOKEN: &str = "x-hsk-session-token";
-
-/// Why the native-MCP session credential could not be resolved. Carries the exact binding path so the
-/// operator sees WHICH file is missing or malformed rather than a generic auth failure.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SessionBindingUnavailable {
-    /// The canonical binding path that was consulted.
-    pub path: String,
-    /// A concrete machine/operator-readable reason (io error, parse error, or contract violation).
-    pub reason: String,
-}
-
-impl std::fmt::Display for SessionBindingUnavailable {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "native-MCP binding {}: {}", self.path, self.reason)
-    }
-}
-
-impl std::error::Error for SessionBindingUnavailable {}
-
-/// Resolve the native-MCP session credential every flight-recorder request must present (MT-111).
-///
-/// **Which token.** The `token` field of the canonical on-disk native-MCP binding
-/// (`{local_app_data}/handshake/swarm_mcp_binding.json`, [`crate::mcp::binding_path`]). That exact file
-/// is what `handshake_core`'s `capture_context` reads, so it is the ONLY credential that can
-/// authenticate. An in-process copy of this app's own token is deliberately NOT used: if another app
-/// instance republished the canonical binding, the in-process copy is stale and the backend — which
-/// only ever consults the file — would reject it.
-///
-/// **How it refreshes on rebind.** The binding is re-read on EVERY request and never cached.
-/// Publication is an atomic replace, so a rebind (new port, new token, new owning process) is picked up
-/// by the very next event with no cache-invalidation logic to get wrong. The file is a few hundred
-/// bytes and is read on the off-frame dispatch worker, never on the egui frame thread (HBR-QUIET).
-///
-/// **When it is absent.** Returns [`SessionBindingUnavailable`] naming the path and the reason.
-/// Callers MUST surface that as a typed, operator-visible error and MUST NOT fall back to an
-/// unauthenticated request: the MT-109 boundary would reject it `401 HSK-401-FR-SESSION`, and silently
-/// dropping the event would hide a real ingestion outage.
-pub fn flight_recorder_session_token() -> Result<String, SessionBindingUnavailable> {
-    let path = crate::mcp::binding_path();
-    let display = path.display().to_string();
-    let unavailable = |reason: String| SessionBindingUnavailable {
-        path: display.clone(),
-        reason,
-    };
-    let bytes =
-        std::fs::read(&path).map_err(|error| unavailable(format!("read failed: {error}")))?;
-    let binding: JsonValue = serde_json::from_slice(&bytes)
-        .map_err(|error| unavailable(format!("parse failed: {error}")))?;
-    let token = binding
-        .get("token")
-        .and_then(JsonValue::as_str)
-        .ok_or_else(|| unavailable("binding carries no token field".to_owned()))?;
-    // Mirror the backend's own acceptance shape so a malformed credential fails HERE with a precise
-    // reason instead of as an opaque 401 after a pointless round trip.
-    if token.len() != 64 || !token.bytes().all(|byte| byte.is_ascii_hexdigit()) {
-        return Err(unavailable(
-            "binding token is not the required 64 hex characters".to_owned(),
-        ));
-    }
-    Ok(token.to_owned())
 }
 
 /// Production transport for the verified native-editor Flight Recorder ingestion route. The historical

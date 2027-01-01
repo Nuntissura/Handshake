@@ -75,8 +75,6 @@ pub trait DocumentHost: Send + Sync {
     }
     fn actor_kind(&self) -> DocumentActorKind;
     fn minted_by_principal(&self) -> Option<&str>;
-    fn take_backlink_failure(&self, id: &str) -> bool;
-    fn take_embed_failure(&self, id: &str) -> bool;
     async fn record_saved_receipt(
         &self,
         id: &str,
@@ -430,57 +428,47 @@ pub async fn save_document(
                     block_id: r.block_id.clone(),
                 })
                 .collect();
-            let inject_backlink_failure = host.take_backlink_failure(&saved.rich_document_id);
-            if inject_backlink_failure {
-                backlinks_error = Some("MT-141 injected post-commit backlink failure".to_owned());
-            } else {
-                match observe_document_phase(
-                    "save_backlinks",
-                    db.replace_knowledge_document_backlinks_with_profile_read(
-                        &saved.rich_document_id,
-                        upserts,
-                        host.profile_can_read_fs(),
-                    ),
-                    Result::is_err,
-                )
-                .await
-                {
-                    Ok(persisted) => backlinks_persisted = persisted.len(),
-                    Err(err) => {
-                        tracing::error!(
-                            target: "handshake_core::knowledge_documents_api",
-                            rich_document_id = %saved.rich_document_id,
-                            error = %err,
-                            "rich_document_backlink_index_failed_post_commit"
-                        );
-                        backlinks_error = Some(err.to_string());
-                    }
+            match observe_document_phase(
+                "save_backlinks",
+                db.replace_knowledge_document_backlinks_with_profile_read(
+                    &saved.rich_document_id,
+                    upserts,
+                    host.profile_can_read_fs(),
+                ),
+                Result::is_err,
+            )
+            .await
+            {
+                Ok(persisted) => backlinks_persisted = persisted.len(),
+                Err(err) => {
+                    tracing::error!(
+                        target: "handshake_core::knowledge_documents_api",
+                        rich_document_id = %saved.rich_document_id,
+                        error = %err,
+                        "rich_document_backlink_index_failed_post_commit"
+                    );
+                    backlinks_error = Some(err.to_string());
                 }
             }
-            let inject_embed_failure = host.take_embed_failure(&saved.rich_document_id);
-            if inject_embed_failure {
-                embeds_error = Some("MT-141 injected post-commit embed failure".to_owned());
-            } else {
-                match observe_document_phase(
-                    "save_embeds",
-                    db.replace_knowledge_document_embeds(
-                        &saved.rich_document_id,
-                        embed_upserts(&saved.rich_document_id, &validated_embeds),
-                    ),
-                    Result::is_err,
-                )
-                .await
-                {
-                    Ok(persisted) => embeds_persisted = persisted.len(),
-                    Err(err) => {
-                        tracing::error!(
-                            target: "handshake_core::knowledge_documents_api",
-                            rich_document_id = %saved.rich_document_id,
-                            error = %err,
-                            "rich_document_embed_sync_failed_post_commit"
-                        );
-                        embeds_error = Some(err.to_string());
-                    }
+            match observe_document_phase(
+                "save_embeds",
+                db.replace_knowledge_document_embeds(
+                    &saved.rich_document_id,
+                    embed_upserts(&saved.rich_document_id, &validated_embeds),
+                ),
+                Result::is_err,
+            )
+            .await
+            {
+                Ok(persisted) => embeds_persisted = persisted.len(),
+                Err(err) => {
+                    tracing::error!(
+                        target: "handshake_core::knowledge_documents_api",
+                        rich_document_id = %saved.rich_document_id,
+                        error = %err,
+                        "rich_document_embed_sync_failed_post_commit"
+                    );
+                    embeds_error = Some(err.to_string());
                 }
             }
             // MT-154: the document is indexed into the Project Knowledge
