@@ -16,7 +16,7 @@ use super::{
 };
 
 pub const SCHEMA_VERSION: &str = "wp-kernel-012-surreal-v1";
-pub const SCHEMA_REVISION: i64 = 178;
+pub const SCHEMA_REVISION: i64 = 179;
 
 // Enroll these pins only after independent BASE and FINAL engine INFO measurement.
 // DX-172-ROW8-BEFORE-AFTER-PERMS-01 re-pin: measured by
@@ -83,10 +83,11 @@ pub const SCHEMA_REVISION: i64 = 178;
 // Revision 173 measured by the MT-153 R08 engine capture. Revision 172 retains its own pins.
 // Revision 177 (MT-230), MEASURED by the engine on two fresh stores with equal results; previous 1bb359cfb0a83cb3e9ea823ecac80484fb72fd896644a1e3c40af017113f02dc.
 // Revision 178 (MT-230): MEASURED by the engine on a fresh store; previous d93a6e89940b595a06d16713ba56c41e54fdce1cb9a8f57bce8cc5ec4259c29c.
+// Revision 179 (MT-225): MEASURED by the engine on a copy of a revision 178 store with the changed definitions; previous f91c8db40342b354684f6075e30b61720b803842d1b5c39a2bdef2da8c3c0ba2.
 const ROUTING_SUCCESSOR_PRODUCTION_INFO: Option<(&str, usize, usize)> = Some((
-    "f91c8db40342b354684f6075e30b61720b803842d1b5c39a2bdef2da8c3c0ba2",
+    "db8f3f974e43a9bd38decefbb54a33a0d7c661cce54e3551658538a16e1fa9e5",
     3571,
-    710,
+    712,
 ));
 // MT-172 R52 re-pin, PROJECTED from captured INFO rows and parser output, NOT MEASURED by the engine; previous 650260ea958d4a4f6758f1776636b48bf50c442d41923256486e44fbee7d7c7b.
 // MT-172 R52 re-pin, PROJECTED from captured INFO rows and parser output, NOT MEASURED by the engine; previous 60c6f110bbbf74dc284611fa92be80cd6fbcd6d78d36b8c6256737d3732d7dab.
@@ -96,8 +97,9 @@ const ROUTING_SUCCESSOR_PRODUCTION_INFO: Option<(&str, usize, usize)> = Some((
 // Revision 173 measured by the MT-153 R08 engine capture. Revision 172 retains its own pins.
 // Revision 177 (MT-230), MEASURED by the engine on two fresh stores with equal results; previous 39c17668b58bc9728a8e7acaa5aeaae0876b348517e903d20c571b1a3782daff.
 // Revision 178 (MT-230): MEASURED by the engine on a fresh store; previous 1799bd7a787d1b68feb1913184412adc02a4e1769658c21e89906c4817578054.
+// Revision 179 (MT-225): MEASURED by the engine on a fresh store; previous d2763f3a260d771b8a5ea6211e7c1206d63c24cdd0689b7032aed245632198f0.
 const ROUTING_SUCCESSOR_BASE_INFO: Option<&str> =
-    Some("d2763f3a260d771b8a5ea6211e7c1206d63c24cdd0689b7032aed245632198f0");
+    Some("3f3efa841e96cbc729e991e3930851524883712d09dae6f9980212506e9fe77b");
 // Revision 174. Reconstruct the prior predicates before applying the older Loom deltas.
 
 // Apply the imported closure last, within the original guarded transaction.
@@ -254,8 +256,9 @@ pub const SCHEMA_LINEAGE_SHA256: &str =
 // Revision 173: fn::wp012_member_parent_metadata asks for a right on the administration row, fn::mt120_document_delete names its index, idx_knowledge_sources_rich_document and loom_canvas_placements.atelier_refs are new. Revision 172 keeps its own pin in schema_revision172.rs.
 // Revision 177 (MT-230): the tables of deleted CastKit code are gone; a store of an older layout is refused, not upgraded.
 // Revision 178 (MT-230): the tables of the first-version notes and canvases are gone, CRDT rows refuse a change; previous 7b38a7355e7572daa73f50f815298d54b17bd55c04d13cd9815acba77918fecb.
+// Revision 179 (MT-225): the read right of the flight recorder is decided in a loop, two indexes; previous 4fb7cc1c65ce61192c65d760e9a834fcc2da6a2072dd25f78909573a56842d6b.
 pub const GENERATED_SURREALQL_SHA256: &str =
-    "4fb7cc1c65ce61192c65d760e9a834fcc2da6a2072dd25f78909573a56842d6b";
+    "ffa219e3aec16167894dd32c3256ffd54b03009a22f77fc012bc2b01d5d31c70";
 // MT-142 re-pin: catalog identities gained the knowledge_rich_document_title_anchors objects.
 // MT-151 re-pin: catalog identities gained the journal_key field/index and the
 // storage_graph_anchors objects.
@@ -303,8 +306,9 @@ pub const GENERATED_SURREALQL_SHA256: &str =
 // 1e3b9253144e295735c55fb5d0de207c0d556253208b46c74646eec79cda6f4a); derived in the same way.
 // Revision 177 (MT-230): derived from the new schema text by the compiled parser; previous 8f705b71bb15e86ed1496a84f57f0c3a17aae94e2065149e271e38ee000e4d8b.
 // Revision 178 (MT-230): derived from the new schema text by the compiled parser; previous ed222026ac7682b36d2d7adbecf161a32746eab5d8608d0de26b1dc5f01497d4.
+// Revision 179 (MT-225): +3 identities; previous 4e929276f862db4cae63454db20789d82e1e7a87f142ab1ad8cb3c2eecd348df.
 pub const DECLARATIVE_SCHEMA_CATALOG_SHA256: &str =
-    "4e929276f862db4cae63454db20789d82e1e7a87f142ab1ad8cb3c2eecd348df";
+    "f5a1ed590ba7213a06e1403436ec40791141ea3152ae7bc2e0b899ac155278d6";
 // MT-142 re-pin: the seed gained the rich_document_title_anchors registry row (63 rows).
 pub const KNOWLEDGE_SCHEMA_REGISTRY_SEED_SHA256: &str =
     "64d0711c5273c6eb103c3d574b2f7ee98d9d0ebfd46e9c25ad65908b46573b75";
@@ -391,7 +395,8 @@ pub const KNOWLEDGE_SCHEMA_REGISTRY_SEED_SHA256: &str =
 // Revision166 measured by the owning test; independent confirmation remains required.
 // Revision 177 (MT-230), MEASURED by the engine on two fresh stores with equal results; previous 6f3dfff2786829ca4c54d54680b763289cb17deaf82867ab1fe1d87cdaac4116.
 // Revision 178 (MT-230): MEASURED by the engine on a fresh store; previous 1799bd7a787d1b68feb1913184412adc02a4e1769658c21e89906c4817578054.
-pub const EXPECTED_SCHEMA_INFO_SHA256: &str = "d2763f3a260d771b8a5ea6211e7c1206d63c24cdd0689b7032aed245632198f0";
+// Revision 179 (MT-225): MEASURED by the engine on a fresh store; previous d2763f3a260d771b8a5ea6211e7c1206d63c24cdd0689b7032aed245632198f0.
+pub const EXPECTED_SCHEMA_INFO_SHA256: &str = "3f3efa841e96cbc729e991e3930851524883712d09dae6f9980212506e9fe77b";
 // MT-141 R9 re-pin: atelier_media_source_provenance_ref.asset_id definition changed (previous
 // value 25cd85bc8267363891ef9bcece05b2e41b4aa0762e8384f86f4a1563e1d43585, MT-150).
 // MT-141 re-pin (second hop): the atelier catalog gained atelier_saved_search_retrieval_projection
@@ -501,7 +506,8 @@ const FIELD_DEFINITION_COUNT: usize =
     AUTHORED_FIELD_DEFINITION_COUNT + ENGINE_GENERATED_COLLECTION_SUBTYPE_FIELD_COUNT;
 // MT-168: +1 index (protected_resources_parent_idx). Revision 173: +2 (idx_knowledge_sources_rich_document,
 // resource_grants_resource_idx), +30 (MT-225).
-const INDEX_DEFINITION_COUNT: usize = 630;
+// Revision 179: +2 (MT-225, the events of an owner and of a workspace by time).
+const INDEX_DEFINITION_COUNT: usize = 632;
 const EVENT_DEFINITION_COUNT: usize = 46;
 const VIEW_DEFINITION_COUNT: usize = 1;
 const SEQUENCE_DEFINITION_COUNT: usize = 2;
@@ -517,7 +523,8 @@ const ACCESS_DEFINITION_COUNT: usize = 6;
 // +6 for the import of the report of an ended one.
 // Revision 173: +6 (fn::mt154_workflow_event, fn::mt064_own_proposal_read, fn::mt167_module_node, fn::mt154_claim_origin,
 // fn::mt154_claim_receipt, fn::mt154_workspace_claim).
-const FUNCTION_DEFINITION_COUNT: usize = 186;
+// Revision 179: +1 (fn::mt225_recorder_read).
+const FUNCTION_DEFINITION_COUNT: usize = 187;
 static BOOTSTRAP_MUTEX: Mutex<()> = Mutex::const_new(());
 
 /// Applies the canonical Atelier schema projection, together with the shared

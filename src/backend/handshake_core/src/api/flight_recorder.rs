@@ -255,7 +255,34 @@ pub fn routes(state: AppState) -> Router {
             middleware_state,
             authorize_flight_recorder_request,
         ))
+        .layer(middleware::from_fn(log_refused_event))
         .with_state(state)
+}
+
+/// Names each refused event in the log by status and code, without anything from its content.
+async fn log_refused_event(request: Request, next: Next) -> Response {
+    let is_event = request.method() == Method::POST;
+    let native_editor = request.uri().path().ends_with("/native_editor_event");
+    let response = next.run(request).await;
+    if !is_event || !(response.status().is_client_error() || response.status().is_server_error()) {
+        return response;
+    }
+    let (parts, body) = response.into_parts();
+    let bytes = axum::body::to_bytes(body, 64 * 1024).await.unwrap_or_default();
+    let answer = serde_json::from_slice::<Value>(&bytes).unwrap_or_default();
+    let code = answer
+        .get("error")
+        .and_then(Value::as_str)
+        .filter(|code| code.starts_with("HSK-"))
+        .unwrap_or("unreadable request");
+    tracing::warn!(
+        target: "handshake_core",
+        native_editor,
+        status = parts.status.as_u16(),
+        code,
+        "flight recorder event refused"
+    );
+    Response::from_parts(parts, axum::body::Body::from(bytes))
 }
 
 /// The authenticated recorder authority the middleware hands to every handler. Handlers read

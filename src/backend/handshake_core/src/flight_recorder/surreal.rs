@@ -1055,7 +1055,9 @@ impl SurrealFlightRecorder {
     }
 
     /// Runs `statement` on those of the events `$found` that the login of the request may read. The
-    /// store checks the grant for each row that it touches, so a login reads only one window of rows.
+    /// rule of the store depends only on the login and the workspaces of an event, and it takes
+    /// milliseconds. So the login asks for one event of each set of workspaces, and the writer reads
+    /// the events of the sets that the store allowed.
     async fn readable<T>(
         &self,
         statement: String,
@@ -1064,14 +1066,79 @@ impl SurrealFlightRecorder {
     where
         T: SurrealValue,
     {
+        #[derive(SurrealValue)]
+        struct Workspaces {
+            event_id: Uuid,
+            wsids: Vec<String>,
+        }
+        let of = |ids: Vec<Uuid>| {
+            let mut bindings = Object::new();
+            let records: Vec<_> = ids.iter().map(|id| event_record(EVENTS, *id)).collect();
+            bind(&mut bindings, "found", records);
+            bindings
+        };
         if found.is_empty() {
             return Ok(Vec::new());
         }
-        let mut bindings = Object::new();
-        let records: Vec<_> = found.iter().map(|id| event_record(EVENTS, *id)).collect();
-        bind(&mut bindings, "found", records);
-        self.rows(RecorderSession::Request, statement, bindings, 0)
+        let mut sets: BTreeMap<Vec<String>, Vec<Uuid>> = BTreeMap::new();
+        for event in self
+            .rows::<Workspaces>(
+                RecorderSession::Writer,
+                "SELECT event_id, wsids FROM $found;".to_string(),
+                of(found.to_vec()),
+                0,
+            )
+            .await?
+        {
+            sets.entry(event.wsids).or_default().push(event.event_id);
+        }
+        let asked = sets.values().filter_map(|ids| ids.first().copied()).collect();
+        let allowed: Vec<Uuid> = self
+            .rows(
+                RecorderSession::Request,
+                "SELECT VALUE event_id FROM $found;".to_string(),
+                of(asked),
+                0,
+            )
+            .await?;
+        let readable: Vec<Uuid> = sets
+            .into_values()
+            .filter(|ids| ids.first().is_some_and(|id| allowed.contains(id)))
+            .flatten()
+            .collect();
+        if readable.is_empty() {
+            return Ok(Vec::new());
+        }
+        self.rows(RecorderSession::Writer, statement, of(readable), 0)
             .await
+    }
+
+    /// The events that match `conditions`, lie in `scope` and may be read by the login, oldest first.
+    async fn scoped_events(
+        &self,
+        conditions: &[String],
+        bindings: Object,
+        scope: &ResourceScopeQuery,
+    ) -> Result<Vec<FlightRecorderEvent>, RecorderError> {
+        let found = self
+            .rows::<Uuid>(
+                RecorderSession::Writer,
+                format!("SELECT VALUE event_id FROM {EVENTS}{};", where_clause(conditions)),
+                bindings,
+                0,
+            )
+            .await?;
+        let mut events: Vec<_> = self
+            .readable::<StoredEventRow>(
+                format!("SELECT {EVENT_COLUMNS} FROM $found{OLDEST_EVENTS_FIRST};"),
+                &found,
+            )
+            .await?
+            .into_iter()
+            .map(decode_event)
+            .collect();
+        events.retain(|event| authorized(event, scope));
+        Ok(events)
     }
 
     /// Whether the login of the request may read the diagnostic `id`.
@@ -1121,6 +1188,14 @@ impl SurrealFlightRecorder {
             Some(scope) => scope_conditions(scope, &mut bindings),
             None => Vec::new(),
         };
+        // Without a narrower filter the events of the scope come over their own index, and the
+        // proven ones by id: one condition for both would walk through the events of everybody.
+        let by_owner = resource_scope.is_some()
+            && filter.event_id.is_none()
+            && filter.trace_id.is_none()
+            && filter.job_id.is_none()
+            && filter.model_session_id.is_none();
+        let common = conditions.clone();
         if let Some(reader) = reader {
             scoped.push("actor_principal_id = $principal".to_string());
             bind(&mut bindings, "principal", reader.actor_principal_id.to_string());
@@ -1129,7 +1204,7 @@ impl SurrealFlightRecorder {
         }
         if !scoped.is_empty() {
             let mut condition = format!("({})", scoped.join(" AND "));
-            if !proven.is_empty() {
+            if !proven.is_empty() && !by_owner {
                 condition = format!("({condition} OR event_id IN $proven)");
                 bind(&mut bindings, "proven", proven.to_vec());
             }
@@ -1143,11 +1218,24 @@ impl SurrealFlightRecorder {
                 bind(&mut bindings, "event_row", event_record(EVENTS, event_id));
                 "$event_row".to_string()
             }
+            None if by_owner => format!("{EVENTS} WITH INDEX idx_flight_recorder_events_owner_time"),
             None => indexed_events(&filter),
         };
         let condition = where_clause(&conditions);
         let mut events = if resource_scope.is_some() {
-            statement.push_str(&newest_event_ids(&source, &condition));
+            if by_owner && !proven.is_empty() {
+                let records: Vec<_> = proven.iter().map(|id| event_record(EVENTS, *id)).collect();
+                bind(&mut bindings, "proven", records);
+                statement.push_str(&format!(
+                    "LET $own = (SELECT VALUE id FROM (SELECT id, timestamp, ingest_sequence \
+                     FROM {source}{condition}{NEWEST_EVENTS_FIRST}{EVENT_WINDOW})); \
+                     LET $candidates = array::distinct(array::concat($own, $proven)); "
+                ));
+                index += 2;
+                statement.push_str(&newest_event_ids("$candidates", &where_clause(&common)));
+            } else {
+                statement.push_str(&newest_event_ids(&source, &condition));
+            }
             let found = self
                 .rows::<Uuid>(RecorderSession::Writer, statement, bindings, index)
                 .await?;
@@ -1272,10 +1360,18 @@ impl SurrealFlightRecorder {
         bind(&mut bindings, "owner_workspace", workspace_id);
         bind(&mut bindings, "owner_sessions", sessions.to_vec());
         conditions.push("wsids != []".to_string());
-        statement.push_str(&newest_event_ids(
-            &indexed_events(&filter),
-            &where_clause(&conditions),
-        ));
+        let source = if let Some(event_id) = filter.event_id {
+            bind(&mut bindings, "event_row", event_record(EVENTS, event_id));
+            "$event_row".to_string()
+        } else if filter.trace_id.is_some()
+            || filter.job_id.is_some()
+            || filter.model_session_id.is_some()
+        {
+            indexed_events(&filter)
+        } else {
+            format!("{EVENTS} WITH INDEX idx_flight_recorder_events_workspace_time")
+        };
+        statement.push_str(&newest_event_ids(&source, &where_clause(&conditions)));
         let found = self
             .rows::<Uuid>(RecorderSession::Writer, statement, bindings, index)
             .await?;
@@ -2184,15 +2280,7 @@ impl FlightRecorder for SurrealFlightRecorder {
         ];
         conditions.extend(scope_conditions(&scope, &mut bindings));
         time_conditions(from, to, &mut conditions, &mut bindings);
-        let statement = format!(
-            "SELECT {EVENT_COLUMNS} FROM {EVENTS}{}{OLDEST_EVENTS_FIRST};",
-            where_clause(&conditions)
-        );
-        let mut events = self
-            .events_from(RecorderSession::Request, statement, bindings, 0)
-            .await?;
-        events.retain(|event| authorized(event, &scope));
-        Ok(events)
+        self.scoped_events(&conditions, bindings, &scope).await
     }
 
     async fn list_resource_scoped_events(
@@ -2202,15 +2290,7 @@ impl FlightRecorder for SurrealFlightRecorder {
         self.settle().await;
         let mut bindings = Object::new();
         let conditions = scope_conditions(&scope, &mut bindings);
-        let statement = format!(
-            "SELECT {EVENT_COLUMNS} FROM {EVENTS}{}{OLDEST_EVENTS_FIRST};",
-            where_clause(&conditions)
-        );
-        let mut events = self
-            .events_from(RecorderSession::Request, statement, bindings, 0)
-            .await?;
-        events.retain(|event| authorized(event, &scope));
-        Ok(events)
+        self.scoped_events(&conditions, bindings, &scope).await
     }
 }
 

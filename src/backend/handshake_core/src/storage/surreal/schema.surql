@@ -8129,9 +8129,18 @@ DEFINE FIELD OVERWRITE automatic_since ON TABLE knowledge_rich_document_versions
 
 DEFINE FIELD OVERWRITE automatic_in_session_id ON TABLE knowledge_rich_document_versions TYPE option<record<authenticated_sessions>>;
 
+DEFINE FUNCTION OVERWRITE fn::mt225_recorder_read($wsids: array<string>) {
+    -- MT-225: an event is readable with the right on one of its workspaces. A loop and not a closure: inside a select
+    -- permission a closure asks with the rights of the reader, who cannot see the grants, so the answer was always no.
+    FOR $wsid IN $wsids {
+        IF fn::mt109_has_grant('flight_recorder', $wsid, 'read', 'fr.read') { RETURN true; };
+    };
+    RETURN false;
+};
+
 DEFINE TABLE OVERWRITE flight_recorder_events SCHEMAFULL
     PERMISSIONS FOR select WHERE $access IN ['flight_recorder_writer', 'flight_recorder_purge']
-        OR array::len(array::filter(wsids, |$w| fn::mt109_has_grant('flight_recorder', $w, 'read', 'fr.read'))) > 0
+        OR fn::mt225_recorder_read(wsids)
     FOR create WHERE $access = 'flight_recorder_writer' FOR update NONE
     FOR delete WHERE $access = 'flight_recorder_purge';
 
@@ -8216,6 +8225,10 @@ DEFINE INDEX OVERWRITE idx_flight_recorder_events_wsids ON TABLE flight_recorder
 DEFINE INDEX OVERWRITE idx_flight_recorder_events_owner_account_id ON TABLE flight_recorder_events FIELDS owner_account_id;
 
 DEFINE INDEX OVERWRITE idx_flight_recorder_events_owner_session_id ON TABLE flight_recorder_events FIELDS owner_session_id;
+
+DEFINE INDEX OVERWRITE idx_flight_recorder_events_owner_time ON TABLE flight_recorder_events FIELDS owner_account_id, scope_workspace_id, timestamp, ingest_sequence;
+
+DEFINE INDEX OVERWRITE idx_flight_recorder_events_workspace_time ON TABLE flight_recorder_events FIELDS owner_workspace_id, timestamp, ingest_sequence;
 
 DEFINE INDEX OVERWRITE idx_flight_recorder_events_instance_id ON TABLE flight_recorder_events FIELDS instance_id;
 
