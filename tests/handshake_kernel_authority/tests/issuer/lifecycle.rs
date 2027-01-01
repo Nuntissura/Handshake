@@ -1,4 +1,4 @@
-//! AC222-3, AC222-4, AC222-5: one root, one live generation, and who GPU work belongs to after a retirement. A process
+//! AC222-3, AC222-4, AC222-5: one root, one live generation, and who GPU work belongs to after its end. A process
 //! has one root, so this file is one check.
 
 use std::path::Path;
@@ -53,7 +53,7 @@ fn only_the_live_generation_of_the_one_root_stands() {
         IssueRefusal::Registry(RegistryRefusal::Unpublished)
     );
 
-    // Work in flight at the retirement stays with the GPU owner, which alone settles it.
+    // Work in flight at a revocation stays with the GPU owner, which alone settles it.
     let ledger = ClaimLedger::new(
         QuotaPolicy::Configured {
             revision: PolicyRevision(1),
@@ -82,9 +82,16 @@ fn only_the_live_generation_of_the_one_root_stands() {
     let submission = client.begin_submission(&claim).unwrap();
     let before = ledger.usage();
 
-    third.retire();
-    assert_eq!(third.standing(), Err(Denial::Retired));
-    assert_eq!(ledger.usage(), before, "the retirement touched the owner's work");
+    // Revoked from elsewhere while the shell runs: nothing new is admitted from then on.
+    let revoker = third.revoker();
+    std::thread::spawn({
+        let revoker = revoker.clone();
+        move || revoker.revoke()
+    })
+    .join()
+    .unwrap();
+    assert_eq!(third.standing(), Err(Denial::Revoked));
+    assert_eq!(ledger.usage(), before, "the revocation touched the owner's work");
     assert_eq!((before.in_flight, before.reserved_bytes), (1, 512));
 
     let settlement = Settlement::clean(SettleOutcome::Completed);
@@ -92,6 +99,15 @@ fn only_the_live_generation_of_the_one_root_stands() {
     assert_eq!(ledger.resolve_through(device, submission.sequence()), 1);
     client.settle(&claim, settlement).unwrap();
     assert_eq!(ledger.usage().charged_bytes, 0);
+
+    // A revoker reaches only its own generation, and the first reason of an end stays.
+    let fourth = root.begin_generation();
+    revoker.revoke();
+    fourth.standing().unwrap();
+    fourth.retire();
+    fourth.revoker().revoke();
+    assert_eq!(fourth.standing(), Err(Denial::Retired));
+    assert_eq!(third.standing(), Err(Denial::Revoked));
 
     // The end of the root is the shutdown, and the process gets no second root.
     let last = root.begin_generation();

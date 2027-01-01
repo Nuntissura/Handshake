@@ -12,7 +12,7 @@
 //! Only the checks in `tests/handshake_shell` declare one. No scan checks that.
 
 use handshake_kernel_authority::{
-    Attribution, Denial, IssueRefusal, ProcessRoot, ShellAuthority,
+    Attribution, Denial, IssueRefusal, ProcessRoot, Revoker, ShellAuthority,
 };
 use handshake_vulkan_renderer::QuotaPolicy;
 
@@ -42,6 +42,12 @@ impl IssuedAuthority {
     /// [`Denial`], once the shell generation has ended.
     pub fn admit(&self) -> Result<Attribution, Denial> {
         self.authority.admit()
+    }
+
+    /// The means to revoke this authority, taken before it is handed to the running program. After a revocation the shell
+    /// opens no device, admits no window claim and recovers nothing; admitted work stays until it settles.
+    pub fn revoker(&self) -> Revoker {
+        self.authority.revoker()
     }
 
     /// The product's quota. It comes from Core's installation-wide ledger, which does not exist, so the GPU owner denies

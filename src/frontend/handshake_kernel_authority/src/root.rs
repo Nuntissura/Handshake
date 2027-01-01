@@ -14,6 +14,7 @@ const LIVE: u8 = 0;
 const RETIRED: u8 = 1;
 const REPLACED: u8 = 2;
 const SHUT_DOWN: u8 = 3;
+const REVOKED: u8 = 4;
 
 /// Who an admission belongs to: the process instance and its shell generation. A description, never an authority.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -36,6 +37,8 @@ pub enum Denial {
     Replaced,
     /// The process root ended.
     ShutDown,
+    /// The authority was revoked while the shell ran.
+    Revoked,
 }
 
 impl Denial {
@@ -45,6 +48,7 @@ impl Denial {
             Self::Retired => "generation.retired",
             Self::Replaced => "generation.replaced",
             Self::ShutDown => "generation.shut_down",
+            Self::Revoked => "generation.revoked",
         }
     }
 }
@@ -152,6 +156,7 @@ impl ShellGeneration {
             LIVE => Ok(self.attribution),
             REPLACED => Err(Denial::Replaced),
             SHUT_DOWN => Err(Denial::ShutDown),
+            REVOKED => Err(Denial::Revoked),
             _ => Err(Denial::Retired),
         }
     }
@@ -159,6 +164,13 @@ impl ShellGeneration {
     /// End the generation.
     pub fn retire(&self) {
         end(&self.state, RETIRED);
+    }
+
+    /// The means to revoke this generation, for whoever must be able to while the shell runs.
+    pub fn revoker(&self) -> Revoker {
+        Revoker {
+            state: Arc::clone(&self.state),
+        }
     }
 
     /// Make this generation the authority, when the registry file at `registry` is the published one and holds the
@@ -197,9 +209,23 @@ impl ShellAuthority {
         self.generation.standing()
     }
 
-    /// Revoke the authority: every later admission is denied.
-    pub fn retire(&self) {
-        self.generation.retire();
+    /// The means to revoke this authority after it was handed to the shell.
+    pub fn revoker(&self) -> Revoker {
+        self.generation.revoker()
+    }
+}
+
+/// Revokes one generation, from any thread (NATIVE-RENDER-BOOT-003). It can only deny: it gives no authority, and it does
+/// not reach another generation. Work that was admitted before stays with the GPU owner until it settles.
+#[derive(Clone, Debug)]
+pub struct Revoker {
+    state: Arc<AtomicU8>,
+}
+
+impl Revoker {
+    /// Deny every later admission of the generation.
+    pub fn revoke(&self) {
+        end(&self.state, REVOKED);
     }
 }
 

@@ -5,12 +5,12 @@
 //! 2. [`ProcessRoot::begin_generation`] starts a [`ShellGeneration`]. An earlier one is denied from then on.
 //! 3. [`ShellGeneration::arm`] checks the published registry entry `device.gpu.shell` and turns the generation into a
 //!    [`ShellAuthority`]. Nothing else makes one.
-//! 4. [`ShellAuthority::admit`] is asked before each new renderer admission. It denies after retirement, replacement
-//!    or shutdown.
+//! 4. [`ShellAuthority::admit`] is asked before each new renderer admission. It denies after retirement, replacement,
+//!    revocation or shutdown. [`ShellAuthority::revoker`] gives the means to revoke while the shell runs.
 //!
 //! The authority covers only the renderer of the login screen and the application shell. It gives no account content,
 //! no model job and no module work, and it knows no account, Principal, session or audit event: [`Attribution`] is the
-//! process and the shell generation. None of the three types can be cloned, serialized or built from parts.
+//! process and the shell generation. None of these three types can be cloned, serialized or built from parts.
 //!
 //! The issuer owns no GPU work. Work that was submitted before a retirement stays with the GPU owner until it settles;
 //! the issuer neither settles nor releases it.
@@ -24,4 +24,4 @@ mod registry;
 mod root;
 
 pub use registry::{verify_registry, RegistryRefusal, CAPABILITY};
-pub use root::{Attribution, Denial, IssueRefusal, ProcessRoot, ShellAuthority, ShellGeneration};
+pub use root::{Attribution, Denial, IssueRefusal, ProcessRoot, Revoker, ShellAuthority, ShellGeneration};
