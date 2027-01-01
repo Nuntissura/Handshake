@@ -1,0 +1,336 @@
+{
+  "schema_id": "hsk.microtask_contract@1",
+  "schema_version": "microtask_contract_v1",
+  "contract_authority": "PRIMARY_MACHINE_READABLE",
+  "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+  "mt_id": "MT-262",
+  "created_at_utc": "2027-01-01T01:08:25Z",
+  "updated_at_utc": "2027-01-01T01:08:25Z",
+  "identity": {
+    "mt_id": "MT-262",
+    "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+    "title": "Notes and code editor on the new Loom",
+    "group": "Loom, the base that connects everything",
+    "version": 1,
+    "contract_revision": 1
+  },
+  "governance_basis": {
+    "pin_rule_ref": "packet.json#/governance_pin",
+    "build_rules_version_at_authoring": "2.0.0 (.GOV/roles_shared/records/HANDSHAKE_BUILD_RULES.json)",
+    "opened_by": "Development Lead, on approval of the Operator",
+    "decision_ref": "packet.json#/operator_decision_20270101_microtask_rewrite",
+    "rewrite_record_ref": "WP-KERNEL-012-microtask-rewrite-20270101.json"
+  },
+  "context_capsule": {
+    "specification_anchor_refs": [
+      ".GOV/spec/master-spec-v02.234 section 10.12, part 18 (LM)",
+      "MT basis: LM-SHARE-005, 7.1.4.3"
+    ],
+    "read_context": [
+      "MT-262.json#/carried_over",
+      "WP-KERNEL-012-microtask-rewrite-20270101.json#/order",
+      "packet.json#/source_control (product worktree and branch)"
+    ],
+    "module_maintenance_refs": [
+      "MT-262.json#/execution/module_change_stage"
+    ]
+  },
+  "closure_unit": {
+    "outcome": "Notes and code use the shared items.",
+    "acceptance_refs": [
+      "AC262-1",
+      "AC262-2",
+      "AC262-3",
+      "AC262-4",
+      "AC262-5"
+    ],
+    "materialized_acceptance": [
+      {
+        "id": "AC262-1",
+        "text": "Links in notes work with items of other workspaces."
+      },
+      {
+        "id": "AC262-2",
+        "text": "New screens use only the new code. The old code stays only for the app that still ships, is not a second place where records are decided, and is listed for removal in MT-220."
+      },
+      {
+        "id": "AC262-3",
+        "text": "Creating, editing, linking and finding a note works in the running app for a person and for a model."
+      },
+      {
+        "id": "AC262-4",
+        "text": "CastKit items, media and web addresses can be dragged into a note or canvas, and a selected text can be sent to Stage."
+      },
+      {
+        "id": "AC262-5",
+        "text": "A work item named in a note or code comment shows a chip, grey when it is missing, and the notes that name it can be opened."
+      }
+    ]
+  },
+  "model_routing": {
+    "model_tier": "strong",
+    "tier_reason": "Split into picotasks at claim; small models take the picotasks.",
+    "sized_for_declared_tier": true,
+    "escalate_to_tier_on_blocker": "strong"
+  },
+  "attempt_budget": {
+    "max_attempts_per_failing_check": 2,
+    "written_diagnosis_required_before_further_attempts": true,
+    "exhausted_budget_outcome": "blocked_with_diagnosis"
+  },
+  "execution": {
+    "lane": "planned_implementation",
+    "module_change_stage": "host_adaptation",
+    "depends_on": [
+      "MT-259",
+      "MT-260",
+      "MT-261",
+      "MT-216",
+      "MT-217",
+      "MT-199"
+    ],
+    "start_precondition": [
+      "MT-199 (new shell runs beside the old app)"
+    ],
+    "baseline_commit": "aa90cb148dc7e0b0a2386b88e33afee5afdb1ced",
+    "baseline_role": "Fallback version of the Operator. Read the current head again at claim.",
+    "work_area": [
+      "src/backend/handshake_core/src/ (Loom parts)",
+      "new Loom crates under src/backend/",
+      "the new Vulkan shell and its pane crates"
+    ],
+    "allowed_write_paths": [],
+    "allowed_write_paths_note": "The lead grants the exact files at claim, inside work_area, with one writer per file.",
+    "forbidden_write_paths": [
+      ".GOV/** from the product implementation lane",
+      "Any path that the lead has not granted"
+    ],
+    "reuse_first": "Move code that already works before writing new code. Old code that is touched follows HBR-CHANGE-002.",
+    "foreground_or_interactive_tools_forbidden": true
+  },
+  "proof": {
+    "rule": "The running app or module shows each criterion once. Keep at most a few automated checks: only for rights, privacy, saving, recovery or deletion. No test that only tests another test.",
+    "checks": [
+      {
+        "check_id": "MT262-RUN",
+        "executor_role": "KERNEL_BUILDER",
+        "claim_refs": [
+          "AC262-1",
+          "AC262-2",
+          "AC262-3",
+          "AC262-4",
+          "AC262-5"
+        ],
+        "command_or_method": "Show each criterion once in the running app, on the named commit.",
+        "expected": "Each criterion is seen as written.",
+        "evidence_required": [
+          "Commit",
+          "What was seen per criterion"
+        ]
+      }
+    ],
+    "independent_review_required": true,
+    "duplicate_parent_proof_forbidden": true
+  },
+  "authority_files": {
+    "microtask_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-262.json",
+    "packet_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/packet.json",
+    "codex": ".GOV/codex/Handshake_Codex_v1.4.md",
+    "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
+  },
+  "lifecycle": {
+    "status": "PENDING",
+    "depends_on": [
+      "MT-259",
+      "MT-260",
+      "MT-261",
+      "MT-216",
+      "MT-217",
+      "MT-199"
+    ],
+    "blocks": [
+      "MT-263",
+      "MT-264",
+      "MT-268"
+    ],
+    "active": false,
+    "validator_verdict": "PENDING",
+    "claimed_by": null,
+    "completed_by": null,
+    "next_actor": "Development Lead"
+  },
+  "scope": {
+    "summary": "Notes and code use the shared items.",
+    "allowed_paths": [
+      "src/backend/handshake_core/src/ (Loom parts)",
+      "new Loom crates under src/backend/",
+      "the new Vulkan shell and its pane crates"
+    ],
+    "allowed_paths_status": "AREA_ONLY; exact files are granted at claim",
+    "forbidden_paths": [
+      ".GOV/** from the product implementation lane"
+    ],
+    "acceptance_criteria": [
+      "AC262-1: Links in notes work with items of other workspaces.",
+      "AC262-2: New screens use only the new code. The old code stays only for the app that still ships, is not a second place where records are decided, and is listed for removal in MT-220.",
+      "AC262-3: Creating, editing, linking and finding a note works in the running app for a person and for a model.",
+      "AC262-4: CastKit items, media and web addresses can be dragged into a note or canvas, and a selected text can be sent to Stage.",
+      "AC262-5: A work item named in a note or code comment shows a chip, grey when it is missing, and the notes that name it can be opened."
+    ],
+    "non_goals": [
+      "Studio, new mood boards and CUI Studio features",
+      "Taking over the governance of the Handshake repository itself"
+    ]
+  },
+  "carried_over": {
+    "rule": "These points of older microtasks belong to this one. Read the old contract for its evidence and details. This contract wins where they differ. A point that fits no criterion goes back to the lead and is not dropped.",
+    "items": [
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-033.json",
+        "title": "Drag CastKit items into notes and canvas, send text to Stage",
+        "carries": "Drag or click-insert of media, characters, albums, folders and web addresses into a note and a canvas, still there after reload; 'Route to Stage' of selected text; item list in the side panel."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-068.json",
+        "title": "Link work packets and microtasks inside notes and code comments",
+        "carries": "locus:// chip in notes and in code comments; list of notes that name a work item; grey chip when missing. Bug for MT-260: second search with equal results gives error 500."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-175.json",
+        "title": "Bring desktop app code from three branches together",
+        "carries": "Keep: start-up page choices, sampling switch, limit per frame, Problems page. Add five window functions to the focus check in MT-202 AC202-14. Minimum window size."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/MT-393.json",
+        "title": "Each note is one Loom item",
+        "carries": "One item per note and one journal page per day. Existing doubles need no conversion."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/MT-394.json",
+        "title": "Links and media inside notes",
+        "carries": "Insert links to any item, show broken links, and open the original from history and search."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/MT-396.json",
+        "title": "Drag CastKit items into notes and canvas",
+        "carries": "Drag or use keyboard to place an item without copying; undo works and revoked access shows as missing."
+      }
+    ]
+  },
+  "gui_obligation": {
+    "operator_surface_required": true,
+    "argus_required": true
+  },
+  "user_manual_obligation": {
+    "required": true,
+    "same_change_update_required": true
+  },
+  "resource_privacy_obligation": {
+    "required": true,
+    "applicable": true,
+    "rule_refs": [
+      "HBR-PRIV-001",
+      "HBR-PRIV-002"
+    ]
+  },
+  "hbr_obligations": [
+    {
+      "rule_ref": "HBR-INT-009",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT262-RUN",
+      "obligation_or_reason": "The behaviour is visible in the three diagnostic tiers, or the reason why not is recorded."
+    },
+    {
+      "rule_ref": "HBR-QUIET-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT262-RUN",
+      "obligation_or_reason": "Automated checks run hidden and take no focus."
+    },
+    {
+      "rule_ref": "HBR-MAN-004",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT262-RUN",
+      "obligation_or_reason": "The manual changes in the same change."
+    },
+    {
+      "rule_ref": "HBR-PROOF-DEDUP-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT262-RUN",
+      "obligation_or_reason": "No second proof for a claim that is already shown."
+    },
+    {
+      "rule_ref": "HBR-PRIV-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT262-RUN",
+      "obligation_or_reason": "Trigger: WP touches any folder, file, database row or namespace, project, asset, artifact, memory, model context, workflow record, log, trace, index entry, thumbnail, cache, derivative, export, remote object, or other product-managed resource"
+    },
+    {
+      "rule_ref": "HBR-PRIV-004",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT262-RUN",
+      "obligation_or_reason": "Trigger: WP derives new content or metadata from one or more source resources"
+    },
+    {
+      "rule_ref": "HBR-INT-003",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT262-RUN",
+      "obligation_or_reason": "Trigger: WP creates or modifies any path that mutates durable authoritative state"
+    },
+    {
+      "rule_ref": "HBR-DATA-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT262-RUN",
+      "obligation_or_reason": "Trigger: persistent state schema file format import export or database changes"
+    },
+    {
+      "rule_ref": "HBR-SEMANTIC-MODULE-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT262-RUN",
+      "obligation_or_reason": "Trigger: feature primitive module or presentation surface changes"
+    },
+    {
+      "rule_ref": "HBR-VIS-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT262-RUN",
+      "obligation_or_reason": "Trigger: WP modifies any code path the operator or a model agent observes through the Operator Surface"
+    },
+    {
+      "rule_ref": "HBR-UI-VIS-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT262-RUN",
+      "obligation_or_reason": "Trigger: wp changes gui visual output or model visible interaction"
+    }
+  ],
+  "hbr_int_009_tier_obligations": [
+    {
+      "tier": "FLIGHT_RECORDER",
+      "required_outcome": "DISPOSITION_REQUIRED_BEFORE_CLAIM",
+      "result": "NOT_IMPLEMENTED_NOT_RUN"
+    },
+    {
+      "tier": "INTERNAL_DIAGNOSTICS",
+      "required_outcome": "DISPOSITION_REQUIRED_BEFORE_CLAIM",
+      "result": "NOT_IMPLEMENTED_NOT_RUN"
+    },
+    {
+      "tier": "PALMISTRY",
+      "required_outcome": "DISPOSITION_REQUIRED_BEFORE_CLAIM",
+      "result": "NOT_IMPLEMENTED_NOT_RUN"
+    }
+  ],
+  "red_team": {
+    "required": true,
+    "risks": [
+      "RT262-1 An edit is lost when two screens have the same note open."
+    ],
+    "minimum_controls": [
+      "RT262-1: A conflict is shown; the typed text stays."
+    ]
+  },
+  "open_items": [],
+  "validation": {
+    "review_verdict": "PENDING",
+    "proof_records": [],
+    "implementation_result": "NOT_IMPLEMENTED_NOT_RUN"
+  }
+}

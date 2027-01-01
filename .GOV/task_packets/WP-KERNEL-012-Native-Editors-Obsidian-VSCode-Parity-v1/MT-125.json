@@ -1,4 +1,12 @@
 {
+  "rewrite_20270101": {
+    "decided_by": "Operator, 2027-01-01",
+    "record_ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/WP-KERNEL-012-microtask-rewrite-20270101.json",
+    "meaning": "Stays, with the corrected criteria below",
+    "disposition": "KEEP_TRIM",
+    "change_or_reason": "AC-125-5: failing test on reverted code goes or becomes one kept test. Validator met the other criteria on 24 December.",
+    "status_before": "BLOCKED"
+  },
   "schema_id": "hsk.microtask_contract@1",
   "schema_version": "microtask_contract_v1",
   "contract_authority": "PRIMARY_MACHINE_READABLE",
@@ -31,7 +39,7 @@
     "policy": "NONE_JSON_IS_AUTHORITY"
   },
   "lifecycle": {
-    "status": "BLOCKED",
+    "status": "PENDING",
     "active": false,
     "depends_on": [],
     "blocks": [
@@ -64,7 +72,7 @@
     "next_actor": "Host lead: close validation_v3_20261224.open_gap, then WP_VALIDATOR judges that alone.",
     "status_before_remediation_v2": "PARTIAL_PENDING_OPERATOR_DECISION",
     "prior_validator_verdict": "PARTIAL_V2",
-    "blocked_on": "end-of-WP proof run per operator_decision_2026_09_24 (RED half (fix reverted, test must fail))"
+    "blocked_on": null
   },
   "scope": {
     "summary": "Resolve the terminal working directory and the model-folder dialog seed from the operator's chosen workspace root instead of the Handshake process cwd.",

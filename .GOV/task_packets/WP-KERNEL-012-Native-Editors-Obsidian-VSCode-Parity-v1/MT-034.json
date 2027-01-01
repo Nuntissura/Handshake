@@ -1,4 +1,12 @@
 {
+  "rewrite_20270101": {
+    "decided_by": "Operator, 2027-01-01",
+    "record_ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/WP-KERNEL-012-microtask-rewrite-20270101.json",
+    "meaning": "Stays, with the corrected criteria below",
+    "disposition": "KEEP_TRIM",
+    "change_or_reason": "AC on saving and NoteRefsPanel: PostgreSQL becomes SurrealDB, and the link is stored as a Loom link (MT-259). Its blocker MT-008 stays.",
+    "status_before": "BLOCKED"
+  },
   "schema_id": "hsk.microtask_contract@1",
   "schema_version": "microtask_contract_v1",
   "contract_authority": "PRIMARY_MACHINE_READABLE",
@@ -29,12 +37,7 @@
     "status": "BLOCKED",
     "blocked_on": "MT-008",
     "active": false,
-    "depends_on": [
-      "MT-031",
-      "MT-032",
-      "MT-007",
-      "MT-012"
-    ],
+    "depends_on": ["MT-031", "MT-032", "MT-007", "MT-012", "MT-008", "MT-259"],
     "blocks": [
       "MT-044",
       "MT-046"

@@ -1,4 +1,12 @@
 {
+  "rewrite_20270101": {
+    "decided_by": "Operator, 2027-01-01",
+    "record_ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/WP-KERNEL-012-microtask-rewrite-20270101.json",
+    "meaning": "Stays, no change",
+    "disposition": "KEEP",
+    "change_or_reason": "Still needed. Carries two user bugs: typing over a selection does not replace it, and turning a list off loses items.",
+    "status_before": "BLOCKED"
+  },
   "notes_kit_grouping_ref": {"decision_id": "WP012-NOTES-KIT-GROUPING-20261018", "authority": "MT-189.json#/notes_kit_grouping_correction_20261018", "precedence": "Notes is one kit with multiple internal crates; prior per-crate separate asset/destination assumption is superseded. Preserve distinct source/adoption proof and original acceptance; no physical migration or host-write release inferred."},
   "schema_id": "hsk.microtask_contract@1",
   "schema_version": "microtask_contract_v1",
@@ -31,7 +39,7 @@
     ],
     "pin_policy": "Original in-flight WP012896f4e15/v02.206 and all adopted amendments/source-WP pins/acceptance/history remain. New source/adoption work follows explicitly adopted current module lifecycle; no old verdict rewritten."
   },
-  "lifecycle": {
+  "lifecycle": {"depends_on": ["MT-199", "MT-202"], 
     "status": "BLOCKED",
     "blocked_on": "Known assigned fixes FX-WP012-NOTES-SELECTION-NOT-REPLACED-20261217 and FX-WP012-NOTES-LIST-OFF-LOSES-ITEMS-20261217 pending corrected source, release and host pin. MT-199 Vulkan host and mounted Argus proof, including MT-202 survival and shutdown evidence. Protected persistence and same-change UserManual acceptance remain unclosed here. MT-020/035 authenticated and restart cases held in V1 remain unproved in this host round.",
     "claimed_by": null,
@@ -68,9 +76,7 @@
     "module_change_stage": "host_adoption",
     "product_worktree": "../wtc-WP-KERNEL-012",
     "product_branch": "feat/WP-KERNEL-012",
-    "depends_on": [
-      "MT-193"
-    ],
+    "depends_on": ["MT-193", "MT-199", "MT-202"],
     "source_adoption": {
       "source_mt": "MT-193",
       "canonical_repository": "https://github.com/Nuntissura/assets.git",

@@ -1,4 +1,13 @@
 {
+  "rewrite_20270101": {
+    "decided_by": "Operator, 2027-01-01",
+    "record_ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/WP-KERNEL-012-microtask-rewrite-20270101.json",
+    "meaning": "Stays, with the corrected criteria below",
+    "disposition": "KEEP_TRIM",
+    "change_or_reason": "AC221-2 and 221-3 lapse for the old notes editor only, which is removed here. The rest of the old web app is removed in WP-KERNEL-018 (stub), as already planned. AC221-1 stays: each open function needs an owner or approval.",
+    "carried_over": "Without owner: Inference Lab, Timeline, Evidence drawer, session chat log, governance pack screen. Main of 24 December still has 475 files in app/.",
+    "status_before": "READY"
+  },
   "schema_id": "hsk.microtask_contract@2",
   "instance_policy": {
     "omit_empty_optional_fields": true,

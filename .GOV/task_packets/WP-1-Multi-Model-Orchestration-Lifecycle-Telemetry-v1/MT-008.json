@@ -1,4 +1,16 @@
 {
+  "rewrite_20270101": {
+    "decided_by": "Operator, 2027-01-01",
+    "record_ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/WP-KERNEL-012-microtask-rewrite-20270101.json",
+    "meaning": "Replaced by the new microtasks named here",
+    "disposition": "REPLACED",
+    "new_microtasks": [
+      "MT-254"
+    ],
+    "change_or_reason": "Dev Command Center becomes the screen; provisional separate pane goes.",
+    "carried_over": "Show runs, models, state, last activity, abandoned models and missing content. Filter by task, run or model. Open one message. Counts match the database.",
+    "status_before": "BLOCKED_ON_DEPENDENCY"
+  },
   "schema_id": "hsk.microtask_contract@1",
   "schema_version": "microtask_contract_v1",
   "contract_authority": "PRIMARY_MACHINE_READABLE",
@@ -37,7 +49,7 @@
     "adopt_from_wp_kernel_012": "WP-KERNEL-012 (wtc-native-editors-v1) proves Argus with a reusable canonical driver (tests/native_gui_support/canonical_argus_driver.rs, emitting ArgusObservation with before/after, authoritative receipt correlation, agent identity and typed TerminalPredicateResult evidence) plus a declarative manifest (tests/mt108_argus_matrix.json, schema hsk.native_gui.argus_surface_matrix@1) and a SEPARATE post-run closure gate (test_mt108_argus_aggregate.rs) so a partial matrix can never silently close the aggregate. Its manifest explicitly EXCLUDES model-session.launch-workspace as outside the editor GUI matrix - i.e. exactly the Dexterity surfaces WP-1 owns. WP-1 should adopt that driver/manifest/closure-gate pattern for its own surfaces (operator chat, model runtime panel, swarm lane diagnostics, cloud model settings, WP-1 console stream, MODELS menu leaf) rather than keeping bespoke per-surface tests that can partially pass. The two Argus surfaces are the same 11-file MCP core in both worktrees, so this is convergence, not a fork."
   },
   "lifecycle": {
-    "status": "BLOCKED_ON_DEPENDENCY",
+    "status": "SUPERSEDED",
     "depends_on": [
       "MT-002",
       "MT-004",
@@ -48,7 +60,7 @@
     "blocks": [
       "MT-010"
     ],
-    "active": true,
+    "active": false,
     "validator_verdict": "FAIL_V5",
     "claimed_by": "KERNEL_BUILDER-20260701-190732",
     "claimed_at_utc": "2026-07-02T09:23:40Z",

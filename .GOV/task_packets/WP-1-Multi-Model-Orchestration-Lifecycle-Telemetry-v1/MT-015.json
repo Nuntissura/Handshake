@@ -1,4 +1,17 @@
 {
+  "rewrite_20270101": {
+    "decided_by": "Operator, 2027-01-01",
+    "record_ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/WP-KERNEL-012-microtask-rewrite-20270101.json",
+    "meaning": "Replaced by the new microtasks named here",
+    "disposition": "REPLACED",
+    "new_microtasks": [
+      "MT-245",
+      "MT-254"
+    ],
+    "change_or_reason": "Chapter 16 assumes cloud access but names no settings screen.",
+    "carried_over": "Show logged in, not logged in or expired for Claude Code and Codex, start their login. Optional API key kept only in system key store. Unavailable providers shown disabled. Gemini not offered.",
+    "status_before": "BLOCKED_ON_DEPENDENCY"
+  },
   "schema_id": "hsk.microtask_contract@1",
   "schema_version": "microtask_contract_v1",
   "contract_authority": "PRIMARY_MACHINE_READABLE",
@@ -16,12 +29,12 @@
     "status": "SKIPPED_MINIMAL_GOVERNANCE"
   },
   "lifecycle": {
-    "status": "BLOCKED_ON_DEPENDENCY",
+    "status": "SUPERSEDED",
     "depends_on": [
       "MT-006"
     ],
     "blocks": [],
-    "active": true,
+    "active": false,
     "validator_verdict": null,
     "claimed_by": "KERNEL_BUILDER-20260901-124956",
     "claimed_at_utc": "2026-09-01T12:57:58.668Z",

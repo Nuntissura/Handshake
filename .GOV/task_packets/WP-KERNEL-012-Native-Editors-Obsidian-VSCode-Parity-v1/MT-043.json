@@ -1,4 +1,17 @@
 {
+  "rewrite_20270101": {
+    "decided_by": "Operator, 2027-01-01",
+    "record_ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/WP-KERNEL-012-microtask-rewrite-20270101.json",
+    "meaning": "Replaced by the new microtasks named here",
+    "disposition": "REPLACED",
+    "new_microtasks": [
+      "MT-265",
+      "MT-229"
+    ],
+    "change_or_reason": "Test only. AC-043-02 and -04 read old tables (loom_edges, source_block_id) directly with SQL.",
+    "carried_over": "One running-app check: an outside agent makes a note, edits code, links two notes and searches, using only the accessibility actions.",
+    "status_before": "FAIL_V6"
+  },
   "schema_id": "hsk.microtask_contract@1",
   "schema_version": "microtask_contract_v1",
   "contract_authority": "PRIMARY_MACHINE_READABLE",
@@ -33,8 +46,8 @@
       "reason": "Swarm live document save/backlink proof depends on changed API/storage and shared helper",
       "round_ref": "../Handshake_Artifacts/WP-KERNEL-012/MT-109/wpv-c3x/union-freeze-49eac54e.json"
     },
-    "status": "FAIL_V6",
-    "active": true,
+    "status": "SUPERSEDED",
+    "active": false,
     "depends_on": [
       "MT-041",
       "MT-042",

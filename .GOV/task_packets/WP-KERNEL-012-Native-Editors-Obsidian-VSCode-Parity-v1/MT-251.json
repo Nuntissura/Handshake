@@ -1,0 +1,317 @@
+{
+  "schema_id": "hsk.microtask_contract@1",
+  "schema_version": "microtask_contract_v1",
+  "contract_authority": "PRIMARY_MACHINE_READABLE",
+  "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+  "mt_id": "MT-251",
+  "created_at_utc": "2027-01-01T01:08:25Z",
+  "updated_at_utc": "2027-01-01T01:08:25Z",
+  "identity": {
+    "mt_id": "MT-251",
+    "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+    "title": "Export, import and backup",
+    "group": "HSKernel and multi-model",
+    "version": 1,
+    "contract_revision": 1
+  },
+  "governance_basis": {
+    "pin_rule_ref": "packet.json#/governance_pin",
+    "build_rules_version_at_authoring": "2.0.0 (.GOV/roles_shared/records/HANDSHAKE_BUILD_RULES.json)",
+    "opened_by": "Development Lead, on approval of the Operator",
+    "decision_ref": "packet.json#/operator_decision_20270101_microtask_rewrite",
+    "rewrite_record_ref": "WP-KERNEL-012-microtask-rewrite-20270101.json",
+    "added_after_approval": "See the rewrite record, added_after_the_draft"
+  },
+  "context_capsule": {
+    "specification_anchor_refs": [
+      ".GOV/spec/master-spec-v02.234 section 16 (HSKERNEL)",
+      ".GOV/spec/master-spec-v02.234 section 4.3.9",
+      "MT basis: HSKERNEL-012, 013, 015, 066 to 068, 071, 072"
+    ],
+    "read_context": [
+      "MT-251.json#/carried_over",
+      "WP-KERNEL-012-microtask-rewrite-20270101.json#/order",
+      "packet.json#/source_control (product worktree and branch)",
+      "Asset repository: open it through the create-assets skill; it gives the checkout"
+    ],
+    "module_maintenance_refs": [
+      "MT-251.json#/execution/module_change_stage"
+    ]
+  },
+  "closure_unit": {
+    "outcome": "A project can be taken along, and nothing is lost.",
+    "acceptance_refs": [
+      "AC251-1",
+      "AC251-2",
+      "AC251-3",
+      "AC251-4",
+      "AC251-5",
+      "AC251-6",
+      "AC251-7",
+      "AC251-8",
+      "AC251-9"
+    ],
+    "materialized_acceptance": [
+      {
+        "id": "AC251-1",
+        "text": "One record can be exported as JSON or Markdown, and a whole project in one action, with JSON as the standard."
+      },
+      {
+        "id": "AC251-2",
+        "text": "An export lists what it leaves out and holds no passwords, keys or records the person may not see."
+      },
+      {
+        "id": "AC251-3",
+        "text": "Only a person can import a project; it becomes a new project and its old results do not count as passed."
+      },
+      {
+        "id": "AC251-4",
+        "text": "Changing an exported file changes nothing in the project."
+      },
+      {
+        "id": "AC251-5",
+        "text": "A backup is restored completely in a test."
+      },
+      {
+        "id": "AC251-6",
+        "text": "After a restore, order, claims and rights are the same."
+      },
+      {
+        "id": "AC251-7",
+        "text": "Consents, rights and running models are not imported, and imported records stay marked as imported."
+      },
+      {
+        "id": "AC251-8",
+        "text": "An export is never written into the project folder or Git, and never given to a model as its task."
+      },
+      {
+        "id": "AC251-9",
+        "text": "The receipts of consent are in the export as evidence."
+      }
+    ]
+  },
+  "model_routing": {
+    "model_tier": "strong",
+    "tier_reason": "Split into picotasks at claim; small models take the picotasks.",
+    "sized_for_declared_tier": true,
+    "escalate_to_tier_on_blocker": "strong"
+  },
+  "attempt_budget": {
+    "max_attempts_per_failing_check": 2,
+    "written_diagnosis_required_before_further_attempts": true,
+    "exhausted_budget_outcome": "blocked_with_diagnosis"
+  },
+  "execution": {
+    "lane": "planned_implementation",
+    "module_change_stage": "standalone_source",
+    "depends_on": [
+      "MT-239"
+    ],
+    "start_precondition": null,
+    "baseline_commit": "aa90cb148dc7e0b0a2386b88e33afee5afdb1ced",
+    "baseline_role": "Fallback version of the Operator. Read the current head again at claim.",
+    "work_area": [
+      "hskernel/ in the asset repository (branch codex/handpick)"
+    ],
+    "allowed_write_paths": [],
+    "allowed_write_paths_note": "The lead grants the exact files at claim, inside work_area, with one writer per file.",
+    "forbidden_write_paths": [
+      ".GOV/** from the product implementation lane",
+      "Any path that the lead has not granted"
+    ],
+    "reuse_first": "Move code that already works before writing new code. Old code that is touched follows HBR-CHANGE-002.",
+    "foreground_or_interactive_tools_forbidden": true
+  },
+  "proof": {
+    "rule": "The running app or module shows each criterion once. Keep at most a few automated checks: only for rights, privacy, saving, recovery or deletion. No test that only tests another test.",
+    "checks": [
+      {
+        "check_id": "MT251-RUN",
+        "executor_role": "KERNEL_BUILDER",
+        "claim_refs": [
+          "AC251-1",
+          "AC251-2",
+          "AC251-3",
+          "AC251-4",
+          "AC251-5",
+          "AC251-6",
+          "AC251-7",
+          "AC251-8",
+          "AC251-9"
+        ],
+        "command_or_method": "Show each criterion once in the running module, in its own build, on the named commit.",
+        "expected": "Each criterion is seen as written.",
+        "evidence_required": [
+          "Commit",
+          "What was seen per criterion"
+        ]
+      }
+    ],
+    "independent_review_required": true,
+    "duplicate_parent_proof_forbidden": true
+  },
+  "authority_files": {
+    "microtask_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-251.json",
+    "packet_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/packet.json",
+    "codex": ".GOV/codex/Handshake_Codex_v1.4.md",
+    "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
+  },
+  "lifecycle": {
+    "status": "PENDING",
+    "depends_on": [
+      "MT-239"
+    ],
+    "blocks": [
+      "MT-252"
+    ],
+    "active": false,
+    "validator_verdict": "PENDING",
+    "claimed_by": null,
+    "completed_by": null,
+    "next_actor": "Development Lead"
+  },
+  "scope": {
+    "summary": "A project can be taken along, and nothing is lost.",
+    "allowed_paths": [
+      "hskernel/ in the asset repository (branch codex/handpick)"
+    ],
+    "allowed_paths_status": "AREA_ONLY; exact files are granted at claim",
+    "forbidden_paths": [
+      ".GOV/** from the product implementation lane"
+    ],
+    "acceptance_criteria": [
+      "AC251-1: One record can be exported as JSON or Markdown, and a whole project in one action, with JSON as the standard.",
+      "AC251-2: An export lists what it leaves out and holds no passwords, keys or records the person may not see.",
+      "AC251-3: Only a person can import a project; it becomes a new project and its old results do not count as passed.",
+      "AC251-4: Changing an exported file changes nothing in the project.",
+      "AC251-5: A backup is restored completely in a test.",
+      "AC251-6: After a restore, order, claims and rights are the same.",
+      "AC251-7: Consents, rights and running models are not imported, and imported records stay marked as imported.",
+      "AC251-8: An export is never written into the project folder or Git, and never given to a model as its task.",
+      "AC251-9: The receipts of consent are in the export as evidence."
+    ],
+    "non_goals": [
+      "Studio, new mood boards and CUI Studio features",
+      "Taking over the governance of the Handshake repository itself"
+    ]
+  },
+  "carried_over": {
+    "rule": "These points of older microtasks belong to this one. Read the old contract for its evidence and details. This contract wins where they differ. A point that fits no criterion goes back to the lead and is not dropped.",
+    "items": [
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/MT-345.json",
+        "title": "Back up, restore and inspect the database",
+        "carries": "Restore into an empty database keeps order, rights and fingerprints. Screen shows healthy, limited or blocked."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/MT-371.json",
+        "title": "Locus migration and recovery proof",
+        "carries": "Restore keeps task ids, dependencies, order and claims correct."
+      }
+    ]
+  },
+  "gui_obligation": {
+    "operator_surface_required": false,
+    "argus_required": false
+  },
+  "user_manual_obligation": {
+    "required": true,
+    "same_change_update_required": true
+  },
+  "resource_privacy_obligation": {
+    "required": true,
+    "applicable": true,
+    "rule_refs": [
+      "HBR-PRIV-001",
+      "HBR-PRIV-002"
+    ]
+  },
+  "hbr_obligations": [
+    {
+      "rule_ref": "HBR-INT-009",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT251-RUN",
+      "obligation_or_reason": "The behaviour is visible in the three diagnostic tiers, or the reason why not is recorded."
+    },
+    {
+      "rule_ref": "HBR-QUIET-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT251-RUN",
+      "obligation_or_reason": "Automated checks run hidden and take no focus."
+    },
+    {
+      "rule_ref": "HBR-MAN-004",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT251-RUN",
+      "obligation_or_reason": "The manual changes in the same change."
+    },
+    {
+      "rule_ref": "HBR-PROOF-DEDUP-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT251-RUN",
+      "obligation_or_reason": "No second proof for a claim that is already shown."
+    },
+    {
+      "rule_ref": "HBR-PRIV-002",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT251-RUN",
+      "obligation_or_reason": "Trigger: WP exposes or consumes resources through SurrealDB, storage, filesystem, resource broker, API, search, model retrieval, tool calls, previews, exports, synchronization, or UI queries"
+    },
+    {
+      "rule_ref": "HBR-INT-003",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT251-RUN",
+      "obligation_or_reason": "Trigger: WP creates or modifies any path that mutates durable authoritative state"
+    },
+    {
+      "rule_ref": "HBR-SECURITY-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT251-RUN",
+      "obligation_or_reason": "Trigger: untrusted input identity authorization secret command query path or external boundary changes"
+    },
+    {
+      "rule_ref": "HBR-SDK-API-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT251-RUN",
+      "obligation_or_reason": "Trigger: tool or primitive created exposed or changed"
+    },
+    {
+      "rule_ref": "HBR-CORE-REPLAY-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT251-RUN",
+      "obligation_or_reason": "Trigger: operation can retry replay resume duplicate or cross process boundary"
+    }
+  ],
+  "hbr_int_009_tier_obligations": [
+    {
+      "tier": "FLIGHT_RECORDER",
+      "required_outcome": "DISPOSITION_REQUIRED_BEFORE_CLAIM",
+      "result": "NOT_IMPLEMENTED_NOT_RUN"
+    },
+    {
+      "tier": "INTERNAL_DIAGNOSTICS",
+      "required_outcome": "DISPOSITION_REQUIRED_BEFORE_CLAIM",
+      "result": "NOT_IMPLEMENTED_NOT_RUN"
+    },
+    {
+      "tier": "PALMISTRY",
+      "required_outcome": "DISPOSITION_REQUIRED_BEFORE_CLAIM",
+      "result": "NOT_IMPLEMENTED_NOT_RUN"
+    }
+  ],
+  "red_team": {
+    "required": true,
+    "risks": [
+      "RT251-1 An export leaks secrets, or an import brings false passes."
+    ],
+    "minimum_controls": [
+      "RT251-1: Secrets are left out and listed; imported results do not count as passed."
+    ]
+  },
+  "open_items": [],
+  "validation": {
+    "review_verdict": "PENDING",
+    "proof_records": [],
+    "implementation_result": "NOT_IMPLEMENTED_NOT_RUN"
+  }
+}

@@ -1,4 +1,22 @@
 {
+  "rewrite_20270101": {
+    "decided_by": "Operator, 2027-01-01",
+    "record_ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/WP-KERNEL-012-microtask-rewrite-20270101.json",
+    "meaning": "Replaced by the new microtasks named here",
+    "disposition": "REPLACED",
+    "new_microtasks": [
+      "MT-240",
+      "MT-244",
+      "MT-245",
+      "MT-248",
+      "MT-250",
+      "MT-252",
+      "MT-254"
+    ],
+    "change_or_reason": "Mixed rest list; real behaviour moves, matrices and contract proofs go.",
+    "carried_over": "Stop mid-answer keeps the written part and rejects late output. One consent can cover named models of one run; revoking stops all. Keys never appear in logs or memory. Each activity recorded once.",
+    "status_before": "BLOCKED_ON_DEPENDENCY"
+  },
   "runtime_state_refresh_20261022": {
     "state_id": "WP1-MT017-RUNTIME-STATE-20261022",
     "recorded_at_utc": "2026-10-22T17:00:19.547814Z",
@@ -2103,7 +2121,7 @@
   ],
   "lifecycle": {
     "current_runtime_state_ref": "MT-017.json#/runtime_state_refresh_20261022",
-    "status": "BLOCKED_ON_DEPENDENCY",
+    "status": "SUPERSEDED",
     "depends_on": [
       "MT-003",
       "MT-004",
@@ -2121,7 +2139,7 @@
       "MT-019"
     ],
     "blocks": [],
-    "active": true,
+    "active": false,
     "validator_verdict": null,
     "claimed_by": "WP1-V6-AUDIT-20260901",
     "claimed_at_utc": "2026-09-01T00:00:00Z",

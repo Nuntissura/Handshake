@@ -1,4 +1,16 @@
 {
+  "rewrite_20270101": {
+    "decided_by": "Operator, 2027-01-01",
+    "record_ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/WP-KERNEL-012-microtask-rewrite-20270101.json",
+    "meaning": "Replaced by the new microtasks named here",
+    "disposition": "REPLACED",
+    "new_microtasks": [
+      "MT-267"
+    ],
+    "change_or_reason": "Atelier name stays, tab becomes CastKit. Keeping old internal names for saved layouts is not needed.",
+    "carried_over": "Atelier is the module, CastKit its default tab.",
+    "status_before": "REOPENED_FOR_SURREAL_PORT"
+  },
   "schema_id": "hsk.microtask_contract@1",
   "schema_version": "microtask_contract_v1",
   "contract_authority": "PRIMARY_MACHINE_READABLE",
@@ -39,7 +51,7 @@
     "generator": "manual-kernel-builder-hotfix-projection"
   },
   "lifecycle": {
-    "status": "REOPENED_FOR_SURREAL_PORT",
+    "status": "SUPERSEDED",
     "active": false,
     "depends_on": [
       "MT-003"

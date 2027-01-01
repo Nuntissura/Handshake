@@ -1,4 +1,12 @@
 {
+  "rewrite_20270101": {
+    "decided_by": "Operator, 2027-01-01",
+    "record_ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/WP-KERNEL-012-microtask-rewrite-20270101.json",
+    "meaning": "The function is already done elsewhere",
+    "disposition": "DONE_ELSEWHERE",
+    "change_or_reason": "KERNEL-012 MT-215 (PASS_V3), AC215-2, 4, 5: same Argus methods, attributed and leased actions, receipts, screen capture.",
+    "status_before": "REOPENED_FOR_SURREAL_PORT"
+  },
   "schema_id": "hsk.microtask_contract@1",
   "schema_version": "microtask_contract_v1",
   "contract_authority": "PRIMARY_MACHINE_READABLE",
@@ -38,7 +46,7 @@
     "generator": "manual-kernel-builder-hotfix-projection"
   },
   "lifecycle": {
-    "status": "REOPENED_FOR_SURREAL_PORT",
+    "status": "SUPERSEDED",
     "active": false,
     "depends_on": [],
     "blocks": [

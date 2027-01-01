@@ -1,4 +1,17 @@
 {
+  "rewrite_20270101": {
+    "decided_by": "Operator, 2027-01-01",
+    "record_ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/WP-KERNEL-012-microtask-rewrite-20270101.json",
+    "meaning": "Replaced by the new microtasks named here",
+    "disposition": "REPLACED",
+    "new_microtasks": [
+      "MT-240",
+      "MT-243"
+    ],
+    "change_or_reason": "MT-240 to MT-247 owns starting. No passed 012 task proves these criteria.",
+    "carried_over": "Built-in engine is the default; no automatic Ollama. No local model configured gives a clear refusal. Embeddings keep working. Missing start reason is recorded. One start path for local, cloud, command-line and helper models.",
+    "status_before": "CLAIMED"
+  },
   "schema_id": "hsk.microtask_contract@1",
   "schema_version": "microtask_contract_v1",
   "contract_authority": "PRIMARY_MACHINE_READABLE",
@@ -66,7 +79,7 @@
     "readiness_posture": "NOT_READY: source conversion and fresh focused proof remain required; this correction issues no validator verdict."
   },
   "lifecycle": {
-    "status": "CLAIMED",
+    "status": "SUPERSEDED",
     "depends_on": [
       "MT-002"
     ],
@@ -75,7 +88,7 @@
       "MT-007",
       "MT-009"
     ],
-    "active": true,
+    "active": false,
     "validator_verdict": "PENDING",
     "claimed_by": "KERNEL_BUILDER-WP1-V6-20260906-MT003",
     "claimed_at_utc": "2026-09-06T12:59:45.943Z",

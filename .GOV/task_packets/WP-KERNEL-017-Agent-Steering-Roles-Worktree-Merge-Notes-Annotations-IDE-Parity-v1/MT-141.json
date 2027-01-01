@@ -1,4 +1,17 @@
 {
+  "rewrite_20270101": {
+    "decided_by": "Operator, 2027-01-01",
+    "record_ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/WP-KERNEL-012-microtask-rewrite-20270101.json",
+    "meaning": "Brought into WP-KERNEL-012",
+    "disposition": "MOVE",
+    "new_microtasks": [
+      "MT-236",
+      "MT-240"
+    ],
+    "change_or_reason": "Hand-in needs a commit that stays findable.",
+    "carried_over": "Separate work folder and named branch per model. Unmerged branch is never deleted.",
+    "status_before": "PENDING"
+  },
   "schema_id": "hsk.microtask_contract@1",
   "schema_version": "microtask_contract_v1",
   "contract_authority": "PRIMARY_MACHINE_READABLE",
@@ -27,7 +40,7 @@
     "generator": "NONE_JSON_AUTHORITY_ONLY"
   },
   "lifecycle": {
-    "status": "PENDING",
+    "status": "SUPERSEDED",
     "depends_on": [],
     "blocks": [],
     "active": false,

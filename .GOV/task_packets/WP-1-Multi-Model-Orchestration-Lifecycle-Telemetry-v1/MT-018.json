@@ -1,4 +1,16 @@
 {
+  "rewrite_20270101": {
+    "decided_by": "Operator, 2027-01-01",
+    "record_ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/WP-KERNEL-012-microtask-rewrite-20270101.json",
+    "meaning": "Replaced by the new microtasks named here",
+    "disposition": "REPLACED",
+    "new_microtasks": [
+      "MT-264"
+    ],
+    "change_or_reason": "Concerns shared notes, not HSKernel. The plan has no explicit owner for model edit proposals.",
+    "carried_over": "Approved change must be exactly the change applied. Stale, rejected or foreign proposals are refused. History survives restart.",
+    "status_before": "BLOCKED_ON_DEPENDENCY"
+  },
   "schema_id": "hsk.microtask_contract@1",
   "schema_version": "microtask_contract_v1",
   "contract_authority": "PRIMARY_MACHINE_READABLE",
@@ -98,7 +110,7 @@
     "Rust-only backend change plus governed migration; PostgreSQL/EventLedger authority only; no SQLite."
   ],
   "lifecycle": {
-    "status": "BLOCKED_ON_DEPENDENCY",
+    "status": "SUPERSEDED",
     "depends_on": [
       "MT-003",
       "MT-004",
@@ -106,7 +118,7 @@
       "MT-009"
     ],
     "blocks": [],
-    "active": true,
+    "active": false,
     "validator_verdict": null,
     "claimed_by": "WP1-V6-AUDIT-20260901",
     "claimed_at_utc": "2026-09-01T00:00:00Z",

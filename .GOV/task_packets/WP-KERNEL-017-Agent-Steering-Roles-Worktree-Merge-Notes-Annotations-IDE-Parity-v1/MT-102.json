@@ -1,4 +1,16 @@
 {
+  "rewrite_20270101": {
+    "decided_by": "Operator, 2027-01-01",
+    "record_ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/WP-KERNEL-012-microtask-rewrite-20270101.json",
+    "meaning": "Brought into WP-KERNEL-012",
+    "disposition": "MOVE",
+    "new_microtasks": [
+      "MT-246"
+    ],
+    "change_or_reason": "Core of HSKERNEL-048.",
+    "carried_over": "Only its own helpers; others are not even revealed. Interrupt ends the turn, not the session. Rate limit.",
+    "status_before": "PENDING"
+  },
   "schema_id": "hsk.microtask_contract@1",
   "schema_version": "microtask_contract_v1",
   "contract_authority": "PRIMARY_MACHINE_READABLE",
@@ -25,7 +37,7 @@
     "generator": "NONE_JSON_AUTHORITY_ONLY"
   },
   "lifecycle": {
-    "status": "PENDING",
+    "status": "SUPERSEDED",
     "active": false,
     "depends_on": [
       "MT-101",

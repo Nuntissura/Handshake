@@ -1,4 +1,17 @@
 {
+  "rewrite_20270101": {
+    "decided_by": "Operator, 2027-01-01",
+    "record_ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/WP-KERNEL-012-microtask-rewrite-20270101.json",
+    "meaning": "Replaced by the new microtasks named here",
+    "disposition": "REPLACED",
+    "new_microtasks": [
+      "MT-236",
+      "MT-249"
+    ],
+    "change_or_reason": "Approval moves to hand-in and checks; routing choices are not named in chapter 16.",
+    "carried_over": "Routing choices: local first, cloud plans and local executes, cloud reviews, several models answer in parallel, person decides. Disagreement is recorded with chosen and rejected answers. Stale base is refused.",
+    "status_before": "CLAIMED"
+  },
   "schema_id": "hsk.microtask_contract@1",
   "schema_version": "microtask_contract_v1",
   "contract_authority": "PRIMARY_MACHINE_READABLE",
@@ -15,7 +28,7 @@
     "status": "SKIPPED_MINIMAL_GOVERNANCE"
   },
   "lifecycle": {
-    "status": "CLAIMED",
+    "status": "SUPERSEDED",
     "depends_on": [
       "MT-002"
     ],
@@ -24,7 +37,7 @@
       "MT-006",
       "MT-009"
     ],
-    "active": true,
+    "active": false,
     "validator_verdict": "PENDING",
     "claimed_by": "KERNEL_BUILDER-WP1-V6-20260906-MT004",
     "claimed_at_utc": "2026-09-06T12:59:45.943Z",

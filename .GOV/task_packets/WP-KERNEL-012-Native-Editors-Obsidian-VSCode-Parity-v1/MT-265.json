@@ -1,0 +1,309 @@
+{
+  "schema_id": "hsk.microtask_contract@1",
+  "schema_version": "microtask_contract_v1",
+  "contract_authority": "PRIMARY_MACHINE_READABLE",
+  "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+  "mt_id": "MT-265",
+  "created_at_utc": "2027-01-01T01:08:25Z",
+  "updated_at_utc": "2027-01-01T01:08:25Z",
+  "identity": {
+    "mt_id": "MT-265",
+    "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+    "title": "Loom accepted in the running app",
+    "group": "Loom, the base that connects everything",
+    "version": 1,
+    "contract_revision": 1
+  },
+  "governance_basis": {
+    "pin_rule_ref": "packet.json#/governance_pin",
+    "build_rules_version_at_authoring": "2.0.0 (.GOV/roles_shared/records/HANDSHAKE_BUILD_RULES.json)",
+    "opened_by": "Development Lead, on approval of the Operator",
+    "decision_ref": "packet.json#/operator_decision_20270101_microtask_rewrite",
+    "rewrite_record_ref": "WP-KERNEL-012-microtask-rewrite-20270101.json"
+  },
+  "context_capsule": {
+    "specification_anchor_refs": [
+      ".GOV/spec/master-spec-v02.234 section 10.12, part 18 (LM)",
+      "MT basis: LM-OWN-010"
+    ],
+    "read_context": [
+      "MT-265.json#/carried_over",
+      "WP-KERNEL-012-microtask-rewrite-20270101.json#/order",
+      "packet.json#/source_control (product worktree and branch)"
+    ],
+    "module_maintenance_refs": [
+      "MT-265.json#/execution/module_change_stage"
+    ]
+  },
+  "closure_unit": {
+    "outcome": "An independent validator confirms the whole Loom group.",
+    "acceptance_refs": [
+      "AC265-1",
+      "AC265-2",
+      "AC265-3",
+      "AC265-4",
+      "AC265-5",
+      "AC265-6"
+    ],
+    "materialized_acceptance": [
+      {
+        "id": "AC265-1",
+        "text": "The nine points of LM-OWN-010 are shown in the running app."
+      },
+      {
+        "id": "AC265-2",
+        "text": "10,000-line file: first picture 200 ms, scrolling 16 ms, at most 50 MB extra. Index of 500 files within 10 s. Note of 1,000 blocks within 2 s, at most 30 MB extra. Graph of 1,000 nodes within 3 s. Tag with 5,000 items within 2 s. 50 nested and circular embeds end cleanly."
+      },
+      {
+        "id": "AC265-3",
+        "text": "One search finds code and notes, a Stage capture in a note and the link from a daily note to its calendar event survive a reload, and an outside agent does the same through the accessibility actions."
+      },
+      {
+        "id": "AC265-4",
+        "text": "Connected to HSKernel: one real model uses a function of this module as a tool, and one action outside its rights is refused. One task on its items is handed in, checked and shown in the Dev Command Center with the name of who did it. A second account sees none of it."
+      },
+      {
+        "id": "AC265-5",
+        "text": "Undo changes only the focused pane, and a code block opens at the right line."
+      },
+      {
+        "id": "AC265-6",
+        "text": "Shown in the new Vulkan shell."
+      }
+    ]
+  },
+  "model_routing": {
+    "model_tier": "strong",
+    "tier_reason": "Split into picotasks at claim; small models take the picotasks.",
+    "sized_for_declared_tier": true,
+    "escalate_to_tier_on_blocker": "strong"
+  },
+  "attempt_budget": {
+    "max_attempts_per_failing_check": 2,
+    "written_diagnosis_required_before_further_attempts": true,
+    "exhausted_budget_outcome": "blocked_with_diagnosis"
+  },
+  "execution": {
+    "lane": "independent_acceptance",
+    "module_change_stage": "host_adaptation",
+    "depends_on": [
+      "MT-253",
+      "MT-263",
+      "MT-264"
+    ],
+    "start_precondition": null,
+    "baseline_commit": "aa90cb148dc7e0b0a2386b88e33afee5afdb1ced",
+    "baseline_role": "Fallback version of the Operator. Read the current head again at claim.",
+    "work_area": [
+      "src/backend/handshake_core/src/ (Loom parts)",
+      "new Loom crates under src/backend/"
+    ],
+    "allowed_write_paths": [],
+    "allowed_write_paths_note": "The lead grants the exact files at claim, inside work_area, with one writer per file.",
+    "forbidden_write_paths": [
+      ".GOV/** from the product implementation lane",
+      "Any path that the lead has not granted"
+    ],
+    "reuse_first": "Move code that already works before writing new code. Old code that is touched follows HBR-CHANGE-002.",
+    "foreground_or_interactive_tools_forbidden": true
+  },
+  "proof": {
+    "rule": "The running app or module shows each criterion once. Keep at most a few automated checks: only for rights, privacy, saving, recovery or deletion. No test that only tests another test.",
+    "checks": [
+      {
+        "check_id": "MT265-RUN",
+        "executor_role": "INDEPENDENT_VALIDATOR",
+        "claim_refs": [
+          "AC265-1",
+          "AC265-2",
+          "AC265-3",
+          "AC265-4",
+          "AC265-5",
+          "AC265-6"
+        ],
+        "command_or_method": "Show each criterion once in the running app, on the named commit.",
+        "expected": "Each criterion is seen as written.",
+        "evidence_required": [
+          "Commit",
+          "What was seen per criterion"
+        ]
+      }
+    ],
+    "independent_review_required": true,
+    "duplicate_parent_proof_forbidden": true
+  },
+  "authority_files": {
+    "microtask_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-265.json",
+    "packet_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/packet.json",
+    "codex": ".GOV/codex/Handshake_Codex_v1.4.md",
+    "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
+  },
+  "lifecycle": {
+    "status": "PENDING",
+    "depends_on": [
+      "MT-253",
+      "MT-263",
+      "MT-264"
+    ],
+    "blocks": [
+      "MT-276"
+    ],
+    "active": false,
+    "validator_verdict": "PENDING",
+    "claimed_by": null,
+    "completed_by": null,
+    "next_actor": "Development Lead"
+  },
+  "scope": {
+    "summary": "An independent validator confirms the whole Loom group.",
+    "allowed_paths": [
+      "src/backend/handshake_core/src/ (Loom parts)",
+      "new Loom crates under src/backend/"
+    ],
+    "allowed_paths_status": "AREA_ONLY; exact files are granted at claim",
+    "forbidden_paths": [
+      ".GOV/** from the product implementation lane"
+    ],
+    "acceptance_criteria": [
+      "AC265-1: The nine points of LM-OWN-010 are shown in the running app.",
+      "AC265-2: 10,000-line file: first picture 200 ms, scrolling 16 ms, at most 50 MB extra. Index of 500 files within 10 s. Note of 1,000 blocks within 2 s, at most 30 MB extra. Graph of 1,000 nodes within 3 s. Tag with 5,000 items within 2 s. 50 nested and circular embeds end cleanly.",
+      "AC265-3: One search finds code and notes, a Stage capture in a note and the link from a daily note to its calendar event survive a reload, and an outside agent does the same through the accessibility actions.",
+      "AC265-4: Connected to HSKernel: one real model uses a function of this module as a tool, and one action outside its rights is refused. One task on its items is handed in, checked and shown in the Dev Command Center with the name of who did it. A second account sees none of it.",
+      "AC265-5: Undo changes only the focused pane, and a code block opens at the right line.",
+      "AC265-6: Shown in the new Vulkan shell."
+    ],
+    "non_goals": [
+      "Studio, new mood boards and CUI Studio features",
+      "Taking over the governance of the Handshake repository itself"
+    ]
+  },
+  "carried_over": {
+    "rule": "These points of older microtasks belong to this one. Read the old contract for its evidence and details. This contract wins where they differ. A point that fits no criterion goes back to the lead and is not dropped.",
+    "items": [
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-043.json",
+        "title": "Test: an outside agent edits notes without keyboard",
+        "carries": "One running-app check: an outside agent makes a note, edits code, links two notes and searches, using only the accessibility actions."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-045.json",
+        "title": "Speed tests with large documents and large code",
+        "carries": "Limits: 1,000-block note opens within 2 s; 50-deep embed chain and a circular embed end cleanly; 1,000-node graph within 3 s; tag with 5,000 items within 2 s. Put the note limits in MT-217."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-046.json",
+        "title": "Eighteen tests that notes, code, Loom and Stage work together",
+        "carries": "Checks for MT-265: one search finds code and notes; code block opens at the right line; undo changes only the focused pane; link suggestion by AI; image stays in the note after reload."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-074.json",
+        "title": "Tests for Stage, calendar and work item links",
+        "carries": "Two running-app checks: a Stage capture embedded in a note keeps the same bytes; a daily note stays linked to its calendar event after reload. Both must leave a recorder event."
+      }
+    ]
+  },
+  "gui_obligation": {
+    "operator_surface_required": true,
+    "argus_required": true
+  },
+  "user_manual_obligation": {
+    "required": true,
+    "same_change_update_required": true
+  },
+  "resource_privacy_obligation": {
+    "required": true,
+    "applicable": true,
+    "rule_refs": [
+      "HBR-PRIV-001",
+      "HBR-PRIV-002"
+    ]
+  },
+  "hbr_obligations": [
+    {
+      "rule_ref": "HBR-INT-009",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT265-RUN",
+      "obligation_or_reason": "The behaviour is visible in the three diagnostic tiers, or the reason why not is recorded."
+    },
+    {
+      "rule_ref": "HBR-QUIET-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT265-RUN",
+      "obligation_or_reason": "Automated checks run hidden and take no focus."
+    },
+    {
+      "rule_ref": "HBR-MAN-004",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT265-RUN",
+      "obligation_or_reason": "The manual changes in the same change."
+    },
+    {
+      "rule_ref": "HBR-PROOF-DEDUP-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT265-RUN",
+      "obligation_or_reason": "No second proof for a claim that is already shown."
+    },
+    {
+      "rule_ref": "HBR-PRIV-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT265-RUN",
+      "obligation_or_reason": "Trigger: WP touches any folder, file, database row or namespace, project, asset, artifact, memory, model context, workflow record, log, trace, index entry, thumbnail, cache, derivative, export, remote object, or other product-managed resource"
+    },
+    {
+      "rule_ref": "HBR-PRIV-004",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT265-RUN",
+      "obligation_or_reason": "Trigger: WP derives new content or metadata from one or more source resources"
+    },
+    {
+      "rule_ref": "HBR-INT-003",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT265-RUN",
+      "obligation_or_reason": "Trigger: WP creates or modifies any path that mutates durable authoritative state"
+    },
+    {
+      "rule_ref": "HBR-DATA-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT265-RUN",
+      "obligation_or_reason": "Trigger: persistent state schema file format import export or database changes"
+    },
+    {
+      "rule_ref": "HBR-SEMANTIC-MODULE-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT265-RUN",
+      "obligation_or_reason": "Trigger: feature primitive module or presentation surface changes"
+    }
+  ],
+  "hbr_int_009_tier_obligations": [
+    {
+      "tier": "FLIGHT_RECORDER",
+      "required_outcome": "DISPOSITION_REQUIRED_BEFORE_CLAIM",
+      "result": "NOT_IMPLEMENTED_NOT_RUN"
+    },
+    {
+      "tier": "INTERNAL_DIAGNOSTICS",
+      "required_outcome": "DISPOSITION_REQUIRED_BEFORE_CLAIM",
+      "result": "NOT_IMPLEMENTED_NOT_RUN"
+    },
+    {
+      "tier": "PALMISTRY",
+      "required_outcome": "DISPOSITION_REQUIRED_BEFORE_CLAIM",
+      "result": "NOT_IMPLEMENTED_NOT_RUN"
+    }
+  ],
+  "red_team": {
+    "required": true,
+    "risks": [
+      "RT265-1 The group passes on separate parts that do not work together."
+    ],
+    "minimum_controls": [
+      "RT265-1: One validator, one version, the whole route in the running app."
+    ]
+  },
+  "open_items": [],
+  "validation": {
+    "review_verdict": "PENDING",
+    "proof_records": [],
+    "implementation_result": "NOT_IMPLEMENTED_NOT_RUN"
+  }
+}

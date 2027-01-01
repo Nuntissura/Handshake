@@ -1,0 +1,320 @@
+{
+  "schema_id": "hsk.microtask_contract@1",
+  "schema_version": "microtask_contract_v1",
+  "contract_authority": "PRIMARY_MACHINE_READABLE",
+  "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+  "mt_id": "MT-229",
+  "created_at_utc": "2027-01-01T01:08:25Z",
+  "updated_at_utc": "2027-01-01T01:08:25Z",
+  "identity": {
+    "mt_id": "MT-229",
+    "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+    "title": "Test code down to a short keep list",
+    "group": "Cleanup and base",
+    "version": 1,
+    "contract_revision": 1
+  },
+  "governance_basis": {
+    "pin_rule_ref": "packet.json#/governance_pin",
+    "build_rules_version_at_authoring": "2.0.0 (.GOV/roles_shared/records/HANDSHAKE_BUILD_RULES.json)",
+    "opened_by": "Development Lead, on approval of the Operator",
+    "decision_ref": "packet.json#/operator_decision_20270101_microtask_rewrite",
+    "rewrite_record_ref": "WP-KERNEL-012-microtask-rewrite-20270101.json"
+  },
+  "context_capsule": {
+    "specification_anchor_refs": [
+      ".GOV/roles_shared/records/HANDSHAKE_BUILD_RULES.json",
+      "MT basis: HBR-TEST-PLACEMENT-001, HBR-TEST-ENTRY-001, CX-VERIFY-004"
+    ],
+    "read_context": [
+      "MT-229.json#/carried_over",
+      "WP-KERNEL-012-microtask-rewrite-20270101.json#/order",
+      "packet.json#/source_control (product worktree and branch)"
+    ],
+    "module_maintenance_refs": [
+      "MT-229.json#/execution/module_change_stage"
+    ]
+  },
+  "closure_unit": {
+    "outcome": "Handshake keeps only the tests that protect sign-in, privacy, storage, saving, consent, rights and isolation of models, recovery and deletion.",
+    "acceptance_refs": [
+      "AC229-1",
+      "AC229-2",
+      "AC229-3",
+      "AC229-4",
+      "AC229-5",
+      "AC229-6",
+      "AC229-7",
+      "AC229-8"
+    ],
+    "materialized_acceptance": [
+      {
+        "id": "AC229-1",
+        "text": "Only the tests on the keep list that the Operator approved remain."
+      },
+      {
+        "id": "AC229-2",
+        "text": "The remaining tests are outside the folders with product code and start through one command."
+      },
+      {
+        "id": "AC229-3",
+        "text": "Tests that need an account use one shared sign-in setup."
+      },
+      {
+        "id": "AC229-4",
+        "text": "Before a test is removed, one list names every function of this packet: also of the 156 passed microtasks, WP-1, CastKit and the microtasks from WP-KERNEL-017. Each has the check that stays, or the word \"none\". The Operator approves the list, and each \"none\" is shown by hand in MT-277."
+      },
+      {
+        "id": "AC229-5",
+        "text": "The app builds and starts, and the remaining tests pass."
+      },
+      {
+        "id": "AC229-6",
+        "text": "The release installer still builds completely."
+      },
+      {
+        "id": "AC229-7",
+        "text": "After MT-229 each group adds only a small set of checks of the running app, which shows after every later change that the main functions still work."
+      },
+      {
+        "id": "AC229-8",
+        "text": "The app never hangs silently or takes the focus."
+      }
+    ]
+  },
+  "model_routing": {
+    "model_tier": "strong",
+    "tier_reason": "Split into picotasks at claim; small models take the picotasks.",
+    "sized_for_declared_tier": true,
+    "escalate_to_tier_on_blocker": "strong"
+  },
+  "attempt_budget": {
+    "max_attempts_per_failing_check": 2,
+    "written_diagnosis_required_before_further_attempts": true,
+    "exhausted_budget_outcome": "blocked_with_diagnosis"
+  },
+  "execution": {
+    "lane": "planned_implementation",
+    "module_change_stage": "host_adaptation",
+    "depends_on": [],
+    "start_precondition": [
+      "Product commit aa90cb148 (fallback version). First step, read only: make the function list of AC229-4, the keep list and the exact deletion list. No test is removed or moved before the Operator has approved these three lists."
+    ],
+    "baseline_commit": "aa90cb148dc7e0b0a2386b88e33afee5afdb1ced",
+    "baseline_role": "Fallback version of the Operator. Read the current head again at claim.",
+    "work_area": [
+      "src/backend/",
+      "src/frontend/",
+      "Cargo files",
+      "the folder for tests outside the product code"
+    ],
+    "allowed_write_paths": [],
+    "allowed_write_paths_note": "The lead grants the exact files at claim, inside work_area, with one writer per file.",
+    "forbidden_write_paths": [
+      ".GOV/** from the product implementation lane",
+      "Any path that the lead has not granted"
+    ],
+    "reuse_first": "Move code that already works before writing new code. Old code that is touched follows HBR-CHANGE-002.",
+    "foreground_or_interactive_tools_forbidden": true
+  },
+  "proof": {
+    "rule": "The running app or module shows each criterion once. Keep at most a few automated checks: only for rights, privacy, saving, recovery or deletion. No test that only tests another test.",
+    "checks": [
+      {
+        "check_id": "MT229-RUN",
+        "executor_role": "KERNEL_BUILDER",
+        "claim_refs": [
+          "AC229-1",
+          "AC229-2",
+          "AC229-3",
+          "AC229-4",
+          "AC229-5",
+          "AC229-6",
+          "AC229-7",
+          "AC229-8"
+        ],
+        "command_or_method": "Show each criterion once in the running app, on the named commit.",
+        "expected": "Each criterion is seen as written.",
+        "evidence_required": [
+          "Commit",
+          "What was seen per criterion"
+        ]
+      }
+    ],
+    "independent_review_required": true,
+    "duplicate_parent_proof_forbidden": true
+  },
+  "authority_files": {
+    "microtask_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-229.json",
+    "packet_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/packet.json",
+    "codex": ".GOV/codex/Handshake_Codex_v1.4.md",
+    "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
+  },
+  "lifecycle": {
+    "status": "PENDING",
+    "depends_on": [],
+    "blocks": [
+      "MT-230",
+      "MT-231"
+    ],
+    "active": false,
+    "validator_verdict": "PENDING",
+    "claimed_by": null,
+    "completed_by": null,
+    "next_actor": "Development Lead"
+  },
+  "scope": {
+    "summary": "Handshake keeps only the tests that protect sign-in, privacy, storage, saving, consent, rights and isolation of models, recovery and deletion.",
+    "allowed_paths": [
+      "src/backend/",
+      "src/frontend/",
+      "Cargo files",
+      "the folder for tests outside the product code"
+    ],
+    "allowed_paths_status": "AREA_ONLY; exact files are granted at claim",
+    "forbidden_paths": [
+      ".GOV/** from the product implementation lane"
+    ],
+    "acceptance_criteria": [
+      "AC229-1: Only the tests on the keep list that the Operator approved remain.",
+      "AC229-2: The remaining tests are outside the folders with product code and start through one command.",
+      "AC229-3: Tests that need an account use one shared sign-in setup.",
+      "AC229-4: Before a test is removed, one list names every function of this packet: also of the 156 passed microtasks, WP-1, CastKit and the microtasks from WP-KERNEL-017. Each has the check that stays, or the word \"none\". The Operator approves the list, and each \"none\" is shown by hand in MT-277.",
+      "AC229-5: The app builds and starts, and the remaining tests pass.",
+      "AC229-6: The release installer still builds completely.",
+      "AC229-7: After MT-229 each group adds only a small set of checks of the running app, which shows after every later change that the main functions still work.",
+      "AC229-8: The app never hangs silently or takes the focus."
+    ],
+    "non_goals": [
+      "Studio, new mood boards and CUI Studio features",
+      "Taking over the governance of the Handshake repository itself"
+    ]
+  },
+  "carried_over": {
+    "rule": "These points of older microtasks belong to this one. Read the old contract for its evidence and details. This contract wins where they differ. A point that fits no criterion goes back to the lead and is not dropped.",
+    "items": [
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-043.json",
+        "title": "Test: an outside agent edits notes without keyboard",
+        "carries": "One running-app check: an outside agent makes a note, edits code, links two notes and searches, using only the accessibility actions."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-045.json",
+        "title": "Speed tests with large documents and large code",
+        "carries": "Limits: 1,000-block note opens within 2 s; 50-deep embed chain and a circular embed end cleanly; 1,000-node graph within 3 s; tag with 5,000 items within 2 s. Put the note limits in MT-217."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-046.json",
+        "title": "Eighteen tests that notes, code, Loom and Stage work together",
+        "carries": "Checks for MT-265: one search finds code and notes; code block opens at the right line; undo changes only the focused pane; link suggestion by AI; image stays in the note after reload."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-074.json",
+        "title": "Tests for Stage, calendar and work item links",
+        "carries": "Two running-app checks: a Stage capture embedded in a note keeps the same bytes; a daily note stays linked to its calendar event after reload. Both must leave a recorder event."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-127.json",
+        "title": "Run all 187 test programs and assign each failure",
+        "carries": "Two checks beyond tests: the release installer builds completely with its bundled libraries (also MT-202, the switch), and the running app never hangs silently or takes focus."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-140.json",
+        "title": "Remove PostgreSQL wording from the screen tests",
+        "carries": "Kept tests carry no PostgreSQL or SQLite names and use the product's own routes, not direct database access."
+      }
+    ]
+  },
+  "gui_obligation": {
+    "operator_surface_required": false,
+    "argus_required": false
+  },
+  "user_manual_obligation": {
+    "required": false,
+    "same_change_update_required": true
+  },
+  "resource_privacy_obligation": {
+    "required": true,
+    "applicable": false,
+    "rule_refs": [
+      "HBR-PRIV-001",
+      "HBR-PRIV-002"
+    ]
+  },
+  "hbr_obligations": [
+    {
+      "rule_ref": "HBR-INT-009",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT229-RUN",
+      "obligation_or_reason": "The behaviour is visible in the three diagnostic tiers, or the reason why not is recorded."
+    },
+    {
+      "rule_ref": "HBR-QUIET-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT229-RUN",
+      "obligation_or_reason": "Automated checks run hidden and take no focus."
+    },
+    {
+      "rule_ref": "HBR-MAN-004",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT229-RUN",
+      "obligation_or_reason": "The manual changes in the same change."
+    },
+    {
+      "rule_ref": "HBR-PROOF-DEDUP-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT229-RUN",
+      "obligation_or_reason": "No second proof for a claim that is already shown."
+    },
+    {
+      "rule_ref": "HBR-CHANGE-002",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT229-RUN",
+      "obligation_or_reason": "Trigger: work changes existing product code that predates rulebook 2 0 0"
+    },
+    {
+      "rule_ref": "HBR-TEST-PLACEMENT-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT229-RUN",
+      "obligation_or_reason": "Trigger: test code is created moved or retained"
+    },
+    {
+      "rule_ref": "HBR-ARCH-MODULE-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT229-RUN",
+      "obligation_or_reason": "Trigger: meaningful module is created moved split merged or extracted"
+    }
+  ],
+  "hbr_int_009_tier_obligations": [
+    {
+      "tier": "FLIGHT_RECORDER",
+      "required_outcome": "DISPOSITION_REQUIRED_BEFORE_CLAIM",
+      "result": "NOT_IMPLEMENTED_NOT_RUN"
+    },
+    {
+      "tier": "INTERNAL_DIAGNOSTICS",
+      "required_outcome": "DISPOSITION_REQUIRED_BEFORE_CLAIM",
+      "result": "NOT_IMPLEMENTED_NOT_RUN"
+    },
+    {
+      "tier": "PALMISTRY",
+      "required_outcome": "DISPOSITION_REQUIRED_BEFORE_CLAIM",
+      "result": "NOT_IMPLEMENTED_NOT_RUN"
+    }
+  ],
+  "red_team": {
+    "required": true,
+    "risks": [
+      "RT229-1 A function breaks later and nobody sees it, because its test is gone."
+    ],
+    "minimum_controls": [
+      "RT229-1: The approved function list and the kept checks per group."
+    ]
+  },
+  "open_items": [],
+  "validation": {
+    "review_verdict": "PENDING",
+    "proof_records": [],
+    "implementation_result": "NOT_IMPLEMENTED_NOT_RUN"
+  }
+}

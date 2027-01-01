@@ -1,0 +1,322 @@
+{
+  "schema_id": "hsk.microtask_contract@1",
+  "schema_version": "microtask_contract_v1",
+  "contract_authority": "PRIMARY_MACHINE_READABLE",
+  "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+  "mt_id": "MT-257",
+  "created_at_utc": "2027-01-01T01:08:25Z",
+  "updated_at_utc": "2027-01-01T01:08:25Z",
+  "identity": {
+    "mt_id": "MT-257",
+    "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+    "title": "Items that belong to the account",
+    "group": "Loom, the base that connects everything",
+    "version": 1,
+    "contract_revision": 1
+  },
+  "governance_basis": {
+    "pin_rule_ref": "packet.json#/governance_pin",
+    "build_rules_version_at_authoring": "2.0.0 (.GOV/roles_shared/records/HANDSHAKE_BUILD_RULES.json)",
+    "opened_by": "Development Lead, on approval of the Operator",
+    "decision_ref": "packet.json#/operator_decision_20270101_microtask_rewrite",
+    "rewrite_record_ref": "WP-KERNEL-012-microtask-rewrite-20270101.json"
+  },
+  "context_capsule": {
+    "specification_anchor_refs": [
+      ".GOV/spec/master-spec-v02.234 section 10.12, part 18 (LM)",
+      "MT basis: LM-OWN-001, 002, 004, LM-SHARE-001 to 004, 006 to 008"
+    ],
+    "read_context": [
+      "MT-257.json#/carried_over",
+      "WP-KERNEL-012-microtask-rewrite-20270101.json#/order",
+      "packet.json#/source_control (product worktree and branch)"
+    ],
+    "module_maintenance_refs": [
+      "MT-257.json#/execution/module_change_stage"
+    ]
+  },
+  "closure_unit": {
+    "outcome": "One item can be used in all workspaces of the account, and nobody else sees it.",
+    "acceptance_refs": [
+      "AC257-1",
+      "AC257-2",
+      "AC257-3",
+      "AC257-4",
+      "AC257-5",
+      "AC257-6",
+      "AC257-7",
+      "AC257-8"
+    ],
+    "materialized_acceptance": [
+      {
+        "id": "AC257-1",
+        "text": "An item belongs to one account and is used in two workspaces without a copy."
+      },
+      {
+        "id": "AC257-2",
+        "text": "A module registers a new kind of item without a change in the code of Loom."
+      },
+      {
+        "id": "AC257-3",
+        "text": "A second account, and the same account in another AccessSpace, see nothing of a private item: not in lists, counts, tags, links or search."
+      },
+      {
+        "id": "AC257-4",
+        "text": "Access to an item gives no access to its tags, links or places of use."
+      },
+      {
+        "id": "AC257-5",
+        "text": "A model with access to one workspace cannot read the other items of the account."
+      },
+      {
+        "id": "AC257-6",
+        "text": "Content class and consent stay with the item; a workspace can only make them stricter."
+      },
+      {
+        "id": "AC257-7",
+        "text": "Two people who change one item at once: the second gets a clear conflict."
+      },
+      {
+        "id": "AC257-8",
+        "text": "Its new permissions are published in the official list in the same way as in MT-185."
+      }
+    ]
+  },
+  "model_routing": {
+    "model_tier": "strong",
+    "tier_reason": "Split into picotasks at claim; small models take the picotasks.",
+    "sized_for_declared_tier": true,
+    "escalate_to_tier_on_blocker": "strong"
+  },
+  "attempt_budget": {
+    "max_attempts_per_failing_check": 2,
+    "written_diagnosis_required_before_further_attempts": true,
+    "exhausted_budget_outcome": "blocked_with_diagnosis"
+  },
+  "execution": {
+    "lane": "planned_implementation",
+    "module_change_stage": "host_adaptation",
+    "depends_on": [
+      "MT-252"
+    ],
+    "start_precondition": null,
+    "baseline_commit": "aa90cb148dc7e0b0a2386b88e33afee5afdb1ced",
+    "baseline_role": "Fallback version of the Operator. Read the current head again at claim.",
+    "work_area": [
+      "src/backend/handshake_core/src/ (Loom parts)",
+      "new Loom crates under src/backend/"
+    ],
+    "allowed_write_paths": [],
+    "allowed_write_paths_note": "The lead grants the exact files at claim, inside work_area, with one writer per file.",
+    "forbidden_write_paths": [
+      ".GOV/** from the product implementation lane",
+      "Any path that the lead has not granted"
+    ],
+    "reuse_first": "Move code that already works before writing new code. Old code that is touched follows HBR-CHANGE-002.",
+    "foreground_or_interactive_tools_forbidden": true
+  },
+  "proof": {
+    "rule": "The running app or module shows each criterion once. Keep at most a few automated checks: only for rights, privacy, saving, recovery or deletion. No test that only tests another test.",
+    "checks": [
+      {
+        "check_id": "MT257-RUN",
+        "executor_role": "KERNEL_BUILDER",
+        "claim_refs": [
+          "AC257-1",
+          "AC257-2",
+          "AC257-3",
+          "AC257-4",
+          "AC257-5",
+          "AC257-6",
+          "AC257-7",
+          "AC257-8"
+        ],
+        "command_or_method": "Show each criterion once in the running app, on the named commit.",
+        "expected": "Each criterion is seen as written.",
+        "evidence_required": [
+          "Commit",
+          "What was seen per criterion"
+        ]
+      }
+    ],
+    "independent_review_required": true,
+    "duplicate_parent_proof_forbidden": true
+  },
+  "authority_files": {
+    "microtask_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-257.json",
+    "packet_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/packet.json",
+    "codex": ".GOV/codex/Handshake_Codex_v1.4.md",
+    "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
+  },
+  "lifecycle": {
+    "status": "PENDING",
+    "depends_on": [
+      "MT-252"
+    ],
+    "blocks": [
+      "MT-258",
+      "MT-259",
+      "MT-260",
+      "MT-268"
+    ],
+    "active": false,
+    "validator_verdict": "PENDING",
+    "claimed_by": null,
+    "completed_by": null,
+    "next_actor": "Development Lead"
+  },
+  "scope": {
+    "summary": "One item can be used in all workspaces of the account, and nobody else sees it.",
+    "allowed_paths": [
+      "src/backend/handshake_core/src/ (Loom parts)",
+      "new Loom crates under src/backend/"
+    ],
+    "allowed_paths_status": "AREA_ONLY; exact files are granted at claim",
+    "forbidden_paths": [
+      ".GOV/** from the product implementation lane"
+    ],
+    "acceptance_criteria": [
+      "AC257-1: An item belongs to one account and is used in two workspaces without a copy.",
+      "AC257-2: A module registers a new kind of item without a change in the code of Loom.",
+      "AC257-3: A second account, and the same account in another AccessSpace, see nothing of a private item: not in lists, counts, tags, links or search.",
+      "AC257-4: Access to an item gives no access to its tags, links or places of use.",
+      "AC257-5: A model with access to one workspace cannot read the other items of the account.",
+      "AC257-6: Content class and consent stay with the item; a workspace can only make them stricter.",
+      "AC257-7: Two people who change one item at once: the second gets a clear conflict.",
+      "AC257-8: Its new permissions are published in the official list in the same way as in MT-185."
+    ],
+    "non_goals": [
+      "Studio, new mood boards and CUI Studio features",
+      "Taking over the governance of the Handshake repository itself"
+    ]
+  },
+  "carried_over": {
+    "rule": "These points of older microtasks belong to this one. Read the old contract for its evidence and details. This contract wins where they differ. A point that fits no criterion goes back to the lead and is not dropped.",
+    "items": [
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-153.json",
+        "title": "Only the signed-in owner can use the 68 Loom routes",
+        "carries": "Folders, wiki pages, canvases, saved views, graph, journal, pins, recent items, AI suggestions, thumbnails and Markdown import, each only for who may see it, with the name of the person on the receipt."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/MT-382.json",
+        "title": "Database structure for Loom",
+        "carries": "Two people changing one item: the second gets a conflict, not silent loss."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/MT-383.json",
+        "title": "Links between items of any module",
+        "carries": "Link has a kind, direction and origin; deleting a reference never changes the module record."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/MT-384.json",
+        "title": "Access rules in Loom",
+        "carries": "Filter before reading, so counts and links reveal nothing. Ending access clears open lists."
+      }
+    ]
+  },
+  "gui_obligation": {
+    "operator_surface_required": false,
+    "argus_required": false
+  },
+  "user_manual_obligation": {
+    "required": true,
+    "same_change_update_required": true
+  },
+  "resource_privacy_obligation": {
+    "required": true,
+    "applicable": true,
+    "rule_refs": [
+      "HBR-PRIV-001",
+      "HBR-PRIV-002"
+    ]
+  },
+  "hbr_obligations": [
+    {
+      "rule_ref": "HBR-INT-009",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT257-RUN",
+      "obligation_or_reason": "The behaviour is visible in the three diagnostic tiers, or the reason why not is recorded."
+    },
+    {
+      "rule_ref": "HBR-QUIET-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT257-RUN",
+      "obligation_or_reason": "Automated checks run hidden and take no focus."
+    },
+    {
+      "rule_ref": "HBR-MAN-004",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT257-RUN",
+      "obligation_or_reason": "The manual changes in the same change."
+    },
+    {
+      "rule_ref": "HBR-PROOF-DEDUP-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT257-RUN",
+      "obligation_or_reason": "No second proof for a claim that is already shown."
+    },
+    {
+      "rule_ref": "HBR-PRIV-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT257-RUN",
+      "obligation_or_reason": "Trigger: WP touches any folder, file, database row or namespace, project, asset, artifact, memory, model context, workflow record, log, trace, index entry, thumbnail, cache, derivative, export, remote object, or other product-managed resource"
+    },
+    {
+      "rule_ref": "HBR-PRIV-004",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT257-RUN",
+      "obligation_or_reason": "Trigger: WP derives new content or metadata from one or more source resources"
+    },
+    {
+      "rule_ref": "HBR-INT-003",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT257-RUN",
+      "obligation_or_reason": "Trigger: WP creates or modifies any path that mutates durable authoritative state"
+    },
+    {
+      "rule_ref": "HBR-DATA-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT257-RUN",
+      "obligation_or_reason": "Trigger: persistent state schema file format import export or database changes"
+    },
+    {
+      "rule_ref": "HBR-SEMANTIC-MODULE-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT257-RUN",
+      "obligation_or_reason": "Trigger: feature primitive module or presentation surface changes"
+    }
+  ],
+  "hbr_int_009_tier_obligations": [
+    {
+      "tier": "FLIGHT_RECORDER",
+      "required_outcome": "DISPOSITION_REQUIRED_BEFORE_CLAIM",
+      "result": "NOT_IMPLEMENTED_NOT_RUN"
+    },
+    {
+      "tier": "INTERNAL_DIAGNOSTICS",
+      "required_outcome": "DISPOSITION_REQUIRED_BEFORE_CLAIM",
+      "result": "NOT_IMPLEMENTED_NOT_RUN"
+    },
+    {
+      "tier": "PALMISTRY",
+      "required_outcome": "DISPOSITION_REQUIRED_BEFORE_CLAIM",
+      "result": "NOT_IMPLEMENTED_NOT_RUN"
+    }
+  ],
+  "red_team": {
+    "required": true,
+    "risks": [
+      "RT257-1 Counts, names or links reveal a private item."
+    ],
+    "minimum_controls": [
+      "RT257-1: The filter works before reading; a check with two accounts and two AccessSpaces."
+    ]
+  },
+  "open_items": [],
+  "validation": {
+    "review_verdict": "PENDING",
+    "proof_records": [],
+    "implementation_result": "NOT_IMPLEMENTED_NOT_RUN"
+  }
+}

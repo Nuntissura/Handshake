@@ -1,0 +1,252 @@
+{
+  "schema_id": "hsk.microtask_contract@1",
+  "schema_version": "microtask_contract_v1",
+  "contract_authority": "PRIMARY_MACHINE_READABLE",
+  "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+  "mt_id": "MT-275",
+  "created_at_utc": "2027-01-01T01:08:25Z",
+  "updated_at_utc": "2027-01-01T01:08:25Z",
+  "identity": {
+    "mt_id": "MT-275",
+    "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+    "title": "Known faults of the start-up check solved",
+    "group": "Everything works together",
+    "version": 1,
+    "contract_revision": 1
+  },
+  "governance_basis": {
+    "pin_rule_ref": "packet.json#/governance_pin",
+    "build_rules_version_at_authoring": "2.0.0 (.GOV/roles_shared/records/HANDSHAKE_BUILD_RULES.json)",
+    "opened_by": "Development Lead, on approval of the Operator",
+    "decision_ref": "packet.json#/operator_decision_20270101_microtask_rewrite",
+    "rewrite_record_ref": "WP-KERNEL-012-microtask-rewrite-20270101.json"
+  },
+  "context_capsule": {
+    "specification_anchor_refs": [
+      ".GOV/spec/SPEC_CURRENT.md",
+      "MT basis: MT-199 startup_remediation_20270101"
+    ],
+    "read_context": [
+      "MT-275.json#/carried_over",
+      "WP-KERNEL-012-microtask-rewrite-20270101.json#/order",
+      "packet.json#/source_control (product worktree and branch)"
+    ],
+    "module_maintenance_refs": [
+      "MT-275.json#/execution/module_change_stage"
+    ]
+  },
+  "closure_unit": {
+    "outcome": "The faults that were found at aa90cb148 and had no microtask are gone.",
+    "acceptance_refs": [
+      "AC275-1",
+      "AC275-2",
+      "AC275-3",
+      "AC275-4",
+      "AC275-5",
+      "AC275-6"
+    ],
+    "materialized_acceptance": [
+      {
+        "id": "AC275-1",
+        "text": "An agent click made right after start-up is carried out and its receipt is saved."
+      },
+      {
+        "id": "AC275-2",
+        "text": "The list of models in Runtime Chat can be closed without a choice."
+      },
+      {
+        "id": "AC275-3",
+        "text": "Closing the app shortly after opening leaves no backend process running."
+      },
+      {
+        "id": "AC275-4",
+        "text": "A failed sandbox check can be tried again without opening the workspace again."
+      },
+      {
+        "id": "AC275-5",
+        "text": "The search field in Settings has a name for screen readers and agents, and the search bar does not keep redrawing while text is composed."
+      },
+      {
+        "id": "AC275-6",
+        "text": "The three red Palmistry cases are solved, or are removed with the reason if they test nothing that is used."
+      }
+    ]
+  },
+  "model_routing": {
+    "model_tier": "strong",
+    "tier_reason": "Split into picotasks at claim; small models take the picotasks.",
+    "sized_for_declared_tier": true,
+    "escalate_to_tier_on_blocker": "strong"
+  },
+  "attempt_budget": {
+    "max_attempts_per_failing_check": 2,
+    "written_diagnosis_required_before_further_attempts": true,
+    "exhausted_budget_outcome": "blocked_with_diagnosis"
+  },
+  "execution": {
+    "lane": "planned_implementation",
+    "module_change_stage": "host_adaptation",
+    "depends_on": [],
+    "start_precondition": null,
+    "baseline_commit": "aa90cb148dc7e0b0a2386b88e33afee5afdb1ced",
+    "baseline_role": "Fallback version of the Operator. Read the current head again at claim.",
+    "work_area": [
+      "the files of the fault or module concerned"
+    ],
+    "allowed_write_paths": [],
+    "allowed_write_paths_note": "The lead grants the exact files at claim, inside work_area, with one writer per file.",
+    "forbidden_write_paths": [
+      ".GOV/** from the product implementation lane",
+      "Any path that the lead has not granted"
+    ],
+    "reuse_first": "Move code that already works before writing new code. Old code that is touched follows HBR-CHANGE-002.",
+    "foreground_or_interactive_tools_forbidden": true
+  },
+  "proof": {
+    "rule": "The running app or module shows each criterion once. Keep at most a few automated checks: only for rights, privacy, saving, recovery or deletion. No test that only tests another test.",
+    "checks": [
+      {
+        "check_id": "MT275-RUN",
+        "executor_role": "KERNEL_BUILDER",
+        "claim_refs": [
+          "AC275-1",
+          "AC275-2",
+          "AC275-3",
+          "AC275-4",
+          "AC275-5",
+          "AC275-6"
+        ],
+        "command_or_method": "Show each criterion once in the running app, on the named commit.",
+        "expected": "Each criterion is seen as written.",
+        "evidence_required": [
+          "Commit",
+          "What was seen per criterion"
+        ]
+      }
+    ],
+    "independent_review_required": true,
+    "duplicate_parent_proof_forbidden": true
+  },
+  "authority_files": {
+    "microtask_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-275.json",
+    "packet_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/packet.json",
+    "codex": ".GOV/codex/Handshake_Codex_v1.4.md",
+    "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
+  },
+  "lifecycle": {
+    "status": "PENDING",
+    "depends_on": [],
+    "blocks": [],
+    "active": false,
+    "validator_verdict": "PENDING",
+    "claimed_by": null,
+    "completed_by": null,
+    "next_actor": "Development Lead"
+  },
+  "scope": {
+    "summary": "The faults that were found at aa90cb148 and had no microtask are gone.",
+    "allowed_paths": [
+      "the files of the fault or module concerned"
+    ],
+    "allowed_paths_status": "AREA_ONLY; exact files are granted at claim",
+    "forbidden_paths": [
+      ".GOV/** from the product implementation lane"
+    ],
+    "acceptance_criteria": [
+      "AC275-1: An agent click made right after start-up is carried out and its receipt is saved.",
+      "AC275-2: The list of models in Runtime Chat can be closed without a choice.",
+      "AC275-3: Closing the app shortly after opening leaves no backend process running.",
+      "AC275-4: A failed sandbox check can be tried again without opening the workspace again.",
+      "AC275-5: The search field in Settings has a name for screen readers and agents, and the search bar does not keep redrawing while text is composed.",
+      "AC275-6: The three red Palmistry cases are solved, or are removed with the reason if they test nothing that is used."
+    ],
+    "non_goals": [
+      "Studio, new mood boards and CUI Studio features",
+      "Taking over the governance of the Handshake repository itself"
+    ]
+  },
+  "carried_over": {
+    "rule": "These points of older microtasks belong to this one. Read the old contract for its evidence and details. This contract wins where they differ. A point that fits no criterion goes back to the lead and is not dropped.",
+    "items": []
+  },
+  "gui_obligation": {
+    "operator_surface_required": true,
+    "argus_required": false
+  },
+  "user_manual_obligation": {
+    "required": true,
+    "same_change_update_required": true
+  },
+  "resource_privacy_obligation": {
+    "required": true,
+    "applicable": false,
+    "rule_refs": [
+      "HBR-PRIV-001",
+      "HBR-PRIV-002"
+    ]
+  },
+  "hbr_obligations": [
+    {
+      "rule_ref": "HBR-INT-009",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT275-RUN",
+      "obligation_or_reason": "The behaviour is visible in the three diagnostic tiers, or the reason why not is recorded."
+    },
+    {
+      "rule_ref": "HBR-QUIET-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT275-RUN",
+      "obligation_or_reason": "Automated checks run hidden and take no focus."
+    },
+    {
+      "rule_ref": "HBR-MAN-004",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT275-RUN",
+      "obligation_or_reason": "The manual changes in the same change."
+    },
+    {
+      "rule_ref": "HBR-PROOF-DEDUP-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT275-RUN",
+      "obligation_or_reason": "No second proof for a claim that is already shown."
+    },
+    {
+      "rule_ref": "HBR-INT-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT275-RUN",
+      "obligation_or_reason": "Trigger: WP modifies any externally-observable product behavior in src/, app/, or product runtime surfaces"
+    }
+  ],
+  "hbr_int_009_tier_obligations": [
+    {
+      "tier": "FLIGHT_RECORDER",
+      "required_outcome": "DISPOSITION_REQUIRED_BEFORE_CLAIM",
+      "result": "NOT_IMPLEMENTED_NOT_RUN"
+    },
+    {
+      "tier": "INTERNAL_DIAGNOSTICS",
+      "required_outcome": "DISPOSITION_REQUIRED_BEFORE_CLAIM",
+      "result": "NOT_IMPLEMENTED_NOT_RUN"
+    },
+    {
+      "tier": "PALMISTRY",
+      "required_outcome": "DISPOSITION_REQUIRED_BEFORE_CLAIM",
+      "result": "NOT_IMPLEMENTED_NOT_RUN"
+    }
+  ],
+  "red_team": {
+    "required": true,
+    "risks": [
+      "RT275-1 A fix hides the fault instead of solving it."
+    ],
+    "minimum_controls": [
+      "RT275-1: Each fault is first seen, then shown to be gone."
+    ]
+  },
+  "open_items": [],
+  "validation": {
+    "review_verdict": "PENDING",
+    "proof_records": [],
+    "implementation_result": "NOT_IMPLEMENTED_NOT_RUN"
+  }
+}

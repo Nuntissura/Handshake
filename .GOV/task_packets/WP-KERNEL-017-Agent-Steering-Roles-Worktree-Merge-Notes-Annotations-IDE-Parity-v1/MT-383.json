@@ -1,4 +1,17 @@
 {
+  "rewrite_20270101": {
+    "decided_by": "Operator, 2027-01-01",
+    "record_ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/WP-KERNEL-012-microtask-rewrite-20270101.json",
+    "meaning": "Brought into WP-KERNEL-012",
+    "disposition": "MOVE",
+    "new_microtasks": [
+      "MT-257",
+      "MT-259"
+    ],
+    "change_or_reason": "LM-OWN-004 and links.",
+    "carried_over": "Link has a kind, direction and origin; deleting a reference never changes the module record.",
+    "status_before": "PENDING"
+  },
   "schema_id": "hsk.microtask_contract@1",
   "schema_version": "microtask_contract_v1",
   "contract_authority": "PRIMARY_MACHINE_READABLE",
@@ -14,7 +27,7 @@
   "updated_at_utc": "2026-08-27T00:00:00Z",
   "authority_files": {"microtask_contract": ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/MT-383.json", "microtask_projection": "NOT_GENERATED_BY_DEFAULT", "packet_contract": ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/packet.json", "packet_stub": ".GOV/task_packets/stubs/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1.contract.json", "spec_current": ".GOV/spec/SPEC_CURRENT.md"},
   "markdown_projection": {"path": "NOT_GENERATED_BY_DEFAULT", "status": "NOT_GENERATED_BY_DEFAULT", "generator": "NONE_JSON_AUTHORITY_ONLY"},
-  "lifecycle": {"status": "PENDING", "depends_on": ["MT-382"], "blocks": ["MT-384"], "active": false, "validator_verdict": "PENDING"},
+  "lifecycle": {"status": "SUPERSEDED", "depends_on": ["MT-382"], "blocks": ["MT-384"], "active": false, "validator_verdict": "PENDING"},
   "no_context_startup": {
     "required_reads": [".GOV/spec/SPEC_CURRENT.md", ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/MT-381.json", ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/MT-382.json", ".GOV/codex/Handshake_Codex_v1.4.md", ".GOV/roles/coder/CODER_PROTOCOL.md"],
     "current_source_discovery": ["Inspect accepted Surreal schema and all current link/backlink/domain projection symbols.", "Discover exact existing plugin/registry conventions before naming extension points."],

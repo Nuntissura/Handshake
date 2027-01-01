@@ -1,4 +1,17 @@
 {
+  "rewrite_20270101": {
+    "decided_by": "Operator, 2027-01-01",
+    "record_ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/WP-KERNEL-012-microtask-rewrite-20270101.json",
+    "meaning": "Replaced by the new microtasks named here",
+    "disposition": "REPLACED",
+    "new_microtasks": [
+      "MT-235",
+      "MT-236"
+    ],
+    "change_or_reason": "No product path uses this queue (note of 24 December). HSKernel gets its own work records and hand-in.",
+    "carried_over": "Expired holder cannot change a successor's task; the same hand-in twice counts once; two models cannot claim one task; fair order; no forged completion after an expired claim.",
+    "status_before": "BLOCKED"
+  },
   "schema_id": "hsk.microtask_contract@1",
   "schema_version": "microtask_contract_v1",
   "contract_authority": "PRIMARY_MACHINE_READABLE",
@@ -282,7 +295,7 @@
     "generator": null
   },
   "lifecycle": {
-    "status": "BLOCKED",
+    "status": "SUPERSEDED",
     "blocked_on": "Codeleader allocation after current MT172 single-MT Product work",
     "depends_on": [],
     "blocks": [

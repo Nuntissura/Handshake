@@ -1,4 +1,17 @@
 {
+  "rewrite_20270101": {
+    "decided_by": "Operator, 2027-01-01",
+    "record_ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/WP-KERNEL-012-microtask-rewrite-20270101.json",
+    "meaning": "Replaced by the new microtasks named here",
+    "disposition": "REPLACED",
+    "new_microtasks": [
+      "MT-265",
+      "MT-229"
+    ],
+    "change_or_reason": "Twenty test scenarios against the old React baseline. Code scrolling is covered by MT-213 and MT-216; Loom sizes fit MT-265.",
+    "carried_over": "Limits: 1,000-block note opens within 2 s; 50-deep embed chain and a circular embed end cleanly; 1,000-node graph within 3 s; tag with 5,000 items within 2 s. Put the note limits in MT-217.",
+    "status_before": "BLOCKED"
+  },
   "schema_id": "hsk.microtask_contract@1",
   "schema_version": "microtask_contract_v1",
   "contract_authority": "PRIMARY_MACHINE_READABLE",
@@ -25,7 +38,7 @@
     "generator": "NONE_JSON_AUTHORITY_ONLY"
   },
   "lifecycle": {
-    "status": "BLOCKED",
+    "status": "SUPERSEDED",
     "active": false,
     "depends_on": [
       "MT-044",

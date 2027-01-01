@@ -1,4 +1,18 @@
 {
+  "rewrite_20270101": {
+    "decided_by": "Operator, 2027-01-01",
+    "record_ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/WP-KERNEL-012-microtask-rewrite-20270101.json",
+    "meaning": "Replaced by the new microtasks named here",
+    "disposition": "REPLACED",
+    "new_microtasks": [
+      "MT-231",
+      "MT-240",
+      "MT-260"
+    ],
+    "change_or_reason": "Merge itself passed by reading. Two signed-in checks still gave error 403 at the last recorded run.",
+    "carried_over": "Recheck those two refusals. Handoff, checkpoint and lease records are closed tables: new writers in MT-240 to MT-247 and MT-248 must bring their own account check. MT-185, MT-219 and MT-225 refer to this MT.",
+    "status_before": "BLOCKED"
+  },
   "state_refresh_20261022": {
     "state_id": "WP012-MT174-STATE-20261022",
     "recorded_at_utc": "2026-10-22T17:00:19.547814Z",
@@ -9030,13 +9044,13 @@
     "generator": null
   },
   "lifecycle": {
-    "status": "BLOCKED",
+    "status": "SUPERSEDED",
     "blocked_on": "Original snapshot proof2/import246 whole-three capture05 failed: 1 PASS, 2 public-session403 failures. Diagnostics and Chat path source-clear only; current Chat compilation, genuine model qualification, authenticated Native and all original consumed acceptance remain unproven.",
     "depends_on": [
       "MT-173"
     ],
     "blocks": [],
-    "active": true,
+    "active": false,
     "validator_verdict": null,
     "claimed_by": "KERNEL_BUILDER_PHASE02_IMPORT_OWNER",
     "claimed_at_utc": "2026-10-10T05:29:10.632262+00:00",

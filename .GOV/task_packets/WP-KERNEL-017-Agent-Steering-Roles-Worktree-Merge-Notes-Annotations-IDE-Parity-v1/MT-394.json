@@ -1,4 +1,16 @@
 {
+  "rewrite_20270101": {
+    "decided_by": "Operator, 2027-01-01",
+    "record_ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/WP-KERNEL-012-microtask-rewrite-20270101.json",
+    "meaning": "Brought into WP-KERNEL-012",
+    "disposition": "MOVE",
+    "new_microtasks": [
+      "MT-262"
+    ],
+    "change_or_reason": "Needed for notes on the new Loom.",
+    "carried_over": "Insert links to any item, show broken links, and open the original from history and search.",
+    "status_before": "PENDING"
+  },
   "schema_id": "hsk.microtask_contract@1",
   "schema_version": "microtask_contract_v1",
   "contract_authority": "PRIMARY_MACHINE_READABLE",
@@ -14,7 +26,7 @@
   "updated_at_utc": "2026-08-27T00:00:00Z",
   "authority_files": {"microtask_contract": ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/MT-394.json", "microtask_projection": "NOT_GENERATED_BY_DEFAULT", "packet_contract": ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/packet.json", "packet_stub": ".GOV/task_packets/stubs/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1.contract.json", "spec_current": ".GOV/spec/SPEC_CURRENT.md"},
   "markdown_projection": {"path": "NOT_GENERATED_BY_DEFAULT", "status": "NOT_GENERATED_BY_DEFAULT", "generator": "NONE_JSON_AUTHORITY_ONLY"},
-  "lifecycle": {"status": "PENDING", "depends_on": ["MT-393", "MT-385", "MT-386", "MT-388"], "blocks": ["MT-396", "MT-398"], "active": false, "validator_verdict": "PENDING"},
+  "lifecycle": {"status": "SUPERSEDED", "depends_on": ["MT-393", "MT-385", "MT-386", "MT-388"], "blocks": ["MT-396", "MT-398"], "active": false, "validator_verdict": "PENDING"},
   "no_context_startup": {
     "required_reads": [".GOV/spec/SPEC_CURRENT.md", ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/MT-385.json", ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/MT-386.json", ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/MT-388.json", ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/MT-393.json", ".GOV/codex/Handshake_Codex_v1.4.md"],
     "current_source_discovery": ["Inspect accepted Notes identity and Loom graph/media APIs plus every Notes navigation/editor command.", "Write RED flows for link insertion, backlink navigation, transclusion, media embed and cross-project share/revoke."],

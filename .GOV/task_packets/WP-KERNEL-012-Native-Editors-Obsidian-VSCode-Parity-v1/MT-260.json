@@ -1,0 +1,346 @@
+{
+  "schema_id": "hsk.microtask_contract@1",
+  "schema_version": "microtask_contract_v1",
+  "contract_authority": "PRIMARY_MACHINE_READABLE",
+  "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+  "mt_id": "MT-260",
+  "created_at_utc": "2027-01-01T01:08:25Z",
+  "updated_at_utc": "2027-01-01T01:08:25Z",
+  "identity": {
+    "mt_id": "MT-260",
+    "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+    "title": "Search in all modules",
+    "group": "Loom, the base that connects everything",
+    "version": 1,
+    "contract_revision": 1
+  },
+  "governance_basis": {
+    "pin_rule_ref": "packet.json#/governance_pin",
+    "build_rules_version_at_authoring": "2.0.0 (.GOV/roles_shared/records/HANDSHAKE_BUILD_RULES.json)",
+    "opened_by": "Development Lead, on approval of the Operator",
+    "decision_ref": "packet.json#/operator_decision_20270101_microtask_rewrite",
+    "rewrite_record_ref": "WP-KERNEL-012-microtask-rewrite-20270101.json"
+  },
+  "context_capsule": {
+    "specification_anchor_refs": [
+      ".GOV/spec/master-spec-v02.234 section 10.12, part 18 (LM)",
+      "MT basis: LM-OWN-003, 006, 007, 011, 012, LM-SEARCH"
+    ],
+    "read_context": [
+      "MT-260.json#/carried_over",
+      "WP-KERNEL-012-microtask-rewrite-20270101.json#/order",
+      "packet.json#/source_control (product worktree and branch)"
+    ],
+    "module_maintenance_refs": [
+      "MT-260.json#/execution/module_change_stage"
+    ]
+  },
+  "closure_unit": {
+    "outcome": "One search finds items of every module.",
+    "acceptance_refs": [
+      "AC260-1",
+      "AC260-2",
+      "AC260-3",
+      "AC260-4",
+      "AC260-5",
+      "AC260-6",
+      "AC260-7"
+    ],
+    "materialized_acceptance": [
+      {
+        "id": "AC260-1",
+        "text": "One search finds notes, code, files and CastKit items, and can be narrowed by tag, link, kind and workspace."
+      },
+      {
+        "id": "AC260-2",
+        "text": "Changed content is found under its new text and no longer under its old text."
+      },
+      {
+        "id": "AC260-3",
+        "text": "A module that works while Loom is away registers its items later, without loss or doubles."
+      },
+      {
+        "id": "AC260-4",
+        "text": "Renaming a file works from Loom; renaming another item passes the name to its module."
+      },
+      {
+        "id": "AC260-5",
+        "text": "Words, parts of words, typing errors and meaning all give results; without a model for meaning, search still works on words."
+      },
+      {
+        "id": "AC260-6",
+        "text": "Missing or outdated search data is found and repaired."
+      },
+      {
+        "id": "AC260-7",
+        "text": "Images can be found by likeness to another image."
+      }
+    ]
+  },
+  "model_routing": {
+    "model_tier": "strong",
+    "tier_reason": "Split into picotasks at claim; small models take the picotasks.",
+    "sized_for_declared_tier": true,
+    "escalate_to_tier_on_blocker": "strong"
+  },
+  "attempt_budget": {
+    "max_attempts_per_failing_check": 2,
+    "written_diagnosis_required_before_further_attempts": true,
+    "exhausted_budget_outcome": "blocked_with_diagnosis"
+  },
+  "execution": {
+    "lane": "planned_implementation",
+    "module_change_stage": "host_adaptation",
+    "depends_on": [
+      "MT-257",
+      "MT-259"
+    ],
+    "start_precondition": null,
+    "baseline_commit": "aa90cb148dc7e0b0a2386b88e33afee5afdb1ced",
+    "baseline_role": "Fallback version of the Operator. Read the current head again at claim.",
+    "work_area": [
+      "src/backend/handshake_core/src/ (Loom parts)",
+      "new Loom crates under src/backend/"
+    ],
+    "allowed_write_paths": [],
+    "allowed_write_paths_note": "The lead grants the exact files at claim, inside work_area, with one writer per file.",
+    "forbidden_write_paths": [
+      ".GOV/** from the product implementation lane",
+      "Any path that the lead has not granted"
+    ],
+    "reuse_first": "Move code that already works before writing new code. Old code that is touched follows HBR-CHANGE-002.",
+    "foreground_or_interactive_tools_forbidden": true
+  },
+  "proof": {
+    "rule": "The running app or module shows each criterion once. Keep at most a few automated checks: only for rights, privacy, saving, recovery or deletion. No test that only tests another test.",
+    "checks": [
+      {
+        "check_id": "MT260-RUN",
+        "executor_role": "KERNEL_BUILDER",
+        "claim_refs": [
+          "AC260-1",
+          "AC260-2",
+          "AC260-3",
+          "AC260-4",
+          "AC260-5",
+          "AC260-6",
+          "AC260-7"
+        ],
+        "command_or_method": "Show each criterion once in the running app, on the named commit.",
+        "expected": "Each criterion is seen as written.",
+        "evidence_required": [
+          "Commit",
+          "What was seen per criterion"
+        ]
+      }
+    ],
+    "independent_review_required": true,
+    "duplicate_parent_proof_forbidden": true
+  },
+  "authority_files": {
+    "microtask_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-260.json",
+    "packet_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/packet.json",
+    "codex": ".GOV/codex/Handshake_Codex_v1.4.md",
+    "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
+  },
+  "lifecycle": {
+    "status": "PENDING",
+    "depends_on": [
+      "MT-257",
+      "MT-259"
+    ],
+    "blocks": [
+      "MT-262",
+      "MT-266",
+      "MT-268"
+    ],
+    "active": false,
+    "validator_verdict": "PENDING",
+    "claimed_by": null,
+    "completed_by": null,
+    "next_actor": "Development Lead"
+  },
+  "scope": {
+    "summary": "One search finds items of every module.",
+    "allowed_paths": [
+      "src/backend/handshake_core/src/ (Loom parts)",
+      "new Loom crates under src/backend/"
+    ],
+    "allowed_paths_status": "AREA_ONLY; exact files are granted at claim",
+    "forbidden_paths": [
+      ".GOV/** from the product implementation lane"
+    ],
+    "acceptance_criteria": [
+      "AC260-1: One search finds notes, code, files and CastKit items, and can be narrowed by tag, link, kind and workspace.",
+      "AC260-2: Changed content is found under its new text and no longer under its old text.",
+      "AC260-3: A module that works while Loom is away registers its items later, without loss or doubles.",
+      "AC260-4: Renaming a file works from Loom; renaming another item passes the name to its module.",
+      "AC260-5: Words, parts of words, typing errors and meaning all give results; without a model for meaning, search still works on words.",
+      "AC260-6: Missing or outdated search data is found and repaired.",
+      "AC260-7: Images can be found by likeness to another image."
+    ],
+    "non_goals": [
+      "Studio, new mood boards and CUI Studio features",
+      "Taking over the governance of the Handshake repository itself"
+    ]
+  },
+  "carried_over": {
+    "rule": "These points of older microtasks belong to this one. Read the old contract for its evidence and details. This contract wins where they differ. A point that fits no criterion goes back to the lead and is not dropped.",
+    "items": [
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-068.json",
+        "title": "Link work packets and microtasks inside notes and code comments",
+        "carries": "locus:// chip in notes and in code comments; list of notes that name a work item; grey chip when missing. Bug for MT-260: second search with equal results gives error 500."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-153.json",
+        "title": "Only the signed-in owner can use the 68 Loom routes",
+        "carries": "Folders, wiki pages, canvases, saved views, graph, journal, pins, recent items, AI suggestions, thumbnails and Markdown import, each only for who may see it, with the name of the person on the receipt."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-174.json",
+        "title": "Bring start-up and shared core code together",
+        "carries": "Recheck those two refusals. Handoff, checkpoint and lease records are closed tables: new writers in MT-240 to MT-247 and MT-248 must bring their own account check. MT-185, MT-219 and MT-225 refer to this MT."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1/MT-016.json",
+        "title": "Separate model for meaning-based search",
+        "carries": "Own embedding model, chosen by declared capability. Never compare vectors of different models. Without one, search falls back to words, never to the chat model."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/MT-339.json",
+        "title": "Meaning-based search and live database updates",
+        "carries": "Meaning-based search inside the database with the access filter. Ending access also stops live updates."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/MT-384.json",
+        "title": "Access rules in Loom",
+        "carries": "Filter before reading, so counts and links reveal nothing. Ending access clears open lists."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/MT-387.json",
+        "title": "Search across notes, files and modules",
+        "carries": "Words, beginnings, typing errors and meaning, with filters on tag, folder, kind, date and module; result says why it matched."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/MT-391.json",
+        "title": "Check and repair Loom",
+        "carries": "Find missing or outdated search data and links and rebuild them safely after interruption."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-CKC-posekit-overhaul/MT-011.json",
+        "title": "Fuzzy, meaning-based and combined search, and tags",
+        "carries": "Fuzzy, meaning-based and combined search, search by likeness of an image, and notes on a tag."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-CKC-posekit-overhaul/MT-060.json",
+        "title": "Move albums, search and tag notes to SurrealDB",
+        "carries": "See MT-011 and MT-033 to MT-036."
+      }
+    ]
+  },
+  "gui_obligation": {
+    "operator_surface_required": false,
+    "argus_required": false
+  },
+  "user_manual_obligation": {
+    "required": true,
+    "same_change_update_required": true
+  },
+  "resource_privacy_obligation": {
+    "required": true,
+    "applicable": true,
+    "rule_refs": [
+      "HBR-PRIV-001",
+      "HBR-PRIV-002"
+    ]
+  },
+  "hbr_obligations": [
+    {
+      "rule_ref": "HBR-INT-009",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT260-RUN",
+      "obligation_or_reason": "The behaviour is visible in the three diagnostic tiers, or the reason why not is recorded."
+    },
+    {
+      "rule_ref": "HBR-QUIET-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT260-RUN",
+      "obligation_or_reason": "Automated checks run hidden and take no focus."
+    },
+    {
+      "rule_ref": "HBR-MAN-004",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT260-RUN",
+      "obligation_or_reason": "The manual changes in the same change."
+    },
+    {
+      "rule_ref": "HBR-PROOF-DEDUP-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT260-RUN",
+      "obligation_or_reason": "No second proof for a claim that is already shown."
+    },
+    {
+      "rule_ref": "HBR-PRIV-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT260-RUN",
+      "obligation_or_reason": "Trigger: WP touches any folder, file, database row or namespace, project, asset, artifact, memory, model context, workflow record, log, trace, index entry, thumbnail, cache, derivative, export, remote object, or other product-managed resource"
+    },
+    {
+      "rule_ref": "HBR-PRIV-004",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT260-RUN",
+      "obligation_or_reason": "Trigger: WP derives new content or metadata from one or more source resources"
+    },
+    {
+      "rule_ref": "HBR-INT-003",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT260-RUN",
+      "obligation_or_reason": "Trigger: WP creates or modifies any path that mutates durable authoritative state"
+    },
+    {
+      "rule_ref": "HBR-DATA-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT260-RUN",
+      "obligation_or_reason": "Trigger: persistent state schema file format import export or database changes"
+    },
+    {
+      "rule_ref": "HBR-SEMANTIC-MODULE-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT260-RUN",
+      "obligation_or_reason": "Trigger: feature primitive module or presentation surface changes"
+    }
+  ],
+  "hbr_int_009_tier_obligations": [
+    {
+      "tier": "FLIGHT_RECORDER",
+      "required_outcome": "DISPOSITION_REQUIRED_BEFORE_CLAIM",
+      "result": "NOT_IMPLEMENTED_NOT_RUN"
+    },
+    {
+      "tier": "INTERNAL_DIAGNOSTICS",
+      "required_outcome": "DISPOSITION_REQUIRED_BEFORE_CLAIM",
+      "result": "NOT_IMPLEMENTED_NOT_RUN"
+    },
+    {
+      "tier": "PALMISTRY",
+      "required_outcome": "DISPOSITION_REQUIRED_BEFORE_CLAIM",
+      "result": "NOT_IMPLEMENTED_NOT_RUN"
+    }
+  ],
+  "red_team": {
+    "required": true,
+    "risks": [
+      "RT260-1 Search finds text that was removed or that the person may not see."
+    ],
+    "minimum_controls": [
+      "RT260-1: Filter before reading and a check after change, removal and withdrawal."
+    ]
+  },
+  "open_items": [],
+  "validation": {
+    "review_verdict": "PENDING",
+    "proof_records": [],
+    "implementation_result": "NOT_IMPLEMENTED_NOT_RUN"
+  }
+}

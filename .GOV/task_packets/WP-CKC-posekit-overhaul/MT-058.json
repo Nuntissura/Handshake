@@ -1,4 +1,16 @@
 {
+  "rewrite_20270101": {
+    "decided_by": "Operator, 2027-01-01",
+    "record_ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/WP-KERNEL-012-microtask-rewrite-20270101.json",
+    "meaning": "Replaced by the new microtasks named here",
+    "disposition": "REPLACED",
+    "new_microtasks": [
+      "MT-266"
+    ],
+    "change_or_reason": "Written new without the tables for tags, search, collections, story and mood boards.",
+    "carried_over": "Only CastKit's own content. Existing code can serve as example.",
+    "status_before": "READY_FOR_VALIDATION"
+  },
   "schema_id": "hsk.microtask_contract@1",
   "schema_version": "microtask_contract_v1",
   "contract_authority": "PRIMARY_MACHINE_READABLE",
@@ -29,7 +41,7 @@
     "source_file": ".GOV/task_packets/WP-CKC-posekit-overhaul/MT-058.json"
   },
   "lifecycle": {
-    "status": "READY_FOR_VALIDATION",
+    "status": "SUPERSEDED",
     "active": false,
     "depends_on": [],
     "claimed_by": "KERNEL_BUILDER-20260906-141914",

@@ -1,4 +1,12 @@
 {
+  "rewrite_20270101": {
+    "decided_by": "Operator, 2027-01-01",
+    "record_ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/WP-KERNEL-012-microtask-rewrite-20270101.json",
+    "meaning": "Stays, with the corrected criteria below",
+    "disposition": "KEEP_TRIM",
+    "change_or_reason": "AC228-1: Loom AI review must use the new Loom, after MT-262. AC228-2: session tree belongs with MT-254. AC228-4: downloads go into the MT-258 list.",
+    "status_before": "PENDING"
+  },
   "schema_id": "hsk.microtask_contract@1",
   "schema_version": "microtask_contract_v1",
   "contract_authority": "PRIMARY_MACHINE_READABLE",
@@ -115,7 +123,7 @@
     "baseline_role": "Read for source_evidence only; read the files again at claim.",
     "foreground_or_interactive_tools_forbidden": true,
     "foreground_note": "The one try by hand (MT228-HAND) is the exception.",
-    "depends_on": [],
+    "depends_on": ["MT-254", "MT-258", "MT-262"],
     "start_precondition": "Met: the exact list of files is in this contract. One writer per file at a time.",
     "allowed_write_paths": [
       "All rows: src/frontend/handshake_native/src/app.rs (only opening the pages)",
@@ -202,7 +210,7 @@
   },
   "lifecycle": {
     "status": "PENDING",
-    "depends_on": [],
+    "depends_on": ["MT-254", "MT-258", "MT-262"],
     "blocks": [],
     "active": false,
     "validator_verdict": "PENDING",

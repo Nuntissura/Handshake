@@ -1,4 +1,12 @@
 {
+  "rewrite_20270101": {
+    "decided_by": "Operator, 2027-01-01",
+    "record_ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/WP-KERNEL-012-microtask-rewrite-20270101.json",
+    "meaning": "Stays, with the corrected criteria below",
+    "disposition": "KEEP_TRIM",
+    "change_or_reason": "AC-167-4: drop the MT-065 rerun, keep MT-008 and MT-064. Speed limit and MT-168 dependency stay.",
+    "status_before": "BLOCKED"
+  },
   "schema_id": "hsk.microtask_contract@1",
   "schema_version": "microtask_contract_v1",
   "contract_authority": "PRIMARY_MACHINE_READABLE",

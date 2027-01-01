@@ -1,4 +1,16 @@
 {
+  "rewrite_20270101": {
+    "decided_by": "Operator, 2027-01-01",
+    "record_ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/WP-KERNEL-012-microtask-rewrite-20270101.json",
+    "meaning": "Replaced by the new microtasks named here",
+    "disposition": "REPLACED",
+    "new_microtasks": [
+      "MT-254"
+    ],
+    "change_or_reason": "Settings and screens part.",
+    "carried_over": "Settings show cloud consent state per provider with refusal reason, and how many models may run together. Models can open the screen like a person.",
+    "status_before": "BLOCKED_ON_DEPENDENCY"
+  },
   "schema_id": "hsk.microtask_contract@1",
   "schema_version": "microtask_contract_v1",
   "contract_authority": "PRIMARY_MACHINE_READABLE",
@@ -52,10 +64,10 @@
     }
   },
   "lifecycle": {
-    "status": "BLOCKED_ON_DEPENDENCY",
+    "status": "SUPERSEDED",
     "depends_on": [],
     "blocks": [],
-    "active": true,
+    "active": false,
     "validator_verdict": "FAIL_V5",
     "claimed_by": "KERNEL_BUILDER-20260729-225554",
     "claimed_at_utc": "2026-07-30T04:30:00Z",

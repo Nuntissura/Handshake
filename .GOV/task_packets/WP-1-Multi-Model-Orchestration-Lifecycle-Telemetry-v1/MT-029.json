@@ -1,4 +1,17 @@
 {
+  "rewrite_20270101": {
+    "decided_by": "Operator, 2027-01-01",
+    "record_ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/WP-KERNEL-012-microtask-rewrite-20270101.json",
+    "meaning": "Replaced by the new microtasks named here",
+    "disposition": "REPLACED",
+    "new_microtasks": [
+      "MT-241",
+      "MT-248"
+    ],
+    "change_or_reason": "Implemented but never run; belongs to recovery in the HSKernel kit.",
+    "carried_over": "Only the current owner can continue a run. Unknown outcome stays unknown and is not repeated.",
+    "status_before": "SOURCE_IMPLEMENTED_REVIEWED_PROOF_UNRUN"
+  },
   "source_publication_observation_20261016": {
     "status": "INDEPENDENTLY_VERIFIED_SOURCE_PUBLICATION_ONLY",
     "owning_publication_ref": ".GOV/task_packets/WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1/MT-017.json#/reviewed_member_and_checkpoint_source_publication_20261016/actual_publication/independent_canonical_verification_20261016",
@@ -605,7 +618,7 @@
     "generator": null
   },
   "lifecycle": {
-    "status": "SOURCE_IMPLEMENTED_REVIEWED_PROOF_UNRUN",
+    "status": "SUPERSEDED",
     "depends_on": [],
     "blocks": [],
     "active": false,

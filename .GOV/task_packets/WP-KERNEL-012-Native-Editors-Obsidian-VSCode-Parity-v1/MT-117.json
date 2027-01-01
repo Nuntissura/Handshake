@@ -1,4 +1,18 @@
 {
+  "rewrite_20270101": {
+    "decided_by": "Operator, 2027-01-01",
+    "record_ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/WP-KERNEL-012-microtask-rewrite-20270101.json",
+    "meaning": "Stays, with the corrected criteria below",
+    "disposition": "KEEP_TRIM",
+    "change_or_reason": "AC-117-4: rerun of MT-074 becomes one direct check per action. AC-117-3 and the blocker MT-074 need the same change.",
+    "status_before": "BLOCKED",
+    "dependency_change": {
+      "removed": [
+        "MT-074"
+      ],
+      "added": []
+    }
+  },
   "schema_id": "hsk.microtask_contract@1",
   "schema_version": "microtask_contract_v1",
   "contract_authority": "PRIMARY_MACHINE_READABLE",
@@ -100,15 +114,11 @@
     }
   },
   "lifecycle": {
-    "status": "BLOCKED",
-    "blocked_on": "MT-074",
+    "status": "PENDING",
+    "blocked_on": null,
     "blocked_on_note_20261001": "was MT-066 (now PASS_V9); depends_on MT-074 is BLOCKED (orchestrator 2026-10-01, CX-STATUS-002)",
     "active": false,
-    "depends_on": [
-      "MT-066",
-      "MT-067",
-      "MT-074"
-    ],
+    "depends_on": ["MT-066", "MT-067"],
     "blocks": [],
     "validator_verdict": "BLOCKED",
     "claimed_by": "KERNEL_BUILDER-20260812-113007",

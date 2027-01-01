@@ -1,4 +1,18 @@
 {
+  "rewrite_20270101": {
+    "decided_by": "Operator, 2027-01-01",
+    "record_ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/WP-KERNEL-012-microtask-rewrite-20270101.json",
+    "meaning": "Replaced by the new microtasks named here",
+    "disposition": "REPLACED",
+    "new_microtasks": [
+      "MT-235",
+      "MT-248",
+      "MT-259"
+    ],
+    "change_or_reason": "MT-248 takeover and MT-235 context selection cover the handoff without chat.",
+    "carried_over": "Next model gets references with content hash, marked chosen, rejected or unresolved. Missing or changed content is refused. Loom items passed by stable reference.",
+    "status_before": "BLOCKED_ON_DEPENDENCY"
+  },
   "schema_id": "hsk.microtask_contract@1",
   "schema_version": "microtask_contract_v1",
   "contract_authority": "PRIMARY_MACHINE_READABLE",
@@ -155,7 +169,7 @@
     "status": "SKIPPED_MINIMAL_GOVERNANCE"
   },
   "lifecycle": {
-    "status": "BLOCKED_ON_DEPENDENCY",
+    "status": "SUPERSEDED",
     "depends_on": [
       "MT-002",
       "MT-004"

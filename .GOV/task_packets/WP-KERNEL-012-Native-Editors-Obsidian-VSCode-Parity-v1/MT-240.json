@@ -1,0 +1,390 @@
+{
+  "schema_id": "hsk.microtask_contract@1",
+  "schema_version": "microtask_contract_v1",
+  "contract_authority": "PRIMARY_MACHINE_READABLE",
+  "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+  "mt_id": "MT-240",
+  "created_at_utc": "2027-01-01T01:08:25Z",
+  "updated_at_utc": "2027-01-01T01:08:25Z",
+  "identity": {
+    "mt_id": "MT-240",
+    "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+    "title": "Model runs that start and stop safely",
+    "group": "HSKernel and multi-model",
+    "version": 1,
+    "contract_revision": 1
+  },
+  "governance_basis": {
+    "pin_rule_ref": "packet.json#/governance_pin",
+    "build_rules_version_at_authoring": "2.0.0 (.GOV/roles_shared/records/HANDSHAKE_BUILD_RULES.json)",
+    "opened_by": "Development Lead, on approval of the Operator",
+    "decision_ref": "packet.json#/operator_decision_20270101_microtask_rewrite",
+    "rewrite_record_ref": "WP-KERNEL-012-microtask-rewrite-20270101.json"
+  },
+  "context_capsule": {
+    "specification_anchor_refs": [
+      ".GOV/spec/master-spec-v02.234 section 16 (HSKERNEL)",
+      ".GOV/spec/master-spec-v02.234 section 4.3.9",
+      "MT basis: HSKERNEL-046, 047, 049, 051, 064, 4.3.9, INV-MM-001"
+    ],
+    "read_context": [
+      "MT-240.json#/carried_over",
+      "WP-KERNEL-012-microtask-rewrite-20270101.json#/order",
+      "packet.json#/source_control (product worktree and branch)",
+      "Asset repository: open it through the create-assets skill; it gives the checkout"
+    ],
+    "module_maintenance_refs": [
+      "MT-240.json#/execution/module_change_stage"
+    ]
+  },
+  "closure_unit": {
+    "outcome": "Each model run has an owner, a record and an end.",
+    "acceptance_refs": [
+      "AC240-1",
+      "AC240-2",
+      "AC240-3",
+      "AC240-4",
+      "AC240-5",
+      "AC240-6",
+      "AC240-7"
+    ],
+    "materialized_acceptance": [
+      {
+        "id": "AC240-1",
+        "text": "There is one way to start a model, for local, cloud and helper models, and a run that cannot be recorded does not start."
+      },
+      {
+        "id": "AC240-2",
+        "text": "Stopping a model stops everything it started and frees its memory; a failed stop stays visible and is tried again."
+      },
+      {
+        "id": "AC240-3",
+        "text": "A place to run that is not available is reported and not replaced silently."
+      },
+      {
+        "id": "AC240-4",
+        "text": "Healthy processes are never stopped by cleanup."
+      },
+      {
+        "id": "AC240-5",
+        "text": "Shutdown first saves waiting events and reports it when that fails."
+      },
+      {
+        "id": "AC240-6",
+        "text": "Without any model the person can still read and edit all records."
+      },
+      {
+        "id": "AC240-7",
+        "text": "Each tool call of any model is allowed, refused or asked, as the project has set; an unknown tool or no answer means refusal, and each decision is recorded."
+      }
+    ]
+  },
+  "model_routing": {
+    "model_tier": "strong",
+    "tier_reason": "Split into picotasks at claim; small models take the picotasks.",
+    "sized_for_declared_tier": true,
+    "escalate_to_tier_on_blocker": "strong"
+  },
+  "attempt_budget": {
+    "max_attempts_per_failing_check": 2,
+    "written_diagnosis_required_before_further_attempts": true,
+    "exhausted_budget_outcome": "blocked_with_diagnosis"
+  },
+  "execution": {
+    "lane": "planned_implementation",
+    "module_change_stage": "standalone_source",
+    "depends_on": [
+      "MT-233"
+    ],
+    "start_precondition": null,
+    "baseline_commit": "aa90cb148dc7e0b0a2386b88e33afee5afdb1ced",
+    "baseline_role": "Fallback version of the Operator. Read the current head again at claim.",
+    "work_area": [
+      "hskernel/ in the asset repository (branch codex/handpick)"
+    ],
+    "allowed_write_paths": [],
+    "allowed_write_paths_note": "The lead grants the exact files at claim, inside work_area, with one writer per file.",
+    "forbidden_write_paths": [
+      ".GOV/** from the product implementation lane",
+      "Any path that the lead has not granted"
+    ],
+    "reuse_first": "Move code that already works before writing new code. Old code that is touched follows HBR-CHANGE-002.",
+    "foreground_or_interactive_tools_forbidden": true
+  },
+  "proof": {
+    "rule": "The running app or module shows each criterion once. Keep at most a few automated checks: only for rights, privacy, saving, recovery or deletion. No test that only tests another test.",
+    "checks": [
+      {
+        "check_id": "MT240-RUN",
+        "executor_role": "KERNEL_BUILDER",
+        "claim_refs": [
+          "AC240-1",
+          "AC240-2",
+          "AC240-3",
+          "AC240-4",
+          "AC240-5",
+          "AC240-6",
+          "AC240-7"
+        ],
+        "command_or_method": "Show each criterion once in the running module, in its own build, on the named commit.",
+        "expected": "Each criterion is seen as written.",
+        "evidence_required": [
+          "Commit",
+          "What was seen per criterion"
+        ]
+      }
+    ],
+    "independent_review_required": true,
+    "duplicate_parent_proof_forbidden": true
+  },
+  "authority_files": {
+    "microtask_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-240.json",
+    "packet_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/packet.json",
+    "codex": ".GOV/codex/Handshake_Codex_v1.4.md",
+    "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
+  },
+  "lifecycle": {
+    "status": "PENDING",
+    "depends_on": [
+      "MT-233"
+    ],
+    "blocks": [
+      "MT-241",
+      "MT-242"
+    ],
+    "active": false,
+    "validator_verdict": "PENDING",
+    "claimed_by": null,
+    "completed_by": null,
+    "next_actor": "Development Lead"
+  },
+  "scope": {
+    "summary": "Each model run has an owner, a record and an end.",
+    "allowed_paths": [
+      "hskernel/ in the asset repository (branch codex/handpick)"
+    ],
+    "allowed_paths_status": "AREA_ONLY; exact files are granted at claim",
+    "forbidden_paths": [
+      ".GOV/** from the product implementation lane"
+    ],
+    "acceptance_criteria": [
+      "AC240-1: There is one way to start a model, for local, cloud and helper models, and a run that cannot be recorded does not start.",
+      "AC240-2: Stopping a model stops everything it started and frees its memory; a failed stop stays visible and is tried again.",
+      "AC240-3: A place to run that is not available is reported and not replaced silently.",
+      "AC240-4: Healthy processes are never stopped by cleanup.",
+      "AC240-5: Shutdown first saves waiting events and reports it when that fails.",
+      "AC240-6: Without any model the person can still read and edit all records.",
+      "AC240-7: Each tool call of any model is allowed, refused or asked, as the project has set; an unknown tool or no answer means refusal, and each decision is recorded."
+    ],
+    "non_goals": [
+      "Studio, new mood boards and CUI Studio features",
+      "Taking over the governance of the Handshake repository itself"
+    ]
+  },
+  "carried_over": {
+    "rule": "These points of older microtasks belong to this one. Read the old contract for its evidence and details. This contract wins where they differ. A point that fits no criterion goes back to the lead and is not dropped.",
+    "items": [
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-173.json",
+        "title": "Bring database code from three branches together",
+        "carries": "Shared-editing update and its event are saved together or not at all; two simultaneous updates give a clear conflict, not error 500 (reported 22 December, recheck)."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-174.json",
+        "title": "Bring start-up and shared core code together",
+        "carries": "Recheck those two refusals. Handoff, checkpoint and lease records are closed tables: new writers in MT-240 to MT-247 and MT-248 must bring their own account check. MT-185, MT-219 and MT-225 refer to this MT."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1/MT-002.json",
+        "title": "Stored records for model runs, lanes and messages",
+        "carries": "Every run is bound to project, task and session. Same operation sent twice has one effect; same key with other content is refused. Order comes from sequence number, never from time."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1/MT-003.json",
+        "title": "One way to start every kind of model",
+        "carries": "Built-in engine is the default; no automatic Ollama. No local model configured gives a clear refusal. Embeddings keep working. Missing start reason is recorded. One start path for local, cloud, command-line and helper models."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1/MT-017.json",
+        "title": "Sixteen remaining hardening points for model orchestration",
+        "carries": "Stop mid-answer keeps the written part and rejects late output. One consent can cover named models of one run; revoking stops all. Keys never appear in logs or memory. Each activity recorded once."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1/MT-019.json",
+        "title": "Clean up abandoned model processes",
+        "carries": "Cleanup runs at start and regularly while the app runs. Never stops healthy processes of a live app. Failed stop stays visible and is retried."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1/MT-020.json",
+        "title": "Model factory and clean shutdown",
+        "carries": "Shutdown stores waiting events first and reports failure when it cannot. Pending events are delivered once after restart. Failed start leaves nothing behind."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1/MT-026.json",
+        "title": "Separate library for owning running processes",
+        "carries": "Every process has exactly one owner until its real end is seen."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/MT-001.json",
+        "title": "Stored record of a long model session",
+        "carries": "Session, turn and item with states including waiting for permission, interrupted and failed; impossible state changes are refused."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/MT-005.json",
+        "title": "Supervise and stop long model sessions",
+        "carries": "Ask to stop first, then stop all child processes. Silence is only a warning. No automatic restart."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/MT-009.json",
+        "title": "Live events from model sessions",
+        "carries": "Several listeners get events in order; a listener that misses events is told so."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/MT-011.json",
+        "title": "Allow, refuse or ask per tool call",
+        "carries": "Allow, refuse, ask the person or stop. Unknown tools are refused. No answer means refusal. Every decision is recorded with its rule."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/MT-141.json",
+        "title": "Each session gets its own Git branch",
+        "carries": "Separate work folder and named branch per model. Unmerged branch is never deleted."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/MT-161.json",
+        "title": "Event types for steering and tasks",
+        "carries": "Events hold sender, receiver, task and time, with a fingerprint or shortened text instead of raw content."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/MT-162.json",
+        "title": "Stored records of steering, lineage and runs",
+        "carries": "Refused starts are also kept. History can only be added to."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-CKC-posekit-overhaul/MT-022.json",
+        "title": "Several models can work in Atelier at once",
+        "carries": "Fixed ids, attributed changes, two writers never lose each other's work."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-CKC-posekit-overhaul/MT-062.json",
+        "title": "Move poses, settings and model leases to SurrealDB",
+        "carries": "Command list and lease controls in the Posekit screen go; a person watches models in HSKernel."
+      }
+    ]
+  },
+  "gui_obligation": {
+    "operator_surface_required": false,
+    "argus_required": false
+  },
+  "user_manual_obligation": {
+    "required": true,
+    "same_change_update_required": true
+  },
+  "resource_privacy_obligation": {
+    "required": true,
+    "applicable": true,
+    "rule_refs": [
+      "HBR-PRIV-001",
+      "HBR-PRIV-002"
+    ]
+  },
+  "hbr_obligations": [
+    {
+      "rule_ref": "HBR-INT-009",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT240-RUN",
+      "obligation_or_reason": "The behaviour is visible in the three diagnostic tiers, or the reason why not is recorded."
+    },
+    {
+      "rule_ref": "HBR-QUIET-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT240-RUN",
+      "obligation_or_reason": "Automated checks run hidden and take no focus."
+    },
+    {
+      "rule_ref": "HBR-MAN-004",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT240-RUN",
+      "obligation_or_reason": "The manual changes in the same change."
+    },
+    {
+      "rule_ref": "HBR-PROOF-DEDUP-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT240-RUN",
+      "obligation_or_reason": "No second proof for a claim that is already shown."
+    },
+    {
+      "rule_ref": "HBR-PRIV-002",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT240-RUN",
+      "obligation_or_reason": "Trigger: WP exposes or consumes resources through SurrealDB, storage, filesystem, resource broker, API, search, model retrieval, tool calls, previews, exports, synchronization, or UI queries"
+    },
+    {
+      "rule_ref": "HBR-INT-003",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT240-RUN",
+      "obligation_or_reason": "Trigger: WP creates or modifies any path that mutates durable authoritative state"
+    },
+    {
+      "rule_ref": "HBR-SECURITY-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT240-RUN",
+      "obligation_or_reason": "Trigger: untrusted input identity authorization secret command query path or external boundary changes"
+    },
+    {
+      "rule_ref": "HBR-SDK-API-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT240-RUN",
+      "obligation_or_reason": "Trigger: tool or primitive created exposed or changed"
+    },
+    {
+      "rule_ref": "HBR-CORE-REPLAY-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT240-RUN",
+      "obligation_or_reason": "Trigger: operation can retry replay resume duplicate or cross process boundary"
+    },
+    {
+      "rule_ref": "HBR-QUIET-003",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT240-RUN",
+      "obligation_or_reason": "Trigger: WP introduces or modifies any process lifecycle: spawn, schedule, supervise, reclaim"
+    },
+    {
+      "rule_ref": "HBR-PAR-RUNTIME-005",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT240-RUN",
+      "obligation_or_reason": "Trigger: operations spawn concurrent children or delegate background work"
+    }
+  ],
+  "hbr_int_009_tier_obligations": [
+    {
+      "tier": "FLIGHT_RECORDER",
+      "required_outcome": "DISPOSITION_REQUIRED_BEFORE_CLAIM",
+      "result": "NOT_IMPLEMENTED_NOT_RUN"
+    },
+    {
+      "tier": "INTERNAL_DIAGNOSTICS",
+      "required_outcome": "DISPOSITION_REQUIRED_BEFORE_CLAIM",
+      "result": "NOT_IMPLEMENTED_NOT_RUN"
+    },
+    {
+      "tier": "PALMISTRY",
+      "required_outcome": "DISPOSITION_REQUIRED_BEFORE_CLAIM",
+      "result": "NOT_IMPLEMENTED_NOT_RUN"
+    }
+  ],
+  "red_team": {
+    "required": true,
+    "risks": [
+      "RT240-1 A child process lives on after the stop and keeps memory."
+    ],
+    "minimum_controls": [
+      "RT240-1: Ownership of the whole process tree; the stop counts only when the end is seen."
+    ]
+  },
+  "open_items": [],
+  "validation": {
+    "review_verdict": "PENDING",
+    "proof_records": [],
+    "implementation_result": "NOT_IMPLEMENTED_NOT_RUN"
+  }
+}

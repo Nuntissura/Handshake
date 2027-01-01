@@ -1,4 +1,16 @@
 {
+  "rewrite_20270101": {
+    "decided_by": "Operator, 2027-01-01",
+    "record_ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/WP-KERNEL-012-microtask-rewrite-20270101.json",
+    "meaning": "Replaced by the new microtasks named here",
+    "disposition": "REPLACED",
+    "new_microtasks": [
+      "MT-254"
+    ],
+    "change_or_reason": "Manual text moves; checking scripts for the repository go.",
+    "carried_over": "Manual explains what a refused start means, limits on simultaneous models and how to recover, and that external engines cannot be started by HSKernel.",
+    "status_before": "BLOCKED_ON_DEPENDENCY"
+  },
   "schema_id": "hsk.microtask_contract@1",
   "schema_version": "microtask_contract_v1",
   "contract_authority": "PRIMARY_MACHINE_READABLE",
@@ -142,13 +154,13 @@
     "RESIDUAL_UNCERTAINTY": "No Cargo, build, runtime, startup, socket, Argus, or pixel proof ran. Concurrent source can invalidate inspected signatures; all commands remain future proof only until missing targets land and the candidate tree is frozen."
   },
   "lifecycle": {
-    "status": "BLOCKED_ON_DEPENDENCY",
+    "status": "SUPERSEDED",
     "depends_on": [
       "MT-010",
       "MT-011"
     ],
     "blocks": [],
-    "active": true,
+    "active": false,
     "validator_verdict": null,
     "claimed_by": null,
     "claimed_at_utc": null,

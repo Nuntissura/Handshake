@@ -1,0 +1,400 @@
+{
+  "schema_id": "hsk.microtask_contract@1",
+  "schema_version": "microtask_contract_v1",
+  "contract_authority": "PRIMARY_MACHINE_READABLE",
+  "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+  "mt_id": "MT-259",
+  "created_at_utc": "2027-01-01T01:08:25Z",
+  "updated_at_utc": "2027-01-01T01:08:25Z",
+  "identity": {
+    "mt_id": "MT-259",
+    "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+    "title": "Tags, links, ratings and collections for everything",
+    "group": "Loom, the base that connects everything",
+    "version": 1,
+    "contract_revision": 1
+  },
+  "governance_basis": {
+    "pin_rule_ref": "packet.json#/governance_pin",
+    "build_rules_version_at_authoring": "2.0.0 (.GOV/roles_shared/records/HANDSHAKE_BUILD_RULES.json)",
+    "opened_by": "Development Lead, on approval of the Operator",
+    "decision_ref": "packet.json#/operator_decision_20270101_microtask_rewrite",
+    "rewrite_record_ref": "WP-KERNEL-012-microtask-rewrite-20270101.json"
+  },
+  "context_capsule": {
+    "specification_anchor_refs": [
+      ".GOV/spec/master-spec-v02.234 section 10.12, part 18 (LM)",
+      "MT basis: LM-OWN-005, 008, LM-FILE-004, LM-TAG, LM-LINK"
+    ],
+    "read_context": [
+      "MT-259.json#/carried_over",
+      "WP-KERNEL-012-microtask-rewrite-20270101.json#/order",
+      "packet.json#/source_control (product worktree and branch)"
+    ],
+    "module_maintenance_refs": [
+      "MT-259.json#/execution/module_change_stage"
+    ]
+  },
+  "closure_unit": {
+    "outcome": "Tags and links made in one module are there in all others.",
+    "acceptance_refs": [
+      "AC259-1",
+      "AC259-2",
+      "AC259-3",
+      "AC259-4",
+      "AC259-5",
+      "AC259-6",
+      "AC259-7",
+      "AC259-8",
+      "AC259-9",
+      "AC259-10",
+      "AC259-11"
+    ],
+    "materialized_acceptance": [
+      {
+        "id": "AC259-1",
+        "text": "A tag, rating, color label or collection set in one module shows in all others."
+      },
+      {
+        "id": "AC259-2",
+        "text": "Notes, code, images, renders, CastKit items and work items can be linked to each other, and a link can be followed both ways."
+      },
+      {
+        "id": "AC259-3",
+        "text": "A link opens the item in the screen that belongs to its kind."
+      },
+      {
+        "id": "AC259-4",
+        "text": "A tag suggested by a model counts only after a person accepts it."
+      },
+      {
+        "id": "AC259-5",
+        "text": "No module has its own tags or its own links to other modules."
+      },
+      {
+        "id": "AC259-6",
+        "text": "A model can suggest tags and links; the person accepts or refuses them."
+      },
+      {
+        "id": "AC259-7",
+        "text": "The order in a collection stays after a reload, and a tag can have a note of its own."
+      },
+      {
+        "id": "AC259-8",
+        "text": "Work packets, microtasks and picotasks of HSKernel are in Loom, can be tagged and linked, and can be named in notes and code comments; a change in Loom never changes the work item. Shown with one real work item, also after a restart."
+      },
+      {
+        "id": "AC259-9",
+        "text": "Loom reports a missing work item as missing and gives for each work item the notes that name it."
+      },
+      {
+        "id": "AC259-10",
+        "text": "The origin of an image can differ per collection."
+      },
+      {
+        "id": "AC259-11",
+        "text": "A model that takes over gets the linked Loom items by a fixed reference."
+      }
+    ]
+  },
+  "model_routing": {
+    "model_tier": "strong",
+    "tier_reason": "Split into picotasks at claim; small models take the picotasks.",
+    "sized_for_declared_tier": true,
+    "escalate_to_tier_on_blocker": "strong"
+  },
+  "attempt_budget": {
+    "max_attempts_per_failing_check": 2,
+    "written_diagnosis_required_before_further_attempts": true,
+    "exhausted_budget_outcome": "blocked_with_diagnosis"
+  },
+  "execution": {
+    "lane": "planned_implementation",
+    "module_change_stage": "host_adaptation",
+    "depends_on": [
+      "MT-257"
+    ],
+    "start_precondition": null,
+    "baseline_commit": "aa90cb148dc7e0b0a2386b88e33afee5afdb1ced",
+    "baseline_role": "Fallback version of the Operator. Read the current head again at claim.",
+    "work_area": [
+      "src/backend/handshake_core/src/ (Loom parts)",
+      "new Loom crates under src/backend/"
+    ],
+    "allowed_write_paths": [],
+    "allowed_write_paths_note": "The lead grants the exact files at claim, inside work_area, with one writer per file.",
+    "forbidden_write_paths": [
+      ".GOV/** from the product implementation lane",
+      "Any path that the lead has not granted"
+    ],
+    "reuse_first": "Move code that already works before writing new code. Old code that is touched follows HBR-CHANGE-002.",
+    "foreground_or_interactive_tools_forbidden": true
+  },
+  "proof": {
+    "rule": "The running app or module shows each criterion once. Keep at most a few automated checks: only for rights, privacy, saving, recovery or deletion. No test that only tests another test.",
+    "checks": [
+      {
+        "check_id": "MT259-RUN",
+        "executor_role": "KERNEL_BUILDER",
+        "claim_refs": [
+          "AC259-1",
+          "AC259-2",
+          "AC259-3",
+          "AC259-4",
+          "AC259-5",
+          "AC259-6",
+          "AC259-7",
+          "AC259-8",
+          "AC259-9",
+          "AC259-10",
+          "AC259-11"
+        ],
+        "command_or_method": "Show each criterion once in the running app, on the named commit.",
+        "expected": "Each criterion is seen as written.",
+        "evidence_required": [
+          "Commit",
+          "What was seen per criterion"
+        ]
+      }
+    ],
+    "independent_review_required": true,
+    "duplicate_parent_proof_forbidden": true
+  },
+  "authority_files": {
+    "microtask_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-259.json",
+    "packet_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/packet.json",
+    "codex": ".GOV/codex/Handshake_Codex_v1.4.md",
+    "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
+  },
+  "lifecycle": {
+    "status": "PENDING",
+    "depends_on": [
+      "MT-257"
+    ],
+    "blocks": [
+      "MT-260",
+      "MT-262",
+      "MT-266",
+      "MT-268",
+      "MT-269",
+      "MT-270"
+    ],
+    "active": false,
+    "validator_verdict": "PENDING",
+    "claimed_by": null,
+    "completed_by": null,
+    "next_actor": "Development Lead"
+  },
+  "scope": {
+    "summary": "Tags and links made in one module are there in all others.",
+    "allowed_paths": [
+      "src/backend/handshake_core/src/ (Loom parts)",
+      "new Loom crates under src/backend/"
+    ],
+    "allowed_paths_status": "AREA_ONLY; exact files are granted at claim",
+    "forbidden_paths": [
+      ".GOV/** from the product implementation lane"
+    ],
+    "acceptance_criteria": [
+      "AC259-1: A tag, rating, color label or collection set in one module shows in all others.",
+      "AC259-2: Notes, code, images, renders, CastKit items and work items can be linked to each other, and a link can be followed both ways.",
+      "AC259-3: A link opens the item in the screen that belongs to its kind.",
+      "AC259-4: A tag suggested by a model counts only after a person accepts it.",
+      "AC259-5: No module has its own tags or its own links to other modules.",
+      "AC259-6: A model can suggest tags and links; the person accepts or refuses them.",
+      "AC259-7: The order in a collection stays after a reload, and a tag can have a note of its own.",
+      "AC259-8: Work packets, microtasks and picotasks of HSKernel are in Loom, can be tagged and linked, and can be named in notes and code comments; a change in Loom never changes the work item. Shown with one real work item, also after a restart.",
+      "AC259-9: Loom reports a missing work item as missing and gives for each work item the notes that name it.",
+      "AC259-10: The origin of an image can differ per collection.",
+      "AC259-11: A model that takes over gets the linked Loom items by a fixed reference."
+    ],
+    "non_goals": [
+      "Studio, new mood boards and CUI Studio features",
+      "Taking over the governance of the Handshake repository itself"
+    ]
+  },
+  "carried_over": {
+    "rule": "These points of older microtasks belong to this one. Read the old contract for its evidence and details. This contract wins where they differ. A point that fits no criterion goes back to the lead and is not dropped.",
+    "items": [
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-068.json",
+        "title": "Link work packets and microtasks inside notes and code comments",
+        "carries": "locus:// chip in notes and in code comments; list of notes that name a work item; grey chip when missing. Bug for MT-260: second search with equal results gives error 500."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-153.json",
+        "title": "Only the signed-in owner can use the 68 Loom routes",
+        "carries": "Folders, wiki pages, canvases, saved views, graph, journal, pins, recent items, AI suggestions, thumbnails and Markdown import, each only for who may see it, with the name of the person on the receipt."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1/MT-005.json",
+        "title": "Hand work from one model to the next",
+        "carries": "Next model gets references with content hash, marked chosen, rejected or unresolved. Missing or changed content is refused. Loom items passed by stable reference."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/MT-366.json",
+        "title": "Progress of subprojects and links to Loom",
+        "carries": "Parent shows summed progress of visible subprojects, with its age, without changing them or revealing hidden ones."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/MT-383.json",
+        "title": "Links between items of any module",
+        "carries": "Link has a kind, direction and origin; deleting a reference never changes the module record."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/MT-386.json",
+        "title": "Backlinks, graph and embedded notes",
+        "carries": "Backlinks, outgoing links, graph and embedded notes, including circles and missing targets; unclear link targets are reported."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/MT-390.json",
+        "title": "Model suggestions for tags and links",
+        "carries": "Suggested tags and links, accepted by a person."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-CKC-posekit-overhaul/MT-010.json",
+        "title": "Images, folders and albums linked to a character",
+        "carries": "Image notes separate from sheet notes. Albums become Loom collections linked to the character."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-CKC-posekit-overhaul/MT-011.json",
+        "title": "Fuzzy, meaning-based and combined search, and tags",
+        "carries": "Fuzzy, meaning-based and combined search, search by likeness of an image, and notes on a tag."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-CKC-posekit-overhaul/MT-033.json",
+        "title": "Large albums load in pages",
+        "carries": "No duplicate rows, selection kept after loading more, works with thousands of images."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-CKC-posekit-overhaul/MT-034.json",
+        "title": "Remove, reorder and edit images in an album",
+        "carries": "Removing from a collection keeps the file and its notes. The order stays after a reload."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-CKC-posekit-overhaul/MT-035.json",
+        "title": "Record where images came from",
+        "carries": "Path and web address as origin, which can differ per collection."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-CKC-posekit-overhaul/MT-036.json",
+        "title": "Show who changed an album or note",
+        "carries": "Creator and last editor visible on collections, links and image notes."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-CKC-posekit-overhaul/MT-056.json",
+        "title": "Postponed safety and paging repairs",
+        "carries": "Change and its event saved together; stable paging under parallel edits; batch review retries on conflict; pose view fits at 760x640."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-CKC-posekit-overhaul/MT-060.json",
+        "title": "Move albums, search and tag notes to SurrealDB",
+        "carries": "See MT-011 and MT-033 to MT-036."
+      }
+    ]
+  },
+  "gui_obligation": {
+    "operator_surface_required": false,
+    "argus_required": false
+  },
+  "user_manual_obligation": {
+    "required": true,
+    "same_change_update_required": true
+  },
+  "resource_privacy_obligation": {
+    "required": true,
+    "applicable": true,
+    "rule_refs": [
+      "HBR-PRIV-001",
+      "HBR-PRIV-002"
+    ]
+  },
+  "hbr_obligations": [
+    {
+      "rule_ref": "HBR-INT-009",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT259-RUN",
+      "obligation_or_reason": "The behaviour is visible in the three diagnostic tiers, or the reason why not is recorded."
+    },
+    {
+      "rule_ref": "HBR-QUIET-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT259-RUN",
+      "obligation_or_reason": "Automated checks run hidden and take no focus."
+    },
+    {
+      "rule_ref": "HBR-MAN-004",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT259-RUN",
+      "obligation_or_reason": "The manual changes in the same change."
+    },
+    {
+      "rule_ref": "HBR-PROOF-DEDUP-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT259-RUN",
+      "obligation_or_reason": "No second proof for a claim that is already shown."
+    },
+    {
+      "rule_ref": "HBR-PRIV-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT259-RUN",
+      "obligation_or_reason": "Trigger: WP touches any folder, file, database row or namespace, project, asset, artifact, memory, model context, workflow record, log, trace, index entry, thumbnail, cache, derivative, export, remote object, or other product-managed resource"
+    },
+    {
+      "rule_ref": "HBR-PRIV-004",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT259-RUN",
+      "obligation_or_reason": "Trigger: WP derives new content or metadata from one or more source resources"
+    },
+    {
+      "rule_ref": "HBR-INT-003",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT259-RUN",
+      "obligation_or_reason": "Trigger: WP creates or modifies any path that mutates durable authoritative state"
+    },
+    {
+      "rule_ref": "HBR-DATA-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT259-RUN",
+      "obligation_or_reason": "Trigger: persistent state schema file format import export or database changes"
+    },
+    {
+      "rule_ref": "HBR-SEMANTIC-MODULE-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT259-RUN",
+      "obligation_or_reason": "Trigger: feature primitive module or presentation surface changes"
+    }
+  ],
+  "hbr_int_009_tier_obligations": [
+    {
+      "tier": "FLIGHT_RECORDER",
+      "required_outcome": "DISPOSITION_REQUIRED_BEFORE_CLAIM",
+      "result": "NOT_IMPLEMENTED_NOT_RUN"
+    },
+    {
+      "tier": "INTERNAL_DIAGNOSTICS",
+      "required_outcome": "DISPOSITION_REQUIRED_BEFORE_CLAIM",
+      "result": "NOT_IMPLEMENTED_NOT_RUN"
+    },
+    {
+      "tier": "PALMISTRY",
+      "required_outcome": "DISPOSITION_REQUIRED_BEFORE_CLAIM",
+      "result": "NOT_IMPLEMENTED_NOT_RUN"
+    }
+  ],
+  "red_team": {
+    "required": true,
+    "risks": [
+      "RT259-1 A link gives access to the item behind it."
+    ],
+    "minimum_controls": [
+      "RT259-1: Rights are checked on the item when a link is followed."
+    ]
+  },
+  "open_items": [],
+  "validation": {
+    "review_verdict": "PENDING",
+    "proof_records": [],
+    "implementation_result": "NOT_IMPLEMENTED_NOT_RUN"
+  }
+}

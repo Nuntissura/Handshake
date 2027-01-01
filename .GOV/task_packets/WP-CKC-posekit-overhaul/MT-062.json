@@ -1,4 +1,18 @@
 {
+  "rewrite_20270101": {
+    "decided_by": "Operator, 2027-01-01",
+    "record_ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/WP-KERNEL-012-microtask-rewrite-20270101.json",
+    "meaning": "Replaced by the new microtasks named here",
+    "disposition": "REPLACED",
+    "new_microtasks": [
+      "MT-271",
+      "MT-267",
+      "MT-240"
+    ],
+    "change_or_reason": "Poses and settings stay; leases and receipts for models come from HSKernel.",
+    "carried_over": "Command list and lease controls in the Posekit screen go; a person watches models in HSKernel.",
+    "status_before": "CLAIMED"
+  },
   "schema_id": "hsk.microtask_contract@1",
   "schema_version": "microtask_contract_v1",
   "contract_authority": "PRIMARY_MACHINE_READABLE",
@@ -29,8 +43,8 @@
     "source_file": ".GOV/task_packets/WP-CKC-posekit-overhaul/MT-062.json"
   },
   "lifecycle": {
-    "status": "CLAIMED",
-    "active": true,
+    "status": "SUPERSEDED",
+    "active": false,
     "depends_on": [
       "MT-058"
     ],

@@ -1,4 +1,16 @@
 {
+  "rewrite_20270101": {
+    "decided_by": "Operator, 2027-01-01",
+    "record_ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/WP-KERNEL-012-microtask-rewrite-20270101.json",
+    "meaning": "Brought into WP-KERNEL-012",
+    "disposition": "MOVE",
+    "new_microtasks": [
+      "MT-235"
+    ],
+    "change_or_reason": "Chapter 16 names dependencies but not across projects.",
+    "carried_over": "Dependency across projects needs rights on both and has no circles. Hidden blocker shows only that something blocks.",
+    "status_before": "PENDING"
+  },
   "schema_id": "hsk.microtask_contract@1",
   "schema_version": "microtask_contract_v1",
   "contract_authority": "PRIMARY_MACHINE_READABLE",
@@ -13,7 +25,7 @@
   "storage_authority": "SURREALDB_SOLE_MAIN_AUTHORITY",
   "authority_files": {"microtask_contract": ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/MT-368.json", "packet_contract": ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/packet.json", "packet_stub": ".GOV/task_packets/stubs/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1.contract.json"},
   "markdown_projection": {"path": "NOT_GENERATED_BY_DEFAULT", "status": "NOT_GENERATED_BY_DEFAULT", "generator": "NONE_JSON_AUTHORITY_ONLY"},
-  "lifecycle": {"status": "PENDING", "depends_on": ["MT-365", "MT-367"], "blocks": ["MT-370", "MT-371"], "active": false, "validator_verdict": "PENDING"},
+  "lifecycle": {"status": "SUPERSEDED", "depends_on": ["MT-365", "MT-367"], "blocks": ["MT-370", "MT-371"], "active": false, "validator_verdict": "PENDING"},
   "scope": {
     "summary": "GOAL: Add typed dependency relations between project-qualified projects, WPs and MTs across the managed-project forest. Same-project dependencies follow normal project authority. Cross-project dependencies require explicit authorization over both endpoints, record who approved the edge and expose only privacy-safe blocker information. Readiness is derived from canonical dependency terminal states and gates. Edges reject cycles across project boundaries. Removing, archiving or reparenting a project cannot silently erase or retarget an external dependency.",
     "allowed_paths": ["src/backend/handshake_core/src/locus/**", "src/backend/handshake_core/src/storage/surreal/**", "src/backend/handshake_core/src/resource_broker/**", "src/backend/handshake_core/src/mt_executor/**", "src/backend/handshake_core/src/api/**", "src/frontend/handshake_native/src/**", "src/backend/handshake_core/tests/**"],

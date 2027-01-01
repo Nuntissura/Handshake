@@ -1,0 +1,329 @@
+{
+  "schema_id": "hsk.microtask_contract@1",
+  "schema_version": "microtask_contract_v1",
+  "contract_authority": "PRIMARY_MACHINE_READABLE",
+  "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+  "mt_id": "MT-258",
+  "created_at_utc": "2027-01-01T01:08:25Z",
+  "updated_at_utc": "2027-01-01T01:08:25Z",
+  "identity": {
+    "mt_id": "MT-258",
+    "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+    "title": "One list of files",
+    "group": "Loom, the base that connects everything",
+    "version": 1,
+    "contract_revision": 1
+  },
+  "governance_basis": {
+    "pin_rule_ref": "packet.json#/governance_pin",
+    "build_rules_version_at_authoring": "2.0.0 (.GOV/roles_shared/records/HANDSHAKE_BUILD_RULES.json)",
+    "opened_by": "Development Lead, on approval of the Operator",
+    "decision_ref": "packet.json#/operator_decision_20270101_microtask_rewrite",
+    "rewrite_record_ref": "WP-KERNEL-012-microtask-rewrite-20270101.json"
+  },
+  "context_capsule": {
+    "specification_anchor_refs": [
+      ".GOV/spec/master-spec-v02.234 section 10.12, part 18 (LM)",
+      "MT basis: LM-FILE-001 to 003, 005, 006"
+    ],
+    "read_context": [
+      "MT-258.json#/carried_over",
+      "WP-KERNEL-012-microtask-rewrite-20270101.json#/order",
+      "packet.json#/source_control (product worktree and branch)"
+    ],
+    "module_maintenance_refs": [
+      "MT-258.json#/execution/module_change_stage"
+    ]
+  },
+  "closure_unit": {
+    "outcome": "Every module uses the same file, stored once.",
+    "acceptance_refs": [
+      "AC258-1",
+      "AC258-2",
+      "AC258-3",
+      "AC258-4",
+      "AC258-5",
+      "AC258-6"
+    ],
+    "materialized_acceptance": [
+      {
+        "id": "AC258-1",
+        "text": "A file imported in one module is found in another, as one item with one copy of the bytes."
+      },
+      {
+        "id": "AC258-2",
+        "text": "Importing the same file again gives the existing item, if the person can see it in the selected AccessSpace. Otherwise it makes a new one without any notice."
+      },
+      {
+        "id": "AC258-3",
+        "text": "Loom offers to merge duplicates the person can see, never does it itself, and gives nobody more access by it."
+      },
+      {
+        "id": "AC258-4",
+        "text": "No module keeps its own list of files."
+      },
+      {
+        "id": "AC258-5",
+        "text": "Caption, transcript, preview and origin stay with the file, and a moved or missing file can be linked again."
+      },
+      {
+        "id": "AC258-6",
+        "text": "Large files are read in parts with a size limit, and video can be played from any point."
+      }
+    ]
+  },
+  "model_routing": {
+    "model_tier": "strong",
+    "tier_reason": "Split into picotasks at claim; small models take the picotasks.",
+    "sized_for_declared_tier": true,
+    "escalate_to_tier_on_blocker": "strong"
+  },
+  "attempt_budget": {
+    "max_attempts_per_failing_check": 2,
+    "written_diagnosis_required_before_further_attempts": true,
+    "exhausted_budget_outcome": "blocked_with_diagnosis"
+  },
+  "execution": {
+    "lane": "planned_implementation",
+    "module_change_stage": "host_adaptation",
+    "depends_on": [
+      "MT-257"
+    ],
+    "start_precondition": null,
+    "baseline_commit": "aa90cb148dc7e0b0a2386b88e33afee5afdb1ced",
+    "baseline_role": "Fallback version of the Operator. Read the current head again at claim.",
+    "work_area": [
+      "src/backend/handshake_core/src/ (Loom parts)",
+      "new Loom crates under src/backend/"
+    ],
+    "allowed_write_paths": [],
+    "allowed_write_paths_note": "The lead grants the exact files at claim, inside work_area, with one writer per file.",
+    "forbidden_write_paths": [
+      ".GOV/** from the product implementation lane",
+      "Any path that the lead has not granted"
+    ],
+    "reuse_first": "Move code that already works before writing new code. Old code that is touched follows HBR-CHANGE-002.",
+    "foreground_or_interactive_tools_forbidden": true
+  },
+  "proof": {
+    "rule": "The running app or module shows each criterion once. Keep at most a few automated checks: only for rights, privacy, saving, recovery or deletion. No test that only tests another test.",
+    "checks": [
+      {
+        "check_id": "MT258-RUN",
+        "executor_role": "KERNEL_BUILDER",
+        "claim_refs": [
+          "AC258-1",
+          "AC258-2",
+          "AC258-3",
+          "AC258-4",
+          "AC258-5",
+          "AC258-6"
+        ],
+        "command_or_method": "Show each criterion once in the running app, on the named commit.",
+        "expected": "Each criterion is seen as written.",
+        "evidence_required": [
+          "Commit",
+          "What was seen per criterion"
+        ]
+      }
+    ],
+    "independent_review_required": true,
+    "duplicate_parent_proof_forbidden": true
+  },
+  "authority_files": {
+    "microtask_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-258.json",
+    "packet_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/packet.json",
+    "codex": ".GOV/codex/Handshake_Codex_v1.4.md",
+    "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
+  },
+  "lifecycle": {
+    "status": "PENDING",
+    "depends_on": [
+      "MT-257"
+    ],
+    "blocks": [
+      "MT-261",
+      "MT-266",
+      "MT-269",
+      "MT-270",
+      "MT-271"
+    ],
+    "active": false,
+    "validator_verdict": "PENDING",
+    "claimed_by": null,
+    "completed_by": null,
+    "next_actor": "Development Lead"
+  },
+  "scope": {
+    "summary": "Every module uses the same file, stored once.",
+    "allowed_paths": [
+      "src/backend/handshake_core/src/ (Loom parts)",
+      "new Loom crates under src/backend/"
+    ],
+    "allowed_paths_status": "AREA_ONLY; exact files are granted at claim",
+    "forbidden_paths": [
+      ".GOV/** from the product implementation lane"
+    ],
+    "acceptance_criteria": [
+      "AC258-1: A file imported in one module is found in another, as one item with one copy of the bytes.",
+      "AC258-2: Importing the same file again gives the existing item, if the person can see it in the selected AccessSpace. Otherwise it makes a new one without any notice.",
+      "AC258-3: Loom offers to merge duplicates the person can see, never does it itself, and gives nobody more access by it.",
+      "AC258-4: No module keeps its own list of files.",
+      "AC258-5: Caption, transcript, preview and origin stay with the file, and a moved or missing file can be linked again.",
+      "AC258-6: Large files are read in parts with a size limit, and video can be played from any point."
+    ],
+    "non_goals": [
+      "Studio, new mood boards and CUI Studio features",
+      "Taking over the governance of the Handshake repository itself"
+    ]
+  },
+  "carried_over": {
+    "rule": "These points of older microtasks belong to this one. Read the old contract for its evidence and details. This contract wins where they differ. A point that fits no criterion goes back to the lead and is not dropped.",
+    "items": [
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-153.json",
+        "title": "Only the signed-in owner can use the 68 Loom routes",
+        "carries": "Folders, wiki pages, canvases, saved views, graph, journal, pins, recent items, AI suggestions, thumbnails and Markdown import, each only for who may see it, with the name of the person on the receipt."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/MT-388.json",
+        "title": "Origin and time details of images and video",
+        "carries": "Caption, transcript, preview image and time range linked to a file, with origin. Moved or missing file can be relinked."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-CKC-posekit-overhaul/MT-026.json",
+        "title": "Image quality and duplicate checks",
+        "carries": "Same input gives the same groups; originals never changed."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-CKC-posekit-overhaul/MT-035.json",
+        "title": "Record where images came from",
+        "carries": "Path and web address as origin, which can differ per collection."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-CKC-posekit-overhaul/MT-043.json",
+        "title": "Show the real source photo and exported pose picture",
+        "carries": "Real photo left, real exported PNG right, a clear error when missing."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-CKC-posekit-overhaul/MT-057.json",
+        "title": "Show stored image bytes, checked",
+        "carries": "Exact bytes; missing file and damaged file each give an own clear error, never damaged bytes."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-CKC-posekit-overhaul/MT-064.json",
+        "title": "Safe import of large files and one checksum helper",
+        "carries": "Files streamed with a size limit, no leftovers after failure, storage folder never tied to the build machine."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-CKC-posekit-overhaul/MT-068.json",
+        "title": "Move Loom files into ArtifactStore",
+        "carries": "Thumbnails, previews and seeking in video; damaged parts refused; no second store for bytes."
+      }
+    ]
+  },
+  "gui_obligation": {
+    "operator_surface_required": false,
+    "argus_required": false
+  },
+  "user_manual_obligation": {
+    "required": true,
+    "same_change_update_required": true
+  },
+  "resource_privacy_obligation": {
+    "required": true,
+    "applicable": true,
+    "rule_refs": [
+      "HBR-PRIV-001",
+      "HBR-PRIV-002"
+    ]
+  },
+  "hbr_obligations": [
+    {
+      "rule_ref": "HBR-INT-009",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT258-RUN",
+      "obligation_or_reason": "The behaviour is visible in the three diagnostic tiers, or the reason why not is recorded."
+    },
+    {
+      "rule_ref": "HBR-QUIET-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT258-RUN",
+      "obligation_or_reason": "Automated checks run hidden and take no focus."
+    },
+    {
+      "rule_ref": "HBR-MAN-004",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT258-RUN",
+      "obligation_or_reason": "The manual changes in the same change."
+    },
+    {
+      "rule_ref": "HBR-PROOF-DEDUP-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT258-RUN",
+      "obligation_or_reason": "No second proof for a claim that is already shown."
+    },
+    {
+      "rule_ref": "HBR-PRIV-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT258-RUN",
+      "obligation_or_reason": "Trigger: WP touches any folder, file, database row or namespace, project, asset, artifact, memory, model context, workflow record, log, trace, index entry, thumbnail, cache, derivative, export, remote object, or other product-managed resource"
+    },
+    {
+      "rule_ref": "HBR-PRIV-004",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT258-RUN",
+      "obligation_or_reason": "Trigger: WP derives new content or metadata from one or more source resources"
+    },
+    {
+      "rule_ref": "HBR-INT-003",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT258-RUN",
+      "obligation_or_reason": "Trigger: WP creates or modifies any path that mutates durable authoritative state"
+    },
+    {
+      "rule_ref": "HBR-DATA-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT258-RUN",
+      "obligation_or_reason": "Trigger: persistent state schema file format import export or database changes"
+    },
+    {
+      "rule_ref": "HBR-SEMANTIC-MODULE-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT258-RUN",
+      "obligation_or_reason": "Trigger: feature primitive module or presentation surface changes"
+    }
+  ],
+  "hbr_int_009_tier_obligations": [
+    {
+      "tier": "FLIGHT_RECORDER",
+      "required_outcome": "DISPOSITION_REQUIRED_BEFORE_CLAIM",
+      "result": "NOT_IMPLEMENTED_NOT_RUN"
+    },
+    {
+      "tier": "INTERNAL_DIAGNOSTICS",
+      "required_outcome": "DISPOSITION_REQUIRED_BEFORE_CLAIM",
+      "result": "NOT_IMPLEMENTED_NOT_RUN"
+    },
+    {
+      "tier": "PALMISTRY",
+      "required_outcome": "DISPOSITION_REQUIRED_BEFORE_CLAIM",
+      "result": "NOT_IMPLEMENTED_NOT_RUN"
+    }
+  ],
+  "red_team": {
+    "required": true,
+    "risks": [
+      "RT258-1 The notice about a duplicate reveals a hidden file."
+    ],
+    "minimum_controls": [
+      "RT258-1: A duplicate outside what the person can see gives no notice."
+    ]
+  },
+  "open_items": [],
+  "validation": {
+    "review_verdict": "PENDING",
+    "proof_records": [],
+    "implementation_result": "NOT_IMPLEMENTED_NOT_RUN"
+  }
+}

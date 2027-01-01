@@ -1,4 +1,208 @@
 {
+  "merge_into_wp012_20270101": {
+    "rule": "This list replaces the statuses further down, which are history.",
+    "record_ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/WP-KERNEL-012-microtask-rewrite-20270101.json",
+    "microtasks": {
+      "MT-001": {
+        "disposition": "CUT",
+        "new_microtasks": []
+      },
+      "MT-002": {
+        "disposition": "REPLACED",
+        "new_microtasks": [
+          "MT-233",
+          "MT-240"
+        ]
+      },
+      "MT-003": {
+        "disposition": "REPLACED",
+        "new_microtasks": [
+          "MT-240",
+          "MT-243"
+        ]
+      },
+      "MT-004": {
+        "disposition": "REPLACED",
+        "new_microtasks": [
+          "MT-236",
+          "MT-249"
+        ]
+      },
+      "MT-005": {
+        "disposition": "REPLACED",
+        "new_microtasks": [
+          "MT-235",
+          "MT-248",
+          "MT-259"
+        ]
+      },
+      "MT-006": {
+        "disposition": "REPLACED",
+        "new_microtasks": [
+          "MT-250",
+          "MT-244"
+        ]
+      },
+      "MT-007": {
+        "disposition": "REPLACED",
+        "new_microtasks": [
+          "MT-241",
+          "MT-248"
+        ]
+      },
+      "MT-008": {
+        "disposition": "REPLACED",
+        "new_microtasks": [
+          "MT-254"
+        ]
+      },
+      "MT-009": {
+        "disposition": "REPLACED",
+        "new_microtasks": [
+          "MT-255",
+          "MT-264"
+        ]
+      },
+      "MT-010": {
+        "disposition": "REPLACED",
+        "new_microtasks": [
+          "MT-254"
+        ]
+      },
+      "MT-011": {
+        "disposition": "REPLACED",
+        "new_microtasks": [
+          "MT-254"
+        ]
+      },
+      "MT-012": {
+        "disposition": "REPLACED",
+        "new_microtasks": [
+          "MT-243",
+          "MT-254"
+        ]
+      },
+      "MT-013": {
+        "disposition": "REPLACED",
+        "new_microtasks": [
+          "MT-243"
+        ]
+      },
+      "MT-014": {
+        "disposition": "REPLACED",
+        "new_microtasks": [
+          "MT-243",
+          "MT-254"
+        ]
+      },
+      "MT-015": {
+        "disposition": "REPLACED",
+        "new_microtasks": [
+          "MT-245",
+          "MT-254"
+        ]
+      },
+      "MT-016": {
+        "disposition": "REPLACED",
+        "new_microtasks": [
+          "MT-260",
+          "MT-243"
+        ]
+      },
+      "MT-017": {
+        "disposition": "REPLACED",
+        "new_microtasks": [
+          "MT-240",
+          "MT-244",
+          "MT-245",
+          "MT-248",
+          "MT-250",
+          "MT-252",
+          "MT-254"
+        ]
+      },
+      "MT-018": {
+        "disposition": "REPLACED",
+        "new_microtasks": [
+          "MT-264"
+        ]
+      },
+      "MT-019": {
+        "disposition": "REPLACED",
+        "new_microtasks": [
+          "MT-240"
+        ]
+      },
+      "MT-020": {
+        "disposition": "REPLACED",
+        "new_microtasks": [
+          "MT-240",
+          "MT-231"
+        ]
+      },
+      "MT-021": {
+        "disposition": "REPLACED",
+        "new_microtasks": [
+          "MT-254"
+        ]
+      },
+      "MT-022": {
+        "disposition": "REPLACED",
+        "new_microtasks": [
+          "MT-254"
+        ]
+      },
+      "MT-023": {
+        "disposition": "REPLACED",
+        "new_microtasks": [
+          "MT-247"
+        ]
+      },
+      "MT-024": {
+        "disposition": "DONE_ELSEWHERE",
+        "new_microtasks": []
+      },
+      "MT-025": {
+        "disposition": "REPLACED",
+        "new_microtasks": [
+          "MT-236",
+          "MT-248"
+        ]
+      },
+      "MT-026": {
+        "disposition": "REPLACED",
+        "new_microtasks": [
+          "MT-240"
+        ]
+      },
+      "MT-027": {
+        "disposition": "REPLACED",
+        "new_microtasks": [
+          "MT-231"
+        ]
+      },
+      "MT-028": {
+        "disposition": "REPLACED",
+        "new_microtasks": [
+          "MT-235",
+          "MT-248"
+        ]
+      },
+      "MT-029": {
+        "disposition": "REPLACED",
+        "new_microtasks": [
+          "MT-241",
+          "MT-248"
+        ]
+      },
+      "MT-030": {
+        "disposition": "REPLACED",
+        "new_microtasks": [
+          "MT-232"
+        ]
+      }
+    }
+  },
   "schema": "hsk.microtask_index@1",
   "wp_id": "WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1",
   "generated_at_utc": "2026-08-14T17:24:19.836Z",

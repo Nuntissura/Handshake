@@ -663,8 +663,8 @@
     {
       "base_wp_id": "WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry",
       "active_packet_path": ".GOV/task_packets/WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1/packet.md",
-      "task_board_projection": "Ready for Dev: WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1",
-      "notes": "activated via Activation Manager from source stub; expands scope for current swarm/subagent era: Rust backend, PostgreSQL/EventLedger, CRDT collaborative state, ModelLane launch/exchange, Flight Recorder correlation, and project-named internal viewing-tool visual debugging."
+      "task_board_projection": "Superseded (Archive): WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1",
+      "notes": "activated via Activation Manager from source stub; expands scope for current swarm/subagent era: Rust backend, PostgreSQL/EventLedger, CRDT collaborative state, ModelLane launch/exchange, Flight Recorder correlation, and project-named internal viewing-tool visual debugging; 2027-01-01: merged into WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1, not passed"
     },
     {
       "base_wp_id": "WP-1-ModelSession-Core-Scheduler",
@@ -975,8 +975,8 @@
     {
       "base_wp_id": "WP-CKC-posekit-overhaul",
       "active_packet_path": ".GOV/task_packets/WP-CKC-posekit-overhaul/packet.md",
-      "task_board_projection": "In Progress: WP-CKC-posekit-overhaul",
-      "notes": "hotfix ad hoc MT lane; product worktree ../wtc-ckc-posekit-overhaul; source branch feat/WP-KERNEL-012 at 6bb8cfb4f81a06c4718403826f3b30433f74a426"
+      "task_board_projection": "Superseded (Archive): WP-CKC-posekit-overhaul",
+      "notes": "hotfix ad hoc MT lane; product worktree ../wtc-ckc-posekit-overhaul; source branch feat/WP-KERNEL-012 at 6bb8cfb4f81a06c4718403826f3b30433f74a426; 2027-01-01: merged into WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1, not passed"
     },
     {
       "base_wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity",

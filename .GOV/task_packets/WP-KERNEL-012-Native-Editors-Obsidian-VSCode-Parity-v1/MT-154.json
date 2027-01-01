@@ -1,4 +1,19 @@
 {
+  "rewrite_20270101": {
+    "decided_by": "Operator, 2027-01-01",
+    "record_ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/WP-KERNEL-012-microtask-rewrite-20270101.json",
+    "meaning": "Stays, with the corrected criteria below",
+    "disposition": "KEEP_TRIM",
+    "change_or_reason": "AC-154-8 (old schema upgrades) goes. AC-154-6 follows LM-KEEP. Atelier rows move to MT-266, Locus rows to MT-235. Dependency on MT-153 goes.",
+    "carried_over": "Atelier intake, stealth and deletion routes refuse strangers: MT-266. Work item reads: MT-235.",
+    "status_before": "FAIL_V4",
+    "dependency_change": {
+      "removed": [
+        "MT-153"
+      ],
+      "added": []
+    }
+  },
   "validation": {
     "proof_records": [
       {
@@ -1267,9 +1282,7 @@
   },
   "lifecycle": {
     "status": "FAIL_V4",
-    "depends_on": [
-      "MT-153"
-    ],
+    "depends_on": [],
     "blocks": [],
     "active": false,
     "validator_verdict": "FAIL_V4",
@@ -1412,10 +1425,8 @@
   "execution": {
     "lane": "PRODUCT_CODE_BACKEND_PLUS_NATIVE",
     "foreground_or_interactive_tools_forbidden": true,
-    "depends_on": [
-      "MT-153"
-    ],
-    "start_precondition": "MT-153's product commits are on feat/WP-KERNEL-012 (lifecycle READY_FOR_VALIDATION or later) and the worktree is clean. Base = the MT-153 head at claim time; record it in handoff.base_commit.",
+    "depends_on": [],
+    "start_precondition": "The worktree is clean. Base = the head of feat/WP-KERNEL-012 at claim; record it in handoff.base_commit.",
     "allowed_write_paths": [
       "src/backend/handshake_core/src/api/workspaces.rs",
       "src/backend/handshake_core/src/api/canvases.rs",
@@ -1479,18 +1490,7 @@
       "src/backend/handshake_core/src/api/kernel.rs execute_product_screenshot_capture_api (MT-155)",
       "PRE_*_GENERATED_SHA256 / PRE_*_INFO_SHA256 constants in schema.rs (must not change; AC-154-8)"
     ],
-    "stop_conditions": [
-      "`git status --porcelain` in the product worktree is non-empty at start with changes this session did not make (another builder is active in the shared worktree) - STOP, report BLOCKED; do not stash or discard.",
-      "The launcher did not supply CARGO_TARGET_DIR, TMP/TEMP, HANDSHAKE_ARTIFACTS_ROOT or HANDSHAKE_SURREAL_TEST_STORE_ROOT, or they resolve outside <artifact_root>/WP-KERNEL-012/<MT>/<OWNER_SLUG>/ (or the granted C:/.target target) - STOP.",
-      "A needed change falls outside execution.allowed_write_paths - STOP and record an operator_decision_request naming the file and why.",
-      "A fix would require weakening, deleting or #[ignore]-ing an existing assertion, re-pinning a predecessor constant, or running a protected flow as root - STOP.",
-      "attempt_budget exhausted for any check - STOP with the written diagnosis, status BLOCKED.",
-      "Any operator_decision_request listed in this MT is reached - record it, skip that item, continue the other items.",
-      "A tool would open a foreground window, installer, prompt or steal focus - do not run it.",
-      "MT-153 is not yet committed (lifecycle not READY_FOR_VALIDATION/PASS) - STOP; schema pins would collide.",
-      "Making AC-154-8 pass seems to require editing a PRE_* predecessor pin - STOP (laundering).",
-      "D-154-1, D-154-2 or D-154-3 is needed to finish an item - record it, finish the non-gated part (AC-154-2 deny-by-default always applies), continue."
-    ],
+    "stop_conditions": ["`git status --porcelain` in the product worktree is non-empty at start with changes this session did not make (another builder is active in the shared worktree) - STOP, report BLOCKED; do not stash or discard.", "The launcher did not supply CARGO_TARGET_DIR, TMP/TEMP, HANDSHAKE_ARTIFACTS_ROOT or HANDSHAKE_SURREAL_TEST_STORE_ROOT, or they resolve outside <artifact_root>/WP-KERNEL-012/<MT>/<OWNER_SLUG>/ (or the granted C:/.target target) - STOP.", "A needed change falls outside execution.allowed_write_paths - STOP and record an operator_decision_request naming the file and why.", "A fix would require weakening, deleting or #[ignore]-ing an existing assertion, re-pinning a predecessor constant, or running a protected flow as root - STOP.", "attempt_budget exhausted for any check - STOP with the written diagnosis, status BLOCKED.", "Any operator_decision_request listed in this MT is reached - record it, skip that item, continue the other items.", "A tool would open a foreground window, installer, prompt or steal focus - do not run it.", "Making AC-154-8 pass seems to require editing a PRE_* predecessor pin - STOP (laundering).", "D-154-1, D-154-2 or D-154-3 is needed to finish an item - record it, finish the non-gated part (AC-154-2 deny-by-default always applies), continue."],
     "artifact_isolation": {
       "artifact_root": "<Handshake Worktrees>/Handshake_Artifacts (verified to exist on 2026-09-23; the launcher passes the absolute path; resolve from the wt-gov-kernel checkout, never from a working directory - Codex CX-984-001/012/013)",
       "owner_dir": "<artifact_root>/WP-KERNEL-012/MT-154/<OWNER_SLUG>/  (OWNER_SLUG is assigned by the launcher, e.g. kb-c4; per Operator 2026-09-23 the WP folder is WP-KERNEL-012, matching MT-109's kb-c2/kb-c3 lanes)",

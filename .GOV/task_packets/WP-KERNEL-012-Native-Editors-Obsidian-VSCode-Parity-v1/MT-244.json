@@ -1,0 +1,391 @@
+{
+  "schema_id": "hsk.microtask_contract@1",
+  "schema_version": "microtask_contract_v1",
+  "contract_authority": "PRIMARY_MACHINE_READABLE",
+  "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+  "mt_id": "MT-244",
+  "created_at_utc": "2027-01-01T01:08:25Z",
+  "updated_at_utc": "2027-01-01T01:08:25Z",
+  "identity": {
+    "mt_id": "MT-244",
+    "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+    "title": "Cloud models through Claude Code and Codex",
+    "group": "HSKernel and multi-model",
+    "version": 1,
+    "contract_revision": 1
+  },
+  "governance_basis": {
+    "pin_rule_ref": "packet.json#/governance_pin",
+    "build_rules_version_at_authoring": "2.0.0 (.GOV/roles_shared/records/HANDSHAKE_BUILD_RULES.json)",
+    "opened_by": "Development Lead, on approval of the Operator",
+    "decision_ref": "packet.json#/operator_decision_20270101_microtask_rewrite",
+    "rewrite_record_ref": "WP-KERNEL-012-microtask-rewrite-20270101.json"
+  },
+  "context_capsule": {
+    "specification_anchor_refs": [
+      ".GOV/spec/master-spec-v02.234 section 16 (HSKERNEL)",
+      ".GOV/spec/master-spec-v02.234 section 4.3.9",
+      "MT basis: HSKERNEL-042, 046, 050, 4.3.9.14, INV-CONSENT-001 to 003, CLOUD-CONSENT"
+    ],
+    "read_context": [
+      "MT-244.json#/carried_over",
+      "WP-KERNEL-012-microtask-rewrite-20270101.json#/order",
+      "packet.json#/source_control (product worktree and branch)",
+      "Asset repository: open it through the create-assets skill; it gives the checkout"
+    ],
+    "module_maintenance_refs": [
+      "MT-244.json#/execution/module_change_stage"
+    ]
+  },
+  "closure_unit": {
+    "outcome": "Cloud models can be started, steered, interrupted and resumed.",
+    "acceptance_refs": [
+      "AC244-1",
+      "AC244-2",
+      "AC244-3",
+      "AC244-4",
+      "AC244-5"
+    ],
+    "materialized_acceptance": [
+      {
+        "id": "AC244-1",
+        "text": "In a real run with Claude Code and one with Codex: start, steer, interrupt and resume."
+      },
+      {
+        "id": "AC244-2",
+        "text": "The sender sees if a steering message was delivered, carried out or is unknown, and a repeated message is not carried out twice."
+      },
+      {
+        "id": "AC244-3",
+        "text": "Nothing goes to a cloud model without a valid consent for exactly these data, this provider, model and run. The person first sees what is sent, what is left out and the estimated cost. Missing, expired, changed or withdrawn consent sends nothing; withdrawal also cancels waiting requests."
+      },
+      {
+        "id": "AC244-4",
+        "text": "Stopping halfway keeps the partial answer and refuses late output."
+      },
+      {
+        "id": "AC244-5",
+        "text": "A model cannot write outside its folder, also not through links or another drive."
+      }
+    ]
+  },
+  "model_routing": {
+    "model_tier": "strong",
+    "tier_reason": "Split into picotasks at claim; small models take the picotasks.",
+    "sized_for_declared_tier": true,
+    "escalate_to_tier_on_blocker": "strong"
+  },
+  "attempt_budget": {
+    "max_attempts_per_failing_check": 2,
+    "written_diagnosis_required_before_further_attempts": true,
+    "exhausted_budget_outcome": "blocked_with_diagnosis"
+  },
+  "execution": {
+    "lane": "planned_implementation",
+    "module_change_stage": "standalone_source",
+    "depends_on": [
+      "MT-241",
+      "MT-242"
+    ],
+    "start_precondition": null,
+    "baseline_commit": "aa90cb148dc7e0b0a2386b88e33afee5afdb1ced",
+    "baseline_role": "Fallback version of the Operator. Read the current head again at claim.",
+    "work_area": [
+      "hskernel/ in the asset repository (branch codex/handpick)"
+    ],
+    "allowed_write_paths": [],
+    "allowed_write_paths_note": "The lead grants the exact files at claim, inside work_area, with one writer per file.",
+    "forbidden_write_paths": [
+      ".GOV/** from the product implementation lane",
+      "Any path that the lead has not granted"
+    ],
+    "reuse_first": "Move code that already works before writing new code. Old code that is touched follows HBR-CHANGE-002.",
+    "foreground_or_interactive_tools_forbidden": true
+  },
+  "proof": {
+    "rule": "The running app or module shows each criterion once. Keep at most a few automated checks: only for rights, privacy, saving, recovery or deletion. No test that only tests another test.",
+    "checks": [
+      {
+        "check_id": "MT244-RUN",
+        "executor_role": "KERNEL_BUILDER",
+        "claim_refs": [
+          "AC244-1",
+          "AC244-2",
+          "AC244-3",
+          "AC244-4",
+          "AC244-5"
+        ],
+        "command_or_method": "Show each criterion once in the running module, in its own build, on the named commit.",
+        "expected": "Each criterion is seen as written.",
+        "evidence_required": [
+          "Commit",
+          "What was seen per criterion"
+        ]
+      }
+    ],
+    "independent_review_required": true,
+    "duplicate_parent_proof_forbidden": true
+  },
+  "authority_files": {
+    "microtask_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-244.json",
+    "packet_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/packet.json",
+    "codex": ".GOV/codex/Handshake_Codex_v1.4.md",
+    "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
+  },
+  "lifecycle": {
+    "status": "PENDING",
+    "depends_on": [
+      "MT-241",
+      "MT-242"
+    ],
+    "blocks": [
+      "MT-237",
+      "MT-245"
+    ],
+    "active": false,
+    "validator_verdict": "PENDING",
+    "claimed_by": null,
+    "completed_by": null,
+    "next_actor": "Development Lead"
+  },
+  "scope": {
+    "summary": "Cloud models can be started, steered, interrupted and resumed.",
+    "allowed_paths": [
+      "hskernel/ in the asset repository (branch codex/handpick)"
+    ],
+    "allowed_paths_status": "AREA_ONLY; exact files are granted at claim",
+    "forbidden_paths": [
+      ".GOV/** from the product implementation lane"
+    ],
+    "acceptance_criteria": [
+      "AC244-1: In a real run with Claude Code and one with Codex: start, steer, interrupt and resume.",
+      "AC244-2: The sender sees if a steering message was delivered, carried out or is unknown, and a repeated message is not carried out twice.",
+      "AC244-3: Nothing goes to a cloud model without a valid consent for exactly these data, this provider, model and run. The person first sees what is sent, what is left out and the estimated cost. Missing, expired, changed or withdrawn consent sends nothing; withdrawal also cancels waiting requests.",
+      "AC244-4: Stopping halfway keeps the partial answer and refuses late output.",
+      "AC244-5: A model cannot write outside its folder, also not through links or another drive."
+    ],
+    "non_goals": [
+      "Studio, new mood boards and CUI Studio features",
+      "Taking over the governance of the Handshake repository itself"
+    ]
+  },
+  "carried_over": {
+    "rule": "These points of older microtasks belong to this one. Read the old contract for its evidence and details. This contract wins where they differ. A point that fits no criterion goes back to the lead and is not dropped.",
+    "items": [
+      {
+        "ref": ".GOV/task_packets/WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1/MT-006.json",
+        "title": "Consent and limits on data sent to cloud",
+        "carries": "Receipt binds exact data, provider, model, run and end date. Expired, changed or revoked consent sends nothing. Revoking stops waiting requests. Person sees what is redacted and sent."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1/MT-017.json",
+        "title": "Sixteen remaining hardening points for model orchestration",
+        "carries": "Stop mid-answer keeps the written part and rejects late output. One consent can cover named models of one run; revoking stops all. Keys never appear in logs or memory. Each activity recorded once."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/MT-002.json",
+        "title": "Queue of steering messages",
+        "carries": "Fixed order, no doubles, limit of 64 with a clear refusal, and unsent messages returned when the session closes."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/MT-003.json",
+        "title": "Find out what each model tool can do",
+        "carries": "Abilities are asked at start, never guessed from a version number. Missing ability gives a clear answer."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/MT-004.json",
+        "title": "Keep a command-line model open for input",
+        "carries": "Messages can be written while answers stream. If the start cannot be recorded, the process is stopped."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/MT-006.json",
+        "title": "Save and resume a model session",
+        "carries": "Resume only in the same folder; another folder is refused. Session survives an app restart."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/MT-007.json",
+        "title": "Operations to start, steer, interrupt and resume",
+        "carries": "Start, steer, interrupt, resume, status, list and children. Cloud consent is checked before anything starts."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/MT-008.json",
+        "title": "Show whether a steering message arrived",
+        "carries": "Sent, delivered, executed or honestly unknown. Repeated sending never executes twice."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/MT-021.json",
+        "title": "Fixed start settings for Claude Code sessions",
+        "carries": "One validated start setting with the permission choice visible; wrong settings are refused before start."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/MT-022.json",
+        "title": "Read all messages from Claude Code",
+        "carries": "Capture abilities, cost, errors and helper models. Unknown messages are kept and do not crash."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/MT-023.json",
+        "title": "Steer a running Claude session",
+        "carries": "Message becomes its own next turn and is confirmed; if Claude stopped, the message returns to the queue."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/MT-024.json",
+        "title": "Interrupt Claude without ending the session",
+        "carries": "Interrupt when supported, otherwise stop the session and say so."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/MT-025.json",
+        "title": "Resume or branch a Claude session",
+        "carries": "Resume by exact session and same folder; branch keeps the original untouched."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/MT-028.json",
+        "title": "Live tests against Claude Code",
+        "carries": "One real run: steer, interrupt and resume. Record the Claude version used and warn about unknown messages."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/MT-029.json",
+        "title": "Replayable record of a Claude session",
+        "carries": "Steering, confirmation, interrupt and resume stored in order between the turns, secrets removed."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/MT-041.json",
+        "title": "Connection to the Codex app server",
+        "carries": "Lasting connection with parallel requests; when Codex stops, every waiting request ends with an error."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/MT-042.json",
+        "title": "Start, resume and branch Codex threads",
+        "carries": "Start, resume, branch and go back. A missing thread is an error, never silently a new one."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/MT-043.json",
+        "title": "Steer and interrupt Codex during a turn",
+        "carries": "Steer inside the running turn. Each message ends with one known result. Partial output is kept and marked."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/MT-044.json",
+        "title": "Answer permission questions from Codex",
+        "carries": "Changes outside the project folder are never approved automatically. No answer means refusal."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/MT-045.json",
+        "title": "Record Codex sessions like Claude sessions",
+        "carries": "Same record form for both. Usage is real or unknown, never an invented zero."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/MT-046.json",
+        "title": "Keep one-shot Codex runs beside steerable ones",
+        "carries": "HSKernel chooses by what the task needs and never silently loses an ability."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/MT-047.json",
+        "title": "Live tests against Codex",
+        "carries": "One real run: steer, interrupt, resume and refused permission. Record Codex version."
+      }
+    ]
+  },
+  "gui_obligation": {
+    "operator_surface_required": false,
+    "argus_required": false
+  },
+  "user_manual_obligation": {
+    "required": true,
+    "same_change_update_required": true
+  },
+  "resource_privacy_obligation": {
+    "required": true,
+    "applicable": true,
+    "rule_refs": [
+      "HBR-PRIV-001",
+      "HBR-PRIV-002"
+    ]
+  },
+  "hbr_obligations": [
+    {
+      "rule_ref": "HBR-INT-009",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT244-RUN",
+      "obligation_or_reason": "The behaviour is visible in the three diagnostic tiers, or the reason why not is recorded."
+    },
+    {
+      "rule_ref": "HBR-QUIET-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT244-RUN",
+      "obligation_or_reason": "Automated checks run hidden and take no focus."
+    },
+    {
+      "rule_ref": "HBR-MAN-004",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT244-RUN",
+      "obligation_or_reason": "The manual changes in the same change."
+    },
+    {
+      "rule_ref": "HBR-PROOF-DEDUP-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT244-RUN",
+      "obligation_or_reason": "No second proof for a claim that is already shown."
+    },
+    {
+      "rule_ref": "HBR-PRIV-002",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT244-RUN",
+      "obligation_or_reason": "Trigger: WP exposes or consumes resources through SurrealDB, storage, filesystem, resource broker, API, search, model retrieval, tool calls, previews, exports, synchronization, or UI queries"
+    },
+    {
+      "rule_ref": "HBR-INT-003",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT244-RUN",
+      "obligation_or_reason": "Trigger: WP creates or modifies any path that mutates durable authoritative state"
+    },
+    {
+      "rule_ref": "HBR-SECURITY-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT244-RUN",
+      "obligation_or_reason": "Trigger: untrusted input identity authorization secret command query path or external boundary changes"
+    },
+    {
+      "rule_ref": "HBR-SDK-API-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT244-RUN",
+      "obligation_or_reason": "Trigger: tool or primitive created exposed or changed"
+    },
+    {
+      "rule_ref": "HBR-CORE-REPLAY-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT244-RUN",
+      "obligation_or_reason": "Trigger: operation can retry replay resume duplicate or cross process boundary"
+    }
+  ],
+  "hbr_int_009_tier_obligations": [
+    {
+      "tier": "FLIGHT_RECORDER",
+      "required_outcome": "DISPOSITION_REQUIRED_BEFORE_CLAIM",
+      "result": "NOT_IMPLEMENTED_NOT_RUN"
+    },
+    {
+      "tier": "INTERNAL_DIAGNOSTICS",
+      "required_outcome": "DISPOSITION_REQUIRED_BEFORE_CLAIM",
+      "result": "NOT_IMPLEMENTED_NOT_RUN"
+    },
+    {
+      "tier": "PALMISTRY",
+      "required_outcome": "DISPOSITION_REQUIRED_BEFORE_CLAIM",
+      "result": "NOT_IMPLEMENTED_NOT_RUN"
+    }
+  ],
+  "red_team": {
+    "required": true,
+    "risks": [
+      "RT244-1 Private text goes to a provider without consent."
+    ],
+    "minimum_controls": [
+      "RT244-1: Consent is bound to data, provider, model and run, and checked before each sending."
+    ]
+  },
+  "open_items": [],
+  "validation": {
+    "review_verdict": "PENDING",
+    "proof_records": [],
+    "implementation_result": "NOT_IMPLEMENTED_NOT_RUN"
+  }
+}

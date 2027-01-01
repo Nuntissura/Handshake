@@ -1,0 +1,4438 @@
+{
+  "schema_id": "hsk.microtask_rewrite@1",
+  "file_id": "WP-KERNEL-012-microtask-rewrite-20270101",
+  "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+  "recorded_at_utc": "2027-01-01T01:08:25Z",
+  "authority": "The Operator approved this rewrite on 1 January 2027. This file says where each old microtask goes. The contract MT-###.json holds the criteria of a new microtask.",
+  "operator_approval": {
+    "asked": "Do you want me to apply this rewrite to the work packets and the task board, then commit and push it to `gov_kernel`?",
+    "answer": "Yes, apply it",
+    "said_by": "Operator, 2027-01-01, in chat with the Development Lead",
+    "earlier_words": [
+      "dont push into other wp",
+      "i need everything working as intended when wp kernel 012 is finished , because everything else i will build is connected to wp kernel 012 work",
+      "hskernel is the next work most likely even though i want castkit and atelier work to be done first. i feel if we have not done hskernel everything else needs rework. its easier to build hskernel and connect other modules to it as we go then built everything else and try and remember what still needs connecting"
+    ]
+  },
+  "decisions": [
+    "This rewrite replaces, for this rewrite only, the order of 2026-12-24 that criteria are neither added, weakened nor dropped, and the order of 2026-10-23 to keep every original CastKit and multi-model microtask.",
+    "WP-KERNEL-012 moves to build rules 2.0.0 and Master Spec v02.234.",
+    "WP-1 and the CastKit packet close as merged into WP-KERNEL-012, not as passed.",
+    "WP-KERNEL-017: 108 microtasks are brought into WP-KERNEL-012, 35 are cut as overtaken, 36 stay there.",
+    "New screens for Loom, HSKernel and CastKit are built once, on the new Vulkan screen. The screens of today stay usable until the switch. Their old code goes after it (MT-220).",
+    "HSKernel is developed in the asset library and adopted by Handshake.",
+    "A person approves each merge of model work into a project (Master Spec 4.3.9.17.2 and 4.3.9.17.4)."
+  ],
+  "exceptions": [
+    {
+      "rules": [
+        "CX-MODULE-LIFECYCLE-001",
+        "CX-MODULE-LIFECYCLE-002",
+        "HBR-MODULE-LIFECYCLE-007",
+        "HBR-MODULE-LIFECYCLE-008"
+      ],
+      "exception": "Loom, the shared base and CastKit are separate crates inside Handshake and do not start in the asset library.",
+      "reason": "Only Handshake uses them now.",
+      "approved_by": "Operator, 2027-01-01"
+    }
+  ],
+  "not_approved_by_this": [
+    "Deletion of any test code or CastKit code. The exact lists come separately, based on aa90cb148.",
+    "Dropping the four old web app parts named in MT-221. Each needs its own approval.",
+    "Any pass verdict."
+  ],
+  "added_after_the_draft": {
+    "by": "Development Lead while applying",
+    "reason": "These points were already required by WP-1 (bundled-stubs.json, preserved_acceptance) and were missing in the draft the Operator saw. The Operator is told in the closing message.",
+    "microtasks": [
+      "MT-243",
+      "MT-245",
+      "MT-251",
+      "MT-235",
+      "MT-248"
+    ],
+    "host_adoption_of_MT-256": "MT-256 changes HSKernel only. Its use in Handshake needs one small extra microtask before it is claimed (CX-MODULE-LIFECYCLE-002). That one is not among the 49."
+  },
+  "what_a_person_loses": [
+    "Mood boards, until they are made again after WP Studio",
+    "The story feature; Notes take its place",
+    "The list of reference windows, which exists only in the old web panel",
+    "The command list and claim controls in the Posekit screen; HSKernel shows these for all modules",
+    "The 128 old control names of the CastKit screen; new fixed names replace them",
+    "CastKit code that nothing calls; the exact list still needs approval"
+  ],
+  "old_passes": "Microtasks that passed before stay on record as passed under the old build rules.",
+  "fallback_version": "aa90cb148dc7e0b0a2386b88e33afee5afdb1ced on feat/WP-KERNEL-012",
+  "precedence": "In a kept microtask, rewrite_20270101 wins over its older criteria, dependencies, next_actor and worktree paths. In a superseded microtask, every older next_actor, blocked_on and status is history and orders no work.",
+  "order": [
+    {
+      "step": 1,
+      "what": "Cleanup and base. MT-120 and then MT-225 finish before MT-231.",
+      "microtasks": [
+        "MT-229",
+        "MT-230",
+        "MT-231",
+        "MT-232"
+      ]
+    },
+    {
+      "step": 2,
+      "what": "HSKernel, then its use in Handshake",
+      "microtasks": [
+        "MT-233",
+        "MT-234",
+        "MT-235",
+        "MT-236",
+        "MT-237",
+        "MT-238",
+        "MT-239",
+        "MT-240",
+        "MT-241",
+        "MT-242",
+        "MT-243",
+        "MT-244",
+        "MT-245",
+        "MT-246",
+        "MT-247",
+        "MT-248",
+        "MT-249",
+        "MT-250",
+        "MT-251",
+        "MT-252",
+        "MT-253",
+        "MT-254",
+        "MT-255"
+      ]
+    },
+    {
+      "step": 3,
+      "what": "Loom, connected to HSKernel from the start. It begins as soon as MT-252 is done.",
+      "microtasks": [
+        "MT-257",
+        "MT-258",
+        "MT-259",
+        "MT-260",
+        "MT-261",
+        "MT-262",
+        "MT-263",
+        "MT-264",
+        "MT-265"
+      ]
+    },
+    {
+      "step": 4,
+      "what": "CastKit in Atelier",
+      "microtasks": [
+        "MT-266",
+        "MT-267",
+        "MT-268",
+        "MT-269",
+        "MT-270",
+        "MT-271",
+        "MT-272",
+        "MT-273",
+        "MT-274"
+      ]
+    },
+    {
+      "step": 5,
+      "what": "New Vulkan shell, alongside steps 1 to 3, ready before the first new screen",
+      "microtasks": [
+        "MT-214",
+        "MT-219",
+        "MT-222",
+        "MT-213",
+        "MT-216",
+        "MT-217",
+        "MT-218",
+        "MT-200",
+        "MT-199"
+      ]
+    },
+    {
+      "step": 6,
+      "what": "Kubernetes, after the acceptance of HSKernel; holds up only the final acceptance",
+      "microtasks": [
+        "MT-256"
+      ]
+    },
+    {
+      "step": 7,
+      "what": "Final check of the Vulkan app, the switch, removal of old screen code",
+      "microtasks": [
+        "MT-201",
+        "MT-212",
+        "MT-202",
+        "MT-221",
+        "MT-220"
+      ]
+    },
+    {
+      "step": 8,
+      "what": "Known faults, connection test for later modules, final acceptance",
+      "microtasks": [
+        "MT-275",
+        "MT-276",
+        "MT-277"
+      ]
+    },
+    {
+      "step": "alongside",
+      "what": "Kept functions of notes, code editor, accounts, backend and chat. They run beside the main line on files that no other microtask writes. Each waits only for its own dependencies.",
+      "microtasks": [
+        "MT-008",
+        "MT-034",
+        "MT-064",
+        "MT-079",
+        "MT-098",
+        "MT-116",
+        "MT-117",
+        "MT-120",
+        "MT-124",
+        "MT-125",
+        "MT-142",
+        "MT-143",
+        "MT-154",
+        "MT-167",
+        "MT-168",
+        "MT-169",
+        "MT-185",
+        "MT-188",
+        "MT-190",
+        "MT-192",
+        "MT-194",
+        "MT-196",
+        "MT-204",
+        "MT-205",
+        "MT-225",
+        "MT-226",
+        "MT-227",
+        "MT-228"
+      ]
+    }
+  ],
+  "pointers_still_to_add": {
+    "owner": "Parent session, which owns these records",
+    "microtasks": [
+      "MT-199",
+      "MT-202"
+    ]
+  },
+  "counts": {
+    "new": 49,
+    "wp012_stay": 42,
+    "wp012_replaced": 21,
+    "wp012_cut": 2,
+    "open_after": 91
+  },
+  "dispositions": {
+    "KEEP": "Stays, no change",
+    "KEEP_TRIM": "Stays, with the corrected criteria below",
+    "REPLACED": "Replaced by the new microtasks named here",
+    "CUT": "Cut, overtaken or tests only",
+    "DONE_ELSEWHERE": "The function is already done elsewhere",
+    "PASSED_KEEP_RECORD": "Passed earlier, the record stays",
+    "MOVE": "Brought into WP-KERNEL-012",
+    "STAY": "Stays in its own packet"
+  },
+  "old_microtasks": [
+    {
+      "packet": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+      "mt_id": "MT-008",
+      "title": "Code completion, hover help and go-to-definition in the code editor",
+      "disposition": "KEEP_TRIM",
+      "new_microtasks": [],
+      "change_or_reason": "AC-001 to AC-003: 'real PostgreSQL backend' becomes Handshake's own SurrealDB. Function unchanged.",
+      "carried_over": "",
+      "status_before": "FAIL_V9"
+    },
+    {
+      "packet": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+      "mt_id": "MT-033",
+      "title": "Drag CastKit items into notes and canvas, send text to Stage",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-262",
+        "MT-267"
+      ],
+      "change_or_reason": "Saves old Atelier ids and workspace-bound Loom blocks; AC-003 refuses media without a block. New Loom items remove that. Mood board drag is cut.",
+      "carried_over": "Drag or click-insert of media, characters, albums, folders and web addresses into a note and a canvas, still there after reload; 'Route to Stage' of selected text; item list in the side panel.",
+      "status_before": "BLOCKED"
+    },
+    {
+      "packet": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+      "mt_id": "MT-034",
+      "title": "Links between notes and code, clickable in both directions",
+      "disposition": "KEEP_TRIM",
+      "new_microtasks": [],
+      "change_or_reason": "AC on saving and NoteRefsPanel: PostgreSQL becomes SurrealDB, and the link is stored as a Loom link (MT-259). Its blocker MT-008 stays.",
+      "carried_over": "",
+      "status_before": "BLOCKED",
+      "field_changes": [
+        {
+          "field": "depends_on",
+          "added": [
+            "MT-008",
+            "MT-259"
+          ]
+        }
+      ]
+    },
+    {
+      "packet": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+      "mt_id": "MT-043",
+      "title": "Test: an outside agent edits notes without keyboard",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-265",
+        "MT-229"
+      ],
+      "change_or_reason": "Test only. AC-043-02 and -04 read old tables (loom_edges, source_block_id) directly with SQL.",
+      "carried_over": "One running-app check: an outside agent makes a note, edits code, links two notes and searches, using only the accessibility actions.",
+      "status_before": "FAIL_V6"
+    },
+    {
+      "packet": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+      "mt_id": "MT-045",
+      "title": "Speed tests with large documents and large code",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-265",
+        "MT-229"
+      ],
+      "change_or_reason": "Twenty test scenarios against the old React baseline. Code scrolling is covered by MT-213 and MT-216; Loom sizes fit MT-265.",
+      "carried_over": "Limits: 1,000-block note opens within 2 s; 50-deep embed chain and a circular embed end cleanly; 1,000-node graph within 3 s; tag with 5,000 items within 2 s. Put the note limits in MT-217.",
+      "status_before": "BLOCKED"
+    },
+    {
+      "packet": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+      "mt_id": "MT-046",
+      "title": "Eighteen tests that notes, code, Loom and Stage work together",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-265",
+        "MT-229"
+      ],
+      "change_or_reason": "Tests only, written for old block ids and routes. Needs MT-033 and MT-045, which are replaced too.",
+      "carried_over": "Checks for MT-265: one search finds code and notes; code block opens at the right line; undo changes only the focused pane; link suggestion by AI; image stays in the note after reload.",
+      "status_before": "FAIL_V9"
+    },
+    {
+      "packet": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+      "mt_id": "MT-064",
+      "title": "Propose a selected text for the memory, always reviewed first",
+      "disposition": "KEEP_TRIM",
+      "new_microtasks": [],
+      "change_or_reason": "AC-004 'real PG' becomes SurrealDB; AC-009 'no backend files modified' goes, because the backend is being split. Review-first stays. Also one hand check from MT-065: open the memory panel, propose a text and see that it waits for review.",
+      "carried_over": "",
+      "status_before": "FAIL_V9"
+    },
+    {
+      "packet": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+      "mt_id": "MT-065",
+      "title": "Tests of the memory panel and memory proposals",
+      "disposition": "CUT",
+      "new_microtasks": [],
+      "change_or_reason": "Tests only, no function. MT-063 (passed) and MT-064 own the functions; AC-002 of MT-064 already proves review-first.",
+      "carried_over": "Add one hand check to MT-064: open the memory panel, propose a text by accessibility action, see that it waits for review.",
+      "status_before": "FAIL_V9"
+    },
+    {
+      "packet": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+      "mt_id": "MT-068",
+      "title": "Link work packets and microtasks inside notes and code comments",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-259",
+        "MT-262",
+        "MT-260"
+      ],
+      "change_or_reason": "Reads old workspace-bound Locus routes. HSKERNEL-058 and -059 make work records Loom items instead.",
+      "carried_over": "locus:// chip in notes and in code comments; list of notes that name a work item; grey chip when missing. Bug for MT-260: second search with equal results gives error 500.",
+      "status_before": "FAIL_V7"
+    },
+    {
+      "packet": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+      "mt_id": "MT-074",
+      "title": "Tests for Stage, calendar and work item links",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-265",
+        "MT-253",
+        "MT-229"
+      ],
+      "change_or_reason": "Tests only; the functions belong to MT-066 and MT-067 (passed) and MT-068.",
+      "carried_over": "Two running-app checks: a Stage capture embedded in a note keeps the same bytes; a daily note stays linked to its calendar event after reload. Both must leave a recorder event.",
+      "status_before": "BLOCKED"
+    },
+    {
+      "packet": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+      "mt_id": "MT-079",
+      "title": "Real editors open in the running app instead of placeholders",
+      "disposition": "KEEP_TRIM",
+      "new_microtasks": [],
+      "change_or_reason": "AC-079-7: drop 'absent routes stay blockers', they exist now. AC-079-8: full suite becomes the kept tests. AC-079-6: graph and canvas follow MT-263.",
+      "carried_over": "",
+      "status_before": "FAIL_V9",
+      "field_changes": [
+        {
+          "field": "depends_on",
+          "added": [
+            "MT-263"
+          ]
+        }
+      ]
+    },
+    {
+      "packet": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+      "mt_id": "MT-098",
+      "title": "Chat panel beside the code and notes editors",
+      "disposition": "KEEP_TRIM",
+      "new_microtasks": [],
+      "change_or_reason": "AC-098-3: option (b) 'route absent' goes, a send route exists. AC-098-5: full suite becomes the kept tests. Side-by-side layout stays.",
+      "carried_over": "",
+      "status_before": "FAIL_V8"
+    },
+    {
+      "packet": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+      "mt_id": "MT-116",
+      "title": "Long link labels stay inside their coloured background",
+      "disposition": "KEEP_TRIM",
+      "new_microtasks": [],
+      "change_or_reason": "AC-116-3: rerunning the picture tests of MT-034, 042, 068 and 074 becomes one visual check. AC-116-4: the work item chip comes from MT-262.",
+      "carried_over": "",
+      "status_before": "BLOCKED",
+      "dependency_change": {
+        "removed": [
+          "MT-068"
+        ],
+        "added": [
+          "MT-262"
+        ]
+      },
+      "field_changes": [
+        {
+          "field": "lifecycle/blocked_on",
+          "before": "MT-027",
+          "after": "MT-262"
+        }
+      ]
+    },
+    {
+      "packet": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+      "mt_id": "MT-117",
+      "title": "Stage, save and calendar actions report when they are done",
+      "disposition": "KEEP_TRIM",
+      "new_microtasks": [],
+      "change_or_reason": "AC-117-4: rerun of MT-074 becomes one direct check per action. AC-117-3 and the blocker MT-074 need the same change.",
+      "carried_over": "",
+      "status_before": "BLOCKED",
+      "dependency_change": {
+        "removed": [
+          "MT-074"
+        ],
+        "added": []
+      },
+      "field_changes": [
+        {
+          "field": "lifecycle/status",
+          "before": "BLOCKED",
+          "after": "PENDING"
+        },
+        {
+          "field": "lifecycle/blocked_on",
+          "before": "MT-074",
+          "after": null
+        }
+      ]
+    },
+    {
+      "packet": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+      "mt_id": "MT-120",
+      "title": "The app proves which signed-in person saved a document",
+      "disposition": "KEEP_TRIM",
+      "new_microtasks": [],
+      "change_or_reason": "AC-120-3 points to the MT-043 test suite, and AC-120-6 to an unchanged test: replace both by one real save with recorded event.",
+      "carried_over": "",
+      "status_before": "BLOCKED",
+      "dependency_note": "No longer waits for MT-043.",
+      "field_changes": [
+        {
+          "field": "lifecycle/status",
+          "before": "BLOCKED",
+          "after": "PENDING"
+        },
+        {
+          "field": "lifecycle/blocked_on",
+          "before": "MT-043",
+          "after": null
+        }
+      ]
+    },
+    {
+      "packet": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+      "mt_id": "MT-124",
+      "title": "Long wiki link labels wrap inside the text column",
+      "disposition": "KEEP_TRIM",
+      "new_microtasks": [],
+      "change_or_reason": "AC-124-3 and -124-4: no separate failing-then-passing picture test, one visual check with a long heading link. AC-124-6 likewise. Same area as MT-116.",
+      "carried_over": "",
+      "status_before": "BLOCKED",
+      "field_changes": [
+        {
+          "field": "lifecycle/status",
+          "before": "BLOCKED",
+          "after": "PENDING"
+        },
+        {
+          "field": "lifecycle/blocked_on",
+          "before": "end-of-WP proof run per operator_decision_2026_09_24 (RED half (fix reverted, test must fail))",
+          "after": null
+        }
+      ]
+    },
+    {
+      "packet": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+      "mt_id": "MT-125",
+      "title": "Terminal and model folder start in the chosen project folder",
+      "disposition": "KEEP_TRIM",
+      "new_microtasks": [],
+      "change_or_reason": "AC-125-5: failing test on reverted code goes or becomes one kept test. Validator met the other criteria on 24 December.",
+      "carried_over": "",
+      "status_before": "BLOCKED",
+      "field_changes": [
+        {
+          "field": "lifecycle/status",
+          "before": "BLOCKED",
+          "after": "PENDING"
+        },
+        {
+          "field": "lifecycle/blocked_on",
+          "before": "end-of-WP proof run per operator_decision_2026_09_24 (RED half (fix reverted, test must fail))",
+          "after": null
+        }
+      ]
+    },
+    {
+      "packet": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+      "mt_id": "MT-127",
+      "title": "Run all 187 test programs and assign each failure",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-229"
+      ],
+      "change_or_reason": "Only administers the old test collection, which MT-229 cuts down.",
+      "carried_over": "Two checks beyond tests: the release installer builds completely with its bundled libraries (also MT-202, the switch), and the running app never hangs silently or takes focus.",
+      "status_before": "BLOCKED"
+    },
+    {
+      "packet": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+      "mt_id": "MT-128",
+      "title": "More time for one slow test",
+      "disposition": "CUT",
+      "new_microtasks": [],
+      "change_or_reason": "Changes only the time limit of the MT-043 test, no product code (AC-128-5).",
+      "carried_over": "Rule for MT-229: a time limit that was hit is reported as such, not as a product fault.",
+      "status_before": "FAIL_V3"
+    },
+    {
+      "packet": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+      "mt_id": "MT-140",
+      "title": "Remove PostgreSQL wording from the screen tests",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-229"
+      ],
+      "change_or_reason": "Only ports and renames tests; most of those tests will be deleted.",
+      "carried_over": "Kept tests carry no PostgreSQL or SQLite names and use the product's own routes, not direct database access.",
+      "status_before": "BLOCKED"
+    },
+    {
+      "packet": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+      "mt_id": "MT-142",
+      "title": "Many models use the database at once without losing data",
+      "disposition": "KEEP_TRIM",
+      "new_microtasks": [],
+      "change_or_reason": "AC-142-3 and -6: load runs must sign in, move to the MT-231 storage crate and run once. AC-142-9 and the MT-140 dependency go.",
+      "carried_over": "",
+      "status_before": "BLOCKED",
+      "dependency_change": {
+        "removed": [
+          "MT-140"
+        ],
+        "added": []
+      },
+      "field_changes": [
+        {
+          "field": "lifecycle/blocked_on",
+          "before": "end-of-WP proof run per operator_decision_2026_09_24 (PT-142-7 extended load rerun on an idle host, reusing the run50 binary (no build))",
+          "after": "MT-231"
+        },
+        {
+          "field": "depends_on",
+          "added": [
+            "MT-231"
+          ]
+        }
+      ]
+    },
+    {
+      "packet": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+      "mt_id": "MT-143",
+      "title": "Next-day button in the journal works while the calendar loads",
+      "disposition": "KEEP_TRIM",
+      "new_microtasks": [],
+      "change_or_reason": "AC-143-4 and -5: '31/31 tests' and the full native suite become one kept test plus a hand check. Journal follows MT-263 later.",
+      "carried_over": "",
+      "status_before": "FAIL_V4"
+    },
+    {
+      "packet": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+      "mt_id": "MT-153",
+      "title": "Only the signed-in owner can use the 68 Loom routes",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-257",
+        "MT-258",
+        "MT-259",
+        "MT-260",
+        "MT-261",
+        "MT-263"
+      ],
+      "change_or_reason": "Hardens workspace-bound routes that MT-257 to MT-262 replace; AC-153-8 also deletes blocks with the workspace, against LM-KEEP-002.",
+      "carried_over": "Folders, wiki pages, canvases, saved views, graph, journal, pins, recent items, AI suggestions, thumbnails and Markdown import, each only for who may see it, with the name of the person on the receipt.",
+      "status_before": "BLOCKED"
+    },
+    {
+      "packet": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+      "mt_id": "MT-154",
+      "title": "Only the signed-in owner can use the other routes",
+      "disposition": "KEEP_TRIM",
+      "new_microtasks": [],
+      "change_or_reason": "AC-154-8 (old schema upgrades) goes. AC-154-6 follows LM-KEEP. Atelier rows move to MT-266, Locus rows to MT-235. Dependency on MT-153 goes.",
+      "carried_over": "Atelier intake, stealth and deletion routes refuse strangers: MT-266. Work item reads: MT-235.",
+      "status_before": "FAIL_V4",
+      "dependency_change": {
+        "removed": [
+          "MT-153"
+        ],
+        "added": []
+      },
+      "field_changes": [
+        {
+          "field": "execution/start_precondition",
+          "before": "MT-153's product commits are on feat/WP-KERNEL-012 (lifecycle READY_FOR_VALIDATION or later) and the worktree is clean. Base = the MT-153 head at claim time; record it in handoff.base_commit.",
+          "after": "The worktree is clean. Base = the head of feat/WP-KERNEL-012 at claim; record it in handoff.base_commit."
+        },
+        {
+          "field": "execution/stop_conditions",
+          "removed": "The stop while MT-153 is not committed"
+        }
+      ]
+    },
+    {
+      "packet": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+      "mt_id": "MT-167",
+      "title": "Code index ready within seconds",
+      "disposition": "KEEP_TRIM",
+      "new_microtasks": [],
+      "change_or_reason": "AC-167-4: drop the MT-065 rerun, keep MT-008 and MT-064. Speed limit and MT-168 dependency stay.",
+      "carried_over": "",
+      "status_before": "BLOCKED"
+    },
+    {
+      "packet": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+      "mt_id": "MT-168",
+      "title": "Permission checks stay fast when other workspaces grow",
+      "disposition": "KEEP_TRIM",
+      "new_microtasks": [],
+      "change_or_reason": "AC-168-3: workspace deletion is redefined by MT-261, so only its lookups count. AC-168-6: frozen schema fingerprints follow MT-231. Speed limits stay.",
+      "carried_over": "Changes planned for its schema round: general source on a link and link kind 'made from' to MT-259; microtask number unique per work packet to MT-235.",
+      "status_before": "FAIL_V3"
+    },
+    {
+      "packet": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+      "mt_id": "MT-169",
+      "title": "New notes are created fast enough to save without delay",
+      "disposition": "KEEP_TRIM",
+      "new_microtasks": [],
+      "change_or_reason": "AC-169-4 reruns the MT-043 and MT-128 tests; replace by one check that a merged save confirms within 5 seconds.",
+      "carried_over": "",
+      "status_before": "BLOCKED"
+    },
+    {
+      "packet": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+      "mt_id": "MT-171",
+      "title": "Bring CastKit code from its own branch into the main line",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-266",
+        "MT-230",
+        "MT-232"
+      ],
+      "change_or_reason": "Merge itself passed by reading (24 December). The rest is compiling and proof of code that MT-266 rewrites.",
+      "carried_over": "Contact sheet, intake sorting and face analysis stay reachable for the owner only. Governance pack export checks no caller and writes to any folder: MT-232.",
+      "status_before": "BLOCKED"
+    },
+    {
+      "packet": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+      "mt_id": "MT-173",
+      "title": "Bring database code from three branches together",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-231",
+        "MT-240"
+      ],
+      "change_or_reason": "Merge itself passed by reading. Remaining schema fingerprints and reopen tests lose their meaning with MT-231 and no data conversion.",
+      "carried_over": "Shared-editing update and its event are saved together or not at all; two simultaneous updates give a clear conflict, not error 500 (reported 22 December, recheck).",
+      "status_before": "BLOCKED"
+    },
+    {
+      "packet": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+      "mt_id": "MT-174",
+      "title": "Bring start-up and shared core code together",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-231",
+        "MT-240",
+        "MT-260"
+      ],
+      "change_or_reason": "Merge itself passed by reading. Two signed-in checks still gave error 403 at the last recorded run.",
+      "carried_over": "Recheck those two refusals. Handoff, checkpoint and lease records are closed tables: new writers in MT-240 to MT-247 and MT-248 must bring their own account check. MT-185, MT-219 and MT-225 refer to this MT.",
+      "status_before": "BLOCKED"
+    },
+    {
+      "packet": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+      "mt_id": "MT-175",
+      "title": "Bring desktop app code from three branches together",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-262",
+        "MT-253",
+        "MT-267"
+      ],
+      "change_or_reason": "Merge itself passed by reading (26 December). Remaining build and runtime proof falls under MT-212, MT-199 and the group acceptances.",
+      "carried_over": "Keep: start-up page choices, sampling switch, limit per frame, Problems page. Add five window functions to the focus check in MT-202 AC202-14. Minimum window size.",
+      "status_before": "BLOCKED"
+    },
+    {
+      "packet": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+      "mt_id": "MT-185",
+      "title": "Publish the official list of permissions",
+      "disposition": "KEEP_TRIM",
+      "new_microtasks": [],
+      "change_or_reason": "References to MT-174 get MT-232 as parent. It publishes the permissions known now, including device.gpu.shell, and does not wait for Loom or HSKernel.",
+      "carried_over": "",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+      "mt_id": "MT-187",
+      "title": "Resume interrupted model runs only with permission",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-241",
+        "MT-248"
+      ],
+      "change_or_reason": "HSKernel takes over running and recovering models; its current blocker is paperwork around MT-185.",
+      "carried_over": "After a restart only someone with the recovery right can resume a run; looking changes nothing; finished steps are not repeated; expired claims are settled.",
+      "status_before": "BLOCKED"
+    },
+    {
+      "packet": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+      "mt_id": "MT-188",
+      "title": "Closing the app reports when last records were not saved",
+      "disposition": "KEEP_TRIM",
+      "new_microtasks": [],
+      "change_or_reason": "AC3: 'selector unresolved' becomes one good and one failing shutdown run. AC4 about old budgets goes. Fits with MT-227.",
+      "carried_over": "",
+      "status_before": "BLOCKED"
+    },
+    {
+      "packet": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+      "mt_id": "MT-190",
+      "title": "App uses the shared text editing library",
+      "disposition": "KEEP_TRIM",
+      "new_microtasks": [],
+      "change_or_reason": "Last acceptance line (original owners and proof floors) becomes: proven in the running app. Blocker MT-175 is replaced; MT-186 has passed.",
+      "carried_over": "",
+      "status_before": "BLOCKED",
+      "dependency_note": "No longer waits for MT-175.",
+      "field_changes": [
+        {
+          "field": "lifecycle/blocked_on",
+          "before": "MT-175 and MT-186 original native seven-argument compiler and genuine authenticated deployment, grant and source acceptance. MT-199 Vulkan host and mounted Argus proof, including MT-202 survival and shutdown evidence. Protected persistence and same-change UserManual acceptance remain unclosed here.",
+          "after": "MT-199 Vulkan host and mounted Argus proof, including MT-202 survival and shutdown evidence. Protected persistence and same-change UserManual acceptance remain unclosed here."
+        },
+        {
+          "field": "depends_on",
+          "added": [
+            "MT-199",
+            "MT-202"
+          ]
+        }
+      ]
+    },
+    {
+      "packet": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+      "mt_id": "MT-192",
+      "title": "App uses the shared rich document library",
+      "disposition": "KEEP",
+      "new_microtasks": [],
+      "change_or_reason": "Still needed by notes on both screens. Waits for MT-199 and MT-202 only.",
+      "carried_over": "",
+      "status_before": "BLOCKED",
+      "field_changes": [
+        {
+          "field": "depends_on",
+          "added": [
+            "MT-199",
+            "MT-202"
+          ]
+        }
+      ]
+    },
+    {
+      "packet": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+      "mt_id": "MT-194",
+      "title": "App uses the shared formatting library",
+      "disposition": "KEEP",
+      "new_microtasks": [],
+      "change_or_reason": "Still needed. Carries two user bugs: typing over a selection does not replace it, and turning a list off loses items.",
+      "carried_over": "",
+      "status_before": "BLOCKED",
+      "field_changes": [
+        {
+          "field": "depends_on",
+          "added": [
+            "MT-199",
+            "MT-202"
+          ]
+        }
+      ]
+    },
+    {
+      "packet": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+      "mt_id": "MT-196",
+      "title": "Settings page for engine profiles, used by chat",
+      "disposition": "KEEP_TRIM",
+      "new_microtasks": [],
+      "change_or_reason": "AC196-6: Candle and llama.cpp now, GenieX on an NPU later (Operator, 24 December). AC196-3 and -5: HSKernel Dexterity owns the run records. Waits for MT-252 and the new shell.",
+      "carried_over": "Engine Profiles belong to MT-243.",
+      "status_before": "PENDING",
+      "field_changes": [
+        {
+          "field": "depends_on",
+          "added": [
+            "MT-199",
+            "MT-252"
+          ]
+        }
+      ]
+    },
+    {
+      "packet": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+      "mt_id": "MT-199",
+      "title": "The app draws its screen with Vulkan",
+      "disposition": "KEEP_TRIM",
+      "new_microtasks": [],
+      "change_or_reason": "AC199-11 stays: no new features in the old screen. AC199-12 (the switch) moves to the last step of MT-202. MT-199 is done when the new shell runs beside the old app. A fresh normal build starts without building tests first. Waits for MT-213, MT-214, MT-216, MT-217, MT-218 and MT-222, and for the base look and docking of MT-200 (AC200-9, 13, 14).",
+      "carried_over": "",
+      "status_before": "BLOCKED"
+    },
+    {
+      "packet": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+      "mt_id": "MT-200",
+      "title": "Professional docked workspace look for the Vulkan app",
+      "disposition": "KEEP_TRIM",
+      "new_microtasks": [],
+      "change_or_reason": "AC200-1: 'all original workflows' must exclude mood boards and story. The rest stays.",
+      "carried_over": "",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+      "mt_id": "MT-201",
+      "title": "Handpick search bar in the header of the Vulkan app",
+      "disposition": "KEEP",
+      "new_microtasks": [],
+      "change_or_reason": "Screen and keyboard work stays. Its results must come from the MT-260 search.",
+      "carried_over": "",
+      "status_before": "PENDING",
+      "field_changes": [
+        {
+          "field": "depends_on",
+          "added": [
+            "MT-260"
+          ]
+        }
+      ]
+    },
+    {
+      "packet": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+      "mt_id": "MT-202",
+      "title": "Final check of the Vulkan app in real use",
+      "disposition": "KEEP_TRIM",
+      "new_microtasks": [],
+      "change_or_reason": "Leaves out mood boards and story; CKC becomes CastKit. Only tests on the keep list need a replacement. Its last step, after its pass and before MT-220, is the switch to the new shell. Waits for MT-212, MT-228, MT-255, MT-265 and MT-274, so that no screen is missing at the switch.",
+      "carried_over": "",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+      "mt_id": "MT-204",
+      "title": "Limits, deadlines and recovery for tool server connections",
+      "disposition": "KEEP_TRIM",
+      "new_microtasks": [],
+      "change_or_reason": "AC204-11 delivers its states to MT-254 instead of MT-209. AC204-9 needs a real caller in Handshake: waits for MT-252.",
+      "carried_over": "",
+      "status_before": "BLOCKED",
+      "field_changes": [
+        {
+          "field": "lifecycle/blocked_on",
+          "before": "Codeleader allocation after current MT172 single-MT Product work",
+          "after": "MT-252"
+        },
+        {
+          "field": "depends_on",
+          "added": [
+            "MT-252"
+          ]
+        }
+      ]
+    },
+    {
+      "packet": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+      "mt_id": "MT-205",
+      "title": "Tool server programs are really stopped and accounted for",
+      "disposition": "KEEP_TRIM",
+      "new_microtasks": [],
+      "change_or_reason": "AC205-11 delivers its states to MT-254 instead of MT-209. AC205-12 needs a real caller in Handshake: waits for MT-252.",
+      "carried_over": "",
+      "status_before": "BLOCKED",
+      "field_changes": [
+        {
+          "field": "lifecycle/blocked_on",
+          "before": "Codeleader allocation after current MT172 single-MT Product work",
+          "after": "MT-252"
+        },
+        {
+          "field": "depends_on",
+          "added": [
+            "MT-252"
+          ]
+        }
+      ]
+    },
+    {
+      "packet": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+      "mt_id": "MT-206",
+      "title": "Limits on how many models run and what they use",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-242",
+        "MT-248"
+      ],
+      "change_or_reason": "HSKernel takes over starting models and limits (HSKERNEL-051, -056). Much code exists and should be moved, not rewritten.",
+      "carried_over": "Limits for memory, tokens, cost and number per run and child; refusal before anything starts; capacity returns only after a real stop; only a person changes limits.",
+      "status_before": "BLOCKED"
+    },
+    {
+      "packet": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+      "mt_id": "MT-207",
+      "title": "Only the model that holds a microtask can change it",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-235",
+        "MT-236"
+      ],
+      "change_or_reason": "No product path uses this queue (note of 24 December). HSKernel gets its own work records and hand-in.",
+      "carried_over": "Expired holder cannot change a successor's task; the same hand-in twice counts once; two models cannot claim one task; fair order; no forged completion after an expired claim.",
+      "status_before": "BLOCKED"
+    },
+    {
+      "packet": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+      "mt_id": "MT-208",
+      "title": "An interrupted task never repeats or falsely counts as finished",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-236",
+        "MT-237",
+        "MT-241"
+      ],
+      "change_or_reason": "Repairs the old workflow runner, which HSKernel replaces for work packets.",
+      "carried_over": "After a crash, an output file alone never proves a step done; unconfirmed outside actions are not repeated; late results cannot overwrite newer ones. Confirm no other function uses the old runner.",
+      "status_before": "BLOCKED"
+    },
+    {
+      "packet": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+      "mt_id": "MT-209",
+      "title": "Screen that shows and controls running work and failures",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-253",
+        "MT-254"
+      ],
+      "change_or_reason": "MT-252 to MT-254 builds the Dev Command Center on HSKernel records; its backends MT-206 to MT-208 are replaced.",
+      "carried_over": "Pages for tool connections, limits, stopping and unknown outcomes; cancel, retry, reconcile; closing the window does not stop work. Timeline with filters and Evidence drawer have no builder anywhere.",
+      "status_before": "BLOCKED"
+    },
+    {
+      "packet": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+      "mt_id": "MT-210",
+      "title": "Shared library that reads the database definitions",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-231"
+      ],
+      "change_or_reason": "Helper for strict schema counts. The storage crate can own one reader. Library passed its recheck and is staged, unpublished.",
+      "carried_over": "Definitions split over several lines are read correctly, so a fresh first start does not fail.",
+      "status_before": "FAIL_V1"
+    },
+    {
+      "packet": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+      "mt_id": "MT-211",
+      "title": "App uses that database definition library",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-231"
+      ],
+      "change_or_reason": "Follow-up of MT-210, same reason.",
+      "carried_over": "One reader for definitions instead of two private copies in the backend.",
+      "status_before": "BLOCKED"
+    },
+    {
+      "packet": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+      "mt_id": "MT-212",
+      "title": "All remaining screens rebuilt for the Vulkan app",
+      "disposition": "KEEP_TRIM",
+      "new_microtasks": [],
+      "change_or_reason": "AC212-1: remove item GUI-CKC-MT-012 (story, mood boards); CastKit and graph items follow MT-267 to MT-273 and MT-263; runtime-mcp, -budget, -fences and -recovery follow MT-254.",
+      "carried_over": "Person loses the story and mood board screens, as the Operator decided.",
+      "status_before": "PENDING",
+      "field_changes": [
+        {
+          "field": "depends_on",
+          "added": [
+            "MT-254",
+            "MT-263",
+            "MT-267",
+            "MT-268",
+            "MT-269",
+            "MT-270",
+            "MT-271",
+            "MT-272",
+            "MT-273"
+          ]
+        }
+      ]
+    },
+    {
+      "packet": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+      "mt_id": "MT-213",
+      "title": "First proof of text, windows and recovery on Vulkan",
+      "disposition": "KEEP",
+      "new_microtasks": [],
+      "change_or_reason": "Vulkan lane, independent of the new plan.",
+      "carried_over": "",
+      "status_before": "READY"
+    },
+    {
+      "packet": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+      "mt_id": "MT-214",
+      "title": "Window, keyboard, language input and accessibility for the Vulkan app",
+      "disposition": "KEEP",
+      "new_microtasks": [],
+      "change_or_reason": "Vulkan lane, independent of the new plan.",
+      "carried_over": "",
+      "status_before": "READY"
+    },
+    {
+      "packet": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+      "mt_id": "MT-216",
+      "title": "Code editor logic separated from the old drawing toolkit",
+      "disposition": "KEEP_TRIM",
+      "new_microtasks": [],
+      "change_or_reason": "AC216-5: 'test count does not fall' becomes the MT-229 keep list. AC216-2: proof per feature, not a test per feature.",
+      "carried_over": "",
+      "status_before": "READY",
+      "test_count_rule": "The criterion that the number of tests may not fall becomes: the tests on the approved keep list pass."
+    },
+    {
+      "packet": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+      "mt_id": "MT-217",
+      "title": "Notes editor logic separated from the old drawing toolkit",
+      "disposition": "KEEP_TRIM",
+      "new_microtasks": [],
+      "change_or_reason": "AC217-6: 'test count does not fall' becomes the keep list; drop old draft formats if data goes. AC217-2: CKC drops leave this microtask; MT-262 and MT-269 show them with Loom items.",
+      "carried_over": "",
+      "status_before": "READY",
+      "test_count_rule": "The criterion that the number of tests may not fall becomes: the tests on the approved keep list pass."
+    },
+    {
+      "packet": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+      "mt_id": "MT-218",
+      "title": "Split the 44,000-line app file into small parts",
+      "disposition": "KEEP_TRIM",
+      "new_microtasks": [],
+      "change_or_reason": "AC218-4: 'tests keep their executed count' conflicts with MT-229. AC218-6: settings must persist; reading each other's old state can be relaxed.",
+      "carried_over": "",
+      "status_before": "READY",
+      "test_count_rule": "The criterion that the number of tests may not fall becomes: the tests on the approved keep list pass."
+    },
+    {
+      "packet": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+      "mt_id": "MT-219",
+      "title": "Publish the permission for drawing on the graphics card",
+      "disposition": "KEEP_TRIM",
+      "new_microtasks": [],
+      "change_or_reason": "AC219-1 names specification v02.229; use the current version. Dependency on MT-174 moves to MT-185. Still needs a named human reviewer.",
+      "carried_over": "",
+      "status_before": "READY",
+      "dependency_change": {
+        "removed": [
+          "MT-174"
+        ],
+        "added": []
+      },
+      "field_changes": [
+        {
+          "field": "execution/start_precondition",
+          "before": "The holder of assets/capability_registry.json (MT-174 write scope, MT-185 publication) records the hand-over or runs the publication itself. If MT-185 publishes first, its two R2 entries are in the baseline; if not, the extraction diff contains them too and the reviewer sees both.",
+          "after": "The holder of assets/capability_registry.json (MT-185) records the hand-over or runs the publication itself. If MT-185 publishes first, its two R2 entries are in the baseline; if not, the extraction diff contains them too and the reviewer sees both."
+        },
+        {
+          "field": "depends_on",
+          "added": [
+            "MT-185"
+          ]
+        }
+      ]
+    },
+    {
+      "packet": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+      "mt_id": "MT-220",
+      "title": "Remove the old drawing toolkit after the switch",
+      "disposition": "KEEP_TRIM",
+      "new_microtasks": [],
+      "change_or_reason": "AC220-4: replacement for all 171 test files becomes only those on the MT-229 keep list. AC220-2: exclude the approved cuts. The old code listed by MT-252, MT-262 and MT-266 is gone.",
+      "carried_over": "",
+      "status_before": "READY",
+      "test_count_rule": "The criterion that the number of tests may not fall becomes: the tests on the approved keep list pass."
+    },
+    {
+      "packet": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+      "mt_id": "MT-221",
+      "title": "List what the old web app did and who owns it",
+      "disposition": "KEEP_TRIM",
+      "new_microtasks": [],
+      "change_or_reason": "AC221-2 and 221-3 lapse for the old notes editor only, which is removed here. The rest of the old web app is removed in WP-KERNEL-018 (stub), as already planned. AC221-1 stays: each open function needs an owner or approval.",
+      "carried_over": "Without owner: Inference Lab, Timeline, Evidence drawer, session chat log, governance pack screen. Main of 24 December still has 475 files in app/.",
+      "status_before": "READY"
+    },
+    {
+      "packet": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+      "mt_id": "MT-222",
+      "title": "Only the app itself may open the graphics card",
+      "disposition": "KEEP",
+      "new_microtasks": [],
+      "change_or_reason": "Vulkan lane, independent of the new plan. Waits for MT-219.",
+      "carried_over": "",
+      "status_before": "READY"
+    },
+    {
+      "packet": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+      "mt_id": "MT-224",
+      "title": "Models start other models with limited rights",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-246",
+        "MT-249",
+        "MT-250"
+      ],
+      "change_or_reason": "MT-240 to MT-247 covers starting and steering with rights no wider than the parent and stopping the tree; MT-250 covers cloud consent.",
+      "carried_over": "Scheduled start of local or cloud models. Full chain on every action, rights checked again at each start, time limit for withdrawal, steering messages in a queue.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+      "mt_id": "MT-225",
+      "title": "Move the event recorder from DuckDB into Handshake's own database",
+      "disposition": "KEEP_TRIM",
+      "new_microtasks": [],
+      "change_or_reason": "AC225-1: drop the old web app lockfile if gone. AC225-4: drop DuckDB comparison files. Dependencies on MT-174 and MT-154 go. MT-231 only relocates it.",
+      "carried_over": "Code is written and read, not built.",
+      "status_before": "PENDING",
+      "dependency_change": {
+        "removed": [
+          "MT-154",
+          "MT-174"
+        ],
+        "added": []
+      }
+    },
+    {
+      "packet": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+      "mt_id": "MT-226",
+      "title": "Chat remembers earlier messages, streams answers and can be stopped",
+      "disposition": "KEEP",
+      "new_microtasks": [],
+      "change_or_reason": "Person-facing functions, short proof, nothing in the new plan replaces it.",
+      "carried_over": "",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+      "mt_id": "MT-227",
+      "title": "The app starts and stops its own backend",
+      "disposition": "KEEP",
+      "new_microtasks": [],
+      "change_or_reason": "Person-facing function, short proof, nothing in the new plan replaces it.",
+      "carried_over": "",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+      "mt_id": "MT-228",
+      "title": "Five old web app functions get a page in the new app",
+      "disposition": "KEEP_TRIM",
+      "new_microtasks": [],
+      "change_or_reason": "AC228-1: Loom AI review must use the new Loom, after MT-262. AC228-2: session tree belongs with MT-254. AC228-4: downloads go into the MT-258 list.",
+      "carried_over": "",
+      "status_before": "PENDING",
+      "field_changes": [
+        {
+          "field": "depends_on",
+          "added": [
+            "MT-254",
+            "MT-258",
+            "MT-262"
+          ]
+        }
+      ]
+    },
+    {
+      "packet": "WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1",
+      "mt_id": "MT-001",
+      "title": "Align specification with the model lane design",
+      "disposition": "CUT",
+      "new_microtasks": [],
+      "change_or_reason": "Specification paperwork, already passed inside WP-1. It has no product code; chapter 16 now leads.",
+      "carried_over": "",
+      "status_before": "PASS_V1"
+    },
+    {
+      "packet": "WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1",
+      "mt_id": "MT-002",
+      "title": "Stored records for model runs, lanes and messages",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-233",
+        "MT-240"
+      ],
+      "change_or_reason": "Lane records become HSKernel run records; repository task ids and PostgreSQL wording go.",
+      "carried_over": "Every run is bound to project, task and session. Same operation sent twice has one effect; same key with other content is refused. Order comes from sequence number, never from time.",
+      "status_before": "READY_FOR_VALIDATION"
+    },
+    {
+      "packet": "WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1",
+      "mt_id": "MT-003",
+      "title": "One way to start every kind of model",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-240",
+        "MT-243"
+      ],
+      "change_or_reason": "MT-240 to MT-247 owns starting. No passed 012 task proves these criteria.",
+      "carried_over": "Built-in engine is the default; no automatic Ollama. No local model configured gives a clear refusal. Embeddings keep working. Missing start reason is recorded. One start path for local, cloud, command-line and helper models.",
+      "status_before": "CLAIMED"
+    },
+    {
+      "packet": "WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1",
+      "mt_id": "MT-004",
+      "title": "Routing choices and approving model output",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-236",
+        "MT-249"
+      ],
+      "change_or_reason": "Approval moves to hand-in and checks; routing choices are not named in chapter 16.",
+      "carried_over": "Routing choices: local first, cloud plans and local executes, cloud reviews, several models answer in parallel, person decides. Disagreement is recorded with chosen and rejected answers. Stale base is refused.",
+      "status_before": "CLAIMED"
+    },
+    {
+      "packet": "WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1",
+      "mt_id": "MT-005",
+      "title": "Hand work from one model to the next",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-235",
+        "MT-248",
+        "MT-259"
+      ],
+      "change_or_reason": "MT-248 takeover and MT-235 context selection cover the handoff without chat.",
+      "carried_over": "Next model gets references with content hash, marked chosen, rejected or unresolved. Missing or changed content is refused. Loom items passed by stable reference.",
+      "status_before": "BLOCKED_ON_DEPENDENCY"
+    },
+    {
+      "packet": "WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1",
+      "mt_id": "MT-006",
+      "title": "Consent and limits on data sent to cloud",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-250",
+        "MT-244"
+      ],
+      "change_or_reason": "MT-250 owns consent. Per-request receipt rules must stay beside standing consent.",
+      "carried_over": "Receipt binds exact data, provider, model, run and end date. Expired, changed or revoked consent sends nothing. Revoking stops waiting requests. Person sees what is redacted and sent.",
+      "status_before": "BLOCKED_ON_DEPENDENCY"
+    },
+    {
+      "packet": "WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1",
+      "mt_id": "MT-007",
+      "title": "Recover model runs after crash or restart",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-241",
+        "MT-248"
+      ],
+      "change_or_reason": "Recovery belongs to starting, stopping and takeover.",
+      "carried_over": "After restart a run is rebuilt from the database without chat. Distinguish active, expired, cancelled, crashed and never started. Abandoned helper models are found. Damaged history gives an error, not a guess.",
+      "status_before": "BLOCKED_ON_DEPENDENCY"
+    },
+    {
+      "packet": "WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1",
+      "mt_id": "MT-008",
+      "title": "Screen showing model runs, lanes and messages",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-254"
+      ],
+      "change_or_reason": "Dev Command Center becomes the screen; provisional separate pane goes.",
+      "carried_over": "Show runs, models, state, last activity, abandoned models and missing content. Filter by task, run or model. Open one message. Counts match the database.",
+      "status_before": "BLOCKED_ON_DEPENDENCY"
+    },
+    {
+      "packet": "WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1",
+      "mt_id": "MT-009",
+      "title": "Test set for mixed local and cloud runs",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-255",
+        "MT-264"
+      ],
+      "change_or_reason": "Large test harness conflicts with minimal tests; group acceptance keeps the decisive cases.",
+      "carried_over": "Keep few cases: consent missing, model abandoned, restart, cancellation, two models changing one note concurrently.",
+      "status_before": "BLOCKED_ON_DEPENDENCY"
+    },
+    {
+      "packet": "WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1",
+      "mt_id": "MT-010",
+      "title": "Manual and lookup routes for model runs",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-254"
+      ],
+      "change_or_reason": "Manual and lookup belong with the screens and operations.",
+      "carried_over": "Look up by run, model, message, task or error code. Manual explains starting, stopping, failures and recovery.",
+      "status_before": "BLOCKED_ON_DEPENDENCY"
+    },
+    {
+      "packet": "WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1",
+      "mt_id": "MT-011",
+      "title": "Complete in-app manual for multi-model work",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-254"
+      ],
+      "change_or_reason": "Manual text stays; the separate coverage matrix is proof paperwork and goes.",
+      "carried_over": "Manual page per HSKernel function: purpose, steps, failures, recovery.",
+      "status_before": "BLOCKED_ON_DEPENDENCY"
+    },
+    {
+      "packet": "WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1",
+      "mt_id": "MT-012",
+      "title": "Chat pane to pick model and folder",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-243",
+        "MT-254"
+      ],
+      "change_or_reason": "Starting goes through Dexterity. Open 012 MT-226 covers conversation only, not folder choice or tool rows.",
+      "carried_over": "Person picks local or cloud model plus project folder. Chat shows answer, visible reasoning and tool calls while running; these are stored.",
+      "status_before": "BLOCKED_ON_DEPENDENCY"
+    },
+    {
+      "packet": "WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1",
+      "mt_id": "MT-013",
+      "title": "Built-in model loading is recorded and verified",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-243"
+      ],
+      "change_or_reason": "Part of running local models.",
+      "carried_over": "Check model file hash before load. Record load and unload honestly without process number. Failed or disabled calls are recorded, embeddings too.",
+      "status_before": "BLOCKED_ON_DEPENDENCY"
+    },
+    {
+      "packet": "WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1",
+      "mt_id": "MT-014",
+      "title": "Lasting list of local models and active choice",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-243",
+        "MT-254"
+      ],
+      "change_or_reason": "Local model part; coordinate with pending 012 MT-196 Engine Profiles.",
+      "carried_over": "List with readable names, capabilities, state and active choice, private per account, survives restart. Old references are reported, never silently rewritten.",
+      "status_before": "BLOCKED_ON_DEPENDENCY"
+    },
+    {
+      "packet": "WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1",
+      "mt_id": "MT-015",
+      "title": "Settings for Claude, Codex and API keys",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-245",
+        "MT-254"
+      ],
+      "change_or_reason": "Chapter 16 assumes cloud access but names no settings screen.",
+      "carried_over": "Show logged in, not logged in or expired for Claude Code and Codex, start their login. Optional API key kept only in system key store. Unavailable providers shown disabled. Gemini not offered.",
+      "status_before": "BLOCKED_ON_DEPENDENCY"
+    },
+    {
+      "packet": "WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1",
+      "mt_id": "MT-016",
+      "title": "Separate model for meaning-based search",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-260",
+        "MT-243"
+      ],
+      "change_or_reason": "Loading belongs to Dexterity, use belongs to Loom search.",
+      "carried_over": "Own embedding model, chosen by declared capability. Never compare vectors of different models. Without one, search falls back to words, never to the chat model.",
+      "status_before": "BLOCKED_ON_DEPENDENCY"
+    },
+    {
+      "packet": "WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1",
+      "mt_id": "MT-017",
+      "title": "Sixteen remaining hardening points for model orchestration",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-240",
+        "MT-244",
+        "MT-245",
+        "MT-248",
+        "MT-250",
+        "MT-252",
+        "MT-254"
+      ],
+      "change_or_reason": "Mixed rest list; real behaviour moves, matrices and contract proofs go.",
+      "carried_over": "Stop mid-answer keeps the written part and rejects late output. One consent can cover named models of one run; revoking stops all. Keys never appear in logs or memory. Each activity recorded once.",
+      "status_before": "BLOCKED_ON_DEPENDENCY"
+    },
+    {
+      "packet": "WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1",
+      "mt_id": "MT-018",
+      "title": "Model proposes note edits, person approves",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-264"
+      ],
+      "change_or_reason": "Concerns shared notes, not HSKernel. The plan has no explicit owner for model edit proposals.",
+      "carried_over": "Approved change must be exactly the change applied. Stale, rejected or foreign proposals are refused. History survives restart.",
+      "status_before": "BLOCKED_ON_DEPENDENCY"
+    },
+    {
+      "packet": "WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1",
+      "mt_id": "MT-019",
+      "title": "Clean up abandoned model processes",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-240"
+      ],
+      "change_or_reason": "Process ownership part. Implemented, never accepted; blocked 012 MT-205 depends on it.",
+      "carried_over": "Cleanup runs at start and regularly while the app runs. Never stops healthy processes of a live app. Failed stop stays visible and is retried.",
+      "status_before": "READY_FOR_VALIDATION"
+    },
+    {
+      "packet": "WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1",
+      "mt_id": "MT-020",
+      "title": "Model factory and clean shutdown",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-240",
+        "MT-231"
+      ],
+      "change_or_reason": "Shutdown part; blocked 012 MT-188 covers only the exit message.",
+      "carried_over": "Shutdown stores waiting events first and reports failure when it cannot. Pending events are delivered once after restart. Failed start leaves nothing behind.",
+      "status_before": "BLOCKED_ON_DEPENDENCY"
+    },
+    {
+      "packet": "WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1",
+      "mt_id": "MT-021",
+      "title": "Model controls missing from menu and settings",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-254"
+      ],
+      "change_or_reason": "Settings and screens part.",
+      "carried_over": "Settings show cloud consent state per provider with refusal reason, and how many models may run together. Models can open the screen like a person.",
+      "status_before": "BLOCKED_ON_DEPENDENCY"
+    },
+    {
+      "packet": "WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1",
+      "mt_id": "MT-022",
+      "title": "Manual gaps on limits and external engines",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-254"
+      ],
+      "change_or_reason": "Manual text moves; checking scripts for the repository go.",
+      "carried_over": "Manual explains what a refused start means, limits on simultaneous models and how to recover, and that external engines cannot be started by HSKernel.",
+      "status_before": "BLOCKED_ON_DEPENDENCY"
+    },
+    {
+      "packet": "WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1",
+      "mt_id": "MT-023",
+      "title": "Real model working inside a VM",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-247"
+      ],
+      "change_or_reason": "Direct duty of MT-240 to MT-247; not proven anywhere in 012. Needs a VM image containing a model.",
+      "carried_over": "Real model answers from inside the VM on the chosen project folder. Folder and VM stay linked after restart. Stop leaves no VM. Foreign account cannot find it.",
+      "status_before": "BLOCKED_ON_DEPENDENCY"
+    },
+    {
+      "packet": "WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1",
+      "mt_id": "MT-024",
+      "title": "Test databases are cleaned up safely",
+      "disposition": "DONE_ELSEWHERE",
+      "new_microtasks": [],
+      "change_or_reason": "012 MT-123 PASS_V2: AC-123-1, 2, 5 and 6 prove safe, exact, inherited cleanup. Namespace rereads for these two suites not shown.",
+      "carried_over": "",
+      "status_before": "CLAIMED"
+    },
+    {
+      "packet": "WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1",
+      "mt_id": "MT-025",
+      "title": "Separate library for accepting jobs",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-236",
+        "MT-248"
+      ],
+      "change_or_reason": "Repository publishing paperwork without product result; the function belongs to hand-in and automation.",
+      "carried_over": "A job has one fixed identity; changed content under the same identity is refused.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1",
+      "mt_id": "MT-026",
+      "title": "Separate library for owning running processes",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-240"
+      ],
+      "change_or_reason": "Process ownership belongs in the HSKernel kit, not a second small library.",
+      "carried_over": "Every process has exactly one owner until its real end is seen.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1",
+      "mt_id": "MT-027",
+      "title": "Separate library linking events to their maker",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-231"
+      ],
+      "change_or_reason": "Event record format belongs to the ledger crate in the shared base.",
+      "carried_over": "Event content hash and maker link can be recomputed; damaged or double fields are refused.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1",
+      "mt_id": "MT-028",
+      "title": "Separate library for tasks, retries, source rights",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-235",
+        "MT-248"
+      ],
+      "change_or_reason": "Task snapshot and retry data belong to HSKernel records.",
+      "carried_over": "A retry uses the unchanged task text and limits of its start. Each source keeps its own rights.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1",
+      "mt_id": "MT-029",
+      "title": "Separate library for run checkpoints",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-241",
+        "MT-248"
+      ],
+      "change_or_reason": "Implemented but never run; belongs to recovery in the HSKernel kit.",
+      "carried_over": "Only the current owner can continue a run. Unknown outcome stays unknown and is not repeated.",
+      "status_before": "SOURCE_IMPLEMENTED_REVIEWED_PROOF_UNRUN"
+    },
+    {
+      "packet": "WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1",
+      "mt_id": "MT-030",
+      "title": "Separate library for inviting account members",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-232"
+      ],
+      "change_or_reason": "Account rights, not multi-model work. Chapter 16 uses accounts from the host.",
+      "carried_over": "Invitation expires, can be revoked, and never gives more rights than the inviter has.",
+      "status_before": "SOURCE_IMPLEMENTED_REVIEWED_PROOF_UNRUN"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-001",
+      "title": "Stored record of a long model session",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-240"
+      ],
+      "change_or_reason": "MT-240 to MT-247 needs sessions that stay open.",
+      "carried_over": "Session, turn and item with states including waiting for permission, interrupted and failed; impossible state changes are refused.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-002",
+      "title": "Queue of steering messages",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-244"
+      ],
+      "change_or_reason": "Steering needs ordering and no loss.",
+      "carried_over": "Fixed order, no doubles, limit of 64 with a clear refusal, and unsent messages returned when the session closes.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-003",
+      "title": "Find out what each model tool can do",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-244"
+      ],
+      "change_or_reason": "Needed because tools differ in steering and interrupting.",
+      "carried_over": "Abilities are asked at start, never guessed from a version number. Missing ability gives a clear answer.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-004",
+      "title": "Keep a command-line model open for input",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-244"
+      ],
+      "change_or_reason": "Base of steering; today each run is one-shot.",
+      "carried_over": "Messages can be written while answers stream. If the start cannot be recorded, the process is stopped.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-005",
+      "title": "Supervise and stop long model sessions",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-240"
+      ],
+      "change_or_reason": "Direct duty of MT-240 to MT-247 and MT-248.",
+      "carried_over": "Ask to stop first, then stop all child processes. Silence is only a warning. No automatic restart.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-006",
+      "title": "Save and resume a model session",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-244"
+      ],
+      "change_or_reason": "Useful continuation of the same model; takeover itself needs no old session.",
+      "carried_over": "Resume only in the same folder; another folder is refused. Session survives an app restart.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-007",
+      "title": "Operations to start, steer, interrupt and resume",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-244"
+      ],
+      "change_or_reason": "The public operations of Dexterity.",
+      "carried_over": "Start, steer, interrupt, resume, status, list and children. Cloud consent is checked before anything starts.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-008",
+      "title": "Show whether a steering message arrived",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-244"
+      ],
+      "change_or_reason": "HSKERNEL-043 keeps messages but does not state arrival.",
+      "carried_over": "Sent, delivered, executed or honestly unknown. Repeated sending never executes twice.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-009",
+      "title": "Live events from model sessions",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-240",
+        "MT-248"
+      ],
+      "change_or_reason": "Automation and screens need events without polling.",
+      "carried_over": "Several listeners get events in order; a listener that misses events is told so.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-010",
+      "title": "Proof of session core with a fake model",
+      "disposition": "CUT",
+      "new_microtasks": [],
+      "change_or_reason": "Test task only; MT-255 proves it with real models and minimal tests.",
+      "carried_over": "",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-011",
+      "title": "Allow, refuse or ask per tool call",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-240",
+        "MT-245"
+      ],
+      "change_or_reason": "Rights within a running model need this; chapter 16 gives only the principle.",
+      "carried_over": "Allow, refuse, ask the person or stop. Unknown tools are refused. No answer means refusal. Every decision is recorded with its rule.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-012",
+      "title": "Own actions before and after session events",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-249"
+      ],
+      "change_or_reason": "User-defined hooks go beyond the automation in HSKERNEL-052.",
+      "carried_over": "Own action before or after a step, set per project.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-013",
+      "title": "Start model sessions on a schedule",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-249"
+      ],
+      "change_or_reason": "Chapter 16 asks for state-driven automation. Pending 012 MT-224 already covers scheduled launches.",
+      "carried_over": "Start on a schedule, with rights and consent checked at every start.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-014",
+      "title": "Offer Handshake operations as tools to models",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-236",
+        "MT-245"
+      ],
+      "change_or_reason": "Hand-in and context requests need one tool list for every model.",
+      "carried_over": "Same tools for every model. Forbidden tools are not shown. Identity is added by HSKernel, never supplied by the model.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-021",
+      "title": "Fixed start settings for Claude Code sessions",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-244"
+      ],
+      "change_or_reason": "Cloud model part.",
+      "carried_over": "One validated start setting with the permission choice visible; wrong settings are refused before start.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-022",
+      "title": "Read all messages from Claude Code",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-244"
+      ],
+      "change_or_reason": "Cloud model part.",
+      "carried_over": "Capture abilities, cost, errors and helper models. Unknown messages are kept and do not crash.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-023",
+      "title": "Steer a running Claude session",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-244"
+      ],
+      "change_or_reason": "Steering a real cloud model.",
+      "carried_over": "Message becomes its own next turn and is confirmed; if Claude stopped, the message returns to the queue.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-024",
+      "title": "Interrupt Claude without ending the session",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-244"
+      ],
+      "change_or_reason": "Steering a real cloud model.",
+      "carried_over": "Interrupt when supported, otherwise stop the session and say so.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-025",
+      "title": "Resume or branch a Claude session",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-244"
+      ],
+      "change_or_reason": "Continuation of the same model.",
+      "carried_over": "Resume by exact session and same folder; branch keeps the original untouched.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-026",
+      "title": "Give Claude a role text at start",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-235"
+      ],
+      "change_or_reason": "Depends on the role library, which chapter 16 does not require.",
+      "carried_over": "Role text at the start of a model.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-027",
+      "title": "Claude ends work with a structured result",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-236"
+      ],
+      "change_or_reason": "Useful form for hand-in.",
+      "carried_over": "Result must match the fixed form and the assigned task; free text or exit code never counts as a result.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-028",
+      "title": "Live tests against Claude Code",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-244"
+      ],
+      "change_or_reason": "Suite is reduced to one real run under minimal tests.",
+      "carried_over": "One real run: steer, interrupt and resume. Record the Claude version used and warn about unknown messages.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-029",
+      "title": "Replayable record of a Claude session",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-244"
+      ],
+      "change_or_reason": "HSKERNEL-043 requires kept steering.",
+      "carried_over": "Steering, confirmation, interrupt and resume stored in order between the turns, secrets removed.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-041",
+      "title": "Connection to the Codex app server",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-244"
+      ],
+      "change_or_reason": "Cloud model part.",
+      "carried_over": "Lasting connection with parallel requests; when Codex stops, every waiting request ends with an error.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-042",
+      "title": "Start, resume and branch Codex threads",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-244"
+      ],
+      "change_or_reason": "Cloud model part.",
+      "carried_over": "Start, resume, branch and go back. A missing thread is an error, never silently a new one.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-043",
+      "title": "Steer and interrupt Codex during a turn",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-244"
+      ],
+      "change_or_reason": "Steering a real cloud model.",
+      "carried_over": "Steer inside the running turn. Each message ends with one known result. Partial output is kept and marked.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-044",
+      "title": "Answer permission questions from Codex",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-244"
+      ],
+      "change_or_reason": "Uses the same tool permission as MT-011.",
+      "carried_over": "Changes outside the project folder are never approved automatically. No answer means refusal.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-045",
+      "title": "Record Codex sessions like Claude sessions",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-244"
+      ],
+      "change_or_reason": "One record format for all models.",
+      "carried_over": "Same record form for both. Usage is real or unknown, never an invented zero.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-046",
+      "title": "Keep one-shot Codex runs beside steerable ones",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-244"
+      ],
+      "change_or_reason": "Small checks do not need an open session.",
+      "carried_over": "HSKernel chooses by what the task needs and never silently loses an ability.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-047",
+      "title": "Live tests against Codex",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-244"
+      ],
+      "change_or_reason": "Suite is reduced to one real run under minimal tests.",
+      "carried_over": "One real run: steer, interrupt, resume and refused permission. Record Codex version.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-061",
+      "title": "Connect models that speak ACP",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-245"
+      ],
+      "change_or_reason": "Chapter 16 puts ACP in Dexterity; use the official library.",
+      "carried_over": "Use the standard ACP library. Start, run a turn, read all stop reasons and keep unknown updates.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-062",
+      "title": "Honest steering for ACP models",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-245"
+      ],
+      "change_or_reason": "ACP cannot steer within a turn.",
+      "carried_over": "Message waits for the next turn and the sender is told; urgent means cancel, then send.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-063",
+      "title": "Files, permissions and terminals for ACP models",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-245",
+        "MT-247"
+      ],
+      "change_or_reason": "HSKERNEL-050 gives files through ACP.",
+      "carried_over": "Reading and writing only inside the project folder, including against links and other drives. Terminals only when allowed.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-064",
+      "title": "List of ACP models that can be started",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-245"
+      ],
+      "change_or_reason": "Needed to start ACP models. Its Gemini entry contradicts WP-1 MT-015.",
+      "carried_over": "Model program is identified before start. A person can add one. Not configured is an error.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-065",
+      "title": "Prove ACP replaces the repository's model relay",
+      "disposition": "CUT",
+      "new_microtasks": [],
+      "change_or_reason": "Measured against repository governance duties; HSKERNEL-007 forbids that dependency. Takeover of Handshake governance is later.",
+      "carried_over": "",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-066",
+      "title": "Live ACP tests and Windows path handling",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-245"
+      ],
+      "change_or_reason": "Suite shrinks; Windows behaviour is real.",
+      "carried_over": "Paths with spaces, other letters and drive spelling work when resuming. Hanging programs stop after a limit.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-081",
+      "title": "Library of model roles",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-235"
+      ],
+      "change_or_reason": "Chapter 16 uses codex, rules and tasks, not a role library.",
+      "carried_over": "Role texts per project.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-082",
+      "title": "Give a role text to each model type",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-235"
+      ],
+      "change_or_reason": "Belongs to the role library.",
+      "carried_over": "Role that fits the kind of model and its task.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-083",
+      "title": "Build the complete task message for a model",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-235"
+      ],
+      "change_or_reason": "Context selection needs a fixed result.",
+      "carried_over": "Same input gives the same message: goal, limits, tools, effort and expected result. Task text cannot imitate instructions from HSKernel.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-084",
+      "title": "Import roles from repository governance files",
+      "disposition": "CUT",
+      "new_microtasks": [],
+      "change_or_reason": "Reads repository role protocols, which HSKERNEL-007 forbids.",
+      "carried_over": "",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-085",
+      "title": "Screen to manage roles",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-253"
+      ],
+      "change_or_reason": "Belongs to the role library.",
+      "carried_over": "Role texts can be edited on the screen.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-086",
+      "title": "Lead model gives roles to its helpers",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-235"
+      ],
+      "change_or_reason": "Belongs to the role library; recording who started whom moves with MT-103.",
+      "carried_over": "A leading model gives its helpers a role from the project.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-087",
+      "title": "Proof of roles with real models",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-255"
+      ],
+      "change_or_reason": "Proof for the role library; its repository import part must be dropped then.",
+      "carried_over": "Shown once with real models.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-101",
+      "title": "Let a model start another model",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-246"
+      ],
+      "change_or_reason": "Core of HSKERNEL-048.",
+      "carried_over": "Off unless allowed. Starting model is identified by HSKernel. Limits give a clear refusal; cloud needs consent.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-102",
+      "title": "Let a model steer and check its helpers",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-246"
+      ],
+      "change_or_reason": "Core of HSKERNEL-048.",
+      "carried_over": "Only its own helpers; others are not even revealed. Interrupt ends the turn, not the session. Rate limit.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-103",
+      "title": "Record which model started which",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-246"
+      ],
+      "change_or_reason": "HSKERNEL-049 and the verdict rule need this.",
+      "carried_over": "Maximum depth of two by default, no circles, and HSKernel alone writes the link.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-104",
+      "title": "Check messages between models for hidden instructions",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-246"
+      ],
+      "change_or_reason": "HSKERNEL-044 treats messages as information; this adds active scanning.",
+      "carried_over": "Text from another model is marked as untrusted. Suspicious text is held for a person; scanner failure holds it too.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-105",
+      "title": "Tell the lead model when helpers finish",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-248"
+      ],
+      "change_or_reason": "Automation without polling.",
+      "carried_over": "Lead model receives one message per finish, blocker or result; bursts are combined and nothing disappears.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-106",
+      "title": "Rules for which model may start which",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-246",
+        "MT-248"
+      ],
+      "change_or_reason": "Makes rights and limits adjustable per project.",
+      "carried_over": "Without a rule everything is refused. Limits on helpers and cost per lead model. One switch stops all model-started work.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-107",
+      "title": "Screen with tree of models and helpers",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-254"
+      ],
+      "change_or_reason": "The web version goes.",
+      "carried_over": "Tree with state and blockers; person steers, interrupts or stops a whole branch after confirmation.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-108",
+      "title": "Proof of model steering model",
+      "disposition": "CUT",
+      "new_microtasks": [],
+      "change_or_reason": "Test task only; HSKERNEL-062 point 6 in MT-255 requires the real proof.",
+      "carried_over": "",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-121",
+      "title": "Fixed form for reporting a result",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-236"
+      ],
+      "change_or_reason": "Form is useful, but the report never sets a state.",
+      "carried_over": "Implemented, ready, blocked, missing resource, failed or partly done; blocked needs a reason and invalid reports are refused.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-122",
+      "title": "Turn a task into a start of a model",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-235",
+        "MT-248"
+      ],
+      "change_or_reason": "Must read the task from the database; its repository file reader is dropped.",
+      "carried_over": "Start stores a fingerprint of the exact task text. Finished tasks cannot start.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-123",
+      "title": "Follow one task run through its states",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-235",
+        "MT-248"
+      ],
+      "change_or_reason": "State changes by HSKernel only.",
+      "carried_over": "Claimed, working, reported, checking, passed, failed or blocked. Two simultaneous changes cannot both win. Expired claim ends as failure.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-124",
+      "title": "Pass finished work to a checker",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-237",
+        "MT-248"
+      ],
+      "change_or_reason": "Direct duty of MT-237.",
+      "carried_over": "Each hand-in starts exactly one check. Unreadable checker answer closes nothing.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-125",
+      "title": "Board of running microtasks",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-253"
+      ],
+      "change_or_reason": "Goes into the Dev Command Center; the web version goes.",
+      "carried_over": "Rows update by themselves, open the running model, and allow steering or interrupting. Lost connection is shown.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-126",
+      "title": "Proof of the whole task loop",
+      "disposition": "CUT",
+      "new_microtasks": [],
+      "change_or_reason": "Test task only, and starts from repository contract files; MT-255 replaces it.",
+      "carried_over": "",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-141",
+      "title": "Each session gets its own Git branch",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-236",
+        "MT-240"
+      ],
+      "change_or_reason": "Hand-in needs a commit that stays findable.",
+      "carried_over": "Separate work folder and named branch per model. Unmerged branch is never deleted.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-142",
+      "title": "Merge a session branch",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-238"
+      ],
+      "change_or_reason": "Chapter 16 records commits and does not merge code.",
+      "carried_over": "Merge of a session branch after approval.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-143",
+      "title": "Solve merge conflicts in the editor",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-238"
+      ],
+      "change_or_reason": "Merging is not in chapter 16.",
+      "carried_over": "Conflicts are shown and can be solved.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-144",
+      "title": "Merge through patches when branches are missing",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-238"
+      ],
+      "change_or_reason": "Merging is not in chapter 16.",
+      "carried_over": "Work without a branch in common can still be brought over.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-145",
+      "title": "Approval before merging into protected branches",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-238"
+      ],
+      "change_or_reason": "Merging is not in chapter 16.",
+      "carried_over": "Approval before a merge.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-146",
+      "title": "Screen to review merges",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-238"
+      ],
+      "change_or_reason": "Merging is not in chapter 16.",
+      "carried_over": "The changes can be reviewed before the merge.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-147",
+      "title": "Clean up folder and VM after merge",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-238"
+      ],
+      "change_or_reason": "Follows the merge function; cleanup after stopping is in MT-240 to MT-247.",
+      "carried_over": "Work folder cleaned up after a confirmed merge.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-148",
+      "title": "Proof of the merge function",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-238"
+      ],
+      "change_or_reason": "Proof for the merge function.",
+      "carried_over": "Two models on the same lines, shown once.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-161",
+      "title": "Event types for steering and tasks",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-240"
+      ],
+      "change_or_reason": "Only event types used by HSKernel; roles, merge and annotations stay behind.",
+      "carried_over": "Events hold sender, receiver, task and time, with a fingerprint or shortened text instead of raw content.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-162",
+      "title": "Stored records of steering, lineage and runs",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-233",
+        "MT-240"
+      ],
+      "change_or_reason": "Needed by HSKERNEL-043; merge rows stay in 017.",
+      "carried_over": "Refused starts are also kept. History can only be added to.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-163",
+      "title": "Show steering in the session transcript",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-239",
+        "MT-253"
+      ],
+      "change_or_reason": "HSKERNEL-043 keeps messages with the work packet.",
+      "carried_over": "Transcript shows what the model was told and when, searchable and exportable.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-164",
+      "title": "Table of diagnostic coverage per function",
+      "disposition": "CUT",
+      "new_microtasks": [],
+      "change_or_reason": "Internal build-rule bookkeeping; adds no product behaviour.",
+      "carried_over": "",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-165",
+      "title": "Manual for starting and steering models",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-254"
+      ],
+      "change_or_reason": "Moves without role and merge pages.",
+      "carried_over": "Manual pages for start, steer, interrupt, resume and the task loop.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-166",
+      "title": "Screen showing who steered whom",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-254"
+      ],
+      "change_or_reason": "Shows HSKERNEL-016 and 043 to the person; the web version goes.",
+      "carried_over": "Filter on model, task, action and time, with outcome, and export the result.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-201",
+      "title": "Annotation record for people and models",
+      "disposition": "STAY",
+      "new_microtasks": [],
+      "change_or_reason": "Annotations are not needed by HSKernel, Dexterity or Loom.",
+      "carried_over": "",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-202",
+      "title": "Keep an annotation attached to its text",
+      "disposition": "STAY",
+      "new_microtasks": [],
+      "change_or_reason": "Annotation family.",
+      "carried_over": "",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-203",
+      "title": "Store annotations",
+      "disposition": "STAY",
+      "new_microtasks": [],
+      "change_or_reason": "Annotation family.",
+      "carried_over": "",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-204",
+      "title": "Find the annotated text after edits",
+      "disposition": "STAY",
+      "new_microtasks": [],
+      "change_or_reason": "Annotation family.",
+      "carried_over": "",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-205",
+      "title": "Operations for annotations",
+      "disposition": "STAY",
+      "new_microtasks": [],
+      "change_or_reason": "Annotation family.",
+      "carried_over": "",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-206",
+      "title": "Let models write annotations",
+      "disposition": "STAY",
+      "new_microtasks": [],
+      "change_or_reason": "Annotation family.",
+      "carried_over": "",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-207",
+      "title": "Apply a suggested fix with one click",
+      "disposition": "STAY",
+      "new_microtasks": [],
+      "change_or_reason": "Annotation family.",
+      "carried_over": "",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-208",
+      "title": "Prove annotations work outside the editors",
+      "disposition": "STAY",
+      "new_microtasks": [],
+      "change_or_reason": "Annotation family.",
+      "carried_over": "",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-209",
+      "title": "Test annotation position after edits",
+      "disposition": "STAY",
+      "new_microtasks": [],
+      "change_or_reason": "Annotation family.",
+      "carried_over": "",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-221",
+      "title": "Annotations in the code editor",
+      "disposition": "STAY",
+      "new_microtasks": [],
+      "change_or_reason": "Annotation family.",
+      "carried_over": "",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-222",
+      "title": "Annotations in notes",
+      "disposition": "STAY",
+      "new_microtasks": [],
+      "change_or_reason": "Annotation family.",
+      "carried_over": "",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-223",
+      "title": "Panel listing annotations",
+      "disposition": "STAY",
+      "new_microtasks": [],
+      "change_or_reason": "Annotation family.",
+      "carried_over": "",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-224",
+      "title": "Write annotations by keyboard or mouse",
+      "disposition": "STAY",
+      "new_microtasks": [],
+      "change_or_reason": "Annotation family.",
+      "carried_over": "",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-225",
+      "title": "Model annotations appear live",
+      "disposition": "STAY",
+      "new_microtasks": [],
+      "change_or_reason": "Annotation family.",
+      "carried_over": "",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-226",
+      "title": "Screen proof of annotations",
+      "disposition": "STAY",
+      "new_microtasks": [],
+      "change_or_reason": "Annotation family.",
+      "carried_over": "",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-241",
+      "title": "Compare two versions of a note",
+      "disposition": "STAY",
+      "new_microtasks": [],
+      "change_or_reason": "Editor function outside HSKernel and Loom ownership.",
+      "carried_over": "",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-242",
+      "title": "Screen comparing two note versions",
+      "disposition": "STAY",
+      "new_microtasks": [],
+      "change_or_reason": "Editor function.",
+      "carried_over": "",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-243",
+      "title": "Solve note conflicts block by block",
+      "disposition": "STAY",
+      "new_microtasks": [],
+      "change_or_reason": "Editor function; the simple choice already exists.",
+      "carried_over": "",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-244",
+      "title": "Annotate differences between note versions",
+      "disposition": "STAY",
+      "new_microtasks": [],
+      "change_or_reason": "Editor and annotation function.",
+      "carried_over": "",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-245",
+      "title": "Proof of note comparison",
+      "disposition": "STAY",
+      "new_microtasks": [],
+      "change_or_reason": "Editor function proof.",
+      "carried_over": "",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-261",
+      "title": "Check before removing old web notes editor",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-221"
+      ],
+      "change_or_reason": "Removal of old web code is separate from HSKernel. Its repository file reading stays outside the product.",
+      "carried_over": "Old web notes editor is removed after a check of what still uses it.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-262",
+      "title": "Remove the old web notes editor",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-221"
+      ],
+      "change_or_reason": "Separate cleanup.",
+      "carried_over": "Old web notes editor removed.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-263",
+      "title": "Remove libraries of the old editor",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-221"
+      ],
+      "change_or_reason": "Separate cleanup.",
+      "carried_over": "Its libraries removed.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-264",
+      "title": "Final check after old editor removal",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-221"
+      ],
+      "change_or_reason": "Separate cleanup.",
+      "carried_over": "The app builds without them.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-281",
+      "title": "List of missing code editor functions",
+      "disposition": "STAY",
+      "new_microtasks": [],
+      "change_or_reason": "Code editor family.",
+      "carried_over": "",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-282",
+      "title": "Peek at a definition in place",
+      "disposition": "STAY",
+      "new_microtasks": [],
+      "change_or_reason": "Code editor family.",
+      "carried_over": "",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-283",
+      "title": "Path of symbols above the editor",
+      "disposition": "STAY",
+      "new_microtasks": [],
+      "change_or_reason": "Code editor family.",
+      "carried_over": "",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-284",
+      "title": "Code snippets with fill-in places",
+      "disposition": "STAY",
+      "new_microtasks": [],
+      "change_or_reason": "Code editor family.",
+      "carried_over": "",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-285",
+      "title": "Show changed lines beside the code",
+      "disposition": "STAY",
+      "new_microtasks": [],
+      "change_or_reason": "Code editor family.",
+      "carried_over": "",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-286",
+      "title": "Show who last changed a line",
+      "disposition": "STAY",
+      "new_microtasks": [],
+      "change_or_reason": "Code editor family.",
+      "carried_over": "",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-287",
+      "title": "Accept model edits inside the editor",
+      "disposition": "STAY",
+      "new_microtasks": [],
+      "change_or_reason": "Uses model sessions but is an editor function.",
+      "carried_over": "",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-288",
+      "title": "Attach selected text to a model session",
+      "disposition": "STAY",
+      "new_microtasks": [],
+      "change_or_reason": "Editor function; HSKernel selects task context itself.",
+      "carried_over": "",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-289",
+      "title": "Clean up code when saving",
+      "disposition": "STAY",
+      "new_microtasks": [],
+      "change_or_reason": "Code editor family.",
+      "carried_over": "",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-290",
+      "title": "History of one file or note",
+      "disposition": "STAY",
+      "new_microtasks": [],
+      "change_or_reason": "Code editor family.",
+      "carried_over": "",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-301",
+      "title": "Wanted state for a fleet of VMs",
+      "disposition": "STAY",
+      "new_microtasks": [],
+      "change_or_reason": "Chapter 16 needs a model in a VM, not fleet control.",
+      "carried_over": "",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-302",
+      "title": "Background service keeping the VM fleet right",
+      "disposition": "STAY",
+      "new_microtasks": [],
+      "change_or_reason": "VM fleet family.",
+      "carried_over": "",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-303",
+      "title": "States of a VM from start to removal",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-247"
+      ],
+      "change_or_reason": "VM fleet family. MT-240 to MT-247 should still confirm a VM really runs before reporting started.",
+      "carried_over": "A VM counts as started only when it really runs.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-304",
+      "title": "Back off and isolate failing VMs",
+      "disposition": "STAY",
+      "new_microtasks": [],
+      "change_or_reason": "VM fleet family.",
+      "carried_over": "",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-305",
+      "title": "Safe removal of a VM workspace",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-247"
+      ],
+      "change_or_reason": "VM fleet family; MT-240 to MT-247 stops its own VMs.",
+      "carried_over": "A VM with work that was not handed in is not removed without a question.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-306",
+      "title": "Screen for the VM fleet",
+      "disposition": "STAY",
+      "new_microtasks": [],
+      "change_or_reason": "VM fleet family.",
+      "carried_over": "",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-307",
+      "title": "Tests for the VM fleet service",
+      "disposition": "STAY",
+      "new_microtasks": [],
+      "change_or_reason": "VM fleet family.",
+      "carried_over": "",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-308",
+      "title": "Manual for the VM fleet",
+      "disposition": "STAY",
+      "new_microtasks": [],
+      "change_or_reason": "VM fleet family.",
+      "carried_over": "",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-321",
+      "title": "Store of fixed VM starting images",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-247"
+      ],
+      "change_or_reason": "Full image store is later; MT-240 to MT-247 still needs one working image.",
+      "carried_over": "Image with a version.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-322",
+      "title": "Lasting disk for each VM workspace",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-247"
+      ],
+      "change_or_reason": "Useful for long VM work; hand-in through a commit covers chapter 16.",
+      "carried_over": "Work in the VM stays when the VM stops.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-323",
+      "title": "Work survives a VM crash",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-247"
+      ],
+      "change_or_reason": "Belongs to lasting VM disks.",
+      "carried_over": "Work survives a crash of the VM.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-324",
+      "title": "Get finished work out of a VM",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-236",
+        "MT-247"
+      ],
+      "change_or_reason": "Without this a VM model cannot hand in a commit.",
+      "carried_over": "Commit leaves the VM as a Git bundle, fingerprint checked by the host. Links and paths outside the folder are refused. Interrupted transfer changes nothing.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-325",
+      "title": "Checks before VM work is accepted",
+      "disposition": "CUT",
+      "new_microtasks": [],
+      "change_or_reason": "Fully replaced by HSKERNEL-034 and 070 in MT-236 and MT-237; a second gate would give two authorities.",
+      "carried_over": "",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-326",
+      "title": "Clean up VM disks without losing work",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-247"
+      ],
+      "change_or_reason": "Belongs to lasting VM disks.",
+      "carried_over": "Cleanup never removes work that was not handed in.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-327",
+      "title": "Screen for VM disks",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-254"
+      ],
+      "change_or_reason": "Belongs to lasting VM disks.",
+      "carried_over": "State of VM work on the screen for models.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-328",
+      "title": "Proof that VM disks are safe",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-247"
+      ],
+      "change_or_reason": "Belongs to lasting VM disks.",
+      "carried_over": "Shown once after a crash.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-329",
+      "title": "Proof of VM recovery after crashes",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-247"
+      ],
+      "change_or_reason": "Belongs to lasting VM disks.",
+      "carried_over": "Shown once after a crash of the app.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-330",
+      "title": "Build VM images that are always identical",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-247"
+      ],
+      "change_or_reason": "Identical image building is later; MT-240 to MT-247 still needs one working image.",
+      "carried_over": "The image can be built again.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-331",
+      "title": "Start and stop the built-in database",
+      "disposition": "CUT",
+      "new_microtasks": [],
+      "change_or_reason": "Written for the PostgreSQL replacement. Port is passed in 012 MT-136 and MT-141; remaining load work is 012 MT-142.",
+      "carried_over": "",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-332",
+      "title": "Database structure and upgrades",
+      "disposition": "CUT",
+      "new_microtasks": [],
+      "change_or_reason": "PostgreSQL translation. 012 MT-139 passed schema coverage proof; staged rollback not proven there.",
+      "carried_over": "",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-333",
+      "title": "Private records per account in the database",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-232"
+      ],
+      "change_or_reason": "Accounts and rights part; 012 MT-153 and MT-154 are still open.",
+      "carried_over": "Without a grant the database itself refuses. Administrator login is never used for normal requests. Two-account and revoked-access checks.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-334",
+      "title": "One database layer for the whole app",
+      "disposition": "CUT",
+      "new_microtasks": [],
+      "change_or_reason": "PostgreSQL replacement; 012 MT-136, 137 and 138 passed removal of the old layer.",
+      "carried_over": "",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-335",
+      "title": "Save change and event together",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-231"
+      ],
+      "change_or_reason": "Event ledger part of the shared base.",
+      "carried_over": "Record and event are both saved or neither. Parallel writers get unique order; repeated request writes once.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-336",
+      "title": "Rebuild state from events after restart",
+      "disposition": "CUT",
+      "new_microtasks": [],
+      "change_or_reason": "012 MT-141 AC-141-3 passed event ledger durability across reopen; derived views are rebuilt per module.",
+      "carried_over": "",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-337",
+      "title": "Move notes, Loom and Atelier to SurrealDB",
+      "disposition": "CUT",
+      "new_microtasks": [],
+      "change_or_reason": "Covered by passed 012 MT-136 and MT-138.",
+      "carried_over": "",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-338",
+      "title": "Move run and task storage to SurrealDB",
+      "disposition": "CUT",
+      "new_microtasks": [],
+      "change_or_reason": "Covered by passed 012 MT-137.",
+      "carried_over": "",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-339",
+      "title": "Meaning-based search and live database updates",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-260"
+      ],
+      "change_or_reason": "Search part is Loom; live updates must respect access.",
+      "carried_over": "Meaning-based search inside the database with the access filter. Ending access also stops live updates.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-340",
+      "title": "Fresh database start without old data",
+      "disposition": "CUT",
+      "new_microtasks": [],
+      "change_or_reason": "PostgreSQL is already gone and old data need not be kept.",
+      "carried_over": "",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-341",
+      "title": "Move tests to SurrealDB",
+      "disposition": "CUT",
+      "new_microtasks": [],
+      "change_or_reason": "Covered by passed 012 MT-141, MT-144 and MT-150; MT-229 reduces tests further.",
+      "carried_over": "",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-342",
+      "title": "Remove PostgreSQL code",
+      "disposition": "CUT",
+      "new_microtasks": [],
+      "change_or_reason": "Covered by passed 012 MT-136, 137, 138 and 141; leftover wording is 012 MT-140.",
+      "carried_over": "",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-343",
+      "title": "Decide the place of DuckDB",
+      "disposition": "CUT",
+      "new_microtasks": [],
+      "change_or_reason": "Decision is overtaken: pending 012 MT-225 removes DuckDB.",
+      "carried_over": "",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-344",
+      "title": "Audit old tasks that touched the database",
+      "disposition": "CUT",
+      "new_microtasks": [],
+      "change_or_reason": "Repository audit of old packets, no product behaviour.",
+      "carried_over": "",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-345",
+      "title": "Back up, restore and inspect the database",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-251"
+      ],
+      "change_or_reason": "HSKERNEL-015 requires a tested restore.",
+      "carried_over": "Restore into an empty database keeps order, rights and fingerprints. Screen shows healthy, limited or blocked.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-346",
+      "title": "Final proof that only SurrealDB is used",
+      "disposition": "CUT",
+      "new_microtasks": [],
+      "change_or_reason": "Test gate for the PostgreSQL removal; passed 012 port tasks cover it.",
+      "carried_over": "",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-361",
+      "title": "Inventory of old Locus functions",
+      "disposition": "CUT",
+      "new_microtasks": [],
+      "change_or_reason": "Audit paperwork with merge preconditions; chapter 16 is now the source.",
+      "carried_over": "",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-362",
+      "title": "Projects with subprojects and unique task ids",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-234",
+        "MT-235"
+      ],
+      "change_or_reason": "Tree of projects is not in chapter 16.",
+      "carried_over": "Project can be root, subproject, task or prototype with a parent, no circles. Equal task names in two projects never mix. Moving a folder keeps the identity.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-363",
+      "title": "Complete set of Locus operations",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-233",
+        "MT-235"
+      ],
+      "change_or_reason": "Locus is the work tracking of HSKernel.",
+      "carried_over": "All existing operations work without unfinished ones. Callers never get direct database access.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-364",
+      "title": "Pause, archive, restore and move projects",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-234"
+      ],
+      "change_or_reason": "Chapter 16 only describes creating projects.",
+      "carried_over": "Pause, archive, restore and move to another parent. Archiving removes no subproject, task or history. Running work blocks a move.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-365",
+      "title": "Each project owns its task board",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-235",
+        "MT-236"
+      ],
+      "change_or_reason": "Core of MT-235; file views go.",
+      "carried_over": "Subproject keeps working when its parent is paused. Double finish requests give one result.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-366",
+      "title": "Progress of subprojects and links to Loom",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-253",
+        "MT-259"
+      ],
+      "change_or_reason": "Summary is not in chapter 16.",
+      "carried_over": "Parent shows summed progress of visible subprojects, with its age, without changing them or revealing hidden ones.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-367",
+      "title": "Each task change is saved with its event",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-233"
+      ],
+      "change_or_reason": "Needed for HSKERNEL-016.",
+      "carried_over": "Change, event and follow-up action are saved together. Failed follow-up is retried without repeating the change.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-368",
+      "title": "Dependencies between projects",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-235"
+      ],
+      "change_or_reason": "Chapter 16 names dependencies but not across projects.",
+      "carried_over": "Dependency across projects needs rights on both and has no circles. Hidden blocker shows only that something blocks.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-369",
+      "title": "Find ready, blocked and progressing work",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-235",
+        "MT-253"
+      ],
+      "change_or_reason": "Ready-work rules of Locus stay in force.",
+      "carried_over": "Lists of ready and blocked work with reason. Live list stops when access ends.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-370",
+      "title": "Claim a task so models do not collide",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-235",
+        "MT-248"
+      ],
+      "change_or_reason": "Automation needs one owner per task.",
+      "carried_over": "One model per task. Old owner cannot finish after takeover. Claim expires; task and results stay.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-371",
+      "title": "Locus migration and recovery proof",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-251"
+      ],
+      "change_or_reason": "Migration goes; restoring claims and links stays.",
+      "carried_over": "Restore keeps task ids, dependencies, order and claims correct.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-372",
+      "title": "Final proof of project and task tracking",
+      "disposition": "CUT",
+      "new_microtasks": [],
+      "change_or_reason": "Test gate; MT-255 replaces it. Forest behaviour is carried by MT-362 to MT-368.",
+      "carried_over": "",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-381",
+      "title": "Inventory of old Loom functions",
+      "disposition": "CUT",
+      "new_microtasks": [],
+      "change_or_reason": "Audit paperwork; part 18 is the source and MT-262 replaces old routes.",
+      "carried_over": "",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-382",
+      "title": "Database structure for Loom",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-257"
+      ],
+      "change_or_reason": "Project key must become the account owner.",
+      "carried_over": "Two people changing one item: the second gets a conflict, not silent loss.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-383",
+      "title": "Links between items of any module",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-257",
+        "MT-259"
+      ],
+      "change_or_reason": "LM-OWN-004 and links.",
+      "carried_over": "Link has a kind, direction and origin; deleting a reference never changes the module record.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-384",
+      "title": "Access rules in Loom",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-257",
+        "MT-260"
+      ],
+      "change_or_reason": "Its project separation contradicts LM-SHARE-001; only access filtering moves.",
+      "carried_over": "Filter before reading, so counts and links reveal nothing. Ending access clears open lists.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-385",
+      "title": "Folders, pins, favorites, journal and item history",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-261",
+        "MT-263"
+      ],
+      "change_or_reason": "Everyday functions are not listed in part 18.",
+      "carried_over": "Folders, pins, favorites, order, daily journal and archive keep working after restart; item history can be restored.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-386",
+      "title": "Backlinks, graph and embedded notes",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-259",
+        "MT-263"
+      ],
+      "change_or_reason": "Functions need the new Loom.",
+      "carried_over": "Backlinks, outgoing links, graph and embedded notes, including circles and missing targets; unclear link targets are reported.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-387",
+      "title": "Search across notes, files and modules",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-260"
+      ],
+      "change_or_reason": "Direct duty of MT-260.",
+      "carried_over": "Words, beginnings, typing errors and meaning, with filters on tag, folder, kind, date and module; result says why it matched.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-388",
+      "title": "Origin and time details of images and video",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-258"
+      ],
+      "change_or_reason": "Part 18 covers general file data only.",
+      "carried_over": "Caption, transcript, preview image and time range linked to a file, with origin. Moved or missing file can be relinked.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-389",
+      "title": "Canvas, table, board, calendar and gallery views",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-263"
+      ],
+      "change_or_reason": "Loom screens must work on the new Loom.",
+      "carried_over": "Canvas, table, board, calendar and gallery with saved filters, grouping and order.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-390",
+      "title": "Model suggestions for tags and links",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-259"
+      ],
+      "change_or_reason": "Part 18 does not require suggestions or Loom export.",
+      "carried_over": "Suggested tags and links, accepted by a person.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-391",
+      "title": "Check and repair Loom",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-260"
+      ],
+      "change_or_reason": "LM-OWN-006 requires rebuilding; repair screen can wait.",
+      "carried_over": "Find missing or outdated search data and links and rebuild them safely after interruption.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-392",
+      "title": "Final proof of Loom",
+      "disposition": "CUT",
+      "new_microtasks": [],
+      "change_or_reason": "Test gate, replaced by MT-265.",
+      "carried_over": "",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-393",
+      "title": "Each note is one Loom item",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-262"
+      ],
+      "change_or_reason": "Needed for notes on the new Loom.",
+      "carried_over": "One item per note and one journal page per day. Existing doubles need no conversion.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-394",
+      "title": "Links and media inside notes",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-262"
+      ],
+      "change_or_reason": "Needed for notes on the new Loom.",
+      "carried_over": "Insert links to any item, show broken links, and open the original from history and search.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-395",
+      "title": "CastKit records appear in Loom",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-266"
+      ],
+      "change_or_reason": "Mood boards are dropped under MT-230; albums and folders become Loom collections.",
+      "carried_over": "Characters, sheet versions and pose references register in Loom; Loom opens the owning screen.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-396",
+      "title": "Drag CastKit items into notes and canvas",
+      "disposition": "MOVE",
+      "new_microtasks": [
+        "MT-262",
+        "MT-269"
+      ],
+      "change_or_reason": "Real connection between modules.",
+      "carried_over": "Drag or use keyboard to place an item without copying; undo works and revoked access shows as missing.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-397",
+      "title": "Ownership table for CastKit, Tailor and Studio",
+      "disposition": "CUT",
+      "new_microtasks": [],
+      "change_or_reason": "Part 18 table already assigns ownership; test publishers for future modules conflict with minimal tests.",
+      "carried_over": "",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-398",
+      "title": "Final proof of notes, Loom and CastKit",
+      "disposition": "CUT",
+      "new_microtasks": [],
+      "change_or_reason": "Test gate, replaced by MT-265.",
+      "carried_over": "",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-401",
+      "title": "Decide on a second local database",
+      "disposition": "CUT",
+      "new_microtasks": [],
+      "change_or_reason": "A second store beside the single database was never approved; rejection is its own default.",
+      "carried_over": "",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-402",
+      "title": "Contract for the second local database",
+      "disposition": "CUT",
+      "new_microtasks": [],
+      "change_or_reason": "Depends on MT-401.",
+      "carried_over": "",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-403",
+      "title": "Windows service for the second database",
+      "disposition": "CUT",
+      "new_microtasks": [],
+      "change_or_reason": "Depends on MT-401.",
+      "carried_over": "",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-404",
+      "title": "Structure of the second database",
+      "disposition": "CUT",
+      "new_microtasks": [],
+      "change_or_reason": "Depends on MT-401.",
+      "carried_over": "",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-405",
+      "title": "Encryption and limits of the second database",
+      "disposition": "CUT",
+      "new_microtasks": [],
+      "change_or_reason": "Depends on MT-401.",
+      "carried_over": "",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-406",
+      "title": "Copy results from second to main database",
+      "disposition": "CUT",
+      "new_microtasks": [],
+      "change_or_reason": "Depends on MT-401.",
+      "carried_over": "",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-407",
+      "title": "Recovery of the second database",
+      "disposition": "CUT",
+      "new_microtasks": [],
+      "change_or_reason": "Depends on MT-401.",
+      "carried_over": "",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-408",
+      "title": "Archive of the second database",
+      "disposition": "CUT",
+      "new_microtasks": [],
+      "change_or_reason": "Depends on MT-401.",
+      "carried_over": "",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-409",
+      "title": "Screen and manual for the second database",
+      "disposition": "CUT",
+      "new_microtasks": [],
+      "change_or_reason": "Depends on MT-401.",
+      "carried_over": "",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1",
+      "mt_id": "MT-410",
+      "title": "Measure and decide on Turso",
+      "disposition": "CUT",
+      "new_microtasks": [],
+      "change_or_reason": "Depends on MT-401; SurrealDB alone stays.",
+      "carried_over": "",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-CKC-posekit-overhaul",
+      "mt_id": "MT-001",
+      "title": "List of old CastKit code not written in Rust",
+      "disposition": "PASSED_KEEP_RECORD",
+      "new_microtasks": [],
+      "change_or_reason": "Passed audit; record stays.",
+      "carried_over": "",
+      "status_before": "PASS_V1"
+    },
+    {
+      "packet": "WP-CKC-posekit-overhaul",
+      "mt_id": "MT-002",
+      "title": "Quick start page for CastKit and Posekit in the manual",
+      "disposition": "PASSED_KEEP_RECORD",
+      "new_microtasks": [],
+      "change_or_reason": "Passed; record stays. The page text itself is rewritten in MT-274.",
+      "carried_over": "",
+      "status_before": "PASS_V1"
+    },
+    {
+      "packet": "WP-CKC-posekit-overhaul",
+      "mt_id": "MT-003",
+      "title": "Comparison of the original apps with Handshake",
+      "disposition": "PASSED_KEEP_RECORD",
+      "new_microtasks": [],
+      "change_or_reason": "Passed audit; record stays.",
+      "carried_over": "",
+      "status_before": "PASS_V1"
+    },
+    {
+      "packet": "WP-CKC-posekit-overhaul",
+      "mt_id": "MT-004",
+      "title": "Name the module Atelier and the first tab CKC",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-267"
+      ],
+      "change_or_reason": "Atelier name stays, tab becomes CastKit. Keeping old internal names for saved layouts is not needed.",
+      "carried_over": "Atelier is the module, CastKit its default tab.",
+      "status_before": "REOPENED_FOR_SURREAL_PORT"
+    },
+    {
+      "packet": "WP-CKC-posekit-overhaul",
+      "mt_id": "MT-005",
+      "title": "Program starts after a normal build",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-199",
+        "MT-214"
+      ],
+      "change_or_reason": "The fault was a missing wgpu setting; the new Vulkan screen has no wgpu. Starting is judged in the existing MT-199.",
+      "carried_over": "A fresh normal build must start without first building tests.",
+      "status_before": "REOPENED_FOR_SURREAL_PORT"
+    },
+    {
+      "packet": "WP-CKC-posekit-overhaul",
+      "mt_id": "MT-006",
+      "title": "Atelier fills the window with CastKit, Posekit and Ingest tabs",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-267"
+      ],
+      "change_or_reason": "Same result, on the new Vulkan screen.",
+      "carried_over": "Full work area, three tabs, each with a fixed id, none empty.",
+      "status_before": "REOPENED_FOR_SURREAL_PORT"
+    },
+    {
+      "packet": "WP-CKC-posekit-overhaul",
+      "mt_id": "MT-007",
+      "title": "Models can inspect and operate the screen through Argus",
+      "disposition": "DONE_ELSEWHERE",
+      "new_microtasks": [],
+      "change_or_reason": "KERNEL-012 MT-215 (PASS_V3), AC215-2, 4, 5: same Argus methods, attributed and leased actions, receipts, screen capture.",
+      "carried_over": "",
+      "status_before": "REOPENED_FOR_SURREAL_PORT"
+    },
+    {
+      "packet": "WP-CKC-posekit-overhaul",
+      "mt_id": "MT-008",
+      "title": "Prove Argus over the real connection and document it",
+      "disposition": "DONE_ELSEWHERE",
+      "new_microtasks": [],
+      "change_or_reason": "KERNEL-012 MT-215 AC215-2 (wire compatibility) and MT-121 AC-121-5 (manual). Refusal before reading is not named word for word there.",
+      "carried_over": "",
+      "status_before": "REOPENED_FOR_SURREAL_PORT"
+    },
+    {
+      "packet": "WP-CKC-posekit-overhaul",
+      "mt_id": "MT-009",
+      "title": "Characters with editable, versioned sheets",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-268"
+      ],
+      "change_or_reason": "Core function of CastKit; stays.",
+      "carried_over": "Create, select, edit, fixed ids, versions, references usable by other modules.",
+      "status_before": "REOPENED_FOR_SURREAL_PORT"
+    },
+    {
+      "packet": "WP-CKC-posekit-overhaul",
+      "mt_id": "MT-010",
+      "title": "Images, folders and albums linked to a character",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-269",
+        "MT-259"
+      ],
+      "change_or_reason": "Viewing stays in CastKit; links, collections and the file list become Loom.",
+      "carried_over": "Image notes separate from sheet notes. Albums become Loom collections linked to the character.",
+      "status_before": "REOPENED_FOR_SURREAL_PORT"
+    },
+    {
+      "packet": "WP-CKC-posekit-overhaul",
+      "mt_id": "MT-011",
+      "title": "Fuzzy, meaning-based and combined search, and tags",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-260",
+        "MT-259"
+      ],
+      "change_or_reason": "Search across modules and tags belong to Loom; CastKit may not keep its own.",
+      "carried_over": "Fuzzy, meaning-based and combined search, search by likeness of an image, and notes on a tag.",
+      "status_before": "REOPENED_FOR_SURREAL_PORT"
+    },
+    {
+      "packet": "WP-CKC-posekit-overhaul",
+      "mt_id": "MT-012",
+      "title": "Story pages and mood boards for a character",
+      "disposition": "CUT",
+      "new_microtasks": [],
+      "change_or_reason": "Operator cut: story is replaced by Notes, mood boards return after Studio.",
+      "carried_over": "Linking an ordinary Loom note to a character goes to MT-268.",
+      "status_before": "REOPENED_FOR_SURREAL_PORT"
+    },
+    {
+      "packet": "WP-CKC-posekit-overhaul",
+      "mt_id": "MT-013",
+      "title": "Book layout: images left, sheet right",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-269"
+      ],
+      "change_or_reason": "Layout stays; the middle panel for story and mood boards goes.",
+      "carried_over": "Images and sheet visible together, notes as optional third area, no four-window layout.",
+      "status_before": "REOPENED_FOR_SURREAL_PORT"
+    },
+    {
+      "packet": "WP-CKC-posekit-overhaul",
+      "mt_id": "MT-014",
+      "title": "Turn a 3D pose and export it as OpenPose",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-271"
+      ],
+      "change_or_reason": "Core Posekit function; stays.",
+      "carried_over": "Split view, rotation changes the exported pose, traceable PNG and JSON.",
+      "status_before": "REOPENED_FOR_SURREAL_PORT"
+    },
+    {
+      "packet": "WP-CKC-posekit-overhaul",
+      "mt_id": "MT-015",
+      "title": "Edit pose markers, zoom and lens",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-271"
+      ],
+      "change_or_reason": "Core Posekit function; stays.",
+      "carried_over": "Body, face and hand markers; framing changes the output; a bad marker is refused and the last good export stays.",
+      "status_before": "REOPENED_FOR_SURREAL_PORT"
+    },
+    {
+      "packet": "WP-CKC-posekit-overhaul",
+      "mt_id": "MT-016",
+      "title": "Link poses and renders to a sheet version",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-272",
+        "MT-268"
+      ],
+      "change_or_reason": "Stays; links between items become Loom links.",
+      "carried_over": "List, attach, reuse and detach poses and renders per sheet version.",
+      "status_before": "REOPENED_FOR_SURREAL_PORT"
+    },
+    {
+      "packet": "WP-CKC-posekit-overhaul",
+      "mt_id": "MT-017",
+      "title": "Review a batch of images for a dataset",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-270"
+      ],
+      "change_or_reason": "Core Ingest function; stays.",
+      "carried_over": "Pass, unsure, reject; batch tags do not wipe notes per image; passed images go to a character.",
+      "status_before": "REOPENED_FOR_SURREAL_PORT"
+    },
+    {
+      "packet": "WP-CKC-posekit-overhaul",
+      "mt_id": "MT-018",
+      "title": "Make contact sheets",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-270"
+      ],
+      "change_or_reason": "Stays.",
+      "carried_over": "Rows, columns and DPI change the output; the result names its source images.",
+      "status_before": "REOPENED_FOR_SURREAL_PORT"
+    },
+    {
+      "packet": "WP-CKC-posekit-overhaul",
+      "mt_id": "MT-019",
+      "title": "Facial image checks inside Ingest",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-273"
+      ],
+      "change_or_reason": "First step of the face work; later MTs made it complete.",
+      "carried_over": "Results saved per image and usable in the review.",
+      "status_before": "REOPENED_FOR_SURREAL_PORT"
+    },
+    {
+      "packet": "WP-CKC-posekit-overhaul",
+      "mt_id": "MT-020",
+      "title": "Review prompts against their renders",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-272"
+      ],
+      "change_or_reason": "Stays as part of the ComfyUI hand-off.",
+      "carried_over": "Import prompt and render receipts, verdicts, rewrite suggestions, traceable.",
+      "status_before": "REOPENED_FOR_SURREAL_PORT"
+    },
+    {
+      "packet": "WP-CKC-posekit-overhaul",
+      "mt_id": "MT-021",
+      "title": "Manual for all Atelier tools",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-274"
+      ],
+      "change_or_reason": "One manual for what remains.",
+      "carried_over": "Purpose, navigation, inputs, outputs, failures, recovery; nothing described that is not built.",
+      "status_before": "REOPENED_FOR_SURREAL_PORT"
+    },
+    {
+      "packet": "WP-CKC-posekit-overhaul",
+      "mt_id": "MT-022",
+      "title": "Several models can work in Atelier at once",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-274",
+        "MT-240"
+      ],
+      "change_or_reason": "Judged once for the whole group; model rights and leases come from HSKernel.",
+      "carried_over": "Fixed ids, attributed changes, two writers never lose each other's work.",
+      "status_before": "REOPENED_FOR_SURREAL_PORT"
+    },
+    {
+      "packet": "WP-CKC-posekit-overhaul",
+      "mt_id": "MT-023",
+      "title": "Visual check of all Atelier tools",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-274"
+      ],
+      "change_or_reason": "Judged once on the new screen.",
+      "carried_over": "Readable, no overlap at normal and narrow width; Posekit view must fit or scroll at 760x640.",
+      "status_before": "REOPENED_FOR_SURREAL_PORT"
+    },
+    {
+      "packet": "WP-CKC-posekit-overhaul",
+      "mt_id": "MT-024",
+      "title": "Retire the old web version of CastKit",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-230",
+        "MT-266"
+      ],
+      "change_or_reason": "The old panel is deleted instead of contained.",
+      "carried_over": "It only showed table overview, intake, command list and reference windows. Reference windows have no native screen.",
+      "status_before": "REOPENED_FOR_SURREAL_PORT"
+    },
+    {
+      "packet": "WP-CKC-posekit-overhaul",
+      "mt_id": "MT-025",
+      "title": "List of facial checks and how they run",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-273"
+      ],
+      "change_or_reason": "Base for the face work; stays, smaller.",
+      "carried_over": "No Python or outside program; clear states: done, unavailable, not supported, partly done.",
+      "status_before": "REOPENED_FOR_SURREAL_PORT"
+    },
+    {
+      "packet": "WP-CKC-posekit-overhaul",
+      "mt_id": "MT-026",
+      "title": "Image quality and duplicate checks",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-273",
+        "MT-258"
+      ],
+      "change_or_reason": "Quality scores stay; exact duplicates are Loom's, near-duplicates stay here.",
+      "carried_over": "Same input gives the same groups; originals never changed.",
+      "status_before": "REOPENED_FOR_SURREAL_PORT"
+    },
+    {
+      "packet": "WP-CKC-posekit-overhaul",
+      "mt_id": "MT-027",
+      "title": "Check whether a face is the same person",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-273"
+      ],
+      "change_or_reason": "Stays. The needed ONNX part is switched off in the normal build now.",
+      "carried_over": "No made-up match without a model; show model, threshold, face box, sharpness, yaw.",
+      "status_before": "REOPENED_FOR_SURREAL_PORT"
+    },
+    {
+      "packet": "WP-CKC-posekit-overhaul",
+      "mt_id": "MT-028",
+      "title": "Review queue, overview sheets and dataset export",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-273"
+      ],
+      "change_or_reason": "Stays.",
+      "carried_over": "Split work between reviewers without overlap, decisions saved, export lists sources and never changes originals.",
+      "status_before": "REOPENED_FOR_SURREAL_PORT"
+    },
+    {
+      "packet": "WP-CKC-posekit-overhaul",
+      "mt_id": "MT-029",
+      "title": "Commands for facial checks",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-273"
+      ],
+      "change_or_reason": "Becomes part of the same result; not a separate microtask.",
+      "carried_over": "Status survives a restart; results readable by reference.",
+      "status_before": "REOPENED_FOR_SURREAL_PORT"
+    },
+    {
+      "packet": "WP-CKC-posekit-overhaul",
+      "mt_id": "MT-030",
+      "title": "Facial review screen and manual",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-273",
+        "MT-274"
+      ],
+      "change_or_reason": "Stays.",
+      "carried_over": "Choose checks, run, see results and errors, see if identity is real or unavailable.",
+      "status_before": "REOPENED_FOR_SURREAL_PORT"
+    },
+    {
+      "packet": "WP-CKC-posekit-overhaul",
+      "mt_id": "MT-031",
+      "title": "Failed facial commands leave a clear record",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-273"
+      ],
+      "change_or_reason": "Merged into the facial result.",
+      "carried_over": "Failure shows a code, the reason and what to do next.",
+      "status_before": "REOPENED_FOR_SURREAL_PORT"
+    },
+    {
+      "packet": "WP-CKC-posekit-overhaul",
+      "mt_id": "MT-032",
+      "title": "Show models what image and album is selected",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-269"
+      ],
+      "change_or_reason": "Merged; readable state is required of every screen.",
+      "carried_over": "Selected collection, image and status readable without a screenshot. The separate actor text field goes: identity comes from sign-in.",
+      "status_before": "REOPENED_FOR_SURREAL_PORT"
+    },
+    {
+      "packet": "WP-CKC-posekit-overhaul",
+      "mt_id": "MT-033",
+      "title": "Large albums load in pages",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-259",
+        "MT-269"
+      ],
+      "change_or_reason": "Paging of collections belongs to Loom; CastKit shows it.",
+      "carried_over": "No duplicate rows, selection kept after loading more, works with thousands of images.",
+      "status_before": "REOPENED_FOR_SURREAL_PORT"
+    },
+    {
+      "packet": "WP-CKC-posekit-overhaul",
+      "mt_id": "MT-034",
+      "title": "Remove, reorder and edit images in an album",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-259",
+        "MT-269"
+      ],
+      "change_or_reason": "Collections are Loom's.",
+      "carried_over": "Removing from a collection keeps the file and its notes. The order stays after a reload.",
+      "status_before": "REOPENED_FOR_SURREAL_PORT"
+    },
+    {
+      "packet": "WP-CKC-posekit-overhaul",
+      "mt_id": "MT-035",
+      "title": "Record where images came from",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-258",
+        "MT-259"
+      ],
+      "change_or_reason": "Origin of a file belongs to the Loom file list.",
+      "carried_over": "Path and web address as origin, which can differ per collection.",
+      "status_before": "REOPENED_FOR_SURREAL_PORT"
+    },
+    {
+      "packet": "WP-CKC-posekit-overhaul",
+      "mt_id": "MT-036",
+      "title": "Show who changed an album or note",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-259",
+        "MT-269"
+      ],
+      "change_or_reason": "Follows from Loom and signed-in actors.",
+      "carried_over": "Creator and last editor visible on collections, links and image notes.",
+      "status_before": "REOPENED_FOR_SURREAL_PORT"
+    },
+    {
+      "packet": "WP-CKC-posekit-overhaul",
+      "mt_id": "MT-037",
+      "title": "Never show unsaved demo data as saved",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-268",
+        "MT-269"
+      ],
+      "change_or_reason": "The local demo mode is deleted instead of labelled.",
+      "carried_over": "Without the backend editing is off and the screen says so; \"saved\" only after the store confirms.",
+      "status_before": "REOPENED_FOR_SURREAL_PORT"
+    },
+    {
+      "packet": "WP-CKC-posekit-overhaul",
+      "mt_id": "MT-038",
+      "title": "Check linked images in the running app",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-274"
+      ],
+      "change_or_reason": "One group check replaces separate proof passes.",
+      "carried_over": "",
+      "status_before": "REOPENED_FOR_SURREAL_PORT"
+    },
+    {
+      "packet": "WP-CKC-posekit-overhaul",
+      "mt_id": "MT-039",
+      "title": "Test that albums and notes survive a reload",
+      "disposition": "CUT",
+      "new_microtasks": [],
+      "change_or_reason": "Only a test against a mock server; few tests. The real result is judged in MT-269.",
+      "carried_over": "",
+      "status_before": "REOPENED_FOR_SURREAL_PORT"
+    },
+    {
+      "packet": "WP-CKC-posekit-overhaul",
+      "mt_id": "MT-040",
+      "title": "Audit of how Atelier opens",
+      "disposition": "CUT",
+      "new_microtasks": [],
+      "change_or_reason": "Read-only audit whose advice was carried out in MT-006. No product result.",
+      "carried_over": "",
+      "status_before": "REOPENED_FOR_SURREAL_PORT"
+    },
+    {
+      "packet": "WP-CKC-posekit-overhaul",
+      "mt_id": "MT-041",
+      "title": "Atelier entry in the menu bar",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-267"
+      ],
+      "change_or_reason": "Stays in the new menu.",
+      "carried_over": "Opens Atelier and each tab; a model can find and use the menu item.",
+      "status_before": "REOPENED_FOR_SURREAL_PORT"
+    },
+    {
+      "packet": "WP-CKC-posekit-overhaul",
+      "mt_id": "MT-042",
+      "title": "Atelier defaults in Settings",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-267"
+      ],
+      "change_or_reason": "Stays, without story and mood board choices.",
+      "carried_over": "Start tab, pose framing, lens, padding, markers, batch tags, review policy; kept after restart, reset possible.",
+      "status_before": "REOPENED_FOR_SURREAL_PORT"
+    },
+    {
+      "packet": "WP-CKC-posekit-overhaul",
+      "mt_id": "MT-043",
+      "title": "Show the real source photo and exported pose picture",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-271",
+        "MT-258"
+      ],
+      "change_or_reason": "Bytes come through Loom and ArtifactStore.",
+      "carried_over": "Real photo left, real exported PNG right, a clear error when missing.",
+      "status_before": "REOPENED_FOR_SURREAL_PORT"
+    },
+    {
+      "packet": "WP-CKC-posekit-overhaul",
+      "mt_id": "MT-044",
+      "title": "List of postponed items",
+      "disposition": "CUT",
+      "new_microtasks": [],
+      "change_or_reason": "Tracker only; split into MT-045 to MT-055.",
+      "carried_over": "Open: LoRA training tools (never built, future work). An export without the rejected images counts as complete (MT-273).",
+      "status_before": "REOPENED_FOR_SURREAL_PORT"
+    },
+    {
+      "packet": "WP-CKC-posekit-overhaul",
+      "mt_id": "MT-045",
+      "title": "Separate test for mood board saving",
+      "disposition": "CUT",
+      "new_microtasks": [],
+      "change_or_reason": "Mood boards are cut; this is only a test.",
+      "carried_over": "",
+      "status_before": "REOPENED_FOR_SURREAL_PORT"
+    },
+    {
+      "packet": "WP-CKC-posekit-overhaul",
+      "mt_id": "MT-046",
+      "title": "Mood board buttons do something or are hidden",
+      "disposition": "CUT",
+      "new_microtasks": [],
+      "change_or_reason": "Operator cut mood boards; redone after Studio.",
+      "carried_over": "",
+      "status_before": "REOPENED_FOR_SURREAL_PORT"
+    },
+    {
+      "packet": "WP-CKC-posekit-overhaul",
+      "mt_id": "MT-047",
+      "title": "Limit memory used by shown images",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-269",
+        "MT-271"
+      ],
+      "change_or_reason": "Merged into the screens that show images.",
+      "carried_over": "Fixed limit; the selected image stays; never an old picture for a new item.",
+      "status_before": "REOPENED_FOR_SURREAL_PORT"
+    },
+    {
+      "packet": "WP-CKC-posekit-overhaul",
+      "mt_id": "MT-048",
+      "title": "Make test servers less fragile",
+      "disposition": "CUT",
+      "new_microtasks": [],
+      "change_or_reason": "Test support for tests that are removed.",
+      "carried_over": "",
+      "status_before": "REOPENED_FOR_SURREAL_PORT"
+    },
+    {
+      "packet": "WP-CKC-posekit-overhaul",
+      "mt_id": "MT-049",
+      "title": "Keep the actor when attaching a pose locally",
+      "disposition": "CUT",
+      "new_microtasks": [],
+      "change_or_reason": "Repairs the local demo path, which is deleted.",
+      "carried_over": "Attaching a pose records who did it: MT-272.",
+      "status_before": "REOPENED_FOR_SURREAL_PORT"
+    },
+    {
+      "packet": "WP-CKC-posekit-overhaul",
+      "mt_id": "MT-050",
+      "title": "Show the exact exported pose picture",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-271"
+      ],
+      "change_or_reason": "Same result as MT-043; merged.",
+      "carried_over": "Loaded, empty, damaged and failed are shown differently; retry by hand.",
+      "status_before": "REOPENED_FOR_SURREAL_PORT"
+    },
+    {
+      "packet": "WP-CKC-posekit-overhaul",
+      "mt_id": "MT-051",
+      "title": "Connect prompt review screen to the store",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-272"
+      ],
+      "change_or_reason": "Merged into the prompt review result.",
+      "carried_over": "Import, rewrite and export show real saved results.",
+      "status_before": "REOPENED_FOR_SURREAL_PORT"
+    },
+    {
+      "packet": "WP-CKC-posekit-overhaul",
+      "mt_id": "MT-052",
+      "title": "Import prompt lists from CSV",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-272"
+      ],
+      "change_or_reason": "File import by a person, not conversion of old Handshake data.",
+      "carried_over": "A wrong row gives a clear error, no silent partial import.",
+      "status_before": "REOPENED_FOR_SURREAL_PORT"
+    },
+    {
+      "packet": "WP-CKC-posekit-overhaul",
+      "mt_id": "MT-053",
+      "title": "Check manual against the real facial screen",
+      "disposition": "CUT",
+      "new_microtasks": [],
+      "change_or_reason": "Only a test. MT-274 checks the manual against the running app.",
+      "carried_over": "",
+      "status_before": "REOPENED_FOR_SURREAL_PORT"
+    },
+    {
+      "packet": "WP-CKC-posekit-overhaul",
+      "mt_id": "MT-054",
+      "title": "Show contents of facial overview and export",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-273"
+      ],
+      "change_or_reason": "Merged.",
+      "carried_over": "See which image sits in which tile, what was exported, and when a number typed was not understood.",
+      "status_before": "REOPENED_FOR_SURREAL_PORT"
+    },
+    {
+      "packet": "WP-CKC-posekit-overhaul",
+      "mt_id": "MT-055",
+      "title": "Clear result for all facial review commands",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-273"
+      ],
+      "change_or_reason": "Merged with MT-031.",
+      "carried_over": "Every command reports real success, blocked, partial or failed.",
+      "status_before": "REOPENED_FOR_SURREAL_PORT"
+    },
+    {
+      "packet": "WP-CKC-posekit-overhaul",
+      "mt_id": "MT-056",
+      "title": "Postponed safety and paging repairs",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-259",
+        "MT-270",
+        "MT-271"
+      ],
+      "change_or_reason": "Findings move to the group that now owns the part.",
+      "carried_over": "Change and its event saved together; stable paging under parallel edits; batch review retries on conflict; pose view fits at 760x640.",
+      "status_before": null
+    },
+    {
+      "packet": "WP-CKC-posekit-overhaul",
+      "mt_id": "MT-057",
+      "title": "Show stored image bytes, checked",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-258",
+        "MT-269"
+      ],
+      "change_or_reason": "Reading files belongs to the Loom file list; not passed yet.",
+      "carried_over": "Exact bytes; missing file and damaged file each give an own clear error, never damaged bytes.",
+      "status_before": "READY_FOR_VALIDATION"
+    },
+    {
+      "packet": "WP-CKC-posekit-overhaul",
+      "mt_id": "MT-058",
+      "title": "New database tables for CastKit",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-266"
+      ],
+      "change_or_reason": "Written new without the tables for tags, search, collections, story and mood boards.",
+      "carried_over": "Only CastKit's own content. Existing code can serve as example.",
+      "status_before": "READY_FOR_VALIDATION"
+    },
+    {
+      "packet": "WP-CKC-posekit-overhaul",
+      "mt_id": "MT-059",
+      "title": "Move characters, sheets and documents to SurrealDB",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-268"
+      ],
+      "change_or_reason": "Sheet part rewritten; mood board and story storage is cut.",
+      "carried_over": "Sheet versions, conflict check, templates, field suggestions.",
+      "status_before": "CLAIMED"
+    },
+    {
+      "packet": "WP-CKC-posekit-overhaul",
+      "mt_id": "MT-060",
+      "title": "Move albums, search and tag notes to SurrealDB",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-259",
+        "MT-260",
+        "MT-269"
+      ],
+      "change_or_reason": "All of this belongs to Loom now.",
+      "carried_over": "See MT-011 and MT-033 to MT-036.",
+      "status_before": "CLAIMED"
+    },
+    {
+      "packet": "WP-CKC-posekit-overhaul",
+      "mt_id": "MT-061",
+      "title": "Move intake, contact sheets and facial checks to SurrealDB",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-270",
+        "MT-273"
+      ],
+      "change_or_reason": "Part of the rebuilt results, no longer a separate move.",
+      "carried_over": "Batch review, contact sheets, facial review.",
+      "status_before": "CLAIMED"
+    },
+    {
+      "packet": "WP-CKC-posekit-overhaul",
+      "mt_id": "MT-062",
+      "title": "Move poses, settings and model leases to SurrealDB",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-271",
+        "MT-267",
+        "MT-240"
+      ],
+      "change_or_reason": "Poses and settings stay; leases and receipts for models come from HSKernel.",
+      "carried_over": "Command list and lease controls in the Posekit screen go; a person watches models in HSKernel.",
+      "status_before": "CLAIMED"
+    },
+    {
+      "packet": "WP-CKC-posekit-overhaul",
+      "mt_id": "MT-063",
+      "title": "Move prompt review to SurrealDB",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-272"
+      ],
+      "change_or_reason": "Part of the rebuilt result.",
+      "carried_over": "Cases, verdicts, rule packs with versions, repeatable rewrites, JSONL export.",
+      "status_before": "CLAIMED"
+    },
+    {
+      "packet": "WP-CKC-posekit-overhaul",
+      "mt_id": "MT-064",
+      "title": "Safe import of large files and one checksum helper",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-258",
+        "MT-231"
+      ],
+      "change_or_reason": "General file work; belongs to Loom and the shared base. Not passed yet.",
+      "carried_over": "Files streamed with a size limit, no leftovers after failure, storage folder never tied to the build machine.",
+      "status_before": "READY_FOR_VALIDATION"
+    },
+    {
+      "packet": "WP-CKC-posekit-overhaul",
+      "mt_id": "MT-065",
+      "title": "Move the CastKit screen with all control ids",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-266",
+        "MT-268",
+        "MT-269",
+        "MT-270",
+        "MT-271",
+        "MT-272",
+        "MT-273"
+      ],
+      "change_or_reason": "The 21,000-line panel is not moved; each result brings its own screen.",
+      "carried_over": "Fixed readable ids stay required; the 128 old ids need not be kept.",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-CKC-posekit-overhaul",
+      "mt_id": "MT-066",
+      "title": "Join all parts and hand over for validation",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-274"
+      ],
+      "change_or_reason": "Joining happens per result; the group is judged once.",
+      "carried_over": "",
+      "status_before": "PENDING"
+    },
+    {
+      "packet": "WP-CKC-posekit-overhaul",
+      "mt_id": "MT-067",
+      "title": "Proposal how Studio uses CastKit for files",
+      "disposition": "CUT",
+      "new_microtasks": [],
+      "change_or_reason": "Overtaken by specification v02.234 part 18.5: Loom owns the file list, ArtifactStore the bytes.",
+      "carried_over": "",
+      "status_before": "CLAIMED"
+    },
+    {
+      "packet": "WP-CKC-posekit-overhaul",
+      "mt_id": "MT-068",
+      "title": "Move Loom files into ArtifactStore",
+      "disposition": "REPLACED",
+      "new_microtasks": [
+        "MT-258"
+      ],
+      "change_or_reason": "Loom work. Moving old files over is not needed (LM-KEEP-006).",
+      "carried_over": "Thumbnails, previews and seeking in video; damaged parts refused; no second store for bytes.",
+      "status_before": "CLAIMED"
+    }
+  ]
+}

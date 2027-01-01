@@ -1,4 +1,21 @@
 {
+  "rewrite_20270101": {
+    "decided_by": "Operator, 2027-01-01",
+    "record_ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/WP-KERNEL-012-microtask-rewrite-20270101.json",
+    "meaning": "Replaced by the new microtasks named here",
+    "disposition": "REPLACED",
+    "new_microtasks": [
+      "MT-257",
+      "MT-258",
+      "MT-259",
+      "MT-260",
+      "MT-261",
+      "MT-263"
+    ],
+    "change_or_reason": "Hardens workspace-bound routes that MT-257 to MT-262 replace; AC-153-8 also deletes blocks with the workspace, against LM-KEEP-002.",
+    "carried_over": "Folders, wiki pages, canvases, saved views, graph, journal, pins, recent items, AI suggestions, thumbnails and Markdown import, each only for who may see it, with the name of the person on the receipt.",
+    "status_before": "BLOCKED"
+  },
   "schema_id": "hsk.microtask_contract@1",
   "schema_version": "microtask_contract_v1",
   "contract_authority": "PRIMARY_MACHINE_READABLE",
@@ -41,14 +58,14 @@
     "coder_protocol": ".GOV/roles/coder/CODER_PROTOCOL.md"
   },
   "lifecycle": {
-    "status": "BLOCKED",
+    "status": "SUPERSEDED",
     "depends_on": [],
     "blocks": [
       "MT-154",
       "MT-156",
       "MT-157"
     ],
-    "active": true,
+    "active": false,
     "validator_verdict": "FAIL_V16",
     "prior_validator_verdict": "FAIL_V14",
     "next_actor": "Host lead to resolve the named Block attribution failure. No further attempts authorized.",

@@ -1,4 +1,12 @@
 {
+  "rewrite_20270101": {
+    "decided_by": "Operator, 2027-01-01",
+    "record_ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/WP-KERNEL-012-microtask-rewrite-20270101.json",
+    "meaning": "Stays, no change",
+    "disposition": "KEEP",
+    "change_or_reason": "Vulkan lane, independent of the new plan. Waits for MT-219.",
+    "status_before": "READY"
+  },
   "schema_id": "hsk.microtask_contract@2",
   "instance_policy": {
     "omit_empty_optional_fields": true,

@@ -1,4 +1,17 @@
 {
+  "rewrite_20270101": {
+    "decided_by": "Operator, 2027-01-01",
+    "record_ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/WP-KERNEL-012-microtask-rewrite-20270101.json",
+    "meaning": "Replaced by the new microtasks named here",
+    "disposition": "REPLACED",
+    "new_microtasks": [
+      "MT-235",
+      "MT-248"
+    ],
+    "change_or_reason": "Task snapshot and retry data belong to HSKernel records.",
+    "carried_over": "A retry uses the unchanged task text and limits of its start. Each source keeps its own rights.",
+    "status_before": "PENDING"
+  },
   "source_publication_observation_20261016": {
     "status": "VERIFIED_SOURCE_PUBLICATION_AND_DEPENDENCY_IDENTITY_ONLY",
     "owning_publication_ref": ".GOV/task_packets/WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1/MT-017.json#/reviewed_producer_task_policy_source_publication_20261016/actual_publication",
@@ -158,7 +171,7 @@
     "generator": null
   },
   "lifecycle": {
-    "status": "PENDING",
+    "status": "SUPERSEDED",
     "depends_on": [],
     "blocks": [],
     "active": false,

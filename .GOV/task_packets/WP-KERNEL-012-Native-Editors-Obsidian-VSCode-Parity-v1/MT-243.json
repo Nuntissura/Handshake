@@ -1,0 +1,321 @@
+{
+  "schema_id": "hsk.microtask_contract@1",
+  "schema_version": "microtask_contract_v1",
+  "contract_authority": "PRIMARY_MACHINE_READABLE",
+  "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+  "mt_id": "MT-243",
+  "created_at_utc": "2027-01-01T01:08:25Z",
+  "updated_at_utc": "2027-01-01T01:08:25Z",
+  "identity": {
+    "mt_id": "MT-243",
+    "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+    "title": "Local models on this computer",
+    "group": "HSKernel and multi-model",
+    "version": 1,
+    "contract_revision": 1
+  },
+  "governance_basis": {
+    "pin_rule_ref": "packet.json#/governance_pin",
+    "build_rules_version_at_authoring": "2.0.0 (.GOV/roles_shared/records/HANDSHAKE_BUILD_RULES.json)",
+    "opened_by": "Development Lead, on approval of the Operator",
+    "decision_ref": "packet.json#/operator_decision_20270101_microtask_rewrite",
+    "rewrite_record_ref": "WP-KERNEL-012-microtask-rewrite-20270101.json",
+    "added_after_approval": "See the rewrite record, added_after_the_draft"
+  },
+  "context_capsule": {
+    "specification_anchor_refs": [
+      ".GOV/spec/master-spec-v02.234 section 16 (HSKERNEL)",
+      ".GOV/spec/master-spec-v02.234 section 4.3.9",
+      "MT basis: HSKERNEL-046, 047, 051, 4.3.7.6"
+    ],
+    "read_context": [
+      "MT-243.json#/carried_over",
+      "WP-KERNEL-012-microtask-rewrite-20270101.json#/order",
+      "packet.json#/source_control (product worktree and branch)",
+      "Asset repository: open it through the create-assets skill; it gives the checkout"
+    ],
+    "module_maintenance_refs": [
+      "MT-243.json#/execution/module_change_stage"
+    ]
+  },
+  "closure_unit": {
+    "outcome": "A person or HSKernel can use a local model for a task.",
+    "acceptance_refs": [
+      "AC243-1",
+      "AC243-2",
+      "AC243-3",
+      "AC243-4",
+      "AC243-5",
+      "AC243-6",
+      "AC243-7"
+    ],
+    "materialized_acceptance": [
+      {
+        "id": "AC243-1",
+        "text": "A local model starts, answers, does a small task and stops, with the engine built into Handshake and without Ollama."
+      },
+      {
+        "id": "AC243-2",
+        "text": "The list of models shows name, abilities and state, is private per account and survives a restart."
+      },
+      {
+        "id": "AC243-3",
+        "text": "Engine Profiles decide the settings of a run, and a damaged or changed model file is refused."
+      },
+      {
+        "id": "AC243-4",
+        "text": "Search by meaning has its own model and never uses the chat model in its place."
+      },
+      {
+        "id": "AC243-5",
+        "text": "A model can use tools over several turns while its answer streams, always under the tool permission of MT-240."
+      },
+      {
+        "id": "AC243-6",
+        "text": "A model never runs in an approximate mode without a recorded waiver, and the record shows the mode that was asked and the mode that ran."
+      },
+      {
+        "id": "AC243-7",
+        "text": "A record of a run links to its trace file, or says why there is none."
+      }
+    ]
+  },
+  "model_routing": {
+    "model_tier": "strong",
+    "tier_reason": "Split into picotasks at claim; small models take the picotasks.",
+    "sized_for_declared_tier": true,
+    "escalate_to_tier_on_blocker": "strong"
+  },
+  "attempt_budget": {
+    "max_attempts_per_failing_check": 2,
+    "written_diagnosis_required_before_further_attempts": true,
+    "exhausted_budget_outcome": "blocked_with_diagnosis"
+  },
+  "execution": {
+    "lane": "planned_implementation",
+    "module_change_stage": "standalone_source",
+    "depends_on": [
+      "MT-241",
+      "MT-242"
+    ],
+    "start_precondition": null,
+    "baseline_commit": "aa90cb148dc7e0b0a2386b88e33afee5afdb1ced",
+    "baseline_role": "Fallback version of the Operator. Read the current head again at claim.",
+    "work_area": [
+      "hskernel/ in the asset repository (branch codex/handpick)"
+    ],
+    "allowed_write_paths": [],
+    "allowed_write_paths_note": "The lead grants the exact files at claim, inside work_area, with one writer per file.",
+    "forbidden_write_paths": [
+      ".GOV/** from the product implementation lane",
+      "Any path that the lead has not granted"
+    ],
+    "reuse_first": "Move code that already works before writing new code. Old code that is touched follows HBR-CHANGE-002.",
+    "foreground_or_interactive_tools_forbidden": true
+  },
+  "proof": {
+    "rule": "The running app or module shows each criterion once. Keep at most a few automated checks: only for rights, privacy, saving, recovery or deletion. No test that only tests another test.",
+    "checks": [
+      {
+        "check_id": "MT243-RUN",
+        "executor_role": "KERNEL_BUILDER",
+        "claim_refs": [
+          "AC243-1",
+          "AC243-2",
+          "AC243-3",
+          "AC243-4",
+          "AC243-5",
+          "AC243-6",
+          "AC243-7"
+        ],
+        "command_or_method": "Show each criterion once in the running module, in its own build, on the named commit.",
+        "expected": "Each criterion is seen as written.",
+        "evidence_required": [
+          "Commit",
+          "What was seen per criterion"
+        ]
+      }
+    ],
+    "independent_review_required": true,
+    "duplicate_parent_proof_forbidden": true
+  },
+  "authority_files": {
+    "microtask_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-243.json",
+    "packet_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/packet.json",
+    "codex": ".GOV/codex/Handshake_Codex_v1.4.md",
+    "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
+  },
+  "lifecycle": {
+    "status": "PENDING",
+    "depends_on": [
+      "MT-241",
+      "MT-242"
+    ],
+    "blocks": [
+      "MT-237",
+      "MT-246"
+    ],
+    "active": false,
+    "validator_verdict": "PENDING",
+    "claimed_by": null,
+    "completed_by": null,
+    "next_actor": "Development Lead"
+  },
+  "scope": {
+    "summary": "A person or HSKernel can use a local model for a task.",
+    "allowed_paths": [
+      "hskernel/ in the asset repository (branch codex/handpick)"
+    ],
+    "allowed_paths_status": "AREA_ONLY; exact files are granted at claim",
+    "forbidden_paths": [
+      ".GOV/** from the product implementation lane"
+    ],
+    "acceptance_criteria": [
+      "AC243-1: A local model starts, answers, does a small task and stops, with the engine built into Handshake and without Ollama.",
+      "AC243-2: The list of models shows name, abilities and state, is private per account and survives a restart.",
+      "AC243-3: Engine Profiles decide the settings of a run, and a damaged or changed model file is refused.",
+      "AC243-4: Search by meaning has its own model and never uses the chat model in its place.",
+      "AC243-5: A model can use tools over several turns while its answer streams, always under the tool permission of MT-240.",
+      "AC243-6: A model never runs in an approximate mode without a recorded waiver, and the record shows the mode that was asked and the mode that ran.",
+      "AC243-7: A record of a run links to its trace file, or says why there is none."
+    ],
+    "non_goals": [
+      "Studio, new mood boards and CUI Studio features",
+      "Taking over the governance of the Handshake repository itself"
+    ]
+  },
+  "carried_over": {
+    "rule": "These points of older microtasks belong to this one. Read the old contract for its evidence and details. This contract wins where they differ. A point that fits no criterion goes back to the lead and is not dropped.",
+    "items": [
+      {
+        "ref": ".GOV/task_packets/WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1/MT-003.json",
+        "title": "One way to start every kind of model",
+        "carries": "Built-in engine is the default; no automatic Ollama. No local model configured gives a clear refusal. Embeddings keep working. Missing start reason is recorded. One start path for local, cloud, command-line and helper models."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1/MT-012.json",
+        "title": "Chat pane to pick model and folder",
+        "carries": "Person picks local or cloud model plus project folder. Chat shows answer, visible reasoning and tool calls while running; these are stored."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1/MT-013.json",
+        "title": "Built-in model loading is recorded and verified",
+        "carries": "Check model file hash before load. Record load and unload honestly without process number. Failed or disabled calls are recorded, embeddings too."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1/MT-014.json",
+        "title": "Lasting list of local models and active choice",
+        "carries": "List with readable names, capabilities, state and active choice, private per account, survives restart. Old references are reported, never silently rewritten."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1/MT-016.json",
+        "title": "Separate model for meaning-based search",
+        "carries": "Own embedding model, chosen by declared capability. Never compare vectors of different models. Without one, search falls back to words, never to the chat model."
+      }
+    ]
+  },
+  "gui_obligation": {
+    "operator_surface_required": false,
+    "argus_required": false
+  },
+  "user_manual_obligation": {
+    "required": true,
+    "same_change_update_required": true
+  },
+  "resource_privacy_obligation": {
+    "required": true,
+    "applicable": true,
+    "rule_refs": [
+      "HBR-PRIV-001",
+      "HBR-PRIV-002"
+    ]
+  },
+  "hbr_obligations": [
+    {
+      "rule_ref": "HBR-INT-009",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT243-RUN",
+      "obligation_or_reason": "The behaviour is visible in the three diagnostic tiers, or the reason why not is recorded."
+    },
+    {
+      "rule_ref": "HBR-QUIET-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT243-RUN",
+      "obligation_or_reason": "Automated checks run hidden and take no focus."
+    },
+    {
+      "rule_ref": "HBR-MAN-004",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT243-RUN",
+      "obligation_or_reason": "The manual changes in the same change."
+    },
+    {
+      "rule_ref": "HBR-PROOF-DEDUP-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT243-RUN",
+      "obligation_or_reason": "No second proof for a claim that is already shown."
+    },
+    {
+      "rule_ref": "HBR-PRIV-002",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT243-RUN",
+      "obligation_or_reason": "Trigger: WP exposes or consumes resources through SurrealDB, storage, filesystem, resource broker, API, search, model retrieval, tool calls, previews, exports, synchronization, or UI queries"
+    },
+    {
+      "rule_ref": "HBR-INT-003",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT243-RUN",
+      "obligation_or_reason": "Trigger: WP creates or modifies any path that mutates durable authoritative state"
+    },
+    {
+      "rule_ref": "HBR-SECURITY-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT243-RUN",
+      "obligation_or_reason": "Trigger: untrusted input identity authorization secret command query path or external boundary changes"
+    },
+    {
+      "rule_ref": "HBR-SDK-API-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT243-RUN",
+      "obligation_or_reason": "Trigger: tool or primitive created exposed or changed"
+    },
+    {
+      "rule_ref": "HBR-CORE-REPLAY-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT243-RUN",
+      "obligation_or_reason": "Trigger: operation can retry replay resume duplicate or cross process boundary"
+    }
+  ],
+  "hbr_int_009_tier_obligations": [
+    {
+      "tier": "FLIGHT_RECORDER",
+      "required_outcome": "DISPOSITION_REQUIRED_BEFORE_CLAIM",
+      "result": "NOT_IMPLEMENTED_NOT_RUN"
+    },
+    {
+      "tier": "INTERNAL_DIAGNOSTICS",
+      "required_outcome": "DISPOSITION_REQUIRED_BEFORE_CLAIM",
+      "result": "NOT_IMPLEMENTED_NOT_RUN"
+    },
+    {
+      "tier": "PALMISTRY",
+      "required_outcome": "DISPOSITION_REQUIRED_BEFORE_CLAIM",
+      "result": "NOT_IMPLEMENTED_NOT_RUN"
+    }
+  ],
+  "red_team": {
+    "required": true,
+    "risks": [
+      "RT243-1 A damaged or exchanged model file is loaded."
+    ],
+    "minimum_controls": [
+      "RT243-1: Content hash before loading; a mismatch refuses."
+    ]
+  },
+  "open_items": [],
+  "validation": {
+    "review_verdict": "PENDING",
+    "proof_records": [],
+    "implementation_result": "NOT_IMPLEMENTED_NOT_RUN"
+  }
+}

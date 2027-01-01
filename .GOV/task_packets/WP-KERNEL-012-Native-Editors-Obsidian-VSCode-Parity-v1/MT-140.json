@@ -1,4 +1,16 @@
 {
+  "rewrite_20270101": {
+    "decided_by": "Operator, 2027-01-01",
+    "record_ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/WP-KERNEL-012-microtask-rewrite-20270101.json",
+    "meaning": "Replaced by the new microtasks named here",
+    "disposition": "REPLACED",
+    "new_microtasks": [
+      "MT-229"
+    ],
+    "change_or_reason": "Only ports and renames tests; most of those tests will be deleted.",
+    "carried_over": "Kept tests carry no PostgreSQL or SQLite names and use the product's own routes, not direct database access.",
+    "status_before": "BLOCKED"
+  },
   "schema_id": "hsk.microtask_contract@1",
   "schema_version": "microtask_contract_v1",
   "contract_authority": "PRIMARY_MACHINE_READABLE",
@@ -30,7 +42,7 @@
     "packet_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/packet.json"
   },
   "lifecycle": {
-    "status": "BLOCKED",
+    "status": "SUPERSEDED",
     "blocked_on": "PC-140-06 includes the ignored live Locus proof requiring the bounded external supervisor also named by MT-068 PC-068-02; schedule supervised proof without an additional Cargo build in the active union round",
     "depends_on": [],
     "blocks": [

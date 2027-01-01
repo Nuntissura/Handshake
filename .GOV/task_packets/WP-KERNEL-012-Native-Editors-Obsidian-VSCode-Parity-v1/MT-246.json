@@ -1,0 +1,351 @@
+{
+  "schema_id": "hsk.microtask_contract@1",
+  "schema_version": "microtask_contract_v1",
+  "contract_authority": "PRIMARY_MACHINE_READABLE",
+  "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+  "mt_id": "MT-246",
+  "created_at_utc": "2027-01-01T01:08:25Z",
+  "updated_at_utc": "2027-01-01T01:08:25Z",
+  "identity": {
+    "mt_id": "MT-246",
+    "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+    "title": "Models that start and steer other models",
+    "group": "HSKernel and multi-model",
+    "version": 1,
+    "contract_revision": 1
+  },
+  "governance_basis": {
+    "pin_rule_ref": "packet.json#/governance_pin",
+    "build_rules_version_at_authoring": "2.0.0 (.GOV/roles_shared/records/HANDSHAKE_BUILD_RULES.json)",
+    "opened_by": "Development Lead, on approval of the Operator",
+    "decision_ref": "packet.json#/operator_decision_20270101_microtask_rewrite",
+    "rewrite_record_ref": "WP-KERNEL-012-microtask-rewrite-20270101.json"
+  },
+  "context_capsule": {
+    "specification_anchor_refs": [
+      ".GOV/spec/master-spec-v02.234 section 16 (HSKERNEL)",
+      ".GOV/spec/master-spec-v02.234 section 4.3.9",
+      "MT basis: HSKERNEL-044, 048, 049, 4.3.9.17.3, INV-SESS-005, INV-WS-002"
+    ],
+    "read_context": [
+      "MT-246.json#/carried_over",
+      "WP-KERNEL-012-microtask-rewrite-20270101.json#/order",
+      "packet.json#/source_control (product worktree and branch)",
+      "Asset repository: open it through the create-assets skill; it gives the checkout"
+    ],
+    "module_maintenance_refs": [
+      "MT-246.json#/execution/module_change_stage"
+    ]
+  },
+  "closure_unit": {
+    "outcome": "A cloud model can lead small local models.",
+    "acceptance_refs": [
+      "AC246-1",
+      "AC246-2",
+      "AC246-3",
+      "AC246-4",
+      "AC246-5",
+      "AC246-6",
+      "AC246-7",
+      "AC246-8",
+      "AC246-9"
+    ],
+    "materialized_acceptance": [
+      {
+        "id": "AC246-1",
+        "text": "A model starts and steers only its own helpers, with rights that are never wider than its own."
+      },
+      {
+        "id": "AC246-2",
+        "text": "Without permission of the project a model cannot start another one; depth, number and cost have limits, and one switch stops everything that models started."
+      },
+      {
+        "id": "AC246-3",
+        "text": "The record shows who started and steered whom, for every action."
+      },
+      {
+        "id": "AC246-4",
+        "text": "The leading model gets a message when a helper finishes or is stuck."
+      },
+      {
+        "id": "AC246-5",
+        "text": "Text from another model is marked as such and never counts as an instruction of HSKernel."
+      },
+      {
+        "id": "AC246-6",
+        "text": "Withdrawing a right or session of the leading model or person stops all models below it within the set time, and late results are not saved."
+      },
+      {
+        "id": "AC246-7",
+        "text": "Every action carries the full chain of person and models."
+      },
+      {
+        "id": "AC246-8",
+        "text": "Suspicious text from another model is held for a person; if the check fails, it is held too."
+      },
+      {
+        "id": "AC246-9",
+        "text": "A started model cannot run destructive commands without a person's approval each time, cannot read another model's session, and runs no commands without isolation."
+      }
+    ]
+  },
+  "model_routing": {
+    "model_tier": "strong",
+    "tier_reason": "Split into picotasks at claim; small models take the picotasks.",
+    "sized_for_declared_tier": true,
+    "escalate_to_tier_on_blocker": "strong"
+  },
+  "attempt_budget": {
+    "max_attempts_per_failing_check": 2,
+    "written_diagnosis_required_before_further_attempts": true,
+    "exhausted_budget_outcome": "blocked_with_diagnosis"
+  },
+  "execution": {
+    "lane": "planned_implementation",
+    "module_change_stage": "standalone_source",
+    "depends_on": [
+      "MT-243",
+      "MT-245"
+    ],
+    "start_precondition": null,
+    "baseline_commit": "aa90cb148dc7e0b0a2386b88e33afee5afdb1ced",
+    "baseline_role": "Fallback version of the Operator. Read the current head again at claim.",
+    "work_area": [
+      "hskernel/ in the asset repository (branch codex/handpick)"
+    ],
+    "allowed_write_paths": [],
+    "allowed_write_paths_note": "The lead grants the exact files at claim, inside work_area, with one writer per file.",
+    "forbidden_write_paths": [
+      ".GOV/** from the product implementation lane",
+      "Any path that the lead has not granted"
+    ],
+    "reuse_first": "Move code that already works before writing new code. Old code that is touched follows HBR-CHANGE-002.",
+    "foreground_or_interactive_tools_forbidden": true
+  },
+  "proof": {
+    "rule": "The running app or module shows each criterion once. Keep at most a few automated checks: only for rights, privacy, saving, recovery or deletion. No test that only tests another test.",
+    "checks": [
+      {
+        "check_id": "MT246-RUN",
+        "executor_role": "KERNEL_BUILDER",
+        "claim_refs": [
+          "AC246-1",
+          "AC246-2",
+          "AC246-3",
+          "AC246-4",
+          "AC246-5",
+          "AC246-6",
+          "AC246-7",
+          "AC246-8",
+          "AC246-9"
+        ],
+        "command_or_method": "Show each criterion once in the running module, in its own build, on the named commit.",
+        "expected": "Each criterion is seen as written.",
+        "evidence_required": [
+          "Commit",
+          "What was seen per criterion"
+        ]
+      }
+    ],
+    "independent_review_required": true,
+    "duplicate_parent_proof_forbidden": true
+  },
+  "authority_files": {
+    "microtask_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-246.json",
+    "packet_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/packet.json",
+    "codex": ".GOV/codex/Handshake_Codex_v1.4.md",
+    "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
+  },
+  "lifecycle": {
+    "status": "PENDING",
+    "depends_on": [
+      "MT-243",
+      "MT-245"
+    ],
+    "blocks": [
+      "MT-247",
+      "MT-248"
+    ],
+    "active": false,
+    "validator_verdict": "PENDING",
+    "claimed_by": null,
+    "completed_by": null,
+    "next_actor": "Development Lead"
+  },
+  "scope": {
+    "summary": "A cloud model can lead small local models.",
+    "allowed_paths": [
+      "hskernel/ in the asset repository (branch codex/handpick)"
+    ],
+    "allowed_paths_status": "AREA_ONLY; exact files are granted at claim",
+    "forbidden_paths": [
+      ".GOV/** from the product implementation lane"
+    ],
+    "acceptance_criteria": [
+      "AC246-1: A model starts and steers only its own helpers, with rights that are never wider than its own.",
+      "AC246-2: Without permission of the project a model cannot start another one; depth, number and cost have limits, and one switch stops everything that models started.",
+      "AC246-3: The record shows who started and steered whom, for every action.",
+      "AC246-4: The leading model gets a message when a helper finishes or is stuck.",
+      "AC246-5: Text from another model is marked as such and never counts as an instruction of HSKernel.",
+      "AC246-6: Withdrawing a right or session of the leading model or person stops all models below it within the set time, and late results are not saved.",
+      "AC246-7: Every action carries the full chain of person and models.",
+      "AC246-8: Suspicious text from another model is held for a person; if the check fails, it is held too.",
+      "AC246-9: A started model cannot run destructive commands without a person's approval each time, cannot read another model's session, and runs no commands without isolation."
+    ],
+    "non_goals": [
+      "Studio, new mood boards and CUI Studio features",
+      "Taking over the governance of the Handshake repository itself"
+    ]
+  },
+  "carried_over": {
+    "rule": "These points of older microtasks belong to this one. Read the old contract for its evidence and details. This contract wins where they differ. A point that fits no criterion goes back to the lead and is not dropped.",
+    "items": [
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-224.json",
+        "title": "Models start other models with limited rights",
+        "carries": "Scheduled start of local or cloud models. Full chain on every action, rights checked again at each start, time limit for withdrawal, steering messages in a queue."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/MT-101.json",
+        "title": "Let a model start another model",
+        "carries": "Off unless allowed. Starting model is identified by HSKernel. Limits give a clear refusal; cloud needs consent."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/MT-102.json",
+        "title": "Let a model steer and check its helpers",
+        "carries": "Only its own helpers; others are not even revealed. Interrupt ends the turn, not the session. Rate limit."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/MT-103.json",
+        "title": "Record which model started which",
+        "carries": "Maximum depth of two by default, no circles, and HSKernel alone writes the link."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/MT-104.json",
+        "title": "Check messages between models for hidden instructions",
+        "carries": "Text from another model is marked as untrusted. Suspicious text is held for a person; scanner failure holds it too."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/MT-106.json",
+        "title": "Rules for which model may start which",
+        "carries": "Without a rule everything is refused. Limits on helpers and cost per lead model. One switch stops all model-started work."
+      }
+    ]
+  },
+  "gui_obligation": {
+    "operator_surface_required": false,
+    "argus_required": false
+  },
+  "user_manual_obligation": {
+    "required": true,
+    "same_change_update_required": true
+  },
+  "resource_privacy_obligation": {
+    "required": true,
+    "applicable": true,
+    "rule_refs": [
+      "HBR-PRIV-001",
+      "HBR-PRIV-002"
+    ]
+  },
+  "hbr_obligations": [
+    {
+      "rule_ref": "HBR-INT-009",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT246-RUN",
+      "obligation_or_reason": "The behaviour is visible in the three diagnostic tiers, or the reason why not is recorded."
+    },
+    {
+      "rule_ref": "HBR-QUIET-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT246-RUN",
+      "obligation_or_reason": "Automated checks run hidden and take no focus."
+    },
+    {
+      "rule_ref": "HBR-MAN-004",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT246-RUN",
+      "obligation_or_reason": "The manual changes in the same change."
+    },
+    {
+      "rule_ref": "HBR-PROOF-DEDUP-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT246-RUN",
+      "obligation_or_reason": "No second proof for a claim that is already shown."
+    },
+    {
+      "rule_ref": "HBR-PRIV-002",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT246-RUN",
+      "obligation_or_reason": "Trigger: WP exposes or consumes resources through SurrealDB, storage, filesystem, resource broker, API, search, model retrieval, tool calls, previews, exports, synchronization, or UI queries"
+    },
+    {
+      "rule_ref": "HBR-INT-003",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT246-RUN",
+      "obligation_or_reason": "Trigger: WP creates or modifies any path that mutates durable authoritative state"
+    },
+    {
+      "rule_ref": "HBR-SECURITY-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT246-RUN",
+      "obligation_or_reason": "Trigger: untrusted input identity authorization secret command query path or external boundary changes"
+    },
+    {
+      "rule_ref": "HBR-SDK-API-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT246-RUN",
+      "obligation_or_reason": "Trigger: tool or primitive created exposed or changed"
+    },
+    {
+      "rule_ref": "HBR-CORE-REPLAY-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT246-RUN",
+      "obligation_or_reason": "Trigger: operation can retry replay resume duplicate or cross process boundary"
+    },
+    {
+      "rule_ref": "HBR-PRIV-006",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT246-RUN",
+      "obligation_or_reason": "Trigger: WP can change or revoke effective authority while a session or derived state exists"
+    },
+    {
+      "rule_ref": "HBR-SDK-DELEGATE-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT246-RUN",
+      "obligation_or_reason": "Trigger: operation crosses actor session process or provider boundary"
+    }
+  ],
+  "hbr_int_009_tier_obligations": [
+    {
+      "tier": "FLIGHT_RECORDER",
+      "required_outcome": "DISPOSITION_REQUIRED_BEFORE_CLAIM",
+      "result": "NOT_IMPLEMENTED_NOT_RUN"
+    },
+    {
+      "tier": "INTERNAL_DIAGNOSTICS",
+      "required_outcome": "DISPOSITION_REQUIRED_BEFORE_CLAIM",
+      "result": "NOT_IMPLEMENTED_NOT_RUN"
+    },
+    {
+      "tier": "PALMISTRY",
+      "required_outcome": "DISPOSITION_REQUIRED_BEFORE_CLAIM",
+      "result": "NOT_IMPLEMENTED_NOT_RUN"
+    }
+  ],
+  "red_team": {
+    "required": true,
+    "risks": [
+      "RT246-1 A helper gets more rights than its leader, or goes on after withdrawal."
+    ],
+    "minimum_controls": [
+      "RT246-1: Rights are cut to the overlap at each start and checked at each action."
+    ]
+  },
+  "open_items": [],
+  "validation": {
+    "review_verdict": "PENDING",
+    "proof_records": [],
+    "implementation_result": "NOT_IMPLEMENTED_NOT_RUN"
+  }
+}

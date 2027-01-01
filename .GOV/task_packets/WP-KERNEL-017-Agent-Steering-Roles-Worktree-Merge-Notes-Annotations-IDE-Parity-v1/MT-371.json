@@ -1,4 +1,16 @@
 {
+  "rewrite_20270101": {
+    "decided_by": "Operator, 2027-01-01",
+    "record_ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/WP-KERNEL-012-microtask-rewrite-20270101.json",
+    "meaning": "Brought into WP-KERNEL-012",
+    "disposition": "MOVE",
+    "new_microtasks": [
+      "MT-251"
+    ],
+    "change_or_reason": "Migration goes; restoring claims and links stays.",
+    "carried_over": "Restore keeps task ids, dependencies, order and claims correct.",
+    "status_before": "PENDING"
+  },
   "schema_id": "hsk.microtask_contract@1",
   "schema_version": "microtask_contract_v1",
   "contract_authority": "PRIMARY_MACHINE_READABLE",
@@ -13,7 +25,7 @@
   "storage_authority": "SURREALDB_SOLE_MAIN_AUTHORITY",
   "authority_files": {"microtask_contract": ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/MT-371.json", "packet_contract": ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/packet.json", "packet_stub": ".GOV/task_packets/stubs/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1.contract.json"},
   "markdown_projection": {"path": "NOT_GENERATED_BY_DEFAULT", "status": "NOT_GENERATED_BY_DEFAULT", "generator": "NONE_JSON_AUTHORITY_ONLY"},
-  "lifecycle": {"status": "PENDING", "depends_on": ["MT-362", "MT-366", "MT-367", "MT-368", "MT-369", "MT-370", "MT-336"], "blocks": ["MT-372"], "active": false, "validator_verdict": "PENDING"},
+  "lifecycle": {"status": "SUPERSEDED", "depends_on": ["MT-362", "MT-366", "MT-367", "MT-368", "MT-369", "MT-370", "MT-336"], "blocks": ["MT-372"], "active": false, "validator_verdict": "PENDING"},
   "scope": {
     "summary": "GOAL: Close the Locus semantic migration against the MT-361 parity matrix. Build fresh SurrealDB initialization and explicit supported-source migration/reconstruction for retained project evidence; do not connect to PostgreSQL or SQLite at runtime. Replay EventLedger state and rebuild taskboards, rollups, Loom relations, query indexes, subscriptions and occupancy projections. Prove restart, backup/restore, corruption detection, partial projection failure and recovery across a representative managed-project forest. Remove all legacy authority adapters, features, fixtures and false-green tests.",
     "allowed_paths": ["src/backend/handshake_core/src/locus/**", "src/backend/handshake_core/src/storage/surreal/**", "src/backend/handshake_core/src/event_ledger/**", "src/backend/handshake_core/src/task_board/**", "src/backend/handshake_core/src/loom*/**", "src/backend/handshake_core/src/diagnostics/**", "src/backend/handshake_core/tests/**", "scripts/**", "Cargo.toml", "Cargo.lock"],

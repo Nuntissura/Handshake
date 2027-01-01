@@ -1,4 +1,20 @@
 {
+  "rewrite_20270101": {
+    "decided_by": "Operator, 2027-01-01",
+    "record_ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/WP-KERNEL-012-microtask-rewrite-20270101.json",
+    "meaning": "Stays, with the corrected criteria below",
+    "disposition": "KEEP_TRIM",
+    "change_or_reason": "AC225-1: drop the old web app lockfile if gone. AC225-4: drop DuckDB comparison files. Dependencies on MT-174 and MT-154 go. MT-231 only relocates it.",
+    "carried_over": "Code is written and read, not built.",
+    "status_before": "PENDING",
+    "dependency_change": {
+      "removed": [
+        "MT-154",
+        "MT-174"
+      ],
+      "added": []
+    }
+  },
   "schema_id": "hsk.microtask_contract@1",
   "schema_version": "microtask_contract_v1",
   "contract_authority": "PRIMARY_MACHINE_READABLE",
@@ -177,12 +193,7 @@
     "baseline_commit": "b5b03d612c99b3c972cb2d96a00dc9aa6a84e9da",
     "baseline_role": "Read-only inspection baseline for source_evidence (branch tip at authoring). The worktree had uncommitted coder edits in user_manual/mod.rs and tests/model_lane_launch_surreal_tests.rs that were not inspected. The branch tip moved to f61a0fb95d430a7df77b9dde155fcfbdd52e6a6f during authoring (7a11e7e0, f61a0fb9: MT-172 B5 test change and UserManual 2.0.40); that diff touches only user_manual/mod.rs and tests/model_lane_launch_surreal_tests.rs and contains no DuckDB lines. Re-read exact preimages at claim.",
     "foreground_or_interactive_tools_forbidden": true,
-    "depends_on": [
-      "MT-172",
-      "MT-174",
-      "MT-154",
-      "MT-120"
-    ],
+    "depends_on": ["MT-172", "MT-120"],
     "depends_on_reason": {
       "MT-172": "Owns flight_recorder/duckdb.rs and api/flight_recorder.rs; FAIL_V1 at authoring.",
       "MT-174": "Owns flight_recorder/mod.rs; BLOCKED at authoring.",
@@ -798,12 +809,7 @@
   },
   "lifecycle": {
     "status": "PENDING",
-    "depends_on": [
-      "MT-172",
-      "MT-174",
-      "MT-154",
-      "MT-120"
-    ],
+    "depends_on": ["MT-172", "MT-120"],
     "blocks": [],
     "active": false,
     "validator_verdict": "PENDING",

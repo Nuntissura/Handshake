@@ -44,11 +44,7 @@
     "tech_blocker": "YES",
     "value_tier": "HIGH",
     "risk_tier": "HIGH",
-    "depends_on": [
-      "WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1 (shipped base: SwarmCoordinator, model_runtime lanes, official_cli_bridge, worktree_vm_registry, flight_recorder, process_ledger, model_lane EventLedger)",
-      "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1 (native rich_editor + code_editor + diff_engine; TS-editor removal and IDE-parity closure must sequence AFTER its parity evidence is recorded)",
-      "WP-CKC-posekit-overhaul (Atelier/Castkit Codex authority, PoseKit and the merged CKC-to-Loom integration baseline must validate and merge before WP017 grounding)"
-    ],
+    "depends_on": ["WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1 (must pass; it now contains WP-1, the CastKit packet and 108 microtasks of this packet, see _MT_INDEX.json#/rewrite_20270101)"],
     "blocks": [
       "Future Studio annotation rollout (annotation core seam ships here)",
       "Future Stage annotation rollout (annotation core seam ships here)",

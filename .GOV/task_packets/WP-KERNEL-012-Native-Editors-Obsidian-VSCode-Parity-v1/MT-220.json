@@ -1,4 +1,13 @@
 {
+  "rewrite_20270101": {
+    "decided_by": "Operator, 2027-01-01",
+    "record_ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/WP-KERNEL-012-microtask-rewrite-20270101.json",
+    "meaning": "Stays, with the corrected criteria below",
+    "disposition": "KEEP_TRIM",
+    "change_or_reason": "AC220-4: replacement for all 171 test files becomes only those on the MT-229 keep list. AC220-2: exclude the approved cuts. The old code listed by MT-252, MT-262 and MT-266 is gone.",
+    "status_before": "READY",
+    "test_count_rule": "The criterion that the number of tests may not fall becomes: the tests on the approved keep list pass."
+  },
   "schema_id": "hsk.microtask_contract@2",
   "instance_policy": {
     "omit_empty_optional_fields": true,

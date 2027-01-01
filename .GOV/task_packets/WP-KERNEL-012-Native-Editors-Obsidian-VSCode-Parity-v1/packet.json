@@ -1,4 +1,36 @@
 {
+  "operator_decision_20270101_microtask_rewrite": {
+    "decided_by": "Operator, 2027-01-01, in chat with the Development Lead",
+    "question": "Do you want me to apply this rewrite to the work packets and the task board, then commit and push it to `gov_kernel`?",
+    "answer": "Yes, apply it",
+    "record_ref": "WP-KERNEL-012-microtask-rewrite-20270101.json",
+    "decisions_ref": "WP-KERNEL-012-microtask-rewrite-20270101.json#/decisions",
+    "exceptions_ref": "WP-KERNEL-012-microtask-rewrite-20270101.json#/exceptions",
+    "order_ref": "WP-KERNEL-012-microtask-rewrite-20270101.json#/order",
+    "counts": {
+      "new": 49,
+      "wp012_stay": 42,
+      "wp012_replaced": 21,
+      "wp012_cut": 2,
+      "open_after": 91
+    },
+    "merged_packets": [
+      "WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1",
+      "WP-CKC-posekit-overhaul"
+    ],
+    "not_approved_by_this": [
+      "Deletion of any test code or CastKit code. The exact lists come separately, based on aa90cb148.",
+      "Dropping the four old web app parts named in MT-221. Each needs its own approval.",
+      "Any pass verdict."
+    ],
+    "previous_governance_pin": {
+      "gov_kernel_commit": "896f4e15",
+      "pinned_at_utc": "2026-09-23T16:17:20.740Z",
+      "pinned_by": "INTEGRATION_VALIDATOR session 6 (Operator approved 2026-09-23)",
+      "rule": "WP-KERNEL-012 closes under the Codex, role protocols, build rules and handoff rules as of gov_kernel 896f4e15. A later repo-governance refactor applies from WP-KERNEL-012-bis onward and must not re-judge this WP's settled verdicts.",
+      "exceptions": "Operator decisions recorded after the pin in MT JSON or the session handoffs still apply."
+    }
+  },
   "architecture_binding": {
     "module_lifecycle_refs": [
       "MT-210.json",
@@ -293,6 +325,7 @@
     ]
   },
   "operator_scope_expansion_20261023_02": {
+    "superseded_in_part_20270101": {"by": "packet.json#/operator_decision_20270101_microtask_rewrite", "part": "Only the part that no criterion or microtask may be changed or dropped. The rest stays."},
     "decision_id": "WP012-OPERATOR-SCOPE-EXPANSION-20261023-02",
     "recorded_at_utc": "2026-10-23T13:04:13.800690Z",
     "status": "APPROVED_SCOPE_EXPANSION_AUTHORITY_LATER_WAIVER_PROMISED",
@@ -5237,6 +5270,8 @@
     "execution_restructure_ref": "packet.json#/operator_workflow_restructure_20261013"
   },
   "microtasks": {
+    "rewrite_addition_ref": "packet.json#/operator_decision_20270101_microtask_rewrite",
+    "authored_count_note_20270101": "Numeric MT contract files: 221 before and 270 after the additions MT-229 to MT-277; authored_count is historical and unchanged. Open after the rewrite: 91.",
     "contract_glob": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-*.json",
     "authoring_status": "AUTHORED",
     "authored_at_utc": "2026-06-21T00:00:00Z",
@@ -6988,11 +7023,14 @@
     }
   ],
   "governance_pin": {
-    "gov_kernel_commit": "896f4e15",
-    "pinned_at_utc": "2026-09-23T16:17:20.740Z",
-    "pinned_by": "INTEGRATION_VALIDATOR session 6 (Operator approved 2026-09-23)",
-    "rule": "WP-KERNEL-012 closes under the Codex, role protocols, build rules and handoff rules as of gov_kernel 896f4e15. A later repo-governance refactor applies from WP-KERNEL-012-bis onward and must not re-judge this WP's settled verdicts.",
-    "exceptions": "Operator decisions recorded after the pin in MT JSON or the session handoffs still apply."
+    "gov_kernel_commit": "5dc488360",
+    "pinned_at_utc": "2027-01-01T01:03:15Z",
+    "pinned_by": "Development Lead (Operator approved 2027-01-01)",
+    "build_rules_version": "2.0.0",
+    "spec_version": "v02.234",
+    "rule": "The open microtasks of WP-KERNEL-012 close under the Codex, role protocols, build rules 2.0.0 and Master Spec v02.234 as of this commit. Settled verdicts are not judged again; they stand as passed under the old build rules.",
+    "exceptions": "Operator decisions recorded after the pin in MT JSON or the session handoffs still apply.",
+    "previous_pin_ref": "packet.json#/operator_decision_20270101_microtask_rewrite/previous_governance_pin"
   },
   "operator_decisions_20260929": [
     {
@@ -19196,6 +19234,7 @@
     "used_for": "Authority of the host lead decisions on MT-203, MT-215 and MT-088 of 2026-12-24. They stay named host lead decisions."
   },
   "operator_order_20261224_finish_wp012": {
+    "superseded_in_part_20270101": {"by": "packet.json#/operator_decision_20270101_microtask_rewrite", "part": "Only the part that no criterion or microtask may be changed or dropped. The rest stays."},
     "said_by": "Operator, 2026-12-24, in chat",
     "words": "Let's finish wp kernel 012 to a passing validation. Commit and push after each passing Mt, no branching op wp kernel 012",
     "how_it_is_carried_out": [

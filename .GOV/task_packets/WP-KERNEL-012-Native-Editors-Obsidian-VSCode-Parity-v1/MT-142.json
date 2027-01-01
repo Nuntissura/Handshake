@@ -1,4 +1,18 @@
 {
+  "rewrite_20270101": {
+    "decided_by": "Operator, 2027-01-01",
+    "record_ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/WP-KERNEL-012-microtask-rewrite-20270101.json",
+    "meaning": "Stays, with the corrected criteria below",
+    "disposition": "KEEP_TRIM",
+    "change_or_reason": "AC-142-3 and -6: load runs must sign in, move to the MT-231 storage crate and run once. AC-142-9 and the MT-140 dependency go.",
+    "status_before": "BLOCKED",
+    "dependency_change": {
+      "removed": [
+        "MT-140"
+      ],
+      "added": []
+    }
+  },
   "schema_id": "hsk.microtask_contract@1",
   "schema_version": "microtask_contract_v1",
   "contract_authority": "PRIMARY_MACHINE_READABLE",
@@ -32,14 +46,7 @@
   },
   "lifecycle": {
     "status": "BLOCKED",
-    "depends_on": [
-      "MT-136",
-      "MT-137",
-      "MT-138",
-      "MT-139",
-      "MT-140",
-      "MT-141"
-    ],
+    "depends_on": ["MT-136", "MT-137", "MT-138", "MT-139", "MT-141", "MT-231"],
     "blocks": [],
     "active": false,
     "validator_verdict": null,
@@ -621,7 +628,7 @@
     "ready_for_validation_by": "KERNEL_BUILDER-20260910-073935",
     "prior_validator_verdict": "PARTIAL_PENDING_OPERATOR_DECISION",
     "next_actor": "Host lead: close validation_v2_20261224.open_gap, then WP_VALIDATOR judges that alone.",
-    "blocked_on": "end-of-WP proof run per operator_decision_2026_09_24 (PT-142-7 extended load rerun on an idle host, reusing the run50 binary (no build))"
+    "blocked_on": "MT-231"
   },
   "validation_v2_20261224": {
     "verdict": "INCONCLUSIVE",

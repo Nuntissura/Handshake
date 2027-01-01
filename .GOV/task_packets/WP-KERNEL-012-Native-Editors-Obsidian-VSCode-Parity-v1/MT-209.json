@@ -1,4 +1,17 @@
 {
+  "rewrite_20270101": {
+    "decided_by": "Operator, 2027-01-01",
+    "record_ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/WP-KERNEL-012-microtask-rewrite-20270101.json",
+    "meaning": "Replaced by the new microtasks named here",
+    "disposition": "REPLACED",
+    "new_microtasks": [
+      "MT-253",
+      "MT-254"
+    ],
+    "change_or_reason": "MT-252 to MT-254 builds the Dev Command Center on HSKernel records; its backends MT-206 to MT-208 are replaced.",
+    "carried_over": "Pages for tool connections, limits, stopping and unknown outcomes; cancel, retry, reconcile; closing the window does not stop work. Timeline with filters and Evidence drawer have no builder anywhere.",
+    "status_before": "BLOCKED"
+  },
   "schema_id": "hsk.microtask_contract@1",
   "schema_version": "microtask_contract_v1",
   "contract_authority": "PRIMARY_MACHINE_READABLE",
@@ -282,7 +295,7 @@
     "generator": null
   },
   "lifecycle": {
-    "status": "BLOCKED",
+    "status": "SUPERSEDED",
     "depends_on": [
       "MT-204",
       "MT-205",

@@ -1,0 +1,361 @@
+{
+  "schema_id": "hsk.microtask_contract@1",
+  "schema_version": "microtask_contract_v1",
+  "contract_authority": "PRIMARY_MACHINE_READABLE",
+  "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+  "mt_id": "MT-273",
+  "created_at_utc": "2027-01-01T01:08:25Z",
+  "updated_at_utc": "2027-01-01T01:08:25Z",
+  "identity": {
+    "mt_id": "MT-273",
+    "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+    "title": "Facial checks and dataset export",
+    "group": "CastKit in Atelier",
+    "version": 1,
+    "contract_revision": 1
+  },
+  "governance_basis": {
+    "pin_rule_ref": "packet.json#/governance_pin",
+    "build_rules_version_at_authoring": "2.0.0 (.GOV/roles_shared/records/HANDSHAKE_BUILD_RULES.json)",
+    "opened_by": "Development Lead, on approval of the Operator",
+    "decision_ref": "packet.json#/operator_decision_20270101_microtask_rewrite",
+    "rewrite_record_ref": "WP-KERNEL-012-microtask-rewrite-20270101.json"
+  },
+  "context_capsule": {
+    "specification_anchor_refs": [
+      ".GOV/spec/master-spec-v02.234 section 10.12, 18.5 (LM-OWN-009)",
+      "MT basis: LM-OWN-001 to 009"
+    ],
+    "read_context": [
+      "MT-273.json#/carried_over",
+      "WP-KERNEL-012-microtask-rewrite-20270101.json#/order",
+      "packet.json#/source_control (product worktree and branch)"
+    ],
+    "module_maintenance_refs": [
+      "MT-273.json#/execution/module_change_stage"
+    ]
+  },
+  "closure_unit": {
+    "outcome": "A person has images checked for quality, near-duplicates and identity, reviews the result and exports a training dataset.",
+    "acceptance_refs": [
+      "AC273-1",
+      "AC273-2",
+      "AC273-3",
+      "AC273-4",
+      "AC273-5",
+      "AC273-6",
+      "AC273-7",
+      "AC273-8"
+    ],
+    "materialized_acceptance": [
+      {
+        "id": "AC273-1",
+        "text": "Quality and near-duplicate checks run on a batch and give the same result for the same images; originals are not changed."
+      },
+      {
+        "id": "AC273-2",
+        "text": "With the face models present, the result shows match or no match with model, threshold and face data; without them it says unavailable and never shows a match."
+      },
+      {
+        "id": "AC273-3",
+        "text": "The normal Handshake build contains the identity check, and the manual says where to get and put the models."
+      },
+      {
+        "id": "AC273-4",
+        "text": "The review can be split over several reviewers without overlap; an abandoned part can be taken over and decisions survive a restart."
+      },
+      {
+        "id": "AC273-5",
+        "text": "An overview sheet shows which image is in which tile."
+      },
+      {
+        "id": "AC273-6",
+        "text": "The export gives a folder in Kohya form with a list of sources, decisions and checks."
+      },
+      {
+        "id": "AC273-7",
+        "text": "A failed or blocked command shows the reason and the next step, and a typed number that is not understood is reported."
+      },
+      {
+        "id": "AC273-8",
+        "text": "A dataset export without the rejected images counts as complete, and its list names each rejected image."
+      }
+    ]
+  },
+  "model_routing": {
+    "model_tier": "strong",
+    "tier_reason": "Split into picotasks at claim; small models take the picotasks.",
+    "sized_for_declared_tier": true,
+    "escalate_to_tier_on_blocker": "strong"
+  },
+  "attempt_budget": {
+    "max_attempts_per_failing_check": 2,
+    "written_diagnosis_required_before_further_attempts": true,
+    "exhausted_budget_outcome": "blocked_with_diagnosis"
+  },
+  "execution": {
+    "lane": "planned_implementation",
+    "module_change_stage": "host_adaptation",
+    "depends_on": [
+      "MT-270"
+    ],
+    "start_precondition": null,
+    "baseline_commit": "aa90cb148dc7e0b0a2386b88e33afee5afdb1ced",
+    "baseline_role": "Fallback version of the Operator. Read the current head again at claim.",
+    "work_area": [
+      "src/backend/handshake_core/src/atelier/",
+      "new CastKit crates under src/backend/",
+      "the new Vulkan shell and its pane crates"
+    ],
+    "allowed_write_paths": [],
+    "allowed_write_paths_note": "The lead grants the exact files at claim, inside work_area, with one writer per file.",
+    "forbidden_write_paths": [
+      ".GOV/** from the product implementation lane",
+      "Any path that the lead has not granted"
+    ],
+    "reuse_first": "Move code that already works before writing new code. Old code that is touched follows HBR-CHANGE-002.",
+    "foreground_or_interactive_tools_forbidden": true
+  },
+  "proof": {
+    "rule": "The running app or module shows each criterion once. Keep at most a few automated checks: only for rights, privacy, saving, recovery or deletion. No test that only tests another test.",
+    "checks": [
+      {
+        "check_id": "MT273-RUN",
+        "executor_role": "KERNEL_BUILDER",
+        "claim_refs": [
+          "AC273-1",
+          "AC273-2",
+          "AC273-3",
+          "AC273-4",
+          "AC273-5",
+          "AC273-6",
+          "AC273-7",
+          "AC273-8"
+        ],
+        "command_or_method": "Show each criterion once in the running app, on the named commit.",
+        "expected": "Each criterion is seen as written.",
+        "evidence_required": [
+          "Commit",
+          "What was seen per criterion"
+        ]
+      }
+    ],
+    "independent_review_required": true,
+    "duplicate_parent_proof_forbidden": true
+  },
+  "authority_files": {
+    "microtask_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-273.json",
+    "packet_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/packet.json",
+    "codex": ".GOV/codex/Handshake_Codex_v1.4.md",
+    "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
+  },
+  "lifecycle": {
+    "status": "PENDING",
+    "depends_on": [
+      "MT-270"
+    ],
+    "blocks": [
+      "MT-274"
+    ],
+    "active": false,
+    "validator_verdict": "PENDING",
+    "claimed_by": null,
+    "completed_by": null,
+    "next_actor": "Development Lead"
+  },
+  "scope": {
+    "summary": "A person has images checked for quality, near-duplicates and identity, reviews the result and exports a training dataset.",
+    "allowed_paths": [
+      "src/backend/handshake_core/src/atelier/",
+      "new CastKit crates under src/backend/",
+      "the new Vulkan shell and its pane crates"
+    ],
+    "allowed_paths_status": "AREA_ONLY; exact files are granted at claim",
+    "forbidden_paths": [
+      ".GOV/** from the product implementation lane"
+    ],
+    "acceptance_criteria": [
+      "AC273-1: Quality and near-duplicate checks run on a batch and give the same result for the same images; originals are not changed.",
+      "AC273-2: With the face models present, the result shows match or no match with model, threshold and face data; without them it says unavailable and never shows a match.",
+      "AC273-3: The normal Handshake build contains the identity check, and the manual says where to get and put the models.",
+      "AC273-4: The review can be split over several reviewers without overlap; an abandoned part can be taken over and decisions survive a restart.",
+      "AC273-5: An overview sheet shows which image is in which tile.",
+      "AC273-6: The export gives a folder in Kohya form with a list of sources, decisions and checks.",
+      "AC273-7: A failed or blocked command shows the reason and the next step, and a typed number that is not understood is reported.",
+      "AC273-8: A dataset export without the rejected images counts as complete, and its list names each rejected image."
+    ],
+    "non_goals": [
+      "Studio, new mood boards and CUI Studio features",
+      "Taking over the governance of the Handshake repository itself"
+    ]
+  },
+  "carried_over": {
+    "rule": "These points of older microtasks belong to this one. Read the old contract for its evidence and details. This contract wins where they differ. A point that fits no criterion goes back to the lead and is not dropped.",
+    "items": [
+      {
+        "ref": ".GOV/task_packets/WP-CKC-posekit-overhaul/MT-019.json",
+        "title": "Facial image checks inside Ingest",
+        "carries": "Results saved per image and usable in the review."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-CKC-posekit-overhaul/MT-025.json",
+        "title": "List of facial checks and how they run",
+        "carries": "No Python or outside program; clear states: done, unavailable, not supported, partly done."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-CKC-posekit-overhaul/MT-026.json",
+        "title": "Image quality and duplicate checks",
+        "carries": "Same input gives the same groups; originals never changed."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-CKC-posekit-overhaul/MT-027.json",
+        "title": "Check whether a face is the same person",
+        "carries": "No made-up match without a model; show model, threshold, face box, sharpness, yaw."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-CKC-posekit-overhaul/MT-028.json",
+        "title": "Review queue, overview sheets and dataset export",
+        "carries": "Split work between reviewers without overlap, decisions saved, export lists sources and never changes originals."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-CKC-posekit-overhaul/MT-029.json",
+        "title": "Commands for facial checks",
+        "carries": "Status survives a restart; results readable by reference."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-CKC-posekit-overhaul/MT-030.json",
+        "title": "Facial review screen and manual",
+        "carries": "Choose checks, run, see results and errors, see if identity is real or unavailable."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-CKC-posekit-overhaul/MT-031.json",
+        "title": "Failed facial commands leave a clear record",
+        "carries": "Failure shows a code, the reason and what to do next."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-CKC-posekit-overhaul/MT-054.json",
+        "title": "Show contents of facial overview and export",
+        "carries": "See which image sits in which tile, what was exported, and when a number typed was not understood."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-CKC-posekit-overhaul/MT-055.json",
+        "title": "Clear result for all facial review commands",
+        "carries": "Every command reports real success, blocked, partial or failed."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-CKC-posekit-overhaul/MT-061.json",
+        "title": "Move intake, contact sheets and facial checks to SurrealDB",
+        "carries": "Batch review, contact sheets, facial review."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-CKC-posekit-overhaul/MT-065.json",
+        "title": "Move the CastKit screen with all control ids",
+        "carries": "Fixed readable ids stay required; the 128 old ids need not be kept."
+      }
+    ]
+  },
+  "gui_obligation": {
+    "operator_surface_required": true,
+    "argus_required": true
+  },
+  "user_manual_obligation": {
+    "required": true,
+    "same_change_update_required": true
+  },
+  "resource_privacy_obligation": {
+    "required": true,
+    "applicable": true,
+    "rule_refs": [
+      "HBR-PRIV-001",
+      "HBR-PRIV-002"
+    ]
+  },
+  "hbr_obligations": [
+    {
+      "rule_ref": "HBR-INT-009",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT273-RUN",
+      "obligation_or_reason": "The behaviour is visible in the three diagnostic tiers, or the reason why not is recorded."
+    },
+    {
+      "rule_ref": "HBR-QUIET-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT273-RUN",
+      "obligation_or_reason": "Automated checks run hidden and take no focus."
+    },
+    {
+      "rule_ref": "HBR-MAN-004",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT273-RUN",
+      "obligation_or_reason": "The manual changes in the same change."
+    },
+    {
+      "rule_ref": "HBR-PROOF-DEDUP-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT273-RUN",
+      "obligation_or_reason": "No second proof for a claim that is already shown."
+    },
+    {
+      "rule_ref": "HBR-PRIV-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT273-RUN",
+      "obligation_or_reason": "Trigger: WP touches any folder, file, database row or namespace, project, asset, artifact, memory, model context, workflow record, log, trace, index entry, thumbnail, cache, derivative, export, remote object, or other product-managed resource"
+    },
+    {
+      "rule_ref": "HBR-DATA-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT273-RUN",
+      "obligation_or_reason": "Trigger: persistent state schema file format import export or database changes"
+    },
+    {
+      "rule_ref": "HBR-SEMANTIC-MODULE-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT273-RUN",
+      "obligation_or_reason": "Trigger: feature primitive module or presentation surface changes"
+    },
+    {
+      "rule_ref": "HBR-VIS-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT273-RUN",
+      "obligation_or_reason": "Trigger: WP modifies any code path the operator or a model agent observes through the Operator Surface"
+    },
+    {
+      "rule_ref": "HBR-UI-VIS-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT273-RUN",
+      "obligation_or_reason": "Trigger: wp changes gui visual output or model visible interaction"
+    }
+  ],
+  "hbr_int_009_tier_obligations": [
+    {
+      "tier": "FLIGHT_RECORDER",
+      "required_outcome": "DISPOSITION_REQUIRED_BEFORE_CLAIM",
+      "result": "NOT_IMPLEMENTED_NOT_RUN"
+    },
+    {
+      "tier": "INTERNAL_DIAGNOSTICS",
+      "required_outcome": "DISPOSITION_REQUIRED_BEFORE_CLAIM",
+      "result": "NOT_IMPLEMENTED_NOT_RUN"
+    },
+    {
+      "tier": "PALMISTRY",
+      "required_outcome": "DISPOSITION_REQUIRED_BEFORE_CLAIM",
+      "result": "NOT_IMPLEMENTED_NOT_RUN"
+    }
+  ],
+  "red_team": {
+    "required": true,
+    "risks": [
+      "RT273-1 The result shows a match without a model that made it."
+    ],
+    "minimum_controls": [
+      "RT273-1: Without the model the result says unavailable."
+    ]
+  },
+  "open_items": [],
+  "validation": {
+    "review_verdict": "PENDING",
+    "proof_records": [],
+    "implementation_result": "NOT_IMPLEMENTED_NOT_RUN"
+  }
+}

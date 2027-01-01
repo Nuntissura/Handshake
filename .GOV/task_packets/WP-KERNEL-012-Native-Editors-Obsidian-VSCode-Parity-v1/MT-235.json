@@ -1,0 +1,394 @@
+{
+  "schema_id": "hsk.microtask_contract@1",
+  "schema_version": "microtask_contract_v1",
+  "contract_authority": "PRIMARY_MACHINE_READABLE",
+  "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+  "mt_id": "MT-235",
+  "created_at_utc": "2027-01-01T01:08:25Z",
+  "updated_at_utc": "2027-01-01T01:08:25Z",
+  "identity": {
+    "mt_id": "MT-235",
+    "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+    "title": "Work packets, microtasks and picotasks",
+    "group": "HSKernel and multi-model",
+    "version": 1,
+    "contract_revision": 1
+  },
+  "governance_basis": {
+    "pin_rule_ref": "packet.json#/governance_pin",
+    "build_rules_version_at_authoring": "2.0.0 (.GOV/roles_shared/records/HANDSHAKE_BUILD_RULES.json)",
+    "opened_by": "Development Lead, on approval of the Operator",
+    "decision_ref": "packet.json#/operator_decision_20270101_microtask_rewrite",
+    "rewrite_record_ref": "WP-KERNEL-012-microtask-rewrite-20270101.json",
+    "added_after_approval": "See the rewrite record, added_after_the_draft"
+  },
+  "context_capsule": {
+    "specification_anchor_refs": [
+      ".GOV/spec/master-spec-v02.234 section 16 (HSKERNEL)",
+      ".GOV/spec/master-spec-v02.234 section 4.3.9",
+      "MT basis: HSKERNEL-025 to 030"
+    ],
+    "read_context": [
+      "MT-235.json#/carried_over",
+      "WP-KERNEL-012-microtask-rewrite-20270101.json#/order",
+      "packet.json#/source_control (product worktree and branch)",
+      "Asset repository: open it through the create-assets skill; it gives the checkout"
+    ],
+    "module_maintenance_refs": [
+      "MT-235.json#/execution/module_change_stage"
+    ]
+  },
+  "closure_unit": {
+    "outcome": "Work is split into pieces, and each model gets only what it needs.",
+    "acceptance_refs": [
+      "AC235-1",
+      "AC235-2",
+      "AC235-3",
+      "AC235-4",
+      "AC235-5",
+      "AC235-6",
+      "AC235-7",
+      "AC235-8",
+      "AC235-9"
+    ],
+    "materialized_acceptance": [
+      {
+        "id": "AC235-1",
+        "text": "All three exist as records with state, goal, limits, dependencies, results and time taken."
+      },
+      {
+        "id": "AC235-2",
+        "text": "A model gets its task with the chapters and rules that apply, not the whole specification, and can ask for more."
+      },
+      {
+        "id": "AC235-3",
+        "text": "A project sets how finely work is split per kind of model; the required checks stay the same."
+      },
+      {
+        "id": "AC235-4",
+        "text": "The list of ready work follows the dependencies, and two models cannot claim the same task."
+      },
+      {
+        "id": "AC235-5",
+        "text": "A claim on a task expires, and its old holder can no longer change it."
+      },
+      {
+        "id": "AC235-6",
+        "text": "Dependencies between projects work, and a hidden one shows only that something blocks."
+      },
+      {
+        "id": "AC235-7",
+        "text": "A project can have role texts for kinds of models, and a model gets the role that belongs to its task."
+      },
+      {
+        "id": "AC235-8",
+        "text": "Waiting work is given out in a fair order."
+      },
+      {
+        "id": "AC235-9",
+        "text": "Two tasks that would change the same files do not run at the same time, and the refusal names the files."
+      }
+    ]
+  },
+  "model_routing": {
+    "model_tier": "strong",
+    "tier_reason": "Split into picotasks at claim; small models take the picotasks.",
+    "sized_for_declared_tier": true,
+    "escalate_to_tier_on_blocker": "strong"
+  },
+  "attempt_budget": {
+    "max_attempts_per_failing_check": 2,
+    "written_diagnosis_required_before_further_attempts": true,
+    "exhausted_budget_outcome": "blocked_with_diagnosis"
+  },
+  "execution": {
+    "lane": "planned_implementation",
+    "module_change_stage": "standalone_source",
+    "depends_on": [
+      "MT-234"
+    ],
+    "start_precondition": null,
+    "baseline_commit": "aa90cb148dc7e0b0a2386b88e33afee5afdb1ced",
+    "baseline_role": "Fallback version of the Operator. Read the current head again at claim.",
+    "work_area": [
+      "hskernel/ in the asset repository (branch codex/handpick)"
+    ],
+    "allowed_write_paths": [],
+    "allowed_write_paths_note": "The lead grants the exact files at claim, inside work_area, with one writer per file.",
+    "forbidden_write_paths": [
+      ".GOV/** from the product implementation lane",
+      "Any path that the lead has not granted"
+    ],
+    "reuse_first": "Move code that already works before writing new code. Old code that is touched follows HBR-CHANGE-002.",
+    "foreground_or_interactive_tools_forbidden": true
+  },
+  "proof": {
+    "rule": "The running app or module shows each criterion once. Keep at most a few automated checks: only for rights, privacy, saving, recovery or deletion. No test that only tests another test.",
+    "checks": [
+      {
+        "check_id": "MT235-RUN",
+        "executor_role": "KERNEL_BUILDER",
+        "claim_refs": [
+          "AC235-1",
+          "AC235-2",
+          "AC235-3",
+          "AC235-4",
+          "AC235-5",
+          "AC235-6",
+          "AC235-7",
+          "AC235-8",
+          "AC235-9"
+        ],
+        "command_or_method": "Show each criterion once in the running module, in its own build, on the named commit.",
+        "expected": "Each criterion is seen as written.",
+        "evidence_required": [
+          "Commit",
+          "What was seen per criterion"
+        ]
+      }
+    ],
+    "independent_review_required": true,
+    "duplicate_parent_proof_forbidden": true
+  },
+  "authority_files": {
+    "microtask_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-235.json",
+    "packet_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/packet.json",
+    "codex": ".GOV/codex/Handshake_Codex_v1.4.md",
+    "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
+  },
+  "lifecycle": {
+    "status": "PENDING",
+    "depends_on": [
+      "MT-234"
+    ],
+    "blocks": [
+      "MT-236",
+      "MT-239"
+    ],
+    "active": false,
+    "validator_verdict": "PENDING",
+    "claimed_by": null,
+    "completed_by": null,
+    "next_actor": "Development Lead"
+  },
+  "scope": {
+    "summary": "Work is split into pieces, and each model gets only what it needs.",
+    "allowed_paths": [
+      "hskernel/ in the asset repository (branch codex/handpick)"
+    ],
+    "allowed_paths_status": "AREA_ONLY; exact files are granted at claim",
+    "forbidden_paths": [
+      ".GOV/** from the product implementation lane"
+    ],
+    "acceptance_criteria": [
+      "AC235-1: All three exist as records with state, goal, limits, dependencies, results and time taken.",
+      "AC235-2: A model gets its task with the chapters and rules that apply, not the whole specification, and can ask for more.",
+      "AC235-3: A project sets how finely work is split per kind of model; the required checks stay the same.",
+      "AC235-4: The list of ready work follows the dependencies, and two models cannot claim the same task.",
+      "AC235-5: A claim on a task expires, and its old holder can no longer change it.",
+      "AC235-6: Dependencies between projects work, and a hidden one shows only that something blocks.",
+      "AC235-7: A project can have role texts for kinds of models, and a model gets the role that belongs to its task.",
+      "AC235-8: Waiting work is given out in a fair order.",
+      "AC235-9: Two tasks that would change the same files do not run at the same time, and the refusal names the files."
+    ],
+    "non_goals": [
+      "Studio, new mood boards and CUI Studio features",
+      "Taking over the governance of the Handshake repository itself"
+    ]
+  },
+  "carried_over": {
+    "rule": "These points of older microtasks belong to this one. Read the old contract for its evidence and details. This contract wins where they differ. A point that fits no criterion goes back to the lead and is not dropped.",
+    "items": [
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-207.json",
+        "title": "Only the model that holds a microtask can change it",
+        "carries": "Expired holder cannot change a successor's task; the same hand-in twice counts once; two models cannot claim one task; fair order; no forged completion after an expired claim."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1/MT-005.json",
+        "title": "Hand work from one model to the next",
+        "carries": "Next model gets references with content hash, marked chosen, rejected or unresolved. Missing or changed content is refused. Loom items passed by stable reference."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-1-Multi-Model-Orchestration-Lifecycle-Telemetry-v1/MT-028.json",
+        "title": "Separate library for tasks, retries, source rights",
+        "carries": "A retry uses the unchanged task text and limits of its start. Each source keeps its own rights."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/MT-026.json",
+        "title": "Give Claude a role text at start",
+        "carries": "Role text at the start of a model."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/MT-081.json",
+        "title": "Library of model roles",
+        "carries": "Role texts per project."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/MT-082.json",
+        "title": "Give a role text to each model type",
+        "carries": "Role that fits the kind of model and its task."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/MT-083.json",
+        "title": "Build the complete task message for a model",
+        "carries": "Same input gives the same message: goal, limits, tools, effort and expected result. Task text cannot imitate instructions from HSKernel."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/MT-086.json",
+        "title": "Lead model gives roles to its helpers",
+        "carries": "A leading model gives its helpers a role from the project."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/MT-122.json",
+        "title": "Turn a task into a start of a model",
+        "carries": "Start stores a fingerprint of the exact task text. Finished tasks cannot start."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/MT-123.json",
+        "title": "Follow one task run through its states",
+        "carries": "Claimed, working, reported, checking, passed, failed or blocked. Two simultaneous changes cannot both win. Expired claim ends as failure."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/MT-362.json",
+        "title": "Projects with subprojects and unique task ids",
+        "carries": "Project can be root, subproject, task or prototype with a parent, no circles. Equal task names in two projects never mix. Moving a folder keeps the identity."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/MT-363.json",
+        "title": "Complete set of Locus operations",
+        "carries": "All existing operations work without unfinished ones. Callers never get direct database access."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/MT-365.json",
+        "title": "Each project owns its task board",
+        "carries": "Subproject keeps working when its parent is paused. Double finish requests give one result."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/MT-368.json",
+        "title": "Dependencies between projects",
+        "carries": "Dependency across projects needs rights on both and has no circles. Hidden blocker shows only that something blocks."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/MT-369.json",
+        "title": "Find ready, blocked and progressing work",
+        "carries": "Lists of ready and blocked work with reason. Live list stops when access ends."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/MT-370.json",
+        "title": "Claim a task so models do not collide",
+        "carries": "One model per task. Old owner cannot finish after takeover. Claim expires; task and results stay."
+      }
+    ]
+  },
+  "gui_obligation": {
+    "operator_surface_required": false,
+    "argus_required": false
+  },
+  "user_manual_obligation": {
+    "required": true,
+    "same_change_update_required": true
+  },
+  "resource_privacy_obligation": {
+    "required": true,
+    "applicable": true,
+    "rule_refs": [
+      "HBR-PRIV-001",
+      "HBR-PRIV-002"
+    ]
+  },
+  "hbr_obligations": [
+    {
+      "rule_ref": "HBR-INT-009",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT235-RUN",
+      "obligation_or_reason": "The behaviour is visible in the three diagnostic tiers, or the reason why not is recorded."
+    },
+    {
+      "rule_ref": "HBR-QUIET-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT235-RUN",
+      "obligation_or_reason": "Automated checks run hidden and take no focus."
+    },
+    {
+      "rule_ref": "HBR-MAN-004",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT235-RUN",
+      "obligation_or_reason": "The manual changes in the same change."
+    },
+    {
+      "rule_ref": "HBR-PROOF-DEDUP-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT235-RUN",
+      "obligation_or_reason": "No second proof for a claim that is already shown."
+    },
+    {
+      "rule_ref": "HBR-PRIV-002",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT235-RUN",
+      "obligation_or_reason": "Trigger: WP exposes or consumes resources through SurrealDB, storage, filesystem, resource broker, API, search, model retrieval, tool calls, previews, exports, synchronization, or UI queries"
+    },
+    {
+      "rule_ref": "HBR-INT-003",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT235-RUN",
+      "obligation_or_reason": "Trigger: WP creates or modifies any path that mutates durable authoritative state"
+    },
+    {
+      "rule_ref": "HBR-SECURITY-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT235-RUN",
+      "obligation_or_reason": "Trigger: untrusted input identity authorization secret command query path or external boundary changes"
+    },
+    {
+      "rule_ref": "HBR-SDK-API-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT235-RUN",
+      "obligation_or_reason": "Trigger: tool or primitive created exposed or changed"
+    },
+    {
+      "rule_ref": "HBR-CORE-REPLAY-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT235-RUN",
+      "obligation_or_reason": "Trigger: operation can retry replay resume duplicate or cross process boundary"
+    },
+    {
+      "rule_ref": "HBR-SWARM-002",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT235-RUN",
+      "obligation_or_reason": "Trigger: WP changes any concurrency primitive: lease, lock, queue, scheduler, backpressure mechanism, cancellation token, loop counter, retry policy"
+    }
+  ],
+  "hbr_int_009_tier_obligations": [
+    {
+      "tier": "FLIGHT_RECORDER",
+      "required_outcome": "DISPOSITION_REQUIRED_BEFORE_CLAIM",
+      "result": "NOT_IMPLEMENTED_NOT_RUN"
+    },
+    {
+      "tier": "INTERNAL_DIAGNOSTICS",
+      "required_outcome": "DISPOSITION_REQUIRED_BEFORE_CLAIM",
+      "result": "NOT_IMPLEMENTED_NOT_RUN"
+    },
+    {
+      "tier": "PALMISTRY",
+      "required_outcome": "DISPOSITION_REQUIRED_BEFORE_CLAIM",
+      "result": "NOT_IMPLEMENTED_NOT_RUN"
+    }
+  ],
+  "red_team": {
+    "required": true,
+    "risks": [
+      "RT235-1 Two models claim one task, or an old holder overwrites the new one."
+    ],
+    "minimum_controls": [
+      "RT235-1: Atomic claim with expiry and a check on the holder at each write."
+    ]
+  },
+  "open_items": [],
+  "validation": {
+    "review_verdict": "PENDING",
+    "proof_records": [],
+    "implementation_result": "NOT_IMPLEMENTED_NOT_RUN"
+  }
+}

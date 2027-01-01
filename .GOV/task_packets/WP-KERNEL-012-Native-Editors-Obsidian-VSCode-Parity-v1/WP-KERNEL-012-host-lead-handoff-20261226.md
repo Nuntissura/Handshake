@@ -1,11 +1,27 @@
 ---
 file_id: WP-KERNEL-012-host-lead-handoff-20261226
 file_kind: handoff_report
-updated_at: "2026-12-31"
+updated_at: "2027-01-01"
 wp_id: WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1
 state_ref: packet.json
 snapshot_gov_kernel: ebccd5ee0d96cfce7fc913425baaa3b6598a68fd
 ---
+
+<topic id="rewrite-20270101" wp="WP-KERNEL-012" updated_at="2027-01-01" summary="The packet is rewritten. 91 open microtasks. HSKernel comes first.">
+
+## 1 January 2027
+
+**Repo Governance**
+
+The Operator approved the [rewrite of the microtasks](WP-KERNEL-012-microtask-rewrite-20270101.json). Start there: it holds the order, where every old microtask goes, and what is not approved yet. MT-229 to MT-277 are new. WP-1 and the CastKit packet are closed as merged into this packet, not as passed.
+
+Next: make the exact list of test code to keep and to delete for MT-229, and the list of CastKit code for MT-230, both based on `aa90cb148`. Nothing is deleted before the Operator approves those lists.
+
+**Handshake (Product)**
+
+NONE. No product code changed.
+
+</topic>
 
 <topic id="single-mt" wp="WP-KERNEL-012" updated_at="2026-12-31" summary="MT-203 and MT-186 PASS_V1. Kumihimo guide 0.5.1 published.">
 

@@ -1,4 +1,12 @@
 {
+  "rewrite_20270101": {
+    "decided_by": "Operator, 2027-01-01",
+    "record_ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/WP-KERNEL-012-microtask-rewrite-20270101.json",
+    "meaning": "Cut, overtaken or tests only",
+    "disposition": "CUT",
+    "change_or_reason": "Overtaken by specification v02.234 part 18.5: Loom owns the file list, ArtifactStore the bytes.",
+    "status_before": "CLAIMED"
+  },
   "schema_id": "hsk.microtask_contract@1",
   "schema_version": "microtask_contract_v1",
   "contract_authority": "PRIMARY_MACHINE_READABLE",
@@ -29,8 +37,8 @@
     "source_file": ".GOV/task_packets/WP-CKC-posekit-overhaul/MT-067.json"
   },
   "lifecycle": {
-    "status": "CLAIMED",
-    "active": true,
+    "status": "SUPERSEDED",
+    "active": false,
     "depends_on": [],
     "claimed_by": "KERNEL_BUILDER-20260906-141914",
     "claimed_at_utc": "2026-09-05T01:05:00.438Z",

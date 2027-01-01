@@ -1,4 +1,13 @@
 {
+  "rewrite_20270101": {
+    "decided_by": "Operator, 2027-01-01",
+    "record_ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/WP-KERNEL-012-microtask-rewrite-20270101.json",
+    "meaning": "Stays, with the corrected criteria below",
+    "disposition": "KEEP_TRIM",
+    "change_or_reason": "AC196-6: Candle and llama.cpp now, GenieX on an NPU later (Operator, 24 December). AC196-3 and -5: HSKernel Dexterity owns the run records. Waits for MT-252 and the new shell.",
+    "carried_over": "Engine Profiles belong to MT-243.",
+    "status_before": "PENDING"
+  },
   "schema_id": "hsk.microtask_contract@1",
   "schema_version": "microtask_contract_v1",
   "contract_authority": "PRIMARY_MACHINE_READABLE",
@@ -85,9 +94,7 @@
   "execution": {
     "lane": "implementation",
     "foreground_or_interactive_tools_forbidden": true,
-    "depends_on": [
-      "MT-195"
-    ],
+    "depends_on": ["MT-195", "MT-199", "MT-252"],
     "allowed_write_paths": [
       "src/frontend/handshake_native/src/settings_dialog.rs",
       "src/frontend/handshake_native/src/operator_chat_pane.rs",
@@ -423,9 +430,7 @@
   },
   "lifecycle": {
     "status": "PENDING",
-    "depends_on": [
-      "MT-195"
-    ],
+    "depends_on": ["MT-195", "MT-199", "MT-252"],
     "blocks": [],
     "active": true,
     "claimed_by": "a1efb8a726a9fbda7",

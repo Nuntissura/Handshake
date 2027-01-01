@@ -1,0 +1,329 @@
+{
+  "schema_id": "hsk.microtask_contract@1",
+  "schema_version": "microtask_contract_v1",
+  "contract_authority": "PRIMARY_MACHINE_READABLE",
+  "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+  "mt_id": "MT-268",
+  "created_at_utc": "2027-01-01T01:08:25Z",
+  "updated_at_utc": "2027-01-01T01:08:25Z",
+  "identity": {
+    "mt_id": "MT-268",
+    "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+    "title": "Characters and their sheets",
+    "group": "CastKit in Atelier",
+    "version": 1,
+    "contract_revision": 1
+  },
+  "governance_basis": {
+    "pin_rule_ref": "packet.json#/governance_pin",
+    "build_rules_version_at_authoring": "2.0.0 (.GOV/roles_shared/records/HANDSHAKE_BUILD_RULES.json)",
+    "opened_by": "Development Lead, on approval of the Operator",
+    "decision_ref": "packet.json#/operator_decision_20270101_microtask_rewrite",
+    "rewrite_record_ref": "WP-KERNEL-012-microtask-rewrite-20270101.json"
+  },
+  "context_capsule": {
+    "specification_anchor_refs": [
+      ".GOV/spec/master-spec-v02.234 section 10.12, 18.5 (LM-OWN-009)",
+      "MT basis: LM-OWN-001 to 009"
+    ],
+    "read_context": [
+      "MT-268.json#/carried_over",
+      "WP-KERNEL-012-microtask-rewrite-20270101.json#/order",
+      "packet.json#/source_control (product worktree and branch)"
+    ],
+    "module_maintenance_refs": [
+      "MT-268.json#/execution/module_change_stage"
+    ]
+  },
+  "closure_unit": {
+    "outcome": "A person makes a character, fills in its sheet, and can go back to every earlier version.",
+    "acceptance_refs": [
+      "AC268-1",
+      "AC268-2",
+      "AC268-3",
+      "AC268-4",
+      "AC268-5",
+      "AC268-6"
+    ],
+    "materialized_acceptance": [
+      {
+        "id": "AC268-1",
+        "text": "A person creates a character from the bundled template, edits the sheet and saves; the new version is there after a restart and the old one is unchanged."
+      },
+      {
+        "id": "AC268-2",
+        "text": "Saving over a newer version made by someone else is refused, and the typed text is not lost."
+      },
+      {
+        "id": "AC268-3",
+        "text": "A sheet can be imported and exported as text and JSON, also in the reduced form that is safe to give to a model."
+      },
+      {
+        "id": "AC268-4",
+        "text": "Suggestions for a field appear from values used in other sheets."
+      },
+      {
+        "id": "AC268-5",
+        "text": "The character is an item in Loom: it can be found, tagged and linked from a note, and an ordinary note can be linked to it."
+      },
+      {
+        "id": "AC268-6",
+        "text": "Without the backend, editing is off and the screen says so."
+      }
+    ]
+  },
+  "model_routing": {
+    "model_tier": "strong",
+    "tier_reason": "Split into picotasks at claim; small models take the picotasks.",
+    "sized_for_declared_tier": true,
+    "escalate_to_tier_on_blocker": "strong"
+  },
+  "attempt_budget": {
+    "max_attempts_per_failing_check": 2,
+    "written_diagnosis_required_before_further_attempts": true,
+    "exhausted_budget_outcome": "blocked_with_diagnosis"
+  },
+  "execution": {
+    "lane": "planned_implementation",
+    "module_change_stage": "host_adaptation",
+    "depends_on": [
+      "MT-267",
+      "MT-257",
+      "MT-259",
+      "MT-260",
+      "MT-262"
+    ],
+    "start_precondition": null,
+    "baseline_commit": "aa90cb148dc7e0b0a2386b88e33afee5afdb1ced",
+    "baseline_role": "Fallback version of the Operator. Read the current head again at claim.",
+    "work_area": [
+      "src/backend/handshake_core/src/atelier/",
+      "new CastKit crates under src/backend/",
+      "the new Vulkan shell and its pane crates"
+    ],
+    "allowed_write_paths": [],
+    "allowed_write_paths_note": "The lead grants the exact files at claim, inside work_area, with one writer per file.",
+    "forbidden_write_paths": [
+      ".GOV/** from the product implementation lane",
+      "Any path that the lead has not granted"
+    ],
+    "reuse_first": "Move code that already works before writing new code. Old code that is touched follows HBR-CHANGE-002.",
+    "foreground_or_interactive_tools_forbidden": true
+  },
+  "proof": {
+    "rule": "The running app or module shows each criterion once. Keep at most a few automated checks: only for rights, privacy, saving, recovery or deletion. No test that only tests another test.",
+    "checks": [
+      {
+        "check_id": "MT268-RUN",
+        "executor_role": "KERNEL_BUILDER",
+        "claim_refs": [
+          "AC268-1",
+          "AC268-2",
+          "AC268-3",
+          "AC268-4",
+          "AC268-5",
+          "AC268-6"
+        ],
+        "command_or_method": "Show each criterion once in the running app, on the named commit.",
+        "expected": "Each criterion is seen as written.",
+        "evidence_required": [
+          "Commit",
+          "What was seen per criterion"
+        ]
+      }
+    ],
+    "independent_review_required": true,
+    "duplicate_parent_proof_forbidden": true
+  },
+  "authority_files": {
+    "microtask_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-268.json",
+    "packet_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/packet.json",
+    "codex": ".GOV/codex/Handshake_Codex_v1.4.md",
+    "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
+  },
+  "lifecycle": {
+    "status": "PENDING",
+    "depends_on": [
+      "MT-267",
+      "MT-257",
+      "MT-259",
+      "MT-260",
+      "MT-262"
+    ],
+    "blocks": [
+      "MT-269",
+      "MT-270",
+      "MT-272",
+      "MT-274"
+    ],
+    "active": false,
+    "validator_verdict": "PENDING",
+    "claimed_by": null,
+    "completed_by": null,
+    "next_actor": "Development Lead"
+  },
+  "scope": {
+    "summary": "A person makes a character, fills in its sheet, and can go back to every earlier version.",
+    "allowed_paths": [
+      "src/backend/handshake_core/src/atelier/",
+      "new CastKit crates under src/backend/",
+      "the new Vulkan shell and its pane crates"
+    ],
+    "allowed_paths_status": "AREA_ONLY; exact files are granted at claim",
+    "forbidden_paths": [
+      ".GOV/** from the product implementation lane"
+    ],
+    "acceptance_criteria": [
+      "AC268-1: A person creates a character from the bundled template, edits the sheet and saves; the new version is there after a restart and the old one is unchanged.",
+      "AC268-2: Saving over a newer version made by someone else is refused, and the typed text is not lost.",
+      "AC268-3: A sheet can be imported and exported as text and JSON, also in the reduced form that is safe to give to a model.",
+      "AC268-4: Suggestions for a field appear from values used in other sheets.",
+      "AC268-5: The character is an item in Loom: it can be found, tagged and linked from a note, and an ordinary note can be linked to it.",
+      "AC268-6: Without the backend, editing is off and the screen says so."
+    ],
+    "non_goals": [
+      "Studio, new mood boards and CUI Studio features",
+      "Taking over the governance of the Handshake repository itself"
+    ]
+  },
+  "carried_over": {
+    "rule": "These points of older microtasks belong to this one. Read the old contract for its evidence and details. This contract wins where they differ. A point that fits no criterion goes back to the lead and is not dropped.",
+    "items": [
+      {
+        "ref": ".GOV/task_packets/WP-CKC-posekit-overhaul/MT-009.json",
+        "title": "Characters with editable, versioned sheets",
+        "carries": "Create, select, edit, fixed ids, versions, references usable by other modules."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-CKC-posekit-overhaul/MT-016.json",
+        "title": "Link poses and renders to a sheet version",
+        "carries": "List, attach, reuse and detach poses and renders per sheet version."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-CKC-posekit-overhaul/MT-037.json",
+        "title": "Never show unsaved demo data as saved",
+        "carries": "Without the backend editing is off and the screen says so; \"saved\" only after the store confirms."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-CKC-posekit-overhaul/MT-059.json",
+        "title": "Move characters, sheets and documents to SurrealDB",
+        "carries": "Sheet versions, conflict check, templates, field suggestions."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-CKC-posekit-overhaul/MT-065.json",
+        "title": "Move the CastKit screen with all control ids",
+        "carries": "Fixed readable ids stay required; the 128 old ids need not be kept."
+      }
+    ]
+  },
+  "gui_obligation": {
+    "operator_surface_required": true,
+    "argus_required": true
+  },
+  "user_manual_obligation": {
+    "required": true,
+    "same_change_update_required": true
+  },
+  "resource_privacy_obligation": {
+    "required": true,
+    "applicable": true,
+    "rule_refs": [
+      "HBR-PRIV-001",
+      "HBR-PRIV-002"
+    ]
+  },
+  "hbr_obligations": [
+    {
+      "rule_ref": "HBR-INT-009",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT268-RUN",
+      "obligation_or_reason": "The behaviour is visible in the three diagnostic tiers, or the reason why not is recorded."
+    },
+    {
+      "rule_ref": "HBR-QUIET-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT268-RUN",
+      "obligation_or_reason": "Automated checks run hidden and take no focus."
+    },
+    {
+      "rule_ref": "HBR-MAN-004",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT268-RUN",
+      "obligation_or_reason": "The manual changes in the same change."
+    },
+    {
+      "rule_ref": "HBR-PROOF-DEDUP-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT268-RUN",
+      "obligation_or_reason": "No second proof for a claim that is already shown."
+    },
+    {
+      "rule_ref": "HBR-PRIV-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT268-RUN",
+      "obligation_or_reason": "Trigger: WP touches any folder, file, database row or namespace, project, asset, artifact, memory, model context, workflow record, log, trace, index entry, thumbnail, cache, derivative, export, remote object, or other product-managed resource"
+    },
+    {
+      "rule_ref": "HBR-DATA-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT268-RUN",
+      "obligation_or_reason": "Trigger: persistent state schema file format import export or database changes"
+    },
+    {
+      "rule_ref": "HBR-SEMANTIC-MODULE-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT268-RUN",
+      "obligation_or_reason": "Trigger: feature primitive module or presentation surface changes"
+    },
+    {
+      "rule_ref": "HBR-VIS-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT268-RUN",
+      "obligation_or_reason": "Trigger: WP modifies any code path the operator or a model agent observes through the Operator Surface"
+    },
+    {
+      "rule_ref": "HBR-UI-VIS-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT268-RUN",
+      "obligation_or_reason": "Trigger: wp changes gui visual output or model visible interaction"
+    }
+  ],
+  "hbr_int_009_tier_obligations": [
+    {
+      "tier": "FLIGHT_RECORDER",
+      "required_outcome": "DISPOSITION_REQUIRED_BEFORE_CLAIM",
+      "result": "NOT_IMPLEMENTED_NOT_RUN"
+    },
+    {
+      "tier": "INTERNAL_DIAGNOSTICS",
+      "required_outcome": "DISPOSITION_REQUIRED_BEFORE_CLAIM",
+      "result": "NOT_IMPLEMENTED_NOT_RUN"
+    },
+    {
+      "tier": "PALMISTRY",
+      "required_outcome": "DISPOSITION_REQUIRED_BEFORE_CLAIM",
+      "result": "NOT_IMPLEMENTED_NOT_RUN"
+    }
+  ],
+  "red_team": {
+    "required": true,
+    "risks": [
+      "RT268-1 A newer sheet version is overwritten."
+    ],
+    "minimum_controls": [
+      "RT268-1: The save names the version it is based on and is refused when it is old."
+    ]
+  },
+  "open_items": [
+    {
+      "id": "OPEN268-1",
+      "text": "Before work on the character sheet starts, read how CUI-Studio does it and let the Operator confirm the better way.",
+      "basis": ".GOV/task_packets/WP-CKC-posekit-overhaul/packet.json#/operator_note_20261224_character_sheet_refactor_later"
+    }
+  ],
+  "validation": {
+    "review_verdict": "PENDING",
+    "proof_records": [],
+    "implementation_result": "NOT_IMPLEMENTED_NOT_RUN"
+  }
+}

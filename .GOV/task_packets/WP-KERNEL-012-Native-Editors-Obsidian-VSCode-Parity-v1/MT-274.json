@@ -1,0 +1,320 @@
+{
+  "schema_id": "hsk.microtask_contract@1",
+  "schema_version": "microtask_contract_v1",
+  "contract_authority": "PRIMARY_MACHINE_READABLE",
+  "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+  "mt_id": "MT-274",
+  "created_at_utc": "2027-01-01T01:08:25Z",
+  "updated_at_utc": "2027-01-01T01:08:25Z",
+  "identity": {
+    "mt_id": "MT-274",
+    "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+    "title": "CastKit group acceptance and manual",
+    "group": "CastKit in Atelier",
+    "version": 1,
+    "contract_revision": 1
+  },
+  "governance_basis": {
+    "pin_rule_ref": "packet.json#/governance_pin",
+    "build_rules_version_at_authoring": "2.0.0 (.GOV/roles_shared/records/HANDSHAKE_BUILD_RULES.json)",
+    "opened_by": "Development Lead, on approval of the Operator",
+    "decision_ref": "packet.json#/operator_decision_20270101_microtask_rewrite",
+    "rewrite_record_ref": "WP-KERNEL-012-microtask-rewrite-20270101.json"
+  },
+  "context_capsule": {
+    "specification_anchor_refs": [
+      ".GOV/spec/master-spec-v02.234 section 10.12, 18.5 (LM-OWN-009)",
+      "MT basis: LM-OWN-001 to 009"
+    ],
+    "read_context": [
+      "MT-274.json#/carried_over",
+      "WP-KERNEL-012-microtask-rewrite-20270101.json#/order",
+      "packet.json#/source_control (product worktree and branch)"
+    ],
+    "module_maintenance_refs": [
+      "MT-274.json#/execution/module_change_stage"
+    ]
+  },
+  "closure_unit": {
+    "outcome": "A person goes from a folder of images to a finished dataset and a linked render in the running app, and a model can do the same.",
+    "acceptance_refs": [
+      "AC274-1",
+      "AC274-2",
+      "AC274-3",
+      "AC274-4",
+      "AC274-5",
+      "AC274-6",
+      "AC274-7"
+    ],
+    "materialized_acceptance": [
+      {
+        "id": "AC274-1",
+        "text": "The whole route through MT-268 to MT-273 is done once in the running app by a person and once by a model that only has the manual."
+      },
+      {
+        "id": "AC274-2",
+        "text": "Two models work at the same time on one character and one batch; every change shows who made it and none is lost."
+      },
+      {
+        "id": "AC274-3",
+        "text": "A second account and another AccessSpace see none of the characters, images, counts or tags."
+      },
+      {
+        "id": "AC274-4",
+        "text": "All screens are readable without overlap at normal and narrow width."
+      },
+      {
+        "id": "AC274-5",
+        "text": "The manual describes every CastKit, Posekit and Ingest function that exists and none that does not."
+      },
+      {
+        "id": "AC274-6",
+        "text": "Connected to HSKernel: one real model uses a function of this module as a tool, and one action outside its rights is refused. One task on its items is handed in, checked and shown in the Dev Command Center with the name of who did it. A second account sees none of it."
+      },
+      {
+        "id": "AC274-7",
+        "text": "Shown in the new Vulkan shell."
+      }
+    ]
+  },
+  "model_routing": {
+    "model_tier": "strong",
+    "tier_reason": "Split into picotasks at claim; small models take the picotasks.",
+    "sized_for_declared_tier": true,
+    "escalate_to_tier_on_blocker": "strong"
+  },
+  "attempt_budget": {
+    "max_attempts_per_failing_check": 2,
+    "written_diagnosis_required_before_further_attempts": true,
+    "exhausted_budget_outcome": "blocked_with_diagnosis"
+  },
+  "execution": {
+    "lane": "independent_acceptance",
+    "module_change_stage": "host_adaptation",
+    "depends_on": [
+      "MT-253",
+      "MT-268",
+      "MT-269",
+      "MT-270",
+      "MT-271",
+      "MT-272",
+      "MT-273"
+    ],
+    "start_precondition": null,
+    "baseline_commit": "aa90cb148dc7e0b0a2386b88e33afee5afdb1ced",
+    "baseline_role": "Fallback version of the Operator. Read the current head again at claim.",
+    "work_area": [
+      "src/backend/handshake_core/src/atelier/",
+      "new CastKit crates under src/backend/"
+    ],
+    "allowed_write_paths": [],
+    "allowed_write_paths_note": "The lead grants the exact files at claim, inside work_area, with one writer per file.",
+    "forbidden_write_paths": [
+      ".GOV/** from the product implementation lane",
+      "Any path that the lead has not granted"
+    ],
+    "reuse_first": "Move code that already works before writing new code. Old code that is touched follows HBR-CHANGE-002.",
+    "foreground_or_interactive_tools_forbidden": true
+  },
+  "proof": {
+    "rule": "The running app or module shows each criterion once. Keep at most a few automated checks: only for rights, privacy, saving, recovery or deletion. No test that only tests another test.",
+    "checks": [
+      {
+        "check_id": "MT274-RUN",
+        "executor_role": "INDEPENDENT_VALIDATOR",
+        "claim_refs": [
+          "AC274-1",
+          "AC274-2",
+          "AC274-3",
+          "AC274-4",
+          "AC274-5",
+          "AC274-6",
+          "AC274-7"
+        ],
+        "command_or_method": "Show each criterion once in the running app, on the named commit.",
+        "expected": "Each criterion is seen as written.",
+        "evidence_required": [
+          "Commit",
+          "What was seen per criterion"
+        ]
+      }
+    ],
+    "independent_review_required": true,
+    "duplicate_parent_proof_forbidden": true
+  },
+  "authority_files": {
+    "microtask_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-274.json",
+    "packet_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/packet.json",
+    "codex": ".GOV/codex/Handshake_Codex_v1.4.md",
+    "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
+  },
+  "lifecycle": {
+    "status": "PENDING",
+    "depends_on": [
+      "MT-253",
+      "MT-268",
+      "MT-269",
+      "MT-270",
+      "MT-271",
+      "MT-272",
+      "MT-273"
+    ],
+    "blocks": [],
+    "active": false,
+    "validator_verdict": "PENDING",
+    "claimed_by": null,
+    "completed_by": null,
+    "next_actor": "Development Lead"
+  },
+  "scope": {
+    "summary": "A person goes from a folder of images to a finished dataset and a linked render in the running app, and a model can do the same.",
+    "allowed_paths": [
+      "src/backend/handshake_core/src/atelier/",
+      "new CastKit crates under src/backend/"
+    ],
+    "allowed_paths_status": "AREA_ONLY; exact files are granted at claim",
+    "forbidden_paths": [
+      ".GOV/** from the product implementation lane"
+    ],
+    "acceptance_criteria": [
+      "AC274-1: The whole route through MT-268 to MT-273 is done once in the running app by a person and once by a model that only has the manual.",
+      "AC274-2: Two models work at the same time on one character and one batch; every change shows who made it and none is lost.",
+      "AC274-3: A second account and another AccessSpace see none of the characters, images, counts or tags.",
+      "AC274-4: All screens are readable without overlap at normal and narrow width.",
+      "AC274-5: The manual describes every CastKit, Posekit and Ingest function that exists and none that does not.",
+      "AC274-6: Connected to HSKernel: one real model uses a function of this module as a tool, and one action outside its rights is refused. One task on its items is handed in, checked and shown in the Dev Command Center with the name of who did it. A second account sees none of it.",
+      "AC274-7: Shown in the new Vulkan shell."
+    ],
+    "non_goals": [
+      "Studio, new mood boards and CUI Studio features",
+      "Taking over the governance of the Handshake repository itself"
+    ]
+  },
+  "carried_over": {
+    "rule": "These points of older microtasks belong to this one. Read the old contract for its evidence and details. This contract wins where they differ. A point that fits no criterion goes back to the lead and is not dropped.",
+    "items": [
+      {
+        "ref": ".GOV/task_packets/WP-CKC-posekit-overhaul/MT-021.json",
+        "title": "Manual for all Atelier tools",
+        "carries": "Purpose, navigation, inputs, outputs, failures, recovery; nothing described that is not built."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-CKC-posekit-overhaul/MT-022.json",
+        "title": "Several models can work in Atelier at once",
+        "carries": "Fixed ids, attributed changes, two writers never lose each other's work."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-CKC-posekit-overhaul/MT-023.json",
+        "title": "Visual check of all Atelier tools",
+        "carries": "Readable, no overlap at normal and narrow width; Posekit view must fit or scroll at 760x640."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-CKC-posekit-overhaul/MT-030.json",
+        "title": "Facial review screen and manual",
+        "carries": "Choose checks, run, see results and errors, see if identity is real or unavailable."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-CKC-posekit-overhaul/MT-038.json",
+        "title": "Check linked images in the running app",
+        "carries": "One group check replaces separate proof passes."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-CKC-posekit-overhaul/MT-066.json",
+        "title": "Join all parts and hand over for validation",
+        "carries": "Joining happens per result; the group is judged once."
+      }
+    ]
+  },
+  "gui_obligation": {
+    "operator_surface_required": true,
+    "argus_required": true
+  },
+  "user_manual_obligation": {
+    "required": true,
+    "same_change_update_required": true
+  },
+  "resource_privacy_obligation": {
+    "required": true,
+    "applicable": true,
+    "rule_refs": [
+      "HBR-PRIV-001",
+      "HBR-PRIV-002"
+    ]
+  },
+  "hbr_obligations": [
+    {
+      "rule_ref": "HBR-INT-009",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT274-RUN",
+      "obligation_or_reason": "The behaviour is visible in the three diagnostic tiers, or the reason why not is recorded."
+    },
+    {
+      "rule_ref": "HBR-QUIET-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT274-RUN",
+      "obligation_or_reason": "Automated checks run hidden and take no focus."
+    },
+    {
+      "rule_ref": "HBR-MAN-004",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT274-RUN",
+      "obligation_or_reason": "The manual changes in the same change."
+    },
+    {
+      "rule_ref": "HBR-PROOF-DEDUP-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT274-RUN",
+      "obligation_or_reason": "No second proof for a claim that is already shown."
+    },
+    {
+      "rule_ref": "HBR-PRIV-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT274-RUN",
+      "obligation_or_reason": "Trigger: WP touches any folder, file, database row or namespace, project, asset, artifact, memory, model context, workflow record, log, trace, index entry, thumbnail, cache, derivative, export, remote object, or other product-managed resource"
+    },
+    {
+      "rule_ref": "HBR-DATA-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT274-RUN",
+      "obligation_or_reason": "Trigger: persistent state schema file format import export or database changes"
+    },
+    {
+      "rule_ref": "HBR-SEMANTIC-MODULE-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT274-RUN",
+      "obligation_or_reason": "Trigger: feature primitive module or presentation surface changes"
+    }
+  ],
+  "hbr_int_009_tier_obligations": [
+    {
+      "tier": "FLIGHT_RECORDER",
+      "required_outcome": "DISPOSITION_REQUIRED_BEFORE_CLAIM",
+      "result": "NOT_IMPLEMENTED_NOT_RUN"
+    },
+    {
+      "tier": "INTERNAL_DIAGNOSTICS",
+      "required_outcome": "DISPOSITION_REQUIRED_BEFORE_CLAIM",
+      "result": "NOT_IMPLEMENTED_NOT_RUN"
+    },
+    {
+      "tier": "PALMISTRY",
+      "required_outcome": "DISPOSITION_REQUIRED_BEFORE_CLAIM",
+      "result": "NOT_IMPLEMENTED_NOT_RUN"
+    }
+  ],
+  "red_team": {
+    "required": true,
+    "risks": [
+      "RT274-1 The manual describes functions that do not exist."
+    ],
+    "minimum_controls": [
+      "RT274-1: A model that has only the manual does the whole route."
+    ]
+  },
+  "open_items": [],
+  "validation": {
+    "review_verdict": "PENDING",
+    "proof_records": [],
+    "implementation_result": "NOT_IMPLEMENTED_NOT_RUN"
+  }
+}

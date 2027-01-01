@@ -1,4 +1,16 @@
 {
+  "rewrite_20270101": {
+    "decided_by": "Operator, 2027-01-01",
+    "record_ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/WP-KERNEL-012-microtask-rewrite-20270101.json",
+    "meaning": "Replaced by the new microtasks named here",
+    "disposition": "REPLACED",
+    "new_microtasks": [
+      "MT-273"
+    ],
+    "change_or_reason": "Stays. The needed ONNX part is switched off in the normal build now.",
+    "carried_over": "No made-up match without a model; show model, threshold, face box, sharpness, yaw.",
+    "status_before": "REOPENED_FOR_SURREAL_PORT"
+  },
   "schema_id": "hsk.microtask_contract@1",
   "schema_version": "microtask_contract_v1",
   "contract_authority": "PRIMARY_MACHINE_READABLE",
@@ -21,7 +33,7 @@
     "source_file": ".GOV/task_packets/WP-CKC-posekit-overhaul/MT-027.json"
   },
   "lifecycle": {
-    "status": "REOPENED_FOR_SURREAL_PORT",
+    "status": "SUPERSEDED",
     "active": false,
     "depends_on": [
       "MT-025"

@@ -1,4 +1,17 @@
 {
+  "rewrite_20270101": {
+    "decided_by": "Operator, 2027-01-01",
+    "record_ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/WP-KERNEL-012-microtask-rewrite-20270101.json",
+    "meaning": "Replaced by the new microtasks named here",
+    "disposition": "REPLACED",
+    "new_microtasks": [
+      "MT-241",
+      "MT-248"
+    ],
+    "change_or_reason": "HSKernel takes over running and recovering models; its current blocker is paperwork around MT-185.",
+    "carried_over": "After a restart only someone with the recovery right can resume a run; looking changes nothing; finished steps are not repeated; expired claims are settled.",
+    "status_before": "BLOCKED"
+  },
   "checkpoint_cloud_membership_reviewed_source_adoption_20261024": {
     "decision_id": "WP012-MT187-REVIEWED-SOURCE-ADOPTION-20261024-05",
     "status": "PROSPECTIVE_NODE_SAVED_WINDOW_GUARDS_REQUIRED",
@@ -1523,7 +1536,7 @@
     "escalate_to_tier_on_blocker": null
   },
   "lifecycle": {
-    "status": "BLOCKED",
+    "status": "SUPERSEDED",
     "depends_on": [
       "MT-183",
       "MT-185"

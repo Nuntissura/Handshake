@@ -1,4 +1,17 @@
 {
+  "rewrite_20270101": {
+    "decided_by": "Operator, 2027-01-01",
+    "record_ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/WP-KERNEL-012-microtask-rewrite-20270101.json",
+    "meaning": "Replaced by the new microtasks named here",
+    "disposition": "REPLACED",
+    "new_microtasks": [
+      "MT-231",
+      "MT-240"
+    ],
+    "change_or_reason": "Merge itself passed by reading. Remaining schema fingerprints and reopen tests lose their meaning with MT-231 and no data conversion.",
+    "carried_over": "Shared-editing update and its event are saved together or not at all; two simultaneous updates give a clear conflict, not error 500 (reported 22 December, recheck).",
+    "status_before": "BLOCKED"
+  },
   "consumed_memory_pack_persistence_source_wave_20261018": {
     "artifact_canonical_producer_execution_20261018": {
       "error_type_public_reachability_input_20261019": {"acceptance":"NOT_ACCEPTED","retained_first":"Old transient wiring buffer NOT_RETAINED; error public enum declaration in parent alone insufficient public reachability evidence. Preserve this actual retention history, no implied old Source/input acquisition","input_budget":{"status":"PROSPECTIVE_UNSTARTED","meaning":"Distinct COMPLETE public error-type reachability INPUT outcome; not one-command quota, no Source unit/counter reset","consumed":0,"limit":1},"selection":"ONLY selected actual surreal module declaration/reexport visibility, any SurrealStorageError explicit OR wildcard reexport and adjacent relevant cfg attributes. Minimum defining evidence for public path/feature boundary, not whole-root export/census","coordination":"Normal actual leads only, no foreign native-child sends or unknown-send blind retries","guard":"Fresh personal ordinary file/ALL ancestors/full-byte before-after guards and ownpending reconciliation required. Historical old mod113543/e6ee prefix ONLY, fresh full hash NOT_KNOWN in this admission","output":"Actual selected module/reexport/cfg declarations and qualified actual literal-absent query results; exact public type path/feature boundary only if evidence establishes it. No guessed path","leader":"01a150a9-843e-7322-90d2-d4a265cd2df6","limits":"No other Product file/Source write/runtime/Git/tests/new Source unit; existing parent/source children, actual spent/NOT_RETAINED histories/counters untouched. No helper Product read/write. No MT192/rejected action touched/retried","repository":"../wtc-WP-KERNEL-012","native_id":"01a150aa-99af-7ce0-ae3d-634138325098","authority":"Root explicit minimum defining read through current owner under delegated scope, verified namespace-owner blocker; not new implementation gate","actor":"/root/artifact_wiring_coder","only_path":"src/backend/handshake_core/src/storage/mod.rs"},
@@ -1361,14 +1374,14 @@
     "generator": null
   },
   "lifecycle": {
-  "status": "BLOCKED",
+  "status": "SUPERSEDED",
   "blocked_on": "Core Round42 GREEN on f776f494e; independently measured BASE/FINAL pins and fresh/reopen, genuine native authorization/publication and consumed runtime/native independent acceptance remain unproven; accepted0/5.",
   "depends_on": [
     "MT-171",
     "MT-172"
   ],
   "blocks": [],
-  "active": true,
+  "active": false,
   "validator_verdict": null,
   "claimed_by": "/root/rev172_coder_resume",
   "claimed_at_utc": "2026-11-28T07:52:25Z",

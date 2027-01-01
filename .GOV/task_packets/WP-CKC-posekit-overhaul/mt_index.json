@@ -1,4 +1,418 @@
 {
+  "merge_into_wp012_20270101": {
+    "rule": "This list replaces the statuses further down, which are history.",
+    "record_ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/WP-KERNEL-012-microtask-rewrite-20270101.json",
+    "microtasks": {
+      "MT-001": {
+        "disposition": "PASSED_KEEP_RECORD",
+        "new_microtasks": []
+      },
+      "MT-002": {
+        "disposition": "PASSED_KEEP_RECORD",
+        "new_microtasks": []
+      },
+      "MT-003": {
+        "disposition": "PASSED_KEEP_RECORD",
+        "new_microtasks": []
+      },
+      "MT-004": {
+        "disposition": "REPLACED",
+        "new_microtasks": [
+          "MT-267"
+        ]
+      },
+      "MT-005": {
+        "disposition": "REPLACED",
+        "new_microtasks": [
+          "MT-199",
+          "MT-214"
+        ]
+      },
+      "MT-006": {
+        "disposition": "REPLACED",
+        "new_microtasks": [
+          "MT-267"
+        ]
+      },
+      "MT-007": {
+        "disposition": "DONE_ELSEWHERE",
+        "new_microtasks": []
+      },
+      "MT-008": {
+        "disposition": "DONE_ELSEWHERE",
+        "new_microtasks": []
+      },
+      "MT-009": {
+        "disposition": "REPLACED",
+        "new_microtasks": [
+          "MT-268"
+        ]
+      },
+      "MT-010": {
+        "disposition": "REPLACED",
+        "new_microtasks": [
+          "MT-269",
+          "MT-259"
+        ]
+      },
+      "MT-011": {
+        "disposition": "REPLACED",
+        "new_microtasks": [
+          "MT-260",
+          "MT-259"
+        ]
+      },
+      "MT-012": {
+        "disposition": "CUT",
+        "new_microtasks": []
+      },
+      "MT-013": {
+        "disposition": "REPLACED",
+        "new_microtasks": [
+          "MT-269"
+        ]
+      },
+      "MT-014": {
+        "disposition": "REPLACED",
+        "new_microtasks": [
+          "MT-271"
+        ]
+      },
+      "MT-015": {
+        "disposition": "REPLACED",
+        "new_microtasks": [
+          "MT-271"
+        ]
+      },
+      "MT-016": {
+        "disposition": "REPLACED",
+        "new_microtasks": [
+          "MT-272",
+          "MT-268"
+        ]
+      },
+      "MT-017": {
+        "disposition": "REPLACED",
+        "new_microtasks": [
+          "MT-270"
+        ]
+      },
+      "MT-018": {
+        "disposition": "REPLACED",
+        "new_microtasks": [
+          "MT-270"
+        ]
+      },
+      "MT-019": {
+        "disposition": "REPLACED",
+        "new_microtasks": [
+          "MT-273"
+        ]
+      },
+      "MT-020": {
+        "disposition": "REPLACED",
+        "new_microtasks": [
+          "MT-272"
+        ]
+      },
+      "MT-021": {
+        "disposition": "REPLACED",
+        "new_microtasks": [
+          "MT-274"
+        ]
+      },
+      "MT-022": {
+        "disposition": "REPLACED",
+        "new_microtasks": [
+          "MT-274",
+          "MT-240"
+        ]
+      },
+      "MT-023": {
+        "disposition": "REPLACED",
+        "new_microtasks": [
+          "MT-274"
+        ]
+      },
+      "MT-024": {
+        "disposition": "REPLACED",
+        "new_microtasks": [
+          "MT-230",
+          "MT-266"
+        ]
+      },
+      "MT-025": {
+        "disposition": "REPLACED",
+        "new_microtasks": [
+          "MT-273"
+        ]
+      },
+      "MT-026": {
+        "disposition": "REPLACED",
+        "new_microtasks": [
+          "MT-273",
+          "MT-258"
+        ]
+      },
+      "MT-027": {
+        "disposition": "REPLACED",
+        "new_microtasks": [
+          "MT-273"
+        ]
+      },
+      "MT-028": {
+        "disposition": "REPLACED",
+        "new_microtasks": [
+          "MT-273"
+        ]
+      },
+      "MT-029": {
+        "disposition": "REPLACED",
+        "new_microtasks": [
+          "MT-273"
+        ]
+      },
+      "MT-030": {
+        "disposition": "REPLACED",
+        "new_microtasks": [
+          "MT-273",
+          "MT-274"
+        ]
+      },
+      "MT-031": {
+        "disposition": "REPLACED",
+        "new_microtasks": [
+          "MT-273"
+        ]
+      },
+      "MT-032": {
+        "disposition": "REPLACED",
+        "new_microtasks": [
+          "MT-269"
+        ]
+      },
+      "MT-033": {
+        "disposition": "REPLACED",
+        "new_microtasks": [
+          "MT-259",
+          "MT-269"
+        ]
+      },
+      "MT-034": {
+        "disposition": "REPLACED",
+        "new_microtasks": [
+          "MT-259",
+          "MT-269"
+        ]
+      },
+      "MT-035": {
+        "disposition": "REPLACED",
+        "new_microtasks": [
+          "MT-258",
+          "MT-259"
+        ]
+      },
+      "MT-036": {
+        "disposition": "REPLACED",
+        "new_microtasks": [
+          "MT-259",
+          "MT-269"
+        ]
+      },
+      "MT-037": {
+        "disposition": "REPLACED",
+        "new_microtasks": [
+          "MT-268",
+          "MT-269"
+        ]
+      },
+      "MT-038": {
+        "disposition": "REPLACED",
+        "new_microtasks": [
+          "MT-274"
+        ]
+      },
+      "MT-039": {
+        "disposition": "CUT",
+        "new_microtasks": []
+      },
+      "MT-040": {
+        "disposition": "CUT",
+        "new_microtasks": []
+      },
+      "MT-041": {
+        "disposition": "REPLACED",
+        "new_microtasks": [
+          "MT-267"
+        ]
+      },
+      "MT-042": {
+        "disposition": "REPLACED",
+        "new_microtasks": [
+          "MT-267"
+        ]
+      },
+      "MT-043": {
+        "disposition": "REPLACED",
+        "new_microtasks": [
+          "MT-271",
+          "MT-258"
+        ]
+      },
+      "MT-044": {
+        "disposition": "CUT",
+        "new_microtasks": []
+      },
+      "MT-045": {
+        "disposition": "CUT",
+        "new_microtasks": []
+      },
+      "MT-046": {
+        "disposition": "CUT",
+        "new_microtasks": []
+      },
+      "MT-047": {
+        "disposition": "REPLACED",
+        "new_microtasks": [
+          "MT-269",
+          "MT-271"
+        ]
+      },
+      "MT-048": {
+        "disposition": "CUT",
+        "new_microtasks": []
+      },
+      "MT-049": {
+        "disposition": "CUT",
+        "new_microtasks": []
+      },
+      "MT-050": {
+        "disposition": "REPLACED",
+        "new_microtasks": [
+          "MT-271"
+        ]
+      },
+      "MT-051": {
+        "disposition": "REPLACED",
+        "new_microtasks": [
+          "MT-272"
+        ]
+      },
+      "MT-052": {
+        "disposition": "REPLACED",
+        "new_microtasks": [
+          "MT-272"
+        ]
+      },
+      "MT-053": {
+        "disposition": "CUT",
+        "new_microtasks": []
+      },
+      "MT-054": {
+        "disposition": "REPLACED",
+        "new_microtasks": [
+          "MT-273"
+        ]
+      },
+      "MT-055": {
+        "disposition": "REPLACED",
+        "new_microtasks": [
+          "MT-273"
+        ]
+      },
+      "MT-056": {
+        "disposition": "REPLACED",
+        "new_microtasks": [
+          "MT-259",
+          "MT-270",
+          "MT-271"
+        ]
+      },
+      "MT-057": {
+        "disposition": "REPLACED",
+        "new_microtasks": [
+          "MT-258",
+          "MT-269"
+        ]
+      },
+      "MT-058": {
+        "disposition": "REPLACED",
+        "new_microtasks": [
+          "MT-266"
+        ]
+      },
+      "MT-059": {
+        "disposition": "REPLACED",
+        "new_microtasks": [
+          "MT-268"
+        ]
+      },
+      "MT-060": {
+        "disposition": "REPLACED",
+        "new_microtasks": [
+          "MT-259",
+          "MT-260",
+          "MT-269"
+        ]
+      },
+      "MT-061": {
+        "disposition": "REPLACED",
+        "new_microtasks": [
+          "MT-270",
+          "MT-273"
+        ]
+      },
+      "MT-062": {
+        "disposition": "REPLACED",
+        "new_microtasks": [
+          "MT-271",
+          "MT-267",
+          "MT-240"
+        ]
+      },
+      "MT-063": {
+        "disposition": "REPLACED",
+        "new_microtasks": [
+          "MT-272"
+        ]
+      },
+      "MT-064": {
+        "disposition": "REPLACED",
+        "new_microtasks": [
+          "MT-258",
+          "MT-231"
+        ]
+      },
+      "MT-065": {
+        "disposition": "REPLACED",
+        "new_microtasks": [
+          "MT-266",
+          "MT-268",
+          "MT-269",
+          "MT-270",
+          "MT-271",
+          "MT-272",
+          "MT-273"
+        ]
+      },
+      "MT-066": {
+        "disposition": "REPLACED",
+        "new_microtasks": [
+          "MT-274"
+        ]
+      },
+      "MT-067": {
+        "disposition": "CUT",
+        "new_microtasks": []
+      },
+      "MT-068": {
+        "disposition": "REPLACED",
+        "new_microtasks": [
+          "MT-258"
+        ]
+      }
+    }
+  },
   "schema_id": "hsk.microtask_index@1",
   "schema_version": "microtask_index_v1",
   "wp_id": "WP-CKC-posekit-overhaul",

@@ -1,4 +1,17 @@
 {
+  "rewrite_20270101": {
+    "decided_by": "Operator, 2027-01-01",
+    "record_ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/WP-KERNEL-012-microtask-rewrite-20270101.json",
+    "meaning": "Replaced by the new microtasks named here",
+    "disposition": "REPLACED",
+    "new_microtasks": [
+      "MT-240",
+      "MT-231"
+    ],
+    "change_or_reason": "Shutdown part; blocked 012 MT-188 covers only the exit message.",
+    "carried_over": "Shutdown stores waiting events first and reports failure when it cannot. Pending events are delivered once after restart. Failed start leaves nothing behind.",
+    "status_before": "BLOCKED_ON_DEPENDENCY"
+  },
   "schema_id": "hsk.microtask_contract@1",
   "schema_version": "microtask_contract_v1",
   "contract_authority": "PRIMARY_MACHINE_READABLE",
@@ -116,13 +129,13 @@
     "risk_if_missed": "The production_factory module carries five silent failures. Any future WP that widens the proof filter beyond the single declared test inherits a red module and cannot tell new breakage from old. Worse, the four ack timeouts mean the cloud-session START durability path has NO honest passing coverage in this module, so a real durability regression would be indistinguishable from the known noise. Additionally, the cross-reclaim protection for stale sessions currently has NO falsifiable test: postgres_stale_source_does_not_cross_reclaim_healthy_sibling_lane would pass even if that protection were removed, so a regression there would ship silently. Additionally, shared test-support modules auto-discovered as standalone default-feature test targets are a standing trap: they compile in a configuration their consumers never use, so a gated import added later breaks the default build of the whole crate and therefore every dependent crate."
   },
   "lifecycle": {
-    "status": "BLOCKED_ON_DEPENDENCY",
+    "status": "SUPERSEDED",
     "depends_on": [
       "MT-003",
       "MT-019"
     ],
     "blocks": [],
-    "active": true,
+    "active": false,
     "validator_verdict": null,
     "claimed_by": "WP1-V6-AUDIT-20260901",
     "claimed_at_utc": "2026-09-01T17:16:03.494Z",

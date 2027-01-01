@@ -1,4 +1,18 @@
 {
+  "rewrite_20270101": {
+    "decided_by": "Operator, 2027-01-01",
+    "record_ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/WP-KERNEL-012-microtask-rewrite-20270101.json",
+    "meaning": "Replaced by the new microtasks named here",
+    "disposition": "REPLACED",
+    "new_microtasks": [
+      "MT-259",
+      "MT-260",
+      "MT-269"
+    ],
+    "change_or_reason": "All of this belongs to Loom now.",
+    "carried_over": "See MT-011 and MT-033 to MT-036.",
+    "status_before": "CLAIMED"
+  },
   "schema_id": "hsk.microtask_contract@1",
   "schema_version": "microtask_contract_v1",
   "contract_authority": "PRIMARY_MACHINE_READABLE",
@@ -2801,8 +2815,8 @@
     "source_file": ".GOV/task_packets/WP-CKC-posekit-overhaul/MT-060.json"
   },
   "lifecycle": {
-    "status": "CLAIMED",
-    "active": true,
+    "status": "SUPERSEDED",
+    "active": false,
     "depends_on": [
       "MT-058"
     ],

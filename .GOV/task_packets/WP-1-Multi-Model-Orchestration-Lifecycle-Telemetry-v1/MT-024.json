@@ -1,4 +1,12 @@
 {
+  "rewrite_20270101": {
+    "decided_by": "Operator, 2027-01-01",
+    "record_ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/WP-KERNEL-012-microtask-rewrite-20270101.json",
+    "meaning": "The function is already done elsewhere",
+    "disposition": "DONE_ELSEWHERE",
+    "change_or_reason": "012 MT-123 PASS_V2: AC-123-1, 2, 5 and 6 prove safe, exact, inherited cleanup. Namespace rereads for these two suites not shown.",
+    "status_before": "CLAIMED"
+  },
   "schema_id": "hsk.microtask_contract@1",
   "schema_version": "microtask_contract_v1",
   "contract_authority": "PRIMARY_MACHINE_READABLE",
@@ -69,12 +77,12 @@
     "A green test binary does not prove cleanup; canonical SurrealDB state must be reread independently after process exit."
   ],
   "lifecycle": {
-    "status": "CLAIMED",
+    "status": "SUPERSEDED",
     "depends_on": [
       "MT-019"
     ],
     "blocks": [],
-    "active": true,
+    "active": false,
     "validator_verdict": "PENDING",
     "claimed_by": "KERNEL_BUILDER-WP1-V6-20260906-MT024",
     "claimed_at_utc": "2026-09-06T12:59:45.943Z",

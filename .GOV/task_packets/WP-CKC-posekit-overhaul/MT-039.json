@@ -1,4 +1,12 @@
 {
+  "rewrite_20270101": {
+    "decided_by": "Operator, 2027-01-01",
+    "record_ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/WP-KERNEL-012-microtask-rewrite-20270101.json",
+    "meaning": "Cut, overtaken or tests only",
+    "disposition": "CUT",
+    "change_or_reason": "Only a test against a mock server; few tests. The real result is judged in MT-269.",
+    "status_before": "REOPENED_FOR_SURREAL_PORT"
+  },
   "schema_id": "hsk.microtask_contract@1",
   "schema_version": "microtask_contract_v1",
   "contract_authority": "PRIMARY_MACHINE_READABLE",
@@ -21,7 +29,7 @@
     "source_file": ".GOV/task_packets/WP-CKC-posekit-overhaul/MT-039.json"
   },
   "lifecycle": {
-    "status": "REOPENED_FOR_SURREAL_PORT",
+    "status": "SUPERSEDED",
     "active": false,
     "depends_on": [
       "MT-010",

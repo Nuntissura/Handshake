@@ -1,4 +1,17 @@
 {
+  "rewrite_20270101": {
+    "decided_by": "Operator, 2027-01-01",
+    "record_ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/WP-KERNEL-012-microtask-rewrite-20270101.json",
+    "meaning": "Brought into WP-KERNEL-012",
+    "disposition": "MOVE",
+    "new_microtasks": [
+      "MT-235",
+      "MT-253"
+    ],
+    "change_or_reason": "Ready-work rules of Locus stay in force.",
+    "carried_over": "Lists of ready and blocked work with reason. Live list stops when access ends.",
+    "status_before": "PENDING"
+  },
   "schema_id": "hsk.microtask_contract@1",
   "schema_version": "microtask_contract_v1",
   "contract_authority": "PRIMARY_MACHINE_READABLE",
@@ -13,7 +26,7 @@
   "storage_authority": "SURREALDB_SOLE_MAIN_AUTHORITY",
   "authority_files": {"microtask_contract": ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/MT-369.json", "packet_contract": ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/packet.json", "packet_stub": ".GOV/task_packets/stubs/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1.contract.json"},
   "markdown_projection": {"path": "NOT_GENERATED_BY_DEFAULT", "status": "NOT_GENERATED_BY_DEFAULT", "generator": "NONE_JSON_AUTHORITY_ONLY"},
-  "lifecycle": {"status": "PENDING", "depends_on": ["MT-365", "MT-339"], "blocks": ["MT-370", "MT-371"], "active": false, "validator_verdict": "PENDING"},
+  "lifecycle": {"status": "SUPERSEDED", "depends_on": ["MT-365", "MT-339"], "blocks": ["MT-370", "MT-371"], "active": false, "validator_verdict": "PENDING"},
   "scope": {
     "summary": "GOAL: Implement the missing Locus query surface on canonical SurrealDB data: get project/WP/MT status, query ready work, query blocked work, progress, dependency explanation, project-scoped search and event synchronization. Use declared indexes and bounded graph traversal rather than workspace-wide Rust scans. Scoped live subscriptions provide reactive taskboards and orchestration updates, include revision/cursor contracts, reconnect safely and trigger canonical resync on gaps. Loom may index typed links and descriptions, but query truth remains Locus.",
     "allowed_paths": ["src/backend/handshake_core/src/locus/**", "src/backend/handshake_core/src/storage/surreal/**", "src/backend/handshake_core/src/knowledge_*/**", "src/backend/handshake_core/src/loom_search/**", "src/backend/handshake_core/src/api/**", "src/frontend/handshake_native/src/**", "src/backend/handshake_core/tests/**"],

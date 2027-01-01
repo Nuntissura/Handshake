@@ -1,4 +1,12 @@
 {
+  "rewrite_20270101": {
+    "decided_by": "Operator, 2027-01-01",
+    "record_ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/WP-KERNEL-012-microtask-rewrite-20270101.json",
+    "meaning": "Stays, with the corrected criteria below",
+    "disposition": "KEEP_TRIM",
+    "change_or_reason": "AC-079-7: drop 'absent routes stay blockers', they exist now. AC-079-8: full suite becomes the kept tests. AC-079-6: graph and canvas follow MT-263.",
+    "status_before": "FAIL_V9"
+  },
   "schema_id": "hsk.microtask_contract@1",
   "schema_version": "microtask_contract_v1",
   "contract_authority": "PRIMARY_MACHINE_READABLE",
@@ -37,18 +45,7 @@
       "residuals": "The broader fuller-mount carries remain explicitly documented for follow-on work; this remediation closes the failed loading-path behavior without claiming those carries are complete."
     },
     "active": false,
-    "depends_on": [
-      "MT-008",
-      "MT-010",
-      "MT-012",
-      "MT-014",
-      "MT-015",
-      "MT-026",
-      "MT-030",
-      "MT-035",
-      "MT-036",
-      "MT-057"
-    ],
+    "depends_on": ["MT-008", "MT-010", "MT-012", "MT-014", "MT-015", "MT-026", "MT-030", "MT-035", "MT-036", "MT-057", "MT-263"],
     "blocks": [
       "MT-069",
       "MT-070",

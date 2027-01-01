@@ -1,4 +1,12 @@
 {
+  "rewrite_20270101": {
+    "decided_by": "Operator, 2027-01-01",
+    "record_ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/WP-KERNEL-012-microtask-rewrite-20270101.json",
+    "meaning": "Stays, no change",
+    "disposition": "KEEP",
+    "change_or_reason": "Screen and keyboard work stays. Its results must come from the MT-260 search.",
+    "status_before": "PENDING"
+  },
   "schema_id": "hsk.microtask_contract@1",
   "schema_version": "microtask_contract_v1",
   "contract_authority": "PRIMARY_MACHINE_READABLE",
@@ -132,10 +140,7 @@
   "execution": {
     "lane": "implementation",
     "foreground_or_interactive_tools_forbidden": false,
-    "depends_on": [
-      "MT-197",
-      "MT-213"
-    ],
+    "depends_on": ["MT-197", "MT-213", "MT-260"],
     "allowed_write_paths": [
       "src/frontend/handshake_native/src/search_rail.rs",
       "src/frontend/handshake_native/src/backend_client.rs",
@@ -288,9 +293,7 @@
   },
   "lifecycle": {
     "status": "PENDING",
-    "depends_on": [
-      "MT-197"
-    ],
+    "depends_on": ["MT-197", "MT-260"],
     "blocks": [
       "MT-202"
     ],

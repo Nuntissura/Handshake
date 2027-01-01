@@ -1,4 +1,12 @@
 {
+  "merge_into_wp012_20270101": {
+    "decided_by": "Operator, 2027-01-01",
+    "result": "MERGED_INTO_WP_KERNEL_012_NOT_PASSED",
+    "merged_into": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+    "record_ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/WP-KERNEL-012-microtask-rewrite-20270101.json",
+    "status_before": "In Progress",
+    "rule": "This packet is closed because its open work moved to WP-KERNEL-012. It did not pass as a whole. Passed microtasks stay on record under the old build rules. Take no new work here."
+  },
   "schema_id": "hsk.work_packet_contract@1",
   "schema_version": "work_packet_contract_v1",
   "contract_authority": "PRIMARY_MACHINE_READABLE",
@@ -71,8 +79,8 @@
     }
   },
   "lifecycle": {
-    "status": "In Progress",
-    "current_wp_status": "IN_PROGRESS",
+    "status": "Superseded",
+    "current_wp_status": "SUPERSEDED",
     "main_containment_status": "NOT_STARTED",
     "merged_main_commit": "NONE",
     "main_containment_verified_at_utc": "N/A",

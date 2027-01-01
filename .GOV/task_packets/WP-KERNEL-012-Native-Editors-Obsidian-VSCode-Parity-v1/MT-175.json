@@ -1,4 +1,18 @@
 {
+  "rewrite_20270101": {
+    "decided_by": "Operator, 2027-01-01",
+    "record_ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/WP-KERNEL-012-microtask-rewrite-20270101.json",
+    "meaning": "Replaced by the new microtasks named here",
+    "disposition": "REPLACED",
+    "new_microtasks": [
+      "MT-262",
+      "MT-253",
+      "MT-267"
+    ],
+    "change_or_reason": "Merge itself passed by reading (26 December). Remaining build and runtime proof falls under MT-212, MT-199 and the group acceptances.",
+    "carried_over": "Keep: start-up page choices, sampling switch, limit per frame, Problems page. Add five window functions to the focus check in MT-202 AC202-14. Minimum window size.",
+    "status_before": "BLOCKED"
+  },
   "successor_connected_batch_checkpoint_20261014": {
     "status": "SOURCE_CHECKPOINT_PUSH_VERIFIED",
     "candidate_commit": "eba6c403773524e498629153e9c725f64b72a9bd",
@@ -3135,13 +3149,13 @@
     "generator": null
   },
   "lifecycle": {
-    "status": "BLOCKED",
+    "status": "SUPERSEDED",
     "blocked_on": "Original exact seven-argument native compiler and genuine authenticated runtime/source acceptance unproven; diagnostic0 source evidence only",
     "depends_on": [
       "MT-174"
     ],
     "blocks": [],
-    "active": true,
+    "active": false,
     "validator_verdict": null,
     "claimed_by": "/root/rev172_coder_resume",
     "claimed_at_utc": "2026-11-28T07:52:25Z",

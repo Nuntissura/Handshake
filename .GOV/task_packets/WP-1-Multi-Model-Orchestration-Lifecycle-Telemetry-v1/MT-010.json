@@ -1,4 +1,16 @@
 {
+  "rewrite_20270101": {
+    "decided_by": "Operator, 2027-01-01",
+    "record_ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/WP-KERNEL-012-microtask-rewrite-20270101.json",
+    "meaning": "Replaced by the new microtasks named here",
+    "disposition": "REPLACED",
+    "new_microtasks": [
+      "MT-254"
+    ],
+    "change_or_reason": "Manual and lookup belong with the screens and operations.",
+    "carried_over": "Look up by run, model, message, task or error code. Manual explains starting, stopping, failures and recovery.",
+    "status_before": "BLOCKED_ON_DEPENDENCY"
+  },
   "assets_navigation_pinned_host_adoption_20261018": {
     "actual_source_outcome_20261018": {
       "actual_facade_source_execution_data": {
@@ -105,14 +117,14 @@
     "status": "SKIPPED_MINIMAL_GOVERNANCE"
   },
   "lifecycle": {
-    "status": "BLOCKED_ON_DEPENDENCY",
+    "status": "SUPERSEDED",
     "depends_on": [
       "MT-007",
       "MT-008",
       "MT-009"
     ],
     "blocks": [],
-    "active": true,
+    "active": false,
     "validator_verdict": "FAIL_V5",
     "claimed_by": "KERNEL_BUILDER-20260701-190732",
     "claimed_at_utc": "2026-07-02T09:36:59Z",

@@ -1,0 +1,353 @@
+{
+  "schema_id": "hsk.microtask_contract@1",
+  "schema_version": "microtask_contract_v1",
+  "contract_authority": "PRIMARY_MACHINE_READABLE",
+  "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+  "mt_id": "MT-269",
+  "created_at_utc": "2027-01-01T01:08:25Z",
+  "updated_at_utc": "2027-01-01T01:08:25Z",
+  "identity": {
+    "mt_id": "MT-269",
+    "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+    "title": "Images next to the sheet",
+    "group": "CastKit in Atelier",
+    "version": 1,
+    "contract_revision": 1
+  },
+  "governance_basis": {
+    "pin_rule_ref": "packet.json#/governance_pin",
+    "build_rules_version_at_authoring": "2.0.0 (.GOV/roles_shared/records/HANDSHAKE_BUILD_RULES.json)",
+    "opened_by": "Development Lead, on approval of the Operator",
+    "decision_ref": "packet.json#/operator_decision_20270101_microtask_rewrite",
+    "rewrite_record_ref": "WP-KERNEL-012-microtask-rewrite-20270101.json"
+  },
+  "context_capsule": {
+    "specification_anchor_refs": [
+      ".GOV/spec/master-spec-v02.234 section 10.12, 18.5 (LM-OWN-009)",
+      "MT basis: LM-OWN-001 to 009"
+    ],
+    "read_context": [
+      "MT-269.json#/carried_over",
+      "WP-KERNEL-012-microtask-rewrite-20270101.json#/order",
+      "packet.json#/source_control (product worktree and branch)"
+    ],
+    "module_maintenance_refs": [
+      "MT-269.json#/execution/module_change_stage"
+    ]
+  },
+  "closure_unit": {
+    "outcome": "A person looks through the images of a character beside the open sheet and works with them as Loom files.",
+    "acceptance_refs": [
+      "AC269-1",
+      "AC269-2",
+      "AC269-3",
+      "AC269-4",
+      "AC269-5",
+      "AC269-6"
+    ],
+    "materialized_acceptance": [
+      {
+        "id": "AC269-1",
+        "text": "Images left and sheet right are visible together; notes can be opened as a third area."
+      },
+      {
+        "id": "AC269-2",
+        "text": "The images, collections, tags and ratings shown are those of Loom; a change here shows in Loom and the other way round."
+      },
+      {
+        "id": "AC269-3",
+        "text": "A person adds images to a collection of the character, changes the order and removes them; removing keeps the file and its notes."
+      },
+      {
+        "id": "AC269-4",
+        "text": "With 5,000 images scrolling stays usable, memory stays under the set limit, the selection is kept and no image appears twice."
+      },
+      {
+        "id": "AC269-5",
+        "text": "A missing or damaged file shows an own clear message and never another picture."
+      },
+      {
+        "id": "AC269-6",
+        "text": "Notes on an image are separate from the sheet and show who changed them last."
+      }
+    ]
+  },
+  "model_routing": {
+    "model_tier": "strong",
+    "tier_reason": "Split into picotasks at claim; small models take the picotasks.",
+    "sized_for_declared_tier": true,
+    "escalate_to_tier_on_blocker": "strong"
+  },
+  "attempt_budget": {
+    "max_attempts_per_failing_check": 2,
+    "written_diagnosis_required_before_further_attempts": true,
+    "exhausted_budget_outcome": "blocked_with_diagnosis"
+  },
+  "execution": {
+    "lane": "planned_implementation",
+    "module_change_stage": "host_adaptation",
+    "depends_on": [
+      "MT-267",
+      "MT-268",
+      "MT-258",
+      "MT-259"
+    ],
+    "start_precondition": null,
+    "baseline_commit": "aa90cb148dc7e0b0a2386b88e33afee5afdb1ced",
+    "baseline_role": "Fallback version of the Operator. Read the current head again at claim.",
+    "work_area": [
+      "src/backend/handshake_core/src/atelier/",
+      "new CastKit crates under src/backend/",
+      "the new Vulkan shell and its pane crates"
+    ],
+    "allowed_write_paths": [],
+    "allowed_write_paths_note": "The lead grants the exact files at claim, inside work_area, with one writer per file.",
+    "forbidden_write_paths": [
+      ".GOV/** from the product implementation lane",
+      "Any path that the lead has not granted"
+    ],
+    "reuse_first": "Move code that already works before writing new code. Old code that is touched follows HBR-CHANGE-002.",
+    "foreground_or_interactive_tools_forbidden": true
+  },
+  "proof": {
+    "rule": "The running app or module shows each criterion once. Keep at most a few automated checks: only for rights, privacy, saving, recovery or deletion. No test that only tests another test.",
+    "checks": [
+      {
+        "check_id": "MT269-RUN",
+        "executor_role": "KERNEL_BUILDER",
+        "claim_refs": [
+          "AC269-1",
+          "AC269-2",
+          "AC269-3",
+          "AC269-4",
+          "AC269-5",
+          "AC269-6"
+        ],
+        "command_or_method": "Show each criterion once in the running app, on the named commit.",
+        "expected": "Each criterion is seen as written.",
+        "evidence_required": [
+          "Commit",
+          "What was seen per criterion"
+        ]
+      }
+    ],
+    "independent_review_required": true,
+    "duplicate_parent_proof_forbidden": true
+  },
+  "authority_files": {
+    "microtask_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-269.json",
+    "packet_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/packet.json",
+    "codex": ".GOV/codex/Handshake_Codex_v1.4.md",
+    "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
+  },
+  "lifecycle": {
+    "status": "PENDING",
+    "depends_on": [
+      "MT-267",
+      "MT-268",
+      "MT-258",
+      "MT-259"
+    ],
+    "blocks": [
+      "MT-274"
+    ],
+    "active": false,
+    "validator_verdict": "PENDING",
+    "claimed_by": null,
+    "completed_by": null,
+    "next_actor": "Development Lead"
+  },
+  "scope": {
+    "summary": "A person looks through the images of a character beside the open sheet and works with them as Loom files.",
+    "allowed_paths": [
+      "src/backend/handshake_core/src/atelier/",
+      "new CastKit crates under src/backend/",
+      "the new Vulkan shell and its pane crates"
+    ],
+    "allowed_paths_status": "AREA_ONLY; exact files are granted at claim",
+    "forbidden_paths": [
+      ".GOV/** from the product implementation lane"
+    ],
+    "acceptance_criteria": [
+      "AC269-1: Images left and sheet right are visible together; notes can be opened as a third area.",
+      "AC269-2: The images, collections, tags and ratings shown are those of Loom; a change here shows in Loom and the other way round.",
+      "AC269-3: A person adds images to a collection of the character, changes the order and removes them; removing keeps the file and its notes.",
+      "AC269-4: With 5,000 images scrolling stays usable, memory stays under the set limit, the selection is kept and no image appears twice.",
+      "AC269-5: A missing or damaged file shows an own clear message and never another picture.",
+      "AC269-6: Notes on an image are separate from the sheet and show who changed them last."
+    ],
+    "non_goals": [
+      "Studio, new mood boards and CUI Studio features",
+      "Taking over the governance of the Handshake repository itself"
+    ]
+  },
+  "carried_over": {
+    "rule": "These points of older microtasks belong to this one. Read the old contract for its evidence and details. This contract wins where they differ. A point that fits no criterion goes back to the lead and is not dropped.",
+    "items": [
+      {
+        "ref": ".GOV/task_packets/WP-KERNEL-017-Agent-Steering-Roles-Worktree-Merge-Notes-Annotations-IDE-Parity-v1/MT-396.json",
+        "title": "Drag CastKit items into notes and canvas",
+        "carries": "Drag or use keyboard to place an item without copying; undo works and revoked access shows as missing."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-CKC-posekit-overhaul/MT-010.json",
+        "title": "Images, folders and albums linked to a character",
+        "carries": "Image notes separate from sheet notes. Albums become Loom collections linked to the character."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-CKC-posekit-overhaul/MT-013.json",
+        "title": "Book layout: images left, sheet right",
+        "carries": "Images and sheet visible together, notes as optional third area, no four-window layout."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-CKC-posekit-overhaul/MT-032.json",
+        "title": "Show models what image and album is selected",
+        "carries": "Selected collection, image and status readable without a screenshot. The separate actor text field goes: identity comes from sign-in."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-CKC-posekit-overhaul/MT-033.json",
+        "title": "Large albums load in pages",
+        "carries": "No duplicate rows, selection kept after loading more, works with thousands of images."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-CKC-posekit-overhaul/MT-034.json",
+        "title": "Remove, reorder and edit images in an album",
+        "carries": "Removing from a collection keeps the file and its notes. The order stays after a reload."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-CKC-posekit-overhaul/MT-036.json",
+        "title": "Show who changed an album or note",
+        "carries": "Creator and last editor visible on collections, links and image notes."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-CKC-posekit-overhaul/MT-037.json",
+        "title": "Never show unsaved demo data as saved",
+        "carries": "Without the backend editing is off and the screen says so; \"saved\" only after the store confirms."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-CKC-posekit-overhaul/MT-047.json",
+        "title": "Limit memory used by shown images",
+        "carries": "Fixed limit; the selected image stays; never an old picture for a new item."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-CKC-posekit-overhaul/MT-057.json",
+        "title": "Show stored image bytes, checked",
+        "carries": "Exact bytes; missing file and damaged file each give an own clear error, never damaged bytes."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-CKC-posekit-overhaul/MT-060.json",
+        "title": "Move albums, search and tag notes to SurrealDB",
+        "carries": "See MT-011 and MT-033 to MT-036."
+      },
+      {
+        "ref": ".GOV/task_packets/WP-CKC-posekit-overhaul/MT-065.json",
+        "title": "Move the CastKit screen with all control ids",
+        "carries": "Fixed readable ids stay required; the 128 old ids need not be kept."
+      }
+    ]
+  },
+  "gui_obligation": {
+    "operator_surface_required": true,
+    "argus_required": true
+  },
+  "user_manual_obligation": {
+    "required": true,
+    "same_change_update_required": true
+  },
+  "resource_privacy_obligation": {
+    "required": true,
+    "applicable": true,
+    "rule_refs": [
+      "HBR-PRIV-001",
+      "HBR-PRIV-002"
+    ]
+  },
+  "hbr_obligations": [
+    {
+      "rule_ref": "HBR-INT-009",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT269-RUN",
+      "obligation_or_reason": "The behaviour is visible in the three diagnostic tiers, or the reason why not is recorded."
+    },
+    {
+      "rule_ref": "HBR-QUIET-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT269-RUN",
+      "obligation_or_reason": "Automated checks run hidden and take no focus."
+    },
+    {
+      "rule_ref": "HBR-MAN-004",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT269-RUN",
+      "obligation_or_reason": "The manual changes in the same change."
+    },
+    {
+      "rule_ref": "HBR-PROOF-DEDUP-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT269-RUN",
+      "obligation_or_reason": "No second proof for a claim that is already shown."
+    },
+    {
+      "rule_ref": "HBR-PRIV-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT269-RUN",
+      "obligation_or_reason": "Trigger: WP touches any folder, file, database row or namespace, project, asset, artifact, memory, model context, workflow record, log, trace, index entry, thumbnail, cache, derivative, export, remote object, or other product-managed resource"
+    },
+    {
+      "rule_ref": "HBR-DATA-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT269-RUN",
+      "obligation_or_reason": "Trigger: persistent state schema file format import export or database changes"
+    },
+    {
+      "rule_ref": "HBR-SEMANTIC-MODULE-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT269-RUN",
+      "obligation_or_reason": "Trigger: feature primitive module or presentation surface changes"
+    },
+    {
+      "rule_ref": "HBR-VIS-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT269-RUN",
+      "obligation_or_reason": "Trigger: WP modifies any code path the operator or a model agent observes through the Operator Surface"
+    },
+    {
+      "rule_ref": "HBR-UI-VIS-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT269-RUN",
+      "obligation_or_reason": "Trigger: wp changes gui visual output or model visible interaction"
+    }
+  ],
+  "hbr_int_009_tier_obligations": [
+    {
+      "tier": "FLIGHT_RECORDER",
+      "required_outcome": "DISPOSITION_REQUIRED_BEFORE_CLAIM",
+      "result": "NOT_IMPLEMENTED_NOT_RUN"
+    },
+    {
+      "tier": "INTERNAL_DIAGNOSTICS",
+      "required_outcome": "DISPOSITION_REQUIRED_BEFORE_CLAIM",
+      "result": "NOT_IMPLEMENTED_NOT_RUN"
+    },
+    {
+      "tier": "PALMISTRY",
+      "required_outcome": "DISPOSITION_REQUIRED_BEFORE_CLAIM",
+      "result": "NOT_IMPLEMENTED_NOT_RUN"
+    }
+  ],
+  "red_team": {
+    "required": true,
+    "risks": [
+      "RT269-1 A wrong picture is shown for an item."
+    ],
+    "minimum_controls": [
+      "RT269-1: A missing or damaged file shows a message, never another picture."
+    ]
+  },
+  "open_items": [],
+  "validation": {
+    "review_verdict": "PENDING",
+    "proof_records": [],
+    "implementation_result": "NOT_IMPLEMENTED_NOT_RUN"
+  }
+}

@@ -1,7 +1,7 @@
 {
   "file_id": "WP-KERNEL-012-priority-gameplan",
   "file_kind": "nonbinding_dispatch_guide",
-  "updated_at": "2026-12-31",
+  "updated_at": "2027-01-01",
   "basis": {
     "kernel": "ebccd5ee0d96cfce7fc913425baaa3b6598a68fd",
     "product": "d2b3289779b31ad5ed61d76d99bf965aaa940558",
@@ -9,28 +9,156 @@
     "read": ["WP-KERNEL-012-host-lead-successor-prompt-20261226.md", "packet.json#/host_lead_20261226_resume", "packet.json#/operator_decision_20261226_single_wp_branch", "packet.json#/operator_backend_crate_split_20261224_decision", "packet.json#/operator_vulkan_gui_refactor_20261125/order_and_gate", "packet.json#/operator_adaptive_delivery_delegation_20261014/operator_prechecker_codecheck_refresh_20261022"]
   },
   "dispatch": {
+    "WP012-ORDER-005": "Operator, 2027-01-01: the packet is rewritten. WP-KERNEL-012-microtask-rewrite-20270101.json decides where old microtasks go and the order. It wins over older rules and stage notes here. HSKernel comes first, then Loom, then CastKit. Notes about replaced or cut microtasks are history.",
     "WP012-ORDER-001": "Refresh after each verdict or context change. Read exact MT-###.json contracts including MT-136, excluding its boundary file. Reconcile lifecycle.status against independent verdicts, latest attempts and effective amendments. Ignore stale tracker projections. Re-rank new or reopened gaps and skip independently passed work without losing PT obligations.",
     "WP012-ORDER-002": "MT-203 PASS_V1 at d2b328977 per MT-203.json#/validation_v1_20261231. MT-186 PASS_V1 at d2b328977 under MT-186.json#/validation_v1_20261231. Kumihimo guide 0.5.1 is published at revision 15 per MT-203.json#/host_lead_20261229/asset_scope/selection_guide/republication_20261231/resubmission_r14/publication_result. Handshake stays on revision 12. MT-223 PASS_V2 at d2b328977 per MT-223.json#/validation_v2_20261231. MT-215 PASS_V3 at 787147e98 per MT-215.json#/validation_v3_20261231. History: see MT-203.json#/host_lead_20261229/validation_entrypoint for focused results and restart checks, and #/host_lead_20261229/asset_scope for the separate Kumihimo GUI crates published at r10. KG-11 standalone source published in both r5 entries at 1f697d29. KG-02 standalone Vulkan 0.4.0 published in r12 on 2b2648da. KG-02 closed on 374d06593. Host adopted the port r5 and Kumihimo r12. See MT-203.json#/host_lead_20261229/host_integration. Independent owner and borrowed client acceptance does not cover shipping. AC203-2 and AC203-6 passed only in the evidence class of MT-203.json#/host_lead_20261229/takeover_20261230/scope_ruling. Genuine mounted joint candidate evidence stays with MT-202 per MT-199 execution.source_adoption, before its switch. Issuer and logout remain open. No further MT is assigned. MT-198 standalone PASS_V1 remains intact. Remaining groups retain their relative order for future assignments only. Compare lifecycle.depends_on, reverse blocks, blocked_on, execution.depends_on, start_precondition, both conditional_dependencies locations, PT routes, holds and file leases. A rank alone authorizes nothing. Resolve blockers with the specialists within the assigned MT and existing authority.",
     "WP012-ORDER-003": "Work on one MT at a time with fresh specialists for each MT. Review existing proof first. Preserve the releases for disjoint Notes, VS Code and Vulkan work including MT-216/217/218 without dispatching another MT. Retain HSKernel local and consented cloud access priority thereafter. Keep one writer per file, existing backend allocation limits and physical build custody. Report only genuinely active MT and PT IDs, separate from the queue.",
     "WP012-ORDER-004": "After MT-172, preserve equivalent external proof before scoped test reduction. Separate storage, then flight_recorder and kernel, then remaining parts individually before MT-168 and other unreleased implementation. Preserve behavior and exact approval boundaries."
   },
   "priority": [
-    {"focus": "Outstanding native and route decisions", "order": ["MT-153", "MT-154"]},
-    {"focus": "Grant and navigation cost, code and Notes interoperability", "order": ["MT-168", "MT-167", "MT-008", "MT-034", "MT-068", "MT-116", "MT-064", "MT-074", "MT-143", "MT-117", "MT-065", "MT-079", "MT-033"]},
-    {"focus": "Create latency, edit receipts and persistence", "order": ["MT-169", "MT-043", "MT-128", "MT-120", "MT-140"]},
-    {"focus": "Imports, authentication, publication and schema", "order": ["MT-171", "MT-173", "MT-174", "MT-185", "MT-187", "MT-188", "MT-175", "MT-210", "MT-211"]},
-    {"focus": "Vulkan shell and model ports", "order": ["MT-215", "MT-223", "MT-214", "MT-219", "MT-222", "MT-213"]},
-    {"focus": "Host, editors and shipping parity", "order": ["MT-199", "MT-200", "MT-201", "MT-212", "MT-216", "MT-217", "MT-218", "MT-202", "MT-220"]},
-    {"focus": "Pinned editor adoption and model access", "order": ["MT-190", "MT-192", "MT-194", "MT-196", "MT-098", "MT-226", "MT-227", "MT-228"]},
-    {"focus": "Runtime ownership and recovery", "order": ["MT-204", "MT-205", "MT-206", "MT-207", "MT-208", "MT-209", "MT-224", "MT-225"]},
-    {"focus": "Final proof boundaries", "order": ["MT-045", "MT-124", "MT-125", "MT-127", "MT-142", "MT-046", "MT-221"]}
+    {
+      "focus": "Step 1: Cleanup and base. MT-120 and then MT-225 finish before MT-231.",
+      "order": [
+        "MT-229",
+        "MT-230",
+        "MT-231",
+        "MT-232"
+      ]
+    },
+    {
+      "focus": "Step 2: HSKernel, then its use in Handshake",
+      "order": [
+        "MT-233",
+        "MT-234",
+        "MT-235",
+        "MT-236",
+        "MT-237",
+        "MT-238",
+        "MT-239",
+        "MT-240",
+        "MT-241",
+        "MT-242",
+        "MT-243",
+        "MT-244",
+        "MT-245",
+        "MT-246",
+        "MT-247",
+        "MT-248",
+        "MT-249",
+        "MT-250",
+        "MT-251",
+        "MT-252",
+        "MT-253",
+        "MT-254",
+        "MT-255"
+      ]
+    },
+    {
+      "focus": "Step 3: Loom, connected to HSKernel from the start. It begins as soon as MT-252 is done.",
+      "order": [
+        "MT-257",
+        "MT-258",
+        "MT-259",
+        "MT-260",
+        "MT-261",
+        "MT-262",
+        "MT-263",
+        "MT-264",
+        "MT-265"
+      ]
+    },
+    {
+      "focus": "Step 4: CastKit in Atelier",
+      "order": [
+        "MT-266",
+        "MT-267",
+        "MT-268",
+        "MT-269",
+        "MT-270",
+        "MT-271",
+        "MT-272",
+        "MT-273",
+        "MT-274"
+      ]
+    },
+    {
+      "focus": "Step 5: New Vulkan shell, alongside steps 1 to 3, ready before the first new screen",
+      "order": [
+        "MT-214",
+        "MT-219",
+        "MT-222",
+        "MT-213",
+        "MT-216",
+        "MT-217",
+        "MT-218",
+        "MT-200",
+        "MT-199"
+      ]
+    },
+    {
+      "focus": "Step 6: Kubernetes, after the acceptance of HSKernel; holds up only the final acceptance",
+      "order": [
+        "MT-256"
+      ]
+    },
+    {
+      "focus": "Step 7: Final check of the Vulkan app, the switch, removal of old screen code",
+      "order": [
+        "MT-201",
+        "MT-212",
+        "MT-202",
+        "MT-221",
+        "MT-220"
+      ]
+    },
+    {
+      "focus": "Step 8: Known faults, connection test for later modules, final acceptance",
+      "order": [
+        "MT-275",
+        "MT-276",
+        "MT-277"
+      ]
+    },
+    {
+      "focus": "Kept functions of notes, code editor, accounts, backend and chat. They run beside the main line on files that no other microtask writes. Each waits only for its own dependencies.",
+      "order": [
+        "MT-008",
+        "MT-034",
+        "MT-064",
+        "MT-079",
+        "MT-098",
+        "MT-116",
+        "MT-117",
+        "MT-120",
+        "MT-124",
+        "MT-125",
+        "MT-142",
+        "MT-143",
+        "MT-154",
+        "MT-167",
+        "MT-168",
+        "MT-169",
+        "MT-185",
+        "MT-188",
+        "MT-190",
+        "MT-192",
+        "MT-194",
+        "MT-196",
+        "MT-204",
+        "MT-205",
+        "MT-225",
+        "MT-226",
+        "MT-227",
+        "MT-228"
+      ]
+    }
   ],
   "stage_notes": {
-    "WP012-STAGE-001": "MT-153 BLOCKED on PT-153-4. R14 Canvas passed. Block returned zero recorder rows on both attempts. No further attempts authorized under MT-153.json#/handoff/attempt_diagnoses/MT-153-NATIVE-LOOM. Preserve owned backend, Windows vault and sign-in controls.",
-    "WP012-STAGE-002": "MT-121.json#/validation_v11_20261228 records PASS_V11 for all five criteria and PT-121-1 through PT-121-3 with 65 unique successes. Preserve the original failures and reuse valid proof. MT-154 execution.start_precondition requires MT-153 READY_FOR_VALIDATION or later and a clean worktree. Final acceptance still depends on MT-153.",
-    "WP012-STAGE-003": "MT-168 unlocks MT-167 and MT-169. MT-167 gates MT-008/064/065 and MT-046. Check MT-064 before MT-074 and MT-143 before MT-117 via reverse blocks. Preserve the same-build second PC-074-01 run. MT-169 precedes MT-043/128. MT-043 precedes MT-120 and MT-046. Recheck MT-033 AC-003 wording against the authorized contract.",
-    "WP012-STAGE-004": "AC1 alone cannot close MT-171/173/174. Separate MT-174 registry custody from full acceptance. MT-186 authentic deployment has PASS_V1, then MT-185 publication under MT-174 custody with its own admission. Rejoin delegated proof at its parent. MT-175 waits for MT-174 PASS. MT-188 needs a lease limited to the production backend entry point main.rs (never the main branch), selectors and allowance.",
-    "WP012-STAGE-005": "MT-219 retains MT-174/186 gates and MT-185 first. Per od3_review_20261226 show the Operator the actual extraction diff against the verified 39-entry baseline and exact draft SHA256. Record the human decision, time and matching hash before publication. No assumed consent. MT-222 needs independent registry readback, accepted MT-203 semantics and the recorded authority.rs handover.",
+    "WP012-STAGE-001": "History before the rewrite of 2027-01-01, orders no work: MT-153 BLOCKED on PT-153-4. R14 Canvas passed. Block returned zero recorder rows on both attempts. No further attempts authorized under MT-153.json#/handoff/attempt_diagnoses/MT-153-NATIVE-LOOM. Preserve owned backend, Windows vault and sign-in controls.",
+    "WP012-STAGE-002": "History before the rewrite of 2027-01-01, orders no work: MT-121.json#/validation_v11_20261228 records PASS_V11 for all five criteria and PT-121-1 through PT-121-3 with 65 unique successes. Preserve the original failures and reuse valid proof. MT-154 execution.start_precondition requires MT-153 READY_FOR_VALIDATION or later and a clean worktree. Final acceptance still depends on MT-153.",
+    "WP012-STAGE-003": "History before the rewrite of 2027-01-01, orders no work: MT-168 unlocks MT-167 and MT-169. MT-167 gates MT-008/064/065 and MT-046. Check MT-064 before MT-074 and MT-143 before MT-117 via reverse blocks. Preserve the same-build second PC-074-01 run. MT-169 precedes MT-043/128. MT-043 precedes MT-120 and MT-046. Recheck MT-033 AC-003 wording against the authorized contract.",
+    "WP012-STAGE-004": "History before the rewrite of 2027-01-01, orders no work: AC1 alone cannot close MT-171/173/174. Separate MT-174 registry custody from full acceptance. MT-186 authentic deployment has PASS_V1, then MT-185 publication under MT-174 custody with its own admission. Rejoin delegated proof at its parent. MT-175 waits for MT-174 PASS. MT-188 needs a lease limited to the production backend entry point main.rs (never the main branch), selectors and allowance.",
+    "WP012-STAGE-005": "History before the rewrite of 2027-01-01, orders no work: MT-219 retains MT-174/186 gates and MT-185 first. Per od3_review_20261226 show the Operator the actual extraction diff against the verified 39-entry baseline and exact draft SHA256. Record the human decision, time and matching hash before publication. No assumed consent. MT-222 needs independent registry readback, accepted MT-203 semantics and the recorded authority.rs handover.",
     "WP012-STAGE-006": "MT-215 PASS_V2 covers its host ports only. Advance permitted MT-214 S1–S4 early within its own assignment. MT-214 S2 needs MT-203 present support, S4 needs pinned MT-198 semantics and S5 needs MT-219 plus the issuer. MT-215 S5 used MT-214 S2, the live window registry and MT-203 readback. Apply MT-213 execution.start_precondition by stage including independent KG pins and preserve all eleven x64 checks.",
     "WP012-STAGE-007": "MT-213 PASS gates new-shell docking and migration in MT-199/200/201/212. Retain MT-212 releases for native edits, shared composition types in MT-216/217 and MT-200 timing in MT-218. Preserve exact asset publication and adoption pins and MT-175/186 requirements for MT-190. MT-190/192/194 need real mounted proof and MT-202 survival and shutdown evidence.",
     "WP012-STAGE-008": "MT-199 candidate work precedes MT-202. Switch shipping MT-199 only after independent MT-202 parity. MT-220 removal waits for that switch, all its dependencies passing on that candidate, exact Operator-approved list and rollback point. Remove egui, eframe and wgpu through test and packaging paths too. MT-221 S1 census can proceed early. Reconcile MT-228 functions and verify final shipping evidence at S2 before integration. Keep legacy app/ for the separate retirement sequence.",

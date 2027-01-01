@@ -1,4 +1,12 @@
 {
+  "rewrite_20270101": {
+    "decided_by": "Operator, 2027-01-01",
+    "record_ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/WP-KERNEL-012-microtask-rewrite-20270101.json",
+    "meaning": "Cut, overtaken or tests only",
+    "disposition": "CUT",
+    "change_or_reason": "Read-only audit whose advice was carried out in MT-006. No product result.",
+    "status_before": "REOPENED_FOR_SURREAL_PORT"
+  },
   "schema_id": "hsk.microtask_contract@1",
   "schema_version": "microtask_contract_v1",
   "contract_authority": "PRIMARY_MACHINE_READABLE",
@@ -47,7 +55,7 @@
     "reason": "JSON contract is authority; no .md projection created by default per packet artifact_policy and operator no-default-md directive. Generate on explicit operator request only."
   },
   "lifecycle": {
-    "status": "REOPENED_FOR_SURREAL_PORT",
+    "status": "SUPERSEDED",
     "active": false,
     "completed_at_utc": "2026-07-01T18:26:04.591Z",
     "depends_on": [],

@@ -1,0 +1,436 @@
+{
+  "schema_id": "hsk.microtask_contract@1",
+  "schema_version": "microtask_contract_v1",
+  "contract_authority": "PRIMARY_MACHINE_READABLE",
+  "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+  "mt_id": "MT-277",
+  "created_at_utc": "2027-01-01T01:08:25Z",
+  "updated_at_utc": "2027-01-01T01:08:25Z",
+  "identity": {
+    "mt_id": "MT-277",
+    "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+    "title": "WP-KERNEL-012 works as intended",
+    "group": "Everything works together",
+    "version": 1,
+    "contract_revision": 1
+  },
+  "governance_basis": {
+    "pin_rule_ref": "packet.json#/governance_pin",
+    "build_rules_version_at_authoring": "2.0.0 (.GOV/roles_shared/records/HANDSHAKE_BUILD_RULES.json)",
+    "opened_by": "Development Lead, on approval of the Operator",
+    "decision_ref": "packet.json#/operator_decision_20270101_microtask_rewrite",
+    "rewrite_record_ref": "WP-KERNEL-012-microtask-rewrite-20270101.json"
+  },
+  "context_capsule": {
+    "specification_anchor_refs": [
+      ".GOV/spec/SPEC_CURRENT.md",
+      "MT basis: Operator, 2027-01-01"
+    ],
+    "read_context": [
+      "MT-277.json#/carried_over",
+      "WP-KERNEL-012-microtask-rewrite-20270101.json#/order",
+      "packet.json#/source_control (product worktree and branch)"
+    ],
+    "module_maintenance_refs": [
+      "MT-277.json#/execution/module_change_stage"
+    ]
+  },
+  "closure_unit": {
+    "outcome": "A person can use the whole of Handshake Desktop for real work, and later modules can rely on it.",
+    "acceptance_refs": [
+      "AC277-1",
+      "AC277-2",
+      "AC277-3",
+      "AC277-4",
+      "AC277-5",
+      "AC277-6"
+    ],
+    "materialized_acceptance": [
+      {
+        "id": "AC277-1",
+        "text": "An independent validator sees every function on the list of MT-229 work in the released app, on the same version. A function that fails gets a repair in this packet and is checked again."
+      },
+      {
+        "id": "AC277-2",
+        "text": "A whole working day scenario succeeds: sign in, open a project, write notes and code, import files, tag, link and search, use CastKit, let a cloud model steer a local model on a task, check the result, close and reopen without loss."
+      },
+      {
+        "id": "AC277-3",
+        "text": "The same works again after a crash of the app, the backend and a model."
+      },
+      {
+        "id": "AC277-4",
+        "text": "A second account sees nothing of the first."
+      },
+      {
+        "id": "AC277-5",
+        "text": "No known fault stays open that stops a function, loses data, leaks data or blocks a later module. Any other fault is on a list that the Operator has accepted."
+      },
+      {
+        "id": "AC277-6",
+        "text": "No microtask counts as passed on paper alone, and no function counts as working because its code exists."
+      }
+    ]
+  },
+  "model_routing": {
+    "model_tier": "strong",
+    "tier_reason": "Split into picotasks at claim; small models take the picotasks.",
+    "sized_for_declared_tier": true,
+    "escalate_to_tier_on_blocker": "strong"
+  },
+  "attempt_budget": {
+    "max_attempts_per_failing_check": 2,
+    "written_diagnosis_required_before_further_attempts": true,
+    "exhausted_budget_outcome": "blocked_with_diagnosis"
+  },
+  "execution": {
+    "lane": "independent_acceptance",
+    "module_change_stage": "host_adaptation",
+    "depends_on": [
+      "MT-008",
+      "MT-034",
+      "MT-064",
+      "MT-079",
+      "MT-098",
+      "MT-116",
+      "MT-117",
+      "MT-120",
+      "MT-124",
+      "MT-125",
+      "MT-142",
+      "MT-143",
+      "MT-154",
+      "MT-167",
+      "MT-168",
+      "MT-169",
+      "MT-185",
+      "MT-188",
+      "MT-190",
+      "MT-192",
+      "MT-194",
+      "MT-196",
+      "MT-199",
+      "MT-200",
+      "MT-201",
+      "MT-202",
+      "MT-204",
+      "MT-205",
+      "MT-212",
+      "MT-213",
+      "MT-214",
+      "MT-216",
+      "MT-217",
+      "MT-218",
+      "MT-219",
+      "MT-220",
+      "MT-221",
+      "MT-222",
+      "MT-225",
+      "MT-226",
+      "MT-227",
+      "MT-228",
+      "MT-229",
+      "MT-230",
+      "MT-231",
+      "MT-232",
+      "MT-233",
+      "MT-234",
+      "MT-235",
+      "MT-236",
+      "MT-237",
+      "MT-238",
+      "MT-239",
+      "MT-240",
+      "MT-241",
+      "MT-242",
+      "MT-243",
+      "MT-244",
+      "MT-245",
+      "MT-246",
+      "MT-247",
+      "MT-248",
+      "MT-249",
+      "MT-250",
+      "MT-251",
+      "MT-252",
+      "MT-253",
+      "MT-254",
+      "MT-255",
+      "MT-256",
+      "MT-257",
+      "MT-258",
+      "MT-259",
+      "MT-260",
+      "MT-261",
+      "MT-262",
+      "MT-263",
+      "MT-264",
+      "MT-265",
+      "MT-266",
+      "MT-267",
+      "MT-268",
+      "MT-269",
+      "MT-270",
+      "MT-271",
+      "MT-272",
+      "MT-273",
+      "MT-274",
+      "MT-275",
+      "MT-276"
+    ],
+    "start_precondition": [
+      "all other microtasks of the packet"
+    ],
+    "baseline_commit": "aa90cb148dc7e0b0a2386b88e33afee5afdb1ced",
+    "baseline_role": "Fallback version of the Operator. Read the current head again at claim.",
+    "work_area": [
+      "the files of the fault or module concerned"
+    ],
+    "allowed_write_paths": [],
+    "allowed_write_paths_note": "The lead grants the exact files at claim, inside work_area, with one writer per file.",
+    "forbidden_write_paths": [
+      ".GOV/** from the product implementation lane",
+      "Any path that the lead has not granted"
+    ],
+    "reuse_first": "Move code that already works before writing new code. Old code that is touched follows HBR-CHANGE-002.",
+    "foreground_or_interactive_tools_forbidden": true
+  },
+  "proof": {
+    "rule": "The running app or module shows each criterion once. Keep at most a few automated checks: only for rights, privacy, saving, recovery or deletion. No test that only tests another test.",
+    "checks": [
+      {
+        "check_id": "MT277-RUN",
+        "executor_role": "INDEPENDENT_VALIDATOR",
+        "claim_refs": [
+          "AC277-1",
+          "AC277-2",
+          "AC277-3",
+          "AC277-4",
+          "AC277-5",
+          "AC277-6"
+        ],
+        "command_or_method": "Show each criterion once in the running app, on the named commit.",
+        "expected": "Each criterion is seen as written.",
+        "evidence_required": [
+          "Commit",
+          "What was seen per criterion"
+        ]
+      }
+    ],
+    "independent_review_required": true,
+    "duplicate_parent_proof_forbidden": true
+  },
+  "authority_files": {
+    "microtask_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-277.json",
+    "packet_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/packet.json",
+    "codex": ".GOV/codex/Handshake_Codex_v1.4.md",
+    "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
+  },
+  "lifecycle": {
+    "status": "PENDING",
+    "depends_on": [
+      "MT-008",
+      "MT-034",
+      "MT-064",
+      "MT-079",
+      "MT-098",
+      "MT-116",
+      "MT-117",
+      "MT-120",
+      "MT-124",
+      "MT-125",
+      "MT-142",
+      "MT-143",
+      "MT-154",
+      "MT-167",
+      "MT-168",
+      "MT-169",
+      "MT-185",
+      "MT-188",
+      "MT-190",
+      "MT-192",
+      "MT-194",
+      "MT-196",
+      "MT-199",
+      "MT-200",
+      "MT-201",
+      "MT-202",
+      "MT-204",
+      "MT-205",
+      "MT-212",
+      "MT-213",
+      "MT-214",
+      "MT-216",
+      "MT-217",
+      "MT-218",
+      "MT-219",
+      "MT-220",
+      "MT-221",
+      "MT-222",
+      "MT-225",
+      "MT-226",
+      "MT-227",
+      "MT-228",
+      "MT-229",
+      "MT-230",
+      "MT-231",
+      "MT-232",
+      "MT-233",
+      "MT-234",
+      "MT-235",
+      "MT-236",
+      "MT-237",
+      "MT-238",
+      "MT-239",
+      "MT-240",
+      "MT-241",
+      "MT-242",
+      "MT-243",
+      "MT-244",
+      "MT-245",
+      "MT-246",
+      "MT-247",
+      "MT-248",
+      "MT-249",
+      "MT-250",
+      "MT-251",
+      "MT-252",
+      "MT-253",
+      "MT-254",
+      "MT-255",
+      "MT-256",
+      "MT-257",
+      "MT-258",
+      "MT-259",
+      "MT-260",
+      "MT-261",
+      "MT-262",
+      "MT-263",
+      "MT-264",
+      "MT-265",
+      "MT-266",
+      "MT-267",
+      "MT-268",
+      "MT-269",
+      "MT-270",
+      "MT-271",
+      "MT-272",
+      "MT-273",
+      "MT-274",
+      "MT-275",
+      "MT-276"
+    ],
+    "blocks": [],
+    "active": false,
+    "validator_verdict": "PENDING",
+    "claimed_by": null,
+    "completed_by": null,
+    "next_actor": "Development Lead"
+  },
+  "scope": {
+    "summary": "A person can use the whole of Handshake Desktop for real work, and later modules can rely on it.",
+    "allowed_paths": [
+      "the files of the fault or module concerned"
+    ],
+    "allowed_paths_status": "AREA_ONLY; exact files are granted at claim",
+    "forbidden_paths": [
+      ".GOV/** from the product implementation lane"
+    ],
+    "acceptance_criteria": [
+      "AC277-1: An independent validator sees every function on the list of MT-229 work in the released app, on the same version. A function that fails gets a repair in this packet and is checked again.",
+      "AC277-2: A whole working day scenario succeeds: sign in, open a project, write notes and code, import files, tag, link and search, use CastKit, let a cloud model steer a local model on a task, check the result, close and reopen without loss.",
+      "AC277-3: The same works again after a crash of the app, the backend and a model.",
+      "AC277-4: A second account sees nothing of the first.",
+      "AC277-5: No known fault stays open that stops a function, loses data, leaks data or blocks a later module. Any other fault is on a list that the Operator has accepted.",
+      "AC277-6: No microtask counts as passed on paper alone, and no function counts as working because its code exists."
+    ],
+    "non_goals": [
+      "Studio, new mood boards and CUI Studio features",
+      "Taking over the governance of the Handshake repository itself"
+    ]
+  },
+  "carried_over": {
+    "rule": "These points of older microtasks belong to this one. Read the old contract for its evidence and details. This contract wins where they differ. A point that fits no criterion goes back to the lead and is not dropped.",
+    "items": []
+  },
+  "gui_obligation": {
+    "operator_surface_required": true,
+    "argus_required": true
+  },
+  "user_manual_obligation": {
+    "required": true,
+    "same_change_update_required": true
+  },
+  "resource_privacy_obligation": {
+    "required": true,
+    "applicable": true,
+    "rule_refs": [
+      "HBR-PRIV-001",
+      "HBR-PRIV-002"
+    ]
+  },
+  "hbr_obligations": [
+    {
+      "rule_ref": "HBR-INT-009",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT277-RUN",
+      "obligation_or_reason": "The behaviour is visible in the three diagnostic tiers, or the reason why not is recorded."
+    },
+    {
+      "rule_ref": "HBR-QUIET-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT277-RUN",
+      "obligation_or_reason": "Automated checks run hidden and take no focus."
+    },
+    {
+      "rule_ref": "HBR-MAN-004",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT277-RUN",
+      "obligation_or_reason": "The manual changes in the same change."
+    },
+    {
+      "rule_ref": "HBR-PROOF-DEDUP-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT277-RUN",
+      "obligation_or_reason": "No second proof for a claim that is already shown."
+    },
+    {
+      "rule_ref": "HBR-INT-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT277-RUN",
+      "obligation_or_reason": "Trigger: WP modifies any externally-observable product behavior in src/, app/, or product runtime surfaces"
+    }
+  ],
+  "hbr_int_009_tier_obligations": [
+    {
+      "tier": "FLIGHT_RECORDER",
+      "required_outcome": "DISPOSITION_REQUIRED_BEFORE_CLAIM",
+      "result": "NOT_IMPLEMENTED_NOT_RUN"
+    },
+    {
+      "tier": "INTERNAL_DIAGNOSTICS",
+      "required_outcome": "DISPOSITION_REQUIRED_BEFORE_CLAIM",
+      "result": "NOT_IMPLEMENTED_NOT_RUN"
+    },
+    {
+      "tier": "PALMISTRY",
+      "required_outcome": "DISPOSITION_REQUIRED_BEFORE_CLAIM",
+      "result": "NOT_IMPLEMENTED_NOT_RUN"
+    }
+  ],
+  "red_team": {
+    "required": true,
+    "risks": [
+      "RT277-1 The packet closes while a function does not work."
+    ],
+    "minimum_controls": [
+      "RT277-1: Every function on the approved list is seen working on one version."
+    ]
+  },
+  "open_items": [],
+  "validation": {
+    "review_verdict": "PENDING",
+    "proof_records": [],
+    "implementation_result": "NOT_IMPLEMENTED_NOT_RUN"
+  }
+}

@@ -1,4 +1,13 @@
 {
+  "rewrite_20270101": {
+    "decided_by": "Operator, 2027-01-01",
+    "record_ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/WP-KERNEL-012-microtask-rewrite-20270101.json",
+    "meaning": "Cut, overtaken or tests only",
+    "disposition": "CUT",
+    "change_or_reason": "Tracker only; split into MT-045 to MT-055.",
+    "carried_over": "Open: LoRA training tools (never built, future work). An export without the rejected images counts as complete (MT-273).",
+    "status_before": "REOPENED_FOR_SURREAL_PORT"
+  },
   "schema_id": "hsk.microtask_contract@1",
   "schema_version": "microtask_contract_v1",
   "contract_authority": "PRIMARY_MACHINE_READABLE",
@@ -34,7 +43,7 @@
     "D15 (MT-031 follow-ups): (a) envelope-wrap the OTHER 5 Facial review commands (claim/decision/status/montage/session) with durable HTTP-200 outcome envelopes + receipts, exactly like export got in MT-031 (MT-031 scoped to export per acceptance 'at least one blocked path'). (b) SPEC DECISION: a fully-decided Facial export that intentionally rejects/holds some images is currently labeled 'degraded' (funnel/problems non-empty) with a recovery_hint implying incompleteness - a plausible false-degraded that could push a model into needless recovery. Operator/spec to decide whether reject/hold-only exports should be 'succeeded'. (c) atelier_panel.rs:7600 doc comment ('surfaces the backend HTTP error text honestly') is now slightly incomplete (blocked/degraded/error arrive as Ok envelopes) - accurate only for genuine transport failures; tidy in a doc pass."
   ],
   "lifecycle": {
-    "status": "REOPENED_FOR_SURREAL_PORT",
+    "status": "SUPERSEDED",
     "active": false,
     "validator_verdict": "PASS_V1",
     "claimed_by": "KERNEL_BUILDER-20260705-003842",
