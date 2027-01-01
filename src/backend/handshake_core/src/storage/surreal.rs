@@ -231,7 +231,7 @@ where
     let mut checked = config.clone().with_shutdown_wait_timeout(Duration::from_secs(300))?;
     checked.path = folder.to_path_buf();
     let mut unsynced = checked.clone();
-    unsynced.test_datastore_sync_never = true;
+    unsynced.skip_disk_sync = true;
     tracing::info!(target: "handshake_core", folder = %folder.display(), "setting up a new store");
 
     let storage = SurrealStorage::open(unsynced).await?;
@@ -1128,12 +1128,9 @@ pub struct SurrealStorageConfig {
     statement_timeout: Duration,
     engine_query_timeout: Option<Duration>,
     engine_transaction_timeout: Option<Duration>,
-    /// Open RocksDB with `?sync=never` (IV 2026-09-23). Outside test support only
-    /// [`set_up_new_store`] sets it, for a store that nobody has used yet; see [`Self::with_test_sync_from_env`].
-    test_datastore_sync_never: bool,
-    /// TEST-ONLY: keep the engine default (`Every`) even when [`HANDSHAKE_TEST_SURREAL_SYNC_ENV`]
-    /// is `never`; for crash/durability proofs. See [`Self::with_test_datastore_sync_durable`].
-    test_datastore_sync_durable: bool,
+    /// Open RocksDB with `?sync=never`: it does not wait for the disk at each commit. Only
+    /// [`set_up_new_store`] sets it, for a store that nobody has used yet.
+    skip_disk_sync: bool,
 }
 
 impl SurrealStorageConfig {
@@ -1171,17 +1168,8 @@ impl SurrealStorageConfig {
             // Off by default; see DEFAULT_ENGINE_QUERY_TIMEOUT for the evidence.
             engine_query_timeout: None,
             engine_transaction_timeout: None,
-            test_datastore_sync_never: false,
-            test_datastore_sync_durable: false,
+            skip_disk_sync: false,
         })
-    }
-
-    /// Whether this store opens with `?sync=never`. Test-support builds apply
-    /// [`HANDSHAKE_TEST_SURREAL_SYNC_ENV`]`=never` to EVERY opener (first open and reopen alike, so
-    /// the endpoint form never differs between them), unless the config is pinned durable. Without
-    /// test support only the explicit flag counts, and only [`set_up_new_store`] sets it.
-    pub fn test_datastore_sync_never(&self) -> bool {
-        self.test_datastore_sync_never
     }
 
     /// Sets how long each caller waits for the shared background close.
@@ -2963,7 +2951,7 @@ impl SurrealStorage {
         let engine_config = EngineConfig::new()
             .query_timeout(config.engine_query_timeout())
             .transaction_timeout(config.engine_transaction_timeout());
-        let client = if config.test_datastore_sync_never() {
+        let client = if config.skip_disk_sync {
             // The SDK keeps the query string (surrealdb-3.2.0 `opt/endpoint/mod.rs`
             // path_to_string) and the datastore maps `sync=never` to `datastore_sync`.
             let endpoint = format!("{}?sync=never", config.path().display());
