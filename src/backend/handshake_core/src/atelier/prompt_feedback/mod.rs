@@ -629,23 +629,23 @@ const FIND_CASE_BY_SOURCE_STATEMENT: &str = concat!(
        WHERE adapter_id = $adapter_id AND source_case_id = $source_case_id LIMIT 1;"
 );
 
-// SELECT evaluates each bound case block in the same explicit transaction.
-// Unlike a closure passed to array::map, the SELECT block can mutate records.
+// The loop writes each bound case once; the last statement only reads the stored rows. The engine
+// evaluates the block of a SELECT VALUE twice, so a block that writes must not stand there.
 const IMPORT_CASES_TRANSACTION: &str = concat!(
-    "BEGIN TRANSACTION; SELECT VALUE { LET $domain = $this.domain; ",
-    "LET $idempotency_key = $this.idempotency_key; LET $ledger_id = $this.ledger_id; LET $kernel_event_id = ",
-    "$this.kernel_event_id; LET $event_version = $this.event_version; LET $kernel_task_run_id = ",
-    "$this.kernel_task_run_id; LET $session_run_id = $this.session_run_id; LET $kernel_aggregate_type = ",
-    "$this.kernel_aggregate_type; LET $kernel_aggregate_id = $this.kernel_aggregate_id; LET $event_type = ",
-    "$this.event_type; LET $actor_kind = $this.actor_kind; LET $actor_id = $this.actor_id; LET $causation_id = ",
-    "$this.causation_id; LET $correlation_id = $this.correlation_id; LET $payload_hash = $this.payload_hash; LET ",
-    "$source_component = $this.source_component; LET $ledger_payload = $this.ledger_payload; LET $wsids = $this.wsids; ",
-    "LET $authority_resource_id = $this.authority_resource_id; ",
-    "LET $authority_session_id = $this.authority_session_id; ",
-    "LET $authority_capability_id = $this.authority_capability_id; ",
-    "LET $authority_action = $this.authority_action; LET $created_at = ",
-    "$this.created_at; LET $atelier_id = $this.atelier_id; LET $atelier_event_uuid = $this.atelier_event_uuid; ",
-    "LET $event_family = $this.event_family; LET $atelier_payload = $this.atelier_payload; ",
+    "BEGIN TRANSACTION; FOR $entry IN $entries { LET $domain = $entry.domain; ",
+    "LET $idempotency_key = $entry.idempotency_key; LET $ledger_id = $entry.ledger_id; LET $kernel_event_id = ",
+    "$entry.kernel_event_id; LET $event_version = $entry.event_version; LET $kernel_task_run_id = ",
+    "$entry.kernel_task_run_id; LET $session_run_id = $entry.session_run_id; LET $kernel_aggregate_type = ",
+    "$entry.kernel_aggregate_type; LET $kernel_aggregate_id = $entry.kernel_aggregate_id; LET $event_type = ",
+    "$entry.event_type; LET $actor_kind = $entry.actor_kind; LET $actor_id = $entry.actor_id; LET $causation_id = ",
+    "$entry.causation_id; LET $correlation_id = $entry.correlation_id; LET $payload_hash = $entry.payload_hash; LET ",
+    "$source_component = $entry.source_component; LET $ledger_payload = $entry.ledger_payload; LET $wsids = $entry.wsids; ",
+    "LET $authority_resource_id = $entry.authority_resource_id; ",
+    "LET $authority_session_id = $entry.authority_session_id; ",
+    "LET $authority_capability_id = $entry.authority_capability_id; ",
+    "LET $authority_action = $entry.authority_action; LET $created_at = ",
+    "$entry.created_at; LET $atelier_id = $entry.atelier_id; LET $atelier_event_uuid = $entry.atelier_event_uuid; ",
+    "LET $event_family = $entry.event_family; LET $atelier_payload = $entry.atelier_payload; ",
     "LET $rid = $domain.case_rid; ",
     atelier_event_sql!(),
     "IF (SELECT VALUE id FROM $rid)[0] = NONE { CREATE $rid CONTENT {  case_id: $domain.case_id, project_id: ",
@@ -667,7 +667,8 @@ const IMPORT_CASES_TRANSACTION: &str = concat!(
     "expected_failure = $domain.expected_failure,  image_artifact_ref = $domain.image_artifact_ref, ",
     "sheet_artifact_ref = $domain.sheet_artifact_ref, axes = $domain.axes,  hardcore_fields = ",
     "$domain.hardcore_fields, imported_by = $domain.imported_by; }; ",
-    "RETURN (SELECT ", prompt_case_select!(), " FROM $rid)[0]; } FROM $entries; COMMIT TRANSACTION;"
+    "}; SELECT VALUE { LET $rid = $this.domain.case_rid; RETURN (SELECT ", prompt_case_select!(),
+    " FROM $rid)[0]; } FROM $entries; COMMIT TRANSACTION;"
 );
 
 #[derive(SurrealValue)]
@@ -971,7 +972,7 @@ impl AtelierStore {
                     ctx.query_values_at(
                         IMPORT_CASES_TRANSACTION,
                         PromptCaseBatchBindings { entries },
-                        1,
+                        2,
                     )
                     .await
                 })
