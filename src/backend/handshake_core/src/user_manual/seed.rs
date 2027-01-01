@@ -1569,7 +1569,7 @@ fn page_atelier_storage_authority() -> NewUserManualPage {
             ),
             section(
                 "inputs_outputs",
-                "Intake classification, contact sheets and facial review",
+                "Intake classification, contact sheets, facial review and single files",
                 "Each route needs the signed-in account session: fs.read to read, fs.write to \
                  change. It reaches only that account's batches, items and artifacts.\n\n\
                  - `POST /atelier/intake/items/:item_id/classification`\n\
@@ -1595,7 +1595,17 @@ fn page_atelier_storage_authority() -> NewUserManualPage {
                  link that leads out of the folder and a broken picture are named and the rest goes \
                  on. Stop leaves a batch; choosing the same folder again continues it. A kept \
                  (accepted) item is the account's media asset. A picture that was not opened (WebP has \
-                 no decoder in analysis) is recommended for review, never culled.",
+                 no decoder in analysis) is recommended for review, never culled.\n\n\
+                 One file without a batch: `POST /atelier/media-assets` stores one picture or video as a \
+                 media asset of the account. The body is the file's bytes and `Content-Type` its media \
+                 type; the route takes no path. Optional headers: `x-hsk-source-provenance` and \
+                 `x-hsk-filename-hint`. The limit is 4 GiB, or `HANDSHAKE_MEDIA_INGEST_MAX_BYTES`. The \
+                 answer is 201 with {asset_id, content_hash, byte_len, mime, artifact_ref, dedup_hit}, or \
+                 200 with `dedup_hit` true when the account already holds the same bytes; then no second \
+                 copy stays. Refused: 413 `payload_too_large`; 400 `empty_payload`, \
+                 `payload_stream_failed` (the upload broke off; send it again) or \
+                 `missing_or_unsupported_content_type` (no type, or multipart). \
+                 `GET /atelier/media-assets/:asset_id/bytes` reads the file back.",
             ),
             section(
                 "recovery",
@@ -1615,6 +1625,7 @@ fn page_atelier_storage_authority() -> NewUserManualPage {
             route_anchor("GET", "/atelier/overview"),
             route_anchor("GET", "/atelier/command-corpus"),
             route_anchor("POST", "/atelier/intake/folder-import"),
+            route_anchor("POST", "/atelier/media-assets"),
             route_anchor("POST", "/atelier/intake/items/:item_id/classification"),
             route_anchor("POST", "/atelier/intake/batches/:batch_id/facial/analyze"),
             route_anchor("POST", "/atelier/intake/batches/:batch_id/facial/review/session"),
