@@ -22,7 +22,7 @@
   },
   "context_capsule": {
     "specification_anchor_refs": [
-      ".GOV/spec/SPEC_CURRENT.md (v02.234), section 15.10: GPU-QUOTA-001 to GPU-QUOTA-016",
+      ".GOV/spec/SPEC_CURRENT.md (v02.235), section 15.10: GPU-QUOTA-001 to GPU-QUOTA-018",
       "Section 15.9: NATIVE-RENDER-BOOT, for the start before sign-in"
     ],
     "read_context": [
@@ -310,7 +310,7 @@
       "A claim belongs to one process (number and start time). Only proof that exactly that process has ended settles its memory. No time limit and no button that clears everything.",
       "The ledger names its users by a registered module name, not by a fixed list in code, so a later part such as a 3D engine can join without a change of the ledger."
     ],
-    "waits_for_the_operator": "Two additions to section 15.10 of the Master Spec: a small fixed allowance for the window before a policy can be read, and proven end of a process as evidence of settlement.",
-    "numbers": "The figures are the judgement of the lead and the research agent; the Master Spec names none."
+    "numbers": "The figures are the judgement of the lead and the research agent; the Master Spec names none.",
+    "master_spec": "v02.235 adds GPU-QUOTA-017 (start allowance of at most 1 GiB for the window) and GPU-QUOTA-018 (proven end of a process settles its claim). Approved by the Operator on 2027-01-01 (\"Approve package\"); the exact text was written by the lead. The independent check of this microtask also checks both clauses."
   }
 }

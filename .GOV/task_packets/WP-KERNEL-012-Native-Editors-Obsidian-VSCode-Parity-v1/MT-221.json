@@ -1056,7 +1056,7 @@
     ]
   },
   "functions_without_native_screen_20270101": {
-    "status": "OPEN. Each needs a native screen in WP-KERNEL-012 or an Operator-approved drop.",
+    "status": "Each row with a decision is settled by it. Rows without a decision are still open.",
     "source": "Reading of 98b4585be; not run",
     "rows": [
       {
@@ -1067,82 +1067,98 @@
       {
         "feature": "Timeline",
         "could": "browse recorded events on a time line and pin slices",
-        "native": "PaneType::Timeline is a placeholder. The Flight Recorder list stays."
+        "native": "PaneType::Timeline is a placeholder. The Flight Recorder list stays.",
+        "decision": "Owner: MT-253"
       },
       {
         "feature": "Status and debug panel",
         "could": "see backend health, database, recent events and backend log lines",
-        "native": "No backend log lines in the native app."
+        "native": "No backend log lines in the native app.",
+        "decision": "Owner: New small microtask after MT-214: health, log lines, missing-program warning, debug export"
       },
       {
         "feature": "Dependency failure banner",
         "could": "be told that a required program is missing",
-        "native": "No counterpart found."
+        "native": "No counterpart found.",
+        "decision": "Owner: New small microtask after MT-214: health, log lines, missing-program warning, debug export"
       },
       {
         "feature": "Evidence drawer",
         "could": "open the evidence behind a problem or job",
-        "native": "No counterpart found."
+        "native": "No counterpart found.",
+        "decision": "Owner: MT-253"
       },
       {
         "feature": "Debug bundle export",
         "could": "export a debug bundle and save it",
-        "native": "No export screen at this commit (app/debug_bundle.rs is absent here); the backend route stays."
+        "native": "No export screen at this commit (app/debug_bundle.rs is absent here); the backend route stays.",
+        "decision": "Owner: New small microtask after MT-214: health, log lines, missing-program warning, debug export"
       },
       {
         "feature": "Governance pack export",
         "could": "export a governance pack",
-        "native": "No counterpart found."
+        "native": "No counterpart found.",
+        "decision": "After WP-KERNEL-012, not in it. Approved by the Operator on 2027-01-01 (\"Approve package\")."
       },
       {
         "feature": "Session chat log drawer (ANS001)",
         "could": "read the recorded chat of this app's model sessions",
-        "native": "No counterpart found."
+        "native": "No counterpart found.",
+        "decision": "Owner: MT-239 and MT-254"
       },
       {
         "feature": "Kernel DCC projection",
         "could": "read the projection of work packets and runtime state",
-        "native": "PaneType::KernelDcc is a placeholder in the default factory list."
+        "native": "PaneType::KernelDcc is a placeholder in the default factory list.",
+        "decision": "Owner: MT-253"
       },
       {
         "feature": "Loom block panel",
         "could": "open one Loom block with its fields and links",
-        "native": "PaneType::LoomBlock has no own screen."
+        "native": "PaneType::LoomBlock has no own screen.",
+        "decision": "Owner: MT-263"
       },
       {
         "feature": "Loom AI review",
         "could": "review AI suggestions for Loom blocks",
-        "native": "Native has no call to ai-jobs or ai-suggestions."
+        "native": "Native has no call to ai-jobs or ai-suggestions.",
+        "decision": "Owner: MT-228, after MT-262"
       },
       {
         "feature": "Source control",
         "could": "status, diff, blame, branches, stage and commit",
-        "native": "source_control.rs exists, but no pane shows it at this commit: PaneType::SourceControl has only the placeholder (app.rs:6023)."
+        "native": "source_control.rs exists, but no pane shows it at this commit: PaneType::SourceControl has only the placeholder (app.rs:6023).",
+        "decision": "Owner: New small microtask after MT-214: terminal and source control"
       },
       {
         "feature": "Terminal panel",
         "could": "open a terminal, search it, follow links",
-        "native": "No terminal screen in the native sources at this commit; the census names files that are not here."
+        "native": "No terminal screen in the native sources at this commit; the census names files that are not here.",
+        "decision": "Owner: New small microtask after MT-214: terminal and source control"
       },
       {
         "feature": "Inference lab",
         "could": "LoRA stack, steering and refusal vectors, contrastive capture, AB compare, KV cache, speculative decoding, state vectors, distillation queue",
-        "native": "PaneType::InferenceLab is a placeholder."
+        "native": "PaneType::InferenceLab is a placeholder.",
+        "decision": "After WP-KERNEL-012, not in it. Approved by the Operator on 2027-01-01 (\"Approve package\")."
       },
       {
         "feature": "Session replay and search",
         "could": "list all recorded sessions, search across them, replay and export one",
-        "native": "Native shows one run, no list of all sessions, no search, replay or export."
+        "native": "Native shows one run, no list of all sessions, no search, replay or export.",
+        "decision": "Owner: MT-239 and MT-254"
       },
       {
         "feature": "Visual debugger",
         "could": "inspect the screen and capture it",
-        "native": "PaneType::VisualDebugger is a placeholder; a snapshot from Settings exists."
+        "native": "PaneType::VisualDebugger is a placeholder; a snapshot from Settings exists.",
+        "decision": "After WP-KERNEL-012, not in it. Approved by the Operator on 2027-01-01 (\"Approve package\")."
       },
       {
         "feature": "AI suggestions inside a note by role, and \"summarise document\"",
         "could": "ask for an edit suggestion or a summary on an old note",
-        "native": "Already unusable: the notes addresses refuse every call."
+        "native": "Already unusable: the notes addresses refuse every call.",
+        "decision": "After WP-KERNEL-012, not in it. Approved by the Operator on 2027-01-01 (\"Approve package\")."
       },
       {
         "feature": "Partly compared only",
