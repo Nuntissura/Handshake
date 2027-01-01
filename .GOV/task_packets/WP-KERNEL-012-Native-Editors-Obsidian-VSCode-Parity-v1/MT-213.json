@@ -1919,6 +1919,11 @@
     "covers": "One Kumihimo change (kept frames for AC213-3, typed composition input for AC216-4): the temporary local branches codex/asset-* and codex/stage-* that the create-assets workflow makes in its private clones, the temporary Handshake clone with its own branch for the consumer check, the upload of the staged change to codex/handpick before the independent review, and deleting exactly those branches and work copies afterwards.",
     "does_not_cover": "Any other branch, a release before the independent review, or deleting anything this change did not make",
     "branches_made": [],
-    "removed": []
+    "removed": [],
+    "removal": {
+      "operator_verbatim": "bot remove the branch after code is merged in kernel 012 abd also updated in the portal library asset",
+      "when": "Only when both are verified: the Handshake side is merged into feat/WP-KERNEL-012, and the released Kumihimo revision is in the Portal Asset Library and read back there",
+      "what": "Exactly the branches and work copies listed in branches_made"
+    }
   }
 }
