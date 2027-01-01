@@ -18,7 +18,8 @@ use super::screenshot::divider_frame::{WitnessPass, WitnessSlot};
 use super::screenshot::{ScreenshotError, ScreenshotResult};
 use crate::backend_client::{ArgusActionReceiptClient, ArgusActionReceiptEnvelope};
 use crate::local_account::AuthenticatedContext;
-use crate::workspace_activation_observation::WorkspaceActivationReadback;
+use handshake_app_state_workspace::Binding;
+use handshake_backend_workspaces::Readback;
 
 /// Marker type of the egui host.
 #[derive(Clone, Copy, Debug, Default)]
@@ -82,7 +83,7 @@ impl ActionHost for EguiHost {
 }
 
 /// The admitted original of one workspace activation, as the wire port holds it.
-pub struct EguiReadback(WorkspaceActivationReadback);
+pub struct EguiReadback(Readback);
 
 /// The egui host's state of one window registry: the divider witness slot, which the frame loop drives.
 #[derive(Default)]
@@ -166,13 +167,11 @@ impl WireHost for EguiHost {
         generation: u64,
         backend: String,
     ) -> Option<EguiReadback> {
-        WorkspaceActivationReadback::new(account, workspace_id, operation_id, generation, backend)
-            .ok()
-            .map(EguiReadback)
+        Readback::new(Binding { account, workspace: workspace_id, operation: operation_id, generation }, backend).map(EguiReadback)
     }
 
     fn readback_matches_owner(readback: &EguiReadback, account: &Arc<AuthenticatedContext>, workspace_id: &str) -> bool {
-        readback.0.matches_owner(account, workspace_id)
+        readback.0.belongs_to(account, workspace_id)
     }
 
     fn readback_matches_original(
@@ -183,7 +182,13 @@ impl WireHost for EguiHost {
         generation: u64,
         backend: &str,
     ) -> bool {
-        readback.0.matches_original(account, workspace_id, operation_id, generation, backend)
+        let binding = Binding {
+            account: account.clone(),
+            workspace: workspace_id.to_owned(),
+            operation: operation_id,
+            generation,
+        };
+        readback.0.is_for(&binding, backend)
     }
 
     fn fetch_readback(readback: &EguiReadback) -> BoxFuture<'_, serde_json::Value> {

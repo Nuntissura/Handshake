@@ -19,7 +19,7 @@
 # standalone (so cargo run from its own dir still resolves cleanly, as MT-081 designed) while this
 # crate consumes it purely as a path dependency.
 [workspace]
-exclude = ["diag_ring", "workspace_activation"]
+exclude = ["diag_ring"]
 
 # release-native: for INSTALLER builds only. Dev builds use --profile dev. CI smoke tests use
 # --profile release. (CONTROL-2: lto='fat' + codegen-units=1 is slow; gate fat-LTO behind the
@@ -115,6 +115,15 @@ handshake_app_state_operations = { path = "../handshake_app_state/operations" }
 handshake_app_state_settings = { path = "../handshake_app_state/settings" }
 handshake_backend_layout = { path = "../handshake_backend/layout" }
 handshake_backend_settings = { path = "../handshake_backend/settings" }
+handshake_app_state_background = { path = "../handshake_app_state/background" }
+handshake_app_state_workspace = { path = "../handshake_app_state/workspace" }
+handshake_backend_health = { path = "../handshake_backend/health" }
+handshake_backend_workspaces = { path = "../handshake_backend/workspaces" }
+handshake_app_state_sidebar = { path = "../handshake_app_state/sidebar" }
+handshake_backend_sidebar = { path = "../handshake_backend/sidebar" }
+handshake_app_state_tags = { path = "../handshake_app_state/tags" }
+handshake_backend_loom = { path = "../handshake_backend/loom" }
+handshake_backend_tags = { path = "../handshake_backend/tags" }
 handshake_app_state_session = { path = "../handshake_app_state/session" }
 handshake_backend_account = { path = "../handshake_backend/account" }
 handshake_backend_connection = { path = "../handshake_backend/connection" }
@@ -146,9 +155,9 @@ handshake_code_editor_panels_model = { path = "../handshake_code_editor/panels_m
 handshake_code_editor_files = { path = "../handshake_code_editor/files" }
 handshake_code_editor_highlight = { path = "../handshake_code_editor/highlight" }
 handshake_code_editor_text_input = { path = "../handshake_code_editor/text_input" }
+handshake_code_editor_typing = { path = "../handshake_code_editor/typing" }
 handshake_code_editor_intelligence = { path = "../handshake_code_editor/intelligence" }
 handshake_code_editor_language_server = { path = "../handshake_code_editor/language_server" }
-handshake-workspace-activation = { path = "workspace_activation" }
 
 hex = "0.4"
 ed25519-dalek = "3.0.0"

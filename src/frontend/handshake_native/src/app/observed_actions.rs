@@ -35,7 +35,6 @@ use handshake_app_state_operations::unified_undo::UnifiedUndo;
 
 use super::*;
 use crate::accessibility::UiTreeSnapshot;
-use crate::backend_client::SidebarMutationReceipt;
 use crate::interop::SharedSelection;
 
 /// The unified undo state, as a model reads it.
@@ -66,7 +65,7 @@ pub(super) struct ObservedActions {
     pub(super) switcher_search: quick_switcher::Search,
     pub(super) ckc_module: ckc_module::Select,
     pub(super) graph_action: GraphAction,
-    pub(super) pin_removal: PinRemoval<SidebarMutationReceipt>,
+    pub(super) pin_removal: PinRemoval<serde_json::Value>,
     pub(super) memory_proposal_flow: MemoryProposalFlow,
     /// The shared selection and the proposal of the previous snapshot: an action must move off them.
     pub(super) prior_selection: String,
@@ -1597,22 +1596,7 @@ impl HandshakeApp {
 
     // ── WP-KERNEL-012 MT-024 V4: authoritative mounted pin-removal completion ────────────────────────
 
-    /// The `(workspace_id, block_id)` a mounted `sidebar.pin.{id}.remove` control currently addresses.
-    /// Derived from the live mounted panel, so a control that is no longer backed by a real pinned row
-    /// produces no declaration and therefore cannot be steered into an unbacked completion.
-    pub(super) fn sidebar_pin_removal_target(&self, author_id: &str) -> Option<(String, String)> {
-        let panel = self.editor_mounts.secondary.sidebar_panel.lock().ok()?;
-        let workspace_id = panel.workspace_id.clone();
-        if workspace_id.is_empty() {
-            return None;
-        }
-        let block = panel.pins.iter().find(|block| {
-            crate::graph::sidebar_panel::pin_remove_author_id(&block.block_id) == author_id
-        })?;
-        Some((workspace_id, block.block_id.clone()))
-    }
-
-    /// Bind a mounted `SidebarEvent::RemovePin` to the durable MT-024 observer. Called from the host
+    /// Bind a pin that leaves the list to the durable MT-024 observer. Called from the host
     /// event pump so an operator-driven removal is equally observable; the projection reconcile below
     /// covers the Argus dispatch ordering.
     pub(super) fn begin_sidebar_pin_removal(&mut self, workspace_id: &str, block_id: &str) {
@@ -1654,40 +1638,6 @@ impl HandshakeApp {
         format!("{}…", &trimmed[..cut])
     }
 
-    /// Bounded terminal proof detail for one pin removal: the backend's authoritative operation
-    /// receipt plus the authoritative refreshed-pin evidence. Stays inside the click-completion
-    /// `terminal_detail` byte budget because only counts (not the whole refreshed list) are carried.
-    pub(super) fn sidebar_pin_removal_detail(
-        completion: &PinRemoval<SidebarMutationReceipt>,
-        refreshed_pin_count: Option<usize>,
-        refreshed_contains_block: Option<bool>,
-        refresh_error: Option<&str>,
-    ) -> String {
-        // The backend-authored strings inside the receipt are bounded here so the whole terminal
-        // token always fits the click-completion detail budget.
-        let mut receipt = completion.receipt().cloned();
-        if let Some(receipt) = receipt.as_mut() {
-            receipt.failure = receipt
-                .failure
-                .as_deref()
-                .map(|failure| Self::bounded_text(failure, 320));
-            receipt.event_ledger_lookup =
-                Self::bounded_text(&receipt.event_ledger_lookup, 160);
-        }
-        serde_json::json!({
-            "schema_id": "hsk.wp_kernel_012.mt_024.pin_removal_terminal_detail@1",
-            "target_author_id": completion.target(),
-            "workspace_id": completion.workspace_id(),
-            "block_id": completion.block_id(),
-            "operation_receipt": receipt,
-            "authoritative_refreshed_pin_count": refreshed_pin_count,
-            "authoritative_refresh_contains_block": refreshed_contains_block,
-            "authoritative_refresh_error": refresh_error
-                .map(|error| Self::bounded_text(error, 320)),
-        })
-        .to_string()
-    }
-
     /// Advance the durable observer for an Argus-dispatched Remove control before the same captured
     /// snapshot is acknowledged. Without this the first post-dispatch snapshot would still show the
     /// observer at its pre-click generation and the ActionChannel would terminalize the receipt as
@@ -1705,7 +1655,7 @@ impl HandshakeApp {
         let Some((author_id, _payload, declared_semantic)) = activation else {
             return;
         };
-        let Some((workspace_id, block_id)) = self.sidebar_pin_removal_target(&author_id)
+        let Some((workspace_id, block_id)) = self.editor_mounts.secondary.sidebar.pin_of(&author_id)
         else {
             return;
         };
@@ -1748,7 +1698,7 @@ impl HandshakeApp {
             .iter_nodes()
             .filter_map(|node| {
                 let author_id = node.author_id.as_deref()?;
-                let (workspace_id, block_id) = self.sidebar_pin_removal_target(author_id)?;
+                let (workspace_id, block_id) = self.editor_mounts.secondary.sidebar.pin_of(author_id)?;
                 let semantic =
                     pin_removal::semantic(&workspace_id, &block_id, author_id);
                 self.observed.pin_removal
@@ -1762,7 +1712,7 @@ impl HandshakeApp {
                 disable_node(snapshot, &author_id);
             }
         }
-        publish(snapshot, &PinRemoval::<SidebarMutationReceipt>::CHANNEL, self.observed.pin_removal.observer_value());
+        publish(snapshot, &PinRemoval::<serde_json::Value>::CHANNEL, self.observed.pin_removal.observer_value());
     }
 
     // ── WP-KERNEL-012 MT-064 V5: canonical proposal-flow completion ─────────────────────────────

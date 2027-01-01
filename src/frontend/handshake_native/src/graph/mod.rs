@@ -76,23 +76,6 @@ pub use folder_tree::{
     NODE_AUTHOR_ID_PREFIX as FOLDER_TREE_NODE_AUTHOR_ID_PREFIX, RETRY_AUTHOR_ID,
 };
 
-pub use tags_panel::{
-    hub_add_tag_author_id, hub_member_author_id, hub_title_author_id, tag_chip_color,
-    tag_chip_color_index, tag_row_author_id, AddTagCandidate, HubMember, LoomTagHubPanel,
-    LoomTagsPanel, TagEntry, TagHubEvent, TagsPanelEvent, HUB_ADD_SEARCH_AUTHOR_ID,
-    HUB_ADD_TAG_AUTHOR_ID_PREFIX, HUB_MEMBER_AUTHOR_ID_PREFIX, HUB_TITLE_AUTHOR_ID_PREFIX,
-    SEARCH_AUTHOR_ID, TAG_CHIP_PALETTE_LEN, TAG_ROW_AUTHOR_ID_PREFIX,
-};
-
-pub use sidebar_panel::{
-    backlink_row_author_id, breadcrumb_author_id, favorite_remove_author_id,
-    favorite_row_author_id, pin_remove_author_id, pin_row_author_id, section_retry_author_id,
-    truncate_label, unlinked_row_author_id, BacklinkRow, BreadcrumbEntry, LoomSidebarPanel,
-    SectionKind, SidebarBlock, SidebarEvent, UnlinkedRow, BACKLINK_ROW_AUTHOR_ID_PREFIX,
-    BREADCRUMB_AUTHOR_ID_PREFIX, FAVORITE_ROW_AUTHOR_ID_PREFIX, MAX_BREADCRUMBS,
-    PIN_ROW_AUTHOR_ID_PREFIX, UNLINKED_ROW_AUTHOR_ID_PREFIX,
-};
-
 pub use wiki_page_panel::{
     cancel_author_id, content_author_id, edit_area_author_id, edit_author_id, rebuild_author_id,
     retry_author_id, save_author_id, title_author_id, verdict_is_stale, LoomWikiPagePanel,

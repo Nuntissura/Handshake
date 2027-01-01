@@ -6,6 +6,8 @@
 mod code_explorer_view;
 mod code_files;
 mod code_files_view;
+mod code_opening;
+mod code_saving;
 mod code_index_view;
 mod code_recovery_view;
 mod journal_editor;
@@ -13,9 +15,15 @@ mod layout_restore;
 mod new_note;
 mod note_reference_navigation;
 mod settings_saving;
+mod backend_watch;
+mod workspaces;
 mod layout_saving;
+pub(crate) use sidebar::{SharedSidebarPage, SidebarPage};
+pub(crate) use tags::{SharedTagsPage, TagsPage};
 mod observed_actions;
 mod problems_view;
+mod sidebar;
+mod tags;
 
 use handshake_backend_connection::Authorize as _;
 use handshake_backend_settings::SettingsBackend;
@@ -30,7 +38,7 @@ use handshake_backend_layout::LayoutBackend;
 
 use crate::accessibility::{self, ChromeWidget};
 use crate::atelier_side_panel::AtelierSidePanel;
-use crate::backend_client::{self, HealthInfo};
+use crate::backend_client;
 use crate::code_editor::code_nav::CodeNavClient;
 use crate::code_editor::keymap::CodeEditorAction;
 use crate::code_editor::panel::{CodeEditorHostCommand, CodeEditorPanel};
@@ -38,7 +46,6 @@ use crate::editor_pane_factories::{
     CodeEditorDocumentStore, CodeEditorPaneMount, EditorSessionContext, RichEditorDocumentStore,
     RichEditorPaneMount, RichPaneEvents, SharedSessionContext,
 };
-use crate::error::AppError;
 use crate::event_bus::{new_shell_event_bus, ShellEvent, ShellEventReceiver, ShellEventSender};
 use crate::layout_persistence::{
     DrawersState, LayoutSnapshot, LAYOUT_SCHEMA_ID,
@@ -55,10 +62,7 @@ use crate::pane_registry::{
     PaneRenderContext, PaneType, PlaceholderPaneFactory,
 };
 use crate::popout_window::{popout_title_for, PopOutGeometry, PopOutManager};
-use crate::project_tabs::{
-    fetch_workspaces_authenticated, FetchState, ProjectItem, ProjectTabBar, ProjectTabColors,
-    WorkspaceRootError, PROJECT_TAB_BAR_HEIGHT,
-};
+use handshake_app_state_workspace::{WorkspaceList, WorkspaceRootError};
 use crate::rails::{apply_rail_scrollbar_style, RailColors, RailDimensions};
 use crate::rich_editor::renderer::rich_editor_widget::RichEditorState;
 use crate::split_layout::{
@@ -329,47 +333,6 @@ fn spawn_stage_ledger_emit(
     });
 }
 
-struct CodeRefNavigationOperation {
-    generation: u64,
-    symbol_entity_id: String,
-    source_file_hint: String,
-    origin_pane: Option<PaneId>,
-    origin_content_id: String,
-    source_panel: Arc<CodeEditorPanel>,
-    explicit_byte_offset: Option<usize>,
-    preserve_origin: bool,
-    workspace_id: String,
-    /// Exact rich pane/document that emitted the clicked chip. Navigation focuses Code before the
-    /// async resolve returns, so completion must never derive its mutation target from active focus.
-    origin_rich_view: Option<(String, Option<String>)>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-struct CodeNavigationScope {
-    origin_pane: Option<PaneId>,
-    origin_content_id: String,
-}
-
-impl CodeNavigationScope {
-    fn new(origin_pane: Option<PaneId>, origin_content_id: impl Into<String>) -> Self {
-        Self {
-            origin_pane,
-            origin_content_id: origin_content_id.into(),
-        }
-    }
-}
-
-impl CodeRefNavigationOperation {
-    fn scope(&self) -> CodeNavigationScope {
-        CodeNavigationScope::new(self.origin_pane.clone(), self.origin_content_id.clone())
-    }
-}
-
-struct CodeRefNavDelivery {
-    operation: CodeRefNavigationOperation,
-    resolved: Result<crate::interop::cross_ref::CodeRef, crate::interop::cross_ref::CrossRefError>,
-}
-type CodeRefNavCell = Arc<Mutex<VecDeque<CodeRefNavDelivery>>>;
 type MemoryProposalSubmitCell = Arc<
     Mutex<
         VecDeque<(
@@ -519,32 +482,6 @@ fn memory_proposal_review_buttons(
 struct AuthoritativeProposalSource {
     document_id: String,
     document_content: Option<String>,
-}
-
-fn take_current_code_ref_delivery(
-    queue: &mut VecDeque<CodeRefNavDelivery>,
-    pending: &HashMap<CodeNavigationScope, (u64, String)>,
-) -> Option<CodeRefNavDelivery> {
-    // Reject stale completions only inside their pane/source lane. A current completion from pane A
-    // must survive while pane B supersedes B-old with B-new.
-    queue.retain(|delivery| {
-        pending
-            .get(&delivery.operation.scope())
-            .is_some_and(|(generation, _)| *generation == delivery.operation.generation)
-    });
-    queue.pop_front()
-}
-
-fn navigate_code_panel_to_target(
-    panel: &CodeEditorPanel,
-    fallback_line: usize,
-    explicit_byte_offset: Option<usize>,
-) {
-    if let Some(byte_offset) = explicit_byte_offset {
-        panel.navigate_to_byte_offset(byte_offset);
-    } else {
-        panel.navigate_to_line(fallback_line);
-    }
 }
 
 fn rename_delivery_is_current(
@@ -755,25 +692,12 @@ fn unsaved_close_dialog(
 pub const HEARTBEAT_IDLE_REPAINT_INTERVAL: std::time::Duration =
     std::time::Duration::from_millis(250);
 
-/// WP-KERNEL-012 MT-088 (D2 internal_diagnostics — backend-down graceful degradation, §5.8.5 HARD).
-/// Cadence for the background `/health` re-probe. The ctor fires one `/health` poll; this re-arms it so
-/// a backend that goes down (then recovers) is continuously re-observed — which is what drives the
-/// debounced `BackendUnreachable`/`BackendRecovered` transition events and the re-connect after recovery
-/// (AC-008-6). Each probe is a single off-UI-thread `rt.spawn` (HBR-QUIET — no UI-thread blocking, no
-/// focus steal); 2s is frequent enough to notice a down/up transition promptly yet cheap on idle CPU.
-pub const HEALTH_REPROBE_INTERVAL: std::time::Duration = std::time::Duration::from_secs(2);
-
 /// A generous default all-monitors extent for the restore-time pop-out clamp before egui reports the
 /// real monitor size. Large enough that a legitimate position is never clamped on the first frame.
 const DEFAULT_MONITOR_EXTENT: egui::Rect =
     egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(10_000.0, 10_000.0));
 
-pub enum HealthDisplayState {
-    Loading,
-    Ok(HealthInfo),
-    Error(String),
-}
-
+use handshake_app_state_document_lifecycle::code_path;
 use handshake_app_state_document_lifecycle::notes::{self, Effect as NoteEffect, Event as NoteEvent};
 
 /// MT-099: pair the lifecycle request with the actual owner admission token.
@@ -790,210 +714,11 @@ type RichDocumentViewKey = notes::View;
 pub const NOTES_LOAD_ERROR_AUTHOR_ID: &str = "notes-document-load-error";
 pub const NOTES_LOAD_RETRY_AUTHOR_ID: &str = "notes-document-load-retry";
 
-/// MT-008 cross-file definition/jump delivery. File reads run on the app runtime's blocking pool and
-/// append to this FIFO; the UI thread applies only the latest generation.
-type CodeDocumentLoadResult = (
-    u64,
-    String,
-    std::path::PathBuf,
-    usize,
-    Result<String, String>,
-);
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct PendingCodeDocumentLoad {
-    generation: u64,
-    target_id: String,
-    origin_pane: Option<PaneId>,
-    origin_content_id: String,
-    navigation_scope: CodeNavigationScope,
-    origin_context_epoch: u64,
-    canonical_source_id: Option<String>,
-    canonical_source_workspace_id: Option<String>,
-    landing_byte_offset: Option<usize>,
-    preserve_origin: bool,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct PendingTabCloseTarget {
     pane_id: PaneId,
     pane_type: PaneType,
     content_id: Option<String>,
-}
-
-/// Completed atomic code-file save: document key, exact path, saved buffer version, originating
-/// panel incarnation, and outcome. The incarnation prevents a completion from mutating a later panel
-/// that reopened the same path and happened to reach the same local buffer version.
-type CodeDocumentSaveResult = (String, std::path::PathBuf, u64, u64, Result<(), String>);
-
-type QueuedCodeDocumentSave = (std::path::PathBuf, u64, u64, String);
-
-fn percent_decode_code_navigation_path(raw: &str) -> Result<String, String> {
-    fn hex(value: u8) -> Option<u8> {
-        match value {
-            b'0'..=b'9' => Some(value - b'0'),
-            b'a'..=b'f' => Some(value - b'a' + 10),
-            b'A'..=b'F' => Some(value - b'A' + 10),
-            _ => None,
-        }
-    }
-
-    let bytes = raw.as_bytes();
-    let mut decoded = Vec::with_capacity(bytes.len());
-    let mut index = 0;
-    while index < bytes.len() {
-        if bytes[index] == b'%' {
-            let (Some(high), Some(low)) = (
-                bytes.get(index + 1).copied().and_then(hex),
-                bytes.get(index + 2).copied().and_then(hex),
-            ) else {
-                return Err(format!(
-                    "invalid percent escape in navigation target '{raw}'"
-                ));
-            };
-            decoded.push((high << 4) | low);
-            index += 3;
-        } else {
-            decoded.push(bytes[index]);
-            index += 1;
-        }
-    }
-    String::from_utf8(decoded).map_err(|_| {
-        format!("navigation target is not valid UTF-8 after percent decoding: '{raw}'")
-    })
-}
-
-fn lexical_normalize_code_path(path: &std::path::Path) -> std::path::PathBuf {
-    use std::path::Component;
-    let mut normalized = std::path::PathBuf::new();
-    let mut anchored = false;
-    for component in path.components() {
-        match component {
-            Component::Prefix(prefix) => normalized.push(prefix.as_os_str()),
-            Component::RootDir => {
-                normalized.push(component.as_os_str());
-                anchored = true;
-            }
-            Component::CurDir => {}
-            Component::ParentDir => match normalized.components().next_back() {
-                Some(Component::Normal(_)) => {
-                    normalized.pop();
-                }
-                Some(Component::ParentDir) | None if !anchored => normalized.push(".."),
-                _ => {}
-            },
-            Component::Normal(segment) => normalized.push(segment),
-        }
-    }
-    normalized
-}
-
-fn canonical_or_lexical_code_path(path: &std::path::Path) -> std::path::PathBuf {
-    path.canonicalize()
-        .unwrap_or_else(|_| lexical_normalize_code_path(path))
-}
-
-fn resolve_code_navigation_path(
-    raw: &std::path::Path,
-    source_file: &str,
-    workspace_root: &Result<String, WorkspaceRootError>,
-) -> Result<std::path::PathBuf, String> {
-    let raw = raw.to_string_lossy();
-    let is_file_uri = raw
-        .get(..7)
-        .map(|prefix| prefix.eq_ignore_ascii_case("file://"))
-        .unwrap_or(false);
-    let candidate = if is_file_uri {
-        let uri = lsp_types::Url::parse(&raw)
-            .map_err(|error| format!("invalid file URI '{raw}': {error}"))?;
-        if uri.scheme() != "file" {
-            return Err(format!("navigation URI is not a file URI: '{raw}'"));
-        }
-        match uri.to_file_path() {
-            Ok(path) => path,
-            Err(_)
-                if uri
-                    .host_str()
-                    .is_none_or(|host| host.eq_ignore_ascii_case("localhost")) =>
-            {
-                // Language servers can emit a platform-neutral `file:///sibling.rs`. On Windows that
-                // URI has no drive and cannot become an absolute native path; retain its decoded relative
-                // identity so the source-document directory below can anchor it deterministically.
-                std::path::PathBuf::from(percent_decode_code_navigation_path(
-                    uri.path().trim_start_matches('/'),
-                )?)
-            }
-            Err(_) => {
-                return Err(format!(
-                    "remote/UNC file URI cannot be represented on this host: '{raw}'"
-                ));
-            }
-        }
-    } else {
-        std::path::PathBuf::from(percent_decode_code_navigation_path(&raw)?)
-    };
-
-    if candidate.is_absolute() {
-        return Ok(canonical_or_lexical_code_path(&candidate));
-    }
-    // Every relative target is relative to the source document, including explicit `./` and `../`
-    // forms. Language servers define these paths in document/workspace context; resolving either form
-    // against process CWD can silently open an unrelated shadow file when the app starts elsewhere.
-    // Without a source document, the only anchor is the chosen workspace root (MT-125); an unbound or
-    // stale root is a typed failure, never a process-CWD fallback.
-    let source = std::path::Path::new(source_file);
-    if !source_file.trim().is_empty() {
-        if let Some(parent) = source.parent() {
-            return Ok(lexical_normalize_code_path(&parent.join(candidate)));
-        }
-    }
-    let workspace = workspace_root.as_ref().map_err(|error| {
-        format!(
-            "relative navigation target has no source document or chosen workspace root: {error}"
-        )
-    })?;
-    Ok(canonical_or_lexical_code_path(
-        &std::path::Path::new(workspace).join(candidate),
-    ))
-}
-
-fn code_document_key(path: &std::path::Path) -> String {
-    let key = canonical_or_lexical_code_path(path)
-        .to_string_lossy()
-        .replace('\\', "/");
-    #[cfg(windows)]
-    {
-        key.to_ascii_lowercase()
-    }
-    #[cfg(not(windows))]
-    {
-        key
-    }
-}
-
-fn code_document_label(path: &std::path::Path) -> String {
-    path.file_name()
-        .and_then(|value| value.to_str())
-        .filter(|value| !value.is_empty())
-        .map(ToOwned::to_owned)
-        .unwrap_or_else(|| path.to_string_lossy().to_string())
-}
-
-/// Collision-free, disk-agnostic identity for one exact code block inside one rich document. Both
-/// the UTF-8 document id and every model-path index are encoded, so two notes or two blocks in the
-/// same note cannot share a native code panel.
-fn rich_code_block_content_id(document_id: &str, block_path: &[usize]) -> String {
-    use std::fmt::Write as _;
-    let mut encoded_document = String::with_capacity(document_id.len() * 2);
-    for byte in document_id.as_bytes() {
-        let _ = write!(encoded_document, "{byte:02x}");
-    }
-    let encoded_path = block_path
-        .iter()
-        .map(usize::to_string)
-        .collect::<Vec<_>>()
-        .join(".");
-    format!("rich-code-block:{encoded_document}:{encoded_path}")
 }
 
 /// WP-KERNEL-012 MT-008 REMEDIATION: the typed LSP attach state the shell keeps for the mounted code
@@ -1050,53 +775,6 @@ enum ActiveEditorTarget {
     Rich,
 }
 
-#[derive(Debug, Clone)]
-struct RichCodeBlockBinding {
-    document_id: String,
-    block_path: Vec<usize>,
-    /// Exact canonical owning-document structure captured when the code panel opened or last
-    /// transactionally updated. This makes identical-text positional drift fail closed.
-    expected_document_snapshot: serde_json::Value,
-    /// Exact canonical code currently expected at `block_path`. Updated when a transaction is
-    /// accepted, never by an arbitrary code-panel repaint.
-    expected_text: String,
-}
-
-#[derive(Debug, Clone)]
-struct PendingRichCodeBlockSave {
-    expected_doc_version: u64,
-    panel_version: u64,
-    panel_incarnation: u64,
-    saved_text: String,
-}
-
-type WorkspaceActivationHandle = tokio::task::JoinHandle<(
-    crate::workspace_activation_observation::MountedReadinessCapture,
-    bool, // `WorkspaceActivationRequest::answered`
-    Result<
-        handshake_account_activation::WorkspaceActivationObservation<
-            handshake_runtime_instance::EmbeddedRuntimeInstanceDescriptor,
-        >,
-        crate::workspace_activation_observation::WorkspaceActivationObservationError,
-    >,
-)>;
-type WorkspaceActivationRequest = handshake_workspace_activation::WorkspaceActivationRequest<
-    crate::local_account::AuthenticatedContext,
-    WorkspaceActivationHandle,
->;
-const WORKSPACE_ACTIVATION_NOT_READY: &str =
-    "Workspace activation is canonically applied; matching mounted readiness is unavailable.";
-
-type WorkspaceActivationState = handshake_workspace_activation::WorkspaceActivationState<
-    crate::local_account::AuthenticatedContext,
-    WorkspaceActivationHandle,
->;
-
-struct DisconnectedEditor {
-    owner: crate::workspace_activation_observation::MountedReadinessCapture,
-    panel: std::sync::Weak<CodeEditorPanel>,
-}
-
 enum ResetLayoutPhase { Confirm, ClosingPopouts }
 
 struct ResetLayoutRequest {
@@ -1108,16 +786,11 @@ struct ResetLayoutRequest {
 }
 
 pub struct HandshakeApp {
-    health_status: HealthDisplayState,
-    /// Canonical `/health` endpoint retained across manual refreshes and periodic re-probes. Tests may
-    /// inject a localhost endpoint; no later probe is allowed to jump back to the production constant.
-    backend_health_url: String,
     // `Option` lets Drop consume the runtime with `shutdown_timeout`; a plain Runtime field would run
     // its unbounded destructor after our bounded JoinHandle drains and could freeze teardown on a
     // blocked `spawn_blocking` settings/preference transport.
     rt: Option<tokio::runtime::Runtime>,
     background_runtime_shutdown_timeout: std::time::Duration,
-    health_handle: Option<tokio::task::JoinHandle<Result<HealthInfo, AppError>>>,
     /// WP-KERNEL-012 MT-082 (D2 — internal_diagnostics, Tier 2): the per-session diagnostic identity
     /// (session id + the MT-081 ring backing-file path) MT-094 passes to `palmistry.exe` so the external
     /// watcher maps the SAME ring. `Some` in the production shell (the ring was created + the writer
@@ -1224,47 +897,18 @@ pub struct HandshakeApp {
     rich_doc_load_cell: Arc<Mutex<VecDeque<RichDocumentLoadResult>>>,
     note_loads: notes::Notes,
     pending_note_references: HashMap<RichDocumentViewKey, note_reference_navigation::PendingReference>,
-    /// FIFO delivery queue for runtime file reads initiated by cross-file code navigation.
-    code_document_load_cell: Arc<Mutex<VecDeque<CodeDocumentLoadResult>>>,
-    /// Monotonic generation invalidating older file reads when a newer navigation starts.
-    code_document_load_generation: u64,
-    /// Monotonic source-context epoch. Every observed pane/tab change advances it, so switching away
-    /// and back still invalidates a late file read rather than letting it steal foreground focus.
-    code_document_context_epoch: u64,
-    code_document_last_context: Option<(Option<PaneId>, String)>,
-    /// Current cross-file navigation request, including the source pane/tab identity. A completion is
-    /// invalidated if the operator changes context before the read returns, so late I/O cannot steal
-    /// focus or open an obsolete foreground tab.
-    code_document_load_pending: HashMap<u64, PendingCodeDocumentLoad>,
-    /// FIFO results from off-UI-thread atomic code-file saves.
-    code_document_save_cell: Arc<Mutex<VecDeque<CodeDocumentSaveResult>>>,
-    /// Per-document save serialization. A second Ctrl+S while a write is active replaces the queued
-    /// snapshot for that document, so an older completion can never overwrite newer content.
-    code_document_saves_in_flight: std::collections::HashSet<String>,
-    code_document_saves_queued: HashMap<String, QueuedCodeDocumentSave>,
-    /// Last buffer version durably saved per normalized document identity.
-    code_document_saved_versions: HashMap<String, u64>,
-    /// Stable virtual-code-document id -> exact SurrealDB rich-document code-block binding.
-    rich_code_block_bindings: HashMap<String, RichCodeBlockBinding>,
-    /// Saves dispatched through the rich document SaveManager and awaiting its canonical completion.
-    pending_rich_code_block_saves: HashMap<String, PendingRichCodeBlockSave>,
-    /// Canonical SurrealDB `KnowledgeSource` identity for code tabs opened from code navigation.
-    /// The filesystem tab key remains the editor identity; FEMS provenance uses this separate KSRC id.
-    code_document_source_ids: HashMap<(String, String), String>,
     /// Dirty code-tab close awaiting explicit operator confirmation.
     pending_dirty_code_tab_close: Option<String>,
     /// Notes without a document on the server: their first saves and their closing.
     new_notes: new_note::NewNotes,
     code_files: code_files_view::CodeFiles,
+    code_opening: code_opening::CodeOpening,
+    code_saves: code_saving::CodeSaves,
     problems: problems_view::Problems,
     /// What the tabs of a restored layout show, while it is fetched.
     layout_restore: layout_restore::LayoutRestore,
     /// Stable remainder of a Close All/Close Others operation paused by a dirty prompt.
     pending_tab_close_batch: VecDeque<PendingTabCloseTarget>,
-    /// Save-and-close confirmations waiting for their exact save snapshots to complete. Keyed per
-    /// document so two dirty tabs can be confirmed without one silently overwriting the other.
-    /// The panel incarnation prevents an old completion from closing a later reopen of the same file.
-    code_document_close_after_save: HashMap<String, (u64, u64)>,
     /// WP-KERNEL-012 MT-079: the last code-editor host-routed command the shell drained
     /// (`Save`/`OpenCommandPalette` — Undo/Redo dispatch directly to the bus). Exposed via
     /// [`last_editor_command`](Self::last_editor_command) so the dispatch is perceivable + testable (the
@@ -1289,20 +933,6 @@ pub struct HandshakeApp {
     /// Earliest instant at which a failed/dead LSP may be restarted. Prevents a missing/crashing server
     /// from spawning once per frame while still recovering automatically.
     lsp_retry_not_before_by_language: HashMap<String, std::time::Instant>,
-    /// WP-KERNEL-012 MT-034: backend client used by ShellNavigator::open_code_symbol to resolve a
-    /// clicked code-ref symbol id into a concrete file + definition line. Kept at app level because the
-    /// ShellNavigator trait method is synchronous while the backend resolve is spawned off-thread.
-    code_ref_nav_client: CodeNavClient,
-    /// WP-KERNEL-012 MT-034: delivery cell for the async code-ref resolve. The UI thread drains it and
-    /// applies `load_file + navigate_to_line` to the mounted code panel, so the egui thread never blocks
-    /// on the backend and stale responses can be ignored by symbol id.
-    code_ref_nav_cell: CodeRefNavCell,
-    /// Monotonic request sequence for code-reference navigation. The sequence supplies unique ids;
-    /// currentness is tracked independently per pane/source scope below.
-    code_ref_nav_generation: u64,
-    /// Current resolver request per `(origin pane, origin source content)`. Superseding pane B never
-    /// cancels or consumes pane A's pending resolver.
-    code_ref_nav_pending: HashMap<CodeNavigationScope, (u64, String)>,
     /// Persisted split fractions for the 2x2 pane grid (MT-006). Serialized into the layout snapshot
     /// by MT-009. Initialized to [`SplitWeights::WORK_SURFACE_START`].
     split_weights: SplitWeights,
@@ -1329,25 +959,9 @@ pub struct HandshakeApp {
     /// `/workspaces/:id/workbench/layout` path (MT-009). Seeded to the same `default-project` the
     /// default panes use; a project-switch changes this and triggers a load on the next frame.
     active_project_id: String,
-    workspace_activation: WorkspaceActivationState,
-    disconnected_editor: Option<DisconnectedEditor>,
+    workspaces: workspaces::WorkspaceHost,
+    backend: backend_watch::BackendWatch,
     layout: layout_saving::LayoutHost,
-    /// WP-KERNEL-012 MT-088: the DEBOUNCED backend-reachability state — `true` once the app has observed
-    /// the backend as unreachable and has NOT yet seen it recover. The typed diagnostic transition events
-    /// are emitted on the EDGES only (RISK-008-4 / AC-008-3): `BackendUnreachable` once on the
-    /// reachable->unreachable edge, `BackendRecovered` once on the unreachable->reachable edge — NEVER
-    /// every frame. Driven only by the periodic `/health` poll result, the canonical reachability oracle.
-    /// Layout persistence failures remain local persistence status and never compete with global health.
-    /// Starts `false` (assume reachable until proven otherwise; the first real `/health` result settles it
-    /// without a spurious "recovered").
-    backend_down: bool,
-    /// WP-KERNEL-012 MT-088: when the NEXT background `/health` re-probe is due. The ctor fires one
-    /// `/health` poll; without a re-probe a recovered backend would never be re-observed (so
-    /// `BackendRecovered` / re-connect could never fire — AC-008-6). After each resolved poll the next
-    /// probe is scheduled this far out (a bounded cadence — cheap, off the UI thread via `rt.spawn`).
-    /// `None` while a probe is in flight (re-armed when it resolves). Skipped entirely in the headless
-    /// shell (no runtime to spawn on).
-    health_next_poll_at: Option<std::time::Instant>,
     /// WP-KERNEL-012 MT-088: a clone of the live [`egui::Context`], captured lazily on the first frame
     /// (top of [`ui`](Self::ui)). An `egui::Context` is `Arc`-backed (`Clone + Send + Sync`) and
     /// `request_repaint` is thread-safe, so an off-thread backend worker (layout load / debounced save /
@@ -1363,17 +977,10 @@ pub struct HandshakeApp {
     /// extent; `ui()` refreshes it from egui's monitor size each frame so the clamp uses the real
     /// desktop bounds when a layout is restored.
     monitor_extent: egui::Rect,
-    /// The top project-tab strip (MT-011): one tab per open workspace, rendered above the pane grid.
-    /// Clicking a non-active tab drives `active_project_id`, which the MT-009 lifecycle keys on to
-    /// save the leaving project's layout and load the entered project's layout.
-    project_tabs: ProjectTabBar,
     browser_import: crate::backend_client::companion::BrowserImport,
     /// MT-125 in-app binding surface for the active workspace's canonical filesystem root. This is
     /// deliberately app-local and non-blocking: no foreground OS picker and no process-cwd fallback.
     workspace_root_dialog: Option<WorkspaceRootDialogState>,
-    /// In-flight `GET /workspaces` fetch (MT-011). Spawned non-blocking so a slow/absent backend never
-    /// stalls the render loop; polled each frame and folded into `project_tabs` when it resolves.
-    workspaces_handle: Option<tokio::task::JoinHandle<Result<Vec<ProjectItem>, AppError>>>,
     /// The active MODULE (MT-012), which the WINDOW menu marks; switching a module mutates the ACTIVE
     /// pane's tab list and active tab via [`HandshakeApp::set_module`]. Serialized into the layout snapshot as
     /// `active_module` by MT-009, so the module survives a project switch and an app restart.
@@ -2228,74 +1835,9 @@ struct SecondaryMountHandles {
     /// The manual pane search/selection state (the registry content is immutable, held by the factory).
     manual_state: Arc<Mutex<crate::manual_pane::ManualPaneState>>,
     // ── WP-KERNEL-012 E11 remediation wave (lane W1): the previously ORPHANED side panes ────────────
-    /// MT-023: the tags list panel + the (optional) open tag-hub page + their outbound event queue.
-    tags_panel: Arc<Mutex<crate::graph::tags_panel::LoomTagsPanel>>,
-    tags_hub: Arc<Mutex<Option<crate::graph::tags_panel::LoomTagHubPanel>>>,
-    tags_events: Arc<Mutex<Vec<crate::editor_pane_factories::TagsPaneEvent>>>,
-    /// Exact stored tag reference awaiting its authorized identity lookup.
-    pending_inline_tag_open: Mutex<Option<crate::rich_editor::document_model::HsLinkNode>>,
-    tag_name_cell: crate::backend_client::TagNameResolutionCell,
-    tag_name_seq: std::sync::atomic::AtomicU64,
-    tag_name_in_flight: std::sync::atomic::AtomicBool,
-    tags_fetched: std::sync::atomic::AtomicBool,
-    /// The same revision for the Tags page; `u64::MAX` while no Tags page is visible.
-    tags_links_revision: std::sync::atomic::AtomicU64,
-    tags_refreshed_at: Mutex<Option<std::time::Instant>>,
-    /// Monotonic workspace binding generation. Incremented on every workspace transition even while
-    /// the Tags pane is hidden, so an A -> B -> A completion cannot be mistaken for current A work.
-    tags_workspace_epoch: std::sync::atomic::AtomicU64,
-    tags_backend_base_url: Arc<Mutex<Option<String>>>,
-    tag_list_cell: crate::backend_client::TagListCell,
-    tag_list_seq: std::sync::atomic::AtomicU64,
-    tag_hub_cell: crate::backend_client::TagHubDetailCell,
-    tag_hub_seq: std::sync::atomic::AtomicU64,
-    tag_hub_latest: Mutex<HashMap<(String, String), u64>>,
-    /// Count enrichment is intentionally isolated from mounted hub navigation: a later list-count
-    /// request must never supersede the exact request bound to an ActionChannel receipt.
-    tag_count_cell: crate::backend_client::TagHubDetailCell,
-    tag_count_seq: std::sync::atomic::AtomicU64,
-    tag_count_latest: Mutex<HashMap<(String, String), u64>>,
-    tag_candidates_cell: crate::backend_client::AddTagCandidatesCell,
-    tag_candidates_seq: std::sync::atomic::AtomicU64,
-    tag_candidates_latest: Mutex<HashMap<(String, String), u64>>,
-    tag_edge_cell: crate::backend_client::TagEdgeReceiptCell,
-    tag_edge_seq: std::sync::atomic::AtomicU64,
-    tag_edge_latest: Mutex<HashMap<(String, String), u64>>,
+    tags: tags::TagsHost,
 
-    /// MT-024: the sidebar panel (pins/favorites/backlinks/unlinked/breadcrumbs) + its queue + cells.
-    sidebar_panel: Arc<Mutex<crate::graph::sidebar_panel::LoomSidebarPanel>>,
-    sidebar_events: Arc<Mutex<Vec<crate::graph::sidebar_panel::SidebarEvent>>>,
-    sidebar_fetched: std::sync::atomic::AtomicBool,
-    sidebar_workspace_epoch: std::sync::atomic::AtomicU64,
-    /// Every active-block bind advances this token. The 150 ms delayed dispatch checks it before
-    /// touching the network, so rapid navigation coalesces to the newest block and workspace switches
-    /// cancel hidden pending work.
-    sidebar_active_debounce_seq: Arc<std::sync::atomic::AtomicU64>,
-    sidebar_pins_cell: crate::backend_client::SidebarBlockListCell,
-    sidebar_pins_seq: std::sync::atomic::AtomicU64,
-    sidebar_favorites_cell: crate::backend_client::SidebarBlockListCell,
-    sidebar_favorites_seq: std::sync::atomic::AtomicU64,
-    sidebar_backlinks_cell: crate::backend_client::SidebarBacklinksCell,
-    sidebar_backlinks_seq: std::sync::atomic::AtomicU64,
-    sidebar_unlinked_cell: crate::backend_client::SidebarUnlinkedCell,
-    sidebar_unlinked_seq: std::sync::atomic::AtomicU64,
-    sidebar_action_cell: crate::backend_client::SidebarActionCell,
-    sidebar_action_seq: std::sync::atomic::AtomicU64,
-    sidebar_action_latest: Mutex<HashMap<(crate::graph::sidebar_panel::SectionKind, String), u64>>,
-    /// Exact row snapshots retained until the matching mutation receipt arrives. A failed mutation is
-    /// restored immediately, before any authoritative re-fetch, so a simultaneous backend outage cannot
-    /// leave the optimistic disappearance looking successful.
-    #[allow(clippy::type_complexity)]
-    sidebar_action_rollback: Mutex<
-        HashMap<
-            (crate::graph::sidebar_panel::SectionKind, String),
-            (u64, usize, crate::graph::sidebar_panel::SidebarBlock),
-        >,
-    >,
-    /// A failed optimistic removal must be authoritatively refetched without erasing its visible error.
-    /// The next successful section delivery restores the rows, then reapplies this typed failure.
-    sidebar_action_error_after_refresh:
-        Mutex<HashMap<crate::graph::sidebar_panel::SectionKind, String>>,
+    sidebar: sidebar::SidebarHost,
 
     /// MT-027: the block-collections view + its outbound queue + delivery cells.
     collection_view: Arc<Mutex<crate::graph::block_collection_view::BlockCollectionView>>,
@@ -2371,16 +1913,6 @@ struct SecondaryMountHandles {
     /// pane (canvas / graph / block collections).
     _knowledge_registry:
         Arc<Mutex<crate::accessibility::knowledge_action_registry::KnowledgeActionRegistry>>,
-}
-
-impl SecondaryMountHandles {
-    fn retire_inline_tag_resolution(&self) {
-        next_async_sequence(&self.tag_name_seq);
-        self.tag_name_in_flight.store(false, std::sync::atomic::Ordering::Relaxed);
-        if let Ok(mut pending) = self.pending_inline_tag_open.lock() {
-            *pending = None;
-        }
-    }
 }
 
 fn next_async_sequence(counter: &std::sync::atomic::AtomicU64) -> u64 {
@@ -2760,37 +2292,21 @@ fn install_secondary_mounts(
     // ═══ WP-KERNEL-012 E11 remediation wave (lane W1): mount the previously ORPHANED side panes ═══════
 
     // ── MT-023: Tags panel + tag hub (Placeholder "Tags") ────────────────────────────────────────────
-    let tags_panel = Arc::new(Mutex::new(crate::graph::tags_panel::LoomTagsPanel::new(
-        DEFAULT_PROJECT_ID,
-    )));
-    let tags_hub = Arc::new(Mutex::new(None));
-    let tags_events = Arc::new(Mutex::new(Vec::new()));
+    let tags = tags::TagsHost::default();
     map.insert(
         crate::editor_pane_factories::placeholder_pane_type(
             crate::editor_pane_factories::TAGS_PANE_LABEL,
         ),
-        Box::new(TagsPaneMount::new(
-            Arc::clone(&tags_panel),
-            Arc::clone(&tags_hub),
-            Arc::clone(&palette),
-            Arc::clone(&tags_events),
-        )),
+        Box::new(TagsPaneMount::new(Arc::clone(&tags.page), Arc::clone(&palette))),
     );
 
     // ── MT-024: Sidebar (Placeholder "Sidebar") ──────────────────────────────────────────────────────
-    let sidebar_panel = Arc::new(Mutex::new(
-        crate::graph::sidebar_panel::LoomSidebarPanel::new(DEFAULT_PROJECT_ID),
-    ));
-    let sidebar_events = Arc::new(Mutex::new(Vec::new()));
+    let sidebar = sidebar::SidebarHost::default();
     map.insert(
         crate::editor_pane_factories::placeholder_pane_type(
             crate::editor_pane_factories::SIDEBAR_PANE_LABEL,
         ),
-        Box::new(SidebarPaneMount::new(
-            Arc::clone(&sidebar_panel),
-            Arc::clone(&palette),
-            Arc::clone(&sidebar_events),
-        )),
+        Box::new(SidebarPaneMount::new(Arc::clone(&sidebar.page), Arc::clone(&palette))),
     );
 
     // ── MT-027: Block collections (Placeholder "Block Collections") ─────────────────────────────────
@@ -2909,50 +2425,8 @@ fn install_secondary_mounts(
         daily_journal,
         daily_journal_events,
         manual_state,
-        tags_panel,
-        tags_hub,
-        tags_events,
-        pending_inline_tag_open: Mutex::new(None),
-        tag_name_cell: Arc::new(Mutex::new(VecDeque::new())),
-        tag_name_seq: std::sync::atomic::AtomicU64::new(0),
-        tag_name_in_flight: std::sync::atomic::AtomicBool::new(false),
-        tags_fetched: std::sync::atomic::AtomicBool::new(false),
-        tags_links_revision: std::sync::atomic::AtomicU64::new(u64::MAX),
-        tags_refreshed_at: Mutex::new(None),
-        tags_workspace_epoch: std::sync::atomic::AtomicU64::new(0),
-        tags_backend_base_url: Arc::new(Mutex::new(None)),
-        tag_list_cell: Arc::new(Mutex::new(VecDeque::new())),
-        tag_list_seq: std::sync::atomic::AtomicU64::new(0),
-        tag_hub_cell: Arc::new(Mutex::new(VecDeque::new())),
-        tag_hub_seq: std::sync::atomic::AtomicU64::new(0),
-        tag_hub_latest: Mutex::new(HashMap::new()),
-        tag_count_cell: Arc::new(Mutex::new(VecDeque::new())),
-        tag_count_seq: std::sync::atomic::AtomicU64::new(0),
-        tag_count_latest: Mutex::new(HashMap::new()),
-        tag_candidates_cell: Arc::new(Mutex::new(VecDeque::new())),
-        tag_candidates_seq: std::sync::atomic::AtomicU64::new(0),
-        tag_candidates_latest: Mutex::new(HashMap::new()),
-        tag_edge_cell: Arc::new(Mutex::new(VecDeque::new())),
-        tag_edge_seq: std::sync::atomic::AtomicU64::new(0),
-        tag_edge_latest: Mutex::new(HashMap::new()),
-        sidebar_panel,
-        sidebar_events,
-        sidebar_fetched: std::sync::atomic::AtomicBool::new(false),
-        sidebar_workspace_epoch: std::sync::atomic::AtomicU64::new(0),
-        sidebar_active_debounce_seq: Arc::new(std::sync::atomic::AtomicU64::new(0)),
-        sidebar_pins_cell: Arc::new(Mutex::new(VecDeque::new())),
-        sidebar_pins_seq: std::sync::atomic::AtomicU64::new(0),
-        sidebar_favorites_cell: Arc::new(Mutex::new(VecDeque::new())),
-        sidebar_favorites_seq: std::sync::atomic::AtomicU64::new(0),
-        sidebar_backlinks_cell: Arc::new(Mutex::new(VecDeque::new())),
-        sidebar_backlinks_seq: std::sync::atomic::AtomicU64::new(0),
-        sidebar_unlinked_cell: Arc::new(Mutex::new(VecDeque::new())),
-        sidebar_unlinked_seq: std::sync::atomic::AtomicU64::new(0),
-        sidebar_action_cell: Arc::new(Mutex::new(VecDeque::new())),
-        sidebar_action_seq: std::sync::atomic::AtomicU64::new(0),
-        sidebar_action_latest: Mutex::new(HashMap::new()),
-        sidebar_action_rollback: Mutex::new(HashMap::new()),
-        sidebar_action_error_after_refresh: Mutex::new(HashMap::new()),
+        tags,
+        sidebar,
         collection_view,
         collection_events,
         collection_record_cell: Arc::new(Mutex::new(None)),
@@ -3020,18 +2494,6 @@ fn default_tab_bar_states() -> HashMap<PaneId, TabBarState> {
             (record.pane_id.clone(), bar)
         })
         .collect()
-}
-
-/// The project-tab strip a fresh shell shows before the `/workspaces` fetch resolves (MT-011): a
-/// single tab for the seeded `default-project`, marked active. Once the background fetch returns the
-/// real workspace list, `apply_fetched` replaces this with the backend's projects (or the "No
-/// projects" placeholder if the list is empty). Seeding with the default project keeps the strip
-/// non-empty and the active highlight consistent with `active_project_id` from the first frame.
-fn default_project_tabs() -> ProjectTabBar {
-    ProjectTabBar::new(
-        vec![ProjectItem::new(DEFAULT_PROJECT_ID, "Default Project")],
-        DEFAULT_PROJECT_ID,
-    )
 }
 
 /// MT-021 status-bar `open_panel` mapping: the human-readable name of the panel a status-bar segment's
@@ -3253,6 +2715,11 @@ impl HandshakeApp {
             .expect("HandshakeApp runtime is present until bounded Drop teardown")
     }
 
+    /// The runtime of the app, or its own when it was started without one.
+    fn any_runtime(&self) -> tokio::runtime::Handle {
+        self.runtime_handle.clone().unwrap_or_else(|| self.runtime().handle().clone())
+    }
+
     pub fn try_install_kumihimo(&mut self, cc: &eframe::CreationContext<'_>)
         -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let render = cc.wgpu_render_state.as_ref()
@@ -3296,38 +2763,21 @@ impl HandshakeApp {
         }
     }
 
-    pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
-        Self::new_with_diagnostics(cc, None, false)
-    }
-
     pub fn new_with_prestarted_mcp(
         cc: &eframe::CreationContext<'_>,
         provenance: Option<crate::internal_diagnostics::AdoptedDiagnosticProvenance>,
         startup: NativeMcpStartup,
     ) -> Self {
-        Self::new_with_startup(cc, provenance, true, startup)
-    }
-
-    fn new_with_diagnostics(
-        cc: &eframe::CreationContext<'_>,
-        provenance: Option<crate::internal_diagnostics::AdoptedDiagnosticProvenance>,
-        preinstalled_only: bool,
-    ) -> Self {
-        Self::new_with_startup(cc, provenance, preinstalled_only, NativeMcpStartup::start())
+        Self::new_with_startup(cc, provenance, startup)
     }
 
     fn new_with_startup(
         cc: &eframe::CreationContext<'_>,
         provenance: Option<crate::internal_diagnostics::AdoptedDiagnosticProvenance>,
-        preinstalled_only: bool,
         mut startup: NativeMcpStartup,
     ) -> Self {
         Self::install_fonts(&cc.egui_ctx);
-        let diag_session = if preinstalled_only {
-            crate::diagnostics::take_preinstalled_diag_session()
-        } else {
-            Self::install_diagnostics_ring()
-        };
+        let diag_session = crate::diagnostics::take_preinstalled_diag_session();
         crate::diagnostics::start_global_operation_watchdog();
         let gpu_info = crate::diagnostics::GpuInfo::capture(cc);
         let mut app = Self::fresh_production_shell_with_mcp(
@@ -3363,16 +2813,6 @@ impl HandshakeApp {
         backend_base: &str,
         mcp: McpStartupState,
     ) -> Self {
-        // Fire-once, non-blocking health poll: window opens immediately, label shows Loading...
-        let backend_health_url = format!("{}/health", backend_base.trim_end_matches('/'));
-        let health_handle = Some(Self::spawn_health_probe(
-            rt.handle(),
-            backend_health_url.clone(),
-            None,
-        ));
-        // Fire-once, non-blocking workspace list fetch (MT-011): the shell opens immediately with the
-        // seeded default-project tab; when the fetch resolves, the real workspace tabs replace it.
-        let workspaces_handle = None;
         // Clone the runtime handle BEFORE moving `rt` into the struct, so the left-rail project tree can
         // spawn its async document/canvas loads on the same multi-thread runtime (MT-014).
         let rt_handle = rt.handle().clone();
@@ -3401,11 +2841,8 @@ impl HandshakeApp {
         let stage_pane_shared = Arc::clone(&editor_mounts.secondary.stage);
         let atelier_side_panel_shared = Arc::clone(&editor_mounts.secondary.atelier_side_panel);
         Self {
-            health_status: HealthDisplayState::Loading,
-            backend_health_url,
             rt: Some(rt),
             background_runtime_shutdown_timeout: BACKGROUND_RUNTIME_SHUTDOWN_TIMEOUT,
-            health_handle,
             diag_session,
             // WP-KERNEL-012 MT-094: the Palmistry watcher is launched by `main()` BEFORE the event loop
             // (NOT here in `new`) so the kittest suite never spawns a child; `main()`'s eframe closure
@@ -3445,35 +2882,20 @@ impl HandshakeApp {
             rich_doc_load_cell: Arc::new(Mutex::new(VecDeque::new())),
             note_loads: notes::Notes::default(),
             pending_note_references: HashMap::new(),
-            code_document_load_cell: Arc::new(Mutex::new(VecDeque::new())),
-            code_document_load_generation: 0,
-            code_document_context_epoch: 0,
-            code_document_last_context: None,
-            code_document_load_pending: HashMap::new(),
-            code_document_save_cell: Arc::new(Mutex::new(VecDeque::new())),
-            code_document_saves_in_flight: std::collections::HashSet::new(),
-            code_document_saves_queued: HashMap::new(),
-            code_document_saved_versions: HashMap::new(),
-            rich_code_block_bindings: HashMap::new(),
-            pending_rich_code_block_saves: HashMap::new(),
-            code_document_source_ids: HashMap::new(),
             pending_dirty_code_tab_close: None,
             new_notes: Default::default(),
             code_files: Default::default(),
+            code_opening: code_opening::CodeOpening::new(CodeNavClient::production()),
+            code_saves: Default::default(),
             problems,
             layout_restore: Default::default(),
             pending_tab_close_batch: VecDeque::new(),
-            code_document_close_after_save: HashMap::new(),
             last_editor_command: None,
             deferred_code_commands: VecDeque::new(),
             lsp_attach: LspAttachState::NotProbed,
             lsp_attach_by_language: HashMap::new(),
             lsp_doc_sync: HashMap::new(),
             lsp_retry_not_before_by_language: HashMap::new(),
-            code_ref_nav_client: CodeNavClient::production(),
-            code_ref_nav_cell: Arc::new(Mutex::new(VecDeque::new())),
-            code_ref_nav_generation: 0,
-            code_ref_nav_pending: HashMap::new(),
             kumihimo_host: None,
             split_weights: SplitWeights::WORK_SURFACE_START,
             active_pane: None,
@@ -3482,25 +2904,15 @@ impl HandshakeApp {
             popout_argus_epochs: HashMap::new(),
             pop_out_request: None,
             active_project_id: DEFAULT_PROJECT_ID.to_owned(),
-            workspace_activation: {
-                let mut state = WorkspaceActivationState::default();
-                state.set_required(true);
-                state
-            },
-            disconnected_editor: None,
+            workspaces: Default::default(),
+            backend: backend_watch::BackendWatch::new(backend_base),
             layout: layout_saving::LayoutHost::new(LayoutBackend::new(backend_client::BACKEND_BASE_URL, LAYOUT_SCHEMA_ID, None)),
-            backend_down: false,
-            // MT-088: the ctor already fired ONE `/health` poll above; arm the next re-probe so a
-            // down/up transition is continuously observed (the seed for the typed transition events).
-            health_next_poll_at: Some(std::time::Instant::now() + HEALTH_REPROBE_INTERVAL),
             // MT-088: captured lazily on the first frame (top of `ui`); used by off-thread backend
             // workers to wake the UI exactly once on completion (event-driven, not a per-frame poll).
             frame_ctx: None,
             monitor_extent: DEFAULT_MONITOR_EXTENT,
-            project_tabs: default_project_tabs(),
             browser_import: Default::default(),
             workspace_root_dialog: None,
-            workspaces_handle,
             // The default seed pane (`pane-a`) is still the MAIN module target, so the switcher starts on MAIN.
             module_switcher: ModuleSwitcher::new(ModuleId::Main),
             left_rail: LeftRail::new(),
@@ -3701,29 +3113,6 @@ impl HandshakeApp {
             outgoing_links_raw: Vec::new(),
             outgoing_links_index_watermark: None,
         }
-    }
-
-    /// WP-KERNEL-012 MT-082: create the MT-081 shared-memory ring for this session and install its
-    /// writer onto the process-global diagnostics recorder. Returns the [`DiagSession`](crate::
-    /// diagnostics::DiagSession) (session id + ring backing-file path) MT-094 hands to Palmistry, or
-    /// `None` if ring creation/install failed (graceful degradation — the app then records
-    /// in-process-only and never crashes on a missing/unwritable ring; RISK-002-5 / AC-002-3).
-    fn install_diagnostics_ring() -> Option<crate::diagnostics::DiagSession> {
-        // WP-KERNEL-012 MT-094: in the production launch path, `main()` already created + installed the
-        // ring (BEFORE `eframe::run_native`, so it could launch Palmistry against it) and recorded the
-        // session in the process-global preinstalled slot. REUSE it here instead of creating a SECOND
-        // ring (which would leak a backing file and fail to install onto the one-shot global recorder).
-        // The kittest path (which builds `HandshakeApp::new` directly, with no `main()`) leaves the slot
-        // empty and falls through to create its own ring exactly as before.
-        if let Some(session) = crate::diagnostics::take_preinstalled_diag_session() {
-            tracing::info!(
-                session_id = %session.session_id,
-                ring_path = %session.ring_path.display(),
-                "internal_diagnostics ring reused from main()'s pre-launch install (MT-094)"
-            );
-            return Some(session);
-        }
-        Self::create_and_install_diag_ring()
     }
 
     /// WP-KERNEL-012 MT-082/MT-094: create the MT-081 shared-memory ring for a fresh session and install
@@ -3999,7 +3388,7 @@ impl HandshakeApp {
 
     fn refresh_mcp_snapshot_with_production_context(&mut self, production_ctx: Option<&egui::Context>) {
         let answered = self.mcp_window_registry().begin_snapshot_pass();
-        if self.disconnected_editor.is_some() {
+        if self.workspaces.editor.is_some() {
             self.mcp_window_registry().finish_snapshot_pass(answered);
             return;
         }
@@ -4613,8 +4002,7 @@ impl HandshakeApp {
                     )
                     .is_some();
                 if opened {
-                    let workspace = self.active_project_id.clone();
-                    self.bind_sidebar_active_block(&workspace, block_id);
+                    self.editor_mounts.secondary.sidebar.show_block(block_id);
                 }
                 opened
             }
@@ -4787,8 +4175,8 @@ impl HandshakeApp {
 
     /// Read-only view of the top project-tab strip (MT-011): tests assert the project list, active id,
     /// and fetch state.
-    pub fn project_tabs(&self) -> &ProjectTabBar {
-        &self.project_tabs
+    pub fn project_tabs(&self) -> &WorkspaceList {
+        &self.workspaces.list
     }
 
     fn bind_workspace_root(
@@ -4796,18 +4184,17 @@ impl HandshakeApp {
         workspace_id: &str,
         root: impl AsRef<std::path::Path>,
     ) -> Result<(), WorkspaceRootError> {
-        self.project_tabs.bind_workspace_root(workspace_id, root)
+        self.workspaces.list.bind_workspace_root(workspace_id, root)
     }
 
     fn open_workspace_root_dialog_with_error(&mut self, error: Option<WorkspaceRootError>) -> bool {
-        let path = self
-            .project_tabs
+        let path = self.workspaces.list
             .workspace_root_text(&self.active_project_id)
             .unwrap_or_default();
         let path = handshake_code_editor_files::plain(std::path::Path::new(&path));
         let workspace = self.active_project_id.as_str();
-        let gone = self.project_tabs.chosen_root(workspace)
-            .filter(|_| self.project_tabs.workspace_root_text(workspace).is_err())
+        let gone = self.workspaces.list.chosen_root(workspace)
+            .filter(|_| self.workspaces.list.workspace_root_text(workspace).is_err())
             .map(|folder| Self::folder_gone_text(&folder));
         self.workspace_root_dialog = Some(WorkspaceRootDialogState {
             workspace_id: self.active_project_id.clone(),
@@ -6165,8 +5552,8 @@ impl HandshakeApp {
             return;
         };
         self.pending_note_references.clear();
-        self.rich_code_block_bindings.clear();
-        self.pending_rich_code_block_saves.clear();
+        self.code_saves.note_blocks.bound.clear();
+        self.code_saves.note_blocks.saving.clear();
         self.new_notes.clear();
         self.rich_doc_load_cell
             .lock()
@@ -6216,8 +5603,9 @@ impl HandshakeApp {
             }),
             PaneType::CodeSymbol => {
                 let source_id = self
-                    .code_document_source_ids
-                    .get(&(workspace_id.to_owned(), tab_document_id.to_owned()))?
+                    .code_opening
+                    .sources
+                    .get(&workspace_id, &tab_document_id)?
                     .clone();
                 let panel = self
                     .editor_mounts
@@ -6859,17 +6247,7 @@ impl HandshakeApp {
         drop(registry);
 
         if let Some(block_id) = sidebar_active_block {
-            let already_bound = self
-                .editor_mounts
-                .secondary
-                .sidebar_panel
-                .lock()
-                .map(|panel| panel.active_block_id.as_deref() == Some(block_id.as_str()))
-                .unwrap_or(false);
-            if !already_bound {
-                let workspace_id = self.active_project_id.clone();
-                self.bind_sidebar_active_block(&workspace_id, &block_id);
-            }
+            self.editor_mounts.secondary.sidebar.follow_block(&block_id);
         }
     }
 
@@ -7573,17 +6951,6 @@ impl HandshakeApp {
         self.search_rail_query.lock().ok().and_then(|q| q.clone())
     }
 
-    /// WP-KERNEL-012 MT-034 test seam: point both the mounted code panel and the shell-level
-    /// open-code-symbol resolver at the same code-nav backend. Production uses
-    /// [`CodeNavClient::production`]; kittests use this to prove the live shell route against an
-    /// in-process HTTP server without touching the managed-SurrealDB gate.
-    pub fn mount_code_nav_client(&mut self, client: CodeNavClient) {
-        self.editor_mounts
-            .code_documents
-            .install_code_nav_client(client.clone());
-        self.code_ref_nav_client = client;
-    }
-
     /// The code panel selected by the active CodeSymbol tab. This follows file-backed tabs opened by
     /// cross-file navigation.
     pub fn active_mounted_code_panel(&self) -> Arc<CodeEditorPanel> {
@@ -7603,19 +6970,6 @@ impl HandshakeApp {
                     .code_documents
                     .panel_for_content_id(Some(content_id))
             })
-    }
-
-    fn active_code_source_workspace_id(&self) -> Option<String> {
-        let active_project_id = self.active_project_id.trim();
-        if !active_project_id.is_empty() {
-            return Some(active_project_id.to_owned());
-        }
-        self.left_rail
-            .project_tree
-            .workspace_id()
-            .map(str::trim)
-            .filter(|workspace_id| !workspace_id.is_empty())
-            .map(str::to_owned)
     }
 
     fn active_code_panel_and_content_id(&self) -> (String, Arc<CodeEditorPanel>) {
@@ -7706,48 +7060,6 @@ impl HandshakeApp {
                 .values()
                 .any(|bar| bar.tabs.iter().any(matches_document))
         }
-    }
-
-    fn refresh_code_document_context_epoch(&mut self) {
-        let (content_id, _) = self.active_code_panel_and_content_id();
-        let current = (self.active_pane.clone(), content_id);
-        if self.code_document_last_context.as_ref() != Some(&current) {
-            self.code_document_context_epoch = self.code_document_context_epoch.wrapping_add(1);
-            self.code_document_last_context = Some(current);
-        }
-    }
-
-    fn code_navigation_source_is_current(
-        &self,
-        origin_pane: Option<&PaneId>,
-        origin_content_id: &str,
-        origin_context_epoch: u64,
-    ) -> bool {
-        let detached_origin =
-            origin_pane.is_some_and(|pane_id| self.popout_manager.is_popped_out(pane_id));
-        let origin_tab_is_current = origin_pane.is_none_or(|pane_id| {
-            self.tab_bar_states.get(pane_id).is_some_and(|bar| {
-                bar.active().is_some_and(|tab| {
-                    let requested_id = tab.content_id.as_deref().unwrap_or_default();
-                    let mounted_id = if self.editor_mounts.code_documents.contains(requested_id) {
-                        requested_id
-                    } else {
-                        ""
-                    };
-                    matches!(tab.pane_type, PaneType::CodeSymbol) && mounted_id == origin_content_id
-                })
-            })
-        });
-        if detached_origin {
-            return origin_tab_is_current;
-        }
-        let (active_content_id, _) = self.active_code_panel_and_content_id();
-        origin_tab_is_current
-            && (origin_pane.is_none()
-                || self.active_pane.is_none()
-                || origin_pane == self.active_pane.as_ref())
-            && active_content_id == origin_content_id
-            && origin_context_epoch == self.code_document_context_epoch
     }
 
     /// Open the concrete wiki projection last bound for the active workspace. If the binding belongs to
@@ -8600,7 +7912,7 @@ impl HandshakeApp {
 
     fn refresh_mcp_durability_binding(&mut self, base_url: &str) {
         self.mcp_durability_generation = self.mcp_durability_generation.wrapping_add(1);
-        if self.workspace_activation.required() && !self.workspace_activation_is_admitted() {
+        if !self.workspace_is_open() {
             self.mcp_windows.lock().unwrap_or_else(|e| e.into_inner()).clear_workspace_activation_readback();
             *self.mcp_durability.lock().unwrap_or_else(|e| e.into_inner()) = None;
             return;
@@ -8659,7 +7971,7 @@ impl HandshakeApp {
             .and_then(|account| operator_chat.inventory_refresh_handle(account.clone()));
         self.factories.insert(PaneType::OperatorChatLaunch, Box::new(operator_chat));
         self.factories.insert(PaneType::Jobs, Box::new(self.waiting_items.clone()));
-        self.workspace_activation.invalidate();
+        self.workspaces.opening.close();
         self.refresh_mcp_durability_binding(base_url);
         self.swarm_concurrency_epoch = self.swarm_concurrency_epoch.wrapping_add(1);
         self.swarm_concurrency_pending = None;
@@ -8762,10 +8074,10 @@ impl HandshakeApp {
         // production navigation path. Keep both clients on the same explicitly bound backend;
         // otherwise a managed-runtime search can return an entity from `base_url` and Enter can
         // silently point-get that same id from the production default instead.
-        self.mount_code_nav_client(
-            CodeNavClient::new(base_url)
-                .with_authenticated_context(self.local_account.context().cloned()),
-        );
+        let client = CodeNavClient::new(base_url)
+            .with_authenticated_context(self.local_account.context().cloned());
+        self.editor_mounts.code_documents.install_code_nav_client(client.clone());
+        self.code_opening.client = client;
         self.rich_doc_base_url = base_url.to_owned();
         if let Ok(mut session) = self.editor_mounts.session.lock() {
             session.backend_base_url = base_url.to_owned();
@@ -8896,8 +8208,7 @@ impl HandshakeApp {
             self.invalidate_rich_document_view_load(pane_id.as_ref(), document_id);
         }
         if let Some(block_id) = sidebar_block_to_bind.as_deref() {
-            let workspace = self.active_project_id.clone();
-            self.bind_sidebar_active_block(&workspace, block_id);
+            self.editor_mounts.secondary.sidebar.show_block(block_id);
         }
         Some(surface)
     }
@@ -11237,7 +10548,7 @@ impl HandshakeApp {
     /// The settings line of the status bar, where it covers nothing. The open Settings window has its own.
     fn settings_problem_segment(&mut self, ui: &mut egui::Ui) {
         // Without a server the bar says so already.
-        if self.settings_open || (self.backend_down && self.settings.state.problem().is_retried()) {
+        if self.settings_open || (self.backend_is_down() && self.settings.state.problem().is_retried()) {
             return;
         }
         let Some(line) = self.settings.state.problem().line() else {
@@ -11829,7 +11140,7 @@ impl HandshakeApp {
         if path.trim().is_empty() {
             None
         } else {
-            Some(code_document_key(std::path::Path::new(&path)))
+            Some(code_path::key(std::path::Path::new(&path)))
         }
     }
 
@@ -11914,106 +11225,13 @@ impl HandshakeApp {
                 }
             }
             self.lsp_doc_sync.remove(&content_id);
-            self.rich_code_block_bindings.remove(&content_id);
-            self.pending_rich_code_block_saves.remove(&content_id);
-            self.code_document_saved_versions.remove(&document_key);
+            self.code_saves.note_blocks.bound.remove(&content_id);
+            self.code_saves.note_blocks.saving.remove(&content_id);
             // A save that was still waiting goes with the tab: the person gave the text up.
-            self.code_document_saves_queued.remove(&document_key);
+            self.code_saves.state.forget(&document_key);
             self.close_code_document(&document_key);
-            self.code_document_source_ids
-                .retain(|(_, content_id), _| content_id != &document_key);
+            self.code_opening.sources.forget(&document_key);
         }
-        true
-    }
-
-    fn drive_dirty_code_tab_close_dialog(&mut self, ctx: &egui::Context) {
-        let Some(document_key) = self.pending_dirty_code_tab_close.clone() else {
-            return;
-        };
-        let Some((pane_id, index)) = self.find_code_tab_by_document_key(&document_key) else {
-            self.pending_dirty_code_tab_close = None;
-            return;
-        };
-        let valid = self
-            .tab_bar_states
-            .get(&pane_id)
-            .and_then(|bar| bar.tabs.get(index))
-            .is_some_and(|tab| matches!(tab.pane_type, PaneType::CodeSymbol) && tab.dirty);
-        if !valid {
-            self.pending_dirty_code_tab_close = None;
-            return;
-        }
-
-        let choice = unsaved_close_dialog(
-            ctx, "Unsaved code document", "This code document has unsaved changes.",
-            "code-editor-dirty-close-dialog", "code-editor.dirty-close",
-        );
-        match choice {
-            Some(UnsavedCloseChoice::Save) => {
-                let _ = self.confirm_pending_dirty_code_close_save();
-            }
-            Some(UnsavedCloseChoice::Discard) => {
-                let refused = handshake_code_editor_files::Decision::DiscardUnsaved.refused(model_is_acting(ctx));
-                if let Some(why) = refused {
-                    self.quick_switcher_nav_status = Some(why.to_owned());
-                    return;
-                }
-                self.pending_dirty_code_tab_close = None;
-                let _ = self.close_tab_now(pane_id, index);
-                self.resume_pending_tab_close_batch();
-                self.quick_switcher_nav_status = None;
-            }
-            Some(UnsavedCloseChoice::Cancel) => {
-                self.pending_dirty_code_tab_close = None;
-                self.pending_tab_close_batch.clear();
-                self.quick_switcher_nav_status = None;
-            }
-            None => {}
-        }
-    }
-
-    fn confirm_pending_dirty_code_close_save(&mut self) -> bool {
-        let Some(document_key) = self.pending_dirty_code_tab_close.clone() else {
-            return false;
-        };
-        let Some((pane_id, index)) = self.find_code_tab_by_document_key(&document_key) else {
-            self.pending_dirty_code_tab_close = None;
-            return false;
-        };
-        if let Some(bar) = self.tab_bar_states.get_mut(&pane_id) {
-            bar.activate(index);
-        }
-        self.active_pane = Some(pane_id);
-        let (active_content_id, active_panel) = self.active_code_panel_and_content_id();
-        if self
-            .rich_code_block_bindings
-            .contains_key(&active_content_id)
-        {
-            self.code_document_close_after_save.insert(
-                active_content_id,
-                (
-                    active_panel.buffer_version(),
-                    active_panel.host_incarnation(),
-                ),
-            );
-            active_panel.request_save_for_host();
-            self.pending_dirty_code_tab_close = None;
-            return true;
-        }
-        if active_panel.file_path().trim().is_empty() {
-            // Text without a file: Save As names one and the tab moves there. Nothing closes until then.
-            self.pending_dirty_code_tab_close = None;
-            self.pending_tab_close_batch.clear();
-            let (ctx, pane_id) = (self.frame_ctx.clone(), self.active_pane.clone());
-            return ctx.is_some_and(|ctx| self.save_code_as(&ctx, pane_id));
-        }
-        let Some((key, _, version, incarnation, _)) = self.active_code_document_snapshot() else {
-            return false;
-        };
-        self.code_document_close_after_save
-            .insert(key, (version, incarnation));
-        self.active_mounted_code_panel().request_save_for_host();
-        self.pending_dirty_code_tab_close = None;
         true
     }
 
@@ -12039,7 +11257,7 @@ impl HandshakeApp {
     /// This is the single definition consumed by both terminal cwd and model-folder seeding. It never
     /// consults the Handshake process cwd: an unbound/stale root is a typed launch blocker.
     fn active_workspace_root_text(&self) -> Result<String, WorkspaceRootError> {
-        self.project_tabs
+        self.workspaces.list
             .workspace_root_text(&self.active_project_id)
     }
 
@@ -12425,7 +11643,7 @@ impl HandshakeApp {
         }
         if apply {
             match self.bind_workspace_root(&target_workspace_id, dialog.path.trim()) {
-                Ok(()) => match self.project_tabs.workspace_root_text(&target_workspace_id) {
+                Ok(()) => match self.workspaces.list.workspace_root_text(&target_workspace_id) {
                     Ok(root) => {
                         let root = handshake_code_editor_files::plain(std::path::Path::new(&root));
                         // The person who opens a folder also sees its files.
@@ -13381,8 +12599,7 @@ impl HandshakeApp {
     /// project in this WP; a future multi-project-pane MT can vary it per pane). Panes are visited in
     /// stable id order (BTreeMap-style) so the list is deterministic frame-to-frame.
     fn build_quick_link_entries(&self) -> Vec<crate::quick_links::QuickLinkEntry> {
-        let project_name = self
-            .project_tabs
+        let project_name = self.workspaces.list
             .projects()
             .iter()
             .find(|p| p.id == self.active_project_id)
@@ -14669,660 +13886,6 @@ impl HandshakeApp {
         }
     }
 
-    /// WP-KERNEL-012 MT-033 (E5 — CKC embeds / drag-in + route-to-Stage): the live shell wiring that makes
-    /// the MT-033 melt-together surfaces REACHABLE in the running product.
-    ///
-    /// 1. **Route-to-Stage drain.** Pull any content a Route-to-Stage dispatch staged on the shared MT-031
-    ///    [`crate::interop::InteractionBus`] (peek/apply/exact-event acknowledge) into the mounted [`StagePane`]
-    ///    and OPEN the Stage panel, so the palette/context-menu "Route to Stage" command produces a visible
-    ///    result rather than a silent no-op. This is the exact per-frame drain the AC-4 kittest simulates in
-    ///    its `build_ui` closure — here it runs in the real shell. A non-blocking `with_try_lock` keeps the
-    ///    egui frame thread free under concurrent agent activity (HBR-SWARM).
-    /// 2. **Atelier/CKC drag source.** Render the [`AtelierSidePanel`] on the right edge so its
-    ///    `dnd_drag_source` item rows are reachable in the live app (the drop targets the rich-editor /
-    ///    canvas add this MT consume from it).
-    /// 3. **Stage pane.** Render the Stage pane as a bottom panel when open, displaying the routed content.
-    ///
-    /// WP-KERNEL-012 MT-079 (E11 host-mount): drain the MOUNTED editors' command + event channels and
-    /// route them through the EXISTING shell paths each frame (AC-079-3 / AC-079-5). Two drains:
-    ///
-    /// 1. **Code command channel** (AC-079-3). The mounted code pane's keymap routes Save / Undo / Redo /
-    ///    OpenCommandPalette to the shell via a `Sender<CodeEditorAction>`; here the shell drains the
-    ///    receiver and dispatches each:
-    ///    - `Save` -> staged on the WP-011 command bus (`request_save` intent) — the document shell owns
-    ///      the actual write; the editor never writes files directly.
-    ///    - `OpenCommandPalette` -> opens the ONE WP-011 command palette (not a second one).
-    ///    - `Undo` / `Redo` -> the MT-035 unified-undo stack on the shared `InteractionBus` for the
-    ///      FOCUSED pane, so menu/keyboard undo share ONE stack (the focus owner is the code pane while it
-    ///      holds focus; the bus arbitrates).
-    ///
-    /// 2. **Rich pane event queue** (AC-079-5). The mounted Notes pane drained its `pending_events` into
-    ///    the shared `RichPaneEvents` queue; here the shell routes each to the MT-030 navigation bus:
-    ///    `WikilinkActivated` / `BacklinkActivated` -> open the document/block; `TagActivated` -> open the
-    ///    tag hub. No event is left unrouted.
-    ///
-    /// 3. **Code pane create-note-from-link** (W3 / MT-070+MT-057). The code editor's confirmed
-    ///    'Create note from link' context-menu entry staged the `[[title]]` under the caret; the shell
-    ///    drains it (`take_pending_create_note_link`) and routes it into the MT-057
-    ///    `WikilinkRuntime::dispatch_create_note` on the mounted rich state — the SAME create path the
-    ///    rich editor's chip click uses (no forked second create path).
-    ///
-    /// A snapshot-capture pass must NOT consume these channels (the real frame owns the drain), so all
-    /// are skipped while `capturing_snapshot`. All bus access is via `with_try_lock` so it never blocks
-    /// the egui frame thread (HBR-QUIET).
-    // The load boundary carries independent origin, target, generation, runtime, and repaint authority.
-    #[allow(clippy::too_many_arguments)]
-    fn begin_code_document_load(
-        &mut self,
-        origin_content_id: String,
-        source_panel: Arc<CodeEditorPanel>,
-        jump: crate::code_editor::JumpEntry,
-        origin_pane_hint: Option<PaneId>,
-        canonical_source_id: Option<String>,
-        canonical_source_workspace_id_hint: Option<String>,
-        landing_byte_offset: Option<usize>,
-        preserve_origin: bool,
-        ctx: &egui::Context,
-    ) {
-        let source_workspace_id = source_panel.workspace_id();
-        let canonical_source_workspace_id = canonical_source_id.as_ref().and_then(|_| {
-            canonical_source_workspace_id_hint
-                .filter(|workspace_id| !workspace_id.trim().is_empty())
-                .or_else(|| (!source_workspace_id.trim().is_empty()).then_some(source_workspace_id))
-                .or_else(|| {
-                    (!preserve_origin)
-                        .then(|| self.active_code_source_workspace_id())
-                        .flatten()
-                })
-        });
-        // The pending jump came from this exact panel, so its owning pane is the authoritative
-        // navigation origin even when the layout focus hint has not been initialized yet.
-        let origin_pane = origin_pane_hint
-            .or_else(|| self.pane_for_active_code_content_id(&origin_content_id))
-            .or_else(|| self.active_pane.clone());
-        let navigation_scope =
-            CodeNavigationScope::new(origin_pane.clone(), origin_content_id.clone());
-        self.refresh_code_document_context_epoch();
-        let origin_context_epoch = self.code_document_context_epoch;
-        if !preserve_origin
-            && !self.code_navigation_source_is_current(
-                origin_pane.as_ref(),
-                &origin_content_id,
-                origin_context_epoch,
-            )
-        {
-            tracing::debug!(%origin_content_id, "ignored navigation from an inactive source context");
-            return;
-        }
-        let source_file = source_panel.file_path();
-        let source_path = std::path::Path::new(&source_file);
-        let raw_target = jump.file_path.to_string_lossy();
-        let explicit_file_target = jump.file_path.is_absolute()
-            || raw_target
-                .get(..7)
-                .is_some_and(|prefix| prefix.eq_ignore_ascii_case("file://"));
-
-        // CodeNav may return a backend-relative source identity that is not a local path. Preserve
-        // that virtual/backend document: a relative target is a line navigation within the existing
-        // mounted panel, not permission to read process-CWD or mint a duplicate path tab.
-        if !explicit_file_target && !source_path.is_file() {
-            self.code_document_load_generation = self.code_document_load_generation.wrapping_add(1);
-            self.code_document_load_pending
-                .retain(|_, pending| pending.navigation_scope != navigation_scope);
-            navigate_code_panel_to_target(&source_panel, jump.position.line, landing_byte_offset);
-            self.quick_switcher_nav_status = None;
-            return;
-        }
-        let workspace_root = self.active_workspace_root_text();
-        let target_path =
-            match resolve_code_navigation_path(&jump.file_path, &source_file, &workspace_root) {
-                Ok(path) => path,
-                Err(error) => {
-                    self.quick_switcher_nav_status =
-                        Some(format!("Code navigation failed: {error}"));
-                    return;
-                }
-            };
-        let target_id = code_document_key(&target_path);
-        let source_id = code_document_key(std::path::Path::new(&source_panel.file_path()));
-
-        // Every new navigation invalidates any older completion, including a same-file jump or a jump
-        // to an already-open tab. This prevents a late disk read from opening an obsolete target.
-        self.code_document_load_generation = self.code_document_load_generation.wrapping_add(1);
-        let generation = self.code_document_load_generation;
-        self.code_document_load_pending
-            .retain(|_, pending| pending.navigation_scope != navigation_scope);
-
-        if !source_id.is_empty() && source_id == target_id {
-            if let (Some(workspace_id), Some(canonical_source_id)) =
-                (canonical_source_workspace_id, canonical_source_id)
-            {
-                self.code_document_source_ids
-                    .insert((workspace_id, target_id.clone()), canonical_source_id);
-            }
-            navigate_code_panel_to_target(&source_panel, jump.position.line, landing_byte_offset);
-            self.quick_switcher_nav_status = None;
-            return;
-        }
-
-        if self.editor_mounts.code_documents.contains(&target_id) {
-            if let (Some(workspace_id), Some(canonical_source_id)) =
-                (canonical_source_workspace_id, canonical_source_id)
-            {
-                self.code_document_source_ids
-                    .insert((workspace_id, target_id.clone()), canonical_source_id);
-            }
-            let panel = self
-                .editor_mounts
-                .code_documents
-                .panel_for_content_id(Some(&target_id));
-            navigate_code_panel_to_target(&panel, jump.position.line, landing_byte_offset);
-            let label = code_document_label(&target_path);
-            let _ = self.open_code_document_tab_on_origin(origin_pane, target_id, &label);
-            // The initial code-ref dispatch focused the source panel. Opening an already-loaded
-            // cross-file target switches to a different mounted panel, so transfer text focus to that
-            // target as part of the same navigation outcome.
-            panel.request_text_focus();
-            self.quick_switcher_nav_status = None;
-            return;
-        }
-
-        self.code_document_load_pending.insert(
-            generation,
-            PendingCodeDocumentLoad {
-                generation,
-                target_id: target_id.clone(),
-                origin_pane,
-                origin_content_id,
-                navigation_scope,
-                origin_context_epoch,
-                canonical_source_id,
-                canonical_source_workspace_id,
-                landing_byte_offset,
-                preserve_origin,
-            },
-        );
-        let cell = Arc::clone(&self.code_document_load_cell);
-        let path_for_read = target_path.clone();
-        let loading = Arc::clone(&self.code_files.loading);
-        let repaint = ctx.clone();
-        let runtime = self
-            .runtime_handle
-            .clone()
-            .unwrap_or_else(|| self.runtime().handle().clone());
-        runtime.spawn_blocking(move || {
-            let result = handshake_code_editor_files::read_text_file(&path_for_read).map(|disk| {
-                loading.lock().unwrap_or_else(|error| error.into_inner()).insert(generation, disk.form);
-                disk.text
-            });
-            let delivery = (
-                generation,
-                target_id,
-                path_for_read,
-                jump.position.line,
-                result,
-            );
-            match cell.lock() {
-                Ok(mut queue) => queue.push_back(delivery),
-                Err(poisoned) => poisoned.into_inner().push_back(delivery),
-            }
-            repaint.request_repaint();
-        });
-    }
-
-    fn drain_code_document_loads(&mut self) {
-        let delivered = self
-            .code_document_load_cell
-            .lock()
-            .map(|mut queue| std::mem::take(&mut *queue))
-            .unwrap_or_default();
-        for (generation, target_id, path, line, result) in delivered {
-            let form = self.code_files.loading.lock().unwrap_or_else(|error| error.into_inner()).remove(&generation);
-            let pending = self.code_document_load_pending.remove(&generation);
-            let is_current = pending.as_ref().is_some_and(|pending| {
-                pending.generation == generation && pending.target_id == target_id
-            });
-            if !is_current {
-                tracing::debug!(generation, %target_id, "ignored stale code document load");
-                continue;
-            }
-            let context_is_current = pending.as_ref().is_some_and(|pending| {
-                pending.preserve_origin
-                    || self.code_navigation_source_is_current(
-                        pending.origin_pane.as_ref(),
-                        &pending.origin_content_id,
-                        pending.origin_context_epoch,
-                    )
-            });
-            if !context_is_current {
-                tracing::debug!(generation, %target_id, "ignored code document load after source pane/tab context changed");
-                continue;
-            }
-            match result {
-                Ok(text) => {
-                    let fresh = !self.editor_mounts.code_documents.contains(&target_id);
-                    let panel = self.editor_mounts.code_documents.insert_loaded_document(
-                        target_id.clone(),
-                        &path,
-                        &text,
-                    );
-                    if let Some(form) = form.filter(|_| fresh) {
-                        self.code_files.forget(&target_id);
-                        self.code_files.baselines.set(&target_id, form);
-                    }
-                    self.code_document_saved_versions
-                        .insert(target_id.clone(), panel.buffer_version());
-                    if let Some((workspace_id, canonical_source_id)) =
-                        pending.as_ref().and_then(|pending| {
-                            Some((
-                                pending.canonical_source_workspace_id.as_ref()?,
-                                pending.canonical_source_id.as_ref()?,
-                            ))
-                        })
-                    {
-                        self.code_document_source_ids.insert(
-                            (workspace_id.clone(), target_id.clone()),
-                            canonical_source_id.clone(),
-                        );
-                    }
-                    self.sync_editor_prefs_to_panel();
-                    let landing_byte_offset = pending
-                        .as_ref()
-                        .and_then(|pending| pending.landing_byte_offset);
-                    navigate_code_panel_to_target(&panel, line, landing_byte_offset);
-                    let label = code_document_label(&path);
-                    let origin_pane = pending.and_then(|pending| pending.origin_pane);
-                    let _ = self.open_code_document_tab_on_origin(origin_pane, target_id, &label);
-                    // The async load created a new panel after the source panel received the initial
-                    // focus request. Complete the navigation by focusing the actual loaded target.
-                    panel.request_text_focus();
-                    self.quick_switcher_nav_status = None;
-                    tracing::info!(path = %path.display(), line, "code editor opened independent cross-file navigation target");
-                }
-                Err(error) => {
-                    self.quick_switcher_nav_status = Some(format!(
-                        "Code navigation failed for {}: {error}",
-                        path.display()
-                    ));
-                    tracing::warn!(path = %path.display(), %error, "code editor cross-file navigation target was unreadable");
-                }
-            }
-        }
-    }
-
-    fn active_code_document_snapshot(
-        &self,
-    ) -> Option<(String, std::path::PathBuf, u64, u64, String)> {
-        let (content_id, panel) = self.active_code_panel_and_content_id();
-        self.code_document_snapshot(&content_id, panel)
-    }
-
-    fn code_document_snapshot(
-        &self,
-        content_id: &str,
-        panel: Arc<CodeEditorPanel>,
-    ) -> Option<(String, std::path::PathBuf, u64, u64, String)> {
-        let file_path = panel.file_path();
-        if file_path.trim().is_empty() {
-            return None;
-        }
-        let path = canonical_or_lexical_code_path(std::path::Path::new(&file_path));
-        let key = if content_id.is_empty() {
-            code_document_key(&path)
-        } else {
-            content_id.to_owned()
-        };
-        Some((
-            key,
-            path,
-            panel.buffer_version(),
-            panel.host_incarnation(),
-            panel.buffer().to_string(),
-        ))
-    }
-
-    // The quit dialog is also reachable before the workspace has been readmitted.
-    fn code_save_is_admitted(&self) -> bool {
-        !self.workspace_activation.required()
-            || (!self.backend_down && self.workspace_activation_is_admitted())
-    }
-
-    fn begin_code_document_save(
-        &mut self,
-        content_id: &str,
-        panel: Arc<CodeEditorPanel>,
-        ctx: &egui::Context,
-    ) {
-        if !self.code_save_is_admitted() {
-            return;
-        }
-        let Some((key, path, version, incarnation, text)) =
-            self.code_document_snapshot(content_id, panel)
-        else {
-            self.quick_switcher_nav_status = Some(
-                "Code save failed: this text has no file yet. Use FILE > Save As (Ctrl+Shift+S)."
-                    .to_owned(),
-            );
-            return;
-        };
-        if self.code_document_saves_in_flight.contains(&key) {
-            self.code_document_saves_queued
-                .insert(key, (path, version, incarnation, text));
-            self.quick_switcher_nav_status =
-                Some("Save queued for latest buffer version".to_owned());
-            return;
-        }
-        self.spawn_code_document_save(key, path, version, incarnation, text, ctx);
-    }
-
-    /// MT-043 rich-code save bridge. This snapshots the exact native code panel, applies its text to
-    /// the bound rich code-block path transactionally, and starts the owning note's existing
-    /// SaveManager. No local file is created and no parallel persistence mirror exists.
-    fn begin_rich_code_block_save(
-        &mut self,
-        content_id: &str,
-        panel: Arc<CodeEditorPanel>,
-        ctx: &egui::Context,
-    ) {
-        if !self.code_save_is_admitted() {
-            return;
-        }
-        let Some(binding) = self.rich_code_block_bindings.get(content_id).cloned() else {
-            self.quick_switcher_nav_status = Some(format!(
-                "Rich code save failed: code block binding '{content_id}' is unavailable"
-            ));
-            return;
-        };
-        if self.pending_rich_code_block_saves.contains_key(content_id) {
-            self.quick_switcher_nav_status =
-                Some("Rich code save is already in flight; retry after it completes".to_owned());
-            return;
-        }
-        let panel_version = panel.buffer_version();
-        let panel_incarnation = panel.host_incarnation();
-        let text = panel.buffer().to_string();
-        match self
-            .editor_mounts
-            .rich_documents
-            .replace_code_block_and_request_save(
-                &binding.document_id,
-                &binding.block_path,
-                &binding.expected_document_snapshot,
-                &binding.expected_text,
-                &text,
-            ) {
-            Ok((expected_doc_version, canonical_path, document_snapshot)) => {
-                if let Some(binding) = self.rich_code_block_bindings.get_mut(content_id) {
-                    binding.block_path = canonical_path;
-                    binding.expected_document_snapshot = document_snapshot;
-                    binding.expected_text = text.clone();
-                }
-                self.pending_rich_code_block_saves.insert(
-                    content_id.to_owned(),
-                    PendingRichCodeBlockSave {
-                        expected_doc_version,
-                        panel_version,
-                        panel_incarnation,
-                        saved_text: text,
-                    },
-                );
-                self.quick_switcher_nav_status =
-                    Some("Saving code block through the owning rich document…".to_owned());
-                ctx.request_repaint();
-            }
-            Err(error) => {
-                self.quick_switcher_nav_status = Some(format!("Rich code save failed: {error}"));
-                tracing::warn!(document_id = %binding.document_id, block_path = ?binding.block_path, %error, "rich code block save bridge rejected request");
-            }
-        }
-    }
-
-    /// Correlate asynchronous SaveManager completion back to the exact code-panel incarnation and
-    /// buffer version that produced it. A later edit remains dirty; a closed/reopened panel can never
-    /// receive an old completion.
-    fn drain_rich_code_block_saves(&mut self, ctx: &egui::Context) {
-        use crate::rich_editor::save::save_manager::SaveState;
-
-        let pending_ids: Vec<String> = self.pending_rich_code_block_saves.keys().cloned().collect();
-        for content_id in pending_ids {
-            let Some(pending) = self.pending_rich_code_block_saves.get(&content_id).cloned() else {
-                continue;
-            };
-            let Some(binding) = self.rich_code_block_bindings.get(&content_id).cloned() else {
-                self.pending_rich_code_block_saves.remove(&content_id);
-                continue;
-            };
-            let Some(state) = self
-                .editor_mounts
-                .rich_documents
-                .canonical_state_for_document(&binding.document_id)
-            else {
-                self.pending_rich_code_block_saves.remove(&content_id);
-                self.quick_switcher_nav_status = Some(format!(
-                    "Rich code save failed: owning note '{}' is no longer mounted",
-                    binding.document_id
-                ));
-                continue;
-            };
-            let outcome = {
-                let state = state.lock().unwrap_or_else(|error| error.into_inner());
-                match state.save.as_ref() {
-                    Some(save)
-                        if matches!(&save.state, SaveState::Idle)
-                            && save.doc_version > pending.expected_doc_version =>
-                    {
-                        Some(Ok(()))
-                    }
-                    Some(save) => match &save.state {
-                        SaveState::Conflict { .. } | SaveState::ConfirmKeepYours { .. } => {
-                            Some(Err("the owning note has a version conflict".to_owned()))
-                        }
-                        SaveState::Error(error) => Some(Err(error.clone())),
-                        SaveState::Idle | SaveState::Saving { .. } => None,
-                    },
-                    None => Some(Err("the owning note lost its save binding".to_owned())),
-                }
-            };
-            match outcome {
-                Some(Ok(())) => {
-                    if let Some(panel) = self.mounted_code_panel_for_content_id(&content_id) {
-                        if panel.host_incarnation() == pending.panel_incarnation {
-                            panel.mark_buffer_version_saved(pending.panel_version);
-                        }
-                    }
-                    let close_after_save = self
-                        .code_document_close_after_save
-                        .get(&content_id)
-                        .is_some_and(|&(version, incarnation)| {
-                            version == pending.panel_version
-                                && incarnation == pending.panel_incarnation
-                        });
-                    if close_after_save {
-                        self.code_document_close_after_save.remove(&content_id);
-                    }
-                    self.pending_rich_code_block_saves.remove(&content_id);
-                    self.quick_switcher_nav_status = Some(format!(
-                        "Saved code block to note '{}' through canonical content_json",
-                        binding.document_id
-                    ));
-                    tracing::info!(document_id = %binding.document_id, block_path = ?binding.block_path, code_len = pending.saved_text.len(), "rich code block save persisted");
-                    if close_after_save {
-                        if let Some((pane_id, index)) =
-                            self.find_code_tab_by_document_key(&content_id)
-                        {
-                            self.close_tab_now(pane_id, index);
-                            self.resume_pending_tab_close_batch();
-                        }
-                    }
-                    ctx.request_repaint();
-                }
-                Some(Err(error)) => {
-                    if self
-                        .code_document_close_after_save
-                        .get(&content_id)
-                        .is_some_and(|&(_, incarnation)| incarnation == pending.panel_incarnation)
-                    {
-                        self.code_document_close_after_save.remove(&content_id);
-                    }
-                    self.pending_rich_code_block_saves.remove(&content_id);
-                    self.quick_switcher_nav_status =
-                        Some(format!("Rich code save failed: {error}"));
-                    tracing::warn!(document_id = %binding.document_id, block_path = ?binding.block_path, %error, "rich code block save failed");
-                    ctx.request_repaint();
-                }
-                None => {}
-            }
-        }
-    }
-
-    fn spawn_code_document_save(
-        &mut self,
-        key: String,
-        path: std::path::PathBuf,
-        version: u64,
-        incarnation: u64,
-        text: String,
-        ctx: &egui::Context,
-    ) {
-        self.code_document_saves_in_flight.insert(key.clone());
-        let baselines = self.code_files.baselines.clone();
-        let baseline = baselines.get(&key);
-        let documents = &self.editor_mounts.code_documents;
-        let eol = documents.panel_for_content_id(documents.contains(&key).then_some(key.as_str())).eol();
-        let cell = Arc::clone(&self.code_document_save_cell);
-        let repaint = ctx.clone();
-        let runtime = self
-            .runtime_handle
-            .clone()
-            .unwrap_or_else(|| self.runtime().handle().clone());
-        runtime.spawn_blocking(move || {
-            let result = baselines.save(&key, &path, baseline, &text, eol, |bytes, still| {
-                handshake_code_editor_files::atomic_save(&path, bytes, still)
-            });
-            let delivery = (key, path, version, incarnation, result);
-            match cell.lock() {
-                Ok(mut queue) => queue.push_back(delivery),
-                Err(poisoned) => poisoned.into_inner().push_back(delivery),
-            }
-            repaint.request_repaint();
-        });
-    }
-
-    fn drain_code_document_saves(&mut self, ctx: &egui::Context) {
-        let delivered = self
-            .code_document_save_cell
-            .lock()
-            .map(|mut queue| std::mem::take(&mut *queue))
-            .unwrap_or_default();
-        for (key, path, saved_version, saved_incarnation, result) in delivered {
-            self.code_document_saves_in_flight.remove(&key);
-            let current_tab = self.find_code_tab_by_document_key(&key);
-            let current_panel = current_tab.as_ref().and_then(|(pane_id, index)| {
-                self.tab_bar_states
-                    .get(pane_id)
-                    .and_then(|bar| bar.tabs.get(*index))
-                    .map(|tab| {
-                        let content_id = tab.content_id.as_deref().unwrap_or_default();
-                        self.editor_mounts
-                            .code_documents
-                            .panel_for_content_id((!content_id.is_empty()).then_some(content_id))
-                    })
-            })
-            // A change of workspace resets the tabs and keeps the documents: the save still counts for one.
-            .or_else(|| self.code_panel_for_key(&key).map(|(_, panel)| panel));
-            let same_incarnation = current_panel
-                .as_ref()
-                .is_some_and(|panel| panel.host_incarnation() == saved_incarnation);
-            match result {
-                Ok(()) => {
-                    if same_incarnation {
-                        self.code_document_saved_versions
-                            .insert(key.clone(), saved_version);
-                        if let Some(panel) = current_panel.as_ref() {
-                            panel.mark_buffer_version_saved(saved_version);
-                        }
-                    }
-                    self.quick_switcher_nav_status = Some(format!("Saved {}", path.display()));
-                    if self.code_document_close_after_save.get(&key).copied()
-                        == Some((saved_version, saved_incarnation))
-                    {
-                        self.code_document_close_after_save.remove(&key);
-                        let current_version = current_panel
-                            .as_ref()
-                            .filter(|_| same_incarnation)
-                            .map(|panel| panel.buffer_version());
-                        if current_version == Some(saved_version) {
-                            if let Some((pane_id, index)) = current_tab {
-                                let _ = self.close_tab_now(pane_id, index);
-                                self.resume_pending_tab_close_batch();
-                            }
-                        } else if same_incarnation {
-                            self.quick_switcher_nav_status = Some(format!(
-                                "Saved {}, but kept it open because the buffer changed during save",
-                                path.display()
-                            ));
-                        }
-                    }
-                }
-                Err(error) => {
-                    if self.code_document_close_after_save.get(&key).copied()
-                        == Some((saved_version, saved_incarnation))
-                    {
-                        self.code_document_close_after_save.remove(&key);
-                    }
-                    self.quick_switcher_nav_status =
-                        Some(format!("Code save failed for {}: {error}", path.display()));
-                    tracing::warn!(path = %path.display(), %error, "atomic code document save failed");
-                    if error.starts_with(handshake_code_editor_files::CHANGED_ON_DISK) {
-                        // A queued save would fail the same way: the person decides first.
-                        self.code_document_saves_queued.remove(&key);
-                        self.code_files.watch.ask(&key, &path);
-                    }
-                }
-            }
-            if let Some((queued_path, queued_version, queued_incarnation, queued_text)) =
-                self.code_document_saves_queued.remove(&key)
-            {
-                self.spawn_code_document_save(
-                    key,
-                    queued_path,
-                    queued_version,
-                    queued_incarnation,
-                    queued_text,
-                    ctx,
-                );
-            }
-        }
-    }
-
-    fn sync_code_tab_dirty_state(&mut self) {
-        let documents = Arc::clone(&self.editor_mounts.code_documents);
-        for bar in self.tab_bar_states.values_mut() {
-            for tab in &mut bar.tabs {
-                if !matches!(tab.pane_type, PaneType::CodeSymbol) {
-                    continue;
-                }
-                let content_id = tab.content_id.as_deref().unwrap_or_default();
-                let stored_document = documents.contains(content_id);
-                let panel = documents.panel_for_content_id(stored_document.then_some(content_id));
-                let key = if !stored_document {
-                    let path = panel.file_path();
-                    if path.trim().is_empty() {
-                        tab.dirty = panel.saved_buffer_version() != panel.buffer_version();
-                        continue;
-                    }
-                    code_document_key(std::path::Path::new(&path))
-                } else {
-                    content_id.to_owned()
-                };
-                let version = panel.buffer_version();
-                let saved = panel.saved_buffer_version();
-                self.code_document_saved_versions.insert(key, saved);
-                tab.dirty = saved != version;
-            }
-        }
-    }
-
     fn drain_code_editor_commands(
         &mut self,
         ctx: &egui::Context,
@@ -15373,10 +13936,10 @@ impl HandshakeApp {
                         self.mounted_code_panel_for_content_id(&document_id)
                     };
                     if let Some(panel) = panel {
-                        if self.rich_code_block_bindings.contains_key(&document_id) {
-                            self.begin_rich_code_block_save(&document_id, panel, ctx);
+                        if self.code_saves.note_blocks.bound.contains_key(&document_id) {
+                            self.save_note_block(&document_id, panel, ctx);
                         } else {
-                            self.begin_code_document_save(&document_id, panel, ctx);
+                            self.save_code_document(&document_id, panel, ctx);
                         }
                     } else {
                         tracing::debug!(%document_id, "ignored code save from a closed document");
@@ -15422,30 +13985,12 @@ impl HandshakeApp {
         if self.capturing_snapshot || popout_documents.is_empty() {
             return;
         }
-        self.refresh_code_document_context_epoch();
-        for (document_id, panel) in self.editor_mounts.code_documents.document_panels() {
-            if popout_documents.contains(&document_id) && self.is_code_document_open(&document_id) {
-                if let Some((jump, origin_pane)) = panel.take_pending_cross_file_jump_with_origin()
-                {
-                    self.begin_code_document_load(
-                        document_id,
-                        panel,
-                        jump,
-                        origin_pane,
-                        None,
-                        None,
-                        None,
-                        false,
-                        ctx,
-                    );
-                    ctx.request_repaint();
-                }
-            }
-        }
-        self.drain_code_document_loads();
+        self.note_code_in_front();
+        self.follow_code_jumps(ctx, Some(popout_documents));
+        self.take_opened_code(ctx);
         self.drain_code_editor_commands(ctx, Some(popout_panes));
-        self.drain_code_document_saves(ctx);
-        self.sync_code_tab_dirty_state();
+        self.take_code_saves(ctx);
+        self.show_unsaved_code_tabs();
     }
 
     fn drive_editor_mounts(&mut self, ctx: &egui::Context) {
@@ -15453,33 +13998,12 @@ impl HandshakeApp {
             return;
         }
         self.retry_pending_backlink_open_events(ctx);
-        self.drain_code_document_saves(ctx);
-        self.sync_code_tab_dirty_state();
-        self.refresh_code_document_context_epoch();
+        self.take_code_saves(ctx);
+        self.show_unsaved_code_tabs();
+        self.note_code_in_front();
 
-        // MT-008/052: every mounted document owns its own pending navigation slot. Drain all of them,
-        // including detached/pop-out panels, while carrying the source identity into the host load.
-        // Per-source pending generations prevent one pane's jump from cancelling another pane's I/O.
-        for (document_id, panel) in self.editor_mounts.code_documents.document_panels() {
-            if !self.is_code_document_open(&document_id) {
-                continue;
-            }
-            if let Some((jump, origin_pane)) = panel.take_pending_cross_file_jump_with_origin() {
-                self.begin_code_document_load(
-                    document_id,
-                    panel,
-                    jump,
-                    origin_pane,
-                    None,
-                    None,
-                    None,
-                    false,
-                    ctx,
-                );
-                ctx.request_repaint();
-            }
-        }
-        self.drain_code_document_loads();
+        self.follow_code_jumps(ctx, None);
+        self.take_opened_code(ctx);
 
         // ── WP-KERNEL-012 wave-6 (S6 item 2 / MT-009 wire-up): the rich-editor save-conflict dialog's
         // "Open merge" button raises a request in egui memory (it cannot reach `diff_slot` from the rich
@@ -15491,8 +14015,8 @@ impl HandshakeApp {
         }
 
         self.drain_code_editor_commands(ctx, None);
-        self.drain_code_document_saves(ctx);
-        self.sync_code_tab_dirty_state();
+        self.take_code_saves(ctx);
+        self.show_unsaved_code_tabs();
 
         // ── 2. Rich pane event queue (Wikilink / Backlink / Tag activated) ──────────────────────────
         let mut events = self.editor_mounts.rich_events.take();
@@ -15508,18 +14032,18 @@ impl HandshakeApp {
                     language,
                     code,
                 } => {
-                    let content_id = rich_code_block_content_id(&document_id, &block_path);
+                    let content_id = code_path::note_block_key(&document_id, &block_path);
                     let existing = self
                         .mounted_code_panel_for_content_id(&content_id)
-                        .zip(self.rich_code_block_bindings.get(&content_id).cloned());
+                        .zip(self.code_saves.note_blocks.bound.get(&content_id).cloned());
                     if let Some((panel, binding)) = existing {
                         let clean = panel.saved_buffer_version() == panel.buffer_version();
-                        let canonical_changed = binding.expected_document_snapshot
+                        let canonical_changed = binding.expected_note
                             != document_snapshot
                             || binding.expected_text != code;
                         if clean
                             && canonical_changed
-                            && !self.pending_rich_code_block_saves.contains_key(&content_id)
+                            && !self.code_saves.note_blocks.saving.contains_key(&content_id)
                         {
                             if let Some(replaced) = self
                                 .editor_mounts
@@ -15528,7 +14052,7 @@ impl HandshakeApp {
                             {
                                 self.forget_undo_document(&replaced.undo_key());
                             }
-                            self.rich_code_block_bindings.remove(&content_id);
+                            self.code_saves.note_blocks.bound.remove(&content_id);
                         } else if canonical_changed {
                             self.quick_switcher_nav_status = Some(
                                 "Code block changed in the note while its Code Editor buffer has local edits; save is blocked until reconciled"
@@ -15536,12 +14060,12 @@ impl HandshakeApp {
                             );
                         }
                     }
-                    self.rich_code_block_bindings
+                    self.code_saves.note_blocks.bound
                         .entry(content_id.clone())
-                        .or_insert_with(|| RichCodeBlockBinding {
+                        .or_insert_with(|| code_saving::NoteBlock {
                             document_id: document_id.clone(),
-                            block_path: block_path.clone(),
-                            expected_document_snapshot: document_snapshot,
+                            path: block_path.clone(),
+                            expected_note: document_snapshot,
                             expected_text: code.clone(),
                         });
                     self.editor_mounts.code_documents.insert_rich_code_block(
@@ -15619,13 +14143,13 @@ impl HandshakeApp {
                             })
                             .flatten();
                             match staged {
-                                Some(symbol_entity_id) => self.open_code_symbol_from_rich_view(
+                                Some(symbol_entity_id) => self.open_code_symbol_from_note(
                                     &symbol_entity_id,
                                     origin_rich_view.clone(),
                                 ),
                                 // Bus contended this frame: the dispatch did not stage; fall back to
                                 // routing the raw ref directly so the click is never dropped.
-                                None => self.open_code_symbol_from_rich_view(
+                                None => self.open_code_symbol_from_note(
                                     &ref_value,
                                     origin_rich_view.clone(),
                                 ),
@@ -15720,17 +14244,7 @@ impl HandshakeApp {
                     ctx.request_repaint();
                 }
                 EditorEvent::TagActivated { reference } => {
-                    self.editor_mounts.secondary.retire_inline_tag_resolution();
-                    self.quick_switcher_nav_status = None;
-                    if let Ok(mut pending) =
-                        self.editor_mounts.secondary.pending_inline_tag_open.lock()
-                    {
-                        *pending = Some(reference);
-                    }
-                    let tags_pane = crate::editor_pane_factories::placeholder_pane_type(
-                        crate::editor_pane_factories::TAGS_PANE_LABEL,
-                    );
-                    self.open_content_on_active_pane(tags_pane, None);
+                    self.follow_tag(&reference);
                     ctx.request_repaint();
                 }
                 EditorEvent::CreateNote { .. } => {
@@ -16256,7 +14770,7 @@ impl HandshakeApp {
                 }
             }
         }
-        self.drain_rich_code_block_saves(ctx);
+        self.take_note_block_saves(ctx);
         for completion in stage_embed_completions {
             match completion {
                 crate::rich_editor::renderer::rich_editor_widget::StageEmbedSaveCompletion::Persisted(
@@ -16793,1502 +15307,14 @@ impl HandshakeApp {
             self.active_project_id.clone()
         };
 
-        self.drive_tags_pane(ctx, &workspace);
-        self.drive_sidebar_pane(ctx, &workspace);
+        self.drive_tags(ctx, &workspace);
+        self.drive_sidebar(ctx, &workspace);
         self.drive_folder_pane(ctx, &workspace);
         self.drive_wiki_pane(ctx, &workspace);
         self.drive_collections_pane(ctx, &workspace);
         self.drive_flight_recorder_pane(ctx);
         self.drive_journal_and_calendar(ctx, &workspace);
         self.name_journal_tabs();
-    }
-
-    /// MT-023 REMEDIATION: initial tag-list fetch on first visibility, cell polls, and the
-    /// tags-panel/tag-hub event consumers over the verified `LoomTagClient` routes.
-    fn drive_tags_pane(&mut self, ctx: &egui::Context, workspace: &str) {
-        use crate::editor_pane_factories::TagsPaneEvent;
-        use crate::graph::tags_panel::{TagHubEvent, TagsPanelEvent};
-        let sec = &self.editor_mounts.secondary;
-        let tags_type = crate::editor_pane_factories::placeholder_pane_type(
-            crate::editor_pane_factories::TAGS_PANE_LABEL,
-        );
-        let tags_visible = self.any_tab_of_type(&tags_type);
-        let tags_backend_base_url = sec
-            .tags_backend_base_url
-            .lock()
-            .ok()
-            .and_then(|base_url| base_url.clone());
-        let tag_account = self.local_account.context().cloned();
-        let tag_client = |runtime| {
-            let client = match tags_backend_base_url.as_ref() {
-                Some(base_url) => {
-                    crate::backend_client::LoomTagClient::new(base_url.clone(), runtime)
-                }
-                None => crate::backend_client::LoomTagClient::production(runtime),
-            };
-            // MT-153 C3: Loom tag routes run as the account record user.
-            client.with_authenticated_context(tag_account.clone())
-        };
-
-        // Workspace binding is independent of visibility. Hidden panes must not retain A state while
-        // the shell moves A -> B -> A, and queued completions from the first A generation must fail the
-        // epoch check after the shell returns to A.
-        let workspace_changed = sec
-            .tags_panel
-            .lock()
-            .map(|panel| panel.workspace_id != workspace)
-            .unwrap_or(false);
-        if workspace_changed {
-            sec.tags_workspace_epoch
-                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            if let Ok(mut panel) = sec.tags_panel.lock() {
-                *panel = crate::graph::tags_panel::LoomTagsPanel::new(workspace.to_owned());
-            }
-            if let Ok(mut hub) = sec.tags_hub.lock() {
-                *hub = None;
-            }
-            sec.tags_fetched
-                .store(false, std::sync::atomic::Ordering::Relaxed);
-            if let Ok(mut cell) = sec.tag_list_cell.lock() {
-                cell.clear();
-            }
-            if let Ok(mut cell) = sec.tag_hub_cell.lock() {
-                cell.clear();
-            }
-            if let Ok(mut cell) = sec.tag_count_cell.lock() {
-                cell.clear();
-            }
-            if let Ok(mut cell) = sec.tag_candidates_cell.lock() {
-                cell.clear();
-            }
-            if let Ok(mut cell) = sec.tag_edge_cell.lock() {
-                cell.clear();
-            }
-            if let Ok(mut events) = sec.tags_events.lock() {
-                events.clear();
-            }
-            sec.retire_inline_tag_resolution();
-            if let Ok(mut cell) = sec.tag_name_cell.lock() {
-                cell.clear();
-            }
-            if let Ok(mut latest) = sec.tag_hub_latest.lock() {
-                latest.clear();
-            }
-            if let Ok(mut latest) = sec.tag_count_latest.lock() {
-                latest.clear();
-            }
-            if let Ok(mut latest) = sec.tag_candidates_latest.lock() {
-                latest.clear();
-            }
-            if let Ok(mut latest) = sec.tag_edge_latest.lock() {
-                latest.clear();
-            }
-            ctx.request_repaint();
-        }
-        let workspace_epoch = sec
-            .tags_workspace_epoch
-            .load(std::sync::atomic::Ordering::Relaxed);
-        if let Ok(mut panel) = sec.tags_panel.lock() {
-            panel.bind_navigation_workspace(workspace, workspace_epoch);
-        }
-
-        // A visible page loads again when it comes into view and after a note was saved.
-        let mut quiet = false;
-        if self.is_shown(&tags_type) {
-            let revision = crate::rich_editor::wikilinks::runtime::backlinks_revision(ctx, workspace);
-            let shown_revision = sec.tags_links_revision.load(std::sync::atomic::Ordering::Relaxed);
-            if shown_revision != revision {
-                quiet = shown_revision != u64::MAX;
-                let mut refreshed_at = sec.tags_refreshed_at.lock().unwrap_or_else(|e| e.into_inner());
-                match refreshed_at.filter(|_| quiet).and_then(links_refresh_wait) {
-                    Some(wait) => ctx.request_repaint_after(wait),
-                    None => {
-                        *refreshed_at = Some(std::time::Instant::now());
-                        sec.tags_links_revision.store(revision, std::sync::atomic::Ordering::Relaxed);
-                        sec.tags_fetched.store(false, std::sync::atomic::Ordering::Relaxed);
-                    }
-                }
-            }
-        } else {
-            sec.tags_links_revision.store(u64::MAX, std::sync::atomic::Ordering::Relaxed);
-        }
-
-        // Initial fetch (once per visible workspace) when the pane first becomes visible.
-        if tags_visible
-            && !sec
-                .tags_fetched
-                .swap(true, std::sync::atomic::Ordering::Relaxed)
-        {
-            if let Some(rt) = self.runtime_handle.clone() {
-                if let Ok(mut p) = sec.tags_panel.lock() {
-                    p.workspace_id = workspace.to_owned();
-                    if !quiet {
-                        p.loading = p.tags.is_empty();
-                        p.error = None;
-                    }
-                }
-                let sequence = next_async_sequence(&sec.tag_list_seq);
-                tag_client(rt).fetch_tags_with_identity(
-                    workspace,
-                    workspace_epoch,
-                    sequence,
-                    Arc::clone(&sec.tag_list_cell),
-                );
-            } else {
-                // Headless shell: honest unfetched state (no fake tags), re-armed for a later runtime.
-                sec.tags_fetched
-                    .store(false, std::sync::atomic::Ordering::Relaxed);
-            }
-        }
-
-        // Poll the list / hub-detail / candidates / edge-receipt cells (non-blocking).
-        let tag_list_deliveries: Vec<_> = sec
-            .tag_list_cell
-            .lock()
-            .map(|mut c| c.drain(..).collect())
-            .unwrap_or_default();
-        for (delivered_workspace, delivered_epoch, delivered_sequence, result) in
-            tag_list_deliveries
-        {
-            let latest_sequence = sec.tag_list_seq.load(std::sync::atomic::Ordering::Relaxed);
-            if delivered_workspace == workspace
-                && delivered_epoch == workspace_epoch
-                && delivered_sequence == latest_sequence
-            {
-                if let Ok(mut p) = sec.tags_panel.lock() {
-                    match result {
-                        Ok(mut tags) => {
-                            let count_targets: Vec<String> = tags
-                                .iter()
-                                .filter(|tag| tag.member_count.is_none())
-                                .map(|tag| tag.block_id.clone())
-                                .collect();
-                            // The known count stays until the new one is there.
-                            for tag in tags.iter_mut().filter(|tag| tag.member_count.is_none()) {
-                                tag.member_count = p.tags.iter()
-                                    .find(|known| known.block_id == tag.block_id)
-                                    .and_then(|known| known.member_count);
-                            }
-                            p.set_tags(tags);
-                            if let Some(rt) = self.runtime_handle.clone() {
-                                let client = tag_client(rt);
-                                for tag_id in count_targets {
-                                    let sequence = next_async_sequence(&sec.tag_count_seq);
-                                    register_latest_async_sequence(
-                                        &sec.tag_count_latest,
-                                        workspace,
-                                        &tag_id,
-                                        sequence,
-                                    );
-                                    client.fetch_hub_detail_with_identity(
-                                        workspace,
-                                        workspace_epoch,
-                                        &tag_id,
-                                        sequence,
-                                        Arc::clone(&sec.tag_count_cell),
-                                    );
-                                }
-                            }
-                        }
-                        Err(e) => {
-                            p.loading = false;
-                            p.error = Some(e);
-                        }
-                    }
-                }
-            } else if delivered_workspace != workspace {
-                sec.tags_fetched
-                    .store(false, std::sync::atomic::Ordering::Relaxed);
-            }
-            ctx.request_repaint();
-        }
-
-        let explicit_tag_navigation = sec.tags_events.lock().map(|events| events.iter().any(|event| {
-            matches!(event,
-                TagsPaneEvent::Panel(TagsPanelEvent::OpenTag { .. } | TagsPanelEvent::FilterTag { .. })
-                    | TagsPaneEvent::BackToList)
-        })).unwrap_or(false);
-        if explicit_tag_navigation {
-            sec.retire_inline_tag_resolution();
-            self.quick_switcher_nav_status = None;
-        }
-        let name_deliveries: Vec<_> = sec.tag_name_cell.lock()
-            .map(|mut deliveries| deliveries.drain(..).collect()).unwrap_or_default();
-        for delivery in name_deliveries {
-            let same_account = match (&delivery.account, &tag_account) {
-                (Some(captured), Some(current)) => Arc::ptr_eq(captured, current)
-                    && captured.is_active(),
-                _ => false,
-            };
-            let same_name = sec.pending_inline_tag_open.lock().ok().is_some_and(|pending| {
-                pending.as_ref().is_some_and(|reference| matches!(reference.tag_reference(),
-                    Some(crate::rich_editor::document_model::TagReference::NormalizedName { canonical_name, .. })
-                        if canonical_name == delivery.canonical_name))
-            });
-            if delivery.workspace_id != workspace || delivery.workspace_epoch != workspace_epoch
-                || delivery.sequence != sec.tag_name_seq.load(std::sync::atomic::Ordering::Relaxed)
-                || !same_account || !same_name
-            {
-                continue;
-            }
-            sec.retire_inline_tag_resolution();
-            use crate::backend_client::TagNameResolution;
-            match delivery.result {
-                Ok(TagNameResolution::Resolved { block_id }) => {
-                    self.quick_switcher_nav_status = None;
-                    if let Ok(mut events) = sec.tags_events.lock() {
-                        events.push(TagsPaneEvent::Panel(TagsPanelEvent::OpenTag {
-                            block_id, action_generation: None,
-                        }));
-                    }
-                }
-                Ok(TagNameResolution::Missing {}) => {
-                    self.quick_switcher_nav_status = Some(format!(
-                        "Tag '{}' was not found; the reference is unchanged", delivery.canonical_name));
-                }
-                Ok(TagNameResolution::Ambiguous { .. }) => {
-                    self.quick_switcher_nav_status = Some(format!(
-                        "Tag '{}' matches multiple hubs; choose a hub explicitly. The reference is unchanged",
-                        delivery.canonical_name));
-                }
-                Err(error) => {
-                    self.quick_switcher_nav_status = Some(format!(
-                        "Tag resolution failed: {error}. The reference is unchanged"));
-                }
-            }
-            ctx.request_repaint();
-        }
-
-        let pending_tag = sec.pending_inline_tag_open.lock().ok().and_then(|pending| pending.clone());
-        if let Some(reference) = pending_tag {
-            use crate::rich_editor::document_model::TagReference;
-            if let Some(TagReference::NormalizedName { canonical_name, raw_label }) = reference.tag_reference() {
-                if !tag_account.as_ref().is_some_and(|account| account.is_active()) {
-                    self.quick_switcher_nav_status = Some("Account login required; the tag reference is unchanged".into());
-                    sec.retire_inline_tag_resolution();
-                } else if let Some(runtime) = self.runtime_handle.clone() {
-                    if !sec.tag_name_in_flight.swap(true, std::sync::atomic::Ordering::Relaxed) {
-                        let sequence = sec.tag_name_seq.load(std::sync::atomic::Ordering::Relaxed);
-                        tag_client(runtime).resolve_tag_name_with_identity(
-                            workspace, workspace_epoch, canonical_name, sequence, Arc::clone(&sec.tag_name_cell));
-                        self.quick_switcher_nav_status = Some(format!("Resolving tag '{raw_label}'..."));
-                    }
-                    ctx.request_repaint_after(std::time::Duration::from_millis(50));
-                } else {
-                    self.quick_switcher_nav_status = Some("Runtime unavailable; the tag reference is unchanged".into());
-                    sec.retire_inline_tag_resolution();
-                }
-            } else {
-                let resolved = match reference.tag_reference() {
-                    Some(TagReference::HubId { id, .. }) => sec.tags_panel.lock().ok()
-                        .and_then(|panel| panel.tags.iter().find(|tag| tag.block_id == id)
-                            .map(|tag| tag.block_id.clone())),
-                    _ => None,
-                };
-                let settled = sec.tags_panel.lock().map(|panel| {
-                    sec.tags_fetched.load(std::sync::atomic::Ordering::Relaxed)
-                        && !panel.loading && panel.error.is_none()
-                }).unwrap_or(false);
-                let terminal = if let Some(block_id) = resolved {
-                    sec.tags_events.lock().map(|mut events| {
-                        events.push(TagsPaneEvent::Panel(TagsPanelEvent::OpenTag {
-                            block_id, action_generation: None,
-                        }));
-                    }).is_ok()
-                } else {
-                    let message = match reference.tag_reference() {
-                        Some(TagReference::HubId { id, .. }) if settled =>
-                            Some(format!("Tag hub '{id}' was not found")),
-                        Some(TagReference::HubId { .. }) => None,
-                        Some(TagReference::Unclassified { .. }) =>
-                            Some("This tag reference needs explicit resolution; the stored value and label are unchanged".into()),
-                        _ => Some("This reference is not a tag".into()),
-                    };
-                    if let Some(message) = message {
-                        self.quick_switcher_nav_status = Some(message);
-                        true
-                    } else { false }
-                };
-                if terminal { sec.retire_inline_tag_resolution(); }
-            }
-        }
-        // Count-only deliveries update list badges and nothing else. They have separate sequence
-        // authority so they cannot supersede, populate, fail, or acknowledge a mounted hub request.
-        let tag_count_deliveries: Vec<_> = sec
-            .tag_count_cell
-            .lock()
-            .map(|mut c| c.drain(..).collect())
-            .unwrap_or_default();
-        for (delivered_workspace, delivered_epoch, delivered_hub, delivered_sequence, result) in
-            tag_count_deliveries
-        {
-            let delivery_is_latest = async_sequence_is_latest(
-                &sec.tag_count_latest,
-                &delivered_workspace,
-                &delivered_hub,
-                delivered_sequence,
-            );
-            if delivered_workspace == workspace
-                && delivered_epoch == workspace_epoch
-                && delivery_is_latest
-            {
-                if let Ok((_, members)) = result {
-                    if let Ok(count) = u32::try_from(members.len()) {
-                        if let Ok(mut panel) = sec.tags_panel.lock() {
-                            panel.set_member_count(&delivered_hub, count);
-                        }
-                    }
-                }
-            }
-            ctx.request_repaint();
-        }
-
-        let tag_hub_deliveries: Vec<_> = sec
-            .tag_hub_cell
-            .lock()
-            .map(|mut c| c.drain(..).collect())
-            .unwrap_or_default();
-        for (delivered_workspace, delivered_epoch, delivered_hub, delivered_sequence, result) in
-            tag_hub_deliveries
-        {
-            let delivery_is_latest = async_sequence_is_latest(
-                &sec.tag_hub_latest,
-                &delivered_workspace,
-                &delivered_hub,
-                delivered_sequence,
-            );
-            if delivered_workspace == workspace
-                && delivered_epoch == workspace_epoch
-                && delivery_is_latest
-            {
-                if let Ok((_, members)) = &result {
-                    if let Ok(mut panel) = sec.tags_panel.lock() {
-                        if let Ok(count) = u32::try_from(members.len()) {
-                            panel.set_member_count(&delivered_hub, count);
-                        }
-                    }
-                }
-            }
-            if let Ok(mut hub) = sec.tags_hub.lock() {
-                if let Some(h) = hub.as_mut().filter(|h| {
-                    h.workspace_id == delivered_workspace
-                        && delivered_workspace == workspace
-                        && delivered_epoch == workspace_epoch
-                        && h.block_id == delivered_hub
-                        && delivery_is_latest
-                }) {
-                    match result {
-                        Ok((title, members)) => {
-                            let title = if title.trim().is_empty() {
-                                h.title.clone()
-                            } else {
-                                title
-                            };
-                            h.set_detail(title, members);
-                            if let Ok(mut panel) = sec.tags_panel.lock() {
-                                panel.complete_navigation_request(
-                                    delivered_epoch,
-                                    &delivered_hub,
-                                    delivered_sequence,
-                                );
-                            }
-                        }
-                        Err(e) => {
-                            h.loading = false;
-                            h.error = Some(e);
-                            if let Ok(mut panel) = sec.tags_panel.lock() {
-                                panel.fail_navigation_request(
-                                    delivered_epoch,
-                                    &delivered_hub,
-                                    delivered_sequence,
-                                );
-                            }
-                        }
-                    }
-                }
-            }
-            ctx.request_repaint();
-        }
-        let candidate_deliveries: Vec<_> = sec
-            .tag_candidates_cell
-            .lock()
-            .map(|mut c| c.drain(..).collect())
-            .unwrap_or_default();
-        for (delivered_workspace, delivered_epoch, delivered_query, delivered_sequence, result) in
-            candidate_deliveries
-        {
-            let delivery_is_latest = async_sequence_is_latest(
-                &sec.tag_candidates_latest,
-                &delivered_workspace,
-                &delivered_query,
-                delivered_sequence,
-            );
-            if let Ok(mut hub) = sec.tags_hub.lock() {
-                if let Some(h) = hub.as_mut().filter(|h| {
-                    h.workspace_id == delivered_workspace
-                        && delivered_workspace == workspace
-                        && delivered_epoch == workspace_epoch
-                        && h.add_search == delivered_query
-                        && delivery_is_latest
-                }) {
-                    match result {
-                        Ok(candidates) => h.set_add_candidates(candidates),
-                        Err(e) => h.error = Some(e),
-                    }
-                }
-            }
-            ctx.request_repaint();
-        }
-        let tag_edge_deliveries: Vec<_> = sec
-            .tag_edge_cell
-            .lock()
-            .map(|mut c| c.drain(..).collect())
-            .unwrap_or_default();
-        for (delivered_workspace, delivered_epoch, hub_id, delivered_sequence, result) in
-            tag_edge_deliveries
-        {
-            // The tag-edge POST resolved: re-query the hub members AFTER the response (AC6 — no fixed
-            // sleep). A failure surfaces only on the matching open hub error banner.
-            let current_hub_matches = sec
-                .tags_hub
-                .lock()
-                .map(|hub| {
-                    hub.as_ref()
-                        .map(|h| h.workspace_id == delivered_workspace && h.block_id == hub_id)
-                        .unwrap_or(false)
-                })
-                .unwrap_or(false);
-            if delivered_workspace != workspace
-                || delivered_epoch != workspace_epoch
-                || !current_hub_matches
-            {
-                continue;
-            }
-            let delivery_is_latest = async_sequence_is_latest(
-                &sec.tag_edge_latest,
-                &delivered_workspace,
-                &hub_id,
-                delivered_sequence,
-            );
-            if !delivery_is_latest {
-                continue;
-            }
-            if let Ok(mut hub) = sec.tags_hub.lock() {
-                if let Some(h) = hub
-                    .as_mut()
-                    .filter(|h| h.workspace_id == delivered_workspace && h.block_id == hub_id)
-                {
-                    h.add_tag_in_flight = false;
-                }
-            }
-            match (result, self.runtime_handle.clone()) {
-                (Ok(()), Some(rt)) => {
-                    let sequence = next_async_sequence(&sec.tag_hub_seq);
-                    register_latest_async_sequence(
-                        &sec.tag_hub_latest,
-                        workspace,
-                        &hub_id,
-                        sequence,
-                    );
-                    tag_client(rt).fetch_hub_detail_with_identity(
-                        workspace,
-                        workspace_epoch,
-                        &hub_id,
-                        sequence,
-                        Arc::clone(&sec.tag_hub_cell),
-                    );
-                }
-                (Err(e), _) => {
-                    if let Ok(mut hub) = sec.tags_hub.lock() {
-                        if let Some(h) = hub.as_mut().filter(|h| {
-                            h.workspace_id == delivered_workspace && h.block_id == hub_id
-                        }) {
-                            h.error = Some(e);
-                        }
-                    }
-                }
-                _ => {}
-            }
-            ctx.request_repaint();
-        }
-
-        // Drain + route the widget events.
-        let events: Vec<TagsPaneEvent> = sec
-            .tags_events
-            .lock()
-            .map(|mut q| std::mem::take(&mut *q))
-            .unwrap_or_default();
-        for event in events {
-            if matches!(&event,
-                TagsPaneEvent::Panel(TagsPanelEvent::OpenTag { .. } | TagsPanelEvent::FilterTag { .. })
-                    | TagsPaneEvent::BackToList)
-            {
-                self.editor_mounts.secondary.retire_inline_tag_resolution();
-            }
-            match event {
-                TagsPaneEvent::Panel(TagsPanelEvent::OpenTag {
-                    block_id,
-                    action_generation,
-                }) => {
-                    // Open the tag-hub page IN the tags pane (the MT-023 hub open) + fetch its detail.
-                    let sec = &self.editor_mounts.secondary;
-                    let abandoned_hub = sec
-                        .tags_hub
-                        .lock()
-                        .ok()
-                        .and_then(|hub| hub.as_ref().map(|current| current.block_id.clone()));
-                    if let Some(abandoned_hub) = abandoned_hub {
-                        if let Ok(mut panel) = sec.tags_panel.lock() {
-                            panel.retire_navigation_for_hub(&abandoned_hub);
-                        }
-                    }
-                    if let Ok(mut hub) = sec.tags_hub.lock() {
-                        let mut h = crate::graph::tags_panel::LoomTagHubPanel::new(
-                            workspace.to_owned(),
-                            block_id.clone(),
-                        );
-                        h.loading = true;
-                        *hub = Some(h);
-                    }
-                    if let Some(rt) = self.runtime_handle.clone() {
-                        let sequence = next_async_sequence(&sec.tag_hub_seq);
-                        register_latest_async_sequence(
-                            &sec.tag_hub_latest,
-                            workspace,
-                            &block_id,
-                            sequence,
-                        );
-                        if let Some(action_generation) = action_generation {
-                            if let Ok(mut panel) = sec.tags_panel.lock() {
-                                panel.bind_navigation_request(
-                                    action_generation,
-                                    workspace_epoch,
-                                    &block_id,
-                                    sequence,
-                                );
-                            }
-                        }
-                        tag_client(rt).fetch_hub_detail_with_identity(
-                            workspace,
-                            workspace_epoch,
-                            &block_id,
-                            sequence,
-                            Arc::clone(&sec.tag_hub_cell),
-                        );
-                    } else {
-                        if let Some(action_generation) = action_generation {
-                            if let Ok(mut panel) = sec.tags_panel.lock() {
-                                panel.fail_navigation_before_dispatch(action_generation, &block_id);
-                            }
-                        }
-                        if let Ok(mut hub) = sec.tags_hub.lock() {
-                            if let Some(hub) = hub.as_mut() {
-                                hub.loading = false;
-                                hub.error = Some(
-                                    "Runtime unavailable; cannot load this tag hub.".to_owned(),
-                                );
-                            }
-                        }
-                    }
-                    ctx.request_repaint();
-                }
-                TagsPaneEvent::Panel(TagsPanelEvent::FilterTag { block_id }) => {
-                    let sec = &self.editor_mounts.secondary;
-                    let abandoned_hub = sec
-                        .tags_hub
-                        .lock()
-                        .ok()
-                        .and_then(|hub| hub.as_ref().map(|current| current.block_id.clone()));
-                    if let Some(abandoned_hub) = abandoned_hub {
-                        if let Ok(mut panel) = sec.tags_panel.lock() {
-                            panel.retire_navigation_for_hub(&abandoned_hub);
-                        }
-                    }
-                    if let Ok(mut hub) = sec.tags_hub.lock() {
-                        let mut h = crate::graph::tags_panel::LoomTagHubPanel::new(
-                            workspace.to_owned(),
-                            block_id.clone(),
-                        );
-                        h.loading = true;
-                        *hub = Some(h);
-                    }
-                    if let Some(rt) = self.runtime_handle.clone() {
-                        let sequence = next_async_sequence(&sec.tag_hub_seq);
-                        register_latest_async_sequence(
-                            &sec.tag_hub_latest,
-                            workspace,
-                            &block_id,
-                            sequence,
-                        );
-                        tag_client(rt).fetch_hub_detail_with_identity(
-                            workspace,
-                            workspace_epoch,
-                            &block_id,
-                            sequence,
-                            Arc::clone(&sec.tag_hub_cell),
-                        );
-                    }
-                    ctx.request_repaint();
-                }
-                TagsPaneEvent::Panel(TagsPanelEvent::Retry) => {
-                    if let Some(rt) = self.runtime_handle.clone() {
-                        let sec = &self.editor_mounts.secondary;
-                        if let Ok(mut p) = sec.tags_panel.lock() {
-                            p.loading = true;
-                            p.error = None;
-                        }
-                        let sequence = next_async_sequence(&sec.tag_list_seq);
-                        tag_client(rt).fetch_tags_with_identity(
-                            workspace,
-                            workspace_epoch,
-                            sequence,
-                            Arc::clone(&sec.tag_list_cell),
-                        );
-                    }
-                }
-                TagsPaneEvent::Hub(TagHubEvent::OpenMember { block_id }) => {
-                    self.open_content_on_active_pane(PaneType::LoomBlock, Some(block_id));
-                    ctx.request_repaint();
-                }
-                TagsPaneEvent::Hub(TagHubEvent::AddTagSearch { query }) => {
-                    if let Some(rt) = self.runtime_handle.clone() {
-                        let sec = &self.editor_mounts.secondary;
-                        let sequence = next_async_sequence(&sec.tag_candidates_seq);
-                        register_latest_async_sequence(
-                            &sec.tag_candidates_latest,
-                            workspace,
-                            &query,
-                            sequence,
-                        );
-                        tag_client(rt).search_blocks_with_identity(
-                            workspace,
-                            workspace_epoch,
-                            &query,
-                            sequence,
-                            Arc::clone(&sec.tag_candidates_cell),
-                        );
-                    }
-                }
-                TagsPaneEvent::Hub(TagHubEvent::AddTagSelected { source_block_id }) => {
-                    let sec = &self.editor_mounts.secondary;
-                    let Some(rt) = self.runtime_handle.clone() else {
-                        if let Ok(mut hub) = sec.tags_hub.lock() {
-                            if let Some(hub) = hub.as_mut() {
-                                hub.error =
-                                    Some("Runtime unavailable; cannot add this tag.".to_owned());
-                            }
-                        }
-                        ctx.request_repaint();
-                        continue;
-                    };
-                    let hub_id = sec.tags_hub.lock().ok().and_then(|mut h| {
-                        h.as_mut().and_then(|hub| {
-                            if hub.add_tag_in_flight {
-                                None
-                            } else {
-                                hub.add_tag_in_flight = true;
-                                hub.error = None;
-                                Some(hub.block_id.clone())
-                            }
-                        })
-                    });
-                    if let Some(hub_id) = hub_id {
-                        let sequence = next_async_sequence(&sec.tag_edge_seq);
-                        register_latest_async_sequence(
-                            &sec.tag_edge_latest,
-                            workspace,
-                            &hub_id,
-                            sequence,
-                        );
-                        tag_client(rt).tag_block_with_identity(
-                            workspace,
-                            workspace_epoch,
-                            &source_block_id,
-                            &hub_id,
-                            sequence,
-                            Arc::clone(&sec.tag_edge_cell),
-                        );
-                    }
-                }
-                TagsPaneEvent::Hub(TagHubEvent::Retry) => {
-                    let sec = &self.editor_mounts.secondary;
-                    let hub_id = sec
-                        .tags_hub
-                        .lock()
-                        .ok()
-                        .and_then(|h| h.as_ref().map(|h| h.block_id.clone()));
-                    if let (Some(hub_id), Some(rt)) = (hub_id, self.runtime_handle.clone()) {
-                        if let Ok(mut hub) = sec.tags_hub.lock() {
-                            if let Some(h) = hub.as_mut() {
-                                h.loading = true;
-                                h.error = None;
-                            }
-                        }
-                        let sequence = next_async_sequence(&sec.tag_hub_seq);
-                        register_latest_async_sequence(
-                            &sec.tag_hub_latest,
-                            workspace,
-                            &hub_id,
-                            sequence,
-                        );
-                        tag_client(rt).fetch_hub_detail_with_identity(
-                            workspace,
-                            workspace_epoch,
-                            &hub_id,
-                            sequence,
-                            Arc::clone(&sec.tag_hub_cell),
-                        );
-                    }
-                }
-                TagsPaneEvent::BackToList => {
-                    let sec = &self.editor_mounts.secondary;
-                    let abandoned_hub = sec
-                        .tags_hub
-                        .lock()
-                        .ok()
-                        .and_then(|mut hub| hub.take().map(|hub| hub.block_id));
-                    if let Some(abandoned_hub) = abandoned_hub {
-                        if let Ok(mut panel) = sec.tags_panel.lock() {
-                            panel.retire_navigation_for_hub(&abandoned_hub);
-                        }
-                    }
-                    ctx.request_repaint();
-                }
-            }
-        }
-    }
-
-    fn sidebar_client(
-        &self,
-        runtime: tokio::runtime::Handle,
-    ) -> crate::backend_client::LoomSidebarClient {
-        // MT-153 C3: Loom sidebar routes run as the account record user.
-        crate::backend_client::LoomSidebarClient::production(runtime)
-            .with_authenticated_context(self.local_account.context().cloned())
-    }
-
-    /// Bind the sidebar to `workspace` even while the pane is hidden. Every transition advances an
-    /// epoch and clears old deliveries, so A -> B -> A can never accept the first A's completion.
-    fn sync_sidebar_workspace(&mut self, workspace: &str) -> u64 {
-        let changed = self
-            .editor_mounts
-            .secondary
-            .sidebar_panel
-            .lock()
-            .map(|panel| panel.workspace_id != workspace)
-            .unwrap_or(false);
-        if changed {
-            self.observed.pin_removal
-                .reset_for_workspace_change(workspace);
-            let sec = &self.editor_mounts.secondary;
-            sec.sidebar_workspace_epoch
-                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            sec.sidebar_active_debounce_seq
-                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            if let Ok(mut panel) = sec.sidebar_panel.lock() {
-                *panel = crate::graph::sidebar_panel::LoomSidebarPanel::new(workspace.to_owned());
-            }
-            sec.sidebar_fetched
-                .store(false, std::sync::atomic::Ordering::Relaxed);
-            for clear in [
-                sec.sidebar_pins_cell.lock().map(|mut queue| queue.clear()),
-                sec.sidebar_favorites_cell
-                    .lock()
-                    .map(|mut queue| queue.clear()),
-            ] {
-                let _ = clear;
-            }
-            let _ = sec
-                .sidebar_backlinks_cell
-                .lock()
-                .map(|mut queue| queue.clear());
-            let _ = sec
-                .sidebar_unlinked_cell
-                .lock()
-                .map(|mut queue| queue.clear());
-            let _ = sec
-                .sidebar_action_cell
-                .lock()
-                .map(|mut queue| queue.clear());
-            let _ = sec
-                .sidebar_action_latest
-                .lock()
-                .map(|mut latest| latest.clear());
-            let _ = sec
-                .sidebar_action_rollback
-                .lock()
-                .map(|mut rollback| rollback.clear());
-            let _ = sec
-                .sidebar_action_error_after_refresh
-                .lock()
-                .map(|mut errors| errors.clear());
-        }
-        self.editor_mounts
-            .secondary
-            .sidebar_workspace_epoch
-            .load(std::sync::atomic::Ordering::Relaxed)
-    }
-
-    /// MT-024 REMEDIATION: bind a LoomBlock tab/open route to the mounted sidebar's per-active-block
-    /// sections. Backlinks and Unlinked are scoped to the active block, so the host owns the block id,
-    /// generation bump, loading state, and backend dispatch.
-    fn bind_sidebar_active_block(&mut self, workspace: &str, block_id: &str) {
-        if block_id.is_empty() {
-            return;
-        }
-        self.sync_sidebar_workspace(workspace);
-        let Some(rt) = self.runtime_handle.clone() else {
-            self.editor_mounts
-                .secondary
-                .sidebar_active_debounce_seq
-                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-            if let Ok(mut panel) = self.editor_mounts.secondary.sidebar_panel.lock() {
-                panel.workspace_id = workspace.to_owned();
-                panel.active_block_id = Some(block_id.to_owned());
-                panel.set_error(
-                    crate::graph::sidebar_panel::SectionKind::Backlinks,
-                    "Runtime unavailable; cannot load backlinks.",
-                );
-                panel.set_error(
-                    crate::graph::sidebar_panel::SectionKind::Unlinked,
-                    "Runtime unavailable; cannot load unlinked mentions.",
-                );
-            }
-            return;
-        };
-        if let Some((backlinks_generation, unlinked_generation)) =
-            self.prepare_sidebar_active_block(workspace, block_id)
-        {
-            let sec = &self.editor_mounts.secondary;
-            let workspace_epoch = sec
-                .sidebar_workspace_epoch
-                .load(std::sync::atomic::Ordering::Relaxed);
-            let debounce_sequence = sec
-                .sidebar_active_debounce_seq
-                .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-                + 1;
-            let debounce_latest = Arc::clone(&sec.sidebar_active_debounce_seq);
-            let workspace = workspace.to_owned();
-            let block_id = block_id.to_owned();
-            let backlinks_cell = Arc::clone(&sec.sidebar_backlinks_cell);
-            let unlinked_cell = Arc::clone(&sec.sidebar_unlinked_cell);
-            let backlinks_sequence = next_async_sequence(&sec.sidebar_backlinks_seq);
-            let unlinked_sequence = next_async_sequence(&sec.sidebar_unlinked_seq);
-            let client = self.sidebar_client(rt.clone());
-            rt.spawn(async move {
-                tokio::time::sleep(std::time::Duration::from_millis(150)).await;
-                if debounce_latest.load(std::sync::atomic::Ordering::Relaxed) != debounce_sequence {
-                    return;
-                }
-                client.fetch_backlinks_with_identity(
-                    &workspace,
-                    workspace_epoch,
-                    &block_id,
-                    backlinks_generation,
-                    backlinks_sequence,
-                    backlinks_cell,
-                );
-                client.fetch_unlinked_with_identity(
-                    &workspace,
-                    workspace_epoch,
-                    &block_id,
-                    unlinked_generation,
-                    unlinked_sequence,
-                    unlinked_cell,
-                );
-            });
-        }
-    }
-
-    /// Prepare a mounted sidebar active-block reload and return the generation stamps the async fetches
-    /// must carry. Used by production binding and by deterministic host tests that inject cell results.
-    fn prepare_sidebar_active_block(&self, workspace: &str, block_id: &str) -> Option<(u64, u64)> {
-        if block_id.is_empty() {
-            return None;
-        }
-        let sec = &self.editor_mounts.secondary;
-        let mut panel = sec.sidebar_panel.lock().ok()?;
-        let changed = panel.active_block_id.as_deref() != Some(block_id);
-        panel.workspace_id = workspace.to_owned();
-        panel.active_block_id = Some(block_id.to_owned());
-        if changed {
-            panel.backlinks.clear();
-            panel.unlinked.clear();
-        }
-        panel.set_loading(crate::graph::sidebar_panel::SectionKind::Backlinks);
-        panel.set_loading(crate::graph::sidebar_panel::SectionKind::Unlinked);
-        let backlinks_generation =
-            panel.bump_generation(crate::graph::sidebar_panel::SectionKind::Backlinks);
-        let unlinked_generation =
-            panel.bump_generation(crate::graph::sidebar_panel::SectionKind::Unlinked);
-        Some((backlinks_generation, unlinked_generation))
-    }
-
-    /// MT-024 REMEDIATION: initial pins/favorites fetch on first visibility, cell polls, the
-    /// SidebarEvent consumers (atomic pin removal, unfavorite PATCH, section retry), and the
-    /// `ShellEvent::BookmarkRemoved` emission on a confirmed removal.
-    fn drive_sidebar_pane(&mut self, ctx: &egui::Context, workspace: &str) {
-        use crate::graph::sidebar_panel::{SectionKind, SidebarEvent};
-        let sidebar_type = crate::editor_pane_factories::placeholder_pane_type(
-            crate::editor_pane_factories::SIDEBAR_PANE_LABEL,
-        );
-        let workspace_epoch = self.sync_sidebar_workspace(workspace);
-        let sec = &self.editor_mounts.secondary;
-
-        if self.any_tab_of_type(&sidebar_type)
-            && !sec
-                .sidebar_fetched
-                .swap(true, std::sync::atomic::Ordering::Relaxed)
-        {
-            if let Some(rt) = self.runtime_handle.clone() {
-                if let Ok(mut p) = sec.sidebar_panel.lock() {
-                    p.workspace_id = workspace.to_owned();
-                    p.set_loading(SectionKind::Pins);
-                    p.set_loading(SectionKind::Favorites);
-                }
-                let client = self.sidebar_client(rt);
-                let pins_sequence = next_async_sequence(&sec.sidebar_pins_seq);
-                client.fetch_pins_with_identity(
-                    workspace,
-                    workspace_epoch,
-                    pins_sequence,
-                    Arc::clone(&sec.sidebar_pins_cell),
-                );
-                let favorites_sequence = next_async_sequence(&sec.sidebar_favorites_seq);
-                client.fetch_favorites_with_identity(
-                    workspace,
-                    workspace_epoch,
-                    favorites_sequence,
-                    Arc::clone(&sec.sidebar_favorites_cell),
-                );
-            } else if let Ok(mut panel) = sec.sidebar_panel.lock() {
-                panel.set_error(
-                    SectionKind::Pins,
-                    "Runtime unavailable; cannot load pins. Retry when the backend runtime is available.",
-                );
-                panel.set_error(
-                    SectionKind::Favorites,
-                    "Runtime unavailable; cannot load favorites. Retry when the backend runtime is available.",
-                );
-            }
-        }
-
-        let pin_deliveries: Vec<_> = sec
-            .sidebar_pins_cell
-            .lock()
-            .map(|mut queue| queue.drain(..).collect())
-            .unwrap_or_default();
-        for (delivered_workspace, delivered_epoch, sequence, result) in pin_deliveries {
-            if delivered_workspace == workspace
-                && delivered_epoch == workspace_epoch
-                && sequence
-                    == sec
-                        .sidebar_pins_seq
-                        .load(std::sync::atomic::Ordering::Relaxed)
-            {
-                // MT-024 V4: the AUTHORITATIVE post-mutation refresh. A pin removal only reaches
-                // `Applied` when this refreshed SurrealDB list is observed and no longer contains the
-                // removed block; a refresh failure or a still-present block is a terminal typed
-                // failure. Target disappearance alone never terminalizes the receipt.
-                let mut refreshed_terminal: Option<(Option<usize>, Option<bool>, Option<String>)> =
-                    None;
-                if let Ok(mut p) = sec.sidebar_panel.lock() {
-                    match result {
-                        Ok(pins) => {
-                            if let Some(block_id) =
-                                self.observed.pin_removal.block_id().clone()
-                            {
-                                if self.observed.pin_removal.is_pending()
-                                    && self.observed.pin_removal.receipt().is_some()
-                                {
-                                    let contains =
-                                        pins.iter().any(|block| block.block_id == block_id);
-                                    refreshed_terminal =
-                                        Some((Some(pins.len()), Some(contains), None));
-                                }
-                            }
-                            p.set_pins(pins);
-                            if let Some(error) = sec
-                                .sidebar_action_error_after_refresh
-                                .lock()
-                                .ok()
-                                .and_then(|mut errors| errors.remove(&SectionKind::Pins))
-                            {
-                                p.set_error(SectionKind::Pins, error);
-                            }
-                        }
-                        Err(e) => {
-                            if self.observed.pin_removal.is_pending()
-                                && self.observed.pin_removal.receipt().is_some()
-                            {
-                                refreshed_terminal = Some((None, None, Some(e.clone())));
-                            }
-                            p.set_error(SectionKind::Pins, e);
-                        }
-                    }
-                }
-                if let Some((count, contains, refresh_error)) = refreshed_terminal {
-                    let detail = Self::sidebar_pin_removal_detail(
-                        &self.observed.pin_removal,
-                        count,
-                        contains,
-                        refresh_error.as_deref(),
-                    );
-                    match (contains, refresh_error) {
-                        (Some(false), None) => self
-                            .observed.pin_removal
-                            .complete_applied(detail),
-                        (Some(true), None) => {
-                            self.observed.pin_removal.complete_failed(
-                                "authoritative pin refresh still lists the removed block"
-                                    .to_owned(),
-                                detail,
-                            )
-                        }
-                        (_, Some(error)) => {
-                            self.observed.pin_removal.complete_failed(
-                                Self::bounded_text(
-                                    &format!("authoritative pin refresh failed: {error}"),
-                                    512,
-                                ),
-                                detail,
-                            )
-                        }
-                        _ => {}
-                    }
-                }
-                ctx.request_repaint();
-            }
-        }
-
-        let favorite_deliveries: Vec<_> = sec
-            .sidebar_favorites_cell
-            .lock()
-            .map(|mut queue| queue.drain(..).collect())
-            .unwrap_or_default();
-        for (delivered_workspace, delivered_epoch, sequence, result) in favorite_deliveries {
-            if delivered_workspace == workspace
-                && delivered_epoch == workspace_epoch
-                && sequence
-                    == sec
-                        .sidebar_favorites_seq
-                        .load(std::sync::atomic::Ordering::Relaxed)
-            {
-                if let Ok(mut p) = sec.sidebar_panel.lock() {
-                    match result {
-                        Ok(favorites) => {
-                            p.set_favorites(favorites);
-                            if let Some(error) = sec
-                                .sidebar_action_error_after_refresh
-                                .lock()
-                                .ok()
-                                .and_then(|mut errors| errors.remove(&SectionKind::Favorites))
-                            {
-                                p.set_error(SectionKind::Favorites, error);
-                            }
-                        }
-                        Err(e) => p.set_error(SectionKind::Favorites, e),
-                    }
-                }
-                ctx.request_repaint();
-            }
-        }
-
-        let backlink_deliveries: Vec<_> = sec
-            .sidebar_backlinks_cell
-            .lock()
-            .map(|mut queue| queue.drain(..).collect())
-            .unwrap_or_default();
-        for (delivered_workspace, delivered_epoch, active_block, generation, sequence, result) in
-            backlink_deliveries
-        {
-            let mut applied = false;
-            if delivered_workspace == workspace
-                && delivered_epoch == workspace_epoch
-                && sequence
-                    == sec
-                        .sidebar_backlinks_seq
-                        .load(std::sync::atomic::Ordering::Relaxed)
-            {
-                if let Ok(mut p) = sec.sidebar_panel.lock() {
-                    if p.active_block_id.as_deref() != Some(active_block.as_str())
-                        || generation != p.current_generation(SectionKind::Backlinks)
-                    {
-                        continue;
-                    }
-                    match result {
-                        Ok(backlinks) => p.set_backlinks(backlinks),
-                        Err(e) => p.set_error(SectionKind::Backlinks, e),
-                    }
-                    applied = true;
-                }
-            }
-            if applied {
-                ctx.request_repaint();
-            }
-        }
-
-        let unlinked_deliveries: Vec<_> = sec
-            .sidebar_unlinked_cell
-            .lock()
-            .map(|mut queue| queue.drain(..).collect())
-            .unwrap_or_default();
-        for (delivered_workspace, delivered_epoch, active_block, generation, sequence, result) in
-            unlinked_deliveries
-        {
-            let mut applied = false;
-            if delivered_workspace == workspace
-                && delivered_epoch == workspace_epoch
-                && sequence
-                    == sec
-                        .sidebar_unlinked_seq
-                        .load(std::sync::atomic::Ordering::Relaxed)
-            {
-                if let Ok(mut p) = sec.sidebar_panel.lock() {
-                    if p.active_block_id.as_deref() != Some(active_block.as_str())
-                        || generation != p.current_generation(SectionKind::Unlinked)
-                    {
-                        continue;
-                    }
-                    match result {
-                        Ok(unlinked) => p.set_unlinked(unlinked),
-                        Err(e) => p.set_error(SectionKind::Unlinked, e),
-                    }
-                    applied = true;
-                }
-            }
-            if applied {
-                ctx.request_repaint();
-            }
-        }
-
-        // Receipt of an in-flight pin/favorite removal: emit BookmarkRemoved (the half-wired event_bus
-        // seam the audit named — project_tree consumes but nothing emitted) + re-fetch the section so
-        // backend authority replaces the optimistic removal (or rolls it back on failure).
-        let action_deliveries: Vec<_> = sec
-            .sidebar_action_cell
-            .lock()
-            .map(|mut queue| queue.drain(..).collect())
-            .unwrap_or_default();
-        for (delivered_workspace, delivered_epoch, section, block_id, sequence, result) in
-            action_deliveries
-        {
-            let key = (section, block_id.clone());
-            let is_latest = sec
-                .sidebar_action_latest
-                .lock()
-                .ok()
-                .and_then(|latest| latest.get(&key).copied())
-                == Some(sequence);
-            if delivered_workspace == workspace && delivered_epoch == workspace_epoch && is_latest {
-                match result {
-                    Ok(receipt) => {
-                        if section == SectionKind::Pins {
-                            // MT-024 V4: retain the backend's authoritative operation receipt. The
-                            // observer stays Pending until the refreshed SurrealDB pin list below
-                            // proves the persisted absence.
-                            let _bound = self
-                                .observed.pin_removal
-                                .record_backend_receipt(&block_id, receipt);
-                            self.event_bus_tx
-                                .send(crate::event_bus::ShellEvent::BookmarkRemoved {
-                                    block_id: block_id.clone(),
-                                });
-                        } else if section == SectionKind::Favorites {
-                            self.event_bus_tx
-                                .send(crate::event_bus::ShellEvent::FavoriteRemoved {
-                                    block_id: block_id.clone(),
-                                });
-                        }
-                        if let Ok(mut rollback) = sec.sidebar_action_rollback.lock() {
-                            rollback.remove(&key);
-                        }
-                    }
-                    Err(failure) => {
-                        let e = failure.message.clone();
-                        let rollback = sec
-                            .sidebar_action_rollback
-                            .lock()
-                            .ok()
-                            .and_then(|mut snapshots| snapshots.remove(&key))
-                            .filter(|(snapshot_sequence, _, _)| *snapshot_sequence == sequence);
-                        if let Ok(mut errors) = sec.sidebar_action_error_after_refresh.lock() {
-                            errors.insert(section, e.clone());
-                        }
-                        if let Ok(mut p) = self.editor_mounts.secondary.sidebar_panel.lock() {
-                            if let Some((_, position, block)) = rollback {
-                                match section {
-                                    SectionKind::Pins => p.rollback_pin(block, position),
-                                    SectionKind::Favorites => p.rollback_favorite(block, position),
-                                    _ => {}
-                                }
-                            }
-                            p.set_error(section, e.clone());
-                        }
-                        if section == SectionKind::Pins
-                            && self
-                                .observed.pin_removal
-                                .record_backend_receipt(&block_id, (*failure.receipt).clone())
-                        {
-                            // MT-024 V4: a terminal TYPED failure with the original pin preserved by
-                            // the rollback above. The flexible observer form requires the exact
-                            // Remove control to still be mounted for this state, so a failed removal
-                            // can never be read as a success.
-                            let detail = Self::sidebar_pin_removal_detail(
-                                &self.observed.pin_removal,
-                                None,
-                                None,
-                                None,
-                            );
-                            self.observed.pin_removal
-                                .complete_failed(Self::bounded_text(&e, 512), detail);
-                        }
-                    }
-                }
-                if let Some(rt) = self.runtime_handle.clone() {
-                    let sec = &self.editor_mounts.secondary;
-                    let client = self.sidebar_client(rt);
-                    match section {
-                        SectionKind::Pins => {
-                            let refresh_sequence = next_async_sequence(&sec.sidebar_pins_seq);
-                            client.fetch_pins_with_identity(
-                                workspace,
-                                workspace_epoch,
-                                refresh_sequence,
-                                Arc::clone(&sec.sidebar_pins_cell),
-                            )
-                        }
-                        SectionKind::Favorites => {
-                            let refresh_sequence = next_async_sequence(&sec.sidebar_favorites_seq);
-                            client.fetch_favorites_with_identity(
-                                workspace,
-                                workspace_epoch,
-                                refresh_sequence,
-                                Arc::clone(&sec.sidebar_favorites_cell),
-                            )
-                        }
-                        _ => {}
-                    }
-                }
-                if let Ok(mut latest) = sec.sidebar_action_latest.lock() {
-                    latest.remove(&key);
-                }
-                ctx.request_repaint();
-            }
-        }
-
-        let events: Vec<SidebarEvent> = self
-            .editor_mounts
-            .secondary
-            .sidebar_events
-            .lock()
-            .map(|mut q| std::mem::take(&mut *q))
-            .unwrap_or_default();
-        for event in events {
-            match event {
-                SidebarEvent::Open { block_id, title } => {
-                    if let Ok(mut p) = self.editor_mounts.secondary.sidebar_panel.lock() {
-                        p.push_breadcrumb(block_id.clone(), title);
-                    }
-                    self.open_content_on_active_pane(PaneType::LoomBlock, Some(block_id));
-                    ctx.request_repaint();
-                }
-                SidebarEvent::RemovePin { block_id } => {
-                    if !self
-                        .observed.pin_removal
-                        .allows_dispatch(workspace, &block_id)
-                    {
-                        // One shared observer can causally own only one removal. Leave this row
-                        // untouched; the operator may retry after the owning action terminalizes.
-                        continue;
-                    }
-                    if let Some(rt) = self.runtime_handle.clone() {
-                        let sec = &self.editor_mounts.secondary;
-                        let key = (SectionKind::Pins, block_id.clone());
-                        let already_in_flight = sec
-                            .sidebar_action_latest
-                            .lock()
-                            .map(|latest| latest.contains_key(&key))
-                            .unwrap_or(true);
-                        if already_in_flight {
-                            continue;
-                        }
-                        let sequence = next_async_sequence(&sec.sidebar_action_seq);
-                        let snapshot = sec
-                            .sidebar_panel
-                            .lock()
-                            .ok()
-                            .and_then(|mut panel| panel.optimistic_remove_pin(&block_id));
-                        let Some((position, block)) = snapshot else {
-                            continue;
-                        };
-                        // MT-024 V4: bind the durable observer BEFORE the optimistic row leaves the
-                        // tree, so the terminal receipt is owned by this exact mutation.
-                        self.begin_sidebar_pin_removal(workspace, &block_id);
-                        let sec = &self.editor_mounts.secondary;
-                        if let Ok(mut latest) = sec.sidebar_action_latest.lock() {
-                            latest.insert(key.clone(), sequence);
-                        }
-                        if let Ok(mut rollback) = sec.sidebar_action_rollback.lock() {
-                            rollback.insert(key, (sequence, position, block));
-                        }
-                        self.sidebar_client(rt).remove_pin_with_identity(
-                            workspace,
-                            workspace_epoch,
-                            &block_id,
-                            sequence,
-                            Arc::clone(&sec.sidebar_action_cell),
-                        );
-                    } else {
-                        let message = "Runtime unavailable; the pin was not removed. Retry when the backend runtime is available.";
-                        if let Ok(mut panel) = self.editor_mounts.secondary.sidebar_panel.lock() {
-                            panel.set_error(SectionKind::Pins, message);
-                        }
-                        // MT-024 V4: no runtime means no mutation was attempted and the pin row is
-                        // preserved — a terminal typed failure, never an ambiguous receipt.
-                        self.begin_sidebar_pin_removal(workspace, &block_id);
-                        let detail = Self::sidebar_pin_removal_detail(
-                            &self.observed.pin_removal,
-                            None,
-                            None,
-                            Some(message),
-                        );
-                        self.observed.pin_removal
-                            .complete_failed(message.to_owned(), detail);
-                    }
-                }
-                SidebarEvent::RemoveFavorite { block_id } => {
-                    if let Some(rt) = self.runtime_handle.clone() {
-                        let sec = &self.editor_mounts.secondary;
-                        let key = (SectionKind::Favorites, block_id.clone());
-                        let already_in_flight = sec
-                            .sidebar_action_latest
-                            .lock()
-                            .map(|latest| latest.contains_key(&key))
-                            .unwrap_or(true);
-                        if already_in_flight {
-                            continue;
-                        }
-                        let sequence = next_async_sequence(&sec.sidebar_action_seq);
-                        let snapshot = sec
-                            .sidebar_panel
-                            .lock()
-                            .ok()
-                            .and_then(|mut panel| panel.optimistic_remove_favorite(&block_id));
-                        let Some((position, block)) = snapshot else {
-                            continue;
-                        };
-                        if let Ok(mut latest) = sec.sidebar_action_latest.lock() {
-                            latest.insert(key.clone(), sequence);
-                        }
-                        if let Ok(mut rollback) = sec.sidebar_action_rollback.lock() {
-                            rollback.insert(key, (sequence, position, block));
-                        }
-                        self.sidebar_client(rt).remove_favorite_with_identity(
-                            workspace,
-                            workspace_epoch,
-                            &block_id,
-                            sequence,
-                            Arc::clone(&sec.sidebar_action_cell),
-                        );
-                    } else if let Ok(mut panel) = self.editor_mounts.secondary.sidebar_panel.lock()
-                    {
-                        panel.set_error(
-                            SectionKind::Favorites,
-                            "Runtime unavailable; the favorite was not removed. Retry when the backend runtime is available.",
-                        );
-                    }
-                }
-                SidebarEvent::Retry { section } => {
-                    if let Some(rt) = self.runtime_handle.clone() {
-                        let sec = &self.editor_mounts.secondary;
-                        if let Ok(mut errors) = sec.sidebar_action_error_after_refresh.lock() {
-                            errors.remove(&section);
-                        }
-                        let client = self.sidebar_client(rt);
-                        match section {
-                            SectionKind::Pins => {
-                                if let Ok(mut p) = sec.sidebar_panel.lock() {
-                                    p.set_loading(SectionKind::Pins);
-                                }
-                                let sequence = next_async_sequence(&sec.sidebar_pins_seq);
-                                client.fetch_pins_with_identity(
-                                    workspace,
-                                    workspace_epoch,
-                                    sequence,
-                                    Arc::clone(&sec.sidebar_pins_cell),
-                                );
-                            }
-                            SectionKind::Favorites => {
-                                if let Ok(mut p) = sec.sidebar_panel.lock() {
-                                    p.set_loading(SectionKind::Favorites);
-                                }
-                                let sequence = next_async_sequence(&sec.sidebar_favorites_seq);
-                                client.fetch_favorites_with_identity(
-                                    workspace,
-                                    workspace_epoch,
-                                    sequence,
-                                    Arc::clone(&sec.sidebar_favorites_cell),
-                                );
-                            }
-                            SectionKind::Backlinks | SectionKind::Unlinked => {
-                                let reload = sec.sidebar_panel.lock().ok().and_then(|mut p| {
-                                    let active_block_id = match p.active_block_id.clone() {
-                                        Some(id) if !id.is_empty() => id,
-                                        _ => {
-                                            p.set_error(
-                                                section,
-                                                "Open a Loom block to load this section.",
-                                            );
-                                            return None;
-                                        }
-                                    };
-                                    p.workspace_id = workspace.to_owned();
-                                    p.set_loading(section);
-                                    let generation = p.bump_generation(section);
-                                    Some((active_block_id, generation))
-                                });
-                                if let Some((active_block_id, generation)) = reload {
-                                    match section {
-                                        SectionKind::Backlinks => {
-                                            let sequence =
-                                                next_async_sequence(&sec.sidebar_backlinks_seq);
-                                            client.fetch_backlinks_with_identity(
-                                                workspace,
-                                                workspace_epoch,
-                                                &active_block_id,
-                                                generation,
-                                                sequence,
-                                                Arc::clone(&sec.sidebar_backlinks_cell),
-                                            )
-                                        }
-                                        SectionKind::Unlinked => {
-                                            let sequence =
-                                                next_async_sequence(&sec.sidebar_unlinked_seq);
-                                            client.fetch_unlinked_with_identity(
-                                                workspace,
-                                                workspace_epoch,
-                                                &active_block_id,
-                                                generation,
-                                                sequence,
-                                                Arc::clone(&sec.sidebar_unlinked_cell),
-                                            )
-                                        }
-                                        _ => {}
-                                    }
-                                }
-                            }
-                        }
-                    } else if let Ok(mut panel) = self.editor_mounts.secondary.sidebar_panel.lock()
-                    {
-                        panel.set_error(
-                            section,
-                            "Runtime unavailable; retry when the backend runtime is available.",
-                        );
-                    }
-                }
-            }
-        }
     }
 
     /// MT-022 REMEDIATION: initial folder fetch on first visibility, lazy child-block fetches on
@@ -21636,12 +18662,13 @@ impl HandshakeApp {
 
         // Tag membership: {hub title -> member block_ids} from the single OPEN tag hub page (its members).
         let mut tag_membership: HashMap<String, HashSet<String>> = HashMap::new();
-        if let Ok(hub) = self.editor_mounts.secondary.tags_hub.lock() {
-            if let Some(hub) = hub.as_ref() {
+        {
+            let page = self.editor_mounts.secondary.tags.page.lock().unwrap_or_else(|error| error.into_inner());
+            if let Some(hub) = &page.state.hub {
                 if !hub.members.is_empty() {
                     tag_membership.insert(
                         hub.title.clone(),
-                        hub.members.iter().map(|m| m.block_id.clone()).collect(),
+                        hub.members.iter().map(|member| member.id.clone()).collect(),
                     );
                 }
             }
@@ -22902,279 +19929,6 @@ impl HandshakeApp {
         }
     }
 
-    /// MT-034 note->code consumer: resolve the symbol id off the egui thread so a clicked code-ref chip
-    /// can land on the mounted code editor's real file/line without blocking the frame. The synchronous
-    /// [`ShellNavigator::open_code_symbol`] arm focuses the code surface immediately; this worker supplies
-    /// the canonical file tab + line jump on a later frame.
-    fn start_code_ref_navigation(
-        &mut self,
-        symbol_entity_id: &str,
-        navigation_scope: CodeNavigationScope,
-        source_panel: Arc<CodeEditorPanel>,
-        explicit_byte_offset: Option<usize>,
-        preserve_origin: bool,
-        origin_rich_view: Option<(String, Option<String>)>,
-    ) {
-        let origin_pane = navigation_scope.origin_pane.clone();
-        let origin_content_id = navigation_scope.origin_content_id.clone();
-        // A code-ref navigation has two async stages (resolve, then optional disk load). Invalidate
-        // stage-two work in THIS pane/source lane synchronously at NEW intent dispatch. Independent
-        // pane A work remains current while pane B supersedes B-old.
-        self.invalidate_code_document_loads_for_code_ref_dispatch(&navigation_scope);
-        let Some(runtime) = self.runtime_handle.clone() else {
-            tracing::warn!(
-                symbol_entity_id,
-                "open-code-symbol requested before a runtime was installed; code surface focused without resolve"
-            );
-            return;
-        };
-        self.code_ref_nav_generation = self.code_ref_nav_generation.wrapping_add(1);
-        if self.code_ref_nav_generation == 0 {
-            self.code_ref_nav_generation = 1;
-        }
-        let generation = self.code_ref_nav_generation;
-        self.code_ref_nav_pending.insert(
-            navigation_scope.clone(),
-            (generation, symbol_entity_id.to_owned()),
-        );
-        if let Ok(mut queue) = self.code_ref_nav_cell.lock() {
-            queue.retain(|delivery| delivery.operation.scope() != navigation_scope);
-        }
-        let client = self.code_ref_nav_client.clone();
-        let cell = Arc::clone(&self.code_ref_nav_cell);
-        let symbol = symbol_entity_id.to_owned();
-        let source_file_hint = source_panel.file_path();
-        let workspace_id = {
-            let mounted_workspace = source_panel.workspace_id();
-            if !mounted_workspace.trim().is_empty() {
-                mounted_workspace
-            } else if self.active_project_id.trim().is_empty() {
-                DEFAULT_PROJECT_ID.to_owned()
-            } else {
-                self.active_project_id.clone()
-            }
-        };
-        let operation = CodeRefNavigationOperation {
-            generation,
-            symbol_entity_id: symbol.clone(),
-            source_file_hint,
-            origin_pane,
-            origin_content_id,
-            source_panel,
-            explicit_byte_offset,
-            preserve_origin,
-            workspace_id: workspace_id.clone(),
-            origin_rich_view,
-        };
-        let wake_ctx = self.frame_ctx.clone();
-        runtime.spawn(async move {
-            let resolved = crate::interop::cross_ref::resolve_code_ref_with_workspace(
-                &client,
-                &workspace_id,
-                &symbol,
-            )
-            .await;
-            if let Ok(mut queue) = cell.lock() {
-                queue.push_back(CodeRefNavDelivery {
-                    operation,
-                    resolved,
-                });
-            }
-            if let Some(ctx) = wake_ctx {
-                ctx.request_repaint();
-            }
-        });
-    }
-
-    fn open_code_symbol_from_rich_view(
-        &mut self,
-        symbol_entity_id: &str,
-        origin_rich_view: (String, Option<String>),
-    ) -> crate::quick_switcher::NavDispatchOutcome {
-        match self.focus_code_navigation_surface() {
-            Some(surface) => {
-                let origin_pane = self.active_pane.clone();
-                let (origin_content_id, source_panel) = self.active_code_panel_and_content_id();
-                self.start_code_ref_navigation(
-                    symbol_entity_id,
-                    CodeNavigationScope::new(origin_pane, origin_content_id),
-                    source_panel,
-                    None,
-                    false,
-                    Some(origin_rich_view),
-                );
-                crate::quick_switcher::NavDispatchOutcome::Opened { surface }
-            }
-            None => crate::quick_switcher::NavDispatchOutcome::NoTargetPane,
-        }
-    }
-
-    fn invalidate_code_document_loads_for_code_ref_dispatch(
-        &mut self,
-        scope: &CodeNavigationScope,
-    ) {
-        self.code_document_load_pending
-            .retain(|_, pending| &pending.navigation_scope != scope);
-    }
-
-    /// MT-034 note->code consumer: apply a resolved code-ref target on the UI thread. If the resolved
-    /// file is readable from the current runtime root, load its text; otherwise keep the existing buffer
-    /// and still navigate to the resolved line. That preserves the verified route without assuming every
-    /// backend `source_id` is a local filesystem path.
-    fn drain_code_ref_navigation(&mut self, ctx: &egui::Context) {
-        let delivered = self.code_ref_nav_cell.lock().ok().and_then(|mut queue| {
-            take_current_code_ref_delivery(&mut queue, &self.code_ref_nav_pending)
-        });
-        let Some(delivery) = delivered else {
-            return;
-        };
-        let CodeRefNavDelivery {
-            operation,
-            resolved,
-        } = delivery;
-        let symbol_entity_id = operation.symbol_entity_id.clone();
-        let navigation_scope = operation.scope();
-        let is_current = self
-            .code_ref_nav_pending
-            .get(&navigation_scope)
-            .is_some_and(|(generation, symbol)| {
-                *generation == operation.generation && symbol == &symbol_entity_id
-            });
-        if !is_current {
-            tracing::debug!(
-                symbol_entity_id,
-                scope = ?navigation_scope,
-                "ignoring stale open-code-symbol resolve"
-            );
-            return;
-        }
-        self.code_ref_nav_pending.remove(&navigation_scope);
-        match resolved {
-            Ok(code_ref) => {
-                let pending_completion_matches = self
-                    .observed.cross_reference.target()
-                    .and_then(|target| target.strip_prefix("code-ref-chip-"))
-                    == Some(symbol_entity_id.as_str());
-                let dispatched_activation_matches = self.dispatched_activation()
-                    .is_some_and(|(target, _payload, _semantic)| {
-                        target
-                            .strip_prefix("code-ref-chip-")
-                            .is_some_and(|symbol| symbol == symbol_entity_id)
-                    });
-                if pending_completion_matches || dispatched_activation_matches {
-                    self.observed.resolved_code_ref = Some(code_ref.clone());
-                }
-                if let Some((pane_id, document_id)) = operation.origin_rich_view.as_ref() {
-                    let rich_state = self
-                        .editor_mounts
-                        .rich_documents
-                        .state_for_view(document_id.as_deref(), pane_id);
-                    if let Ok(mut rich) = rich_state.lock() {
-                        rich.set_code_ref_resolved(&symbol_entity_id, true);
-                    };
-                }
-                if code_ref.file_path.trim().is_empty() {
-                    self.quick_switcher_nav_status = Some(format!(
-                        "Code symbol resolve failed for {symbol_entity_id}: backend projection omitted a target file"
-                    ));
-                } else {
-                    let origin_content_id = operation.origin_content_id.clone();
-                    let source_panel = Arc::clone(&operation.source_panel);
-                    let mounted_source_path = source_panel.file_path();
-                    let mut target_identity = code_ref.file_path.replace('\\', "/");
-                    let mut source_identity = mounted_source_path.replace('\\', "/");
-                    #[cfg(windows)]
-                    {
-                        target_identity.make_ascii_lowercase();
-                        source_identity.make_ascii_lowercase();
-                    }
-                    if std::path::Path::new(&mounted_source_path).is_file()
-                        && (source_identity == target_identity
-                            || source_identity.ends_with(&format!("/{target_identity}")))
-                    {
-                        if !origin_content_id.is_empty()
-                            && !operation.workspace_id.trim().is_empty()
-                        {
-                            self.code_document_source_ids.insert(
-                                (operation.workspace_id.clone(), origin_content_id),
-                                code_ref.source_id.clone(),
-                            );
-                        }
-                        navigate_code_panel_to_target(
-                            &source_panel,
-                            code_ref.line_start as usize,
-                            operation.explicit_byte_offset,
-                        );
-                        self.quick_switcher_nav_status = None;
-                        ctx.request_repaint();
-                        return;
-                    }
-                    let workspace_root = self.active_workspace_root_text();
-                    let target_path = match resolve_code_ref_target_path(
-                        std::path::Path::new(&code_ref.file_path),
-                        if std::path::Path::new(&mounted_source_path).is_file() {
-                            &mounted_source_path
-                        } else {
-                            &operation.source_file_hint
-                        },
-                        &workspace_root,
-                    ) {
-                        Ok(path) => path,
-                        Err(error) => {
-                            self.quick_switcher_nav_status = Some(format!(
-                                "Code symbol resolve failed for {symbol_entity_id}: {error}"
-                            ));
-                            ctx.request_repaint();
-                            return;
-                        }
-                    };
-                    self.begin_code_document_load(
-                        origin_content_id,
-                        source_panel,
-                        crate::code_editor::JumpEntry::new(
-                            target_path,
-                            crate::code_editor::BufferPosition::new(
-                                code_ref.line_start as usize,
-                                0,
-                            ),
-                        ),
-                        operation.origin_pane,
-                        Some(code_ref.source_id.clone()),
-                        Some(operation.workspace_id.clone()),
-                        operation.explicit_byte_offset,
-                        operation.preserve_origin,
-                        ctx,
-                    );
-                }
-                tracing::info!(
-                    symbol_entity_id = %code_ref.symbol_entity_id,
-                    file = %code_ref.file_path,
-                    line_start = code_ref.line_start,
-                    "open-code-symbol resolved to mounted code pane"
-                );
-                ctx.request_repaint();
-            }
-            Err(error) => {
-                if error.is_unresolved() {
-                    if let Some((pane_id, document_id)) = operation.origin_rich_view.as_ref() {
-                        let rich_state = self
-                            .editor_mounts
-                            .rich_documents
-                            .state_for_view(document_id.as_deref(), pane_id);
-                        if let Ok(mut rich) = rich_state.lock() {
-                            rich.set_code_ref_resolved(&symbol_entity_id, false);
-                        };
-                    }
-                }
-                tracing::warn!(symbol_entity_id, %error, "open-code-symbol resolve failed");
-                self.quick_switcher_nav_status = Some(format!(
-                    "Code symbol resolve failed for {symbol_entity_id}: {error}"
-                ));
-                ctx.request_repaint();
-            }
-        }
-    }
-
     fn reconcile_stage_ledger_pending_ui(&self) {
         let Some(pending) = self.stage_embed_ledger_retry.as_ref() else {
             return;
@@ -23198,7 +19952,7 @@ impl HandshakeApp {
         // A snapshot-capture pass must NOT consume the bus (the real frame owns the drain), or a routed
         // item would be lost to the throwaway capture context (the `drain_shell_events` guard pattern).
         if !self.capturing_snapshot {
-            self.drain_code_ref_navigation(ctx);
+            self.take_opened_code(ctx);
             let bus = crate::interop::InteractionBus::get_or_init(ctx);
             // The shell's active pane is the cross-surface focus authority. Publish it immediately
             // before shortcut dispatch so a stale Code/Rich widget owner cannot steal Canvas, Graph, or
@@ -23638,8 +20392,7 @@ impl HandshakeApp {
             self.invalidate_rich_document_view_load(target.as_ref(), document_id);
         }
         if let Some(block_id) = sidebar_block_to_bind.as_deref() {
-            let workspace = self.active_project_id.clone();
-            self.bind_sidebar_active_block(&workspace, block_id);
+            self.editor_mounts.secondary.sidebar.show_block(block_id);
         }
         if let Some(view_block_id) = collection_to_bind.as_deref() {
             self.bind_block_collection_view(view_block_id);
@@ -23698,46 +20451,6 @@ impl HandshakeApp {
         }
     }
 
-    /// Switch the window to another workspace. With workspace activation this returns whether a request started, and the
-    /// layout changes only when the backend has confirmed it. Without it the window changes at once: the layout of the
-    /// workspace that is left is stored, and the entered one starts with the default until its stored layout is here.
-    pub fn switch_project(&mut self, project_id: &str) -> bool {
-        if self.workspace_activation.required() {
-            return self.request_workspace_activation(project_id);
-        }
-        self.commit_workspace_selection(project_id)
-    }
-
-    fn workspace_activation_is_admitted(&self) -> bool {
-        self.workspace_activation.admitted().is_some_and(|(account, workspace)| {
-            workspace == self.active_project_id.as_str() && account.is_active()
-                && self.local_account.context().is_some_and(|current| Arc::ptr_eq(account, current))
-        })
-    }
-
-    fn mounted_code_for_local_input(&self) -> Option<Arc<CodeEditorPanel>> {
-        let pane = self.front_pane()?;
-        let tab = self.tab_bar_states.get(&pane)?.active()?;
-        if tab.pane_type != PaneType::CodeSymbol {
-            return None;
-        }
-        let (_, panel) = self.code_panel_in(Some(&pane));
-        (panel.workspace_id() == self.active_project_id).then_some(panel)
-    }
-
-    fn disconnected_code_panel(&self) -> Option<Arc<CodeEditorPanel>> {
-        let editor = self.disconnected_editor.as_ref()?;
-        let account = self.local_account.context()?;
-        let panel = self.mounted_code_for_local_input()?;
-        let current = self.workspace_activation.requests().iter().any(|request| {
-            request.backend_readiness_lost && request.workspace_id == self.active_project_id
-                && Arc::ptr_eq(account, &request.account)
-                && editor.owner.is_current(account, &self.active_project_id,
-                    request.operation_id, self.workspace_activation.generation())
-        });
-        (self.backend_down && current && Arc::ptr_eq(&panel, &editor.panel.upgrade()?)).then_some(panel)
-    }
-
     /// Send the text that is not stored yet: the journal saves it, a note keeps it as its draft, and
     /// a new note is created with it. The tasks
     /// end with the answers.
@@ -23778,134 +20491,6 @@ impl HandshakeApp {
         }
     }
 
-    fn request_workspace_activation(&mut self, workspace_id: &str) -> bool {
-        if workspace_id.is_empty() {
-            return false;
-        }
-        self.disconnected_editor = None;
-        if !self.workspace_activation.queue_workspace(workspace_id) {
-            if self.workspace_activation_is_admitted() {
-                self.mcp_windows.lock().unwrap_or_else(|e| e.into_inner()).clear_workspace_activation_readback();
-                self.workspace_activation.invalidate();
-                self.mcp_durability_generation = self.mcp_durability_generation.wrapping_add(1);
-                *self.mcp_durability.lock().unwrap_or_else(|e| e.into_inner()) = None;
-                self.project_tabs.set_active_id("");
-            }
-            return false;
-        }
-        if self.backend_down {
-            self.workspace_activation.set_error(Some("Backend unavailable. Workspace activation remains locked.".to_owned()));
-            return false;
-        }
-        let Some(account) = self.local_account.context().cloned().filter(|account| account.is_active()) else {
-            self.workspace_activation.set_error(Some("Log in before activating a workspace.".to_owned()));
-            return false;
-        };
-        let Some(runtime) = self.runtime_handle.clone() else {
-            self.workspace_activation.set_error(Some("Workspace activation runtime is unavailable.".to_owned()));
-            return false;
-        };
-        if workspace_id != self.active_project_id
-            && self.hold_leaving(new_note::Leaving::Workspace(workspace_id.to_owned()))
-        {
-            let open = if self.workspace_activation_is_admitted() { self.active_project_id.clone() } else { String::new() };
-            self.project_tabs.set_active_id(open);
-            return true;
-        }
-        // The backend takes a text only while its workspace is open: store it before the next one opens.
-        // A restarted backend has none open: the text waits here until the same workspace is open again.
-        let reopening = workspace_id == self.active_project_id && !self.workspace_activation_is_admitted();
-        let mut unsaved_text = Vec::new();
-        if !reopening {
-            unsaved_text = self.send_unsaved_text();
-            unsaved_text.extend(self.send_waiting_layout());
-            unsaved_text.extend(self.send_waiting_choices());
-        }
-        let generation = self.workspace_activation.start_request(workspace_id);
-        self.mcp_windows.lock().unwrap_or_else(|e| e.into_inner()).clear_workspace_activation_readback();
-        self.mcp_durability_generation = self.mcp_durability_generation.wrapping_add(1);
-        *self.mcp_durability.lock().unwrap_or_else(|e| e.into_inner()) = None;
-        self.project_tabs.set_active_id("");
-        let operation_id = uuid::Uuid::new_v4();
-        let selected = workspace_id.to_owned();
-        let backend = self.rich_doc_base_url.clone();
-        let capture = match crate::workspace_activation_observation::MountedReadinessCapture::new(
-            account.clone(), selected.clone(), operation_id, generation,
-        ) {
-            Ok(capture) => capture,
-            Err(error) => {
-                self.workspace_activation.set_error(Some(error.to_string()));
-                return false;
-            }
-        };
-        let captured_account = account.clone();
-        let captured_workspace = selected.clone();
-        let wake = self.frame_ctx.clone();
-        let handle = runtime.spawn(async move {
-            let _ = tokio::time::timeout(UNSAVED_TEXT_WAIT, wait_for_all(unsaved_text)).await;
-            let client = handshake_backend_connection::shared_client();
-            let acknowledgement = handshake_backend_account::activate_workspace(&backend, captured_account, &captured_workspace, operation_id,
-            ).await;
-            let answered = !matches!(&acknowledgement, Err(error) if error.is_uncertain());
-            let observation = capture.fetch(&client, &backend).await;
-            if let Some(wake) = wake { wake.request_repaint(); }
-            (capture, answered, observation)
-        });
-        let index = self.workspace_activation.requests().len();
-        self.workspace_activation.reinsert_request(index, WorkspaceActivationRequest {
-            operation_id, generation,
-            backend_readiness_lost: false,
-            answered: false,
-            workspace_id: selected, account, handle: Some(handle),
-        });
-        true
-    }
-
-    /// What the user can do while no workspace is open, in one sentence, and the technical text behind it.
-    fn workspace_choice_text(&self) -> (String, Option<String>) {
-        let activation = &self.workspace_activation;
-        let technical = activation.error().map(str::to_owned);
-        if self.backend_down {
-            return ("Handshake cannot reach its backend at the moment. It keeps trying.".to_owned(), technical);
-        }
-        let Some(account) = self.local_account.context().filter(|account| account.is_active()) else {
-            let text = if self.local_account.sign_in.setup_required() == Some(true) {
-                "First-time setup"
-            } else {
-                "Signed out"
-            };
-            return (text.to_owned(), technical);
-        };
-        let projects = self.project_tabs.projects();
-        if let Some(request) = activation.requests().iter().find(|request| Arc::ptr_eq(&request.account, account)) {
-            let name = projects.iter()
-                .find(|project| project.id == request.workspace_id && request.generation == activation.generation())
-                .map_or("the workspace", |project| project.name.as_str());
-            let text = match activation.error() {
-                None => format!("Opening {name}, please wait."),
-                Some(WORKSPACE_ACTIVATION_NOT_READY) =>
-                    format!("The backend opened {name}, but this window is not ready yet. Handshake keeps trying. \
-                        If this stays, close Handshake and open it again."),
-                Some(_) => format!("It is not clear yet whether {name} was opened. Handshake keeps asking. \
-                    If this stays, close Handshake and open it again."),
-            };
-            return (text, technical);
-        }
-        match self.project_tabs.fetch_state() {
-            FetchState::Loading => return ("Loading your workspaces, please wait.".to_owned(), technical),
-            FetchState::Error(error) =>
-                return ("Your workspaces could not be loaded. Choose \"Try again\".".to_owned(), Some(error.clone())),
-            FetchState::Idle => {}
-        }
-        if projects.is_empty() {
-            return ("Create your first workspace.".to_owned(), technical);
-        }
-        if technical.is_some() {
-            return ("The workspace could not be opened. Choose it again above.".to_owned(), technical);
-        }
-        ("Choose a workspace above.".to_owned(), None)
-    }
-
     fn show_account_controls(&mut self, ui: &mut egui::Ui, frame: crate::local_account::AccountFrame) {
         self.local_account.show_frame(
             ui,
@@ -23915,304 +20500,6 @@ impl HandshakeApp {
             !self.capturing_snapshot,
             frame,
         );
-    }
-
-    /// The middle of the window while no workspace is open.
-    fn show_workspace_choice(&mut self, ctx: &egui::Context, login: Option<crate::local_account::AccountFrame>) {
-        let (text, technical) = self.workspace_choice_text();
-        let allow_actions = !self.capturing_snapshot;
-        let editor = if allow_actions { self.disconnected_code_panel() } else { None };
-        if allow_actions && editor.is_none() {
-            self.disconnected_editor = None;
-        }
-        let mut refetch = false;
-        egui::CentralPanel::default().show(ctx, |ui| {
-            let loaded = matches!(self.project_tabs.fetch_state(), FetchState::Idle);
-            let signed_in = self.local_account.context().is_some_and(|account| account.is_active());
-            let first = signed_in && loaded && self.project_tabs.projects().is_empty();
-            let height = if login.is_some() { Some(256.0) } else if first { Some(132.0) } else { None };
-            let content = |ui: &mut egui::Ui| {
-                let line = ui.label(text);
-                crate::accessibility::emit_interactive_node(ctx, line.id, "workspace-choice.line");
-                if let Some(frame) = login {
-                    self.show_account_controls(ui, frame);
-                } else if first {
-                    self.local_account.show_first_workspace(ui, allow_actions);
-                }
-                if signed_in && matches!(self.project_tabs.fetch_state(), FetchState::Error(_)) {
-                    let again = ui.button("Try again");
-                    crate::accessibility::emit_interactive_node(ctx, again.id, "workspace-choice.try-again");
-                    refetch = allow_actions && again.clicked();
-                }
-                if let Some(technical) = technical {
-                    crate::waiting_items::details_fold(ui, "workspace-choice.details", |ui| { ui.label(technical); });
-                }
-            };
-            if let Some(height) = height {
-                crate::local_account::account_form(ui, height, content);
-            } else {
-                content(ui);
-            }
-            if let Some(panel) = editor {
-                ui.label("You can keep editing here. Save is unavailable until this workspace reopens.");
-                panel.show_local_input(ui);
-            }
-        });
-        if refetch {
-            self.refetch_workspaces();
-            crate::mcp::argus::acknowledge_action_effect_allow_target_transition(ctx, "workspace-choice.try-again");
-        }
-    }
-
-    fn refetch_workspaces(&mut self) {
-        let base = self.rich_doc_base_url.clone();
-        let account = self.local_account.context().cloned();
-        if let Some(handle) = self.runtime_handle.as_ref() {
-            if let Some(old) = self.workspaces_handle.take() {
-                old.abort();
-            }
-            self.project_tabs.set_loading();
-            self.workspaces_handle =
-                Some(handle.spawn(async move {
-                    fetch_workspaces_authenticated(&base, account).await
-                }));
-        }
-    }
-
-    fn poll_workspace_activation(&mut self) {
-        use handshake_account_activation::{WorkspaceActivationOutcome, WorkspaceActivationReadiness};
-
-        if self.capturing_snapshot || self.workspace_activation_is_admitted() { return; }
-        let mut index = 0;
-        while index < self.workspace_activation.requests().len() {
-            if self.workspace_activation.requests()[index].handle.is_none() {
-                let mut request = self.workspace_activation.take_request(index);
-                let current_account = self.local_account.context().is_some_and(|account| {
-                    account.is_active() && Arc::ptr_eq(account, &request.account)
-                });
-                if !self.backend_down && current_account {
-                    if let Some(runtime) = self.runtime_handle.clone() {
-                        if let Ok(capture) = crate::workspace_activation_observation::MountedReadinessCapture::new(
-                            request.account.clone(), request.workspace_id.clone(), request.operation_id,
-                            self.workspace_activation.generation(),
-                        ) {
-                            let backend = self.rich_doc_base_url.clone();
-                            let wake = self.frame_ctx.clone();
-                            // After an answer that did not open the workspace, wait before the same question.
-                            let pause = self.workspace_activation.error().is_some();
-                            request.handle = Some(runtime.spawn(async move {
-                                if pause {
-                                    tokio::time::sleep(HEALTH_REPROBE_INTERVAL).await;
-                                }
-                                let observation = capture.fetch(
-                                    &handshake_backend_connection::shared_client(), &backend,
-                                ).await;
-                                if let Some(wake) = wake { wake.request_repaint(); }
-                                (capture, false, observation)
-                            }));
-                        }
-                    }
-                }
-                self.workspace_activation.reinsert_request(index, request);
-                index += 1;
-                continue;
-            }
-            if !self.workspace_activation.requests()[index].handle.as_ref().is_some_and(|handle| handle.is_finished()) {
-                index += 1;
-                continue;
-            }
-            let mut request = self.workspace_activation.take_request(index);
-            let Some(handle) = request.handle.take() else { continue; };
-            let delivery = self.runtime().block_on(handle);
-            let Ok((capture, answered, observation)) = delivery else {
-                self.workspace_activation.reinsert_request(index, request);
-                index += 1;
-                continue;
-            };
-            request.answered |= answered;
-            let current = !self.backend_down && self.local_account.context().is_some_and(|account| {
-                capture.is_current(account, &request.workspace_id, request.operation_id,
-                    self.workspace_activation.generation())
-            });
-            if !current {
-                self.workspace_activation.reinsert_request(index, request);
-                index += 1;
-                continue;
-            }
-            let ready = match observation {
-                Ok(observation) => match (observation.outcome, observation.readiness) {
-                    (WorkspaceActivationOutcome::Applied { publication_witness, .. },
-                        WorkspaceActivationReadiness::Current { descriptor })
-                        if descriptor == publication_witness.actual_runtime => true,
-                    (WorkspaceActivationOutcome::Applied { .. }, _) if request.backend_readiness_lost => {
-                        // The backend was started again and has no workspace open. The old request is settled. The
-                        // workspace on the screen is opened first, because its unsaved text can be stored only
-                        // there; another one that was chosen meanwhile follows.
-                        let chosen = self.workspace_activation.take_desired();
-                        let first = if self.workspace_activation.has_committed_workspace() {
-                            self.active_project_id.clone()
-                        } else {
-                            request.workspace_id
-                        };
-                        self.request_workspace_activation(&first);
-                        if let Some(chosen) = chosen {
-                            self.workspace_activation.queue_workspace(&chosen);
-                        }
-                        continue;
-                    }
-                    (WorkspaceActivationOutcome::Applied { .. }, _) => {
-                        self.workspace_activation.set_error(Some(WORKSPACE_ACTIVATION_NOT_READY.to_owned()));
-                        false
-                    }
-                    (WorkspaceActivationOutcome::Unresolved, _) => {
-                        self.workspace_activation.set_error(Some("The original workspace activation is awaiting canonical outcome.".to_owned()));
-                        false
-                    }
-                },
-                Err(error) => {
-                    let unknown = matches!(&error,
-                        crate::workspace_activation_observation::WorkspaceActivationObservationError::Status(status)
-                            if *status == reqwest::StatusCode::NOT_FOUND);
-                    self.workspace_activation.set_error(Some(error.to_string()));
-                    if unknown && request.answered {
-                        // The backend answered the activation and does not know this workspace: nothing is
-                        // unclear any more. Drop the request, so that it cannot refuse every later choice.
-                        let desired = self.workspace_activation.take_desired();
-                        if let Some(workspace) = desired.filter(|workspace| *workspace != request.workspace_id) {
-                            self.request_workspace_activation(&workspace);
-                        }
-                        continue;
-                    }
-                    false
-                }
-            };
-            if !ready {
-                self.workspace_activation.reinsert_request(index, request);
-                index += 1;
-                continue;
-            }
-            let desired = self.workspace_activation.take_desired();
-            if let Some(workspace) = desired.as_ref().filter(|workspace| *workspace != &request.workspace_id) {
-                self.request_workspace_activation(workspace);
-                continue;
-            }
-            if desired.is_none() && self.active_project_id != request.workspace_id {
-                self.workspace_activation.reinsert_request(index, request);
-                index += 1;
-                continue;
-            }
-            self.commit_workspace_selection(&request.workspace_id);
-            self.workspace_activation.admit(request.account.clone(), request.workspace_id.clone());
-            self.project_tabs.set_active_id(&request.workspace_id);
-            // Text that the backend refused while no workspace was open goes out again.
-            if std::mem::take(&mut request.backend_readiness_lost) {
-                self.send_unsaved_text();
-                self.retry_waiting_saves();
-            }
-            if let Some(runtime) = self.runtime_handle.clone() {
-                self.left_rail.project_tree.set_workspace(&request.workspace_id, &runtime);
-            }
-            let base = self.rich_doc_base_url.clone();
-            self.refresh_mcp_durability_binding(&base);
-            self.mcp_windows.lock().unwrap_or_else(|e| e.into_inner()).bind_workspace_activation_readback(
-                request.account.clone(), &request.workspace_id, request.operation_id,
-                self.workspace_activation.generation(), &base,
-            );
-            self.workspace_activation.reinsert_request(index, request);
-            index += 1;
-        }
-    }
-
-    fn commit_workspace_selection(&mut self, project_id: &str) -> bool {
-        if self.active_project_id == project_id {
-            return false;
-        }
-        // 1. Store the layout of the workspace that is left. With activation that was done before it closed.
-        if !self.workspace_activation.required() {
-            let task = self.send_waiting_layout();
-            self.layout.tasks.extend(task);
-        }
-        // 2. Reset to the entered project's fresh default. Its stored layout replaces that as soon as it is here.
-        self.reset_to_default_layout(project_id);
-        // The entered workspace has its own stored view.
-        if let Some(ctx) = &self.frame_ctx {
-            crate::person_view::clear(ctx);
-        }
-        self.ensure_rich_document_workspace();
-        self.project_tabs.set_active_id(project_id);
-        true
-    }
-
-    fn show_project_tabs(&mut self, ctx: &egui::Context) -> Option<String> {
-        let palette = self.current_theme.palette();
-        let colors = ProjectTabColors {
-            bar_bg: palette.bg, active_bg: palette.accent_soft, inactive_bg: palette.surface,
-            hover_bg: palette.raised_bg(), text: palette.text,
-            disabled_text: palette.text_subtle, accent: palette.accent, error: palette.error_text,
-        };
-        let account = self.local_account.context().cloned();
-        let admitted=!self.workspace_activation.required() || self.workspace_activation_is_admitted();
-        let project=admitted.then(||self.project_tabs.projects().iter().find(|p| p.id == self.active_project_id).cloned()).flatten();
-        let available=project.is_some() && account.as_ref().is_some_and(|a| a.is_active());
-        let switched = egui::TopBottomPanel::top("handshake_project_tabs")
-            .exact_height(PROJECT_TAB_BAR_HEIGHT)
-            .show(ctx, |ui| {
-                if !available { return self.project_tabs.show(ui, colors); }
-                ui.horizontal(|ui| {
-                    self.browser_import.trigger(ui, self.capturing_snapshot);
-                    self.project_tabs.show(ui, colors)
-                }).inner
-            }).inner;
-        if let Some(runtime)=self.runtime_handle.clone().or_else(||self.rt.as_ref().map(|rt|rt.handle().clone())) {
-            self.browser_import.show(ctx, &runtime, account, &self.rich_doc_base_url, project.as_ref(), self.capturing_snapshot);
-        }
-        switched
-    }
-
-    /// Poll the in-flight `GET /workspaces` fetch (MT-011) and fold the result into the project-tab
-    /// strip when it resolves: a successful list replaces the seeded default tab; an error retains the
-    /// previous list and surfaces an inline message. Non-blocking (only reads a finished JoinHandle),
-    /// so a slow/absent backend never stalls the render loop.
-    fn poll_workspaces(&mut self) {
-        // MT-027: a snapshot-capture pass must not consume the async workspaces result.
-        if self.capturing_snapshot {
-            return;
-        }
-        let finished = self
-            .workspaces_handle
-            .as_ref()
-            .is_some_and(|h| h.is_finished());
-        if !finished {
-            return;
-        }
-        if let Some(handle) = self.workspaces_handle.take() {
-            match self.runtime().block_on(handle) {
-                Ok(Ok(projects)) => {
-                    self.project_tabs.apply_fetched(projects);
-                    // Keep the active highlight + active_project_id consistent if the fetch changed the
-                    // active id (e.g. the seeded default project is not in the backend list).
-                    if self.workspace_activation.required() {
-                        let selected = self.project_tabs.active_id().to_owned();
-                        self.project_tabs.set_active_id(
-                            self.workspace_activation.admitted()
-                                .map(|(_, id)| id).unwrap_or(""),
-                        );
-                        // An empty list leaves the placeholder id here; only a workspace of the list can be opened.
-                        if self.project_tabs.projects().iter().any(|project| project.id == selected) {
-                            self.request_workspace_activation(&selected);
-                        }
-                    } else {
-                        let project_id = self.project_tabs.active_id().to_owned();
-                        self.bind_mcp_capture_owner(&project_id);
-                        self.active_project_id = project_id;
-                    }
-                }
-                Ok(Err(e)) => self.project_tabs.apply_fetch_error(e.to_string()),
-                Err(e) => self
-                    .project_tabs
-                    .apply_fetch_error(format!("join error: {e}")),
-            }
-        }
     }
 
     /// Current 2x2 split divider fractions (MT-006). Read by tests / the MT-009 snapshot capture.
@@ -24240,30 +20527,11 @@ impl HandshakeApp {
         let _ = rt.block_on(async move { tokio::time::timeout(timeout, handle).await });
     }
 
-    fn replace_health_handle(
-        &mut self,
-        handle: tokio::task::JoinHandle<Result<HealthInfo, AppError>>,
-    ) {
-        if let Some(old) = self.health_handle.take() {
-            // Replacement is frame-reachable. Cancellation is cooperative, but joining even an
-            // aborted task here could stall the egui thread; explicit shutdown owns bounded draining.
-            old.abort();
-            drop(old);
-        }
-        self.health_handle = Some(handle);
-    }
-
     fn shutdown_background_runtime_tasks(&mut self, deadline: std::time::Instant) {
-        // Stop runtime-owned network activity before waiting on the bounded OS-thread layout workers.
-        // Otherwise a health/workspace probe can remain live for the entire layout settlement window,
-        // outliving the UI owner and bleeding socket activity into the next mounted app/test.
-        if let Some(handle) = self.health_handle.take() {
-            let remaining = deadline.saturating_duration_since(std::time::Instant::now());
-            Self::abort_and_drain_runtime_task(self.runtime(), handle, remaining);
-        }
-        if let Some(handle) = self.workspaces_handle.take() {
-            let remaining = deadline.saturating_duration_since(std::time::Instant::now());
-            Self::abort_and_drain_runtime_task(self.runtime(), handle, remaining);
+        // The questions first: nothing waits for their answers any more.
+        for task in [self.backend.task.take(), self.workspaces.list_task.take()].into_iter().flatten() {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            Self::abort_and_drain_runtime_task(self.runtime(), task, remaining);
         }
         for task in std::mem::take(&mut self.settings.tasks) {
             let remaining = deadline.saturating_duration_since(Instant::now());
@@ -24379,7 +20647,7 @@ impl HandshakeApp {
                 Err(reason)=>Some(handshake_layout_snapshot::KumihimoLayoutState::CaptureFailed {reason}),
             };
         }
-        snapshot.workspace_folder = self.project_tabs.chosen_root(&self.active_project_id);
+        snapshot.workspace_folder = self.workspaces.list.chosen_root(&self.active_project_id);
         if let Some(ctx) = &self.frame_ctx {
             snapshot.view = crate::person_view::current(ctx);
         }
@@ -24390,11 +20658,11 @@ impl HandshakeApp {
     /// which then has to be stored.
     fn restore_workspace_folder(&mut self, stored: &str) -> bool {
         let workspace = self.active_project_id.as_str();
-        self.project_tabs.restore_workspace_root(workspace, stored);
-        if self.project_tabs.chosen_root(workspace).is_some_and(|chosen| chosen != stored) {
+        self.workspaces.list.restore_workspace_root(workspace, stored);
+        if self.workspaces.list.chosen_root(workspace).is_some_and(|chosen| chosen != stored) {
             return true;
         }
-        if self.project_tabs.workspace_root_text(workspace).is_err() {
+        if self.workspaces.list.workspace_root_text(workspace).is_err() {
             self.quick_switcher_nav_status = Some(Self::folder_gone_text(stored));
         }
         false
@@ -24510,156 +20778,6 @@ impl HandshakeApp {
             self.show_journal_day(day, bound_here);
         }
         Ok(())
-    }
-
-    /// WP-KERNEL-012 MT-088 (D2 internal_diagnostics — §5.8.5): fold one backend-reachability observation
-    /// into the DEBOUNCED backend-down state and emit the typed transition events on the EDGES ONLY
-    /// (AC-008-3 / RISK-008-4 — never every frame). `reachable == false` on the reachable->unreachable
-    /// edge records exactly one [`DiagEventCode::BackendUnreachable`]; `reachable == true` on the
-    /// unreachable->reachable edge records exactly one [`DiagEventCode::BackendRecovered`]. A steady
-    /// state (no edge) records nothing. The recorded event is a typed-allowlist `DiagEvent` (the backend
-    /// port as a numeric counter — NO free text); it lands in the in-process buffer (the Diagnostics
-    /// Panel) AND the MT-081 ring (Palmistry) through the OPEN MT-082 `record_with` API.
-    fn note_backend_reachability(&mut self, reachable: bool) {
-        let was_down = self.backend_down;
-        if reachable && was_down {
-            // Recovery edge: unreachable -> reachable.
-            self.disconnected_editor = None;
-            self.backend_down = false;
-            self.retry_waiting_saves();
-            self.record_backend_event(false);
-            tracing::info!("backend recovered (BackendRecovered emitted; degraded state cleared)");
-        } else if !reachable && !was_down {
-            // Down edge: reachable -> unreachable.
-            self.backend_down = true;
-            let admitted = self.workspace_activation_is_admitted();
-            self.workspace_activation.mark_backend_readiness_lost();
-            // Only the existing local buffer survives the fence. No workspace operation is admitted.
-            if admitted {
-                self.disconnected_editor = self.retain_disconnected_editor();
-            }
-            self.mcp_windows.lock().unwrap_or_else(|e| e.into_inner()).clear_workspace_activation_readback();
-            self.mcp_durability_generation = self.mcp_durability_generation.wrapping_add(1);
-            *self.mcp_durability.lock().unwrap_or_else(|e| e.into_inner()) = None;
-            self.record_backend_event(true);
-            tracing::warn!(
-                "backend unreachable (BackendUnreachable emitted; surfaces degrade, frame loop stays \
-                 responsive — §5.8.5 HARD)"
-            );
-        }
-    }
-
-    fn retain_disconnected_editor(&self) -> Option<DisconnectedEditor> {
-        let panel = self.mounted_code_for_local_input()?;
-        let account = self.local_account.context()?;
-        let request = self.workspace_activation.requests().iter().find(|request| {
-            request.workspace_id == self.active_project_id && Arc::ptr_eq(&request.account, account)
-        })?;
-        let owner = crate::workspace_activation_observation::MountedReadinessCapture::new(
-            account.clone(), self.active_project_id.clone(), request.operation_id,
-            self.workspace_activation.generation(),
-        ).ok()?;
-        let windows = self.mcp_window_registry();
-        windows.retire_capture_context();
-        windows.withdraw_publication(&windows.get(crate::mcp::MAIN_WINDOW_ID).ok()?);
-        Some(DisconnectedEditor { owner, panel: Arc::downgrade(&panel) })
-    }
-
-    /// WP-KERNEL-012 MT-088: record one typed backend transition event through the OPEN MT-082 recorder.
-    /// `down == true` records [`DiagEventCode::BackendUnreachable`]; `down == false` records
-    /// [`DiagEventCode::BackendRecovered`]. The numeric port parsed from the active health endpoint rides
-    /// `counter_a` — there is NO free-text field (the typed-allowlist invariant, §5.8.3). A malformed or
-    /// portless endpoint records `0` rather than falsely attributing the edge to the production default.
-    /// Timestamp is monotonic-ish wall nanos (consistent with the other transition markers); the event is
-    /// for the panel + Palmistry, not the heartbeat staleness math (which uses the dedicated monotonic
-    /// heartbeat slot).
-    fn record_backend_event(&self, down: bool) {
-        let backend_port = reqwest::Url::parse(&self.backend_health_url)
-            .ok()
-            .and_then(|url| url.port_or_known_default())
-            .map(u64::from)
-            .unwrap_or(0);
-        let now_nanos = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_nanos() as u64)
-            .unwrap_or(0);
-        let (code, phase, severity) = if down {
-            (
-                handshake_diag_ring::DiagEventCode::BackendUnreachable,
-                handshake_diag_ring::DiagPhase::Degraded,
-                handshake_diag_ring::DiagSeverity::Error,
-            )
-        } else {
-            (
-                handshake_diag_ring::DiagEventCode::BackendRecovered,
-                handshake_diag_ring::DiagPhase::Recovered,
-                handshake_diag_ring::DiagSeverity::Info,
-            )
-        };
-        crate::diagnostics::record_with(
-            code,
-            phase,
-            severity,
-            /* thread_id    */ 0,
-            /* sequence_id  */ 0,
-            /* counter_a    */ backend_port,
-            /* counter_b    */ 0,
-            /* metric_micros*/ 0,
-            now_nanos,
-        );
-    }
-
-    fn spawn_health_probe(
-        handle: &tokio::runtime::Handle,
-        health_url: String,
-        wake_ctx: Option<egui::Context>,
-    ) -> tokio::task::JoinHandle<Result<HealthInfo, AppError>> {
-        let operation_handle = crate::diagnostics::register_backend_operation();
-        handle.spawn(async move {
-            let result = backend_client::fetch_health(&health_url).await;
-            operation_handle.complete();
-            if let Some(ctx) = wake_ctx {
-                ctx.request_repaint();
-            }
-            result
-        })
-    }
-
-    /// WP-KERNEL-012 MT-088: whether the app currently believes the backend is unreachable (the debounced
-    /// down state). Drives the degraded/disconnected UI indicator and is asserted by the backend-down
-    /// re-prove (AC-008-4). `false` until the first unreachable observation; cleared on recovery.
-    pub fn backend_is_down(&self) -> bool {
-        self.backend_down
-    }
-
-    /// WP-KERNEL-012 MT-088: the live status-bar health-segment label — the EXACT text the global backend
-    /// indicator renders AND that its AccessKit `Status` node carries. When the debounced backend-down
-    /// state is set this is the explicit, FINITE "Disconnected" indicator (NOT a perpetual spinner, NOT a
-    /// hang — AC-008-4 / RISK-008-3); otherwise it reflects the `/health` state. Computed in ONE place so
-    /// the rendered label and the AC-008-4 test accessor cannot drift.
-    pub fn status_bar_health_text(&self) -> String {
-        let text = if self.backend_down {
-            "Backend: Disconnected (degraded — UI responsive)".to_owned()
-        } else {
-            match &self.health_status {
-                HealthDisplayState::Loading => "Backend: Loading...".to_owned(),
-                HealthDisplayState::Ok(h) => {
-                    let migration = h.migration_version.map(|version| format!(", migration {version}"));
-                    format!("Backend: OK (db {}{})", h.db_status, migration.unwrap_or_default())
-                }
-                HealthDisplayState::Error(e) => format!("Backend: error: {e}"),
-            }
-        };
-        Self::append_stalled_operation_status(text)
-    }
-
-    fn append_stalled_operation_status(text: String) -> String {
-        let stalled_count = crate::diagnostics::active_stalled_operation_count();
-        if stalled_count == 0 {
-            text
-        } else {
-            format!("{text} | Stalled ops: {stalled_count}")
-        }
     }
 
     /// Drive the app's REAL `popout_manager` exactly as the immediate viewport callback does when the
@@ -25168,111 +21286,19 @@ impl HandshakeApp {
                 // Re-fetch the segment's data. For the health segment, spawn a fresh /health poll on
                 // the runtime (OFF the UI thread — HBR-QUIET), the same fire-once poll the ctor uses.
                 if segment_id == "health" {
-                    if let Some(handle) = self.runtime_handle.clone() {
-                        self.health_status = HealthDisplayState::Loading;
-                        // MT-088: wake the UI once when the manual re-fetch resolves (event-driven), so
-                        // the Loading indicator clears promptly without relying only on the per-frame
-                        // Loading repaint cadence.
-                        let wake_ctx = self.frame_ctx.clone();
-                        let task = Self::spawn_health_probe(
-                            &handle,
-                            self.backend_health_url.clone(),
-                            wake_ctx,
-                        );
-                        self.replace_health_handle(task);
-                        return true;
-                    }
+                    self.backend.state.ask_now();
+                    return true;
                 }
                 false
             }
         }
     }
 
-    fn poll_health(&mut self) {
-        // MT-027: a snapshot-capture pass must not consume the async health result (the real frame owns it).
-        if self.capturing_snapshot {
-            return;
-        }
-        let finished = self.health_handle.as_ref().is_some_and(|h| h.is_finished());
-        if finished {
-            if let Some(handle) = self.health_handle.take() {
-                // block_on a finished handle returns immediately (no real blocking).
-                self.health_status = match self.runtime().block_on(handle) {
-                    Ok(Ok(info)) => {
-                        tracing::debug!(status = %info.status, db = %info.db_status, migration = ?info.migration_version, "health received");
-                        HealthDisplayState::Ok(info)
-                    }
-                    Ok(Err(e)) => HealthDisplayState::Error(e.to_string()),
-                    Err(e) => HealthDisplayState::Error(format!("join error: {e}")),
-                };
-                // WP-KERNEL-012 MT-088: `/health` is the canonical reachability oracle — fold the just-
-                // resolved result into the debounced backend-down state (emits the typed transition events
-                // on the edges only). An `Ok` health is reachable; an `Error` (refused/timeout/non-success)
-                // is unreachable. Then ARM the next re-probe so a recovered backend is re-observed.
-                let reachable = matches!(self.health_status, HealthDisplayState::Ok(_));
-                self.note_backend_reachability(reachable);
-                if reachable {
-                    self.local_account.sign_in.ask_setup_once();
-                }
-                self.health_next_poll_at =
-                    Some(std::time::Instant::now() + HEALTH_REPROBE_INTERVAL);
-            }
-        }
-        // WP-KERNEL-012 MT-088: fire the next background `/health` re-probe when due and none is in
-        // flight. A single off-UI-thread `rt.spawn` (HBR-QUIET — the UI thread never blocks on it); the
-        // result is folded above next frame. Only the production shell (with a runtime handle) re-probes.
-        if self.health_handle.is_none() {
-            let due = self
-                .health_next_poll_at
-                .is_some_and(|at| std::time::Instant::now() >= at);
-            if due {
-                if let Some(handle) = self.runtime_handle.clone() {
-                    self.health_next_poll_at = None;
-                    // MT-088: wake the UI once when the re-probe resolves (event-driven) so `poll_health`
-                    // folds the result next frame and `BackendRecovered` fires promptly on a real recovery
-                    // — instead of the frame loop polling `health_handle.is_some()` every frame.
-                    let wake_ctx = self.frame_ctx.clone();
-                    let task = Self::spawn_health_probe(
-                        &handle,
-                        self.backend_health_url.clone(),
-                        wake_ctx,
-                    );
-                    self.replace_health_handle(task);
-                }
-            }
-        }
-        if self.health_handle.is_none() {
-            if let (Some(at), Some(ctx)) = (self.health_next_poll_at, self.frame_ctx.as_ref()) {
-                let delay = at.saturating_duration_since(std::time::Instant::now());
-                ctx.request_repaint_after(delay.max(std::time::Duration::from_millis(50)));
-            }
-        }
-    }
-
-    fn bind_mcp_capture_owner(&self, workspace_id: &str) {
-        if self.disconnected_editor.is_some() { return; }
-        let windows = self.mcp_windows.lock().unwrap_or_else(|e| e.into_inner());
-        windows.bind_capture_owner(self.local_account.context().cloned(), workspace_id);
-        if self.backend_down { windows.clear_workspace_activation_readback(); return; }
-        if let Some((account, admitted)) = self.workspace_activation.admitted().filter(|(account, admitted)| {
-            *admitted == workspace_id && account.is_active()
-                && self.local_account.context().is_some_and(|current| Arc::ptr_eq(current, account))
-        }) {
-            if let Some(original) = self.workspace_activation.requests().iter().find(|request| {
-                request.workspace_id == admitted && Arc::ptr_eq(&request.account, account)
-            }) {
-                windows.bind_workspace_activation_readback(account.clone(), workspace_id,
-                    original.operation_id, self.workspace_activation.generation(), &self.rich_doc_base_url);
-            }
-        }
-    }
-
     fn reset_account_workspace(&mut self, ctx: &egui::Context) {
-        self.disconnected_editor = None;
+        self.workspaces.editor = None;
         self.finish_unsaved_code();
         self.mcp_windows.lock().unwrap_or_else(|e| e.into_inner()).retire_capture_context();
         self.rebind_atelier_client(None);
-        self.workspace_activation.invalidate();
         {
             let windows = self.mcp_windows.lock().unwrap_or_else(|e| e.into_inner()).clone();
             for pane_id in self.popout_argus_epochs.keys() {
@@ -25286,11 +21312,8 @@ impl HandshakeApp {
         for task in self.layout.tasks.drain(..) {
             task.abort();
         }
-        if let Some(handle) = self.health_handle.take() {
-            handle.abort();
-        }
-        if let Some(handle) = self.workspaces_handle.take() {
-            handle.abort();
+        if let Some(task) = self.backend.task.take() {
+            task.abort();
         }
         for task in self.settings.tasks.drain(..) {
             task.abort();
@@ -25305,14 +21328,8 @@ impl HandshakeApp {
             &self.rich_doc_base_url,
         );
         fresh.local_account = std::mem::take(&mut self.local_account);
-        // Every request belongs to an account that has just ended. None can finish under another one, and a kept
-        // request would refuse every later choice of a workspace. Only the generation goes on.
-        while !self.workspace_activation.requests().is_empty() {
-            if let Some(handle) = self.workspace_activation.take_request(0).handle {
-                handle.abort();
-            }
-        }
-        self.workspace_activation.transfer_pending_to(&mut fresh.workspace_activation);
+        // Every request belongs to an account that has just ended.
+        fresh.workspaces = workspaces::WorkspaceHost::following(std::mem::take(&mut self.workspaces));
         fresh.account_has_private_state = fresh.local_account.context().is_some();
         fresh.mcp_server = self.mcp_server.take();
         fresh.mcp_durability = self.mcp_durability.clone();
@@ -25357,20 +21374,15 @@ impl HandshakeApp {
         let account = fresh.local_account.context().cloned();
         fresh.layout = layout_saving::LayoutHost::new(LayoutBackend::new(&base, LAYOUT_SCHEMA_ID, account.clone()));
         fresh.settings = settings_saving::SettingsHost::new(SettingsBackend::new(&base, account));
-
-        let account = fresh.local_account.context().cloned();
-        if account.is_some() {
-            fresh.project_tabs.set_loading();
-            fresh.workspaces_handle = Some(
-                handle.spawn(async move { fetch_workspaces_authenticated(&base, account).await }),
-            );
+        if fresh.local_account.context().is_some() {
+            fresh.refetch_workspaces();
         }
         *self = fresh;
     }
 
     /// The line at the top that says what waits for the person, and the place that a click asked for.
     fn show_waiting_items(&mut self, ctx: &egui::Context) {
-        if !self.workspace_activation_is_admitted() {
+        if !self.workspace_is_open() {
             return;
         }
         if !self.capturing_snapshot {
@@ -25402,7 +21414,7 @@ impl HandshakeApp {
         }
         // Settings are drawn only behind an open workspace.
         let settings_reachable = self.local_account.context().is_some_and(|account| account.is_active())
-            && (!self.workspace_activation.required() || self.workspace_activation_is_admitted());
+            && self.workspace_is_open();
         let mut show_record = false;
         egui::TopBottomPanel::top("handshake_crash_notices").show(ctx, |ui| {
             egui::ScrollArea::vertical().max_height(120.0).show(ui, |ui| {
@@ -25439,46 +21451,12 @@ impl HandshakeApp {
         }
     }
 
-    /// MT-227: a backend that was started again has no workspace open and does not know the earlier request.
-    /// The login is stored and still holds; ask for the same workspace again.
-    fn reopen_after_backend_restart(&mut self) {
-        let restarted = !self.backend_down
-            && crate::own_backend::current().is_some_and(|backend| backend.take_restarted());
-        if !restarted || !self.workspace_activation.required() {
-            return;
-        }
-        // A workspace chosen while the backend was down waits here.
-        let chosen = self.workspace_activation.take_desired();
-        let asked = self
-            .workspace_activation
-            .requests()
-            .last()
-            .map(|request| request.workspace_id.clone());
-        while !self.workspace_activation.requests().is_empty() {
-            self.workspace_activation.take_request(0);
-        }
-        let open = self
-            .workspace_activation
-            .has_committed_workspace()
-            .then(|| self.active_project_id.clone());
-        // The earlier workspace opens first, so that its unsaved text can be stored. A later choice waits behind
-        // it and is opened next, as in every switch.
-        for workspace in open.into_iter().chain(asked).chain(chosen) {
-            self.request_workspace_activation(&workspace);
-            if let Some(index) = self.workspace_activation.requests().len().checked_sub(1) {
-                let mut request = self.workspace_activation.take_request(index);
-                request.backend_readiness_lost = true;
-                self.workspace_activation.reinsert_request(index, request);
-            }
-        }
-    }
-
     /// MT-227: what the app knows about the backend it started or found, and the action to start it again.
     fn show_own_backend_line(&self, ctx: &egui::Context) {
         let Some(backend) = crate::own_backend::current() else {
             return;
         };
-        let Some((text, offers_start)) = backend.notice(self.backend_down) else {
+        let Some((text, offers_start)) = backend.notice(self.backend_is_down()) else {
             return;
         };
         egui::TopBottomPanel::bottom("handshake_own_backend_line").show(ctx, |ui| {
@@ -25525,9 +21503,9 @@ impl HandshakeApp {
         }
         // Before the first login a shell that needs a workspace shows only the choice of it, so no edit exists.
         self.local_account.sign_in.nothing_to_discard =
-            self.workspace_activation.required() && !self.account_has_private_state;
+            !self.account_has_private_state;
         self.local_account.sign_in.backend_unanswered =
-            self.runtime_handle.is_some() && !matches!(self.health_status, HealthDisplayState::Ok(_));
+            self.runtime_handle.is_some() && !self.backend.state.answers();
         let account_frame = self.local_account.prepare_frame(self.runtime_handle.as_ref(), !self.capturing_snapshot);
         if !self.capturing_snapshot {
             self.local_account.schedule_expiry(ctx);
@@ -25539,12 +21517,8 @@ impl HandshakeApp {
                 self.show_account_controls(button, account_frame);
                 self.local_account.show_menu_error(row);
             }));
-        } else if self.workspace_activation.required() || self.account_has_private_state {
-            login = Some(account_frame);
         } else {
-            egui::TopBottomPanel::top("local-account").show(ctx, |ui| {
-                ui.horizontal_wrapped(|ui| self.show_account_controls(ui, account_frame));
-            });
+            login = Some(account_frame);
         }
         // Before everything below, so that it is there with and without a login and a workspace.
         self.show_own_backend_line(ctx);
@@ -25573,7 +21547,7 @@ impl HandshakeApp {
                 .local_account.context()
                 .is_some_and(|context| context.is_active())
         {
-            self.disconnected_editor = None;
+            self.workspaces.editor = None;
             self.rebind_atelier_client(None);
             if let Some(provenance) = &self.diagnostic_provenance {
                 provenance.invalidate();
@@ -25611,20 +21585,16 @@ impl HandshakeApp {
 
         if !self.capturing_snapshot {
             self.frame_ctx.get_or_insert_with(|| ctx.clone());
-            self.poll_health();
+            self.drive_backend_watch(ctx);
             self.reopen_after_backend_restart();
-            self.poll_workspace_activation();
-            self.poll_workspaces();
+            self.drive_workspaces();
         }
-        if self.workspace_activation.required() && !self.workspace_activation_is_admitted() {
+        if !self.workspace_is_open() {
             let selection = self.show_project_tabs(ctx);
             if !self.capturing_snapshot {
-                if let Some(workspace) = selection { self.request_workspace_activation(&workspace); }
+                if let Some(workspace) = selection { self.open_workspace(&workspace); }
             }
             self.show_workspace_choice(ctx, login);
-            if !self.capturing_snapshot && self.workspace_activation.requests().iter().any(|request| request.handle.is_some()) {
-                ctx.request_repaint_after(std::time::Duration::from_millis(100));
-            }
             return;
         }
 
@@ -25661,7 +21631,6 @@ impl HandshakeApp {
             }
             self.ensure_rich_document_workspace();
         }
-        self.poll_workspaces();
         // Keep the shared interaction substrate bound to the active workspace before any mounted pane
         // publishes focus/selection this frame. Registration is regular shell startup/frame wiring, not
         // hidden inside the palette arm; MCP/shared-bus dispatch therefore stages the same request.
@@ -25807,7 +21776,7 @@ impl HandshakeApp {
                 self.open_workspace_root_dialog();
             }
             // MT-098: keep Runtime Chat visually aligned with the live app theme and with the open workspace.
-            let open_workspace = self.workspace_activation_is_admitted().then_some(self.active_project_id.as_str());
+            let open_workspace = self.workspace_is_open().then_some(self.active_project_id.as_str());
             let chat_wants_folder = self.runtime_chat_panel.lock().is_ok_and(|mut panel| {
                 panel.set_palette(palette.clone());
                 panel.set_workspace(open_workspace)
@@ -26194,11 +22163,11 @@ impl HandshakeApp {
         if let Some(new_project_id) = switch_request {
             // A non-active project tab was clicked: perform the save-old / set-active transition. The
             // entered project's layout LOADS on the next frame via the lifecycle (loaded != active).
-            if self.switch_project(&new_project_id) {
+            if self.open_workspace(&new_project_id) {
                 ctx.request_repaint();
             }
         }
-        if self.workspace_activation.required() && !self.workspace_activation_is_admitted() {
+        if !self.workspace_is_open() {
             ctx.request_repaint();
             return;
         }
@@ -26209,7 +22178,7 @@ impl HandshakeApp {
         // computed once in `status_bar_health_text()` so the rendered label and the test accessor cannot
         // drift. The segment is a live AccessKit `Status` node, so the degraded state is perceivable by
         // the operator AND a swarm agent reading the tree.
-        let status_text = self.status_bar_health_text();
+        let status_text = self.backend_status_text();
         // The health segment is hidden iff the operator hid it via the status-bar menu (MT-021).
         let health_hidden = self.statusbar_hidden.contains("health");
         // WP-KERNEL-012 MT-071: the live editor file-metadata segment cluster reads the FOCUSED code
@@ -27010,10 +22979,6 @@ impl HandshakeApp {
         }
         self.drive_layout_saving(ctx);
 
-        if matches!(self.health_status, HealthDisplayState::Loading) {
-            ctx.request_repaint_after(std::time::Duration::from_millis(100));
-        }
-
         // WP-KERNEL-012 MT-088: an OUTSTANDING backend interaction (a layout load / debounced save in
         // flight, or a `/health` re-probe in flight) is now drained EVENT-DRIVEN: the worker calls
         // `ctx.request_repaint()` exactly ONCE when it delivers its result (see `spawn_layout_load`,
@@ -27274,22 +23239,7 @@ impl crate::quick_switcher::ShellNavigator for HandshakeApp {
         pane_id: &str,
         symbol_entity_id: &str,
     ) -> crate::quick_switcher::NavDispatchOutcome {
-        match self.focus_code_navigation_surface_in_pane(pane_id) {
-            Some(surface) => {
-                let origin_pane = self.active_pane.clone();
-                let (origin_content_id, source_panel) = self.active_code_panel_and_content_id();
-                self.start_code_ref_navigation(
-                    symbol_entity_id,
-                    CodeNavigationScope::new(origin_pane, origin_content_id),
-                    source_panel,
-                    None,
-                    true,
-                    None,
-                );
-                crate::quick_switcher::NavDispatchOutcome::Opened { surface }
-            }
-            None => crate::quick_switcher::NavDispatchOutcome::NoTargetPane,
-        }
+        self.show_code_symbol_in_pane(pane_id, symbol_entity_id)
     }
 
     fn open_code_location_in_pane(
@@ -27298,24 +23248,7 @@ impl crate::quick_switcher::ShellNavigator for HandshakeApp {
         symbol_entity_id: &str,
         byte_offset: usize,
     ) -> crate::quick_switcher::NavDispatchOutcome {
-        match self.focus_code_navigation_surface_in_pane(pane_id) {
-            Some(surface) => {
-                let panel = self.active_mounted_code_panel();
-                panel.navigate_to_byte_offset(byte_offset);
-                let origin_pane = self.active_pane.clone();
-                let (origin_content_id, source_panel) = self.active_code_panel_and_content_id();
-                self.start_code_ref_navigation(
-                    symbol_entity_id,
-                    CodeNavigationScope::new(origin_pane, origin_content_id),
-                    source_panel,
-                    Some(byte_offset),
-                    true,
-                    None,
-                );
-                crate::quick_switcher::NavDispatchOutcome::Opened { surface }
-            }
-            None => crate::quick_switcher::NavDispatchOutcome::NoTargetPane,
-        }
+        self.show_code_location_in_pane(pane_id, symbol_entity_id, byte_offset)
     }
 
     fn open_loom_block_in_pane(
@@ -27370,8 +23303,7 @@ impl crate::quick_switcher::ShellNavigator for HandshakeApp {
     fn open_loom_block(&mut self, block_id: &str) -> crate::quick_switcher::NavDispatchOutcome {
         if page_of(PaneType::LoomBlock, Some(block_id)) == PaneType::LoomWikiPage {
             let outcome = self.open_document(block_id);
-            let workspace = self.active_project_id.clone();
-            self.bind_sidebar_active_block(&workspace, block_id);
+            self.editor_mounts.secondary.sidebar.show_block(block_id);
             return outcome;
         }
         let label = self
@@ -27409,26 +23341,7 @@ impl crate::quick_switcher::ShellNavigator for HandshakeApp {
         &mut self,
         symbol_entity_id: &str,
     ) -> crate::quick_switcher::NavDispatchOutcome {
-        // WP-KERNEL-012 MT-079 (AC-079-4): the code editor pane is now MOUNTED (PaneType::CodeSymbol ->
-        // CodeEditorPaneMount), so this arm focuses the REAL code editor pane instead of the
-        // EditorPaneNotMounted seam. Resolution opens or switches to the canonical file-key tab; do
-        // not mint a transient symbol-id tab that would remain inert after the file loads.
-        match self.focus_code_navigation_surface() {
-            Some(surface) => {
-                let origin_pane = self.active_pane.clone();
-                let (origin_content_id, source_panel) = self.active_code_panel_and_content_id();
-                self.start_code_ref_navigation(
-                    symbol_entity_id,
-                    CodeNavigationScope::new(origin_pane, origin_content_id),
-                    source_panel,
-                    None,
-                    false,
-                    None,
-                );
-                crate::quick_switcher::NavDispatchOutcome::Opened { surface }
-            }
-            None => crate::quick_switcher::NavDispatchOutcome::NoTargetPane,
-        }
+        self.open_code_symbol_in_front(symbol_entity_id)
     }
 
     fn open_work_packet(&mut self, wp_id: &str) -> crate::quick_switcher::NavDispatchOutcome {
@@ -27681,22 +23594,20 @@ impl eframe::App for HandshakeApp {
             let pass = windows.divider_witness.begin_pass(ctx, _frame.native_capture_handle());
             WitnessPass::start(ctx, pass);
         }
-        if self.disconnected_editor.is_none() {
+        if self.workspaces.editor.is_none() {
             crate::mcp::screenshot::update_live_frame_capture(
                 &windows, crate::mcp::MAIN_WINDOW_ID, ctx,
             );
         }
         self.poll_worksurface_snapshot();
+        let open = self.palmistry.is_some().then(|| self.open_workspace_binding()).flatten();
         if let Some(handle) = self.palmistry.as_mut() {
             crate::diagnostics::drain_palmistry_child_watch_commands(handle);
             if let (Some(account), Some(rt)) = (self.local_account.context(), &self.rt) {
                 crate::diagnostics::mcp_children::follow_mcp_server_processes(rt.handle(), account, &self.rich_doc_base_url);
             }
             if let (Some(provenance), Some(rt)) = (&self.diagnostic_provenance, &self.rt) {
-                let admitted = self.workspace_activation.admitted().filter(|(account, _)| {
-                    account.is_active()
-                        && self.local_account.context().is_some_and(|current| Arc::ptr_eq(account, current))
-                });
+                let admitted = open.as_ref().map(|open| (&open.account, open.workspace.as_str()));
                 crate::diagnostics::palmistry_launch::advance_watcher_connection(
                     handle, rt.handle(), provenance, admitted, &self.rich_doc_base_url,
                 );
@@ -27791,100 +23702,6 @@ impl Drop for HandshakeApp {
     }
 }
 
-/// Resolve a persisted code-ref path to a real readable file. Unlike generic LSP navigation, a
-/// code-ref may carry a repository-relative path while the mounted source panel contains an unrelated
-/// file. Search source ancestors (the repository-root direction), then the chosen workspace root
-/// (MT-125: never process CWD), and reject an unbacked path rather than jumping inside the wrong
-/// buffer. An unbound/stale workspace root surfaces its typed failure when nothing else matches.
-fn resolve_code_ref_target_path(
-    raw: &std::path::Path,
-    source_file: &str,
-    workspace_root: &Result<String, WorkspaceRootError>,
-) -> Result<std::path::PathBuf, String> {
-    let decoded = raw.to_string_lossy();
-    let explicit = raw.is_absolute()
-        || decoded
-            .get(..7)
-            .is_some_and(|prefix| prefix.eq_ignore_ascii_case("file://"));
-    if explicit {
-        let path = resolve_code_navigation_path(raw, source_file, workspace_root)?;
-        return path
-            .is_file()
-            .then(|| canonical_or_lexical_code_path(&path))
-            .ok_or_else(|| {
-                format!(
-                    "code-ref target is not a readable file: '{}'",
-                    path.display()
-                )
-            });
-    }
-
-    let relative = std::path::PathBuf::from(percent_decode_code_navigation_path(&decoded)?);
-    let source = std::path::Path::new(source_file);
-    let mut matches = Vec::new();
-    let mut seen = std::collections::HashSet::new();
-    if source.is_file() {
-        if let Some(parent) = source.parent() {
-            for ancestor in parent.ancestors() {
-                let candidate = ancestor.join(&relative);
-                if candidate.is_file() {
-                    let candidate = canonical_or_lexical_code_path(&candidate);
-                    if seen.insert(code_document_key(&candidate)) {
-                        matches.push(candidate);
-                    }
-                }
-            }
-        }
-    }
-    if let Ok(workspace) = workspace_root {
-        let candidate = std::path::Path::new(workspace).join(&relative);
-        if candidate.is_file() {
-            let candidate = canonical_or_lexical_code_path(&candidate);
-            if seen.insert(code_document_key(&candidate)) {
-                matches.push(candidate);
-            }
-        }
-    }
-    match matches.as_slice() {
-        [path] => Ok(path.clone()),
-        [] => Err(match workspace_root {
-            Ok(workspace) => format!(
-                "code-ref target '{}' is not backed by a readable file from source '{}' or workspace root '{}'",
-                raw.display(),
-                source_file,
-                workspace
-            ),
-            Err(error) => format!(
-                "code-ref target '{}' is not backed by a readable file from source '{}' and no chosen workspace root is usable: {error}",
-                raw.display(),
-                source_file
-            ),
-        }),
-        _ => Err(format!(
-            "code-ref target '{}' is ambiguous across readable runtime roots: {}",
-            raw.display(),
-            matches
-                .iter()
-                .map(|path| path.display().to_string())
-                .collect::<Vec<_>>()
-                .join(", ")
-        )),
-    }
-}
-
-// ════════════════════════════════════════════════════════════════════════════════════════════════
-// WP-KERNEL-012 MT-064 V5 — FAIL-CLOSED negative coverage for the canonical proposal-flow receipts.
-//
-// `validation_v4` remediation item 7 requires focused negative tests proving that each violated
-// invariant leaves the receipt rejected/indeterminate (never `applied`), so the canonical
-// `argus.finish` gate fails instead of accepting a false-green mounted proof.
-//
-// Every ActionChannel case below drives the REAL `crate::mcp::action` acknowledgement over the REAL
-// observer token this MT publishes, so a regression in either half is caught. A positive control runs
-// first so the negatives are known to be meaningful (the same harness DOES produce `applied` when the
-// invariant holds).
-// ════════════════════════════════════════════════════════════════════════════════════════════════
-
 struct PendingEngineProfileResponse {
     mutation: bool,
     token: crate::settings_dialog::EngineProfileUiToken,
@@ -27892,7 +23709,6 @@ struct PendingEngineProfileResponse {
     account: Arc<crate::local_account::AuthenticatedContext>,
     cell: crate::backend_client::EngineProfileRegistryCell,
 }
-
 
 /// Copies what a pane shows from its active tab into its record. Returns whether the record changed.
 fn mirror_active_tab(record: &mut PaneRecord, tab: &TabState) -> bool {

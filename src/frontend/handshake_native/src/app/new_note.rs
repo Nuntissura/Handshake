@@ -326,7 +326,7 @@ impl HandshakeApp {
             match leaving {
                 Leaving::App => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
                 Leaving::Workspace(workspace) => {
-                    self.request_workspace_activation(&workspace);
+                    self.open_workspace(&workspace);
                     self.new_notes.give_up_text = false;
                 }
             }

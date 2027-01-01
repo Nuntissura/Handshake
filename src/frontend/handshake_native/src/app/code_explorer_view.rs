@@ -1,5 +1,6 @@
 //! The code folder in the left rail: the tree, Open Folder, Open File, new, rename and delete. The tree is
 //! `crate::code_explorer`, the file work `code_files`; every read and write runs off the drawing thread.
+use handshake_app_state_document_lifecycle::code_path;
 use handshake_code_editor_files::{self as documents, DiskText};
 use super::code_files;
 use super::code_files_view::{is_dirty, named_button};
@@ -19,11 +20,11 @@ type OpenFile = (String, PathBuf, bool);
 /// The open documents at or below `path`; refused when one of them has unsaved code. It looks at the disk,
 /// so it runs in the worker.
 fn affected_below(path: &std::path::Path, open: Vec<OpenFile>) -> Result<Affected, String> {
-    let below = code_document_key(path);
+    let below = code_path::key(path);
     let prefix = format!("{below}/");
     let mut affected = Affected::new();
     for (content_id, file, unsaved) in open {
-        let key = code_document_key(&file);
+        let key = code_path::key(&file);
         if key != below && !key.starts_with(&prefix) {
             continue;
         }
@@ -421,7 +422,7 @@ impl HandshakeApp {
             match path.canonicalize() {
                 Ok(resolved) => {
                     let resolved = PathBuf::from(documents::plain(&resolved));
-                    let key = code_document_key(&resolved);
+                    let key = code_path::key(&resolved);
                     let read = documents::read_text_file(&resolved);
                     Done::Opened { path: resolved, key, read, asked }
                 }
@@ -475,7 +476,6 @@ impl HandshakeApp {
                         &disk.text,
                     );
                     self.code_files.baselines.set(&key, disk.form);
-                    self.code_document_saved_versions.insert(key.clone(), panel.buffer_version());
                     self.sync_editor_prefs_to_panel();
                     (key, panel)
                 }
@@ -493,7 +493,7 @@ impl HandshakeApp {
             .and_then(|pane| self.tab_bar_states.get(pane))
             .map(|bar| bar.active_index);
         if !self.show_code_tab(&content_id)
-            && !self.open_code_document_tab_on_origin(None, content_id, &code_document_label(&path))
+            && !self.open_code_document_tab_on_origin(None, content_id, &code_path::label(&path))
         {
             self.quick_switcher_nav_status = Some(format!("No pane is there to show {}.", file_name(&path)));
             return;
@@ -689,7 +689,7 @@ impl HandshakeApp {
         let signed_in = self.local_account.context().is_some_and(|account| account.is_active());
         if self.code_files.explorer.looked_up.contains(&workspace_id)
             || !signed_in
-            || (self.workspace_activation.required() && !self.workspace_activation_is_admitted())
+            || !self.workspace_is_open()
         {
             return;
         }

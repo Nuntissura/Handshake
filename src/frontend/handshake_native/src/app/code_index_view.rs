@@ -257,7 +257,7 @@ impl HandshakeApp {
         let signed_in = self.local_account.context().is_some_and(|account| account.is_active());
         if !code_is_open
             || !signed_in
-            || (self.workspace_activation.required() && !self.workspace_activation_is_admitted())
+            || !self.workspace_is_open()
             || self.code_files.index.present.contains_key(&workspace_id)
             || self.code_files.index.asked.get(&workspace_id).is_some_and(|at| at.elapsed() < ASK_AGAIN)
         {

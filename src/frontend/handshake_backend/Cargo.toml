@@ -5,7 +5,7 @@
 # feature crates.
 [workspace]
 resolver = "2"
-members = ["connection", "account", "settings", "layout"]
+members = ["connection", "account", "settings", "layout", "health", "workspaces", "loom", "tags", "sidebar"]
 
 [profile.dev]
 debug = "line-tables-only"

@@ -58,8 +58,8 @@ impl HandshakeApp {
             layout: snapshot.to_layout_state(),
             announced: std::mem::take(&mut self.layout.announced),
             in_use,
-            may_ask: !self.backend_down
-                && (!self.workspace_activation.required() || self.workspace_activation_is_admitted()),
+            may_ask: !self.backend_is_down()
+                && self.workspace_is_open(),
         };
         let answers = self.layout.answers.try_iter().collect();
         let update = self.layout.state.update(now, inputs, answers);
@@ -170,7 +170,7 @@ impl HandshakeApp {
 
     /// Store the waiting change of the open workspace. The backend takes it only until another one opens.
     pub(super) fn send_waiting_layout(&mut self) -> Option<JoinHandle<()>> {
-        if self.workspace_activation.required() && !self.workspace_activation_is_admitted() {
+        if !self.workspace_is_open() {
             return None;
         }
         let snapshot = self.capture_layout_snapshot();
@@ -203,7 +203,7 @@ impl HandshakeApp {
     /// The one line about a layout that could not be loaded or stored. It stays until that succeeds.
     pub(super) fn layout_save_status_segment(&mut self, ui: &mut egui::Ui) {
         // Without a server the bar says so already.
-        if self.backend_down {
+        if self.backend_is_down() {
             return;
         }
         let text = if self.layout.state.load_failed() {

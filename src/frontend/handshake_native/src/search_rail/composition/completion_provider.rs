@@ -76,16 +76,15 @@ impl Provider {
 
     async fn tags(&self) -> Result<Vec<(String, String)>, String> {
         self.active()?;
-        let client = crate::backend_client::LoomTagClient::new(&self.base, self.runtime.clone())
-            .with_authenticated_context(Some(self.account.clone()));
-        let rows = client.completion_tags(&self.workspace).await
+        let backend = handshake_backend_loom::LoomBackend::new(&self.base, Some(self.account.clone()));
+        let rows = handshake_backend_tags::list(&backend, &self.workspace).await
             .map_err(|_| "Authorized tags could not be loaded")?;
         self.active()?;
         if rows.len() > MAX_OWNER_ROWS { return Err("Tag owner returned more rows than this completion can safely inspect".into()); }
         rows.into_iter().map(|row| {
             let name = row.title;
             if name.is_empty() || name.len() > MAX_COMPLETION_TAG_NAME_BYTES { return Err("Tag owner returned no usable name".into()); }
-            Ok((row.block_id, name))
+            Ok((row.id, name))
         }).collect()
     }
 

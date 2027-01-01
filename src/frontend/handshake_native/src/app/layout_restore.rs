@@ -4,6 +4,7 @@
 //! A tab of the layout only names its content. Files are read again. A file whose drive is not there has no
 //! tab now, but stays in the stored layout and is asked for again at the next start. A note that is gone or may not be read
 //! any more loses its tab, before a view of it asks for the text and reports an error.
+use handshake_app_state_document_lifecycle::code_path;
 use handshake_code_editor_files::DiskText;
 use super::*;
 use std::collections::BTreeSet;
@@ -72,7 +73,7 @@ fn read_code_tab(content_id: &str) -> Result<(PathBuf, DiskText), FileNotRead> {
     }
     // Windows calls a file on a missing drive "not found" as well.
     let drive_is_there = path.ancestors().last().is_some_and(|root| root.exists());
-    let path = canonical_or_lexical_code_path(&path);
+    let path = code_path::canonical(&path);
     // Read like any opened file: its form is kept, and a save checks the file first.
     match handshake_code_editor_files::read_text_file(&path) {
         Ok(disk) => Ok((path, disk)),
@@ -158,7 +159,7 @@ impl HandshakeApp {
             &mut *self.layout_restore.answers.lock().unwrap_or_else(|error| error.into_inner()),
         );
         // Without an open workspace the backend refuses every note.
-        let may_read = !self.workspace_activation.required() || self.workspace_activation_is_admitted();
+        let may_read = self.workspace_is_open();
         // A file that was opened after all is an ordinary tab again.
         let documents = Arc::clone(&self.editor_mounts.code_documents);
         self.layout_restore.unread_files.retain(|(_, tab)| {
@@ -178,10 +179,9 @@ impl HandshakeApp {
                         tab.pane_type == PaneType::CodeSymbol && tab.content_id.as_deref() == Some(content_id.as_str())
                     });
                     if has_tab && !documents.contains(&content_id) {
-                        let panel = documents.insert_loaded_document(content_id.clone(), &path, &disk.text);
+                        documents.insert_loaded_document(content_id.clone(), &path, &disk.text);
                         self.code_files.forget(&content_id);
                         self.code_files.baselines.set(&content_id, disk.form);
-                        self.code_document_saved_versions.insert(content_id, panel.buffer_version());
                         self.sync_editor_prefs_to_panel();
                     }
                 }

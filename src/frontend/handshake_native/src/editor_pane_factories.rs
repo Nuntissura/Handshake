@@ -2613,41 +2613,15 @@ pub fn placeholder_pane_type(label: &str) -> PaneType {
 
 // ── MT-023: Tags panel + Tag Hub ─────────────────────────────────────────────────────────────────────
 
-/// One drained tags-pane event: either a list-panel event or a hub-page event (the two MT-023 widgets
-/// share one mounted pane; the hub opens over the list when the host consumes `OpenTag`).
-#[derive(Debug, Clone)]
-pub enum TagsPaneEvent {
-    Panel(crate::graph::tags_panel::TagsPanelEvent),
-    Hub(crate::graph::tags_panel::TagHubEvent),
-    /// The operator pressed the "All tags" back affordance while a hub was open: the host clears the
-    /// bound hub (pure UI state — no backend call).
-    BackToList,
-}
-
-/// WP-KERNEL-012 MT-023 REMEDIATION: the live TAGS side pane (list + hub). Registered over
-/// `PaneType::Placeholder("Tags")`. Renders the bound [`crate::graph::tags_panel::LoomTagHubPanel`] when
-/// one is open, else the [`crate::graph::tags_panel::LoomTagsPanel`] list; every widget event is pushed
-/// into the shared outbound queue the shell routes to the MT-023 `LoomTagClient` (fetch/open/tag-edge).
+/// The tags of the workspace. What is clicked waits in the page until the app reads it.
 pub struct TagsPaneMount {
-    tags: Arc<Mutex<crate::graph::tags_panel::LoomTagsPanel>>,
-    hub: Arc<Mutex<Option<crate::graph::tags_panel::LoomTagHubPanel>>>,
+    page: crate::app::SharedTagsPage,
     palette: SharedPalette,
-    events: Arc<Mutex<Vec<TagsPaneEvent>>>,
 }
 
 impl TagsPaneMount {
-    pub fn new(
-        tags: Arc<Mutex<crate::graph::tags_panel::LoomTagsPanel>>,
-        hub: Arc<Mutex<Option<crate::graph::tags_panel::LoomTagHubPanel>>>,
-        palette: SharedPalette,
-        events: Arc<Mutex<Vec<TagsPaneEvent>>>,
-    ) -> Self {
-        Self {
-            tags,
-            hub,
-            palette,
-            events,
-        }
+    pub(crate) fn new(page: crate::app::SharedTagsPage, palette: SharedPalette) -> Self {
+        Self { page, palette }
     }
 }
 
@@ -2658,71 +2632,25 @@ impl PaneFactory for TagsPaneMount {
 
     fn render(&self, ui: &mut egui::Ui, _ctx: &PaneRenderContext) {
         let palette = palette_of(&self.palette);
-        let mut out: Option<TagsPaneEvent> = None;
-        let hub_open = self.hub.lock().map(|h| h.is_some()).unwrap_or(false);
-        if hub_open {
-            // Back affordance so the operator is never stuck on a hub page (stable AccessKit address).
-            let back = ui.button(egui::RichText::new("< All tags").color(palette.text));
-            ui.ctx().accesskit_node_builder(back.id, |node| {
-                node.set_author_id("tags.back-to-list".to_owned());
-            });
-            let back_clicked = back.clicked();
-            if back_clicked {
-                out = Some(TagsPaneEvent::BackToList);
-            }
-            // Cancellation owns the frame. Do not let a simultaneous member/add-search event from the
-            // abandoned hub overwrite BackToList before the host can retire its navigation receipt.
-            if !back_clicked {
-                if let Ok(mut hub) = self.hub.lock() {
-                    if let Some(hub) = hub.as_mut() {
-                        if let Some(ev) = hub.show(ui, &palette) {
-                            out = Some(TagsPaneEvent::Hub(ev));
-                        }
-                    }
-                }
-            }
-        } else if let Ok(mut tags) = self.tags.lock() {
-            if let Some(ev) = tags.show(ui, &palette) {
-                out = Some(TagsPaneEvent::Panel(ev));
-            }
-        }
-        // The observer is deliberately durable across the list -> hub replacement. The action channel
-        // can therefore keep the clicked row transient while waiting for the exact hub-members query.
-        if let Ok(tags) = self.tags.lock() {
-            tags.emit_navigation_observer(ui.ctx());
-        }
-        if let Some(ev) = out {
-            if let Ok(mut q) = self.events.lock() {
-                q.push(ev);
-            }
-        }
+        let mut page = self.page.lock().unwrap_or_else(|error| error.into_inner());
+        let crate::app::TagsPage { state, view, events } = &mut *page;
+        events.extend(view.show(ui, &palette, state));
+        // Also while the page of one tag is shown: a model that clicked waits for this.
+        view.emit_navigation_observer(ui.ctx());
     }
 }
 
 // ── MT-024: Sidebar (pins / favorites / backlinks / unlinked / breadcrumbs) ──────────────────────────
 
-/// WP-KERNEL-012 MT-024 REMEDIATION: the live SIDEBAR pane. Registered over
-/// `PaneType::Placeholder("Sidebar")`. Wraps the existing
-/// [`crate::graph::sidebar_panel::LoomSidebarPanel`]; every [`crate::graph::sidebar_panel::SidebarEvent`]
-/// is pushed into the shared outbound queue the shell routes to the `LoomSidebarClient` (two-call pin
-/// removal, unfavorite PATCH, section re-fetch) + the `ShellEvent::BookmarkRemoved` emission.
+/// The sidebar. What is clicked waits in the page until the app reads it.
 pub struct SidebarPaneMount {
-    panel: Arc<Mutex<crate::graph::sidebar_panel::LoomSidebarPanel>>,
+    page: crate::app::SharedSidebarPage,
     palette: SharedPalette,
-    events: Arc<Mutex<Vec<crate::graph::sidebar_panel::SidebarEvent>>>,
 }
 
 impl SidebarPaneMount {
-    pub fn new(
-        panel: Arc<Mutex<crate::graph::sidebar_panel::LoomSidebarPanel>>,
-        palette: SharedPalette,
-        events: Arc<Mutex<Vec<crate::graph::sidebar_panel::SidebarEvent>>>,
-    ) -> Self {
-        Self {
-            panel,
-            palette,
-            events,
-        }
+    pub(crate) fn new(page: crate::app::SharedSidebarPage, palette: SharedPalette) -> Self {
+        Self { page, palette }
     }
 }
 
@@ -2733,15 +2661,9 @@ impl PaneFactory for SidebarPaneMount {
 
     fn render(&self, ui: &mut egui::Ui, _ctx: &PaneRenderContext) {
         let palette = palette_of(&self.palette);
-        let event = match self.panel.lock() {
-            Ok(mut p) => p.show(ui, &palette),
-            Err(_) => None,
-        };
-        if let Some(ev) = event {
-            if let Ok(mut q) = self.events.lock() {
-                q.push(ev);
-            }
-        }
+        let mut page = self.page.lock().unwrap_or_else(|error| error.into_inner());
+        let crate::app::SidebarPage { state, view, events } = &mut *page;
+        events.extend(view.show(ui, &palette, state));
     }
 }
 

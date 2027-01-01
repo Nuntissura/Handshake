@@ -1,0 +1,10 @@
+[package]
+name = "handshake_app_state_workspace"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "The workspaces of the signed-in person: their list, their folders, and which one is open."
+
+[dependencies]
+handshake_app_state_session = { path = "../session" }
+uuid = "1"

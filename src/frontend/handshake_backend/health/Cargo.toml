@@ -1,0 +1,12 @@
+[package]
+name = "handshake_backend_health"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Asks the Handshake backend whether it runs."
+
+[dependencies]
+handshake_app_state_background = { path = "../../handshake_app_state/background" }
+handshake_backend_connection = { path = "../connection" }
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+serde_json = "1"

@@ -1,0 +1,8 @@
+[package]
+name = "handshake_app_state_background"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "What the Handshake shell does in the background without anybody asking: watching whether its backend answers."
+
+[dependencies]

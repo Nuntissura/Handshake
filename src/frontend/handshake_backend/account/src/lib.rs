@@ -1,4 +1,4 @@
-//! The account calls to the backend: it carries out the requests of the sign-in and opens workspaces.
+//! The account calls to the backend: it carries out the requests of the sign-in and makes the first workspace.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -9,9 +9,7 @@ use handshake_app_state_session::context::{valid_token, AuthenticatedContext, CH
 use handshake_app_state_session::lifetime::{self, ChangeError, Confirmed, SignInLifetime};
 use handshake_app_state_session::sign_in::{Answer, Job, Request};
 use handshake_backend_connection::authorized::authorize_logout;
-use handshake_backend_connection::{origin, send_error_detail, shared_client, AuthenticatedRequest, Authorize};
-
-pub use handshake_account_activation::WorkspaceActivationAcknowledgement;
+use handshake_backend_connection::{origin, shared_client, AuthenticatedRequest, Authorize};
 
 /// The first requests after a cold start of the backend take longer than an ordinary one.
 pub const SIGN_IN_REQUEST_TIMEOUT: Duration = Duration::from_secs(60);
@@ -153,78 +151,4 @@ pub async fn run(mut job: Job) {
         }
     };
     job.answer(answer);
-}
-
-#[derive(Debug)]
-pub enum WorkspaceActivationError {
-    Denied(String),
-    /// No clear answer: the workspace may still open.
-    Uncertain(String),
-}
-
-impl WorkspaceActivationError {
-    pub fn is_uncertain(&self) -> bool {
-        matches!(self, Self::Uncertain(_))
-    }
-}
-
-impl std::fmt::Display for WorkspaceActivationError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let (Self::Denied(message) | Self::Uncertain(message)) = self;
-        f.write_str(message)
-    }
-}
-
-pub async fn activate_workspace(
-    backend: &str,
-    context: Arc<AuthenticatedContext>,
-    workspace_id: &str,
-    operation_id: uuid::Uuid,
-) -> Result<WorkspaceActivationAcknowledgement, WorkspaceActivationError> {
-    use handshake_account_activation::{
-        parse_workspace_activation_ack, WorkspaceActivationAcknowledgementError as AckError,
-        WorkspaceActivationExpected,
-    };
-    use WorkspaceActivationError::{Denied, Uncertain};
-
-    let client = shared_client();
-    let request = client
-        .post(format!("{backend}/authority/session"))
-        .json(&json!({ "workspace_id": workspace_id, "operation_id": operation_id }))
-        .timeout(SIGN_IN_REQUEST_TIMEOUT);
-    let request = context.authorize(request).map_err(Denied)?;
-    let response = client.execute(request).await.map_err(|error| Uncertain(send_error_detail(&error)))?;
-    let status = response.status();
-    context.observe_status(status);
-    if matches!(status.as_u16(), 400 | 401 | 403 | 404) {
-        if matches!(status.as_u16(), 401 | 403) {
-            context.invalidate();
-        }
-        return Err(Denied(format!("Workspace activation denied ({status})")));
-    }
-    if !status.is_success() {
-        return Err(Uncertain(format!("Workspace activation acknowledgement unavailable ({status})")));
-    }
-    let value: Value =
-        response.json().await.map_err(|_| Uncertain("Invalid workspace activation acknowledgement".into()))?;
-    let expected = WorkspaceActivationExpected {
-        operation_id,
-        owner_account_id: &context.account_id,
-        actor_principal_id: &context.principal_id,
-        authenticated_session_id: &context.session_id,
-        access_space_id: &context.access_space_id,
-        workspace_id,
-    };
-    let acknowledgement = parse_workspace_activation_ack(value, &expected).map_err(|error| {
-        let message = match error {
-            AckError::InvalidSchema => "Invalid workspace activation acknowledgement schema",
-            AckError::InvalidAcknowledgement => "Invalid workspace activation acknowledgement",
-            AckError::Mismatch => "Workspace activation acknowledgement mismatch",
-        };
-        Uncertain(message.into())
-    })?;
-    if !context.is_active() {
-        return Err(Uncertain("Account session changed during workspace activation".into()));
-    }
-    Ok(acknowledgement)
 }

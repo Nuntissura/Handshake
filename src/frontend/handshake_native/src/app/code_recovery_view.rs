@@ -1,5 +1,6 @@
 //! Unsaved code survives: it is kept beside the account while it is typed, asked about when Handshake
 //! closes, and put back into its tab after a crash. The files are handled by `handshake_code_editor_files`.
+use handshake_app_state_document_lifecycle::code_path;
 use handshake_code_editor_files::{self as documents, Baseline, Decision, Keeper, Unsaved};
 use super::code_files_view::{is_dirty, named_button};
 use super::*;
@@ -63,7 +64,7 @@ fn key_of(content_id: &str, path: &str) -> String {
     } else if path.trim().is_empty() {
         UNTITLED.to_owned()
     } else {
-        code_document_key(std::path::Path::new(path))
+        code_path::key(std::path::Path::new(path))
     }
 }
 
@@ -223,7 +224,7 @@ impl HandshakeApp {
         if self.code_files.unsaved.reading
             || self.code_files.unsaved.asked.contains(&workspace)
             || !signed_in
-            || (self.workspace_activation.required() && !self.workspace_activation_is_admitted())
+            || !self.workspace_is_open()
         {
             return;
         }
@@ -293,7 +294,7 @@ impl HandshakeApp {
             let label = if path.is_empty() {
                 "Recovered text".to_owned()
             } else {
-                code_document_label(std::path::Path::new(&path))
+                code_path::label(std::path::Path::new(&path))
             };
             let version = panel.buffer_version();
             let unsaved = &mut self.code_files.unsaved;
@@ -374,7 +375,7 @@ impl HandshakeApp {
             .iter()
             .map(|dirty| match dirty.path.is_empty() {
                 true => "text without a file".to_owned(),
-                false => code_document_label(std::path::Path::new(&dirty.path)),
+                false => code_path::label(std::path::Path::new(&dirty.path)),
             })
             .collect();
         if names.len() > 5 {
@@ -399,10 +400,10 @@ impl HandshakeApp {
             UnsavedCloseChoice::Save => {
                 self.code_files.unsaved.quitting = Some(Quit::Saving);
                 for dirty in dirty {
-                    if self.rich_code_block_bindings.contains_key(&dirty.content_id) {
-                        self.begin_rich_code_block_save(&dirty.content_id, dirty.panel, ctx);
+                    if self.code_saves.note_blocks.bound.contains_key(&dirty.content_id) {
+                        self.save_note_block(&dirty.content_id, dirty.panel, ctx);
                     } else if !dirty.path.is_empty() {
-                        self.begin_code_document_save(&dirty.content_id, dirty.panel, ctx);
+                        self.save_code_document(&dirty.content_id, dirty.panel, ctx);
                     }
                 }
             }
@@ -416,9 +417,7 @@ impl HandshakeApp {
     }
 
     fn close_after_saving_code(&mut self, ctx: &egui::Context) {
-        let saving = !self.code_document_saves_in_flight.is_empty()
-            || !self.code_document_saves_queued.is_empty()
-            || !self.pending_rich_code_block_saves.is_empty();
+        let saving = !self.code_saves.are_idle();
         if saving {
             let mut cancel = false;
             egui::Window::new("Saving code").collapsible(false).resizable(false).show(ctx, |ui| {
@@ -433,7 +432,7 @@ impl HandshakeApp {
         }
         let not_saved = self.unsaved_code().into_iter().any(|dirty| {
             !self.discarded(&dirty)
-                && (!dirty.path.is_empty() || self.rich_code_block_bindings.contains_key(&dirty.content_id))
+                && (!dirty.path.is_empty() || self.code_saves.note_blocks.bound.contains_key(&dirty.content_id))
         });
         if not_saved {
             self.code_files.unsaved.quitting = None;

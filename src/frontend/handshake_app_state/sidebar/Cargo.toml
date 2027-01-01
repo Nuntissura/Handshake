@@ -1,0 +1,10 @@
+[package]
+name = "handshake_app_state_sidebar"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Pins, favorites and the blocks that link to the open one."
+
+[dependencies]
+handshake_app_state_newest = { path = "../newest" }
+serde_json = "1"

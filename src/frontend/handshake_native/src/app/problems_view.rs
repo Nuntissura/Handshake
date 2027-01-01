@@ -1,5 +1,6 @@
 //! The tab Problems: what the language servers report. A click opens the line.
 //! What is shown is worked out in `crate::problems`.
+use handshake_app_state_document_lifecycle::code_path;
 use handshake_code_editor_files as documents;
 use super::code_explorer_view::asked_now;
 use super::code_files_view::named_button;
@@ -232,7 +233,7 @@ impl HandshakeApp {
                     self.quick_switcher_nav_status = Some("No code folder is open for a model.".to_owned());
                     return;
                 }
-                self.problems.opening = Some((code_document_key(&path), line, asked, Instant::now()));
+                self.problems.opening = Some((code_path::key(&path), line, asked, Instant::now()));
                 self.open_code_file(ctx, path, folder.filter(|_| model), asked);
             }
             None => {}

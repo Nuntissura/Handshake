@@ -1,5 +1,6 @@
 //! The screen side of code files: it joins the toolkit-free logic of `handshake_code_editor_files` to the tabs and
 //! draws the questions. No file is read or written on the drawing thread.
+use handshake_app_state_document_lifecycle::code_path;
 use handshake_code_editor_files::{self as documents, Baseline, Baselines, Decision, OnDisk, Seen, Stamp, Watch};
 use super::*;
 
@@ -14,7 +15,6 @@ pub(super) struct CodeFiles {
     saving_as: Option<Arc<Mutex<Option<SavedAs>>>>,
     pub(super) baselines: Baselines,
     /// Forms of the reads under way, by load generation; they count once a tab shows that read.
-    pub(super) loading: Arc<Mutex<HashMap<u64, Baseline>>>,
     pub(super) watch: Watch,
     looking: bool,
     looked: Arc<Mutex<Option<Looked>>>,
@@ -77,7 +77,7 @@ impl HandshakeApp {
         }
         let base = store.base_panel();
         let path = base.file_path();
-        (!path.trim().is_empty() && code_document_key(std::path::Path::new(&path)) == key)
+        (!path.trim().is_empty() && code_path::key(std::path::Path::new(&path)) == key)
             .then(|| (String::new(), base))
     }
 
@@ -124,7 +124,7 @@ impl HandshakeApp {
             return false;
         }
         let (content_id, panel) = self.code_panel_in(pane_id.as_ref());
-        if self.rich_code_block_bindings.contains_key(&content_id) {
+        if self.code_saves.note_blocks.bound.contains_key(&content_id) {
             self.quick_switcher_nav_status =
                 Some("This code belongs to a note: Save writes it into the note.".to_owned());
             return false;
@@ -162,7 +162,7 @@ impl HandshakeApp {
         let started = std::thread::Builder::new().name("code-save-as".to_owned()).spawn(move || {
             // Resolving a file looks at its drive, which may be slow: only here, never while drawing.
             let key = match &own {
-                Some(path) if content_id.is_empty() => code_document_key(path),
+                Some(path) if content_id.is_empty() => code_path::key(path),
                 _ => content_id.clone(),
             };
             let mut own_file = false;
@@ -171,9 +171,9 @@ impl HandshakeApp {
                 dialog = dialog.set_directory(start);
             }
             let written = dialog.save_file().map(|target| {
-                let chosen = code_document_key(&target);
+                let chosen = code_path::key(&target);
                 own_file = chosen == key;
-                let elsewhere = |file: &String| code_document_key(std::path::Path::new(file)) == chosen;
+                let elsewhere = |file: &String| code_path::key(std::path::Path::new(file)) == chosen;
                 let result = if unsaved_elsewhere.iter().any(elsewhere) {
                     Err("it is open with unsaved text. Save or close that tab first.".to_owned())
                 } else {
@@ -276,9 +276,9 @@ impl HandshakeApp {
                 continue;
             }
             let path = std::path::PathBuf::from(path);
-            let key = if content_id.is_empty() { code_document_key(&path) } else { content_id };
+            let key = if content_id.is_empty() { code_path::key(&path) } else { content_id };
             let Some(baseline) = self.code_files.baselines.get(&key) else { continue };
-            if !self.code_document_saves_in_flight.contains(&key) {
+            if !self.code_saves.state.is_writing(&key) {
                 wanted.push((key.clone(), path, baseline.hash, self.code_files.watch.stamps.get(&key).copied()));
             }
         }
@@ -317,7 +317,7 @@ impl HandshakeApp {
                 continue;
             };
             // A save since the look makes it old news.
-            if baseline.hash != looked_against || self.code_document_saves_in_flight.contains(&key) {
+            if baseline.hash != looked_against || self.code_saves.state.is_writing(&key) {
                 continue;
             }
             self.code_files.watch.stamps.insert(key.clone(), stamp);
@@ -398,7 +398,7 @@ impl HandshakeApp {
                 if let Some(baseline) = self.code_files.baselines.get(&key) {
                     self.code_files.baselines.set(&key, Baseline { hash: theirs.hash(), ..baseline });
                     self.code_files.watch.take(&key);
-                    self.begin_code_document_save(&content_id, panel, ctx);
+                    self.save_code_document(&content_id, panel, ctx);
                 }
             }
             (ConflictChoice::TakeTheirs, Some(OnDisk::Text(text))) => {

@@ -1659,12 +1659,12 @@ fn tags_and_tag_hubs_body() -> String {
     "Tags and Tag Hubs are the native Obsidian-style tag navigation surface for Loom blocks. Open it from \
 VIEW > Open Tags (menu.view.open-tags), the Command Palette option \
 command-palette.option.hs-view-palette-tags, or command id view.tags. The mounted pane is \
-PaneType::Placeholder(\"Tags\") backed by LoomTagsPanel plus an optional LoomTagHubPanel, not a placeholder. \
+PaneType::Placeholder(\"Tags\") backed by the tags crate, not a placeholder. \
 When visible, the host performs GET /workspaces/{id}/loom/tags and renders the filter box tags.search plus \
 one row per tag hub as tags.row.{block_id}. Each row shows the hub title and an exact member count when the \
 list response or GET /workspaces/{id}/loom/tags/{tag_block_id} detail provides member evidence; the exact \
 member list is loaded when a tag hub opens. Type into tags.search to prefix-filter tag titles. \
-Click a tag row to emit TagsPanelEvent::OpenTag and open that tag hub page in the same pane. Every \
+Click a tag row to open that tag hub page in the same pane. Every \
 model-facing row click declares the durable observer tags.navigation-status. Its terminal receipt contains \
 source_tag_id, destination_tag_hub_id, workspace_id, workspace_generation, completion_generation, and \
 completion_kind=authoritative-hub-membership-query-complete. Applied is published only after the exact \

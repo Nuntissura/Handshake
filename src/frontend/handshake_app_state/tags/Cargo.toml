@@ -1,0 +1,9 @@
+[package]
+name = "handshake_app_state_tags"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "The tags of a workspace and the page of one tag."
+
+[dependencies]
+handshake_app_state_newest = { path = "../newest" }

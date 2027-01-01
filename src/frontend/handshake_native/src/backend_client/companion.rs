@@ -3,7 +3,7 @@ use super::{
     authenticated_expect_success, get_json, post_json_expect_value_authenticated,
     AccountContext,
 };
-use crate::project_tabs::ProjectItem;
+use handshake_app_state_workspace::ProjectItem;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::time::{Duration, Instant};
