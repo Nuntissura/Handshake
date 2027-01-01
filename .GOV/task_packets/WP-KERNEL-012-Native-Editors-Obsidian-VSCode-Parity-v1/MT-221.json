@@ -1183,7 +1183,8 @@
       {
         "feature": "Fonts and media downloader",
         "could": "see the separate list",
-        "native": "Decided and listed separately."
+        "native": "Decided and listed separately.",
+        "owner_named_20270102": "Fonts go to Studio, the media downloader to Stage, as the Operator decided; both after WP-KERNEL-012. The Master Spec note on this is still to be put to the Operator."
       }
     ]
   },
@@ -1235,5 +1236,23 @@
     "equal": 17,
     "different": "9 dark values. 162127 and f4b98b are named as design colours in MT-197; the change is deliberate (commit f909c2cb1).",
     "verdict_on_AC221-4": "The palette has one place with provenance; its comments are corrected in MT-280."
+  },
+  "independent_check_20270102": {
+    "commit": "4f9ad33cb",
+    "verdict": "FAIL, small leftovers only",
+    "passed": [
+      "SQL guard",
+      "Vulnerability guard",
+      "Licence guard",
+      "8e02979c8: exactly the six approved files removed"
+    ],
+    "failed": [
+      "AC221-2: the manual in the app still names the old app as a reference (manual_content_editors.rs:313, :473)",
+      "AC221-3: BUNDLED_DEPS_POLICY.md:73 points to the old app"
+    ],
+    "not_checked": [
+      "AC221-4 palette",
+      "CI itself"
+    ]
   }
 }

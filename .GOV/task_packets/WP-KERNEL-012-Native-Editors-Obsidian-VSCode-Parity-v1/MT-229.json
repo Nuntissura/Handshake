@@ -410,5 +410,22 @@
     },
     "protections": "About 47 of 86 compared with aa90cb148: no lost access rule, refusal or atomic save found. All 86 stay OPEN until their new check exists.",
     "left": "AC229-1: product functions named _for_test, and remove_user_manual_legacy_sql.ps1"
+  },
+  "independent_check_20270102": {
+    "commit": "4f9ad33cb",
+    "verdict": "FAIL on AC229-1 only",
+    "failed": [
+      "Three test doubles without callers in handshake_core/src/flight_recorder: StubFrRecorder, AggregateQueryFixture, InMemoryStubFrRecorder"
+    ],
+    "passed": [
+      "AC229-4"
+    ],
+    "carried_over_from_ead4413ec": [
+      "AC229-2",
+      "AC229-3",
+      "AC229-5",
+      "AC229-6 (building only)",
+      "AC229-8"
+    ]
   }
 }
