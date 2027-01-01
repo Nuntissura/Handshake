@@ -360,7 +360,10 @@
     ]
   },
   "operator_scope_expansion_20261023_02": {
-    "superseded_in_part_20270101": {"by": "packet.json#/operator_decision_20270101_microtask_rewrite", "part": "Only the part that no criterion or microtask may be changed or dropped. The rest stays."},
+    "superseded_in_part_20270101": {
+      "by": "packet.json#/operator_decision_20270101_microtask_rewrite",
+      "part": "Only the part that no criterion or microtask may be changed or dropped. The rest stays."
+    },
     "decision_id": "WP012-OPERATOR-SCOPE-EXPANSION-20261023-02",
     "recorded_at_utc": "2026-10-23T13:04:13.800690Z",
     "status": "APPROVED_SCOPE_EXPANSION_AUTHORITY_LATER_WAIVER_PROMISED",
@@ -4145,12 +4148,25 @@
       "operator_reply": "approved",
       "remote_preservation": "Operator approved GitHub feat/WP-KERNEL-012 as the matching backup for these seven contained refs. Verified at 86e4a49c66981db622c96f3d37066d94ee109553.",
       "removed_local_refs_by_checkout": {
-        "MT-172/r52/app-drawer-test": ["r52/app-drawer-test"],
-        "MT-172/r52/app-login-entry-1": ["r52/app-login-entry-1"],
-        "MT-172/r52/app-settings-1": ["r52/app-settings-1"],
-        "MT-172/r52/app-start-backend-1": ["r52/app-start-backend-1"],
-        "MT-172/r52/app-engine-profiles-1": ["r52/app-engine-profiles-1", "r52/app-start-backend-1"],
-        "MT-213/vulkan-lane/h": ["feat/WP-KERNEL-012"]
+        "MT-172/r52/app-drawer-test": [
+          "r52/app-drawer-test"
+        ],
+        "MT-172/r52/app-login-entry-1": [
+          "r52/app-login-entry-1"
+        ],
+        "MT-172/r52/app-settings-1": [
+          "r52/app-settings-1"
+        ],
+        "MT-172/r52/app-start-backend-1": [
+          "r52/app-start-backend-1"
+        ],
+        "MT-172/r52/app-engine-profiles-1": [
+          "r52/app-engine-profiles-1",
+          "r52/app-start-backend-1"
+        ],
+        "MT-213/vulkan-lane/h": [
+          "feat/WP-KERNEL-012"
+        ]
       },
       "snapshot_relative_to_nas_backup_root": "20261226-010830Z-wp012-seven-refs/manifests/restore.json",
       "snapshot_manifest_sha256": "eabd2e5a1b8821acad2b967e011cc8e75c10dc6d061a438edd282d7532ab6c2b",
@@ -4190,9 +4206,24 @@
         "root_relative_to_wp_artifacts": "cleanup-20261224",
         "scope": "whole",
         "lists": [
-          {"file": "backend-test-removal-20261226.tsv", "sha256": "4d73d3e4e7bafe7eb15f8daff81996436485ce3dc251c463699ab68244e24c8a", "action": "REVIEW_DELETE", "rows": 649},
-          {"file": "frontend-test-removal-20261226.tsv", "sha256": "89f4f786796af64fd73d9a2806db44b59874056be127121254f943b4935cae40", "action": "DELETE_FILE", "rows": 368},
-          {"file": "other-test-removal-20261226.tsv", "sha256": "8af9c3fdcc7f0ffa943f7394251ee657d8be32268f4450c08dead8ec97a8dbc0", "action": "REVIEW_DELETE", "rows": 219}
+          {
+            "file": "backend-test-removal-20261226.tsv",
+            "sha256": "4d73d3e4e7bafe7eb15f8daff81996436485ce3dc251c463699ab68244e24c8a",
+            "action": "REVIEW_DELETE",
+            "rows": 649
+          },
+          {
+            "file": "frontend-test-removal-20261226.tsv",
+            "sha256": "89f4f786796af64fd73d9a2806db44b59874056be127121254f943b4935cae40",
+            "action": "DELETE_FILE",
+            "rows": 368
+          },
+          {
+            "file": "other-test-removal-20261226.tsv",
+            "sha256": "8af9c3fdcc7f0ffa943f7394251ee657d8be32268f4450c08dead8ec97a8dbc0",
+            "action": "REVIEW_DELETE",
+            "rows": 219
+          }
         ],
         "verified": "1,236 unique paths, 34,624,466 bytes. Every listed whole-file blob matches 02ed1c2eedc85ecca4fbf1ad7ca96a4d6334a8af. Conditional approval only.",
         "conditional_frontend_690": {
@@ -4226,7 +4257,11 @@
         },
         "external_preservation": {
           "root_relative_to_wp_artifacts": "test-cut/02ed1c2ee",
-          "verified_blobs_by_relative_path": {"backend": 649, "frontend": 368, "other": 219},
+          "verified_blobs_by_relative_path": {
+            "backend": 649,
+            "frontend": 368,
+            "other": 219
+          },
           "source": "Lead independently verified all 1,236 preserved Git blobs. The other list contains 149 app files, 69 tests files and docker-compose.test.yml.",
           "hold": "Preservation does not establish equivalent coverage. Hold legacy changes under MT-221. Its pinned app tree 4a721a58049c79a994fc2e4c38360ed6d6d5737a matches 02ed1c2ee. WP-KERNEL-012-MT-221-legacy-app-census-1074f2baf.json names 47 distinct other-list paths across e2e_specs and outside_references. app/package.json and app/vite.config.ts still consume listed paths. Runtime and MT-213/220/221 conditions remain in force."
         }
@@ -4267,7 +4302,10 @@
       "readback": "GitHub verified, clean tree. Nine released paths only (+519/-21). Editor Problems factory and LSP clients restored in source. Writer reports nine rustfmt parses and static routing checks. Scoped diff --check clean. Native compilation and independent AC1 recheck pending. MT-013 manifest changed, so the 58a09856f Core check cannot prove the whole new candidate."
     },
     "mt175_c": {
-      "releases": ["MT-175.json#/host_lead_20261226_ac1_c_release", "MT-206.json#/host_lead_20261226_manual_version_release"],
+      "releases": [
+        "MT-175.json#/host_lead_20261226_ac1_c_release",
+        "MT-206.json#/host_lead_20261226_manual_version_release"
+      ],
       "closed_at_commit": "58a09856fa623c4f7c7297447ec9f25f648dd1c9",
       "readback": "git ls-remote --heads github refs/heads/feat/WP-KERNEL-012 matched the six native paths and one manual version change to 2.0.64. No compile, runtime or independent verdict claimed."
     },
@@ -4327,7 +4365,7 @@
         "finished_at_utc": "2026-12-26T03:14:00.656506+00:00",
         "exit": 101,
         "mt013": "d1a3c71f34d8cc0dfa62fff6fac44a94105e3fbd073ec075d38b57d4ffc430f9",
-        "result": "Initial affected Core check under core_release_dcbc0ff83. Lines 6185\u20136217 show one rustc internal compiler error, unmarked API in handshake_core lib test at src/kernel/pre_use_kernel_acceptance_run.rs:71 during Eq derive. No source compiler errors reported. Clean and unchanged including 7947-member manifest. Cause unassigned. CX-VERIFY-007 first unchanged repeat after fresh admission, retain completed work and original evidence. Native held."
+        "result": "Initial affected Core check under core_release_dcbc0ff83. Lines 6185–6217 show one rustc internal compiler error, unmarked API in handshake_core lib test at src/kernel/pre_use_kernel_acceptance_run.rs:71 during Eq derive. No source compiler errors reported. Clean and unchanged including 7947-member manifest. Cause unassigned. CX-VERIFY-007 first unchanged repeat after fresh admission, retain completed work and original evidence. Native held."
       },
       {
         "log_relative_to_wp_artifacts": "MT-172/r52/app-next-1-check-logs/check-core-dcbc0ff83-r1.log",
@@ -4344,7 +4382,11 @@
       "execution": "2026-12-26 06:08:36 to 06:31:41 UTC. Cargo PID 90516 birth 134427389161532579, 32/5/2, exit 0. Settings confirmed D released 06:31:43 UTC.",
       "inputs": "Clean unchanged 7965 files with pre, emitted and post MT013 SHA256 a20354e825589b0fca43bf5fcf0c21d3a04bdac7c9b801cc1b5f32b1d1c0872a. Settings reconciled 809 warning diagnostics after seed.rs:1628 to 1644 relocation and 140 summary counts with 34 annotation differences.",
       "evidence": "MT-172/r52/app-next-1-check-logs/check-core-7c698e2ce",
-      "sha256": {"-start.json":"9b2f3e402b0fed76d9dae4ab5c2ba861ac96d7e803742f9e7158805cb4e5ea47",".json":"3569f18b2eb4df186337d266b4bbb06a04461429b495fa74c2620bf50d7dbcca",".log":"8e5f5c176959a46bd7d75bc4e016109dd7db1293d6e5eeaa651115aeba2e9d19"}
+      "sha256": {
+        "-start.json": "9b2f3e402b0fed76d9dae4ab5c2ba861ac96d7e803742f9e7158805cb4e5ea47",
+        ".json": "3569f18b2eb4df186337d266b4bbb06a04461429b495fa74c2620bf50d7dbcca",
+        ".log": "8e5f5c176959a46bd7d75bc4e016109dd7db1293d6e5eeaa651115aeba2e9d19"
+      }
     },
     "pt039_conditional_core_7c698e2ce": {
       "authority": "Lead under #/operator_delegation_20261221 and WP012-OPERATOR-ABSENCE-FULL-CONTROL-20261016-003. Assign /root/settings as sole current KERNEL_BUILDER Primary for this affected implementation check only, following core_release_dcbc0ff83. Preserve historical ownership records and independent review. PT039 grants no execution authority.",
@@ -18800,17 +18842,45 @@
           "candidate": "903bc730e6d098de7648150e73bae5f08c74a4ab",
           "tree": "d06e7695bbcdce66032751c8a601c0486c193544",
           "evidence": "Each scopes row points to its retained aggregate.json and adjacent source/API, tree and workspace records. Lead reports WPV verified hashes, pre/post, API, trees and checks. All six log SHA256 values match. Continued through the HP failure. CE and RE standalone affected checks only, no host, runtime, MT or PT verdict.",
-          "HP215-STATIC": {"aggregate_sha256": "cb6dee2cea9f3e84bb0d3658276f15b1769466600f286af1f57c74584f6017eb", "api_files": 11, "tree_exit": 0, "check_exit": 101, "diagnostics": "mcp_wire lib test, E0599 x2, E0308 x3, E0277 x4. Source remediation per MT-215.json#/host_lead_20261226_mcp_wire_fix1."},
-          "CE216-STATIC": {"aggregate_sha256": "372a91976fc02f90cfc2cffa79847dcef57223fc4a6d26d30cf108a91469ad28", "api_files": 6, "tree_exit": 0, "check_exit": 0},
-          "RE217-STATIC": {"aggregate_sha256": "f1fc40473eab6a8d8e4705b4627d0a23c32669e42411bff5b40b6b19f3b169e0", "api_files": 1, "tree_exit": 0, "check_exit": 0}
+          "HP215-STATIC": {
+            "aggregate_sha256": "cb6dee2cea9f3e84bb0d3658276f15b1769466600f286af1f57c74584f6017eb",
+            "api_files": 11,
+            "tree_exit": 0,
+            "check_exit": 101,
+            "diagnostics": "mcp_wire lib test, E0599 x2, E0308 x3, E0277 x4. Source remediation per MT-215.json#/host_lead_20261226_mcp_wire_fix1."
+          },
+          "CE216-STATIC": {
+            "aggregate_sha256": "372a91976fc02f90cfc2cffa79847dcef57223fc4a6d26d30cf108a91469ad28",
+            "api_files": 6,
+            "tree_exit": 0,
+            "check_exit": 0
+          },
+          "RE217-STATIC": {
+            "aggregate_sha256": "f1fc40473eab6a8d8e4705b4627d0a23c32669e42411bff5b40b6b19f3b169e0",
+            "api_files": 1,
+            "tree_exit": 0,
+            "check_exit": 0
+          }
         },
         "primary": "/root/settings",
         "admission": "One serialized batch after both offline lock updates, source and lock review, scoped commits, clean push readbacks and reconciliation on one frozen candidate. Fresh applicable Gameplan and live resources before dispatch. One physical D slot, shared WP t only. Retain caps, stop thresholds and prior attempt accounting. No additional HP215 launch.",
         "method": "Each row binds its own proof/checks/0 tree and public API inspection for the affected crate and execution/implementer_compile once for that workspace. Preserve exact Rust 1.97.1 x64 MSVC commands except -j 4 if memory bounded per CX-VERIFY-006. Explicit dev/test debug line-tables-only and incremental off. Retain candidate, pre/post input digests, before/after line counts, hashed logs, numeric exits and 3600s timeout per check. Preserve valid proof under CX-VAL-002. Continue independent checks after ordinary failures, aggregate results and repeat only failed or invalidated checks within existing limits.",
         "scopes": {
-          "HP215-STATIC": ["MT-215.json#/host_lead_20261226_mcp_wire_release/affected_check", "src/frontend/handshake_host_ports/mcp_wire", "MT-215/root-settings-mcp-wire"],
-          "CE216-STATIC": ["MT-216.json#/host_lead_20261226_s3_release", "src/frontend/handshake_code_editor/view_model", "MT-216/root-settings-view-model"],
-          "RE217-STATIC": ["MT-217.json#/host_lead_20261226_s2_selection_release", "src/frontend/handshake_rich_editor/selection", "MT-217/root-settings-selection"]
+          "HP215-STATIC": [
+            "MT-215.json#/host_lead_20261226_mcp_wire_release/affected_check",
+            "src/frontend/handshake_host_ports/mcp_wire",
+            "MT-215/root-settings-mcp-wire"
+          ],
+          "CE216-STATIC": [
+            "MT-216.json#/host_lead_20261226_s3_release",
+            "src/frontend/handshake_code_editor/view_model",
+            "MT-216/root-settings-view-model"
+          ],
+          "RE217-STATIC": [
+            "MT-217.json#/host_lead_20261226_s2_selection_release",
+            "src/frontend/handshake_rich_editor/selection",
+            "MT-217/root-settings-selection"
+          ]
         },
         "limits": "Standalone affected checks only. Host --keep-going requires separate authorization after matching adoptions. Preserve MT-186 hold, independent review, parity, conformance, runtime and every original verdict boundary."
       },
@@ -18837,7 +18907,11 @@
         "attempt3_preparation_only": {
           "authority": "Lead under this decision's existing delegation. Only /root/backend as diagnostics writer after separate lead GO. The consumed dcbc0ff83 decision stays closed. Preserve all prior bytes, 13 historical failures and stage 04 count 2 of 3 used. No new allowance.",
           "root_relative_to_wp_artifacts": "MT-174/kb-phase02/mt186-native-original7-filehost01/attempt3",
-          "files_only": ["native-check-owner.py", "launch-config.json", "launch-bindings.json"],
+          "files_only": [
+            "native-check-owner.py",
+            "launch-config.json",
+            "launch-bindings.json"
+          ],
           "custody": "Nested destination verified absent. Recheck before writing. Retain the parent and all existing evidence unchanged. No launch, probe, allocation, test, source change or additional output.",
           "method": "SAME-IV confirmed observed-owned and currently attributable scope. Use one indexed parent snapshot with eager retained handles and exact identity, native birth and scheduling for each observed child. Batch parent and lifetime rechecks. Preserve every unresolved observation and error even if the PID later appears. Never count PID alone. Mark unsampled NOT_ASSESSED. Both drains, logs and closure obligations remain.",
           "hold": "No invocation under this preparation. Require the exact affected Core prerequisite, final clean candidate and dependency rebind, separate independent preflight and same-validator postreview, Primary, renewed applicable Gameplan and resources, and explicit lead release. No change to native_argv, proof or counters."
@@ -18894,7 +18968,15 @@
         },
         "candidate": "Bind the final clean pushed candidate and tree in MT-172/r52/app-next-1, all actual source, dependencies, root config, locks, tools and kernel authority. Preserve the active Gameplan binding. Freeze affected inputs through postcapture and process closure.",
         "core_predecessor": "Resolve MT-172.json#/proof/checks/0 for the exact affected inputs first. MT-172.json#/integration_validator_pt_review_20261226/ac2 rejects transfer of check-core-5 alone. The MT-173 deletion, MT-206 settings and manual changes and any tracked or nonignored source change affect the MT013 worktree manifest. Preserve MT-206 independent production admission separately.",
-        "native_argv": ["check", "--locked", "--manifest-path", "src/frontend/handshake_native/Cargo.toml", "--tests", "-j", "4"],
+        "native_argv": [
+          "check",
+          "--locked",
+          "--manifest-path",
+          "src/frontend/handshake_native/Cargo.toml",
+          "--tests",
+          "-j",
+          "4"
+        ],
         "configuration": "Use the product root and default features. CX-VERIFY-006 changes job count only. No extra flags. The previous native subdirectory check used +crt-static and integration,integration_tests and is not equivalent. Continue independent checks and aggregate all failures before remediation. Repeat only failed or invalidated checks within existing limits.",
         "target": "Consider only the existing WP target t after explicit input and profile comparison and independent review. No automatic transfer of the prior host profile, debug settings, flags or slot. No new cache. Require current resource and Gameplan admission, one compiler per physical disk, 32/5/2 normal scheduling, memory observation only, 180000000000 byte cap, 175000000000 byte stop and 50 GiB free floor.",
         "cargo_actual_sha256": "ddfbad20b31b918d3439d070945ec59bbfe037a6ec0ab5b584459e69c8b37d1b",
@@ -19269,7 +19351,10 @@
     "used_for": "Authority of the host lead decisions on MT-203, MT-215 and MT-088 of 2026-12-24. They stay named host lead decisions."
   },
   "operator_order_20261224_finish_wp012": {
-    "superseded_in_part_20270101": {"by": "packet.json#/operator_decision_20270101_microtask_rewrite", "part": "Only the part that no criterion or microtask may be changed or dropped. The rest stays."},
+    "superseded_in_part_20270101": {
+      "by": "packet.json#/operator_decision_20270101_microtask_rewrite",
+      "part": "Only the part that no criterion or microtask may be changed or dropped. The rest stays."
+    },
     "said_by": "Operator, 2026-12-24, in chat",
     "words": "Let's finish wp kernel 012 to a passing validation. Commit and push after each passing Mt, no branching op wp kernel 012",
     "how_it_is_carried_out": [
@@ -19279,5 +19364,16 @@
       "Criteria stay the ones in the MT, WP and Master Spec: none added, none weakened, no feature dropped."
     ],
     "open_at_this_moment": "71 MTs are not passed (149 passed); MT-136-candidate-boundary.json is a boundary file, not an MT"
+  },
+  "operator_direction_stock_parity_20270101": {
+    "recorded_at_utc": "2027-01-01T21:48:26Z",
+    "operator_verbatim": "it is very simple, notes is a combination of obsidian and vs code written in rust at full parity of both stock apps. i really want full parity.\n\ni imagine it looking like vs code a lot so i can use windows in windows and tabs in windows.\n\nthis is also because those same windows will later be used to display surfaces from other modules so 3D work can sit next to notes module windows.",
+    "meaning": [
+      "Notes reaches full parity with stock Obsidian and stock VS Code, both",
+      "The app looks and works a lot like VS Code: windows that split inside each other, each with tabs",
+      "The same windows show the surfaces of other modules later, so 3D work sits next to notes"
+    ],
+    "effect": "Replaces the older yardstick in scope, parity with the old React version, as the minimum. The list of functions is compared with both stock apps; what is missing gets a microtask or a question to the Operator.",
+    "status": "Comparison started; no scope change decided yet"
   }
 }
