@@ -8962,7 +8962,8 @@
       "d8155fcb8",
       "0923baac9",
       "5febab0b6",
-      "c8b8e43ff"
+      "c8b8e43ff",
+      "d2290270d"
     ],
     "branch": "feat/WP-KERNEL-012-modules",
     "reported_by": "implementing agent; not yet checked by another agent",
@@ -8974,9 +8975,7 @@
       "Real monitors, sleep, input method, screen reader, mouse, keyboard and clipboard",
       "Crash sockets in the user's Temp folder failed with error 10022 for programs started from the Claude app; cause not proven"
     ],
-    "open": [
-      "alt_code.rs:46 accepts an Alt press without looking at its source (very low): fix in progress"
-    ]
+    "open": []
   },
   "independent_check_20270101": {
     "recorded_at_utc": "2027-01-01T19:27:08Z",
@@ -8996,6 +8995,7 @@
     "accepted_limits": [
       "Hexadecimal Alt codes are dropped",
       "A keyboard layout with another code page, and Alt+1 to Alt+31, give text without the person's rights"
-    ]
+    ],
+    "last_finding": "An Alt press from another source: fixed in d2290270d with its sequence in the existing check, 9 of 9 pass. That last commit was not looked at again."
   }
 }
