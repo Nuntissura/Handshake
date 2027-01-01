@@ -26,7 +26,14 @@
         "block_lines": 247198,
         "all_lines": 1023693
       },
-      "deletion_approved": false,
+      "deletion_approved": {
+        "approved": true,
+        "by": "Operator, in chat, 2027-01-01",
+        "words": "Approved",
+        "question": "Do you approve deleting all old test code on this list from the Handshake product branch feat/WP-KERNEL-012: approved, or not yet?",
+        "list_commit": "f4147319e",
+        "list_sha256_lf": "115a84e5567e3a9ddd97f38e4bca2d3c20bc1295bb330799332f48d047e6b19c"
+      },
       "closes_when": "Everything on the approved list is gone, the app builds and starts, the installer builds, and a search finds no test code in product folders."
     },
     {
