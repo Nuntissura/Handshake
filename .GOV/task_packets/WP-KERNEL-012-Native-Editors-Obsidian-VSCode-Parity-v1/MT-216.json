@@ -2314,6 +2314,26 @@
     "deleted_by": {
       "app/code_documents.rs": "MT-218",
       "the other five": "MT-216"
-    }
+    },
+    "done": "All six are deleted: five in 6bab32a2f, app/code_documents.rs by MT-218."
+  },
+  "implementation_result_20270101": {
+    "recorded_at_utc": "2027-01-01T19:23:34Z",
+    "commits": [
+      "91af1af31",
+      "6bab32a2f"
+    ],
+    "branch": "feat/WP-KERNEL-012-modules",
+    "reported_by": "implementing agent; not yet checked by another agent",
+    "result": "State and workflow of the code editor are in crates without a screen toolkit, the language server process in its own crate. 14 of 14 checks pass through node tests/run.mjs.",
+    "open": [
+      "AC216-2: nothing used in the running app yet",
+      "AC216-4: Kumihimo carries no typed composition input (Kumihimo/product/kumihimo-content/src/protocol.rs:336, kumihimo-egui/src/input.rs:760-787 at 8eadc5b5). One asset change after the findings of MT-213. The egui adapter is left out if the host goes first (MT-202).",
+      "First row index of 100,000 lines takes 0.12 to 0.18 s optimised and also runs when a wrapped pane is resized",
+      "panel.rs still has 12,490 lines"
+    ],
+    "show_in_app": [
+      "Completion, hover, F12, Shift+F12, signature help, note references, outline, word wrap with folding"
+    ]
   }
 }
