@@ -337,49 +337,6 @@ impl CloudModelLaneStore {
         Ok(row)
     }
 
-    #[cfg(feature = "test-utils")]
-    pub(crate) async fn admission_counterfactual(
-        &self, case: &'static str, record_json: String, event_payload_json: String,
-        scope: &CloudModelLaneScope,
-    ) -> Result<(), SurrealStorageError> {
-        if !matches!(case, "sequence" | "metadata" | "target_hash")
-            || !super::PROTECTED_TRANSACTION.try_with(|transaction| std::sync::Arc::ptr_eq(&transaction.storage.inner, &self.storage.inner)).unwrap_or(false)
-            || !super::MODEL_LANE_OPERATION_PURPOSE.try_with(|purpose| *purpose == super::model_lane::ContextCoordinationPurpose::CloudProjectionPlan).unwrap_or(false) {
-            return Err(SurrealStorageError::TransactionAuthorityRequired);
-        }
-        #[derive(Debug, SurrealValue)]
-        struct ProbeBindings {
-            case: String, record_id: String, record_json: String, event_payload_json: String,
-            owner_account_id: String, actor_principal_id: String, authenticated_session_id: String,
-            access_space_id: String, workspace_id: String,
-        }
-        let prepared: serde_json::Value = serde_json::from_str(&record_json).map_err(|_| SurrealStorageError::InvalidCloudModelLaneRecord { reason: "cloud probe record is malformed" })?;
-        let key = prepared.get("idempotency_key").and_then(serde_json::Value::as_str).ok_or(SurrealStorageError::InvalidCloudModelLaneRecord { reason: "cloud probe identity is absent" })?;
-        let record_id = stable_record_id("projection_plan", key, scope);
-        let bindings = ProbeBindings { case: case.to_owned(), record_id, record_json, event_payload_json,
-            owner_account_id: scope.owner_account_id.clone(), actor_principal_id: scope.actor_principal_id.clone(),
-            authenticated_session_id: scope.authenticated_session_id.clone(), access_space_id: scope.access_space_id.clone(),
-            workspace_id: scope.workspace_id.clone() };
-        self.storage.with_data_operation(|database| Box::pin(async move {
-            database.query_bound(
-                "LET $attribution = { owner_account_id: $owner_account_id, actor_principal_id: $actor_principal_id, authenticated_session_id: $authenticated_session_id, access_space_id: $access_space_id, workspace_id: $workspace_id, authority_resource_id: type::record('protected_resources', $wp012_original_resource), authority_grant_id: type::record('resource_grants', $wp012_original_grant), authority_session_id: $auth.id, authority_capability_id: $wp012_original_capability, authority_action: $wp012_original_action, authority_purpose: $wp012_original_purpose };\
-                 LET $original = encoding::json::decode($record_json);\
-                 LET $body = object::from_entries(array::filter(object::entries($original), |$entry| $entry[0] NOT IN ['event_ledger_event_id','event_ledger_seq','event_stream_version','transaction_seq']));\
-                 LET $record = IF $case = 'metadata' { object::extend($body, { event_ledger_seq: 987654321, event_stream_version: 987654322, transaction_seq: 987654323 }) } ELSE IF $case = 'target_hash' { object::extend($body, { target_bindings_hash: string::repeat('0',64) }) } ELSE { $body };\
-                 LET $payload = encoding::json::encode(object::extend(encoding::json::decode($event_payload_json), { record: $record }));\
-                 LET $event_id = type::string(rand::uuid::v7());\
-                 LET $content = object::extend($attribution, { aggregate_kind: 'projection_plan', aggregate_id: $record.projection_plan_id, run_id: $record.run_id, event_ledger_stream_id: $record.event_ledger_stream_id, payload_json: $payload });\
-                 LET $ledger = CREATE type::record('model_lane_cloud_event_ledger', $event_id) CONTENT IF $case = 'sequence' { object::extend($content, { event_seq: 987654321 }) } ELSE { $content };\
-                 LET $final_payload = $ledger[0].payload_json;\
-                 LET $final_record = encoding::json::decode($final_payload).record;\
-                 IF array::len($ledger) != 1 { THROW 'HSK-CLOUD-PROBE-LEDGER-DENIED'; };\
-                 LET $authority = CREATE type::record('model_lane_cloud_authority', $record_id) CONTENT object::extend($attribution, { kind: 'projection_plan', aggregate_id: $record.projection_plan_id, run_id: $record.run_id, projection_plan_id: $record.projection_plan_id, consent_receipt_id: '', idempotency_key: $record.idempotency_key, record_json: encoding::json::encode($final_record), event_id: $event_id, event_seq: $ledger[0].event_seq, event_payload_json: $final_payload, receipt_id: type::record('model_lane_cloud_event_ledger', $event_id) });\
-                 IF array::len($authority) != 1 { THROW 'HSK-CLOUD-PROBE-AUTHORITY-DENIED'; };",
-                bindings,
-            ).await
-        })).await
-    }
-
     #[allow(clippy::too_many_arguments)]
     pub(crate) async fn validate_checkpoint_denial_member(
         &self,

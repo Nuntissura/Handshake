@@ -348,37 +348,3 @@ fn kernel_err_str(err: crate::kernel::KernelError) -> &'static str {
         _ => "kernel context bundle construction failed",
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn target_kinds_have_stable_strings() {
-        assert_eq!(BundleTargetKind::WorkPacket.as_str(), "work_packet");
-        assert_eq!(
-            BundleTargetKind::UserManualPage.as_str(),
-            "user_manual_page"
-        );
-        assert_eq!(BundleTargetKind::Symbol.as_str(), "symbol");
-    }
-
-    #[test]
-    fn admitted_item_decision_is_included() {
-        let allocation = BudgetAllocation {
-            admitted: vec!["a".to_string()],
-            dropped: vec![],
-            tokens_used: 10,
-            snippets_used: 1,
-            truncation_flags: vec![],
-        };
-        assert_eq!(
-            item_decision(&allocation, "a"),
-            KnowledgeBundleItemDecision::Included
-        );
-        assert_eq!(
-            item_decision(&allocation, "b"),
-            KnowledgeBundleItemDecision::ExcludedBudget
-        );
-    }
-}

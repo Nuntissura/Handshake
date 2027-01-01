@@ -260,6 +260,3 @@ impl GpuDiagnostics {
         );
     }
 }
-
-#[cfg(test)]
-mod tests;

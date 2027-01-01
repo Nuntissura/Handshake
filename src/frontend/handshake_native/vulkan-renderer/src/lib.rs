@@ -120,8 +120,6 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 
 // The unit tests use the same fixtures as the integration tests, which name this crate.
-#[cfg(test)]
-extern crate self as handshake_vulkan_renderer;
 
 mod device;
 mod diag;
@@ -137,9 +135,6 @@ mod refusal;
 mod resource;
 pub mod select;
 mod vulkan;
-
-#[cfg(feature = "fault-seam")]
-pub use vulkan::fault::{created, loss_requested, lose_next_submissions};
 
 pub use crate::device::{
     DeviceHandles, DeviceIdentity, DeviceLease, HeapSample, MemoryBudgetSource, MemoryPlacement,

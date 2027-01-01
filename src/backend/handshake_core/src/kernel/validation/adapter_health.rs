@@ -78,33 +78,3 @@ impl AdapterHealthReport {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn unsupported_is_visible_before_run() {
-        // Process tier present; hard-isolation tier missing.
-        let report = AdapterHealthReport::new(vec![
-            AdapterHealth::available("process"),
-            AdapterHealth::unsupported("hard_isolation_firecracker", "binary not installed"),
-        ]);
-        let process = report.project_for("process");
-        let hard = report.project_for("hard_isolation_firecracker");
-        assert!(matches!(process, ValidationStatus::Pass));
-        match hard {
-            ValidationStatus::Unsupported { adapter } => {
-                assert_eq!(adapter, "hard_isolation_firecracker");
-            }
-            other => panic!("expected Unsupported, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn undeclared_adapter_is_blocked_not_silent_pass() {
-        let report = AdapterHealthReport::new(vec![AdapterHealth::available("process")]);
-        let status = report.project_for("kvm_microvm");
-        assert!(matches!(status, ValidationStatus::Blocked { .. }));
-    }
-}

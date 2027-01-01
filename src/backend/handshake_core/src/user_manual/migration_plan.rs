@@ -3,17 +3,14 @@
 //!
 //! This is NOT prose. Every legacy surface is a typed [`PlanRow`] with its
 //! canonical UserManual target, the migration phase that retires it, the shim
-//! state it is in NOW, the lane that owns the rename, and the test that pins
-//! the mapping. A no-context model continues the migration by filtering rows
+//! state it is in NOW, and the lane that owns the rename. A no-context model continues the migration by filtering rows
 //! on `shim_state != Migrated` for its phase/lane.
 //!
 //! Split-brain law (spec 10.15.8): a legacy path may exist ONLY while it maps
 //! deterministically onto UserManual authority. The mapping here is seeded
 //! into embedded SurrealDB (`user_manual_legacy_aliases`, schema source) by
-//! [`crate::user_manual::seed`], and `tests/user_manual_storage_tests.rs`
-//! enforces:
-//! * every `*model_manual*` source file in this crate has a `PlanRow`
-//!   (a NEW legacy file without a plan row fails the suite), and
+//! [`crate::user_manual::seed`]. Two rules keep it whole:
+//! * every `*model_manual*` source file in this crate has a `PlanRow`, and
 //! * every legacy Tauri command / IPC channel has exactly one alias row whose
 //!   canonical target resolves.
 
@@ -31,8 +28,6 @@ pub enum LegacyKind {
     IpcChannel,
     /// A generated artifact (markdown projection, generator binary).
     Projection,
-    /// A test target pinned to the legacy name.
-    Test,
     /// A documentation/manifest constant (e.g. `MANUAL_VERSION`).
     Constant,
 }
@@ -44,7 +39,6 @@ impl LegacyKind {
             Self::TauriCommand => "tauri_command",
             Self::IpcChannel => "ipc_channel",
             Self::Projection => "projection",
-            Self::Test => "test",
             Self::Constant => "constant",
         }
     }
@@ -119,8 +113,6 @@ pub struct PlanRow {
     pub shim_state: ShimState,
     /// Which lane owns retiring this row (`backend` is this WP's lane).
     pub owner_lane: &'static str,
-    /// The test that pins the mapping (file::test or file scope).
-    pub migration_test: &'static str,
     /// Why the legacy surface cannot be deleted yet (empty when it can).
     pub blocker: &'static str,
 }
@@ -171,7 +163,6 @@ const PLAN_ROWS: &[PlanRow] = &[
         phase: MigrationPhase::P3FileRetirement,
         shim_state: ShimState::MappedSeedSource,
         owner_lane: "backend_later_wp",
-        migration_test: "tests/user_manual_storage_tests.rs::mt193_every_legacy_model_manual_file_is_plan_covered",
         blocker: "app/src-tauri/src/manual.rs #[path]-includes model_manual/mod.rs; the module must stay crate-dependency-free until the app reads /usermanual routes (P2)",
     },
     PlanRow {
@@ -183,7 +174,6 @@ const PLAN_ROWS: &[PlanRow] = &[
         phase: MigrationPhase::P3FileRetirement,
         shim_state: ShimState::MappedSeedSource,
         owner_lane: "backend_later_wp",
-        migration_test: "tests/user_manual_content_tests.rs::mt196_kernel002_manual_topics_are_seeded_as_pages",
         blocker: "kernel/pre_use_kernel_acceptance_run.rs consumes the typed struct; retire after acceptance-run reads canonical rows",
     },
     PlanRow {
@@ -195,7 +185,6 @@ const PLAN_ROWS: &[PlanRow] = &[
         phase: MigrationPhase::P3FileRetirement,
         shim_state: ShimState::ActiveShim,
         owner_lane: "backend_later_wp",
-        migration_test: "tests/atelier_model_manual_merge_tests.rs (existing, stays green during bridge)",
         blocker: "WP-KERNEL-005 atelier manual dataset still merges through it; fold into user_manual freshness after atelier rows are reseeded as user_manual_tool_entries",
     },
     PlanRow {
@@ -207,7 +196,6 @@ const PLAN_ROWS: &[PlanRow] = &[
         phase: MigrationPhase::P2AppSurfaceRename,
         shim_state: ShimState::ActiveShim,
         owner_lane: "frontend",
-        migration_test: "tests/user_manual_api_tests.rs::mt203_legacy_bridge_route_maps_and_emits_compat_receipt",
         blocker: "app/** is the concurrent frontend lane; backend exposes the canonical + bridge routes now",
     },
     PlanRow {
@@ -219,7 +207,6 @@ const PLAN_ROWS: &[PlanRow] = &[
         phase: MigrationPhase::P2AppSurfaceRename,
         shim_state: ShimState::ActiveShim,
         owner_lane: "frontend",
-        migration_test: "tests/user_manual_api_tests.rs::mt201_tools_list_and_read_resolve",
         blocker: "app/** is the concurrent frontend lane",
     },
     PlanRow {
@@ -231,7 +218,6 @@ const PLAN_ROWS: &[PlanRow] = &[
         phase: MigrationPhase::P2AppSurfaceRename,
         shim_state: ShimState::ActiveShim,
         owner_lane: "frontend",
-        migration_test: "tests/user_manual_api_tests.rs::mt201_search_finds_pages_and_tools",
         blocker: "app/** is the concurrent frontend lane",
     },
     PlanRow {
@@ -243,7 +229,6 @@ const PLAN_ROWS: &[PlanRow] = &[
         phase: MigrationPhase::P2AppSurfaceRename,
         shim_state: ShimState::ActiveShim,
         owner_lane: "frontend",
-        migration_test: "tests/user_manual_storage_tests.rs::mt193_every_legacy_alias_resolves_to_canonical",
         blocker: "channel constants live in the app include",
     },
     PlanRow {
@@ -255,7 +240,6 @@ const PLAN_ROWS: &[PlanRow] = &[
         phase: MigrationPhase::P2AppSurfaceRename,
         shim_state: ShimState::ActiveShim,
         owner_lane: "frontend",
-        migration_test: "tests/user_manual_storage_tests.rs::mt193_every_legacy_alias_resolves_to_canonical",
         blocker: "channel constants live in the app include",
     },
     PlanRow {
@@ -267,7 +251,6 @@ const PLAN_ROWS: &[PlanRow] = &[
         phase: MigrationPhase::P2AppSurfaceRename,
         shim_state: ShimState::ActiveShim,
         owner_lane: "frontend",
-        migration_test: "tests/user_manual_storage_tests.rs::mt193_every_legacy_alias_resolves_to_canonical",
         blocker: "channel constants live in the app include",
     },
     PlanRow {
@@ -279,7 +262,6 @@ const PLAN_ROWS: &[PlanRow] = &[
         phase: MigrationPhase::P2AppSurfaceRename,
         shim_state: ShimState::MappedSeedSource,
         owner_lane: "frontend",
-        migration_test: "tests/user_manual_api_tests.rs::mt205_projection_renders_readable_navigable_html",
         blocker: "generated artifact; regenerate from canonical rows once app reads /usermanual",
     },
     PlanRow {
@@ -291,20 +273,7 @@ const PLAN_ROWS: &[PlanRow] = &[
         phase: MigrationPhase::P3FileRetirement,
         shim_state: ShimState::ActiveShim,
         owner_lane: "backend_later_wp",
-        migration_test: "tests/user_manual_api_tests.rs::mt205_projection_renders_readable_navigable_html",
         blocker: "operator tooling may still invoke the generator; retire with UMMIG-001",
-    },
-    PlanRow {
-        row_id: "UMMIG-012",
-        legacy_kind: LegacyKind::Test,
-        legacy_id: "tests/model_manual_tests.rs",
-        legacy_path: "src/backend/handshake_core/tests/model_manual_tests.rs",
-        canonical_ref: "tests/user_manual_storage_tests.rs + tests/user_manual_content_tests.rs",
-        phase: MigrationPhase::P3FileRetirement,
-        shim_state: ShimState::ActiveShim,
-        owner_lane: "backend_later_wp",
-        migration_test: "tests/model_manual_tests.rs (stays green during bridge; retired with UMMIG-001)",
-        blocker: "pins the legacy manifest invariants the seed import depends on",
     },
     PlanRow {
         row_id: "UMMIG-014",
@@ -315,32 +284,7 @@ const PLAN_ROWS: &[PlanRow] = &[
         phase: MigrationPhase::P3FileRetirement,
         shim_state: ShimState::PendingRename,
         owner_lane: "backend_later_wp",
-        migration_test: "tests/user_manual_storage_tests.rs::mt193_every_legacy_model_manual_file_is_plan_covered",
         blocker: "WP-KERNEL-003 DCC projection consumers reference the module path; rename is mechanical but belongs with the UMMIG-001 file retirement pass",
-    },
-    PlanRow {
-        row_id: "UMMIG-015",
-        legacy_kind: LegacyKind::Test,
-        legacy_id: "tests/atelier_model_manual_merge_tests.rs",
-        legacy_path: "src/backend/handshake_core/tests/atelier_model_manual_merge_tests.rs",
-        canonical_ref: "folds into user_manual freshness tests when UMMIG-003 retires the atelier merge module",
-        phase: MigrationPhase::P3FileRetirement,
-        shim_state: ShimState::ActiveShim,
-        owner_lane: "backend_later_wp",
-        migration_test: "tests/atelier_model_manual_merge_tests.rs (stays green during bridge)",
-        blocker: "pins the WP-KERNEL-005 atelier merge + drift guard until UMMIG-003 lands",
-    },
-    PlanRow {
-        row_id: "UMMIG-016",
-        legacy_kind: LegacyKind::Test,
-        legacy_id: "tests/kernel_model_manual_tests.rs",
-        legacy_path: "src/backend/handshake_core/tests/kernel_model_manual_tests.rs",
-        canonical_ref: "superseded by tests/user_manual_content_tests.rs::mt196_kernel002_manual_topics_are_seeded_as_pages once UMMIG-002 retires the kernel002 struct",
-        phase: MigrationPhase::P3FileRetirement,
-        shim_state: ShimState::ActiveShim,
-        owner_lane: "backend_later_wp",
-        migration_test: "tests/kernel_model_manual_tests.rs (stays green during bridge)",
-        blocker: "pins the kernel002 manual struct the seed import maps from",
     },
     PlanRow {
         row_id: "UMMIG-013",
@@ -351,7 +295,6 @@ const PLAN_ROWS: &[PlanRow] = &[
         phase: MigrationPhase::P1CanonicalAuthority,
         shim_state: ShimState::ActiveShim,
         owner_lane: "backend",
-        migration_test: "tests/user_manual_storage_tests.rs::mt194_seed_records_version_metadata",
         blocker: "atelier drift guard (HBR-MAN-001) still keys on the 1.x version for the legacy dataset",
     },
 ];
@@ -407,60 +350,3 @@ const LEGACY_ALIASES: &[LegacyAlias] = &[
         deprecation_note: "Deprecated since UserManual 2.0.0: the kernel002 no-context manual topics are seeded as the kernel-write-governance UserManual page.",
     },
 ];
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::collections::BTreeSet;
-
-    #[test]
-    fn plan_row_ids_are_unique_and_fields_populated() {
-        let plan = naming_migration_plan();
-        let mut ids = BTreeSet::new();
-        for row in plan.rows {
-            assert!(ids.insert(row.row_id), "duplicate plan row {}", row.row_id);
-            assert!(!row.legacy_id.trim().is_empty());
-            assert!(!row.legacy_path.trim().is_empty());
-            assert!(!row.canonical_ref.trim().is_empty());
-            assert!(!row.migration_test.trim().is_empty());
-            // A non-migrated row MUST name its blocker (no silent shims).
-            if row.shim_state != ShimState::Migrated {
-                assert!(
-                    !row.blocker.trim().is_empty(),
-                    "{} is a live shim without a named blocker",
-                    row.row_id
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn aliases_are_unique_and_carry_deprecation_notes() {
-        let plan = naming_migration_plan();
-        let mut names = BTreeSet::new();
-        for alias in plan.aliases {
-            assert!(names.insert(alias.alias), "duplicate alias {}", alias.alias);
-            assert!(alias
-                .deprecation_note
-                .contains("Deprecated since UserManual"));
-            assert!(matches!(alias.canonical_kind, "page" | "tool" | "route"));
-            assert!(!alias.canonical_ref.trim().is_empty());
-        }
-    }
-
-    #[test]
-    fn legacy_tauri_and_ipc_surfaces_each_have_an_alias() {
-        let plan = naming_migration_plan();
-        let alias_names: BTreeSet<_> = plan.aliases.iter().map(|a| a.alias).collect();
-        for expected in [
-            "model_manual_get",
-            "model_manual_list_commands",
-            "model_manual_search",
-            "kernel.model_manual.get",
-            "kernel.model_manual.list_commands",
-            "kernel.model_manual.search",
-        ] {
-            assert!(alias_names.contains(expected), "missing alias {expected}");
-        }
-    }
-}

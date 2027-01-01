@@ -141,6 +141,3 @@ fn block_at_mut<'a>(mut document: &'a mut BlockNode, path: &[usize]) -> Result<&
 fn invalid(reason: &str) -> TransformError {
     TransformError::InvalidStructuralStep { reason: reason.into() }
 }
-
-#[cfg(test)]
-mod tests;

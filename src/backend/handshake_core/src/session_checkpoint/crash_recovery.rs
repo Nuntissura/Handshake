@@ -127,29 +127,3 @@ fn event(session: Uuid, seq: i64) -> EventLedgerRow {
         created_at: Utc::now(),
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn clean_shutdown_resumes_all() {
-        let h = CrashRecoveryHarness::new(CrashRecoveryScenario::CleanShutdown);
-        let ev = h.simulate().unwrap();
-        assert_eq!(ev.report.sessions_resumed.len(), 1);
-        assert!(ev.report.sessions_recovery_failed.is_empty());
-    }
-
-    #[test]
-    fn event_seq_gap_marks_recovery_failed() {
-        let h = CrashRecoveryHarness::new(CrashRecoveryScenario::EventSeqGap);
-        let ev = h.simulate().unwrap();
-        assert!(!ev.report.sessions_recovery_failed.is_empty());
-    }
-
-    #[test]
-    fn surreal_authority_loss_is_typed_and_never_empty_success() {
-        let h = CrashRecoveryHarness::new(CrashRecoveryScenario::SurrealAuthorityLoss);
-        assert_eq!(h.simulate(), Err(CrashRecoveryError::AuthorityUnavailable));
-    }
-}

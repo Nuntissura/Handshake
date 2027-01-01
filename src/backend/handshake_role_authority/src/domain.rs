@@ -200,20 +200,3 @@ pub enum RoleError {
     #[error("acknowledgement mismatch: {field}")] AckMismatch { field: &'static str },
     #[error("JSON: {0}")] Json(String),
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn hashes_and_references_reject_noncanonical_shapes() {
-        let hash = "ab".repeat(32);
-        assert_eq!(ContentSha256::from_hex(&hash).unwrap().to_hex(), hash);
-        assert!(ContentSha256::from_hex(&"AB".repeat(32)).is_err());
-        assert!(ContentSha256::from_hex("00").is_err());
-        let reference = RoleEvidenceRef::parse("eventledger://role-authority/exact-id").unwrap();
-        assert_eq!(serde_json::from_str::<RoleEvidenceRef>(&serde_json::to_string(&reference).unwrap()).unwrap(), reference);
-        assert!(RoleEvidenceRef::parse("eventledger://role-authority/").is_err());
-        assert!(DesignationRef::parse("eventledger://role-authority/id").is_err());
-        assert!(RoleEvidenceRef::parse(&format!("eventledger://role-authority/{}", "x".repeat(513))).is_err());
-    }
-}

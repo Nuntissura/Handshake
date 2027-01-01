@@ -18,8 +18,7 @@ profile can install and launch the native shell with ZERO external prerequisites
 - no CDN / network download at install time or first launch (fonts, grammars, runtime assets all bundled).
 
 This file is the human-reviewable policy and build manual for that guarantee (HBR-MAN). It is referenced
-by `Cargo.toml` (`workspace.metadata.handshake-native.installer`), `build.rs` (font fail-fast message),
-and `tests/test_single_binary.rs` (font provenance + CRT-static + MAX_PATH build note).
+by `Cargo.toml` (`workspace.metadata.handshake-native.installer`) and `build.rs` (font fail-fast message).
 
 </topic>
 
@@ -109,8 +108,8 @@ TEMP directory, drive root, repo-local `target`, or another machine-global path.
 # Font provenance
 
 Bundled UI faces are the canonical **Inter 3.19** Desktop faces (SIL Open Font License, `OFL.txt`
-shipped beside them). `tests/test_single_binary.rs` pins their SHA-256 checksums so a swapped/placeholder
-font is caught:
+shipped beside them). Their SHA-256 checksums are below. Nothing compares them automatically: check them by hand
+when a font file changes.
 
 - `Inter-Regular.ttf` = `529be850e06f62f8904f22bda77e45bde4834498fdbec4ff4201fa3177447a3a`
 - `Inter-Bold.ttf`    = `e6c172fd8a2f957414a7a63ec8deb7f2aa239182394cfa5ee2ea6927c6194389`

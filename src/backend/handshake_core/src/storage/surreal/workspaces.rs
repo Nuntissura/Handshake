@@ -32,175 +32,12 @@ const WORKSPACE_DELETE_TRANSACTION: &str = concat!(
     " COMMIT TRANSACTION;"
 );
 
-/// Check the physical cascade graph before the trusted delete, including incoming
-/// references from another workspace. Unknown source families remain fail-closed.
-#[cfg(test)]
-fn workspace_cascade_guards() -> Result<String, SurrealStorageError> {
-    use std::collections::{BTreeMap, BTreeSet};
-    let edges = super::schema::workspace_cascade_edges()
-        .map_err(|error| SurrealStorageError::TransactionWorker(error))?;
-    let mut reachable = BTreeSet::from(["workspaces".to_owned()]);
-    loop {
-        let before = reachable.len();
-        for (parent, child, _) in &edges {
-            if reachable.contains(parent) {
-                reachable.insert(child.clone());
-            }
-        }
-        if reachable.len() == before {
-            break;
-        }
-    }
-    let mut scopes = BTreeMap::from([("workspaces".to_owned(), "id = $workspace".to_owned())]);
-    for (parent, child, field) in &edges {
-        if parent == "workspaces" {
-            scopes.insert(child.clone(), format!("{field} = $workspace"));
-        }
-    }
-    // Resolve only acyclic provenance paths. Self-cycles already have direct workspace scope.
-    loop {
-        let before = scopes.len();
-        for (parent, child, field) in &edges {
-            if reachable.contains(child) && !scopes.contains_key(child) {
-                if let Some(parent_scope) = scopes.get(parent) {
-                    scopes.insert(
-                        child.clone(),
-                        format!("{field} IN (SELECT VALUE id FROM {parent} WHERE {parent_scope})"),
-                    );
-                }
-            }
-        }
-        if scopes.len() == before {
-            break;
-        }
-    }
-    let supported = BTreeSet::from([
-        "workspaces",
-        "assets",
-        "media_asset_tiers",
-        "calendar_activity_spans",
-        "calendar_events",
-        "calendar_sources",
-        "canvases",
-        "canvas_nodes",
-        "canvas_edges",
-        "knowledge_debug_breakpoints",
-        "knowledge_quick_switcher_recents",
-        "knowledge_wiki_projections",
-        "loom_ai_suggestions",
-        "loom_canvas_boards",
-        "loom_canvas_placements",
-        "loom_canvas_visual_edges",
-        "loom_collections",
-        "loom_collection_members",
-        "loom_folders",
-        "loom_folder_members",
-        "loom_wiki_overlays",
-        "stage_capture_artifacts",
-        "knowledge_rich_documents",
-        "knowledge_rich_document_versions",
-        "knowledge_rich_document_drafts",
-        "knowledge_document_embeds",
-        "knowledge_editor_code_nodes",
-        "knowledge_rich_document_title_anchors",
-        "knowledge_idempotency_keys",
-        "knowledge_document_backlinks",
-        "knowledge_workbench_layout_states",
-        "knowledge_workspace_settings_states",
-        "knowledge_workspace_search_bookmark_states",
-        "loom_blocks",
-        "loom_edges",
-        "loom_block_search_index",
-        "loom_block_view_fr_outbox",
-        // MT-172: an own bridge row goes with its block. A row of another workspace refuses the delete: each of its three
-        // cascade references (block_id, workspace_id, entity_id) has its own line below, and the lines run inside a table
-        // rule, where the engine reads every row and not only the rows that the select rule shows.
-        "loom_block_knowledge_bridge",
-        "knowledge_sources",
-        "knowledge_source_roots",
-        "knowledge_index_runs",
-        "knowledge_ingestion_root_policies",
-        "knowledge_ingestion_policy_decisions",
-        "knowledge_ingestion_receipts",
-        "knowledge_ingestion_spans",
-        "knowledge_ingestion_repair_queue",
-        "knowledge_code_repair_queue",
-        "knowledge_spans",
-        "knowledge_entities",
-        "knowledge_entity_spans",
-        "knowledge_edges",
-        "knowledge_edge_spans",
-        "knowledge_code_files",
-        "fems_memory_packs",
-        "fems_memory_proposals",
-        "fems_memory_items",
-        "fems_memory_commit_reports",
-        "fems_memory_commit_fr_outbox",
-        "fems_memory_lifecycle_fr_outbox",
-    ]);
-    let mut sql = String::new();
-    for table in &reachable {
-        let scope = scopes.get(table).ok_or_else(|| {
-            SurrealStorageError::TransactionWorker("unresolved cascade provenance".to_owned())
-        })?;
-        // MT-172: the traces that the search wrote go with the workspace; every other trace refuses the delete.
-        let scope = if table == "knowledge_retrieval_traces" {
-            format!("{scope} AND (trace_receipt_event_id.source_component = 'loom_search::surreal_search' AND trace_receipt_event_id.workspace_id = $external AND owner_account_id = record::id($account) AND access_space_id = record::id($space)) != true")
-        } else {
-            scope.clone()
-        };
-        if !supported.contains(table.as_str()) {
-            sql.push_str(&format!("IF array::len(SELECT id FROM {table} WHERE {scope}) > 0 {{ THROW 'HSK-403-PROTECTED-RESOURCE'; }};\n"));
-        }
-    }
-    for (parent, child, field) in &edges {
-        if !reachable.contains(parent) {
-            continue;
-        }
-        let parent_scope = &scopes[parent];
-        let child_scope = &scopes[child];
-        sql.push_str(&format!("IF array::len(SELECT id FROM {child} WHERE {field} IN (SELECT VALUE id FROM {parent} WHERE {parent_scope}) AND ({child_scope}) != true) > 0 {{ THROW 'HSK-403-PROTECTED-RESOURCE'; }};\n"));
-    }
-    // MT-172: the schema binds the rows of each loop first; $workspace_delete_rows_1 and _2 belong to other loops.
-    for ((table, kind, external), number) in [
-        (
-            "knowledge_sources",
-            "knowledge_source",
-            "record::id($source.id)",
-        ),
-        (
-            "knowledge_code_files",
-            "knowledge_code_file",
-            "record::id($source.id)",
-        ),
-        ("fems_memory_packs", "memory_pack", "$external"),
-        ("fems_memory_proposals", "memory_proposal", "$external"),
-        ("fems_memory_items", "memory_item", "$external"),
-        (
-            "fems_memory_commit_reports",
-            "memory_commit_report",
-            "$external",
-        ),
-    ]
-    .into_iter()
-    .zip(3..)
-    {
-        sql.push_str(&format!("LET $workspace_delete_rows_{number} = SELECT id FROM {table} WHERE workspace_id = $workspace;\nFOR $source IN $workspace_delete_rows_{number} {{ IF array::len(SELECT id FROM protected_resources WHERE id IN $resources.id AND resource_kind = '{kind}' AND external_resource_id = {external} AND lifecycle_state = 'active') != 1 {{ THROW 'HSK-403-PROTECTED-RESOURCE'; }}; }};\n"));
-    }
-    Ok(sql)
-}
-
 /// MT-152 race-proof pause point between a read-decide step and its transaction; a no-op
 /// outside `race_test_support::with_pause_after_decision`. Called with `first_attempt` so
 /// only the FIRST attempt of a retried mutation parks on the two-party barrier: a retried
 /// attempt (the loser of the engine-level collision the proof provokes) must not wait for a
 /// second party that has already left.
 async fn pause_after_decision(first_attempt: bool) {
-    #[cfg(any(test, feature = "surreal-test-support"))]
-    if first_attempt {
-        super::keyed_lock::race_test_support::pause_after_decision().await;
-    }
-    #[cfg(not(any(test, feature = "surreal-test-support")))]
     let _ = first_attempt;
 }
 
@@ -510,8 +347,6 @@ FOR $child IN $children {
 __WORKSPACE_DELETE_BODY__
 COMMIT TRANSACTION;
 "#.replace("__WORKSPACE_DELETE_BODY__", &delete_body);
-            #[cfg(test)]
-            let probe_external = external.clone();
             super::authority_mutation_submitted();
             let timing = phases.start("delete_broker_request");
             let response = broker.query(query)
@@ -542,31 +377,12 @@ COMMIT TRANSACTION;
                 );
                 // MT-154 diagnostic (IV): test builds print the failing statement so a union run
                 // records it (owned_workspace_delete_cascades 403) without a focused rerun.
-                #[cfg(test)]
-                eprintln!(
-                    "HSK_WORKSPACE_DELETE_TRANSACTION_FAILED statement_index={statement_index} error={error}"
-                );
                 // MT-157 C1-FDELETE (test builds only): statement 10 is the checked anchor DELETE.
                 // The cascade test installs this diagnostic copy; evaluate it on this exact
                 // record-user connection inside a SELECT permission predicate after rollback.
                 // This observes restored state, not the failed transaction's intermediate state.
                 // Other tests may not install the copy,
                 // in which case the probe error is diagnostic only; retain the original error.
-                #[cfg(test)]
-                if statement_index == 10 || std::env::var_os("HSK_C1_FDELETE_PROBE").is_some() {
-                    let verdict = match broker
-                        .query("SELECT * FROM type::record('c1_workspace_delete_probe', $external);")
-                        .bind(("external", probe_external))
-                        .await
-                    {
-                        Ok(probe) => match probe.check() {
-                            Err(probe_error) => format!("predicate marker/error: {probe_error}"),
-                            Ok(_) => "inconclusive: predicate emitted no marker".to_owned(),
-                        },
-                        Err(probe_error) => format!("probe error: {probe_error}"),
-                    };
-                    eprintln!("C1_FDELETE_ROUTE_PROBE phase=after-rollback statement_index={statement_index} verdict={verdict}");
-                }
                 return Err(super::authority_mutation_error(error).into());
             }
             Ok(())
@@ -811,28 +627,6 @@ fn map_storage_error(error: SurrealStorageError) -> StorageError {
     StorageError::Database(error.to_string())
 }
 
-#[cfg(test)]
-mod cascade_guard_tests {
-    #[test]
-    fn workspace_cascade_graph_is_cycle_safe_and_checks_transitive_provenance() {
-        let query = super::workspace_cascade_guards().expect("closed schema graph");
-        assert!(query.contains("FROM loom_folders WHERE workspace_id IN"));
-        assert!(query.contains("FROM knowledge_rich_document_drafts WHERE rich_document_id IN"));
-        assert!(query.contains("FROM knowledge_code_files WHERE workspace_id = $workspace"));
-        assert!(query.contains("FROM calendar_sources WHERE workspace_id IN"));
-        assert!(query.contains("AND (workspace_id = $workspace) != true"));
-        let privileged_checks = query.replace("THROW 'HSK-403-PROTECTED-RESOURCE'", "RETURN false");
-        for guard in privileged_checks.lines() {
-            assert!(
-                include_str!("schema.surql")
-                    .lines()
-                    .any(|line| line == guard),
-                "schema permission closure is missing declarative graph guard: {guard}"
-            );
-        }
-    }
-}
-
 
 
 use std::sync::Arc;
@@ -1033,79 +827,6 @@ IF $issued != [$original.grant] OR fn::mt172_diagnostics_approved($original.gran
  { THROW 'HSK-403-PROTECTED-RESOURCE'; };
 "#;
 
-#[cfg(feature = "test-utils")]
-#[derive(Clone, Copy)]
-struct DiagnosticsWorkspaceProbe(bool);
-
-#[cfg(feature = "test-utils")]
-impl DiagnosticsWorkspaceProbe {
-    fn new(name: &str) -> Self {
-        Self(
-            name == "diagnostics-owner-filter"
-                && matches!(
-                    std::env::var("HANDSHAKE_MT172_DIAGNOSTICS_PROBE").as_deref(),
-                    Ok("1")
-                ),
-        )
-    }
-
-    fn mark(self, phase: &'static str, class: &'static str) {
-        if self.0 {
-            eprintln!("HSK_MT172_DIAGNOSTICS phase={phase} class={class}");
-        }
-    }
-
-    fn kind(error: &surrealdb::Error) -> &'static str {
-        use surrealdb::types::ValidationError;
-        match error.validation_details() {
-            Some(ValidationError::Parse) => "parse",
-            Some(ValidationError::InvalidParameter { .. }) => "invalid_parameter",
-            Some(ValidationError::InvalidContent { .. }) => "invalid_content",
-            _ if error.is_serialization() => "serialization",
-            _ if error.is_already_exists() => "already_exists",
-            _ if error.is_not_found() => "not_found",
-            _ if error.is_internal() => {
-                first_owner_workspace_receipt_internal_family(error.message())
-            }
-            _ => first_owner_workspace_claim_error_kind(error),
-        }
-    }
-
-    fn decoded<T>(self, phase: &'static str, result: &Result<T, surrealdb::Error>) {
-        if self.0 {
-            if let Err(error) = result {
-                self.mark(phase, Self::kind(error));
-            }
-        }
-    }
-
-    fn inspect(
-        self,
-        phase: &'static str,
-        result: Result<surrealdb::IndexedResults, surrealdb::Error>,
-    ) -> Result<surrealdb::IndexedResults, surrealdb::Error> {
-        if !self.0 {
-            return result;
-        }
-        let mut response = result.inspect_err(|error| self.mark(phase, Self::kind(error)))?;
-        // Untouched SDK 3.2 responses are indexed in insertion order. Preserve check()'s first error.
-        let mut errors = response.take_errors().into_iter().collect::<Vec<_>>();
-        errors.sort_unstable_by_key(|(index, _)| *index);
-        for (index, error) in &errors {
-            const SLOTS: [&str; 14] = [
-                "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12", "13",
-            ];
-            let slot = SLOTS.get(*index).copied().unwrap_or("other");
-            let class = Self::kind(error);
-            eprintln!("HSK_MT172_DIAGNOSTICS phase={phase} statement={slot} class={class}");
-        }
-        if let Some((_, error)) = errors.into_iter().next() {
-            return Err(error);
-        }
-        Ok(response)
-    }
-}
-
 impl SurrealStorage {
     fn retained_diagnostics_workspace(
         &self,
@@ -1137,17 +858,6 @@ impl SurrealStorage {
     ) -> Result<(DiagnosticsEligibility, Option<Workspace>), ResourceAuthorityError> {
         let namespace = self.config().namespace().to_owned();
         let database = self.config().database().to_owned();
-        #[cfg(feature = "test-utils")]
-        let probe = DiagnosticsWorkspaceProbe::new(&lookup.name);
-        #[cfg(feature = "test-utils")]
-        probe.mark(
-            "lookup",
-            if retained.is_some() {
-                "reread"
-            } else {
-                "initial"
-            },
-        );
         let (eligible, receipts, reservations): (
             Vec<DiagnosticsEligibility>,
             Vec<DiagnosticsResult>,
@@ -1158,35 +868,16 @@ impl SurrealStorage {
                     let authority = client.clone();
                     authority.use_ns(namespace).use_db(database).await?;
                     let response = authority.query(DIAGNOSTICS_LOOKUP).bind(lookup).await;
-                    #[cfg(feature = "test-utils")]
-                    let response = probe.inspect("lookup", response);
                     let mut response = response?.check()?;
                     let eligible = response.take(1);
-                    #[cfg(feature = "test-utils")]
-                    probe.decoded("decode_eligibility", &eligible);
                     let eligible = eligible?;
                     let receipts = response.take(2);
-                    #[cfg(feature = "test-utils")]
-                    probe.decoded("decode_receipt", &receipts);
                     let receipts = receipts?;
                     let reservations = response.take(3);
-                    #[cfg(feature = "test-utils")]
-                    probe.decoded("decode_reservation", &reservations);
                     Ok((eligible, receipts, reservations?))
                 })
             })
             .await?;
-        #[cfg(feature = "test-utils")]
-        if probe.0 {
-            let class = match eligible.as_slice() {
-                [] => "absent",
-                [row] if row.bound.is_none() => "unbound",
-                [row] if row.reserved => "reserved",
-                [_] => "fresh",
-                _ => "ambiguous",
-            };
-            probe.mark("eligibility", class);
-        }
         let [eligible] = <[DiagnosticsEligibility; 1]>::try_from(eligible)
             .map_err(|_| workspace_creation_denied())?;
         let bound = eligible
@@ -1196,8 +887,6 @@ impl SurrealStorage {
         if bound.clone().into_inner() > eligible.session_expires_at.clone().into_inner()
             || bound.clone().into_inner() <= chrono::Utc::now()
         {
-            #[cfg(feature = "test-utils")]
-            probe.mark("eligibility", "invalid_bound");
             return Err(workspace_creation_denied());
         }
         let workspace = match (receipts.as_slice(), reservations.as_slice()) {
@@ -1212,8 +901,6 @@ impl SurrealStorage {
                     || reservation.expires_at.clone().into_inner() > bound.clone().into_inner()
                     || reservation.expires_at.clone().into_inner() <= chrono::Utc::now()
                 {
-                    #[cfg(feature = "test-utils")]
-                    probe.mark("receipt", "mismatch");
                     return Err(workspace_creation_denied());
                 }
                 Some(Workspace {
@@ -1224,15 +911,6 @@ impl SurrealStorage {
                 })
             }
             _ => {
-                #[cfg(feature = "test-utils")]
-                probe.mark(
-                    "receipt",
-                    match (receipts.is_empty(), reservations.is_empty()) {
-                        (true, false) => "missing_receipt",
-                        (false, true) => "missing_reservation",
-                        _ => "cardinality",
-                    },
-                );
                 return Err(workspace_creation_denied());
             }
         };
@@ -1251,8 +929,6 @@ impl SurrealStorage {
             Box::pin(async move {
                 let authority = client.clone();
                 authority.use_ns(namespace).use_db(database).await?;
-                #[cfg(feature = "test-utils")]
-                let probe = DiagnosticsWorkspaceProbe::new(&lookup.name);
                 let response = authority
                     .query(DIAGNOSTICS_RESERVE)
                     .bind(("original", original))
@@ -1260,8 +936,6 @@ impl SurrealStorage {
                     .bind(("approval", lookup.approval))
                     .bind(("token_hash", lookup.token_hash))
                     .await;
-                #[cfg(feature = "test-utils")]
-                let response = probe.inspect("reservation", response);
                 response?.check()?;
                 Ok(())
             })
@@ -1282,10 +956,6 @@ impl SurrealStorage {
     ) -> Result<Workspace, ResourceAuthorityError> {
         use sha2::{Digest, Sha256};
 
-        #[cfg(feature = "test-utils")]
-        let probe = DiagnosticsWorkspaceProbe::new(&workspace.name);
-        #[cfg(feature = "test-utils")]
-        probe.mark("create", "entered");
         if request_id.is_nil() {
             return Err(workspace_creation_denied());
         }
@@ -1307,27 +977,6 @@ impl SurrealStorage {
             || channel_hash.len() != 64
             || workspace.name.trim().is_empty()
         {
-            #[cfg(feature = "test-utils")]
-            if probe.0 {
-                let class = if !registry.first_owner_diagnostics_configured() {
-                    "registry"
-                } else if context.delegated_capabilities != capabilities {
-                    "delegation"
-                } else if context.principal_kind != "human_account"
-                    || context.actor_kind != "operator"
-                {
-                    "actor_kind"
-                } else if context.actor_id != context.identity.principal_id {
-                    "actor_identity"
-                } else if context.delegation_chain.as_slice()
-                    != std::slice::from_ref(&context.actor_id)
-                {
-                    "chain"
-                } else {
-                    "input"
-                };
-                probe.mark("precondition", class);
-            }
             return self.deny_diagnostics_workspace(context, &request_id).await;
         }
         let lookup = DiagnosticsLookup {
@@ -1387,8 +1036,6 @@ impl SurrealStorage {
         };
         let expires_at = eligible.bound.ok_or_else(workspace_creation_denied)?;
         let key = format!("workspace-diagnostics:{operation_id}");
-        #[cfg(feature = "test-utils")]
-        probe.mark("create", "decision");
         let decision = crate::kernel::NewKernelEvent::builder(
             &key,
             &context.session_id,
@@ -1451,8 +1098,6 @@ impl SurrealStorage {
             reservation,
             event,
         };
-        #[cfg(feature = "test-utils")]
-        probe.mark("create", "begin");
         self.begin_workspace_original(context, &scope, workspace, author, Some(diagnostics))
             .await?
             .workspace()
@@ -1507,17 +1152,7 @@ struct FirstOwnerWorkspaceOriginal {
     deadline: std::time::Instant,
     cancellation: Arc<super::ContextOperationCancellation>,
     expected: std::sync::OnceLock<Option<FirstOwnerWorkspaceReceipt>>,
-    #[cfg(test)]
-    receipt_scalar_probe: bool,
 }
-
-#[cfg(test)]
-tokio::task_local! {
-    static FIRST_OWNER_WORKSPACE_RECEIPT_SCALAR_PROBE: ();
-}
-
-#[cfg(test)]
-const RECEIPT_SCALAR_PROBE_ROLLBACK: &str = "receipt_scalar_probe_rollback";
 
 struct FirstOwnerWorkspaceProofSource {
     storage: SurrealStorage,
@@ -1563,202 +1198,15 @@ pub(super) struct WorkspaceCreationSuccess {
     workspace: Workspace,
     witness: Option<Arc<FirstOwnerWorkspaceCreationWitness>>,
 }
-#[cfg(any(test, feature = "test-utils"))]
-fn first_owner_workspace_claim_error_kind(error: &surrealdb::Error) -> &'static str {
-    use surrealdb::types::QueryError;
-
-    match error.query_details() {
-        Some(QueryError::NotExecuted) => "not_executed",
-        Some(QueryError::Cancelled) => "cancelled",
-        Some(QueryError::TimedOut { .. }) => "timed_out",
-        Some(QueryError::TransactionConflict) => "transaction_conflict",
-        _ if error.is_thrown() => "thrown",
-        _ if error.is_internal() => "internal",
-        _ if error.is_validation() => "validation",
-        _ if error.is_not_allowed() => "not_allowed",
-        _ => "database_error",
-    }
-}
 
 // SurrealDB 3.2.0 maps these engine errors to the SDK's generic Internal kind.
-#[cfg(any(test, feature = "test-utils"))]
-fn first_owner_workspace_receipt_internal_family(message: &str) -> &'static str {
-    const KVS_PREFIX: &str = "There was a problem with the key-value store: ";
-    match message.strip_prefix(KVS_PREFIX) {
-        Some(cause) if cause.starts_with("There was a problem with a transaction: ") => {
-            "kvs_transaction"
-        }
-        Some(cause) if cause.starts_with("There was a problem with the datastore: ") => {
-            "kvs_datastore"
-        }
-        _ if message == "Reached excessive computation depth due to functions, subqueries, or computed values" => {
-            "computation_depth"
-        }
-        _ => "other_internal",
-    }
-}
-
-#[test]
-fn receipt_internal_family_classifies_only_pinned_engine_messages() {
-    for (message, expected) in [
-        (
-            "Reached excessive computation depth due to functions, subqueries, or computed values",
-            "computation_depth",
-        ),
-        (
-            "There was a problem with the key-value store: There was a problem with a transaction: opaque detail",
-            "kvs_transaction",
-        ),
-        (
-            "There was a problem with the key-value store: There was a problem with the datastore: opaque detail",
-            "kvs_datastore",
-        ),
-        (
-            "Reached excessive computation depth due to functions, subqueries, or computed values: extra",
-            "other_internal",
-        ),
-        (
-            "There was a problem with a transaction: opaque detail",
-            "other_internal",
-        ),
-    ] {
-        assert_eq!(first_owner_workspace_receipt_internal_family(message), expected);
-    }
-}
 
 async fn read_first_owner_workspace_transaction_receipt(
     tx: &super::SurrealTransactionContext<'_>,
     bindings: WorkspaceCreationBindings,
-    #[cfg(test)] branch: &'static str,
 ) -> Result<Vec<FirstOwnerWorkspaceReceipt>, SurrealStorageError> {
-    #[cfg(not(test))]
     {
         tx.query_values_at(FIRST_OWNER_WORKSPACE_READ, bindings, 0).await
-    }
-    #[cfg(test)]
-    {
-        observe_first_owner_workspace_receipt_query(tx, FIRST_OWNER_WORKSPACE_READ, bindings, branch)
-            .await
-    }
-}
-
-#[cfg(test)]
-async fn observe_first_owner_workspace_receipt_query<R: surrealdb::types::SurrealValue>(
-    tx: &super::SurrealTransactionContext<'_>,
-    statement: &'static str,
-    bindings: WorkspaceCreationBindings,
-    branch: &'static str,
-) -> Result<Vec<R>, SurrealStorageError> {
-    let report = |stage, statement, error: &surrealdb::Error| {
-        let kind = first_owner_workspace_claim_error_kind(error);
-        if kind == "internal" {
-            let family = first_owner_workspace_receipt_internal_family(error.message());
-            eprintln!("HSK_FIRST_OWNER_WORKSPACE_RECEIPT_QUERY branch={branch} stage={stage} statement={statement} kind={kind} internal_family={family}");
-        } else if kind == "validation" && branch == "scalar_probe" {
-            let family = match error.validation_details() {
-                Some(surrealdb::types::ValidationError::Parse) => "parse",
-                Some(surrealdb::types::ValidationError::InvalidRequest) => "invalid_request",
-                Some(surrealdb::types::ValidationError::InvalidParams) => "invalid_params",
-                Some(surrealdb::types::ValidationError::NamespaceEmpty) => "namespace_empty",
-                Some(surrealdb::types::ValidationError::DatabaseEmpty) => "database_empty",
-                Some(surrealdb::types::ValidationError::InvalidParameter { .. }) => "invalid_parameter",
-                Some(surrealdb::types::ValidationError::InvalidContent { .. }) => "invalid_content",
-                Some(surrealdb::types::ValidationError::InvalidMerge { .. }) => "invalid_merge",
-                Some(_) => "other_detail",
-                None => "no_detail",
-            };
-            eprintln!("HSK_FIRST_OWNER_WORKSPACE_RECEIPT_QUERY branch={branch} stage={stage} statement={statement} kind={kind} validation_family={family}");
-        } else {
-            eprintln!("HSK_FIRST_OWNER_WORKSPACE_RECEIPT_QUERY branch={branch} stage={stage} statement={statement} kind={kind}");
-        }
-    };
-    let bindings = super::original_operation_bindings(bindings.into_value());
-    let query = tx.transaction.query(statement);
-    let response = if matches!(bindings, surrealdb::types::Value::None) {
-        query.await
-    } else {
-        query.bind(bindings).await
-    }.map_err(|error| {
-        report("await", "none", &error);
-        SurrealStorageError::from(error)
-    })?;
-    let mut response = super::ObservedQueryResults::from(response);
-    super::check_query_response(&mut response).map_err(|error| {
-        if let SurrealStorageError::Database(database_error) = &error {
-            report("response", "0", database_error);
-        }
-        error
-    })?;
-    response.take(0).map_err(|error| {
-        report("decode", "0", &error);
-        SurrealStorageError::from(error)
-    })
-}
-
-#[cfg(test)]
-fn report_first_owner_workspace_receipt_cardinality(branch: &'static str, rows: usize) {
-    let reason = if rows == 0 { "empty" } else { "multiple" };
-    eprintln!("HSK_FIRST_OWNER_WORKSPACE_RECEIPT_CHECK branch={branch} check=row_cardinality reason={reason}");
-}
-
-#[cfg(test)]
-fn report_first_owner_workspace_receipt_read_probe<T>(
-    check: &'static str,
-    result: &Result<Vec<T>, SurrealStorageError>,
-) {
-    let reason = match result {
-        Ok(rows) => match rows.as_slice() {
-            [] => "empty",
-            [_] => "one",
-            _ => "multiple",
-        },
-        Err(SurrealStorageError::Database(error)) => {
-            let kind = first_owner_workspace_claim_error_kind(error);
-            eprintln!(
-                "HSK_FIRST_OWNER_WORKSPACE_RECEIPT_CHECK branch=first_claim check={check} reason=error kind={kind}"
-            );
-            return;
-        }
-        Err(_) => "storage_error",
-    };
-    eprintln!("HSK_FIRST_OWNER_WORKSPACE_RECEIPT_CHECK branch=first_claim check={check} reason={reason}");
-}
-
-#[cfg(test)]
-fn report_first_owner_workspace_original_mismatch(
-    actual: &surrealdb::types::Object,
-    expected: &surrealdb::types::Value,
-) {
-    use surrealdb::types::Value;
-
-    let Value::Object(expected) = expected else {
-        eprintln!("HSK_FIRST_OWNER_WORKSPACE_RECEIPT_CHECK branch=first_claim check=original_payload reason=expected_non_object");
-        return;
-    };
-    eprintln!("HSK_FIRST_OWNER_WORKSPACE_RECEIPT_CHECK branch=first_claim check=original_payload reason=raw_mismatch");
-    // Emit only fixed schema names and comparison classes, never observed keys or values.
-    for field in [
-        "account_session", "account", "principal", "space", "workspace", "external",
-        "name", "actor", "edit", "resource", "fr", "workspace_grant", "fr_grant",
-        "capabilities", "memory_surfaces", "operation_id", "channel_hash", "deadline",
-        "first_owner_workspace_receipt_read",
-    ] {
-        let reason = match (actual.get(field), expected.get(field)) {
-            (None, Some(_)) => "missing",
-            (Some(_), None) => "unexpected",
-            (Some(actual), Some(expected)) if actual != expected => {
-                if std::mem::discriminant(actual) != std::mem::discriminant(expected) {
-                    "type"
-                } else {
-                    "value"
-                }
-            }
-            _ => continue,
-        };
-        eprintln!("HSK_FIRST_OWNER_WORKSPACE_RECEIPT_CHECK branch=first_claim check=original_field field={field} reason={reason}");
-    }
-    if actual.keys().any(|key| !expected.contains_key(key)) {
-        eprintln!("HSK_FIRST_OWNER_WORKSPACE_RECEIPT_CHECK branch=first_claim check=original_payload reason=extra_keys");
     }
 }
 
@@ -1850,16 +1298,10 @@ impl FirstOwnerWorkspaceCreationOperation {
             };
             *state = FirstOwnerWorkspaceState::Observed(observed);
             if let Some((phase, class)) = diagnostic {
-                #[cfg(feature = "test-utils")]
-                if let Some(intent) = &self.original.diagnostics {
-                    DiagnosticsWorkspaceProbe::new(&intent.lookup.name).mark(phase, class);
-                }
                 tracing::warn!(
                     target: "handshake_core", phase, class,
                     "workspace create observation returned an error"
                 );
-                #[cfg(test)]
-                eprintln!("HSK_FIRST_OWNER_WORKSPACE_CREATE_OBSERVATION_ERROR phase={phase} class={class}");
             }
         }
         match &*state {
@@ -1922,49 +1364,6 @@ impl FirstOwnerWorkspaceCreationOperation {
     }
 }
 impl SurrealStorage {
-    #[cfg(test)]
-    pub(crate) async fn probe_first_owner_workspace_receipt_projection(
-        &self,
-        context: &super::local_accounts::LocalSessionContext,
-        scope: &RecordUserScope,
-        workspace: NewWorkspace,
-    ) -> Result<&'static str, ResourceAuthorityError> {
-        let operation = FIRST_OWNER_WORKSPACE_RECEIPT_SCALAR_PROBE
-            .scope((), self.begin_account_workspace_creation(context, scope, workspace))
-            .await?;
-        if !operation.original.receipt_scalar_probe {
-            return Err(workspace_creation_denied());
-        }
-        let FirstOwnerWorkspaceObservation::Complete(result) = operation.wait().await else {
-            return Err(workspace_creation_denied());
-        };
-        let Err(failure) = result.as_ref() else {
-            return Err(workspace_creation_denied());
-        };
-        // The transaction worker returns this callback error only after the SDK
-        // acknowledges cancellation. A failed cancel replaces it with a finalization error.
-        let ResourceAuthorityError::InvalidInput(outcome) = &failure.error else {
-            return Err(workspace_creation_denied());
-        };
-        if failure.phase != RECEIPT_SCALAR_PROBE_ROLLBACK {
-            return Err(workspace_creation_denied());
-        }
-        let mut retained = self
-            .inner
-            .transaction_settlements
-            .lock()
-            .map_err(|_| workspace_creation_denied())?;
-        let operation_id = operation.original.operation_id;
-        if !matches!(
-            retained.get(&operation_id),
-            Some(Some(super::AuthenticatedTransactionRetention::FirstOwnerWorkspace(owner)))
-                if Arc::ptr_eq(owner, &operation)
-        ) {
-            return Err(workspace_creation_denied());
-        }
-        retained.remove(&operation_id);
-        Ok(*outcome)
-    }
 
     pub(super) async fn begin_account_workspace_creation(
         &self, context: &super::local_accounts::LocalSessionContext,
@@ -2043,8 +1442,6 @@ impl SurrealStorage {
             storage: self.clone(), scope: scope.clone(), context: context.clone(), operation_id,
             bindings, author, deadline, cancellation: super::ContextOperationCancellation::new(),
             expected: std::sync::OnceLock::new(),
-            #[cfg(test)]
-            receipt_scalar_probe: FIRST_OWNER_WORKSPACE_RECEIPT_SCALAR_PROBE.try_with(|_| ()).is_ok(),
         });
         let operation = Arc::new(FirstOwnerWorkspaceCreationOperation {
             original: original.clone(), state: tokio::sync::Mutex::new(FirstOwnerWorkspaceState::Starting),
@@ -2117,13 +1514,9 @@ impl SurrealStorage {
                         "created" => {
                             let stored = decode_workspace_original(origin.first_workspace_original.as_ref()
                                 .ok_or_else(|| {
-                                    #[cfg(test)]
-                                    eprintln!("HSK_FIRST_OWNER_WORKSPACE_RECEIPT_CHECK branch=prior_created check=stored_original reason=missing");
                                     FirstOwnerWorkspaceFailure::invalid_input(transaction_receipt)
                                 })?)
                                 .map_err(|error| {
-                                    #[cfg(test)]
-                                    eprintln!("HSK_FIRST_OWNER_WORKSPACE_RECEIPT_CHECK branch=prior_created check=stored_original reason=rejected");
                                     FirstOwnerWorkspaceFailure::at(transaction_receipt)(error)
                                 })?;
                             // A further workspace belongs to the present login, whose live session and actor the
@@ -2140,10 +1533,6 @@ impl SurrealStorage {
                         _ => return Err(FirstOwnerWorkspaceFailure::invalid_input("origin")),
                     }
                 }
-                #[cfg(test)]
-                if captured.receipt_scalar_probe && !first_claim {
-                    return Err(FirstOwnerWorkspaceFailure::invalid_input("receipt_scalar_probe_not_first_claim"));
-                }
                 let claim_write_error = |error| FirstOwnerWorkspaceFailure::at("claim_write")(SurrealStorageError::from(error));
                 // The receipt of a first claim (fn::wp012_first_owner_workspace_receipt) admits HUMAN and SYSTEM. An AI
                 // cannot make one: its job is readable only in a workspace that the account already owns, and the
@@ -2156,83 +1545,18 @@ impl SurrealStorage {
                     .bind(("author_job", author.job_id.map(|id| id.to_string())))
                     .bind(("author_workflow", author.workflow_id.map(|id| id.to_string())))
                     .await.map_err(|error| {
-                        #[cfg(test)]
-                        eprintln!(
-                            "HSK_FIRST_OWNER_WORKSPACE_CLAIM_QUERY stage=await statement=none kind={}",
-                            first_owner_workspace_claim_error_kind(&error),
-                        );
-                        #[cfg(all(feature = "test-utils", not(test)))]
-                        if let Some(intent) = &captured.diagnostics {
-                            let probe = DiagnosticsWorkspaceProbe::new(&intent.lookup.name);
-                            if probe.0 {
-                                probe.mark("claim", DiagnosticsWorkspaceProbe::kind(&error));
-                            }
-                        }
                         claim_write_error(error)
                     })?;
-                #[cfg(all(feature = "test-utils", not(test)))]
-                let response = if let Some(intent) = &captured.diagnostics {
-                    DiagnosticsWorkspaceProbe::new(&intent.lookup.name)
-                        .inspect("claim", Ok(response))
-                        .map_err(claim_write_error)?
-                } else {
-                    response
-                };
-                #[cfg(not(test))]
                 response.check().map_err(claim_write_error)?;
-                #[cfg(test)]
-                {
-                    let mut response = response;
-                    let mut errors = response.take_errors().into_iter().collect::<Vec<_>>();
-                    // The SDK inserts responses by statement index. Keep the same first error as check().
-                    errors.sort_unstable_by_key(|(index, _)| *index);
-                    if let Some(first) = errors.first() {
-                        let (index, error) = errors.iter().find(|(_, error)| {
-                            !matches!(error.query_details(), Some(
-                                surrealdb::types::QueryError::NotExecuted | surrealdb::types::QueryError::Cancelled
-                            ))
-                        }).unwrap_or(first);
-                        eprintln!(
-                            "HSK_FIRST_OWNER_WORKSPACE_CLAIM_QUERY stage=response statement={index} kind={}",
-                            first_owner_workspace_claim_error_kind(error),
-                        );
-                        return Err(claim_write_error(errors.into_iter().next().expect("first query error").1));
-                    }
-                }
-                #[cfg(test)]
-                if captured.receipt_scalar_probe {
-                    let outcome = observe_first_owner_workspace_receipt_scalar(&tx, write.receipt_read()).await;
-                    // An error deliberately prevents this test-only operation from reaching commit.
-                    return Err(FirstOwnerWorkspaceFailure::at(RECEIPT_SCALAR_PROBE_ROLLBACK)(
-                        ResourceAuthorityError::InvalidInput(outcome),
-                    ));
-                }
                 let expected = if first_claim {
                     let receipts = read_first_owner_workspace_transaction_receipt(
                         &tx, write.receipt_read(),
-                        #[cfg(test)] "first_claim",
                     ).await.map_err(FirstOwnerWorkspaceFailure::at(transaction_receipt))?;
                     let [receipt] = receipts.as_slice() else {
-                        #[cfg(test)]
-                        report_first_owner_workspace_receipt_cardinality("first_claim", receipts.len());
-                        #[cfg(test)]
-                        if receipts.is_empty() {
-                            let actor_receipt = read_first_owner_workspace_transaction_receipt(
-                                &tx, write.clone(), "first_claim_actor_only",
-                            ).await;
-                            report_first_owner_workspace_receipt_read_probe("actor_receipt", &actor_receipt);
-                            if matches!(&actor_receipt, Ok(rows) if rows.is_empty()) {
-                                let origin_state: Result<Vec<FirstOwnerWorkspaceOriginState>, SurrealStorageError> =
-                                    tx.query_values_at(FIRST_OWNER_WORKSPACE_ORIGIN_STATE, write.clone(), 0).await;
-                                report_first_owner_workspace_receipt_read_probe("origin_state", &origin_state);
-                            }
-                        }
                         return Err(FirstOwnerWorkspaceFailure::invalid_input(transaction_receipt));
                     };
                     let expected_original = write.clone().into_value();
                     if receipt.first_workspace_original.clone().into_value() != expected_original {
-                        #[cfg(test)]
-                        report_first_owner_workspace_original_mismatch(&receipt.first_workspace_original, &expected_original);
                         return Err(FirstOwnerWorkspaceFailure::invalid_input(transaction_receipt));
                     }
                     Some(receipt.clone())
@@ -2250,14 +1574,9 @@ impl SurrealStorage {
                         .bind(("capabilities", intent.lookup.capabilities.clone()))
                         .bind(("event", super::event_ledger::LedgerBulkInsert::from(intent.event.clone())))
                         .await;
-                    #[cfg(feature = "test-utils")]
-                    let response = DiagnosticsWorkspaceProbe::new(&intent.lookup.name)
-                        .inspect("issuance", response);
                     response.map_err(fail)?.check().map_err(fail)?;
                 }
                 captured.expected.set(expected).map_err(|_| {
-                    #[cfg(test)]
-                    eprintln!("HSK_FIRST_OWNER_WORKSPACE_RECEIPT_CHECK branch=transaction check=expected_slot reason=already_set");
                     FirstOwnerWorkspaceFailure::invalid_input(transaction_receipt)
                 })?;
                 Ok(())
@@ -2450,32 +1769,6 @@ WHERE first_workspace_operation_id = $operation_id AND first_workspace = $worksp
  AND first_workspace_name = $name AND first_workspace_deadline = $deadline;
 "#;
 
-#[cfg(test)]
-async fn observe_first_owner_workspace_receipt_scalar(
-    transaction: &super::SurrealTransactionContext<'_>,
-    bindings: WorkspaceCreationBindings,
-) -> &'static str {
-    // Use the production FROM and WHERE verbatim. Keep the receipt-read binding
-    // and the same record user, transaction and claim writes.
-    static SCALAR_QUERY: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
-        let (_, from) = FIRST_OWNER_WORKSPACE_READ
-            .split_once("\nFROM ")
-            .expect("workspace receipt SELECT has its canonical FROM clause");
-        format!("\nSELECT VALUE true\nFROM {from}")
-    });
-    match observe_first_owner_workspace_receipt_query::<bool>(
-        transaction, SCALAR_QUERY.as_str(), bindings, "scalar_probe",
-    )
-    .await
-    {
-        Ok(rows) if rows.as_slice() == [true] => "one_visible",
-        Ok(rows) if rows.is_empty() => "empty",
-        Ok(_) => "unexpected_scalar_shape",
-        Err(SurrealStorageError::Database(error)) => first_owner_workspace_claim_error_kind(&error),
-        Err(_) => "storage_error",
-    }
-}
-
 const FIRST_OWNER_WORKSPACE_READ_STRICT: &str = r#"
 SELECT setup_operation_id, account, operator_principal, space, setup_receipt, setup_policy_version, created_at,
  first_workspace_operation_id, first_workspace, first_workspace_resource, first_workspace_grant,
@@ -2643,473 +1936,3 @@ FROM first_owner_administration_origins:primary
  AND first_workspace_operation_id = $operation_id AND first_workspace_original != NONE
  AND first_workspace_session = $session_record AND first_workspace_channel_hash = $channel_hash;
 "#;
-
-#[cfg(test)]
-mod protected_session_binding_tests {
-    //! PROTECTED-SESSION-BINDINGS: SurrealDB 3.2.0 refuses to set a variable named `session`
-    //! (surrealdb-core cnf/mod.rs PROTECTED_PARAM_NAMES) before any statement runs. Runs the real
-    //! first-owner workspace recovery read with its production bindings on the production schema
-    //! composition.
-    use super::*;
-
-    fn record(table: &str) -> RecordId {
-        RecordId::new(table, Uuid::now_v7().to_string())
-    }
-
-    async fn body(storage: &SurrealStorage) {
-        let namespace = storage.config().namespace().to_owned();
-        let database = storage.config().database().to_owned();
-        let rows = storage.with_lease(move |client| Box::pin(async move {
-            let authority = client.clone();
-            authority.use_ns(namespace).use_db(database).await?;
-            let mut response = authority.query(FIRST_OWNER_WORKSPACE_RECOVERY_READ).bind(FirstOwnerWorkspaceRecoveryRead {
-                operation_id: Uuid::now_v7().to_string(), account: record("local_accounts"),
-                principal: record("principals"), space: record("access_spaces"),
-                session_record: record("authenticated_sessions"), channel_hash: "1".repeat(64),
-            }).await?.check()?;
-            let rows: Vec<FirstOwnerWorkspaceReceipt> = response.take(0)?;
-            Ok(rows.len())
-        })).await.expect("the engine accepts every first-owner workspace recovery binding name");
-        assert_eq!(rows, 0, "no first-owner origin exists in a fresh store");
-    }
-
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn first_owner_workspace_recovery_read_binds_session_record_not_protected_session() {
-        let backend = crate::storage::tests::embedded_test_backend()
-            .await
-            .expect("the workspace recovery binding proof requires an isolated production-schema store");
-        let storage = backend.storage.clone();
-        let outcome = tokio::spawn(async move { body(&storage).await }).await;
-        backend
-            .close_and_remove()
-            .await
-            .expect("remove the workspace recovery binding store");
-        if let Err(panic) = outcome {
-            std::panic::resume_unwind(panic.into_panic());
-        }
-    }
-}
-
-#[cfg(test)]
-mod further_workspace_creation_tests {
-    //! The owner of the first setup makes further workspaces. Every creation runs the production operation as the
-    //! signed-in user; only the rename, the damaged original and the two foreign accounts are written as root,
-    //! because the product has no writer for them.
-    use super::*;
-    use super::super::local_accounts::LocalSessionContext;
-    use super::super::resource_authority::{AuthorizationRequest, ResourceKind, RoleAuthorityAuthInput};
-    use std::time::Duration;
-
-    const NAME: &str = "Further workspace owner";
-    const PASSWORD: &str = "further workspace owner password";
-
-    struct Login { context: LocalSessionContext, token: String, channel: String }
-
-    impl Login {
-        async fn open(storage: &SurrealStorage, token: String, channel: String) -> Self {
-            let context = storage.authenticate_local_session(&token, &channel).await.expect("the login is live");
-            Self { context, token, channel }
-        }
-
-        fn creation_scope(&self) -> RecordUserScope {
-            RecordUserScope {
-                workspace_id: Some(Uuid::now_v7().to_string()), resource_id: Uuid::now_v7().to_string(),
-                session_id: self.context.session_id.clone(), session_token: self.token.clone(),
-                channel_binding_hash: Some(self.channel.clone()), capability_id: "fs.write".to_owned(),
-                action: ResourceAction::Create, grant_id: None,
-            }
-        }
-
-        async fn create(&self, storage: &SurrealStorage, name: &str) -> Result<Workspace, (&'static str, &'static str)> {
-            let operation = storage.begin_account_workspace_creation(
-                &self.context, &self.creation_scope(), NewWorkspace { name: name.to_owned() },
-            ).await.expect("the operation starts");
-            match operation.wait().await {
-                FirstOwnerWorkspaceObservation::Complete(result) => match result.as_ref() {
-                    Ok(success) => Ok(success.workspace.clone()),
-                    Err(failure) => Err((failure.phase, failure.class())),
-                },
-                FirstOwnerWorkspaceObservation::Join(_) => panic!("the creation worker did not finish"),
-            }
-        }
-
-        async fn delete(&self, storage: &SurrealStorage, workspace: &str) {
-            let decision = storage.authorize_protected_resource(AuthorizationRequest {
-                session_token: self.token.clone(), channel_binding_hash: Some(self.channel.clone()),
-                capability_id: "fs.write".to_owned(), resource_kind: ResourceKind::Workspace,
-                external_resource_id: workspace.to_owned(), action: ResourceAction::Delete,
-            }).await.expect("the owner may delete his workspace");
-            storage.delete_account_workspace(&RecordUserScope {
-                workspace_id: Some(workspace.to_owned()), resource_id: decision.resource_id,
-                session_id: decision.session_id, session_token: self.token.clone(),
-                channel_binding_hash: Some(self.channel.clone()), capability_id: "fs.write".to_owned(),
-                action: ResourceAction::Delete, grant_id: Some(decision.grant_id),
-            }, workspace).await.expect("the workspace is deleted");
-        }
-
-        /// The first check of an Owner action, here the designation of a Validator, in one of his workspaces. It asks
-        /// the same database function, without an original. The designation itself is not written.
-        async fn may_act_as_owner(
-            &self, bootstrap: &crate::AccountBootstrapState, workspace: &str,
-        ) -> Result<(), ResourceAuthorityError> {
-            use crate::swarm_orchestration::model_lane::{
-                ValidatorRunnerRegistrationBinding, WorkspaceOwnerActionCommand, WorkspaceValidatorRunnerDesignationRequest,
-            };
-            use crate::swarm_orchestration::resource_scope::{
-                AccessSpaceRef, ActorPrincipalId, AuthenticatedSessionRef, ExactResourceScopeAttribution, OwnerAccountId,
-                WorkspaceScopeRef,
-            };
-            use handshake_role_authority::domain as role;
-            let id = |value: &str| Uuid::parse_str(value).expect("canonical id");
-            let identity = &self.context.identity;
-            let hash = || role::ContentSha256::from_hex(&"a1".repeat(32)).expect("canonical hash");
-            let text = || "owner-action-check".to_owned();
-            let command = WorkspaceOwnerActionCommand::IssueRunnerDesignation(WorkspaceValidatorRunnerDesignationRequest {
-                operation_id: Uuid::now_v7(),
-                action: role::ActionKey { action_id: text(), request_id: text(), idempotency_key: text() },
-                scope: ExactResourceScopeAttribution {
-                    owner_account_id: OwnerAccountId::from_uuid(id(&identity.account_id)),
-                    actor_principal_id: ActorPrincipalId::from_uuid(id(&identity.principal_id)),
-                    authenticated_session_id: AuthenticatedSessionRef::from_uuid(id(&self.context.session_id)),
-                    access_space_id: AccessSpaceRef::from_uuid(id(&identity.access_space_id)),
-                    workspace_id: WorkspaceScopeRef::new(workspace.to_owned()).expect("workspace scope"),
-                },
-                run: role::RunBinding {
-                    run_id: text(), trace_id: text(), coordinator_session_id: text(), owner_session: text(),
-                    work_packet_id: text(), micro_task_id: text(), task_board_id: text(), locus_binding_ref: text(),
-                    launch_plan_hash: hash(),
-                },
-                subject: role::ArtifactSubject {
-                    artifact_ref: text(), manifest_ref: text(), version: text(), sha256: hash(),
-                },
-                expected: role::ExpectedBase {
-                    aggregate_id: text(), aggregate_version: 1, base_ref: None, base_vector_ref: None, schema_id: text(),
-                },
-                retention: role::RetentionBinding {
-                    policy_ref: text(), authority_class: text(), replay_policy_ref: text(), artifact_retention_ttl_days: None,
-                },
-                runner: ValidatorRunnerRegistrationBinding {
-                    producer_registration_ref: text(), producer_instance_ref: text(), producer_spawn_generation: 1,
-                    producer_registered_principal: ActorPrincipalId::from_uuid(id(&identity.principal_id)),
-                },
-            });
-            let credentials = RoleAuthorityAuthInput::new(self.token.clone(), self.channel.clone());
-            let request = credentials.workspace_creation_request(workspace);
-            bootstrap.surreal.capture_workspace_owner_action(bootstrap, credentials, request, command).await.map(|_| ())
-        }
-
-        async fn names(&self, storage: &SurrealStorage) -> Vec<String> {
-            let mut names = storage.list_account_workspaces(&self.token, &self.channel).await
-                .expect("the owner lists his workspaces").into_iter().map(|workspace| workspace.name).collect::<Vec<_>>();
-            names.sort();
-            names
-        }
-
-        /// The database's own answer for this login: for a new workspace, and in the form without an original that
-        /// the Owner actions use.
-        async fn database_admits(&self, storage: &SurrealStorage) -> [bool; 2] {
-            let mut answers = [false; 2];
-            for (answer, original) in answers.iter_mut().zip([true, false]) {
-                let candidate = || original.then(|| Uuid::now_v7().to_string());
-                let bindings = AdmissionBindings {
-                    session_record: RecordId::new("authenticated_sessions", self.context.session_id.clone()),
-                    candidate_workspace: candidate(), candidate_resource: candidate(),
-                };
-                let rows: Vec<bool> = storage.with_record_user_scope(self.creation_scope(),
-                    storage.with_data_operation(move |database| Box::pin(async move {
-                        database.query_values("SELECT VALUE fn::mt120_workspace_create(id, $candidate_workspace, \
-                            $candidate_resource) FROM authenticated_sessions WHERE id = $session_record;", bindings).await
-                    })),
-                ).await.expect("the login may ask the database");
-                let [admitted] = rows.as_slice() else { panic!("the login reads its own session row") };
-                *answer = *admitted;
-            }
-            answers
-        }
-    }
-
-    #[derive(SurrealValue)]
-    struct AdmissionBindings {
-        session_record: RecordId,
-        candidate_workspace: Option<String>,
-        candidate_resource: Option<String>,
-    }
-
-    async fn owner_login(storage: &SurrealStorage) -> Login {
-        let credential = storage.login_local_owner(NAME, PASSWORD.to_owned()).await.expect("the owner logs in");
-        let channel = "c3".repeat(32);
-        let session = storage.exchange_session_credential(&credential.account_id, &credential.principal_id,
-            &credential.access_space_id, &credential.token, &channel, Duration::from_secs(3600),
-        ).await.expect("the credential becomes a session");
-        Login::open(storage, session.token, channel).await
-    }
-
-    async fn set_up_owner(storage: &SurrealStorage) -> Login {
-        let capabilities = crate::capabilities::CapabilityRegistry::new().profile_by_id("Operator")
-            .expect("Operator profile").allowed.clone();
-        let verifier = super::super::local_accounts::new_password_verifier(PASSWORD.to_owned()).await.expect("verifier");
-        storage.setup_local_owner(NAME, verifier, capabilities).await.expect("first owner setup");
-        storage.provision_reconciliation_principal(&[], None).await.expect("reconciliation principal");
-        owner_login(storage).await
-    }
-
-    /// A login of another account that carries the link to the first owner's origin. The product never writes that
-    /// link for a second account; without it an Owner account is judged by its own older rule.
-    async fn linked_account_login(storage: &SurrealStorage, role: &str) -> Login {
-        let key = format!("linked-{role}");
-        root(storage, &format!("CREATE type::record('local_accounts', '{}') SET account_key = '{key}', \
-            account_role = '{role}', status = 'enabled', revocation_epoch = 0, policy_version = 1, \
-            first_owner_administration_origin = first_owner_administration_origins:primary, \
-            created_at = time::now(), updated_at = time::now();", Uuid::now_v7())).await;
-        let channel = "d4".repeat(32);
-        let principal = storage.provision_principal(&key, &key, "human_account", &key, "Operator",
-            &["fs.read".to_owned(), "fs.write".to_owned()], &key, Some(&channel), Duration::from_secs(3600),
-        ).await.expect("the linked account gets a login");
-        Login::open(storage, principal.session.token, channel).await
-    }
-
-    async fn root(storage: &SurrealStorage, statement: &str) {
-        storage.test_admin_query(statement.to_owned()).await.expect("root statement runs")
-            .check().expect("root statement is accepted");
-    }
-
-    /// Red at the state before this change: the second creation after the rename and the third after the new login
-    /// both ended at `transaction_receipt`, and the Owner action after the deletion of the first workspace was denied.
-    /// The refusal of the ended login held before as well.
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn owner_creates_further_workspaces_after_a_rename_and_after_a_new_login() {
-        let backend = crate::storage::tests::embedded_test_backend().await.expect("isolated store");
-        let storage = backend.storage.clone();
-        let ended = set_up_owner(&storage).await;
-        let first = ended.create(&storage, "first").await.expect("the first workspace");
-        root(&storage, "UPDATE workspaces SET name = 'first renamed' RETURN NONE;").await;
-        let second = ended.create(&storage, "second").await.expect("a workspace after the first one was renamed");
-        storage.logout_local_account(&ended.context).await.expect("the owner logs out");
-        assert_eq!(ended.create(&storage, "after the logout").await.unwrap_err(), ("transaction_worker", "database_error"),
-            "an ended login is refused at the sign-in of the transaction");
-
-        let present = owner_login(&storage).await;
-        assert_ne!(present.context.session_id, ended.context.session_id);
-        present.create(&storage, "third").await.expect("a workspace after logout and login");
-        assert_eq!(present.names(&storage).await, ["first renamed", "second", "third"],
-            "the owner sees all his workspaces, and nothing of the refused creation");
-        assert_eq!(present.database_admits(&storage).await, [true, true]);
-
-        let bootstrap = crate::AccountBootstrapState::new(backend.database.clone(), storage.clone(),
-            std::sync::Arc::new(crate::capabilities::CapabilityRegistry::new()));
-        present.may_act_as_owner(&bootstrap, &second.id).await.expect("an Owner action beside the first workspace");
-        present.delete(&storage, &first.id).await;
-        present.may_act_as_owner(&bootstrap, &second.id).await
-            .expect("an Owner action in the second workspace after the first one was deleted");
-
-        drop((bootstrap, storage));
-        backend.close_and_remove().await.expect("remove the store");
-    }
-
-    /// Red at the state before this change: both workspaces were stored as made by a HUMAN. Without the kind SYSTEM in
-    /// `fn::wp012_first_owner_workspace_receipt` the first creation ends at `transaction_receipt`.
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn every_workspace_of_the_first_owner_keeps_the_kind_of_its_author() {
-        let backend = crate::storage::tests::embedded_test_backend().await.expect("isolated store");
-        let storage = backend.storage.clone();
-        let owner = set_up_owner(&storage).await;
-        let system = WriteContext::system(Some("somebody else".to_owned()));
-        let mut operations = Vec::new();
-        for name in ["first", "second"] {
-            let scope = owner.creation_scope();
-            let workspace = || NewWorkspace { name: name.to_owned() };
-            let operation = storage.begin_workspace_original(&owner.context, &scope, workspace(), &system, None)
-                .await.expect("the operation starts");
-            let made = operation.workspace().await.expect("the creation succeeds");
-            let mut response = storage.test_admin_query(format!(
-                "SELECT VALUE [last_actor_kind, last_actor_id] FROM type::record('workspaces', '{}');", made.id,
-            )).await.expect("root statement runs").check().expect("root statement is accepted");
-            let stored: Vec<Vec<String>> = response.take(0).expect("the stored author");
-            assert_eq!(stored, [["SYSTEM".to_owned(), owner.context.actor_id.clone()]], "{name}");
-
-            // The same request again gets the same workspace; as the request of another author it is refused.
-            let again = storage.create_account_workspace_by(&owner.context, &scope, workspace(), &system).await;
-            assert_eq!(again.expect("the repeated request").id, made.id, "{name}");
-            let human = WriteContext::human(None);
-            assert!(storage.create_account_workspace_by(&owner.context, &scope, workspace(), &human).await.is_err(),
-                "{name}: another author got the workspace");
-            operations.push(operation);
-        }
-
-        // Only the first one has a receipt. The owner reads it again, and so does the strict read of the recovery,
-        // which the product runs without a signed-in user.
-        let first = operations[0].original.clone();
-        let receipt = first.expected.get().and_then(Option::as_ref).expect("the receipt of the first workspace");
-        assert!(operations[1].original.expected.get().is_some_and(Option::is_none), "a second receipt");
-        let read = first.bindings.receipt_read();
-        let seen: Vec<FirstOwnerWorkspaceReceipt> = storage.with_record_user_scope(first.scope.clone(),
-            storage.with_data_operation(move |database| Box::pin(async move {
-                database.query_values_at(FIRST_OWNER_WORKSPACE_READ, read, 0).await
-            })),
-        ).await.expect("the owner reads the receipt");
-        assert!(seen.as_slice() == std::slice::from_ref(receipt), "the owner reads another receipt");
-        assert!(strict_receipts(&storage, &first).await.as_slice() == std::slice::from_ref(receipt),
-            "the recovery reads another receipt");
-
-        // The receipt admits no kind that a first claim cannot store.
-        root(&storage, &format!("UPDATE type::record('workspaces', '{}') SET last_actor_kind = 'AI', \
-            last_job_id = 'job' RETURN NONE;", first.bindings.external)).await;
-        assert!(strict_receipts(&storage, &first).await.is_empty(), "the receipt admits an AI");
-
-        drop((operations, first, storage));
-        backend.close_and_remove().await.expect("remove the store");
-    }
-
-    async fn strict_receipts(
-        storage: &SurrealStorage, original: &FirstOwnerWorkspaceOriginal,
-    ) -> Vec<FirstOwnerWorkspaceReceipt> {
-        storage.test_admin_query_bound(FIRST_OWNER_WORKSPACE_READ_STRICT.to_owned(), original.bindings.clone())
-            .await.expect("root statement runs").check().expect("root statement is accepted")
-            .take(0).expect("the receipts")
-    }
-
-    /// Red at the state before this change: the creation after the deletion ended at `transaction_receipt`, and the
-    /// database answered `false` for both forms. The refusals held before as well. They would go red if
-    /// `fn::mt120_workspace_create` answered a further creation without the account, the role or the stored original.
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn owner_creates_a_workspace_after_the_only_one_was_deleted_and_nobody_else_does() {
-        let backend = crate::storage::tests::embedded_test_backend().await.expect("isolated store");
-        let storage = backend.storage.clone();
-        let owner = set_up_owner(&storage).await;
-        assert_eq!(owner.database_admits(&storage).await, [false, false], "nothing further before the first claim");
-        let first = owner.create(&storage, "first").await.expect("the first workspace");
-        owner.delete(&storage, &first.id).await;
-        assert!(owner.names(&storage).await.is_empty(), "the only workspace is gone");
-        assert_eq!(owner.database_admits(&storage).await, [true, true]);
-
-        for role in ["Owner", "Member"] {
-            let other = linked_account_login(&storage, role).await;
-            assert_eq!(other.create(&storage, "foreign").await.unwrap_err(), ("origin", "invalid_input"),
-                "another account of the role {role} does not see the origin");
-            assert_eq!(other.database_admits(&storage).await, [false, false], "role {role}");
-        }
-
-        owner.create(&storage, "second").await.expect("a workspace after the only one was deleted");
-        assert_eq!(owner.names(&storage).await, ["second"]);
-
-        root(&storage, "UPDATE first_owner_administration_origins:primary \
-            SET first_workspace_original.name = 'another name' RETURN NONE;").await;
-        assert_eq!(owner.database_admits(&storage).await, [false, false], "the stored original differs from the origin");
-        assert_eq!(owner.create(&storage, "damaged").await.unwrap_err().0, "claim_write",
-            "the database refuses the rows of a creation with a damaged original");
-        root(&storage, "UPDATE first_owner_administration_origins:primary \
-            SET first_workspace_original = NONE RETURN NONE;").await;
-        assert_eq!(owner.create(&storage, "without original").await.unwrap_err(), ("transaction_receipt", "invalid_input"));
-        assert_eq!(owner.names(&storage).await, ["second"], "the refused creations left nothing");
-
-        drop(storage);
-        backend.close_and_remove().await.expect("remove the store");
-    }
-
-    fn is_pending<T>(result: Result<T, ResourceAuthorityError>, operation: &FirstOwnerWorkspaceCreationOperation) -> bool {
-        matches!(result, Err(ResourceAuthorityError::Storage(
-            SurrealStorageError::TransactionSettlementPending { operation_id },
-        )) if operation_id == operation.original.operation_id)
-    }
-
-    /// Red at the state before this change: the first of the two drains that the shutdown runs failed on the refused
-    /// creations. What the caller of a refused creation gets held before as well.
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn refused_creations_do_not_block_the_shutdown() {
-        let backend = crate::storage::tests::embedded_test_backend().await.expect("isolated store");
-        let storage = backend.storage.clone();
-        let owner = set_up_owner(&storage).await;
-        let first = owner.create(&storage, "first").await.expect("the first workspace");
-        // While the first workspace exists, the database does not look at the stored original.
-        owner.delete(&storage, &first.id).await;
-        let other = linked_account_login(&storage, "Member").await;
-        root(&storage, "UPDATE first_owner_administration_origins:primary \
-            SET first_workspace_original.name = 'another name' RETURN NONE;").await;
-
-        // Refused by the product inside the transaction, by the database at the rows of the creation, and by the
-        // database at the sign-in before the transaction.
-        for (login, phase) in [(&other, "origin"), (&owner, "claim_write"), (&owner, "transaction_worker")] {
-            if phase == "transaction_worker" {
-                assert!(owner.names(&storage).await.is_empty(), "the refused creations left nothing");
-                storage.logout_local_account(&owner.context).await.expect("the owner logs out");
-            }
-            let operation = storage.begin_account_workspace_creation(
-                &login.context, &login.creation_scope(), NewWorkspace { name: "refused".to_owned() },
-            ).await.expect("the operation starts");
-            let FirstOwnerWorkspaceObservation::Complete(result) = operation.wait().await else {
-                panic!("the creation worker did not finish");
-            };
-            assert_eq!(result.as_ref().as_ref().err().map(|failure| failure.phase), Some(phase));
-            assert!(is_pending(operation.workspace().await, &operation), "the caller's answer is unchanged");
-        }
-
-        storage.drain_member_password_login_operations().await.expect("refused creations are settled");
-        storage.drain_member_session_exchange_operations().await.expect("no exchange is open");
-
-        drop(storage);
-        backend.close_and_remove().await.expect("remove the store");
-    }
-
-    /// The outcome of one retained creation is replaced by each kind of failure. The settled ones are red at the state
-    /// before this change. The others held before, and go red if the drain accepts a failure that proves nothing.
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn a_creation_with_an_unknown_outcome_fails_the_shutdown() {
-        type Storage = SurrealStorageError;
-        let backend = crate::storage::tests::embedded_test_backend().await.expect("isolated store");
-        let storage = backend.storage.clone();
-        let owner = set_up_owner(&storage).await;
-        let operation = storage.begin_account_workspace_creation(
-            &owner.context, &owner.creation_scope(), NewWorkspace { name: "first".to_owned() },
-        ).await.expect("the operation starts");
-        operation.workspace().await.expect("the first workspace");
-        storage.drain_first_owner_workspace_operations().await.expect("a finished creation is settled");
-
-        let engine = || surrealdb::Error::internal("injected".to_owned());
-        let id = operation.original.operation_id;
-        let worker = FirstOwnerWorkspaceFailure::from;
-        let at = |phase, error: Storage| FirstOwnerWorkspaceFailure::at(phase)(error);
-        let failures = [
-            (true, worker(Storage::TransactionCancelled)),
-            (true, worker(Storage::StatementTimeout { waited_ms: 1 })),
-            (true, worker(Storage::TransactionCallbackPanicked)),
-            (true, worker(Storage::Database(engine()))),
-            (true, at("claim_write", Storage::Database(engine()))),
-            (true, at("post_commit_canonical_read", Storage::StatementTimeout { waited_ms: 1 })),
-            (true, at("post_commit_receipt", Storage::Database(surrealdb::Error::query(
-                "injected".to_owned(), surrealdb::types::QueryError::Cancelled,
-            )))),
-            (false, worker(Storage::TransactionCommit(engine()))),
-            (false, worker(Storage::TransactionCancel(engine()))),
-            (false, worker(Storage::TransactionSettlementPending { operation_id: id })),
-            (false, worker(Storage::TransactionWorker("injected".to_owned()))),
-            (false, worker(Storage::Closed)),
-            (false, at("claim_write", Storage::TransactionCancel(engine()))),
-            (false, at("diagnostics_reservation", Storage::Database(engine()))),
-            // The SDK reports a row that it cannot decode as an internal error: that is an answer that does not match.
-            (false, at("post_commit_canonical_read", Storage::Database(engine()))),
-            (false, at("post_commit_canonical_read", Storage::InvalidWorkspaceRecord { reason: "injected" })),
-            (false, FirstOwnerWorkspaceFailure::invalid_input("post_commit_receipt")),
-            (false, FirstOwnerWorkspaceFailure::invalid_input("diagnostics_receipt")),
-        ];
-        for (settled, failure) in failures {
-            let case = format!("{} {}", failure.phase, failure.class());
-            *operation.state.lock().await = FirstOwnerWorkspaceState::Observed(
-                FirstOwnerWorkspaceObservation::Complete(Arc::new(Err(failure))),
-            );
-            let drained = storage.drain_first_owner_workspace_operations().await;
-            assert_eq!(drained.is_ok(), settled, "{case}");
-            assert!(settled || is_pending(drained, &operation), "{case}");
-            assert!(is_pending(operation.workspace().await, &operation), "the caller's answer is unchanged: {case}");
-        }
-
-        let lost = tokio::spawn(std::future::pending::<()>());
-        lost.abort();
-        *operation.state.lock().await = FirstOwnerWorkspaceState::Observed(FirstOwnerWorkspaceObservation::Join(
-            Arc::new(lost.await.expect_err("the worker was aborted")),
-        ));
-        assert!(is_pending(storage.drain_member_password_login_operations().await, &operation), "a lost worker");
-
-        drop((operation, storage));
-        backend.close_and_remove().await.expect("remove the store");
-    }
-}

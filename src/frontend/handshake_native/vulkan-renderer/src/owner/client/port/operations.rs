@@ -66,16 +66,6 @@ impl PortClient {
         self.client.present(claim, frame, record)
     }
 
-    #[cfg(feature = "fault-seam")]
-    pub fn try_loss(
-        &self,
-        grant: &PortGrant,
-        deadline: std::time::Instant,
-    ) -> Result<(), SubmitRefusal> {
-        let claim = self.claim(grant).map_err(SubmitRefusal::NotAuthorized)?;
-        self.client.try_loss(claim, deadline)
-    }
-
     pub fn observe(&self, submission: &Submission) -> Result<SubmissionState, SubmissionRefusal> {
         self.client.observe(submission)
     }

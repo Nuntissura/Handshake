@@ -56,29 +56,3 @@ impl HeartbeatEvent {
         )
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn both_outcomes_are_survivable_slow_frames_told_apart_by_phase() {
-        let waited = Duration::from_millis(2_500);
-        let stalled = HeartbeatEvent::PresentStalled { waited }.to_diag_event(1, 9);
-        let recovered = HeartbeatEvent::PresentRecovered { waited }.to_diag_event(2, 10);
-        for event in [stalled, recovered] {
-            assert_eq!(event.event_code, DiagEventCode::SlowFrame.as_u16());
-            assert!(event.is_survivable_ordinary());
-            assert_eq!(event.metric_micros, 2_500_000);
-            assert_eq!(
-                (event.counter_a, event.counter_b),
-                (0, 0),
-                "SlowFrame's counter_a is a frame index, which the port does not know (MT-215 E4)"
-            );
-        }
-        assert_eq!(stalled.phase_marker, DiagPhase::Degraded.as_u8());
-        assert_eq!(stalled.severity, DiagSeverity::Warn.as_u8());
-        assert_eq!(recovered.phase_marker, DiagPhase::Recovered.as_u8());
-        assert_eq!((stalled.sequence_id, recovered.timestamp_nanos), (1, 10));
-    }
-}

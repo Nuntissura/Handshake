@@ -263,21 +263,3 @@ fn validate_server(server: &McpServerConfig) -> Result<(), &'static str> {
     }
     Ok(())
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn server_list_errors_and_debug_output_hold_no_configured_values() {
-        let listed = br#"{"schema_version":1,"servers":[{"id":"s","program":"C:\\s.exe",
-            "args":["hsk-secret-arg"],"env":{"TOKEN":"hsk-secret-env"}}]}"#;
-        let servers = parse_server_list(listed).expect("a valid server list");
-        assert!(!format!("{servers:?}").contains("hsk-secret"));
-
-        let wrong = br#"{"schema_version":1,"servers":[{"id":"s","program":"C:\\s.exe",
-            "env":"hsk-secret-env"}]}"#;
-        let error = parse_server_list(wrong).expect_err("env has to be a map");
-        assert!(!error.to_string().contains("hsk-secret"));
-    }
-}

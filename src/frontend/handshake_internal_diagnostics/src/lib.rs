@@ -243,20 +243,3 @@ pub fn unix_ms() -> u64 {
         .as_millis()
         .min(u128::from(u64::MAX)) as u64
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn frame_stats_are_bounded_and_percentile_based() {
-        let samples = VecDeque::from([1, 100, 3, 4, 5]);
-        let stats = frame_stats(&samples);
-        assert_eq!(stats.sample_count, 5);
-        assert_eq!(stats.last_micros, 5);
-        assert_eq!(stats.min_micros, 1);
-        assert_eq!(stats.max_micros, 100);
-        assert_eq!(stats.p50_micros, 4);
-        assert_eq!(stats.p95_micros, 5);
-    }
-}

@@ -39,7 +39,6 @@
 
 pub mod behavior_coverage;
 pub mod bundle_bridge;
-pub mod fixtures;
 pub mod freshness;
 pub mod migration_plan;
 pub mod projection;
@@ -86,7 +85,7 @@ pub use store::{
 /// content change — the freshness check (MT-204) compares stored
 /// `content_hash` per page, and `user_manual_versions` records each seeded
 /// version.
-pub const USER_MANUAL_VERSION: &str = "2.0.70";
+pub const USER_MANUAL_VERSION: &str = "2.0.71";
 
 /// The canonical stuck-together product term (operator decision; constraint in
 /// every MT-193..MT-208 contract). Route namespace, slugs, and citations all

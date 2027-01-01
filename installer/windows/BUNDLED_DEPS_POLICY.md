@@ -33,9 +33,9 @@ upgrade/uninstall. It is not yet code-signed; signing remains a later concern.
 - **Embeds the full toolkit** statically: egui, eframe, egui-wgpu, wgpu, accesskit, egui_tiles.
 - **Embeds the Inter fonts** (Regular + Bold) via `include_bytes!` at compile time (feature
   `bundled-fonts`, ON by default).
-- **Zero non-system DLL dependencies.** Verified by `tests/test_single_binary.rs`, which parses the
-  PE import table and asserts every imported DLL is an OS/CRT/apiset DLL, and that VCRUNTIME140.dll /
-  MSVCP140.dll are absent (the canonical proof that CRT static linking took effect).
+- **Zero non-system DLL dependencies.** Every imported DLL must be an OS/CRT/apiset DLL, and VCRUNTIME140.dll /
+  MSVCP140.dll must be absent (the canonical proof that CRT static linking took effect). Nothing checks this
+  automatically: read the import table of the built exe (`dumpbin /dependents`).
 
 </topic>
 
@@ -108,7 +108,7 @@ required for any wgpu backend.**
 
 - Source: Inter **v3.19** release — <https://github.com/rsms/inter/releases/tag/v3.19>
   (`Inter-3.19.zip`), faces taken from `Inter Hinted for Windows/Desktop/`.
-- SHA-256 (verified in `tests/test_single_binary.rs::fonts_present_sized_and_provenance_matches`):
+- SHA-256 (no automatic check; compare by hand when a font file changes):
   - `Inter-Regular.ttf` = `529be850e06f62f8904f22bda77e45bde4834498fdbec4ff4201fa3177447a3a`
   - `Inter-Bold.ttf`    = `e6c172fd8a2f957414a7a63ec8deb7f2aa239182394cfa5ee2ea6927c6194389`
 - License file: `assets/fonts/OFL.txt` (SIL Open Font License, from the same release).
@@ -155,16 +155,12 @@ release-native into a short target dir (the `dev`/`release` profiles fit under 2
 unaffected). This is **not** a profile defect — the full contract profile (fat LTO, codegen-units=1,
 panic=abort, strip=symbols) builds and links cleanly once the path is short.
 
-Single-binary proof (run with the same short `CARGO_TARGET_DIR`):
-```
-cargo test --test test_single_binary -- --nocapture
-# -> PASS: no non-system DLLs found in handshake-native.exe (20 system DLLs imported)
-```
+Single-binary proof: run `dumpbin /dependents` on the built `handshake-native.exe`; only system DLLs may be listed.
 
 Notes:
 
 - **release-native profile is for installer builds only.** Dev builds use `--profile dev`; CI smoke
-  tests use `--profile release`. The profile pins `lto = "fat"` + `codegen-units = 1`, so use the
+  builds use `--profile release`. The profile pins `lto = "fat"` + `codegen-units = 1`, so use the
   installer script only for release proof rather than ordinary iteration.
 - **strip = "symbols"** on `release-native` reduces binary size and links fine on this toolchain
   (MSVC link.exe 14.44). Debug info lives in a side `.pdb`, not the `.exe`. If a future toolchain
@@ -180,7 +176,6 @@ Notes:
 
 ## Validation still required
 
-- Run the focused installer tests after concurrent Cargo-editing lanes settle.
 - Run `build_installer.ps1 -ForceZip`, inspect the archive, and confirm all three product binaries plus
   both SurrealDB notices are present while no external database executable/directory is present.
 - On a WiX-equipped host, build and validate the MSI and inspect its installed payload. XML parsing alone

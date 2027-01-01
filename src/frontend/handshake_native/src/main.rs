@@ -214,18 +214,6 @@ fn handle_cli_flags() -> Option<i32> {
                 println!("{json}");
                 return Some(code);
             }
-            // WP-KERNEL-012 MT-092 (AC-012-1/AC-012-4 proof seam): drive the PRODUCTION client path
-            // against an already running Palmistry crash server: install the OS handler with the shipped
-            // `make_crash_event`, arm the shipped `CRASH_CLIENT` slot + keep-alive through
-            // `arm_crash_client_late`, stay idle for `<idle_ms>`, then fire `simulate_exception` (the
-            // crash-handler test seam; this process does not die). Prints a JSON verdict; exit 0 only if
-            // the callback reported the out-of-process dump as handled.
-            "--crash-client-armed-probe" => {
-                let rest: Vec<String> = std::env::args().skip(2).collect();
-                let (json, code) = run_crash_client_armed_probe(&rest);
-                println!("{json}");
-                return Some(code);
-            }
             // Unknown args are ignored (eframe/winit may pass platform args); fall through to GUI.
             _ => {}
         }
@@ -580,57 +568,6 @@ fn run_crash_client_selftest() -> (String, i32) {
         }
     );
     (json, if ok { 0 } else { 1 })
-}
-
-/// `--crash-client-armed-probe <crash_socket> <idle_ms>`: see `handle_cli_flags`. Uses only production
-/// items (`make_crash_event`, `arm_crash_client_late`, `CRASH_CLIENT`, the keep-alive thread); the
-/// test supplies the server.
-fn run_crash_client_armed_probe(args: &[String]) -> (String, i32) {
-    let (Some(socket), Some(idle_ms)) = (args.first(), args.get(1).and_then(|v| v.parse::<u64>().ok()))
-    else {
-        return (
-            r#"{"ok":false,"stage":"args","error":"usage: --crash-client-armed-probe <crash_socket> <idle_ms>"}"#
-                .to_owned(),
-            2,
-        );
-    };
-    let handler = match crash_handler::CrashHandler::attach(make_crash_event()) {
-        Ok(h) => h,
-        Err(e) => {
-            return (
-                format!(r#"{{"ok":false,"stage":"attach","error":"{}"}}"#, e.to_string().replace('"', "'")),
-                1,
-            )
-        }
-    };
-    // The test launches Palmistry with this process as its parent, so the crash socket appears only
-    // after this probe has started. Wait for it (bounded) before the production late-arm step, whose own
-    // retry window is sized for the real launcher (which returns after Palmistry's handshake).
-    let socket_deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
-    // `symlink_metadata`: an AF_UNIX socket file on Windows is a reparse point that `exists()` (which
-    // follows reparse points) may fail to open.
-    while std::fs::symlink_metadata(socket).is_err() && std::time::Instant::now() < socket_deadline {
-        std::thread::sleep(std::time::Duration::from_millis(25));
-    }
-    arm_crash_client_late(socket);
-    let armed = CRASH_CLIENT.get().is_some();
-    let keepalive_running = CRASH_KEEPALIVE
-        .lock()
-        .map(|slot| slot.is_some())
-        .unwrap_or(false);
-    std::thread::sleep(std::time::Duration::from_millis(idle_ms));
-    let sim = handler.simulate_exception(None);
-    let sim_handled = matches!(sim, crash_handler::CrashEventResult::Handled(true));
-    stop_crash_client_keepalive();
-    drop(handler);
-    let ok = armed && keepalive_running && sim_handled;
-    (
-        format!(
-            r#"{{"ok":{ok},"armed":{armed},"keepalive_running":{keepalive_running},"idle_ms":{idle_ms},"sim_handled":{sim_handled},"pid":{}}}"#,
-            std::process::id()
-        ),
-        if ok { 0 } else { 1 },
-    )
 }
 
 fn main() -> eframe::Result<()> {

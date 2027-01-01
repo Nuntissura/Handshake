@@ -1,8 +1,0 @@
-{
-  "artifact_id": "FIXTURE-CONTRACT-001",
-  "scope": {
-    "constraints": ["embedded surrealdb only", "no docker"],
-    "title": "synthetic governance-shaped artifact"
-  },
-  "lifecycle": { "status": "PENDING" }
-}

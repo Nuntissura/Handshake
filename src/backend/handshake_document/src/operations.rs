@@ -265,8 +265,6 @@ pub async fn create_document(
     let (created, document_created) = match created_result {
         Ok(created) => created,
         Err(error) => {
-            #[cfg(test)]
-            eprintln!("knowledge-document-create failed: {error}");
             return Err(error);
         }
     };

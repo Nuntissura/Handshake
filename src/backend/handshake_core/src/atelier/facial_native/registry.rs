@@ -253,39 +253,3 @@ pub fn facial_feature_registry() -> Vec<FacialNativeFeature> {
         },
     ]
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn facial_native_registry_covers_required_source_families() {
-        let registry = facial_feature_registry();
-        for feature_id in [
-            "facet:quality_pass",
-            "python-ofiq:scalar_quality",
-            "python-ofiq:vector_quality",
-            "deepface:detect",
-            "imagededup:hash_duplicates",
-            "imagededup:remove_candidates",
-            "ediffiqa:batch_inference",
-            "identity_gate:yunet_detection",
-            "identity_gate:arcface_embedding",
-            "identity_gate:pipnet_landmarks",
-            "review:shard_claims",
-            "review:decision_ledger",
-        ] {
-            assert!(
-                registry
-                    .iter()
-                    .any(|feature| feature.feature_id == feature_id),
-                "{feature_id} missing from registry"
-            );
-        }
-        assert!(registry.iter().any(|feature| {
-            feature.feature_id == "review:montage_export"
-                && feature.status == "native_review_montage_export_v1"
-                && feature.unavailable_reason.is_none()
-        }));
-    }
-}

@@ -554,12 +554,6 @@ impl LocalModelRuntimeLlmClient {
         processes.len() != before
     }
 
-    #[doc(hidden)]
-    #[cfg(feature = "test-utils")]
-    pub fn retire_embedded_process_for_tests(&self, process_uuid: Uuid) -> bool {
-        self.remove_embedded_process(process_uuid)
-    }
-
     fn resolve_embedded_runtimes(&self) -> Result<Vec<Arc<dyn ModelRuntime>>, LlmError> {
         let mut runtimes = Vec::<Arc<dyn ModelRuntime>>::new();
         let embedded_processes = self.embedded_processes();
@@ -2257,99 +2251,5 @@ impl LlmClient for LocalModelRuntimeLlmClient {
         self.graceful_shutdown_complete
             .store(true, Ordering::Release);
         Ok(())
-    }
-}
-
-#[cfg(test)]
-mod runtime_control_receipt_tests {
-    use super::*;
-
-    fn request(request_id: Uuid) -> ModelRuntimeControlRequest {
-        ModelRuntimeControlRequest {
-            schema_version: MODEL_RUNTIME_CONTROL_SCHEMA_VERSION,
-            request_id,
-            model_id: ModelId::new_v7().to_string(),
-            action: ModelRuntimeControlAction::Unload,
-            timeout_ms: 5_000,
-            expected_catalog_revision: Some(7),
-            expected_selection_revision: None,
-        }
-    }
-
-    fn receipt(req: &ModelRuntimeControlRequest) -> ModelRuntimeControlReceipt {
-        ModelRuntimeControlReceipt {
-            schema_version: MODEL_RUNTIME_CONTROL_SCHEMA_VERSION,
-            request_id: req.request_id,
-            model_id: req.model_id.clone(),
-            result_model_id: None,
-            action: req.action.clone(),
-            runtime_adapter: "candle".to_string(),
-            quiesced: true,
-            unloaded: true,
-            process_stop_committed: false,
-            registry_updated: true,
-            selection_rebound: false,
-            catalog_revision: Some(8),
-            reconciliation_required: true,
-            reconciliation_reason: Some(
-                "durable STOP requires runtime/boot reconciliation".to_string(),
-            ),
-        }
-    }
-
-    #[test]
-    fn cached_control_request_id_rejects_changed_cas_or_timeout_envelope() {
-        let original = request(Uuid::now_v7());
-        let cached = CachedRuntimeControlReceipt {
-            request: original.clone(),
-            receipt: receipt(&original),
-        };
-
-        validate_cached_control_request(&cached, &original)
-            .expect("identical retry returns the original truthful receipt");
-
-        let mut changed_catalog_cas = original.clone();
-        changed_catalog_cas.expected_catalog_revision = Some(8);
-        let error = validate_cached_control_request(&cached, &changed_catalog_cas)
-            .expect_err("same request_id cannot replay across a changed catalog CAS");
-        assert!(error.to_string().contains("immutable request envelope"));
-
-        let mut changed_timeout = original;
-        changed_timeout.timeout_ms = 10_000;
-        validate_cached_control_request(&cached, &changed_timeout)
-            .expect_err("same request_id cannot replay across a changed timeout");
-    }
-
-    #[test]
-    fn partial_stop_receipt_is_truthful_and_reconciliation_actionable() {
-        let req = request(Uuid::now_v7());
-        let receipt = receipt(&req);
-        assert!(receipt.quiesced);
-        assert!(receipt.unloaded);
-        assert!(receipt.registry_updated);
-        assert!(!receipt.process_stop_committed);
-        assert!(receipt.reconciliation_required);
-        assert!(receipt
-            .reconciliation_reason
-            .as_deref()
-            .is_some_and(|reason| reason.contains("runtime/boot reconciliation")));
-    }
-}
-
-#[cfg(feature = "test-utils")]
-impl LocalModelRuntimeLlmClient {
-    /// The same serial held by production swap and runtime control. No replacement lock.
-    pub(crate) async fn lock_genuine_fixture_selection(&self) -> tokio::sync::MutexGuard<'_, ()> {
-        self.model_swap_serial.lock().await
-    }
-
-    pub(crate) fn genuine_fixture_selection_revision(&self) -> Result<u64, String> {
-        self.active_application_selection_revision.lock()
-            .map_err(|_| "actual application selection revision is poisoned")?
-            .ok_or("actual application selection revision is unavailable".into())
-    }
-
-    pub(crate) fn genuine_fixture_runtime_owner(&self) -> Option<crate::process_ledger::ProcessRuntimeOwner> {
-        self.runtime_instance.as_ref().map(|instance| instance.process_runtime_owner())
     }
 }

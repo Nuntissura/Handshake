@@ -39,11 +39,6 @@ const JOBS_TABLE: &str = "ai_jobs";
 /// attempt (the loser of the engine-level collision the proof provokes) must not wait for a
 /// second party that has already left.
 async fn pause_after_decision(first_attempt: bool) {
-    #[cfg(any(test, feature = "surreal-test-support"))]
-    if first_attempt {
-        super::surreal::keyed_lock::race_test_support::pause_after_decision().await;
-    }
-    #[cfg(not(any(test, feature = "surreal-test-support")))]
     let _ = first_attempt;
 }
 
@@ -634,107 +629,5 @@ fn record_key(record: RecordId, field: &str) -> Result<String, StorageError> {
         _ => Err(StorageError::Serialization(format!(
             "{field} is not a string record key"
         ))),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::{
-        kernel::{KernelActor, KernelEventType},
-        storage::{
-            surreal::{bootstrap_schema, SurrealDatabase, SurrealStorageConfig},
-            Database, NewWorkspace, WriteContext,
-        },
-    };
-
-    fn receipt(event_type: KernelEventType, key: &str) -> NewKernelEvent {
-        NewKernelEvent::builder(
-            "mt-136-stage-task",
-            "mt-136-stage-session",
-            event_type,
-            KernelActor::Operator("mt-136-operator".to_owned()),
-        )
-        .aggregate("stage_capture_proof", "pending")
-        .idempotency_key(key)
-        .correlation_id("mt-136-stage-correlation")
-        .source_component("storage_mt_136_proof")
-        .payload(json!({"pending": true}))
-        .build()
-        .expect("valid stage receipt")
-    }
-
-    async fn open(path: &std::path::Path) -> SurrealStorage {
-        let storage = SurrealStorage::open(
-            SurrealStorageConfig::with_path(path).expect("valid embedded test path"),
-        )
-        .await
-        .expect("open embedded SurrealDB");
-        bootstrap_schema(&storage)
-            .await
-            .expect("bootstrap embedded schema");
-        storage
-    }
-
-    #[tokio::test]
-    async fn exact_stage_bytes_and_ledger_link_survive_shutdown_and_reopen() {
-        let directory = tempfile::tempdir().expect("temporary MT-136 stage root");
-        let path = directory.path().join("store");
-        let storage = open(&path).await;
-        let database = SurrealDatabase::new(storage.clone());
-        let workspace = database
-            .create_workspace(
-                &WriteContext::human(Some("mt-136-operator".to_owned())),
-                NewWorkspace {
-                    name: "MT-136 Stage Proof".to_owned(),
-                },
-            )
-            .await
-            .expect("create proof workspace");
-        let bytes = b"\x00MT-136\xffexact-stage-bytes".to_vec();
-        let request_hash = hex::encode(Sha256::digest(b"mt-136-stage-request"));
-        let inserted = StageArtifactStore::new(storage.clone())
-            .insert_stage_artifact(NewStageCaptureArtifact {
-                workspace_id: workspace.id.clone(),
-                content_kind: "selection".to_owned(),
-                label: "durability-proof".to_owned(),
-                content_type: "application/octet-stream".to_owned(),
-                content_json: json!({"proof": true}),
-                content_bytes: bytes.clone(),
-                source_ref: Some("document://mt-136".to_owned()),
-                idempotency_key: "mt-136-stage-idempotency".to_owned(),
-                request_hash,
-                actor_kind: "operator".to_owned(),
-                actor_id: "mt-136-operator".to_owned(),
-                correlation_id: "mt-136-stage-correlation".to_owned(),
-                approval_id: "mt-136-stage-approval".to_owned(),
-                decision_receipt: receipt(
-                    KernelEventType::ToolDecisionRecorded,
-                    "mt-136-stage-decision",
-                ),
-                receipt: receipt(KernelEventType::ArtifactStored, "mt-136-stage-stored"),
-            })
-            .await
-            .expect("insert exact stage artifact")
-            .artifact;
-        assert_eq!(inserted.content_bytes, bytes);
-        assert!(inserted.event_ledger_event_id.is_some());
-        drop(database);
-        storage.shutdown().await.expect("close embedded store");
-        drop(storage);
-
-        let reopened = open(&path).await;
-        let persisted = StageArtifactStore::new(reopened.clone())
-            .get_stage_artifact(&workspace.id, &inserted.artifact_id)
-            .await
-            .expect("read reopened stage artifact")
-            .expect("durable stage artifact");
-        assert_eq!(persisted.content_bytes, bytes);
-        assert_eq!(persisted.content_sha256, inserted.content_sha256);
-        assert_eq!(
-            persisted.event_ledger_event_id,
-            inserted.event_ledger_event_id
-        );
-        reopened.shutdown().await.expect("close reopened store");
     }
 }

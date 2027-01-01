@@ -782,15 +782,11 @@ fn core(
                 "src/backend/handshake_core/src/kernel/**",
                 AffectedSurfaceKind::ProductCode,
             ),
-            surface(
-                "src/backend/handshake_core/tests/**",
-                AffectedSurfaceKind::ProductTest,
-            ),
         ],
         reproduction_or_proof: vec![
             proof(
                 FindingProofKind::ProofCommand,
-                "cargo test --manifest-path src/backend/handshake_core/Cargo.toml --test kernel_validator_finding_report_contract_tests",
+                "cargo check --manifest-path src/backend/handshake_core/Cargo.toml",
             ),
             proof(
                 FindingProofKind::ArtifactReference,

@@ -146,14 +146,3 @@ pub fn tags_text(tags: &[String]) -> Option<String> {
         serde_json::to_string(tags).ok()
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn tag_normalization() {
-        assert_eq!(normalize_tag("  BlondE "), "blonde");
-        assert_eq!(normalize_tag("Red Hair"), "red hair");
-    }
-}

@@ -614,21 +614,3 @@ impl ChatRoute {
         }
     }
 }
-
-#[cfg(test)]
-impl ChatRoute {
-    /// A route with a chosen model and folder.
-    pub(super) fn ready_for_test(backend: Arc<dyn OperatorChatBackend>) -> Self {
-        Self {
-            open: true,
-            asked_for_models: true,
-            choice: Some((OperatorChatLaunchSelection::cli("a model", "codex"), "a model".to_owned())),
-            inventory: OperatorChatModelInventory {
-                own_session_id: Some("own".to_owned()),
-                ..OperatorChatModelInventory::default()
-            },
-            folder: ".".to_owned(),
-            ..Self::new(backend)
-        }
-    }
-}

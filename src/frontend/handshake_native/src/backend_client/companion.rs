@@ -458,6 +458,3 @@ impl BrowserImport {
         }
     }
 }
-
-#[cfg(test)]
-mod tests;

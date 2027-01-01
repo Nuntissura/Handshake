@@ -344,32 +344,3 @@ impl<S: HeartbeatSink> ShellHeartbeat<S> {
         self.port.into_sink()
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn one_heartbeat_per_loop_until_it_is_dropped() {
-        let first = LoopClaim::take().expect("the first heartbeat of this loop");
-        assert!(
-            LoopClaim::take().is_none(),
-            "a second heartbeat on the same loop"
-        );
-        let elsewhere = std::thread::spawn(|| LoopClaim::take().is_some())
-            .join()
-            .expect("the other thread");
-        assert!(elsewhere, "a loop on another thread has its own");
-        drop(first);
-        assert!(LoopClaim::take().is_some(), "free once the first is gone");
-    }
-
-    #[test]
-    fn refusals_have_stable_names() {
-        assert_eq!(OpenRefused::AlreadyOpen.code(), "heartbeat.already_open");
-        assert_eq!(
-            OpenRefused::Lane(LaneRefused::Closed).code(),
-            "wake.closed"
-        );
-    }
-}

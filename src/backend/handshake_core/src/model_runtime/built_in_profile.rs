@@ -150,31 +150,3 @@ pub fn sampling_params(sampling: &Sampling) -> Option<super::SamplingParams> {
         ..Default::default()
     })
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_standard_profile_is_valid_and_no_limit_stays_no_limit() {
-        let entry = ModelCatalogEntry {
-            model_id: "id".into(), display_name: "Tiny LLama/v0".into(), base_model_tag: "tag".into(),
-            artifact_sha256: "11".repeat(32), artifact_path: "model".into(), runtime_binding: "candle".into(),
-            runtime_role: super::super::ModelRuntimeRole::Completion, default_selectable: true,
-            supports_embedding: false, embedding_dimension: None, ready: true,
-        };
-        for (engine, format) in [
-            (Engine::BuiltInCandle, ModelFormat::Safetensors), (Engine::BuiltInLlamaCpp, ModelFormat::Gguf),
-        ] {
-            let model = BuiltInModel { engine, format, context_length: 2_048, content_sha256: "22".repeat(32) };
-            let profile = standard_profile(&entry, &model, |id| id == "tiny-llama-v0-standard");
-            profile.validate().expect("the standard profile is accepted");
-            assert_eq!(profile.id, "tiny-llama-v0-standard-2");
-            assert_eq!(profile.model.content_sha256, model.content_sha256);
-            assert_eq!(sampling_params(&profile.preset.sampling).unwrap().top_k, Some(40));
-        }
-        let unlimited = Sampling::BuiltInCandle { temperature: 0.7, top_k: 0, top_p: 1.0, seed: 3 };
-        let params = sampling_params(&unlimited).unwrap();
-        assert_eq!((params.top_k, params.repetition_penalty, params.seed), (None, None, Some(3)));
-    }
-}

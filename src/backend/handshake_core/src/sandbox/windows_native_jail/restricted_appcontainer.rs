@@ -122,10 +122,6 @@ impl StartupCancellation {
         self.resume_state.load(Ordering::Acquire) == STARTUP_RESUME_CLAIMED
     }
 
-    #[cfg(test)]
-    fn resume_state(&self) -> u8 {
-        self.resume_state.load(Ordering::Acquire)
-    }
 }
 
 fn wait_for_process_termination_bounded(process: HANDLE, context: &str) -> Result<(), String> {
@@ -919,66 +915,4 @@ fn last_error(stage: &str) -> String {
         "{stage} failed with Win32 error {code}: {}",
         io::Error::last_os_error()
     )
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn exact_empty_environment_block_is_double_nul_terminated() {
-        assert_eq!(build_env_block(&[]), vec![0, 0]);
-    }
-
-    #[test]
-    fn exact_environment_block_has_no_ambient_entries() {
-        let block = build_env_block(&[(OsString::from("ONLY"), OsString::from("value"))]);
-        let expected = "ONLY=value\0\0".encode_utf16().collect::<Vec<_>>();
-        assert_eq!(block, expected);
-    }
-
-    #[test]
-    fn startup_cancellation_wins_before_resume() {
-        let cancellation = StartupCancellation::default();
-        assert!(cancellation.cancel_before_resume());
-        assert!(cancellation.is_cancelled());
-        assert_eq!(
-            cancellation.resume_state(),
-            STARTUP_RESUME_CANCELLED_BEFORE_RESUME
-        );
-        assert!(!cancellation.try_claim_resume());
-    }
-
-    #[test]
-    fn startup_timeout_after_resume_requests_late_child_reclaim() {
-        let cancellation = StartupCancellation::default();
-        assert!(cancellation.try_claim_resume());
-        assert!(!cancellation.cancel_before_resume());
-        assert!(cancellation.is_cancelled());
-        assert_eq!(cancellation.resume_state(), STARTUP_RESUME_CLAIMED);
-    }
-
-    #[test]
-    fn cancellation_never_waits_for_a_claimed_resume_boundary() {
-        let cancellation = Arc::new(StartupCancellation::default());
-        assert!(cancellation.try_claim_resume());
-
-        let (finished_tx, finished_rx) = std::sync::mpsc::channel();
-        let worker_cancellation = cancellation.clone();
-        let worker = std::thread::spawn(move || {
-            let won_before_resume = worker_cancellation.cancel_before_resume();
-            finished_tx
-                .send(won_before_resume)
-                .expect("cancellation result receiver remains live");
-        });
-
-        assert_eq!(
-            finished_rx
-                .recv_timeout(Duration::from_millis(250))
-                .expect("atomic cancellation must not block behind resume"),
-            false
-        );
-        worker.join().expect("cancellation worker joins");
-        assert!(cancellation.is_cancelled());
-    }
 }

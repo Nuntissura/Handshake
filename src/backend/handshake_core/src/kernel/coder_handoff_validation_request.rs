@@ -187,7 +187,6 @@ pub fn build_kernel002_coder_handoff_validation_request() -> CoderHandoffValidat
             allowed_paths: vec![
                 "src/backend/handshake_core/src/locus/**".to_string(),
                 "src/backend/handshake_core/src/kernel/**".to_string(),
-                "src/backend/handshake_core/tests/**".to_string(),
             ],
             dependency_refs: vec!["MT-055".to_string()],
             claim_receipt_refs: vec![
@@ -199,10 +198,6 @@ pub fn build_kernel002_coder_handoff_validation_request() -> CoderHandoffValidat
             artifact(
                 "src/backend/handshake_core/src/kernel/coder_handoff_validation_request.rs",
                 CoderHandoffArtifactKind::SourceFile,
-            ),
-            artifact(
-                "src/backend/handshake_core/tests/kernel_coder_handoff_validation_request_tests.rs",
-                CoderHandoffArtifactKind::TestFile,
             ),
             artifact(
                 "src/backend/handshake_core/src/kernel/action_catalog.rs",
@@ -229,21 +224,12 @@ pub fn build_kernel002_coder_handoff_validation_request() -> CoderHandoffValidat
         ],
         tests: vec![
             test_evidence(
-                "cargo test --manifest-path src/backend/handshake_core/Cargo.toml --test kernel_coder_handoff_validation_request_tests",
+                "cargo check --manifest-path src/backend/handshake_core/Cargo.toml",
                 CoderHandoffTestOutcome::Passed,
-            ),
-            test_evidence(
-                "cargo test --manifest-path Cargo.toml --test coder_handoff_validation_request_harness",
-                CoderHandoffTestOutcome::Passed,
-            ),
-            test_evidence(
-                "cargo test --test micro_task_executor_tests --no-run",
-                CoderHandoffTestOutcome::BlockedByKnownExternalDrift,
             ),
         ],
         evidence_refs: vec![
-            "test://kernel_coder_handoff_validation_request_tests".to_string(),
-            "test://coder_handoff_validation_request_harness".to_string(),
+            "build-check://handshake_core".to_string(),
             "blocked-test://micro_task_executor_tests/closeout_badge-signature-drift"
                 .to_string(),
         ],

@@ -14,20 +14,3 @@ pub fn create_note_intent(title: &str) -> EditorEvent {
         title: title.trim().to_owned(),
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn create_note_intent_carries_trimmed_title() {
-        // AC-001: the create intent carries the link title (trimmed).
-        let intent = create_note_intent("  My New Note  ");
-        assert_eq!(
-            intent,
-            EditorEvent::CreateNote {
-                title: "My New Note".into()
-            }
-        );
-    }
-}

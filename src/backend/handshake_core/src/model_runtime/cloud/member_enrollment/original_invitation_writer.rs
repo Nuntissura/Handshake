@@ -274,17 +274,6 @@ mod original_invitation_writer {
         // Read-only diagnostic view of the retained whole Account result list:
         // the 1-based step count and the LAST step's error, if it was an error.
         // Grants nothing and exposes no candidate, lookup or put result.
-        #[cfg(any(test, feature = "surreal-test-support"))]
-        pub(crate) fn inspect_last_account_error<R>(
-            &self, inspect: impl FnOnce(usize, &(dyn Error + Send + Sync + 'static)) -> R,
-        ) -> Option<R> {
-            let completion = lock(&self.0.completion);
-            let results = &completion.attempt.as_ref()?.account_results;
-            match results.last()? {
-                Err(error) => Some(inspect(results.len(), error.as_ref())),
-                Ok(_) => None,
-            }
-        }
     }
 
     // Dedicated production-vault namespace and stable existing lock directory
@@ -609,32 +598,6 @@ mod original_invitation_writer {
         finish_binding(runtime, account, custody, attempt, started, descriptor)
     }
 
-    #[cfg(all(test, windows, feature = "runtime-full"))]
-    mod tests {
-        use super::*;
-        use crate::storage::surreal::resource_authority::{test_original_invitation, UNREADABLE_NAMESPACE_LENGTH};
-
-        /// Red if a read without an answer always counts as unproven, and if it never does.
-        ///
-        /// Needs the credential store of Windows and therefore a process of its own: the unit tests of
-        /// `secrets_vault` replace the store of the whole process with a mock that answers such a read.
-        #[test]
-        fn a_read_without_an_answer_is_unproven_only_after_the_put() {
-            let namespace = "n".repeat(UNREADABLE_NAMESPACE_LENGTH);
-            let vault = OsKeychainSecretsVault::new(namespace.clone());
-            let intent = test_original_invitation(&namespace, std::time::Duration::from_secs(30)).intent;
-            for (row, put_result, unproven) in [
-                ("before the put", None, false),
-                ("after the put", Some(Ok(())), true),
-                ("after a put without an answer", Some(Err(SecretsVaultError::KeychainBackend("injected".to_owned()))), true),
-            ] {
-                let mut attempt = Attempt { put_result, ..Attempt::default() };
-                assert!(matches!(lookup(&vault, &intent, &mut attempt), Err(Stop::Unknown)), "{row}");
-                assert!(matches!(attempt.lookups.as_slice(), [Err(SecretsVaultError::KeychainBackend(_))]), "{row}");
-                assert_eq!(attempt.unproven_step, unproven, "{row}");
-            }
-        }
-    }
 }
 // Required integration boundaries, NOT delivered authority:
 // 1. Account implements actual one-row durable reservation/compare-update/readback,

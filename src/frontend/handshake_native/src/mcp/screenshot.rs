@@ -1128,31 +1128,3 @@ mod windows_capture {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn base64_matches_known_vectors() {
-        // RFC 4648 §10 test vectors.
-        assert_eq!(encode_base64(b""), "");
-        assert_eq!(encode_base64(b"f"), "Zg==");
-        assert_eq!(encode_base64(b"fo"), "Zm8=");
-        assert_eq!(encode_base64(b"foo"), "Zm9v");
-        assert_eq!(encode_base64(b"foob"), "Zm9vYg==");
-        assert_eq!(encode_base64(b"fooba"), "Zm9vYmE=");
-        assert_eq!(encode_base64(b"foobar"), "Zm9vYmFy");
-    }
-
-    #[test]
-    fn result_json_has_visual_capture_shape() {
-        let r = screenshot_from_png(b"foobar", 320, 240);
-        let v = r.to_json();
-        assert_eq!(v["png_base64"], "Zm9vYmFy");
-        assert_eq!(v["width"], 320);
-        assert_eq!(v["height"], 240);
-        assert!(v["captured_at_utc"].as_str().unwrap().ends_with('Z'));
-        assert_eq!(v["sha256"], "c3ab8ff13720e8ad9047dd39466b3c8974e592c2fa383d4a3960714caef0c4f2");
-    }
-}

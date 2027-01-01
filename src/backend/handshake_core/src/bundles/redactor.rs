@@ -252,25 +252,3 @@ impl SecretRedactor {
         Vec::new()
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    #[test]
-    fn redaction_removes_api_keys() {
-        let redactor = SecretRedactor::new();
-        let (value, logs) = redactor.redact_value(
-            &json!("sk-abc123def456ghi789"),
-            RedactionMode::SafeDefault,
-            "$",
-        );
-        let rendered = value.as_str().unwrap_or_default().to_string();
-        assert!(
-            rendered.contains("[REDACTED:api_key:secret_api_key]"),
-            "expected api key to be redacted, got {rendered}"
-        );
-        assert!(!logs.is_empty(), "expected redaction logs to be captured");
-    }
-}

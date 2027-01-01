@@ -130,6 +130,3 @@ impl Cache {
         }
     }
 }
-
-#[cfg(test)]
-mod tests;

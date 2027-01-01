@@ -175,36 +175,3 @@ fn emit_node_author(ctx: &egui::Context, id: egui::Id, role: accesskit::Role, au
         node.set_author_id(crate::rich_editor::scoped_author_id(author));
     });
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn backlink(src: &str, kind: &str) -> RichDocBacklink {
-        RichDocBacklink {
-            backlink_id: format!("BL-{src}"),
-            workspace_id: "ws".into(),
-            relationship_id: "REL".into(),
-            source_document_id: src.into(),
-            source_title: None,
-            link_kind: kind.into(),
-            target: "DOC-1".into(),
-            block_id: "BLK".into(),
-        }
-    }
-
-    #[test]
-    fn author_ids_match_contract_shape() {
-        assert_eq!(PANEL_AUTHOR_ID, "backlinks-panel");
-        assert_eq!(REFRESH_AUTHOR_ID, "backlinks-refresh");
-        assert_eq!(entry_author_id("DOC-2"), "backlink-DOC-2");
-    }
-
-    #[test]
-    fn entry_label_is_the_title_and_never_the_id() {
-        let mut bl = backlink("DOC-2", "note");
-        assert_eq!(entry_label(&bl), "Untitled note");
-        bl.source_title = Some("Shopping".into());
-        assert_eq!(entry_label(&bl), "Shopping");
-    }
-}

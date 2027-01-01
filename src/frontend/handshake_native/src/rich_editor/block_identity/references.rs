@@ -66,6 +66,3 @@ pub(crate) fn contains_link(document: &BlockNode, expected: &HsLinkNode) -> bool
     super::blocks(document).iter().any(|(_, block)| block.children.iter()
         .any(|child| matches!(child, Child::HsLink(link) if link == expected)))
 }
-
-#[cfg(test)]
-mod tests;

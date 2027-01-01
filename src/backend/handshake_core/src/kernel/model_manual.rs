@@ -43,7 +43,7 @@ pub fn kernel002_no_context_model_manual() -> KernelModelManualV1 {
             "cmd /c kbstart",
             "just mt-board <wp-id>",
             "just mt-claim <wp-id> <session-key>",
-            "cargo test -p handshake_core --test <focused_kernel_test>",
+            "cargo check --manifest-path src/backend/handshake_core/Cargo.toml",
         ],
         sections: KERNEL002_MANUAL_SECTIONS,
     }

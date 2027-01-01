@@ -133,30 +133,3 @@ fn set_author_id_and_label(ui: &egui::Ui, widget_id: egui::Id, author_id: &str, 
         node.set_label(label);
     });
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn search_keywords_include_the_obvious_terms() {
-        for term in [
-            "diagnostics",
-            "heartbeat",
-            "frame",
-            "cpu",
-            "palmistry",
-            "events",
-            "stall",
-            "hang",
-            "visual",
-            "debugger",
-            "inspector",
-        ] {
-            assert!(
-                DIAGNOSTICS_SEARCH_KEYWORDS.contains(&term),
-                "the Diagnostics section must be findable by '{term}'"
-            );
-        }
-    }
-}

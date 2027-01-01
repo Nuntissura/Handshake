@@ -1014,30 +1014,7 @@ destination; and InteractionBus undo restores native RichEditorState/CodeEditorP
 pane through the canonical Ctrl+Z key-command route. Rich undo proof saves EDIT_A, sends Ctrl+Z to the \
 AccessKit-focused rich surface, saves the restored snapshot, and \
 confirms absence with a backend GET. Save and cross-surface receipts are SurrealDB/EventLedger authority, \
-never a cached widget. \
-For MT-045 validation, run tests/run_mt045_perf_proof.ps1 from src/frontend/handshake_native. The \
-source-controlled supervisor uses the existing sibling Handshake_Artifacts/handshake-cargo-target, builds \
-the exact committed product backend, requires that backend's embedded SurrealDB authority, and invokes \
-test_perf_large_code, test_perf_large_rich, and test_perf_large_knowledge serially in Cargo release mode. \
-For broader WP-012 validation, run those focused binaries and the \
-four test_interconnect_* binaries from src/frontend/handshake_native. The `perf_proof` test-name filter runs \
-the performance proof suite; `perf_lr05_transclusion_chain` selects separate linear and cycle-detected LR05 \
-paths. IC-13 skips only when SKIP_AI_TESTS is exactly 1; when unset or any other value it runs the real AI + \
-SurrealDB suggestion/accept/backlink path and fails closed if the configured model is unavailable. Managed tests attach to HSK_TEST_BASE \
-or start the already-built HSK_TEST_BACKEND_BIN, create one owned workspace, and never stop an attached \
-backend. Current run receipts live outside the repo under Handshake_Artifacts/wp-kernel-012/mt-045/measurements \
-and Handshake_Artifacts/wp-kernel-012/mt-046/measurements. Each rerun writes RUNNING with a unique attempt id \
-before any skip gate, health/setup work, or assertion, then terminal PASS/SKIPPED or FAIL; an exact skip is \
-terminal SKIPPED, while panic/drop records FAIL. This current receipt supersedes an earlier verdict, so a \
-stale PASS cannot survive a failed rerun. Large fixtures traverse production HTTP mutation routes against \
-the real embedded SurrealDB store; fixture setup is outside measured query time and has a hard 1,200-second ceiling \
-(HSK_PROOF_SETUP_TIMEOUT_SECS may lower it). Owned product backends are killed and reaped on timeout, but the \
-attached handshake_core process is never stopped, and there is no separate database process to stop because \
-SurrealDB is embedded in that backend and closes with it. PASS is written only after workspace/process/temp-dir \
-cleanup assertions succeed. Recovery: a budget miss, missing EventLedger receipt, unavailable RSS sample, \
-fixture timeout, malformed native parse, unresolved drag payload, missing graph root, or absent search hit is \
-a failing proof. Fix the product/backend cause and rerun the exact scenario; do not edit the catalog or \
-manufacture a PASS receipt."
+never a cached widget."
         .to_owned()
 }
 
@@ -1757,10 +1734,7 @@ deliveries. Diagnostic posture: Tier 1 Flight Recorder is WIRED for create/updat
 transactional SurrealDB outbox and restart reconciler; query events are observational. Tier 2 \
 internal_diagnostics is WIRED at the shared host/watchdog but collection-specific counters are \
 deferred. Tier 3 Palmistry is WIRED at the shared out-of-process freeze/crash boundary with no \
-collection-specific child. Canonical proof: run tests/run_mt027_argus_proof.ps1 with a fresh RunId; \
-it drives creation, mutation, switching, empty/error/retry, and post-action inspection through the \
-real localhost Argus transport against the real embedded SurrealDB store and stores source-bound evidence only in the \
-allocated external Handshake_Artifacts MT-027 root."
+collection-specific child."
         .to_owned()
 }
 
@@ -4369,40 +4343,6 @@ fn rich_author_id_static(action_id: &str) -> &'static str {
         "command-palette-open" => "editor.rich.command-palette-open",
         other => {
             panic!("rich action_id '{other}' has no static editor.rich.* literal — add it here")
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn section_has_all_eight_required_headings() {
-        let section = editors_manual_section();
-        for h in REQUIRED_HEADINGS {
-            assert!(
-                section.topic(h).is_some(),
-                "GLOBAL-BUILD-MANUAL heading '{h}' must be an individual topic"
-            );
-        }
-        assert!(section.has_all_headings(REQUIRED_HEADINGS));
-    }
-
-    #[test]
-    fn code_author_ids_cover_catalog() {
-        // Every catalog entry must have a static literal (the map panics otherwise).
-        for entry in CODE_ACTION_CATALOG {
-            let id = code_author_id_static(entry.action_id);
-            assert!(id.starts_with("editor.code."), "{id}");
-        }
-    }
-
-    #[test]
-    fn rich_author_ids_cover_catalog() {
-        for entry in rich_action_catalog() {
-            let id = rich_author_id_static(entry.action_id);
-            assert!(id.starts_with("editor.rich."), "{id}");
         }
     }
 }

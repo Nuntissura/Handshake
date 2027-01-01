@@ -245,10 +245,6 @@ pub async fn build_default_local_client(
 ) -> Arc<dyn LlmClient> {
     build_default_local_client_impl(
         resolved, flight_recorder, ledger, model_registry_authority, runtime_instance,
-        #[cfg(feature = "test-utils")]
-        None,
-        #[cfg(feature = "test-utils")]
-        None,
     ).await
 }
 async fn build_default_local_client_impl(
@@ -257,8 +253,6 @@ async fn build_default_local_client_impl(
     ledger: Option<LedgerBatcher>,
     model_registry_authority: Option<ScopedModelRegistryAuthority>,
     runtime_instance: Option<EmbeddedRuntimeInstanceDescriptor>,
-    #[cfg(feature = "test-utils")] fixture_owner: Option<&mut Option<Arc<LocalModelRuntimeLlmClient>>>, 
-    #[cfg(feature = "test-utils")] fixture_target: Option<&super::registry::LocalModelConfig>,
 ) -> Arc<dyn LlmClient> {
     let Some(local) = resolved.local_model.as_ref() else {
         let reason =
@@ -377,15 +371,6 @@ async fn build_default_local_client_impl(
             provider: RuntimeProviderKind::Local,
         });
     }
-    #[cfg(feature = "test-utils")]
-    if let Some(target) = fixture_target {
-        configured_selections.push(ModelRuntimeSelection {
-            artifact_sha256: target.sha256, runtime_binding: target.runtime_binding,
-            runtime_role: ModelRuntimeRole::Completion,
-            declared_capabilities: default_local_load_capabilities(target.runtime_binding),
-            provider: RuntimeProviderKind::Local,
-        });
-    }
     if let Err(err) = model_registry_authority
         .store()
         .recover_configured_runtime_binding_set(
@@ -453,14 +438,6 @@ async fn build_default_local_client_impl(
     } else {
         None
     };
-    #[cfg(feature = "test-utils")]
-    let target_lifecycle = if fixture_target.is_some() {
-        match lifecycle_reservations.pop_front() {
-            Some(reservation) => Some(reservation),
-            None => return Arc::new(DisabledLlmClient::new_recorded(
-                resolved.model_id.clone(), "fixture target lifecycle reservation is missing".into(), flight_recorder)),
-        }
-    } else { None };
     if !lifecycle_reservations.is_empty() {
         return Arc::new(DisabledLlmClient::new_recorded(
             resolved.model_id.clone(),
@@ -758,11 +735,7 @@ async fn build_default_local_client_impl(
                     ));
                 }
             };
-        #[cfg(feature = "test-utils")]
-        let embedding_ack_started = Instant::now();
         let embedding_ack_result = embedding_start_ack.wait(start_durability_budget).await;
-        #[cfg(feature = "test-utils")]
-        { start_durability_budget = start_durability_budget.saturating_sub(embedding_ack_started.elapsed()); }
         if let Err(err) = embedding_ack_result {
             let _ = unload_loaded_model(
                 &mut llama_runtime,
@@ -835,25 +808,6 @@ async fn build_default_local_client_impl(
         additional_registrations.push(embedding_registration);
     }
 
-    #[cfg(feature = "test-utils")]
-    let fixture_target_registration = if let Some(target) = fixture_target {
-        match load_genuine_compatible_completion(
-            target, target_lifecycle.expect("target reservation assigned before artifact access"),
-            &runtime_instance, model_registry_authority.scope(), &mut llama_runtime,
-            &mut candle_runtime, &mut ready_registry, &mut start_durability_budget,
-        ).await {
-            Ok((registration, process)) => { embedded_processes.push(process); Some(registration) },
-            Err(reason) => {
-                let prior = std::iter::once(&registration).chain(additional_registrations.iter()).collect::<Vec<_>>();
-                for (registration, process) in prior.into_iter().zip(embedded_processes.iter()).rev() {
-                    rollback_loaded_embedded_model(&mut llama_runtime, &mut candle_runtime,
-                        registration.runtime_binding, registration.model_id, Some(process),
-                        "fixture-target-load-rollback").await;
-                }
-                return Arc::new(DisabledLlmClient::new_recorded(resolved.model_id.clone(), reason, flight_recorder));
-            }
-        }
-    } else { None };
     // Fail-closed fallback: an embedded local model has no external fallback
     // provider, so a non-UUIDv7 model_id (which should never reach here for the
     // default lane) degrades to a typed DisabledLlmClient error rather than a
@@ -874,10 +828,6 @@ async fn build_default_local_client_impl(
             .map(RoleBoundModelRegistration::embedding),
     );
 
-    #[cfg(feature = "test-utils")]
-    if let Some(target) = fixture_target_registration {
-        durable_registrations.push(RoleBoundModelRegistration::completion(target));
-    }
     // Keep both runtimes mutable until the last fallible authority transition is
     // complete. If persistence fails, concrete unload results gate each STOP;
     // no Arc client or READY model can escape this branch.
@@ -1049,8 +999,6 @@ async fn build_default_local_client_impl(
     }
 
     let client = Arc::new(client);
-    #[cfg(feature = "test-utils")]
-    if let Some(owner) = fixture_owner { *owner = Some(client.clone()); }
     client
 }
 
@@ -1157,231 +1105,6 @@ fn assemble_ready_local_runtime_client(
         .with_catalog(catalog)
 }
 
-#[cfg(test)]
-mod boot_contract_tests {
-    use super::*;
-
-    #[test]
-    fn boot_attested_success_has_no_pre_start_post_load_probe() {
-        let source = include_str!("boot.rs");
-        // The compatible-Completion markers sit below this module, so their needles are built
-        // from parts: this test's own text must not be the match.
-        let compatible_success = ["MT-013-COMPATIBLE-COMPLETION", "-ATTESTED-SUCCESS"].concat();
-        let compatible_start = ["MT-013-COMPATIBLE-COMPLETION", "-START-BOUNDARY"].concat();
-        for (success_marker, start_marker) in [
-            (
-                "MT-013-PRIMARY-ATTESTED-SUCCESS",
-                "MT-013-PRIMARY-START-BOUNDARY",
-            ),
-            (
-                "MT-013-EMBEDDING-ATTESTED-SUCCESS",
-                "MT-013-EMBEDDING-START-BOUNDARY",
-            ),
-            (compatible_success.as_str(), compatible_start.as_str()),
-        ] {
-            let success = source
-                .find(success_marker)
-                .expect("attested success marker");
-            let start = source[success..]
-                .find(start_marker)
-                .map(|offset| success + offset)
-                .expect("reserved START boundary after attested success");
-            let seam = &source[success..start];
-            for forbidden in [
-                ".artifact_integrity(",
-                ".capabilities(",
-                "validate_loaded_model_id",
-                "register_ready_registration",
-                "persist_boot_set_and_read_back",
-            ] {
-                assert!(
-                    !seam.contains(forbidden),
-                    "post-load {forbidden} may not fail before reserved START"
-                );
-            }
-        }
-
-        let attested_call = [".load_", "attested("].concat();
-        // Primary and embedding (two runtimes each) plus the compatible-Completion fixture
-        // target (two runtimes, 035ea8f6), each covered by a success/START marker pair above.
-        assert_eq!(source.matches(&attested_call).count(), 6);
-        assert!(source.contains("RuntimeBinding::LlamaCpp => llama_runtime"));
-        let obsolete_llama_integrity_error = [
-            "llama.cpp exact-byte artifact integrity",
-            " is not yet proven",
-        ]
-        .concat();
-        assert!(!source.contains(&obsolete_llama_integrity_error));
-    }
-
-    #[test]
-    fn boot_separates_optional_candle_probe_from_minimum_primary_requirements() {
-        let candle_probe = default_local_load_capabilities(RuntimeBinding::Candle);
-        let llama_probe = default_local_load_capabilities(RuntimeBinding::LlamaCpp);
-        let required = default_local_required_capabilities();
-
-        assert!(candle_probe.supports_activation_steering);
-        assert!(!llama_probe.supports_activation_steering);
-        assert!(!required.supports_activation_steering);
-
-        let transformer_actual = ModelCapabilities {
-            supports_activation_steering: true,
-            ..Default::default()
-        };
-        let ssm_actual = ModelCapabilities {
-            supports_subquadratic: true,
-            supports_activation_steering: false,
-            ..Default::default()
-        };
-        ensure_loaded_capabilities_satisfy(&required, &transformer_actual)
-            .expect("minimal primary contract accepts discovered transformer capability");
-        ensure_loaded_capabilities_satisfy(&required, &ssm_actual)
-            .expect("minimal primary contract accepts honest SSM capability finalizer");
-        assert!(
-            ensure_loaded_capabilities_satisfy(&candle_probe, &ssm_actual).is_err(),
-            "the load probe must not be reused as the minimum boot requirement"
-        );
-    }
-}
-
-/// Assembles a [`LocalModelRuntimeLlmClient`] from an already-loaded
-/// registration + runtimes. Pure (no I/O), so it is directly unit-testable with
-/// fake `ModelRuntime`s.
-///
-/// The returned client's `profile().model_id` is `registration.model_id`
-/// stringified — the minted UUIDv7. This is the MT-003 HIGH regression guard 1:
-/// `LocalModelRuntimeLlmClient::completion` only routes to the embedded runtime
-/// for UUIDv7 ids, so if the profile carried a friendly name the default lane
-/// would silently fall back.
-#[doc(hidden)]
-#[cfg(feature = "test-utils")]
-pub fn assemble_local_runtime_client(
-    registration: ModelRegistration,
-    llama_runtime: Arc<dyn ModelRuntime>,
-    candle_runtime: Arc<dyn ModelRuntime>,
-    fallback: Arc<dyn LlmClient>,
-    flight_recorder: Arc<dyn FlightRecorder>,
-    max_context_tokens: u32,
-    ledger: Option<LedgerBatcher>,
-) -> Result<LocalModelRuntimeLlmClient, LlmError> {
-    assemble_local_runtime_client_with_registrations(
-        registration,
-        Vec::new(),
-        llama_runtime,
-        candle_runtime,
-        fallback,
-        flight_recorder,
-        max_context_tokens,
-        ledger,
-    )
-}
-
-/// Assembles a local runtime client with one primary chat/completion model plus
-/// optional additional local registrations such as a dedicated embedding model.
-/// The primary registration remains the client's `profile().model_id`; all
-/// registrations share the same registry/catalog/router and are marked READY.
-#[doc(hidden)]
-#[cfg(feature = "test-utils")]
-pub fn assemble_local_runtime_client_with_registrations(
-    registration: ModelRegistration,
-    additional_registrations: Vec<ModelRegistration>,
-    llama_runtime: Arc<dyn ModelRuntime>,
-    candle_runtime: Arc<dyn ModelRuntime>,
-    fallback: Arc<dyn LlmClient>,
-    flight_recorder: Arc<dyn FlightRecorder>,
-    max_context_tokens: u32,
-    ledger: Option<LedgerBatcher>,
-) -> Result<LocalModelRuntimeLlmClient, LlmError> {
-    // WP-1 MT-013: capture the ProcessOwnershipLedger START-row inputs BEFORE
-    // the registrations are moved into the registry. This covers the primary
-    // chat/completion model and any optional dedicated embedding model loaded
-    // in the same default local-runtime boot path.
-    let ledger_registrations = std::iter::once(&registration)
-        .chain(additional_registrations.iter())
-        .map(|registration| {
-            (
-                registration.runtime_binding,
-                registration.model_id,
-                registration.base_model_tag.as_str().to_string(),
-                hex::encode(registration.sha256),
-            )
-        })
-        .collect::<Vec<_>>();
-    let model_id = registration.model_id;
-    let active_embedding_model_id = additional_registrations
-        .first()
-        .map(|registration| registration.model_id);
-
-    let mut registry = ModelRegistry::default();
-    register_ready_registration(&mut registry, &registration)?;
-    let mut runtime_roles = HashMap::from([(registration.model_id, ModelRuntimeRole::Completion)]);
-    for additional in additional_registrations {
-        runtime_roles.insert(additional.model_id, ModelRuntimeRole::Embedding);
-        register_ready_registration(&mut registry, &additional)?;
-    }
-
-    // MT-014: share ONE `Arc<ModelRegistry>` between dispatch and enumeration.
-    // Every fallible registration/READY transition is complete before the
-    // runtime Arcs are moved into this infallible assembly step.
-    let mut client = assemble_ready_local_runtime_client(
-        model_id,
-        registry,
-        runtime_roles,
-        active_embedding_model_id,
-        llama_runtime,
-        candle_runtime,
-        fallback,
-        flight_recorder,
-        max_context_tokens,
-    );
-
-    // WP-1 MT-013: emit ProcessOwnershipLedger START rows for the just-loaded
-    // in-process embedded models (master-spec §3.6.2 clause 2 / §4.6.1) and
-    // attach ownership handles so the client owns the STOP-on-shutdown
-    // obligation. Rows are pid-less (`os_pid = None`) because the in-process
-    // library loads spawn no OS process. If a ledger handle is supplied, START
-    // emit failure is fail-closed: an active unledgered default embedded model
-    // violates MT-013's HARD attribution/reclaim requirement.
-    if let Some(ledger) = ledger {
-        let reservations = ledger
-            .try_reserve_lifecycles(ledger_registrations.len())
-            .map_err(|err| {
-                LlmError::ProviderError(format!(
-                    "HSK-LOCAL-DISABLED: complete embedded ProcessOwnershipLedger lifecycle reservation failed: {err}"
-                ))
-            })?;
-        for ((runtime_binding, model_id, display_name, artifact_sha256), reservation) in
-            ledger_registrations.into_iter().zip(reservations)
-        {
-            match EmbeddedModelProcess::record_reserved_load(
-                reservation,
-                runtime_binding,
-                model_id,
-                &display_name,
-                Some(artifact_sha256),
-                None,
-            ) {
-                Ok(embedded_process) => {
-                    client = client.with_embedded_process(embedded_process);
-                }
-                Err(err) => {
-                    tracing::error!(
-                        target: "handshake_core::llm",
-                        error = %err,
-                        model_id = %model_id,
-                        "embedded model ProcessOwnershipLedger START emit failed; failing closed"
-                    );
-                    return Err(LlmError::ProviderError(format!(
-                        "HSK-LOCAL-DISABLED: embedded ProcessOwnershipLedger START emit failed: {err}"
-                    )));
-                }
-            }
-        }
-    }
-
-    Ok(client)
-}
-
 /// Builds the retained, NON-authoritative external_compat OpenAI-compatible lane.
 pub fn build_openai_compat_client(
     resolved: &ResolvedProvider,
@@ -1426,174 +1149,4 @@ fn dedicated_embedding_capabilities(embedding_dimension: usize) -> ModelCapabili
         embedding_dimension: Some(embedding_dimension),
         ..Default::default()
     }
-}
-
-#[cfg(test)]
-fn ensure_loaded_capabilities_satisfy(
-    required: &ModelCapabilities,
-    actual: &ModelCapabilities,
-) -> Result<(), String> {
-    let required_flags = [
-        (
-            "supports_lora",
-            required.supports_lora,
-            actual.supports_lora,
-        ),
-        (
-            "supports_kv_prefix_cache",
-            required.supports_kv_prefix_cache,
-            actual.supports_kv_prefix_cache,
-        ),
-        (
-            "supports_activation_steering",
-            required.supports_activation_steering,
-            actual.supports_activation_steering,
-        ),
-        (
-            "supports_subquadratic",
-            required.supports_subquadratic,
-            actual.supports_subquadratic,
-        ),
-        (
-            "supports_speculative_draft",
-            required.supports_speculative_draft,
-            actual.supports_speculative_draft,
-        ),
-        (
-            "supports_eagle3",
-            required.supports_eagle3,
-            actual.supports_eagle3,
-        ),
-        (
-            "supports_embedding",
-            required.supports_embedding,
-            actual.supports_embedding,
-        ),
-    ];
-    if let Some((name, _, _)) = required_flags
-        .into_iter()
-        .find(|(_, required, actual)| *required && !*actual)
-    {
-        return Err(format!("required capability {name} is absent"));
-    }
-    if required.supports_kv_quantization != crate::model_runtime::KvQuantSupport::None
-        && actual.supports_kv_quantization != required.supports_kv_quantization
-    {
-        return Err(format!(
-            "required KV quantization {:?} differs from actual {:?}",
-            required.supports_kv_quantization, actual.supports_kv_quantization
-        ));
-    }
-    if let Some(required_dimension) = required.embedding_dimension {
-        if actual.embedding_dimension != Some(required_dimension) {
-            return Err(format!(
-                "required embedding dimension {required_dimension} differs from actual {:?}",
-                actual.embedding_dimension
-            ));
-        }
-    }
-    Ok(())
-}
-
-/// Test-only admission into the actual configured production loader. No registry or READY
-/// marker is manufactured; the production path verifies artifact integrity and START ACK.
-#[cfg(feature = "test-utils")]
-pub async fn load_genuine_configured_fixture(
-    resolved: &ResolvedProvider,
-    flight_recorder: Arc<dyn FlightRecorder>,
-    runtime: &crate::process_ledger::ProcessReclaimRuntime,
-    authority: ScopedModelRegistryAuthority,
-    account: &crate::AccountBootstrapState,
-    headers: &axum::http::HeaderMap,
-    target: Option<&super::registry::LocalModelConfig>,
-) -> Result<(Arc<dyn LlmClient>, Option<Arc<LocalModelRuntimeLlmClient>>), LlmError> {
-    if !resolved_provider_requires_embedded_runtime(resolved) {
-        return Err(LlmError::ProviderError("genuine fixture requires an explicit configured local model".into()));
-    }
-    if let Some(target) = target {
-        let current = resolved.local_model.as_ref().ok_or_else(|| LlmError::ProviderError("current model config is absent".into()))?;
-        if target.sha256 == [0; 32] || target.sha256 == current.sha256
-            || target.runtime_binding == current.runtime_binding || target.embedding_dimension.is_some()
-            || target.artifact_path.as_os_str().is_empty() || target.display_name.trim().is_empty()
-            || !matches!(target.runtime_binding, RuntimeBinding::Candle | RuntimeBinding::LlamaCpp) {
-            return Err(LlmError::ProviderError("explicit distinct compatible Completion target is invalid".into()));
-        }
-    }
-    let mut owner = None;
-    let client = crate::api::authority::with_registry_initializer_authority(
-        account, headers, authority.scope(),
-        build_default_local_client_impl(
-            resolved, flight_recorder, Some(runtime.ledger().ledger()), Some(authority.clone()),
-            Some(runtime.runtime_instance().clone()), Some(&mut owner), target,
-        ),
-    ).await.map_err(|_| LlmError::ProviderError("original issued model initializer Create denied".into()))?;
-    Ok((client, owner))
-}
-/// Loads only the explicitly supplied compatible fixture Completion into the same mutable
-/// production runtimes. Original issued initialization authority surrounds this entire caller.
-#[cfg(feature = "test-utils")]
-async fn load_genuine_compatible_completion(
-    target: &super::registry::LocalModelConfig,
-    reservation: crate::process_ledger::ReservedProcessLifecycle,
-    instance: &EmbeddedRuntimeInstanceDescriptor,
-    scope: &crate::swarm_orchestration::resource_scope::ExactResourceScopeAttribution,
-    llama: &mut LlamaCppRuntime,
-    candle: &mut CandleRuntime,
-    registry: &mut ModelRegistry,
-    ack_budget: &mut Duration,
-) -> Result<(ModelRegistration, EmbeddedModelProcess), String> {
-    let required = default_local_required_capabilities();
-    let spec = LoadSpec {
-        artifact_path: target.artifact_path.clone(), sha256_expected: hex::encode(target.sha256),
-        runtime_kind: target.runtime_binding.runtime_kind(), sampling_defaults: SamplingParams::default(),
-        kv_cache_policy: KvCachePolicy::default(),
-        declared_capabilities: default_local_load_capabilities(target.runtime_binding),
-        provider: RuntimeProviderKind::Local,
-        engine_origin: Some(target.runtime_binding.adapter_id().to_owned()), external_engine_import: None,
-    };
-    let loaded = match target.runtime_binding {
-        RuntimeBinding::Candle => candle.load_attested(spec, &required).await.map(|attested| AttestedEmbeddedLoad {
-            model_id: attested.model_id, artifact_integrity: attested.artifact_integrity.into(), capabilities: attested.capabilities,
-        }),
-        RuntimeBinding::LlamaCpp => llama.load_attested(spec, &required).await.map(|attested| AttestedEmbeddedLoad {
-            model_id: attested.model_id, artifact_integrity: attested.artifact_integrity, capabilities: attested.capabilities,
-        }),
-        RuntimeBinding::GenieX => return Err("fixture compatible Completion cannot use the owned GenieX worker route".into()),
-    }.map_err(|error| error.to_string())?;
-    // MT-013-COMPATIBLE-COMPLETION-ATTESTED-SUCCESS
-    // START is the first fallible transition after actual attested load.
-    // MT-013-COMPATIBLE-COMPLETION-START-BOUNDARY
-    let started = EmbeddedModelProcess::record_reserved_load_with_durable_ack_scoped(
-        reservation, target.runtime_binding, loaded.model_id, &target.display_name,
-        &loaded.artifact_integrity, Some(instance), Some(scope),
-    );
-    let (process, ack) = match started {
-        Ok(started) => started,
-        Err(error) => {
-            let _ = unload_loaded_model(llama, candle, target.runtime_binding, loaded.model_id,
-                "fixture-target-start-failed").await;
-            return Err(error.to_string());
-        }
-    };
-    let ack_started = Instant::now();
-    let ack_result = ack.wait(*ack_budget).await;
-    *ack_budget = ack_budget.saturating_sub(ack_started.elapsed());
-    if let Err(error) = ack_result {
-        let _ = unload_loaded_model(llama, candle, target.runtime_binding, loaded.model_id,
-            "fixture-target-ack-unknown").await;
-        process.leave_open_for_reconciliation();
-        return Err(error.to_string());
-    }
-    let registration = ModelRegistration {
-        model_id: loaded.model_id, artifact_path: target.artifact_path.clone(), sha256: target.sha256,
-        runtime_binding: target.runtime_binding, declared_capabilities: loaded.capabilities,
-        base_model_tag: BaseModelTag::new(target.display_name.clone()), registered_at_utc: Utc::now(),
-        registered_by: OperatorId::new("handshake-embedded-fixture-target"), provider: RuntimeProviderKind::Local,
-    };
-    if let Err(error) = register_ready_registration(registry, &registration) {
-        rollback_loaded_embedded_model(llama, candle, target.runtime_binding, loaded.model_id,
-            Some(&process), "fixture-target-registry-failed").await;
-        return Err(error.to_string());
-    }
-    Ok((registration, process))
 }

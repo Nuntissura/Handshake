@@ -953,6 +953,3 @@ pub(crate) async fn prepare(
     .await?;
     Ok(outcome)
 }
-
-#[cfg(test)]
-mod tests;

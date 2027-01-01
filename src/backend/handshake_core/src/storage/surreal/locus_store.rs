@@ -843,8 +843,6 @@ async fn add_dependency_attempt(
     if dependency_would_create_cycle(&dependencies, &params.from_wp_id, &params.to_wp_id)? {
         return Err(StorageError::Validation("dependency would create a cycle"));
     }
-    #[cfg(any(test, feature = "surreal-test-support"))]
-    super::keyed_lock::race_test_support::pause_after_decision().await;
     let now = now_rfc3339();
     let bindings = DependencyWrite {
         record: locus_record(DEPENDENCIES, &owner, &params.dependency_id),

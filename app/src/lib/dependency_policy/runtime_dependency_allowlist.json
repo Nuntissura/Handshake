@@ -167,15 +167,7 @@
       "src/backend/handshake_core/src/dependency_policy/manifest_tripwires.rs",
       "src/backend/handshake_core/src/dependency_policy/mod.rs",
       "src/backend/handshake_core/src/dependency_policy/source_tripwires.rs",
-      "app/src/lib/dependency_policy/runtime_dependency_allowlist.json",
-      "app/src/lib/dependency_policy/allowlist.test.ts",
-      "app/src/lib/dependency_policy/bundled_library_policy.test.ts",
-      "app/src/lib/dependency_policy/frontend_worker_bundling.test.ts",
-      "app/src/lib/dependency_policy/no_docker_default.test.ts",
-      "app/src/lib/dependency_policy/no_sqlite_regression.test.ts",
-      "app/src/lib/dependency_policy/package_lock_audit.test.ts",
-      "app/src/lib/dependency_policy/portable_build_artifacts.test.ts",
-      "app/src/lib/dependency_policy/third_party_notices.test.ts"
+      "app/src/lib/dependency_policy/runtime_dependency_allowlist.json"
     ]
   },
   "source_tripwire_exceptions": {
@@ -216,12 +208,6 @@
         "path": "src/backend/handshake_core/src/managed_postgres.rs",
         "patterns": ["sqlite fallback"],
         "reason": "Managed PostgreSQL module states the negative invariant that no SQLite fallback is used; this is not a fallback implementation."
-      },
-      {
-        "class_id": "sqlite",
-        "path": "src/backend/handshake_core/src/storage/tests.rs",
-        "patterns": ["sqlite:", "SqliteDatabase"],
-        "reason": "Storage tests contain negative assertions against legacy SQLite references; exact exception keeps the production tripwire active elsewhere."
       },
       {
         "class_id": "sqlite",

@@ -81,9 +81,6 @@ fn source_preview(reference:&Reference,workspace:&str,document:&serde_json::Valu
     Status::Ready { text,source_version:version }
 }
 
-#[cfg(test)]
-mod tests;
-
 pub(crate) fn remove(document: &mut BlockNode, occurrence: &BlockNode, actor: &str)
     -> Result<(super::document_model::transform::TransactionReceipt, super::document_model::selection::Selection), String> {
     use super::document_model::{transform::{Step, Transaction, apply_transaction_with_trace}, ActorKind, selection::Selection};

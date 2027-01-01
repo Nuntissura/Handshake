@@ -375,24 +375,6 @@ pub(super) fn upgrade_statements_after(production: bool, prior: PriorUpgrade<'_>
     statements
 }
 
-/// The text that revision 171 had for a shared declaration.
-#[cfg(test)]
-pub(super) fn previous_declaration(header: &str) -> Option<String> {
-    let (_, inverse) = SHARED_DECLARATIONS.iter().find(|(candidate, _)| *candidate == header)?;
-    match inverse {
-        Inverse::Previous(previous) => Some((*previous).to_owned()),
-        Inverse::Fragments(fragments) => {
-            let (start, end) = canonical_upgrade_spans(SCHEMA, &[header]).into_iter().next()?;
-            Some(fragments.iter().fold(SCHEMA[start..end].to_owned(), |mut text, &(from, to)| {
-                assert!(unique_offset(&text, from).is_some(), "a fragment of revision 172: {header}");
-                replace_once(&mut text, from, to);
-                text
-            }))
-        }
-        Inverse::Added => None,
-    }
-}
-
 fn declaration_spans(source: &str, declarations: &[(&str, Inverse)]) -> BTreeMap<usize, usize> {
     let headers: Vec<_> = declarations.iter().map(|(header, _)| *header).collect();
     canonical_upgrade_spans(source, &headers)

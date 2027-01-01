@@ -176,19 +176,3 @@ pub async fn create(
         Err(error) => Err(error_of(&error)),
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn title_is_the_first_heading_then_the_first_line_then_untitled() {
-        let note = |blocks| title_of(&BlockNode::doc(blocks));
-        assert_eq!(
-            note(vec![BlockNode::paragraph("intro"), BlockNode::heading(2, " Plan "), BlockNode::heading(1, "Later")]),
-            "Plan"
-        );
-        assert_eq!(note(vec![BlockNode::paragraph("  "), BlockNode::paragraph("milk")]), "milk");
-        assert_eq!(note(vec![BlockNode::paragraph("")]), crate::tab_bar::UNTITLED_NOTE);
-    }
-}

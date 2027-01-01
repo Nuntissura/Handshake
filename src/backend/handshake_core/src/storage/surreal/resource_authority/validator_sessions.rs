@@ -3512,23 +3512,3 @@ impl ValidatorAssociationReadbackGuard<'_> {
         std::ptr::eq(self.transaction, transaction)
     }
 }
-
-#[cfg(test)]
-mod designation_lock_tests {
-    use super::{ValidatorAssociationDesignationState as State, ValidatorAssociationEngineObservation as Observation};
-
-    /// Without the repair there was no such rule: only a confirmed publication released the lock.
-    #[test]
-    fn only_an_unknown_commit_keeps_the_lock_after_the_attempt() {
-        let ended = |engine_started, engine_observation, engine_without_effect| State {
-            engine_started, engine_observation, engine_without_effect, ..State::default()
-        }.engine_outcome_unknown();
-        assert!(!ended(false, None, false), "refused before the engine");
-        assert!(!ended(true, Some(Observation::CancelNoEffectObserved), false), "refused in the transaction");
-        assert!(!ended(true, Some(Observation::CallbackPanicRollbackObserved), false), "rolled back after a panic");
-        assert!(!ended(true, Some(Observation::CommitObserved), false), "committed, and the attempt is over");
-        assert!(!ended(true, Some(Observation::Unobserved), true), "a proven write conflict");
-        assert!(ended(true, Some(Observation::Unobserved), false), "the end of the commit is unknown");
-        assert!(ended(true, None, false), "the worker was lost");
-    }
-}

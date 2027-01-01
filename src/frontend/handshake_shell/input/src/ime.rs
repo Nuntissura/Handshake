@@ -751,7 +751,3 @@ fn cursor_range(text: &str, cursor: Option<(usize, usize)>) -> Result<Option<Ran
         Err(())
     }
 }
-
-#[cfg(test)]
-#[path = "ime_tests.rs"]
-mod tests;

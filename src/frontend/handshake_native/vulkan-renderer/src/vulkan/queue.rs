@@ -173,8 +173,6 @@ pub(super) fn create_fence(device: &ash::Device) -> Result<vk::Fence, vk::Result
 /// destroys its objects.
 pub(crate) struct RecordedWork {
     generation: Arc<VulkanGeneration>,
-    #[cfg(feature = "fault-seam")]
-    loss_deadline: Option<std::time::Instant>,
     /// `None` once the queue took the work.
     objects: Option<WorkObjects>,
     commands: vk::CommandBuffer,
@@ -193,8 +191,6 @@ impl RecordedWork {
         // From here on every early return drops `work`, which destroys what there is and ends the recording.
         let mut work = Self {
             generation,
-            #[cfg(feature = "fault-seam")]
-            loss_deadline: None,
             objects: Some(WorkObjects {
                 pool,
                 fence: vk::Fence::null(),
@@ -236,12 +232,6 @@ impl RecordedWork {
     /// Whether this work was recorded on `generation`.
     pub(crate) fn is_on(&self, generation: &Arc<VulkanGeneration>) -> bool {
         Arc::ptr_eq(&self.generation, generation)
-    }
-
-    #[cfg(feature = "fault-seam")]
-    pub(crate) fn for_loss(mut self, deadline: std::time::Instant) -> Self {
-        self.loss_deadline = Some(deadline);
-        self
     }
 
     /// End recording and submit as `value`, which must be above every value given before on this generation. The
@@ -318,14 +308,6 @@ impl RecordedWork {
             .command_buffers(&buffers)
             .signal_semaphores(sync.signals)
             .push_next(&mut timeline);
-        #[cfg(feature = "fault-seam")]
-        if let Some(deadline) = self.loss_deadline {
-            return Err(if self.generation.faults.withhold(deadline) {
-                vk::Result::ERROR_DEVICE_LOST
-            } else {
-                vk::Result::NOT_READY
-            });
-        }
         match self.generation.faults.answer(Call::Submit) {
             Some(result) => Err(result),
             // SAFETY: the buffer is executable, primary, of the queue's family and never submitted before; the fence
@@ -355,22 +337,6 @@ impl Drop for RecordedWork {
 impl VulkanGeneration {
     pub(super) fn lock_state(&self) -> MutexGuard<'_, QueueState> {
         self.state.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    /// Retain both exclusions until the owner records the withheld submission and loss.
-    /// No fence is polled under the state mutex: ordinary advance must have removed
-    /// every previous submission. The sole recording is the designated empty one.
-    #[cfg(feature = "fault-seam")]
-    pub(crate) fn settled_lane(&self) -> Option<(LaneGuard<'_>, std::sync::RwLockWriteGuard<'_, ()>)> {
-        let lane = LaneGuard { guard: self.lane.try_lock().ok()? };
-        let exclusive = self.exclude_wsi()?;
-        let state = self.state.try_lock().ok()?;
-        if state.sealed || !state.empty() || state.recording != 1 {
-            return None;
-        }
-        let observed = state.observed;
-        drop(state);
-        self.presentation_settled(observed).then_some((lane, exclusive))
     }
 
     /// The lane: waits only for another submission or present of this generation.
@@ -558,74 +524,5 @@ impl VulkanGeneration {
                 return false;
             }
         }
-    }
-}
-
-#[cfg(any(test, feature = "fault-seam"))]
-impl VulkanGeneration {
-    /// Keep a genuine submission pending in the owner's view while the real fence
-    /// changes state. No waiter can observe it between gate release and injection.
-    #[cfg(test)]
-    pub(crate) fn lose_after_gate(&self, inject: impl FnOnce(&super::fault::Faults)) {
-        assert!(self.presentation.is_none(), "gated tests have no WSI work");
-        let _lane = self.lane.try_lock().expect("no concurrent submit");
-        let state = self.lock_state();
-        assert!(!state.lost && state.submitting == 0 && state.recording == 0);
-        let [work] = state.pending.as_slice() else {
-            panic!("expected exactly one gated submission");
-        };
-        // SAFETY: the state guard keeps this submitted fence alive. Bypass injected answers.
-        let finished = || unsafe { self.device.get_fence_status(work.objects.fence) }
-            .expect("real fence status before controlled loss");
-        assert!(!finished(), "the closed gate must hold real work");
-        self.open_gate();
-        let mut backoff = Backoff::new(std::time::Duration::from_secs(10));
-        while !finished() {
-            assert!(backoff.pause(), "real submission still pending");
-        }
-        inject(&self.faults);
-    }
-
-    /// Wait until the real device ended everything up to `value`, whatever is injected, without telling the owner.
-    #[cfg(test)]
-    pub(crate) fn wait_really(&self, value: u64) {
-        assert!(
-            self.really_ended(value, false),
-            "the real device still runs its work"
-        );
-    }
-
-    fn really_ended(&self, value: u64, disposing: bool) -> bool {
-        let mut backoff = Backoff::new(std::time::Duration::from_secs(10));
-        loop {
-            let state = self.lock_state();
-            let withheld = usize::from(self.faults.withheld_last());
-            let given = state.pending.len().saturating_sub(withheld);
-            let ended = state
-                .pending
-                .iter()
-                .take(given)
-                .filter(|work| work.value <= value)
-                .all(|work| {
-                    // Real device loss permits final disposal, never a successful test fence.
-                    // SAFETY: as in `is_signalled`.
-                    let status = unsafe { self.device.get_fence_status(work.objects.fence) };
-                    status == Ok(true) || (disposing && status == Err(vk::Result::ERROR_DEVICE_LOST))
-                });
-            drop(state);
-            if ended || !backoff.pause() {
-                return ended;
-            }
-        }
-    }
-
-    /// An injected loss is no real one: the real device ends what it was given before its objects go.
-    pub(super) fn let_it_end(&self) {
-        self.faults.open_gate(&self.device);
-        assert!(
-            self.really_ended(u64::MAX, true),
-            "the real device still runs its work"
-        );
-        self.faults.destroy_gate(&self.device);
     }
 }

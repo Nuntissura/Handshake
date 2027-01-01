@@ -25,8 +25,6 @@ mod resources;
 
 pub(crate) use backoff::Backoff;
 pub(crate) use memory::{HeapBook, MemoryRefused};
-#[cfg(test)]
-pub(crate) use present::Retirement;
 pub(crate) use present::{FrameRef, PresentEnd, PresentFault, Shown, SurfaceFault, Targets};
 pub(crate) use queue::{QueueFault, RecordedWork, SubmitFault, SubmitSync};
 pub(crate) use record::ImageCommand;
@@ -270,8 +268,6 @@ impl VulkanGeneration {
         if self.end != End::Not {
             return;
         }
-        #[cfg(any(test, feature = "fault-seam"))]
-        self.let_it_end();
         self.end = End::Destroyed;
         let objects = self.take_objects();
         // SAFETY: `&mut self` in `dispose` or `drop`: no lease, recording or wait holds this generation any more
@@ -301,31 +297,5 @@ impl VulkanGeneration {
 impl Drop for VulkanGeneration {
     fn drop(&mut self) {
         self.end_or_leave();
-    }
-}
-
-#[cfg(test)]
-impl VulkanGeneration {
-    pub(crate) fn faults(&self) -> &Faults {
-        &self.faults
-    }
-
-    /// Every later submission waits until [`Self::open_gate`].
-    pub(crate) fn close_gate(&self) {
-        self.faults.close_gate(&self.device);
-    }
-
-    pub(crate) fn open_gate(&self) {
-        self.faults.open_gate(&self.device);
-    }
-
-    /// Whether nobody holds the lane now.
-    pub(crate) fn lane_is_free(&self) -> bool {
-        self.lane.try_lock().is_ok()
-    }
-
-    /// How retired swapchains end on this generation; `None` without presentation.
-    pub(crate) fn retirement(&self) -> Option<Retirement> {
-        self.presentation.as_ref().map(PresentFns::retirement)
     }
 }

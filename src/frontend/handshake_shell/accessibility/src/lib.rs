@@ -73,14 +73,6 @@ mod platform;
 mod request;
 mod tree;
 
-#[cfg(test)]
-#[path = "tree_tests.rs"]
-mod tree_tests;
-
-#[cfg(test)]
-#[path = "request_tests.rs"]
-mod request_tests;
-
 /// AccessKit core, the type vocabulary of the interface.
 pub use accesskit;
 

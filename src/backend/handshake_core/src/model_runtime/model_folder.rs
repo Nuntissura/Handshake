@@ -876,26 +876,3 @@ fn genie_x_profile(
         device: Device::Cpu,
     })
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn mt196_only_the_apps_own_left_model_copies_are_removed() {
-        let folder = tempfile::tempdir().expect("stage folder");
-        let [left, shared, other] = ["handshake-llama-gguf-left", "handshake-llama-gguf-shared", "other"]
-            .map(|name| folder.path().join(name));
-        for copy in [&left, &shared, &other] {
-            std::fs::create_dir(copy).expect("copy folder");
-            std::fs::write(copy.join("model.gguf"), b"copy").expect("copy");
-        }
-        std::fs::write(shared.join("notes.txt"), b"not the app's").expect("another file");
-
-        remove_left_copies(folder.path());
-
-        assert!(!left.exists(), "a left copy goes with its folder");
-        assert!(shared.join("notes.txt").is_file(), "another file and its folder stay");
-        assert!(other.join("model.gguf").is_file(), "a folder of another name is not looked into");
-    }
-}

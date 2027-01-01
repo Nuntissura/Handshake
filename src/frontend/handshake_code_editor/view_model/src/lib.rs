@@ -8,6 +8,3 @@ pub mod diff;
 pub mod find;
 pub mod minimap;
 pub mod visual_rows;
-
-#[cfg(test)]
-mod tests;

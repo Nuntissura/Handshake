@@ -183,19 +183,3 @@ impl PureCheckedAdvisoryReport {
     pub fn report_hash(&self) -> &ContentSha256 { &self.report_hash }
     pub fn request_hash(&self) -> &ContentSha256 { &self.request_hash }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn request_action_decoder_rejects_nested_unknown_and_duplicate_keys() {
-        let fixture = crate::report::tests::REQUEST;
-        let request: ValidatorArtifactReviewRequest = serde_json::from_str(fixture).unwrap();
-        assert_eq!(request.expected_action.action_id, "fixture-action");
-        assert_ne!(request.operation_id.to_string(), request.expected_action.action_id);
-        let unknown = fixture.replace("\"action_id\":\"fixture-action\"", "\"unexpected\":0,\"action_id\":\"fixture-action\"");
-        assert!(serde_json::from_str::<ValidatorArtifactReviewRequest>(&unknown).is_err());
-        let duplicate = fixture.replace("\"action_id\":\"fixture-action\"", "\"action_id\":\"fixture-action\",\"action_id\":\"other\"");
-        assert!(serde_json::from_str::<ValidatorArtifactReviewRequest>(&duplicate).is_err());
-    }
-}

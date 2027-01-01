@@ -34,14 +34,6 @@ fn kv_prefix_key() -> &'static [u8; 32] {
     })
 }
 
-/// Test-only accessor for the per-process KV prefix key. `#[doc(hidden)]`
-/// signals this is not part of the public API contract. Used by the
-/// MT-095 security test sweep to assert the OnceLock initialized.
-#[doc(hidden)]
-pub fn __kv_prefix_key_for_tests() -> &'static [u8; 32] {
-    kv_prefix_key()
-}
-
 /// `KvCacheHandle` is the public per-model KV cache handle returned by
 /// `ModelRuntime::kv_cache(model_id)`. It carries an opaque `id` (for
 /// debug/audit logs) plus an `Arc<dyn KvCacheOps>` so the public

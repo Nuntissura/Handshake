@@ -61,21 +61,6 @@ impl LedgerBatcher {
         )
     }
 
-    pub fn manual_for_tests(
-        config: LedgerBatcherConfig,
-        overflow_sink: Arc<dyn ProcessLedgerOverflowSink>,
-    ) -> Result<(Self, ProcessLedgerDrain), ProcessLedgerError> {
-        let (writer, drain) =
-            ProcessLedgerWriter::new_manual_with_config(config.into(), overflow_sink)?;
-        Ok((
-            Self {
-                writer: Arc::new(writer),
-                runtime_owner: None,
-            },
-            drain,
-        ))
-    }
-
     pub fn with_runtime_owner(mut self, runtime_owner: ProcessRuntimeOwner) -> Self {
         self.runtime_owner = Some(runtime_owner);
         self

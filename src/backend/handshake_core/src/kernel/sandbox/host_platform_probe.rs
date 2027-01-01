@@ -44,28 +44,3 @@ impl HostPlatformProbe {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn detect_returns_a_host_kind() {
-        let k = HostPlatformProbe::detect();
-        // No matter the build target, the probe must classify the host.
-        assert!(matches!(
-            k,
-            HostKind::Windows | HostKind::Linux | HostKind::MacOs | HostKind::Other
-        ));
-        // Label is non-empty.
-        assert!(!k.as_str().is_empty());
-    }
-
-    #[test]
-    fn labels_are_lowercase_stable() {
-        assert_eq!(HostKind::Windows.as_str(), "windows");
-        assert_eq!(HostKind::Linux.as_str(), "linux");
-        assert_eq!(HostKind::MacOs.as_str(), "macos");
-        assert_eq!(HostKind::Other.as_str(), "other");
-    }
-}

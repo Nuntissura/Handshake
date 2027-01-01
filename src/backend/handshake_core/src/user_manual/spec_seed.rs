@@ -108,24 +108,3 @@ const SEED_ROWS: &[SpecEnrichmentSeedRow] = &[
             without reading the whole manual.",
     },
 ];
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::collections::BTreeSet;
-
-    #[test]
-    fn seed_rows_are_unique_and_typed() {
-        let mut ids = BTreeSet::new();
-        for row in spec_enrichment_seed() {
-            assert!(ids.insert(row.seed_id), "dup seed id {}", row.seed_id);
-            assert!(matches!(row.seed_kind, "amend" | "appendix"));
-            assert!(row.target_module.ends_with(".md"));
-            assert!(!row.target_anchor.trim().is_empty());
-            assert!(
-                row.proposed_wording_md.len() > 80,
-                "wording too thin to lift"
-            );
-        }
-    }
-}

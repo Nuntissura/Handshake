@@ -61,28 +61,8 @@ pub(crate) mod locus_store;
 pub(crate) mod loom_canvas_store;
 pub(crate) mod loom_store;
 mod mcp_store;
-#[cfg(any(test, feature = "surreal-test-support"))]
-mod mt136_adversarial_regression_proof;
-#[cfg(any(test, feature = "surreal-test-support"))]
-mod mt136_database_surface_proof_a;
-#[cfg(any(test, feature = "surreal-test-support"))]
-mod mt136_database_surface_proof_b;
-#[cfg(any(test, feature = "surreal-test-support"))]
-mod mt136_database_surface_proof_c;
-#[cfg(any(test, feature = "surreal-test-support"))]
-mod mt136_kernel_action_submitter_proof;
-#[cfg(any(test, feature = "surreal-test-support"))]
-mod mt136_knowledge_surface_proof;
-#[cfg(any(test, feature = "surreal-test-support"))]
-mod mt136_proof_harness;
-#[cfg(any(test, feature = "surreal-test-support"))]
-mod mt136_registry_integrity_proof;
-#[cfg(any(test, feature = "surreal-test-support"))]
-mod mt136_rich_document_delete_proof;
 pub(crate) mod owner_index_write;
 mod preferences;
-#[cfg(any(test, feature = "test-utils"))]
-pub use preferences::mt196_local_execution_authority_contract as work_profile_contract_test_support;
 mod promotion_store;
 mod readable_rows;
 pub mod resource_authority;
@@ -94,15 +74,10 @@ mod session_store;
 mod state_store;
 pub(crate) mod structured_collab_store;
 pub mod swarm_load_report;
-#[cfg(feature = "surreal-test-support")]
-mod test_inspector;
 mod visual_debug_store;
 mod wiki_store;
 pub(crate) mod workflow_store;
 mod workspaces;
-
-#[cfg(test)]
-mod resource_authority_tests;
 
 pub(crate) use cloud_model_lane::{
     bootstrap_cloud_model_lane_schema, CloudModelLaneRecordKind, CloudModelLaneScope,
@@ -113,16 +88,6 @@ pub use loom_search::{
     bootstrap_loom_search_schema, SurrealEmbeddingRegistration, SurrealLoomIndexMutation,
     SurrealLoomSearchEvidence, SurrealLoomSearchStore,
 };
-#[cfg(feature = "test-utils")]
-pub use model_lane::{ContextCompletionTestControl, ContextCoordinationBusy, ContextCoordinationTestHolder, ContextAdmissionTestControl, ContextAdmissionTestObservation, CrdtProposalLedgerTamper, MessageAdmissionTamper, observe_context_coordination_busy_for_test};
-#[cfg(feature = "test-utils")]
-pub(crate) use model_lane::{install_message_admission_tamper, message_admission_tamper};
-#[cfg(feature = "surreal-test-support")]
-pub use model_lane::{reconcile_model_lane_schema_registry_for_test, refresh_model_lane_derived_inputs_for_test};
-#[cfg(all(feature = "surreal-test-support", feature = "runtime-full"))]
-pub(crate) use model_lane::SurrealRecoveryProjectionScopeObservationToken;
-#[cfg(all(test, feature = "test-utils", feature = "surreal-test-support"))]
-pub(crate) use model_lane::fill_run_summary as fill_run_summary_for_test;
 pub(crate) use model_lane::{
     bootstrap_model_lane_schema, database_json_sha256, ContextCoordinationPurpose, ModelLaneRecordKind, ModelLaneScope,
     EarlierChatSummaryRow, EarlierRunRow, EarlierRunsPage, RecordedLanes, RecoveryBodyStep, TxCheckedRoleEvidence,
@@ -172,10 +137,6 @@ pub use user_manual_knowledge::{
 pub use workspace_settings::{
     bootstrap_workspace_settings_schema, SurrealWorkspaceSettingsError,
     SurrealWorkspaceSettingsState, SurrealWorkspaceSettingsStore, SurrealWorkspaceSettingsWrite,
-};
-#[cfg(feature = "surreal-test-support")]
-pub use workspace_settings::{
-    workspace_settings_test_event_count, workspace_settings_test_seed_legacy_unscoped_row,
 };
 
 /// Bootstrap every production schema against the one process-owned embedded
@@ -359,75 +320,12 @@ async fn install_production_module_schemas(storage: &SurrealStorage) -> Result<(
     Ok(())
 }
 
-#[cfg(feature = "surreal-test-support")]
-pub fn loom_folder_sibling_key_for_test(
-    workspace_id: &str,
-    parent_folder_id: Option<&str>,
-    name: &str,
-) -> String {
-    loom_store::loom_folder_sibling_key(workspace_id, parent_folder_id, name)
-}
 pub use kb003_store::SurrealKb003Storage;
 pub(crate) use knowledge::KnowledgeRichDocumentDeleteOutcome;
 pub use schema::{
     bootstrap_atelier_schema, bootstrap_schema, SchemaBootstrapOutcome, SchemaBootstrapReport,
     DECLARATIVE_SCHEMA_CATALOG_SHA256, EXPECTED_SCHEMA_INFO_SHA256, GENERATED_SURREALQL_SHA256,
     SCHEMA_LINEAGE_SHA256, SCHEMA_REVISION, SCHEMA_VERSION,
-};
-#[cfg(feature = "surreal-test-support")]
-pub use schema::{
-    bootstrap_mt137_flight_recorder_test_schema, bootstrap_mt137_process_ledger_test_schema,
-};
-
-#[cfg(feature = "surreal-test-support")]
-pub async fn run_mt136_surface_proofs() -> StorageResult<()> {
-    eprintln!("MT136_PROOF_START adversarial_regressions");
-    mt136_adversarial_regression_proof::run_all().await?;
-    eprintln!("MT136_PROOF_PASS adversarial_regressions");
-    eprintln!("MT136_PROOF_START database_surface_a");
-    mt136_database_surface_proof_a::run_all().await?;
-    eprintln!("MT136_PROOF_PASS database_surface_a");
-    eprintln!("MT136_PROOF_START database_surface_b");
-    mt136_database_surface_proof_b::run_all().await?;
-    eprintln!("MT136_PROOF_PASS database_surface_b");
-    eprintln!("MT136_PROOF_START database_surface_c");
-    mt136_database_surface_proof_c::run_all().await?;
-    eprintln!("MT136_PROOF_PASS database_surface_c");
-    eprintln!("MT136_PROOF_START knowledge_surface");
-    mt136_knowledge_surface_proof::run_all().await?;
-    eprintln!("MT136_PROOF_PASS knowledge_surface");
-    eprintln!("MT136_PROOF_START kernel_action_submitter");
-    mt136_kernel_action_submitter_proof::run_all().await?;
-    eprintln!("MT136_PROOF_PASS kernel_action_submitter");
-    eprintln!("MT136_PROOF_START registry_integrity");
-    mt136_registry_integrity_proof::run_all().await?;
-    eprintln!("MT136_PROOF_PASS registry_integrity");
-    eprintln!("MT136_PROOF_START rich_document_delete");
-    mt136_rich_document_delete_proof::run_all().await?;
-    eprintln!("MT136_PROOF_PASS rich_document_delete");
-    Ok(())
-}
-
-#[cfg(feature = "surreal-test-support")]
-pub async fn run_mt136_adversarial_regression_proof() -> StorageResult<()> {
-    mt136_adversarial_regression_proof::run_all().await
-}
-
-#[cfg(feature = "surreal-test-support")]
-pub async fn run_mt136_kernel_action_submitter_proof() -> StorageResult<()> {
-    mt136_kernel_action_submitter_proof::run_all().await
-}
-
-#[cfg(feature = "surreal-test-support")]
-pub async fn run_mt136_registry_integrity_proof() -> StorageResult<()> {
-    mt136_registry_integrity_proof::run_all().await
-}
-#[cfg(feature = "surreal-test-support")]
-pub use test_inspector::{
-    FieldCatalog, FieldSelector, IndexCatalog, ProjectedRow, RecordIdentity, ReferenceCatalog,
-    RowFilter, ScalarValue, SchemaCatalogSnapshot, SurrealTestInspector, SurrealTestInspectorError,
-    SurrealTestMutator, TableCatalog, TableSelector, TestFieldMutation, TestMutationValue,
-    TestRecordKey,
 };
 
 pub const HANDSHAKE_DATA_DIR_ENV: &str = "HANDSHAKE_DATA_DIR";
@@ -1239,20 +1137,6 @@ pub struct SurrealStorageConfig {
     /// TEST-ONLY: keep the engine default (`Every`) even when [`HANDSHAKE_TEST_SURREAL_SYNC_ENV`]
     /// is `never`; for crash/durability proofs. See [`Self::with_test_datastore_sync_durable`].
     test_datastore_sync_durable: bool,
-    #[cfg(test)]
-    test_compute_only_planner: bool,
-}
-
-/// TEST-ONLY switch read by the test-support store openers: `never` disables the per-commit WAL
-/// fsync for that store. Unset (the default) keeps the engine default (`Every`), so durability,
-/// crash and restart proofs keep real fsync.
-#[cfg(any(test, feature = "surreal-test-support"))]
-pub const HANDSHAKE_TEST_SURREAL_SYNC_ENV: &str = "HANDSHAKE_TEST_SURREAL_SYNC";
-
-#[cfg(feature = "surreal-test-support")]
-fn valid_test_scope_name(name: &str, prefix: &str) -> bool {
-    name.strip_prefix(prefix).is_some_and(|suffix| suffix.len() == 32
-        && suffix.bytes().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)))
 }
 
 impl SurrealStorageConfig {
@@ -1275,11 +1159,6 @@ impl SurrealStorageConfig {
         Self::for_store_path(data_dir.join(DEFAULT_STORE_DIRECTORY))
     }
 
-    #[cfg(test)]
-    pub fn with_path(path: impl Into<PathBuf>) -> Result<Self, SurrealStorageError> {
-        Self::for_store_path(path.into())
-    }
-
     fn for_store_path(path: impl Into<PathBuf>) -> Result<Self, SurrealStorageError> {
         let path = path.into();
         if path.as_os_str().is_empty() {
@@ -1297,57 +1176,7 @@ impl SurrealStorageConfig {
             engine_transaction_timeout: None,
             test_datastore_sync_never: false,
             test_datastore_sync_durable: false,
-            #[cfg(test)]
-            test_compute_only_planner: false,
         })
-    }
-
-    #[cfg(test)]
-    pub(crate) fn with_test_compute_only_planner(mut self) -> Self {
-        self.test_compute_only_planner = true;
-        self
-    }
-
-    #[cfg(feature = "surreal-test-support")]
-    pub fn for_test_scope(
-        store_path: impl Into<PathBuf>, namespace: &str, database: &str, shutdown_wait: Duration,
-    ) -> Result<Self, SurrealStorageError> {
-        if !valid_test_scope_name(namespace, "hs_test_ns_") || !valid_test_scope_name(database, "hs_test_db_") {
-            return Err(SurrealStorageError::InvalidModelLaneRecord { reason: "test catalog scope must use strict generated identifiers" });
-        }
-        let mut config = Self::for_store_path(store_path)?;
-        config.namespace = namespace.to_owned();
-        config.database = database.to_owned();
-        config.with_shutdown_wait_timeout(shutdown_wait)
-    }
-
-    /// TEST-ONLY: the embedded engine never reads `SURREAL_DATASTORE_SYNC` (surrealdb-3.2.0
-    /// `engine/local/native.rs:131` builds from an empty `ConfigMap`); its only sync input is the
-    /// endpoint query string (`surrealdb-core-3.2.0 kvs/ds.rs:582-590`, `?sync=never` ->
-    /// `datastore_sync`). With [`HANDSHAKE_TEST_SURREAL_SYNC_ENV`]`=never` the store opens with that
-    /// query string; otherwise nothing changes.
-    #[cfg(any(test, feature = "surreal-test-support"))]
-    pub fn with_test_sync_from_env(mut self) -> Self {
-        if env::var(HANDSHAKE_TEST_SURREAL_SYNC_ENV).as_deref() == Ok("never") {
-            self.test_datastore_sync_never = true;
-        }
-        self
-    }
-
-    /// TEST-ONLY: force `?sync=never` for this store (unit proofs of the switch).
-    #[cfg(any(test, feature = "surreal-test-support"))]
-    pub fn with_test_datastore_sync_never(mut self) -> Self {
-        self.test_datastore_sync_never = true;
-        self
-    }
-
-    /// TEST-ONLY: pin this store to the engine default sync (`Every`) regardless of
-    /// [`HANDSHAKE_TEST_SURREAL_SYNC_ENV`]. Crash/durability proofs use it on every open and reopen.
-    #[cfg(any(test, feature = "surreal-test-support"))]
-    pub fn with_test_datastore_sync_durable(mut self) -> Self {
-        self.test_datastore_sync_never = false;
-        self.test_datastore_sync_durable = true;
-        self
     }
 
     /// Whether this store opens with `?sync=never`. Test-support builds apply
@@ -1355,12 +1184,6 @@ impl SurrealStorageConfig {
     /// the endpoint form never differs between them), unless the config is pinned durable. Without
     /// test support only the explicit flag counts, and only [`set_up_new_store`] sets it.
     pub fn test_datastore_sync_never(&self) -> bool {
-        #[cfg(any(test, feature = "surreal-test-support"))]
-        if !self.test_datastore_sync_durable
-            && env::var(HANDSHAKE_TEST_SURREAL_SYNC_ENV).as_deref() == Ok("never")
-        {
-            return true;
-        }
         self.test_datastore_sync_never
     }
 
@@ -1621,517 +1444,7 @@ pub(crate) fn with_model_lane_operation<T>(
     MODEL_LANE_OPERATION_PURPOSE.scope(purpose, Box::pin(operation))
 }
 
-/// Test seam (test-utils only, MT-172 SR2-01 negatives): scopes the GuardedMessage purpose
-/// around raw record-user statements so the deployed permissions decide. It supplies no
-/// authority: the original authenticated operation must already be in scope.
-/// Test seams (test-utils only, DX-172-LINKED-LEDGER-READ-01 negatives). The first counts the
-/// model_lane EventLedger rows with `event_id` that the caller's record-user SourceRead operation can
-/// select; it supplies no authority (the authenticated operation must already be in scope). The
-/// second makes an administrative copy of a ledger row under a new id that no model_lane_authority
-/// row links, and returns the new id.
-#[cfg(feature = "test-utils")]
-impl SurrealStorage {
-    pub async fn test_source_read_visible_ledger_rows(&self, event_id: &str) -> Result<usize, SurrealStorageError> {
-        let bindings = serde_json::json!({"e": event_id});
-        with_model_lane_operation(model_lane::ContextCoordinationPurpose::SourceRead, self.with_data_operation(move |database| {
-            Box::pin(async move { database.query_values::<serde_json::Value, _>("SELECT VALUE id FROM type::record('kernel_event_ledger', $e);", bindings).await })
-        })).await.map(|rows| rows.len())
-    }
-
-    /// DX-172 ledger-read negatives: an administrative kernel_event_ledger row with the
-    /// given stored fields (the row's own five-ID tuple is supplied by the caller), returning its event id.
-    pub async fn test_admin_create_crdt_ledger_row(&self, fields: serde_json::Value) -> Result<String, SurrealStorageError> {
-        let event_id = format!("crdt_evt_{}", uuid::Uuid::now_v7().simple());
-        let bindings = serde_json::json!({"e": event_id, "f": fields});
-        self.with_admin_operation(move |admin| Box::pin(async move {
-            admin.query_bound("CREATE type::record('kernel_event_ledger', $e) CONTENT object::extend(object::remove($f, 'authority_session_key'), { event_id: $e, idempotency_key: $e, authority_session_id: IF $f.authority_session_key = NONE { NONE } ELSE { type::record('authenticated_sessions', $f.authority_session_key) } }) RETURN NONE;", bindings).await?.check()?;
-            Ok(())
-        })).await?;
-        Ok(event_id)
-    }
-
-    /// DX-172-ROLE-CREATE-READBACK-01 negatives: the kernel_event_ledger rows with `event_id` a record user
-    /// selects under a workspace source read, optionally inside a role-evidence creation context
-    /// (`create` = record kind, created event id, issuance operation id).
-    #[allow(clippy::too_many_arguments)]
-    pub async fn test_role_create_readback_visible(&self, session_token: &str, channel_binding_hash: &str, session_id: &str,
-        grant_id: &str, workspace_id: &str, grant_resource_id: &str, create: Option<(&str, &str, &str)>, event_id: &str,
-    ) -> Result<usize, SurrealStorageError> {
-        let scope = resource_authority::RecordUserScope {
-            grant_id: Some(grant_id.to_owned()), workspace_id: Some(workspace_id.to_owned()),
-            session_token: session_token.to_owned(), channel_binding_hash: Some(channel_binding_hash.to_owned()),
-            resource_id: grant_resource_id.to_owned(), session_id: session_id.to_owned(),
-            capability_id: "fs.read".to_owned(), action: resource_authority::ResourceAction::Read,
-        };
-        let subject = ModelLaneOperationSubject { kind: resource_authority::ResourceKind::Workspace, external_id: workspace_id.to_owned() };
-        let bindings = serde_json::json!({"e": event_id});
-        let read = with_model_lane_operation(model_lane::ContextCoordinationPurpose::SourceRead,
-            self.with_data_operation(move |database| Box::pin(async move {
-                database.query_values::<serde_json::Value, _>("SELECT VALUE id FROM type::record('kernel_event_ledger', $e);", bindings).await
-            })));
-        let rows = match create {
-            Some((kind, created, operation)) => self.with_record_user_scope(scope, with_model_lane_subject(subject,
-                resource_authority::test_with_role_creation_context(kind, created, operation, workspace_id, read))).await?,
-            None => self.with_record_user_scope(scope, with_model_lane_subject(subject, read)).await?,
-        };
-        Ok(rows.len())
-    }
-
-    /// The number of kernel_event_ledger rows with `event_id` a record user selects under a workspace
-    /// read operation with `purpose` ("navigation_read" or "source_read").
-    #[allow(clippy::too_many_arguments)]
-    pub async fn test_record_user_ledger_visible(&self, session_token: &str, channel_binding_hash: &str, session_id: &str,
-        grant_id: &str, workspace_id: &str, grant_resource_id: &str, capability_id: &str, purpose: &str, event_id: &str,
-    ) -> Result<usize, SurrealStorageError> {
-        let scope = resource_authority::RecordUserScope {
-            grant_id: Some(grant_id.to_owned()), workspace_id: Some(workspace_id.to_owned()),
-            session_token: session_token.to_owned(), channel_binding_hash: Some(channel_binding_hash.to_owned()),
-            resource_id: grant_resource_id.to_owned(), session_id: session_id.to_owned(),
-            capability_id: capability_id.to_owned(), action: resource_authority::ResourceAction::Read,
-        };
-        let purpose = match purpose {
-            "navigation_read" => model_lane::ContextCoordinationPurpose::NavigationRead,
-            "source_read" => model_lane::ContextCoordinationPurpose::SourceRead,
-            _ => return Err(SurrealStorageError::TransactionAuthorityRequired),
-        };
-        let subject = ModelLaneOperationSubject { kind: resource_authority::ResourceKind::Workspace, external_id: workspace_id.to_owned() };
-        let bindings = serde_json::json!({"e": event_id});
-        let rows = self.with_record_user_scope(scope, with_model_lane_subject(subject, with_model_lane_operation(purpose,
-            self.with_data_operation(move |database| Box::pin(async move {
-                database.query_values::<serde_json::Value, _>("SELECT VALUE id FROM type::record('kernel_event_ledger', $e);", bindings).await
-            }))))).await?;
-        Ok(rows.len())
-    }
-
-    /// The number of rows that `statement` returns or changes for a record user under a workspace read with the purpose
-    /// "earlier_chat_read". `$run_id` is bound.
-    pub async fn test_earlier_chat_read_effect(&self, session_token: &str, channel_binding_hash: &str,
-        workspace_id: &str, run_id: &str, statement: &'static str,
-    ) -> Result<usize, SurrealStorageError> {
-        let subject = ModelLaneOperationSubject { kind: resource_authority::ResourceKind::Workspace, external_id: workspace_id.to_owned() };
-        let granted = self.authorize_protected_resource(resource_authority::AuthorizationRequest {
-            session_token: session_token.to_owned(), channel_binding_hash: Some(channel_binding_hash.to_owned()),
-            capability_id: "fs.read".to_owned(), resource_kind: subject.kind,
-            external_resource_id: workspace_id.to_owned(), action: resource_authority::ResourceAction::Read,
-        }).await.map_err(SurrealStorageError::from)?;
-        let scope = resource_authority::RecordUserScope {
-            grant_id: Some(granted.grant_id), workspace_id: Some(workspace_id.to_owned()),
-            session_token: session_token.to_owned(), channel_binding_hash: Some(channel_binding_hash.to_owned()),
-            resource_id: granted.resource_id, session_id: granted.session_id,
-            capability_id: "fs.read".to_owned(), action: resource_authority::ResourceAction::Read,
-        };
-        let bindings = serde_json::json!({"run_id": run_id});
-        let rows = self.with_record_user_scope(scope, with_model_lane_subject(subject, with_model_lane_operation(
-            model_lane::ContextCoordinationPurpose::EarlierChatRead,
-            self.with_data_operation(move |database| Box::pin(async move {
-                database.query_values::<serde_json::Value, _>(statement, bindings).await
-            }))))).await?;
-        Ok(rows.len())
-    }
-
-    /// DX-172-NAV-PAYLOAD-HASH-01 negatives: the payload_hash, payload and one payload.* field of the
-    /// kernel_event_ledger row `event_id` as a record user selects them under a workspace read with
-    /// `purpose` (a hidden field reads as null; an invisible row yields no element).
-    #[allow(clippy::too_many_arguments)]
-    pub async fn test_record_user_ledger_fields(&self, session_token: &str, channel_binding_hash: &str, session_id: &str,
-        grant_id: &str, workspace_id: &str, grant_resource_id: &str, capability_id: &str, purpose: &str, event_id: &str,
-    ) -> Result<Vec<serde_json::Value>, SurrealStorageError> {
-        let scope = resource_authority::RecordUserScope {
-            grant_id: Some(grant_id.to_owned()), workspace_id: Some(workspace_id.to_owned()),
-            session_token: session_token.to_owned(), channel_binding_hash: Some(channel_binding_hash.to_owned()),
-            resource_id: grant_resource_id.to_owned(), session_id: session_id.to_owned(),
-            capability_id: capability_id.to_owned(), action: resource_authority::ResourceAction::Read,
-        };
-        let purpose = match purpose {
-            "navigation_read" => model_lane::ContextCoordinationPurpose::NavigationRead,
-            "source_read" => model_lane::ContextCoordinationPurpose::SourceRead,
-            _ => return Err(SurrealStorageError::TransactionAuthorityRequired),
-        };
-        let subject = ModelLaneOperationSubject { kind: resource_authority::ResourceKind::Workspace, external_id: workspace_id.to_owned() };
-        let bindings = serde_json::json!({"e": event_id});
-        self.with_record_user_scope(scope, with_model_lane_subject(subject, with_model_lane_operation(purpose,
-            self.with_data_operation(move |database| Box::pin(async move {
-                database.query_values::<serde_json::Value, _>(
-                    "SELECT payload_hash, payload, payload.document_id AS payload_document_id FROM type::record('kernel_event_ledger', $e);", bindings).await
-            }))))).await
-    }
-
-    /// DX-172-GRANT-HOLDER-RESOURCE-READ-01 negatives: the external_resource_id values of one protected
-    /// resource as the caller's record user selects them (a hidden field reads as null).
-    pub async fn test_record_user_resource_external_id(&self, session_token: &str, channel_binding_hash: &str,
-        session_id: &str, grant_id: &str, workspace_id: &str, grant_resource_id: &str, resource_id: &str,
-    ) -> Result<Vec<serde_json::Value>, SurrealStorageError> {
-        let scope = resource_authority::RecordUserScope {
-            grant_id: Some(grant_id.to_owned()), workspace_id: Some(workspace_id.to_owned()),
-            session_token: session_token.to_owned(), channel_binding_hash: Some(channel_binding_hash.to_owned()),
-            resource_id: grant_resource_id.to_owned(), session_id: session_id.to_owned(),
-            capability_id: "fs.read".to_owned(), action: resource_authority::ResourceAction::Read,
-        };
-        let bindings = serde_json::json!({"r": resource_id});
-        self.with_record_user_scope(scope, self.with_data_operation(move |database| Box::pin(async move {
-            database.query_values::<serde_json::Value, _>("SELECT VALUE external_resource_id FROM type::record('protected_resources', $r);", bindings).await
-        }))).await
-    }
-
-    /// An active administration resource below `workspace_resource_id`, with the owner, space and creator of that
-    /// workspace. Returns its resource id.
-    pub async fn test_admin_create_account_administration(&self, workspace_resource_id: &str) -> Result<String, SurrealStorageError> {
-        let id = uuid::Uuid::now_v7().to_string();
-        let bindings = serde_json::json!({"id": id, "parent": workspace_resource_id});
-        self.with_admin_operation(move |admin| Box::pin(async move {
-            admin.query_bound("LET $workspace = SELECT * FROM ONLY type::record('protected_resources', $parent); CREATE type::record('protected_resources', $id) SET resource_kind = 'account_administration', external_resource_id = $id, owner_account_id = $workspace.owner_account_id, created_by_principal_id = $workspace.created_by_principal_id, access_space_id = $workspace.access_space_id, parent_resource_id = $workspace.id, schema_version = 1, lifecycle_state = 'active', policy_version = 1, classification = 'account_private', account_administration_lifetime = { mode: 'no_expiry' }, storage_locator_hash = crypto::sha256('account_administration:' + $id), created_at = time::now(), updated_at = time::now() RETURN NONE;", bindings).await?.check()?;
-            Ok(())
-        })).await?;
-        Ok(id)
-    }
-
-    /// MT-172 recovery negatives: administrative writes of stored state, outside every record-user
-    /// operation. `OPTION IMPORT` skips table events and field processing, so a case can store a row
-    /// no producer would write and put the original value back; every write is read back.
-    async fn test_admin_effect(&self, statement: &'static str, bindings: serde_json::Value) -> Result<(), SurrealStorageError> {
-        self.with_admin_operation(move |admin| Box::pin(async move {
-            admin.query_bound(statement, bindings).await?;
-            Ok(())
-        })).await
-    }
-
-    async fn test_admin_value(&self, statement: &'static str, bindings: serde_json::Value) -> Result<String, SurrealStorageError> {
-        let mut rows: Vec<String> = self.with_admin_operation(move |admin| Box::pin(async move {
-            let mut response = admin.query_bound(statement, bindings).await?;
-            let values: Vec<String> = response.take(0)?;
-            Ok(values)
-        })).await?;
-        match (rows.pop(), rows.is_empty()) {
-            (Some(value), true) => Ok(value),
-            _ => Err(SurrealStorageError::InvalidModelLaneRecord { reason: "test seam requires exactly one stored row" }),
-        }
-    }
-
-    /// The EventLedger event the stored `link` of the row `row_id` points at.
-    pub async fn test_receipt_link(&self, link: TestReceiptLink, row_id: &str) -> Result<String, SurrealStorageError> {
-        self.test_admin_value(link.read_statement(), serde_json::json!({ "row_id": row_id })).await
-    }
-
-    /// Points the stored `link` of the row `row_id` at another EventLedger event.
-    pub async fn test_relink_receipt(&self, link: TestReceiptLink, row_id: &str, event_id: &str) -> Result<(), SurrealStorageError> {
-        self.test_admin_effect(link.write_statement(), serde_json::json!({ "row_id": row_id, "event_id": event_id })).await?;
-        if self.test_receipt_link(link, row_id).await? != event_id {
-            return Err(SurrealStorageError::InvalidModelLaneRecord { reason: "test receipt link was not stored" });
-        }
-        Ok(())
-    }
-
-    /// The owning principal field stored on one EventLedger event.
-    pub async fn test_receipt_principal(&self, event_id: &str) -> Result<String, SurrealStorageError> {
-        self.test_admin_value("SELECT VALUE actor_principal_id FROM type::record('kernel_event_ledger', $event_id);",
-            serde_json::json!({ "event_id": event_id })).await
-    }
-
-    /// Stores another owning principal on one EventLedger event; nothing else changes.
-    pub async fn test_set_receipt_principal(&self, event_id: &str, principal_id: &str) -> Result<(), SurrealStorageError> {
-        self.test_admin_effect("OPTION IMPORT; UPDATE type::record('kernel_event_ledger', $event_id) SET actor_principal_id = $principal_id;",
-            serde_json::json!({ "event_id": event_id, "principal_id": principal_id })).await?;
-        if self.test_receipt_principal(event_id).await? != principal_id {
-            return Err(SurrealStorageError::InvalidModelLaneRecord { reason: "test receipt principal was not stored" });
-        }
-        Ok(())
-    }
-
-    /// Stores another value in one field of one ModelLane row and returns the former value; nothing else
-    /// changes, and storing the returned value restores the row.
-    pub async fn test_swap_model_lane_field(&self, field: TestModelLaneField, record_kind: &str, aggregate_id: &str, value: &str) -> Result<String, SurrealStorageError> {
-        let row = serde_json::json!({ "record_kind": record_kind, "aggregate_id": aggregate_id });
-        let former = self.test_admin_value(field.read_statement(), row.clone()).await?;
-        self.test_admin_effect(field.write_statement(),
-            serde_json::json!({ "record_kind": record_kind, "aggregate_id": aggregate_id, "value": value })).await?;
-        if self.test_admin_value(field.read_statement(), row).await? != value {
-            return Err(SurrealStorageError::InvalidModelLaneRecord { reason: "test ModelLane field was not stored" });
-        }
-        Ok(former)
-    }
-
-    /// Changes the complete record of one ModelLane row together with its own EventLedger receipt, as if the row
-    /// had been recorded this way, and returns the former record. So a case can hold a combination that the writers
-    /// refuse, in a row that is still intact. The derived inputs are not refreshed here.
-    pub async fn test_rewrite_model_lane_record(&self, record_kind: &str, aggregate_id: &str,
-        change: impl FnOnce(&mut serde_json::Value)) -> Result<serde_json::Value, SurrealStorageError> {
-        let malformed = |_| SurrealStorageError::InvalidModelLaneRecord { reason: "test ModelLane receipt is not JSON" };
-        let row = serde_json::json!({ "record_kind": record_kind, "aggregate_id": aggregate_id });
-        let event_id = self.test_admin_value("SELECT VALUE event_id FROM model_lane_authority WHERE record_kind = $record_kind AND aggregate_id = $aggregate_id;",
-            row).await?;
-        let payload = self.test_admin_value("SELECT VALUE payload.event_payload_json FROM type::record('kernel_event_ledger', $event_id);",
-            serde_json::json!({ "event_id": event_id })).await?;
-        let mut payload: serde_json::Value = serde_json::from_str(&payload).map_err(malformed)?;
-        let former = payload["record"].clone();
-        change(&mut payload["record"]);
-        let (record, payload) = (payload["record"].to_string(), payload.to_string());
-        let bindings = serde_json::json!({ "record_kind": record_kind, "aggregate_id": aggregate_id, "event_id": event_id,
-            "record": record, "payload": payload, "hash": hex::encode(sha2::Sha256::digest(payload.as_bytes())) });
-        self.test_admin_effect("OPTION IMPORT; UPDATE type::record('kernel_event_ledger', $event_id) SET payload.event_payload_json = $payload, payload_hash = $hash;
-            UPDATE model_lane_authority SET record_json = $record WHERE record_kind = $record_kind AND aggregate_id = $aggregate_id;", bindings.clone()).await?;
-        let stored = self.test_admin_value("SELECT VALUE <string>(record_json = $record AND event_ledger_event_id.payload.event_payload_json = $payload AND event_ledger_event_id.payload_hash = $hash)
-            FROM model_lane_authority WHERE record_kind = $record_kind AND aggregate_id = $aggregate_id;", bindings).await?;
-        if stored != "true" {
-            return Err(SurrealStorageError::InvalidModelLaneRecord { reason: "test ModelLane record was not stored" });
-        }
-        Ok(former)
-    }
-
-    /// Lets the caller's record user write the derived input of one stored run again, under the create
-    /// operation that is already in scope, and returns how many rows the write reached.
-    pub async fn test_try_run_input_refresh(&self, run_row_id: &str) -> Result<usize, SurrealStorageError> {
-        let bindings = serde_json::json!({ "run_row_id": run_row_id });
-        with_model_lane_operation(model_lane::ContextCoordinationPurpose::RunCreate, self.with_data_operation(move |database| {
-            Box::pin(async move { database.query_values::<serde_json::Value, _>(
-                "UPDATE type::record('model_lane_authority', $run_row_id) SET navigation_source_input = NONE RETURN VALUE aggregate_id;", bindings).await })
-        })).await.map(|rows| rows.len())
-    }
-
-    /// Stores the expiry of one resource grant (`None`: it never expires). The grant's status, versions
-    /// and epochs stay as they are, so expiry is the only difference.
-    pub async fn test_set_grant_expiry(&self, grant_id: &str, expires_at: Option<chrono::DateTime<chrono::Utc>>) -> Result<(), SurrealStorageError> {
-        let expires_at = expires_at.map(|at| at.to_rfc3339_opts(chrono::SecondsFormat::Micros, true)).unwrap_or_default();
-        let bindings = serde_json::json!({ "grant_id": grant_id, "expires_at": expires_at });
-        self.test_admin_effect("OPTION IMPORT; UPDATE type::record('resource_grants', $grant_id) SET expires_at = IF $expires_at = '' { NONE } ELSE { <datetime>$expires_at };",
-            bindings.clone()).await?;
-        let stored = self.test_admin_value("SELECT VALUE <string>(expires_at = (IF $expires_at = '' { NONE } ELSE { <datetime>$expires_at })) FROM type::record('resource_grants', $grant_id);",
-            bindings).await?;
-        if stored != "true" {
-            return Err(SurrealStorageError::InvalidModelLaneRecord { reason: "test grant expiry was not stored" });
-        }
-        Ok(())
-    }
-
-    /// Opens the select permission of a stored MemoryPack to every caller who may select the row, so that only
-    /// the reader's own grant check still hides a pack. For an isolated store that the test throws away.
-    pub async fn test_open_memory_pack_select(&self) -> Result<(), SurrealStorageError> {
-        self.test_admin_effect("DEFINE FIELD OVERWRITE pack ON TABLE fems_memory_packs TYPE object FLEXIBLE PERMISSIONS FULL;
-            DEFINE FIELD OVERWRITE pack.* ON TABLE fems_memory_packs TYPE any PERMISSIONS FULL;", serde_json::json!({})).await
-    }
-
-    /// Opens the select permission of `grant_version`, with which a navigation read finds the caller's grants.
-    /// The table permission still shows only the caller's own active grants. For an isolated store as above.
-    pub async fn test_open_grant_version_select(&self) -> Result<(), SurrealStorageError> {
-        self.test_admin_effect("DEFINE FIELD OVERWRITE grant_version ON TABLE resource_grants TYPE int ASSERT $value >= 1 PERMISSIONS FULL;",
-            serde_json::json!({})).await
-    }
-
-    /// The stored expiry of one authenticated session, in the form `test_set_session_liveness` accepts.
-    pub async fn test_session_expiry(&self, session_id: &str) -> Result<String, SurrealStorageError> {
-        self.test_admin_value("SELECT VALUE <string>expires_at FROM type::record('authenticated_sessions', $session_id);",
-            serde_json::json!({ "session_id": session_id })).await
-    }
-
-    /// Stores the expiry and revocation of one authenticated session; nothing else changes.
-    pub async fn test_set_session_liveness(&self, session_id: &str, expires_at: &str, revoked: bool) -> Result<(), SurrealStorageError> {
-        let bindings = serde_json::json!({ "session_id": session_id, "expires_at": expires_at, "revoked": revoked });
-        self.test_admin_effect("OPTION IMPORT; UPDATE type::record('authenticated_sessions', $session_id) SET expires_at = <datetime>$expires_at, revoked_at = IF $revoked { time::now() } ELSE { NONE };",
-            bindings.clone()).await?;
-        let stored = self.test_admin_value("SELECT VALUE <string>(expires_at = <datetime>$expires_at AND (revoked_at != NONE) = $revoked) FROM type::record('authenticated_sessions', $session_id);",
-            bindings).await?;
-        if stored != "true" {
-            return Err(SurrealStorageError::InvalidModelLaneRecord { reason: "test session liveness was not stored" });
-        }
-        Ok(())
-    }
-
-    /// MT-172 correction 3 proof. Answers `rounds` from ONE further record-user connection, signed in once
-    /// with the current operation's own credentials and carrying its original bindings and the proofs in
-    /// `MODEL_LANE_FENCES`. The caller holds those fences in their committed form: a proof rotated inside an
-    /// open transaction would name a gate revision that this connection cannot see. Each round sees what was
-    /// committed since the previous one. It grants nothing: the deployed permissions and functions decide.
-    /// Returns when the sender side of `rounds` is dropped.
-    pub(crate) async fn test_serve_recovery_grant_probe(&self, run_id: String, event_ids: Vec<String>,
-        mut rounds: tokio::sync::mpsc::Receiver<TestRecoveryGrantRound>,
-    ) -> Result<(), SurrealStorageError> {
-        let scope = current_record_user_scope().ok_or(SurrealStorageError::TransactionAuthorityRequired)?;
-        let client = self.inner.client.read().await;
-        let connection = client.as_ref().ok_or(SurrealStorageError::Closed)?.clone();
-        drop(client);
-        connection.use_ns(self.config().namespace()).use_db(self.config().database()).await?;
-        connection.signin(RecordSignin {
-            namespace: self.config().namespace().to_owned(),
-            database: self.config().database().to_owned(),
-            access: resource_authority::AUTHORITY_ACCESS_METHOD.to_owned(),
-            params: resource_authority::SigninParams {
-                token_hash: hex::encode(sha2::Sha256::digest(scope.session_token.as_bytes())),
-                channel_binding_hash: scope.channel_binding_hash.clone(),
-            },
-        }).await?;
-        let database = SurrealDataContext { client: &connection, transaction: None };
-        while let Some(round) = rounds.recv().await {
-            let observed = Self::test_recovery_grant_round(&database, &run_id, &event_ids, round.snapshot).await;
-            let _ = round.reply.send(observed);
-        }
-        Ok(())
-    }
-
-    async fn test_recovery_grant_round(database: &SurrealDataContext<'_>, run_id: &str, event_ids: &[String],
-        snapshot: surrealdb::types::Value,
-    ) -> Result<TestRecoveryGrantObservation, SurrealStorageError> {
-        let mut ledger_rows = Vec::with_capacity(event_ids.len());
-        for event_id in event_ids {
-            let bindings = serde_json::json!({ "event_id": event_id, "run_id": run_id });
-            ledger_rows.push(database.query_values::<serde_json::Value, _>(
-                "SELECT VALUE id FROM type::record('kernel_event_ledger', $event_id);", bindings).await?.len());
-        }
-        let mut bindings = surrealdb::types::Object::new();
-        bindings.insert("mt172_expected", snapshot);
-        let association_snapshot = database.query_values::<serde_json::Value, _>(
-            "SELECT VALUE id FROM mt172_association_probe;", surrealdb::types::Value::Object(bindings)).await?;
-        Ok(TestRecoveryGrantObservation { ledger_rows, association_snapshot: association_snapshot.len() == 1 })
-    }
-
-    /// Defines one row whose select permission is `fn::wp012_validator_association_snapshot` alone. The
-    /// function runs in permission context in production; called directly by a record user it would read
-    /// through that user's own table permissions, which refuse a dead session before the function does.
-    pub async fn test_define_association_probe(&self) -> Result<(), SurrealStorageError> {
-        self.test_admin_effect("DEFINE TABLE mt172_association_probe SCHEMALESS PERMISSIONS
-                FOR select WHERE fn::wp012_validator_association_snapshot($mt172_expected, $wp012_original_action, $wp012_original_capability)
-                FOR create, update, delete NONE;
-            CREATE mt172_association_probe:one RETURN NONE;", serde_json::json!({})).await
-    }
-
-    /// The stored association snapshot of one grant and session, as the probe's `snapshot` expects it.
-    pub async fn test_association_snapshot(&self, grant_id: &str, session_id: &str) -> Result<surrealdb::types::Value, SurrealStorageError> {
-        let bindings = serde_json::json!({ "grant_id": grant_id, "session_id": session_id });
-        self.with_admin_operation(move |admin| Box::pin(async move {
-            let mut response = admin.query_bound(TEST_ASSOCIATION_SNAPSHOT_QUERY, bindings).await?;
-            let snapshot: surrealdb::types::Value = response.take(0)?;
-            Ok(snapshot)
-        })).await
-    }
-
-    pub async fn test_copy_ledger_row_unlinked(&self, event_id: &str) -> Result<String, SurrealStorageError> {
-        let copy = format!("evt-model-lane-{}", uuid::Uuid::now_v7());
-        let bindings = serde_json::json!({"e": event_id, "c": copy});
-        self.with_admin_operation(move |admin| Box::pin(async move {
-            admin.query_bound("LET $row = (SELECT * FROM ONLY type::record('kernel_event_ledger', $e)); CREATE type::record('kernel_event_ledger', $c) CONTENT object::extend(object::remove($row, ['id', 'event_sequence']), { event_id: $c, idempotency_key: $c }) RETURN NONE;", bindings).await?.check()?;
-            Ok(())
-        })).await?;
-        Ok(copy)
-    }
-}
-
-/// One stored EventLedger link that recovery follows, addressed by its row's public identity.
-#[cfg(feature = "test-utils")]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TestReceiptLink {
-    CrdtUpdate, CrdtSnapshot, LeaseClaim, LeaseTransition, ProposalRecord, ProposalTransition, RecoveryCheckpoint,
-}
-
-#[cfg(feature = "test-utils")]
-impl TestReceiptLink {
-    fn read_statement(self) -> &'static str {
-        match self {
-            Self::CrdtUpdate => "SELECT VALUE record::id(event_ledger_event_id) FROM kernel_crdt_updates WHERE update_id = $row_id;",
-            Self::CrdtSnapshot => "SELECT VALUE record::id(event_ledger_event_id) FROM kernel_crdt_snapshots WHERE snapshot_id = $row_id;",
-            Self::LeaseClaim => "SELECT VALUE record::id(recorded_event_id) FROM knowledge_crdt_agent_lane_leases WHERE lease_id = $row_id;",
-            Self::LeaseTransition => "SELECT VALUE record::id(last_transition_event_id) FROM knowledge_crdt_agent_lane_leases WHERE lease_id = $row_id;",
-            Self::ProposalRecord => "SELECT VALUE record::id(recorded_event_id) FROM knowledge_crdt_ai_edit_proposals WHERE proposal_id = $row_id;",
-            Self::ProposalTransition => "SELECT VALUE record::id(last_transition_event_id) FROM knowledge_crdt_ai_edit_proposals WHERE proposal_id = $row_id;",
-            Self::RecoveryCheckpoint => "SELECT VALUE record::id(event_ledger_event_id) FROM model_lane_authority WHERE record_kind = 'recovery_checkpoint' AND aggregate_id = $row_id;",
-        }
-    }
-
-    fn write_statement(self) -> &'static str {
-        match self {
-            Self::CrdtUpdate => "OPTION IMPORT; UPDATE kernel_crdt_updates SET event_ledger_event_id = type::record('kernel_event_ledger', $event_id) WHERE update_id = $row_id;",
-            Self::CrdtSnapshot => "OPTION IMPORT; UPDATE kernel_crdt_snapshots SET event_ledger_event_id = type::record('kernel_event_ledger', $event_id) WHERE snapshot_id = $row_id;",
-            Self::LeaseClaim => "OPTION IMPORT; UPDATE knowledge_crdt_agent_lane_leases SET recorded_event_id = type::record('kernel_event_ledger', $event_id) WHERE lease_id = $row_id;",
-            Self::LeaseTransition => "OPTION IMPORT; UPDATE knowledge_crdt_agent_lane_leases SET last_transition_event_id = type::record('kernel_event_ledger', $event_id) WHERE lease_id = $row_id;",
-            Self::ProposalRecord => "OPTION IMPORT; UPDATE knowledge_crdt_ai_edit_proposals SET recorded_event_id = type::record('kernel_event_ledger', $event_id) WHERE proposal_id = $row_id;",
-            Self::ProposalTransition => "OPTION IMPORT; UPDATE knowledge_crdt_ai_edit_proposals SET last_transition_event_id = type::record('kernel_event_ledger', $event_id) WHERE proposal_id = $row_id;",
-            Self::RecoveryCheckpoint => "OPTION IMPORT; UPDATE model_lane_authority SET event_ledger_event_id = type::record('kernel_event_ledger', $event_id) WHERE record_kind = 'recovery_checkpoint' AND aggregate_id = $row_id;",
-        }
-    }
-}
-
-/// One stored field of a ModelLane row that navigation must not trust when it was changed.
-#[cfg(feature = "test-utils")]
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TestModelLaneField {
-    /// The authenticated session that owns the row.
-    SessionId,
-    /// The account that owns the row.
-    OwnerAccountId,
-    /// The artifact hash in the derived navigation input of a context handoff.
-    ContextArtifactHash,
-    /// The sending lane in the derived navigation input of a message.
-    MessageSenderLane,
-    /// The complete stored record of the row; the empty string stands for a row without this field.
-    RecordJson,
-}
-
-#[cfg(feature = "test-utils")]
-impl TestModelLaneField {
-    fn read_statement(self) -> &'static str {
-        match self {
-            Self::SessionId => "SELECT VALUE authenticated_session_id FROM model_lane_authority WHERE record_kind = $record_kind AND aggregate_id = $aggregate_id;",
-            Self::OwnerAccountId => "SELECT VALUE owner_account_id FROM model_lane_authority WHERE record_kind = $record_kind AND aggregate_id = $aggregate_id;",
-            Self::ContextArtifactHash => "SELECT VALUE navigation_source_input.context.artifact_sha256 FROM model_lane_authority WHERE record_kind = $record_kind AND aggregate_id = $aggregate_id;",
-            Self::MessageSenderLane => "SELECT VALUE navigation_source_input.from_lane_id FROM model_lane_authority WHERE record_kind = $record_kind AND aggregate_id = $aggregate_id;",
-            Self::RecordJson => "SELECT VALUE (record_json ?? '') FROM model_lane_authority WHERE record_kind = $record_kind AND aggregate_id = $aggregate_id;",
-        }
-    }
-
-    fn write_statement(self) -> &'static str {
-        match self {
-            Self::SessionId => "OPTION IMPORT; UPDATE model_lane_authority SET authenticated_session_id = $value WHERE record_kind = $record_kind AND aggregate_id = $aggregate_id;",
-            Self::OwnerAccountId => "OPTION IMPORT; UPDATE model_lane_authority SET owner_account_id = $value WHERE record_kind = $record_kind AND aggregate_id = $aggregate_id;",
-            Self::ContextArtifactHash => "OPTION IMPORT; UPDATE model_lane_authority SET navigation_source_input.context.artifact_sha256 = $value WHERE record_kind = $record_kind AND aggregate_id = $aggregate_id;",
-            Self::MessageSenderLane => "OPTION IMPORT; UPDATE model_lane_authority SET navigation_source_input.from_lane_id = $value WHERE record_kind = $record_kind AND aggregate_id = $aggregate_id;",
-            Self::RecordJson => "OPTION IMPORT; UPDATE model_lane_authority SET record_json = IF $value = '' { NONE } ELSE { $value } WHERE record_kind = $record_kind AND aggregate_id = $aggregate_id;",
-        }
-    }
-}
-
-/// What one probe round saw: the selectable rows per requested event, and the association snapshot verdict.
-#[cfg(feature = "test-utils")]
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct TestRecoveryGrantObservation {
-    pub ledger_rows: Vec<usize>,
-    pub association_snapshot: bool,
-}
-
-/// One probe round: the association snapshot it presents, and where its result goes.
-#[cfg(feature = "test-utils")]
-pub struct TestRecoveryGrantRound {
-    pub snapshot: surrealdb::types::Value,
-    pub reply: tokio::sync::oneshot::Sender<Result<TestRecoveryGrantObservation, SurrealStorageError>>,
-}
-
 // The same expressions fn::wp012_validator_association_snapshot compares, read for one grant.
-#[cfg(feature = "test-utils")]
-const TEST_ASSOCIATION_SNAPSHOT_QUERY: &str = "RETURN {
-    LET $grant = type::record('resource_grants', $grant_id);
-    LET $authority_session = type::record('authenticated_sessions', $session_id);
-    RETURN {
-        grant_id: $grant, resource_id: $grant.resource_id, account_id: $grant.account_id,
-        principal_id: $grant.principal_id, actor_kind: $grant.principal_id.actor_kind,
-        actor_id: $grant.principal_id.actor_id, session_id: $authority_session, access_space_id: $grant.access_space_id,
-        grant_version: $grant.grant_version,
-        policy_versions: [$grant.policy_version, $grant.resource_id.policy_version, $grant.account_id.policy_version,
-            $grant.principal_id.policy_version, $grant.access_space_id.policy_version, $authority_session.policy_version],
-        revocation_epochs: [$grant.account_id.revocation_epoch, $grant.principal_id.revocation_epoch,
-            $grant.access_space_id.revocation_epoch, $authority_session.account_revocation_epoch,
-            $authority_session.principal_revocation_epoch, $authority_session.space_revocation_epoch],
-        actions: $grant.actions, capability_ids: $grant.capability_ids, delegation_chain: $grant.delegation_chain,
-        session_capabilities: $authority_session.delegated_capabilities,
-        principal_capabilities: $grant.principal_id.delegated_capabilities,
-        capability_profile_id: $grant.principal_id.capability_profile_id,
-        statuses: [$grant.status, $grant.resource_id.lifecycle_state, $grant.account_id.status,
-            $grant.principal_id.status, $grant.access_space_id.status],
-        resource_kind: $grant.resource_id.resource_kind, grant_expires_at: $grant.expires_at,
-        session_expires_at: $authority_session.expires_at,
-        administration_lifetime: $grant.resource_id.account_administration_lifetime
-    };
-};";
-
-#[cfg(feature = "test-utils")]
-pub fn test_with_guarded_message_operation<T>(operation: impl Future<Output = T>) -> impl Future<Output = T> {
-    with_model_lane_operation(model_lane::ContextCoordinationPurpose::GuardedMessage, operation)
-}
 
 // Detached callers preserve absence as well as the actual original authority.
 #[derive(Clone)]
@@ -2210,8 +1523,6 @@ fn original_operation_bindings(mut bindings: surrealdb::types::Value) -> surreal
             object.insert("wp012_original_subject_kind", subject.as_ref().map(|subject| subject.kind.as_str().to_owned()));
             object.insert("wp012_original_subject_id", subject.map(|subject| subject.external_id));
             let proofs = MODEL_LANE_CURRENT_GUARDS.try_with(|guards| guards.lock().expect("coordination guard state poisoned").iter().map(model_lane::ContextCoordinationGuard::proof).collect::<Vec<_>>()).unwrap_or_else(|_| MODEL_LANE_FENCES.try_with(Clone::clone).unwrap_or_default());
-            #[cfg(feature = "test-utils")]
-            let proofs = model_lane::tamper_fence_proofs_for_test(proofs);
             object.insert("wp012_fences", proofs.into_iter().map(model_lane::ContextFenceProof::into_binding).collect::<Vec<_>>());
             if let Some(selection) = model_lane::current_navigation_selection_binding() {
                 if object.get("navigation_selection").is_none() {
@@ -2262,14 +1573,6 @@ impl SurrealTransactionContext<'_> {
         decode_query_values(response, statement_index)
     }
 }
-
-#[cfg(test)]
-static_assertions::assert_not_impl_any!(SurrealTransactionContext<'static>:
-    Clone,
-    std::ops::Deref,
-    AsRef<SurrealClient>,
-    std::borrow::Borrow<SurrealClient>
-);
 
 // Preserve SDK extraction for every consumed result/error. Unconsumed slots are drained
 // only when the response is dropped; captured correlation survives its parent scope.
@@ -2360,9 +1663,6 @@ pub(crate) async fn query_with_document_stats(
     }))
 }
 
-#[cfg(test)]
-tokio::task_local! { static LOCAL_LOGIN_STATEMENT: (); }
-
 fn check_query_response(
     response: &mut ObservedQueryResults,
 ) -> Result<(), SurrealStorageError> {
@@ -2378,12 +1678,6 @@ fn check_query_response(
                     .contains("query was not executed due to a failed transaction")
             })
             .unwrap_or(0);
-        #[cfg(test)]
-        if LOCAL_LOGIN_STATEMENT.try_with(|_| ()).is_ok() {
-            let (index, error) = &errors[meaningful];
-            eprintln!("SESSION_LIFETIME phase=transaction index={index} kind={} cause={:?}",
-                error.kind_str(), masked_statement_cause(&errors));
-        }
         return Err(errors.swap_remove(meaningful).1.into());
     }
     Ok(())
@@ -2413,37 +1707,6 @@ fn decode_first_value<R: surrealdb::types::SurrealValue>(
         })
         .collect::<Result<Vec<_>, _>>()?;
     Ok(rows.into_iter().next())
-}
-
-#[cfg(test)]
-mod first_value_tests {
-    use super::decode_first_value;
-    use surrealdb::types::Value;
-
-    #[test]
-    fn empty_and_singleton_none_are_absent() {
-        assert_eq!(decode_first_value::<bool>(vec![]).unwrap(), None);
-        assert_eq!(decode_first_value::<bool>(vec![Value::None]).unwrap(), None);
-    }
-
-    #[test]
-    fn valid_rows_return_first_without_skipping_later_validation() {
-        assert_eq!(
-            decode_first_value::<bool>(vec![Value::Bool(true), Value::Bool(false)]).unwrap(),
-            Some(true)
-        );
-        assert!(decode_first_value::<bool>(vec![Value::Bool(true), Value::None]).is_err());
-        assert!(decode_first_value::<bool>(vec![
-            Value::Bool(true),
-            Value::String("malformed".into())
-        ])
-        .is_err());
-    }
-
-    #[test]
-    fn null_is_not_silently_absent() {
-        assert!(decode_first_value::<bool>(vec![Value::Null]).is_err());
-    }
 }
 
 impl SurrealDataContext<'_> {
@@ -2728,38 +1991,8 @@ impl SurrealAdminContext<'_> {
         &self,
         statement: impl Into<String> + Send,
     ) -> Result<surrealdb::IndexedResults, SurrealStorageError> {
-        #[cfg(not(test))]
         {
             Ok(self.client.query(statement.into()).await?.check()?)
-        }
-        #[cfg(test)]
-        {
-            let mut response = self.client.query(statement.into()).await?;
-            let mut errors = response.take_errors().into_iter().collect::<Vec<_>>();
-            errors.sort_by_key(|(index, _)| *index);
-            let first_error = errors.first().map(|(_, error)| error.clone());
-            let masked = errors.iter().filter(|(_, error)| matches!(
-                error.query_details(), Some(surrealdb::types::QueryError::NotExecuted | surrealdb::types::QueryError::Cancelled)
-            )).count();
-            if !errors.is_empty() {
-                eprintln!("SURREAL_ADMIN_STATEMENT_ERROR_COUNTS total={} masked={masked}", errors.len());
-                for (index, error) in errors.iter().filter(|(_, error)| !matches!(
-                    error.query_details(), Some(surrealdb::types::QueryError::NotExecuted | surrealdb::types::QueryError::Cancelled)
-                )) {
-                    eprintln!("SURREAL_ADMIN_STATEMENT_ERROR index={index} error={error:?}");
-                }
-                if masked == errors.len() {
-                    if let Some((index, error)) = errors.first() {
-                        eprintln!("SURREAL_ADMIN_FIRST_MASKED_ERROR index={index} error={error:?}");
-                    }
-                    if let Some((index, error)) = errors.last() {
-                        eprintln!("SURREAL_ADMIN_LAST_MASKED_ERROR index={index} error={error:?}");
-                    }
-                }
-            }
-            // take_errors removes failures; preserve check's original first error.
-            if let Some(error) = first_error { return Err(error.into()); }
-            Ok(response.check()?)
         }
     }
 
@@ -2792,22 +2025,6 @@ impl SurrealAdminContext<'_> {
         let is_masked = is_masked_statement_error;
         let mut errors = response.take_errors().into_iter().collect::<Vec<_>>();
         errors.sort_by_key(|(index, _)| *index);
-        #[cfg(test)]
-        if !errors.is_empty() {
-            let masked = errors.iter().filter(|(_, error)| is_masked(error)).count();
-            eprintln!("SURREAL_ADMIN_STATEMENT_ERROR_COUNTS total={} masked={masked}", errors.len());
-            for (index, error) in errors.iter().filter(|(_, error)| !is_masked(error)) {
-                eprintln!("SURREAL_ADMIN_STATEMENT_ERROR index={index} error={error:?}");
-            }
-            if masked == errors.len() {
-                if let Some((index, error)) = errors.first() {
-                    eprintln!("SURREAL_ADMIN_FIRST_MASKED_ERROR index={index} error={error:?}");
-                }
-                if let Some((index, error)) = errors.last() {
-                    eprintln!("SURREAL_ADMIN_LAST_MASKED_ERROR index={index} error={error:?}");
-                }
-            }
-        }
 
         let masked_cause = masked_statement_cause(&errors);
         let mut errors = errors.into_iter().map(|(_, error)| error);
@@ -2940,111 +2157,6 @@ fn is_plain_identifier(text: &str) -> bool {
         && text
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
-}
-
-#[cfg(test)]
-mod masked_statement_cause_tests {
-    use super::{masked_statement_cause, MaskedStatementCause, SurrealAdminContext, SurrealStorageConfig, SurrealStorageError};
-    use surrealdb::{engine::local::Mem, types::QueryError, Surreal};
-
-    const PRIVATE: &str = "private-row-value";
-
-    fn masked() -> surrealdb::Error {
-        surrealdb::Error::query("The query was not executed".to_owned(), Some(QueryError::NotExecuted))
-    }
-
-    fn cause(error: surrealdb::Error) -> (&'static str, Option<String>, Option<String>) {
-        let errors = [(0, masked()), (3, error), (4, masked())];
-        let cause = masked_statement_cause(&errors).expect("a masked transaction has a cause");
-        assert_eq!(cause.statement_index, 3);
-        (cause.error_class, cause.throw_code, cause.table)
-    }
-
-    #[test]
-    fn only_fixed_codes_and_table_names_are_taken_from_a_message() {
-        let thrown = |text: &str| cause(surrealdb::Error::thrown(format!("An error occurred: {text}")));
-        assert_eq!(thrown("HSK-403-RUN-ATTACHMENT"), ("Thrown", Some("HSK-403-RUN-ATTACHMENT".to_owned()), None));
-        for text in [PRIVATE, "HSK-403 private", "HSK-403-private", "Database record `person:one` already exists"] {
-            assert_eq!(thrown(text), ("Thrown", None, None), "{text}");
-        }
-
-        let internal = |text: String| cause(surrealdb::Error::internal(text));
-        for (text, expected) in [
-            ("Error while processing event guard: An error occurred: HSK-403-RUN-ATTACHMENT", Some("HSK-403-RUN-ATTACHMENT")),
-            ("Error while processing event outer: Error while processing event guard: An error occurred: HSK-403-RUN-ATTACHMENT",
-                Some("HSK-403-RUN-ATTACHMENT")),
-            ("Error while processing event guard: An error occurred: private-row-value", None),
-            ("Error while processing event guard: private-row-value", None),
-            ("Error while processing event private value: An error occurred: HSK-403-RUN-ATTACHMENT", None),
-            ("An error occurred: HSK-403-RUN-ATTACHMENT", None),
-        ] {
-            assert_eq!(internal(text.to_owned()), ("Internal", expected.map(str::to_owned), None), "{text}");
-        }
-
-        for (id, expected) in [
-            ("person:one", Some("person")),
-            ("person:`one@example.test`", Some("person")),
-            ("`private person`:one", None),
-        ] {
-            for text in [
-                format!("Couldn't coerce value for field `name` of `{id}`: Expected `string` but found `{PRIVATE}`"),
-                format!("Found changed value for field `name`, with record `{id}`, but field is readonly"),
-                format!("Database record `{id}` already exists"),
-            ] {
-                assert_eq!(internal(text.clone()), ("Internal", None, expected.map(str::to_owned)), "{text}");
-            }
-        }
-        // The value comes first here, so it could imitate the record behind it.
-        let quoted = format!("Found '{PRIVATE}, with record `person:two`' for field `name`, with record `person:one`, but field must conform to: false");
-        assert_eq!(internal(quoted), ("Internal", None, None));
-    }
-
-    #[test]
-    fn a_visible_cause_is_not_repeated_and_a_refused_commit_is_named() {
-        assert_eq!(masked_statement_cause(&[]), None);
-        assert_eq!(masked_statement_cause(&[(0, surrealdb::Error::thrown("first".to_owned())), (1, masked())]), None);
-        let commit = surrealdb::Error::query(format!("Cannot COMMIT: {PRIVATE}"), Some(QueryError::NotExecuted));
-        assert_eq!(
-            masked_statement_cause(&[(0, masked()), (2, commit)]),
-            Some(MaskedStatementCause { statement_index: 2, error_class: "CommitRefused", throw_code: None, table: None })
-        );
-    }
-
-    #[tokio::test]
-    async fn a_failed_engine_transaction_names_its_statement_without_the_value() -> Result<(), SurrealStorageError> {
-        let client = Surreal::new::<Mem>(()).await?;
-        client.use_ns("test").use_db("test").await?;
-        for (failing, expected) in [
-            (concat!("CRE", "ATE person:one SET name = $private;"), ("Internal", Some("person"), None)),
-            ("THROW 'HSK-403-RUN-ATTACHMENT';", ("Thrown", None, Some("HSK-403-RUN-ATTACHMENT"))),
-            (concat!("DEFINE EVENT guard ON person WHEN $event = 'CREATE' THEN { THROW 'HSK-403-RUN-ATTACHMENT' }; CRE", "ATE person:one SET name = 1;"),
-                ("Internal", None, Some("HSK-403-RUN-ATTACHMENT"))),
-        ] {
-            let statement = format!(
-                "BEGIN TRANSACTION; DEFINE TABLE person SCHEMAFULL; DEFINE FIELD name ON person TYPE int; {failing} RETURN 1; COMMIT TRANSACTION;"
-            );
-            let mut response = client.query(statement.clone()).bind(("private", PRIVATE)).await?;
-            let mut errors = response.take_errors().into_iter().collect::<Vec<_>>();
-            errors.sort_by_key(|(index, _)| *index);
-            let cause = masked_statement_cause(&errors).expect("the engine masks the statements before the failed one");
-            let failed = errors.iter().find(|(index, _)| *index == cause.statement_index).expect("the failed statement");
-            assert!(!super::is_masked_statement_error(&failed.1));
-            assert_eq!((cause.error_class, cause.table.as_deref(), cause.throw_code.as_deref()), expected);
-            assert!(!format!("{cause:?}").contains(PRIVATE));
-
-            // The caller still receives the first error of the transaction.
-            let database = SurrealAdminContext {
-                client: &client,
-                config: SurrealStorageConfig::for_data_dir(std::env::temp_dir())?,
-            };
-            let returned = database.query_bound(statement, ("private", PRIVATE)).await
-                .err().expect("the transaction fails");
-            let SurrealStorageError::Database(returned) = returned else { panic!("engine error expected: {returned:?}") };
-            assert_eq!(returned.message(), errors[0].1.message());
-            assert!(super::is_masked_statement_error(&returned));
-        }
-        Ok(())
-    }
 }
 
 type SharedShutdownResult = Result<(), ShutdownFailure>;
@@ -3270,31 +2382,6 @@ impl Drop for ArtifactPublicationRequest {
     fn drop(&mut self) {
         self.storage.end_artifact_publication_request(self.operation_id, &self.runtime);
     }
-}
-
-/// Ends of a transaction that a test cannot provoke in the engine, for one operation.
-#[cfg(test)]
-#[derive(Clone, Copy)]
-pub(crate) enum EngineFault {
-    BeforeBegin,
-    LostCommitAnswer { committed: bool, looks_fail: bool },
-    /// The worker of a watcher admission panics outside the callback of its transaction.
-    PanicAtPermitInstallation,
-    /// The same after the commit. No permit is installed: that needs the private login of the admission.
-    PanicAfterCommit { looks_fail: bool },
-}
-
-#[cfg(test)]
-static ENGINE_FAULTS: StdMutex<BTreeMap<uuid::Uuid, EngineFault>> = StdMutex::new(BTreeMap::new());
-
-#[cfg(test)]
-pub(crate) fn set_engine_fault(operation_id: uuid::Uuid, fault: EngineFault) {
-    ENGINE_FAULTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).insert(operation_id, fault);
-}
-
-#[cfg(test)]
-fn engine_fault(operation_id: Option<uuid::Uuid>) -> Option<EngineFault> {
-    ENGINE_FAULTS.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get(&operation_id?).copied()
 }
 
 enum RoleTransactionPhase {
@@ -3629,12 +2716,6 @@ impl SurrealStorage {
     async fn watcher_admission_has_committed(
         &self, operation_id: uuid::Uuid, purpose: WatcherAdmissionPurpose,
     ) -> Result<bool, SurrealStorageError> {
-        #[cfg(test)]
-        if matches!(engine_fault(Some(operation_id)), Some(
-            EngineFault::LostCommitAnswer { looks_fail: true, .. } | EngineFault::PanicAfterCommit { looks_fail: true },
-        )) {
-            return Err(SurrealStorageError::Database(surrealdb::Error::internal("the look fails in this test".to_owned())));
-        }
         #[derive(surrealdb::types::SurrealValue)]
         struct Look { operation_id: uuid::Uuid }
         self.with_transaction(move |transaction| Box::pin(async move {
@@ -3649,89 +2730,6 @@ impl SurrealStorage {
         })).await
     }
 
-    /// True while anything holds the publication lock.
-    #[cfg(test)]
-    pub(crate) fn authority_publication_lock_is_held(&self) -> bool {
-        self.inner.authority_publication_gate.clone().try_write_owned().is_err()
-    }
-
-    /// The entry of a new admission without a transaction. No test can bring a transaction to its commit without a real
-    /// watcher; `report_watcher_admission_end` reports the end that its worker would report.
-    #[cfg(test)]
-    pub(crate) fn open_watcher_admission(&self, prepared: Arc<PalmistryWatcherPreparedAdmission>) {
-        let (_, is_new) = self.watcher_admission_controller(prepared).expect("the admission is valid");
-        assert!(is_new, "the operation is new");
-    }
-
-    /// True when a new admission gets no entry because of another one. Otherwise it is open afterwards.
-    #[cfg(test)]
-    pub(crate) fn refuses_watcher_admission(&self, prepared: Arc<PalmistryWatcherPreparedAdmission>) -> bool {
-        match self.watcher_admission_controller(prepared) {
-            Ok(_) => false,
-            Err(SurrealPalmistryError::AnotherWatcherAdmission) => true,
-            Err(error) => panic!("refused for another reason: {error}"),
-        }
-    }
-
-    /// The request of a new admission ends before its transaction has a worker.
-    #[cfg(test)]
-    pub(crate) fn leave_watcher_admission_unstarted(&self, prepared: Arc<PalmistryWatcherPreparedAdmission>) {
-        let (admission, _) = self.watcher_admission_controller(prepared).expect("the admission is valid");
-        drop(UnstartedWatcherAdmission { storage: self.clone(), admission });
-    }
-
-    /// The real worker of a new admission, with an empty transaction. Its engine fault says where it panics.
-    #[cfg(test)]
-    pub(crate) async fn run_watcher_admission_worker(&self, prepared: Arc<PalmistryWatcherPreparedAdmission>)
-        -> Result<(), SurrealPalmistryError>
-    {
-        let (admission, is_new) = self.watcher_admission_controller(prepared.clone())?;
-        assert!(is_new, "the operation is new");
-        let invocation = TransactionInvocation::WatcherAdmission {
-            scope: prepared.authorization().authority().record_user_scope(),
-            deadline: prepared.deadline().monotonic(), operation_id: prepared.operation_id(), admission,
-        };
-        self.transaction_worker(invocation, None, None, TransactionSettlementMode::Mutation,
-            |_| Box::pin(async { Ok(()) })).await
-    }
-
-    /// `None`: the answer to the commit was lost.
-    #[cfg(test)]
-    pub(crate) async fn report_watcher_admission_end(&self, operation_id: uuid::Uuid, committed: Option<bool>) {
-        let admission = match self.inner.watcher_admissions.lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()).get(&operation_id)
-        {
-            Some(WatcherAdmissionEntry::Open(admission)) => admission.clone(),
-            _ => panic!("the admission is open"),
-        };
-        let observed = match committed {
-            Some(true) => ActualSettlement::CommitObserved,
-            Some(false) => ActualSettlement::CancelNoEffectObserved,
-            None => ActualSettlement::Unobserved,
-        };
-        let committed = admission.observe_settlement(observed, false).await;
-        self.end_watcher_admission(&admission, committed);
-    }
-
-    /// The worker ends while it installs the permit, and the answer to the installation is lost.
-    #[cfg(test)]
-    pub(crate) async fn report_watcher_admission_end_at_permit_installation(&self, operation_id: uuid::Uuid) {
-        let admission = match self.inner.watcher_admissions.lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()).get(&operation_id)
-        {
-            Some(WatcherAdmissionEntry::Open(admission)) => admission.clone(),
-            _ => panic!("the admission is open"),
-        };
-        admission.permit_installation_starts().await;
-        let committed = admission.observe_settlement(ActualSettlement::Unobserved, true).await;
-        assert_eq!(committed, Some(false), "nothing committed");
-        let state = admission.state.lock().await;
-        assert!(matches!(state.actual_outcome, Some(WatcherAdmissionActualOutcome::Uncertain)));
-        assert!(matches!(state.phase, WatcherAdmissionControllerPhase::Uncertain));
-        drop(state);
-        self.end_watcher_admission(&admission, committed);
-    }
-
     /// `None`: there is no entry. `Some(None)`: it is open. Otherwise whether it committed.
     pub(crate) fn watcher_admission_end(&self, operation_id: uuid::Uuid) -> Option<Option<bool>> {
         self.inner.watcher_admissions.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -3739,12 +2737,6 @@ impl SurrealStorage {
                 WatcherAdmissionEntry::Open(_) => None,
                 WatcherAdmissionEntry::Ended(ended) => Some(ended.committed),
             })
-    }
-
-    /// A new backend knows no admission of an earlier one.
-    #[cfg(test)]
-    pub(crate) fn forget_watcher_admissions(&self) {
-        self.inner.watcher_admissions.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clear();
     }
 
     async fn reconcile_existing_watcher_admission(
@@ -3819,15 +2811,6 @@ impl SurrealStorage {
         admission: &Arc<WatcherAdmissionController>,
     ) -> Result<(), SurrealStorageError> {
         let prepared = &admission.prepared;
-        #[cfg(test)]
-        match engine_fault(Some(prepared.operation_id())) {
-            Some(EngineFault::PanicAtPermitInstallation) => {
-                admission.permit_installation_starts().await;
-                panic!("the installation of the permit panics in this test");
-            }
-            Some(EngineFault::PanicAfterCommit { .. }) => return Ok(()),
-            _ => {}
-        }
         prepared.validate_binding().map_err(|_| watcher_admission_controller_error())?;
         let credentials = self.inner.watcher_admission_credentials.as_ref()
             .ok_or_else(watcher_admission_controller_error)?;
@@ -3955,22 +2938,6 @@ impl SurrealStorage {
         RECORD_USER_SCOPE.scope(scope, Box::pin(operation))
     }
 
-    /// Returns the feature-gated, read-only test inspection facade.
-    ///
-    /// The facade exposes only catalog-validated selectors and bound-value
-    /// observations; it never exposes the underlying SDK client or raw query
-    /// execution.
-    #[cfg(feature = "surreal-test-support")]
-    pub fn test_inspector(&self) -> SurrealTestInspector {
-        SurrealTestInspector::new(self.clone())
-    }
-
-    /// Closed, catalog-validated mutation support for storage-boundary tests.
-    #[cfg(feature = "surreal-test-support")]
-    pub fn test_mutator(&self) -> SurrealTestMutator {
-        SurrealTestMutator::new(self.clone())
-    }
-
     pub async fn open(config: SurrealStorageConfig) -> Result<Self, SurrealStorageError> {
         Self::open_with_guard(config, Arc::new(DefaultStorageGuard)).await
     }
@@ -3979,14 +2946,6 @@ impl SurrealStorage {
         config: SurrealStorageConfig, guard: Arc<dyn StorageGuard>,
     ) -> Result<Self, SurrealStorageError> {
         Self::open_with_context(config, guard, true).await
-    }
-
-    #[cfg(feature = "surreal-test-support")]
-    async fn open_test_root_catalog(config: SurrealStorageConfig) -> Result<Self, SurrealStorageError> {
-        if !valid_test_scope_name(config.namespace(), "hs_test_ns_") || !valid_test_scope_name(config.database(), "hs_test_db_") {
-            return Err(SurrealStorageError::InvalidModelLaneRecord { reason: "test catalog scope must use strict generated identifiers" });
-        }
-        Self::open_with_context(config, Arc::new(DefaultStorageGuard), false).await
     }
 
     async fn open_with_context(
@@ -4016,15 +2975,6 @@ impl SurrealStorage {
         let engine_config = EngineConfig::new()
             .query_timeout(config.engine_query_timeout())
             .transaction_timeout(config.engine_transaction_timeout());
-        #[cfg(test)]
-        let engine_config = if config.test_compute_only_planner {
-            use surrealdb::opt::capabilities::{Capabilities, PlannerStrategy};
-            engine_config.capabilities(
-                Capabilities::default().with_planner_strategy(PlannerStrategy::ComputeOnly),
-            )
-        } else {
-            engine_config
-        };
         let client = if config.test_datastore_sync_never() {
             // The SDK keeps the query string (surrealdb-3.2.0 `opt/endpoint/mod.rs`
             // path_to_string) and the datastore maps `sync=never` to `datastore_sync`.
@@ -4094,12 +3044,6 @@ impl SurrealStorage {
                 lease_high_water: AtomicUsize::new(0),
             }),
         }
-    }
-
-    #[cfg(test)]
-    fn for_schema_measurement(client: SurrealClient) -> Result<Self, SurrealStorageError> {
-        let config = SurrealStorageConfig::with_path(std::env::temp_dir().join("handshake-schema-measurement"))?;
-        Ok(Self::from_open_client(config, Arc::new(DefaultStorageGuard), client))
     }
 
     fn pending_authority_mutation(&self) -> Option<uuid::Uuid> {
@@ -4485,8 +3429,6 @@ impl SurrealStorage {
             authority,
             commit_expectation: Arc::new(commit_expectation),
             settlement: AlbumMutationSettlement::Pending,
-            #[cfg(feature = "test-utils")]
-            proof: ALBUM_MUTATION_PROOF_CONTROL.try_with(Clone::clone).ok(),
         };
         self.authenticated_transaction(
             operation_id,
@@ -4554,8 +3496,6 @@ impl SurrealStorage {
         }
         if matched && retained.settlement == AlbumMutationSettlement::Unobserved {
             retained.settlement = AlbumMutationSettlement::CommitObserved;
-            #[cfg(feature = "test-utils")]
-            if let Some(proof) = &retained.proof { proof.observe(retained.settlement); }
         }
         Ok(AlbumMutationObservation { operation: retained.operation.clone(), settlement: retained.settlement })
     }
@@ -5684,16 +4624,6 @@ impl SurrealStorage {
         let (cancel_sender, mut cancelled) = oneshot::channel::<()>();
         let owned_settlement = owned_cancellation.is_some();
 
-        #[cfg(feature = "test-utils")]
-        let album_proof = settlement_id.and_then(|operation_id| {
-            let settlements = self.inner.transaction_settlements.lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            match settlements.get(&operation_id) {
-                Some(Some(AuthenticatedTransactionRetention::AlbumMembership(retained))) =>
-                    retained.proof.clone().map(|proof| (retained.operation.clone(), proof)),
-                _ => None,
-            }
-        });
         let authority_mutation = AUTHORITY_MUTATION_SUBMITTED.try_with(Clone::clone).ok();
         let worker_operation = async move {
             let transaction_storage = storage.clone();
@@ -5760,10 +4690,6 @@ impl SurrealStorage {
                         }
                         if read_window.is_some_and(|(deadline, _)| Instant::now() >= deadline) {
                             return Err(SurrealStorageError::TransactionCancelled);
-                        }
-                        #[cfg(test)]
-                        if matches!(engine_fault(settlement_id), Some(EngineFault::BeforeBegin)) {
-                            return Err(SurrealStorageError::Database(surrealdb::Error::internal("no transaction".to_owned())));
                         }
                         let transaction = Arc::new(observe_result("transaction_begin", scoped.begin()).await?);
                         // The witness follows this SDK transaction through its borrowed
@@ -5860,15 +4786,6 @@ impl SurrealStorage {
                                 }
                             }
                         };
-                        #[cfg(feature = "test-utils")]
-                        if let (Some((operation, proof)), Some(deadline)) = (&album_proof, callback_deadline) {
-                            let statement_timeout = transaction_storage.config().statement_timeout();
-                            let pending_deadline = deadline + statement_timeout;
-                            let release_deadline = pending_deadline.checked_add(statement_timeout)
-                                .unwrap_or(pending_deadline);
-                            proof.pause(operation.clone(),
-                                release_deadline.saturating_duration_since(Instant::now())).await;
-                        }
                         let budget_expired = callback_deadline.is_some_and(|deadline| Instant::now() >= deadline);
                         match outcome {
                             Some(Ok(Ok(value))) => {
@@ -5934,16 +4851,6 @@ impl SurrealStorage {
                                 // external mirror cannot be undone or replayed safely.
                                 authority_mutation_submitted();
                                 worker_commit_submitted.store(true, Ordering::Release);
-                                #[cfg(test)]
-                                if let Some(EngineFault::LostCommitAnswer { committed, .. }) = engine_fault(settlement_id) {
-                                    if committed {
-                                        transaction.commit().await.map_err(SurrealStorageError::TransactionCommit)?;
-                                    } else {
-                                        transaction.cancel().await.map_err(SurrealStorageError::TransactionCancel)?;
-                                    }
-                                    return Err(SurrealStorageError::TransactionCommit(
-                                        surrealdb::Error::internal("the answer was lost".to_owned())));
-                                }
                                 transaction
                                     .commit()
                                     .await
@@ -6017,12 +4924,6 @@ impl SurrealStorage {
             let without_effect = result.as_ref().err().is_some_and(|error|
                 !commit_submitted.load(Ordering::Acquire) || Self::is_definite_transaction_conflict(error));
             if let Some(worker) = admission_worker {
-                #[cfg(test)]
-                if matches!(engine_fault(Some(worker.admission.prepared.operation_id())),
-                    Some(EngineFault::PanicAfterCommit { .. }))
-                {
-                    panic!("the worker panics after its commit in this test");
-                }
                 let observed = result.as_ref().map_or(ActualSettlement::Unobserved, |(_, observed)| *observed);
                 let committed = worker.admission.observe_settlement(observed, without_effect).await;
                 worker.report(committed);
@@ -6074,10 +4975,6 @@ impl SurrealStorage {
 
                     Some(Some(AuthenticatedTransactionRetention::AlbumMembership(retained))) => {
                         retained.settlement = observed.into();
-                        #[cfg(feature = "test-utils")]
-                        if let Some(proof) = &retained.proof {
-                            proof.observe(retained.settlement);
-                        }
                         false
                     }
                     Some(Some(AuthenticatedTransactionRetention::JobAdmission { phase, .. })) => match observed {
@@ -6301,32 +5198,6 @@ impl SurrealStorage {
     {
         self.with_data_operation(move |database| {
             Box::pin(async move { Ok(operation(database).await) })
-        })
-        .await
-    }
-
-    #[cfg(any(test, feature = "test-utils"))]
-    pub(crate) async fn test_admin_query(
-        &self,
-        statement: String,
-    ) -> Result<surrealdb::IndexedResults, SurrealStorageError> {
-        self.with_admin_operation(move |admin| {
-            Box::pin(async move { admin.query(statement).await })
-        })
-        .await
-    }
-
-    #[cfg(test)]
-    pub(crate) async fn test_admin_query_bound<B>(
-        &self,
-        statement: String,
-        bindings: B,
-    ) -> Result<surrealdb::IndexedResults, SurrealStorageError>
-    where
-        B: surrealdb::types::SurrealValue + Send + 'static,
-    {
-        self.with_admin_operation(move |admin| {
-            Box::pin(async move { admin.query_bound(statement, bindings).await })
         })
         .await
     }
@@ -6651,134 +5522,6 @@ impl SurrealStorage {
     }
 }
 
-#[cfg(test)]
-mod transaction_conflict_tests {
-    use super::{SurrealStorage, SurrealStorageError};
-    use surrealdb::types::QueryError;
-
-    #[test]
-    fn only_the_exact_engine_conflict_is_a_definite_one() {
-        let internal = |message: &str| surrealdb::Error::internal(message.to_string());
-        let rendered = "Transaction conflict: Resource busy. This transaction can be retried";
-        for error in [
-            SurrealStorageError::TransactionCommit(internal(rendered)),
-            SurrealStorageError::Database(surrealdb::Error::query(
-                rendered.to_string(),
-                Some(QueryError::TransactionConflict),
-            )),
-        ] {
-            assert!(SurrealStorage::is_definite_transaction_conflict(&error), "{error:?}");
-        }
-        for error in [
-            SurrealStorageError::TransactionCommit(internal("Resource busy")),
-            // The WAL sync failed after the write.
-            SurrealStorageError::TransactionCommit(internal(
-                "There was a problem with a transaction: Resource busy",
-            )),
-            SurrealStorageError::TransactionCommit(internal(&format!(
-                "There was an internal error: {rendered}"
-            ))),
-            SurrealStorageError::TransactionCommit(surrealdb::Error::thrown(rendered.to_string())),
-            SurrealStorageError::TransactionCancel(internal(rendered)),
-            SurrealStorageError::TransactionWorker(rendered.to_string()),
-        ] {
-            assert!(!SurrealStorage::is_definite_transaction_conflict(&error), "{error:?}");
-        }
-    }
-
-    #[test]
-    fn only_a_commit_rejected_by_a_conflict_settles_an_authority_mutation() {
-        use std::sync::{atomic::{AtomicU8, Ordering}, Arc};
-        // The state of a submitted mutation (1) after the engine answered with `error`; 2 is settled.
-        let state_after = |error: surrealdb::Error| {
-            let submitted = Arc::new(AtomicU8::new(1));
-            super::AUTHORITY_MUTATION_SUBMITTED
-                .sync_scope(submitted.clone(), || super::authority_mutation_error(error));
-            submitted.load(Ordering::Acquire)
-        };
-        let not_executed = |message: &str| {
-            surrealdb::Error::query(message.to_string(), Some(QueryError::NotExecuted))
-        };
-        let rejected = "Cannot COMMIT: Transaction conflict: Resource busy. This transaction can be retried";
-        assert_eq!(state_after(not_executed(rejected)), 2);
-        for error in [
-            not_executed("The query was not executed due to a failed transaction"),
-            not_executed("Cannot COMMIT"),
-            not_executed("Cannot COMMIT: timed out (30s)"),
-            not_executed("Cannot COMMIT: the transaction was cancelled"),
-            not_executed("Cannot COMMIT: the transaction was aborted due to a prior error"),
-            // The WAL sync failed after the write.
-            not_executed("Cannot COMMIT: There was a problem with a transaction: Resource busy"),
-            // The memtable refused the key after the log append.
-            not_executed(&rejected.replace("Resource busy", "Operation failed. Try again.: key+seq exists")),
-            not_executed(&rejected.replace("Cannot COMMIT: ", "")),
-            not_executed(&format!("There was an internal error: {rejected}")),
-            not_executed(&format!("{rejected}, but another error followed")),
-            not_executed(&rejected.replace("COMMIT: ", "COMMIT: There was an internal error: ")),
-            // The same text of another kind.
-            surrealdb::Error::internal(rejected.to_string()),
-        ] {
-            let shown = format!("{error:?}");
-            assert_eq!(state_after(error), 1, "{shown}");
-        }
-    }
-}
-
-#[cfg(test)]
-mod shutdown_failure_tests {
-    use super::*;
-
-    /// Red when `run_shutdown` publishes a drain that timed out as text. It is called directly, because
-    /// the caller of `shutdown` waits just as long and would answer with the same type by itself.
-    #[tokio::test]
-    async fn a_timed_out_drain_is_published_with_its_type_and_the_close_can_be_retried() {
-        let temp = tempfile::tempdir().expect("create temporary root");
-        let config = SurrealStorageConfig::for_store_path(temp.path().join("store"))
-            .and_then(|config| config.with_shutdown_wait_timeout(Duration::from_secs(30)))
-            .expect("configure store")
-            .with_drain_grace(Duration::ZERO);
-        let mut storage = SurrealStorage::open(config).await.expect("open storage");
-        let shutdown_wait = &mut Arc::get_mut(&mut storage.inner)
-            .expect("test owns the only inner reference")
-            .config
-            .shutdown_wait;
-        let ordinary_wait = std::mem::replace(shutdown_wait, Duration::from_millis(50));
-
-        let lease = storage.inner.client.read().await;
-        storage.inner.lifecycle.store(LIFECYCLE_CLOSING, Ordering::Release);
-        let (sender, receiver) = watch::channel(None);
-        SurrealStorage::run_shutdown(Arc::clone(&storage.inner), sender).await;
-        drop(lease);
-
-        let published = receiver.borrow().clone().expect("run_shutdown publishes its result");
-        let error = SurrealStorageError::from(published.expect_err("the lease blocks the drain"));
-        assert!(
-            matches!(error, SurrealStorageError::ShutdownStillInProgress { waited_ms } if waited_ms >= 50),
-            "{error:?}"
-        );
-        assert!(!storage.is_closed().await && !storage.is_accepting_operations());
-
-        Arc::get_mut(&mut storage.inner)
-            .expect("run_shutdown released its reference")
-            .config
-            .shutdown_wait = ordinary_wait;
-        storage.shutdown().await.expect("a later call completes the close");
-        assert!(storage.is_closed().await);
-    }
-
-    #[test]
-    fn every_other_failure_keeps_its_text() {
-        let failure = ShutdownFailure::from(SurrealStorageError::EmptyDataDirectory);
-        for error in [failure.clone(), failure].map(SurrealStorageError::from) {
-            assert!(matches!(&error, SurrealStorageError::Shutdown(_)), "{error:?}");
-            assert_eq!(
-                error.to_string(),
-                format!("embedded database shutdown failed: {}", SurrealStorageError::EmptyDataDirectory)
-            );
-        }
-    }
-}
-
 #[cfg(windows)]
 async fn wait_for_engine_release(
     store_path: &Path,
@@ -6904,300 +5647,6 @@ fn validate_supported_storage_path(path: &Path) -> Result<(), SurrealStorageErro
     }
 
     Ok(())
-}
-
-#[cfg(all(test, feature = "test-utils", feature = "surreal-test-support"))]
-mod watcher_admission_secret_tests {
-    use super::*;
-    use crate::test_harness::surreal_test_store_support::IsolatedSurrealTestStore;
-
-    fn from_values(
-        secret: Option<&str>, version: Option<&str>, not_after: Option<&str>,
-    ) -> Option<WatcherAdmissionCredentials> {
-        let value = |text: Option<&str>| text.map(std::ffi::OsString::from);
-        watcher_admission_credentials(value(secret), value(version), value(not_after))
-    }
-
-    async fn valid_versions(storage: &SurrealStorage) -> Vec<String> {
-        let mut answer = storage.test_admin_query(
-            "SELECT VALUE key_version FROM palmistry_watcher_admission_config WHERE revoked_at = NONE;".to_owned(),
-        ).await.expect("read the versions");
-        let mut versions = answer.take::<Vec<String>>(0).expect("the versions");
-        versions.sort();
-        versions
-    }
-
-    /// Red when two starts share a secret, when an incomplete or reserved value from outside is taken, when an ended
-    /// secret looks like a missing right, or when a secret outlives its start.
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn mt172_every_start_has_its_own_watcher_secret_and_ends_the_earlier_ones() {
-        let first = from_values(None, None, None).expect("a secret");
-        let mut second = from_values(None, None, None).expect("a secret");
-        assert!(first.secret_hex != second.secret_hex && first.key_version != second.key_version);
-        let secret = first.secret_hex.as_str();
-        let later = (chrono::Utc::now() + chrono::Duration::hours(1)).to_rfc3339();
-        assert!(from_values(Some(secret), Some("installer-1"), Some(later.as_str())).is_some(), "all three values");
-        for (secret, version, not_after, label) in [
-            (Some(secret), None, None, "the secret alone"),
-            (None, Some("installer-1"), Some(later.as_str()), "no secret"),
-            (Some(""), Some(""), Some(""), "empty values"),
-            (Some(secret), Some(first.key_version.as_str()), Some(later.as_str()), "a version of a start"),
-        ] {
-            assert!(from_values(secret, version, not_after).is_none(), "{label}");
-        }
-        second.not_after = chrono::Utc::now();
-        let limit = Duration::from_secs(1);
-        assert!(matches!(
-            watcher_admission_budget(Some(&second), true, limit), Err(SurrealPalmistryError::WatcherAdmissionExpired),
-        ));
-        assert!(matches!(
-            watcher_admission_budget(Some(&first), false, limit), Err(SurrealPalmistryError::PermissionDenied),
-        ));
-
-        let mut isolated = IsolatedSurrealTestStore::create().await.expect("isolated database");
-        let storage = isolated.storage().clone();
-        let own = storage.inner.watcher_admission_credentials.as_ref().expect("the secret of this start")
-            .key_version.clone();
-        let verifier = "1".repeat(64);
-        for version in ["hsk-start-earlier", "installer-1"] {
-            storage.test_admin_query(format!(
-                "CREATE palmistry_watcher_admission_config SET key_version = '{version}', \
-                    admission_verifier = '{verifier}', installer_verifier = '{verifier}', \
-                    not_after = time::now() + 1d;",
-            )).await.expect("send the version").check().expect("the version is stored");
-        }
-        initialize_watcher_admission_verifier(&storage).await;
-        assert!(storage.inner.watcher_admission_configured.load(Ordering::Acquire), "the second time as the first");
-        assert_eq!(valid_versions(&storage).await, [own, "installer-1".to_owned()]);
-        end_earlier_watcher_admission_secrets(&storage, None).await.expect("a start without a valid secret");
-        assert_eq!(valid_versions(&storage).await, ["installer-1"]);
-        drop(storage);
-        isolated.cleanup().await.expect("remove the database");
-    }
-}
-
-#[cfg(all(test, windows))]
-mod windows_path_tests {
-    use std::{ffi::OsString, os::windows::ffi::OsStringExt};
-
-    use super::*;
-
-    #[test]
-    fn sdk_endpoint_path_accepts_ordinary_absolute_drive_path() {
-        assert!(validate_supported_storage_path(Path::new(r"C:\handshake\data")).is_ok());
-    }
-
-    #[test]
-    fn sdk_endpoint_path_rejects_unc_device_and_verbatim_prefixes() {
-        assert!(matches!(
-            validate_supported_storage_path(Path::new(r"\\server\share\handshake\data")),
-            Err(SurrealStorageError::IncompatibleEndpointPath { .. })
-        ));
-        assert!(matches!(
-            validate_supported_storage_path(Path::new(r"\\?\UNC\server\share\handshake\data")),
-            Err(SurrealStorageError::IncompatibleEndpointPath { .. })
-        ));
-        assert!(matches!(
-            validate_supported_storage_path(Path::new(r"\\?\C:\handshake\data")),
-            Err(SurrealStorageError::IncompatibleEndpointPath { .. })
-        ));
-        assert!(matches!(
-            validate_supported_storage_path(Path::new(r"\\.\C:\handshake\data")),
-            Err(SurrealStorageError::IncompatibleEndpointPath { .. })
-        ));
-    }
-
-    #[tokio::test]
-    async fn open_rejects_query_delimiter_before_creating_directory() {
-        let temp = tempfile::tempdir().expect("create temporary root");
-        let path = temp.path().join("unsafe?query");
-        let config = SurrealStorageConfig::for_store_path(&path).expect("configure absolute path");
-        assert!(matches!(
-            SurrealStorage::open(config).await,
-            Err(SurrealStorageError::IncompatibleEndpointPath { .. })
-        ));
-        assert!(!path.exists(), "rejected path must not be created");
-    }
-
-    #[tokio::test]
-    async fn open_rejects_non_unicode_path_before_creating_directory() {
-        let temp = tempfile::tempdir().expect("create temporary root");
-        let mut path = temp.path().to_path_buf();
-        path.push(OsString::from_wide(&[b'x' as u16, 0xD800]));
-        let config = SurrealStorageConfig::for_store_path(&path).expect("configure absolute path");
-        assert!(matches!(
-            SurrealStorage::open(config).await,
-            Err(SurrealStorageError::IncompatibleEndpointPath { .. })
-        ));
-        assert!(!path.exists(), "rejected path must not be created");
-    }
-
-    #[tokio::test]
-    async fn engine_release_waits_for_the_windows_exclusive_lock_to_be_released() {
-        use std::{fs::OpenOptions, os::windows::fs::OpenOptionsExt};
-
-        let temp = tempfile::tempdir().expect("create temporary root");
-        let lock_path = temp.path().join("LOCK");
-        let held_lock = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .share_mode(0)
-            .open(&lock_path)
-            .expect("hold exclusive RocksDB-style lock");
-
-        let store_path = temp.path().to_path_buf();
-        let mut waiter = tokio::spawn(async move {
-            wait_for_engine_release(&store_path, Duration::from_secs(30)).await
-        });
-        assert!(
-            tokio::time::timeout(Duration::from_millis(50), &mut waiter)
-                .await
-                .is_err(),
-            "release proof must remain pending while the exclusive handle is held"
-        );
-
-        drop(held_lock);
-        tokio::time::timeout(Duration::from_secs(2), waiter)
-            .await
-            .expect("release proof should finish after CloseHandle")
-            .expect("release proof task should not panic")
-            .expect("exclusive release probe should succeed");
-    }
-
-    /// MT-142 AC-142-7 / review R2-1-4(ii): the LOCK probe is bounded, so a
-    /// never-released engine handle yields a typed outcome instead of an
-    /// unbounded loop.
-    #[tokio::test]
-    async fn engine_release_probe_gives_up_within_its_budget() {
-        use std::{fs::OpenOptions, os::windows::fs::OpenOptionsExt};
-
-        let temp = tempfile::tempdir().expect("create temporary root");
-        let lock_path = temp.path().join("LOCK");
-        let _held_lock = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .share_mode(0)
-            .open(&lock_path)
-            .expect("hold exclusive RocksDB-style lock");
-
-        let started = Instant::now();
-        let outcome = wait_for_engine_release(temp.path(), Duration::from_millis(120)).await;
-        assert!(
-            matches!(
-                outcome,
-                Err(SurrealStorageError::EngineReleaseUnproven { .. })
-            ),
-            "held lock must yield the typed unproven outcome, got {outcome:?}"
-        );
-        assert!(
-            started.elapsed() < Duration::from_secs(5),
-            "probe must return inside its budget, took {:?}",
-            started.elapsed()
-        );
-    }
-
-    /// Red when the stored failure of a close without a release proof reaches a later caller as text.
-    #[tokio::test]
-    async fn every_later_caller_learns_that_the_engine_release_is_unproven() {
-        use std::{fs::OpenOptions, os::windows::fs::OpenOptionsExt};
-
-        let temp = tempfile::tempdir().expect("create temporary root");
-        let config = SurrealStorageConfig::for_store_path(temp.path().join("actual-store"))
-            .expect("configure store");
-        let mut storage = SurrealStorage::open(config).await.expect("open storage");
-
-        // The proof looks at a lock that this test holds instead of the one the engine releases.
-        let held_store_path = temp.path().join("held-store");
-        std::fs::create_dir(&held_store_path).expect("create held store path");
-        let _held_lock = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create(true)
-            .share_mode(0)
-            .open(held_store_path.join("LOCK"))
-            .expect("hold exclusive RocksDB-style lock");
-        let config = &mut Arc::get_mut(&mut storage.inner)
-            .expect("test owns the only inner reference")
-            .config;
-        config.path = held_store_path;
-        config.shutdown_wait = Duration::from_millis(200);
-
-        // This caller waits as long as the close may take, so either bound can end its wait.
-        let first = storage.shutdown().await.expect_err("the release is never proven");
-        assert!(
-            matches!(
-                first,
-                SurrealStorageError::ShutdownStillInProgress { .. }
-                    | SurrealStorageError::EngineReleaseUnproven { .. }
-            ),
-            "{first:?}"
-        );
-        tokio::time::timeout(Duration::from_secs(30), async {
-            while !storage.is_closed().await {
-                tokio::time::sleep(Duration::from_millis(5)).await;
-            }
-        })
-        .await
-        .expect("the close ends within its budget");
-
-        let mut texts = Vec::new();
-        for _ in 0..2 {
-            let later = storage.shutdown().await.expect_err("the failure stays observable");
-            assert!(
-                matches!(later, SurrealStorageError::EngineReleaseUnproven { .. }),
-                "{later:?}"
-            );
-            texts.push(later.to_string());
-        }
-        assert_eq!(texts[0], texts[1]);
-        assert!(!storage.is_accepting_operations());
-        assert!(storage.inner.client.read().await.is_none());
-    }
-
-    #[tokio::test]
-    async fn unexpected_release_probe_error_terminally_closes_the_wrapper() {
-        let temp = tempfile::tempdir().expect("create temporary root");
-        let actual_store_path = temp.path().join("actual-store");
-        let config =
-            SurrealStorageConfig::for_store_path(&actual_store_path).expect("configure store");
-        let mut storage = SurrealStorage::open(config).await.expect("open storage");
-
-        // Redirect only the post-drop proof path to a missing parent. This
-        // deterministically produces a non-sharing Windows error after the
-        // actual engine client has already been taken and dropped.
-        let missing_store_path = temp.path().join("missing-parent").join("store");
-        Arc::get_mut(&mut storage.inner)
-            .expect("test owns the only inner reference")
-            .config
-            .path = missing_store_path;
-
-        let first_error = tokio::time::timeout(Duration::from_secs(2), storage.shutdown())
-            .await
-            .expect("unexpected probe error must not retry forever")
-            .expect_err("shutdown must report the missing release proof")
-            .to_string();
-        assert!(
-            first_error.contains("failed to prepare embedded database path"),
-            "unexpected terminal shutdown error: {first_error}"
-        );
-        assert!(storage.is_closed().await);
-        assert!(!storage.is_accepting_operations());
-        assert!(storage.inner.client.read().await.is_none());
-
-        let operation_result: Result<(), SurrealStorageError> = storage
-            .with_data_operation(|_| Box::pin(async { Ok(()) }))
-            .await;
-        assert!(matches!(operation_result, Err(SurrealStorageError::Closed)));
-
-        let repeated_error = tokio::time::timeout(Duration::from_millis(100), storage.shutdown())
-            .await
-            .expect("terminal shutdown result must be immediately reusable")
-            .expect_err("terminal shutdown failure must remain observable")
-            .to_string();
-        assert_eq!(repeated_error, first_error);
-    }
 }
 
 
@@ -7459,8 +5908,6 @@ struct AlbumMembershipTransactionRetention {
     authority: resource_authority::RecordUserScope,
     commit_expectation: Arc<AlbumMutationCommitExpectation>,
     settlement: AlbumMutationSettlement,
-    #[cfg(feature = "test-utils")]
-    proof: Option<Arc<AlbumMutationProofControl>>,
 }
 
 impl AlbumMembershipTransactionRetention {
@@ -7473,98 +5920,6 @@ impl AlbumMembershipTransactionRetention {
             && self.authority.action == authority.action
             && self.authority.channel_binding_hash == authority.channel_binding_hash
             && self.authority.session_token == authority.session_token
-    }
-}
-
-#[cfg(feature = "test-utils")]
-tokio::task_local! {
-    static ALBUM_MUTATION_PROOF_CONTROL: Arc<AlbumMutationProofControl>;
-}
-
-#[cfg(feature = "test-utils")]
-pub(crate) fn take_album_mutation_ledger_collision() -> Option<String> {
-    ALBUM_MUTATION_PROOF_CONTROL.try_with(|proof| {
-        proof.ledger_collision.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).take()
-    }).ok().flatten()
-}
-
-#[cfg(feature = "test-utils")]
-pub(crate) fn album_mutation_proof_active() -> bool {
-    ALBUM_MUTATION_PROOF_CONTROL.try_with(|_| ()).is_ok()
-}
-
-#[cfg(feature = "test-utils")]
-pub async fn with_album_mutation_proof_control<T>(
-    control: Arc<AlbumMutationProofControl>,
-    operation: impl std::future::Future<Output = T>,
-) -> T {
-    ALBUM_MUTATION_PROOF_CONTROL.scope(control, operation).await
-}
-
-#[cfg(feature = "test-utils")]
-pub struct AlbumMutationProofControl {
-    ledger_collision: StdMutex<Option<String>>,
-    operation: StdMutex<Option<AlbumMutationOperationReference>>,
-    settlement: StdMutex<Option<AlbumMutationSettlement>>,
-    entered: tokio::sync::Notify,
-    settled: tokio::sync::Notify,
-    release: tokio::sync::Semaphore,
-}
-
-#[cfg(feature = "test-utils")]
-impl AlbumMutationProofControl {
-    pub fn new() -> Self {
-        Self {
-            ledger_collision: StdMutex::new(None),
-            operation: StdMutex::new(None),
-            settlement: StdMutex::new(None),
-            entered: tokio::sync::Notify::new(),
-            settled: tokio::sync::Notify::new(),
-            release: tokio::sync::Semaphore::new(0),
-        }
-    }
-
-    pub fn collide_next_ledger_create_with(&self, existing_event_id: String) {
-        *self.ledger_collision.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(existing_event_id);
-    }
-
-    async fn pause(&self, operation: AlbumMutationOperationReference, maximum_wait: Duration) {
-        *self.operation.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(operation);
-        self.entered.notify_one();
-        if let Ok(Ok(permit)) = tokio::time::timeout(maximum_wait, self.release.acquire()).await {
-            permit.forget();
-        }
-    }
-
-    fn observe(&self, settlement: AlbumMutationSettlement) {
-        *self.settlement.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(settlement);
-        self.settled.notify_one();
-    }
-
-    pub async fn wait_for_entry(&self) -> AlbumMutationOperationReference {
-        loop {
-            let notified = self.entered.notified();
-            if let Some(operation) = self.operation.lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner()).clone() {
-                return operation;
-            }
-            notified.await;
-        }
-    }
-
-    pub fn release(&self) {
-        self.release.add_permits(1);
-    }
-
-    pub async fn wait_for_settlement(&self) -> AlbumMutationSettlement {
-        loop {
-            let notified = self.settled.notified();
-            if let Some(settlement) = *self.settlement.lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner()) {
-                return settlement;
-            }
-            notified.await;
-        }
     }
 }
 

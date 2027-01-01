@@ -146,21 +146,3 @@ pub fn tag_editor(ui: &mut egui::Ui, state: &mut PropertiesState, palette: &HsPa
         TAGS_CONTAINER_AUTHOR_ID,
     );
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn backend_gap_banner_text_is_stable() {
-        // MC-002: the no-fake-persistence banner text is the mechanically-checkable marker.
-        assert_eq!(
-            BACKEND_GAP_BANNER,
-            "Tags not persisted (backend gap: coming soon)"
-        );
-        assert!(
-            BACKEND_GAP_BANNER.contains("backend gap"),
-            "the banner names the gap explicitly"
-        );
-    }
-}

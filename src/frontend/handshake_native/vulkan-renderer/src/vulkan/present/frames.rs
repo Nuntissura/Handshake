@@ -30,13 +30,8 @@ impl VulkanGeneration {
     /// Acquire the next image of surface `key` without waiting (`timeout` 0), with a semaphore for the submission that
     /// renders it and a fence that proves, once signalled, that the acquire and the image's earlier present have ended.
     pub(crate) fn acquire(&self, key: u64) -> Result<Acquired, PresentFault> {
-        #[cfg(feature = "fault-seam")]
-        let _admission = self.enter_wsi()?;
         let fns = self.fns()?;
         let slot = self.surface_slot(key)?;
-        #[cfg(feature = "fault-seam")]
-        let mut guard = slot.try_lock(&self.surfaces).ok_or_else(|| refused(PresentRefusal::NotReady))?;
-        #[cfg(not(feature = "fault-seam"))]
         let mut guard = slot.lock(&self.surfaces);
         let SurfaceEntry {
             current,
@@ -190,19 +185,8 @@ impl VulkanGeneration {
     /// surface's swapchains are proven. An image acquired here is handed to nobody: it stays acquired, and its semaphore
     /// keeps the acquire's signal, until the swapchain is destroyed. The swapchain is out of date from then on.
     pub(crate) fn prove_presents(&self, key: u64) -> Result<PresentsProof, PresentFault> {
-        #[cfg(feature = "fault-seam")]
-        let _admission = match self.enter_wsi() {
-            Ok(permit) => permit,
-            Err(PresentFault::Refused(PresentRefusal::NotReady)) => return Ok(PresentsProof::Waiting),
-            Err(fault) => return Err(fault),
-        };
         let fns = self.fns()?;
         let slot = self.surface_slot(key)?;
-        #[cfg(feature = "fault-seam")]
-        let Some(mut guard) = slot.try_lock(&self.surfaces) else {
-            return Ok(PresentsProof::Waiting);
-        };
-        #[cfg(not(feature = "fault-seam"))]
         let mut guard = slot.lock(&self.surfaces);
         if guard.is_closed() {
             return Err(refused(PresentRefusal::Released));

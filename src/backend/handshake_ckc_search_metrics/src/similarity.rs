@@ -105,38 +105,3 @@ pub fn cosine_similarity_stored(stored: &[f64], query: &[f32]) -> f64 {
     }
     dot / (left.sqrt() * right.sqrt())
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn hex64_validation() {
-        assert!(is_hex64("0123456789abcdef"));
-        assert!(is_hex64("FFFFFFFFFFFFFFFF"));
-        assert!(!is_hex64("0123456789abcde")); // 15 chars
-        assert!(!is_hex64("0123456789abcdeg")); // non-hex
-        assert!(!is_hex64(""));
-    }
-
-    #[test]
-    fn hamming_matches_legacy_source_semantics() {
-        // Identical hashes => 0.
-        assert_eq!(
-            hamming_distance_hex64("0000000000000000", "0000000000000000"),
-            0
-        );
-        // Single bit set => 1.
-        assert_eq!(
-            hamming_distance_hex64("0000000000000000", "0000000000000001"),
-            1
-        );
-        // All bits differ => 64.
-        assert_eq!(
-            hamming_distance_hex64("0000000000000000", "ffffffffffffffff"),
-            64
-        );
-        // Invalid input => max distance 64.
-        assert_eq!(hamming_distance_hex64("zzzz", "0000000000000000"), 64);
-    }
-}

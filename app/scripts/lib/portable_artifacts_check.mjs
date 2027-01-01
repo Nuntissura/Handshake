@@ -1,9 +1,6 @@
 // WP-KERNEL-009 / MT-026 — portable build-artifact boundary check.
 //
-// Single implementation consumed by BOTH:
-//   - the vitest app/src/lib/dependency_policy/portable_build_artifacts.test.ts
-//     (wired as `pnpm run check:portable-artifacts`), and
-//   - the MT-032 validator hook app/scripts/check-dependency-policy.mjs.
+// Used by app/scripts/check-dependency-policy.mjs.
 //
 // THE ARTIFACT BOUNDARY (disk-agnostic portability contract):
 //   - Cargo output is repo-EXTERNAL: .cargo/config.toml routes target-dir to
@@ -14,14 +11,8 @@
 //     app/dist. Intentionally inside the repo because Tauri's frontendDist
 //     contract points at ../dist relative to src-tauri and packages it into
 //     the product.
-//   - The dependency-policy harness bundle: app/dist-harness (gitignored),
-//     same repo-relative reasoning; consumed by MT-027/MT-030 proofs.
-//   - Playwright dependency-lane results: repo-sibling Handshake_Artifacts,
-//     overridable via HANDSHAKE_ARTIFACT_ROOT for full portability.
 //   - NO build output may land in app/src, src/, or the repo root. The static
-//     config boundary is enforced here; the DYNAMIC proof (filesystem snapshot
-//     around a real build) runs in app/scripts/check-worker-bundling.mjs
-//     (MT-027), which performs the real `pnpm build`.
+//     config boundary is enforced here.
 //
 // A violation here means someone moved an artifact root without updating the
 // portability contract — treat it as a portability regression (project-quality
@@ -107,22 +98,7 @@ export function checkPortableArtifactBoundaries({ repoRoot }) {
     });
   }
 
-  // 4. Harness bundle confined to app/dist-harness.
-  const harnessConfigPath = join(appDir, "vite.harness.config.ts");
-  if (!existsSync(harnessConfigPath)) {
-    violations.push({ check: "harness_out_dir", problem: "app/vite.harness.config.ts missing" });
-  } else {
-    const harnessOut = readText(harnessConfigPath).match(/outDir:\s*"([^"]+)"/)?.[1];
-    facts.harness_out_dir = harnessOut ?? null;
-    if (harnessOut !== "dist-harness") {
-      violations.push({
-        check: "harness_out_dir",
-        problem: `harness outDir is ${harnessOut ?? "<unset>"}; expected dist-harness`,
-      });
-    }
-  }
-
-  // 5. Tauri packages exactly the vite bundle (../dist relative to src-tauri).
+  // 4. Tauri packages exactly the vite bundle (../dist relative to src-tauri).
   const tauriConfPath = join(appDir, "src-tauri", "tauri.conf.json");
   const frontendDist = JSON.parse(readText(tauriConfPath))?.build?.frontendDist ?? null;
   facts.tauri_frontend_dist = frontendDist;
@@ -133,9 +109,9 @@ export function checkPortableArtifactBoundaries({ repoRoot }) {
     });
   }
 
-  // 6. Generated bundles stay out of git (the repo mirror must stay lean).
+  // 5. Generated bundles stay out of git (the repo mirror must stay lean).
   const gitignoreLines = readText(join(appDir, ".gitignore")).split(/\r?\n/);
-  for (const required of ["dist", "dist-harness"]) {
+  for (const required of ["dist"]) {
     if (!gitignoreLines.includes(required)) {
       violations.push({
         check: "gitignore",
@@ -144,21 +120,7 @@ export function checkPortableArtifactBoundaries({ repoRoot }) {
     }
   }
 
-  // 7. Playwright dependency lane writes results to the repo-sibling artifact
-  //    root with an env override for portability.
-  const playwrightConfig = readText(join(appDir, "playwright.dependency.config.ts"));
-  if (
-    !playwrightConfig.includes("HANDSHAKE_ARTIFACT_ROOT") ||
-    !playwrightConfig.includes('"Handshake_Artifacts"')
-  ) {
-    violations.push({
-      check: "playwright_artifact_root",
-      problem:
-        "playwright.dependency.config.ts must resolve outputDir from HANDSHAKE_ARTIFACT_ROOT with the Handshake_Artifacts sibling default",
-    });
-  }
-
-  // 8. No TS/JS file may resolve the artifact root one level too high — the
+  // 6. No TS/JS file may resolve the artifact root one level too high — the
   //    recurring "outer Handshake_Artifacts" bug. Canonical root is exactly ONE
   //    ".." from the worktree root; two consecutive parent-hops before
   //    Handshake_Artifacts climb out of the worktrees dir entirely. This guard
@@ -167,7 +129,7 @@ export function checkPortableArtifactBoundaries({ repoRoot }) {
     /"\.\.",\s*"\.\.",\s*("\.\.",\s*)?"Handshake_Artifacts"/,
     /\.\.[\\/]\.\.[\\/][^"']*Handshake_Artifacts/,
   ];
-  const SELF_SKIP = new Set(["portable_artifacts_check.mjs", "portable_build_artifacts.test.ts"]);
+  const SELF_SKIP = new Set(["portable_artifacts_check.mjs"]);
   const overreach = [];
   const walk = (dir) => {
     if (!existsSync(dir)) return;

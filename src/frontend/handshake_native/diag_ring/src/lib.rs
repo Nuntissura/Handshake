@@ -35,23 +35,12 @@
 //!
 //! # Features
 //!
-//! The default `evidence` feature enables serde for diagnostic events and the HBR-INT-009
-//! three-tier evidence API. With `default-features = false` the standalone ring retains the same
+//! The default `evidence` feature enables serde for diagnostic events. With `default-features = false` the standalone ring retains the same
 //! wire layouts and typed constructors without serialization or JSON dependencies.
 //!
-//! `three_tier_evidence` is a SEPARATE concern from the runtime ring above: it is the
-//! build/test-time governance EVIDENCE record (`ThreeTierDiagnosticWiringRecord`) a WP/MT emits to
-//! prove how an observable behavior is wired across the three tiers
-//! (`FLIGHT_RECORDER`/`INTERNAL_DIAGNOSTICS`/`PALMISTRY`). It lives in THIS crate — not in either
-//! product binary — because it is the only crate both binaries already depend on, so any WP (and the
-//! WP-016 retrofit) can emit it without a new dependency edge. Unlike [`schema::DiagEvent`], this
-//! record is a JSON file (never enters the shared-memory ring) and carries governance identifiers, not
-//! the typed-allowlist POD telemetry; see the module docs for the privacy distinction.
 
 pub mod ring;
 pub mod schema;
-#[cfg(feature = "evidence")]
-pub mod three_tier_evidence;
 
 // Public re-exports so downstream crates can `use handshake_diag_ring::{DiagRingWriter, ...}`.
 pub use ring::{
@@ -59,8 +48,3 @@ pub use ring::{
     RECORD_SLOT_SIZE, RING_MAGIC, RING_VERSION, SEQLOCK_READ_RETRY_BOUND,
 };
 pub use schema::{DiagEvent, DiagEventCode, DiagPhase, DiagSeverity, DIAG_EVENT_SIZE};
-#[cfg(feature = "evidence")]
-pub use three_tier_evidence::{
-    format_rfc3339_utc, run_at_now, DiagTier, EmitError, ThreeTierDiagnosticWiringRecord,
-    TierWiring, ValidationError, WiringStatus, EVIDENCE_FILE_NAME,
-};

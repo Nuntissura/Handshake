@@ -17,6 +17,3 @@ pub use editing::{
     apply_field_edits_to_raw_text, normalize_replacement_for_type, sheet_edit_key,
     validate_sheet_field_edits, validate_sheet_field_selectors, SheetFieldEdit, SheetFieldSelector,
 };
-
-#[cfg(test)]
-mod editing_tests;

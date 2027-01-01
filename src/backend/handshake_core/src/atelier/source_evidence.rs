@@ -248,10 +248,7 @@ pub fn core_data_source_evidence_matrix(recorded_by: impl Into<String>) -> NewSo
                     "src/backend/handshake_core/src/storage/surreal/schema.surql"
                         .to_string(),
                 ],
-                proof_refs: vec![
-                    "src/backend/handshake_core/tests/atelier_foundation_tests.rs".to_string(),
-                    "src/backend/handshake_core/tests/atelier_core_data_tests.rs".to_string(),
-                ],
+                proof_refs: Vec::new(),
                 gap_reason: None,
             },
             NewSourceEvidenceRecord {
@@ -267,9 +264,7 @@ pub fn core_data_source_evidence_matrix(recorded_by: impl Into<String>) -> NewSo
                     "src/backend/handshake_core/src/storage/surreal/schema.surql"
                         .to_string(),
                 ],
-                proof_refs: vec![
-                    "src/backend/handshake_core/tests/atelier_sheet_parser_tests.rs".to_string(),
-                ],
+                proof_refs: Vec::new(),
                 gap_reason: Some(
                     "Integration ledger predates current typed parser implementation proof"
                         .to_string(),
@@ -287,10 +282,7 @@ pub fn core_data_source_evidence_matrix(recorded_by: impl Into<String>) -> NewSo
                     "src/backend/handshake_core/src/storage/surreal/schema.surql"
                         .to_string(),
                 ],
-                proof_refs: vec![
-                    "src/backend/handshake_core/tests/atelier_bulk_operations_tests.rs"
-                        .to_string(),
-                ],
+                proof_refs: Vec::new(),
                 gap_reason: Some(
                     "Bulk receipt path exists; validator must still confirm all contract operations"
                         .to_string(),
@@ -309,9 +301,7 @@ pub fn core_data_source_evidence_matrix(recorded_by: impl Into<String>) -> NewSo
                     "src/backend/handshake_core/src/storage/surreal/schema.surql"
                         .to_string(),
                 ],
-                proof_refs: vec![
-                    "src/backend/handshake_core/tests/atelier_media_artifact_tests.rs".to_string(),
-                ],
+                proof_refs: Vec::new(),
                 gap_reason: None,
             },
         ],
@@ -324,7 +314,6 @@ pub fn core_data_source_evidence_matrix(recorded_by: impl Into<String>) -> NewSo
                 verification_status: AnchorVerificationStatus::Verified,
                 verified_product_paths: vec![
                     "src/backend/handshake_core/src/atelier/core.rs".to_string(),
-                    "src/backend/handshake_core/tests/atelier_foundation_tests.rs".to_string(),
                 ],
                 blocking_reason: None,
             },
@@ -339,7 +328,6 @@ pub fn core_data_source_evidence_matrix(recorded_by: impl Into<String>) -> NewSo
                 verified_product_paths: vec![
                     "src/backend/handshake_core/src/atelier/sheet.rs".to_string(),
                     "src/backend/handshake_core/src/storage/surreal/schema.surql".to_string(),
-                    "src/backend/handshake_core/tests/atelier_sheet_parser_tests.rs".to_string(),
                 ],
                 blocking_reason: None,
             },
@@ -353,7 +341,6 @@ pub fn core_data_source_evidence_matrix(recorded_by: impl Into<String>) -> NewSo
                 verified_product_paths: vec![
                     "src/backend/handshake_core/src/atelier/media.rs".to_string(),
                     "src/backend/handshake_core/src/storage/surreal/schema.surql".to_string(),
-                    "src/backend/handshake_core/tests/atelier_media_artifact_tests.rs".to_string(),
                 ],
                 blocking_reason: None,
             },
@@ -379,9 +366,7 @@ pub fn pose_comfy_source_evidence_matrix(
                     "src/backend/handshake_core/src/atelier/pose.rs".to_string(),
                     "src/backend/handshake_core/src/storage/surreal/schema.surql".to_string(),
                 ],
-                proof_refs: vec![
-                    "src/backend/handshake_core/tests/atelier_pose_tests.rs".to_string()
-                ],
+                proof_refs: Vec::new(),
                 gap_reason: None,
             },
             NewSourceEvidenceRecord {
@@ -396,10 +381,7 @@ pub fn pose_comfy_source_evidence_matrix(
                     "src/backend/handshake_core/src/atelier/media.rs".to_string(),
                     "src/backend/handshake_core/src/storage/surreal/schema.surql".to_string(),
                 ],
-                proof_refs: vec![
-                    "src/backend/handshake_core/tests/atelier_pose_tests.rs".to_string(),
-                    "src/backend/handshake_core/tests/atelier_media_artifact_tests.rs".to_string(),
-                ],
+                proof_refs: Vec::new(),
                 gap_reason: None,
             },
             NewSourceEvidenceRecord {
@@ -413,9 +395,7 @@ pub fn pose_comfy_source_evidence_matrix(
                     "src/backend/handshake_core/src/atelier/pose.rs".to_string(),
                     "src/backend/handshake_core/src/storage/surreal/schema.surql".to_string(),
                 ],
-                proof_refs: vec![
-                    "src/backend/handshake_core/tests/atelier_pose_tests.rs".to_string()
-                ],
+                proof_refs: Vec::new(),
                 gap_reason: None,
             },
             NewSourceEvidenceRecord {
@@ -429,9 +409,7 @@ pub fn pose_comfy_source_evidence_matrix(
                     "src/backend/handshake_core/src/atelier/comfy.rs".to_string(),
                     "src/backend/handshake_core/src/storage/surreal/schema.surql".to_string(),
                 ],
-                proof_refs: vec![
-                    "src/backend/handshake_core/tests/atelier_comfy_tests.rs".to_string()
-                ],
+                proof_refs: Vec::new(),
                 gap_reason: None,
             },
             NewSourceEvidenceRecord {
@@ -445,9 +423,7 @@ pub fn pose_comfy_source_evidence_matrix(
                     "src/backend/handshake_core/src/atelier/command_corpus.rs".to_string(),
                     "src/backend/handshake_core/src/storage/surreal/schema.surql".to_string(),
                 ],
-                proof_refs: vec![
-                    "src/backend/handshake_core/tests/atelier_command_corpus_tests.rs".to_string(),
-                ],
+                proof_refs: Vec::new(),
                 gap_reason: None,
             },
             NewSourceEvidenceRecord {
@@ -461,9 +437,7 @@ pub fn pose_comfy_source_evidence_matrix(
                     "src/backend/handshake_core/src/atelier/sourcing.rs".to_string(),
                     "src/backend/handshake_core/src/storage/surreal/schema.surql".to_string(),
                 ],
-                proof_refs: vec![
-                    "src/backend/handshake_core/tests/atelier_sourcing_tests.rs".to_string()
-                ],
+                proof_refs: Vec::new(),
                 gap_reason: None,
             },
         ],
@@ -476,7 +450,6 @@ pub fn pose_comfy_source_evidence_matrix(
                 verification_status: AnchorVerificationStatus::Verified,
                 verified_product_paths: vec![
                     "src/backend/handshake_core/src/atelier/pose.rs".to_string(),
-                    "src/backend/handshake_core/tests/atelier_pose_tests.rs".to_string(),
                 ],
                 blocking_reason: None,
             },
@@ -489,8 +462,6 @@ pub fn pose_comfy_source_evidence_matrix(
                 verified_product_paths: vec![
                     "src/backend/handshake_core/src/atelier/pose.rs".to_string(),
                     "src/backend/handshake_core/src/atelier/media.rs".to_string(),
-                    "src/backend/handshake_core/tests/atelier_pose_tests.rs".to_string(),
-                    "src/backend/handshake_core/tests/atelier_media_artifact_tests.rs".to_string(),
                 ],
                 blocking_reason: None,
             },
@@ -502,7 +473,6 @@ pub fn pose_comfy_source_evidence_matrix(
                 verification_status: AnchorVerificationStatus::Verified,
                 verified_product_paths: vec![
                     "src/backend/handshake_core/src/atelier/pose.rs".to_string(),
-                    "src/backend/handshake_core/tests/atelier_pose_tests.rs".to_string(),
                 ],
                 blocking_reason: None,
             },
@@ -515,7 +485,6 @@ pub fn pose_comfy_source_evidence_matrix(
                 verification_status: AnchorVerificationStatus::Verified,
                 verified_product_paths: vec![
                     "src/backend/handshake_core/src/atelier/comfy.rs".to_string(),
-                    "src/backend/handshake_core/tests/atelier_comfy_tests.rs".to_string(),
                 ],
                 blocking_reason: None,
             },
@@ -528,7 +497,6 @@ pub fn pose_comfy_source_evidence_matrix(
                 verification_status: AnchorVerificationStatus::Verified,
                 verified_product_paths: vec![
                     "src/backend/handshake_core/src/atelier/command_corpus.rs".to_string(),
-                    "src/backend/handshake_core/tests/atelier_command_corpus_tests.rs".to_string(),
                 ],
                 blocking_reason: None,
             },
@@ -541,7 +509,6 @@ pub fn pose_comfy_source_evidence_matrix(
                 verification_status: AnchorVerificationStatus::Verified,
                 verified_product_paths: vec![
                     "src/backend/handshake_core/src/atelier/sourcing.rs".to_string(),
-                    "src/backend/handshake_core/tests/atelier_sourcing_tests.rs".to_string(),
                 ],
                 blocking_reason: None,
             },
@@ -577,9 +544,7 @@ pub fn pose_media_anchor_verification_matrix(
                     "src/backend/handshake_core/src/atelier/pose.rs".to_string(),
                     "src/backend/handshake_core/src/storage/surreal/schema.surql".to_string(),
                 ],
-                proof_refs: vec![
-                    "src/backend/handshake_core/tests/atelier_pose_tests.rs".to_string()
-                ],
+                proof_refs: Vec::new(),
                 gap_reason: None,
             },
             NewSourceEvidenceRecord {
@@ -593,9 +558,7 @@ pub fn pose_media_anchor_verification_matrix(
                     "src/backend/handshake_core/src/atelier/media.rs".to_string(),
                     "src/backend/handshake_core/src/storage/surreal/schema.surql".to_string(),
                 ],
-                proof_refs: vec![
-                    "src/backend/handshake_core/tests/atelier_media_artifact_tests.rs".to_string(),
-                ],
+                proof_refs: Vec::new(),
                 gap_reason: None,
             },
             NewSourceEvidenceRecord {
@@ -609,9 +572,7 @@ pub fn pose_media_anchor_verification_matrix(
                     "src/backend/handshake_core/src/atelier/media.rs".to_string(),
                     "src/backend/handshake_core/src/storage/surreal/schema.surql".to_string(),
                 ],
-                proof_refs: vec![
-                    "src/backend/handshake_core/tests/atelier_media_artifact_tests.rs".to_string(),
-                ],
+                proof_refs: Vec::new(),
                 gap_reason: None,
             },
             NewSourceEvidenceRecord {
@@ -624,9 +585,7 @@ pub fn pose_media_anchor_verification_matrix(
                 evidence_refs: vec![
                     "src/backend/handshake_core/src/atelier/command_corpus.rs".to_string()
                 ],
-                proof_refs: vec![
-                    "src/backend/handshake_core/tests/atelier_command_corpus_tests.rs".to_string(),
-                ],
+                proof_refs: Vec::new(),
                 gap_reason: None,
             },
             NewSourceEvidenceRecord {
@@ -637,9 +596,7 @@ pub fn pose_media_anchor_verification_matrix(
                 maturity_status: SourceMaturityStatus::Done,
                 implementation_status: "verified_product_path".to_string(),
                 evidence_refs: vec!["src/backend/handshake_core/src/atelier/comfy.rs".to_string()],
-                proof_refs: vec![
-                    "src/backend/handshake_core/tests/atelier_comfy_tests.rs".to_string()
-                ],
+                proof_refs: Vec::new(),
                 gap_reason: None,
             },
             NewSourceEvidenceRecord {
@@ -653,9 +610,7 @@ pub fn pose_media_anchor_verification_matrix(
                     "src/backend/handshake_core/src/atelier/pose.rs".to_string(),
                     "src/backend/handshake_core/src/storage/surreal/schema.surql".to_string(),
                 ],
-                proof_refs: vec![
-                    "src/backend/handshake_core/tests/atelier_pose_tests.rs".to_string()
-                ],
+                proof_refs: Vec::new(),
                 gap_reason: None,
             },
         ],
@@ -669,7 +624,6 @@ pub fn pose_media_anchor_verification_matrix(
                 verified_product_paths: vec![
                     "src/backend/handshake_core/src/atelier/pose.rs".to_string(),
                     "src/backend/handshake_core/src/storage/surreal/schema.surql".to_string(),
-                    "src/backend/handshake_core/tests/atelier_pose_tests.rs".to_string(),
                 ],
                 blocking_reason: None,
             },
@@ -684,7 +638,6 @@ pub fn pose_media_anchor_verification_matrix(
                 verified_product_paths: vec![
                     "src/backend/handshake_core/src/atelier/media.rs".to_string(),
                     "src/backend/handshake_core/src/storage/surreal/schema.surql".to_string(),
-                    "src/backend/handshake_core/tests/atelier_media_artifact_tests.rs".to_string(),
                 ],
                 blocking_reason: None,
             },
@@ -699,7 +652,6 @@ pub fn pose_media_anchor_verification_matrix(
                 verified_product_paths: vec![
                     "src/backend/handshake_core/src/atelier/media.rs".to_string(),
                     "src/backend/handshake_core/src/storage/surreal/schema.surql".to_string(),
-                    "src/backend/handshake_core/tests/atelier_media_artifact_tests.rs".to_string(),
                 ],
                 blocking_reason: None,
             },
@@ -712,7 +664,6 @@ pub fn pose_media_anchor_verification_matrix(
                 verification_status: AnchorVerificationStatus::Verified,
                 verified_product_paths: vec![
                     "src/backend/handshake_core/src/atelier/command_corpus.rs".to_string(),
-                    "src/backend/handshake_core/tests/atelier_command_corpus_tests.rs".to_string(),
                 ],
                 blocking_reason: None,
             },
@@ -725,7 +676,6 @@ pub fn pose_media_anchor_verification_matrix(
                 verification_status: AnchorVerificationStatus::Verified,
                 verified_product_paths: vec![
                     "src/backend/handshake_core/src/atelier/comfy.rs".to_string(),
-                    "src/backend/handshake_core/tests/atelier_comfy_tests.rs".to_string(),
                 ],
                 blocking_reason: None,
             },
@@ -739,7 +689,6 @@ pub fn pose_media_anchor_verification_matrix(
                 verified_product_paths: vec![
                     "src/backend/handshake_core/src/atelier/pose.rs".to_string(),
                     "src/backend/handshake_core/src/storage/surreal/schema.surql".to_string(),
-                    "src/backend/handshake_core/tests/atelier_pose_tests.rs".to_string(),
                 ],
                 blocking_reason: None,
             },

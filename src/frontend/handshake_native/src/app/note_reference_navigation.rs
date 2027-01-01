@@ -167,6 +167,3 @@ impl HandshakeApp {
         self.quick_switcher_nav_status = result.err();
     }
 }
-
-#[cfg(test)]
-mod tests;

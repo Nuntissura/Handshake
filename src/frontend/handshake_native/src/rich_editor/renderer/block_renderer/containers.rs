@@ -148,6 +148,3 @@ pub(super) fn paint_table(painter: &egui::Painter, block: &BlockNode, origin: eg
     if target_path==Some(&[][..]) { target_rect=Some(Rect::from_min_size(origin,Vec2::new(width,y-origin.y))); }
     TargetedBlockPaint { paint:BlockPaint { height:y-origin.y+BLOCK_GAP_PTS,caret_galley },target_rect,texts }
 }
-
-#[cfg(test)]
-mod tests;

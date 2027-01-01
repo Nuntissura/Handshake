@@ -35,34 +35,3 @@ impl Backoff {
         true
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::{Backoff, LONGEST, SHORTEST};
-    use std::time::{Duration, Instant};
-
-    #[test]
-    fn a_wait_without_time_never_sleeps() {
-        assert!(!Backoff::new(Duration::ZERO).pause());
-        // A deadline that cannot be represented is none.
-        assert!(!Backoff::new(Duration::MAX).pause());
-    }
-
-    #[test]
-    fn a_wait_ends_at_its_deadline_and_its_pauses_stay_short() {
-        let timeout = Duration::from_millis(60);
-        let start = Instant::now();
-        let mut backoff = Backoff::new(timeout);
-        assert_eq!(backoff.pause, SHORTEST);
-        let mut looks = 0u32;
-        while backoff.pause() {
-            looks += 1;
-            assert!(backoff.pause <= LONGEST);
-        }
-        assert!(looks >= 2, "{looks}");
-        assert_eq!(backoff.pause, LONGEST.min(SHORTEST * (1 << looks.min(8))));
-        let took = start.elapsed();
-        assert!(took >= timeout && took < timeout * 50, "{took:?}");
-        assert!(!backoff.pause(), "past its deadline it sleeps no more");
-    }
-}

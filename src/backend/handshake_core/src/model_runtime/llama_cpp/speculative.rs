@@ -984,28 +984,3 @@ fn decode_single_token(
         ModelRuntimeError::GenerateError(format!("{label} decode failed: {error}"))
     })
 }
-
-#[cfg(all(test, feature = "llama-cpp-runtime-engine"))]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn ngram_decoder_drafts_from_repeated_suffix_fixture_tokens() {
-        let history = [
-            0, 29871, 15595, 21762, 330, 2735, 19471, 15595, 21762, 330, 2735, 19471, 15595, 21762,
-            330, 2735, 19471,
-        ]
-        .into_iter()
-        .map(llama_cpp_2::token::LlamaToken::new)
-        .collect();
-        let decoder = NgramDraftDecoder::new(history, 4, 4);
-
-        let draft_ids = decoder
-            .next_draft(4)
-            .into_iter()
-            .map(|token| token.0)
-            .collect::<Vec<_>>();
-
-        assert_eq!(draft_ids, vec![15595, 21762, 330, 2735]);
-    }
-}

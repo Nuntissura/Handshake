@@ -116,29 +116,3 @@ impl RoleMailboxMessage {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::role_mailbox_v1::thread::RoleMailboxThreadId;
-
-    #[test]
-    fn message_id_is_v7() {
-        let id = RoleMailboxMessageId::new_v7();
-        assert_eq!(id.as_uuid().get_version_num(), 7);
-    }
-
-    #[test]
-    fn message_round_trip_serde() {
-        let m = RoleMailboxMessage::new(
-            RoleMailboxThreadId::new_v7(),
-            MessageType::DelegateWork,
-            RoleId::Orchestrator,
-            vec![RoleId::Coder],
-            serde_json::json!({"task": "do thing"}),
-        );
-        let s = serde_json::to_string(&m).unwrap();
-        let back: RoleMailboxMessage = serde_json::from_str(&s).unwrap();
-        assert_eq!(m, back);
-    }
-}

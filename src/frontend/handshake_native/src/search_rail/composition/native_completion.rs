@@ -23,8 +23,6 @@ pub(super) struct NativeCompletion {
     task: Option<tokio::task::JoinHandle<()>>,
     cell: Arc<Mutex<Option<Delivery>>>,
     status: Option<handpick::DeliveryStatus>,
-    #[cfg(test)]
-    after_apply: Option<fn(&mut MountedNotes)>,
 }
 
 struct TemplatePopupLease(std::sync::Weak<Mutex<RichEditorState>>);
@@ -330,8 +328,6 @@ impl MountedNotes {
                 })();
                 match result {
                     Ok(()) => {
-                        #[cfg(test)]
-                        if let Some(after_apply) = self.completion.after_apply.take() { after_apply(self); }
                         self.completion.close();
                         match self.synchronize() {
                             Ok(()) => self.observe(crate::diagnostics::gui_events::GuiDiagnosticPhase::Completed),
@@ -420,6 +416,3 @@ fn completion_pending(ui: &mut egui::Ui, resolving: bool) -> egui::Response {
         mark
     }).inner
 }
-
-#[cfg(test)]
-mod tests;

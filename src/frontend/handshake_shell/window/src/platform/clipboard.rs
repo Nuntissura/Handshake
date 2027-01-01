@@ -524,7 +524,3 @@ impl Board for SystemBoard<'_> {
         Ok(())
     }
 }
-
-#[cfg(test)]
-#[path = "clipboard_tests.rs"]
-mod tests;

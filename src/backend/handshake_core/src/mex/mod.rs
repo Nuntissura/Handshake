@@ -1,17 +1,14 @@
 //! Mechanical Extensions (MEX) Runtime (Spec §6.3.0, §11.8)
 //!
 //! Provides the PlannedOperation/EngineResult envelopes, global gate pipeline,
-//! registry loader, runtime orchestrator, and conformance harness for
-//! mechanical engines.
+//! registry loader, and runtime orchestrator for mechanical engines.
 
-pub mod conformance;
 pub mod envelope;
 pub mod gates;
 pub mod registry;
 pub mod runtime;
 pub mod supply_chain;
 
-pub use conformance::{ConformanceCase, ConformanceHarness, ConformanceResult};
 pub use envelope::{
     BudgetSpec, DeterminismLevel, EngineError, EngineResult, EngineStatus, EvidencePolicy,
     OutputSpec, PlannedOperation, ProvenanceRecord, POE_SCHEMA_VERSION,

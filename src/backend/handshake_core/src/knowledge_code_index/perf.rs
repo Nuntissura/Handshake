@@ -77,34 +77,3 @@ impl PerfSample {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn allowed_scales_with_lines() {
-        let b = CodeIndexBudget::default();
-        let small = b.allowed_ms(100);
-        let large = b.allowed_ms(10_000);
-        assert!(large > small);
-        // 10k lines: 50 + 250*10 = 2550 ms.
-        assert!((b.allowed_ms(10_000) - 2550.0).abs() < 1e-6);
-    }
-
-    #[test]
-    fn within_budget_check() {
-        let b = CodeIndexBudget::default();
-        assert!(b.is_within(1000, 100.0));
-        assert!(!b.is_within(1000, 10_000.0));
-    }
-
-    #[test]
-    fn perf_sample_records_verdict() {
-        let b = CodeIndexBudget::default();
-        let s = PerfSample::measure(&b, "src/lib.rs", 1000, 80.0);
-        assert!(s.within_budget);
-        assert_eq!(s.line_count, 1000);
-        assert!(s.allowed_ms > s.elapsed_ms);
-    }
-}

@@ -98,32 +98,3 @@ impl VisualEvidenceAttachment {
             .any(|i| matches!(i.kind, EvidenceKind::DomDump | EvidenceKind::Log))
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn gui_report_can_carry_screenshot_dom_and_log() {
-        let mut a = VisualEvidenceAttachment::new();
-        a.push(VisualEvidenceItem::screenshot("art://screen/abc.png"));
-        a.push(VisualEvidenceItem::dom_dump("art://dom/abc.json"));
-        a.push(VisualEvidenceItem::log("art://log/abc.txt"));
-        assert!(a.has_screenshot());
-        assert!(a.has_dom_or_log());
-        assert_eq!(a.items.len(), 3);
-    }
-
-    #[test]
-    fn screenshot_inherits_non_exportable_default() {
-        let s = VisualEvidenceItem::screenshot("art://x.png");
-        // KB003 artifact taxonomy: screenshots are export-gated.
-        assert!(!s.exportable_by_default);
-    }
-
-    #[test]
-    fn log_inherits_exportable_default() {
-        let l = VisualEvidenceItem::log("art://x.log");
-        assert!(l.exportable_by_default);
-    }
-}

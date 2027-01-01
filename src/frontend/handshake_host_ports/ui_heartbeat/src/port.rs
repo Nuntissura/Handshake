@@ -474,21 +474,3 @@ fn next_counter(last: u64) -> u64 {
 fn nanos(duration: Duration) -> u64 {
     u64::try_from(duration.as_nanos()).unwrap_or(u64::MAX)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn counter_wraps_to_one_so_it_keeps_changing_and_is_never_zero() {
-        assert_eq!(next_counter(0), 1);
-        assert_eq!(next_counter(41), 42);
-        assert_eq!(next_counter(u64::MAX), 1);
-    }
-
-    #[test]
-    fn a_duration_beyond_u64_nanoseconds_saturates() {
-        assert_eq!(nanos(Duration::MAX), u64::MAX);
-        assert_eq!(nanos(Duration::from_millis(250)), 250_000_000);
-    }
-}

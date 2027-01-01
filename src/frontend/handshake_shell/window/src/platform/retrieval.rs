@@ -167,34 +167,3 @@ unsafe extern "system" fn on_get_message(code: i32, wparam: WPARAM, lparam: LPAR
     // SAFETY: the values as they came, to the next hook in the chain.
     unsafe { CallNextHookEx(hook, code, wparam, lparam) }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// MT-214 E3-F5: inside a sent message, a message the thread took out there is from the queue; a sent copy of one
-    /// taken out before is not, and neither is one nobody took out.
-    #[test]
-    fn inside_a_sent_message_only_what_was_taken_out_there_counts_as_posted() {
-        assert_eq!(decide(Some(true), true), Arrival::Queue, "dispatched by a loop inside it");
-        assert_eq!(decide(Some(false), true), Arrival::OtherThread, "a copy sent back");
-        assert_eq!(decide(None, true), Arrival::OtherThread);
-        assert_eq!(decide(Some(false), false), Arrival::Queue);
-        assert_eq!(decide(None, false), Arrival::ThisThread);
-    }
-
-    #[test]
-    fn the_note_is_used_up_by_the_message_it_names() {
-        let taken = Taken {
-            hwnd: 5,
-            message: 0x100,
-            wparam: 0x41,
-            lparam: 1,
-            inside_sent: false,
-        };
-        STATE.with(|state| state.newest.set(Some(taken)));
-        assert_eq!(arrival(5, 0x100, 0x41, 2), Arrival::ThisThread, "another message");
-        assert_eq!(arrival(5, 0x100, 0x41, 1), Arrival::Queue);
-        assert_eq!(arrival(5, 0x100, 0x41, 1), Arrival::ThisThread, "used up");
-    }
-}

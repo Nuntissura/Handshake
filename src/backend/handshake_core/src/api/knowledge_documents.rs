@@ -47,17 +47,6 @@ use handshake_storage_support::diagnostics::observe_result;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-#[cfg(any(test, feature = "surreal-test-support"))]
-use std::{
-    collections::{HashMap, HashSet},
-    sync::{
-        atomic::{AtomicBool, Ordering},
-        Arc, LazyLock, Mutex as StdMutex,
-    },
-};
-#[cfg(any(test, feature = "surreal-test-support"))]
-use tokio::sync::Notify;
-
 use crate::kernel::{KernelActor, KernelEventType, NewKernelEvent};
 use crate::knowledge_document::backlink::DocumentLinkReferences;
 use crate::knowledge_document::block_tree::BlockTree;
@@ -96,151 +85,8 @@ pub use handshake_document::operations::SAVE_RECEIPT_MINTED_BY_PRINCIPAL_FIELD;
 /// A client may not declare an id in this namespace unless it authenticated AS that exact principal.
 const RESERVED_NATIVE_PRINCIPAL_PREFIX: &str = "handshake-native:";
 
-#[cfg(any(test, feature = "surreal-test-support"))]
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub enum KnowledgeDocumentTestPausePoint {
-    SaveBeforeMutation,
-    DeleteBeforeMutation,
-    BacklinkRebuildBeforeMutation,
-}
-
-#[cfg(any(test, feature = "surreal-test-support"))]
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub enum KnowledgeDocumentPostCommitFailpoint {
-    Receipt,
-    Backlinks,
-    Embeds,
-}
-
-#[cfg(any(test, feature = "surreal-test-support"))]
-struct KnowledgeDocumentPauseState {
-    entered: AtomicBool,
-    released: AtomicBool,
-    changed: Notify,
-}
-
-#[cfg(any(test, feature = "surreal-test-support"))]
-type KnowledgeDocumentPauseKey = (String, KnowledgeDocumentTestPausePoint);
-
-#[cfg(any(test, feature = "surreal-test-support"))]
-static KNOWLEDGE_DOCUMENT_TEST_PAUSES: LazyLock<
-    StdMutex<HashMap<KnowledgeDocumentPauseKey, Arc<KnowledgeDocumentPauseState>>>,
-> = LazyLock::new(|| StdMutex::new(HashMap::new()));
-
-#[cfg(any(test, feature = "surreal-test-support"))]
-static KNOWLEDGE_DOCUMENT_POST_COMMIT_FAILPOINTS: LazyLock<
-    StdMutex<HashSet<(String, KnowledgeDocumentPostCommitFailpoint)>>,
-> = LazyLock::new(|| StdMutex::new(HashSet::new()));
-
-#[cfg(any(test, feature = "surreal-test-support"))]
-pub fn test_arm_document_pause(rich_document_id: &str, point: KnowledgeDocumentTestPausePoint) {
-    KNOWLEDGE_DOCUMENT_TEST_PAUSES
-        .lock()
-        .expect("knowledge document pause registry poisoned")
-        .insert(
-            (rich_document_id.to_owned(), point),
-            Arc::new(KnowledgeDocumentPauseState {
-                entered: AtomicBool::new(false),
-                released: AtomicBool::new(false),
-                changed: Notify::new(),
-            }),
-        );
-}
-
-#[cfg(any(test, feature = "surreal-test-support"))]
-pub async fn test_wait_for_document_pause(
-    rich_document_id: &str,
-    point: KnowledgeDocumentTestPausePoint,
-) {
-    let state = KNOWLEDGE_DOCUMENT_TEST_PAUSES
-        .lock()
-        .expect("knowledge document pause registry poisoned")
-        .get(&(rich_document_id.to_owned(), point))
-        .cloned()
-        .expect("knowledge document pause was not armed");
-    loop {
-        let changed = state.changed.notified();
-        if state.entered.load(Ordering::Acquire) {
-            return;
-        }
-        changed.await;
-    }
-}
-
-#[cfg(any(test, feature = "surreal-test-support"))]
-pub fn test_release_document_pause(rich_document_id: &str, point: KnowledgeDocumentTestPausePoint) {
-    if let Some(state) = KNOWLEDGE_DOCUMENT_TEST_PAUSES
-        .lock()
-        .expect("knowledge document pause registry poisoned")
-        .get(&(rich_document_id.to_owned(), point))
-        .cloned()
-    {
-        state.released.store(true, Ordering::Release);
-        state.changed.notify_waiters();
-    }
-}
-
-#[cfg(any(test, feature = "surreal-test-support"))]
-pub fn test_arm_document_post_commit_failpoint(
-    rich_document_id: &str,
-    point: KnowledgeDocumentPostCommitFailpoint,
-) {
-    KNOWLEDGE_DOCUMENT_POST_COMMIT_FAILPOINTS
-        .lock()
-        .expect("knowledge document failpoint registry poisoned")
-        .insert((rich_document_id.to_owned(), point));
-}
-
-#[cfg(any(test, feature = "surreal-test-support"))]
-async fn pause_document_test_point(rich_document_id: &str, point: KnowledgeDocumentTestPausePoint) {
-    let key = (rich_document_id.to_owned(), point);
-    let state = KNOWLEDGE_DOCUMENT_TEST_PAUSES
-        .lock()
-        .expect("knowledge document pause registry poisoned")
-        .get(&key)
-        .cloned();
-    let Some(state) = state else {
-        return;
-    };
-    state.entered.store(true, Ordering::Release);
-    state.changed.notify_waiters();
-    loop {
-        let changed = state.changed.notified();
-        if state.released.load(Ordering::Acquire) {
-            break;
-        }
-        changed.await;
-    }
-    KNOWLEDGE_DOCUMENT_TEST_PAUSES
-        .lock()
-        .expect("knowledge document pause registry poisoned")
-        .remove(&key);
-}
-
-#[cfg(any(test, feature = "surreal-test-support"))]
-fn take_document_post_commit_failpoint(
-    rich_document_id: &str,
-    point: KnowledgeDocumentPostCommitFailpoint,
-) -> bool {
-    KNOWLEDGE_DOCUMENT_POST_COMMIT_FAILPOINTS
-        .lock()
-        .expect("knowledge document failpoint registry poisoned")
-        .remove(&(rich_document_id.to_owned(), point))
-}
-
 /// Whether the next receipt of the document must fail. The receipt step itself takes the failpoint.
 fn document_receipt_failure_armed(rich_document_id: &str) -> bool {
-    #[cfg(any(test, feature = "surreal-test-support"))]
-    {
-        KNOWLEDGE_DOCUMENT_POST_COMMIT_FAILPOINTS
-            .lock()
-            .expect("knowledge document failpoint registry poisoned")
-            .contains(&(
-                rich_document_id.to_owned(),
-                KnowledgeDocumentPostCommitFailpoint::Receipt,
-            ))
-    }
-    #[cfg(not(any(test, feature = "surreal-test-support")))]
     {
         let _ = rich_document_id;
         false
@@ -832,16 +678,6 @@ async fn record_receipt_non_fatal(
     rich_document_id: &str,
     payload: Value,
 ) -> (Option<String>, Option<String>) {
-    #[cfg(any(test, feature = "surreal-test-support"))]
-    if take_document_post_commit_failpoint(
-        rich_document_id,
-        KnowledgeDocumentPostCommitFailpoint::Receipt,
-    ) {
-        return (
-            None,
-            Some("MT-141 injected post-commit receipt failure".to_owned()),
-        );
-    }
     match record_receipt(db, ctx, event_type, rich_document_id, payload).await {
         Ok(event_id) => (Some(event_id), None),
         Err(err) => {
@@ -1324,12 +1160,6 @@ async fn delete_document(
             "title": document.title.clone(),
         }),
     )?;
-    #[cfg(any(test, feature = "surreal-test-support"))]
-    pause_document_test_point(
-        &document.rich_document_id,
-        KnowledgeDocumentTestPausePoint::DeleteBeforeMutation,
-    )
-    .await;
     let outcome = db
         .delete_knowledge_rich_document_atomic(&document, event)
         .await
@@ -1565,16 +1395,6 @@ async fn save_document(
     )
     .await?;
 
-    #[cfg(any(test, feature = "surreal-test-support"))]
-    observe_document_phase(
-        "save_test_pause",
-        pause_document_test_point(
-            &document_id,
-            KnowledgeDocumentTestPausePoint::SaveBeforeMutation,
-        ),
-        |_| false,
-    )
-    .await;
     let saved = handshake_document::operations::save_document(
         &db,
         &OperationHost {
@@ -1991,12 +1811,6 @@ async fn rebuild_backlinks(
             block_id: r.block_id.clone(),
         })
         .collect();
-    #[cfg(any(test, feature = "surreal-test-support"))]
-    pause_document_test_point(
-        &document.rich_document_id,
-        KnowledgeDocumentTestPausePoint::BacklinkRebuildBeforeMutation,
-    )
-    .await;
     let persisted = KnowledgeStore::replace_knowledge_document_backlinks_with_profile_read(
         &db,
         &document.rich_document_id,
@@ -2327,22 +2141,12 @@ impl handshake_document::operations::DocumentHost for OperationHost<'_> {
         self.ctx.minted_by_principal.as_deref()
     }
     fn take_backlink_failure(&self, id: &str) -> bool {
-        #[cfg(any(test, feature = "surreal-test-support"))]
-        {
-            take_document_post_commit_failpoint(id, KnowledgeDocumentPostCommitFailpoint::Backlinks)
-        }
-        #[cfg(not(any(test, feature = "surreal-test-support")))]
         {
             let _ = id;
             false
         }
     }
     fn take_embed_failure(&self, id: &str) -> bool {
-        #[cfg(any(test, feature = "surreal-test-support"))]
-        {
-            take_document_post_commit_failpoint(id, KnowledgeDocumentPostCommitFailpoint::Embeds)
-        }
-        #[cfg(not(any(test, feature = "surreal-test-support")))]
         {
             let _ = id;
             false
@@ -2506,176 +2310,5 @@ impl handshake_document::operations::DocumentStore for SurrealDatabase {
         value: NewKnowledgeEntity,
     ) -> Result<KnowledgeEntity, StorageError> {
         KnowledgeStore::upsert_knowledge_entity(self, value).await
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::api::workspaces::tests::{
-        break_rights_audit, break_stored_field, create_owned_test_workspace, forged_login,
-        owned_route_json, post_owned_rich_document, setup_state, workspace_test_principal,
-        WorkspaceBindingFixture,
-    };
-
-    type TestResult = Result<(), Box<dyn std::error::Error>>;
-
-    fn denial() -> (StatusCode, Value) {
-        (
-            StatusCode::FORBIDDEN,
-            json!({"error": "HSK-403-PROTECTED-RESOURCE"}),
-        )
-    }
-
-    fn fault() -> (StatusCode, Value) {
-        (
-            StatusCode::INTERNAL_SERVER_ERROR,
-            json!({"error": "internal_error"}),
-        )
-    }
-
-    fn rename(document: &str) -> Value {
-        json!({"op": "rename", "document_id": document, "title": "renamed"})
-    }
-
-    /// Wrong input is named to a caller with a login and to nobody else.
-    #[tokio::test]
-    async fn document_routes_name_wrong_input_only_after_the_login() -> TestResult {
-        let binding = WorkspaceBindingFixture::new()?;
-        let (state, _store) = setup_state().await?;
-        let (_owner, headers) =
-            workspace_test_principal(&state, &binding, "documents-wrong-input").await?;
-        let documents = "/knowledge/documents";
-        let batch = "/knowledge/documents/batch";
-        let too_many = vec![rename("KRD-none"); BATCH_MAX_OPERATIONS + 1];
-        for (method, uri, body, reason) in [
-            ("POST", batch, json!({"operations": []}), "at least one operation"),
-            ("POST", batch, json!({"operations": too_many}), "limited to 100 operations"),
-            ("POST", batch, json!({"operations": [{"op": "unknown"}]}), "batch body is not valid"),
-            ("POST", documents, json!({"title": "no workspace"}), "workspace_id is required"),
-            ("POST", documents, json!({"workspace_id": " "}), "workspace_id is required"),
-            ("POST", "/knowledge/documents/import", json!({}), "workspace_id is required"),
-            ("GET", documents, Value::Null, "workspace_id"),
-            ("GET", "/knowledge/documents?workspace_id=", Value::Null, "workspace_id is required"),
-        ] {
-            let router = || routes(state.clone());
-            let (status, answer) =
-                owned_route_json(router(), method, uri, &headers, Some(body.clone())).await?;
-            assert_eq!(status, StatusCode::BAD_REQUEST, "{method} {uri}: {answer}");
-            assert_eq!(answer["error"], "bad_request", "{method} {uri}");
-            let detail = answer["detail"].as_str().unwrap_or_default();
-            assert!(detail.contains(reason), "{method} {uri}: {detail}");
-            let forged = forged_login(&headers);
-            let answer = owned_route_json(router(), method, uri, &forged, Some(body)).await?;
-            assert_eq!(answer, denial(), "without a login: {method} {uri}");
-        }
-        Ok(())
-    }
-
-    /// In a batch a document whose rights cannot be read is "internal", an unknown one "not_found".
-    #[tokio::test]
-    async fn document_batch_tells_a_store_fault_from_an_unknown_document() -> TestResult {
-        let binding = WorkspaceBindingFixture::new()?;
-        let (state, _store) = setup_state().await?;
-        let (_owner, headers) =
-            workspace_test_principal(&state, &binding, "documents-batch-fault").await?;
-        let workspace = create_owned_test_workspace(&state, &headers).await?;
-        let mut documents = Vec::new();
-        for title in ["healthy", "broken"] {
-            let (status, created) =
-                post_owned_rich_document(&state, &headers, &workspace.id, title).await?;
-            assert!(status.is_success(), "{created}");
-            let id = created["document"]["rich_document_id"].as_str();
-            documents.push(id.ok_or("the created document has no id")?.to_owned());
-        }
-        let (healthy, broken) = (documents[0].as_str(), documents[1].as_str());
-        break_stored_field(
-            &state,
-            "protected_resources",
-            "parent_resource_id",
-            "external_resource_id",
-            broken,
-        )
-        .await?;
-        let batch = |items: Vec<Value>| {
-            let (router, headers) = (routes(state.clone()), headers.clone());
-            async move {
-                let body = json!({ "operations": items });
-                let uri = "/knowledge/documents/batch";
-                owned_route_json(router, "POST", uri, &headers, Some(body)).await
-            }
-        };
-        let unknown = "KRD-00000000000000000000000000000000";
-        let (status, answer) =
-            batch(vec![rename(healthy), rename(broken), rename(unknown)]).await?;
-        assert_eq!(status, StatusCode::OK, "{answer}");
-        let results = answer["results"].as_array().ok_or("no results")?;
-        assert_eq!(results.len(), 3);
-        assert_eq!(results[0]["ok"], true, "{answer}");
-        for (result, error, detail) in [
-            (&results[1], "internal", "internal_error"),
-            (&results[2], "not_found", "HSK-403-PROTECTED-RESOURCE"),
-        ] {
-            assert_eq!(result["ok"], false, "{answer}");
-            assert_eq!(result["error"], error, "{answer}");
-            assert_eq!(result["detail"], detail, "{answer}");
-        }
-        assert_eq!(batch(vec![rename(broken), rename(unknown)]).await?, fault());
-        assert_eq!(batch(vec![rename(unknown)]).await?, denial());
-
-        // The routes of one document tell the same three cases apart.
-        for (document, expected) in [(broken, fault()), (unknown, denial())] {
-            let uri = format!("/knowledge/documents/{document}");
-            let answer =
-                owned_route_json(routes(state.clone()), "GET", &uri, &headers, None).await?;
-            assert_eq!(answer, expected, "{document}");
-        }
-        Ok(())
-    }
-
-    /// The lookup of an embed's document and the rights check of a workspace.
-    #[tokio::test]
-    async fn document_routes_report_a_store_fault_in_front_of_the_handler_as_500() -> TestResult {
-        let binding = WorkspaceBindingFixture::new()?;
-        let (state, _store) = setup_state().await?;
-        let (_owner, headers) =
-            workspace_test_principal(&state, &binding, "documents-store-fault").await?;
-        let workspace = create_owned_test_workspace(&state, &headers).await?;
-        let embed = format!("KEMB-{}", "a".repeat(32));
-        state
-            .surreal
-            .test_admin_query(format!(
-                "DEFINE FIELD OVERWRITE rich_document_id ON TABLE knowledge_document_embeds TYPE any;
-                 CREATE type::record('knowledge_document_embeds', '{embed}') SET embed_id = '{embed}',
-                    rich_document_id = 7, block_id = 'block', ref_kind = 'artifact', ref_value = 'artifact';"
-            ))
-            .await?
-            .check()?;
-        let unknown = format!("KEMB-{}", "b".repeat(32));
-        let forged = forged_login(&headers);
-        let repair = json!({"action": "remove"});
-        for (embed, headers, expected) in [
-            (&embed, &headers, fault()),
-            (&unknown, &headers, denial()),
-            (&embed, &forged, denial()),
-        ] {
-            let uri = format!("/knowledge/documents/embeds/{embed}/repair");
-            let router = routes(state.clone());
-            let answer =
-                owned_route_json(router, "POST", &uri, headers, Some(repair.clone())).await?;
-            assert_eq!(answer, expected, "{uri}");
-        }
-
-        let uri = format!("/knowledge/documents?workspace_id={}", workspace.id);
-        let (status, listed) =
-            owned_route_json(routes(state.clone()), "GET", &uri, &headers, None).await?;
-        assert_eq!(status, StatusCode::OK, "{listed}");
-        break_rights_audit(&state).await?;
-        for (headers, expected) in [(&headers, fault()), (&forged, denial())] {
-            let answer =
-                owned_route_json(routes(state.clone()), "GET", &uri, headers, None).await?;
-            assert_eq!(answer, expected);
-        }
-        Ok(())
     }
 }

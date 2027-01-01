@@ -117,47 +117,7 @@ pub fn product_screenshot_route_defaults() -> ProductScreenshotRouteDefaultsV1 {
         artifact_root,
         timeout: PRODUCT_SCREENSHOT_ADAPTER_TIMEOUT,
     };
-    #[cfg(any(test, feature = "test-utils"))]
-    {
-        let hooks = ROUTE_TEST_HOOKS
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .clone();
-        if let Some(hooks) = hooks {
-            if let Some(timeout) = hooks.timeout {
-                defaults.timeout = timeout;
-            }
-            if let Some(script) = hooks.adapter_script_path {
-                defaults.adapter_script_path = script.to_string_lossy().into_owned();
-            }
-            if let Some(root) = hooks.artifact_root {
-                defaults.artifact_root = root;
-            }
-        }
-    }
     defaults
-}
-
-/// MT-155 test-only server-side hook (never reachable from a request body): shortens the timeout,
-/// points the route at a test adapter script and isolates the artifact root.
-#[cfg(any(test, feature = "test-utils"))]
-#[derive(Debug, Clone, Default)]
-pub struct ProductScreenshotRouteTestHooks {
-    pub timeout: Option<Duration>,
-    pub adapter_script_path: Option<PathBuf>,
-    pub artifact_root: Option<PathBuf>,
-}
-
-#[cfg(any(test, feature = "test-utils"))]
-static ROUTE_TEST_HOOKS: std::sync::Mutex<Option<ProductScreenshotRouteTestHooks>> =
-    std::sync::Mutex::new(None);
-
-/// Install (`Some`) or clear (`None`) the process-global [`ProductScreenshotRouteTestHooks`].
-#[cfg(any(test, feature = "test-utils"))]
-pub fn set_product_screenshot_route_test_hooks(hooks: Option<ProductScreenshotRouteTestHooks>) {
-    *ROUTE_TEST_HOOKS
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner()) = hooks;
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]

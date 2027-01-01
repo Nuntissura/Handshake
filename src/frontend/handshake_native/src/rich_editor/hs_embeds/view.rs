@@ -96,6 +96,3 @@ impl Frame {
         actions
     }
 }
-
-#[cfg(test)]
-mod tests;

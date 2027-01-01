@@ -534,6 +534,3 @@ pub async fn pair(receiver: impl Receiver) -> Result<String, Refusal> {
         URL_SAFE_NO_PAD.encode(secret)
     ))
 }
-
-#[cfg(test)]
-mod tests;

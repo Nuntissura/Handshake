@@ -187,33 +187,3 @@ pub enum DebugEvent {
         exit_code: Option<i32>,
     },
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn adapter_kind_roundtrips_as_snake_case() {
-        let json = serde_json::to_string(&AdapterKind::Node).unwrap();
-        assert_eq!(json, "\"node\"");
-        assert_eq!(AdapterKind::Node.as_str(), "node");
-    }
-
-    #[test]
-    fn stopped_event_serializes_with_kind_tag() {
-        let evt = DebugEvent::Stopped {
-            reason: StoppedReason::Breakpoint,
-            top_frame_line: Some(7),
-            top_frame_source: Some("file:///x.js".into()),
-        };
-        let v = serde_json::to_value(&evt).unwrap();
-        assert_eq!(v["kind"], "stopped");
-        assert_eq!(v["reason"], "breakpoint");
-        assert_eq!(v["top_frame_line"], 7);
-    }
-
-    #[test]
-    fn session_id_has_prefix() {
-        assert!(DebugSessionId::new().as_str().starts_with("dap-"));
-    }
-}

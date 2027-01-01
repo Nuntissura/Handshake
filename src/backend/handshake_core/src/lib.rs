@@ -1,9 +1,3 @@
-#[cfg(all(test, feature = "runtime-full", feature = "test-utils", feature = "surreal-test-support"))]
-extern crate self as handshake_core;
-
-#[cfg(all(test, feature = "runtime-full", feature = "test-utils", feature = "surreal-test-support"))]
-#[path = "../tests/surreal_test_store_support/mod.rs"]
-mod ac9_surreal_test_store_support;
 
 #[cfg(feature = "runtime-full")]
 pub mod ace;
@@ -145,8 +139,6 @@ pub mod storage;
 pub mod swarm_orchestration;
 #[cfg(feature = "runtime-full")]
 pub mod terminal;
-#[cfg(feature = "runtime-full")]
-pub mod test_harness;
 #[cfg(feature = "tokenization")]
 pub mod tokenization;
 /// WP-KERNEL-009 UserManualAndNoContextOps (MT-193..MT-208): the canonical

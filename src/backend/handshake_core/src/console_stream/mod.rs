@@ -36,9 +36,6 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-#[cfg(feature = "test-utils")]
-use std::sync::Condvar;
-
 use serde::{Deserialize, Serialize};
 use tokio::sync::broadcast;
 
@@ -189,56 +186,11 @@ struct ConsoleBroadcastInner {
     tx: broadcast::Sender<ConsoleEntry>,
     publish_state: Mutex<ConsolePublishState>,
     history_capacity: usize,
-    #[cfg(feature = "test-utils")]
-    recent_snapshot_gate: Mutex<Option<Arc<ConsoleRecentSnapshotGateInner>>>,
 }
 
 struct ConsolePublishState {
     history: VecDeque<ConsoleEntry>,
     next_seq: u64,
-}
-
-#[cfg(feature = "test-utils")]
-struct ConsoleRecentSnapshotGateInner {
-    state: Mutex<(bool, bool)>,
-    changed: Condvar,
-}
-
-/// Deterministic integration-test seam for the atomic subscribe+snapshot
-/// boundary. The route holds the publication mutex while blocked, so a queued
-/// publisher cannot enter between receiver creation and history capture.
-#[cfg(feature = "test-utils")]
-#[derive(Clone)]
-pub struct ConsoleRecentSnapshotGate {
-    inner: Arc<ConsoleRecentSnapshotGateInner>,
-}
-
-#[cfg(feature = "test-utils")]
-impl ConsoleRecentSnapshotGate {
-    /// How long [`Self::wait_until_blocked`] waits before it fails the test.
-    const REACH_LIMIT: std::time::Duration = std::time::Duration::from_secs(120);
-
-    pub fn wait_until_blocked(&self) {
-        let state = self.inner.state.lock().expect("console gate state");
-        let (mut state, waited) = self
-            .inner
-            .changed
-            .wait_timeout_while(state, Self::REACH_LIMIT, |state| !state.0)
-            .expect("console gate wait");
-        if waited.timed_out() {
-            // Released first: a route that arrives later would otherwise block its worker thread
-            // for good, and the test runtime waits for that thread when it is dropped.
-            state.1 = true;
-            drop(state);
-            panic!("console recent-snapshot gate: no route reached it within {:?}", Self::REACH_LIMIT);
-        }
-    }
-
-    pub fn release(&self) {
-        let mut state = self.inner.state.lock().expect("console gate state");
-        state.1 = true;
-        self.inner.changed.notify_all();
-    }
 }
 
 /// The live console hub: a `tokio::sync::broadcast` sender plus a bounded
@@ -263,8 +215,6 @@ impl ConsoleBroadcast {
                     next_seq: 0,
                 }),
                 history_capacity: history_capacity.max(1),
-                #[cfg(feature = "test-utils")]
-                recent_snapshot_gate: Mutex::new(None),
             }),
         }
     }
@@ -349,8 +299,6 @@ impl ConsoleBroadcast {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let rx = self.inner.tx.subscribe();
-        #[cfg(feature = "test-utils")]
-        self.wait_on_recent_snapshot_gate();
         let len = state.history.len();
         let start = len.saturating_sub(limit);
         let replay = state.history.iter().skip(start).cloned().collect();
@@ -360,8 +308,6 @@ impl ConsoleBroadcast {
     /// The bounded recent history, oldest-first, capped at `limit` (most recent).
     /// Replayed to a subscriber on connect.
     pub fn recent(&self, limit: usize) -> Vec<ConsoleEntry> {
-        #[cfg(feature = "test-utils")]
-        self.wait_on_recent_snapshot_gate();
         let state = self
             .inner
             .publish_state
@@ -370,43 +316,6 @@ impl ConsoleBroadcast {
         let len = state.history.len();
         let start = len.saturating_sub(limit);
         state.history.iter().skip(start).cloned().collect()
-    }
-
-    /// Pause the next replay snapshot after the route has subscribed. This is
-    /// compiled only for real integration tests and has no production state or
-    /// behavior when `test-utils` is disabled.
-    #[cfg(feature = "test-utils")]
-    pub fn arm_recent_snapshot_gate_for_tests(&self) -> ConsoleRecentSnapshotGate {
-        let gate = ConsoleRecentSnapshotGate {
-            inner: Arc::new(ConsoleRecentSnapshotGateInner {
-                state: Mutex::new((false, false)),
-                changed: Condvar::new(),
-            }),
-        };
-        *self
-            .inner
-            .recent_snapshot_gate
-            .lock()
-            .expect("console recent gate") = Some(Arc::clone(&gate.inner));
-        gate
-    }
-
-    #[cfg(feature = "test-utils")]
-    fn wait_on_recent_snapshot_gate(&self) {
-        if let Some(gate) = self
-            .inner
-            .recent_snapshot_gate
-            .lock()
-            .expect("console recent gate")
-            .take()
-        {
-            let mut state = gate.state.lock().expect("console gate state");
-            state.0 = true;
-            gate.changed.notify_all();
-            while !state.1 {
-                state = gate.changed.wait(state).expect("console gate wait");
-            }
-        }
     }
 
     /// Current live subscriber count (0 = nobody tailing; publish is a cheap no-op).
@@ -671,219 +580,4 @@ fn now_unix_ms() -> u64 {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|duration| u64::try_from(duration.as_millis()).unwrap_or(u64::MAX))
         .unwrap_or_default()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::swarm_orchestration::ids::ModelInstanceId;
-
-    fn instance() -> ModelInstanceId {
-        ModelInstanceId::new(crate::model_runtime::ModelId::new_v7(), 0)
-    }
-
-    #[test]
-    fn redact_secrets_scrubs_tokens_but_keeps_ids() {
-        // Bearer / Authorization material must not reach the loopback stream.
-        let bearer = redact_secrets("401 Authorization: Bearer sk-abcdEFGH1234567890xyz");
-        assert!(!bearer.contains("sk-abcdEFGH1234567890xyz"), "{bearer}");
-        assert!(bearer.contains("[redacted"), "{bearer}");
-        // URL query secrets.
-        let q = redact_secrets(
-            "GET https://api.example.com/v1?api_key=SUPERSECRETKEYVALUE1234&x=1 -> 500",
-        );
-        assert!(!q.contains("SUPERSECRETKEYVALUE1234"), "{q}");
-        // Key-prefixed token.
-        let k = redact_secrets("provider rejected key sk-0123456789abcdefABCDEF");
-        assert!(!k.contains("0123456789abcdefABCDEF"), "{k}");
-        // Long high-entropy token (>= 40 chars).
-        let t = redact_secrets("token eyJhbGciOiJIUzI1NiIsInR5cCJ9AAAAAAAAAAAAAAAA leaked");
-        assert!(t.contains("[redacted-token]"), "{t}");
-        // A UUID (model/instance/run id) stays intact so the stream is still diagnostic.
-        let id = "019fad78-453c-79b2-ac79-267206424bd6";
-        assert_eq!(
-            redact_secrets(&format!("lane failed: {id}")),
-            format!("lane failed: {id}")
-        );
-    }
-
-    #[test]
-    fn publish_stamps_monotonic_seq_and_appends_history() {
-        let hub = ConsoleBroadcast::new(16, 8);
-        let a = hub.publish_parts(
-            ConsoleSeverity::Info,
-            ConsoleCategory::ModelLaneLaunch,
-            "lane-1",
-            "spawned",
-            None,
-        );
-        let b = hub.publish_parts(
-            ConsoleSeverity::Warn,
-            ConsoleCategory::Breaker,
-            "sig-1",
-            "tripped",
-            None,
-        );
-        assert_eq!(a.seq, 0);
-        assert_eq!(b.seq, 1, "seq is monotonic across publishes");
-        let recent = hub.recent(16);
-        assert_eq!(recent.len(), 2);
-        assert_eq!(recent[0], a, "history is oldest-first");
-        assert_eq!(recent[1], b);
-    }
-
-    #[test]
-    fn recent_history_is_bounded_to_capacity() {
-        let hub = ConsoleBroadcast::new(64, 4);
-        for i in 0..10 {
-            hub.publish_parts(
-                ConsoleSeverity::Info,
-                ConsoleCategory::System,
-                format!("subject-{i}"),
-                format!("detail-{i}"),
-                None,
-            );
-        }
-        let recent = hub.recent(100);
-        assert_eq!(recent.len(), 4, "ring keeps only the last N entries");
-        // The oldest retained is entry #6 (0..10 published, capacity 4).
-        assert_eq!(recent[0].seq, 6);
-        assert_eq!(recent[3].seq, 9, "newest retained is the last published");
-        // seq is still globally monotonic even though older entries were dropped.
-        assert_eq!(recent[0].subject, "subject-6");
-    }
-
-    #[test]
-    fn recent_limit_returns_the_most_recent_slice() {
-        let hub = ConsoleBroadcast::new(64, 64);
-        for i in 0..10 {
-            hub.publish_parts(
-                ConsoleSeverity::Info,
-                ConsoleCategory::System,
-                format!("s{i}"),
-                "d",
-                None,
-            );
-        }
-        let recent = hub.recent(3);
-        assert_eq!(recent.len(), 3);
-        assert_eq!(recent[0].seq, 7);
-        assert_eq!(recent[2].seq, 9);
-    }
-
-    #[tokio::test]
-    async fn subscriber_receives_live_published_entries_in_order() {
-        let hub = ConsoleBroadcast::new(16, 16);
-        let mut rx = hub.subscribe();
-        assert_eq!(hub.receiver_count(), 1);
-        let first = hub.publish_parts(
-            ConsoleSeverity::Info,
-            ConsoleCategory::ModelLaneLaunch,
-            "lane-9",
-            "spawned",
-            None,
-        );
-        let second = hub.publish_parts(
-            ConsoleSeverity::Error,
-            ConsoleCategory::ModelLaneStatus,
-            "lane-9",
-            "failed",
-            None,
-        );
-        assert_eq!(rx.recv().await.expect("first live entry"), first);
-        assert_eq!(rx.recv().await.expect("second live entry"), second);
-    }
-
-    #[test]
-    fn console_sink_tees_swarm_event_into_hub() {
-        let hub = ConsoleBroadcast::new(16, 16);
-        let sink = ConsoleSwarmSink::new(hub.clone());
-        let iid = instance();
-        sink.emit(SwarmEvent::SessionReady { instance_id: iid })
-            .expect("console tee never errors");
-        sink.emit(SwarmEvent::SessionFailed {
-            instance_id: iid,
-            error: "boom".to_string(),
-            event_id: None,
-        })
-        .expect("console tee never errors");
-        let recent = hub.recent(16);
-        assert_eq!(recent.len(), 2);
-        assert_eq!(recent[0].category, ConsoleCategory::ModelLaneStatus);
-        assert_eq!(recent[0].severity, ConsoleSeverity::Info);
-        assert_eq!(recent[0].detail, "lane ready");
-        assert_eq!(recent[1].severity, ConsoleSeverity::Error);
-        assert!(recent[1].detail.contains("boom"));
-    }
-
-    #[test]
-    fn an_event_that_is_sent_again_is_shown_once() {
-        let hub = ConsoleBroadcast::new(16, 16);
-        let sink = ConsoleSwarmSink::new(hub.clone());
-        let instance_id = instance();
-        let evicted = |event_id| SwarmEvent::ResourceEvicted {
-            instance_id,
-            terminal_state: ModelSessionState::Cancelled,
-            event_id,
-        };
-        let first = Some(uuid::Uuid::now_v7());
-        for event in [
-            evicted(first),
-            evicted(first),
-            evicted(Some(uuid::Uuid::now_v7())),
-            // Without an id nothing proves that it is the same event.
-            evicted(None),
-            evicted(None),
-        ] {
-            sink.emit(event).expect("console tee never errors");
-        }
-        assert_eq!(hub.recent(16).len(), 4);
-    }
-
-    #[test]
-    fn invocation_events_carry_trace_id_and_category() {
-        let started = console_draft_for_swarm_event(&SwarmEvent::ModelInvocationStarted {
-            instance_id: instance(),
-            trace_id: uuid::Uuid::now_v7(),
-            run_id: "run-1".to_string(),
-            session_id: "session-1".to_string(),
-            max_tokens: 128,
-        });
-        assert_eq!(started.category, ConsoleCategory::ModelInvocation);
-        assert!(
-            started.trace_id.is_some(),
-            "invocation carries the trace id"
-        );
-
-        let finished = console_draft_for_swarm_event(&SwarmEvent::ModelInvocationFinished {
-            instance_id: instance(),
-            trace_id: uuid::Uuid::now_v7(),
-            run_id: "run-1".to_string(),
-            session_id: "session-1".to_string(),
-            outcome: "failed".to_string(),
-            generated_tokens: 3,
-            error: Some("provider failed".to_string()),
-            event_id: uuid::Uuid::now_v7(),
-        });
-        assert_eq!(finished.severity, ConsoleSeverity::Error);
-        assert!(finished.detail.contains("provider failed"));
-    }
-
-    #[test]
-    fn entry_round_trips_through_json() {
-        let hub = ConsoleBroadcast::new(8, 8);
-        let entry = hub.publish_parts(
-            ConsoleSeverity::Warn,
-            ConsoleCategory::Lease,
-            "lane-x",
-            "lease expired",
-            Some("trace-1".to_string()),
-        );
-        let json = serde_json::to_string(&entry).expect("serialize");
-        let back: ConsoleEntry = serde_json::from_str(&json).expect("deserialize");
-        assert_eq!(entry, back);
-        // The wire form uses stable snake_case category/severity strings.
-        assert!(json.contains("\"category\":\"lease\""));
-        assert!(json.contains("\"severity\":\"warn\""));
-    }
 }

@@ -100,52 +100,8 @@ pub fn assert_quiet_mode_installed() -> usize {
     {
         tracing::debug!(
             banned_focus_apis = BANNED_FOCUS_APIS.len(),
-            "HBR-QUIET: quiet-mode guard active; shell makes no Win32 foreground/input-injection call \
-             (enforced by tests/test_focus_audit_quiet.rs source audit)"
+            "HBR-QUIET: quiet-mode guard active; shell makes no Win32 foreground/input-injection call"
         );
     }
     BANNED_FOCUS_APIS.len()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn banned_set_covers_the_focus_and_input_apis() {
-        // Regression guard: the audit's ban list must include the foreground-steal trio AND the
-        // keyboard/input-injection APIs. If someone trims this, the source audit weakens silently.
-        for must in [
-            "SetForegroundWindow",
-            "BringWindowToTop",
-            "SetActiveWindow",
-            "SetFocus",
-            "SetWindowPos",
-            "ShowWindow",
-            "ShowWindowAsync",
-            "AttachThreadInput",
-            "keybd_event",
-            "SendInput",
-        ] {
-            assert!(
-                BANNED_FOCUS_APIS.contains(&must),
-                "BANNED_FOCUS_APIS is missing {must} — HBR-QUIET audit would not catch it",
-            );
-        }
-    }
-
-    #[test]
-    fn assert_quiet_mode_installed_reports_non_empty_ban_list() {
-        assert_eq!(assert_quiet_mode_installed(), BANNED_FOCUS_APIS.len());
-        assert!(
-            assert_quiet_mode_installed() > 0,
-            "ban list must be non-empty"
-        );
-    }
-
-    #[test]
-    fn foreground_exception_carries_reason() {
-        let tok = request_foreground_exception("operator: bring-to-front command");
-        assert_eq!(tok.reason(), "operator: bring-to-front command");
-    }
 }

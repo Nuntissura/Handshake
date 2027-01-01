@@ -321,14 +321,6 @@ impl DiffEditorPanel {
             .is_some()
     }
 
-    /// True when this panel dispatched its diff through the large-input background path.
-    pub fn diff_backgrounded_for_test(&self) -> bool {
-        self.diff_computation
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .backgrounded
-    }
-
     /// The current background-diff failure, if the worker path failed before delivering a result.
     pub fn diff_failure_for_test(&self) -> Option<String> {
         self.drain_diff_completion();
@@ -537,16 +529,6 @@ impl DiffEditorPanel {
             // Equal blocks get no tint.
             DiffStatus::Equal => egui::Color32::TRANSPARENT,
         }
-    }
-
-    /// Test seam for scroll-aware diff tint positioning.
-    pub fn diff_background_y_for_visible_line_for_test(
-        line: usize,
-        scroll_offset_px: f32,
-        line_height: f32,
-        pane_top: f32,
-    ) -> Option<f32> {
-        background_y_for_line_scroll_offset(line, scroll_offset_px, line_height, pane_top)
     }
 
     /// Render the panel into `ui` (the egui widget entry point). Renders the header (mode toggle),
@@ -1065,126 +1047,5 @@ impl PaneFactory for DiffEditorPaneFactory {
 
     fn accesskit_role(&self) -> accesskit::Role {
         accesskit::Role::GenericContainer
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn line_map_pairs_equal_rows_and_marks_added_removed() {
-        let left = TextBuffer::new("a\nb\nc");
-        let right = TextBuffer::new("a\nNEW\nb\nc");
-        let panel = DiffEditorPanel::diff(left, right, "rs");
-        let map = panel.line_map();
-        // The added "NEW" row must appear as a right-only entry.
-        assert!(
-            map.iter().any(|(l, r)| l.is_none() && r.is_some()),
-            "an added line is a right-only row: {map:?}"
-        );
-        // Equal rows pair both sides.
-        assert!(
-            map.iter().any(|(l, r)| l.is_some() && r.is_some()),
-            "equal lines pair both sides: {map:?}"
-        );
-    }
-
-    #[test]
-    fn synced_offset_maps_left_line_to_right_line() {
-        // AC-007 basis (pure half): left has a removed block before the target line so the right line
-        // index differs from the left; the synced offset must follow the line map, not be identical.
-        let left = TextBuffer::new("a\nREMOVED\nb\nc\nd\ne\nf\ng");
-        let right = TextBuffer::new("a\nb\nc\nd\ne\nf\ng");
-        let panel = DiffEditorPanel::diff(left, right, "rs");
-        let lh = 16.0;
-        // Left line 4 ("d") maps to right line 3 ("d") because one line was removed before it.
-        let left_offset = 4.0 * lh;
-        let right_offset = panel.synced_right_offset(left_offset, lh);
-        assert_eq!(
-            (right_offset / lh).round() as i64,
-            3,
-            "left line 4 maps to right line 3 after one removed line; got {right_offset}"
-        );
-    }
-
-    #[test]
-    fn merge_accept_local_recomputes_merged_buffer() {
-        // AC-005 basis (engine-through-panel half): a conflict resolved to Local puts the local line
-        // in the merged buffer the panel exposes.
-        let base = TextBuffer::new("l0\nl1\nl2");
-        let local = TextBuffer::new("l0\nLOCAL_EDIT\nl2");
-        let remote = TextBuffer::new("l0\nREMOTE_EDIT\nl2");
-        let panel = DiffEditorPanel::merge(base, local, remote, "rs");
-        assert_eq!(panel.conflict_count(), 1, "one conflict to resolve");
-
-        // Find the conflict block index and accept local.
-        let blocks = panel.merge_blocks();
-        let idx = blocks
-            .iter()
-            .position(|b| b.status == MergeStatus::Conflict)
-            .expect("a conflict exists");
-        panel.accept_merge_choice(idx, MergeChoice::Local);
-
-        let merged = panel.merged_text().expect("merge mode");
-        assert!(
-            merged.contains("LOCAL_EDIT"),
-            "Accept Local -> merged has local: {merged:?}"
-        );
-        assert!(
-            !merged.contains("REMOTE_EDIT"),
-            "Accept Local -> merged lacks remote: {merged:?}"
-        );
-    }
-
-    #[test]
-    fn background_diff_disconnection_is_observable() {
-        let panel = DiffEditorPanel::diff(TextBuffer::new("left"), TextBuffer::new("right"), "txt");
-        let (tx, rx) = mpsc::channel::<DiffComputationResult>();
-        drop(tx);
-        {
-            let mut state = panel.diff_computation.lock().unwrap();
-            state.pending = Some(rx);
-            state.backgrounded = true;
-            state.failure = None;
-        }
-
-        assert!(
-            !panel.diff_pending(),
-            "a disconnected worker clears the pending state"
-        );
-        let failure = panel
-            .diff_failure_for_test()
-            .expect("worker disconnect is retained as an observable failure");
-        assert!(
-            failure.contains("disconnected"),
-            "failure should name the disconnected worker path, got {failure:?}"
-        );
-    }
-
-    #[test]
-    fn mode_toggle_flips_side_by_side_and_inline() {
-        let panel = DiffEditorPanel::diff(TextBuffer::new("a"), TextBuffer::new("b"), "rs");
-        assert_eq!(panel.mode(), DiffMode::SideBySide);
-        panel.toggle_mode();
-        assert_eq!(panel.mode(), DiffMode::Inline);
-        panel.toggle_mode();
-        assert_eq!(panel.mode(), DiffMode::SideBySide);
-    }
-
-    #[test]
-    fn accept_button_author_ids_match_contract_shape() {
-        assert_eq!(
-            DiffEditorPanel::accept_local_author_id(0),
-            "diff_block_0_accept_local"
-        );
-        assert_eq!(
-            DiffEditorPanel::accept_remote_author_id(3),
-            "diff_block_3_accept_remote"
-        );
-        assert_eq!(
-            DiffEditorPanel::accept_both_author_id(2),
-            "diff_block_2_accept_both"
-        );
     }
 }

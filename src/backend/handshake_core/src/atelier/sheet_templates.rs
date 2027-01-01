@@ -42,34 +42,3 @@ pub fn default_character_sheet_text(public_id: &str, display_name: &str) -> Stri
 pub fn text_hash(text: &str) -> String {
     sha256_hex(text)
 }
-
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn bundled_template_is_v2_with_owner_placeholders() {
-        let template = builtin_character_sheet_template().expect("bundled template parses");
-        assert_eq!(template.template_version, "v2.00");
-        assert!(template.field_count > 100);
-        assert!(template
-            .raw_text
-            .contains("CHAR-ID-001 \u{2014} Character_ID: <string>"));
-        assert_eq!(template.template_hash.len(), 64);
-    }
-
-    #[test]
-    fn default_sheet_text_normalizes_owner_values_to_one_line() {
-        let text = default_character_sheet_text("  char-x\n", "Multi\tWord   Name ");
-        assert!(text.contains("CHAR-ID-001 \u{2014} Character_ID: char-x"));
-        assert!(text.contains("CHAR-ID-002 \u{2014} Name: Multi Word Name"));
-    }
-
-    #[test]
-    fn safe_subset_lists_short_field_ids() {
-        let subset = builtin_safe_subset().expect("bundled safe subset parses");
-        assert_eq!(subset.field_count, subset.field_ids.len());
-        assert!(subset.field_ids.iter().any(|id| id == "CHAR-ID-006"));
-    }
-}

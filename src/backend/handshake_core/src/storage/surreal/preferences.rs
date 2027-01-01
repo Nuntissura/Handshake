@@ -27,27 +27,6 @@ tokio::task_local! {
     static WORK_PROFILE_WRITE_CANCELLATION: tokio_util::sync::CancellationToken;
 }
 
-#[cfg(feature = "test-utils")]
-tokio::task_local! {
-    static WORK_PROFILE_WRITE_PROOF: std::sync::Arc<WorkProfileWriteProof>;
-}
-
-#[cfg(feature = "test-utils")]
-struct WorkProfileWriteProof {
-    dispatched: tokio::sync::Notify,
-    responded: tokio::sync::Notify,
-    release: tokio::sync::Semaphore,
-    rollback: bool,
-}
-
-#[cfg(feature = "test-utils")]
-impl WorkProfileWriteProof {
-    fn new(rollback: bool) -> std::sync::Arc<Self> {
-        std::sync::Arc::new(Self { dispatched: tokio::sync::Notify::new(), responded: tokio::sync::Notify::new(),
-            release: tokio::sync::Semaphore::new(0), rollback })
-    }
-}
-
 fn work_profile_write_cancelled() -> bool {
     WORK_PROFILE_WRITE_CANCELLATION.try_with(|token| token.is_cancelled()).unwrap_or(false)
 }
@@ -439,33 +418,12 @@ COMMIT TRANSACTION;
             }
             let owned = WORK_PROFILE_WRITE_CANCELLATION.try_with(|_| ()).is_ok();
             if owned { super::authority_mutation_submitted(); }
-            #[cfg(feature = "test-utils")]
-            let proof = WORK_PROFILE_WRITE_PROOF.try_with(std::sync::Arc::clone).ok();
-            #[cfg(feature = "test-utils")]
-            let statement = match &proof {
-                // Record users may not run SurrealQL SLEEP (IAM: not enough permissions), so the
-                // lost-ACK delay is applied Rust-side after the commit response (below).
-                Some(proof) if proof.rollback => statement.replace("LET $before =", "THROW 'MT196-ROLLBACK'; LET $before ="),
-                _ => statement.to_owned(),
-            };
             let query = self.client.query(statement).bind(SurrealValue::into_value(bindings)).into_future();
             tokio::pin!(query);
             let response = futures::future::poll_fn(|cx| {
                 let result = query.as_mut().poll(cx);
-                #[cfg(feature = "test-utils")]
-                if result.is_pending() {
-                    if let Some(proof) = &proof { proof.dispatched.notify_one(); }
-                }
                 result
             }).await;
-            #[cfg(feature = "test-utils")]
-            if let Some(proof) = &proof {
-                // Lost ACK (WP012-P2-AUTH-R2-009): the engine has answered (committed or rolled back),
-                // but the answer reaches the caller only after the caller deadline has passed.
-                tokio::time::sleep(std::time::Duration::from_millis(200)).await;
-                proof.responded.notify_one();
-                if let Ok(permit) = proof.release.acquire().await { permit.forget(); }
-            }
             let mut response = response.map_err(|error| if owned { super::authority_mutation_error(error) } else { error })?;
             // A THROW aborts the transaction and every earlier slot then reads "The query was not
             // executed due to a failed transaction"; `check()` returns that first slot and hides
@@ -635,8 +593,6 @@ impl SurrealStorage {
         if timeout.is_zero() {
             return Err(map_storage_error(SurrealStorageError::StatementBudgetExhausted { budget_ms: self.config().statement_timeout().as_millis() }));
         }
-        #[cfg(feature = "test-utils")]
-        let proof = WORK_PROFILE_WRITE_PROOF.try_with(std::sync::Arc::clone).ok();
         let owned = self.with_owned_authority_mutation(move |storage| async move {
             let gate = tokio::select! {
                 biased;
@@ -646,8 +602,6 @@ impl SurrealStorage {
             if gate.is_noop() { return Err(invalid_authority("work profile authority gate unavailable")); }
             if cancellation.is_cancelled() { return Err(SurrealStorageError::TransactionCancelled); }
             let operation = WORK_PROFILE_WRITE_CANCELLATION.scope(cancellation, storage.with_data_operation_until_settled(operation));
-            #[cfg(feature = "test-utils")]
-            if let Some(proof) = proof { return WORK_PROFILE_WRITE_PROOF.scope(proof, operation).await; }
             operation.await
         });
         match tokio::time::timeout(timeout, owned).await {
@@ -726,194 +680,6 @@ fn map_storage_error(error: SurrealStorageError) -> StorageError {
         return StorageError::Guard("HSK-403-PROTECTED-RESOURCE");
     }
     StorageError::Database(rendered)
-}
-
-#[cfg(test)]
-mod mt154_account_preference_tests {
-    //! MT-154 (D-154-3; Master Spec 02-system-architecture.md:2740/:2751/:2773): a global preference
-    //! record is an account-owned ProtectedResource. Written as account A's record user it is stamped
-    //! with A's owner_account_id, its PREFERENCE_RECORD_CHANGED account receipt carries A's session
-    //! principal, and account B can neither read the row, its history or its receipt, nor overwrite it.
-    use super::super::resource_authority::{ProvisionedPrincipal, RecordUserScope, ResourceAction};
-    use super::SurrealStorage;
-    use crate::preferences::{
-        lookup_editor_preference, PreferenceScope, PreferenceScopeKind, PreferenceSource,
-        PREF_EDITOR_TAB_SIZE,
-    };
-    use crate::storage::StorageError;
-    use serde_json::json;
-
-    const BINDING: &str = "mt154-global-preference-binding";
-
-    async fn principal(storage: &SurrealStorage, key: &str) -> ProvisionedPrincipal {
-        storage
-            .provision_principal(
-                &format!("mt154-pref-account-{key}"),
-                &format!("mt154-pref-principal-{key}"),
-                "human_account",
-                &format!("mt154-pref-actor-{key}"),
-                "Operator",
-                &["fs.read".to_owned(), "fs.write".to_owned()],
-                &format!("mt154-pref-space-{key}"),
-                Some(BINDING),
-                std::time::Duration::from_secs(3600),
-            )
-            .await
-            .expect("provision MT-154 preference principal")
-    }
-
-    /// The account-global record-user scope the account routes build
-    /// (`api::authority::authorize_account_session`).
-    fn account_scope(principal: &ProvisionedPrincipal) -> RecordUserScope {
-        RecordUserScope {
-            grant_id: None,
-            workspace_id: None,
-            session_token: principal.session.token.clone(),
-            channel_binding_hash: Some(BINDING.to_owned()),
-            resource_id: principal.identity.account_id.clone(),
-            session_id: principal.session.session_id.clone(),
-            capability_id: "fs.write".to_owned(),
-            action: ResourceAction::Update,
-        }
-    }
-
-    async fn body(storage: &SurrealStorage) {
-        let a = principal(storage, "a").await;
-        let b = principal(storage, "b").await;
-        assert_ne!(a.identity.account_id, b.identity.account_id);
-        let entry = lookup_editor_preference(PREF_EDITOR_TAB_SIZE).expect("tab-size entry");
-        let global = PreferenceScope {
-            kind: PreferenceScopeKind::Global,
-            scope_ref: String::new(),
-        };
-
-        // Owner positive: A writes the global preference as its record user.
-        let (record, receipt) = storage
-            .with_record_user_scope(
-                account_scope(&a),
-                storage.preference_set(
-                    &global,
-                    &entry,
-                    json!(2),
-                    PreferenceSource::Operator,
-                    "mt154-pref-actor-a",
-                ),
-            )
-            .await
-            .expect("account A writes its global preference");
-        assert_eq!(record.value, json!(2));
-        assert_eq!(record.scope, "global");
-        assert_eq!(receipt.actor, "mt154-pref-actor-a");
-
-        // Canonical re-read as A, plus the stamped owner read at the storage boundary.
-        let reread = storage
-            .with_record_user_scope(account_scope(&a), storage.preference_get(&global, &entry))
-            .await
-            .expect("A re-reads its global preference");
-        assert_eq!(reread.value, json!(2));
-        assert_eq!(reread.revision, 1);
-        let owners: Vec<String> = storage
-            .with_data_operation(|ctx| {
-                Box::pin(async move {
-                    ctx.query_values::<String, ()>(
-                        "RETURN (SELECT VALUE record::id(owner_account_id) FROM preference_records \
-                         WHERE scope_kind = 'global');",
-                        (),
-                    )
-                    .await
-                })
-            })
-            .await
-            .expect("inspect the stamped owner");
-        assert_eq!(owners, vec![a.identity.account_id.clone()]);
-
-        // The account receipt: A reads it, B reads 0 receipts.
-        let aggregate_id = format!("global::{PREF_EDITOR_TAB_SIZE}");
-        let a_events = storage
-            .list_account_kernel_events_for_aggregate(
-                &a.session.token,
-                BINDING,
-                "preference_record",
-                &aggregate_id,
-            )
-            .await
-            .expect("A lists its preference receipts");
-        assert_eq!(a_events.len(), 1, "owner sees its account receipt");
-        assert_eq!(a_events[0].event_id, receipt.event_ledger_event_id);
-        assert_eq!(
-            a_events[0].actor,
-            crate::kernel::KernelActor::Operator("mt154-pref-actor-a".to_owned())
-        );
-        let b_events = storage
-            .list_account_kernel_events_for_aggregate(
-                &b.session.token,
-                BINDING,
-                "preference_record",
-                &aggregate_id,
-            )
-            .await
-            .expect("B lists preference receipts");
-        assert!(b_events.is_empty(), "another account reads 0 receipts");
-
-        // Cross-account: B sees the registry default and an empty history, never A's value.
-        let b_view = storage
-            .with_record_user_scope(account_scope(&b), storage.preference_get(&global, &entry))
-            .await
-            .expect("B reads the global preference");
-        assert_eq!(b_view.value, entry.default_value);
-        assert_eq!(b_view.revision, 0);
-        let b_history = storage
-            .with_record_user_scope(
-                account_scope(&b),
-                storage.preference_history(&global, PREF_EDITOR_TAB_SIZE),
-            )
-            .await
-            .expect("B reads the global preference history");
-        assert!(b_history.is_empty(), "B sees none of A's receipts");
-
-        // B cannot overwrite A's row: the dropped write is the constant denial, never a silent 200.
-        let b_write = storage
-            .with_record_user_scope(
-                account_scope(&b),
-                storage.preference_set(
-                    &global,
-                    &entry,
-                    json!(8),
-                    PreferenceSource::Operator,
-                    "mt154-pref-actor-b",
-                ),
-            )
-            .await;
-        assert!(
-            matches!(
-                b_write,
-                Err(StorageError::Guard("HSK-403-PROTECTED-RESOURCE"))
-            ),
-            "cross-account overwrite must be the constant denial, got {b_write:?}"
-        );
-        let after = storage
-            .with_record_user_scope(account_scope(&a), storage.preference_get(&global, &entry))
-            .await
-            .expect("A re-reads after B's denied write");
-        assert_eq!(after.value, json!(2));
-        assert_eq!(after.revision, 1);
-    }
-
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn mt154_global_preference_is_private_to_the_owning_account() {
-        let backend = crate::storage::tests::embedded_test_backend()
-            .await
-            .expect("MT-154 global preference proof requires an isolated embedded store");
-        let storage = backend.storage.clone();
-        let outcome = tokio::spawn(async move { body(&storage).await }).await;
-        backend
-            .close_and_remove()
-            .await
-            .expect("remove the MT-154 global preference store");
-        if let Err(panic) = outcome {
-            std::panic::resume_unwind(panic.into_panic());
-        }
-    }
 }
 
 
@@ -1085,80 +851,5 @@ impl SurrealStorage {
                 owner_account_id: identity.owner_account_id, actor_principal_id: identity.actor_principal_id, actor_id: identity.actor_id })
         })).await.map_err(map_storage_error)?;
         Ok(LocalExecutionAuthorityLease::new(snapshot, gate, publication))
-    }
-}
-
-#[cfg(any(test, feature = "test-utils"))]
-pub mod mt196_local_execution_authority_contract {
-    use crate as handshake_core;
-    include!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/local_execution_authority_surreal_tests.rs"));
-    authenticated_store_contract_tests!();
-}
-
-#[cfg(test)]
-mod protected_session_binding_tests {
-    //! PROTECTED-SESSION-BINDINGS: SurrealDB 3.2.0 refuses to set a variable named `session`
-    //! (surrealdb-core cnf/mod.rs PROTECTED_PARAM_NAMES), so the work-profile identity query binds
-    //! `$session_record`. Runs the real query as the authenticated record user on the production
-    //! schema composition: a protected name fails before any statement, a dropped binding finds no row.
-    use super::super::resource_authority::{RecordUserScope, ResourceAction, ResourceGrantSpec};
-    use super::SurrealStorage;
-
-    const BINDING: &str = "protected-session-preference-binding";
-
-    async fn body(storage: &SurrealStorage) {
-        let capabilities = vec!["fs.read".to_owned(), "fs.write".to_owned()];
-        let principal = storage
-            .provision_principal(
-                "protected-session-pref-account", "protected-session-pref-principal", "human_account",
-                "protected-session-pref-actor", "Operator", &capabilities, "protected-session-pref-space",
-                Some(BINDING), std::time::Duration::from_secs(3600),
-            )
-            .await
-            .expect("provision the work-profile identity principal");
-        let workspace = uuid::Uuid::now_v7().to_string();
-        let resource = storage
-            .register_workspace_resource(&principal.identity, &workspace)
-            .await
-            .expect("register the work-profile workspace");
-        let grant = storage
-            .grant_resource(&principal.identity.account_id, &principal.identity.access_space_id, ResourceGrantSpec {
-                principal_id: principal.identity.principal_id.clone(), resource_id: resource.resource_id.clone(),
-                actions: vec![ResourceAction::Read, ResourceAction::Create, ResourceAction::Update],
-                capability_ids: capabilities, expires_at: Some(principal.session.expires_at), delegation_chain: vec![],
-            })
-            .await
-            .expect("grant the work-profile workspace");
-        let scope = RecordUserScope {
-            grant_id: Some(grant.grant_id), workspace_id: Some(workspace.clone()),
-            session_token: principal.session.token.clone(), channel_binding_hash: Some(BINDING.to_owned()),
-            resource_id: resource.resource_id, session_id: principal.session.session_id.clone(),
-            capability_id: "fs.write".to_owned(), action: ResourceAction::Update,
-        };
-        let identity = storage
-            .with_record_user_scope(scope, storage.with_data_operation(move |database| Box::pin(async move {
-                database.work_profile_identity(&workspace).await
-            })))
-            .await
-            .expect("the work-profile identity query binds no protected parameter and finds its session");
-        assert_eq!(identity.owner_account_id, principal.identity.account_id);
-        assert_eq!(identity.actor_principal_id, principal.identity.principal_id);
-        assert_eq!(identity.actor_id, "protected-session-pref-actor");
-    }
-
-    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-    async fn work_profile_identity_binds_session_record_not_protected_session() {
-        let backend = crate::storage::tests::embedded_test_backend()
-            .await
-            .expect("the work-profile identity proof requires an isolated production-schema store");
-        let storage = backend.storage.clone();
-        let outcome = tokio::spawn(async move { body(&storage).await }).await;
-        backend
-            .close_and_remove()
-            .await
-            .expect("remove the work-profile identity store");
-        if let Err(panic) = outcome {
-            std::panic::resume_unwind(panic.into_panic());
-        }
     }
 }

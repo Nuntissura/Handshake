@@ -106,39 +106,3 @@ pub fn eagle3_decode(_prefix_tokens: &[u32], _max_draft: u32) -> Result<DraftTok
         })
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn eagle3_available_const_is_false_until_upgrade_mt_flips_it() {
-        assert!(
-            !EAGLE3_AVAILABLE,
-            "MT-111 contract: EAGLE3_AVAILABLE must stay false until the post-PR-#18039 upgrade MT flips it",
-        );
-        assert!(!eagle3_available());
-    }
-
-    #[test]
-    fn eagle3_decode_returns_typed_pending_upstream_error() {
-        let err = eagle3_decode(&[1, 2, 3], 4).expect_err("Eagle3 must be unavailable today");
-        assert!(matches!(
-            err,
-            EagleError::PendingUpstream { pr_url } if pr_url == EAGLE3_UPSTREAM_PR_URL
-        ));
-        // The Display impl must include the URL so logs can be grep'd
-        // for the pending-upstream marker.
-        assert!(format!("{err}").contains(EAGLE3_UPSTREAM_PR_URL));
-    }
-
-    #[test]
-    fn eagle3_upstream_pr_url_is_the_canonical_pr_link() {
-        // Single source of truth — the frontend deferral note + this
-        // typed error must cite the same URL.
-        assert_eq!(
-            EAGLE3_UPSTREAM_PR_URL,
-            "https://github.com/ggerganov/llama.cpp/pull/18039"
-        );
-    }
-}

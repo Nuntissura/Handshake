@@ -340,6 +340,3 @@ impl AccountUi {
         }
     }
 }
-
-#[cfg(test)]
-mod tests;

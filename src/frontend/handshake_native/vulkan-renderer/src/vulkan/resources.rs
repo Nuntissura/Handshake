@@ -565,15 +565,6 @@ impl VulkanGeneration {
             .is_some_and(|props| props.contains(gpu_alloc::MemoryPropertyFlags::HOST_VISIBLE))
     }
 
-    /// Whether a buffer's memory is host-visible and not coherent, so that reading it needs an invalidate.
-    #[cfg(test)]
-    pub(crate) fn needs_invalidate(&self, key: u64) -> bool {
-        use gpu_alloc::MemoryPropertyFlags as Props;
-        self.buffer_props(key).is_some_and(|props| {
-            props.contains(Props::HOST_VISIBLE) && !props.contains(Props::HOST_COHERENT)
-        })
-    }
-
     /// Everything that is left, destroyed at the end of the generation.
     ///
     /// # Safety

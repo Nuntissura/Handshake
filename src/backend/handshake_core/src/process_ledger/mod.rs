@@ -40,8 +40,6 @@ pub use reclaim::{
     StaleSessionSource, StalenessReclaimConfig,
     SURREAL_ACTIVE_RECLAIM_CLAIM_QUERY,
 };
-#[cfg(feature = "test-utils")]
-pub use reclaim::set_dead_owner_confirmation_gap_override_for_test;
 pub use reclaim::{
     reconcile_restart_orphans, reconcile_restart_orphans_at_boot,
     spawn_managed_staleness_reclaim_task, spawn_managed_staleness_reclaim_task_after_boot,
@@ -76,8 +74,6 @@ pub use writer::{
     RowAdmissionCheck, StopRecordOutcome, SurrealProcessLedgerStore, WriterConfig,
     FR_EVT_LEDGER_OVERFLOW,
 };
-#[cfg(any(test, feature = "test-utils"))]
-pub use writer::PumpedProcessLedgerDrain;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct ProcessOwnershipRecordId(Uuid);

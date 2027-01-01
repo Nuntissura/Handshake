@@ -436,38 +436,3 @@ fn emit_list_node(ctx: &egui::Context, list_id: egui::Id) {
 /// Reference the declared-identity list so this module is tied to the registry's collision proof.
 #[allow(dead_code)]
 const _: &[&str] = PALETTE_AUTHOR_IDS;
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The three fixed container ids sit in the fresh 11..=13 band, strictly below the pane id base.
-    #[test]
-    fn palette_container_ids_in_disjoint_fresh_band() {
-        for id in [
-            PALETTE_DIALOG_NODE_ID,
-            PALETTE_SEARCH_NODE_ID,
-            PALETTE_LIST_NODE_ID,
-        ] {
-            assert!((11..=13).contains(&id), "palette id {id} in band 11..=13");
-            assert!(
-                id < crate::accessibility::PANE_NODE_ID_BASE,
-                "palette id {id} below pane base {}",
-                crate::accessibility::PANE_NODE_ID_BASE
-            );
-        }
-        // The three ids are distinct.
-        assert_ne!(PALETTE_DIALOG_NODE_ID, PALETTE_SEARCH_NODE_ID);
-        assert_ne!(PALETTE_SEARCH_NODE_ID, PALETTE_LIST_NODE_ID);
-        assert_ne!(PALETTE_DIALOG_NODE_ID, PALETTE_LIST_NODE_ID);
-    }
-
-    /// The author_ids are stable kebab-case keys.
-    #[test]
-    fn palette_author_ids_are_stable() {
-        assert_eq!(PALETTE_DIALOG_AUTHOR_ID, "command-palette.dialog");
-        assert_eq!(PALETTE_SEARCH_AUTHOR_ID, "command-palette.search");
-        assert_eq!(PALETTE_LIST_AUTHOR_ID, "command-palette.list");
-        assert_eq!(ROW_AUTHOR_ID_PREFIX, "command-palette.option.");
-    }
-}

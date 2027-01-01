@@ -17,7 +17,6 @@ mod inspector;
 mod manual;
 mod quiet_window;
 mod session_chat_log;
-mod swarm;
 mod visual_debug;
 
 mod commands {
@@ -49,8 +48,6 @@ mod commands {
     pub mod swarm_schedule;
     pub mod swarm_schedule_store;
     pub mod terminal;
-    #[cfg(test)]
-    pub mod testing;
     pub mod visual_debugger;
 }
 
@@ -205,153 +202,6 @@ macro_rules! handshake_invoke_handlers {
             commands::session_transcript::kernel_session_transcript_get,
             commands::session_transcript::kernel_session_search,
             commands::session_transcript::kernel_session_export,
-        ]
-    };
-    ($($extra:path),+ $(,)?) => {
-        tauri::generate_handler![
-            greet,
-            md_output_root_dir_get,
-            md_output_root_dir_set,
-            md_sessions_list,
-            md_session_create,
-            md_session_open,
-            md_session_export_cookies,
-            fonts::fonts_bootstrap_pack,
-            fonts::fonts_rebuild_manifest,
-            fonts::fonts_list,
-            fonts::fonts_import,
-            fonts::fonts_remove,
-            foreground_warning::foreground_warning_emit,
-            inspector::kernel_inspector_port,
-            inspector::kernel_inspector_list_sessions,
-            inspector::kernel_inspector_session_state,
-            inspector::kernel_inspector_event_ledger_tail,
-            inspector::kernel_inspector_process_ledger_active,
-            inspector::kernel_inspector_trace_projection,
-            inspector::kernel_inspector_loaded_models,
-            commands::model_runtime::kernel_model_runtime_capabilities,
-            commands::model_runtime::kernel_model_runtime_list_loaded,
-            commands::model_runtime::kernel_model_runtime_load,
-            commands::model_runtime::kernel_model_runtime_unload,
-            commands::swarm_runtime::kernel_swarm_spawn_session,
-            commands::swarm_runtime::kernel_swarm_spawn_local_cloud_pair,
-            commands::swarm_runtime::kernel_swarm_spawn_with_cloud_escalation,
-            commands::swarm_runtime::kernel_swarm_resume_session,
-            commands::swarm_runtime::kernel_swarm_get_spawn_template,
-            commands::swarm_runtime::kernel_swarm_cancel_session,
-            commands::swarm_runtime::kernel_swarm_list_active_sessions,
-            commands::swarm_runtime::kernel_swarm_list_worktrees,
-            commands::swarm_runtime::kernel_swarm_resource_snapshot,
-            commands::swarm_runtime::kernel_swarm_board_snapshot,
-            commands::swarm_runtime::kernel_swarm_chat_generate,
-            commands::swarm_runtime::kernel_swarm_chat_generate_with_cloud_escalation,
-            commands::swarm_schedule::kernel_swarm_schedule_add,
-            commands::swarm_schedule::kernel_swarm_schedule_list,
-            commands::swarm_schedule::kernel_swarm_schedule_remove,
-            commands::swarm_schedule::kernel_swarm_schedule_export_ics,
-            commands::lora::kernel_model_runtime_lora_mount,
-            commands::lora::kernel_model_runtime_lora_unmount,
-            commands::lora::kernel_model_runtime_lora_swap,
-            commands::lora::kernel_model_runtime_lora_list,
-            commands::kv_cache::kernel_model_runtime_kv_set_quantization,
-            commands::kv_cache::kernel_model_runtime_kv_prefix_commit,
-            commands::kv_cache::kernel_model_runtime_kv_prefix_restore,
-            commands::kv_cache::kernel_model_runtime_kv_evict_all,
-            commands::kv_cache::kernel_model_runtime_kv_occupancy,
-            commands::speculative::kernel_model_runtime_spec_set_mode,
-            commands::speculative::kernel_model_runtime_spec_get_mode,
-            commands::speculative::kernel_model_runtime_spec_validate,
-            commands::subquadratic::kernel_model_runtime_subquad_state_commit,
-            commands::subquadratic::kernel_model_runtime_subquad_state_restore,
-            commands::subquadratic::kernel_model_runtime_subquad_state_list,
-            commands::subquadratic::kernel_model_runtime_subquad_state_evict_all,
-            commands::subquadratic::kernel_model_runtime_subquad_persist,
-            commands::subquadratic::kernel_model_runtime_subquad_rehydrate,
-            commands::memory_capsule::kernel_memory_capsule_list_recent,
-            commands::memory_capsule::kernel_memory_capsule_get,
-            commands::memory_capsule::kernel_memory_capsule_suppress_item,
-            commands::memory_capsule::kernel_memory_capsule_suppress_capsule,
-            commands::memory_calibration::kernel_memory_calibration_snapshot,
-            commands::memory_pin::kernel_memory_pin_set,
-            commands::memory_pin::kernel_memory_pin_unset,
-            commands::memory_pin::kernel_memory_pin_list,
-            commands::stealth_ref::kernel_stealth_ref_list_windows,
-            commands::stealth_ref::kernel_stealth_ref_list_refs,
-            commands::stealth_ref::kernel_stealth_ref_resolve_ref,
-            commands::sandbox::kernel_sandbox_list_adapters,
-            commands::sandbox::kernel_sandbox_capabilities,
-            commands::self_improve::kernel_self_improve_status,
-            commands::self_improve::kernel_self_improve_pause,
-            commands::self_improve::kernel_self_improve_unpause,
-            commands::self_improve::kernel_self_improve_review_pending,
-            commands::self_improve::kernel_self_improve_approve_promotion,
-            commands::self_improve::kernel_self_improve_reject_promotion,
-            commands::steering::kernel_model_runtime_steering_capture,
-            commands::steering::kernel_model_runtime_steering_register_vector,
-            commands::steering::kernel_model_runtime_steering_set_active,
-            commands::steering::kernel_model_runtime_steering_unregister,
-            commands::steering::kernel_model_runtime_steering_list_vectors,
-            commands::steering::kernel_model_runtime_steering_approve,
-            commands::steering::kernel_model_runtime_steering_generate_ab,
-            commands::focus_audit::kernel_operator_foreground_focus_audit_start,
-            commands::focus_audit::kernel_operator_foreground_focus_audit_stop,
-            commands::foreground_exception::foreground_exception_window_open,
-            commands::refusal::kernel_model_runtime_refusal_extract,
-            commands::caa::kernel_model_runtime_caa_extract,
-            commands::session_distill::kernel_session_mark_for_distillation,
-            commands::session_distill::kernel_session_get_distill_flag,
-            commands::distillation::list_distill_sessions,
-            commands::distillation::list_distill_candidates,
-            commands::distillation::list_distill_jobs,
-            commands::distillation::extract_distill_corpus,
-            commands::distillation::promote_distill_candidate,
-            commands::distillation::reject_distill_candidate,
-            commands::peft::start_peft_training_job,
-            commands::cloud_lane::list_cloud_lanes,
-            commands::cloud_lane::register_cloud_lane,
-            commands::cloud_lane::remove_cloud_lane,
-            commands::cloud_lane::toggle_cloud_lane,
-            commands::cloud_lane::store_api_key,
-            commands::cloud_lane::rotate_api_key,
-            commands::cloud_lane::delete_api_key,
-            commands::cloud_lane::list_stored_keys,
-            commands::cloud_lane::grant_consent,
-            commands::cloud_lane::deny_consent,
-            commands::cli_bridge_config::kernel_cli_bridge_get_config,
-            commands::cli_bridge_config::kernel_cli_bridge_set_config,
-            commands::cli_bridge_config::kernel_cli_bridge_clear_config,
-            commands::cli_bridge_config::kernel_cli_bridge_list_presets,
-            commands::cli_bridge_config::kernel_cli_bridge_test_config,
-            manual::model_manual_get,
-            manual::model_manual_list_commands,
-            manual::model_manual_search,
-            session_chat_log::session_chat_get_session_id,
-            session_chat_log::session_chat_append,
-            session_chat_log::session_chat_read,
-            visual_debug::kernel_visual_debug_launch_config,
-            visual_debug::kernel_visual_debug_port,
-            visual_debug::kernel_visual_debug_screenshot,
-            visual_debug::kernel_visual_debug_dom_snapshot,
-            visual_debug::kernel_visual_debug_console_stream_start,
-            visual_debug::kernel_visual_debug_console_stream_stop,
-            commands::visual_debugger::visual_debug_capture,
-            commands::visual_debugger::visual_debug_ax_tree,
-            commands::visual_debugger::visual_debug_console,
-            commands::terminal::kernel_terminal_create_session,
-            commands::terminal::kernel_terminal_context,
-            commands::terminal::kernel_terminal_write_stdin,
-            commands::terminal::kernel_terminal_resize,
-            commands::terminal::kernel_terminal_close_session,
-            commands::terminal::kernel_terminal_diagnostics,
-            commands::terminal::kernel_terminal_list_sessions,
-            commands::terminal::kernel_terminal_run_command,
-            commands::terminal::kernel_terminal_scrollback,
-            commands::terminal::kernel_terminal_authorize_interactive,
-            commands::session_transcript::kernel_session_list,
-            commands::session_transcript::kernel_session_transcript_get,
-            commands::session_transcript::kernel_session_search,
-            commands::session_transcript::kernel_session_export,
-            $($extra),+
         ]
     };
 }
@@ -1282,10 +1132,6 @@ pub fn run() {
             }
         });
 
-    #[cfg(all(debug_assertions, feature = "swarm_ipc"))]
-    let builder = builder.invoke_handler(handshake_invoke_handlers!(swarm::kernel_swarm_run));
-
-    #[cfg(not(all(debug_assertions, feature = "swarm_ipc")))]
     let builder = builder.invoke_handler(handshake_invoke_handlers!());
 
     builder

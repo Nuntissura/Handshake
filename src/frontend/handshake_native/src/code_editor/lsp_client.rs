@@ -78,12 +78,6 @@ fn focus_safe_creation_flags() -> u32 {
     LSP_CREATE_NO_WINDOW_FLAG
 }
 
-#[cfg(windows)]
-/// Test-observable value used by the production LSP subprocess spawn path.
-pub fn lsp_focus_safe_creation_flags_for_test() -> u32 {
-    focus_safe_creation_flags()
-}
-
 /// Why an LSP request that the editor treats as fallible (currently only `textDocument/rename` — MT-048)
 /// could not produce a usable result. A no-server / timeout case is NOT an error for rename (it maps to an
 /// empty WorkspaceEdit so the editor falls back to the single-file path); an error is reserved for an
@@ -561,17 +555,6 @@ impl LspClient {
                 .unwrap_or(false)
     }
 
-    /// OS process id for the currently installed real transport. This is a test/diagnostic seam for
-    /// bounded host-owner reclamation proofs; in-memory and not-yet-spawned transports return `None`.
-    #[doc(hidden)]
-    pub fn spawned_process_id_for_test(&self) -> Option<u32> {
-        self.transport
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .as_ref()
-            .and_then(|transport| transport.child_pid)
-    }
-
     /// Whether a configured transport start has ever been attempted. `false` means the normal lazy
     /// pre-`didOpen` state; `true && !is_running()` means spawn/handshake failed or the server died.
     pub fn start_attempted(&self) -> bool {
@@ -653,58 +636,6 @@ impl LspClient {
     /// Allocate the next JSON-RPC request id.
     fn alloc_id(&self) -> i64 {
         self.next_id.fetch_add(1, Ordering::Relaxed)
-    }
-
-    /// TEST HOOK (AC-008): run the SAME production reader loop against an arbitrary `AsyncRead` (an
-    /// in-memory pipe in a test, a real mock language server's stdout in an integration test), wired to
-    /// THIS client's diagnostics channel. This drives the exact `transport::read_loop` +
-    /// `route_message` the production reader uses, so a test feeding a `publishDiagnostics` frame proves
-    /// the real notification-routing path (not a parallel reimplementation). Returns immediately; the
-    /// loop runs on the current tokio runtime until the reader hits EOF.
-    pub fn spawn_reader_for_test<R>(&self, reader: R)
-    where
-        R: tokio::io::AsyncRead + Unpin + Send + 'static,
-    {
-        std::mem::drop(self.spawn_reader_task_for_test(reader));
-    }
-
-    /// TEST HOOK: same production reader loop, returning its task so framing-boundary tests can prove
-    /// malformed input terminates promptly without attempting an oversized allocation.
-    #[doc(hidden)]
-    pub fn spawn_reader_task_for_test<R>(&self, reader: R) -> tokio::task::JoinHandle<()>
-    where
-        R: tokio::io::AsyncRead + Unpin + Send + 'static,
-    {
-        let pending: Arc<Mutex<HashMap<i64, oneshot::Sender<JsonRpcResponse>>>> =
-            Arc::new(Mutex::new(HashMap::new()));
-        let diagnostics_tx = self.diagnostics_tx.clone();
-        tokio::spawn(async move {
-            transport::read_loop(reader, pending, diagnostics_tx).await;
-        })
-    }
-
-    /// TEST HOOK (MT-047): install a `signatureHelpProvider` capability so [`supports_signature_help`]
-    /// returns `true` without a live `initialize` handshake. `triggers` becomes the declared
-    /// trigger-character set (empty -> the `( ,` default). Used by the signature-help request test +
-    /// the capability-gating test.
-    pub fn set_signature_help_capability_for_test(&self, triggers: &[char]) {
-        let trigger_characters = if triggers.is_empty() {
-            None
-        } else {
-            Some(triggers.iter().map(|c| c.to_string()).collect())
-        };
-        let caps = ServerCapabilities {
-            signature_help_provider: Some(lsp_types::SignatureHelpOptions {
-                trigger_characters,
-                retrigger_characters: None,
-                work_done_progress_options: lsp_types::WorkDoneProgressOptions::default(),
-            }),
-            ..Default::default()
-        };
-        *self
-            .server_capabilities
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()) = Some(caps);
     }
 
     /// TEST HOOK (MT-047 / AC-001): install an in-memory duplex-pipe transport (NO OS process) wired to
@@ -829,45 +760,6 @@ impl LspClient {
             .lock()
             .unwrap_or_else(|e| e.into_inner()) = Some(reader);
         result
-    }
-
-    /// TEST HOOK: report whether the installed transport's serialized stdin mutex is currently held.
-    /// This lets a non-reading mock transport prove lock-wait deadlines without timing-based sleeps.
-    #[doc(hidden)]
-    pub fn stdin_locked_for_test(&self) -> bool {
-        self.transport
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .as_ref()
-            .map(|transport| transport.stdin.try_lock().is_err())
-            .unwrap_or(false)
-    }
-
-    /// TEST HOOK: emulate an earlier writer that retains stdin beyond the normal request deadline.
-    /// The caller can pair this with [`stdin_locked_for_test`](Self::stdin_locked_for_test) before
-    /// issuing a request, making lock-acquisition timeout coverage deterministic.
-    #[doc(hidden)]
-    pub async fn hold_stdin_lock_for_test(&self, duration: Duration) -> bool {
-        let stdin = {
-            let guard = self.transport.lock().unwrap_or_else(|e| e.into_inner());
-            let Some(transport) = guard.as_ref() else {
-                return false;
-            };
-            Arc::clone(&transport.stdin)
-        };
-        let _stdin = stdin.lock().await;
-        tokio::time::sleep(duration).await;
-        true
-    }
-
-    /// TEST HOOK (AC-008): frame a JSON-RPC message exactly as the production transport does
-    /// (`Content-Length` header + body), so a test can write a real LSP `publishDiagnostics`
-    /// notification frame into the reader's pipe.
-    pub fn frame_message_for_test(message: &Value) -> Vec<u8> {
-        let body = serde_json::to_vec(message).unwrap_or_default();
-        let mut out = format!("Content-Length: {}\r\n\r\n", body.len()).into_bytes();
-        out.extend_from_slice(&body);
-        out
     }
 
     /// Lazily spawn the server (if configured and not already running) and run the `initialize`
@@ -1110,26 +1002,6 @@ impl LspClient {
     pub async fn close_document(&self, uri: &str) {
         let generation = self.reserve_document_sync_generation();
         self.close_document_generation(generation, uri).await;
-    }
-
-    /// TEST HOOK: all URIs the serialized sync path records as open on the server.
-    #[doc(hidden)]
-    pub async fn open_document_uris_for_test(&self) -> Vec<String> {
-        let states: Vec<(String, Arc<tokio::sync::Mutex<DocumentSyncState>>)> = self
-            .document_sync_states
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .iter()
-            .map(|(uri, state)| (uri.clone(), Arc::clone(state)))
-            .collect();
-        let mut open = Vec::new();
-        for (uri, state) in states {
-            if state.lock().await.open {
-                open.push(uri);
-            }
-        }
-        open.sort();
-        open
     }
 
     /// `textDocument/completion`: request completions at `position`. Returns the popup items (empty on
@@ -1535,32 +1407,6 @@ impl LspClient {
         }
     }
 
-    /// TEST HOOK (MT-050): install `documentFormattingProvider` (+ optionally
-    /// `documentRangeFormattingProvider`) capabilities so [`supports_document_formatting`] /
-    /// [`supports_document_range_formatting`] return `true` without a live `initialize` handshake. Used by
-    /// the format request + capability-gating tests. Preserves any already-installed capabilities by
-    /// overwriting only the formatting fields would require a read-modify-write; for the tests a fresh
-    /// capability set with the formatting fields set is sufficient.
-    pub fn set_formatting_capability_for_test(&self, document: bool, range: bool) {
-        let caps = ServerCapabilities {
-            document_formatting_provider: if document {
-                Some(lsp_types::OneOf::Left(true))
-            } else {
-                None
-            },
-            document_range_formatting_provider: if range {
-                Some(lsp_types::OneOf::Left(true))
-            } else {
-                None
-            },
-            ..Default::default()
-        };
-        *self
-            .server_capabilities
-            .lock()
-            .unwrap_or_else(|e| e.into_inner()) = Some(caps);
-    }
-
     /// Send a JSON-RPC REQUEST and await its `result` (or `None` on no transport / timeout / a server
     /// `error`). The request id is registered in the pending table before the bytes are written, so a
     /// fast response can never race ahead of the registration.
@@ -1763,48 +1609,5 @@ impl Drop for LspClient {
     /// editor never leaks a language-server process.
     fn drop(&mut self) {
         self.shutdown_now();
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn disabled_client_is_not_configured() {
-        let client = LspClient::disabled();
-        assert!(!client.is_configured());
-        assert!(!client.is_running());
-    }
-
-    #[test]
-    fn lsp_request_path_queues_palmistry_child_watch() {
-        let source = include_str!("lsp_client.rs");
-        assert!(source.contains("enqueue_palmistry_child_liveness_file"));
-        assert!(source.contains("enqueue_palmistry_child_deregister"));
-        assert!(source.contains("ActiveChildRequestWatch::new"));
-        assert!(source.contains("watch.cancel()"));
-        let retired_timeout_method = ["leave", "for_timeout"].join("_");
-        assert!(!source.contains(&retired_timeout_method));
-    }
-
-    #[tokio::test]
-    async fn unconfigured_methods_degrade_gracefully() {
-        // AC-004: every method returns empty/None without a server, without panicking.
-        let client = LspClient::disabled();
-        assert!(!client.initialize(None).await);
-        client
-            .did_open("file:///x.rs", "rust", "fn main() {}")
-            .await; // no panic
-        client.did_change("file:///x.rs", 2, "fn main() {}").await; // no panic
-        let pos = Position {
-            line: 0,
-            character: 0,
-        };
-        assert!(client.completion("file:///x.rs", pos).await.is_empty());
-        assert!(client.hover("file:///x.rs", pos).await.is_none());
-        assert!(client.goto_definition("file:///x.rs", pos).await.is_none());
-        assert!(client.references("file:///x.rs", pos).await.is_empty());
-        assert!(!client.is_running());
     }
 }

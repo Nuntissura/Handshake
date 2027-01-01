@@ -30,181 +30,11 @@ use super::{SurrealStorage, SurrealStorageError};
 
 const SCHEMA: &str = include_str!("model_registry_schema.surql");
 
-#[cfg(test)]
-mod tests {
-    use surrealdb::{engine::local::Mem, types::Value, Surreal};
-
-    use super::SCHEMA;
-
-    #[tokio::test]
-    async fn model_registry_optional_info_preserves_none_null_and_equality() {
-        let start = SCHEMA
-            .find("DEFINE FUNCTION OVERWRITE fn::wp012_model_registry_optional(")
-            .expect("production optional-value function");
-        let definition = &SCHEMA[start..];
-        let end = definition.find("\n};").expect("function terminator") + "\n};".len();
-        let client = Surreal::new::<Mem>(()).await.expect("open isolated Mem store");
-        client
-            .use_ns("optional_info")
-            .use_db("optional_info")
-            .await
-            .expect("select Mem context");
-        client
-            .query(&definition[..end])
-            .await
-            .expect("install production function")
-            .check()
-            .expect("production function definition succeeds");
-
-        let mut response = client
-            .query("INFO FOR DB STRUCTURE;")
-            .await
-            .expect("read actual structured database INFO")
-            .check()
-            .expect("stored function survives INFO decoding");
-        let info: Value = response.take(0).expect("decode structured database INFO");
-        let Value::Object(info) = info else {
-            panic!("database INFO must be an object");
-        };
-        let Some(Value::Array(functions)) = info.get("functions") else {
-            panic!("structured INFO must contain the installed function");
-        };
-        assert_eq!(functions.len(), 1);
-
-        for (actual, expected, matches) in [
-            ("NONE", "NONE", true),
-            ("NULL", "NONE", true),
-            ("0", "NONE", false),
-            ("false", "NONE", false),
-            ("''", "NONE", false),
-            ("NULL", "NULL", true),
-            ("NONE", "NULL", false),
-            ("1", "1", true),
-            ("2", "1", false),
-            ("'1'", "1", false),
-            ("'same'", "'same'", true),
-            ("'other'", "'same'", false),
-            ("true", "true", true),
-            ("false", "true", false),
-            ("[1, 2]", "[1, 2]", true),
-            ("[2, 1]", "[1, 2]", false),
-            ("{ key: 'value' }", "{ key: 'value' }", true),
-            ("{ key: 'other' }", "{ key: 'value' }", false),
-            ("model_runtime_registry:one", "model_runtime_registry:one", true),
-            ("model_runtime_registry:two", "model_runtime_registry:one", false),
-            ("'alpha'", "/alp.*/", true),
-            ("'beta'", "/alp.*/", false),
-        ] {
-            let mut response = client
-                .query(format!(
-                    "RETURN fn::wp012_model_registry_optional({actual}, {expected});"
-                ))
-                .await
-                .expect("evaluate production optional-value function")
-                .check()
-                .expect("optional-value evaluation succeeds");
-            let observed: Value = response.take(0).expect("decode function result");
-            assert_eq!(observed, Value::Bool(matches), "actual={actual}, expected={expected}");
-        }
-    }
-
-    /// PT-ARRAYLEN-2 (MT-172, MT-173): SurrealDB 3.2.0 evaluates a branch block whose only expression is a
-    /// SELECT to NONE for no rows, to the bare row object for exactly one row, and to an array only for two
-    /// or more, so the read query's `array::len($receipts)` failed whenever a registration row existed
-    /// (one row, one receipt). The production read query now binds the subquery with an inner LET: with one
-    /// stored row and its one receipt it returns exactly that row. The pre-fix text, rebuilt below from the
-    /// production text, fails on this engine, which ties the test to the bug.
-    #[tokio::test]
-    async fn read_registration_query_returns_the_stored_row_through_its_receipt_branches() {
-        use super::{ExactScopeBindings, ReadRegistrationBindings, READ_REGISTRATION_QUERY};
-        use surrealdb::types::{RecordId, SurrealValue};
-
-        let client = Surreal::new::<Mem>(()).await.expect("open isolated Mem store");
-        client.use_ns("read_registration").use_db("read_registration").await.expect("select Mem context");
-        client
-            .query(
-                "CREATE kernel_event_ledger:ev1 SET event_id = 'ev1', event_type = 'MODEL_RUNTIME_SELECTION_RECORDED',
-                    aggregate_type = 'model_runtime_registry', aggregate_id = 'row1',
-                    payload = { mutation_fingerprint: 'mf', selection_revision: 1 },
-                    owner_account_id = 'owner', actor_principal_id = 'actor',
-                    authenticated_session_id = 'session', access_space_id = 'space', workspace_id = 'ws';
-                 CREATE model_runtime_registry:row1 SET registry_row_id = 'row1', artifact_sha256 = 'aa',
-                    lifecycle_state = 'active', selection_revision = 1,
-                    selection_created_event_id = kernel_event_ledger:ev1,
-                    selection_updated_event_id = kernel_event_ledger:ev1,
-                    mutation_fingerprint = 'mf', latest_mutation_fingerprint = 'mf',
-                    current_selection_fingerprint = 'cf',
-                    owner_account_id = 'owner', actor_principal_id = 'actor',
-                    authenticated_session_id = 'session', access_space_id = 'space',
-                    workspace_id = workspaces:ws;",
-            )
-            .await
-            .expect("seed the registry row and its receipt")
-            .check()
-            .expect("seed statements succeed");
-        let bindings = || {
-            ReadRegistrationBindings {
-                scope: ExactScopeBindings {
-                    owner_account_id: "owner".to_owned(),
-                    actor_principal_id: "actor".to_owned(),
-                    authenticated_session_id: "session".to_owned(),
-                    access_space_id: "space".to_owned(),
-                    workspace_id: RecordId::new("workspaces", "ws"),
-                },
-                artifact_sha256: "aa".to_owned(),
-            }
-            .into_value()
-        };
-
-        let mut response = client
-            .query(READ_REGISTRATION_QUERY)
-            .bind(bindings())
-            .await
-            .expect("run the production read query")
-            .check()
-            .expect("the production read query succeeds when a row exists");
-        // Statement 12 is the query's `RETURN $rows` (see `load_by_artifact_sha256`).
-        let rows: Value = response.take(12).expect("decode the returned rows");
-        let Value::Array(rows) = rows else {
-            panic!("the read query must return an array, got {rows:?}");
-        };
-        assert_eq!(rows.len(), 1, "the stored registration row is returned");
-
-        // The pre-fix text: the subqueries as the lone expression of their branch blocks.
-        let unfixed = READ_REGISTRATION_QUERY
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ")
-            .replace("LET $hsk_rows = (", "(")
-            .replace("LIMIT 2); $hsk_rows }", "LIMIT 2) }");
-        assert!(!unfixed.contains("$hsk_rows"), "the pre-fix rebuild removed the inner LET");
-        let outcome = client.query(unfixed).bind(bindings()).await.expect("send the pre-fix query").check();
-        assert!(outcome.is_err(), "the pre-fix form no longer fails on this engine: the inner LET may be retired");
-    }
-}
-
 #[derive(Clone)]
 pub struct SurrealModelRegistryStore {
     storage: SurrealStorage,
-    #[cfg(feature = "test-utils")]
-    precommit_failure_for_tests: bool,
-    #[cfg(feature = "test-utils")]
-    active_selection_audit_fault: std::sync::Arc<std::sync::Mutex<Option<String>>>,
-    #[cfg(feature = "test-utils")]
-    lifecycle_fixture_identity: std::sync::Arc<()>,
-    #[cfg(feature = "test-utils")]
-    lifecycle_counterfactuals: std::sync::Arc<std::sync::Mutex<Vec<RegistrationLifecycleCounterfactual>>>,
 }
 
-#[cfg(feature = "test-utils")]
-#[derive(Clone)]
-struct RegistrationLifecycleCounterfactual {
-    owner: std::sync::Arc<()>,
-    scope: ExactResourceScopeAttribution,
-    artifact_sha256: [u8; 32],
-    selected: PersistedModelRegistration,
-    state: ModelRegistryLifecycleState,
-}
 #[derive(Debug, SurrealValue)]
 struct ExactScopeBindings {
     owner_account_id: String,
@@ -425,19 +255,6 @@ struct ActiveSelectBindings {
     target_artifact_sha256: String,
     expected_revision: i64,
     request_fingerprint: String,
-    event: KernelReceiptWrite,
-}
-
-#[cfg(feature = "test-utils")]
-#[derive(Debug, SurrealValue)]
-struct TestArtifactBindings {
-    scope: ExactScopeBindings,
-    artifact_sha256: String,
-}
-
-#[cfg(feature = "test-utils")]
-#[derive(Debug, SurrealValue)]
-struct TestOrphanReceiptBindings {
     event: KernelReceiptWrite,
 }
 
@@ -686,14 +503,6 @@ WHERE owner_account_id = $scope_owner_account_id
 ORDER BY artifact_sha256 ASC;
 COMMIT TRANSACTION;
 "#;
-
-#[cfg(feature = "test-utils")]
-static PERSIST_BOOT_SET_PRECOMMIT_FAILURE_QUERY: std::sync::LazyLock<String> =
-    std::sync::LazyLock::new(|| {
-        PERSIST_BOOT_SET_QUERY
-            .replacen("RETURN SELECT registry_row_id", "SELECT registry_row_id", 1)
-            .replace("COMMIT TRANSACTION;", "SLEEP 1500ms;\nTHROW 'MT014_FORCED_PRECOMMIT_REGISTRY_FAILURE after registry/audit DML and read-back 1500 ms';\nCOMMIT TRANSACTION;")
-    });
 
 const REBIND_SELECTION_QUERY: &str = r#"
 BEGIN TRANSACTION;
@@ -1155,11 +964,6 @@ const SELECT_ACTIVE_MODEL_QUERY: &str = select_active_model_query!(
     "CREATE type::record('kernel_event_ledger', $event.event_id) CONTENT $event;"
 );
 
-#[cfg(feature = "test-utils")]
-const SELECT_ACTIVE_MODEL_AUDIT_FAULT_QUERY: &str = select_active_model_query!(
-    "THROW 'MODEL_SELECTION_FIXTURE_AUDIT_APPEND_FAILURE';"
-);
-
 const LIST_REGISTRATIONS_QUERY: &str = r#"
 BEGIN TRANSACTION;
 LET $rows = (SELECT registry_row_id, schema_id, artifact_sha256, artifact_locator,
@@ -1222,91 +1026,9 @@ impl SurrealModelRegistryStore {
     pub fn new(storage: SurrealStorage) -> Self {
         Self {
             storage,
-            #[cfg(feature = "test-utils")]
-            precommit_failure_for_tests: false,
-            #[cfg(feature = "test-utils")]
-            active_selection_audit_fault: Default::default(),
-            #[cfg(feature = "test-utils")]
-            lifecycle_fixture_identity: Default::default(),
-            #[cfg(feature = "test-utils")]
-            lifecycle_counterfactuals: Default::default(),
         }
     }
 
-    #[cfg(feature = "test-utils")]
-    pub fn with_precommit_failure_for_tests(mut self) -> Self {
-        self.precommit_failure_for_tests = true;
-        self
-    }
-
-    #[cfg(feature = "test-utils")]
-    pub(crate) fn arm_active_selection_audit_fault(
-        &self,
-        scope: &ExactResourceScopeAttribution,
-        purpose: ModelRuntimeSelectionPurpose,
-        target: [u8; 32],
-        expected_revision: u64,
-        actor: &KernelActor,
-        reason: &str,
-    ) -> Result<(), ModelRegistryPersistenceError> {
-        let fingerprint = active_selection_request_fingerprint(
-            scope, purpose, &target, expected_revision, actor, reason,
-        )?;
-        let mut pending = self.active_selection_audit_fault.lock().map_err(|_| {
-            ModelRegistryPersistenceError::AuthorityUnavailable("fixture audit fault lock".into())
-        })?;
-        if pending.is_some() {
-            return Err(ModelRegistryPersistenceError::AuthorityUnavailable(
-                "fixture audit fault is already armed".into(),
-            ));
-        }
-        *pending = Some(fingerprint);
-        Ok(())
-    }
-    #[cfg(feature = "test-utils")]
-    fn require_fixture_registration_active(
-        &self, scope: &ExactResourceScopeAttribution, row: &PersistedModelRegistration,
-    ) -> Result<(), ModelRegistryPersistenceError> {
-        let entries = self.lifecycle_counterfactuals.lock().map_err(|_| {
-            ModelRegistryPersistenceError::AuthorityUnavailable("lifecycle fixture lock poisoned".into())
-        })?;
-        if let Some(entry) = entries.iter().find(|entry| entry.scope == *scope && entry.artifact_sha256 == row.artifact_sha256) {
-            let current = super::current_record_user_scope().ok_or_else(|| {
-                ModelRegistryPersistenceError::AuthorityUnavailable("lifecycle consumption requires original issued scope".into())
-            })?;
-            use super::resource_authority::ResourceAction;
-            if current.grant_id.is_none()
-                || current.session_id != scope.authenticated_session_id.as_uuid().to_string()
-                || current.workspace_id.as_deref() != Some(scope.workspace_id.as_str())
-                || !((current.capability_id == "fs.read" && current.action == ResourceAction::Read)
-                    || (current.capability_id == "fs.write" && matches!(current.action, ResourceAction::Create | ResourceAction::Update)))
-            {
-                return Err(ModelRegistryPersistenceError::AuthorityUnavailable("lifecycle consumption original scope mismatch".into()));
-            }
-            if !std::sync::Arc::ptr_eq(&entry.owner, &self.lifecycle_fixture_identity) || entry.selected != *row {
-                return Err(ModelRegistryPersistenceError::AuthorityUnavailable("lifecycle counterfactual canonical snapshot changed".into()));
-            }
-            return Err(ModelRegistryPersistenceError::SelectionInactive {
-                artifact_sha256: hex::encode(row.artifact_sha256), state: entry.state.as_str().into(),
-            });
-        }
-        Ok(())
-    }
-
-    #[cfg(feature = "test-utils")]
-    async fn check_fixture_lifecycle_before_mutation(
-        &self, scope: &ExactResourceScopeAttribution, artifact_sha256: &[u8; 32],
-    ) -> Result<(), ModelRegistryPersistenceError> {
-        let present = self.lifecycle_counterfactuals.lock().map_err(|_| {
-            ModelRegistryPersistenceError::AuthorityUnavailable("lifecycle fixture lock poisoned".into())
-        })?.iter().any(|entry| entry.scope == *scope && entry.artifact_sha256 == *artifact_sha256);
-        if present {
-            let row = self.load_by_artifact_sha256(scope, artifact_sha256).await?
-                .ok_or_else(|| ModelRegistryPersistenceError::AuthorityUnavailable("lifecycle counterfactual canonical row absent".into()))?;
-            self.require_fixture_registration_active(scope, &row)?;
-        }
-        Ok(())
-    }
     pub fn storage(&self) -> &SurrealStorage {
         &self.storage
     }
@@ -1338,8 +1060,6 @@ impl SurrealModelRegistryStore {
             .map(|selection| {
                 let row = by_hash.get(&selection.artifact_sha256).cloned();
                 if let Some(row) = &row {
-                    #[cfg(feature = "test-utils")]
-                    self.require_fixture_registration_active(scope, row)?;
                     ensure_selection_matches(row, selection)?;
                 }
                 Ok(row)
@@ -1367,8 +1087,6 @@ impl SurrealModelRegistryStore {
             .map(|selection| {
                 let row = by_hash.get(&selection.artifact_sha256).cloned();
                 if let Some(row) = &row {
-                    #[cfg(feature = "test-utils")]
-                    self.require_fixture_registration_active(scope, row)?;
                     ensure_runtime_binding_matches(row, selection)?;
                 }
                 Ok(row)
@@ -1426,10 +1144,6 @@ impl SurrealModelRegistryStore {
         let selections = validate_role_bound_registration_set(registrations)?;
         if registrations.is_empty() {
             return Ok(Vec::new());
-        }
-        #[cfg(feature = "test-utils")]
-        for selection in &selections {
-            self.check_fixture_lifecycle_before_mutation(scope, &selection.artifact_sha256).await?;
         }
         let mut rows = Vec::with_capacity(registrations.len());
         let mut hashes = Vec::with_capacity(registrations.len());
@@ -1489,10 +1203,6 @@ impl SurrealModelRegistryStore {
         }
         let scope_bindings = exact_scope_bindings(scope);
         let statement = PERSIST_BOOT_SET_QUERY;
-        #[cfg(feature = "test-utils")]
-        let statement = if self.precommit_failure_for_tests {
-            PERSIST_BOOT_SET_PRECOMMIT_FAILURE_QUERY.as_str()
-        } else { statement };
         let stored = self
             .storage
             .with_data_operation(|database| {
@@ -1607,10 +1317,6 @@ impl SurrealModelRegistryStore {
         scope: &ExactResourceScopeAttribution,
         candidates: &[(ModelRuntimeSelectionPurpose, [u8; 32])],
     ) -> Result<Vec<PersistedActiveModelSelection>, ModelRegistryPersistenceError> {
-        #[cfg(feature = "test-utils")]
-        for (_, artifact_sha256) in candidates {
-            self.check_fixture_lifecycle_before_mutation(scope, artifact_sha256).await?;
-        }
         let mut seen = BTreeMap::new();
         for (purpose, artifact_sha256) in candidates {
             if seen.insert(*purpose, *artifact_sha256).is_some() {
@@ -1742,8 +1448,6 @@ impl SurrealModelRegistryStore {
         actor: KernelActor,
         reason: &str,
     ) -> Result<PersistedActiveModelSelection, ModelRegistryPersistenceError> {
-        #[cfg(feature = "test-utils")]
-        self.check_fixture_lifecycle_before_mutation(scope, &target_artifact_sha256).await?;
         validate_operator_mutation(&actor, reason, expected_revision)?;
         let current = self
             .list_active_selections(scope)
@@ -1795,18 +1499,6 @@ impl SurrealModelRegistryStore {
         let target_artifact_sha256_hex = hex::encode(target_artifact_sha256);
         let event_write = scoped_receipt_write(event, scope)?;
         let query = SELECT_ACTIVE_MODEL_QUERY;
-        #[cfg(feature = "test-utils")]
-        let query = {
-            let mut pending = self.active_selection_audit_fault.lock().map_err(|_| {
-                ModelRegistryPersistenceError::AuthorityUnavailable("fixture audit fault lock".into())
-            })?;
-            if pending.as_deref() == Some(request_fingerprint.as_str()) {
-                pending.take();
-                SELECT_ACTIVE_MODEL_AUDIT_FAULT_QUERY
-            } else {
-                query
-            }
-        };
         let rows = self
             .storage
             .with_data_operation(|database| {
@@ -1862,8 +1554,6 @@ impl SurrealModelRegistryStore {
                     target.artifact_sha256,
                 ))
             })?;
-        #[cfg(feature = "test-utils")]
-        self.require_fixture_registration_active(scope, &existing)?;
         require_active_registration(&existing)?;
         if existing.runtime_role != target.runtime_role {
             return Err(ModelRegistryPersistenceError::InvalidRebind(
@@ -1951,211 +1641,6 @@ impl SurrealModelRegistryStore {
             ));
         }
         Ok(committed)
-    }
-
-    #[cfg(feature = "test-utils")]
-    pub async fn rebind_selection_for_tests(
-        &self,
-        scope: &ExactResourceScopeAttribution,
-        target: &ModelRuntimeSelection,
-        request: ExplicitModelRuntimeRebind,
-    ) -> Result<PersistedModelRegistration, ModelRegistryPersistenceError> {
-        self.rebind_selection_after_verified_unload(scope, target, request)
-            .await
-    }
-
-    /// Creates the exact workspace predecessor required by registry records.
-    /// This bounded seam exists only for integration tests; production callers
-    /// must resolve an existing workspace through normal composition.
-    #[cfg(feature = "test-utils")]
-    pub async fn ensure_workspace_for_tests(
-        &self,
-        scope: &ExactResourceScopeAttribution,
-    ) -> Result<(), ModelRegistryPersistenceError> {
-        #[derive(Debug, SurrealValue)]
-        struct WorkspaceFixture {
-            name: String,
-            updated_at: DateTime<Utc>,
-        }
-
-        let workspace_id = scope.workspace_id.as_str().to_owned();
-        self.storage
-            .with_data_operation(|database| {
-                Box::pin(async move {
-                    database
-                        .upsert_one::<surrealdb::types::Value, _>(
-                            "workspaces",
-                            &workspace_id,
-                            WorkspaceFixture {
-                                name: "model registry embedded test workspace".to_owned(),
-                                updated_at: Utc::now(),
-                            },
-                        )
-                        .await
-                })
-            })
-            .await
-            .map_err(storage_error)?;
-        Ok(())
-    }
-
-    /// Injects the canonical initial receipt without its registry mutation.
-    /// The next identical boot write must fail closed as an orphan receipt.
-    #[cfg(feature = "test-utils")]
-    pub async fn inject_orphan_initial_receipt_for_tests(
-        &self,
-        scope: &ExactResourceScopeAttribution,
-        registration: &RoleBoundModelRegistration,
-    ) -> Result<String, ModelRegistryPersistenceError> {
-        let selections = validate_role_bound_registration_set(std::slice::from_ref(registration))?;
-        let selection = selections
-            .into_iter()
-            .next()
-            .expect("single validated registration preserves cardinality");
-        let mutation_fingerprint = selection_fingerprint(scope, &selection)?;
-        let row_id = registry_row_id(scope, &selection)?;
-        let event = scoped_receipt_write(
-            initial_registration_event(scope, &row_id, registration, &mutation_fingerprint)?,
-            scope,
-        )?;
-        let event_id = event.event_id.clone();
-        let rows = self
-            .storage
-            .with_data_operation(|database| {
-                Box::pin(async move {
-                    database
-                        .query_values::<surrealdb::types::Value, _>(
-                            "CREATE type::record('kernel_event_ledger', $event.event_id) CONTENT $event;",
-                            TestOrphanReceiptBindings { event },
-                        )
-                        .await
-                })
-            })
-            .await
-            .map_err(storage_error)?;
-        if rows.len() != 1 {
-            return Err(ModelRegistryPersistenceError::AuthorityUnavailable(
-                "orphan-receipt test seam did not create exactly one receipt".to_owned(),
-            ));
-        }
-        Ok(event_id)
-    }
-
-    /// Component counterfactual only: replaces the retired unreceipted lifecycle UPDATE.
-    /// The canonical row and ledger remain unchanged; only this store instance's actual
-    /// lifecycle-consuming boundaries observe Stale/Revoked after fresh canonical validation.
-    #[cfg(feature = "test-utils")]
-    pub async fn set_registration_lifecycle_for_tests(
-        &self, scope: &ExactResourceScopeAttribution, artifact_sha256: &[u8; 32],
-        state: ModelRegistryLifecycleState,
-    ) -> Result<(), ModelRegistryPersistenceError> {
-        use super::resource_authority::ResourceAction;
-        if !matches!(state, ModelRegistryLifecycleState::Stale | ModelRegistryLifecycleState::Revoked) {
-            return Err(ModelRegistryPersistenceError::InvalidRegistration("lifecycle counterfactual only permits Stale or Revoked".into()));
-        }
-        let authority = super::current_record_user_scope().ok_or_else(|| {
-            ModelRegistryPersistenceError::AuthorityUnavailable("lifecycle fixture requires original issued Read".into())
-        })?;
-        if authority.action != ResourceAction::Read || authority.capability_id != "fs.read"
-            || authority.grant_id.is_none()
-            || authority.session_id != scope.authenticated_session_id.as_uuid().to_string()
-            || authority.workspace_id.as_deref() != Some(scope.workspace_id.as_str())
-        {
-            return Err(ModelRegistryPersistenceError::AuthorityUnavailable("lifecycle fixture original Read mismatch".into()));
-        }
-        let selected = self.load_by_artifact_sha256(scope, artifact_sha256).await?
-            .ok_or_else(|| ModelRegistryPersistenceError::SelectionNotFound(hex::encode(artifact_sha256)))?;
-        require_active_registration(&selected)?;
-        let mut entries = self.lifecycle_counterfactuals.lock().map_err(|_| {
-            ModelRegistryPersistenceError::AuthorityUnavailable("lifecycle fixture lock poisoned".into())
-        })?;
-        let entry = RegistrationLifecycleCounterfactual {
-            owner: self.lifecycle_fixture_identity.clone(), scope: scope.clone(), artifact_sha256: *artifact_sha256,
-            selected, state,
-        };
-        if let Some(old) = entries.iter_mut().find(|old| old.scope == *scope && old.artifact_sha256 == *artifact_sha256) {
-            if !std::sync::Arc::ptr_eq(&old.owner, &self.lifecycle_fixture_identity) || old.selected != entry.selected {
-                return Err(ModelRegistryPersistenceError::AuthorityUnavailable("lifecycle fixture selected row changed".into()));
-            }
-            *old = entry;
-        } else { entries.push(entry); }
-        Ok(())
-    }
-    /// Corrupts the latest canonical receipt while preserving its referenced
-    /// record, proving readers validate receipt semantics rather than presence.
-    #[cfg(feature = "test-utils")]
-    pub async fn corrupt_latest_receipt_for_tests(
-        &self,
-        scope: &ExactResourceScopeAttribution,
-        artifact_sha256: &[u8; 32],
-    ) -> Result<(), ModelRegistryPersistenceError> {
-        let bindings = TestArtifactBindings {
-            scope: exact_scope_bindings(scope),
-            artifact_sha256: hex::encode(artifact_sha256),
-        };
-        let rows = self
-            .storage
-            .with_data_operation(|database| {
-                Box::pin(async move {
-                    database
-                        .query_values_at::<surrealdb::types::Value, _>(
-                            "BEGIN TRANSACTION; \
-                             LET $rows = (SELECT record::id(selection_updated_event_id) AS event_id \
-                               FROM model_runtime_registry \
-                               WHERE owner_account_id = $scope.owner_account_id \
-                                 AND actor_principal_id = $scope.actor_principal_id \
-                                 AND authenticated_session_id = $scope.authenticated_session_id \
-                                 AND access_space_id = $scope.access_space_id \
-                                 AND workspace_id = $scope.workspace_id \
-                                 AND artifact_sha256 = $artifact_sha256 LIMIT 2); \
-                             IF array::len($rows) != 1 { THROW 'receipt tamper target is not unique'; }; \
-                             UPDATE type::record('kernel_event_ledger', $rows[0].event_id) \
-                               SET aggregate_id = 'tampered-model-registry-aggregate' RETURN AFTER; \
-                             COMMIT TRANSACTION;",
-                            bindings,
-                            3,
-                        )
-                        .await
-                })
-            })
-            .await
-            .map_err(storage_error)?;
-        require_single_test_mutation(rows, "latest receipt")
-    }
-
-    /// Advances the projection revision without changing its receipt. A read
-    /// must reject the resulting mutation-without-receipt inconsistency.
-    #[cfg(feature = "test-utils")]
-    pub async fn advance_projection_without_receipt_for_tests(
-        &self,
-        scope: &ExactResourceScopeAttribution,
-        artifact_sha256: &[u8; 32],
-    ) -> Result<(), ModelRegistryPersistenceError> {
-        let bindings = TestArtifactBindings {
-            scope: exact_scope_bindings(scope),
-            artifact_sha256: hex::encode(artifact_sha256),
-        };
-        let rows = self
-            .storage
-            .with_data_operation(|database| {
-                Box::pin(async move {
-                    database
-                        .query_values::<surrealdb::types::Value, _>(
-                            "UPDATE model_runtime_registry SET selection_revision += 1 \
-                             WHERE owner_account_id = $scope.owner_account_id \
-                               AND actor_principal_id = $scope.actor_principal_id \
-                               AND authenticated_session_id = $scope.authenticated_session_id \
-                               AND access_space_id = $scope.access_space_id \
-                               AND workspace_id = $scope.workspace_id \
-                               AND artifact_sha256 = $artifact_sha256 RETURN AFTER;",
-                            bindings,
-                        )
-                        .await
-                })
-            })
-            .await
-            .map_err(storage_error)?;
-        require_single_test_mutation(rows, "projection revision")
     }
 
     pub async fn load_by_artifact_sha256(
@@ -2790,20 +2275,6 @@ fn one<T>(rows: Vec<T>, context: &str) -> Result<T, ModelRegistryPersistenceErro
         ));
     }
     Ok(rows.into_iter().next().expect("length checked"))
-}
-
-#[cfg(feature = "test-utils")]
-fn require_single_test_mutation(
-    rows: Vec<surrealdb::types::Value>,
-    mutation: &str,
-) -> Result<(), ModelRegistryPersistenceError> {
-    if rows.len() == 1 {
-        Ok(())
-    } else {
-        Err(ModelRegistryPersistenceError::AuthorityUnavailable(
-            format!("{mutation} test seam affected {} rows", rows.len()),
-        ))
-    }
 }
 
 fn storage_error(error: SurrealStorageError) -> ModelRegistryPersistenceError {

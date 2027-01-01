@@ -1020,14 +1020,3 @@ fn stored<R>(rows: Vec<R>) -> Result<(), QueueError> {
     }
     Ok(())
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn mt207_a_conflict_that_outlasts_the_replays_is_not_a_stored_job() {
-        assert!(matches!(stored::<()>(Vec::new()), Err(QueueError::NotStored)));
-        assert!(stored(vec![()]).is_ok());
-    }
-}

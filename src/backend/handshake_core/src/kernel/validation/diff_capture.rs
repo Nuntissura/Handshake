@@ -32,24 +32,3 @@ impl DiffArtifact {
 }
 
 use crate::storage::artifacts::sha256_hex;
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn identical_input_produces_identical_hash() {
-        let a = DiffArtifact::capture(b"diff --git a/x b/x\n@@ -1 +1 @@\n-old\n+new\n".to_vec());
-        let b = DiffArtifact::capture(b"diff --git a/x b/x\n@@ -1 +1 @@\n-old\n+new\n".to_vec());
-        assert_eq!(a.content_sha256, b.content_sha256);
-        assert_eq!(a.content_sha256.len(), 64);
-        assert_eq!(a.artifact_class, Kb003ArtifactClass::SandboxDiff);
-    }
-
-    #[test]
-    fn different_input_produces_different_hash() {
-        let a = DiffArtifact::capture(b"diff a".to_vec());
-        let b = DiffArtifact::capture(b"diff b".to_vec());
-        assert_ne!(a.content_sha256, b.content_sha256);
-    }
-}

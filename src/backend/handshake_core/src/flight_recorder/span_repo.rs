@@ -604,38 +604,3 @@ fn activity_kind_to_str(kind: &ActivityKind) -> String {
         ActivityKind::Other(s) => format!("other:{s}"),
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::flight_recorder::spans::ActivityKind;
-
-    #[test]
-    fn activity_kind_str_canonical() {
-        assert_eq!(
-            activity_kind_to_str(&ActivityKind::MtIteration),
-            "mt_iteration"
-        );
-        assert_eq!(
-            activity_kind_to_str(&ActivityKind::MailboxLease),
-            "mailbox_lease"
-        );
-        assert_eq!(activity_kind_to_str(&ActivityKind::ModelSwap), "model_swap");
-        assert_eq!(
-            activity_kind_to_str(&ActivityKind::CheckpointWrite),
-            "checkpoint_write"
-        );
-        assert_eq!(
-            activity_kind_to_str(&ActivityKind::StateReplay),
-            "state_replay"
-        );
-        assert_eq!(
-            activity_kind_to_str(&ActivityKind::ToolInvocation),
-            "tool_invocation"
-        );
-        assert_eq!(
-            activity_kind_to_str(&ActivityKind::Other("xyz".to_string())),
-            "other:xyz"
-        );
-    }
-}

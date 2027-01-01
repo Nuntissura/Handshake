@@ -153,7 +153,6 @@ pub fn model_workflow_state_probe_catalog(recorded_by: impl Into<String>) -> New
                 ],
                 &[
                     "src/backend/handshake_core/src/atelier/core.rs",
-                    "src/backend/handshake_core/tests/atelier_foundation_tests.rs",
                 ],
             ),
             state_probe_entry(
@@ -169,7 +168,6 @@ pub fn model_workflow_state_probe_catalog(recorded_by: impl Into<String>) -> New
                 ],
                 &[
                     "src/backend/handshake_core/src/atelier/media.rs",
-                    "src/backend/handshake_core/tests/atelier_media_artifact_tests.rs",
                 ],
             ),
             state_probe_entry(
@@ -185,7 +183,6 @@ pub fn model_workflow_state_probe_catalog(recorded_by: impl Into<String>) -> New
                 ],
                 &[
                     "src/backend/handshake_core/src/atelier/intake.rs",
-                    "src/backend/handshake_core/tests/atelier_intake_folder_scan_tests.rs",
                 ],
             ),
             state_probe_entry(
@@ -201,7 +198,6 @@ pub fn model_workflow_state_probe_catalog(recorded_by: impl Into<String>) -> New
                 ],
                 &[
                     "src/backend/handshake_core/src/atelier/collections.rs",
-                    "src/backend/handshake_core/tests/atelier_core_data_tests.rs",
                 ],
             ),
             state_probe_entry(
@@ -217,7 +213,6 @@ pub fn model_workflow_state_probe_catalog(recorded_by: impl Into<String>) -> New
                 ],
                 &[
                     "src/backend/handshake_core/src/atelier/documents.rs",
-                    "src/backend/handshake_core/tests/atelier_core_data_tests.rs",
                 ],
             ),
             state_probe_entry(
@@ -233,7 +228,6 @@ pub fn model_workflow_state_probe_catalog(recorded_by: impl Into<String>) -> New
                 ],
                 &[
                     "src/backend/handshake_core/src/atelier/moodboards.rs",
-                    "src/backend/handshake_core/tests/atelier_core_data_tests.rs",
                 ],
             ),
             state_probe_entry(
@@ -249,7 +243,6 @@ pub fn model_workflow_state_probe_catalog(recorded_by: impl Into<String>) -> New
                 ],
                 &[
                     "src/backend/handshake_core/src/atelier/pose.rs",
-                    "src/backend/handshake_core/tests/atelier_pose_tests.rs",
                 ],
             ),
             state_probe_entry(
@@ -265,7 +258,6 @@ pub fn model_workflow_state_probe_catalog(recorded_by: impl Into<String>) -> New
                 ],
                 &[
                     "src/backend/handshake_core/src/atelier/comfy.rs",
-                    "src/backend/handshake_core/tests/atelier_comfy_tests.rs",
                 ],
             ),
             state_probe_entry(
@@ -281,7 +273,6 @@ pub fn model_workflow_state_probe_catalog(recorded_by: impl Into<String>) -> New
                 ],
                 &[
                     "src/backend/handshake_core/src/kernel/session_broker.rs",
-                    "src/backend/handshake_core/tests/session_checkpoint_tests.rs",
                 ],
             ),
             state_probe_entry(
@@ -723,39 +714,30 @@ fn expected_evidence_refs(surface: StateProbeSurface) -> Vec<String> {
     match surface {
         StateProbeSurface::Character => vec![
             "src/backend/handshake_core/src/atelier/core.rs",
-            "src/backend/handshake_core/tests/atelier_foundation_tests.rs",
         ],
         StateProbeSurface::Media => vec![
             "src/backend/handshake_core/src/atelier/media.rs",
-            "src/backend/handshake_core/tests/atelier_media_artifact_tests.rs",
         ],
         StateProbeSurface::Intake => vec![
             "src/backend/handshake_core/src/atelier/intake.rs",
-            "src/backend/handshake_core/tests/atelier_intake_folder_scan_tests.rs",
         ],
         StateProbeSurface::Collection => vec![
             "src/backend/handshake_core/src/atelier/collections.rs",
-            "src/backend/handshake_core/tests/atelier_core_data_tests.rs",
         ],
         StateProbeSurface::Docs => vec![
             "src/backend/handshake_core/src/atelier/documents.rs",
-            "src/backend/handshake_core/tests/atelier_core_data_tests.rs",
         ],
         StateProbeSurface::Moodboard => vec![
             "src/backend/handshake_core/src/atelier/moodboards.rs",
-            "src/backend/handshake_core/tests/atelier_core_data_tests.rs",
         ],
         StateProbeSurface::Pose => vec![
             "src/backend/handshake_core/src/atelier/pose.rs",
-            "src/backend/handshake_core/tests/atelier_pose_tests.rs",
         ],
         StateProbeSurface::ComfyUiJob => vec![
             "src/backend/handshake_core/src/atelier/comfy.rs",
-            "src/backend/handshake_core/tests/atelier_comfy_tests.rs",
         ],
         StateProbeSurface::Session => vec![
             "src/backend/handshake_core/src/kernel/session_broker.rs",
-            "src/backend/handshake_core/tests/session_checkpoint_tests.rs",
         ],
         StateProbeSurface::Errors => vec![
             "src/backend/handshake_core/src/diagnostics/mod.rs",
@@ -1081,13 +1063,32 @@ fn covered_row(
     }
 }
 
+/// A check that is required and that no product module covers.
+fn required_row(
+    row_id: &str,
+    matrix_kind: &str,
+    surface: &str,
+    check_id: &str,
+    requirement: &str,
+) -> NewDiagnosticsValidationRow {
+    NewDiagnosticsValidationRow {
+        row_id: row_id.to_string(),
+        matrix_kind: matrix_kind.to_string(),
+        surface: surface.to_string(),
+        check_id: check_id.to_string(),
+        requirement: requirement.to_string(),
+        status: DiagnosticsValidationStatus::Required,
+        evidence_ref: None,
+    }
+}
+
 /// The real diagnostics validation-matrix rows for all MT areas
 /// (MT-171..MT-180, MT-182, MT-195).
 ///
 /// Const-style data (mirrors [`source_evidence::core_data_source_evidence_matrix`]
 /// and [`pose::pose_deferred_feature_catalog`]): every row names a real surface +
-/// check and cites a product module that exists in the source tree, so a test can
-/// persist this catalog and reload it to prove the runtime surface.
+/// check. A covered row cites a product module that exists in the source tree; a
+/// required row has none.
 pub fn diagnostics_validation_matrix_catalog() -> Vec<NewDiagnosticsValidationRow> {
     use diagnostics_validation_matrix_kind as kind;
     vec![
@@ -1407,14 +1408,13 @@ pub fn diagnostics_validation_matrix_catalog() -> Vec<NewDiagnosticsValidationRo
              audit ledger so focus steal is observable.",
             "src/backend/handshake_core/src/operator_foreground/focus_audit.rs",
         ),
-        covered_row(
+        required_row(
             "mt-180.synthetic-input.injection-flagged",
             kind::SYNTHETIC_INPUT_PARALLEL_COORDINATION,
             "synthetic_input",
             "synthetic_input.injection_flagged",
             "Synthetic keyboard input must be injected with the LLKHF_INJECTED flag and counted, \
              so injected events stay distinguishable from operator input.",
-            "src/backend/handshake_core/src/operator_foreground/keyboard_inject_test.rs",
         ),
         covered_row(
             "mt-180.parallel.lease-coordination",
@@ -1462,14 +1462,13 @@ pub fn diagnostics_validation_matrix_catalog() -> Vec<NewDiagnosticsValidationRo
              must be denied with a typed kernel denial.",
             "src/backend/handshake_core/src/kernel/direct_edit_guard.rs",
         ),
-        covered_row(
+        required_row(
             "mt-182.red-team.unbounded-synthetic-input",
             kind::RED_TEAM_AUTOMATION_AUTHORITY,
             "automation_authority",
             "red_team.unbounded_synthetic_input",
             "Synthetic input must never run unbounded: injected events must be flagged, counted, \
              and unflagged injection must be rejected.",
-            "src/backend/handshake_core/src/operator_foreground/keyboard_inject_test.rs",
         ),
         // ---- MT-195: stale source detection + path portability.
         covered_row(

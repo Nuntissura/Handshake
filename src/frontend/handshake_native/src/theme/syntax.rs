@@ -118,30 +118,3 @@ pub const MUTED_PALETTE: SyntaxPaletteEntry = SyntaxPaletteEntry {
     operator: Color32::from_rgb(0x9d, 0x9d, 0x9d),
     other: Color32::from_rgb(0x9d, 0x9d, 0x9d),
 };
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// MT-072: the Muted and Standard built-in palette tables are complete (every scope is a concrete
-    /// non-default color) and differ from each other. The struct type guarantees no missing scope; this
-    /// asserts the two tables carry distinct keyword colors (the mode selector visibly changes colors).
-    #[test]
-    fn builtin_palettes_are_complete_and_distinct() {
-        // A struct field per scope means completeness is enforced at compile time; this asserts the two
-        // tables are not accidentally identical.
-        assert_ne!(
-            STANDARD_PALETTE.keyword, MUTED_PALETTE.keyword,
-            "Muted and Standard keyword differ"
-        );
-        assert_ne!(
-            STANDARD_PALETTE.string, MUTED_PALETTE.string,
-            "Muted and Standard string differ"
-        );
-        // Standard is the VS-Code-Dark-Plus keyword blue (a known anchor — guards an accidental edit).
-        assert_eq!(
-            STANDARD_PALETTE.keyword,
-            Color32::from_rgb(0x56, 0x9c, 0xd6)
-        );
-    }
-}

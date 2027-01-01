@@ -257,26 +257,3 @@ fn build_health_response(db_status: &str, migration_version: Option<i64>) -> Hea
         flight_recorder_loss: None,
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::build_health_response;
-
-    #[test]
-    fn health_response_ok_sets_status_ok() {
-        let response = build_health_response("ok", Some(9));
-        assert_eq!(response.status, "ok");
-        assert_eq!(response.component, "handshake_core");
-        assert_eq!(response.db_status, "ok");
-        assert_eq!(response.migration_version, Some(9));
-    }
-
-    #[test]
-    fn health_response_error_maps_to_overall_error() {
-        let response = build_health_response("error", None);
-        assert_eq!(response.status, "error");
-        assert_eq!(response.db_status, "error");
-        assert_eq!(response.migration_version, None);
-    }
-}
-

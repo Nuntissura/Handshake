@@ -33,8 +33,6 @@
 //!   by index name in the store error text rather than SQLSTATE 23505.
 
 use std::collections::{BTreeMap, BTreeSet};
-#[cfg(feature = "test-utils")]
-use std::sync::{Arc, Mutex};
 
 use chrono::{DateTime, Duration as ChronoDuration, Utc};
 use serde::{Deserialize, Serialize};
@@ -76,22 +74,6 @@ pub enum StateRecoveryError {
 }
 
 pub type StateRecoveryResult<T> = Result<T, StateRecoveryError>;
-
-#[cfg(feature = "test-utils")]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum StateRecoveryTestFailpoint {
-    ClaimAfterEventBeforeAuthority,
-    ReleaseAfterAuthorityBeforeEvent,
-    QuietAfterEventBeforeAuthority,
-    RecoveryAfterEventBeforeAuthority,
-    ReclaimAfterAuthorityBeforeEvent,
-}
-
-#[cfg(feature = "test-utils")]
-#[derive(Default)]
-struct StateRecoveryTestControl {
-    armed: Mutex<BTreeSet<StateRecoveryTestFailpoint>>,
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -1684,13 +1666,6 @@ struct ReclaimClaimBinding {
     event_content: surrealdb::types::Value,
 }
 
-#[cfg(feature = "test-utils")]
-#[derive(SurrealValue)]
-struct CorruptCheckpointPayloadBinding {
-    record: RecordId,
-    payload: Value,
-}
-
 fn scope_binding(scope: &ClaimScope) -> ScopeBinding {
     ScopeBinding {
         scope_kind: scope.kind_str().to_string(),
@@ -1786,13 +1761,6 @@ const CREATE_ROW_WITH_EVENT_QUERY: &str = "BEGIN TRANSACTION; \
      CREATE $record CONTENT $content; \
      COMMIT TRANSACTION;";
 
-#[cfg(feature = "test-utils")]
-const CREATE_ROW_WITH_EVENT_FAIL_AFTER_EVENT_QUERY: &str = "BEGIN TRANSACTION; \
-     CREATE $event_record CONTENT $event_content; \
-     THROW 'HSK-TEST-FAIL-AFTER-EVENT'; \
-     CREATE $record CONTENT $content; \
-     COMMIT TRANSACTION;";
-
 const RELEASE_CLAIM_QUERY: &str = "BEGIN TRANSACTION; \
      IF count((SELECT VALUE id FROM $claim \
          WHERE actor_id = $actor_id AND status = 'active' \
@@ -1801,19 +1769,6 @@ const RELEASE_CLAIM_QUERY: &str = "BEGIN TRANSACTION; \
          UPDATE $claim SET status = 'released', \
              released_at_utc = time::now(), reason = $reason, \
              release_event_ledger_event_id = $event_record; \
-         RETURN true; \
-     } ELSE { RETURN NONE; }; \
-     COMMIT TRANSACTION;";
-
-#[cfg(feature = "test-utils")]
-const RELEASE_CLAIM_FAIL_BEFORE_EVENT_QUERY: &str = "BEGIN TRANSACTION; \
-     IF count((SELECT VALUE id FROM $claim \
-         WHERE actor_id = $actor_id AND status = 'active' \
-           AND released_at_utc = NONE)) > 0 { \
-         UPDATE $claim SET status = 'released', released_at_utc = time::now(), \
-             reason = $reason; \
-         THROW 'HSK-TEST-FAIL-RELEASE-EVENT'; \
-         CREATE $event_record CONTENT $event_content; \
          RETURN true; \
      } ELSE { RETURN NONE; }; \
      COMMIT TRANSACTION;";
@@ -1827,19 +1782,6 @@ const RECLAIM_CLAIM_QUERY: &str = "BEGIN TRANSACTION; \
          CREATE $event_record CONTENT $event_content; \
          UPDATE $record SET reclaim_event_ledger_event_id = $event_record; \
          RETURN (SELECT * FROM $record)[0]; \
-     } ELSE { RETURN NONE; }; \
-     COMMIT TRANSACTION;";
-
-#[cfg(feature = "test-utils")]
-const RECLAIM_CLAIM_FAIL_BEFORE_EVENT_QUERY: &str = "BEGIN TRANSACTION; \
-     LET $changed = (UPDATE $record SET status = 'reclaimed', \
-         released_at_utc = $released_at_utc, reason = $reason \
-         WHERE status = 'active' AND released_at_utc = NONE \
-           AND expires_at_utc <= time::now() RETURN AFTER)[0]; \
-     IF $changed != NONE { \
-         THROW 'HSK-TEST-FAIL-RECLAIM-EVENT'; \
-         CREATE $event_record CONTENT $event_content; \
-         RETURN $changed; \
      } ELSE { RETURN NONE; }; \
      COMMIT TRANSACTION;";
 
@@ -1898,39 +1840,17 @@ fn event_ledger_write_row(
 #[derive(Clone)]
 pub struct ParallelSwarmStateRecoveryStore {
     storage: SurrealStorage,
-    #[cfg(feature = "test-utils")]
-    test_control: Arc<StateRecoveryTestControl>,
 }
 
 impl ParallelSwarmStateRecoveryStore {
     pub fn new(storage: SurrealStorage) -> Self {
         Self {
             storage,
-            #[cfg(feature = "test-utils")]
-            test_control: Arc::new(StateRecoveryTestControl::default()),
         }
     }
 
     pub fn storage(&self) -> &SurrealStorage {
         &self.storage
-    }
-
-    #[cfg(feature = "test-utils")]
-    pub fn arm_test_failpoint(&self, failpoint: StateRecoveryTestFailpoint) {
-        self.test_control
-            .armed
-            .lock()
-            .expect("state-recovery test failpoint mutex poisoned")
-            .insert(failpoint);
-    }
-
-    #[cfg(feature = "test-utils")]
-    fn take_test_failpoint(&self, failpoint: StateRecoveryTestFailpoint) -> bool {
-        self.test_control
-            .armed
-            .lock()
-            .expect("state-recovery test failpoint mutex poisoned")
-            .remove(&failpoint)
     }
 
     async fn query<R, B>(
@@ -2205,10 +2125,6 @@ impl ParallelSwarmStateRecoveryStore {
                 fields.insert("authority_action", "create".to_owned());
                 fields.insert("authority_capability_id", "fs.write".to_owned());
             }
-            #[cfg(feature = "test-utils")]
-            let fail_after_event = self
-                .take_test_failpoint(StateRecoveryTestFailpoint::ClaimAfterEventBeforeAuthority);
-            #[cfg(not(feature = "test-utils"))]
             let fail_after_event = false;
             let bindings = WorkspaceClaimBindings {
                 event_record: event_record(&event_id),
@@ -2228,15 +2144,6 @@ impl ParallelSwarmStateRecoveryStore {
                 .await;
             let pair = match written {
                 Ok(Some(pair)) => pair,
-                #[cfg(feature = "test-utils")]
-                Err(error)
-                    if fail_after_event
-                        && error.to_string().contains("HSK-TEST-FAIL-AFTER-EVENT") =>
-                {
-                    return Err(StateRecoveryError::Kernel(
-                        "HSK-TEST-FAIL-AFTER-EVENT".into(),
-                    ));
-                }
                 Err(error)
                     if is_unique_violation(&error, "ux_agent_worktree_claims_active_scope") =>
                 {
@@ -2261,14 +2168,6 @@ impl ParallelSwarmStateRecoveryStore {
             content: claim_row.into_value(),
         };
         let statement = CREATE_ROW_WITH_EVENT_QUERY;
-        #[cfg(feature = "test-utils")]
-        let statement = if self
-            .take_test_failpoint(StateRecoveryTestFailpoint::ClaimAfterEventBeforeAuthority)
-        {
-            CREATE_ROW_WITH_EVENT_FAIL_AFTER_EVENT_QUERY
-        } else {
-            statement
-        };
         match self
             .query_replaying_conflicts::<surrealdb::types::Value, _>(
                 format!("psr-claim:{claim_id}"),
@@ -3170,14 +3069,6 @@ impl ParallelSwarmStateRecoveryStore {
             content: row.into_value(),
         };
         let statement = CREATE_ROW_WITH_EVENT_QUERY;
-        #[cfg(feature = "test-utils")]
-        let statement = if self
-            .take_test_failpoint(StateRecoveryTestFailpoint::QuietAfterEventBeforeAuthority)
-        {
-            CREATE_ROW_WITH_EVENT_FAIL_AFTER_EVENT_QUERY
-        } else {
-            statement
-        };
         let _: Vec<surrealdb::types::Value> = self
             .query_replaying_conflicts(format!("psr-quiet:{receipt_id}"), statement, bindings)
             .await?;
@@ -3291,14 +3182,6 @@ impl ParallelSwarmStateRecoveryStore {
         let kernel_event = KernelEvent::from_new(event.clone());
         let event_id = kernel_event.event_id.clone();
         let statement = RELEASE_CLAIM_QUERY;
-        #[cfg(feature = "test-utils")]
-        let statement = if self
-            .take_test_failpoint(StateRecoveryTestFailpoint::ReleaseAfterAuthorityBeforeEvent)
-        {
-            RELEASE_CLAIM_FAIL_BEFORE_EVENT_QUERY
-        } else {
-            statement
-        };
         let released: Option<bool> = self
             .query_first_at_replaying_conflicts(
                 format!("psr-release:{claim_id}"),
@@ -4090,14 +3973,6 @@ impl ParallelSwarmStateRecoveryStore {
             content: row.into_value(),
         };
         let statement = CREATE_ROW_WITH_EVENT_QUERY;
-        #[cfg(feature = "test-utils")]
-        let statement = if self
-            .take_test_failpoint(StateRecoveryTestFailpoint::RecoveryAfterEventBeforeAuthority)
-        {
-            CREATE_ROW_WITH_EVENT_FAIL_AFTER_EVENT_QUERY
-        } else {
-            statement
-        };
         let _: Vec<surrealdb::types::Value> = self
             .query_replaying_conflicts(format!("psr-receipt:{receipt_id}"), statement, bindings)
             .await?;
@@ -4591,14 +4466,6 @@ impl ParallelSwarmStateRecoveryStore {
             let kernel_event = KernelEvent::from_new(event.clone());
             let event_id = kernel_event.event_id.clone();
             let statement = RECLAIM_CLAIM_QUERY;
-            #[cfg(feature = "test-utils")]
-            let statement = if self
-                .take_test_failpoint(StateRecoveryTestFailpoint::ReclaimAfterAuthorityBeforeEvent)
-            {
-                RECLAIM_CLAIM_FAIL_BEFORE_EVENT_QUERY
-            } else {
-                statement
-            };
             let changed: Option<ClaimRow> = self
                 .query_first_at_replaying_conflicts(
                     format!("psr-reclaim:{}", candidate.claim_id),
@@ -4619,29 +4486,6 @@ impl ParallelSwarmStateRecoveryStore {
             }
         }
         Ok(reclaimed)
-    }
-
-    #[cfg(feature = "test-utils")]
-    pub async fn corrupt_checkpoint_payload_for_test(
-        &self,
-        checkpoint_id: &str,
-        payload: Value,
-    ) -> StateRecoveryResult<()> {
-        let changed: Vec<CheckpointRow> = self
-            .query(
-                "UPDATE $record SET payload_jsonb = $payload RETURN AFTER;",
-                CorruptCheckpointPayloadBinding {
-                    record: RecordId::new(CHECKPOINTS_TABLE, checkpoint_id.to_string()),
-                    payload,
-                },
-            )
-            .await?;
-        if changed.len() != 1 {
-            return Err(StateRecoveryError::CheckpointNotFound(
-                checkpoint_id.to_string(),
-            ));
-        }
-        Ok(())
     }
 
     fn build_event(

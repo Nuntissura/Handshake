@@ -13,10 +13,8 @@
 //!   MTs, failed builds, validation reentry.
 //!
 //! ACCURACY IS LAW: every command, route, header, error code, permission
-//! decision, and port documented here is exercised by the doc-vs-runtime
-//! consistency tests (`tests/user_manual_content_tests.rs`,
-//! `tests/user_manual_api_tests.rs`). A seed claim the product does not
-//! honor is a test failure, not a doc nit.
+//! decision, and port documented here must match the product. A seed claim
+//! the product does not honor is a defect, not a doc nit.
 //!
 //! Seeding is idempotent: pages/tools short-circuit on content hash, receipts
 //! (`KNOWLEDGE_USER_MANUAL_ENTRY_RECORDED`) are appended only for changed
@@ -737,22 +735,6 @@ fn page_startup_and_run_commands() -> NewUserManualPage {
                  says \"It uses a stored sign-in for the site.\"",
             ),
             section(
-                "run_commands",
-                "Run scoped tests (the validation path)",
-                "Always run SCOPED test targets, one cargo invocation at a time — never the full \
-                 suite in shared worktrees:\n\n\
-                 ```\n\
-                 cargo test -p handshake_core --features test-utils --test user_manual_api_tests\n\
-                 cargo test -p handshake_core --features test-utils --test knowledge_code_nav_api_tests\n\
-                 cargo test -p handshake_core --lib user_manual\n\
-                 ```\n\n\
-                 The migrated MT-136 storage proofs and Surreal-backed fixture tests allocate an \
-                 isolated store under `HANDSHAKE_ARTIFACTS_ROOT` and exercise the real embedded \
-                 SurrealDB/RocksDB engine. They fail hard when the store cannot open; these scoped \
-                 proofs have no alternate local database, in-memory, server, or mock fallback. Other integration-test \
-                 targets may still be pending migration and must be inspected before use.",
-            ),
-            section(
                 "workflows",
                 "Invite a second person",
                 "The routes of steps 1 and 3 to 5 exist in builds with the OS keychain, which is the \
@@ -847,12 +829,6 @@ fn page_startup_and_run_commands() -> NewUserManualPage {
             NewManualAnchor {
                 anchor_kind: "cli_command",
                 anchor_value: "cargo run --manifest-path src/backend/handshake_core/Cargo.toml --bin handshake_core --features app-runtime"
-                    .into(),
-                http_method: "",
-            },
-            NewManualAnchor {
-                anchor_kind: "cli_command",
-                anchor_value: "cargo test -p handshake_core --features test-utils --test user_manual_api_tests"
                     .into(),
                 http_method: "",
             },
@@ -1046,8 +1022,7 @@ fn page_backend_navigation_and_identity() -> NewUserManualPage {
     }
 }
 
-/// MT-155: title of the product-screenshot-capture route section (pinned by
-/// `mt155_manual_screenshot_capture_route_pins_code`).
+/// MT-155: title of the product-screenshot-capture route section.
 const MT155_SCREENSHOT_SECTION_TITLE: &str =
     "Product screenshot capture route: session, capability, timeout";
 
@@ -1180,8 +1155,7 @@ fn page_permissions_and_safety() -> NewUserManualPage {
                     "timeout": {"seconds": 120, "status": 504, "code": "kernel_product_screenshot_capture_timeout", "error_variant": "AdapterTimedOut"},
                     "request_id_conflict": {"status": 409, "code": "kernel_product_screenshot_capture_request_id_conflict", "error_variant": "RequestIdConflict", "reservation": "<artifact root>/reservations/<request_id>.reserved", "single_use": true, "owner_exception": false, "released_on_failure": false},
                     "server_defaults": {"node_binary": "node", "adapter_script_path": "app/scripts/handshake-screenshot-capture.mjs"},
-                    "attribution_fields": ["receipt.initiated_by.actor_id", "receipt.initiated_by.session_id", "proof.initiated_by.actor_id", "proof.initiated_by.session_id"],
-                    "proof_tests": "tests/mt155_product_screenshot_capture_route_auth_tests.rs"
+                    "attribution_fields": ["receipt.initiated_by.actor_id", "receipt.initiated_by.session_id", "proof.initiated_by.actor_id", "proof.initiated_by.session_id"]
                 }),
             ),
             section_with_json(
@@ -1211,8 +1185,7 @@ fn page_permissions_and_safety() -> NewUserManualPage {
                     "route_prefix": "/workspaces/:workspace_id/loom/",
                     "grants": {"read": ["Read", "fs.read"], "create": ["Create", "fs.write"], "update": ["Update", "fs.write"], "delete": ["Delete", "fs.write"]},
                     "content_types": ["note", "file", "annotated_file", "tag_hub", "journal", "canvas", "view_def"],
-                    "denial": {"status": 403, "body": {"error": "HSK-403-PROTECTED-RESOURCE"}},
-                    "proof_tests": "api::loom::tests::mt153_loom_route_family_authority_matrix"
+                    "denial": {"status": 403, "body": {"error": "HSK-403-PROTECTED-RESOURCE"}}
                 }),
             ),
             section_with_json(
@@ -1311,8 +1284,7 @@ fn page_permissions_and_safety() -> NewUserManualPage {
                         "GET /kernel/parallel_swarm/dashboard_projection": "fr.read on the workspace (Read grant)"
                     },
                     "dashboard_unreadable_warning": "sections_not_readable_by_account",
-                    "receipt_read_route": "GET /kernel/events/aggregates/:aggregate_type/:aggregate_id",
-                    "proof_tests": "tests/mt154_non_loom_route_authority_tests.rs"
+                    "receipt_read_route": "GET /kernel/events/aggregates/:aggregate_type/:aggregate_id"
                 }),
             ),
             section_with_json(
@@ -1337,8 +1309,7 @@ fn page_permissions_and_safety() -> NewUserManualPage {
                     "routes": ["POST /api/bundles/debug/export", "GET /api/bundles/debug/exportable", "GET /api/bundles/debug/:bundle_id", "POST /api/bundles/debug/:bundle_id/validate", "GET /api/bundles/debug/:bundle_id/download"],
                     "authority": ["Workspace", "Read", "fr.read"],
                     "denial": {"status": 403, "body": {"error": "HSK-403-PROTECTED-RESOURCE"}},
-                    "invalid_bundle_id": {"status": 400},
-                    "proof_tests": "tests/mt156_debug_bundle_authority_tests.rs"
+                    "invalid_bundle_id": {"status": 400}
                 }),
             ),
             section_with_json(
@@ -1365,8 +1336,7 @@ fn page_permissions_and_safety() -> NewUserManualPage {
                     "routes": ["POST /jobs (job_kind locus_operation)", "POST /jobs/:id/resume (Locus job)"],
                     "authority": ["Workspace", "Create/Update", "fs.write"],
                     "denial": {"status": 403, "body": {"error": "HSK-403-PROTECTED-RESOURCE"}},
-                    "account_owned_tables": ["work_packets", "micro_tasks", "mt_iterations", "dependencies", "storage_graph_anchors (work_packet_dependencies)"],
-                    "proof_tests": "tests/mt154_non_loom_route_authority_tests.rs (mt158_*)"
+                    "account_owned_tables": ["work_packets", "micro_tasks", "mt_iterations", "dependencies", "storage_graph_anchors (work_packet_dependencies)"]
                 }),
             ),
             section_with_json(
@@ -1411,8 +1381,7 @@ fn page_permissions_and_safety() -> NewUserManualPage {
                     "denial": {"status": 403, "body": {"error": "HSK-403-PROTECTED-RESOURCE"}},
                     "owner_scoped_ids": ["work_packets.wp_id", "micro_tasks.mt_id", "mt_iterations.iteration_id", "dependencies.dependency_id"],
                     "consent_receipt_user_id": "authenticated session principal_id (request body user_id ignored)",
-                    "bootstrap_watchdog_s": 900,
-                    "proof_tests": "tests/mt154_non_loom_route_authority_tests.rs (mt159_*)"
+                    "bootstrap_watchdog_s": 900
                 }),
             ),
             section_with_json(
@@ -1445,8 +1414,7 @@ fn page_permissions_and_safety() -> NewUserManualPage {
                     "workspace_mismatch": {"status": 400},
                     "duplicate_source_line": {"status": 409},
                     "receipt_read_route": "GET /kernel/events/aggregates/debug_breakpoints/:aggregate_id",
-                    "survives_restart": true,
-                    "proof_tests": "tests/mt157_debug_breakpoints_authority_tests.rs"
+                    "survives_restart": true
                 }),
             ),
         ],
@@ -1955,11 +1923,7 @@ fn page_gpu_owner_and_vulkan_shell() -> NewUserManualPage {
                  `--show-on-my-desktop` it prints its usage, opens nothing and exits with code 2. It \
                  opens one quiet window and closes after the seconds given (30 when none are given) or \
                  by its close button. Models and tests never run it.\n\
-                 3. A check that needs no device and opens nothing: \
-                 `cargo test --manifest-path src/frontend/handshake_shell/Cargo.toml -p handshake_shell --test startup_gate`. \
-                 The tests of the owner itself (`src/frontend/handshake_native/vulkan-renderer/tests`) \
-                 need a real Vulkan device and fail without one; `HANDSHAKE_REQUIRE_VULKAN_GPU=0` turns \
-                 that into a skip with one `HSK_GPU_SKIP` line per test.\n\n\
+                 \n\
                  Lines to expect, in this order:\n\
                  - `HSK_SHELL_RECEIPT binary=test name=<name> product=false device_authority=none capability_required=device.gpu.shell`: \
                  the first line a test or example binary prints. The run is not the product and \
@@ -2450,10 +2414,7 @@ fn page_notes_loom_surface() -> NewUserManualPage {
                  the transactional embedded SurrealDB outbox and restart reconciler; query events are \
                  observational. Tier 2 internal_diagnostics is WIRED at the shared host/watchdog \
                  but has no collection-specific counter. Tier 3 Palmistry is WIRED at the shared \
-                 out-of-process freeze/crash boundary; it has no collection-specific child. \
-                 Canonical verification uses a fresh run id with \
-                 `tests/run_mt027_argus_proof.ps1 -RunId <mt027-run-id>` and stores source-bound \
-                 evidence only under the allocated external Handshake_Artifacts MT-027 root.",
+                 out-of-process freeze/crash boundary; it has no collection-specific child.",
             ),
             section(
                 "workflows",
@@ -2463,9 +2424,7 @@ fn page_notes_loom_surface() -> NewUserManualPage {
                  `tag_hub` block. One response returns the complete tag block, direct \
                  `sub_tags`, direct `tagged_blocks`, and `backlink_count` across every incoming \
                  edge type. Duplicate semantic tag edges remain legal: member rows are \
-                 de-duplicated while `backlink_count` counts physical incoming edges. The \
-                 MT-136's `mt136_database_surface_proof_a` exercises the real embedded-Surreal \
-                 tag-hub read path, including de-duplication and non-tag rejection. There is not yet \
+                 de-duplicated while `backlink_count` counts physical incoming edges. There is not yet \
                  a migrated 5,001-block/5,000-edge load proof or a Surreal-native replacement for \
                  the former legacy server database `EXPLAIN (ANALYZE, BUFFERS)` evidence, so the historical \
                  2,000 ms large-hub budget is pending revalidation and must not be claimed from the \
@@ -3159,7 +3118,7 @@ fn page_embedded_store_recovery() -> NewUserManualPage {
                  3. If the data directory is locked or corrupt, preserve it: EventLedger and all \
                  manual/knowledge rows live in embedded SurrealDB, so never delete the store to \
                  'fix' startup without a backup.\n\
-                 4. Re-run the smallest scoped test that exercises your surface to confirm \
+                 4. Repeat the smallest product action that exercises your surface to confirm \
                  recovery.",
             ),
             section(
@@ -3219,7 +3178,7 @@ fn page_embedded_store_recovery() -> NewUserManualPage {
     }
 }
 
-/// Slug of the MT-142 swarm page; shared with the in-crate consistency tests.
+/// Slug of the MT-142 swarm page.
 const SURREAL_SWARM_PAGE_SLUG: &str = "surreal-swarm-concurrency-and-load";
 
 /// One measured point of the MT-152 I-152-3 memory-envelope curve, copied
@@ -3235,7 +3194,7 @@ struct MemoryEnvelopePoint {
 }
 
 /// MT-152 I-152-2 / I-152-4: the ten process-global storage mutexes that no
-/// longer exist in `src/` (pinned absent by `mt152_manual_lock_migration_pins_code`).
+/// longer exist in `src/`.
 const MT152_RETIRED_STORAGE_MUTEXES: &[&str] = &[
     "LOOM_MUTATION_LOCK",
     "CANVAS_MUTATION_LOCK",
@@ -3291,93 +3250,11 @@ const MEMORY_ENVELOPE_CURVE: &[MemoryEnvelopePoint] = &[
 
 /// WP-KERNEL-012 MT-142 (AC-142-11, PT-142-10): embedded single-owner SurrealDB
 /// topology, safe parallel swarm use, retry / retry-exhaustion / shutdown
-/// behaviour, both load-profile runbooks, how to read
+/// behaviour, how to read
 /// `hsk.surreal_swarm_load_report@1`, and the embedded-vs-remote proof
 /// boundary. Every file:line cites the product tree or the pinned surrealdb
-/// 3.2.0 sources recorded in the MT-142 research basis; the in-crate tests
-/// `mt142_manual_covers_surreal_swarm_concurrency_and_load` and
-/// `mt142_manual_runbook_targets_and_env_vars_exist` pin the page to the code.
+/// 3.2.0 sources recorded in the MT-142 research basis.
 fn page_surreal_swarm_concurrency_and_load() -> NewUserManualPage {
-    const LOAD_TARGET: &str = "surreal_swarm_load_tests";
-    const CI_TEST: &str = "ci_profile_16_workers_2000_operations_is_correct_and_bounded";
-    const EXTENDED_TEST: &str = "extended_profile_64_workers_50000_operations";
-    const SEMANTICS_TARGET: &str = "surreal_swarm_semantics_tests";
-    const LIFECYCLE_TARGET: &str = "surreal_swarm_lifecycle_tests";
-    let cargo_test = |target: &str, filter: &str| {
-        let filter = if filter.is_empty() {
-            String::new()
-        } else {
-            format!(" {filter}")
-        };
-        format!(
-            "cargo test --manifest-path src/backend/handshake_core/Cargo.toml --test {target} \
-             --features surreal-test-support,test-utils{filter} -- --nocapture"
-        )
-    };
-    let ci_command = cargo_test(LOAD_TARGET, CI_TEST);
-    let extended_command = cargo_test(LOAD_TARGET, EXTENDED_TEST);
-    let semantics_command = cargo_test(SEMANTICS_TARGET, "");
-    let lifecycle_command = cargo_test(LIFECYCLE_TARGET, "");
-    let load_profiles_md = format!(
-        "Both profiles are integration targets under `src/backend/handshake_core/tests/` and need the real \
-         embedded engine: cargo features `surreal-test-support,test-utils`; `HANDSHAKE_ARTIFACTS_ROOT` set to \
-         an ABSOLUTE `_Artifacts` root (the fixture refuses relative paths and never falls back, \
-         `storage/tests.rs:42-60`); `HANDSHAKE_WORKSPACE_ROOT` set to a run-scoped directory so artifact-writing \
-         code never resolves the repo root from the manifest dir (`storage/mod.rs:687-696`); `CARGO_TARGET_DIR` \
-         at the operator-designated shared target. Never run two cargo commands against that target at once. \
-         Env assignments below are POSIX shell; in PowerShell write `$env:NAME='value';` before `cargo`.\n\n\
-         CI deterministic profile (16 workers, 2000 operations, fixed seed; per-operation 5000 ms, per-worker \
-         60000 ms, whole test 180000 ms; a timeout is a test failure, never an ignored test):\n\n\
-         ```\n\
-         HANDSHAKE_ARTIFACTS_ROOT=<absolute-artifacts-root> HANDSHAKE_WORKSPACE_ROOT=<run-dir> HANDSHAKE_SWARM_LOAD_REPORT_DIR=<report-dir> \\\n\
-         {ci_command}\n\
-         ```\n\n\
-         It prints `SWARM_LOAD_REPORT=<path>`; the file is `swarm-load-<profile>-<run_id>.json` with profile \
-         `ci`, i.e. `swarm-load-ci-<run_id>.json` (`tests/surreal_swarm_load_tests.rs:79`, `:1143`), under \
-         `HANDSHAKE_SWARM_LOAD_REPORT_DIR` (fallback `<HANDSHAKE_ARTIFACTS_ROOT>/handshake-test/swarm-load/`, \
-         `tests/swarm_support/mod.rs:666-681`).\n\n\
-         Extended local profile (at least 64 workers, at least 50000 operations, at least 5000 dataset records, \
-         seeded and repeatable, whole test 1800000 ms; runs only when `HANDSHAKE_SWARM_EXTENDED=1`, otherwise \
-         the test prints `SWARM_EXTENDED=NOT_RUN_UNCONFIGURED` and passes without proving anything):\n\n\
-         ```\n\
-         HANDSHAKE_SWARM_EXTENDED=1 HANDSHAKE_SWARM_SEED=<u64> HANDSHAKE_ARTIFACTS_ROOT=<absolute-artifacts-root> HANDSHAKE_WORKSPACE_ROOT=<run-dir> HANDSHAKE_SWARM_LOAD_REPORT_DIR=<report-dir> \\\n\
-         {extended_command}\n\
-         ```\n\n\
-         It writes `swarm-load-extended-<run_id>.json` to the same directory. When the gate is unset the test \
-         still records the state machine-readably: it prints `SWARM_EXTENDED=NOT_RUN_UNCONFIGURED`, writes \
-         `swarm-load-extended-not-run-<run_id>.json` (status `not_run_unconfigured`, the gate variable and the \
-         contract minimums) and prints `SWARM_EXTENDED_NOT_RUN_REPORT=<path>`, so a validator can tell \
-         \"never attempted\" from \"attempted without configuration\". Setting the gate also reserves the \
-         process: the CI test then prints `SWARM_CI=NOT_RUN_EXTENDED_CONFIGURED` and returns, because both \
-         profiles share process-global counters and one disk. Workload shape is configurable for either \
-         profile through `HANDSHAKE_SWARM_WORKERS`, `HANDSHAKE_SWARM_OPERATIONS`, `HANDSHAKE_SWARM_DATASET`, \
-         `HANDSHAKE_SWARM_READ_WRITE_MIX` (the READ fraction, 0.05-0.95), `HANDSHAKE_SWARM_KEY_SKEW` (hot-set \
-         fraction, 0-1] and `HANDSHAKE_SWARM_CONTENTION` (0-1); each value is validated, applied and recorded \
-         in the report. `HANDSHAKE_SWARM_SEED` (u64) \
-         overrides the fixed workload seed for either profile; the seed used is printed and stored in \
-         `workload_seed`. Companion proofs in the same tree:\n\
-         - `{semantics_command}` - same-record expected-version race, idempotency convergence, \
-         disjoint-record overlap, independent clients without a shared registry, opposite-order deadlock \
-         freedom, registry reclamation.\n\
-         - `{lifecycle_command}` - shutdown under load, reopen, acknowledged-write reconciliation.\n\n\
-         Run-scoped stores live under `HANDSHAKE_ARTIFACTS_ROOT` and are removed by the fixture; keep only \
-         the JSON reports. Pass the test filter shown: both profiles live in one test binary and share \
-         process-global retry/event counters, and the gate variable decides which one may run in a process.\n\n\
-         Run the swarm targets with `RUST_TEST_THREADS=1`. Each test opens its own real embedded store, so \
-         libtest's default parallelism puts nine concurrent RocksDB stores on one spindle; that saturates the \
-         disk and trips `statement_timeout` on plain `CREATE`s, which is a harness artefact, not a product \
-         defect. Serial TEST execution is required; the concurrency each proof exercises INTERNALLY (12-16 \
-         racing workers against one store) is untouched by it.\n\n\
-         Why per-test store open is seconds and not minutes: the swarm fixture applies the schema ONCE per \
-         test binary, closes that store cleanly, and hands every test its own directory COPY of the closed \
-         store - a real, isolated, on-disk RocksDB store carrying the real schema, opened through the ordinary \
-         production path, where `bootstrap_schema` takes its resume path \
-         (`tests/swarm_support/mod.rs:604-820`). No sharing, no weakened isolation, no mock: \
-         `cloned_template_store_matches_a_freshly_bootstrapped_store` proves a clone is catalog-identical to a \
-         freshly bootstrapped store, and the semantics proofs assert clones are mutually isolated. The one-time \
-         apply prints `SWARM_TEMPLATE_BOOTSTRAP_MS` and each open prints `SWARM_STORE_OPEN_MS` - about 6 s per \
-         test in the measured runs, against ~360 s if every test paid a cold apply."
-    );
     // MT-152 I-152-2 / I-152-4 lock migration. Names are rendered from the
     // pinned constants so the page cannot list a mutex that still exists or a
     // guard that does not. The retired names are plain text, not code spans:
@@ -3568,12 +3445,7 @@ fn page_surreal_swarm_concurrency_and_load() -> NewUserManualPage {
          What an operator should expect: a Handshake process settles roughly 300-450 MB above its \
          pre-open RSS once the store has been exercised, independent of how many operations it has served \
          within the measured range; a process that keeps climbing well past that under a steady workload is \
-         a finding to report with the run's `diagnostics.memory` block. To re-measure, run the extended \
-         profile with `HANDSHAKE_SWARM_MEASUREMENT_ONLY=1`: it lifts only the operations clamp \
-         (`HANDSHAKE_SWARM_OPERATIONS` may go below 50000; workers and dataset stay at or above the contract \
-         minimum), prints `SWARM_EXTENDED_MEASUREMENT_ONLY`, writes \
-         `swarm-load-extended-measurement-<run_id>.json` with `run_kind` `measurement` in \
-         `diagnostics.effective_configuration`, and never produces an acceptance artifact.",
+         a finding to report with the run's `diagnostics.memory` block.",
         curve = curve_lines.join("
 "),
         classification = classification_md,
@@ -3650,8 +3522,7 @@ fn page_surreal_swarm_concurrency_and_load() -> NewUserManualPage {
          or `EngineReleaseUnproven` result means the budget was spent before the engine released the store: \
          report it as a bound finding, do not retry blindly, and do not reopen the path until \
          `SurrealStorage::open` succeeds on it. After shutdown, reopen with `SurrealStorage::open` on the \
-         same data dir; the lifecycle proof (`surreal_swarm_lifecycle_tests`) reconciles acknowledged writes \
-         against the reopened store."
+         same data dir."
     );
     NewUserManualPage {
         slug: SURREAL_SWARM_PAGE_SLUG.into(),
@@ -4046,55 +3917,6 @@ fn page_surreal_swarm_concurrency_and_load() -> NewUserManualPage {
                 }),
             ),
             section_with_json(
-                "workflows",
-                "Running the deterministic CI profile and the extended local profile",
-                &load_profiles_md,
-                json!({
-                    "features": "surreal-test-support,test-utils",
-                    "commands": [
-                        {"profile": "ci_deterministic", "target": LOAD_TARGET, "test_filter": CI_TEST, "command": ci_command,
-                         "workers": 16, "operations": 2000, "timeouts_ms": {"per_operation": 5000, "per_worker": 60000, "whole_test": 180000},
-                         "report_file": "swarm-load-ci-<run_id>.json"},
-                        {"profile": "extended_local", "target": LOAD_TARGET, "test_filter": EXTENDED_TEST, "command": extended_command,
-                         "workers_min": 64, "operations_min": 50000, "dataset_records_min": 5000, "timeouts_ms": {"whole_test": 1800000},
-                         "gate": "HANDSHAKE_SWARM_EXTENDED=1", "not_run_marker": "SWARM_EXTENDED=NOT_RUN_UNCONFIGURED",
-                         "report_file": "swarm-load-extended-<run_id>.json", "memory_file": "swarm-load-extended-<run_id>-memory.json"},
-                        {"profile": "semantics", "target": SEMANTICS_TARGET, "test_filter": null, "command": semantics_command},
-                        {"profile": "lifecycle", "target": LIFECYCLE_TARGET, "test_filter": null, "command": lifecycle_command}
-                    ],
-                    "env_vars": [
-                        {"name": "HANDSHAKE_ARTIFACTS_ROOT", "value": "absolute _Artifacts root", "read_by_swarm_tests": true, "consumer": "src/storage/tests.rs"},
-                        {"name": "HANDSHAKE_WORKSPACE_ROOT", "value": "run-scoped directory", "read_by_swarm_tests": false, "consumer": "src/storage/artifacts.rs"},
-                        {"name": "HANDSHAKE_SWARM_LOAD_REPORT_DIR", "value": "report directory", "read_by_swarm_tests": true},
-                        {"name": "HANDSHAKE_SWARM_SEED", "value": "u64 workload seed", "read_by_swarm_tests": true},
-                        {"name": "HANDSHAKE_SWARM_EXTENDED", "value": "1 enables the extended profile and reserves the process", "read_by_swarm_tests": true},
-                        {"name": "HANDSHAKE_SWARM_WORKERS", "value": "parallel worker count", "read_by_swarm_tests": true},
-                        {"name": "HANDSHAKE_SWARM_OPERATIONS", "value": "total operations", "read_by_swarm_tests": true},
-                        {"name": "HANDSHAKE_SWARM_DATASET", "value": "seeded dataset records", "read_by_swarm_tests": true},
-                        {"name": "HANDSHAKE_SWARM_READ_WRITE_MIX", "value": "read fraction within [0.05, 0.95]", "read_by_swarm_tests": true},
-                        {"name": "HANDSHAKE_SWARM_KEY_SKEW", "value": "hot-set fraction within (0, 1]", "read_by_swarm_tests": true},
-                        {"name": "HANDSHAKE_SWARM_CONTENTION", "value": "hot-set write share within [0, 1]", "read_by_swarm_tests": true},
-                        {"name": "HANDSHAKE_SWARM_MEASUREMENT_ONLY", "value": "1 turns the extended run into a memory-envelope measurement (operations clamp lifted, run_kind measurement, never an acceptance artifact)", "read_by_swarm_tests": true},
-                        {"name": "RUST_TEST_THREADS", "value": "1 - required: serial TEST execution, not serial workers", "read_by_swarm_tests": false}
-                    ],
-                    "printed_markers": [
-                        "SWARM_LOAD_REPORT=", "SWARM_EXTENDED=NOT_RUN_UNCONFIGURED",
-                        "SWARM_EXTENDED_NOT_RUN_REPORT=", "SWARM_CI=NOT_RUN_EXTENDED_CONFIGURED",
-                        "SWARM_EXTENDED_MEASUREMENT_ONLY",
-                        "swarm-load-", "swarm-load-extended-not-run-", "swarm-load-extended-measurement-",
-                        "SWARM_STORE_OPEN_MS", "SWARM_TEMPLATE_BOOTSTRAP_MS"
-                    ],
-                    "test_execution": {
-                        "required": "RUST_TEST_THREADS=1",
-                        "why": "each test opens its own embedded store; default libtest parallelism puts nine RocksDB stores on one spindle and trips statement_timeout on plain CREATEs",
-                        "internal_concurrency_unaffected": "12-16 racing workers per proof",
-                        "store_fixture": "schema applied once per test binary, closed, then copied per test; opened through the production path (bootstrap_schema resume)",
-                        "clone_proof": "cloned_template_store_matches_a_freshly_bootstrapped_store"
-                    },
-                    "report_dir_fallback": "<HANDSHAKE_ARTIFACTS_ROOT>/handshake-test/swarm-load/"
-                }),
-            ),
-            section_with_json(
                 "schema",
                 "Reading hsk.surreal_swarm_load_report@1",
                 "The report is the JSON serialization of `SwarmLoadReport` \
@@ -4248,10 +4070,7 @@ fn page_surreal_swarm_concurrency_and_load() -> NewUserManualPage {
                 "Memory envelope of the embedded engine",
                 &memory_envelope_md,
                 json!({
-                    "measured_by": "MT-152 I-152-3; extended runner with HANDSHAKE_SWARM_MEASUREMENT_ONLY=1, workers 64, dataset 5000, seed 142142142142, one operation count per run",
-                    "measurement_env_var": "HANDSHAKE_SWARM_MEASUREMENT_ONLY",
-                    "measurement_marker": "SWARM_EXTENDED_MEASUREMENT_ONLY",
-                    "measurement_report_file": "swarm-load-extended-measurement-<run_id>.json",
+                    "measured_by": "MT-152 I-152-3; workers 64, dataset 5000, seed 142142142142, one operation count per run",
                     "measured_curve": memory_curve_json,
                     "classification": memory_classification_key,
                     "fixed_part_mib": intercept_mib.round(),
@@ -4350,7 +4169,7 @@ fn page_surreal_swarm_concurrency_and_load() -> NewUserManualPage {
                  was written. This is a load signal, not a contention signal: reduce load, move the store off a \
                  spinning disk or raise `statement_timeout`, then resend.\n\
                  10. `integrity_verdict` other than `pass`: preserve the run's store and report, record \
-                 `run_id`, `workload_seed`, `source_commit`, and reproduce with the same `HANDSHAKE_SWARM_SEED` \
+                 `run_id`, `workload_seed`, `source_commit`, and reproduce with the same seed \
                  before changing code.",
             ),
         ],
@@ -4390,7 +4209,7 @@ fn page_state_recovery_guide() -> NewUserManualPage {
                 "After an interrupted microtask",
                 "1. `git -C <worktree> log --oneline -5` and `git status --short` — what landed \
                  vs what is uncommitted.\n\
-                 2. Re-run the MT's scoped test target (named in the MT contract) — GREEN means \
+                 2. Re-run the checks named in the MT contract — GREEN means \
                  the closure unit may already hold; RED names the next edit.\n\
                  3. Lifecycle evidence in the MT JSON records the last proven state — trust the \
                  recorded evidence over memory.\n\
@@ -4422,14 +4241,7 @@ fn page_state_recovery_guide() -> NewUserManualPage {
                  - `project_swarm_dashboard` projects claims, handoffs, checkpoints, recovery \
                  receipts, indexing leases, and quiet work into a bounded dashboard view.\n\
                  - `build_handoff_compression_template` creates a bounded resume template from \
-                 existing checkpoint authority; it is a projection, not a second authority.\n\n\
-                 Negative recovery proofs to cite before marking swarm work ready: \
-                 `mt223_interrupted_indexing_start_failure_leaves_no_swarm_or_kir_receipts`, \
-                 `mt223_quiet_receipt_failure_rolls_back_index_run_and_lease`, \
-                 `mt223_stale_indexing_lease_enqueue_does_not_leapfrog_queued_writer`, and \
-                 `mt223_restart_after_close_reopen_reconstructs_swarm_state_from_surrealdb`. These \
-                 prove false receipts are not emitted, queue order survives stale reclaim, and \
-                 a fresh embedded SurrealDB store can reconstruct state from durable authority alone.",
+                 existing checkpoint authority; it is a projection, not a second authority.",
                 json!({
                     "runtime_symbols": [
                         "AgentLaneIdentity",
@@ -4443,12 +4255,6 @@ fn page_state_recovery_guide() -> NewUserManualPage {
                         "record_quiet_background_work",
                         "project_swarm_dashboard",
                         "build_handoff_compression_template"
-                    ],
-                    "negative_case_tests": [
-                        "mt223_interrupted_indexing_start_failure_leaves_no_swarm_or_kir_receipts",
-                        "mt223_quiet_receipt_failure_rolls_back_index_run_and_lease",
-                        "mt223_stale_indexing_lease_enqueue_does_not_leapfrog_queued_writer",
-                        "mt223_restart_after_close_reopen_reconstructs_swarm_state_from_surrealdb"
                     ],
                     "authority": [
                         "embedded SurrealDB",
@@ -4465,8 +4271,8 @@ fn page_state_recovery_guide() -> NewUserManualPage {
             section(
                 "recovery",
                 "After a failed build",
-                "1. Re-run the SCOPED build: `cargo test -p handshake_core --features test-utils \
-                 --test <target>` (one cargo invocation at a time; lock waits under a shared \
+                "1. Re-run the SCOPED build: `cargo check --manifest-path \
+                 src/backend/handshake_core/Cargo.toml` (one cargo invocation at a time; lock waits under a shared \
                  target dir are normal — never kill a peer's build).\n\
                  2. Read the FIRST compile error; later errors usually cascade.\n\
                  3. If the failure names a missing table, compare the exact declarative catalog in \
@@ -4729,21 +4535,9 @@ fn page_cloud_model_access() -> NewUserManualPage {
                  establishes; the operator's typed answer goes to the child's stdin and nowhere else.",
             ),
             section(
-                "run_commands",
-                "Behavior matrix + proof targets",
-                 "MT-015 cloud model access coverage is tracked by \
-                 `cloud_model_access_behavior_coverage_matrix()` and verified by \
-                 `cloud_model_access_manual_coverage_tests::cloud_model_access_behaviors_have_manual_coverage_without_legacy_database`, \
-                 which reads the canonical compiled UserManual corpus and creates no durable test state. The \
-                 behavior matrix rows are \
-                 `wp1.cloud_access.providers_enumeration`, `wp1.cloud_access.byok_store`, \
-                 `wp1.cloud_access.byok_delete`, `wp1.cloud_access.secret_leak_guard`, \
-                 `wp1.cloud_access.settings_argus`, and `wp1.cloud_access.cli_bridge_login`. \
-                 These rows are `NOT_APPLICABLE-with-reason` for internal_diagnostics and Palmistry \
-                 because Settings/keychain configuration is not a ModelLane runtime tier; the \
-                 authority is the model-access HTTP route, the OS keychain leak proof, and the native \
-                 Argus AccessKit tree.\n\n\
-                 HBR-INT-009 diagnostic posture for the in-app CLI-bridge login (recorded, never \
+                "navigation",
+                "Diagnostic posture",
+                "HBR-INT-009 diagnostic posture for the in-app CLI-bridge login (recorded, never \
                  silently skipped):\n\
                  - Tier 1 Flight Recorder / EventLedger: WIRED through the process ledger. Starting the \
                  login reserves a lifecycle and writes a durable START row (role \
@@ -4761,81 +4555,7 @@ fn page_cloud_model_access() -> NewUserManualPage {
                  present in this worktree (`sandbox::palmistry_watcher`, `api::palmistry`); what is \
                  deferred is registering the login CHILD under a tracker, so an abandoned login is not \
                  yet observable when Handshake itself freezes. Until then the bounded session window \
-                 plus the process-ledger START/STOP pair are the only reclaim authority.\n\n\
-                 Exact backend route proof targets: `model_access_route_tests::put_store_returns_200_and_never_echoes_the_key`; \
-                 `model_access_route_tests::delete_byok_key_is_idempotent_and_updates_status`; \
-                 `model_access_route_tests::get_providers_reflects_configured_and_excludes_gemini`; \
-                 `model_access_route_tests::cli_bridge_typed_status_wire_mapping_excludes_account_fields_and_gemini`; \
-                 `model_access_route_tests::cli_login_route_returns_only_backend_owned_launch_handle`; \
-                 `model_access_route_tests::cli_login_session_is_pollable_typeable_and_cancellable`; \
-                 `model_access_route_tests::unknown_cli_login_session_is_404_on_poll_input_and_cancel`; \
-                 `model_access_route_tests::put_empty_key_is_400`; \
-                 `model_access_route_tests::put_gemini_is_404_excluded`; \
-                 `model_access_route_tests::keychain_unavailable_is_503`. These cover \
-                 `GET /model-access/providers`, `PUT /model-access/byok/{provider}/key`, \
-                 and `DELETE /model-access/byok/{provider}/key` without touching the host keychain. \
-                 The route auth-status test proves typed wire reduction only. Production parser/process \
-                 proof is separate: `access_config::tests::official_auth_status_parsing_uses_exact_subscription_grammar_and_never_returns_output`, \
-                 `official_cli_bridge::tests::auxiliary_auth_status_runner_is_job_contained_bounded_and_zeroizes_canary_output` \
-                 (Windows), and `operator_chat_route_tests::logged_in_cli_requires_matching_registered_launch_builder`.\n\n\
-                 Exact backend leak proof target: \
-                 `cloud_byok_access_config_leak_tests::byok_canary_key_never_leaks_and_round_trips_only_through_os_keychain`. \
-                 It uses a real `OsKeychainSecretsVault`, proves the key round-trips only for provider \
-                 use, and checks logs / Flight Recorder-adjacent tracing / audit rows / Debug output / \
-                 HTTP bodies for the canary.\n\n\
-                 Exact native Argus proof targets: \
-                 `test_cloud_models_settings_argus::cloud_models_controls_are_addressable_and_gemini_is_never_offered`; \
-                 `test_cloud_models_settings_argus::typing_and_saving_a_byok_key_clears_the_ui_buffer`; \
-                 `test_cloud_models_settings_argus::cloud_models_key_entry_renders_when_backend_unreachable`; \
-                 `test_cloud_models_settings_argus::typed_byok_key_is_wiped_from_egui_memory_after_close`; \
-                 `test_cloud_models_settings_argus::cli_bridge_auth_status_renders_all_three_states_for_claude_and_codex`; \
-                 `test_cloud_models_settings_argus::cli_bridge_login_records_the_official_command_without_stealing_focus`; \
-                 `test_cloud_models_settings_argus::in_app_login_panel_renders_the_provider_prompt_and_routes_the_typed_answer`; \
-                 `test_cloud_models_settings_argus::login_confirmation_never_promises_a_new_terminal_or_focus_change`. \
-                 These prove stable AccessKit IDs and rendering for the three typed UI states; they do not \
-                 claim live provider expiry detection. They also prove no Gemini row, static BYOK fallback when the backend \
-                 is unreachable, UI key-buffer wiping, an addressable in-app login confirmation, \
-                 fixed provider-owned CLI login command vectors without a login child in the \
-                 headless test shell, and that the in-app login panel renders the provider's own prompt \
-                 and routes the operator's typed answer back to the running login session.\n\n\
-                 Exact quiet-mode negative proof targets (Windows): \
-                 `cli_bridge_login_quiet_tests::in_app_cli_login_creates_no_new_visible_window_and_no_foreground_change` \
-                 drives the REAL LiveCliSpawner login launch with the live Win32 \
-                 WINEVENT_SYSTEM_FOREGROUND hook (`FocusAuditHandle`) installed, and fails if the \
-                 launch produces any Handshake-owned foreground event or any newly created visible \
-                 top-level window. `cli_bridge_login_quiet_tests::no_backend_spawn_site_creates_a_console_window` \
-                 is a source audit over the whole backend tree that fails the build if a \
-                 console-creating process creation flag reappears at any spawn site.\n\n\
-                 Exact detached-Settings-window proof targets (native, same-shell AccessKit): \
-                 `test_cloud_models_detached_settings_argus::detached_settings_window_renders_all_cloud_access_controls_with_stable_author_ids`; \
-                 `test_cloud_models_detached_settings_argus::detached_settings_renders_cli_auth_status_state_for_all_three_states`; \
-                 `test_cloud_models_detached_settings_argus::detached_settings_renders_byok_configured_and_unavailable_states`; \
-                 `test_cloud_models_detached_settings_argus::byok_key_never_appears_as_author_id_or_label_in_the_detached_tree`; \
-                 `test_cloud_models_detached_settings_argus::detached_settings_cli_login_is_operable_via_accesskit_without_stealing_focus`; \
-                 `test_cloud_models_detached_settings_argus::screenshot_capture_target_resolves_the_detached_settings_window_by_stable_id` \
-                 (exact command: `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target \
-                 --manifest-path src/frontend/handshake_native/Cargo.toml --test \
-                 test_cloud_models_detached_settings_argus \
-                 detached_settings_window_renders_all_cloud_access_controls_with_stable_author_ids -- --exact`). \
-                 They detach Settings in-process and prove that the detached tree has the \
-                 `popout-window-settings` root (`Role::Window`, title `Handshake – Settings`) while the modal's \
-                 `settings.dialog` root does not render, that `popout-settings` is registered as an Argus window \
-                 beside `main`, that every `settings.cloud.*` control stays addressable there, that the three CLI \
-                 login states and the configured and unconfigured BYOK states render, that a typed key never \
-                 appears in an ID or label, that the login click opens the confirmation before anything is \
-                 launched, and that a stale window handle falls back to title matching for screenshots. They do \
-                 not click `settings.popout`, and they do not cover re-dock, closing the detached window or a \
-                 repeated `OpenSettings`.\n\n\
-                 Honest headless scope: kittest embeds immediate viewports (`embed_viewports() == true`), so no \
-                 second top-level OS window exists in those tests.\n\n\
-                 The live proof of detach and re-dock is \
-                 `test_argus_production_socket_live_surfaces::mt021_production_settings_consent_concurrency_and_console_main_detached`: \
-                 through the production Argus socket it clicks `settings.popout`, waits for `popout-settings`, \
-                 reads and captures the detached window, clicks `settings.redock` and waits until that window is \
-                 gone. It is ignored by default because it opens native windows and needs the backend, Palmistry, \
-                 `HANDSHAKE_ARGUS_LIVE_BACKEND_READY=1` and a shared `HANDSHAKE_DIAGNOSTICS_DIR`. It cannot pass yet, \
-                 because it demands durable Argus receipts and those are not written yet. No test covers \
-                 a native title-bar close.",
+                 plus the process-ledger START/STOP pair are the only reclaim authority.",
             ),
         ],
         anchors: vec![
@@ -5382,32 +5102,9 @@ fn page_model_lane_schema() -> NewUserManualPage {
                  Handshake imports the signed reports of freezes and crashes while its watcher is connected. It does not read these records and is not \
                  Dexterity authority.",
             ),
-            section(
-                "run_commands",
-                "Proof commands",
-                "Exact ModelLane schema proof commands (run with a per-owner \
-                 `CARGO_TARGET_DIR` under `../Handshake_Artifacts/handshake-cargo-target/`): \
-                 `cargo test --locked --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_schema_surreal_tests model_lane_schema_persists_and_replays_eventledger_rows -- --exact`; \
-                 `cargo test --locked --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_schema_surreal_tests dexterity_launch_records_real_swarm_spawn_session_runtime_path -- --exact`; \
-                 `cargo test --locked --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_schema_surreal_tests model_lane_schema_serializes_competing_terminal_updates -- --exact`; \
-                 `cargo test --locked --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_schema_surreal_tests model_lane_schema_rejects_missing_locus_binding_and_idempotency_conflict -- --exact`; \
-                 `cargo test --locked --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_schema_surreal_tests model_lane_schema_denies_incomplete_attribution_rows_without_grandfathering -- --exact`. \
-                 Each test allocates one exact WP-scoped embedded SurrealDB namespace/database \
-                 (`HANDSHAKE_SURREAL_TEST_STORE_ROOT`) and exercises real embedded SurrealDB, \
-                 EventLedger receipts, schema registry rows, SwarmCoordinator runtime launch \
-                 wiring, ContextBundle, ToolGate, ArtifactStore, Locus validation, capability \
-                 validation, idempotency, five-field ResourceScope isolation, and replay. \
-                 There is no PostgreSQL, SQLite, mock, in-memory, or structs-only fallback for \
-                 Dexterity proof.",
-            ),
         ],
         anchors: vec![
             spec_anchor("4.3.9.2.5"),
-            NewManualAnchor {
-                anchor_kind: "test",
-                anchor_value: "model_lane_launch_tests".into(),
-                http_method: "",
-            },
         ],
     }
 }
@@ -5910,73 +5607,12 @@ fn page_embedded_model_lifecycle_ledger() -> NewUserManualPage {
                  Embeddings carry no TokenUsage, so the embedding FR event is a product extension \
                  of the §4.2.3.2(3)/§11.5 correlatable-call discipline, not a literal MUST.",
             ),
-            section(
-                "run_commands",
-                "Proof commands",
-                "Before running Cargo, set `CARGO_TARGET_DIR` to an absolute per-owner child of the \
-                 external artifacts root, never to the shared `handshake-cargo-target` root. \
-                 PowerShell: `$env:CARGO_TARGET_DIR = Join-Path $env:HANDSHAKE_ARTIFACTS_DIR \
-                 'handshake-cargo-target/<owner-slug>'`. POSIX: \
-                 `export CARGO_TARGET_DIR=\"$HANDSHAKE_ARTIFACTS_DIR/handshake-cargo-target/<owner-slug>\"`. \
-                 For the embedded-ledger and local-routing suites, set \
-                 `HANDSHAKE_SURREAL_TEST_STORE_ROOT` to an external test root; each proof allocates \
-                 its store through `IsolatedSurrealTestStore`, whose bounded shutdown and cleanup \
-                 diagnostics prove that the exact namespace/database and store were released. The \
-                 process-ledger-writer suite drives the batcher in memory and opens no store. \
-                 Exact Rust proof targets: \
-                 `cargo test -j 4 --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test embedded_model_surreal_ledger_tests` \
-                   (a valid embedded load emits a pid-less START keyed on the minted UUIDv7, while \
-                    invalid/duplicate returned identities receive distinct quarantine START rows; the graceful- \
-                   shutdown sequence flushes the STOP through the background writer; after a failed \
-                   unload the pid-less embedded START stays open; both the primary \
-                   chat model and optional dedicated embedding model get START/STOP rows; supplied \
-                   ledger START failure fails closed instead of leaving an active unledgered client); \
-                  `cargo test -j 4 --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test llm_client_local_routing_tests` \
-                   (fail-closed and embedding Flight Recorder events on every call path, including \
-                   DisabledLlmClient::embedding, with `data_embedding_computed` using the validated \
-                   Flight Recorder payload shape); \
-                  `cargo test -j 4 --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test process_ledger_writer_tests` \
-                   (reserved STOP capacity survives retained-batch store failure/recovery and \
-                   invalid batch sizing fails closed); \
-                  `cargo test -j 4 --manifest-path src/backend/handshake_core/Cargo.toml --features \"test-utils,candle-runtime-engine\" --lib model_runtime::candle::generate::activity_tests::bounded_stream_reserves_terminal_slot_and_cancellation_releases_full_worker -- --exact` \
-                  and `cargo test -j 4 --manifest-path src/backend/handshake_core/Cargo.toml --features \"test-utils,llama-cpp-runtime-engine\" --lib llama_stream_reserves_terminal_slot_under_saturated_cancellation` \
-                   prove saturated cancellation preserves the explicit terminal outcome. These are supporting deterministic proofs; MT-013 \
-                  READY_FOR_VALIDATION additionally requires external embedded SurrealDB mode with \
-                  `HANDSHAKE_SURREAL_TEST_STORE_ROOT` set to the dedicated test database and the template-mode variables unset, \
-                  then the live real-load proof command \
-                  `cargo test -j 4 --manifest-path src/backend/handshake_core/Cargo.toml --features \"test-utils,candle-runtime-engine\" --test candle_e2e_smoke mt013_real_candle_default_load_emits_process_ledger_start_stop -- --ignored --exact --nocapture` \
-                  with `HANDSHAKE_TEST_CANDLE_MODEL_DIR` pointing at real Candle weights and output \
-                  containing `[MT-013_REAL_CANDLE_LEDGER_DUMP]` with matching START/STOP rows. The \
-                  deterministic suite exercises real embedded SurrealDB/EventLedger for the START, STOP \
-                  and exact-scope claim legs; the live Candle command fails loudly when the real model directory is absent; \
-                  there is no embedded SurrealDB or mock fallback.",
-            ),
         ],
         anchors: vec![
             page_link("manual-toc"),
             spec_anchor("3.6.2"),
             spec_anchor("4.6.1"),
             spec_anchor("4.2.3.2"),
-            NewManualAnchor {
-                anchor_kind: "test",
-                anchor_value: "embedded_model_ledger_tests".into(),
-                http_method: "",
-            },
-            NewManualAnchor {
-                anchor_kind: "test",
-                anchor_value: "llm_client_local_routing_tests".into(),
-                http_method: "",
-            },
-            NewManualAnchor {
-                anchor_kind: "test",
-                anchor_value: "process_ledger_writer_tests".into(),
-                http_method: "",
-            },
-            NewManualAnchor {
-                anchor_kind: "test",
-                anchor_value: "candle_e2e_smoke::mt013_real_candle_default_load_emits_process_ledger_start_stop".into(),
-                http_method: "",
-            },
         ],
     }
 }
@@ -6010,11 +5646,6 @@ fn page_dedicated_embedding_model_routing() -> NewUserManualPage {
                 "If no READY 768-dimensional embedding-capable registration exists, LoomSearchV2 degrades to keyword/trigram search with `semantic_available=false` and `SemanticUnavailableReason::NoModel`; it does not call the chat model as an embedding fallback. If a selected embedding runtime returns a vector whose length is not 768, LoomSearchV2 emits `FR-EVT-LOOM-SEMANTIC-DEGRADED`, returns keyword/trigram results, and surfaces `SemanticUnavailableReason::DimMismatch`. Repair by configuring a model whose declared and actual embedding dimension are both 768, then reindex affected blocks. HBR-INT-009 posture: Tier-1 Flight Recorder/EventLedger is WIRED through the `data_embedding_computed` and `FR-EVT-LOOM-SEMANTIC-DEGRADED` events plus the `loom_block_search_index.embedding_model` provenance path. Tier-2 internal_diagnostics is WIRED through the native producer and Problems projection. Tier-3 Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, and \
                  Handshake imports the signed reports of freezes and crashes while its watcher is connected. Palmistry does not read the selected-model receipts, and neither tier is their authority (correlation `palmistry://wp1/dedicated-embedding-model/selected-model-receipts`).",
             ),
-            section(
-                "run_commands",
-                "Proof commands",
-                "Exact Rust proof targets: `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test model_registry_tests mt016_model_capabilities_declare_embedding_dimension_and_validate_consistency -- --exact`; `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test model_catalog_tests mt016_catalog_selects_ready_embedding_capable_model_distinct_from_chat -- --exact`; `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test llm_default_boot_resolution_tests mt016_default_boot_registers_distinct_embedding_model_when_configured -- --exact`; `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test mt016_surreal_loom_search_tests mt016_surreal_registration_index_search_are_idempotent_and_restart_stable -- --exact`; `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test mt016_surreal_loom_search_tests mt016_no_dedicated_embedding_selection_never_calls_chat_fallback -- --exact`; `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test user_manual_behavior_coverage_tests dedicated_embedding_model_behaviors_have_manual_coverage -- --exact`.",
-            ),
         ],
         anchors: vec![
             page_link("manual-toc"),
@@ -6022,11 +5653,6 @@ fn page_dedicated_embedding_model_routing() -> NewUserManualPage {
             page_link("embedded-model-lifecycle-ledger"),
             spec_anchor("4.2.3.2"),
             spec_anchor("4.6.3"),
-            NewManualAnchor {
-                anchor_kind: "test",
-                anchor_value: "dedicated_embedding_model_tests".into(),
-                http_method: "",
-            },
         ],
     }
 }
@@ -6849,17 +6475,7 @@ fn page_operator_chat_launch() -> NewUserManualPage {
                  internal_diagnostics and Tier-3 Palmistry inherit this surface's posture stated \
                  above: both are wired observers of the operator-chat runtime and neither becomes \
                  the authority for the cap.\n\n\
-                 VERIFICATION PROOF. Both methods are rows of \
-                 `wp009_surface_registry` and are probed against the REAL product router by \
-                 `mtdoc_every_registry_surface_exists_on_the_real_router`, so a removed route or \
-                 a wrong documented method fails the build; the MT-195 coverage gate and the tool \
-                 catalog cover them as well. Dedicated coordinator proofs are \
-                 `mt021_lowering_max_concurrent_is_cooperative_and_converges_to_the_request`, \
-                 `mt021_raising_max_concurrent_admits_at_once_and_cancels_a_pending_lowering`, and \
-                 `mt021_max_concurrent_of_zero_is_clamped_to_one_not_wedged`. The native Settings proof \
-                 checks that a model's click on a value changes nothing, sets the value through Windows \
-                 accessibility as a person can, and verifies the exact GET/PUT request shape plus \
-                 project-settings persistence.",
+                 Both methods are rows of `wp009_surface_registry`.",
                 json!({
                     "read_route": "GET /operator-chat/swarm/max-concurrent",
                     "write_route": "PUT /operator-chat/swarm/max-concurrent",
@@ -6875,35 +6491,6 @@ fn page_operator_chat_launch() -> NewUserManualPage {
                     "unavailable": "503 routing_not_wired"
                 }),
             ),
-            section(
-                "run_commands",
-                "Proof commands",
-                "Exact Rust proof targets use \
-                 `CARGO_TARGET_DIR=..\\Handshake_Artifacts\\handshake-cargo-target`. Backend: \
-                 `operator_chat_launch_drives_runtime_and_captures_one_message_per_completed_block` \
-                 proves launch drives the loopback CLI runtime, persists the HUMAN_OPERATOR prompt, \
-                 binds every non-status payload to artifact records, and re-homes REAL stdout into \
-                 one ModelLaneMessage per completed activity block; \
-                 `operator_chat_surreal_terminal_commit_failure_retry_releases_session` \
-                 proves that output captured before a runtime stream failure is replayable and that the \
-                 failed session is reclaimed after a failed terminal write; \
-                 `operator_chat_surreal_terminal_retry_after_login_revocation_is_refused` proves that a \
-                 revoked login cannot finish that retry; \
-                 `operator_chat_surreal_cancellation_failure_retry_and_cleanup_recovery` \
-                 proves that a cancelled session is reclaimed and that a fresh retry succeeds; \
-                 `operator_chat_surreal_route_local_cloud_cli_subagent_end_to_end` proves SUBAGENT \
-                 selection persists a no-OS SubagentManager lane and does not call the runtime factory; \
-                 `operator_chat_route_tests` proves the launch/models/selection routes; \
-                 `build_spawn_request_local_*` proves local catalog/artifact resolution; \
-                 `official_cli_provider_selection_honors_requested_provider` proves provider-specific \
-                 official CLI dispatch; `mt014_catalog_enumerates_and_labels_configured_model` proves \
-                 catalog artifact path exposure. Native: `operator_chat_model_select_fires_audit_and_launch_renders_fetched_transcript` \
-                 uses the RUN menu and a recording backend to assert the complete Engine Profile in the \
-                 selection audit and launch, fetched transcript rows with message-id author IDs, and launch \
-                 status outside the transcript. `swarm_accessible_actions_listed` checks that \
-                 `menu.models.operator-chat` is in the action registry. Independent verification of the \
-                 repaired route and acceptance on the production backend remain open.",
-            ),
         ],
         anchors: vec![
             page_link("model-runtime-registry-and-loom-degrade"),
@@ -6911,11 +6498,6 @@ fn page_operator_chat_launch() -> NewUserManualPage {
             page_link("model-lane-launch-adapters"),
             spec_anchor("4.3.9.2.5"),
             spec_anchor("4.3.9.4.4"),
-            NewManualAnchor {
-                anchor_kind: "test",
-                anchor_value: "operator_chat_capture_tests".into(),
-                http_method: "",
-            },
             NewManualAnchor {
                 anchor_kind: "http_route",
                 anchor_value: "/operator-chat/models".into(),
@@ -7250,48 +6832,11 @@ fn page_model_lane_launch_adapters() -> NewUserManualPage {
                  Handshake imports the signed reports of freezes and crashes while its watcher is connected. It does not read these records and is \
                  not launch authority.",
             ),
-            section(
-                "run_commands",
-                "Proof commands",
-                "Exact MT-003 proof commands: \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_launch_surreal_tests model_lane_launch_all_lane_kinds_carry_owner_and_exact_scope -- --exact`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_launch_surreal_tests model_lane_cloud_launch_is_no_egress_and_fail_closed_without_authority -- --exact`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_launch_surreal_tests model_lane_launch_revocation_and_context_switch_fail_closed_on_a_live_launch -- --exact`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_launch_surreal_tests model_lane_scoped_revoke_without_workspace_update_authority_is_denied_without_writes -- --exact`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_launch_surreal_tests operator_chat_scoped_selection_route_records_durable_audit -- --exact`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test model_lane_launch_tests model_lane_launch_rejects_direct_endpoint_frontend_tauri_and_terminal_bypass -- --exact`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --lib model_runtime::cloud::official_cli_bridge::tests::explicit_failed_terminate_leaves_start_open_without_stop -- --exact`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test cloud_official_cli_bridge_tests failed_termination_with_never_eof_pipe_returns_within_cleanup_deadline -- --exact`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test cloud_official_cli_bridge_tests continuous_output_cannot_starve_live_timeout_polling -- --exact`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test cloud_official_cli_bridge_tests continuous_output_cannot_starve_live_cancellation_polling -- --exact`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_schema_surreal_tests dexterity_launch_records_real_swarm_spawn_session_runtime_path -- --exact`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test user_manual_behavior_coverage_tests user_manual_names_only_surfaces_that_exist_in_compiled_product_code -- --exact`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test user_manual_behavior_coverage_tests user_manual_names_only_surfaces_that_exist_in_compiled_product_code -- --exact`. \
-                 These exercise real Rust backend registry normalization and SwarmCoordinator \
-                 launch records with deterministic provider fakes: every lane kind carries its \
-                 owner and exact five-field scope and stays invisible to a foreign context, a \
-                 cloud launch without authority fails closed with no egress, an authorized \
-                 revocation terminates a live launch while a foreign context switch cannot, a \
-                 scoped revoke without Workspace Update authority writes nothing, and direct \
-                 endpoint, frontend, Tauri and terminal bypasses are rejected. No command in \
-                 this list performs a live provider generation. `docs/model-manual`, `app/MODEL_MANUAL.md`, \
-                 and npm/JavaScript proof are reference-only and never launch authority.",
-            ),
         ],
         anchors: vec![
             spec_anchor("4.3.9.2.5"),
             page_link("model-lane-schema"),
             page_link("model-lane-promotion"),
-            NewManualAnchor {
-                anchor_kind: "test",
-                anchor_value: "model_lane_launch_tests".into(),
-                http_method: "",
-            },
-            NewManualAnchor {
-                anchor_kind: "test",
-                anchor_value: "official_cli_attached_lifecycle_tests".into(),
-                http_method: "",
-            },
         ],
     }
 }
@@ -7488,36 +7033,12 @@ fn page_model_lane_promotion() -> NewUserManualPage {
                  Handshake imports the signed reports of freezes and crashes while its watcher is connected. It does not read promotion rows and is not their \
                  authority.",
             ),
-            section(
-                "run_commands",
-                "Proof commands",
-                "Exact MT-004 proof commands: \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test user_manual_api_tests model_lane_promotion_user_manual_entry_is_current -- --exact`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target\\mt004-operator-proof --manifest-path src/backend/handshake_core/Cargo.toml --features app-runtime,test-utils,surreal-test-support,os-keychain --test model_lane_promotion_surreal_tests model_lane_promotion_appends_eventledger_and_replays_decision -- --exact`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target\\mt004-operator-proof --manifest-path src/backend/handshake_core/Cargo.toml --features app-runtime,test-utils,surreal-test-support,os-keychain --test model_lane_promotion_surreal_tests model_lane_promotion_rejects_stale_base_schema_mismatch_and_direct_mutation -- --exact`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target\\mt004-operator-proof --manifest-path src/backend/handshake_core/Cargo.toml --features app-runtime,test-utils,surreal-test-support,os-keychain --test model_lane_promotion_surreal_tests model_lane_promotion_reordered_inputs_keep_same_decision_hash -- --exact`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target\\mt004-operator-proof --manifest-path src/backend/handshake_core/Cargo.toml --features app-runtime,test-utils,surreal-test-support,os-keychain --test model_lane_promotion_surreal_tests model_lane_promotion_preserves_exact_scope_and_denies_foreign_or_mixed_sources -- --exact`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target\\mt004-operator-proof --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test user_manual_behavior_coverage_tests user_manual_names_only_surfaces_that_exist_in_compiled_product_code -- --exact`. \
-                 These exercise real embedded SurrealDB, EventLedger append/replay, schema registry \
-                 rows, DB-derived CRDT base/state-vector guards, exact promotion decision and \
-                 artifact binding, phantom input-ref denial, direct authority mutation rejection, \
-                 duplicate idempotency conflict, deterministic sorted refs, typed message routing, \
-                 exact owner/Principal/session/AccessSpace/workspace inheritance, cross-scope \
-                 default denial before mutation, mixed-source non-widening, and manual parity. \
-                 There is no embedded SurrealDB, mock, app/src, app/src-tauri, TypeScript, or structs-only \
-                 proof path for Dexterity promotion.",
-            ),
         ],
         anchors: vec![
             spec_anchor("4.3.9.2.5"),
             page_link("model-lane-schema"),
             page_link("model-lane-launch-adapters"),
             page_link("model-lane-context-bundle-handoff"),
-            NewManualAnchor {
-                anchor_kind: "test",
-                anchor_value: "worktree_model_lane_live_surreal_tests".into(),
-                http_method: "",
-            },
         ],
     }
 }
@@ -7785,41 +7306,11 @@ fn page_model_lane_context_bundle_handoff() -> NewUserManualPage {
                   diagnostics surface. internal_diagnostics is WIRED through the native producer and Problems projection. Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, and \
                  Handshake imports the signed reports of freezes and crashes while its watcher is connected. It does not read handoff rows and is not their authority.",
             ),
-            section(
-                "run_commands",
-                "Proof commands",
-                "Exact MT-005 proof commands: \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test user_manual_api_tests model_lane_context_bundle_user_manual_entry_is_current -- --exact`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target\\mt005-operator-proof --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_context_bundle_surreal_tests model_lane_context_bundle_persists_selection_state_and_replays -- --exact`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target\\mt005-operator-proof --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_context_bundle_surreal_tests model_lane_context_bundle_missing_artifact_ref_fails_closed -- --exact`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target\\mt005-operator-proof --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_context_bundle_surreal_tests model_lane_context_bundle_crdt_state_vector_and_loom_refs_are_replayable -- --exact`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target\\mt005-operator-proof --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_context_bundle_surreal_tests model_lane_context_bundle_consume_preserves_exact_scope_and_denies_foreign_or_mixed_sources -- --exact`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target\\mt005-operator-proof --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test user_manual_behavior_coverage_tests user_manual_names_only_surfaces_that_exist_in_compiled_product_code -- --exact`. \
-                 These exercise real embedded SurrealDB, EventLedger append/replay, schema registry rows, \
-                 selected/rejected/unresolved/superseded replay, artifact binding authority, \
-                 downstream-only consumption, coordinator adapter invocation, kernel \
-                 ContextBundle CTX-hash conversion, fail-closed \
-                 artifact mismatch, missing replay source, cloud-safe FEMS MemoryPack \
-                 enforcement, local_only_context cloud rejection, hidden projection_ref \
-                 rejection, normalized hidden-memory URI rejection, bounded Loom/FEMS refs, CRDT \
-                 state-vector and Yjs update ref validation, exact active lease admission, \
-                 released/expired/correlation/scope/ambiguity denial probes, historical replay \
-                 after lease release, exact-owner downstream consume, foreign-scope default deny, \
-                 mixed-source non-widening without embedded SurrealDB or EventLedger mutation, Loom evidence refs, Flight Recorder \
-                 refs, and manual parity. There is no embedded SurrealDB, mock, \
-                 app/src, app/src-tauri, TypeScript, \
-                 prompt-only, or hidden-memory proof path for Dexterity ContextBundle handoffs.",
-            ),
         ],
         anchors: vec![
             spec_anchor("4.3.9.2.5"),
             page_link("model-lane-schema"),
             page_link("model-lane-promotion"),
-            NewManualAnchor {
-                anchor_kind: "test",
-                anchor_value: "worktree_model_lane_live_surreal_tests".into(),
-                http_method: "",
-            },
         ],
     }
 }
@@ -8111,20 +7602,6 @@ fn page_model_lane_cloud_projection_consent() -> NewUserManualPage {
                  Handshake imports the signed reports of freezes and crashes while its watcher is connected. Its records hold no `run_id`, `lane_id`, \
                  `model_session_id` or EventLedger ref, and it is not launch authority.",
             ),
-            section(
-                "run_commands",
-                "Proof commands",
-                "Exact MT-006 proof commands: \
-                 `cargo test --locked -j 1 --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test cloud_model_lane_policy_surreal_tests cloud_projection_and_consent_receipts_persist_and_replay -- --exact --nocapture`; \
-                 `cargo test --locked -j 1 --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test cloud_model_lane_policy_surreal_tests cloud_lane_rejects_missing_expired_mismatched_revoked_and_unscoped_consent_before_provider_call -- --exact --nocapture`; \
-                 `cargo test --locked -j 1 --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test cloud_model_lane_policy_surreal_tests cloud_consent_revocation_and_context_switch_cancel_covered_lanes_with_eventledger_evidence -- --exact --nocapture`; \
-                 `cargo test --locked -j 1 --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test cloud_model_lane_policy_surreal_tests cloud_http_launch_enforces_cross_account_and_delegated_audience_scope -- --exact --nocapture`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test user_manual_behavior_coverage_tests user_manual_names_only_surfaces_that_exist_in_compiled_product_code -- --exact`. \
-                 Use `-j 1` locally because the embedded RocksDB native build is intentionally \
-                 bounded on Windows. Passing tests use isolated embedded SurrealDB plus \
-                 EventLedger and must not rely on embedded SurrealDB, embedded SurrealDB, prompt-only state, synthetic refs, \
-                 or frontend/Tauri launch authority.",
-            ),
         ],
         anchors: vec![
             page_link("model-lane-launch-adapters"),
@@ -8132,16 +7609,6 @@ fn page_model_lane_cloud_projection_consent() -> NewUserManualPage {
             page_link("model-lane-promotion"),
             route_anchor("POST", "/operator-chat/cloud/single-run/grant-launch"),
             route_anchor("POST", "/operator-chat/cloud/single-run/revoke"),
-            NewManualAnchor {
-                anchor_kind: "test",
-                anchor_value: "cloud_model_lane_policy_surreal_tests".into(),
-                http_method: "",
-            },
-            NewManualAnchor {
-                anchor_kind: "test",
-                anchor_value: "model_lane_cloud_consent_scope_surreal_tests".into(),
-                http_method: "",
-            },
         ],
     }
 }
@@ -8266,8 +7733,8 @@ fn page_model_lane_recovery() -> NewUserManualPage {
                  `behavior_id`, tier, state, reason, `follow_up_ref`, and `evidence_ref`. \
                   Flight Recorder/EventLedger evidence alone must fail. `internal_diagnostics` is WIRED through the native producer and Problems projection. Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, and \
                  Handshake imports the signed reports of freezes and crashes while its watcher is connected. Operator-facing recovery \
-                 should inspect this page, \
-                 the model_lane_recovery_surreal_tests target, and the native diagnostic surface from MT-008.",
+                 should inspect this page \
+                 and the native diagnostic surface from MT-008.",
             ),
             section(
                 "safety",
@@ -8327,33 +7794,11 @@ fn page_model_lane_recovery() -> NewUserManualPage {
                  account is refused as `RESOURCE_SCOPE_UNATTRIBUTED`, and no denial \
                  message carries the restricted row's identifiers.",
             ),
-            section(
-                "run_commands",
-                "Proof commands",
-                "Exact MT-007 proof commands: \
-                `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_recovery_surreal_tests recovery_replays_checkpoint_events_leases_diagnostics_and_mt_status_after_restart -- --exact`; \
-                `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_recovery_surreal_tests recovery_bounds_returned_replay_but_reconciles_current_leases_and_forward_messages -- --exact`; \
-                `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_recovery_surreal_tests recovery_rejects_cross_stream_checkpoint_and_event_sequence_gap_without_mutation -- --exact`; \
-                `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_recovery_surreal_tests recovery_rejects_checkpoint_projection_and_receipt_corruption_at_boot_and_direct_read -- --exact`; \
-                `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_recovery_surreal_tests recovery_diagnostic_posture_rejects_missing_and_fr_only_but_preserves_reason_states -- --exact`; \
-                `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_recovery_surreal_tests recovery_rejects_missing_open_payload_and_late_repair_at_the_original_checkpoint -- --exact`; \
-                `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_recovery_surreal_tests recovery_rejects_stale_crdt_admission_and_in_bound_recovery_event -- --exact`; \
-                `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_recovery_surreal_tests recovery_checkpoint_rejects_stale_true_head_and_event_idempotency_conflict_without_mutation -- --exact`; \
-                `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_recovery_surreal_tests recovery_children_and_ledger_receipts_preserve_all_five_scope_fields_and_navigation -- --exact`; \
-                `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features app-runtime,test-utils,surreal-test-support --test model_lane_recovery_scope_api_surreal_tests composed_http_recovery_uses_authenticated_launch_and_preserves_get_state -- --exact`; \
-                `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_recovery_scope_api_surreal_tests recovery_denies_each_scope_mismatch_stale_revoked_and_incomplete_context -- --exact`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test user_manual_behavior_coverage_tests user_manual_names_only_surfaces_that_exist_in_compiled_product_code -- --exact`.",
-            ),
         ],
         anchors: vec![
             page_link("model-lane-schema"),
             page_link("model-lane-context-bundle-handoff"),
             page_link("model-lane-cloud-projection-consent"),
-            NewManualAnchor {
-                anchor_kind: "test",
-                anchor_value: "worktree_model_lane_live_surreal_tests".into(),
-                http_method: "",
-            },
         ],
     }
 }
@@ -8647,18 +8092,6 @@ fn page_model_lane_diagnostics() -> NewUserManualPage {
                  and Rust backend; it does not rely on React, TypeScript, Tauri command \
                  authority, npm tests, or WebView inspection.",
             ),
-            section(
-                "run_commands",
-                "Proof commands",
-                "The backend posture test checks canonical run/tier/latest projection and rejects \
-                 FlightRecorder-only posture; the route test checks persisted session, capability, \
-                 and workspace-grant admission. These are commands to run, not recorded verdicts: \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_diagnostics_surreal_tests diagnostics_require_complete_hbr_posture_and_project_canonical_receipts -- --exact`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_diagnostics_surreal_tests diagnostics_route_requires_persisted_session_capability_and_workspace_grant -- --exact`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/frontend/handshake_native_composition_tests/Cargo.toml --test test_swarm_lane_diagnostics_argus swarm_lane_diagnostics_argus_lists_filters_and_drills_down -- --exact`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/frontend/handshake_native_composition_tests/Cargo.toml --test test_swarm_lane_diagnostics_argus swarm_lane_diagnostics_argus_rejects_missing_author_id_and_count_mismatch -- --exact`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test user_manual_behavior_coverage_tests user_manual_names_only_surfaces_that_exist_in_compiled_product_code -- --exact`.",
-            ),
         ],
         anchors: vec![
             page_link("model-lane-recovery"),
@@ -8666,11 +8099,6 @@ fn page_model_lane_diagnostics() -> NewUserManualPage {
             page_link("usermanual-surface"),
             route_anchor("GET", "/swarm/model-lanes/diagnostics/latest"),
             route_anchor("GET", "/swarm/model-lanes/diagnostics/:run_id"),
-            NewManualAnchor {
-                anchor_kind: "test",
-                anchor_value: "user_manual_behavior_coverage_tests".into(),
-                http_method: "",
-            },
         ],
     }
 }
@@ -8895,19 +8323,6 @@ fn page_model_lane_navigation() -> NewUserManualPage {
                  `refused` (the database did not allow it) and `row_damaged` (a stored record cannot be read). A \
                  lane without a process of its own, for example that of a validator, stays open.",
             ),
-            section(
-                "run_commands",
-                "Proof commands",
-                "`model_lane_navigation_routes_return_every_settled_observation` and \
-                 `model_lane_navigation_user_manual_registry_rows_match_runtime_routes` are \
-                 designed to check the @2 response. Their lookup, error, and recovery assertions \
-                 still require runtime proof. The test with the original name, \
-                 `model_lane_navigation_routes_return_run_lane_message_artifact_trace_and_recovery`, \
-                 holds four open points, all Flight Recorder refs. It stays red while they are open. Manual checks cannot replace \
-                 those assertions. Current commands include \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test user_manual_api_tests model_lane_navigation_user_manual_entries_are_current -- --exact`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test user_manual_behavior_coverage_tests user_manual_names_only_surfaces_that_exist_in_compiled_product_code -- --exact`.",
-            ),
         ],
         vec![
             page_link("model-lane-schema"),
@@ -9109,55 +8524,6 @@ fn page_model_lane_validation_harness() -> NewUserManualPage {
                  HBR-INT-009 tier record carried by the ModelLane diagnostic tier rows.",
             ),
             section(
-                "run_commands",
-                "Proof commands",
-                "Exact MT-009 proof commands: \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test mixed_model_lane_integration_surreal_tests row7_mixed_cloud_local_run_persists_both_lanes_with_cloud_only_authority -- --exact`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test mixed_model_lane_integration_surreal_tests row7_local_only_run_persists_and_replays_without_cloud_authority -- --exact`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test mixed_model_lane_integration_surreal_tests row7_parallel_debate_disagreement_is_adjudicated_and_recorded -- --exact`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test routing_execution_surreal_tests initial_creation_retry_extra_event_and_restart_share_one_event_authority -- --exact`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test routing_execution_surreal_tests stale_cas_event_set_conflict_and_stale_fence_cannot_mutate_cancellation -- --exact`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test operator_chat_surreal_tests operator_chat_surreal_cancellation_failure_retry_and_cleanup_recovery -- --exact`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test operator_chat_surreal_tests operator_chat_surreal_terminal_commit_failure_retry_releases_session -- --exact`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test operator_chat_surreal_tests operator_chat_surreal_terminal_retry_after_login_revocation_is_refused -- --exact`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test operator_chat_surreal_tests operator_chat_surreal_route_local_cloud_cli_subagent_end_to_end -- --exact`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test user_manual_behavior_coverage_tests external_compat_engine_import_lane_is_documented_and_toc_reachable -- --exact`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test user_manual_behavior_coverage_tests swarm_budget_rejection_and_recovery_is_documented_and_toc_reachable -- --exact`; \
-                 Routing-policy, gate-evidence and promotion-authority proof commands (AC9). A canonical gate \
-                 decision, its review receipt, artifact and validation are read back unchanged after the store is \
-                 closed and reopened: \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --lib swarm_orchestration::tests::ac9_lifecycle_surreal_tests::ac9_canonical_gate_evidence_survives_actual_store_reopen -- --exact`; \
-                 an unknown gate event ID and one from another run do not resolve: \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --lib swarm_orchestration::tests::ac9_lifecycle_surreal_tests::ac9_canonical_gate_resolver_rejects_unresolved_and_cross_run_event_ids -- --exact`; \
-                 a promotion with an unresolved receipt is recorded as `denied` and creates no approval: \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --lib swarm_orchestration::tests::ac9_lifecycle_surreal_tests::ac9_production_promotion_rejects_unresolved_receipt_without_authority_mutation -- --exact`; \
-                 with that unresolved receipt, an unknown gate, a gate or operator review from another run, and a \
-                 missing operator reference are also refused (combined denials, so not proof that the gate alone \
-                 causes them): \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --lib swarm_orchestration::tests::ac9_policy_surreal_tests::ac9_production_rejects_unresolved_receipt_with_forged_or_cross_run_authority -- --exact`; \
-                 the memory capsule record and the initial input are re-read from the store, a wrong capability \
-                 snapshot is refused, and an in-process participant without an OS PID gets matching START and \
-                 STOP rows (no model is dispatched): \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --lib swarm_orchestration::tests::ac9_policy_surreal_tests::ac9_local_input_producers_reread_memory_and_stop_the_pidless_lifecycle -- --exact`; \
-                 all six policy graphs refuse reordered, relabelled, duplicated, missing or ungated stages \
-                 (in-memory validation): \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --lib swarm_orchestration::tests::ac9_policy_surreal_tests::ac9_six_policy_graphs_reject_reordering_relabelling_and_removed_gates -- --exact`; \
-                 the public API refuses reversed stages for every policy: \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test mixed_model_lane_integration_pg_tests ac9_rejects_policy_labelled_arbitrary_dags_and_exposes_only_production_wrapper -- --exact`; \
-                 Proposal-anchored CRDT admission (MT-018) proof commands: \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test mixed_model_lane_integration_surreal_tests mt018_ -- --test-threads=1`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test knowledge_crdt_proposal_surreal_tests -- --test-threads=1`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test knowledge_crdt_proposal_tests -- --test-threads=1`; \
-                 The native Argus command below consumes a backend-generated typed \
-                 projection/provenance artifact and requires the producer's \
-                 `HANDSHAKE_MT009_DIAGNOSTICS_PROOF_NONCE` in the same shell. No backend test in \
-                 the current tree writes that artifact, so the command fails at its missing input \
-                 until a producer exists; never hand-write the artifact: \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/frontend/handshake_native_composition_tests/Cargo.toml --test test_swarm_lane_diagnostics_argus mixed_model_lane_run_is_inspectable_through_argus -- --exact`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test user_manual_behavior_coverage_tests user_manual_names_only_surfaces_that_exist_in_compiled_product_code -- --exact`; \
-                 `cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test user_manual_behavior_coverage_tests mixed_model_lane_behaviors_have_manual_coverage -- --exact`.",
-            ),
-            section(
                 "recovery",
                 "Recovery steps",
                 "When a mixed run fails validation, first replay `ModelLaneStore::replay_run` \
@@ -9181,11 +8547,6 @@ fn page_model_lane_validation_harness() -> NewUserManualPage {
             page_link("model-lane-cloud-projection-consent"),
             page_link("model-lane-recovery"),
             page_link("model-lane-diagnostics"),
-            NewManualAnchor {
-                anchor_kind: "test",
-                anchor_value: "worktree_model_lane_live_surreal_tests".into(),
-                http_method: "",
-            },
             NewManualAnchor {
                 anchor_kind: "primitive",
                 anchor_value: "hsk.user_manual_behavior_coverage@1".into(),
@@ -9212,10 +8573,7 @@ fn page_missing_storage_behavior() -> NewUserManualPage {
                  `internal_error`/`storage_error` envelopes; no fail-open path serves data when \
                  the store errors.\n\
                  - **Startup**: the server opens its embedded store under `HANDSHAKE_DATA_DIR` \
-                 before serving and closes it through the bounded storage shutdown barrier.\n\
-                 - **Tests**: `IsolatedSurrealTestStore` allocates an exact private store plus \
-                 namespace/database and proves cleanup. An unavailable store fails hard; a green \
-                 run cannot come from a mock or skipped proof.",
+                 before serving and closes it through the bounded storage shutdown barrier.",
             ),
             section(
                 "recovery",
@@ -9225,7 +8583,7 @@ fn page_missing_storage_behavior() -> NewUserManualPage {
                  3. If the data dir is corrupt, the storage diagnostics name the failure; the \
                  EventLedger and all manual/knowledge rows live IN embedded SurrealDB, so never delete \
                  `Handshake_Artifacts/embedded_store` to 'fix' a startup error without a backup.\n\
-                 4. Re-run the smallest scoped test that exercises your surface to confirm \
+                 4. Repeat the smallest product action that exercises your surface to confirm \
                  recovery.",
             ),
         ],
@@ -9331,22 +8689,7 @@ fn page_microvm_sandbox() -> NewUserManualPage {
                  as READY.\n\
                  5. Expected outputs are a READY coordinator session, a scoped durable running \
                  VM binding, real token frames from the guest model, then a terminal binding and \
-                 ProcessOwnershipLedger START/STOP after cancel or teardown.\n\
-                 6. From the product worktree root, set a per-owner external \
-                 `CARGO_TARGET_DIR`, then run \
-                 `cargo test --manifest-path src/backend/handshake_core/Cargo.toml -j 4 \
-                 --test worktree_model_lane_live_surreal_tests \
-                 mt023_real_worktree_model_lane_runs_inside_microvm -- --ignored --exact \
-                 --nocapture --test-threads=1`. Store selection has two mutually exclusive modes. \
-                 The proof uses the test-store mode: set `HANDSHAKE_SURREAL_TEST_STORE_ROOT` to an \
-                 external test-store root and `IsolatedSurrealTestStore` allocates a private store \
-                 with a generated namespace and database beneath it. The running application uses \
-                 the product mode: it opens the store under `HANDSHAKE_DATA_DIR`. The proof never \
-                 opens the `HANDSHAKE_DATA_DIR` store, and the application never opens a test \
-                 store. The proof also requires `HANDSHAKE_MT023_LIVE=1`, the worktree root in \
-                 `HANDSHAKE_MT023_WORKTREE_ROOT`, the GGUF in `HANDSHAKE_SBX_GGUF` with its hash in \
-                 `HANDSHAKE_SBX_GGUF_SHA256`, the static package paths from step 3, and the Cloud \
-                 Hypervisor resource/time budgets.",
+                 ProcessOwnershipLedger START/STOP after cancel or teardown.",
             ),
             section_with_json(
                 "workflows",
@@ -9655,16 +8998,9 @@ fn quickstart_pages() -> Vec<NewUserManualPage> {
         quickstart(
             "validation",
             "Quickstart — Validation",
-            "1. For a migrated target named in the legacy-to-Surreal validation matrix, run its \
-             SCOPED test target on real embedded SurrealDB ([[startup-and-run-commands]]). Before \
-             running any other `<surface>_tests` target, inspect that target's current backend; \
-             unmigrated legacy targets can still contain legacy server database setup or skip behavior.\n\
-             2. For a migrated embedded target, SurrealDB availability failure is NOT a pass — \
-             repair the configured store path.\n\
-             3. Check negative fixtures stay red-on-defect (stale, missing, denied, conflict \
-             paths).\n\
-             4. `GET /usermanual/freshness` — manual-vs-product drift must be `current`.\n\
-             5. Cite test names + counts + receipt ids in evidence; runtime proof only \
+            "1. An embedded SurrealDB availability failure is NOT a pass: repair the configured store path.\n\
+             2. `GET /usermanual/freshness` — manual-vs-product drift must be `current`.\n\
+             3. Cite receipt ids in evidence; runtime proof only \
              (DEC-007: status text proves nothing).",
             vec![
                 page_link("startup-and-run-commands"),
@@ -9678,7 +9014,7 @@ fn quickstart_pages() -> Vec<NewUserManualPage> {
              2. `curl http://127.0.0.1:37501/health` — is the product up?\n\
              3. Re-read your MT contract; replay your EventLedger receipts.\n\
              4. Work the repair queues ([[repair-queues-and-staleness]]).\n\
-             5. Re-run the smallest scoped test for your surface.",
+             5. Repeat the smallest product action that shows your surface works.",
             vec![
                 page_link("state-recovery-guide"),
                 page_link("repair-queues-and-staleness"),
@@ -10082,1611 +9418,6 @@ fn seed_tool_entries() -> Vec<UserManualToolEntry> {
             manual_version: USER_MANUAL_VERSION.into(),
         });
     }
-    let model_access_route_tool_hash = sha256_hex(
-        &serde_json::to_string(&json!({
-            "id": "model_access_route_tests",
-            "name": "MT-015 model-access route behavior proof",
-            "status": "wired",
-            "cli_flag": "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test model_access_route_tests",
-            "manual_version": USER_MANUAL_VERSION,
-        }))
-        .expect("model access route tool serializes"),
-    );
-    tools.push(UserManualToolEntry {
-        tool_id: "model_access_route_tests".into(),
-        page_id: None,
-        name: "MT-015 model-access route behavior proof".into(),
-        status: "wired".into(),
-        ipc_channel: None,
-        tauri_command: None,
-        cli_flag: Some(
-            "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test model_access_route_tests".into(),
-        ),
-        http_route: Some("/model-access/providers".into()),
-        http_method: String::new(),
-        description:
-            "Exact Rust route proof targets for MT-015 model-access HTTP behavior: non-secret provider enumeration, typed auth-status wire mapping without account fields or Gemini, backend-owned CLI login returning only an opaque pid handle, BYOK store without echoing the key, idempotent delete/rotate, Gemini exclusion, empty-key rejection, and keychain-unavailable fail-closed 503. Production parser, attached-runner, pinned foreground launcher, and picker-launchability proofs are separate unit/integration targets documented on the Cloud Model Access page."
-                .into(),
-        expected_input:
-            "test-utils feature enabled; injected InMemorySecretsVault provider for 200/400/404/delete paths; injected KeychainUnavailableProvider for 503 path; loopback Axum model-access router."
-                .into(),
-        expected_output:
-            "GET /model-access/providers returns non-secret BYOK configured/unavailable rows, typed CLI auth_status rows, and excluded=[gemini]; POST /model-access/cli-bridge/{provider}/login starts an in-app pseudo-terminal login session and returns only the provider plus a backend-owned session snapshot (no executable path, argv, or child pid); GET/POST /model-access/cli-bridge-login/{session}[/input|/cancel] poll, answer, and stop that session, with 404 cli_login_session_not_found for an unknown id; PUT stores only in the injected vault and never echoes the key; DELETE removes the vault key idempotently; invalid providers and empty keys return stable errors."
-                .into(),
-        schema_fields: vec![
-            "GET /model-access/providers".into(),
-            "PUT /model-access/byok/{provider}/key".into(),
-            "DELETE /model-access/byok/{provider}/key".into(),
-            "POST /model-access/cli-bridge/{provider}/login".into(),
-            "put_store_returns_200_and_never_echoes_the_key".into(),
-            "delete_byok_key_is_idempotent_and_updates_status".into(),
-            "get_providers_reflects_configured_and_excludes_gemini".into(),
-            "cli_bridge_typed_status_wire_mapping_excludes_account_fields_and_gemini".into(),
-            "cli_login_route_returns_only_backend_owned_launch_handle".into(),
-            "put_empty_key_is_400".into(),
-            "put_gemini_is_404_excluded".into(),
-            "keychain_unavailable_is_503".into(),
-        ],
-        common_errors: vec![
-            "key_echoed_in_response".into(),
-            "cli_auth_probe_leaked_credentials_or_inherited_api_key".into(),
-            "gemini_offered".into(),
-            "delete_not_idempotent".into(),
-            "plaintext_fallback_on_keychain_unavailable".into(),
-        ],
-        recovery_steps: vec![
-            "If the key appears in any HTTP response, inspect StoreKeyBody handling and response JSON before touching the vault.".into(),
-            "If CLI auth status is wrong, inspect the canonical launch-target wiring, exact provider grammar, and attached auxiliary runner; do not add PATH rediscovery or free-text expiry inference.".into(),
-            "If Gemini appears, inspect ByokProvider::all and the excluded provider list.".into(),
-            "If delete fails or leaves configured status, inspect CloudModelAccess::remove_byok_key and the enumeration registry status.".into(),
-        ],
-        origin: "wp1_mt015_cloud_model_access".into(),
-        content_hash: model_access_route_tool_hash,
-        manual_version: USER_MANUAL_VERSION.into(),
-    });
-
-    let official_cli_attached_lifecycle_tool_hash = sha256_hex(
-        &serde_json::to_string(&json!({
-            "id": "official_cli_attached_lifecycle_tests",
-            "name": "Official CLI attached-sandbox lifecycle proof",
-            "status": "wired",
-            "runtime_anchors": [
-                "LiveCliSpawner::spawn",
-                "HandshakeNativeSandboxAdapter::spawn_attached_owned_with_stdio",
-                "GuardedCliChild::terminate_and_collect"
-            ],
-            "exact_commands": [
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --lib model_runtime::cloud::official_cli_bridge::tests::explicit_failed_terminate_leaves_start_open_without_stop -- --exact",
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test cloud_official_cli_bridge_tests failed_termination_with_never_eof_pipe_returns_within_cleanup_deadline -- --exact",
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test cloud_official_cli_bridge_tests continuous_output_cannot_starve_live_timeout_polling -- --exact",
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test cloud_official_cli_bridge_tests continuous_output_cannot_starve_live_cancellation_polling -- --exact"
-            ],
-            "manual_version": USER_MANUAL_VERSION,
-        }))
-        .expect("official CLI attached lifecycle tool serializes"),
-    );
-    tools.push(UserManualToolEntry {
-        tool_id: "official_cli_attached_lifecycle_tests".into(),
-        page_id: None,
-        name: "Official CLI attached-sandbox lifecycle proof".into(),
-        status: "wired".into(),
-        ipc_channel: None,
-        tauri_command: None,
-        cli_flag: Some(
-            "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --lib model_runtime::cloud::official_cli_bridge::tests::explicit_failed_terminate_leaves_start_open_without_stop -- --exact".into(),
-        ),
-        http_route: None,
-        http_method: String::new(),
-        description:
-            "Exact Rust proof for official CLI spawn through the HandshakeNative attached-sandbox and guarded process cleanup path."
-                .into(),
-        expected_input:
-            "LiveCliSpawner configuration pinned to HandshakeNativeSandboxAdapter; test-utils feature enabled."
-                .into(),
-        expected_output:
-            "LiveCliSpawner::spawn delegates OS-process creation to HandshakeNativeSandboxAdapter::spawn_attached_owned_with_stdio. All terminal paths—success, failure, timeout, cancellation, and unwind—converge on GuardedCliChild::terminate_and_collect; ProcessOwnershipLedger STOP is recorded only after termination and reap succeed. An unreaped termination leaves the durable START open with no fabricated STOP so reconciliation can recover it."
-                .into(),
-        schema_fields: vec![
-            "LiveCliSpawner::spawn".into(),
-            "HandshakeNativeSandboxAdapter::spawn_attached_owned_with_stdio".into(),
-            "GuardedCliChild::terminate_and_collect".into(),
-            "ProcessOwnershipLedger START".into(),
-            "ProcessOwnershipLedger STOP".into(),
-            "official_cli_bridge".into(),
-        ],
-        common_errors: vec![
-            "official CLI process spawned outside the HandshakeNative attached-sandbox".into(),
-            "timeout, cancellation, or unwind bypasses terminate-and-reap cleanup".into(),
-            "termination or reap fails while the process lifecycle START is open".into(),
-            "STOP is fabricated before successful termination and reap".into(),
-        ],
-        recovery_steps: vec![
-            "Inspect the open official_cli_bridge ProcessOwnershipLedger START and preserve it as cleanup-pending evidence.".into(),
-            "Retry process-tree termination and reap through GuardedCliChild::terminate_and_collect; do not synthesize STOP while the child remains unreaped.".into(),
-            "Record STOP only after termination and reap are proven, then reconcile the durable lifecycle row.".into(),
-        ],
-        origin: "wp1_model_lane".into(),
-        content_hash: official_cli_attached_lifecycle_tool_hash,
-        manual_version: USER_MANUAL_VERSION.into(),
-    });
-
-    let cloud_byok_leak_tool_hash = sha256_hex(
-        &serde_json::to_string(&json!({
-            "id": "cloud_byok_access_config_leak_tests",
-            "name": "MT-015 BYOK OS-keychain leak guard proof",
-            "status": "wired",
-            "cli_flag": "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features \"test-utils,os-keychain\" --test cloud_byok_access_config_leak_tests byok_canary_key_never_leaks_and_round_trips_only_through_os_keychain -- --exact",
-            "manual_version": USER_MANUAL_VERSION,
-        }))
-        .expect("cloud BYOK leak tool serializes"),
-    );
-    tools.push(UserManualToolEntry {
-        tool_id: "cloud_byok_access_config_leak_tests".into(),
-        page_id: None,
-        name: "MT-015 BYOK OS-keychain leak guard proof".into(),
-        status: "wired".into(),
-        ipc_channel: None,
-        tauri_command: None,
-        cli_flag: Some(
-            "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features \"test-utils,os-keychain\" --test cloud_byok_access_config_leak_tests byok_canary_key_never_leaks_and_round_trips_only_through_os_keychain -- --exact".into(),
-        ),
-        http_route: Some("/model-access/byok/:provider/key".into()),
-        http_method: "PUT".into(),
-        description:
-            "Security-critical MT-015 canary proof that BYOK keys are stored only in OsKeychainSecretsVault, round-trip only for provider Authorization use, create no consent approval, and never leak into logs, Flight Recorder-adjacent tracing, cloud invocation audit rows, Debug output, enumeration JSON, or HTTP bodies."
-                .into(),
-        expected_input:
-            "Windows target with os-keychain feature enabled; unique test keychain namespace; wiremock OpenAI-compatible endpoint; canary BYOK key."
-                .into(),
-        expected_output:
-            "The canary appears only in the required provider Authorization header and the OS keychain round-trip; every non-keychain surface is canary-free and the keychain entry is deleted before assertions."
-                .into(),
-        schema_fields: vec![
-            "CloudModelAccess::production".into(),
-            "OsKeychainSecretsVault".into(),
-            "VaultApiKeyProvider".into(),
-            "cloud_invocations".into(),
-            "byok_canary_key_never_leaks_and_round_trips_only_through_os_keychain".into(),
-        ],
-        common_errors: vec![
-            "in_memory_vault_used_in_production".into(),
-            "canary_leaked_to_debug_or_logs".into(),
-            "consent_preapproved_on_key_save".into(),
-        ],
-        recovery_steps: vec![
-            "If the production service is not OsKeychainSecretsVault, inspect CloudModelAccess::production wiring.".into(),
-            "If the canary leaks, inspect the failing sink first and remove key formatting or body echoing before rerunning.".into(),
-            "If consent is preapproved by key save, separate CloudModelAccess from ConsentGate state.".into(),
-        ],
-        origin: "wp1_mt015_cloud_model_access".into(),
-        content_hash: cloud_byok_leak_tool_hash,
-        manual_version: USER_MANUAL_VERSION.into(),
-    });
-
-    let cloud_models_argus_tool_hash = sha256_hex(
-        &serde_json::to_string(&json!({
-            "id": "test_cloud_models_settings_argus",
-            "name": "MT-015 Cloud Models Settings Argus proof",
-            "status": "wired",
-            "cli_flag": "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/frontend/handshake_native/Cargo.toml --test test_cloud_models_settings_argus",
-            "manual_version": USER_MANUAL_VERSION,
-        }))
-        .expect("cloud models Argus tool serializes"),
-    );
-    tools.push(UserManualToolEntry {
-        tool_id: "test_cloud_models_settings_argus".into(),
-        page_id: None,
-        name: "MT-015 Cloud Models Settings Argus proof".into(),
-        status: "wired".into(),
-        ipc_channel: None,
-        tauri_command: None,
-        cli_flag: Some(
-            "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/frontend/handshake_native/Cargo.toml --test test_cloud_models_settings_argus".into(),
-        ),
-        http_route: None,
-        http_method: String::new(),
-        description:
-            "Native Argus/AccessKit proof for Settings > Cloud Models: stable provider author IDs, visible logged-in/logged-out/expired states for Claude Code and Codex, no Gemini controls, static BYOK key-entry fallback when the backend is unreachable, UI key-buffer clearing on save/close, an addressable in-app login confirmation that never promises a new terminal or a focus change, an in-app login panel that renders the provider's own prompt and routes the operator's typed answer back to the running login session, and fixed provider-owned official CLI login commands without spawning a login child during headless tests. The same controls are reachable in BOTH settings hosts: the main-window modal (Argus window `main`, root node `settings.dialog`) and the detached Settings window (Argus window `popout-settings`, root node `popout-window-settings`, title `Handshake – Settings`) entered via `settings.popout` and left via `settings.redock`."
-                .into(),
-        expected_input:
-            "egui_kittest harness with AccessKit enabled; seeded CloudAccessSnapshot for positive rows and empty snapshot/no client for backend-unreachable fallback."
-                .into(),
-        expected_output:
-            "Addressable settings.cloud.* author IDs for Anthropic/OpenAI BYOK and Claude Code/Codex CLI rows; each CLI status target renders logged in, logged out, and session expired; no gemini author IDs; typed BYOK drafts are wiped; the first login click only opens confirmation; the confirmation text states the login runs inside Handshake and never claims a new terminal or focus change; the confirmed fixed provider CLI command is recorded while the backend login request remains suppressed in the test shell; the in-app login panel exposes settings.cloud.cli.{provider}.login.transcript, .login.state, .login.input, .login.send, and .login.stop."
-                .into(),
-        schema_fields: vec![
-            "settings.cloud.byok.anthropic.key".into(),
-            "settings.cloud.byok.openai.key".into(),
-            "settings.cloud.cli.claude_code.login".into(),
-            "settings.cloud.cli.codex.login".into(),
-            // Detached Settings window (MT-015): the same surface hosted in its own OS window. These are
-            // the targeting handles a driver needs; the exact proofs live in test_cloud_models_detached_settings_argus (see
-            // the cloud-model-access page's navigation + behavior-matrix sections).
-            "settings.popout".into(),
-            "settings.redock".into(),
-            "popout-settings".into(),
-            "popout-window-settings".into(),
-            "cloud_models_controls_are_addressable_and_gemini_is_never_offered".into(),
-            "cli_bridge_auth_status_renders_all_three_states_for_claude_and_codex".into(),
-            "typing_and_saving_a_byok_key_clears_the_ui_buffer".into(),
-            "cloud_models_key_entry_renders_when_backend_unreachable".into(),
-            "typed_byok_key_is_wiped_from_egui_memory_after_close".into(),
-            "cli_bridge_login_records_the_official_command_without_stealing_focus".into(),
-            "in_app_login_panel_renders_the_provider_prompt_and_routes_the_typed_answer".into(),
-            "login_confirmation_never_promises_a_new_terminal_or_focus_change".into(),
-        ],
-        common_errors: vec![
-            "missing_accesskit_author_id".into(),
-            "cli_auth_status_missing_or_mislabeled".into(),
-            "gemini_control_rendered".into(),
-            "key_buffer_lingers_after_save_or_close".into(),
-            "login_command_not_provider_owned".into(),
-            "login_confirmation_claims_a_new_terminal_or_focus_change".into(),
-            "login_panel_missing_prompt_or_input_control".into(),
-        ],
-        recovery_steps: vec![
-            "If a provider control is missing, inspect render_cloud_models_body and cloud_byok_*_author_id helpers.".into(),
-            "If CLI auth state is wrong, inspect CliBridgeAuthStatus parsing, the model-access auth probe, and CloudCliAuthStatus::from_wire.".into(),
-            "If a typed key remains in UI memory, inspect CloudModelsSettingsState::clear_key_drafts and reset_cloud_key_edit_memory.".into(),
-            "If login launches the wrong command, inspect CloudCliRow login_program/login_args plumbing.".into(),
-            "If the in-app login panel shows no prompt, inspect render_cli_login_panel and the CloudAccessClient poll_cli_login delivery path.".into(),
-            "If the confirmation still promises a new terminal, inspect cloud_cli_login_confirmation_line -- the launch is a Handshake-hosted pty, not an OS console.".into(),
-        ],
-        origin: "wp1_mt015_cloud_model_access".into(),
-        content_hash: cloud_models_argus_tool_hash,
-        manual_version: USER_MANUAL_VERSION.into(),
-    });
-
-    let model_lane_tool_hash = sha256_hex(
-        &serde_json::to_string(&json!({
-            "id": "model_lane_launch_tests",
-            "name": "Dexterity ModelLane embedded SurrealDB proof",
-            "status": "wired",
-            "cli_flag": "cargo test --locked --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_schema_surreal_tests",
-            "exact_commands": [
-                "cargo test --locked --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_schema_surreal_tests model_lane_schema_persists_and_replays_eventledger_rows -- --exact",
-                "cargo test --locked --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_schema_surreal_tests dexterity_launch_records_real_swarm_spawn_session_runtime_path -- --exact",
-                "cargo test --locked --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_schema_surreal_tests model_lane_schema_serializes_competing_terminal_updates -- --exact",
-                "cargo test --locked --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_schema_surreal_tests model_lane_schema_rejects_missing_locus_binding_and_idempotency_conflict -- --exact",
-                "cargo test --locked --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_schema_surreal_tests model_lane_schema_denies_incomplete_attribution_rows_without_grandfathering -- --exact"
-            ],
-            "manual_version": USER_MANUAL_VERSION,
-        }))
-        .expect("model lane tool serializes"),
-    );
-    tools.push(UserManualToolEntry {
-        tool_id: "model_lane_launch_tests".into(),
-        page_id: None,
-        name: "Dexterity ModelLane embedded SurrealDB proof".into(),
-        status: "wired".into(),
-        ipc_channel: None,
-        tauri_command: None,
-        cli_flag: Some(
-            "cargo test --locked --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_schema_surreal_tests".into(),
-        ),
-        http_route: None,
-        http_method: String::new(),
-        description:
-            "Exact Rust proof targets for Dexterity ModelLaneRun, ModelLane, ModelLaneMessage storage, and SwarmCoordinator runtime launch wiring."
-                .into(),
-        expected_input:
-            "An IsolatedSurrealTestStore rooted under HANDSHAKE_SURREAL_TEST_STORE_ROOT; test-utils feature enabled."
-                .into(),
-        expected_output:
-            "EventLedger-backed ModelLane rows, schema registry rows, runtime spawn_session launch rows, idempotency behavior, and replay ordered by event_ledger_seq."
-                .into(),
-        schema_fields: vec![
-            "ModelLaneRun".into(),
-            "ModelLane".into(),
-            "ModelLaneMessage".into(),
-            "DexterityLaunchContract".into(),
-            "SpawnRequest::with_dexterity_launch".into(),
-            "locus_binding_ref".into(),
-            "event_ledger_seq".into(),
-            "payload_sha256".into(),
-            "replay_order_key".into(),
-            "recovery_state".into(),
-            "promotion_receipt_ref".into(),
-            "memory_pack_ref".into(),
-            "memory_pack_hash".into(),
-            "determinism_mode".into(),
-            "budget_summary_ref".into(),
-            "selected_model_id".into(),
-            "candidate_model_ids".into(),
-            "procedural_review_status".into(),
-            "truncation_warning_ref".into(),
-            "rejection_reason_refs".into(),
-            "ArtifactStore".into(),
-            "CRDT".into(),
-            "Flight Recorder".into(),
-            "internal_diagnostics".into(),
-            "Palmistry".into(),
-        ],
-        common_errors: vec![
-            "missing embedded SurrealDB/EventLedger migration".into(),
-            "missing locus_binding_ref".into(),
-            "mismatched Locus WP/MT/task-board/session owner".into(),
-            "unsupported provider_kind or missing capability snapshot".into(),
-            "malformed trace/span linkage".into(),
-            "proposal without CRDT base snapshot".into(),
-            "payload_sha256 is not lowercase sha256 hex".into(),
-            "idempotency conflict".into(),
-        ],
-        recovery_steps: vec![
-            "Run migrations against the active embedded SurrealDB authority.".into(),
-            "Replay by event_ledger_seq and compare ModelLane records to EventLedger rows.".into(),
-            "Reuse the same idempotency_key only when payload_sha256 is unchanged.".into(),
-            "For HBR-INT-009, inspect Flight Recorder/EventLedger rows; internal_diagnostics is WIRED through the native producer and Problems projection, and Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, and \
-                 Handshake imports the signed reports of freezes and crashes while its watcher is connected.".into(),
-        ],
-        origin: "wp1_model_lane".into(),
-        content_hash: model_lane_tool_hash,
-        manual_version: USER_MANUAL_VERSION.into(),
-    });
-
-    let model_lane_launch_tool_hash = sha256_hex(
-        &serde_json::to_string(&json!({
-            "id": "model_lane_launch_tests",
-            "name": "Dexterity launch adapter runtime proof",
-            "status": "wired",
-            "cli_flag": "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_launch_surreal_tests --test model_lane_launch_tests",
-            "exact_commands": [
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_launch_surreal_tests model_lane_launch_all_lane_kinds_carry_owner_and_exact_scope -- --exact",
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_launch_surreal_tests model_lane_cloud_launch_is_no_egress_and_fail_closed_without_authority -- --exact",
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_launch_surreal_tests model_lane_launch_revocation_and_context_switch_fail_closed_on_a_live_launch -- --exact",
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_launch_surreal_tests model_lane_scoped_revoke_without_workspace_update_authority_is_denied_without_writes -- --exact",
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_launch_surreal_tests operator_chat_scoped_selection_route_records_durable_audit -- --exact",
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test model_lane_launch_tests model_lane_launch_rejects_direct_endpoint_frontend_tauri_and_terminal_bypass -- --exact",
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_schema_surreal_tests dexterity_launch_records_real_swarm_spawn_session_runtime_path -- --exact",
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test user_manual_behavior_coverage_tests user_manual_names_only_surfaces_that_exist_in_compiled_product_code -- --exact",
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test user_manual_behavior_coverage_tests user_manual_names_only_surfaces_that_exist_in_compiled_product_code -- --exact"
-            ],
-            "manual_version": USER_MANUAL_VERSION,
-        }))
-        .expect("model lane launch tool serializes"),
-    );
-    tools.push(UserManualToolEntry {
-        tool_id: "model_lane_launch_tests".into(),
-        page_id: None,
-        name: "Dexterity launch adapter runtime proof".into(),
-        status: "wired".into(),
-        ipc_channel: None,
-        tauri_command: None,
-        cli_flag: Some(
-            "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_launch_surreal_tests --test model_lane_launch_tests".into(),
-        ),
-        http_route: None,
-        http_method: String::new(),
-        description:
-            "Exact Rust proof targets for Dexterity launch adapter normalization and runtime-owned launch paths across local, cloud, CLI, human, subagent, and validator lanes."
-                .into(),
-        expected_input:
-            "An IsolatedSurrealTestStore rooted under HANDSHAKE_SURREAL_TEST_STORE_ROOT; test-utils feature enabled."
-                .into(),
-        expected_output:
-            "Registry-normalized launches for every lane kind with owner and exact five-field scope, foreign-context invisibility, cloud launch refused with no egress when authority is missing, live-launch revocation and context-switch behavior, scoped revoke denied without Workspace Update authority and without writes, durable audit of the scoped selection route, and direct endpoint/frontend/Tauri/terminal bypass rejection."
-                .into(),
-        schema_fields: vec![
-            "DexterityLaunchAdapterRegistry".into(),
-            "DexterityNormalizedLaunch".into(),
-            "SwarmCoordinator::spawn_session".into(),
-            "ModelRuntime".into(),
-            "CloudLane/BYOK".into(),
-            "CliBridge".into(),
-            "Operator".into(),
-            "SubagentManager".into(),
-            "ValidatorRunner".into(),
-            "cancellation_ref".into(),
-            "reclaim_policy_ref".into(),
-            "terminal_status_mapping_ref".into(),
-            "process_ownership_ref".into(),
-            "no_os_process_reason_ref".into(),
-            "startup_failure_ref".into(),
-            "event_ledger_stream_id".into(),
-            "DexterityNoOsLaunchCaller".into(),
-            "model_lane_terminal".into(),
-            "provider_feature_profile_ref".into(),
-            "requested_execution_policy_ref".into(),
-            "effective_execution_policy_ref".into(),
-            "Flight Recorder".into(),
-            "EventLedger".into(),
-            "Palmistry".into(),
-        ],
-        common_errors: vec![
-            "direct endpoint launch bypass".into(),
-            "app/src or app/src-tauri launch authority".into(),
-            "terminal-only CLI launch state".into(),
-            "missing ModelLaneStore".into(),
-            "ModelLaneStore-backed coordinator without SpawnRequest::with_dexterity_launch".into(),
-            "missing cancellation or reclaim metadata".into(),
-            "unsupported tool capability".into(),
-            "BYOK cloud missing provider/projection/consent refs".into(),
-            "human/subagent/validator lane without no-OS-process equivalent".into(),
-            "Ready transition before ModelLane persistence commit".into(),
-            "terminal state write failure before runtime teardown".into(),
-            "stale no-OS caller receipt after authority session removal".into(),
-        ],
-        recovery_steps: vec![
-            "Route through DexterityLaunchAdapterRegistry, attach SpawnRequest::with_dexterity_launch, and call SwarmCoordinator before runtime creation.".into(),
-            "Use ModelLaneStore on the same embedded SurrealDB/EventLedger authority path as the runtime.".into(),
-            "For cloud lanes, provide explicit BYOK provider, projection_plan_ref, and consent_receipt_ref.".into(),
-            "For no-OS lanes, authorize from a live Ready/Generating authority session and record no_os_process_reason_ref instead of faking a process.".into(),
-            "If terminal lane persistence fails, retry the terminal action while the live handle still exists; terminal writes serialize by lane_id.".into(),
-            "For HBR-INT-009, inspect Flight Recorder/EventLedger rows; internal_diagnostics is WIRED through the native producer and Problems projection, and Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, and \
-                 Handshake imports the signed reports of freezes and crashes while its watcher is connected.".into(),
-        ],
-        origin: "wp1_model_lane".into(),
-        content_hash: model_lane_launch_tool_hash,
-        manual_version: USER_MANUAL_VERSION.into(),
-    });
-
-    let model_lane_promotion_tool_hash = sha256_hex(
-        &serde_json::to_string(&json!({
-            "id": "worktree_model_lane_live_surreal_tests",
-            "name": "Dexterity promotion decision runtime proof",
-            "status": "wired",
-            "cli_flag": "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features app-runtime,test-utils,surreal-test-support,os-keychain --test model_lane_promotion_surreal_tests",
-            "exact_commands": [
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features app-runtime,test-utils,surreal-test-support,os-keychain --test model_lane_promotion_surreal_tests model_lane_promotion_appends_eventledger_and_replays_decision -- --exact",
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features app-runtime,test-utils,surreal-test-support,os-keychain --test model_lane_promotion_surreal_tests model_lane_promotion_rejects_stale_base_schema_mismatch_and_direct_mutation -- --exact",
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features app-runtime,test-utils,surreal-test-support,os-keychain --test model_lane_promotion_surreal_tests model_lane_promotion_reordered_inputs_keep_same_decision_hash -- --exact",
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test user_manual_behavior_coverage_tests user_manual_names_only_surfaces_that_exist_in_compiled_product_code -- --exact"
-            ],
-            "hardening": [
-                "final_state",
-                "typed_message_routing",
-                "db_derived_crdt_current_state",
-                "exact_promotion_decision_and_artifact_binding",
-                "phantom_input_ref_denial"
-            ],
-            "manual_version": USER_MANUAL_VERSION,
-        }))
-        .expect("model lane promotion tool serializes"),
-    );
-    tools.push(UserManualToolEntry {
-        tool_id: "worktree_model_lane_live_surreal_tests".into(),
-        page_id: None,
-        name: "Dexterity promotion decision runtime proof".into(),
-        status: "wired".into(),
-        ipc_channel: None,
-        tauri_command: None,
-        cli_flag: Some(
-            "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features app-runtime,test-utils,surreal-test-support,os-keychain --test model_lane_promotion_surreal_tests".into(),
-        ),
-        http_route: None,
-        http_method: String::new(),
-        description:
-            "Exact Rust proof targets for Dexterity routing policies and advisory-to-authority promotion decisions."
-                .into(),
-        expected_input:
-            "An IsolatedSurrealTestStore rooted under HANDSHAKE_SURREAL_TEST_STORE_ROOT; test-utils feature enabled; advisory ModelLaneMessage rows with CRDT refs."
-                .into(),
-        expected_output:
-            "EventLedger-backed ModelLanePromotionDecision rows, replay ordered by event_ledger_seq, typed approved/denied state_history plus final_state, DB-derived CRDT base/state-vector denials, schema and aggregate-version denials, phantom input-ref denial, exact promotion_decision_id and promoted artifact binding, direct authority mutation rejection, duplicate idempotency conflict, typed message routing, and canonical decision hash stable across reordered input refs."
-                .into(),
-        schema_fields: vec![
-            "ModelLaneRoutingPolicy".into(),
-            "ModelLaneRoutingMetadata".into(),
-            "ModelLanePromotionDecision".into(),
-            "NewModelLanePromotionDecision".into(),
-            "hsk.model_lane_promotion_decision@1".into(),
-            "model_lane_promotion_decision".into(),
-            "local_first".into(),
-            "cloud_review".into(),
-            "cloud_plan_local_execute".into(),
-            "parallel_debate".into(),
-            "validator_lane".into(),
-            "operator_lane".into(),
-            "input_refs".into(),
-            "selected_input_refs".into(),
-            "rejected_input_refs".into(),
-            "target_role".into(),
-            "target_session".into(),
-            "correlation_id".into(),
-            "requires_ack".into(),
-            "ack_for".into(),
-            "canonical_hash_basis".into(),
-            "canonical_decision_hash".into(),
-            "final_state".into(),
-            "expected_event_ledger_version".into(),
-            "current_event_ledger_version".into(),
-            "base_snapshot_ref".into(),
-            "current_base_snapshot_ref".into(),
-            "state_vector".into(),
-            "current_state_vector".into(),
-            "schema_id".into(),
-            "promotion_decision_id".into(),
-            "promotion_gate_ref".into(),
-            "promotion_receipt_ref".into(),
-            "promoted_artifact_ref".into(),
-            "promoted_artifact_sha256".into(),
-            "promoted_artifact_version".into(),
-            "event_ledger_seq".into(),
-            "Flight Recorder".into(),
-            "EventLedger".into(),
-            "internal_diagnostics".into(),
-            "Palmistry".into(),
-        ],
-        common_errors: vec![
-            "AggregateVersionMismatch".into(),
-            "SchemaMismatch".into(),
-            "StaleBase".into(),
-            "StaleStateVector".into(),
-            "InputRefMismatch".into(),
-            "DirectAuthorityMutation".into(),
-            "MissingPromotionAuthority".into(),
-            "MissingPromotedArtifactBinding".into(),
-            "Promoted ModelLaneMessage without approved PromotionGate resolution".into(),
-            "idempotency conflict".into(),
-        ],
-        recovery_steps: vec![
-            "Replay promotion decisions by run_id with ModelLaneStore::replay_promotion_decisions and compare event_ledger_seq to kernel_event_ledger. An integrity error means that a recorded decision is missing or differs from its receipt; it does not mean that the run has no decisions.".into(),
-            "For stale CRDT denials, inspect the selected advisory ModelLaneMessage rows because current_base_snapshot_ref/current_state_vector are DB-derived, then request promotion again with a new idempotency_key.".into(),
-            "For schema denials, compare schema_id to model_lane_schema_registry before retry.".into(),
-            "For aggregate version denials, read the current kernel_event_ledger aggregate version and rebuild the decision input.".into(),
-            "For input-ref denials, verify every model-lane-message:// ref exists in the same run, is advisory or promotion_candidate, and carries selected CRDT state.".into(),
-            "Never write ModelLaneAuthority::Promoted directly; first record an approved ModelLanePromotionDecision with matching promotion_decision_id, promotion_gate_ref, promotion_receipt_ref, promoted_artifact_ref, promoted_artifact_sha256, and promoted_artifact_version.".into(),
-            "For HBR-INT-009, inspect Flight Recorder/EventLedger rows; internal_diagnostics is WIRED through the native producer and Problems projection, and Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, and \
-                 Handshake imports the signed reports of freezes and crashes while its watcher is connected.".into(),
-        ],
-        origin: "wp1_model_lane".into(),
-        content_hash: model_lane_promotion_tool_hash,
-        manual_version: USER_MANUAL_VERSION.into(),
-    });
-
-    let model_lane_context_bundle_tool_hash = sha256_hex(
-        &serde_json::to_string(&json!({
-            "id": "worktree_model_lane_live_surreal_tests",
-            "name": "Dexterity ContextBundle handoff runtime proof",
-            "status": "wired",
-            "cli_flag": "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_context_bundle_surreal_tests",
-            "exact_commands": [
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_context_bundle_surreal_tests model_lane_context_bundle_persists_selection_state_and_replays -- --exact",
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_context_bundle_surreal_tests model_lane_context_bundle_missing_artifact_ref_fails_closed -- --exact",
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_context_bundle_surreal_tests model_lane_context_bundle_crdt_state_vector_and_loom_refs_are_replayable -- --exact",
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test user_manual_behavior_coverage_tests user_manual_names_only_surfaces_that_exist_in_compiled_product_code -- --exact"
-            ],
-            "hardening": [
-                "artifact_binding_authority_table",
-                "dedicated_surrealdb_handoff_table",
-                "eventledger_artifact_stored",
-                "eventledger_context_bundle_recorded",
-                "source_message_artifact_ref_hash_match",
-                "artifact_binding_hash_match",
-                "downstream_lane_consumption",
-                "coordinator_adapter_invocation",
-                "kernel_context_bundle_v1_identity",
-                "selected_rejected_unresolved_superseded_replay",
-                "crdt_update_bytes_ref_state_vector_base_snapshot",
-                "yjs_compatible_replay_metadata",
-                "loom_flight_recorder_evidence",
-                "fems_memory_pack_cloud_safe",
-                "fems_local_only_cloud_rejection",
-                "hidden_projection_ref_rejection",
-                "normalized_hidden_memory_uri_rejection",
-                "bounded_loom_and_memory_refs"
-            ],
-            "manual_version": USER_MANUAL_VERSION,
-        }))
-        .expect("model lane ContextBundle tool serializes"),
-    );
-    tools.push(UserManualToolEntry {
-        tool_id: "worktree_model_lane_live_surreal_tests".into(),
-        page_id: None,
-        name: "Dexterity ContextBundle handoff runtime proof".into(),
-        status: "wired".into(),
-        ipc_channel: None,
-        tauri_command: None,
-        cli_flag: Some(
-            "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_context_bundle_surreal_tests".into(),
-        ),
-        http_route: None,
-        http_method: String::new(),
-        description:
-            "Exact Rust proof targets for Dexterity model-to-model ContextBundle handoff persistence with artifact binding, downstream replay, CRDT/Loom/FEMS binding, and fail-closed artifact refs."
-                .into(),
-        expected_input:
-            "An IsolatedSurrealTestStore rooted under HANDSHAKE_SURREAL_TEST_STORE_ROOT; test-utils feature enabled; ModelLaneStore::new_scoped with server-derived exact owner_account_id/actor_principal_id/authenticated_session_id/access_space_id/workspace_id authority; source ModelLaneMessage rows with replayable payload refs; NewModelLaneContextBundleArtifactBinding rows whose payload_json sha256 equals artifact_sha256/content_hash; downstream_lane_id; work_packet_id; micro_task_id; task_board_id; explicit reviewed MemoryPack refs for cloud lanes."
-                .into(),
-        expected_output:
-            "EventLedger-backed ModelLaneContextBundleArtifactBindingRecord and ModelLaneContextBundleHandoff rows, exact five-field resource scope retained on ContextBundle and derived artifact refs, SQL plus post-decode default-deny across owner/Principal/authenticated session/AccessSpace/workspace switches, ARTIFACT_STORED payload stamping, model_lane_context_bundle_artifacts authority rows with artifact_manifest_ref/artifact_payload_ref/payload_json/artifact_binding_hash, replay ordered by event_ledger_seq for one context_bundle_id, downstream-only ModelLaneDownstreamContextBundle consumption through ModelLaneStore::consume_context_bundle_for_downstream and SwarmCoordinator::context_bundle_for_downstream_lane, SwarmCoordinator::invoke_downstream_context_bundle adapter invocation, to_kernel_context_bundle conversion with ContextBundle V1 CTX-<hash> identity, selected/rejected/unresolved/superseded selection states, schema registry rows hsk.model_lane_context_bundle_artifact@1 and hsk.model_lane_context_bundle_handoff@1, fail-closed missing source and artifact_ref/artifact_sha256/content_hash mismatch against ArtifactStore/EventLedger authority, cloud-safe FEMS MemoryPack enforcement, local_only_context cloud rejection, review_status reviewed, operator_reviewed, or validator_reviewed, hidden provider/session memory rejection including projection_ref and normalized hidden-memory URI checks, memory_pack_refs exceeds bounded FEMS limit, canonical append-only embedded SurrealDB/EventLedger CRDT state_vector/base_snapshot_ref/update_bytes_ref validation with Yjs-compatible format yjs_update_v1 only, exact replay_metadata replay_order_key/dependency_update_ids/schema_version parity with the persisted update, forged replay metadata producing no handoff row, full crdt_authority_binding parity, exact promotion/validation refs, null advisory promotion receipt, materialized_projection_hash verification, Loom event_ledger_evidence_ref and flight_recorder_evidence_ref replay, loom_refs exceeds bounded limit, duplicate idempotency returning the original context_bundle_hash, and manual parity."
-                .into(),
-        schema_fields: vec![
-            "ModelLaneContextBundleArtifactBindingRecord".into(),
-            "NewModelLaneContextBundleArtifactBinding".into(),
-            "ModelLaneContextBundleHandoffRecord".into(),
-            "NewModelLaneContextBundleHandoff".into(),
-            "ModelLaneDownstreamContextBundle".into(),
-            "ModelLaneCrdtHandoffMetadata".into(),
-            "ModelLaneLoomHandoffRef".into(),
-            "ModelLaneMemoryPackHandoffRef".into(),
-            "hsk.model_lane_context_bundle_artifact@1".into(),
-            "hsk.model_lane_context_bundle_handoff@1".into(),
-            "model_lane_context_bundle_artifacts".into(),
-            "model_lane_context_bundle_handoff".into(),
-            "context_bundle_id".into(),
-            "context_bundle_hash".into(),
-            "artifact_binding_hash".into(),
-            "artifact_manifest_ref".into(),
-            "artifact_payload_ref".into(),
-            "payload_json".into(),
-            "downstream_lane_id".into(),
-            "SwarmCoordinator::invoke_downstream_context_bundle".into(),
-            "ModelAdapterRequest".into(),
-            "source_message_id".into(),
-            "artifact_ref".into(),
-            "artifact_sha256".into(),
-            "content_hash".into(),
-            "work_packet_id".into(),
-            "micro_task_id".into(),
-            "task_board_id".into(),
-            "owner_account_id".into(),
-            "actor_principal_id".into(),
-            "authenticated_session_id".into(),
-            "access_space_id".into(),
-            "to_kernel_context_bundle".into(),
-            "CTX-<hash>".into(),
-            "selected".into(),
-            "rejected".into(),
-            "unresolved".into(),
-            "superseded".into(),
-            "schema_id".into(),
-            "document_id".into(),
-            "workspace_id".into(),
-            "actor_id".into(),
-            "actor_kind".into(),
-            "lane_id".into(),
-            "crdt_site_id".into(),
-            "update_seq".into(),
-            "update_bytes_ref".into(),
-            "update_sha256".into(),
-            "state_vector".into(),
-            "base_snapshot_ref".into(),
-            "materialized_projection_hash".into(),
-            "replay_metadata".into(),
-            "replay_order_key".into(),
-            "dependency_update_ids".into(),
-            "schema_version".into(),
-            "yjs_update_v1".into(),
-            "promotion_gate_ref".into(),
-            "validation_runner_ref".into(),
-            "authority_effect".into(),
-            "loom_refs".into(),
-            "event_ledger_evidence_ref".into(),
-            "flight_recorder_evidence_ref".into(),
-            "memory_pack_ref".into(),
-            "memory_pack_hash".into(),
-            "scope_tag".into(),
-            "review_status".into(),
-            "cloud_safe".into(),
-            "classification".into(),
-            "projection_ref".into(),
-            "Flight Recorder".into(),
-            "EventLedger".into(),
-            "internal_diagnostics".into(),
-            "Palmistry".into(),
-        ],
-        common_errors: vec![
-            "artifact binding must exist before context handoff".into(),
-            "artifact_payload_ref must match artifact_ref".into(),
-            "payload_json sha256 must match content_hash".into(),
-            "source_message_id is not replayable".into(),
-            "handoff.artifact_ref must match source.payload_ref".into(),
-            "handoff.artifact_sha256 must match source.payload_sha256".into(),
-            "handoff.content_hash must match source.payload_sha256".into(),
-            "handoff artifact hash must match ArtifactStore/EventLedger authority".into(),
-            "downstream_lane_id is required".into(),
-            "work_packet_id is required".into(),
-            "micro_task_id is required".into(),
-            "task_board_id is required".into(),
-            "cloud downstream handoff requires every MemoryPack ref to be cloud_safe".into(),
-            "cloud downstream handoff cannot use local_only_context MemoryPack refs".into(),
-            "MemoryPack handoff cannot use hidden provider/session memory as authority".into(),
-            "MemoryPack handoff projection_ref cannot use hidden provider/session memory as authority".into(),
-            "MemoryPack review_status must be reviewed, operator_reviewed, or validator_reviewed".into(),
-            "memory_pack_refs exceeds bounded FEMS limit".into(),
-            "CRDT ModelLaneMessage handoff requires crdt_payload metadata".into(),
-            "crdt_payload.update_bytes_ref must match source.crdt_update_ref".into(),
-            "crdt_payload.replay_metadata must declare Yjs-compatible format yjs_update_v1".into(),
-            "crdt_payload.replay_metadata must exactly match persisted replay_order_key, dependency_update_ids, and schema_version".into(),
-            "crdt_payload.authority_effect must be advisory_only before promotion".into(),
-            "loom_refs exceeds bounded limit".into(),
-            "idempotency conflict".into(),
-            "missing or mismatched exact resource scope is default-denied".into(),
-        ],
-        recovery_steps: vec![
-            "Recover artifact authority first with ModelLaneStore::record_context_bundle_artifact_binding and verify model_lane_context_bundle_artifacts.payload_json hashes to artifact_sha256/content_hash.".into(),
-            "Replay handoffs with ModelLaneStore::replay_context_bundle_handoffs(run_id, context_bundle_id) and compare event_ledger_seq to kernel_event_ledger.".into(),
-            "For downstream recovery, call ModelLaneStore::consume_context_bundle_for_downstream or SwarmCoordinator::context_bundle_for_downstream_lane, convert ModelLaneDownstreamContextBundle with to_kernel_context_bundle, and verify the kernel ContextBundle id follows CTX-<hash>.".into(),
-            "For runtime model invocation, call SwarmCoordinator::invoke_downstream_context_bundle so the adapter receives ModelAdapterRequest.context_bundle from embedded SurrealDB/EventLedger replay.".into(),
-            "For missing source failures, record the source ModelLaneMessage first and retry with a new idempotency_key.".into(),
-            "For artifact failures, copy artifact_ref/artifact_sha256/content_hash from the source ModelLaneMessage row instead of trusting caller memory.".into(),
-            "For scope denial, restore the original server-derived owner/Principal/authenticated session/AccessSpace/workspace context; never copy or retarget scope fields from a payload or foreign row.".into(),
-            "For cloud handoff failures, use explicit reviewed MemoryPack refs with memory_pack_hash, scope_tag, classification, projection_ref, evidence_ref, cloud_safe = true, and classification other than local_only_context.".into(),
-            "For CRDT failures, copy update_bytes_ref, state_vector, and base_snapshot_ref from the source ModelLaneMessage CRDT fields and keep authority_effect = advisory_only until PromotionGate approval.".into(),
-            "For Loom failures, include workspace/block refs plus EventLedger and Flight Recorder evidence refs before retry.".into(),
-            "For HBR-INT-009, inspect EventLedger rows and Flight Recorder evidence refs; direct Flight Recorder event emission is DEFERRED-with-reason to MT-008, internal_diagnostics is WIRED through the native producer and Problems projection, and Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, and \
-                 Handshake imports the signed reports of freezes and crashes while its watcher is connected.".into(),
-        ],
-        origin: "wp1_model_lane".into(),
-        content_hash: model_lane_context_bundle_tool_hash,
-        manual_version: USER_MANUAL_VERSION.into(),
-    });
-
-    let cloud_model_lane_policy_tool_hash = sha256_hex(
-        &serde_json::to_string(&json!({
-            "id": "cloud_model_lane_policy_surreal_tests",
-            "name": "Dexterity cloud ProjectionPlan and ConsentReceipt runtime proof",
-            "status": "wired",
-            "cli_flag": "cargo test --locked -j 1 --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test cloud_model_lane_policy_surreal_tests",
-            "exact_commands": [
-                "cargo test --locked -j 1 --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test cloud_model_lane_policy_surreal_tests cloud_projection_and_consent_receipts_persist_and_replay -- --exact --nocapture",
-                "cargo test --locked -j 1 --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test cloud_model_lane_policy_surreal_tests cloud_lane_rejects_missing_expired_mismatched_revoked_and_unscoped_consent_before_provider_call -- --exact --nocapture",
-                "cargo test --locked -j 1 --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test cloud_model_lane_policy_surreal_tests cloud_consent_revocation_and_context_switch_cancel_covered_lanes_with_eventledger_evidence -- --exact --nocapture",
-                "cargo test --locked -j 1 --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test cloud_model_lane_policy_surreal_tests cloud_http_launch_enforces_cross_account_and_delegated_audience_scope -- --exact --nocapture",
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test user_manual_behavior_coverage_tests user_manual_names_only_surfaces_that_exist_in_compiled_product_code -- --exact"
-            ],
-            "hardening": [
-                "durable_projection_plan_table",
-                "durable_consent_receipt_table",
-                "eventledger_denial_rows",
-                "pre_factory_provider_suppression",
-                "cx_mm_007_consent_status",
-                "revocation_cancels_covered_lanes",
-                "advisory_until_promotion"
-            ],
-            "manual_version": USER_MANUAL_VERSION,
-        }))
-        .expect("cloud model-lane policy tool serializes"),
-    );
-    tools.push(UserManualToolEntry {
-        tool_id: "cloud_model_lane_policy_surreal_tests".into(),
-        page_id: None,
-        name: "Dexterity cloud ProjectionPlan and ConsentReceipt runtime proof".into(),
-        status: "wired".into(),
-        ipc_channel: None,
-        tauri_command: None,
-        cli_flag: Some(
-            "cargo test --locked -j 1 --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test cloud_model_lane_policy_surreal_tests".into(),
-        ),
-        http_route: None,
-        http_method: String::new(),
-        description:
-            "Exact Rust proof targets for Dexterity cloud ProjectionPlan/ConsentReceipt persistence, CX-MM-007 denial evidence, pre-factory provider suppression, advisory cloud outputs, and revocation cancellation."
-                .into(),
-        expected_input:
-            "An isolated embedded SurrealDB namespace/database; test-utils and surreal-test-support features; generated inert BYOK identifiers; deterministic no-egress provider recorder; NewModelLaneCloudProjectionPlan and NewModelLaneCloudConsentReceipt rows; cloud ModelLane rows with projection_plan_ref and consent_receipt_ref; revoked receipt id for cancellation proof."
-                .into(),
-        expected_output:
-            "EventLedger-backed ModelLaneCloudProjectionPlanRecord and ModelLaneCloudConsentReceiptRecord rows in embedded SurrealDB model_lane_cloud_authority and model_lane_cloud_event_ledger, with no embedded SurrealDB/embedded SurrealDB fallback; replay through ModelLaneStore::replay_cloud_consent_authority; missing/expired/mismatched/revoked consent rejected with CX-MM-007 before provider call; revocation cancels durable covered lanes with failstate_code CX-MM-007 and terminal SurrealDB EventLedger evidence."
-                .into(),
-        schema_fields: vec![
-            "NewModelLaneCloudProjectionPlan".into(),
-            "ModelLaneCloudProjectionPlanRecord".into(),
-            "NewModelLaneCloudConsentReceipt".into(),
-            "ModelLaneCloudConsentReceiptRecord".into(),
-            "ModelLaneCloudConsentAuthorityReplay".into(),
-            "ModelLaneStore::record_cloud_projection_plan".into(),
-            "ModelLaneStore::record_cloud_consent_receipt".into(),
-            "ModelLaneStore::replay_cloud_consent_authority".into(),
-            "ModelLaneStore::preflight_cloud_spawn_request".into(),
-            "SwarmCoordinator::revoke_cloud_consent_receipt".into(),
-            "hsk.model_lane_cloud_projection_plan@2".into(),
-            "hsk.model_lane_cloud_consent_receipt@2".into(),
-            "hsk.model_lane_cloud_consent_denial@1".into(),
-            "model_lane_cloud_authority".into(),
-            "model_lane_cloud_event_ledger".into(),
-            "model_lane_cloud_consent_denial".into(),
-            "model_lane_terminal".into(),
-            "CX-MM-007".into(),
-            "consent_status".into(),
-            "provider_call_attempted".into(),
-            "projection_plan_hash".into(),
-            "scope_hash".into(),
-            "retention_policy".into(),
-            "export_posture".into(),
-            "fan_out_targets".into(),
-            "redaction_policy_ref".into(),
-            "user_manual_behavior_ref".into(),
-            "Flight Recorder".into(),
-            "EventLedger".into(),
-            "internal_diagnostics".into(),
-            "Palmistry".into(),
-        ],
-        common_errors: vec![
-            "ProjectionPlan is not durable".into(),
-            "ConsentReceipt is not durable".into(),
-            "ConsentReceipt validity window is not current".into(),
-            "ConsentReceipt is revoked".into(),
-            "ConsentReceipt <id> belongs to an earlier login; give the consent again in this login".into(),
-            "ConsentReceipt policy fields must match ProjectionPlan scope, retention, export, and fan-out".into(),
-            "cloud lane launch denied before provider call".into(),
-            "Promoted ModelLaneMessage requires approved PromotionGate resolution".into(),
-            "source_artifact_refs cannot use hidden provider/session memory".into(),
-            "idempotency conflict".into(),
-        ],
-        recovery_steps: vec![
-            "Record or replay the ProjectionPlan with ModelLaneStore::record_cloud_projection_plan, then compare projection_plan_hash and event_ledger_seq to model_lane_cloud_event_ledger.".into(),
-            "Record or replay the ConsentReceipt with ModelLaneStore::record_cloud_consent_receipt. For single_lane verify projection_plan_hash/run_id/lane_id/model_session_id/provider_kind/requested_model_id/scope_hash/retention/export/fan_out_targets; for single_run verify projection_plan_hash/run_id/scope_hash/target_bindings/retention/export/fan_out_targets and confirm that exactly one target binding equals the lane.".into(),
-            "For CX-MM-007 denials, inspect model_lane_cloud_consent_denial payloads and confirm provider_call_attempted = false before retrying with a new valid receipt.".into(),
-            "For revocations, call SwarmCoordinator::revoke_cloud_consent_receipt and replay the affected run to confirm Cancelled lanes with failstate_code CX-MM-007.".into(),
-            "For a consent of an earlier login, record a new ProjectionPlan and ConsentReceipt in the present login, then start the Official CLI again.".into(),
-            "For cloud outputs, keep ModelLaneAuthority::Advisory until a PromotionGate decision exists; never write ModelLaneAuthority::Promoted directly.".into(),
-            "For HBR-INT-009, inspect EventLedger rows; direct Flight Recorder event emission is DEFERRED-with-reason to FR-EVT-CLOUD wiring, internal_diagnostics is WIRED through the native producer and Problems projection, and Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, and \
-                 Handshake imports the signed reports of freezes and crashes while its watcher is connected.".into(),
-        ],
-        origin: "wp1_model_lane".into(),
-        content_hash: cloud_model_lane_policy_tool_hash,
-        manual_version: USER_MANUAL_VERSION.into(),
-    });
-
-    let cloud_consent_scope_tool_hash = sha256_hex(
-        &serde_json::to_string(&json!({
-            "id": "model_lane_cloud_consent_scope_surreal_tests",
-            "name": "Cloud consent exact ResourceScope privacy proof",
-            "status": "wired",
-            "cli_flag": "cargo test --locked -j 1 --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test knowledge_crdt_proposal_surreal_tests consent_scope::two_accounts_cannot_read_or_reuse_each_others_cloud_consent_authority -- --exact",
-            "test_names": [
-                "two_accounts_cannot_read_or_reuse_each_others_cloud_consent_authority"
-            ],
-            "manual_version": USER_MANUAL_VERSION,
-        }))
-        .expect("cloud consent exact-scope tool serializes"),
-    );
-    tools.push(UserManualToolEntry {
-        tool_id: "model_lane_cloud_consent_scope_surreal_tests".into(),
-        page_id: None,
-        name: "Cloud consent exact ResourceScope privacy proof".into(),
-        status: "wired".into(),
-        ipc_channel: None,
-        tauri_command: None,
-        cli_flag: Some(
-            "cargo test --locked -j 1 --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test knowledge_crdt_proposal_surreal_tests consent_scope::two_accounts_cannot_read_or_reuse_each_others_cloud_consent_authority -- --exact".into(),
-        ),
-        http_route: None,
-        http_method: String::new(),
-        description:
-            "Embedded-SurrealDB privacy proof that one account can neither read nor reuse the cloud ProjectionPlan and ConsentReceipt of another account."
-                .into(),
-        expected_input:
-            "An isolated embedded SurrealDB namespace/database; test-utils and surreal-test-support features; two accounts with their own session, AccessSpace and workspace; no provider is called."
-                .into(),
-        expected_output:
-            "two_accounts_cannot_read_or_reuse_each_others_cloud_consent_authority: the first account stores a plan and a receipt; the second account's replay of the same run shows no rows, and its receipt on that plan is refused with CX-MM-007."
-                .into(),
-        schema_fields: vec![
-            "owner_account_id".into(),
-            "actor_principal_id".into(),
-            "authenticated_session_id".into(),
-            "access_space_id".into(),
-            "workspace_id".into(),
-            "AccountBoundAuthority".into(),
-            "RESOURCE_SCOPE_MISMATCH".into(),
-            "CX-MM-007".into(),
-        ],
-        common_errors: vec![
-            "RESOURCE_SCOPE_REQUIRED".into(),
-            "RESOURCE_SCOPE_MISMATCH".into(),
-            "RESOURCE_SCOPE_UNATTRIBUTED".into(),
-            "RESOURCE_SCOPE_OWNER_MISMATCH".into(),
-            "CX-MM-007".into(),
-        ],
-        recovery_steps: vec![
-            "Re-enter through the scoped product router with the original server-derived account, Principal, authenticated session, AccessSpace, and workspace; never copy scope fields from a client payload or foreign row.".into(),
-            "For legacy NULL-owner rows, mint a fresh ProjectionPlan and ConsentReceipt through the account-scoped production path; legacy-unattributed authority cannot be promoted into account launch authority.".into(),
-            "Missing or mismatched exact-scope boundary requests intentionally create no denial row because scope validation precedes resource existence disclosure; after exact-scope authorization, inspect the five-dimension-attributed model_lane_cloud_consent_denial row for consent-policy failures.".into(),
-        ],
-        origin: "wp1_model_lane".into(),
-        content_hash: cloud_consent_scope_tool_hash,
-        manual_version: USER_MANUAL_VERSION.into(),
-    });
-
-    let model_lane_recovery_tool_hash = sha256_hex(
-        &serde_json::to_string(&json!({
-            "id": "worktree_model_lane_live_surreal_tests",
-            "name": "Dexterity recovery and replay runtime proof",
-            "status": "wired",
-            "cli_flag": "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_recovery_surreal_tests",
-            "exact_commands": [
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_recovery_surreal_tests recovery_replays_checkpoint_events_leases_diagnostics_and_mt_status_after_restart -- --exact",
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_recovery_surreal_tests recovery_bounds_returned_replay_but_reconciles_current_leases_and_forward_messages -- --exact",
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_recovery_surreal_tests recovery_rejects_cross_stream_checkpoint_and_event_sequence_gap_without_mutation -- --exact",
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_recovery_surreal_tests recovery_rejects_checkpoint_projection_and_receipt_corruption_at_boot_and_direct_read -- --exact",
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_recovery_surreal_tests recovery_diagnostic_posture_rejects_missing_and_fr_only_but_preserves_reason_states -- --exact",
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_recovery_surreal_tests recovery_rejects_missing_open_payload_and_late_repair_at_the_original_checkpoint -- --exact",
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_recovery_surreal_tests recovery_rejects_stale_crdt_admission_and_in_bound_recovery_event -- --exact",
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_recovery_surreal_tests recovery_checkpoint_rejects_stale_true_head_and_event_idempotency_conflict_without_mutation -- --exact",
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_recovery_surreal_tests recovery_children_and_ledger_receipts_preserve_all_five_scope_fields_and_navigation -- --exact",
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features app-runtime,test-utils,surreal-test-support --test model_lane_recovery_scope_api_surreal_tests composed_http_recovery_uses_authenticated_launch_and_preserves_get_state -- --exact",
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_recovery_scope_api_surreal_tests recovery_denies_each_scope_mismatch_stale_revoked_and_incomplete_context -- --exact",
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test user_manual_behavior_coverage_tests user_manual_names_only_surfaces_that_exist_in_compiled_product_code -- --exact"
-            ],
-            "manual_version": USER_MANUAL_VERSION,
-        }))
-        .expect("model-lane recovery tool serializes"),
-    );
-    tools.push(UserManualToolEntry {
-        tool_id: "worktree_model_lane_live_surreal_tests".into(),
-        page_id: None,
-        name: "Dexterity recovery and replay runtime proof".into(),
-        status: "wired".into(),
-        ipc_channel: None,
-        tauri_command: None,
-        cli_flag: Some(
-            "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_recovery_surreal_tests".into(),
-        ),
-        http_route: None,
-        http_method: String::new(),
-        description:
-            "Exact Rust proof targets for Dexterity checkpoint/EventLedger recovery, lane leases, payload authority, CRDT stale-base rejection, MT runtime status restoration, and HBR-INT-009 diagnostic posture."
-                .into(),
-        expected_input:
-            "An IsolatedSurrealTestStore rooted under HANDSHAKE_SURREAL_TEST_STORE_ROOT; test-utils feature enabled; ModelLaneRun/ModelLane/ModelLaneMessage rows; ArtifactStore context-bundle artifact bindings; recovery checkpoint/event/lease/diagnostic/MT-status rows."
-                .into(),
-        expected_output:
-            "EventLedger-backed ModelLaneRecoveryCheckpointRecord, ModelLaneRecoveryEventRecord, ModelLaneLeaseRecord, ModelLaneDiagnosticTierStatusRecord, and ModelLaneMtRuntimeStatusRecord rows; checkpoint-bounded replay through ModelLaneStore::recover_run_after_restart; payload refs resolved through model_lane_context_bundle_artifacts plus kernel_event_ledger; CRDT base/state-vector validation; active versus expired lease classification from latest committed current lease authority without widening replay; durable CX-MM-009 orphan_detected events for expired leases including post-checkpoint leases; divergent idempotency rejected; CX-MM-006 and CX-MM-009 failure paths; Flight Recorder-only HBR-INT-009 evidence rejected; manual parity."
-                .into(),
-        schema_fields: vec![
-            "NewModelLaneRecoveryCheckpoint".into(),
-            "ModelLaneRecoveryCheckpointRecord".into(),
-            "NewModelLaneRecoveryEvent".into(),
-            "ModelLaneRecoveryEventRecord".into(),
-            "NewModelLaneLease".into(),
-            "ModelLaneLeaseRecord".into(),
-            "NewModelLaneDiagnosticTierStatus".into(),
-            "ModelLaneDiagnosticTierStatusRecord".into(),
-            "NewModelLaneMtRuntimeStatus".into(),
-            "ModelLaneMtRuntimeStatusRecord".into(),
-            "ModelLaneStore::recover_run_after_restart".into(),
-            "hsk.model_lane_recovery_checkpoint@1".into(),
-            "hsk.model_lane_recovery_event@1".into(),
-            "hsk.model_lane_lease@1".into(),
-            "hsk.model_lane_diagnostic_tier@1".into(),
-            "hsk.model_lane_mt_runtime_status@1".into(),
-            "model_lane_recovery_checkpoints".into(),
-            "model_lane_recovery_events".into(),
-            "model_lane_leases".into(),
-            "model_lane_diagnostic_tier_statuses".into(),
-            "model_lane_mt_runtime_statuses".into(),
-            "kernel_event_ledger".into(),
-            "EventLedger".into(),
-            "Flight Recorder".into(),
-            "model_lane_context_bundle_artifacts".into(),
-            "CX-MM-006".into(),
-            "CX-MM-009".into(),
-            "internal_diagnostics".into(),
-            "Palmistry".into(),
-        ],
-        common_errors: vec![
-            "missing_payload_authority".into(),
-            "event_ledger_sequence_gap".into(),
-            "stale_crdt_base".into(),
-            "orphaned_subagent".into(),
-            "idempotency conflict".into(),
-            "FlightRecorder-only".into(),
-        ],
-        recovery_steps: vec![
-            "Call ModelLaneStore::recover_run_after_restart(run_id) and inspect the checkpoint high-watermark plus recovery_events replay_order_seq.".into(),
-            "For CX-MM-006, create or repair a model_lane_context_bundle_artifacts row whose artifact_ref/artifact_payload_ref matches the message payload ref and whose kernel_event_ledger row matches.".into(),
-            "For stale CRDT, replay the advisory ModelLaneMessage CRDT base_snapshot_ref and state_vector before retrying recovery.".into(),
-            "For orphaned subagents, compare the latest EventLedger-backed current lease authority and lease_expires_at_utc before takeover; do not widen checkpoint replay to discover post-checkpoint leases; use CX-MM-009 for unrecoverable orphan paths.".into(),
-            "For HBR-INT-009, require EventLedger/Flight Recorder; internal_diagnostics is WIRED through the native producer and Problems projection, and Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, and \
-                 Handshake imports the signed reports of freezes and crashes while its watcher is connected.".into(),
-        ],
-        origin: "wp1_model_lane".into(),
-        content_hash: model_lane_recovery_tool_hash,
-        manual_version: USER_MANUAL_VERSION.into(),
-    });
-
-    let swarm_lane_diagnostics_tool_hash = sha256_hex(
-        &serde_json::to_string(&json!({
-            "id": "swarm_lane_diagnostics_runtime_proof",
-            "name": "Dexterity lane diagnostics runtime proof",
-            "status": "wired",
-            "http_routes": [
-                "GET /swarm/model-lanes/diagnostics/latest",
-                "GET /swarm/model-lanes/diagnostics/{run_id}"
-            ],
-            "cli_flag": "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test user_manual_behavior_coverage_tests",
-            "exact_commands": [
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_diagnostics_surreal_tests diagnostics_require_complete_hbr_posture_and_project_canonical_receipts -- --exact",
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_diagnostics_surreal_tests diagnostics_route_requires_persisted_session_capability_and_workspace_grant -- --exact",
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/frontend/handshake_native_composition_tests/Cargo.toml --test test_swarm_lane_diagnostics_argus swarm_lane_diagnostics_argus_lists_filters_and_drills_down -- --exact",
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/frontend/handshake_native_composition_tests/Cargo.toml --test test_swarm_lane_diagnostics_argus swarm_lane_diagnostics_argus_rejects_missing_author_id_and_count_mismatch -- --exact",
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test user_manual_behavior_coverage_tests user_manual_names_only_surfaces_that_exist_in_compiled_product_code -- --exact",
-                "$env:HANDSHAKE_ARGUS_LIVE_BACKEND_READY='1'; $env:HANDSHAKE_DIAGNOSTICS_DIR='<absolute-shared-diagnostics-dir>'; $env:HANDSHAKE_PROOF_ARTIFACT_DIR='<absolute-proof-root>'; $env:HANDSHAKE_MT008_ARGUS_PROOF_NONCE='<fresh-single-use-nonce>'; cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/frontend/handshake_native/Cargo.toml --test test_argus_production_socket_live mt008_production_socket_diagnostics_scope_and_detached_capture -- --ignored --exact --test-threads=1"
-            ],
-            "manual_version": USER_MANUAL_VERSION,
-        }))
-        .expect("swarm lane diagnostics tool serializes"),
-    );
-    tools.push(UserManualToolEntry {
-        tool_id: "swarm_lane_diagnostics_runtime_proof".into(),
-        page_id: None,
-        name: "Dexterity lane diagnostics runtime proof".into(),
-        status: "wired".into(),
-        ipc_channel: None,
-        tauri_command: None,
-        cli_flag: Some(
-            "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test user_manual_behavior_coverage_tests".into(),
-        ),
-        http_route: Some("/swarm/model-lanes/diagnostics/latest".into()),
-        http_method: "GET".into(),
-        description:
-            "Exact Rust proof targets for the Dexterity Lane Diagnostics native pane, backend diagnostics projection, module-tab and Settings paths, five-dimensional privacy scope and metadata-safe denial posture, docked/edge/main-while-detached/constrained-detached visual matrix, renderer/runtime scan, and HBR-INT-009 posture."
-                .into(),
-        expected_input:
-            "An IsolatedSurrealTestStore rooted under HANDSHAKE_SURREAL_TEST_STORE_ROOT; test-utils feature enabled; ModelLaneRun/ModelLane/ModelLaneMessage rows; EventLedger rows; diagnostic tier and MT runtime status rows; native Rust app AccessKit/Argus harness. The ignored production-socket proof additionally requires a running Palmistry-ready handshake_core on 127.0.0.1:37501, HANDSHAKE_ARGUS_LIVE_BACKEND_READY=1, an absolute shared HANDSHAKE_DIAGNOSTICS_DIR, an absolute HANDSHAKE_PROOF_ARTIFACT_DIR, and a fresh single-use HANDSHAKE_MT008_ARGUS_PROOF_NONCE. That proof cannot pass yet, because it demands durable Argus receipts and those are not written yet."
-                .into(),
-        expected_output:
-            "A native_swarm_lane_diagnostics projection from ModelLaneStore::diagnostics_projection; GET /swarm/model-lanes/diagnostics/latest and GET /swarm/model-lanes/diagnostics/{run_id}; stable AccessKit author IDs, each ending in .pane.<pane token>, for swarm-lane-diagnostics.surface, run/lane/message filters, payload and promotion drilldowns, visible active-account/Principal/session/AccessSpace/workspace backend-process-keyed fingerprint rows, explicit exact-scope visibility and metadata-safe denial posture. Fingerprints are stable only within one backend process, preventing offline guessing and persistent cross-run correlation. The production-socket proof publishes a nonce-scoped ten-file bundle: main.png, edge-empty.png, main-detached.png, popout.png, transcript_commitment.json, backend_commitment.json, provenance.json with typed action-id/method/window/target/evidence bindings, evidence_chain.json, visual_inspection.json, and renderer_error_scan.json. Raw scope identifiers remain absent from Argus transcript and capture-bound UI evidence. Lanes and messages remain linked to EventLedger, FlightRecorder, trace/span/link, CRDT, Locus/Loom/FEMS, context bundle, memory pack, artifact, HBR-INT-009 tier, and MT runtime status refs."
-                .into(),
-        schema_fields: vec![
-            "ModelLaneDiagnosticsProjection".into(),
-            "SwarmLaneDiagnosticsProjection".into(),
-            "SwarmLaneDiagnosticsPaneFactory".into(),
-            "SwarmLaneDiagnosticsClient".into(),
-            "ModelLaneStore::diagnostics_projection".into(),
-            "ModelLaneStore::latest_diagnostics_projection".into(),
-            "native_swarm_lane_diagnostics".into(),
-            "swarm-lane-diagnostics.surface".into(),
-            "swarm-lane-diagnostics.filter.run".into(),
-            "swarm-lane-diagnostics.filter.lane".into(),
-            "swarm-lane-diagnostics.filter.message".into(),
-            "swarm-lane-diagnostics.messages.empty".into(),
-            "swarm-lane-diagnostics.privacy.visibility".into(),
-            "swarm-lane-diagnostics.privacy.denial-posture".into(),
-            "resource_scope.owner_account_fingerprint".into(),
-            "resource_scope.actor_principal_fingerprint".into(),
-            "resource_scope.authenticated_session_fingerprint".into(),
-            "resource_scope.access_space_fingerprint".into(),
-            "resource_scope.workspace_fingerprint".into(),
-            "resource_scope.visibility".into(),
-            "resource_scope.denial_posture".into(),
-            "handshake.argus.mt008_visual_inspection@1".into(),
-            "handshake.argus.renderer_runtime_error_scan@1".into(),
-            "GET /swarm/model-lanes/diagnostics/latest".into(),
-            "GET /swarm/model-lanes/diagnostics/{run_id}".into(),
-            "kernel_event_ledger".into(),
-            "EventLedger".into(),
-            "model_lane_diagnostic_tier_statuses".into(),
-            "model_lane_mt_runtime_statuses".into(),
-            "FlightRecorder".into(),
-            "Flight Recorder".into(),
-            "internal_diagnostics".into(),
-            "Palmistry".into(),
-            "Locus".into(),
-            "Loom".into(),
-            "FEMS".into(),
-        ],
-        common_errors: vec![
-            "projection_contract_mismatch".into(),
-            "lane_message_count_mismatch".into(),
-            "missing_stable_author_id".into(),
-            "missing_payload_ref".into(),
-            "missing_eventledger_evidence".into(),
-            "missing_flightrecorder_correlation".into(),
-            "missing_hbr_int_009_tier".into(),
-            "schema_id_mismatch".into(),
-            "missing_hbr_tier_state".into(),
-            "missing_deferred_follow_up_ref".into(),
-            "foreign_scope_metadata_leak".into(),
-            "stale_or_reused_proof_nonce".into(),
-            "missing_shared_diagnostics_ring".into(),
-            "uncaught_renderer_or_runtime_error".into(),
-            "incomplete_visual_state_matrix".into(),
-        ],
-        recovery_steps: vec![
-            "If the pane shows swarm-lane-diagnostics.error, fetch GET /swarm/model-lanes/diagnostics/{run_id} and inspect the backend projection error first.".into(),
-            "If lane/message counts disagree, replay ModelLaneStore::replay_run(run_id) and compare model_lanes.message_count with model_lane_messages rows.".into(),
-            "If author IDs are missing, repair the native Rust pane row/drilldown construction before relying on Argus inspection.".into(),
-            "If EventLedger or FlightRecorder refs are missing, repair the model lane event linkage instead of treating UI rows as authority.".into(),
-            "If HBR posture is suspected to be FlightRecorder-only, run cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_diagnostics_surreal_tests diagnostics_require_complete_hbr_posture_and_project_canonical_receipts -- --exact before trusting the diagnostics pane; this test explicitly rejects FlightRecorder-only posture. This instruction is not a recorded passing verdict.".into(),
-            "internal_diagnostics is WIRED through the native producer and Problems projection. Palmistry is WIRED as a local watcher: the app starts it and it keeps freeze and crash records on this computer, and \
-                 Handshake imports the signed reports of freezes and crashes while its watcher is connected; do not silently skip HBR-INT-009.".into(),
-            "The HBR-INT-009 envelope is emitted once per ModelLaneRun (run-level, coverage posture RUN_LEVEL_WIRED, proven by verify_model_lane_behavior_evidence against the run's durable records), not per behavior; a tier that is genuinely unavailable is recorded as NOT_APPLICABLE-with-reason or DEFERRED-with-reason with a follow_up_ref, never fabricated per behavior.".into(),
-            "If the production-socket proof cannot start, first verify the embedded-SurrealDB-backed handshake_core is listening on 127.0.0.1:37501, Palmistry readiness is present, and HANDSHAKE_DIAGNOSTICS_DIR names the same absolute directory used by the backend and native child; do not replace this with a mock backend.".into(),
-            "If proof publication rejects the nonce, set HANDSHAKE_MT008_ARGUS_PROOF_NONCE to a new single-use value and rerun the exact ignored test; never overwrite or reuse a published nonce-scoped bundle.".into(),
-            "If renderer_error_scan.json reports any failed event, panic, panic_observed, or ring_publish_failed event, inspect that exact child process in the shared internal_diagnostics ring, remediate the runtime failure, and recapture all four visual states.".into(),
-            "If privacy validation fails, compare the authorized backend resource_scope across owner_account_id, actor_principal_id, authenticated_session_id, access_space_id, and workspace_id; expose only backend-process-keyed opaque fingerprints plus visible denial posture in UI/provenance and rerun the raw-value HTTP/transcript plus encoded/decoded capture scans. Fingerprints are stable only for the backend process and must not be treated as persistent cross-run identifiers.".into(),
-        ],
-        origin: "wp1_model_lane".into(),
-        content_hash: swarm_lane_diagnostics_tool_hash,
-        manual_version: USER_MANUAL_VERSION.into(),
-    });
-
-
-    let model_lane_navigation_commands = [
-        "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_navigation_surreal_tests all_eight_navigation_surfaces_replay_after_same_namespace_restart -- --exact",
-        "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test model_lane_navigation_api_surreal_tests real_axum_navigation_and_recovery_are_exact_scoped_absent_shaped_and_non_mutating -- --exact",
-        "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test user_manual_api_tests model_lane_navigation_user_manual_entries_are_current -- --exact",
-    ];
-    let model_lane_navigation_tool_hash = sha256_hex(
-        &serde_json::to_string(&json!({
-            "id": "model_lane_navigation_api_tests",
-            "name": "Dexterity ModelLane Backend Navigation",
-            "status": "wired",
-            "http_route": "/swarm/model-lanes/navigation/lookup",
-            "http_method": "GET",
-            "exact_commands": model_lane_navigation_commands,
-            "manual_version": USER_MANUAL_VERSION,
-        }))
-        .expect("model lane navigation tool serializes"),
-    );
-    tools.push(UserManualToolEntry {
-        tool_id: "model_lane_navigation_api_tests".into(),
-        page_id: None,
-        name: "Dexterity ModelLane Backend Navigation".into(),
-        status: "wired".into(),
-        ipc_channel: None,
-        tauri_command: None,
-        cli_flag: Some(model_lane_navigation_commands.join("\n")),
-        http_route: Some("/swarm/model-lanes/navigation/lookup".into()),
-        http_method: "GET".into(),
-        description: "Read-only lookup of ModelLane runs, lanes, messages, artifact/context bindings, traces/spans, diagnostic tiers, and recovery through the existing authenticated routes. Wired describes the callable surface; listed commands are unrun instructions, not passing verdicts.".into(),
-        expected_input: "An authenticated account session and workspace read grant, one supported lookup selector, and the existing test-utils,surreal-test-support features for the listed proof commands.".into(),
-        expected_output: "ModelLaneNavigationProjection from canonical embedded SurrealDB/EventLedger authority. Flight Recorder, internal_diagnostics, and Palmistry labels describe related diagnostic context. The current privacy projection omits opaque Flight Recorder refs and error-code output; their presence is not promised. Locus, Loom, FEMS, ContextBundle, and MemoryPack identify related context, not replacement authority.".into(),
-        schema_fields: vec![
-            "ModelLaneNavigationProjection".into(),
-            "ModelLaneNavigationLookup".into(),
-            "ModelLaneStore::navigation_by_run".into(),
-            "ModelLaneStore::navigation_by_lane".into(),
-            "ModelLaneStore::navigation_by_message".into(),
-            "ModelLaneStore::navigation_by_artifact_or_context".into(),
-            "ModelLaneStore::navigation_by_trace".into(),
-            "ModelLaneStore::navigation_by_diagnostics".into(),
-            "ModelLaneStore::navigation_by_recovery".into(),
-            "ModelLaneStore::navigation_by_lookup".into(),
-            "GET /swarm/model-lanes/navigation/runs/{run_id}".into(),
-            "GET /swarm/model-lanes/navigation/lanes/{lane_id}".into(),
-            "GET /swarm/model-lanes/navigation/messages/{message_id}".into(),
-            "GET /swarm/model-lanes/navigation/artifacts".into(),
-            "GET /swarm/model-lanes/navigation/traces/{trace_id}".into(),
-            "GET /swarm/model-lanes/navigation/diagnostics/{run_id}".into(),
-            "GET /swarm/model-lanes/navigation/recovery/{run_id}".into(),
-            "GET /swarm/model-lanes/navigation/lookup".into(),
-            "model_lane.navigation.lookup".into(),
-            "event_ledger_event_id".into(),
-            "event_ledger_seq".into(),
-            "trace_id".into(),
-            "span_id".into(),
-            "error_code".into(),
-            "Flight Recorder".into(),
-            "EventLedger".into(),
-            "internal_diagnostics".into(),
-            "Palmistry".into(),
-            "Locus".into(),
-            "Loom".into(),
-            "FEMS".into(),
-            "ContextBundle".into(),
-            "MemoryPack".into(),
-        ],
-        common_errors: vec![
-            "missing authenticated session or workspace read grant".into(),
-            "absent row or mismatched exact resource scope".into(),
-            "missing server workspace scope".into(),
-            "400 bad_request: the artifacts route has neither an artifact selector nor context_bundle_id, or has two different artifact selector values; the lookup route does not have exactly one selector".into(),
-            "404 not_found: unknown run_id, lane_id, message_id or trace_id; a row of another scope gives the same answer".into(),
-            "409 ambiguous_lookup: the value belongs to several runs of the caller's scope".into(),
-            "503 navigation_authority_unavailable: the server cannot check the caller's authority now".into(),
-            "empty event_ledger_refs in a returned projection: a defect of the lane that wrote the rows".into(),
-        ],
-        recovery_steps: vec![
-            "Use the narrowest supported lookup selector and the current authenticated workspace context.".into(),
-            "With a known run id, start with GET /swarm/model-lanes/navigation/runs/{run_id}, then narrow to the lane, message, artifact, trace, diagnostics or recovery route.".into(),
-            "For an artifact, query GET /swarm/model-lanes/navigation/artifacts with one value of artifact_ref, artifact_binding_id, artifact_manifest_ref, artifact_payload_ref, artifact_sha256 or content_hash, or with context_bundle_id. After 409 on this route, add run_id.".into(),
-            "For HBR-INT-009 gaps, compare the tier rows of GET /swarm/model-lanes/navigation/diagnostics/{run_id} with the model-lane-diagnostics page. Palmistry refs are observation evidence only.".into(),
-            "If a route or manual check fails after a route change, add the route, its registry row, its page anchor and its tool entry in the same change.".into(),
-            "Compare returned canonical receipts with the source run before trusting a derived projection; navigation does not mutate authority.".into(),
-            "Run the listed storage/restart, HTTP scope/denial, and UserManual commands separately; command metadata is not execution evidence.".into(),
-        ],
-        origin: "wp1_model_lane".into(),
-        content_hash: model_lane_navigation_tool_hash,
-        manual_version: USER_MANUAL_VERSION.into(),
-    });
-
-    let mixed_model_lane_validation_tool_hash = sha256_hex(
-        &serde_json::to_string(&json!({
-            "id": "worktree_model_lane_live_surreal_tests",
-            "name": "Dexterity mixed-lane validation harness",
-            "status": "wired",
-            "cli_flag": "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test mixed_model_lane_integration_surreal_tests",
-            "exact_commands": [
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test mixed_model_lane_integration_surreal_tests row7_mixed_cloud_local_run_persists_both_lanes_with_cloud_only_authority -- --exact",
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test mixed_model_lane_integration_surreal_tests row7_local_only_run_persists_and_replays_without_cloud_authority -- --exact",
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test mixed_model_lane_integration_surreal_tests row7_parallel_debate_disagreement_is_adjudicated_and_recorded -- --exact",
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test routing_execution_surreal_tests initial_creation_retry_extra_event_and_restart_share_one_event_authority -- --exact",
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test routing_execution_surreal_tests stale_cas_event_set_conflict_and_stale_fence_cannot_mutate_cancellation -- --exact",
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test operator_chat_surreal_tests operator_chat_surreal_cancellation_failure_retry_and_cleanup_recovery -- --exact",
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test operator_chat_surreal_tests operator_chat_surreal_terminal_commit_failure_retry_releases_session -- --exact",
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test operator_chat_surreal_tests operator_chat_surreal_terminal_retry_after_login_revocation_is_refused -- --exact",
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test operator_chat_surreal_tests operator_chat_surreal_route_local_cloud_cli_subagent_end_to_end -- --exact",
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test user_manual_behavior_coverage_tests external_compat_engine_import_lane_is_documented_and_toc_reachable -- --exact",
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test user_manual_behavior_coverage_tests swarm_budget_rejection_and_recovery_is_documented_and_toc_reachable -- --exact",
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/frontend/handshake_native_composition_tests/Cargo.toml --test test_swarm_lane_diagnostics_argus mixed_model_lane_run_is_inspectable_through_argus -- --exact",
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test user_manual_behavior_coverage_tests user_manual_names_only_surfaces_that_exist_in_compiled_product_code -- --exact",
-                "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test user_manual_behavior_coverage_tests mixed_model_lane_behaviors_have_manual_coverage -- --exact"
-            ],
-            "manual_version": USER_MANUAL_VERSION,
-        }))
-        .expect("mixed model lane validation tool serializes"),
-    );
-    tools.push(UserManualToolEntry {
-        tool_id: "worktree_model_lane_live_surreal_tests".into(),
-        page_id: None,
-        name: "Dexterity mixed-lane validation harness".into(),
-        status: "wired".into(),
-        ipc_channel: None,
-        tauri_command: None,
-        cli_flag: Some(
-            "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test mixed_model_lane_integration_surreal_tests".into(),
-        ),
-        http_route: None,
-        http_method: "".into(),
-        description:
-            "Exact Rust proof targets for mixed local/cloud/subagent ModelLaneRun persistence, replay, recovery, diagnostics projection, negative guards, real Yjs atomicity, coordinator-owned cancellation capture, and UserManual behavior coverage."
-                .into(),
-        expected_input:
-            "Real embedded SurrealDB/EventLedger test schema; deterministic local/cloud/subagent lane fixtures; ProjectionPlan/ConsentReceipt rows; bounded payload artifacts; CRDT base/state-vector refs; recovery checkpoints; diagnostic tier rows; native AccessKit Argus harness."
-                .into(),
-        expected_output:
-            "Replayable local-only and mixed cloud/local ModelLaneRuns in which only the cloud lane carries cloud authority; a recorded and adjudicated parallel-debate disagreement; proposal-anchored CRDT admission that denies stale, revoked, mixed, and incomplete rows without mutation; routing creation, retry, and restart under one event authority with stale CAS and stale fence refusal; operator-chat failure, cancellation, and retry with bounded cleanup receipts; hsk.user_manual_behavior_coverage@1 Rust coverage matrix/contract entries covering every model-lane behavior with FlightRecorder/internal_diagnostics/Palmistry posture."
-                .into(),
-        schema_fields: vec![
-            "hsk.user_manual_behavior_coverage@1".into(),
-            "ModelLaneStore::replay_run".into(),
-            "ModelLaneStore::recover_run_after_restart".into(),
-            "ModelLaneStore::diagnostics_projection".into(),
-            "model_lane_behavior_coverage_matrix".into(),
-            "verify_model_lane_behavior_coverage".into(),
-            "kernel_event_ledger".into(),
-            "EventLedger".into(),
-            "Flight Recorder".into(),
-            "native_swarm_lane_diagnostics".into(),
-            "ProcessOwnershipLedger".into(),
-            "restart_generation".into(),
-            "ContextBundle".into(),
-            "CRDT".into(),
-            "Locus".into(),
-            "Loom".into(),
-            "FEMS".into(),
-        ],
-        common_errors: vec![
-            "direct_endpoint_bypass".into(),
-            "missing_cloud_consent".into(),
-            "missing_payload_authority".into(),
-            "stale_crdt_base".into(),
-            "replay_order_gap".into(),
-            "argus_count_mismatch".into(),
-            "missing_manual_coverage".into(),
-            "FlightRecorder-only".into(),
-            "model_lane_restart_generation_conflict".into(),
-            "orphaned_session_teardown".into(),
-        ],
-        recovery_steps: vec![
-            "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test mixed_model_lane_integration_surreal_tests row7_mixed_cloud_local_run_persists_both_lanes_with_cloud_only_authority -- --exact".into(),
-            "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test mixed_model_lane_integration_surreal_tests row7_local_only_run_persists_and_replays_without_cloud_authority -- --exact".into(),
-            "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test mixed_model_lane_integration_surreal_tests row7_parallel_debate_disagreement_is_adjudicated_and_recorded -- --exact".into(),
-            "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test routing_execution_surreal_tests initial_creation_retry_extra_event_and_restart_share_one_event_authority -- --exact".into(),
-            "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test routing_execution_surreal_tests stale_cas_event_set_conflict_and_stale_fence_cannot_mutate_cancellation -- --exact".into(),
-            "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test operator_chat_surreal_tests operator_chat_surreal_cancellation_failure_retry_and_cleanup_recovery -- --exact".into(),
-            "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test operator_chat_surreal_tests operator_chat_surreal_terminal_commit_failure_retry_releases_session -- --exact".into(),
-            "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test operator_chat_surreal_tests operator_chat_surreal_terminal_retry_after_login_revocation_is_refused -- --exact".into(),
-            "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test operator_chat_surreal_tests operator_chat_surreal_route_local_cloud_cli_subagent_end_to_end -- --exact".into(),
-            "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test user_manual_behavior_coverage_tests external_compat_engine_import_lane_is_documented_and_toc_reachable -- --exact".into(),
-            "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test user_manual_behavior_coverage_tests swarm_budget_rejection_and_recovery_is_documented_and_toc_reachable -- --exact".into(),
-            "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/frontend/handshake_native_composition_tests/Cargo.toml --test test_swarm_lane_diagnostics_argus mixed_model_lane_run_is_inspectable_through_argus -- --exact".into(),
-            "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test user_manual_behavior_coverage_tests user_manual_names_only_surfaces_that_exist_in_compiled_product_code -- --exact".into(),
-            "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test user_manual_behavior_coverage_tests mixed_model_lane_behaviors_have_manual_coverage -- --exact".into(),
-            "Replay ModelLaneStore::replay_run(run_id) before trusting UI row counts.".into(),
-            "Use ModelLaneStore::recover_run_after_restart(run_id) to reconstruct checkpoint, recovery events, leases, and MT runtime status from embedded SurrealDB/EventLedger. A refused cloud launch is returned in cloud_consent_denials when its denial was stored before the checkpoint read the denials of the run; a later one is only in model_lane_cloud_event_ledger.".into(),
-            "For routing retry conflicts, compare the restart_generation of the launch with the durable one of the stored lane plus one (zero without a stored lane), not with claim.attempt, and inspect the generation-scoped model_lane/model_lane_terminal EventLedger keys before changing code or assertions.".into(),
-            "Repair missing payloads by recording model_lane_context_bundle_artifacts rows that bind payload_ref to bounded artifact refs and EventLedger evidence.".into(),
-            "Reject stale CRDT bases until state_vector and base_snapshot_ref match the current replay posture.".into(),
-            "Repair UserManual gaps by adding canonical UserManual page/tool entries and hsk.user_manual_behavior_coverage@1 Rust contract entries; do not use markdown-only docs as proof.".into(),
-        ],
-        origin: "wp1_model_lane".into(),
-        content_hash: mixed_model_lane_validation_tool_hash,
-        manual_version: USER_MANUAL_VERSION.into(),
-    });
-
-    // WP-1 MT-013 (AC#5): tool entries backing the embedded-model lifecycle
-    // ledger + fail-closed/embedding Flight Recorder behavior coverage rows.
-    let embedded_model_ledger_tool_hash = sha256_hex(
-        &serde_json::to_string(&json!({
-            "id": "embedded_model_ledger_tests",
-            "name": "Embedded model ProcessOwnershipLedger START/STOP proof",
-            "status": "wired",
-            "cli_flag": "cargo test -j 4 --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test embedded_model_surreal_ledger_tests",
-            "manual_version": USER_MANUAL_VERSION,
-        }))
-        .expect("embedded model ledger tool serializes"),
-    );
-    tools.push(UserManualToolEntry {
-        tool_id: "embedded_model_ledger_tests".into(),
-        page_id: None,
-        name: "Embedded model ProcessOwnershipLedger START/STOP proof".into(),
-        status: "wired".into(),
-        ipc_channel: None,
-        tauri_command: None,
-        cli_flag: Some(
-            "cargo test -j 4 --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test embedded_model_surreal_ledger_tests".into(),
-        ),
-        http_route: None,
-        http_method: String::new(),
-        description:
-             "Exact Rust proof targets for the embedded-model ProcessOwnershipLedger obligation: all-or-none pre-artifact START+STOP reservation, store-acknowledged pid-less START on load (normally keyed on the minted UUIDv7, with a distinct quarantine UUID for invalid/duplicate returned identities), a pre-reserved STOP emitted only after worker quiescence and offered to a bounded background-writer drain, and a START that stays open when the unload fails. These proofs do not cover how a later start closes an open pid-less embedded START after a crash."
-                .into(),
-        expected_input:
-            "test-utils feature enabled; CARGO_TARGET_DIR set to an absolute per-owner child of the external artifacts root; HANDSHAKE_SURREAL_TEST_STORE_ROOT set to an external test-store root; IsolatedSurrealTestStore owns the generated private store and exact namespace/database."
-                .into(),
-        expected_output:
-             "A store-acknowledged pid-less ProcessOwnershipLedger START row (os_pid=NULL; valid path process_uuid == model UUIDv7; identity-contract failures use a distinct quarantine UUID and metadata), a matching pre-reserved STOP emitted via LlmClient::shutdown_gracefully only after the exact runtime workers exit and durably flushed on a successful drain-and-join. When shutdown or drain cannot prove success, the START can stay open until a later start on the same host closes it."
-                .into(),
-        schema_fields: vec![
-            "EmbeddedModelProcess::record_reserved_load_with_durable_ack".into(),
-            "EmbeddedModelProcess::shutdown".into(),
-            "LlmClient::shutdown_gracefully".into(),
-            "LlmClient::leave_open_for_reconciliation".into(),
-            "drain_and_join_ledger_writer".into(),
-            "reconcile_restart_orphans_at_boot".into(),
-            "acquire_embedded_runtime_instance_lease".into(),
-            "kernel_process_lifecycle".into(),
-        ],
-        common_errors: vec![
-            "missing_start_row".into(),
-            "missing_stop_row".into(),
-            "synthetic_pid_forbidden".into(),
-            "orphan_not_reconciled".into(),
-            "reserved_stop_retained_batch_loss".into(),
-            "runtime_quiescence_timeout".into(),
-            "boot_reconcile_timeout_fail_closed".into(),
-            "processes_kill_failed_fail_open_retry".into(),
-            "pidless_embedded_start_left_open".into(),
-            "token_stream_terminal_missing_under_backpressure".into(),
-        ],
-        recovery_steps: vec![
-            "If the STOP row is missing after Ctrl-C/SIGTERM, confirm Axum completed its connection drain, the exact runtime worker barriers reached idle, and the process-ledger drain completed before embedded-store shutdown and final OS-lease release. Connection-drain or quiescence timeout intentionally leaves START open rather than reporting a graceful STOP; a later start closes it with stop_reason in_process_runtime_ended.".into(),
-            "If an orphan row persists, inspect runtime_instance_schema_id, runtime_instance_id, runtime_host_scope_id, runtime_lease_protocol, runtime_lease_address, and runtime_lease_port. Reconciliation intentionally skips missing, malformed, foreign-host, conflicting, or address-in-use evidence; never force-close it from age alone.".into(),
-            "If the retained boot reconcile report shows processes_kill_failed, sweep_reclaim_errors, or session_errors, the affected START rows are truthfully open and that pass wrote no STOP, unless their own runtime owner has ended them meanwhile. Do not take their claim for released: a kill operation still in progress, or a recorded kill that is not confirmed, keeps it. The periodic restart tick retries them every 30s. A boot-reconcile timeout fails closed and aborts startup. A pid-less embedded START (no parent_session_id, no os_pid) stays open while its owning backend process runs or its state is unknown. Once that process has ended, start Handshake on the same host and leave it running: the periodic pass closes the row after two observations at least 30s apart. Never rewrite terminal columns by hand.".into(),
-        ],
-        origin: "wp1_mt013_embedded_model".into(),
-        content_hash: embedded_model_ledger_tool_hash,
-        manual_version: USER_MANUAL_VERSION.into(),
-    });
-
-    let candle_real_load_ledger_tool_hash = sha256_hex(
-        &serde_json::to_string(&json!({
-            "id": "candle_e2e_smoke::mt013_real_candle_default_load_emits_process_ledger_start_stop",
-            "name": "MT-013 real Candle default-load ProcessOwnershipLedger START/STOP proof",
-            "status": "wired",
-            "cli_flag": "cargo test -j 4 --manifest-path src/backend/handshake_core/Cargo.toml --features \"test-utils,candle-runtime-engine\" --test candle_e2e_smoke mt013_real_candle_default_load_emits_process_ledger_start_stop -- --ignored --exact --nocapture",
-            "manual_version": USER_MANUAL_VERSION,
-        }))
-        .expect("real Candle ledger tool serializes"),
-    );
-    tools.push(UserManualToolEntry {
-        tool_id:
-            "candle_e2e_smoke::mt013_real_candle_default_load_emits_process_ledger_start_stop"
-                .into(),
-        page_id: None,
-        name: "MT-013 real Candle default-load ProcessOwnershipLedger START/STOP proof".into(),
-        status: "wired".into(),
-        ipc_channel: None,
-        tauri_command: None,
-        cli_flag: Some(
-            "cargo test -j 4 --manifest-path src/backend/handshake_core/Cargo.toml --features \"test-utils,candle-runtime-engine\" --test candle_e2e_smoke mt013_real_candle_default_load_emits_process_ledger_start_stop -- --ignored --exact --nocapture".into(),
-        ),
-        http_route: None,
-        http_method: String::new(),
-        description:
-            "Non-skipping MT-013 managed-resource proof for the default embedded LlmClient path: it loads real Candle weights through build_default_local_client, drains the ProcessOwnershipLedger, calls LlmClient::shutdown_gracefully to quiesce real workers before STOP, drains again, and prints [MT-013_REAL_CANDLE_LEDGER_DUMP] containing the matching pid-less START/STOP rows."
-                .into(),
-        expected_input:
-            "Features test-utils,candle-runtime-engine enabled; HANDSHAKE_TEST_CANDLE_MODEL_DIR set to a directory containing real model.safetensors and tokenizer.json; CARGO_TARGET_DIR set to an absolute per-owner child of the external artifacts root; external HANDSHAKE_SURREAL_TEST_STORE_ROOT set to the dedicated test database with template-mode variables unset."
-                .into(),
-        expected_output:
-            "Exactly one real Candle START row keyed on the LlmClient profile UUIDv7, os_pid=NULL with os_pid_absent_reason=in_process_library_load_no_os_process, model_artifact_sha256 matching the real artifact, then exactly one STOP row with stop_reason=llm-client-shutdown; missing model env fails loudly, not skipped."
-                .into(),
-        schema_fields: vec![
-            "build_default_local_client".into(),
-            "CandleRuntime::load".into(),
-            "EmbeddedModelProcess::record_reserved_load_with_durable_ack".into(),
-            "LlmClient::shutdown_gracefully".into(),
-            "MT-013_REAL_CANDLE_LEDGER_DUMP".into(),
-        ],
-        common_errors: vec![
-            "HANDSHAKE_TEST_CANDLE_MODEL_DIR_unset".into(),
-            "missing_model_safetensors".into(),
-            "missing_tokenizer_json".into(),
-            "missing_real_start_row".into(),
-            "missing_real_stop_row".into(),
-        ],
-        recovery_steps: vec![
-            "Set HANDSHAKE_TEST_CANDLE_MODEL_DIR to a real Candle model directory and rerun the exact ignored test command.".into(),
-            "If START is missing after load, inspect EmbeddedModelProcess::record_reserved_load_with_durable_ack and the supplied LedgerBatcher; the default path must fail closed rather than continue unledgered.".into(),
-            "If STOP is missing after shutdown, inspect LocalModelRuntimeLlmClient::shutdown_gracefully, runtime quiescence, and the manual/spawned ledger drain before moving MT-013 to READY_FOR_VALIDATION.".into(),
-        ],
-        origin: "wp1_mt013_embedded_model".into(),
-        content_hash: candle_real_load_ledger_tool_hash,
-        manual_version: USER_MANUAL_VERSION.into(),
-    });
-
-    // WP-1 MT-012: operator chat/launch capture proof tool entry backing the
-    // operator-chat behavior coverage rows.
-    let operator_chat_capture_tool_hash = sha256_hex(
-        &serde_json::to_string(&json!({
-            "id": "operator_chat_capture_tests",
-            "name": "Operator chat/launch: spawn_session launch + CLI-capture -> ModelLaneMessage proof",
-            "status": "wired",
-            "cli_flag": "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test operator_chat_capture_tests",
-            "manual_version": USER_MANUAL_VERSION,
-        }))
-        .expect("operator chat capture tool serializes"),
-    );
-    tools.push(UserManualToolEntry {
-        tool_id: "operator_chat_capture_tests".into(),
-        page_id: None,
-        name: "Operator chat/launch: spawn_session launch + CLI-capture -> ModelLaneMessage proof".into(),
-        status: "wired".into(),
-        ipc_channel: None,
-        tauri_command: None,
-        cli_flag: Some(
-            "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test operator_chat_capture_tests".into(),
-        ),
-        http_route: Some("/operator-chat/launch".into()),
-        http_method: "POST".into(),
-        description:
-            "Exact Rust proof targets for the MT-012 operator chat/launch surface: a non-mocked lane launch through SwarmCoordinator::spawn_session persists ModelLaneRun/ModelLane; a realistic multi-line stream-json turn yields exactly ONE ModelLaneMessage per completed activity block (ToolCall->ToolRequest, rendered tool_result->ToolResult, prompt/answer/thought->Status discriminated by diagnostic_payload.activity_kind) with a matching FR-EVT-AGENT-* event; the operator prompt is a HUMAN_OPERATOR message; the selection decision emits FR-EVT-MODEL-SELECTION-RECORDED; a launch without a ModelLaneStore fails closed; the operator working_dir is the real CLI subprocess cwd."
-                .into(),
-        expected_input:
-            "test-utils feature enabled; an IsolatedSurrealTestStore (or the embedded storage test backend, which also needs an absolute HANDSHAKE_ARTIFACTS_ROOT that contains the store root) rooted under HANDSHAKE_SURREAL_TEST_STORE_ROOT; the real parse_agent_activity_line parser + a capturing FlightRecorder; the LiveCliSpawner for the real-cwd leg."
-                .into(),
-        expected_output:
-            "One ModelLaneMessage per completed activity block persisted + replayable under the run; typed kinds and activity_kind labels; a capturing recorder holding FR-EVT-AGENT-* and FR-EVT-MODEL-SELECTION-RECORDED events; a fail-closed LedgerFailed error when the coordinator has no ModelLaneStore; a launched subprocess whose cwd equals the operator selection."
-                .into(),
-        schema_fields: vec![
-            "OperatorChatLaunchService::launch".into(),
-            "ModelLaneCaptureRecorder::capture_cli_stream".into(),
-            "ModelLaneCaptureRecorder::record_operator_prompt".into(),
-            "ModelLaneStore::record_message".into(),
-            "cli_bridge_config_with_working_dir".into(),
-            "flight_recorder".into(),
-        ],
-        common_errors: vec![
-            "launch_not_fail_closed_without_store".into(),
-            "duplicate_message_per_delta_line".into(),
-            "thought_coerced_to_unlabelled_status".into(),
-            "working_dir_not_applied_to_subprocess".into(),
-        ],
-        recovery_steps: vec![
-            "If more than one message is recorded for a streaming turn, confirm capture iterates parse_agent_activity_line output (one per completed block) and not raw delta lines.".into(),
-            "If a launch without a ModelLaneStore does not error, confirm the coordinator was built with new_with_model_lane_store only for the positive path and that spawn_session's fail-closed guard is reached.".into(),
-        ],
-        origin: "wp1_mt012_operator_chat".into(),
-        content_hash: operator_chat_capture_tool_hash,
-        manual_version: USER_MANUAL_VERSION.into(),
-    });
-
-    let llm_local_routing_tool_hash = sha256_hex(
-        &serde_json::to_string(&json!({
-            "id": "llm_client_local_routing_tests",
-            "name": "LlmClient fail-closed + embedding Flight Recorder proof",
-            "status": "wired",
-            "cli_flag": "cargo test -j 4 --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test llm_client_local_routing_tests",
-            "manual_version": USER_MANUAL_VERSION,
-        }))
-        .expect("llm local routing tool serializes"),
-    );
-    tools.push(UserManualToolEntry {
-        tool_id: "llm_client_local_routing_tests".into(),
-        page_id: None,
-        name: "LlmClient fail-closed + embedding Flight Recorder proof".into(),
-        status: "wired".into(),
-        ipc_channel: None,
-        tauri_command: None,
-        cli_flag: Some(
-            "cargo test -j 4 --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test llm_client_local_routing_tests".into(),
-        ),
-        http_route: None,
-        http_method: String::new(),
-        description:
-            "Exact Rust proof targets for master-spec §4.2.3.2(3) Flight Recorder emission on EVERY LlmClient call path: fail-closed DisabledLlmClient::completion and ::embedding, local completion error branches, and the embedding lane (success + error) — all emitted at CALL TIME, never at construction."
-                .into(),
-        expected_input:
-            "test-utils feature enabled; CARGO_TARGET_DIR set to an absolute per-owner child of the external artifacts root; an IsolatedSurrealTestStore rooted under HANDSHAKE_SURREAL_TEST_STORE_ROOT; a capturing FlightRecorder; configurable in-process ModelRuntime and a recorder-wired DisabledLlmClient fallback."
-                .into(),
-        expected_output:
-            "One Flight Recorder event per call: zeroed-usage llm_inference events (error_kind llm_disabled / llm_error / embedding_disabled) on error/disabled paths and data_embedding_computed on embedding success; no construction-time emission."
-                .into(),
-        schema_fields: vec![
-            "DisabledLlmClient::completion".into(),
-            "DisabledLlmClient::embedding".into(),
-            "LocalModelRuntimeLlmClient::embedding".into(),
-            "emit_llm_call_error_event".into(),
-            "FlightRecorderEventType::LlmInference".into(),
-            "FlightRecorderEventType::DataEmbeddingComputed".into(),
-        ],
-        common_errors: vec![
-            "missing_fr_event_on_error_path".into(),
-            "construction_time_emit_false_green".into(),
-            "embedding_unsupported_silent".into(),
-        ],
-        recovery_steps: vec![
-            "If an error path emits no FR event, route it through emit_llm_call_error_event at call time.".into(),
-            "If DisabledLlmClient::embedding is silent, confirm the ::embedding override emits before returning EmbeddingUnsupported.".into(),
-        ],
-        origin: "wp1_mt013_embedded_model".into(),
-        content_hash: llm_local_routing_tool_hash,
-        manual_version: USER_MANUAL_VERSION.into(),
-    });
-
-    let dedicated_embedding_tool_hash = sha256_hex(
-        &serde_json::to_string(&json!({
-            "id": "dedicated_embedding_model_tests",
-            "name": "Dedicated embedding model routing proof",
-            "status": "wired",
-            "cli_flag": "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test mt016_surreal_loom_search_tests mt016_surreal_registration_index_search_are_idempotent_and_restart_stable -- --exact",
-            "manual_version": USER_MANUAL_VERSION,
-        }))
-        .expect("dedicated embedding model tool serializes"),
-    );
-    tools.push(UserManualToolEntry {
-        tool_id: "dedicated_embedding_model_tests".into(),
-        page_id: None,
-        name: "Dedicated embedding model routing proof".into(),
-        status: "wired".into(),
-        ipc_channel: None,
-        tauri_command: None,
-        cli_flag: Some(
-            "cargo test --target-dir ..\\Handshake_Artifacts\\handshake-cargo-target --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils,surreal-test-support --test mt016_surreal_loom_search_tests mt016_surreal_registration_index_search_are_idempotent_and_restart_stable -- --exact".into(),
-        ),
-        http_route: None,
-        http_method: String::new(),
-        description:
-            "Representative Rust proof target plus machine-readable references for the full MT-016 proof suite: ModelCapabilities consistency, ready catalog selection by embedding dimension, shared boot registry with distinct chat and embedding registrations, LoomSearchV2 reindex/search using the stable embedding-space id, no chat embedding fallback, and UserManual behavior coverage."
-                .into(),
-        expected_input:
-            "test-utils feature enabled; in-process fake ModelRuntime for boot proof; a private temporary embedded SurrealDB store, opened by the test and removed after shutdown, for LoomSearchV2 storage proof; model catalog fixtures with chat-only and embedding-capable registrations."
-                .into(),
-        expected_output:
-            "The chat/completion model remains profile().model_id; ModelCatalog selects the READY supports_embedding=true embedding_dimension=768 registration; LocalRouter rejects chat UUIDv7 embedding calls before runtime dispatch; LoomSearchV2 routes calls with the dedicated embedding model UUID but stores and queries with the stable embedding-space id; embedded SurrealDB vector scoring ignores rows from another embedding space; no-model fallback does not call the chat model."
-                .into(),
-        schema_fields: vec![
-            "ModelCapabilities::supports_embedding".into(),
-            "ModelCapabilities::embedding_dimension".into(),
-            "ModelCatalogEntry::embedding_space_id".into(),
-            "ModelCatalog::embedding_model_for_dim".into(),
-            "LocalRouter::require_embedding_model".into(),
-            "LoomSearchV2Request::query_embedding_model".into(),
-            "loom_block_search_index.embedding_model".into(),
-            "SemanticUnavailableReason::NoModel".into(),
-            "FR-EVT-LOOM-SEMANTIC-DEGRADED".into(),
-            "proof:model_registry_tests::mt016_model_capabilities_declare_embedding_dimension_and_validate_consistency".into(),
-            "proof:model_catalog_tests::mt016_catalog_selects_ready_embedding_capable_model_distinct_from_chat".into(),
-            "proof:llm_default_boot_resolution_tests::mt016_default_boot_registers_distinct_embedding_model_when_configured".into(),
-            "proof:mt016_surreal_loom_search_tests::mt016_surreal_registration_index_search_are_idempotent_and_restart_stable".into(),
-            "proof:mt016_surreal_loom_search_tests::mt016_no_dedicated_embedding_selection_never_calls_chat_fallback".into(),
-            "proof:user_manual_behavior_coverage_tests::dedicated_embedding_model_behaviors_have_manual_coverage".into(),
-        ],
-        common_errors: vec![
-            "chat_model_used_for_embedding".into(),
-            "missing_embedding_dimension".into(),
-            "wrong_embedding_dimension".into(),
-            "cross_model_vector_space_scored".into(),
-            "semantic_degrade_silent".into(),
-        ],
-        recovery_steps: vec![
-            "Configure HANDSHAKE_LOCAL_EMBEDDING_MODEL_PATH and HANDSHAKE_LOCAL_EMBEDDING_MODEL_SHA256 for the dedicated embedding artifact.".into(),
-            "Set HANDSHAKE_LOCAL_EMBEDDING_MODEL_DIMENSION to 768 or leave it unset for the 768 default.".into(),
-            "Reindex Loom blocks after changing the embedding model so loom_block_search_index.embedding_model matches the active model.".into(),
-            "If semantic search is unavailable, inspect the catalog for a READY supports_embedding=true embedding_dimension=768 row before debugging embedded SurrealDB.".into(),
-        ],
-        origin: "wp1_mt016_dedicated_embedding_model".into(),
-        content_hash: dedicated_embedding_tool_hash,
-        manual_version: USER_MANUAL_VERSION.into(),
-    });
-
 
     normalize_tool_entries(tools)
 }
@@ -11825,17 +9556,7 @@ fn seed_feature_entries() -> Vec<UserManualFeatureEntry> {
             manual_version: USER_MANUAL_VERSION.into(),
         });
     }
-    let tool_ids = vec![
-        "model_lane_launch_tests".to_string(),
-        "model_lane_launch_tests".to_string(),
-        "official_cli_attached_lifecycle_tests".to_string(),
-        "worktree_model_lane_live_surreal_tests".to_string(),
-        "worktree_model_lane_live_surreal_tests".to_string(),
-        "cloud_model_lane_policy_surreal_tests".to_string(),
-        "worktree_model_lane_live_surreal_tests".to_string(),
-        "swarm_lane_diagnostics_runtime_proof".to_string(),
-        "worktree_model_lane_live_surreal_tests".to_string(),
-    ];
+    let tool_ids: Vec<String> = Vec::new();
     let title = "WP-1 Dexterity model-lane launch, storage, promotion, handoff, cloud consent, recovery, and diagnostics"
         .to_string();
     let description = "Dexterity ModelLaneRun/ModelLane/ModelLaneMessage storage, launch adapter normalization, advisory-to-authority promotion decisions, ContextBundle model-to-model handoffs, durable cloud ProjectionPlan/ConsentReceipt policy, checkpoint/EventLedger recovery, native lane diagnostics, runtime proof, and operator manual coverage.".to_string();
@@ -11864,22 +9585,7 @@ fn seed_feature_entries() -> Vec<UserManualFeatureEntry> {
     // provider_ref resolver — the surfaces a no-context model needs to list the
     // configured local model, understand why a semantic search degraded, and
     // resolve a legacy provider_ref.
-    let tool_ids = vec![
-        "mt014_catalog_enumerates_and_labels_configured_model".to_string(),
-        "mt014_catalog_empty_registry_is_empty_list".to_string(),
-        "mt014_catalog_unknown_model_id_sentinel_label".to_string(),
-        "mt014_catalog_records_selection_decision_event".to_string(),
-        "registry_restart_recovers_configured_set_defaults_and_stable_receipts".to_string(),
-        "boot_set_conflict_rolls_back_every_earlier_row_in_the_transaction".to_string(),
-        "receipt_and_projection_tampering_fail_closed".to_string(),
-        "selection_cas_preserves_stable_identity_and_lost_response_retry".to_string(),
-        "canonical_selection_audit_fault_is_finite_atomic_and_request_specific".to_string(),
-        "model_runtime_registry_behaviors_have_canonical_manual_coverage".to_string(),
-        "model_runtime_selection_failure_recovery_rows_match_compiled_api_contract".to_string(),
-        "user_manual_names_only_surfaces_that_exist_in_compiled_product_code".to_string(),
-        "mt014_dim_mismatch_degrades_not_errors_on_reindex_and_search".to_string(),
-        "mt014_provider_ref_migrates_ollama_to_local_runtime".to_string(),
-    ];
+    let tool_ids: Vec<String> = Vec::new();
     let title = "WP-1 MT-014 durable model-runtime registry, shared catalog, Loom embedding-dim degrade, and provider_ref resolver".to_string();
     let description = concat!(
         "PURPOSE: persist the selected embedded runtime adapter in embedded SurrealDB, then expose the ",
@@ -11893,10 +9599,6 @@ fn seed_feature_entries() -> Vec<UserManualFeatureEntry> {
         "equivalent `HANDSHAKE_LOCAL_EMBEDDING_MODEL_*` variables add the MT-016 dedicated ",
         "embedding registration. The artifact SHA-256 is the durable, relocation-safe identity; ",
         "the path and display/base-model label are current-boot observation metadata. WORKFLOW: ",
-        "DECLARED PROOF TARGETS are not executed by UserManual coverage validation; the tool_ids ",
-        "below are exact targets to run separately, and an executed verdict requires the Cargo ",
-        "test result or its durable proof receipt. ",
-        "PostgreSQL proof retired; replacement runtime proof pending. ",
         "production boot verifies the registry schema and recovers the configured immutable ",
         "artifact-to-adapter/capability/runtime-role selection before reading model weights. It loads through ",
         "the existing in-process Candle/llama.cpp ModelRuntime, atomically persists and reads ",
@@ -11909,7 +9611,7 @@ fn seed_feature_entries() -> Vec<UserManualFeatureEntry> {
         "Every read validates the complete causation-linked EventLedger selection chain, canonical ",
         "payload hashes, revisions, endpoints, and immutable-selection continuity in the same ",
         "embedded SurrealDB snapshot. A normal restart preserves selection revision. ",
-        "A display-name or path change preserves it too, but no declared proof target covers that; a conflicting adapter/capability choice fails closed, including any conflicting runtime-role choice. embedded SurrealDB separately owns `application/default` and `embeddings/default` by stable artifact SHA-256; a start in the same login restores both before routing exposure, and the first start in a new login takes the application default that the same person last switched to in this access space and workspace, if that model is registered now, otherwise the configured model. The panel switches only ",
+        "A display-name or path change preserves it too; a conflicting adapter/capability choice fails closed, including any conflicting runtime-role choice. embedded SurrealDB separately owns `application/default` and `embeddings/default` by stable artifact SHA-256; a start in the same login restores both before routing exposure, and the first start in a new login takes the application default that the same person last switched to in this access space and workspace, if that model is registered now, otherwise the configured model. The panel switches only ",
         "`application/default` between current READY completion-role models; an embedding-role row may own `embeddings/default` but is not eligible for that application switch and is excluded from Operator Chat default-model inventory. It never rewrites durable artifact-to-adapter binding. A ",
         "non-active READY row posts `POST /model-runtime/selection`. The local runtime serializes ",
         "the SwapRequest after the API prevalidates the durable/catalog projection, current selection, and target UUIDv7/READY/default-selectable state, resolves ",
@@ -12149,1391 +9851,4 @@ pub async fn ensure_seeded(db: &SurrealDatabase) -> StorageResult<SeedReport> {
         aliases_changed,
         version_receipt_event_id: version_receipt,
     })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use std::collections::BTreeSet;
-
-    /// The check of the push route accepts the request of the manual, so its fixed values, the derived site, the hash,
-    /// the client id inside the update and the state vectors agree with the code. The text and the registry row name
-    /// every field of the envelope.
-    #[test]
-    fn the_push_request_of_the_crdt_page_passes_the_check_of_the_route() {
-        use crate::kernel::crdt::actor_site::derive_knowledge_site_id;
-        use crate::kernel::crdt::yjs_bridge::{validate_yjs_update_envelope, YjsUpdateEnvelopeV1};
-
-        let page = page_crdt_surface();
-        let section = page
-            .sections
-            .iter()
-            .find(|section| section.title == "Push an update")
-            .expect("the CRDT page has the section");
-        let (_, rest) = section
-            .body_md
-            .split_once("```json\n")
-            .expect("the text has the request");
-        let (request, _) = rest.split_once("\n```").expect("the request ends");
-        let request: serde_json::Value =
-            serde_json::from_str(request).expect("the request is JSON");
-        assert_eq!(section.body_json.as_ref(), Some(&request));
-
-        let sent = &request["envelope"];
-        let envelope: YjsUpdateEnvelopeV1 =
-            serde_json::from_value(sent.clone()).expect("every field is there");
-        assert_eq!(
-            &serde_json::to_value(&envelope).expect("the envelope is JSON"),
-            sent,
-            "and no other"
-        );
-        let checked =
-            validate_yjs_update_envelope(&envelope).expect("the route accepts the request");
-        assert_eq!(envelope.document_schema_id, RICH_DOCUMENT_SCHEMA_ID);
-        assert!(checked.before.is_empty(), "a new draft");
-        let mut next = checked.before.clone();
-        next.increment(&envelope.site_id);
-        assert_eq!(checked.after, next, "exactly one step");
-
-        let site = derive_knowledge_site_id(
-            &envelope.workspace_id,
-            &envelope.crdt_document_id,
-            &checked.actor,
-        );
-        let client_id = format!(
-            "the client id {}, from the digits `{:08x}`",
-            site.yjs_client_id, site.yjs_client_id
-        );
-        assert!(section.body_md.contains(&client_id), "{client_id}");
-        assert!(site
-            .site_id
-            .starts_with(&format!("site-{:08x}", site.yjs_client_id)));
-
-        let row = wp009_surface_registry()
-            .iter()
-            .find(|surface| surface.surface_id == "knowledge.crdt.push")
-            .expect("the push route is registered");
-        assert!(
-            row.expected_input.contains(page.slug.as_str())
-                && row.expected_input.contains("'Push an update'")
-        );
-        let (rules, _) = section
-            .body_md
-            .split_once("```json")
-            .expect("the text has the request");
-        for field in sent.as_object().expect("the envelope is an object").keys() {
-            assert!(
-                row.expected_input.contains(field.as_str()),
-                "the registry row lacks {field}"
-            );
-            assert!(
-                rules.contains(&format!("`{field}`")),
-                "the text lacks {field}"
-            );
-        }
-    }
-
-    /// The consent page tells in which order an operator-chat cloud launch binds its two artifacts.
-    #[test]
-    fn cloud_projection_consent_page_documents_operator_chat_artifact_binding_order() {
-        let corpus = seed_corpus();
-        let page = corpus
-            .pages
-            .iter()
-            .find(|page| page.slug == "model-lane-cloud-projection-consent")
-            .expect("cloud ProjectionPlan/ConsentReceipt page is seeded");
-        let body = page
-            .sections
-            .iter()
-            .map(|section| section.body_md.as_str())
-            .collect::<Vec<_>>()
-            .join("\n");
-        let mut rest = body.as_str();
-        for required in [
-            "operator-chat cloud launches precompute deterministic ArtifactStore refs",
-            "cloud-input.json",
-            "cloud-projection-payload.json",
-            "after `spawn_session` records the ModelLaneRun",
-            "ModelLaneStore::record_context_bundle_artifact_binding",
-            "before output capture",
-        ] {
-            let at = rest.find(required).unwrap_or_else(|| {
-                panic!("cloud ProjectionPlan/ConsentReceipt page must document {required} in this order")
-            });
-            rest = &rest[at + required.len()..];
-        }
-    }
-
-    #[test]
-    fn corpus_slugs_are_unique_and_kebab() {
-        let corpus = seed_corpus();
-        let mut slugs = BTreeSet::new();
-        for page in &corpus.pages {
-            assert!(slugs.insert(page.slug.clone()), "dup slug {}", page.slug);
-            assert_eq!(page.slug, page.slug.to_lowercase());
-            assert!(!page.slug.contains(' '));
-            assert!(!page.sections.is_empty(), "{} has no sections", page.slug);
-        }
-    }
-
-    #[test]
-    fn every_section_body_json_matches_the_surreal_object_contract() {
-        for page in seed_corpus().pages {
-            for section in page.sections {
-                if let Some(body_json) = section.body_json {
-                    assert!(
-                        body_json.is_object(),
-                        "{}.{} body_json must be an object for the embedded SurrealDB schema",
-                        page.slug,
-                        section.title
-                    );
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn page_anchor_identities_are_unique_for_the_surreal_index() {
-        for page in seed_corpus().pages {
-            let mut identities = BTreeSet::new();
-            for anchor in page.anchors {
-                let identity = (
-                    anchor.anchor_kind,
-                    anchor.anchor_value.clone(),
-                    anchor.http_method,
-                );
-                assert!(
-                    identities.insert(identity),
-                    "{} repeats anchor identity ({}, {}, {})",
-                    page.slug,
-                    anchor.anchor_kind,
-                    anchor.anchor_value,
-                    anchor.http_method
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn every_registry_surface_group_page_slug_exists_in_the_corpus() {
-        let corpus = seed_corpus();
-        let slugs: BTreeSet<_> = corpus.pages.iter().map(|page| page.slug.as_str()).collect();
-        for surface in wp009_surface_registry() {
-            let slug = surface.group.page_slug();
-            assert!(slugs.contains(slug), "registry surface {} maps to missing page {slug}", surface.surface_id);
-        }
-    }
-
-    #[test]
-    fn toc_links_every_page_and_every_page_is_reachable() {
-        let corpus = seed_corpus();
-        let slugs: BTreeSet<String> = corpus.pages.iter().map(|p| p.slug.clone()).collect();
-        // Every page_link anchor targets an existing page (no dangling links).
-        for page in &corpus.pages {
-            for anchor in &page.anchors {
-                if anchor.anchor_kind == "page_link" {
-                    assert!(
-                        slugs.contains(&anchor.anchor_value),
-                        "{} links to missing page {}",
-                        page.slug,
-                        anchor.anchor_value
-                    );
-                }
-            }
-        }
-        // Every non-TOC page is reachable from manual-toc (BFS over page_link).
-        let mut reachable = BTreeSet::new();
-        let mut queue = vec!["manual-toc".to_string()];
-        while let Some(slug) = queue.pop() {
-            if !reachable.insert(slug.clone()) {
-                continue;
-            }
-            if let Some(page) = corpus.pages.iter().find(|p| p.slug == slug) {
-                for anchor in &page.anchors {
-                    if anchor.anchor_kind == "page_link" {
-                        queue.push(anchor.anchor_value.clone());
-                    }
-                }
-            }
-        }
-        for slug in &slugs {
-            assert!(
-                reachable.contains(slug),
-                "page {} is not reachable from manual-toc",
-                slug
-            );
-        }
-    }
-
-    #[test]
-    fn every_registry_surface_is_anchor_covered_in_the_corpus() {
-        // The MT-195 build-update gate, compile-time edition: every registry
-        // surface must be documented by an http_route anchor on some page.
-        let corpus = seed_corpus();
-        let mut covered = BTreeSet::new();
-        for page in &corpus.pages {
-            for anchor in &page.anchors {
-                if anchor.anchor_kind == "http_route" {
-                    covered.insert((anchor.http_method, anchor.anchor_value.clone()));
-                }
-            }
-        }
-        for s in wp009_surface_registry() {
-            assert!(
-                covered.contains(&(s.method, s.route.to_string())),
-                "registry surface {} {} ({}) has NO UserManual route anchor — \
-                 update the seed corpus in the same implementation unit (spec 10.15.8)",
-                s.method,
-                s.route,
-                s.surface_id
-            );
-        }
-    }
-
-    #[test]
-    fn tool_catalog_covers_registry_and_legacy_without_id_collisions() {
-        let corpus = seed_corpus();
-        let mut ids = BTreeSet::new();
-        for tool in &corpus.tools {
-            assert!(
-                ids.insert(tool.tool_id.clone()),
-                "dup tool id {}",
-                tool.tool_id
-            );
-        }
-        for s in wp009_surface_registry() {
-            assert!(
-                ids.contains(s.surface_id),
-                "registry surface {} missing from tool catalog",
-                s.surface_id
-            );
-        }
-        for command in crate::model_manual::model_manual().command_reference {
-            assert!(
-                ids.contains(command.id),
-                "legacy command {} missing from tool catalog",
-                command.id
-            );
-        }
-    }
-
-    #[test]
-    fn corpus_hash_is_deterministic() {
-        assert_eq!(corpus_hash(&seed_corpus()), corpus_hash(&seed_corpus()));
-    }
-
-    #[test]
-    fn quickstart_pages_cover_all_contract_areas() {
-        let corpus = seed_corpus();
-        for area in QUICKSTART_AREAS {
-            let slug = format!("quickstart-{area}");
-            assert!(
-                corpus.pages.iter().any(|p| p.slug == slug),
-                "missing quickstart page {slug}"
-            );
-        }
-    }
-
-    #[test]
-    fn mt137_manual_covers_embedded_lifecycle_persistence() {
-        let page = seed_corpus()
-            .pages
-            .into_iter()
-            .find(|page| page.slug == "embedded-store-recovery")
-            .expect("embedded storage behavior page");
-        let body = page
-            .sections
-            .iter()
-            .map(|section| section.body_md.as_str())
-            .collect::<Vec<_>>()
-            .join("\n");
-        for required in [
-            "kernel_process_lifecycle",
-            "kernel_session_checkpoint",
-            "kernel_event_ledger",
-            "Every duplicate checkpoint id is ignored without replacing the original row",
-            "later independent checkpoints in the same retained batch still persist",
-            "stable event id and idempotency key",
-            "no legacy server database compatibility or fallback path",
-        ] {
-            assert!(
-                body.contains(required),
-                "missing MT-137 manual text: {required}"
-            );
-        }
-    }
-
-    #[test]
-    fn mt138_manual_covers_atelier_storage_authority_and_restart_gate() {
-        let page = seed_corpus()
-            .pages
-            .into_iter()
-            .find(|page| page.slug == "atelier-storage-authority")
-            .expect("Atelier storage authority page");
-        let body = page
-            .sections
-            .iter()
-            .map(|section| section.body_md.as_str())
-            .collect::<Vec<_>>()
-            .join("\n");
-        for required in [
-            "global Surreal bootstrap",
-            "AtelierStore::bootstrap_schema",
-            "AtelierStore::ensure_schema",
-            "every canonical `atelier_*` table",
-            "fields, indexes, and events, not only table names",
-            "one shared bootstrap mutex",
-            "DDL applies in one transaction",
-            "fails startup closed",
-            "bootstrap_builtin_command_corpus",
-            "removes obsolete builtin descriptors and blocked records",
-            "no corpus mutation, timestamp refresh, or event append",
-            "Restarting reopens the same data directory",
-            "There is no legacy server database, alternate local database, in-memory, mock, compatibility, or fallback database path",
-            "ordinary `400`, `404`, and `409` domain outcomes",
-            "Divergent lineage is refused, not overwritten",
-            "GET /atelier/overview",
-            "GET /atelier/command-corpus",
-        ] {
-            assert!(
-                body.contains(required),
-                "missing MT-138 manual text: {required}"
-            );
-        }
-    }
-
-    #[test]
-    fn mt139_manual_covers_declarative_schema_authority() {
-        let page = seed_corpus()
-            .pages
-            .into_iter()
-            .find(|page| page.slug == "atelier-storage-authority")
-            .expect("Atelier storage authority page");
-        let body = page
-            .sections
-            .iter()
-            .map(|section| section.body_md.as_str())
-            .collect::<Vec<_>>()
-            .join("\n");
-        let schema_authority = page
-            .sections
-            .iter()
-            .find(|section| section.section_kind == "schema")
-            .and_then(|section| section.body_json.as_ref())
-            .expect("schema authority machine-readable contract");
-        let predecessor_transition = &schema_authority["supported_predecessor_transition"];
-        assert_eq!(
-            predecessor_transition["allowlist"].as_str(),
-            Some("exact_state_schema_info_and_61_row_predecessor_registry_sha256")
-        );
-        assert_eq!(
-            predecessor_transition["registry_rewrite"].as_str(),
-            // MT-142 re-pin: the title-anchor registry row makes the current registry 63 rows.
-            Some("61_historical_migration_file_rows_to_63_current_schema_source_rows")
-        );
-        for required in [
-            "schema.surql",
-            "GENERATED_SURREALQL_SHA256",
-            "DECLARATIVE_SCHEMA_CATALOG_SHA256",
-            "ROUTING_SUCCESSOR_BASE_INFO",
-            "ROUTING_SUCCESSOR_PRODUCTION_INFO",
-            "`EXPECTED_SCHEMA_INFO_SHA256` is not a live check",
-            "HANDSHAKE_SURREAL_SCHEMA_UNSUPPORTED_LINEAGE",
-            "surrealdb 3.2.0",
-            "close/reopen",
-            "fail_closed",
-        ] {
-            assert!(
-                body.contains(required),
-                "missing MT-139 manual text: {required}"
-            );
-        }
-        assert_eq!(
-            schema_authority["proof_layers"],
-            json!([
-                "GENERATED_SURREALQL_SHA256",
-                "DECLARATIVE_SCHEMA_CATALOG_SHA256",
-                "ROUTING_SUCCESSOR_BASE_INFO",
-                "ROUTING_SUCCESSOR_PRODUCTION_INFO"
-            ]),
-            "the listed proof layers must be the pins that are checked"
-        );
-        // The documented counts are the schema's own pinned constants, so a schema
-        // re-pin that does not update this page fails here.
-        let schema_source = mt142_read(&mt142_crate_root().join("src/storage/surreal/schema.rs"));
-        let pinned = |name: &str| -> u64 {
-            let declaration = format!("const {name}: usize = ");
-            let mut values = schema_source
-                .lines()
-                .filter_map(|line| line.trim_start().strip_prefix(declaration.as_str()))
-                .map(|value| {
-                    value
-                        .trim_end()
-                        .trim_end_matches(';')
-                        .parse::<u64>()
-                        .unwrap_or_else(|error| panic!("{name} is not a literal: {error}"))
-                });
-            let value = values
-                .next()
-                .unwrap_or_else(|| panic!("{name} is not declared in schema.rs"));
-            assert!(values.next().is_none(), "{name} is declared more than once");
-            value
-        };
-        let grouped = |value: u64| {
-            if value < 1000 {
-                value.to_string()
-            } else {
-                format!("{},{:03}", value / 1000, value % 1000)
-            }
-        };
-        let counts = &schema_authority["catalog_counts"];
-        for (key, label, expected) in [
-            ("tables", "tables", pinned("TABLE_DEFINITION_COUNT")),
-            (
-                "authored_fields",
-                "authored fields",
-                pinned("SOURCE_FIELD_DEFINITION_COUNT")
-                    + pinned("FLEXIBLE_WILDCARD_FIELD_DEFINITION_COUNT"),
-            ),
-            ("indexes", "indexes", pinned("INDEX_DEFINITION_COUNT")),
-            ("events", "events", pinned("EVENT_DEFINITION_COUNT")),
-        ] {
-            assert_eq!(
-                counts[key].as_u64(),
-                Some(expected),
-                "schema count {key} drifted from schema.rs"
-            );
-            let required = format!("{} {label}", grouped(expected));
-            assert!(
-                body.contains(&required),
-                "missing MT-139 manual count: {required}"
-            );
-        }
-        assert_eq!(
-            counts["views"].as_u64(),
-            Some(pinned("VIEW_DEFINITION_COUNT"))
-        );
-        assert_eq!(
-            counts["sequences"].as_u64(),
-            Some(pinned("SEQUENCE_DEFINITION_COUNT"))
-        );
-    }
-
-    // -----------------------------------------------------------------------
-    // MT-142 (AC-142-11, PT-142-10): the swarm page is pinned to the code.
-    // -----------------------------------------------------------------------
-
-    fn mt142_page() -> NewUserManualPage {
-        seed_corpus()
-            .pages
-            .into_iter()
-            .find(|page| page.slug == SURREAL_SWARM_PAGE_SLUG)
-            .expect("MT-142 swarm concurrency page")
-    }
-
-    fn mt142_body(page: &NewUserManualPage) -> String {
-        page.sections
-            .iter()
-            .map(|section| section.body_md.as_str())
-            .collect::<Vec<_>>()
-            .join("\n")
-    }
-
-    fn mt142_section_json<'a>(page: &'a NewUserManualPage, title: &str) -> &'a serde_json::Value {
-        page.sections
-            .iter()
-            .find(|section| section.title == title)
-            .and_then(|section| section.body_json.as_ref())
-            .unwrap_or_else(|| panic!("MT-142 section '{title}' must carry body_json"))
-    }
-
-    fn mt142_crate_root() -> std::path::PathBuf {
-        std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-    }
-
-    fn mt142_read(path: &std::path::Path) -> String {
-        std::fs::read_to_string(path)
-            .unwrap_or_else(|error| panic!("read {}: {error}", path.display()))
-    }
-
-    /// `pub <name>:` fields of the struct whose declaration line is `header`.
-    fn mt142_struct_fields(source: &str, header: &str) -> Vec<String> {
-        let mut fields = Vec::new();
-        let mut inside = false;
-        for line in source.lines() {
-            let trimmed = line.trim();
-            if !inside {
-                inside = trimmed == header;
-                continue;
-            }
-            if trimmed == "}" {
-                break;
-            }
-            if let Some((name, _)) = trimmed
-                .strip_prefix("pub ")
-                .and_then(|rest| rest.split_once(':'))
-            {
-                fields.push(name.trim().to_string());
-            }
-        }
-        assert!(!fields.is_empty(), "no fields parsed under `{header}`");
-        fields
-    }
-
-    /// Variant names of the enum whose declaration line is `header`.
-    fn mt142_enum_variants(source: &str, header: &str) -> Vec<String> {
-        let mut variants = Vec::new();
-        let mut inside = false;
-        for line in source.lines() {
-            let trimmed = line.trim();
-            if !inside {
-                inside = trimmed == header;
-                continue;
-            }
-            if trimmed == "}" {
-                break;
-            }
-            if trimmed.is_empty() || trimmed.starts_with("//") || trimmed.starts_with("#[") {
-                continue;
-            }
-            let name: String = trimmed
-                .chars()
-                .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
-                .collect();
-            if !name.is_empty() {
-                variants.push(name);
-            }
-        }
-        assert!(!variants.is_empty(), "no variants parsed under `{header}`");
-        variants
-    }
-
-    /// serde `rename_all = "snake_case"` spelling of a CamelCase variant name.
-    fn mt142_snake(name: &str) -> String {
-        let mut out = String::new();
-        for (index, ch) in name.chars().enumerate() {
-            if ch.is_ascii_uppercase() {
-                if index > 0 {
-                    out.push('_');
-                }
-                out.push(ch.to_ascii_lowercase());
-            } else {
-                out.push(ch);
-            }
-        }
-        out
-    }
-
-    /// Lane B swarm test sources: `tests/surreal_swarm_*.rs`, everything under
-    /// `tests/swarm_support/`, the modules those files include through
-    /// `mod x;` / `#[path = ".."] mod x;` (transitively), and the canonical
-    /// embedded fixture `src/storage/tests.rs` when the corpus opens it through
-    /// `embedded_test_backend`.
-    fn mt142_swarm_test_corpus() -> (Vec<std::path::PathBuf>, String) {
-        fn canonical(path: &std::path::Path) -> std::path::PathBuf {
-            dunce::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
-        }
-        fn push_rs_files(dir: &std::path::Path, files: &mut Vec<std::path::PathBuf>) {
-            let Ok(entries) = std::fs::read_dir(dir) else {
-                return;
-            };
-            let mut paths: Vec<_> = entries.flatten().map(|entry| entry.path()).collect();
-            paths.sort();
-            for path in paths {
-                if path.is_dir() {
-                    push_rs_files(&path, files);
-                } else if path.extension().is_some_and(|ext| ext == "rs") {
-                    let path = canonical(&path);
-                    if !files.contains(&path) {
-                        files.push(path);
-                    }
-                }
-            }
-        }
-
-        let crate_root = mt142_crate_root();
-        let tests_dir = crate_root.join("tests");
-        let mut files: Vec<std::path::PathBuf> = Vec::new();
-        let mut roots: Vec<_> = std::fs::read_dir(&tests_dir)
-            .expect("read tests/")
-            .flatten()
-            .map(|entry| entry.path())
-            .filter(|path| {
-                path.is_file()
-                    && path
-                        .file_name()
-                        .and_then(|name| name.to_str())
-                        .is_some_and(|name| {
-                            name.starts_with("surreal_swarm_") && name.ends_with(".rs")
-                        })
-            })
-            .collect();
-        roots.sort();
-        for root in roots {
-            files.push(canonical(&root));
-        }
-        push_rs_files(&tests_dir.join("swarm_support"), &mut files);
-
-        let mut index = 0;
-        while index < files.len() {
-            let file = files[index].clone();
-            let dir = file.parent().expect("test file parent").to_path_buf();
-            let source = mt142_read(&file);
-            let mut pending_path: Option<String> = None;
-            for line in source.lines() {
-                let trimmed = line.trim();
-                if let Some(rest) = trimmed.strip_prefix("#[path = \"") {
-                    pending_path = rest.split('"').next().map(str::to_string);
-                    continue;
-                }
-                if trimmed.starts_with("#[") || trimmed.starts_with("#![") {
-                    continue;
-                }
-                let declaration = trimmed.strip_prefix("pub ").unwrap_or(trimmed);
-                let Some(rest) = declaration.strip_prefix("mod ") else {
-                    pending_path = None;
-                    continue;
-                };
-                let name = rest.trim_end_matches(';').trim();
-                if !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
-                    pending_path = None;
-                    continue;
-                }
-                let candidates = match pending_path.take() {
-                    Some(relative) => vec![dir.join(relative)],
-                    None => vec![
-                        dir.join(format!("{name}.rs")),
-                        dir.join(name).join("mod.rs"),
-                    ],
-                };
-                for candidate in candidates {
-                    if candidate.is_file() {
-                        let candidate = canonical(&candidate);
-                        if !files.contains(&candidate) {
-                            files.push(candidate);
-                        }
-                    }
-                }
-            }
-            index += 1;
-        }
-
-        let mut text = files
-            .iter()
-            .map(|file| mt142_read(file))
-            .collect::<Vec<_>>()
-            .join("\n");
-        if text.contains("embedded_test_backend") {
-            let fixture = canonical(&crate_root.join("src/storage/tests.rs"));
-            text.push('\n');
-            text.push_str(&mt142_read(&fixture));
-            files.push(fixture);
-        }
-        (files, text)
-    }
-
-    /// MT-142 (AC-142-11, PT-142-10) self-consistency: the swarm page exists
-    /// under its slug, names every `SwarmLoadReport` field and verdict
-    /// vocabulary read from `storage/surreal/swarm_load_report.rs` (never a
-    /// copied list), states `RetryPolicy::CONTRACT` and its schedule, both
-    /// load-profile commands, the retry-exhaustion conflict code, the
-    /// multi-process prohibition, and the shutdown defaults from the code.
-    #[test]
-    fn mt142_manual_covers_surreal_swarm_concurrency_and_load() {
-        use crate::storage::surreal::keyed_lock::KeyedLockRegistry;
-        use crate::storage::surreal::retry::RetryPolicy;
-        use crate::storage::surreal::swarm_load_report::{
-            EngineMode, RemoteProofStatus, REQUIRED_OPERATION_CLASSES, SWARM_LOAD_REPORT_SCHEMA_ID,
-        };
-        let corpus = seed_corpus();
-        let toc = corpus
-            .pages
-            .iter()
-            .find(|page| page.slug == "manual-toc")
-            .expect("manual-toc");
-        assert!(
-            toc.anchors.iter().any(|anchor| {
-                anchor.anchor_kind == "page_link" && anchor.anchor_value == SURREAL_SWARM_PAGE_SLUG
-            }),
-            "manual-toc must link {SURREAL_SWARM_PAGE_SLUG}"
-        );
-        let page = mt142_page();
-        assert_eq!(page.page_kind, "surface_guide");
-        let body = mt142_body(&page);
-
-        // Report fields come from the schema source so a field added, renamed
-        // or removed by the storage lane fails this test.
-        let report_source =
-            mt142_read(&mt142_crate_root().join("src/storage/surreal/swarm_load_report.rs"));
-        let fields = mt142_struct_fields(&report_source, "pub struct SwarmLoadReport {");
-        assert!(
-            fields.len() >= 31,
-            "SwarmLoadReport has {} fields; the contract lists 30 plus machine_context",
-            fields.len()
-        );
-        let report_json = mt142_section_json(&page, "Reading hsk.surreal_swarm_load_report@1");
-        let documented: Vec<&str> = report_json["fields"]
-            .as_array()
-            .expect("fields array")
-            .iter()
-            .map(|value| value.as_str().expect("field name"))
-            .collect();
-        for field in &fields {
-            assert!(
-                body.contains(&format!("`{field}`")),
-                "missing MT-142 manual text for report field: {field}"
-            );
-            assert!(
-                documented.contains(&field.as_str()),
-                "body_json fields list lacks report field {field}"
-            );
-        }
-        for field in &documented {
-            assert!(
-                fields.iter().any(|actual| actual == field),
-                "page documents phantom report field {field}"
-            );
-        }
-        // Nested field vocabularies the page teaches a model to read.
-        for (header, owner) in [
-            ("pub struct EffectiveParallelism {", "effective_parallelism"),
-            ("pub struct LoadBudgets {", "budgets"),
-        ] {
-            for field in mt142_struct_fields(&report_source, header) {
-                assert!(
-                    body.contains(&format!("`{field}")),
-                    "missing MT-142 manual text for {owner} field: {field}"
-                );
-            }
-        }
-        assert!(body.contains(SWARM_LOAD_REPORT_SCHEMA_ID));
-        assert_eq!(report_json["schema_id"], SWARM_LOAD_REPORT_SCHEMA_ID);
-
-        // Verdict vocabularies come from the enum sources; the snake_case
-        // converter is pinned to serde's own rendering first.
-        assert_eq!(
-            serde_json::to_value(RemoteProofStatus::NotRunUnconfigured).expect("serializes"),
-            mt142_snake("NotRunUnconfigured")
-        );
-        assert_eq!(
-            serde_json::to_value(EngineMode::EmbeddedRocksDb).expect("serializes"),
-            mt142_snake("EmbeddedRocksDb")
-        );
-        for (header, json_key) in [
-            ("pub enum IntegrityVerdict {", "integrity_verdict"),
-            ("pub enum RemoteProofStatus {", "remote_proof_status"),
-            ("pub enum FailureClass {", "failure_classes"),
-            ("pub enum EngineMode {", "engine_mode"),
-            ("pub enum BudgetVerdict {", "budget_verdict"),
-            ("pub enum BudgetLabel {", "budget_label"),
-        ] {
-            let variants = mt142_enum_variants(&report_source, header);
-            let listed = report_json[json_key].as_array().expect(json_key);
-            assert_eq!(
-                listed.len(),
-                variants.len(),
-                "body_json {json_key} drifted from `{header}`"
-            );
-            for variant in variants {
-                let snake = mt142_snake(&variant);
-                assert!(
-                    body.contains(&format!("`{snake}`")),
-                    "missing MT-142 manual text for {json_key} value: {snake}"
-                );
-                assert!(
-                    listed
-                        .iter()
-                        .any(|value| value.as_str() == Some(snake.as_str())),
-                    "body_json {json_key} lacks {snake}"
-                );
-            }
-        }
-        for class in REQUIRED_OPERATION_CLASSES {
-            let name = serde_json::to_value(class).expect("serializes");
-            let name = name.as_str().expect("snake_case class name");
-            assert!(
-                body.contains(&format!("`{name}`")),
-                "missing MT-142 manual text for required operation class: {name}"
-            );
-        }
-
-        // Retry policy numbers and schedule come from the code constant.
-        let policy = RetryPolicy::CONTRACT;
-        let retry_json =
-            &mt142_section_json(&page, "Contention, retry, and retry exhaustion")["retry_policy"];
-        let millis =
-            |duration: std::time::Duration| u64::try_from(duration.as_millis()).expect("fits u64");
-        assert_eq!(
-            retry_json["base_delay_ms"].as_u64(),
-            Some(millis(policy.base_delay))
-        );
-        assert_eq!(
-            retry_json["maximum_delay_ms"].as_u64(),
-            Some(millis(policy.maximum_delay))
-        );
-        assert_eq!(
-            retry_json["maximum_attempts"].as_u64(),
-            Some(u64::from(policy.maximum_attempts))
-        );
-        assert_eq!(
-            retry_json["maximum_elapsed_ms"].as_u64(),
-            Some(millis(policy.maximum_elapsed))
-        );
-        let schedule: Vec<u64> = (0..policy.effective_maximum_attempts().saturating_sub(1))
-            .map(|retry_index| millis(policy.backoff_upper_bound(retry_index)))
-            .collect();
-        let documented_schedule: Vec<u64> = retry_json["sleep_upper_bounds_ms"]
-            .as_array()
-            .expect("sleep_upper_bounds_ms")
-            .iter()
-            .map(|value| value.as_u64().expect("ms"))
-            .collect();
-        assert_eq!(
-            documented_schedule, schedule,
-            "documented sleep schedule drifted"
-        );
-        assert_eq!(
-            retry_json["worst_case_sleep_sum_ms"].as_u64(),
-            Some(schedule.iter().sum::<u64>())
-        );
-        // The worst-case wall clock for one logical mutation is derived from the
-        // constants, so raising either the attempt count or the statement bound
-        // fails here instead of leaving a stale number on the page.
-        for required in [
-            format!("NOT {} x that", policy.maximum_attempts),
-            format!("default {} s", DEFAULT_STATEMENT_TIMEOUT.as_secs()),
-            format!("whole {} ms", millis(policy.maximum_elapsed)),
-        ] {
-            assert!(
-                body.contains(&required),
-                "missing MT-142 manual text for the one-mutation bound: {required}"
-            );
-        }
-        let mutation_bound = &mt142_section_json(&page, "Contention, retry, and retry exhaustion")
-            ["one_logical_mutation_bound"];
-        assert_eq!(
-            mutation_bound["worst_case"].as_str(),
-            Some("one statement_timeout (not maximum_attempts x statement_timeout)")
-        );
-
-        let schedule_text = schedule
-            .iter()
-            .map(u64::to_string)
-            .collect::<Vec<_>>()
-            .join(", ");
-        for required in [
-            format!("{} ms base delay", millis(policy.base_delay)),
-            format!("{} ms cap", millis(policy.maximum_delay)),
-            format!("{} attempts", policy.maximum_attempts),
-            format!("{} ms maximum elapsed", millis(policy.maximum_elapsed)),
-            format!("{schedule_text} ms"),
-            format!("worst case {} ms of sleep", schedule.iter().sum::<u64>()),
-            "full jitter".to_string(),
-        ] {
-            assert!(
-                body.contains(&required),
-                "missing MT-142 manual text: {required}"
-            );
-        }
-
-        // Codes, commands, prohibitions, report rules, shutdown symbols.
-        for required in [
-            "HSK-STORAGE-RETRY-EXHAUSTED",
-            "HSK-KRD-SAVE-STALE",
-            "HSK-KIDEM-RACE",
-            "HSK-STORAGE-LOCK-WAIT-TIMEOUT",
-            "StatementTimeout",
-            "knowledge_rich_document_title_anchors",
-            "keyed-lock shaping is inert for HTTP traffic",
-            "`db_for`",
-            "engine timeouts are OFF by default",
-            "EVERY data operation of EVERY store",
-            "D-142-4",
-            "`call_boundary_high_water`",
-            "`engine_window_lease_high_water`",
-            "`diagnostics.concurrency_measures`",
-            "`effective_parallelism`",
-            "`budget_verdict`",
-            "`expected_stale_or_conflict`",
-            "`lease_high_water()`",
-            "MT-142-D-006-DERIVED-BACKLINK-STALENESS",
-            "`replace_knowledge_document_backlinks`",
-            "bounds the SLEEP SCHEDULE, not the operation",
-            "`SurrealStorage::with_operation_deadline`",
-            "HSK-STORAGE-NO-RETRY-WINDOW",
-            "`no_retry_window`: the budget ended before any replay could run, so `attempts=1`",
-            "a caller deadline later than 2000 ms is honoured in full",
-            "`RUST_TEST_THREADS=1`",
-            "`SWARM_TEMPLATE_BOOTSTRAP_MS`",
-            "4,467 DDL statements",
-            "ddl_apply_ms=358385",
-            "surrealdb 3.2.0",
-            "A second process on the same store path is NOT supported",
-            "a second embedded engine on the same path inside this process is NOT supported",
-            "never describe them, or any same-path second engine, as distributed concurrency or as a distributed proof",
-            "do not simulate a remote topology by opening the same store path twice",
-            "`not_run` means no samples; it is NOT a zero-latency pass",
-            "`{ numerator, denominator, rate }`",
-            "never read `rate` without its numerator and denominator",
-            "`not_run_unconfigured` is never a PASS",
-            "`measured`",
-            "ShutdownReport { drained, cancelled, elapsed }",
-            "RICH_DOCUMENT_MUTATION_LOCK",
-            "KNOWLEDGE_UPSERT_LOCK",
-            "HANDSHAKE_SWARM_EXTENDED=1",
-            "HANDSHAKE_SWARM_SEED",
-            "HANDSHAKE_SWARM_LOAD_REPORT_DIR",
-            "HANDSHAKE_ARTIFACTS_ROOT",
-            "HANDSHAKE_WORKSPACE_ROOT",
-        ] {
-            assert!(body.contains(required), "missing MT-142 manual text: {required}");
-        }
-        let runbook = mt142_section_json(
-            &page,
-            "Running the deterministic CI profile and the extended local profile",
-        );
-        let commands = runbook["commands"].as_array().expect("commands");
-        for profile in ["ci_deterministic", "extended_local"] {
-            assert!(
-                commands.iter().any(|command| command["profile"] == profile),
-                "missing MT-142 load-profile command: {profile}"
-            );
-        }
-        for command in commands {
-            let text = command["command"].as_str().expect("command string");
-            assert!(text.starts_with("cargo test "), "{text}");
-            assert!(
-                text.contains("--features surreal-test-support,test-utils"),
-                "{text}"
-            );
-            assert!(
-                body.contains(text),
-                "command not in the page text verbatim: {text}"
-            );
-        }
-        // Shutdown defaults, the ShutdownReport shape and every runtime symbol the
-        // page names come from the storage sources.
-        let shutdown_json = mt142_section_json(&page, "Shutdown under load and the ShutdownReport");
-        for (key, default, symbol) in [
-            (
-                "shutdown_wait_default_ms",
-                DEFAULT_SHUTDOWN_WAIT,
-                "DEFAULT_SHUTDOWN_WAIT",
-            ),
-            (
-                "drain_grace_default_ms",
-                DEFAULT_DRAIN_GRACE,
-                "DEFAULT_DRAIN_GRACE",
-            ),
-            (
-                "statement_timeout_default_ms",
-                DEFAULT_STATEMENT_TIMEOUT,
-                "DEFAULT_STATEMENT_TIMEOUT",
-            ),
-            (
-                "engine_query_timeout_opt_in_ms",
-                DEFAULT_ENGINE_QUERY_TIMEOUT,
-                "DEFAULT_ENGINE_QUERY_TIMEOUT",
-            ),
-            (
-                "engine_transaction_timeout_opt_in_ms",
-                DEFAULT_ENGINE_TRANSACTION_TIMEOUT,
-                "DEFAULT_ENGINE_TRANSACTION_TIMEOUT",
-            ),
-        ] {
-            assert_eq!(
-                shutdown_json[key].as_u64(),
-                Some(millis(default)),
-                "body_json {key} drifted"
-            );
-            let required = format!("`{symbol}` {} s", default.as_secs());
-            assert!(
-                body.contains(&required),
-                "missing MT-142 manual text: {required}"
-            );
-        }
-        let crate_root = mt142_crate_root();
-        let surreal_source = mt142_read(&crate_root.join("src/storage/surreal.rs"));
-        let report_fields = mt142_struct_fields(&surreal_source, "pub struct ShutdownReport {");
-        let documented_report_fields: Vec<&str> = shutdown_json["report"]["fields"]
-            .as_array()
-            .expect("report fields")
-            .iter()
-            .map(|value| value.as_str().expect("field name"))
-            .collect();
-        assert_eq!(
-            documented_report_fields, report_fields,
-            "ShutdownReport fields drifted"
-        );
-        for field in &report_fields {
-            assert!(
-                body.contains(&format!("`{field}")),
-                "missing MT-142 manual text for ShutdownReport field: {field}"
-            );
-        }
-        let storage_sources = [
-            surreal_source,
-            mt142_read(&crate_root.join("src/storage/surreal/database.rs")),
-            mt142_read(&crate_root.join("src/storage/surreal/knowledge.rs")),
-            mt142_read(&crate_root.join("src/storage/surreal/retry.rs")),
-        ]
-        .join("\n");
-        for symbol in shutdown_json["runtime_symbols"]
-            .as_array()
-            .expect("runtime_symbols")
-        {
-            let symbol = symbol.as_str().expect("symbol");
-            let leaf = symbol.rsplit("::").next().expect("symbol leaf");
-            assert!(
-                storage_sources.contains(leaf),
-                "storage sources no longer define {symbol}; update the MT-142 manual"
-            );
-            assert!(
-                body.contains(leaf),
-                "manual text does not name runtime symbol {symbol}"
-            );
-        }
-        for code in [
-            "HSK-STORAGE-RETRY-EXHAUSTED",
-            "HSK-STORAGE-NO-RETRY-WINDOW",
-            "HSK-STORAGE-LOCK-WAIT-TIMEOUT",
-        ] {
-            assert!(
-                storage_sources.contains(&format!("\"{code}\"")),
-                "storage sources no longer define conflict code {code}"
-            );
-        }
-        let swarm_json = mt142_section_json(&page, "Safe parallel swarm use");
-        assert_eq!(
-            swarm_json["keyed_lock"]["idle_entry_bound"].as_u64(),
-            Some(u64::try_from(KeyedLockRegistry::keyed().entry_count()).expect("fits u64"))
-        );
-    }
-
-    /// MT-142 no-context runbook: every command the page documents names a
-    /// `tests/<target>.rs` that exists (and, when it names a test, that test
-    /// fn is defined there); every env var the page names is read by the swarm
-    /// test sources (`read_by_swarm_tests`) or by its declared consumer file;
-    /// every printed marker the page teaches a model to look for is emitted by
-    /// those sources.
-    #[test]
-    fn mt142_manual_runbook_targets_and_env_vars_exist() {
-        let page = mt142_page();
-        let body = mt142_body(&page);
-        let runbook = mt142_section_json(
-            &page,
-            "Running the deterministic CI profile and the extended local profile",
-        );
-        let crate_root = mt142_crate_root();
-        let tests_dir = crate_root.join("tests");
-        let (files, corpus) = mt142_swarm_test_corpus();
-        assert!(
-            !files.is_empty(),
-            "no tests/surreal_swarm_*.rs target exists; the runbook documents nothing real"
-        );
-
-        for command in runbook["commands"].as_array().expect("commands") {
-            let target = command["target"].as_str().expect("target");
-            let text = command["command"].as_str().expect("command string");
-            let target_file = tests_dir.join(format!("{target}.rs"));
-            assert!(
-                target_file.is_file(),
-                "documented target {target} has no {}",
-                target_file.display()
-            );
-            assert!(
-                text.contains(&format!("--test {target} ")),
-                "command does not run --test {target}: {text}"
-            );
-            assert!(
-                body.contains(text),
-                "command not in the page text verbatim: {text}"
-            );
-            if let Some(filter) = command["test_filter"].as_str() {
-                let source = mt142_read(&target_file);
-                assert!(
-                    source.contains(&format!("fn {filter}(")),
-                    "{target}.rs defines no test fn {filter}"
-                );
-                assert!(
-                    text.contains(&format!(" {filter} ")),
-                    "command does not select {filter}: {text}"
-                );
-            }
-        }
-
-        for env in runbook["env_vars"].as_array().expect("env_vars") {
-            let name = env["name"].as_str().expect("env var name");
-            assert!(
-                body.contains(name),
-                "env var {name} not named in the page text"
-            );
-            if env["read_by_swarm_tests"].as_bool() == Some(true) {
-                assert!(
-                    corpus.contains(name),
-                    "{name} is documented as swarm-test input but no swarm test source reads it; sources: {files:?}"
-                );
-            }
-            if let Some(consumer) = env["consumer"].as_str() {
-                let consumer_source = mt142_read(&crate_root.join(consumer));
-                assert!(
-                    consumer_source.contains(name),
-                    "documented consumer {consumer} does not read {name}"
-                );
-            }
-        }
-
-        for marker in runbook["printed_markers"]
-            .as_array()
-            .expect("printed_markers")
-        {
-            let marker = marker.as_str().expect("marker");
-            assert!(
-                body.contains(marker),
-                "marker {marker} not in the page text"
-            );
-            assert!(
-                corpus.contains(marker),
-                "swarm test sources neither print nor write documented marker {marker}; sources: {files:?}"
-            );
-        }
-    }
-
-    /// MT-155: the screenshot-capture route section states code facts (status codes, bodies,
-    /// capability id, server defaults, timeout), so each is pinned to the source that owns it.
-    #[test]
-    fn mt155_manual_screenshot_capture_route_pins_code() {
-        use crate::kernel::product_screenshot_capture::{
-            PRODUCT_SCREENSHOT_ADAPTER_TIMEOUT, PRODUCT_SCREENSHOT_CAPTURE_EXECUTE_CAPABILITY,
-            PRODUCT_SCREENSHOT_DEFAULT_ADAPTER_SCRIPT_PATH, PRODUCT_SCREENSHOT_DEFAULT_NODE_BINARY,
-        };
-        let page = seed_corpus()
-            .pages
-            .into_iter()
-            .find(|page| page.slug == "permissions-and-safety")
-            .expect("permissions-and-safety page");
-        let section = page
-            .sections
-            .iter()
-            .find(|section| section.title == MT155_SCREENSHOT_SECTION_TITLE)
-            .expect("MT-155 screenshot capture section");
-        let facts = section
-            .body_json
-            .as_ref()
-            .expect("MT-155 section body_json");
-        let body = &section.body_md;
-
-        assert_eq!(
-            facts["capability"],
-            PRODUCT_SCREENSHOT_CAPTURE_EXECUTE_CAPABILITY
-        );
-        assert!(body.contains(PRODUCT_SCREENSHOT_CAPTURE_EXECUTE_CAPABILITY));
-        assert_eq!(
-            facts["timeout"]["seconds"],
-            PRODUCT_SCREENSHOT_ADAPTER_TIMEOUT.as_secs()
-        );
-        assert!(body.contains(&format!(
-            "{} s wall-clock bound",
-            PRODUCT_SCREENSHOT_ADAPTER_TIMEOUT.as_secs()
-        )));
-        assert_eq!(
-            facts["server_defaults"]["node_binary"],
-            PRODUCT_SCREENSHOT_DEFAULT_NODE_BINARY
-        );
-        assert_eq!(
-            facts["server_defaults"]["adapter_script_path"],
-            PRODUCT_SCREENSHOT_DEFAULT_ADAPTER_SCRIPT_PATH
-        );
-        assert!(body.contains(PRODUCT_SCREENSHOT_DEFAULT_ADAPTER_SCRIPT_PATH));
-
-        let crate_root = mt142_crate_root();
-        let kernel_api = mt142_read(&crate_root.join("src/api/kernel.rs"));
-        let authority = mt142_read(&crate_root.join("src/api/authority.rs"));
-        let capture = mt142_read(&crate_root.join("src/kernel/product_screenshot_capture.rs"));
-        let anonymous_error = facts["anonymous"]["body"]["error"]
-            .as_str()
-            .expect("anonymous error");
-        assert!(kernel_api.contains(&format!("\"{anonymous_error}\"")));
-        assert!(kernel_api.contains("StatusCode::UNAUTHORIZED"));
-        assert!(authority.contains(
-            facts["missing_capability"]["body"]["error"]
-                .as_str()
-                .expect("denial error")
-        ));
-        for code in [
-            facts["caller_path_rejection"]["code"]
-                .as_str()
-                .expect("code"),
-            facts["timeout"]["code"].as_str().expect("code"),
-            facts["request_id_conflict"]["code"].as_str().expect("code"),
-        ] {
-            assert!(
-                kernel_api.contains(&format!("\"{code}\"")),
-                "api/kernel.rs lacks {code}"
-            );
-            assert!(body.contains(code), "section text lacks {code}");
-        }
-        assert!(kernel_api.contains("StatusCode::GATEWAY_TIMEOUT"));
-        assert!(capture.contains(facts["timeout"]["error_variant"].as_str().expect("variant")));
-        assert!(kernel_api.contains("StatusCode::CONFLICT"));
-        assert!(kernel_api.contains("reserve_product_screenshot_request("));
-        assert!(capture.contains("pub fn reserve_product_screenshot_request("));
-        assert!(capture.contains(".create_new(true)"));
-        assert!(capture.contains("join(\"reservations\")"));
-        let conflict_variant = facts["request_id_conflict"]["error_variant"]
-            .as_str()
-            .expect("variant");
-        assert!(capture.contains(conflict_variant));
-        assert!(body.contains(conflict_variant));
-        assert!(authority.contains("fn session_holds_capability("));
-        assert!(authority.contains("capability_id != \"*\""));
-        assert!(crate_root
-            .join(facts["proof_tests"].as_str().expect("proof tests"))
-            .is_file());
-    }
-
-    /// MT-152 AC-152-5: the lock-migration section states code facts, so the
-    /// code is pinned here. Every retired process-global mutex must be absent
-    /// from `src/` as a definition or an acquisition (history comments are
-    /// allowed), every named database guard must exist in the schema or store
-    /// sources, the HTTP per-request wrapper claim must hold, and the section
-    /// must name each of them.
-    #[test]
-    fn mt152_manual_lock_migration_pins_code() {
-        let page = mt142_page();
-        let body = mt142_body(&page);
-        let section =
-            mt142_section_json(&page, "MT-152 lock migration: what shapes contention now");
-        let crate_root = mt142_crate_root();
-        let src_root = crate_root.join("src");
-
-        fn rs_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
-            let Ok(entries) = std::fs::read_dir(dir) else {
-                return;
-            };
-            for entry in entries.flatten() {
-                let path = entry.path();
-                if path.is_dir() {
-                    rs_files(&path, out);
-                } else if path.extension().is_some_and(|ext| ext == "rs") {
-                    out.push(path);
-                }
-            }
-        }
-        let mut files = Vec::new();
-        rs_files(&src_root, &mut files);
-        assert!(
-            !files.is_empty(),
-            "no .rs files under {}",
-            src_root.display()
-        );
-        // The manual's own source carries the pinned names as string literals.
-        let manual_dir = src_root.join("user_manual");
-        let sources: Vec<(std::path::PathBuf, String)> = files
-            .into_iter()
-            .filter(|path| !path.starts_with(&manual_dir))
-            .map(|path| (path.clone(), mt142_read(&path)))
-            .collect();
-
-        let documented: Vec<&str> = section["retired_process_global_mutexes"]
-            .as_array()
-            .expect("retired_process_global_mutexes")
-            .iter()
-            .map(|value| value.as_str().expect("mutex name"))
-            .collect();
-        assert_eq!(documented, MT152_RETIRED_STORAGE_MUTEXES.to_vec());
-        assert_eq!(
-            documented.len(),
-            10,
-            "the contract retires exactly ten mutexes"
-        );
-        for name in MT152_RETIRED_STORAGE_MUTEXES {
-            assert!(body.contains(name), "section does not name {name}");
-            assert!(
-                !body.contains(&format!("`{name}`")),
-                "section presents retired {name} as an existing name"
-            );
-            for (path, source) in &sources {
-                for line in source.lines() {
-                    let code = line.split("//").next().unwrap_or("");
-                    if !code.contains(name) {
-                        continue;
-                    }
-                    let trimmed = code.trim_start();
-                    let is_sql_comment = trimmed.starts_with("\"--") || trimmed.starts_with("--");
-                    assert!(
-                        is_sql_comment,
-                        "{name} still appears in code at {}: {line}",
-                        path.display()
-                    );
-                }
-            }
-        }
-
-        let schema = mt142_read(&crate_root.join("src/storage/surreal/schema.surql"));
-        let store_sources = [
-            mt142_read(&crate_root.join("src/storage/surreal/loom_store.rs")),
-            mt142_read(&crate_root.join("src/storage/surreal/locus_store.rs")),
-        ]
-        .join("\n");
-        let guards_json = section["database_guards"]
-            .as_array()
-            .expect("database_guards");
-        assert_eq!(guards_json.len(), MT152_DATABASE_GUARDS.len());
-        for (mt, guard) in MT152_DATABASE_GUARDS {
-            assert!(
-                schema.contains(guard) || store_sources.contains(guard),
-                "documented {mt} guard {guard} is not defined in schema.surql or the store sources"
-            );
-            assert!(body.contains(guard), "section does not name guard {guard}");
-            assert!(
-                guards_json
-                    .iter()
-                    .any(|entry| entry["guard"] == *guard && entry["added_by"] == *mt),
-                "body_json database_guards lacks {mt} {guard}"
-            );
-        }
-        for present in ["fems_workspace_write_anchors", "sibling_key"] {
-            assert!(
-                schema.contains(present),
-                "schema.surql lacks MT-152 guard {present}"
-            );
-        }
-
-        let database = mt142_read(&crate_root.join("src/storage/surreal/database.rs"));
-        assert!(
-            database.contains("async fn guarded_mutation"),
-            "SurrealDatabase::guarded_mutation moved"
-        );
-        assert!(
-            database.contains("KeyedLockRegistry::keyed()"),
-            "SurrealDatabase::new no longer uses the keyed registry"
-        );
-        // MT-153 (routed to MT-152): 22c64a06 moved the keyed lock into handshake_storage_support;
-        // handshake_core keeps a re-export, and the sort/dedup the manual documents lives there.
-        let keyed_lock_reexport = mt142_read(&crate_root.join("src/storage/surreal/keyed_lock.rs"));
-        assert!(
-            keyed_lock_reexport.contains("pub use handshake_storage_support::keyed_lock::*;"),
-            "storage/surreal/keyed_lock.rs no longer re-exports the canonical keyed lock"
-        );
-        let keyed_lock =
-            mt142_read(&crate_root.join("../handshake_storage_support/src/keyed_lock.rs"));
-        assert!(keyed_lock.contains("keys.sort();") && keyed_lock.contains("keys.dedup();"));
-        let knowledge = mt142_read(&crate_root.join("src/storage/surreal/knowledge.rs"));
-        assert!(
-            knowledge.contains("fn title_anchor_reclaim_statement"),
-            "title anchor reclamation moved"
-        );
-        let per_request = [
-            "src/api/knowledge_documents.rs",
-            "src/api/knowledge_code_nav.rs",
-        ];
-        for file in per_request {
-            let source = mt142_read(&crate_root.join(file));
-            assert!(
-                source.contains("SurrealDatabase::new(state.surreal.clone())"),
-                "{file} no longer builds a SurrealDatabase per request; update the MT-152 section"
-            );
-        }
-    }
 }

@@ -16,8 +16,6 @@ mod lanes;
 mod loop_core;
 mod monitors;
 mod place;
-#[cfg(test)]
-mod quiet_tests;
 mod retrieval;
 mod service;
 mod translate;

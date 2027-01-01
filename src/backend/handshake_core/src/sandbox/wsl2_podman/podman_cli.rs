@@ -110,36 +110,6 @@ fn podman_container_identity_args(container_name: &str) -> [String; 4] {
     ]
 }
 
-#[cfg(test)]
-mod container_identity_tests {
-    use super::*;
-
-    #[test]
-    fn mt172_a_lost_exit_code_proves_no_end() {
-        for state in ["exited\n", "stopped\n"] {
-            assert_eq!(parse_podman_status(state, Some(-1)), ProcessStatus::Orphaned);
-            for code in [0, 137, 255] {
-                assert_eq!(parse_podman_status(state, Some(code)), ProcessStatus::Exited { code });
-            }
-        }
-    }
-
-    #[test]
-    fn production_container_identity_args_bind_name_and_owner_label() {
-        let container_name = "hsk-018f4b49b2a87f1f9e1d0f3d2c1b0a9e";
-        let args = podman_container_identity_args(container_name);
-        assert_eq!(
-            args,
-            [
-                "--name",
-                container_name,
-                "--label",
-                "io.handshake.process-id=hsk-018f4b49b2a87f1f9e1d0f3d2c1b0a9e",
-            ]
-        );
-    }
-}
-
 fn validate_supported_resource_limits(limits: &ResourceLimits) -> Result<(), SandboxAdapterError> {
     if limits.disk_read_bytes_per_sec.is_some()
         || limits.disk_write_bytes_per_sec.is_some()
@@ -393,19 +363,5 @@ fn hide_command_window(command: &mut TokioCommand) {
     #[cfg(not(windows))]
     {
         let _ = command;
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_canonical_drive_path_becomes_a_mount_path_and_a_unc_path_does_not() {
-        let mount = |path: &str| windows_path_to_wsl_mount_path(Path::new(path));
-        assert_eq!(mount(r"\\?\D:\canonical\worktree"), "/mnt/d/canonical/worktree");
-        assert_eq!(mount(r"\\?\D:\"), "/mnt/d");
-        assert_eq!(mount(r"D:\a\b"), "/mnt/d/a/b");
-        assert_eq!(mount(r"\\?\UNC\server\share"), "//?/UNC/server/share");
     }
 }

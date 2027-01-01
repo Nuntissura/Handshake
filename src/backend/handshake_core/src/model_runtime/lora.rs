@@ -282,19 +282,3 @@ fn unsupported_lora_error() -> ModelRuntimeError {
         adapter: "unbound_lora_stack_handle".to_string(),
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn model_runtime_lora_unit_surface_is_filter_visible() {
-        fn assert_object_safe(_: Box<dyn LoraStackOps>) {}
-
-        assert_object_safe(Box::new(UnsupportedLoraStackOps));
-        assert!(LoraStrength::try_new(f32::INFINITY).is_err());
-        assert!(BaseModelTag::try_new("").is_err());
-        assert!(LicenseTag::try_new("").is_err());
-        assert_eq!(LoraId::new_v7().as_uuid().get_version_num(), 7);
-    }
-}

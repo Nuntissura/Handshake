@@ -152,12 +152,6 @@ impl Slot {
             .prove_presents()
     }
 
-    #[cfg(feature = "fault-seam")]
-    pub(crate) fn try_loss(&self, deadline: Instant) -> Result<(), handshake_vulkan_renderer::SubmitRefusal> {
-        let claim = self.claim.as_ref().ok_or(handshake_vulkan_renderer::SubmitRefusal::RecordAborted)?;
-        self.client.try_loss(claim, deadline)
-    }
-
     /// Create the swapchain for the window's size now, or create it again with the current one as `oldSwapchain`
     /// (VUID-VkSwapchainCreateInfoKHR-oldSwapchain-01933). A window without size suspends it: on Win32 a surface's
     /// extent is always the window's, and "the window size may become (0, 0) ... (e.g. when the window is minimized),

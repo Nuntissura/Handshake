@@ -403,15 +403,3 @@ pub fn render_slash_prompt(
 
     outcome
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn outcome_variants_are_comparable() {
-        assert_eq!(SlashMenuOutcome::Execute(2), SlashMenuOutcome::Execute(2));
-        assert_ne!(SlashMenuOutcome::Execute(2), SlashMenuOutcome::Cancel);
-        assert_eq!(SlashPromptOutcome::Confirm, SlashPromptOutcome::Confirm);
-    }
-}

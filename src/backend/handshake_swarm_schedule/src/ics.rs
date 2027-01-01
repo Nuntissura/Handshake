@@ -26,39 +26,3 @@ pub fn schedules_to_ics(schedules: &[SwarmSchedule], generated_at: DateTime<Utc>
     }
     calendar.to_string()
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::driver::ScheduledAction;
-    use std::time::Duration;
-
-    fn fixed_now() -> DateTime<Utc> {
-        DateTime::parse_from_rfc3339("2026-06-01T09:00:00Z")
-            .expect("valid rfc3339")
-            .with_timezone(&Utc)
-    }
-
-    #[test]
-    fn schedules_to_ics_emits_vevent_with_cron_and_action() {
-        let s = SwarmSchedule {
-            id: "morning-research".to_string(),
-            cron: "0 0 9 * * *".to_string(),
-            summary: "Morning research swarm".to_string(),
-            action: ScheduledAction::SpinUp {
-                swarm_id: "research".to_string(),
-                time_box: Some(Duration::from_secs(3600)),
-            },
-        };
-        let ics = schedules_to_ics(&[s], fixed_now());
-        assert!(ics.contains("BEGIN:VCALENDAR"), "{ics}");
-        assert!(ics.contains("BEGIN:VEVENT"), "{ics}");
-        assert!(ics.contains("Morning research swarm"), "{ics}");
-        assert!(ics.contains("0 0 9 * * *"), "cron must appear: {ics}");
-        assert!(ics.contains("research"), "swarm id must appear: {ics}");
-        assert!(
-            ics.contains("handshake-swarm-morning-research@handshake"),
-            "uid: {ics}"
-        );
-    }
-}

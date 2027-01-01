@@ -61,6 +61,3 @@ impl RichEditorState {
         Ok(())
     }
 }
-
-#[cfg(test)]
-mod tests;

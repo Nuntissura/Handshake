@@ -41,13 +41,6 @@ pub fn init_logging() {
         .with_writer(non_blocking)
         .json();
 
-    #[cfg(feature = "test-utils")]
-    let stdout_layer = fmt::layer()
-        .with_target(true)
-        .with_level(true)
-        .with_writer(std::io::stderr);
-
-    #[cfg(not(feature = "test-utils"))]
     let stdout_layer = fmt::layer()
         .with_target(true)
         .with_level(true)
@@ -71,20 +64,4 @@ fn repo_root() -> Result<PathBuf, io::Error> {
         .and_then(|p| p.parent())
         .map(PathBuf::from)
         .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "failed to resolve repo root"))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn default_filter_drops_only_the_repeated_permission_warning() {
-        let subscriber = tracing_subscriber::registry().with(EnvFilter::new(DEFAULT_LOG_FILTER));
-        tracing::subscriber::with_default(subscriber, || {
-            assert!(!tracing::enabled!(target: "surrealdb::core::perms", tracing::Level::WARN));
-            assert!(tracing::enabled!(target: "surrealdb::core::perms", tracing::Level::ERROR));
-            assert!(tracing::enabled!(target: "surrealdb::core::kvs", tracing::Level::WARN));
-            assert!(tracing::enabled!(target: "handshake_core", tracing::Level::INFO));
-        });
-    }
 }

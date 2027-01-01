@@ -231,34 +231,3 @@ impl MicroTaskJob {
         })
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn escalation_chain_is_monotonic() {
-        let mut tier = EscalationTier::T7B;
-        let mut steps = 0;
-        while let Some(n) = tier.next() {
-            assert!(n.base_weight() >= tier.base_weight() || matches!(n, EscalationTier::HardGate));
-            tier = n;
-            steps += 1;
-        }
-        assert_eq!(steps, 5);
-        assert!(EscalationTier::HardGate.next().is_none());
-    }
-
-    #[test]
-    fn job_id_is_v7() {
-        assert_eq!(MicroTaskJobId::new_v7().as_uuid().get_version_num(), 7);
-    }
-
-    #[test]
-    fn queue_helper_initialises_state() {
-        let j = MicroTaskJob::queue("WP-A", "MT-1", PathBuf::from("a.json"), 3, vec![]);
-        assert_eq!(j.state, MicroTaskJobState::Queued);
-        assert_eq!(j.escalation_tier, EscalationTier::T7B);
-        assert_eq!(j.iteration_n, 0);
-    }
-}

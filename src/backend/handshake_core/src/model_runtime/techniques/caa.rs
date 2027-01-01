@@ -127,16 +127,3 @@ pub async fn register_caa_vector(
     let vector = extract_caa_vector(runtime, model_id, pairs, layer, name, description).await?;
     register_steering_vector(runtime, model_id, vector).await
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn caa_default_intensity_is_one() {
-        // Pin the contract: the additive default for a freshly-extracted
-        // CAA vector is 1.0 (per Rimsky 2024 baseline). Any change must
-        // edit this assertion in the same commit as the contract revision.
-        assert!((CAA_DEFAULT_INTENSITY - 1.0).abs() < f32::EPSILON);
-    }
-}

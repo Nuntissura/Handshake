@@ -26,7 +26,7 @@ pub(crate) struct SandboxCheckResult {
     ended: CancellationToken,
 }
 
-#[cfg(any(test, feature = "app-runtime"))]
+#[cfg(feature = "app-runtime")]
 impl SandboxCheckResult {
     pub(crate) fn publish(&self, found: SandboxAdapterRegistry) {
         let _ = self.found.set(found);
@@ -49,7 +49,7 @@ impl SandboxAdapterRegistry {
 
     /// Until `check` publishes its result this registry knows only its own adapters, and `select`
     /// refuses every request that they do not serve by name. Afterwards the result takes its place.
-    #[cfg(any(test, feature = "app-runtime"))]
+    #[cfg(feature = "app-runtime")]
     pub(crate) fn completed_by(mut self, check: Arc<SandboxCheckResult>) -> Self {
         self.running_check = Some(check);
         self

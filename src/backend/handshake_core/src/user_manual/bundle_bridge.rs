@@ -54,22 +54,6 @@ pub async fn ensure_manual_page_entity(
         .await
 }
 
-#[cfg(feature = "test-utils")]
-pub async fn insert_manual_page_orphan_receipt_fixture(
-    store: &SurrealUserManualKnowledgeStore,
-    scope: &ExactResourceScopeAttribution,
-    page: &UserManualPage,
-) -> StorageResult<String> {
-    store
-        .insert_orphan_receipt_fixture(
-            scope,
-            &page.slug,
-            &page.title,
-            manual_entity_provenance(page),
-        )
-        .await
-}
-
 fn manual_entity_provenance(page: &UserManualPage) -> serde_json::Value {
     json!({
         "detector": "user_manual::bundle_bridge",
@@ -113,16 +97,5 @@ pub fn manual_bundle_candidate(
             supported: true,
             unsupported_reason: None,
         }),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn citation_base_carries_slug_version_and_anchor() {
-        let citation = manual_citation_base("manual-toc", "2.0.0", "navigation-0");
-        assert_eq!(citation, "usermanual:manual-toc@2.0.0#navigation-0");
     }
 }

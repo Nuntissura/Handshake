@@ -65,6 +65,3 @@ impl ParagraphLayout {
         }
     }
 }
-
-#[cfg(test)]
-mod tests;

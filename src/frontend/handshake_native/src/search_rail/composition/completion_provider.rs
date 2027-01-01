@@ -241,6 +241,3 @@ fn key(provider: &str, result: &str) -> Result<ResultKey, String> {
 fn opaque_id(value: &str) -> String { format!("{:x}", Sha256::digest(value.as_bytes())) }
 
 mod blocks;
-
-#[cfg(test)]
-mod tests;

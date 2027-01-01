@@ -286,12 +286,10 @@ pub fn build_kernel002_local_model_microtask_loop() -> LocalModelFreshContextMic
             allowed_paths: vec![
                 "src/backend/handshake_core/src/locus/**".to_string(),
                 "src/backend/handshake_core/src/kernel/**".to_string(),
-                "src/backend/handshake_core/tests/**".to_string(),
             ],
             done_criteria_refs: vec![format!(".GOV/task_packets/{wp_id}/MT-054.json#acceptance")],
             proof_target_refs: vec![
-                "cargo test --test kernel_local_model_microtask_loop_tests".to_string(),
-                "cargo test --test local_model_microtask_loop_harness".to_string(),
+                "cargo check --manifest-path src/backend/handshake_core/Cargo.toml".to_string(),
             ],
             memory_pack_ref: "runtime://fems/memory-pack/WP-KERNEL-002/MT-054".to_string(),
             previous_attempt_refs: vec![

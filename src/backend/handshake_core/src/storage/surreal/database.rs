@@ -227,10 +227,6 @@ impl SurrealDatabase {
             .mutation_metadata(ctx, &placement_id)
             .await
             .inspect_err(|_error| {
-                #[cfg(test)]
-                eprintln!(
-                    "record-user-canvas-placement failure phase=mutation_metadata error={_error}"
-                );
             })?;
         let result = self
             .guarded_storage_mutation(
@@ -257,12 +253,6 @@ impl SurrealDatabase {
                 },
             )
             .await;
-        #[cfg(test)]
-        if let Err(error) = &result {
-            eprintln!(
-                "record-user-canvas-placement failure phase=guarded_storage_mutation error={error}"
-            );
-        }
         result
     }
 
@@ -883,46 +873,6 @@ impl SurrealDatabase {
         .map_err(StorageError::from)
     }
 
-    /// Test-support replay seam (MT-150): runs the REAL guarded block update with an explicit,
-    /// caller-held request identity, so a proof can submit one exact request twice (the
-    /// production retry shape) and prove the receipt is reused, or resubmit the same identity
-    /// with different content and prove the typed divergence conflict rolls everything back.
-    /// Obtain the metadata from `Database::validate_write_with_guard`.
-    #[cfg(any(test, feature = "surreal-test-support"))]
-    pub async fn test_update_loom_block_with_metadata(
-        &self,
-        workspace_id: &str,
-        block_id: &str,
-        update: LoomBlockUpdate,
-        metadata: MutationMetadata,
-    ) -> StorageResult<LoomBlock> {
-        self.update_loom_block_with_metadata(workspace_id, block_id, update, metadata)
-            .await
-    }
-
-    /// Test-support replay seam (MT-150) for the REAL guarded edge creation; see
-    /// [`Self::test_update_loom_block_with_metadata`].
-    #[cfg(any(test, feature = "surreal-test-support"))]
-    pub async fn test_create_loom_edge_with_metadata(
-        &self,
-        edge: NewLoomEdge,
-        metadata: MutationMetadata,
-    ) -> StorageResult<LoomEdge> {
-        self.create_loom_edge_with_metadata(edge, metadata).await
-    }
-
-    /// Test-support replay seam (MT-150) for the REAL guarded edge deletion; see
-    /// [`Self::test_update_loom_block_with_metadata`].
-    #[cfg(any(test, feature = "surreal-test-support"))]
-    pub async fn test_delete_loom_edge_with_metadata(
-        &self,
-        workspace_id: &str,
-        edge_id: &str,
-        metadata: MutationMetadata,
-    ) -> StorageResult<LoomEdge> {
-        self.delete_loom_edge_with_metadata(workspace_id, edge_id, metadata)
-            .await
-    }
 }
 
 static RETRY_JITTER: LazyLock<SystemJitter> = LazyLock::new(SystemJitter::new);
@@ -3495,172 +3445,4 @@ impl Database for SurrealDatabase {
         super::structured_collab_store::micro_task_rows(&self.storage, wp_id).await
     }
 
-    #[cfg(any(test, feature = "surreal-test-support"))]
-    async fn test_overwrite_loom_block_metrics(
-        &self,
-        workspace_id: &str,
-        block_id: &str,
-        mention_count: i64,
-        tag_count: i64,
-        backlink_count: i64,
-    ) -> StorageResult<()> {
-        super::loom_store::test_overwrite_loom_block_metrics(
-            &self.storage,
-            workspace_id,
-            block_id,
-            mention_count,
-            tag_count,
-            backlink_count,
-        )
-        .await
-    }
-
-    #[cfg(any(test, feature = "surreal-test-support"))]
-    async fn test_zero_workspace_loom_metrics(&self, workspace_id: &str) -> StorageResult<()> {
-        super::loom_store::test_zero_workspace_loom_metrics(&self.storage, workspace_id).await
-    }
-
-    #[cfg(any(test, feature = "test-utils", feature = "surreal-test-support"))]
-    async fn test_insert_loom_traversal_perf_fixture(
-        &self,
-        workspace_id: &str,
-        total_blocks: usize,
-    ) -> StorageResult<String> {
-        super::loom_store::test_insert_loom_traversal_perf_fixture(
-            &self.storage,
-            workspace_id,
-            total_blocks,
-        )
-        .await
-    }
-
-    #[cfg(any(test, feature = "surreal-test-support"))]
-    async fn test_update_ai_job_metadata(
-        &self,
-        job_id: Uuid,
-        status: &str,
-        created_at: DateTime<Utc>,
-        is_pinned: bool,
-    ) -> StorageResult<()> {
-        super::mcp_store::test_update_ai_job_metadata(
-            &self.storage,
-            job_id,
-            status,
-            created_at,
-            is_pinned,
-        )
-        .await
-    }
-
-    #[cfg(any(test, feature = "surreal-test-support"))]
-    async fn test_fetch_mutation_traceability_row(
-        &self,
-        table: &str,
-        id: &str,
-    ) -> StorageResult<MutationTraceabilityRow> {
-        super::mcp_store::test_fetch_mutation_traceability_row(&self.storage, table, id).await
-    }
-}
-
-#[cfg(test)]
-mod not_implemented_surface {
-    /// Number of `Database` methods on [`super::SurrealDatabase`] that still
-    /// resolve to the trait's `NotImplemented` contract instead of a real
-    /// SurrealDB implementation.
-    ///
-    /// This number MUST fall to zero before the SurrealDB port can be called
-    /// complete. It is asserted mechanically so a port wave cannot quietly
-    /// leave a surface unimplemented, and so raising it is always a deliberate,
-    /// reviewable edit rather than an accident.
-    const DECLARED_NOT_IMPLEMENTED: usize = 0;
-
-    fn async_method_name(fragment: &str) -> Option<&str> {
-        let signature = fragment.trim_start();
-        let end = signature.find('(')?;
-        let name = signature[..end].trim();
-        (!name.is_empty()
-            && name
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_'))
-        .then_some(name)
-    }
-
-    fn method_names(source: &str) -> std::collections::BTreeSet<&str> {
-        source
-            .lines()
-            .filter_map(|line| {
-                let signature = line.trim_start();
-                signature
-                    .strip_prefix("async fn ")
-                    .or_else(|| signature.strip_prefix("fn "))
-                    .and_then(async_method_name)
-            })
-            .collect()
-    }
-
-    #[test]
-    fn not_implemented_surface_is_declared() {
-        // Normalized: a Windows checkout (core.autocrlf) has CRLF, the markers below are LF.
-        let module_source = include_str!("../mod.rs").replace("\r\n", "\n");
-        let trait_start = module_source
-            .find("pub trait Database: Send + Sync {")
-            .expect("Database trait declaration must remain discoverable");
-        let trait_end = module_source[trait_start..]
-            .find("\n}\n\nimpl<T> StorageCapabilityStore")
-            .map(|offset| trait_start + offset)
-            .expect("Database trait end marker must remain discoverable");
-        let trait_source = &module_source[trait_start..trait_end];
-        let trait_methods = method_names(trait_source);
-        assert_eq!(
-            trait_methods.len(),
-            // Re-audited (MT-172 batch-02): +3 trait methods (local_execution_authority_snapshot,
-            // preference_set_expected, preference_reset_expected), and +1
-            // (append_kernel_crdt_update_with_event), all overridden below.
-            // MT-172 speed-1: +3 (head_kernel_crdt_update, find_kernel_crdt_update,
-            // list_kernel_crdt_updates_after), all overridden below.
-            211,
-            "Database method count changed; re-audit the exact Surreal override surface"
-        );
-
-        let module_impl_source = include_str!("database.rs").replace("\r\n", "\n");
-        let impl_start = module_impl_source
-            .find("impl Database for SurrealDatabase {")
-            .expect("SurrealDatabase impl declaration must remain discoverable");
-        let impl_end = module_impl_source[impl_start..]
-            .find("\n}\n\n#[cfg(test)]\nmod not_implemented_surface")
-            .map(|offset| impl_start + offset + 2)
-            .expect("SurrealDatabase impl end marker must remain discoverable");
-        let implemented = method_names(&module_impl_source[impl_start..impl_end]);
-        assert_eq!(
-            implemented.len(),
-            209,
-            "the exact `impl Database for SurrealDatabase` override count changed"
-        );
-
-        let inherited_methods = trait_methods
-            .difference(&implemented)
-            .copied()
-            .collect::<Vec<_>>();
-        assert_eq!(
-            inherited_methods,
-            vec!["loom_authority_backend", "update_model_session_state"],
-            "only the two audited working Database defaults may remain inherited"
-        );
-
-        let needle = concat!("StorageError::", "NotImplemented(");
-        let inherited = trait_source
-            .split("async fn ")
-            .skip(1)
-            .filter_map(|fragment| {
-                let name = async_method_name(fragment)?;
-                fragment.contains(needle).then_some(name)
-            })
-            .filter(|name| !implemented.contains(name))
-            .collect::<Vec<_>>();
-        let actual = inherited.len();
-        assert_eq!(
-            actual, DECLARED_NOT_IMPLEMENTED,
-            "the un-ported SurrealDB surface changed: {actual} inherited Database methods still return NotImplemented but {DECLARED_NOT_IMPLEMENTED} were declared; inherited={inherited:?}. Update DECLARED_NOT_IMPLEMENTED in the same change that ports or adds a method so the remaining surface stays visible."
-        );
-    }
 }

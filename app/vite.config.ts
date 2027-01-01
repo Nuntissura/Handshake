@@ -7,14 +7,6 @@ const host = process.env.TAURI_DEV_HOST;
 // https://vite.dev/config/
 export default defineConfig(async () => ({
   plugins: [react()],
-  test: {
-    environment: "jsdom",
-    globals: true,
-    setupFiles: "./src/setupTests.ts",
-    // tests/ holds Playwright specs (run via `pnpm test:visual` with
-    // playwright.atelier.config.ts); vitest must not collect them.
-    exclude: ["**/node_modules/**", "**/dist/**", "tests/**"],
-  },
 
   // Vite options tailored for Tauri development and only applied in `tauri dev` or `tauri build`
   //

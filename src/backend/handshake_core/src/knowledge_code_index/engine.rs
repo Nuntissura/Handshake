@@ -33,8 +33,6 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::Path;
-#[cfg(feature = "test-utils")]
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -105,8 +103,6 @@ impl CodeIndexContext {
 /// The code-index engine. Cheap to construct; wraps a pooled handle.
 pub struct CodeIndexEngine {
     db: Arc<SurrealDatabase>,
-    #[cfg(feature = "test-utils")]
-    fail_start_after_event: AtomicBool,
 }
 
 #[derive(SurrealValue)]
@@ -147,23 +143,6 @@ const START_CODE_INDEX_RUN_QUERY: &str = "BEGIN TRANSACTION; \
      COMMIT TRANSACTION; \
      RETURN $index_run_id;";
 
-#[cfg(feature = "test-utils")]
-const START_CODE_INDEX_RUN_FAIL_AFTER_EVENT_QUERY: &str = "BEGIN TRANSACTION; \
-     CREATE $event.record CONTENT { \
-         event_id: $event.event_id, event_version: $event.event_version, \
-         kernel_task_run_id: $event.kernel_task_run_id, \
-         session_run_id: $event.session_run_id, aggregate_type: $event.aggregate_type, \
-         aggregate_id: $event.aggregate_id, idempotency_key: $event.idempotency_key, \
-         event_type: $event.event_type, actor_kind: $event.actor_kind, \
-         actor_id: $event.actor_id, causation_id: $event.causation_id, \
-         correlation_id: $event.correlation_id, payload_hash: $event.payload_hash, \
-         source_component: $event.source_component, payload: $event.payload, wsids: $event.wsids, authority_resource_id: $event.authority_resource_id, authority_session_id: $event.authority_session_id, authority_capability_id: $event.authority_capability_id, authority_action: $event.authority_action, \
-         created_at: $event.created_at \
-     }; \
-     THROW 'HSK-TEST-FAIL-CODE-INDEX-RUN-AFTER-EVENT'; \
-     CREATE $run CONTENT { index_run_id: $index_run_id }; \
-     COMMIT TRANSACTION;";
-
 const ROLLBACK_QUIET_INDEX_RUN_QUERY: &str = "BEGIN TRANSACTION; \
      LET $run_event = (SELECT VALUE start_receipt_event_id FROM $run)[0]; \
      LET $lease_event = IF $lease = NONE { NONE } \
@@ -184,8 +163,6 @@ where
     E: Into<CodeIndexError>,
 {
     let error = error.into();
-    #[cfg(test)]
-    eprintln!("code-index-stage-failure stage={stage} error={error}");
     tracing::error!(
         target: "handshake_core::code_nav_index",
         stage,
@@ -646,18 +623,11 @@ impl CodeIndexEngine {
     pub fn new(db: Arc<SurrealDatabase>) -> Self {
         Self {
             db,
-            #[cfg(feature = "test-utils")]
-            fail_start_after_event: AtomicBool::new(false),
         }
     }
 
     pub fn from_database(db: Arc<SurrealDatabase>) -> Self {
         Self::new(db)
-    }
-
-    #[cfg(feature = "test-utils")]
-    pub fn arm_start_run_after_event_failpoint(&self) {
-        self.fail_start_after_event.store(true, Ordering::Release);
     }
 
     pub fn db(&self) -> &SurrealDatabase {
@@ -992,12 +962,6 @@ impl CodeIndexEngine {
             actor_id: ctx.actor.actor_id().to_string(),
         };
         let statement = START_CODE_INDEX_RUN_QUERY;
-        #[cfg(feature = "test-utils")]
-        let statement = if self.fail_start_after_event.swap(false, Ordering::AcqRel) {
-            START_CODE_INDEX_RUN_FAIL_AFTER_EVENT_QUERY
-        } else {
-            statement
-        };
         let stored_id: Option<String> = self
             .db
             .storage()
@@ -1514,11 +1478,6 @@ impl CodeIndexEngine {
                 if let Some(resource) = self.db.storage().prepare_owned_index_resource(
                     ResourceKind::KnowledgeCodeFile, &file.code_file_id, &file.source_id,
                 ).await.map_err(|error| {
-                    #[cfg(test)]
-                    eprintln!(
-                        "code-index-stage-failure stage=try_index_prepared_batch.prepare_owned_resource error={error}"
-                    );
-                    #[cfg(not(test))]
                     let _ = error;
                     CodeIndexError::Validation("HSK-403-PROTECTED-RESOURCE".into())
                 })? {

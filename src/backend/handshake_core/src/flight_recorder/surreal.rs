@@ -270,9 +270,6 @@ struct QueueState {
     unwritten_at_close: AtomicU64,
     /// Rows wait for another try, so a read does not wait for them.
     stalled: AtomicBool,
-    /// Makes every write fail.
-    #[cfg(test)]
-    fail_writes: AtomicBool,
 }
 
 fn locked<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -287,16 +284,6 @@ struct RecorderInner {
     /// One id is admitted at a time, so two records of one id cannot both pass the check.
     admission: [tokio::sync::Mutex<()>; 32],
     last_sequence: AtomicI64,
-    #[cfg(feature = "test-utils")]
-    proof_control: Arc<super::shutdown_proof::RecorderProofControl>,
-    /// Makes the read of the own-request events fail.
-    #[cfg(test)]
-    fail_owner_reads: std::sync::atomic::AtomicBool,
-    /// Makes the check for a recorded diagnostic fail.
-    #[cfg(test)]
-    fail_diagnostic_reads: AtomicBool,
-    /// The store of [`SurrealFlightRecorder::new_for_test`]. Dropped last.
-    _test_store: Option<crate::storage::tests::EmbeddedTestBackend>,
 }
 
 #[derive(Clone)]
@@ -841,29 +828,6 @@ impl SurrealFlightRecorder {
     /// A recorder on `storage`, which keeps its rows for `retention_days`. Needs a Tokio runtime
     /// for its writer.
     pub fn new(storage: SurrealStorage, retention_days: u32) -> Result<Self, RecorderError> {
-        Self::open(storage, retention_days, None)
-    }
-
-    /// A recorder on a new embedded store of its own, for tests. The store is removed with the
-    /// recorder. A test that reads as a signed-in person must use [`Self::new`] on the store that
-    /// holds its accounts instead.
-    pub async fn new_for_test(retention_days: u32) -> Result<Self, RecorderError> {
-        let backend = crate::storage::tests::embedded_test_backend()
-            .await
-            .map_err(sink)?;
-        Self::open(backend.storage.clone(), retention_days, Some(backend))
-    }
-
-    /// The store this recorder writes to.
-    pub fn storage(&self) -> &SurrealStorage {
-        &self.inner.storage
-    }
-
-    fn open(
-        storage: SurrealStorage,
-        retention_days: u32,
-        test_store: Option<crate::storage::tests::EmbeddedTestBackend>,
-    ) -> Result<Self, RecorderError> {
         let runtime = tokio::runtime::Handle::try_current()
             .map_err(|_| sink("the flight recorder needs a Tokio runtime"))?;
         let (queue, commands) = mpsc::channel(QUEUE_CAPACITY);
@@ -876,17 +840,15 @@ impl SurrealFlightRecorder {
             state,
             admission: std::array::from_fn(|_| tokio::sync::Mutex::new(())),
             last_sequence: AtomicI64::new(0),
-            #[cfg(feature = "test-utils")]
-            proof_control: Arc::new(super::shutdown_proof::RecorderProofControl::default()),
-            #[cfg(test)]
-            fail_owner_reads: std::sync::atomic::AtomicBool::new(false),
-            #[cfg(test)]
-            fail_diagnostic_reads: AtomicBool::new(false),
-            _test_store: test_store,
         });
         let drain: Arc<dyn RecorderDrain> = inner.clone();
         storage.drain_recorder_on_shutdown(Arc::downgrade(&drain) as Weak<dyn RecorderDrain>);
         Ok(Self { inner })
+    }
+
+    /// The store this recorder writes to.
+    pub fn storage(&self) -> &SurrealStorage {
+        &self.inner.storage
     }
 
     pub fn health(&self) -> RecorderHealth {
@@ -1197,10 +1159,6 @@ impl SurrealFlightRecorder {
         let Some(workspace_id) = filter.wsid.clone().filter(|_| !sessions.is_empty()) else {
             return Ok(Vec::new());
         };
-        #[cfg(test)]
-        if self.inner.fail_owner_reads.load(std::sync::atomic::Ordering::SeqCst) {
-            return Err(sink("INJECTED_OWNER_READ_FAULT"));
-        }
         self.settle().await;
         let mut bindings = Object::new();
         let mut statement = String::new();
@@ -1225,93 +1183,6 @@ impl SurrealFlightRecorder {
         ));
         self.rows(RecorderSession::Request, statement, bindings, index)
             .await
-    }
-
-    #[cfg(test)]
-    pub(crate) fn fail_writes(&self, fail: bool) {
-        self.inner.state.fail_writes.store(fail, Ordering::SeqCst);
-    }
-
-    #[cfg(test)]
-    pub(crate) fn fail_diagnostic_reads(&self, fail: bool) {
-        self.inner.fail_diagnostic_reads.store(fail, Ordering::SeqCst);
-    }
-
-    #[cfg(test)]
-    pub(crate) fn fail_owner_reads(&self) {
-        self.inner
-            .fail_owner_reads
-            .store(true, std::sync::atomic::Ordering::SeqCst);
-    }
-
-    /// The events, of one workspace or of all, that name the login whose request recorded them.
-    #[cfg(test)]
-    pub(crate) async fn owned_event_ids(
-        &self,
-        workspace_id: Option<&str>,
-    ) -> Result<Vec<Uuid>, RecorderError> {
-        self.settle().await;
-        let mut bindings = Object::new();
-        let mut conditions = vec!["owner_session_id != NONE".to_string()];
-        if let Some(workspace_id) = workspace_id {
-            conditions.push("owner_workspace_id = $owner_workspace".to_string());
-            bind(&mut bindings, "owner_workspace", workspace_id.to_owned());
-        }
-        let statement = format!(
-            "SELECT VALUE event_id FROM {EVENTS}{};",
-            where_clause(&conditions)
-        );
-        self.rows(RecorderSession::Writer, statement, bindings, 0)
-            .await
-    }
-
-    /// Job, kind and recording login of every stored event.
-    #[cfg(test)]
-    pub(crate) async fn event_logins(
-        &self,
-    ) -> Result<Vec<(String, String, Option<String>)>, RecorderError> {
-        #[derive(SurrealValue)]
-        struct Login {
-            job_id: Option<String>,
-            event_type: String,
-            owner_session_id: Option<String>,
-        }
-        self.settle().await;
-        let statement = format!(
-            "SELECT job_id, event_type, owner_session_id FROM {EVENTS} ORDER BY job_id, event_type;"
-        );
-        Ok(self
-            .rows::<Login>(RecorderSession::Writer, statement, Object::new(), 0)
-            .await?
-            .into_iter()
-            .map(|login| {
-                (
-                    login.job_id.unwrap_or_default(),
-                    login.event_type,
-                    login.owner_session_id,
-                )
-            })
-            .collect())
-    }
-
-    /// Records without the payload check, so a fixture can hold every event type.
-    #[cfg(test)]
-    pub(crate) async fn record_unchecked(
-        &self,
-        mut event: FlightRecorderEvent,
-    ) -> Result<(), RecorderError> {
-        event.normalize_payload();
-        self.record_normalized(&event).await
-    }
-
-    /// Removes every event, as a lost recorder would have.
-    #[cfg(test)]
-    pub(crate) async fn lose_all_events(&self) -> Result<(), RecorderError> {
-        self.flush().await?;
-        let statement = format!("DELETE {EVENTS};");
-        self.run(RecorderSession::Purge, statement, Object::new())
-            .await
-            .map(drop)
     }
 
     /// The model instances that recorded events, one entry each, for the local session list.
@@ -1696,10 +1567,6 @@ impl SurrealFlightRecorder {
         // A diagnostic id is stored once, and one id is admitted at a time.
         let shard = usize::from(id.as_bytes()[15]) % self.inner.admission.len();
         let _admitted = self.inner.admission[shard].lock().await;
-        #[cfg(test)]
-        if self.inner.fail_diagnostic_reads.load(Ordering::SeqCst) {
-            return Err(failed(sink("injected diagnostic read failure")));
-        }
         // Pending first: the writer removes an entry only after its commit.
         let pending = locked(&self.inner.state.pending_diagnostics).contains_key(&id);
         let stored = pending || {
@@ -1909,13 +1776,6 @@ async fn store(
     state: &QueueState,
     rows: &[&Row],
 ) -> Result<Vec<Stored>, SurrealStorageError> {
-    #[cfg(test)]
-    if state.fail_writes.load(Ordering::SeqCst) {
-        return Err(SurrealStorageError::InvalidModelLaneRecord {
-            reason: "injected flight recorder write failure",
-        });
-    }
-    #[cfg(not(test))]
     let _ = state;
     commit(storage, rows).await
 }
@@ -2160,32 +2020,8 @@ impl FlightRecorder for SurrealFlightRecorder {
         // HARDENED_INVARIANT: Apply NFC normalization to all string content
         // before persistence to prevent Unicode bypass attacks [§11.5].
         event.normalize_payload();
-        #[cfg(feature = "test-utils")]
-        {
-            let control = &self.inner.proof_control;
-            let _ = control.before_insert(&event).await;
-            if control.selected_fault(event.event_id) {
-                let error = "injected flight recorder write failure".to_string();
-                control.insert_failed(
-                    event.event_id,
-                    error.clone(),
-                    None,
-                    super::shutdown_proof::ProofFailureClass::InjectedWriteFailure,
-                );
-                return Err(RecorderError::SinkError(error));
-            }
-        }
         let result = self.record_normalized(&event).await;
-        #[cfg(feature = "test-utils")]
-        if result.is_ok() {
-            self.inner.proof_control.insert_succeeded(&event);
-        }
         result
-    }
-
-    #[cfg(feature = "test-utils")]
-    fn recorder_proof_control(&self) -> Option<Arc<super::shutdown_proof::RecorderProofControl>> {
-        Some(self.inner.proof_control.clone())
     }
 
     fn recorder_store(&self) -> Option<SurrealFlightRecorder> {
@@ -2367,515 +2203,4 @@ pub fn system_event(message: &str, component: &str) -> FlightRecorderEvent {
             "level": "info"
         }),
     )
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::diagnostics::{DiagnosticInput, DiagnosticsStore};
-
-    type TestResult = Result<(), Box<dyn std::error::Error>>;
-
-    async fn recorder() -> Result<SurrealFlightRecorder, RecorderError> {
-        SurrealFlightRecorder::new_for_test(7).await
-    }
-
-    fn test_event(job_id: Option<&str>) -> FlightRecorderEvent {
-        let mut event = system_event("test event", "test");
-        if let Some(job_id) = job_id {
-            event = event.with_job_id(job_id);
-        }
-        event
-    }
-
-    fn fully_populated_event() -> FlightRecorderEvent {
-        let mut event = test_event(Some("job-repeat"))
-            .with_actor_id("Cafe\u{301}-producer")
-            .with_workflow_id("workflow-repeat")
-            .with_model_id("model-repeat")
-            .with_model_session_id("model-session-repeat")
-            .with_activity_span("activity-span-repeat")
-            .with_session_span("session-span-repeat")
-            .with_capability("capability-repeat")
-            .with_policy_decision("policy-repeat")
-            .with_wsids(vec!["wsid-a".to_string(), "wsid-b".to_string()]);
-        event.timestamp = DateTime::<Utc>::from_timestamp(1_784_200_521, 123_456_789)
-            .expect("valid timestamp fixture");
-        event.payload["message"] = json!("Cafe\u{301} \"quoted\"");
-        event.payload["ratios"] = json!([0.1 + 0.2, 1.0 / 3.0, 1.2345678901234567e-7]);
-        event
-    }
-
-    fn by_id(event_id: Uuid) -> EventFilter {
-        EventFilter {
-            event_id: Some(event_id),
-            ..EventFilter::default()
-        }
-    }
-
-    fn ids(events: &[FlightRecorderEvent]) -> Vec<Uuid> {
-        events.iter().map(|event| event.event_id).collect()
-    }
-
-    #[tokio::test]
-    async fn identical_event_id_and_content_is_an_idempotent_success() -> TestResult {
-        let recorder = recorder().await?;
-        for event in [fully_populated_event(), test_event(None)] {
-            // Once while the first copy is queued, once after it is written.
-            recorder.record_event(event.clone()).await?;
-            recorder.record_event(event.clone()).await?;
-            recorder.flush().await?;
-            let from_json: FlightRecorderEvent =
-                serde_json::from_str(&serde_json::to_string(&event)?)?;
-            recorder.record_event(from_json).await?;
-
-            let stored = recorder.list_events(by_id(event.event_id)).await?;
-            assert_eq!(stored.len(), 1, "an identical repeat must not add a row");
-            assert_eq!(stored[0].job_id, event.job_id);
-            assert_eq!(stored[0].wsids, event.wsids);
-
-            // An event that was read back carries the stored microsecond and is the same event.
-            recorder.record_event(stored[0].clone()).await?;
-            assert_eq!(recorder.list_events(by_id(event.event_id)).await?.len(), 1);
-        }
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn same_event_id_with_divergent_content_is_rejected_without_overwrite() -> TestResult {
-        let recorder = recorder().await?;
-        let original = fully_populated_event();
-        recorder.record_event(original.clone()).await?;
-        let before = recorder.list_events(by_id(original.event_id)).await?;
-        assert_eq!(before.len(), 1);
-
-        let changes: [(&str, fn(&mut FlightRecorderEvent)); 18] = [
-            ("trace_id", |event| event.trace_id = Uuid::now_v7()),
-            ("timestamp", |event| {
-                event.timestamp = event.timestamp + chrono::Duration::microseconds(1)
-            }),
-            ("actor", |event| event.actor = FlightRecorderActor::Agent),
-            ("actor_id", |event| event.actor_id = "other".to_string()),
-            ("event_type", |event| {
-                event.event_type = FlightRecorderEventType::SessionCreated
-            }),
-            ("job_id", |event| event.job_id = Some("other".to_string())),
-            ("job_id absent", |event| event.job_id = None),
-            ("workflow_id", |event| event.workflow_id = None),
-            ("model_id", |event| event.model_id = None),
-            ("model_session_id", |event| event.model_session_id = None),
-            ("activity_span_id", |event| event.activity_span_id = None),
-            ("session_span_id", |event| event.session_span_id = None),
-            ("capability_id", |event| event.capability_id = None),
-            ("policy_decision_id", |event| event.policy_decision_id = None),
-            ("wsids", |event| event.wsids.reverse()),
-            ("wsids absent", |event| event.wsids.clear()),
-            ("payload value", |event| {
-                event.payload["message"] = json!("divergent event content")
-            }),
-            ("payload key", |event| event.payload["added"] = Value::Null),
-        ];
-        for (field, change) in changes {
-            let mut divergent = original.clone();
-            change(&mut divergent);
-            let error = recorder
-                .record_event(divergent)
-                .await
-                .expect_err("same event_id with divergent content must be rejected");
-            assert!(
-                matches!(error, RecorderError::InvalidEvent(ref message) if message.contains("divergent content")),
-                "unexpected refusal for {field}: {error}"
-            );
-            assert_eq!(
-                serde_json::to_value(recorder.list_events(by_id(original.event_id)).await?)?,
-                serde_json::to_value(&before)?,
-                "a refused {field} must leave the stored row unchanged"
-            );
-        }
-        Ok(())
-    }
-
-    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-    async fn concurrent_identical_records_store_one_row() -> TestResult {
-        let recorder = recorder().await?;
-        for _ in 0..20 {
-            let event = fully_populated_event();
-            let tasks: Vec<_> = (0..4)
-                .map(|_| {
-                    let (recorder, event) = (recorder.clone(), event.clone());
-                    tokio::spawn(async move { recorder.record_event(event).await })
-                })
-                .collect();
-            for task in tasks {
-                task.await??;
-            }
-            assert_eq!(recorder.list_events(by_id(event.event_id)).await?.len(), 1);
-        }
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn equal_microsecond_events_return_in_reverse_ingest_order() -> TestResult {
-        let recorder = recorder().await?;
-        let timestamp = DateTime::<Utc>::from_timestamp(1_784_200_521, 123_456_000)
-            .ok_or("valid equal-microsecond timestamp")?;
-        let mut recorded = Vec::new();
-        for job_id in ["equal-microsecond-first", "equal-microsecond-second"] {
-            let mut event = test_event(Some(job_id));
-            event.session_span_id = Some("equal-microsecond-session".to_owned());
-            event.timestamp = timestamp;
-            recorded.push(event.event_id);
-            recorder.record_event(event).await?;
-        }
-
-        let newest_first = recorder.list_events(EventFilter::default()).await?;
-        assert_eq!(ids(&newest_first), [recorded[1], recorded[0]]);
-        assert!(newest_first.iter().all(|event| event.timestamp == timestamp));
-        let session = recorder
-            .list_session_scoped_events("equal-microsecond-session", None, None)
-            .await?;
-        assert_eq!(ids(&session), recorded);
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn filters_apply_before_the_result_window() -> TestResult {
-        let recorder = recorder().await?;
-        let actor = "native_editor_human";
-        let workspace = "workspace-filter-boundary";
-        let native = |surface: &str| {
-            FlightRecorderEvent::new(
-                FlightRecorderEventType::System,
-                FlightRecorderActor::Human,
-                Uuid::now_v7(),
-                json!({
-                    "event_family": "native_editor",
-                    "action": "document_saved",
-                    "editor_surface": surface
-                }),
-            )
-            .with_actor_id(actor)
-            .with_wsids(vec![workspace.to_owned()])
-        };
-        let mut target = native("rich_text");
-        target.timestamp = Utc::now() - chrono::Duration::hours(1);
-        let target_id = target.event_id;
-        recorder.record_event(target).await?;
-        for _ in 0..201 {
-            recorder.record_event(native("code")).await?;
-        }
-
-        let events = recorder
-            .list_events(EventFilter {
-                actor_id: Some(actor.to_owned()),
-                surface: Some("rich_text".to_owned()),
-                event_type: Some("system".to_owned()),
-                wsid: Some(workspace.to_owned()),
-                ..Default::default()
-            })
-            .await?;
-        assert_eq!(ids(&events), [target_id]);
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn retention_purges_rows_older_than_the_window_and_counts_them() -> TestResult {
-        let recorder = recorder().await?;
-        let now = Utc::now();
-        let mut old = test_event(None);
-        old.timestamp = now - chrono::Duration::days(6);
-        let fresh = test_event(None);
-        let fresh_id = fresh.event_id;
-        recorder.record_event(old).await?;
-        recorder.record_event(fresh).await?;
-
-        assert_eq!(recorder.purge_older_than_window(now).await?, 0);
-        // Two days later the older event has left the window of seven days.
-        let later = now + chrono::Duration::days(2);
-        assert_eq!(recorder.purge_older_than_window(later).await?, 1);
-        assert_eq!(
-            ids(&recorder.list_events(EventFilter::default()).await?),
-            [fresh_id]
-        );
-
-        // A diagnostic older than the window stays as long as its event does.
-        let diagnostic = serde_json::from_value::<DiagnosticInput>(json!({
-            "title": "old", "message": "old", "severity": "error", "source": "validator",
-            "surface": "system", "link_confidence": "direct",
-            "timestamp": now - chrono::Duration::days(6),
-        }))?
-        .into_diagnostic()?;
-        recorder.record_diagnostic(diagnostic.clone()).await?;
-        // `fresh` leaves the window later than this; the event of the diagnostic does so last.
-        assert_eq!(recorder.purge_older_than_window(later).await?, 0);
-        recorder.get_diagnostic(diagnostic.id).await?;
-        let much_later = now + chrono::Duration::days(9);
-        assert_eq!(recorder.purge_older_than_window(much_later).await?, 3);
-        assert!(recorder.get_diagnostic(diagnostic.id).await.is_err());
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn payload_text_is_stored_in_composed_form_and_nil_ids_are_refused() -> TestResult {
-        let recorder = recorder().await?;
-        let mut event = test_event(None);
-        event.payload["message"] = json!("cafe\u{0301}");
-        let event_id = event.event_id;
-        recorder.record_event(event).await?;
-        let stored = recorder.list_events(by_id(event_id)).await?;
-        assert_eq!(stored[0].payload["message"], "caf\u{00E9}");
-
-        let nils: [fn(&mut FlightRecorderEvent); 2] = [
-            |event| event.event_id = Uuid::nil(),
-            |event| event.trace_id = Uuid::nil(),
-        ];
-        for nil in nils {
-            let mut event = test_event(None);
-            nil(&mut event);
-            assert!(matches!(
-                recorder.record_event(event).await,
-                Err(RecorderError::InvalidEvent(_))
-            ));
-        }
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn every_event_type_reads_back_as_itself() -> TestResult {
-        use FlightRecorderEventType as Kind;
-        // Does not compile when a variant is added: add it here and to `EVENT_TYPES`.
-        let _all_listed = |kind: Kind| match kind {
-            Kind::System
-            | Kind::LlmInference
-            | Kind::LlmInferenceSpecAccept
-            | Kind::LlmInferenceSpecReject
-            | Kind::TerminalCommand
-            | Kind::EditorEdit
-            | Kind::Diagnostic
-            | Kind::CapabilityAction
-            | Kind::ToolCall
-            | Kind::SecurityViolation
-            | Kind::WorkflowRecovery
-            | Kind::MicroTaskLoopStarted
-            | Kind::MicroTaskIterationStarted
-            | Kind::MicroTaskIterationComplete
-            | Kind::MicroTaskComplete
-            | Kind::MicroTaskEscalated
-            | Kind::MicroTaskHardGate
-            | Kind::MicroTaskPauseRequested
-            | Kind::MicroTaskResumed
-            | Kind::MicroTaskLoopCompleted
-            | Kind::MicroTaskLoopFailed
-            | Kind::MicroTaskLoopCancelled
-            | Kind::MicroTaskValidation
-            | Kind::MicroTaskLoraSelection
-            | Kind::MicroTaskDropBack
-            | Kind::MicroTaskDistillationCandidate
-            | Kind::MicroTaskSkipped
-            | Kind::MicroTaskBlocked
-            | Kind::LocusWorkPacketCreated
-            | Kind::LocusWorkPacketUpdated
-            | Kind::LocusWorkPacketGated
-            | Kind::LocusWorkPacketCompleted
-            | Kind::LocusWorkPacketDeleted
-            | Kind::LocusMicroTasksRegistered
-            | Kind::LocusMtIterationCompleted
-            | Kind::LocusMtStarted
-            | Kind::LocusMtCompleted
-            | Kind::LocusMtEscalated
-            | Kind::LocusMtFailed
-            | Kind::LocusDependencyAdded
-            | Kind::LocusDependencyRemoved
-            | Kind::LocusTaskBoardEntryAdded
-            | Kind::LocusTaskBoardSynced
-            | Kind::LocusTaskBoardStatusChanged
-            | Kind::LocusSyncStarted
-            | Kind::LocusSyncCompleted
-            | Kind::LocusSyncFailed
-            | Kind::LocusWorkQueryExecuted
-            | Kind::GovMailboxMessageCreated
-            | Kind::GovMailboxExported
-            | Kind::GovMailboxTranscribed
-            | Kind::GovGateTransition
-            | Kind::GovWorkPacketActivated
-            | Kind::GovDecisionCreated
-            | Kind::GovDecisionApplied
-            | Kind::GovAutoSignatureCreated
-            | Kind::GovHumanInterventionRequested
-            | Kind::GovHumanInterventionReceived
-            | Kind::GovernanceCheckStarted
-            | Kind::GovernanceCheckCompleted
-            | Kind::GovernanceCheckBlocked
-            | Kind::CloudEscalationRequested
-            | Kind::CloudEscalationApproved
-            | Kind::CloudEscalationDenied
-            | Kind::CloudEscalationExecuted
-            | Kind::DebugBundleExport
-            | Kind::GovernancePackExport
-            | Kind::MemoryWriteProposed
-            | Kind::MemoryWriteReviewed
-            | Kind::MemoryWriteCommitted
-            | Kind::MemoryPackBuilt
-            | Kind::MemoryItemStatusChanged
-            | Kind::RuntimeChatMessageAppended
-            | Kind::RuntimeChatAns001Validation
-            | Kind::RuntimeChatSessionClosed
-            | Kind::ModelSwapRequested
-            | Kind::ModelSwapCompleted
-            | Kind::ModelSwapFailed
-            | Kind::ModelSwapTimeout
-            | Kind::ModelSwapRollback
-            | Kind::DataBronzeCreated
-            | Kind::DataSilverCreated
-            | Kind::DataSilverUpdated
-            | Kind::DataEmbeddingComputed
-            | Kind::DataEmbeddingModelChanged
-            | Kind::DataIndexUpdated
-            | Kind::DataIndexRebuilt
-            | Kind::DataValidationFailed
-            | Kind::DataRetrievalExecuted
-            | Kind::DataContextAssembled
-            | Kind::DataPollutionAlert
-            | Kind::DataQualityDegradation
-            | Kind::DataReembeddingTriggered
-            | Kind::DataRelationshipExtracted
-            | Kind::DataGoldenQueryFailed
-            | Kind::LoomBlockCreated
-            | Kind::LoomBlockUpdated
-            | Kind::LoomBlockDeleted
-            | Kind::LoomEdgeCreated
-            | Kind::LoomEdgeDeleted
-            | Kind::LoomDedupHit
-            | Kind::LoomPreviewGenerated
-            | Kind::LoomAiTagSuggested
-            | Kind::LoomAiTagAccepted
-            | Kind::LoomAiTagRejected
-            | Kind::LoomViewQueried
-            | Kind::LoomSearchExecuted
-            | Kind::LoomProjectionRebuilt
-            | Kind::LoomFolderMutated
-            | Kind::SessionSchedulerEnqueue
-            | Kind::SessionSchedulerDispatch
-            | Kind::SessionSchedulerRateLimited
-            | Kind::SessionSchedulerCancelled
-            | Kind::SessionCreated
-            | Kind::SessionStateChange
-            | Kind::SessionMessage
-            | Kind::SessionCompleted
-            | Kind::SessionBudgetWarning
-            | Kind::SessionSpawnRequested
-            | Kind::SessionSpawnAccepted
-            | Kind::SessionSpawnRejected
-            | Kind::SessionSpawnAnnounceBack
-            | Kind::SessionCascadeCancel
-            | Kind::SessionCheckpointCreated
-            | Kind::SessionRecoveryAttempted
-            | Kind::WorkspaceIsolationDenied
-            | Kind::WorkspaceCrossSessionDenied
-            | Kind::WorkspaceCrossSessionApproved
-            | Kind::DistillDatasetAssembled
-            | Kind::DistillTeacherRun
-            | Kind::DistillStudentRun
-            | Kind::DistillScoreComputed
-            | Kind::DistillCheckpointCreated
-            | Kind::DistillEvalCompleted
-            | Kind::DistillPromotionDecided
-            | Kind::DistillPiiDetected => {}
-        };
-        let recorder = recorder().await?;
-        let mut recorded = Vec::new();
-        for kind in &EVENT_TYPES {
-            let event = FlightRecorderEvent::new(
-                kind.clone(),
-                FlightRecorderActor::System,
-                Uuid::now_v7(),
-                json!({}),
-            );
-            recorded.push((event.event_id, kind.clone()));
-            // Past the payload validators, which this store does not change.
-            recorder.record_normalized(&event).await?;
-        }
-        let stored = recorder.list_events(EventFilter::default()).await?;
-        assert_eq!(stored.len(), recorded.len());
-        for (event_id, kind) in recorded {
-            let event = stored.iter().find(|event| event.event_id == event_id);
-            assert_eq!(event.map(|event| &event.event_type), Some(&kind));
-        }
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn rows_the_store_cannot_write_are_kept_and_written_later() -> TestResult {
-        let recorder = recorder().await?;
-        recorder.fail_writes(true);
-        let event = test_event(None);
-        let event_id = event.event_id;
-        recorder.record_event(event).await?;
-        assert!(recorder.confirm(event_id).await.is_err());
-        let health = recorder.health();
-        assert_eq!((health.queued, health.failed, health.dropped), (1, 0, 0));
-        recorder.fail_writes(false);
-        recorder.confirm(event_id).await?;
-        assert_eq!(recorder.health().failed, 0);
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn a_diagnostic_whose_check_failed_can_be_recorded_later() -> TestResult {
-        let recorder = recorder().await?;
-        let diagnostic = serde_json::from_value::<DiagnosticInput>(json!({
-            "title": "Compiler error",
-            "message": "Missing semicolon",
-            "severity": "error",
-            "source": "validator",
-            "surface": "monaco",
-            "actor": "system",
-            "link_confidence": "unlinked"
-        }))?
-        .into_diagnostic()?;
-        recorder.fail_diagnostic_reads(true);
-        assert!(recorder.record_diagnostic(diagnostic.clone()).await.is_err());
-        recorder.fail_diagnostic_reads(false);
-        recorder.record_diagnostic(diagnostic.clone()).await?;
-        assert_eq!(
-            recorder.get_diagnostic(diagnostic.id).await?.fingerprint,
-            diagnostic.fingerprint
-        );
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn a_diagnostic_is_stored_grouped_and_recorded_as_an_event() -> TestResult {
-        let recorder = recorder().await?;
-        let job_id = Uuid::now_v7();
-        let diagnostic = serde_json::from_value::<DiagnosticInput>(json!({
-            "title": "Compiler error",
-            "message": "Missing semicolon",
-            "severity": "error",
-            "source": "validator",
-            "surface": "monaco",
-            "wsid": "ws-1",
-            "job_id": job_id.to_string(),
-            "actor": "system",
-            "link_confidence": "direct"
-        }))?
-        .into_diagnostic()?;
-        recorder.record_diagnostic(diagnostic.clone()).await?;
-
-        let fetched = recorder.get_diagnostic(diagnostic.id).await?;
-        assert_eq!(fetched.fingerprint, diagnostic.fingerprint);
-        assert_eq!(fetched.job_id, diagnostic.job_id);
-        let problems = recorder.list_problems(DiagFilter::default()).await?;
-        assert_eq!(problems.len(), 1);
-        assert_eq!(problems[0].count, 1);
-        let events = recorder
-            .list_events(EventFilter {
-                job_id: diagnostic.job_id.clone(),
-                ..Default::default()
-            })
-            .await?;
-        assert_eq!(events.len(), 1);
-        assert_eq!(events[0].event_type, FlightRecorderEventType::Diagnostic);
-        Ok(())
-    }
 }

@@ -43,9 +43,6 @@ pub use calendar_activity::*;
 pub use loom::*;
 pub use stage_artifacts::*;
 
-// Test utilities - exposed for integration tests.
-// The helper function `run_storage_conformance` uses Result-based error handling.
-pub mod tests;
 
 /// The documented default of tokio. No product runtime sets another name.
 const RUNTIME_THREAD_NAME: &str = "tokio-rt-worker";
@@ -3168,66 +3165,6 @@ pub trait Database: Send + Sync {
         ))
     }
 
-    #[cfg(any(test, feature = "surreal-test-support"))]
-    async fn test_overwrite_loom_block_metrics(
-        &self,
-        workspace_id: &str,
-        block_id: &str,
-        mention_count: i64,
-        tag_count: i64,
-        backlink_count: i64,
-    ) -> StorageResult<()> {
-        let _ = (
-            workspace_id,
-            block_id,
-            mention_count,
-            tag_count,
-            backlink_count,
-        );
-        Err(StorageError::NotImplemented("test loom metrics backend"))
-    }
-
-    #[cfg(any(test, feature = "surreal-test-support"))]
-    async fn test_zero_workspace_loom_metrics(&self, workspace_id: &str) -> StorageResult<()> {
-        let _ = workspace_id;
-        Err(StorageError::NotImplemented("test loom metrics backend"))
-    }
-
-    #[cfg(any(test, feature = "test-utils", feature = "surreal-test-support"))]
-    async fn test_insert_loom_traversal_perf_fixture(
-        &self,
-        workspace_id: &str,
-        total_blocks: usize,
-    ) -> StorageResult<String> {
-        let _ = (workspace_id, total_blocks);
-        Err(StorageError::NotImplemented(
-            "loom traversal performance backend",
-        ))
-    }
-
-    #[cfg(any(test, feature = "surreal-test-support"))]
-    async fn test_update_ai_job_metadata(
-        &self,
-        job_id: Uuid,
-        status: &str,
-        created_at: DateTime<Utc>,
-        is_pinned: bool,
-    ) -> StorageResult<()> {
-        let _ = (job_id, status, created_at, is_pinned);
-        Err(StorageError::NotImplemented("test ai job metadata backend"))
-    }
-
-    #[cfg(any(test, feature = "surreal-test-support"))]
-    async fn test_fetch_mutation_traceability_row(
-        &self,
-        table: &str,
-        id: &str,
-    ) -> StorageResult<MutationTraceabilityRow> {
-        let _ = (table, id);
-        Err(StorageError::NotImplemented(
-            "test mutation traceability backend",
-        ))
-    }
 }
 
 impl<T> StorageCapabilityStore for T

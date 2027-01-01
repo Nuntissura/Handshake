@@ -530,6 +530,3 @@ pub fn local_distill_spawn(
     SpawnRequest::new(instance_id, runtime_binding, role, parent_session_id)
         .with_local_artifact(artifact_path, sha256)
 }
-
-#[cfg(test)]
-mod tests;

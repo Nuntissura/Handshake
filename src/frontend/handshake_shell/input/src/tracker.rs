@@ -543,7 +543,3 @@ impl InputTracker {
         }
     }
 }
-
-#[cfg(test)]
-#[path = "tracker_tests.rs"]
-mod tests;

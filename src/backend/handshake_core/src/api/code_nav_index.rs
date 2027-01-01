@@ -230,8 +230,6 @@ fn ingestion_error(err: IngestionError) -> ApiError {
             Json(json!({"error": "not_found", "detail": what})),
         ),
         other => {
-            #[cfg(test)]
-            eprintln!("code-nav-index-ingestion-failure error={other}");
             tracing::error!(
                 target: "handshake_core::code_nav_index",
                 error = %other,
@@ -255,8 +253,6 @@ fn code_index_error(err: CodeIndexError) -> ApiError {
             Json(json!({"error": "not_found", "detail": what})),
         ),
         other => {
-            #[cfg(test)]
-            eprintln!("code-nav-index-code-index-failure error={other}");
             tracing::error!(
                 target: "handshake_core::code_nav_index",
                 error = %other,
@@ -271,9 +267,6 @@ fn code_index_error(err: CodeIndexError) -> ApiError {
 }
 
 fn code_index_stage_error(stage: &'static str, error: CodeIndexError) -> ApiError {
-    #[cfg(test)]
-    eprintln!("code-nav-index-stage-failure stage={stage} error={error}");
-    #[cfg(not(test))]
     let _ = stage;
     code_index_error(error)
 }
@@ -854,7 +847,3 @@ impl FolderIndex {
         Ok(indexed)
     }
 }
-
-#[cfg(test)]
-#[path = "code_nav_index_account_tests.rs"]
-mod account_tests;

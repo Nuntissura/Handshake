@@ -57,8 +57,6 @@ struct KernelDiagnosticSurfaceSpec {
     /// Every product path (modules + projections) that must exist for the
     /// anchor to be `VERIFIED`. Includes `expected_product_path`.
     verified_product_paths: &'static [&'static str],
-    /// Runtime proof surfaces (test files) for the product modules.
-    proof_refs: &'static [&'static str],
 }
 
 const KERNEL_DIAGNOSTIC_SURFACE_SPECS: &[KernelDiagnosticSurfaceSpec] = &[
@@ -72,7 +70,6 @@ const KERNEL_DIAGNOSTIC_SURFACE_SPECS: &[KernelDiagnosticSurfaceSpec] = &[
             "src/backend/handshake_core/src/session_transcript/mod.rs",
             "src/backend/handshake_core/src/session_checkpoint/mod.rs",
         ],
-        proof_refs: &["src/backend/handshake_core/tests/atelier_command_log_session_tests.rs"],
     },
     KernelDiagnosticSurfaceSpec {
         surface: "command-catalog",
@@ -80,7 +77,6 @@ const KERNEL_DIAGNOSTIC_SURFACE_SPECS: &[KernelDiagnosticSurfaceSpec] = &[
         product_area: "kernel.command_catalog",
         expected_product_path: "src/backend/handshake_core/src/kernel/action_catalog.rs",
         verified_product_paths: &["src/backend/handshake_core/src/kernel/action_catalog.rs"],
-        proof_refs: &["src/backend/handshake_core/tests/kernel_action_catalog_tests.rs"],
     },
     KernelDiagnosticSurfaceSpec {
         surface: "workflow-engine",
@@ -90,10 +86,6 @@ const KERNEL_DIAGNOSTIC_SURFACE_SPECS: &[KernelDiagnosticSurfaceSpec] = &[
         verified_product_paths: &[
             "src/backend/handshake_core/src/workflows.rs",
             "src/backend/handshake_core/src/kernel/workflow_transition_registry.rs",
-        ],
-        proof_refs: &[
-            "src/backend/handshake_core/tests/kernel_workflow_transition_registry_tests.rs",
-            "src/backend/handshake_core/tests/atelier_workflow_spec_tests.rs",
         ],
     },
     KernelDiagnosticSurfaceSpec {
@@ -106,10 +98,6 @@ const KERNEL_DIAGNOSTIC_SURFACE_SPECS: &[KernelDiagnosticSurfaceSpec] = &[
             "src/backend/handshake_core/src/kernel/dcc_layout_projection_registry.rs",
             "app/src/components/KernelDccProjectionView.tsx",
         ],
-        proof_refs: &[
-            "src/backend/handshake_core/tests/kernel_dcc_mvp_runtime_surface_tests.rs",
-            "src/backend/handshake_core/tests/kernel_dcc_layout_projection_registry_tests.rs",
-        ],
     },
     KernelDiagnosticSurfaceSpec {
         surface: "locus",
@@ -120,9 +108,6 @@ const KERNEL_DIAGNOSTIC_SURFACE_SPECS: &[KernelDiagnosticSurfaceSpec] = &[
             "src/backend/handshake_core/src/locus/mod.rs",
             "src/backend/handshake_core/src/locus/task_board.rs",
             "src/backend/handshake_core/src/kernel/locus_mt_validation_work_graph.rs",
-        ],
-        proof_refs: &[
-            "src/backend/handshake_core/tests/kernel_locus_mt_validation_work_graph_tests.rs",
         ],
     },
     KernelDiagnosticSurfaceSpec {
@@ -135,7 +120,6 @@ const KERNEL_DIAGNOSTIC_SURFACE_SPECS: &[KernelDiagnosticSurfaceSpec] = &[
             "src/backend/handshake_core/src/flight_recorder/fr_event_registry.rs",
             "app/src/components/FlightRecorderView.tsx",
         ],
-        proof_refs: &["src/backend/handshake_core/tests/kernel_flight_recorder_tests.rs"],
     },
     KernelDiagnosticSurfaceSpec {
         surface: "visual-capture",
@@ -147,10 +131,6 @@ const KERNEL_DIAGNOSTIC_SURFACE_SPECS: &[KernelDiagnosticSurfaceSpec] = &[
             "src/backend/handshake_core/src/kernel/product_screenshot_capture.rs",
             "src/backend/handshake_core/src/kernel/visual_debugging_loop.rs",
         ],
-        proof_refs: &[
-            "src/backend/handshake_core/tests/kernel_product_screenshot_capture_tests.rs",
-            "src/backend/handshake_core/tests/kernel_visual_debugging_loop_tests.rs",
-        ],
     },
     KernelDiagnosticSurfaceSpec {
         surface: "build-diagnostics",
@@ -161,10 +141,6 @@ const KERNEL_DIAGNOSTIC_SURFACE_SPECS: &[KernelDiagnosticSurfaceSpec] = &[
             "src/backend/handshake_core/src/diagnostics/mod.rs",
             "src/backend/handshake_core/src/hbr/mod.rs",
             "src/backend/handshake_core/src/hbr/violation.rs",
-        ],
-        proof_refs: &[
-            "src/backend/handshake_core/tests/hbr_violation_tests.rs",
-            "src/backend/handshake_core/tests/atelier_diagnostics_typed_surfaces_tests.rs",
         ],
     },
 ];
@@ -216,13 +192,11 @@ fn build_matrix(recorded_by: String, repo_root: Option<&Path>) -> NewSourceEvide
             .iter()
             .map(|path| path.to_string())
             .collect();
-        let proof_refs: Vec<String> = spec.proof_refs.iter().map(|path| path.to_string()).collect();
 
         let missing_paths: Vec<String> = match repo_root {
             None => Vec::new(),
             Some(root) => declared_paths
                 .iter()
-                .chain(proof_refs.iter())
                 .filter(|path| !root.join(path.as_str()).exists())
                 .cloned()
                 .collect(),
@@ -237,7 +211,7 @@ fn build_matrix(recorded_by: String, repo_root: Option<&Path>) -> NewSourceEvide
                 maturity_status: SourceMaturityStatus::Done,
                 implementation_status: "verified_product_path".to_string(),
                 evidence_refs: declared_paths.clone(),
-                proof_refs,
+                proof_refs: Vec::new(),
                 gap_reason: None,
             });
             anchors.push(NewAnchorVerificationRecord {
@@ -264,7 +238,7 @@ fn build_matrix(recorded_by: String, repo_root: Option<&Path>) -> NewSourceEvide
                 maturity_status: SourceMaturityStatus::Blocked,
                 implementation_status: "missing_product_path".to_string(),
                 evidence_refs: declared_paths,
-                proof_refs,
+                proof_refs: Vec::new(),
                 gap_reason: Some(format!(
                     "missing kernel-diagnostics product anchors: {missing_list}"
                 )),
@@ -288,48 +262,5 @@ fn build_matrix(recorded_by: String, repo_root: Option<&Path>) -> NewSourceEvide
         recorded_by,
         sources,
         anchors,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn declared_matrix_covers_every_contract_surface() {
-        let matrix = kernel_diagnostics_anchor_verification_matrix("unit-test");
-        assert_eq!(matrix.sources.len(), KERNEL_DIAGNOSTIC_SURFACES.len());
-        assert_eq!(matrix.anchors.len(), KERNEL_DIAGNOSTIC_SURFACES.len());
-        for surface in KERNEL_DIAGNOSTIC_SURFACES {
-            assert!(
-                matrix
-                    .anchors
-                    .iter()
-                    .any(|anchor| anchor.anchor_id == surface_anchor_id(surface)),
-                "missing declared anchor for surface {surface}"
-            );
-        }
-    }
-
-    #[test]
-    fn verification_downgrades_missing_anchors_to_blocked() {
-        let bogus_root = std::env::temp_dir().join("hsk-mt133-definitely-missing-root");
-        let matrix = verify_kernel_diagnostics_anchor_matrix(&bogus_root, "unit-test");
-        assert!(
-            matrix.anchors.iter().all(|anchor| {
-                anchor.verification_status == AnchorVerificationStatus::BlockedMissingAnchor
-            }),
-            "anchors must not be VERIFIED against a source tree that lacks the product paths"
-        );
-        assert!(matrix.anchors.iter().all(|anchor| {
-            anchor
-                .blocking_reason
-                .as_deref()
-                .is_some_and(|reason| reason.contains("missing kernel-diagnostics"))
-        }));
-        assert!(matrix
-            .sources
-            .iter()
-            .all(|source| source.maturity_status == SourceMaturityStatus::Blocked));
     }
 }

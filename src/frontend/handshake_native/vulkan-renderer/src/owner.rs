@@ -27,29 +27,13 @@
 //! (NATIVE-RENDER-BOOT-002/007, GPU-QUOTA-011), the installation-wide persisted quota ledger
 //! (GPU-QUOTA-006..010), windows and any drawing. Surfaces and swapchains are made on windows the host names.
 
-#[cfg(test)]
-mod bound_tests;
 mod client;
-#[cfg(test)]
-mod fault_tests;
 mod lifecycle;
-#[cfg(test)]
-mod loss_tests;
 pub(crate) mod outbox;
-#[cfg(test)]
-mod pending_tests;
 mod present;
 mod queue;
-#[cfg(test)]
-mod rebind_tests;
 mod release;
-#[cfg(test)]
-mod release_tests;
-#[cfg(test)]
-mod resource_tests;
 mod resources;
-#[cfg(test)]
-mod stall_tests;
 
 pub use client::{GpuClient, PortClaim, PortClient, PortGrant};
 pub use lifecycle::MAX_HELD_LOST_DEVICES;

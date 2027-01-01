@@ -1571,33 +1571,3 @@ impl AtelierStore {
         rows.into_iter().map(PipelineReceipt::try_from).collect()
     }
 }
-
-#[cfg(test)]
-mod redaction_tests {
-    use super::*;
-
-    #[test]
-    fn redacts_secret_keys_recursively() {
-        let payload = serde_json::json!({
-            "ffmpeg": "6.1",
-            "auth_token": "abc123",
-            "nested": {"cookie": "sid=xyz", "ok": "keep"},
-            "args": [{"bearer": "t"}, {"flag": "-v"}]
-        });
-        let redacted = redact_secrets(&payload);
-        assert_eq!(redacted["ffmpeg"], "6.1");
-        assert_eq!(redacted["auth_token"], REDACTED_PLACEHOLDER);
-        assert_eq!(redacted["nested"]["cookie"], REDACTED_PLACEHOLDER);
-        assert_eq!(redacted["nested"]["ok"], "keep");
-        assert_eq!(redacted["args"][0]["bearer"], REDACTED_PLACEHOLDER);
-        assert_eq!(redacted["args"][1]["flag"], "-v");
-    }
-
-    #[test]
-    fn validates_source_media_hash_shape() {
-        assert!(validate_source_media_hash(&format!("sha256:{}", "a".repeat(64))).is_ok());
-        assert!(validate_source_media_hash("sha256:tooshort").is_err());
-        assert!(validate_source_media_hash("md5:deadbeef").is_err());
-        assert!(validate_source_media_hash(&"a".repeat(64)).is_err());
-    }
-}

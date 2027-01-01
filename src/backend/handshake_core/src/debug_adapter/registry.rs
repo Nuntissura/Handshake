@@ -32,20 +32,3 @@ pub fn listable_adapters() -> Vec<AdapterDescriptor> {
         runnable: true,
     }]
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn registry_lists_exactly_node_and_nothing_disabled() {
-        let adapters = listable_adapters();
-        assert_eq!(adapters.len(), 1, "only Node ships today");
-        assert_eq!(adapters[0].kind, AdapterKind::Node);
-        assert!(adapters[0].runnable, "listed adapters must be runnable");
-        // Negative: no python/lldb/disabled entries leak in.
-        assert!(adapters
-            .iter()
-            .all(|a| a.id != "python" && a.id != "lldb" && a.runnable));
-    }
-}

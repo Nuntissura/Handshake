@@ -1988,7 +1988,7 @@ impl ManualNamedSymbol {
             }
             Self::ProbedSandboxesIntoProcessRegistry => {
                 // The type exists only where a workspace is opened.
-                #[cfg(any(test, feature = "app-runtime"))]
+                #[cfg(feature = "app-runtime")]
                 let _ = crate::sandbox::bootstrap::ProbedSandboxes::into_process_registry;
             }
             Self::ProcessReclaimRuntimeProductionWithLease => {
@@ -2086,10 +2086,6 @@ impl ManualNamedSymbol {
                 // actually runs in) a rename or removal is still a compile
                 // error. Outside that configuration the symbol does not exist
                 // to be anchored.
-                #[cfg(any(test, feature = "test-utils"))]
-                {
-                    let _ = crate::swarm_orchestration::SwarmCoordinator::session_runtime;
-                }
             }
             Self::SwarmCoordinatorSetMaxConcurrent => {
                 let _ = crate::swarm_orchestration::SwarmCoordinator::set_max_concurrent;

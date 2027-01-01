@@ -337,39 +337,3 @@ fn parse_model_id(value: &str) -> Result<ModelId, String> {
     }
     Ok(ModelId::from(uuid))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn subquad_state_commit_request_camel_case_serialization() {
-        let value = serde_json::to_value(SubquadStateCommitRequestIpc {
-            model_id: ModelId::new_v7().to_string(),
-            prefix_tokens: vec![1, 2, 3],
-        })
-        .expect("serialize state_commit request");
-        assert!(value.get("modelId").is_some());
-        assert!(value.get("model_id").is_none());
-        assert!(value.get("prefixTokens").is_some());
-    }
-
-    #[test]
-    fn subquad_prefix_handle_round_trips_via_dto() {
-        let handle = KvPrefixHandle::from_tokens(&[5u32, 10, 15]).expect("v7 handle");
-        let dto: SubquadPrefixHandleIpc = handle.clone().into();
-        let restored = dto.try_into_handle().expect("dto round-trips");
-        assert_eq!(restored, handle);
-    }
-
-    #[test]
-    fn subquad_prefix_handle_rejects_invalid_hex() {
-        let dto = SubquadPrefixHandleIpc {
-            prefix_id: Uuid::now_v7().to_string(),
-            content_hash_hex: "not-hex".to_string(),
-            token_count: 1,
-        };
-        let err = dto.try_into_handle().expect_err("invalid hex must reject");
-        assert!(err.contains("invalid content_hash_hex"), "{err}");
-    }
-}

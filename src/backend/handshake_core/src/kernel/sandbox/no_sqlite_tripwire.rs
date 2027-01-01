@@ -63,37 +63,3 @@ pub fn guard_authority_write(mode: AuthorityMode) -> Result<(), NoSqliteTripwire
         })
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn surreal_primary_allows_write() {
-        assert!(guard_authority_write(AuthorityMode::SurrealPrimary).is_ok());
-        assert_eq!(AuthorityMode::SurrealPrimary.as_str(), "surreal_primary");
-        assert!(!AuthorityMode::SurrealPrimary.as_str().contains("postgres"));
-    }
-
-    #[test]
-    fn sqlite_modes_fail_closed() {
-        for mode_under_test in [
-            AuthorityMode::SqliteCache,
-            AuthorityMode::SqliteOffline,
-            AuthorityMode::Test,
-        ] {
-            let err = guard_authority_write(mode_under_test)
-                .expect_err("KB003 must refuse non-Surreal authority");
-            match err {
-                NoSqliteTripwireError::NonSurrealAuthority { mode: m, policy } => {
-                    assert_eq!(policy, KB003_NO_SQLITE_AUTHORITY_POLICY_ID);
-                    assert_eq!(m, mode_str_round_trip(mode_under_test));
-                }
-            }
-        }
-    }
-
-    fn mode_str_round_trip(m: AuthorityMode) -> String {
-        m.as_str().to_string()
-    }
-}

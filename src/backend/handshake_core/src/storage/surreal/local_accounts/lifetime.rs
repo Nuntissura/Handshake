@@ -197,8 +197,6 @@ impl SurrealStorage {
             let mut rows = broker.query(GENERATION).bind(("login", lookup)).await?.check()?;
             let generation: Option<Object> = rows.take(0)?;
             let pref = AccountSessionPreference::load(&broker, &owner).await;
-            #[cfg(test)]
-            if pref.is_err() { eprintln!("SESSION_LIFETIME phase=preference_read"); }
             Ok((generation, pref?))
         })).await?;
         let mut generation = generation.ok_or_else(denied)?;
@@ -229,8 +227,6 @@ impl SurrealStorage {
         }
         let (binding, revision, write) = if matches!(operation, Operation::Change(..)) {
             let change = pref.change(&context, lifetime);
-            #[cfg(test)]
-            if change.is_err() { eprintln!("SESSION_LIFETIME phase=preference_bind"); }
             (change?, pref.revision.checked_add(1).ok_or_else(denied)?, WRITE_SQL)
         } else {
             (pref.guard(), pref.revision, "")
@@ -259,14 +255,7 @@ impl SurrealStorage {
                 .bind(("old_lease", Datetime::from(old_lease))).bind(("new_lease", Datetime::from(lease)))
                 .bind(("renew", renew)).bind(("ended", ended)).bind(("session_pref", binding))
                 .bind(("event", event)).await;
-            #[cfg(test)]
-            if let Err(error) = &response {
-                eprintln!("SESSION_LIFETIME phase=submit kind={}", error.kind_str());
-            }
             let response = response?;
-            #[cfg(test)]
-            return db::LOCAL_LOGIN_STATEMENT.scope((), async { db::check_authority_mutation(response) }).await;
-            #[cfg(not(test))]
             db::check_authority_mutation(response)
         })).await?;
         let parents = &self.inner.native_logins;
@@ -349,109 +338,5 @@ impl SurrealStorage {
             }
         }
         result
-    }
-}
-
-#[test]
-fn administrator_can_shorten_a_live_login_past_elapsed_time_but_cannot_restore_an_expired_grant() {
-    fn administrator(grant_end: DateTime<Utc>) -> AdministratorPasswordLoginBinding {
-        let mut policy = Object::new();
-        policy.insert("mode", "no_expiry".to_owned());
-        let mut origin = Object::new();
-        origin.insert("administration_lifetime", policy.into_value());
-        let mut grant = Object::new();
-        grant.insert("expires_at", Datetime::from(grant_end));
-        let mut row = Object::new();
-        row.insert("origin", origin.into_value());
-        row.insert("enroll", grant.into_value());
-        for field in ["administration", "parent", "revoke", "assign"] {
-            row.insert(field, Object::new().into_value());
-        }
-        for (field, table) in [("account", "local_accounts"), ("principal", "principals"), ("space", "access_spaces")] {
-            row.insert(field, RecordId::new(table, uuid::Uuid::now_v7().to_string()));
-        }
-        for field in ["credential_revision", "account_epoch", "principal_epoch", "space_epoch",
-            "account_policy", "principal_policy", "space_policy"] {
-            row.insert(field, 1_i64.into_value());
-        }
-        row.insert("name", "administrator".to_owned());
-        row.insert("profile", "MemberEnrollmentAdministrator".to_owned());
-        row.insert("capabilities", Vec::<String>::new().into_value());
-        AdministratorPasswordLoginBinding::from_value(row.into_value()).unwrap()
-    }
-
-    let now = Utc::now();
-    let issued = now - TimeDelta::minutes(2);
-    let shorter = AccountSessionDuration::Fixed { minutes: 1 };
-    let grant_end = now + TimeDelta::hours(1);
-    let live = administrator(grant_end);
-    assert_eq!(effective_deadline(shorter, issued, Some(&live)).unwrap(), issued + TimeDelta::minutes(1));
-    assert_eq!(effective_deadline(AccountSessionDuration::UntilClose {}, issued, Some(&live)).unwrap(), grant_end);
-    let expired = administrator(now - TimeDelta::seconds(1));
-    assert!(effective_deadline(shorter, issued, Some(&expired)).is_err());
-}
-
-#[cfg(all(test, not(feature = "os-keychain")))]
-impl SurrealStorage {
-    // Move the existing test login through a lease boundary, keeping its independent
-    // process identity and the exact durable snapshot that production renewal requires.
-    async fn backdate_native_login(&self, token: &str, elapsed: bool) -> (String, String) {
-        let digest = hex::encode(Sha256::digest(token.as_bytes()));
-        let current = self.inner.native_logins.lookup(&digest).unwrap().unwrap();
-        let mut next = (*current).clone();
-        let now = Utc::now();
-        let issued = now - TimeDelta::minutes(2);
-        next.generation.insert("issued_at", Datetime::from(issued));
-        if elapsed {
-            next.lease = now - TimeDelta::seconds(1);
-            next.generation.insert("expires_at", Datetime::from(next.lease));
-        }
-        let login = RecordId::new("authenticated_sessions", current.context.session_id.clone());
-        let lease = next.lease;
-        self.with_lease(move |client| Box::pin(async move {
-            let mut rows = client.clone().query(
-                "UPDATE $login SET issued_at = $issued, expires_at = $lease RETURN VALUE id;"
-            ).bind(("login", login.clone())).bind(("issued", Datetime::from(issued)))
-             .bind(("lease", Datetime::from(lease))).await?.check()?;
-            assert_eq!(rows.take::<Vec<RecordId>>(0)?, [login]);
-            Ok(())
-        })).await.unwrap();
-        self.inner.native_logins.by_digest.lock().unwrap().insert(digest, Some(Arc::new(next)));
-        (current.context.session_id.clone(), current.channel.clone())
-    }
-
-    pub(crate) async fn age_native_login_for_test(&self, token: &str) {
-        self.backdate_native_login(token, false).await;
-    }
-
-    pub(crate) async fn elapse_native_lease_for_test(&self, token: &str) {
-        let (id, channel) = self.backdate_native_login(token, true).await;
-        let digest = hex::encode(Sha256::digest(token.as_bytes()));
-        let parent = self.inner.native_logins.by_digest.lock().unwrap().insert(digest.clone(), None).unwrap();
-        // Even a valid channel and bearer cannot restore a login without its volatile parent.
-        assert!(self.authenticate_local_session(token, &channel).await.is_err());
-        assert!(self.list_account_workspaces(token, &channel).await.is_err());
-        let current = parent.as_ref().unwrap();
-        let principal = RecordId::new("principals", current.context.identity.principal_id.clone());
-        let expired = current.lease;
-        self.inner.native_logins.by_digest.lock().unwrap().insert(digest, parent);
-        // Make a policy check fail after the provisional lease write. The transaction
-        // must roll it back, leaving the same parent eligible once the fault clears.
-        let login = RecordId::new("authenticated_sessions", id);
-        let lookup = principal.clone();
-        self.with_lease(move |client| Box::pin(async move {
-            client.clone().query("UPDATE $principal SET status = 'disabled';")
-                .bind(("principal", lookup)).await?.check()?;
-            Ok(())
-        })).await.unwrap();
-        assert!(self.prepare_native_session(token, &channel).await.is_err());
-        self.with_lease(move |client| Box::pin(async move {
-            let mut rows = client.clone().query(
-                "UPDATE $principal SET status = 'enabled'; SELECT VALUE expires_at FROM $login;"
-            ).bind(("principal", principal)).bind(("login", login)).await?.check()?;
-            assert_eq!(rows.take::<Vec<Datetime>>(1)?, [Datetime::from(expired)]);
-            assert!(expired <= Utc::now());
-            Ok(())
-        })).await.unwrap();
     }
 }

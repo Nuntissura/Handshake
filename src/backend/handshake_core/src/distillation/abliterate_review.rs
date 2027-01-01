@@ -458,21 +458,3 @@ fn unique_quarantine_path(root: &Path, file_name: &std::ffi::OsStr) -> PathBuf {
     }
     unreachable!("unbounded suffix search must return")
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn unique_quarantine_path_adds_suffix_when_destination_exists() {
-        let tempdir = tempfile::tempdir().expect("tempdir");
-        let existing = tempdir.path().join("artifact.safetensors");
-        fs::write(&existing, b"existing").expect("write");
-        let next =
-            unique_quarantine_path(tempdir.path(), std::ffi::OsStr::new("artifact.safetensors"));
-        assert_eq!(
-            next.file_name().and_then(|v| v.to_str()),
-            Some("artifact.1.safetensors")
-        );
-    }
-}

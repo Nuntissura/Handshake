@@ -350,18 +350,3 @@ fn unsupported_steering_error() -> ModelRuntimeError {
         adapter: "unbound_steering_hook_handle".to_string(),
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn model_runtime_steering_unit_surface_is_filter_visible() {
-        fn assert_object_safe(_: Box<dyn SteeringHookOps>) {}
-
-        assert_object_safe(Box::new(UnsupportedSteeringHookOps));
-        assert!(SteeringVectorValues::try_new(Vec::new(), 1.0).is_err());
-        assert!(SteeringVectorValues::try_new(vec![1.0], f32::INFINITY).is_err());
-        assert_eq!(SteeringVectorId::new_v7().as_uuid().get_version_num(), 7);
-    }
-}

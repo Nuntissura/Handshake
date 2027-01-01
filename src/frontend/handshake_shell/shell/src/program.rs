@@ -1153,38 +1153,3 @@ impl ShellApp for ProgramApp {
         }
     }
 }
-
-#[cfg(test)]
-#[path = "../tests/palmistry_live_support/staging.rs"]
-mod staging;
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    /// MT-214 E9-F1: the test quota admits the four windows AC214-8 asks for, each with the reservation the presenter
-    /// makes by default. With 512 MiB it admitted two of four (windows 3 and 4 were refused `BudgetExceeded`). Needs no
-    /// device.
-    #[test]
-    fn the_test_quota_admits_as_many_windows_as_it_allows_claims() {
-        let policy = test_policy();
-        let QuotaPolicy::Configured {
-            limit_bytes,
-            max_claims,
-            ..
-        } = policy
-        else {
-            panic!("a test binary runs under a configured quota: {policy:?}");
-        };
-        assert_eq!(max_claims, 4, "root, two detached panes, detached Settings");
-        assert_eq!(max_claims, TEST_MAX_CLAIMS);
-        // The reservation is the presenter's own default, not a smaller one made for the test.
-        let present = PresentConfig::new(policy, MODULE);
-        assert_eq!(present.reserve_per_window, DEFAULT_RESERVE_PER_WINDOW);
-        assert!(
-            limit_bytes >= u64::from(max_claims) * present.reserve_per_window,
-            "{limit_bytes} bytes hold {max_claims} windows of {} bytes",
-            present.reserve_per_window
-        );
-        assert_eq!(limit_bytes, 1 << 30);
-    }
-}

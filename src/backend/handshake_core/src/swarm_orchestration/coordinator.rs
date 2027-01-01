@@ -53,67 +53,6 @@ use super::resource_scope::{ExactResourceScopeAttribution, ResourceScope, ScopeD
 use super::state::ModelSessionState;
 use crate::kernel::{KernelActor, ModelAdapter, ModelAdapterOutput, ModelAdapterRequest};
 
-/// Static error classes of the first orderly-drain pass, which the retry otherwise replaces.
-/// Prints nothing from the error itself; opt-in through the shared diagnostics probe.
-#[cfg(feature = "test-utils")]
-fn report_first_drain_pass_fault(error: &SwarmError) {
-    use crate::storage::surreal::resource_authority::diagnostics_projection_probe;
-
-    const CLASSES: [(&str, &str); 13] = [
-        (
-            "Dexterity terminal lane state record exceeded",
-            "terminal_exceeded",
-        ),
-        (
-            "Dexterity terminal lane state record failed: model lane authority denied",
-            "terminal_authority",
-        ),
-        (
-            "Dexterity terminal lane state record failed: model lane resource scope denied",
-            "terminal_scope",
-        ),
-        (
-            "Dexterity terminal lane state record failed: invalid model lane input",
-            "terminal_input",
-        ),
-        (
-            "Dexterity terminal lane state record failed: model lane idempotency conflict",
-            "terminal_conflict",
-        ),
-        (
-            "Dexterity terminal lane state record failed: model lane not found",
-            "terminal_not_found",
-        ),
-        (
-            "Dexterity terminal lane state record failed: model lane integrity violation",
-            "terminal_integrity",
-        ),
-        (
-            "Dexterity terminal lane state record failed: model lane storage error",
-            "terminal_storage",
-        ),
-        (
-            "Dexterity terminal lane state record failed: model lane embedded SurrealDB error",
-            "terminal_surreal",
-        ),
-        ("This transaction can be retried", "transaction_retryable"),
-        ("SWARM_EVENT_SINK_FAILED", "event_sink"),
-        ("cleanup-pending receipt also failed", "pending_receipt"),
-        ("teardown failed", "teardown"),
-    ];
-    let text = error.to_string();
-    let mut known = false;
-    for (fragment, class) in CLASSES {
-        if text.contains(fragment) {
-            known = true;
-            diagnostics_projection_probe("drain_first_pass", class);
-        }
-    }
-    if !known {
-        diagnostics_projection_probe("drain_first_pass", "other");
-    }
-}
-
 fn expected_no_os_capability_receipt_ref(
     authority_instance_id: ModelInstanceId,
     caller_session: &str,
@@ -990,10 +929,6 @@ pub(crate) enum RoutingAuthorityCompletionError {
 /// execution completion, not the separate RoleEvidence ACK record.
 pub(crate) struct RoutingAuthorityCompletion {
     pub batch: super::routing_execution::ModelLaneRoutingDispatchBatch,
-    #[cfg(any(test, feature = "test-utils"))]
-    pub committed_execution_event_id: String,
-    #[cfg(any(test, feature = "test-utils"))]
-    pub operation_id: uuid::Uuid,
 }
 
 /// A committed routing acknowledgement whose execution has not been driven on yet. A later failure
@@ -1141,47 +1076,6 @@ struct Inner {
     routing_execution_store: Option<super::routing_execution::ModelLaneRoutingExecutionStore>,
     process_reclaimer: Mutex<Option<Arc<ScopedReclaim>>>,
     dexterity_launch_required: bool,
-    #[cfg(any(test, feature = "test-utils"))]
-    terminate_trace_enabled: AtomicBool,
-    #[cfg(any(test, feature = "test-utils"))]
-    terminate_trace: Mutex<Vec<TerminateTraceEvent>>,
-    #[cfg(any(test, feature = "test-utils"))]
-    routing_after_launch_intent_pause:
-        Mutex<Option<(Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>)>>,
-    #[cfg(any(test, feature = "test-utils"))]
-    routing_before_pending_registration_pause:
-        Mutex<Option<(Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>)>>,
-    #[cfg(any(test, feature = "test-utils"))]
-    routing_before_dispatch_error_cleanup_pause:
-        Mutex<Option<(Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>)>>,
-    #[cfg(any(test, feature = "test-utils"))]
-    routing_before_authority_request_commit_pause:
-        Mutex<Option<(Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>)>>,
-    #[cfg(any(test, feature = "test-utils"))]
-    routing_before_acknowledgement_pause:
-        Mutex<Option<(Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>)>>,
-    #[cfg(any(test, feature = "test-utils"))]
-    reaper_after_snapshot_pause:
-        Mutex<Option<(Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>)>>,
-    #[cfg(any(test, feature = "test-utils"))]
-    cleanup_retry_after_snapshot_pause:
-        Mutex<Option<(Arc<tokio::sync::Notify>, Arc<tokio::sync::Notify>)>>,
-    #[cfg(any(test, feature = "test-utils"))]
-    lane_save_fault: Mutex<Option<LaneSaveFaultForTest>>,
-    #[cfg(any(test, feature = "test-utils"))]
-    stall_checkpoints: AtomicBool,
-    #[cfg(any(test, feature = "test-utils"))]
-    terminal_commit_uncertain: AtomicBool,
-    #[cfg(any(test, feature = "test-utils"))]
-    fail_next_routing_output_persistence: AtomicBool,
-    #[cfg(any(test, feature = "test-utils"))]
-    routing_ack_continuation_failure: Mutex<Option<(String, String, String)>>,
-    #[cfg(any(test, feature = "test-utils"))]
-    routing_ack_service_validation_failure: Mutex<Option<(String, String, String)>>,
-    #[cfg(any(test, feature = "test-utils"))]
-    fail_next_sibling_cancellation_persistence: AtomicBool,
-    #[cfg(any(test, feature = "test-utils"))]
-    fail_next_routing_cancellation_persistence: AtomicBool,
 }
 
 #[derive(Default)]
@@ -2218,30 +2112,6 @@ impl Drop for LaneSaveGuard<'_> {
     }
 }
 
-/// One-shot fault for the lane save of the next launch.
-#[cfg(any(test, feature = "test-utils"))]
-pub enum LaneSaveFaultForTest {
-    /// The save fails and nothing is stored.
-    NotApplied,
-    /// The save is stored, but the launching task sees a timeout.
-    AppliedButTimedOut,
-    /// The save starts only after `release`.
-    Pause {
-        arrived: Arc<tokio::sync::Notify>,
-        release: Arc<tokio::sync::Notify>,
-    },
-    /// A save on a stored run stops after the check of the first launch grant, before it reads the run.
-    PauseBeforeRunRead {
-        arrived: Arc<tokio::sync::Notify>,
-        release: Arc<tokio::sync::Notify>,
-    },
-    /// A save on a stored run stops after it read the run, before it reads the lane.
-    PauseBeforeLaneRead {
-        arrived: Arc<tokio::sync::Notify>,
-        release: Arc<tokio::sync::Notify>,
-    },
-}
-
 /// The lanes of one SingleRun consent that passed every check that needs no stored consent, with the locks of
 /// their checkouts.
 pub(crate) struct ReservedCloudBatch {
@@ -2583,20 +2453,6 @@ impl Drop for CleanupOwnershipGuard {
     }
 }
 
-/// Diagnostic-only record of one decision point inside
-/// [`SwarmCoordinator::terminate`]. Exists to make a missing session teardown
-/// name its own branch instead of being reconstructed from code reading: the
-/// teardowns==1 orphan defect (MT-009) survived three refuted hypotheses
-/// precisely because the failure state could not say which exit path skipped
-/// `run_teardown_bounded`. Compiled only for tests/test-utils; production
-/// builds carry no trace state and pay no allocation.
-#[cfg(any(test, feature = "test-utils"))]
-#[derive(Debug, Clone)]
-pub struct TerminateTraceEvent {
-    pub instance_id: ModelInstanceId,
-    pub step: String,
-}
-
 struct PendingOrphanCleanup {
     instance_id: ModelInstanceId,
     live: LiveSession,
@@ -2772,16 +2628,6 @@ impl SwarmCoordinator {
         Self::new_with_dexterity_launch_requirement(config, factory, sink, ledger, None, true)
     }
 
-    #[cfg(any(test, feature = "test-utils"))]
-    pub fn new_legacy_without_dexterity_for_tests(
-        config: SwarmConfig,
-        factory: Arc<dyn ModelSessionFactory>,
-        sink: Arc<dyn SwarmEventSink>,
-        ledger: LedgerBatcher,
-    ) -> Self {
-        Self::new_with_dexterity_launch_requirement(config, factory, sink, ledger, None, false)
-    }
-
     pub fn new_with_model_lane_store(
         config: SwarmConfig,
         factory: Arc<dyn ModelSessionFactory>,
@@ -2841,40 +2687,6 @@ impl SwarmCoordinator {
             routing_execution_store,
             process_reclaimer: Mutex::new(None),
             dexterity_launch_required,
-            #[cfg(any(test, feature = "test-utils"))]
-            terminate_trace_enabled: AtomicBool::new(false),
-            #[cfg(any(test, feature = "test-utils"))]
-            terminate_trace: Mutex::new(Vec::new()),
-            #[cfg(any(test, feature = "test-utils"))]
-            routing_after_launch_intent_pause: Mutex::new(None),
-            #[cfg(any(test, feature = "test-utils"))]
-            routing_before_pending_registration_pause: Mutex::new(None),
-            #[cfg(any(test, feature = "test-utils"))]
-            routing_before_dispatch_error_cleanup_pause: Mutex::new(None),
-            #[cfg(any(test, feature = "test-utils"))]
-            routing_before_authority_request_commit_pause: Mutex::new(None),
-            #[cfg(any(test, feature = "test-utils"))]
-            routing_before_acknowledgement_pause: Mutex::new(None),
-            #[cfg(any(test, feature = "test-utils"))]
-            reaper_after_snapshot_pause: Mutex::new(None),
-            #[cfg(any(test, feature = "test-utils"))]
-            cleanup_retry_after_snapshot_pause: Mutex::new(None),
-            #[cfg(any(test, feature = "test-utils"))]
-            lane_save_fault: Mutex::new(None),
-            #[cfg(any(test, feature = "test-utils"))]
-            stall_checkpoints: AtomicBool::new(false),
-            #[cfg(any(test, feature = "test-utils"))]
-            terminal_commit_uncertain: AtomicBool::new(false),
-            #[cfg(any(test, feature = "test-utils"))]
-            fail_next_routing_output_persistence: AtomicBool::new(false),
-            #[cfg(any(test, feature = "test-utils"))]
-            routing_ack_continuation_failure: Mutex::new(None),
-            #[cfg(any(test, feature = "test-utils"))]
-            routing_ack_service_validation_failure: Mutex::new(None),
-            #[cfg(any(test, feature = "test-utils"))]
-            fail_next_sibling_cancellation_persistence: AtomicBool::new(false),
-            #[cfg(any(test, feature = "test-utils"))]
-            fail_next_routing_cancellation_persistence: AtomicBool::new(false),
             config,
             factory,
             sink,
@@ -3551,57 +3363,6 @@ impl SwarmCoordinator {
         }
     }
 
-    /// Test-only: breaker state for a signature (C4 healing proof).
-    #[cfg(test)]
-    pub(crate) fn breaker_state_for_test(
-        &self,
-        fp: &FailureFingerprint,
-    ) -> super::breaker::BreakerState {
-        self.inner
-            .breaker
-            .lock()
-            .expect("breaker poisoned")
-            .state_of(fp)
-    }
-
-    /// Test-only: number of consecutive failures the breaker has recorded for a
-    /// signature (C4 healing proof — a real success must reset this to 0).
-    #[cfg(test)]
-    pub(crate) fn breaker_consecutive_failures_for_test(&self, fp: &FailureFingerprint) -> u32 {
-        self.inner
-            .breaker
-            .lock()
-            .expect("breaker poisoned")
-            .consecutive_failures(fp)
-    }
-
-    /// The live `Arc<dyn ModelRuntime>` registered for a spawned instance, or
-    /// `None` unless the session is `Ready` or `Generating`: a session that still
-    /// loads has no stored lane yet, and one that is being ended must not be used.
-    ///
-    /// Only for tests. Product code generates through [`Self::generate_session`] and
-    /// its siblings, which bind the call to the session's cancellation and records.
-    /// The returned `Arc` is a clone of the coordinator-owned handle; the
-    /// coordinator retains ownership for teardown.
-    #[cfg(any(test, feature = "test-utils"))]
-    pub fn session_runtime(
-        &self,
-        instance_id: ModelInstanceId,
-    ) -> Option<Arc<dyn crate::model_runtime::ModelRuntime>> {
-        self.inner
-            .registry
-            .lock()
-            .expect("registry poisoned")
-            .get(&instance_id)
-            .filter(|h| {
-                matches!(
-                    h.state,
-                    ModelSessionState::Ready | ModelSessionState::Generating
-                )
-            })
-            .map(|h| h.runtime.clone())
-    }
-
     /// The runtime-minted `ModelId` registered for a spawned instance (the id the
     /// factory's load returned, which the generate/score path needs), or `None`
     /// unless the session is `Ready` or `Generating`.
@@ -3670,27 +3431,6 @@ impl SwarmCoordinator {
             .filter(|h| h.swarm_id.as_deref() == Some(swarm_id))
             .map(|h| h.instance_id)
             .collect()
-    }
-
-    /// Test-only: the live `Arc<dyn ModelRuntime>` registered for an instance,
-    /// so the env-gated real parallel test can drive a genuine generate against
-    /// exactly the session the coordinator spawned.
-    #[cfg(test)]
-    pub(crate) fn session_runtime_for_test(
-        &self,
-        instance_id: ModelInstanceId,
-    ) -> Option<Arc<dyn crate::model_runtime::ModelRuntime>> {
-        self.session_runtime(instance_id)
-    }
-
-    /// Test-only: the runtime-minted `ModelId` registered for an instance (the
-    /// id the factory's load returned, which the candle generate path needs).
-    #[cfg(test)]
-    pub(crate) fn session_model_id_for_test(
-        &self,
-        instance_id: ModelInstanceId,
-    ) -> Option<ModelId> {
-        self.session_model_id(instance_id)
     }
 
     /// Number of breaker signatures currently tracked (observability + the
@@ -3774,8 +3514,6 @@ impl SwarmCoordinator {
             // The late-materialization pass below is also the bounded retry for
             // a transient first-pass cleanup failure. Do not report a recovered
             // failure as the final shutdown outcome.
-            #[cfg(feature = "test-utils")]
-            report_first_drain_pass_fault(&error);
             tracing::warn!(
                 target: "handshake_core::swarm_orchestration",
                 %error,
@@ -3965,11 +3703,6 @@ impl SwarmCoordinator {
 
     pub async fn retry_pending_orphan_cleanups(&self) -> SwarmResult<()> {
         retry_pending_orphan_cleanups(&self.inner).await
-    }
-
-    #[cfg(test)]
-    pub(crate) async fn retry_orphan_if_pending_for_test(&self, cleanup_id: Uuid) -> SwarmResult<()> {
-        retry_orphan_if_pending(&self.inner, cleanup_id).await
     }
 
     /// Terminal teardown shared by complete/cancel/reap: cancel token, run the
@@ -4162,49 +3895,8 @@ impl SwarmCoordinator {
             .map_err(SwarmError::EventSinkFailed)
     }
 
-    #[cfg(any(test, feature = "test-utils"))]
-    fn trace_terminate(&self, instance_id: ModelInstanceId, step: impl FnOnce() -> String) {
-        if !self.inner.terminate_trace_enabled.load(Ordering::Relaxed) {
-            return;
-        }
-        self.inner
-            .terminate_trace
-            .lock()
-            .expect("terminate trace poisoned")
-            .push(TerminateTraceEvent {
-                instance_id,
-                step: step(),
-            });
-    }
-
-    #[cfg(not(any(test, feature = "test-utils")))]
     #[inline(always)]
     fn trace_terminate(&self, _instance_id: ModelInstanceId, _step: impl FnOnce() -> String) {}
-
-    /// Diagnostic accessor for the terminate() decision trace, in global
-    /// interleaving order across all instances. Test-only.
-    #[cfg(any(test, feature = "test-utils"))]
-    pub fn terminate_trace_events(&self) -> Vec<TerminateTraceEvent> {
-        self.inner
-            .terminate_trace
-            .lock()
-            .expect("terminate trace poisoned")
-            .clone()
-    }
-
-    #[cfg(any(test, feature = "test-utils"))]
-    pub fn set_terminate_trace_enabled_for_test(&self, enabled: bool) {
-        if enabled {
-            self.inner
-                .terminate_trace
-                .lock()
-                .expect("terminate trace poisoned")
-                .clear();
-        }
-        self.inner
-            .terminate_trace_enabled
-            .store(enabled, Ordering::SeqCst);
-    }
 
     /// Applies the limits that the person stored in the settings of the workspace of `scope` before each launch.
     pub(crate) fn with_person_limits(self, storage: SurrealStorage, scope: ResourceScope) -> Self {
@@ -4482,19 +4174,6 @@ impl SwarmCoordinator {
             + 1;
         let create_cancel = CancellationToken::new();
         let revoke_fence = Arc::new(AtomicBool::new(false));
-        #[cfg(any(test, feature = "test-utils"))]
-        let routing_pause = {
-            inner
-                .routing_before_pending_registration_pause
-                .lock()
-                .expect("routing pre-registration pause poisoned")
-                .take()
-        };
-        #[cfg(any(test, feature = "test-utils"))]
-        if let Some((arrived, release)) = routing_pause {
-            arrived.notify_one();
-            release.notified().await;
-        }
         {
             // Lock order is routing admission -> pending spawn. Cancellation
             // marks admissions without taking the pending lock, releases it,
@@ -6016,150 +5695,6 @@ impl SwarmCoordinator {
         .await
     }
 
-    #[cfg(test)]
-    pub(crate) fn session_spawn_generation_for_test(
-        &self,
-        instance_id: ModelInstanceId,
-    ) -> Option<u64> {
-        self.inner
-            .registry
-            .lock()
-            .expect("registry poisoned")
-            .get(&instance_id)
-            .map(|handle| handle.spawn_generation)
-    }
-
-    #[cfg(test)]
-    pub(crate) fn drop_cleanup_owner_guard_for_test(
-        &self,
-        instance_id: ModelInstanceId,
-        stale_spawn_generation: u64,
-        owner_generation: u64,
-    ) {
-        drop(CleanupOwnershipGuard {
-            inner: Arc::clone(&self.inner),
-            instance_id,
-            spawn_generation: stale_spawn_generation,
-            generation: owner_generation,
-        });
-    }
-
-    #[cfg(test)]
-    pub(crate) fn cleanup_owner_state_for_test(
-        &self,
-        instance_id: ModelInstanceId,
-    ) -> Option<(bool, bool)> {
-        self.inner
-            .registry
-            .lock()
-            .expect("registry poisoned")
-            .get(&instance_id)
-            .and_then(|handle| handle.cleanup.as_ref())
-            .map(|cleanup| {
-                (
-                    cleanup.in_progress,
-                    *cleanup.owner_outcome_tx.borrow() == CleanupOwnerOutcome::InProgress,
-                )
-            })
-    }
-
-    #[cfg(test)]
-    pub(crate) async fn cancel_session_generation_for_test(
-        &self,
-        instance_id: ModelInstanceId,
-        spawn_generation: u64,
-        reason: impl Into<String>,
-    ) -> SwarmResult<()> {
-        self.cancel_session_generation(instance_id, spawn_generation, reason)
-            .await
-    }
-
-    #[cfg(any(test, feature = "test-utils"))]
-    pub fn set_routing_after_launch_intent_pause_for_test(
-        &self,
-        arrived: Arc<tokio::sync::Notify>,
-        release: Arc<tokio::sync::Notify>,
-    ) {
-        *self
-            .inner
-            .routing_after_launch_intent_pause
-            .lock()
-            .expect("routing launch-intent pause poisoned") = Some((arrived, release));
-    }
-
-    #[cfg(any(test, feature = "test-utils"))]
-    pub fn set_routing_before_pending_registration_pause_for_test(
-        &self,
-        arrived: Arc<tokio::sync::Notify>,
-        release: Arc<tokio::sync::Notify>,
-    ) {
-        *self
-            .inner
-            .routing_before_pending_registration_pause
-            .lock()
-            .expect("routing pre-registration pause poisoned") = Some((arrived, release));
-    }
-
-    #[cfg(any(test, feature = "test-utils"))]
-    pub fn set_routing_before_dispatch_error_cleanup_pause_for_test(
-        &self,
-        arrived: Arc<tokio::sync::Notify>,
-        release: Arc<tokio::sync::Notify>,
-    ) {
-        *self
-            .inner
-            .routing_before_dispatch_error_cleanup_pause
-            .lock()
-            .expect("routing dispatch-error pause poisoned") = Some((arrived, release));
-    }
-
-    #[cfg(any(test, feature = "test-utils"))]
-    pub fn set_routing_before_authority_request_commit_pause_for_test(
-        &self,
-        arrived: Arc<tokio::sync::Notify>,
-        release: Arc<tokio::sync::Notify>,
-    ) {
-        *self
-            .inner
-            .routing_before_authority_request_commit_pause
-            .lock()
-            .expect("routing authority-request pause poisoned") = Some((arrived, release));
-    }
-
-    /// Holds the next acknowledgement after its capture and before its transaction.
-    #[cfg(any(test, feature = "test-utils"))]
-    pub fn set_routing_before_acknowledgement_pause_for_test(
-        &self,
-        arrived: Arc<tokio::sync::Notify>,
-        release: Arc<tokio::sync::Notify>,
-    ) {
-        *self
-            .inner
-            .routing_before_acknowledgement_pause
-            .lock()
-            .expect("routing acknowledgement pause poisoned") = Some((arrived, release));
-    }
-
-    #[cfg(any(test, feature = "test-utils"))]
-    pub fn pending_spawn_count_for_test(&self) -> usize {
-        self.inner
-            .pending_spawns
-            .lock()
-            .expect("pending spawns poisoned")
-            .len()
-    }
-
-    /// Whether a start is pending and every pending start has received its cancellation.
-    #[cfg(any(test, feature = "test-utils"))]
-    pub fn pending_spawns_are_cancelled_for_test(&self) -> bool {
-        let pending = self
-            .inner
-            .pending_spawns
-            .lock()
-            .expect("pending spawns poisoned");
-        !pending.is_empty() && pending.values().all(|spawn| spawn.cancel.is_cancelled())
-    }
-
     fn begin_routing_spawn_admission(
         &self,
         identity: RoutingAttemptIdentity,
@@ -6215,60 +5750,6 @@ impl SwarmCoordinator {
         }
     }
 
-    #[cfg(any(test, feature = "test-utils"))]
-    pub fn set_reaper_after_snapshot_pause_for_test(
-        &self,
-        arrived: Arc<tokio::sync::Notify>,
-        release: Arc<tokio::sync::Notify>,
-    ) {
-        *self
-            .inner
-            .reaper_after_snapshot_pause
-            .lock()
-            .expect("reaper snapshot pause poisoned") = Some((arrived, release));
-    }
-
-    #[cfg(any(test, feature = "test-utils"))]
-    pub fn set_cleanup_retry_after_snapshot_pause_for_test(
-        &self,
-        arrived: Arc<tokio::sync::Notify>,
-        release: Arc<tokio::sync::Notify>,
-    ) {
-        *self
-            .inner
-            .cleanup_retry_after_snapshot_pause
-            .lock()
-            .expect("cleanup retry snapshot pause poisoned") = Some((arrived, release));
-    }
-
-    /// While `stalled`, no checkpoint of this coordinator goes on.
-    #[cfg(any(test, feature = "test-utils"))]
-    pub fn stall_checkpoints_for_test(&self, stalled: bool) {
-        self.inner.stall_checkpoints.store(stalled, Ordering::SeqCst);
-    }
-
-    #[cfg(any(test, feature = "test-utils"))]
-    pub fn fail_next_routing_output_persistence_for_test(&self) {
-        self.inner
-            .fail_next_routing_output_persistence
-            .store(true, Ordering::SeqCst);
-    }
-
-    /// The next cancel of a routing execution fails before it stores anything.
-    #[cfg(any(test, feature = "test-utils"))]
-    pub fn fail_next_routing_cancellation_persistence_for_test(&self) {
-        self.inner
-            .fail_next_routing_cancellation_persistence
-            .store(true, Ordering::SeqCst);
-    }
-
-    #[cfg(any(test, feature = "test-utils"))]
-    pub fn fail_next_sibling_cancellation_persistence_for_test(&self) {
-        self.inner
-            .fail_next_sibling_cancellation_persistence
-            .store(true, Ordering::SeqCst);
-    }
-
     pub(crate) fn begin_profile_invocation(
         &self, instance_id: ModelInstanceId,
     ) -> SwarmResult<(Arc<dyn LlmClient>, ModelId, CancellationToken, tokio::time::Instant)> {
@@ -6284,25 +5765,6 @@ impl SwarmCoordinator {
             from: ModelSessionState::Ready, to: ModelSessionState::Generating })?;
         handle.state = ModelSessionState::Generating;
         Ok((handle.llm_client.clone(), handle.model_id, handle.cancel.clone(), deadline))
-    }
-
-    #[cfg(any(test, feature = "test-utils"))]
-    pub fn session_llm_client(
-        &self,
-        instance_id: ModelInstanceId,
-    ) -> Option<Arc<dyn crate::llm::LlmClient>> {
-        self.inner
-            .registry
-            .lock()
-            .expect("registry poisoned")
-            .get(&instance_id)
-            .filter(|h| {
-                matches!(
-                    h.state,
-                    ModelSessionState::Ready | ModelSessionState::Generating
-                )
-            })
-            .map(|h| h.llm_client.clone())
     }
 
     fn generate_session_raw(
@@ -6570,15 +6032,6 @@ impl SwarmCoordinator {
                 errors.join(" | ")
             )))
         }
-    }
-
-    #[cfg(any(test, feature = "test-utils"))]
-    pub fn generate_session(
-        &self,
-        instance_id: ModelInstanceId,
-        request: GenerateRequest,
-    ) -> SwarmResult<TokenStream> {
-        self.generate_session_raw(instance_id, request)
     }
 
     pub fn generate_session_managed(
@@ -7503,19 +6956,6 @@ impl SwarmCoordinator {
                             "predecessor_message_ref": source_stage.output_message_ref,
                         }),
                     };
-                #[cfg(any(test, feature = "test-utils"))]
-                let authority_pause = {
-                    self.inner
-                        .routing_before_authority_request_commit_pause
-                        .lock()
-                        .expect("routing authority-request pause poisoned")
-                        .take()
-                };
-                #[cfg(any(test, feature = "test-utils"))]
-                if let Some((arrived, release)) = authority_pause {
-                    arrived.notify_one();
-                    release.notified().await;
-                }
                 let (requested_execution, request_message) = match execution_store
                     .record_authority_request(&claim, authority_lane_id.clone(), request_message)
                     .await
@@ -7822,19 +7262,6 @@ impl SwarmCoordinator {
                 return Err(SwarmError::LedgerFailed(format!(
                     "routing launch intent failed: {error}"
                 )));
-            }
-            #[cfg(any(test, feature = "test-utils"))]
-            let routing_pause = {
-                self.inner
-                    .routing_after_launch_intent_pause
-                    .lock()
-                    .expect("routing launch-intent pause poisoned")
-                    .take()
-            };
-            #[cfg(any(test, feature = "test-utils"))]
-            if let Some((arrived, release)) = routing_pause {
-                arrived.notify_one();
-                release.notified().await;
             }
             let launch_lease_ends = launch_intent
                 .ok()
@@ -8266,12 +7693,6 @@ impl SwarmCoordinator {
                     }
                 }
             }
-            #[cfg(any(test, feature = "test-utils"))]
-            let inject_output_failure = self
-                .inner
-                .fail_next_routing_output_persistence
-                .swap(false, Ordering::SeqCst);
-            #[cfg(not(any(test, feature = "test-utils")))]
             let inject_output_failure = false;
             let output_persistence = if inject_output_failure {
                 Err("injected routing output persistence failure".to_string())
@@ -8398,19 +7819,6 @@ impl SwarmCoordinator {
                             .lock()
                             .expect("unsettled routing stages poisoned")
                             .contains(&origin_claim.stage_id);
-                    #[cfg(any(test, feature = "test-utils"))]
-                    if refused.is_some() || !delayed {
-                        let routing_pause = self
-                            .inner
-                            .routing_before_dispatch_error_cleanup_pause
-                            .lock()
-                            .expect("routing dispatch-error pause poisoned")
-                            .take();
-                        if let Some((arrived, release)) = routing_pause {
-                            arrived.notify_one();
-                            release.notified().await;
-                        }
-                    }
                     if let Some(reason) = refused {
                         // No later attempt can launch this lane either, so the execution ends with that
                         // reason. A lease that ran out during the load does not change it, and the
@@ -8850,12 +8258,6 @@ impl SwarmCoordinator {
                 expected_model_id: stage.expected_model_id.clone(),
                 expected_provider: stage.expected_provider,
             };
-            #[cfg(any(test, feature = "test-utils"))]
-            let inject_persistence_failure = self
-                .inner
-                .fail_next_sibling_cancellation_persistence
-                .swap(false, Ordering::SeqCst);
-            #[cfg(not(any(test, feature = "test-utils")))]
             let inject_persistence_failure = false;
             let transition = if inject_persistence_failure {
                 Err("injected sibling cancellation persistence failure".to_string())
@@ -9002,43 +8404,6 @@ impl SwarmCoordinator {
         }
     }
 
-    #[cfg(any(test, feature = "test-utils"))]
-    pub fn set_routing_ack_continuation_failure_for_test(&self, execution_id: &str, stage_id: &str, message_id: &str) {
-        assert!(!execution_id.is_empty() && !stage_id.is_empty() && !message_id.is_empty());
-        *self.inner.routing_ack_continuation_failure.lock().expect("routing ACK fault state poisoned") =
-            Some((execution_id.to_owned(), stage_id.to_owned(), message_id.to_owned()));
-    }
-
-    #[cfg(any(test, feature = "test-utils"))]
-    pub fn clear_routing_ack_continuation_failure_for_test(&self) {
-        self.inner.routing_ack_continuation_failure.lock().expect("routing ACK fault state poisoned").take();
-    }
-
-    /// Inject a one-shot final service validation failure only after the real
-    /// ACK commit and coordinator resume both succeeded. No authority is changed.
-    #[cfg(any(test, feature = "test-utils"))]
-    pub fn set_routing_ack_service_validation_failure_for_test(&self, execution_id: &str, stage_id: &str, message_id: &str) {
-        assert!(!execution_id.is_empty() && !stage_id.is_empty() && !message_id.is_empty());
-        *self.inner.routing_ack_service_validation_failure.lock().expect("routing ACK service fault state poisoned") =
-            Some((execution_id.to_owned(), stage_id.to_owned(), message_id.to_owned()));
-    }
-
-    #[cfg(any(test, feature = "test-utils"))]
-    pub fn clear_routing_ack_service_validation_failure_for_test(&self) {
-        self.inner.routing_ack_service_validation_failure.lock().expect("routing ACK service fault state poisoned").take();
-    }
-
-    #[cfg(any(test, feature = "test-utils"))]
-    pub(crate) fn take_routing_ack_service_validation_failure_for_test(&self, execution_id: &str, stage_id: &str, message_id: &str) -> bool {
-        let mut fault = self.inner.routing_ack_service_validation_failure.lock().expect("routing ACK service fault state poisoned");
-        if fault.as_ref().is_some_and(|(execution, stage, message)|
-            execution == execution_id && stage == stage_id && message == message_id) {
-            fault.take();
-            return true;
-        }
-        false
-    }
-
     /// Commits the acknowledgement alone. It drives no stage.
     pub(crate) async fn acknowledge_routing_authority(
         &self,
@@ -9048,19 +8413,6 @@ impl SwarmCoordinator {
         message_id: &str,
     ) -> Result<RoutingAuthorityAcknowledgement, RoutingAuthorityCompletionError> {
         let operation_id = permit.operation_id();
-        #[cfg(any(test, feature = "test-utils"))]
-        let acknowledgement_pause = {
-            self.inner
-                .routing_before_acknowledgement_pause
-                .lock()
-                .expect("routing acknowledgement pause poisoned")
-                .take()
-        };
-        #[cfg(any(test, feature = "test-utils"))]
-        if let Some((arrived, release)) = acknowledgement_pause {
-            arrived.notify_one();
-            release.notified().await;
-        }
         let completion =
             self.complete_authority_routing_stage(permit, execution_id, stage_id, message_id);
         let execution = Box::pin(completion).await?;
@@ -9087,30 +8439,13 @@ impl SwarmCoordinator {
             committed_execution_event_id,
             operation_id,
         } = acknowledged;
-        #[cfg(not(any(test, feature = "test-utils")))]
         let _ = (stage_id, message_id);
-        #[cfg(any(test, feature = "test-utils"))]
-        {
-            let mut fault = self.inner.routing_ack_continuation_failure.lock().expect("routing ACK fault state poisoned");
-            if fault.as_ref().is_some_and(|(execution, stage, message)|
-                execution == &execution_id && stage == &stage_id && message == &message_id) {
-                fault.take();
-                return Err(RoutingAuthorityCompletionError::AcknowledgementCommitted {
-                    event_id: committed_execution_event_id, operation_id,
-                    error: SwarmError::LedgerFailed("injected continuation failure".into()),
-                });
-            }
-        }
         let batch = self.drive_routing_lifecycle(&execution_id, launches).await.map_err(|error|
             RoutingAuthorityCompletionError::AcknowledgementCommitted {
                 event_id: committed_execution_event_id.clone(), operation_id, error,
             })?;
         Ok(RoutingAuthorityCompletion {
             batch,
-            #[cfg(any(test, feature = "test-utils"))]
-            committed_execution_event_id,
-            #[cfg(any(test, feature = "test-utils"))]
-            operation_id,
         })
     }
 
@@ -9292,16 +8627,6 @@ impl SwarmCoordinator {
         // reclaim already owns, whereas a persistence failure after teardown
         // leaves a run whose recorded outcome contradicts the operator action
         // and cannot be repaired from state.
-        #[cfg(any(test, feature = "test-utils"))]
-        if self
-            .inner
-            .fail_next_routing_cancellation_persistence
-            .swap(false, Ordering::SeqCst)
-        {
-            return Err(SwarmError::LedgerFailed(
-                "injected routing cancellation persistence failure".into(),
-            ));
-        }
         let cancelled = store
             .cancel_execution(execution_id, reason)
             .await
@@ -9686,134 +9011,6 @@ impl SwarmCoordinator {
         }
     }
 
-    #[cfg(test)]
-    pub(crate) async fn duplicate_insert_after_factory_create_for_test(
-        &self,
-        request: SpawnRequest,
-        live: LiveSession,
-    ) -> SwarmResult<ModelInstanceId> {
-        let committed_memory_bytes = request.committed_memory_bytes.unwrap_or(0);
-        let committed_memory_reservation =
-            CommittedMemoryReservation::reserve(Arc::clone(&self.inner), committed_memory_bytes)
-                .map_err(|dimension| SwarmError::BudgetExhausted { dimension })?;
-        let cap = self.inner.effective_max_concurrent.load(Ordering::SeqCst);
-        let permit = self
-            .inner
-            .semaphore
-            .clone()
-            .try_acquire_owned()
-            .map(|permit| RunSlot { _permit: permit, _work_unit: None })
-            .map_err(|_| SwarmError::ConcurrencyCapReached {
-                in_flight: cap.saturating_sub(self.inner.semaphore.available_permits()),
-                cap,
-            })?;
-        let spawn_generation = self
-            .inner
-            .checkout_lease_generation
-            .fetch_add(1, Ordering::SeqCst)
-            + 1;
-        match self.try_insert_loading_with_memory_handoff(
-            &request,
-            live,
-            permit,
-            None,
-            committed_memory_reservation,
-            spawn_generation,
-            None,
-            None,
-            None,
-        ) {
-            Ok(()) => Err(SwarmError::Internal(format!(
-                "duplicate insertion test seam expected a live winner for {}",
-                request.instance_id
-            ))),
-            Err((
-                TryInsertLoadingError::Duplicate {
-                    live,
-                    permit,
-                    checkout_lease,
-                },
-                committed_memory_reservation,
-            )) => {
-                self.rollback_duplicate_after_factory_create(
-                    &request,
-                    live,
-                    permit,
-                    checkout_lease,
-                    committed_memory_reservation,
-                )
-                .await
-            }
-            Err((
-                TryInsertLoadingError::EventSink {
-                    live,
-                    permit,
-                    checkout_lease,
-                    error,
-                },
-                committed_memory_reservation,
-            )) => {
-                self.rollback_spawn_event_failure_after_factory_create(
-                    &request,
-                    live,
-                    permit,
-                    checkout_lease,
-                    committed_memory_reservation,
-                    error,
-                )
-                .await
-            }
-        }
-    }
-
-    #[cfg(test)]
-    pub(crate) async fn successful_insert_ownership_handoff_for_test(
-        &self,
-        request: SpawnRequest,
-        live: LiveSession,
-    ) -> SwarmResult<ModelInstanceId> {
-        let committed_memory_bytes = request.committed_memory_bytes.unwrap_or(0);
-        let committed_memory_reservation =
-            CommittedMemoryReservation::reserve(Arc::clone(&self.inner), committed_memory_bytes)
-                .map_err(|dimension| SwarmError::BudgetExhausted { dimension })?;
-        let cap = self.inner.effective_max_concurrent.load(Ordering::SeqCst);
-        let permit = self
-            .inner
-            .semaphore
-            .clone()
-            .try_acquire_owned()
-            .map(|permit| RunSlot { _permit: permit, _work_unit: None })
-            .map_err(|_| SwarmError::ConcurrencyCapReached {
-                in_flight: cap.saturating_sub(self.inner.semaphore.available_permits()),
-                cap,
-            })?;
-        let spawn_generation = self
-            .inner
-            .checkout_lease_generation
-            .fetch_add(1, Ordering::SeqCst)
-            + 1;
-        match self.try_insert_loading_with_memory_handoff(
-            &request,
-            live,
-            permit,
-            None,
-            committed_memory_reservation,
-            spawn_generation,
-            None,
-            None,
-            None,
-        ) {
-            Ok(()) => {
-                std::future::pending::<()>().await;
-                Ok(request.instance_id)
-            }
-            Err((TryInsertLoadingError::Duplicate { .. }, _reservation)) => {
-                Err(SwarmError::DuplicateInstance(request.instance_id))
-            }
-            Err((TryInsertLoadingError::EventSink { error, .. }, _reservation)) => Err(error),
-        }
-    }
-
     fn mark_dexterity_model_lane_persisted(&self, instance_id: ModelInstanceId) -> SwarmResult<()> {
         let mut registry = self.inner.registry.lock().expect("registry poisoned");
         let handle = registry
@@ -9881,33 +9078,6 @@ impl SwarmCoordinator {
             super::model_lane::NewModelLane,
         ),
     ) -> super::model_lane::ModelLaneResult<(ModelLaneRunRecord, ModelLaneRecord)> {
-        #[cfg(any(test, feature = "test-utils"))]
-        let fault = self
-            .inner
-            .lane_save_fault
-            .lock()
-            .expect("lane save fault poisoned")
-            .take();
-        #[cfg(any(test, feature = "test-utils"))]
-        let timed_out = || {
-            super::model_lane::ModelLaneError::Surreal(
-                crate::storage::surreal::SurrealStorageError::StatementTimeout { waited_ms: 0 },
-            )
-        };
-        #[cfg(any(test, feature = "test-utils"))]
-        match &fault {
-            Some(LaneSaveFaultForTest::NotApplied) => return Err(timed_out()),
-            Some(LaneSaveFaultForTest::Pause { arrived, release }) => {
-                arrived.notify_one();
-                release.notified().await;
-            }
-            Some(
-                LaneSaveFaultForTest::AppliedButTimedOut
-                | LaneSaveFaultForTest::PauseBeforeRunRead { .. }
-                | LaneSaveFaultForTest::PauseBeforeLaneRead { .. },
-            )
-            | None => {}
-        }
         // Under an Update the save obtains the Create itself and reports its grant.
         if let Some(create) = Self::current_workspace_operation(
             store,
@@ -9932,102 +9102,8 @@ impl SwarmCoordinator {
                 None => store.record_prepared_launch(records).await,
             }
         };
-        #[cfg(any(test, feature = "test-utils"))]
-        let save = {
-            use super::model_lane::{RunLaunchPauseForTest, PAUSED_RUN_LAUNCH};
-            let pause = match &fault {
-                Some(LaneSaveFaultForTest::PauseBeforeRunRead { arrived, release }) => Some((
-                    RunLaunchPauseForTest::BeforeRunRead,
-                    arrived.clone(),
-                    release.clone(),
-                )),
-                Some(LaneSaveFaultForTest::PauseBeforeLaneRead { arrived, release }) => Some((
-                    RunLaunchPauseForTest::BeforeLaneRead,
-                    arrived.clone(),
-                    release.clone(),
-                )),
-                _ => None,
-            };
-            let save = Box::pin(save);
-            async move {
-                match pause {
-                    Some(pause) => PAUSED_RUN_LAUNCH.scope(pause, save).await,
-                    None => save.await,
-                }
-            }
-        };
         let saved = save.await;
-        #[cfg(any(test, feature = "test-utils"))]
-        if matches!(fault, Some(LaneSaveFaultForTest::AppliedButTimedOut)) {
-            saved?;
-            return Err(timed_out());
-        }
         saved
-    }
-
-    #[cfg(any(test, feature = "test-utils"))]
-    pub fn set_lane_save_fault_for_test(&self, fault: LaneSaveFaultForTest) {
-        *self
-            .inner
-            .lane_save_fault
-            .lock()
-            .expect("lane save fault poisoned") = Some(fault);
-    }
-
-    /// The next terminal lane write is made, but its result is reported as uncertain.
-    #[cfg(any(test, feature = "test-utils"))]
-    pub fn set_terminal_commit_uncertain_for_test(&self) {
-        self.inner
-            .terminal_commit_uncertain
-            .store(true, Ordering::SeqCst);
-    }
-
-    /// Makes a live session count as a stage of `execution_id`.
-    #[cfg(any(test, feature = "test-utils"))]
-    pub fn set_session_routing_execution_for_test(
-        &self,
-        instance_id: ModelInstanceId,
-        execution_id: &str,
-    ) {
-        self.set_session_routing_stage_for_test(instance_id, execution_id, "stage", 1);
-    }
-
-    /// Makes a live session count as this attempt of a stage of `execution_id`.
-    #[cfg(any(test, feature = "test-utils"))]
-    pub fn set_session_routing_stage_for_test(
-        &self,
-        instance_id: ModelInstanceId,
-        execution_id: &str,
-        stage_id: &str,
-        attempt: u32,
-    ) {
-        self.inner
-            .registry
-            .lock()
-            .expect("registry poisoned")
-            .get_mut(&instance_id)
-            .expect("live session")
-            .routing_attempt = Some(RoutingAttemptIdentity {
-            execution_id: execution_id.to_owned(),
-            stage_id: stage_id.to_owned(),
-            attempt,
-        });
-    }
-
-    /// Makes a live session name `consent_receipt_id`, as lanes under one consent do.
-    #[cfg(any(test, feature = "test-utils"))]
-    pub fn set_session_consent_for_test(
-        &self,
-        instance_id: ModelInstanceId,
-        consent_receipt_id: &str,
-    ) {
-        self.inner
-            .registry
-            .lock()
-            .expect("registry poisoned")
-            .get_mut(&instance_id)
-            .expect("live session")
-            .dexterity_consent_receipt_id = Some(consent_receipt_id.to_owned());
     }
 
     fn take_pending_checkout_lease(
@@ -11011,20 +10087,6 @@ impl SwarmCoordinator {
             (None, None) => Either::Right(write),
         };
         let written = tokio::time::timeout(self.inner.config.teardown_timeout, write).await;
-        #[cfg(any(test, feature = "test-utils"))]
-        let written = if self
-            .inner
-            .terminal_commit_uncertain
-            .swap(false, Ordering::SeqCst)
-        {
-            Ok(Err(super::model_lane::ModelLaneError::Surreal(
-                crate::storage::surreal::SurrealStorageError::TransactionSettlementPending {
-                    operation_id: Uuid::now_v7(),
-                },
-            )))
-        } else {
-            written
-        };
         if let Some(run_id) = run_id.filter(|_| stopped && !matches!(written, Ok(Ok(_)))) {
             warn_checkpoint_missing(&run_id, &lane_id, STOPPED_FOR_AN_UNSTORED_END);
         }
@@ -11714,10 +10776,6 @@ impl SwarmCoordinator {
 
         let checkpoint = self.inner.checkpoints.run(limit, at_end, |deadline| {
             SurrealStorage::with_operation_deadline(deadline, async move {
-                #[cfg(any(test, feature = "test-utils"))]
-                while self.inner.stall_checkpoints.load(Ordering::SeqCst) {
-                    tokio::time::sleep(Duration::from_millis(10)).await;
-                }
                 let Some(create) = create else {
                     return Err("the caller has no workspace Create for it".to_owned());
                 };
@@ -12131,19 +11189,6 @@ impl SwarmCoordinator {
             })
             .collect();
 
-        #[cfg(any(test, feature = "test-utils"))]
-        let cleanup_retry_pause = {
-            self.inner
-                .cleanup_retry_after_snapshot_pause
-                .lock()
-                .expect("cleanup retry snapshot pause poisoned")
-                .take()
-        };
-        #[cfg(any(test, feature = "test-utils"))]
-        if let Some((arrived, release)) = cleanup_retry_pause {
-            arrived.notify_one();
-            release.notified().await;
-        }
         unfinished
     }
 
@@ -12655,20 +11700,6 @@ async fn reap_expired(inner: &Arc<Inner>) {
             .collect()
     };
 
-    #[cfg(any(test, feature = "test-utils"))]
-    let reaper_pause = {
-        inner
-            .reaper_after_snapshot_pause
-            .lock()
-            .expect("reaper snapshot pause poisoned")
-            .take()
-    };
-    #[cfg(any(test, feature = "test-utils"))]
-    if let Some((arrived, release)) = reaper_pause {
-        arrived.notify_one();
-        release.notified().await;
-    }
-
     for (instance_id, spawn_generation, owner, terminal, reason, exit_code) in expired {
         let _ = inner
             .sink
@@ -12712,497 +11743,4 @@ async fn reap_expired(inner: &Arc<Inner>) {
 pub(crate) enum ValidatorProducerRegistrationFailure {
     Runtime(SwarmError),
     Authority(crate::storage::surreal::resource_authority::ResourceAuthorityError),
-}
-
-#[cfg(test)]
-mod routing_heartbeat_tests {
-    use super::*;
-    use crate::storage::surreal::{
-        resource_authority::ResourceAuthorityError, SurrealStorageError,
-    };
-
-    #[test]
-    fn heartbeat_retries_only_while_the_lease_leaves_room_for_a_capture() {
-        let now = 1_000_000;
-        assert!(routing_lease_allows_retry(Some(1_020_000), now));
-        assert!(routing_lease_allows_retry(Some(1_006_001), now));
-        assert!(!routing_lease_allows_retry(Some(1_006_000), now));
-        assert!(!routing_lease_allows_retry(Some(999_999), now));
-        assert!(!routing_lease_allows_retry(None, now));
-    }
-
-    #[test]
-    fn only_a_delayed_or_ambiguous_capture_is_tried_again() {
-        let operation_id = Uuid::now_v7();
-        for delayed in [
-            SurrealStorageError::TransactionSettlementPending { operation_id },
-            SurrealStorageError::ResourceAuthorityUnavailable,
-            SurrealStorageError::StatementTimeout { waited_ms: 1 },
-            SurrealStorageError::StatementBudgetExhausted { budget_ms: 0 },
-        ] {
-            let error = ResourceAuthorityError::Storage(delayed);
-            assert!(routing_capture_is_unknown(&error), "{error}");
-        }
-        // What a capture returns when its run check fails, for a delay as for a mismatch. The source
-        // check fails when that text changes, because the capture would then count as refused.
-        assert!(routing_capture_is_unknown(
-            &ResourceAuthorityError::InvalidInput("routing captured scope differs")
-        ));
-        assert!(include_str!("../storage/surreal/resource_authority.rs").contains(
-            "let absent = ResourceAuthorityError::InvalidInput(\"routing captured scope differs\");"
-        ));
-        let denied = || ResourceAuthorityError::Denied {
-            decision_id: "decision".into(),
-        };
-        for refused in [
-            denied(),
-            ResourceAuthorityError::InvalidInput("authentication denied"),
-            // How a denial arrives after it passed through the storage error.
-            ResourceAuthorityError::Storage(denied().into()),
-            ResourceAuthorityError::Storage(SurrealStorageError::TransactionAuthorityRequired),
-            ResourceAuthorityError::Storage(SurrealStorageError::Closed),
-        ] {
-            assert!(!routing_capture_is_unknown(&refused), "{refused}");
-        }
-    }
-
-    #[test]
-    fn only_a_definite_store_failure_may_fail_a_stage() {
-        use super::super::model_lane::ModelLaneError;
-        use crate::storage::StorageError;
-        use RoutingStoreFailure::{Definite, Delayed, Unknown};
-
-        let conflict = "Transaction conflict: Resource busy. This transaction can be retried";
-        let record = |reason| SurrealStorageError::InvalidModelLaneRecord { reason };
-        let fence = "ContextBundle coordination fence is not current";
-        let denied = ResourceAuthorityError::Denied {
-            decision_id: "decision".into(),
-        };
-        let cases: Vec<(ModelLaneError, RoutingStoreFailure)> = vec![
-            (ModelLaneStore::routing_stage_lane_changed("lane"), Unknown),
-            (
-                SurrealStorageError::TransactionSettlementPending {
-                    operation_id: Uuid::now_v7(),
-                }
-                .into(),
-                Delayed,
-            ),
-            (
-                SurrealStorageError::ResourceAuthorityUnavailable.into(),
-                Delayed,
-            ),
-            (
-                SurrealStorageError::StatementTimeout { waited_ms: 1 }.into(),
-                Delayed,
-            ),
-            (
-                SurrealStorageError::StatementBudgetExhausted { budget_ms: 0 }.into(),
-                Delayed,
-            ),
-            (
-                SurrealStorageError::Database(surrealdb::Error::internal(conflict.into())).into(),
-                Delayed,
-            ),
-            (StorageError::Database(conflict.into()).into(), Delayed),
-            (ModelLaneError::NotFound("run".into()), Definite),
-            (ModelLaneError::IntegrityViolation("run".into()), Definite),
-            (ModelLaneError::InvalidInput("plan".into()), Definite),
-            (ModelLaneError::AuthorityDenied("differs".into()), Definite),
-            // What the damaged decision of the dispatch test gives.
-            (
-                record("model-lane authority/EventLedger envelope mismatch").into(),
-                Definite,
-            ),
-            // These can hide a delay.
-            (
-                ResourceAuthorityError::InvalidInput(ROUTING_CAPTURE_AMBIGUOUS).into(),
-                Unknown,
-            ),
-            (denied.into(), Unknown),
-            (record(fence).into(), Unknown),
-            (
-                SurrealStorageError::TransactionAuthorityRequired.into(),
-                Unknown,
-            ),
-            (SurrealStorageError::Closed.into(), Unknown),
-            (StorageError::Database("other".into()).into(), Unknown),
-        ];
-        for (error, expected) in cases {
-            assert_eq!(classify_routing_store_failure(&error), expected, "{error}");
-            let text = format!("routing launch intent failed: {error}");
-            // The dispatch loop sees only this text. It must recognise every delay, and no definite
-            // failure may pass for one.
-            match expected {
-                Delayed => assert!(routing_error_text_is_inconclusive(&text), "{text}"),
-                Definite => assert!(!routing_error_text_is_inconclusive(&text), "{text}"),
-                Unknown => {}
-            }
-            if expected != Definite {
-                assert!(!routing_read_text_is_definite(&text), "{text}");
-            }
-        }
-        let damaged = ModelLaneError::from(record("damaged")).to_string();
-        assert!(routing_read_text_is_definite(&damaged), "{damaged}");
-    }
-
-    #[test]
-    fn a_failed_stage_with_an_expired_lease_is_still_ours() {
-        use super::super::routing_execution::ModelLaneRoutingStageClaim;
-        use RoutingOriginClaim::{Current, Expired, Gone};
-
-        let claim = ModelLaneRoutingStageClaim {
-            execution_id: "execution".into(),
-            stage_id: "stage".into(),
-            attempt: 2,
-            fencing_token: "fence".into(),
-            lease_owner: "owner".into(),
-            lease_expires_at_unix_ms: 1_000,
-            dispatch_target: super::super::routing::ModelLaneRoutingDispatchTarget::LocalModel,
-            expected_run_id: "run".into(),
-            expected_lane_id: "lane".into(),
-            expected_model_id: "model".into(),
-            expected_provider: None,
-        };
-        let origin = |attempt, fence, owner, lease| {
-            routing_origin_claim(&claim, attempt, fence, owner, lease, 5_000)
-        };
-        let (fence, owner) = (Some("fence"), Some("owner"));
-        // The stored lease counts, not the one the claim started with.
-        assert_eq!(origin(2, fence, owner, Some(6_000)), Current);
-        assert_eq!(origin(2, fence, owner, Some(5_000)), Current);
-        assert_eq!(origin(2, fence, owner, Some(4_999)), Expired);
-        // Taken over, with a lease that runs or has ended again.
-        assert_eq!(origin(3, Some("other"), owner, Some(6_000)), Gone);
-        assert_eq!(origin(2, Some("other"), owner, Some(4_999)), Gone);
-        assert_eq!(origin(2, fence, Some("other"), Some(4_999)), Gone);
-        // A stage that has ended holds no claim.
-        assert_eq!(origin(2, None, None, None), Gone);
-    }
-
-    #[test]
-    fn a_launch_follows_the_stored_lane_and_not_the_attempt() {
-        use RoutingRunFailure::{Definite, Unsettled};
-
-        assert_eq!(routing_launch_generation(None), Ok(0));
-        let after =
-            |status, generation| routing_launch_generation(Some((&status, false, generation)));
-        assert_eq!(after(ModelLaneStatus::Failed, 0), Ok(1));
-        assert_eq!(after(ModelLaneStatus::Cancelled, 1), Ok(2));
-        for (status, generation) in [
-            (ModelLaneStatus::Cancelled, i64::MAX),
-            (ModelLaneStatus::Completed, 0),
-        ] {
-            assert!(matches!(after(status, generation), Err(Definite(_))));
-        }
-        for status in [
-            ModelLaneStatus::Planned,
-            ModelLaneStatus::Ready,
-            ModelLaneStatus::Running,
-            ModelLaneStatus::Waiting,
-            ModelLaneStatus::Reclaimable,
-        ] {
-            assert!(matches!(after(status, 0), Err(Unsettled(_))));
-        }
-        for status in [
-            ModelLaneStatus::Ready,
-            ModelLaneStatus::Failed,
-            ModelLaneStatus::Cancelled,
-            ModelLaneStatus::Completed,
-        ] {
-            let refused = routing_launch_generation(Some((&status, true, 0)));
-            assert!(matches!(refused, Err(Definite(_))));
-        }
-    }
-
-    #[test]
-    fn a_provider_message_never_counts_as_a_store_delay() {
-        use crate::model_runtime::ModelRuntimeError;
-
-        let delay = SurrealStorageError::StatementTimeout { waited_ms: 1 }.to_string();
-        let ended = |message: String| {
-            routing_generation_ended_on_store_delay(&ModelRuntimeError::GenerateError(message))
-        };
-        assert!(ended(format!("{TERMINAL_EVENT_REJECTED}{delay}")));
-        assert!(!ended(format!("{TERMINAL_EVENT_REJECTED}damaged")));
-        assert!(!ended(delay.clone()));
-        assert!(!ended(format!(
-            "{TERMINAL_EVENT_REJECTED}damaged; provider result: {delay}"
-        )));
-        assert!(!routing_generation_ended_on_store_delay(
-            &ModelRuntimeError::Cancelled
-        ));
-    }
-
-    #[test]
-    fn the_run_read_ends_before_the_lease() {
-        let now = 1_000_000;
-        assert_eq!(
-            routing_run_read_limit(Some(1_030_000), now),
-            Duration::from_secs(25)
-        );
-        assert_eq!(routing_run_read_limit(Some(1_004_000), now), Duration::ZERO);
-        assert_eq!(routing_run_read_limit(None, now), Duration::ZERO);
-    }
-
-    #[tokio::test]
-    async fn running_stages_are_driven_while_the_dispatch_loop_reads() {
-        // The read ends only after the stage has run, so a loop that does not drive it would hang.
-        let (sender, receiver) = tokio::sync::oneshot::channel();
-        let mut pending = futures::stream::FuturesUnordered::new();
-        pending.push(async move {
-            sender.send(7).expect("the read waits");
-            "stage"
-        });
-        let mut queued = std::collections::VecDeque::new();
-        let read = drive_routing_stages_during(&mut pending, &mut queued, Box::pin(receiver));
-        let read = tokio::time::timeout(Duration::from_secs(10), read).await;
-        assert_eq!(read.expect("the stage was driven"), Ok(7));
-        assert_eq!(queued, ["stage"]);
-    }
-}
-
-#[cfg(test)]
-mod routing_spawn_admission_tests {
-    use super::super::{events::RecordingSwarmSink, model_lane::ModelLaneError};
-    use super::*;
-    use crate::model_runtime::registry::RuntimeBinding;
-    use crate::process_ledger::{LedgerBatcherConfig, NoopOverflowSink};
-    use crate::storage::surreal::SurrealStorageError;
-    use tokio::sync::Notify;
-
-    /// Fails a launch once it is released, so that the launch can be looked at while it is pending.
-    #[derive(Default)]
-    struct HeldFactory {
-        entered: Notify,
-        release: Notify,
-    }
-
-    #[async_trait::async_trait]
-    impl ModelSessionFactory for HeldFactory {
-        async fn create(&self, _request: &SpawnRequest) -> SwarmResult<LiveSession> {
-            self.entered.notify_one();
-            self.release.notified().await;
-            Err(SwarmError::FactoryFailed("injected".to_owned()))
-        }
-    }
-
-    /// The stage reads the note only after the launch failed, long after the pending spawn was
-    /// published.
-    #[tokio::test]
-    async fn a_note_on_a_published_launch_reaches_its_stage() {
-        let refusal = ModelLaneError::launch_grant_refused();
-        let refused = refusal.to_string();
-        for (error, unsettled, refused) in [
-            (
-                ModelLaneError::Surreal(SurrealStorageError::StatementTimeout { waited_ms: 1 }),
-                true,
-                None,
-            ),
-            // A launch whose grant ended after the check cannot see its run or lane.
-            (ModelLaneError::launch_records_hidden(), true, None),
-            (
-                ModelLaneError::NotFound("another record".to_owned()),
-                false,
-                None,
-            ),
-            (
-                ModelLaneError::InvalidInput("definite".to_owned()),
-                false,
-                None,
-            ),
-            // The same text in another error, for example of a launch that failed for its own reason.
-            (ModelLaneError::InvalidInput(refused.clone()), false, None),
-            (refusal, false, Some(refused)),
-        ] {
-            let factory = Arc::new(HeldFactory::default());
-            let (ledger, _drain) = LedgerBatcher::manual_for_tests(
-                LedgerBatcherConfig::default(),
-                Arc::new(NoopOverflowSink),
-            )
-            .expect("manual ledger");
-            let coordinator = SwarmCoordinator::new_legacy_without_dexterity_for_tests(
-                SwarmConfig::new(RunBudget::defaulted(1)),
-                factory.clone(),
-                Arc::new(RecordingSwarmSink::new()),
-                ledger,
-            );
-            let identity = RoutingAttemptIdentity {
-                execution_id: "execution".to_owned(),
-                stage_id: "stage".to_owned(),
-                attempt: 1,
-            };
-            let instance_id = ModelInstanceId::new(ModelId::new_v7(), 0);
-            let request =
-                SpawnRequest::new(instance_id, RuntimeBinding::LlamaCpp, "owner", "parent")
-                    .with_routing_attempt(identity.clone());
-            let admission = coordinator
-                .begin_routing_spawn_admission(identity.clone(), instance_id)
-                .expect("admit the stage");
-            let spawn = Box::pin(coordinator.spawn_session_with_run(request, None, None, None, None));
-            let note = async {
-                factory.entered.notified().await;
-                assert!(coordinator
-                    .inner
-                    .pending_spawns
-                    .lock()
-                    .expect("pending spawns poisoned")
-                    .contains_key(&instance_id));
-                coordinator.note_routing_launch_error(Some(&identity), instance_id, &error);
-                factory.release.notify_one();
-            };
-            let (spawned, ()) =
-                tokio::time::timeout(Duration::from_secs(30), async { tokio::join!(spawn, note) })
-                    .await
-                    .expect("the launch reaches its factory");
-            spawned.expect_err("the factory fails");
-            assert_eq!(admission.is_unsettled(), unsettled, "{error}");
-            assert_eq!(admission.refusal(), refused, "{error}");
-            drop(admission);
-            assert!(coordinator
-                .inner
-                .routing_spawn_admissions
-                .lock()
-                .expect("routing spawn admissions poisoned")
-                .is_empty());
-        }
-    }
-}
-
-#[cfg(test)]
-mod checkpoint_limit_tests {
-    use super::*;
-
-    const LONG: Duration = Duration::from_secs(60);
-
-    fn left_out(limits: &CheckpointLimits) -> usize {
-        limits.left_out.load(Ordering::SeqCst)
-    }
-
-    #[tokio::test]
-    async fn a_checkpoint_stops_at_its_limit_and_at_the_shutdown() {
-        let limits = CheckpointLimits::new(CHECKPOINT_LIMIT);
-        assert!(matches!(
-            limits.run(LONG, false, |_| async { 7 }).await,
-            LimitedCheckpoint::Finished(7)
-        ));
-        let short = Duration::from_millis(20);
-        let slow = limits
-            .run(short, true, |_| std::future::pending::<()>())
-            .await;
-        assert!(matches!(slow, LimitedCheckpoint::TimedOut(limit) if limit == short));
-        assert_eq!(
-            left_out(&limits),
-            0,
-            "a slow checkpoint has its own warning"
-        );
-
-        let running = limits.run(LONG, true, |_| std::future::pending::<()>());
-        let (stopped, ()) = tokio::join!(running, async { limits.stopping.cancel() });
-        assert!(matches!(stopped, LimitedCheckpoint::LeftOut));
-        // A launch is no longer recorded, not even started.
-        let launch = limits.run(LONG, false, |_| async {
-            panic!("started after the shutdown began")
-        });
-        assert!(matches!(launch.await, LimitedCheckpoint::LeftOut));
-        assert_eq!(left_out(&limits), 2);
-    }
-
-    #[tokio::test]
-    async fn all_ends_of_a_shutdown_share_one_budget() {
-        let budget = Duration::from_millis(200);
-        let limits = CheckpointLimits::new(budget);
-        limits.stopping.cancel();
-        assert!(matches!(
-            limits.run(LONG, true, |_| async { 7 }).await,
-            LimitedCheckpoint::Finished(7)
-        ));
-        let started = std::time::Instant::now();
-        let ends = (0..20).map(|_| limits.run(LONG, true, |_| std::future::pending::<()>()));
-        for end in futures::future::join_all(ends).await {
-            assert!(matches!(end, LimitedCheckpoint::LeftOut));
-        }
-        // One of them used up the budget. With a budget for each, this would take four seconds.
-        assert!(started.elapsed() < budget * 10, "{:?}", started.elapsed());
-        assert_eq!(left_out(&limits), 20);
-    }
-}
-
-#[cfg(all(test, feature = "test-utils", feature = "surreal-test-support"))]
-impl SwarmCoordinator {
-    /// Repeats for a running session the step of its launch that keeps the operation of the current task. Returns
-    /// whether one was kept.
-    pub(super) fn keep_launch_operation_again_for_test(&self, instance_id: ModelInstanceId) -> bool {
-        let store = self.inner.model_lane_store.as_ref().expect("the coordinator has a store");
-        let spawn_generation = {
-            let mut registry = self.inner.registry.lock().expect("registry poisoned");
-            let handle = registry.get_mut(&instance_id).expect("the session runs");
-            handle.launch_operation = None;
-            handle.spawn_generation
-        };
-        self.keep_launch_operation(store, instance_id, spawn_generation);
-        let registry = self.inner.registry.lock().expect("registry poisoned");
-        registry[&instance_id].launch_operation.is_some()
-    }
-}
-
-#[cfg(test)]
-mod retained_terminal_authority_tests {
-    use super::*;
-
-    // The retained operation holds a session token.
-    static_assertions::assert_not_impl_any!(RetainedTerminalAuthority: std::fmt::Debug);
-    static_assertions::assert_not_impl_any!(CapturedWorkspaceCreate: std::fmt::Debug);
-    static_assertions::assert_not_impl_any!(LaunchOperation: std::fmt::Debug);
-    static_assertions::assert_not_impl_any!(CapturedModelLaneOperation: std::fmt::Debug);
-
-    #[test]
-    fn a_create_fits_only_the_grant_of_a_known_launch() {
-        let create = CapturedWorkspaceCreate {
-            operation: Box::new(crate::storage::surreal::capture_model_lane_operation()),
-            grant_id: "launch".to_owned(),
-        };
-        assert!(create.is_of_launch(Some("launch")));
-        assert!(!create.is_of_launch(Some("other")));
-        // Unknown: the database decides when the lane is written.
-        assert!(create.is_of_launch(None));
-    }
-
-    #[test]
-    fn retained_operation_serves_only_the_intent_it_was_captured_for() {
-        let process_uuid = Uuid::now_v7();
-        let retained = RetainedTerminalAuthority {
-            create: CapturedWorkspaceCreate {
-                operation: Box::new(crate::storage::surreal::capture_model_lane_operation()),
-                grant_id: "launch".to_owned(),
-            },
-            spawn_generation: 7,
-            process_uuid,
-            lane_id: "lane-a".to_owned(),
-            terminal: ModelSessionState::Failed,
-        };
-        let serves = |generation, process, lane, terminal| {
-            retained
-                .for_intent(generation, process, lane, terminal)
-                .is_some()
-        };
-        let failed = ModelSessionState::Failed;
-        // Repeatable until the commit settles, because the first use may fail.
-        assert!(serves(7, process_uuid, "lane-a", failed));
-        assert!(serves(7, process_uuid, "lane-a", failed));
-        assert!(!serves(8, process_uuid, "lane-a", failed));
-        assert!(!serves(7, Uuid::now_v7(), "lane-a", failed));
-        assert!(!serves(7, process_uuid, "lane-b", failed));
-        assert!(!serves(
-            7,
-            process_uuid,
-            "lane-a",
-            ModelSessionState::Cancelled
-        ));
-        assert!(!serves(
-            7,
-            process_uuid,
-            "lane-a",
-            ModelSessionState::Completed
-        ));
-    }
 }

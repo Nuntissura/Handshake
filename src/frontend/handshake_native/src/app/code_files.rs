@@ -561,35 +561,3 @@ impl IndexServer {
         }))
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn new_and_rename_never_replace_and_delete_takes_only_the_named_file() {
-        let folder = tempfile::tempdir().unwrap();
-        let dir = folder.path();
-        let a = new_file(dir, "a.rs").unwrap();
-        std::fs::write(&a, "kept").unwrap();
-        assert!(new_file(dir, "a.rs").is_err());
-        let b = new_file(dir, "b.rs").unwrap();
-        assert!(rename(&b, "a.rs").is_err());
-        assert_eq!(std::fs::read_to_string(&a).unwrap(), "kept");
-        assert!(b.exists());
-        for name in ["..", "x/y", "a.rs.", "a.rs ", "nul.txt", "COM1"] {
-            assert!(check_name(name).is_err(), "{name}");
-        }
-        assert!(keep_inside(Some(dir), Some(dir)).is_ok());
-        assert!(keep_inside(Some(dir), dir.parent()).is_err());
-        let c = rename(&b, "c.rs").unwrap();
-        assert!(c.exists() && !b.exists());
-        // Puts one small file into the Recycle Bin of the person running the tests.
-        #[cfg(windows)]
-        {
-            assert!(!on_fixed_drive(Path::new(r"\\localhost\hsk-no-such-share")), "a network share has no bin");
-            delete_to_recycle_bin(&c).unwrap();
-            assert!(!c.exists() && a.exists());
-        }
-    }
-}

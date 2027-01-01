@@ -179,14 +179,9 @@ pub struct CandidateLoomRecord {
     pub block_id: String,
     pub workspace_id: RecordId,
     pub standalone_candidate: bool,
-    #[cfg(feature = "surreal-test-support")]
-    pub standalone_grant_readable: bool,
     pub endpoint_readable: bool,
 }
 
-#[cfg(feature = "surreal-test-support")]
-const MT170_RESOLVER_DIAGNOSTIC_PROJECTION: &str = "source_rich_document_id = NONE AS standalone_candidate, fn::mt109_has_grant('loom_block', block_id, 'read', 'fs.read') AS standalone_grant_readable,";
-#[cfg(not(feature = "surreal-test-support"))]
 const MT170_RESOLVER_DIAGNOSTIC_PROJECTION: &str =
     "source_rich_document_id = NONE AS standalone_candidate,";
 
@@ -405,8 +400,6 @@ pub async fn resolve_backlink_rows(
             .iter()
             .map(|id| thing(LOOM_BLOCKS_TABLE, id))
             .collect();
-        #[cfg(feature = "surreal-test-support")]
-        let query_started = std::time::Instant::now();
         let mut candidate_result: StorageResult<Vec<CandidateLoomRecord>> = query_rows(
             storage,
             format!("SELECT block_id, workspace_id, {MT170_RESOLVER_DIAGNOSTIC_PROJECTION} \
@@ -446,94 +439,6 @@ pub async fn resolve_backlink_rows(
                 for (index, readable) in readability_results {
                     rows[index].endpoint_readable = readable;
                 }
-            }
-        }
-        #[cfg(feature = "surreal-test-support")]
-        match &candidate_result {
-            Ok(rows) => {
-                let mut same_workspace_count = 0usize;
-                let mut foreign_workspace_count = 0usize;
-                let mut same_workspace_readable_count = 0usize;
-                let mut same_workspace_unreadable_count = 0usize;
-                let mut same_workspace_standalone_count = 0usize;
-                let mut same_workspace_standalone_grant_readable_count = 0usize;
-                for row in rows {
-                    if record_key(row.workspace_id.clone())? == workspace_key {
-                        same_workspace_count += 1;
-                        if row.standalone_candidate {
-                            same_workspace_standalone_count += 1;
-                            if row.standalone_grant_readable {
-                                same_workspace_standalone_grant_readable_count += 1;
-                            }
-                        }
-                        if row.endpoint_readable {
-                            same_workspace_readable_count += 1;
-                        } else {
-                            same_workspace_unreadable_count += 1;
-                        }
-                    } else {
-                        foreign_workspace_count += 1;
-                    }
-                }
-                tracing::info!(
-                    target: "handshake_document::mt170_resolver_diagnostic",
-                    owning_module = module_path!(),
-                    case_label = "mt170_record_user_candidate_read",
-                    candidate_input_count,
-                    candidate_id_count = candidate_loom_ids.len(),
-                    returned_row_count = rows.len(),
-                    same_workspace_count,
-                    foreign_workspace_count,
-                    same_workspace_readable_count,
-                    same_workspace_unreadable_count,
-                    profile_read_mode = match profile_can_read_fs {
-                        Some(true) => "some_true",
-                        Some(false) => "some_false",
-                        None => "none",
-                    },
-                    same_workspace_standalone_count,
-                    same_workspace_standalone_grant_readable_count,
-                    query_outcome = "ok",
-                    error_class = "none",
-                    elapsed_micros = query_started.elapsed().as_micros() as u64,
-                    "MT-170 redacted resolver candidate observation"
-                );
-            }
-            Err(error) => {
-                let error_class = match error {
-                    StorageError::NotFound(_) => "not_found",
-                    StorageError::Conflict(_) => "conflict",
-                    StorageError::ConflictDetails { .. } => "conflict_details",
-                    StorageError::Validation(_) => "validation",
-                    StorageError::Guard(_) => "guard",
-                    StorageError::NotImplemented(_) => "not_implemented",
-                    StorageError::Serialization(_) => "serialization",
-                    StorageError::Database(_) => "database",
-                    StorageError::Migration(_) => "migration",
-                };
-                tracing::info!(
-                    target: "handshake_document::mt170_resolver_diagnostic",
-                    owning_module = module_path!(),
-                    case_label = "mt170_record_user_candidate_read",
-                    candidate_input_count,
-                    candidate_id_count = candidate_loom_ids.len(),
-                    returned_row_count = 0usize,
-                    same_workspace_count = 0usize,
-                    foreign_workspace_count = 0usize,
-                    same_workspace_readable_count = 0usize,
-                    same_workspace_unreadable_count = 0usize,
-                    profile_read_mode = match profile_can_read_fs {
-                        Some(true) => "some_true",
-                        Some(false) => "some_false",
-                        None => "none",
-                    },
-                    same_workspace_standalone_count = 0usize,
-                    same_workspace_standalone_grant_readable_count = 0usize,
-                    query_outcome = "error",
-                    error_class,
-                    elapsed_micros = query_started.elapsed().as_micros() as u64,
-                    "MT-170 redacted resolver candidate observation"
-                );
             }
         }
         if let Some(error) = readability_error {

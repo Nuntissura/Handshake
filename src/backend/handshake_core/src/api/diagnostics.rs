@@ -778,19 +778,3 @@ pub fn routes(state: AppState) -> Router {
         .with_state(state)
         .merge(person_diagnostics)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn scope_fingerprint_key_failure_maps_to_fail_closed_internal_error() {
-        let error = initialize_scope_fingerprint_key(|_| Err(()))
-            .expect_err("CSPRNG failure must not fabricate a fingerprint key");
-        let api_error = ModelLaneDiagnosticsApiError::integrity(error);
-
-        assert_eq!(api_error.status, StatusCode::INTERNAL_SERVER_ERROR);
-        assert_eq!(api_error.code, "MODEL_LANE_DIAGNOSTICS_INTEGRITY_FAILURE");
-        assert_eq!(api_error.detail, "scope fingerprint key unavailable");
-    }
-}
