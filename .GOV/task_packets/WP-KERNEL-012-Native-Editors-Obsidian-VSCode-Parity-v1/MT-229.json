@@ -5,7 +5,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-229",
   "created_at_utc": "2027-01-01T01:08:25Z",
-  "updated_at_utc": "2027-01-01T14:00:00Z",
+  "updated_at_utc": "2027-01-01T06:40:00Z",
   "identity": {
     "mt_id": "MT-229",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -353,5 +353,26 @@
         ]
       }
     }
+  },
+  "result_20270101": {
+    "product_commit": "6dbc873cf2b348f4f36aa51c1444cb445bf73f10",
+    "pushed": true,
+    "independent_review": "GREEN for the push, 2027-01-01. Not a verdict on this microtask.",
+    "acceptance": {
+      "AC229-1": "NOT_MET: leftovers under other names remain, see WP-KERNEL-012-test-leftovers-20270101.json",
+      "AC229-2": "Met in form; not all 86 entries were checked",
+      "AC229-3": "Met",
+      "AC229-4": "NOT_PROVEN: the function list is not approved by the Operator; showing them is MT-277",
+      "AC229-5": "Met: release programs start on a new store and on a store made by aa90cb148",
+      "AC229-6": "NOT_PROVEN: WiX and the .NET SDK are not on this computer",
+      "AC229-7": "For later groups",
+      "AC229-8": "Met for one run of 10 minutes on a hidden desktop"
+    },
+    "evidence": "Handshake_Artifacts/WP-KERNEL-012/MT-229 (release-*-3.log, live/rel-fresh-3, live/rel-old-store-2)",
+    "not_run": [
+      "installer",
+      "old web app build",
+      "CI on the pushed commit: result not read"
+    ]
   }
 }
