@@ -1,1236 +1,1367 @@
 {
- "schema": "hsk.protection_list@1",
- "status": "ACTIVE",
- "made": "2027-01-01",
- "debt_ref": "TECHDEBT-002",
- "commit_with_old_tests": "aa90cb148dc7e0b0a2386b88e33afee5afdb1ced",
- "meaning": "What the old tests guarded for the person. After the deletion nothing checks this automatically until the owner microtask brings a small new check.",
- "rules": [
-  "The owner microtask does not pass while one of its protections is OPEN.",
-  "A check is small, new, lives outside the product folders, and is written for the new crate. Old tests are read for the idea and not copied.",
-  "Until then a change to the code concerned is checked by hand for its protections.",
-  "Close an entry with the check and the commit that showed it."
- ],
- "protections": [
-  {
-   "id": "PROT-001",
-   "area": "sign-in",
-   "protects": "First set-up, sign-in, sign-out and the refusals for wrong sign-ins work through the real web route.",
-   "owner": "MT-232",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/backend/handshake_core/tests/local_account_http_setup_tests.rs",
-    "tests": "ALL"
-   }
-  },
-  {
-   "id": "PROT-002",
-   "area": "sign-in",
-   "protects": "A first set-up that was interrupted can be finished only with the password, and only once.",
-   "owner": "MT-232",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/backend/handshake_core/src/api/authority.rs",
-    "tests": [
-     "incomplete_owner_setup_recovery_requires_password_and_preserves_one_time_gate"
-    ]
-   }
-  },
-  {
-   "id": "PROT-003",
-   "area": "sign-in",
-   "protects": "Only one owner can be set up, a wrong password is refused, a used sign-in token cannot be used again, and signing out ends the session.",
-   "owner": "MT-232",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/backend/handshake_core/src/storage/surreal/local_accounts.rs",
-    "tests": [
-     "local_owner_setup_login_replay_and_revocation_embedded_production_schema"
-    ]
-   }
-  },
-  {
-   "id": "PROT-004",
-   "area": "sign-in",
-   "protects": "An ended sign-in or a disabled account gets nothing any more.",
-   "owner": "MT-232",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/backend/handshake_core/src/storage/surreal/resource_authority_tests.rs",
-    "tests": [
-     "revoked_session_and_disabled_account_fail_closed"
-    ]
-   }
-  },
-  {
-   "id": "PROT-005",
-   "area": "privacy",
-   "protects": "Two people on one computer cannot reach each other's data, checked in the real database.",
-   "owner": "MT-232",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/backend/handshake_core/src/storage/surreal/resource_authority_tests.rs",
-    "tests": [
-     "two_account_two_space_resource_broker_and_record_user_boundary_fail_closed"
-    ]
-   }
-  },
-  {
-   "id": "PROT-006",
-   "area": "privacy",
-   "protects": "Someone who is not signed in, or is another person, cannot read or change your imported files, document edits or memory.",
-   "owner": "MT-257",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/backend/handshake_core/tests/mt154_non_loom_route_authority_tests.rs",
-    "tests": [
-     "mt154_knowledge_crdt_ingestion_memory_retrieval_authority"
-    ]
-   }
-  },
-  {
-   "id": "PROT-007",
-   "area": "privacy",
-   "protects": "Your layout, settings and bookmarks are kept and nobody else can read or change them.",
-   "owner": "MT-232",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/backend/handshake_core/src/api/workspaces.rs",
-    "tests": [
-     "owned_workspace_state_routes_roundtrip_and_deny_other_account"
-    ]
-   }
-  },
-  {
-   "id": "PROT-008",
-   "area": "privacy",
-   "protects": "Your history stays yours over several sign-ins and is hidden from another person.",
-   "owner": "MT-231",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/backend/handshake_core/src/api/flight_recorder.rs",
-    "tests": [
-     "mounted_recorder_keeps_own_history_over_logins_and_hides_it_from_another_person"
-    ]
-   }
-  },
-  {
-   "id": "PROT-009",
-   "area": "privacy",
-   "protects": "Another person cannot find your notes by searching.",
-   "owner": "MT-260",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/backend/handshake_core/src/storage/surreal/loom_search.rs",
-    "tests": [
-     "nobody_else_finds_or_reindexes_the_blocks_of_an_earlier_login"
-    ]
-   }
-  },
-  {
-   "id": "PROT-010",
-   "area": "privacy",
-   "protects": "Your settings are still there after a new sign-in and nobody else reads them.",
-   "owner": "MT-232",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/backend/handshake_core/tests/workspace_settings_surreal_tests.rs",
-    "tests": [
-     "a_new_login_continues_the_settings_of_the_same_person_and_nobody_else_reads_them"
-    ]
-   }
-  },
-  {
-   "id": "PROT-011",
-   "area": "privacy",
-   "protects": "Your key for a cloud model is stored only in Windows password storage and never shows up in logs, errors or requests other than the one to the provider.",
-   "owner": "MT-245",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/backend/handshake_core/tests/cloud_byok_access_config_leak_tests.rs",
-    "tests": [
-     "byok_canary_key_never_leaks_and_round_trips_only_through_os_keychain"
-    ]
-   }
-  },
-  {
-   "id": "PROT-012",
-   "area": "storage",
-   "protects": "Closing the app first finishes the writes that are running and refuses new ones.",
-   "owner": "MT-231",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/backend/handshake_core/tests/surreal_storage_lifecycle_tests.rs",
-    "tests": [
-     "shutdown_drains_operations_and_rejects_late_operations"
-    ]
-   }
-  },
-  {
-   "id": "PROT-013",
-   "area": "storage",
-   "protects": "A workspace is still there after the program restarts, and an ended sign-in stays ended.",
-   "owner": "MT-231",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/backend/handshake_core/tests/kernel_crdt_snapshot_surreal_tests.rs",
-    "tests": [
-     "public_account_workspace_survives_same_durable_store_reopen"
-    ]
-   }
-  },
-  {
-   "id": "PROT-014",
-   "area": "storage",
-   "protects": "An existing data store is never set up again over your data; only a missing or half-made one is.",
-   "owner": "MT-231",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/backend/handshake_core/src/storage/tests.rs",
-    "tests": [
-     "only_a_missing_store_is_set_up_and_a_cut_off_set_up_starts_again"
-    ]
-   }
-  },
-  {
-   "id": "PROT-015",
-   "area": "storage",
-   "protects": "A note and all its versions come back after the store is closed and opened again.",
-   "owner": "MT-262",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/backend/handshake_core/tests/knowledge_document_model_tests.rs",
-    "tests": [
-     "crash_recovery_reconstructs_document_from_embedded_store"
-    ]
-   }
-  },
-  {
-   "id": "PROT-016",
-   "area": "saving",
-   "protects": "A save that fails half-way leaves nothing half-saved and can be repeated.",
-   "owner": "MT-262",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/backend/handshake_core/tests/knowledge_documents_api_tests.rs",
-    "tests": [
-     "mt169_a_save_without_its_receipt_leaves_nothing_half_and_can_be_repeated"
-    ]
-   }
-  },
-  {
-   "id": "PROT-017",
-   "area": "saving",
-   "protects": "Text you did not save yet comes back, and an old window cannot overwrite a newer name.",
-   "owner": "MT-262",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/backend/handshake_core/tests/knowledge_documents_api_tests.rs",
-    "tests": [
-     "mt255_backend_draft_recovery_roundtrips_and_clears_on_save_or_discard",
-     "explorer_document_rename_rejects_stale_token_without_overwrite"
-    ]
-   }
-  },
-  {
-   "id": "PROT-018",
-   "area": "saving",
-   "protects": "Two open windows of one person never silently overwrite each other's settings.",
-   "owner": "MT-232",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/backend/handshake_core/tests/workspace_settings_surreal_tests.rs",
-    "tests": [
-     "two_logins_of_one_person_never_replace_a_save_that_the_other_has_not_read"
-    ]
-   }
-  },
-  {
-   "id": "PROT-019",
-   "area": "consent",
-   "protects": "A cloud model does not start without your consent.",
-   "owner": "MT-250",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/backend/handshake_core/src/api/jobs.rs",
-    "tests": [
-     "create_cloud_model_run_without_consent_blocks_runtime_session"
-    ]
-   }
-  },
-  {
-   "id": "PROT-020",
-   "area": "consent",
-   "protects": "Missing, expired, withdrawn or wrong consent stops a cloud model before anything is sent, and withdrawing consent stops running work.",
-   "owner": "MT-250",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/backend/handshake_core/tests/cloud_model_lane_policy_surreal_tests.rs",
-    "tests": [
-     "cloud_lane_rejects_missing_expired_mismatched_revoked_and_unscoped_consent_before_provider_call",
-     "cloud_consent_revocation_and_context_switch_cancel_covered_lanes_with_eventledger_evidence"
-    ]
-   }
-  },
-  {
-   "id": "PROT-021",
-   "area": "consent",
-   "protects": "One person cannot read or use another person's consent.",
-   "owner": "MT-250",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/backend/handshake_core/tests/model_lane_cloud_consent_scope_surreal_tests.rs",
-    "tests": "ALL"
-   }
-  },
-  {
-   "id": "PROT-022",
-   "area": "consent",
-   "protects": "Nobody else can give consent for, or continue, your job.",
-   "owner": "MT-250",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/backend/handshake_core/tests/mt154_non_loom_route_authority_tests.rs",
-    "tests": [
-     "mt159_resume_and_consent_denials_leave_the_job_unchanged"
-    ]
-   }
-  },
-  {
-   "id": "PROT-023",
-   "area": "model-rights",
-   "protects": "A right works only if it was given exactly, and taking it away works at once.",
-   "owner": "MT-232",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/backend/handshake_core/src/storage/surreal/resource_authority_tests.rs",
-    "tests": [
-     "exact_capability_and_grant_are_both_required_and_revocation_is_immediate"
-    ]
-   }
-  },
-  {
-   "id": "PROT-024",
-   "area": "model-rights",
-   "protects": "A cloud model cannot write in your documents.",
-   "owner": "MT-264",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/backend/handshake_core/tests/knowledge_documents_api_tests.rs",
-    "tests": [
-     "mt158_cloud_model_cannot_write_and_bogus_kind_is_rejected"
-    ]
-   }
-  },
-  {
-   "id": "PROT-025",
-   "area": "model-rights",
-   "protects": "An AI that does not say which job it works for cannot write, and cannot use another person's job.",
-   "owner": "MT-236",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/backend/handshake_core/src/api/workspaces.rs",
-    "tests": [
-     "workspace_creation_refuses_a_silent_ai_and_an_empty_name"
-    ]
-   }
-  },
-  {
-   "id": "PROT-026",
-   "area": "model-rights",
-   "protects": "A model job without the right to run commands is stopped.",
-   "owner": "MT-245",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/backend/handshake_core/src/workflows.rs",
-    "tests": [
-     "terminal_job_enforces_capability"
-    ]
-   }
-  },
-  {
-   "id": "PROT-027",
-   "area": "model-rights",
-   "protects": "A tool runs only for the person who allowed it, and not after the permission is taken away.",
-   "owner": "MT-245",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/backend/handshake_core/src/mcp/host.rs",
-    "tests": [
-     "mcp_tool_call_job_runs_for_its_login_and_not_after_the_grant_is_revoked"
-    ]
-   }
-  },
-  {
-   "id": "PROT-028",
-   "area": "model-rights",
-   "protects": "A helper model cannot get more rights than the model that started it, and a tool cannot reach files outside its folder.",
-   "owner": "MT-246",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/backend/handshake_core/tests/mcp_gate_tests.rs",
-    "tests": [
-     "mcp_tool_call_denies_and_records_tool_call_when_child_session_widens_vs_parent_trust_003",
-     "mcp_path_escape_and_symlink_are_blocked"
-    ]
-   }
-  },
-  {
-   "id": "PROT-029",
-   "area": "model-rights",
-   "protects": "An AI cannot type in your own terminal.",
-   "owner": "MT-245",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/backend/handshake_core/tests/terminal_session_tests.rs",
-    "tests": [
-     "blocks_ai_from_human_session_without_attach_capability"
-    ]
-   }
-  },
-  {
-   "id": "PROT-030",
-   "area": "isolation",
-   "protects": "A locked-up model program cannot read files outside its folder, cannot reach the internet, and stops with everything it started.",
-   "owner": "MT-247",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/backend/handshake_core/tests/windows_native_jail_adapter_tests.rs",
-    "tests": [
-     "windows_native_jail_enforces_bind_acl_modes_and_outside_denial",
-     "windows_native_jail_deny_all_blocks_outbound_tcp_probe",
-     "windows_native_jail_job_kill_terminates_child_tree"
-    ]
-   }
-  },
-  {
-   "id": "PROT-031",
-   "area": "isolation",
-   "protects": "File rights given to a locked-up model are taken back after a crash.",
-   "owner": "MT-247",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/backend/handshake_core/src/sandbox/windows_native_jail/acl_transaction.rs",
-    "tests": [
-     "pending_journal_recovery_revokes_acl_and_removes_journal"
-    ]
-   }
-  },
-  {
-   "id": "PROT-032",
-   "area": "recovery",
-   "protects": "After the program is killed, the saved state is still readable and the next start repairs what was running.",
-   "owner": "MT-241",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/backend/handshake_core/tests/crash_recovery_e2e/runtime_chaos.rs",
-    "tests": [
-     "mt195_runtime_hard_kill_child_leaves_reopened_checkpoint_and_active_process_evidence",
-     "mt195_runtime_real_handshake_core_binary_runs_startup_recovery_and_persists_report"
-    ]
-   }
-  },
-  {
-   "id": "PROT-034",
-   "area": "recovery",
-   "protects": "A local model that crashed is closed properly and its session continues at the next start.",
-   "owner": "MT-241",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/backend/handshake_core/src/process_ledger/restart_resume.rs",
-    "tests": [
-     "mt172_crashed_local_launch_is_closed_and_resumed_at_the_next_start"
-    ]
-   }
-  },
-  {
-   "id": "PROT-035",
-   "area": "deletion",
-   "protects": "Only the owner can delete a workspace, everything in it goes with it, and a failed delete leaves everything in place.",
-   "owner": "MT-261",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/backend/handshake_core/src/api/workspaces.rs",
-    "tests": [
-     "owned_workspace_delete_denies_other_account_ownerless_and_foreign_descendants",
-     "owned_workspace_delete_rolls_back_source_and_grant_revocation_on_cascade_failure",
-     "owned_workspace_delete_cascades_documents_versions_and_canvas_with_audit"
-    ]
-   }
-  },
-  {
-   "id": "PROT-036",
-   "area": "deletion",
-   "protects": "Deleting one note works, and a refused delete changes nothing.",
-   "owner": "MT-261",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/backend/handshake_core/tests/wp_kernel_012_native_editor_routes_tests.rs",
-    "tests": [
-     "route6_document_soft_delete_tombstones_and_receipts"
-    ]
-   }
-  },
-  {
-   "id": "PROT-037",
-   "area": "deletion",
-   "protects": "Text you removed from a file is really gone from Handshake, and a stranger cannot change it.",
-   "owner": "MT-261",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/backend/handshake_core/tests/knowledge_ingestion_api_tests.rs",
-    "tests": [
-     "mt172_a_second_run_of_the_owner_removes_the_old_text_and_a_stranger_changes_nothing"
-    ]
-   }
-  },
-  {
-   "id": "PROT-038",
-   "area": "recovery",
-   "protects": "When Handshake is killed or crashes, the separate watcher keeps running and writes down what happened.",
-   "owner": "MT-214",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/frontend/palmistry/tests/test_lifecycle.rs",
-    "tests": [
-     "survives_hard_kill_of_parent_and_records_abnormal_exit"
-    ]
-   }
-  },
-  {
-   "id": "PROT-039",
-   "area": "isolation",
-   "protects": "The watcher proves who it is with a signed identity, so another program cannot pose as it and take control.",
-   "owner": "MT-214",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/frontend/palmistry/tests/test_lifecycle.rs",
-    "tests": [
-     "current_owned_v2_child_private_seed_signs_exact_identity_and_keeps_control"
-    ]
-   }
-  },
-  {
-   "id": "PROT-040",
-   "area": "recovery",
-   "protects": "A crash really leaves a crash file that can be used to find the cause.",
-   "owner": "MT-214",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/frontend/palmistry/src/crash_capture.rs",
-    "tests": [
-     "shipped_handler_captures_dump_and_thread_id_via_real_roundtrip"
-    ]
-   }
-  },
-  {
-   "id": "PROT-041",
-   "area": "recovery",
-   "protects": "The record of a freeze is still there after a restart.",
-   "owner": "MT-214",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/frontend/palmistry/tests/test_survivor_store.rs",
-    "tests": [
-     "freeze_record_is_durable_and_survives_a_palmistry_restart"
-    ]
-   }
-  },
-  {
-   "id": "PROT-042",
-   "area": "privacy",
-   "protects": "Freeze and crash records hold no free text, so nothing a person typed can leak into them.",
-   "owner": "MT-214",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/frontend/palmistry/tests/test_survivor_store.rs",
-    "tests": [
-     "survivor_record_is_typed_allowlist_no_free_text"
-    ]
-   }
-  },
-  {
-   "id": "PROT-043",
-   "area": "recovery",
-   "protects": "A frozen window is noticed in time, and a window that is only idle is never called frozen.",
-   "owner": "MT-214",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/frontend/handshake_host_ports/ui_heartbeat/tests/test_watcher_agreement.rs",
-    "tests": [
-     "blocked_ui_thread_is_confirmed_frozen_within_the_watchers_threshold",
-     "idle_ui_without_frames_never_looks_frozen"
-    ]
-   }
-  },
-  {
-   "id": "PROT-044",
-   "area": "recovery",
-   "protects": "Busy background work cannot hide that the window is frozen.",
-   "owner": "MT-214",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/frontend/handshake_host_ports/ui_heartbeat/tests/test_real_threads.rs",
-    "tests": [
-     "a_blocked_ui_thread_stops_the_beat_whatever_other_threads_post"
-    ]
-   }
-  },
-  {
-   "id": "PROT-045",
-   "area": "recovery",
-   "protects": "When the new shell crashes, the real signed watcher survives, records it and then ends.",
-   "owner": "MT-214",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/frontend/handshake_shell/shell/tests/palmistry_live.rs",
-    "tests": [
-     "unasked_watcher_survives_parent_panic_records_and_exits"
-    ]
-   }
-  },
-  {
-   "id": "PROT-046",
-   "area": "recovery",
-   "protects": "The real app is frozen on purpose and the real signed watcher reports it.",
-   "owner": "MT-202",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/frontend/handshake_native/tests/test_three_tier_end_to_end.rs",
-    "tests": [
-     "live_real_binary_freeze_detected_by_signed_palmistry"
-    ]
-   }
-  },
-  {
-   "id": "PROT-047",
-   "area": "recovery",
-   "protects": "If the graphics card keeps failing, the new shell stops retrying instead of looping for ever.",
-   "owner": "MT-214",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/frontend/handshake_shell/surface/src/recovery.rs",
-    "tests": [
-     "repeated_loss_is_bounded_and_ends_without_a_device"
-    ]
-   }
-  },
-  {
-   "id": "PROT-048",
-   "area": "recovery",
-   "protects": "If the backend stops, it can be started again from the app, and it does not stay behind when the app ends.",
-   "owner": "MT-227",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/frontend/handshake_native/tests/test_own_backend.rs",
-    "tests": [
-     "own_backend_starts_again_only_when_asked_and_ends_with_the_app"
-    ]
-   }
-  },
-  {
-   "id": "PROT-049",
-   "area": "recovery",
-   "protects": "An error in one part of the code editor does not take the typed code with it.",
-   "owner": "MT-216",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/frontend/handshake_code_editor/document_state/src/lib.rs",
-    "tests": [
-     "poisoned_lock_recovers_the_retained_buffer"
-    ]
-   }
-  },
-  {
-   "id": "PROT-050",
-   "area": "recovery",
-   "protects": "Unsaved code is kept in a safe copy, so it can be restored after a crash.",
-   "owner": "MT-216",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/frontend/handshake_native/src/app/code_documents.rs",
-    "tests": [
-     "unsaved_text_is_on_disk_outside_the_project_until_it_is_removed"
-    ]
-   }
-  },
-  {
-   "id": "PROT-051",
-   "area": "recovery",
-   "protects": "Closing the app while it still reads old recovery copies loses neither those copies nor the new text.",
-   "owner": "MT-216",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/frontend/handshake_native/src/app/code_recovery_view.rs",
-    "tests": [
-     "closing_while_old_records_are_read_keeps_them_and_what_was_typed"
-    ]
-   }
-  },
-  {
-   "id": "PROT-052",
-   "area": "recovery",
-   "protects": "An unsaved note is offered again when the note is opened the next time, and restoring it works.",
-   "owner": "MT-217",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/frontend/handshake_native/tests/test_notes_end_to_end.rs",
-    "tests": [
-     "draft_recovery_banner_restores_draft_through_mounted_pane_on_second_open"
-    ]
-   }
-  },
-  {
-   "id": "PROT-053",
-   "area": "model-rights",
-   "protects": "A model can steer the app only with the right token, on the current screen, and not while the person is working.",
-   "owner": "MT-214",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/frontend/handshake_host_ports/mcp_wire/tests/plain_host_conformance.rs",
-    "tests": [
-     "plain_host_passes_the_shared_conformance_suite"
-    ]
-   }
-  },
-  {
-   "id": "PROT-054",
-   "area": "model-rights",
-   "protects": "Only the person's real mouse and keyboard count as the person. A model cannot pass for them.",
-   "owner": "MT-214",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/frontend/handshake_shell/window/src/origin.rs",
-    "tests": [
-     "only_the_operators_own_input_carries_the_operators_authority"
-    ]
-   }
-  },
-  {
-   "id": "PROT-055",
-   "area": "model-rights",
-   "protects": "A model cannot overwrite the person's clipboard or close their window on its own.",
-   "owner": "MT-214",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/frontend/handshake_shell/window/src/policy.rs",
-    "tests": [
-     "only_the_operator_replaces_the_clipboard",
-     "a_model_removes_the_operators_window_only_after_a_close_request"
-    ]
-   }
-  },
-  {
-   "id": "PROT-056",
-   "area": "model-rights",
-   "protects": "A model cannot type into text the person is still writing.",
-   "owner": "MT-214",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/frontend/handshake_shell/input/src/tracker_tests.rs",
-    "tests": [
-     "a_model_cannot_type_into_the_operators_composition"
-    ]
-   }
-  },
-  {
-   "id": "PROT-057",
-   "area": "model-rights",
-   "protects": "A model cannot throw away the person's unsaved code.",
-   "owner": "MT-216",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/frontend/handshake_native/src/app/code_recovery_view.rs",
-    "tests": [
-     "a_model_does_not_discard_unsaved_code"
-    ]
-   }
-  },
-  {
-   "id": "PROT-058",
-   "area": "consent",
-   "protects": "Work is approved only after the whole text was shown, and never by an accidental double click.",
-   "owner": "MT-254",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/frontend/handshake_native/tests/test_operator_chat_selection_and_transcript_argus.rs",
-    "tests": [
-     "waiting_work_is_approved_only_when_it_is_shown_whole",
-     "the_second_half_of_a_double_click_approves_nothing"
-    ]
-   }
-  },
-  {
-   "id": "PROT-059",
-   "area": "consent",
-   "protects": "A model can see the button that lets the browser companion in, but only the person can press it.",
-   "owner": "MT-212",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/frontend/handshake_native/src/backend_client/companion/shell_tests.rs",
-    "tests": [
-     "companion_argus_projection_exposes_controls_without_model_approval"
-    ]
-   }
-  },
-  {
-   "id": "PROT-060",
-   "area": "saving",
-   "protects": "Text typed with an input method (for example Chinese or accents) is entered once: not lost and not doubled.",
-   "owner": "MT-214",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/frontend/handshake_shell/input/src/ime_tests.rs",
-    "tests": [
-     "every_interleaving_keeps_one_target_one_end_and_never_a_commit_and_a_cancel"
-    ]
-   }
-  },
-  {
-   "id": "PROT-061",
-   "area": "saving",
-   "protects": "A failed copy does not wipe the text that was already on the clipboard.",
-   "owner": "MT-214",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/frontend/handshake_shell/window/src/platform/clipboard_tests.rs",
-    "tests": [
-     "plain_text_is_kept_and_put_back_when_the_put_is_refused"
-    ]
-   }
-  },
-  {
-   "id": "PROT-062",
-   "area": "saving",
-   "protects": "Saving a note never loses newer typing, and a clash with another version is shown instead of overwritten.",
-   "owner": "MT-217",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/frontend/handshake_native/src/rich_editor/save/save_manager.rs",
-    "tests": [
-     "rapid_save_uses_latest_snapshot_and_confirmed_version_without_clearing_newer_edits",
-     "conflict_409_sets_conflict_state_with_both_versions",
-     "keep_yours_requires_confirmation_before_resave",
-     "unknown_save_and_dismiss_preserve_snapshot_without_automatic_resend"
-    ]
-   }
-  },
-  {
-   "id": "PROT-063",
-   "area": "saving",
-   "protects": "The safety copy of a note is removed only when that exact text is really saved.",
-   "owner": "MT-217",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/frontend/handshake_native/src/rich_editor/save/draft_manager.rs",
-    "tests": [
-     "saved_snapshot_cannot_clear_newer_dirty_edits_or_a_reopened_owner",
-     "restore_draft_keeps_recovery_and_does_not_admit_clear",
-     "lost_write_response_cannot_be_erased_by_a_later_delete_response"
-    ]
-   }
-  },
-  {
-   "id": "PROT-064",
-   "area": "saving",
-   "protects": "Loading a note from the backend never replaces text that is not saved yet.",
-   "owner": "MT-217",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/frontend/handshake_rich_editor/document_state/src/lib.rs",
-    "tests": [
-     "loaded_document_with_unsaved_edits_is_kept",
-     "first_load_over_unsaved_edits_is_refused"
-    ]
-   }
-  },
-  {
-   "id": "PROT-065",
-   "area": "saving",
-   "protects": "Code typed while a save is running still counts as unsaved.",
-   "owner": "MT-216",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/frontend/handshake_code_editor/document_state/src/lib.rs",
-    "tests": [
-     "completed_save_keeps_the_captured_revision"
-    ]
-   }
-  },
-  {
-   "id": "PROT-066",
-   "area": "saving",
-   "protects": "Saving code never overwrites a change another program made, and the app asks before unsaved code is replaced.",
-   "owner": "MT-216",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/frontend/handshake_native/src/app/code_documents.rs",
-    "tests": [
-     "save_keeps_the_form_never_overwrites_an_outside_change_and_refuses_what_is_no_text",
-     "an_outside_change_reloads_a_clean_tab_and_asks_about_unsaved_text"
-    ]
-   }
-  },
-  {
-   "id": "PROT-067",
-   "area": "saving",
-   "protects": "If Windows stops halfway through replacing a file, both the old file and the new text are still there.",
-   "owner": "MT-216",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/frontend/handshake_native/src/app.rs",
-    "tests": [
-     "partial_1177_restores_the_named_backup_and_preserves_the_new_snapshot"
-    ]
-   }
-  },
-  {
-   "id": "PROT-068",
-   "area": "saving",
-   "protects": "Closing a note right after typing still stores the last words.",
-   "owner": "MT-217",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/frontend/handshake_native/src/editor_pane_factories.rs",
-    "tests": [
-     "closing_the_last_view_of_a_note_sends_the_draft_that_still_waits"
-    ]
-   }
-  },
-  {
-   "id": "PROT-069",
-   "area": "saving",
-   "protects": "The app asks before it closes over unsaved text, and a quickly closed new note keeps its text.",
-   "owner": "MT-217",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/frontend/handshake_native/tests/test_notes_end_to_end.rs",
-    "tests": [
-     "closing_the_app_asks_before_the_text_of_an_unstored_note_is_lost",
-     "newer_text_of_a_closed_start_note_is_kept_when_its_document_arrives"
-    ]
-   }
-  },
-  {
-   "id": "PROT-070",
-   "area": "saving",
-   "protects": "A failed save of a character sheet keeps the text that was written.",
-   "owner": "MT-268",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/frontend/handshake_native/src/atelier_panel.rs",
-    "tests": [
-     "conflict_and_transport_error_keep_the_draft_and_saved_parent"
-    ]
-   }
-  },
-  {
-   "id": "PROT-071",
-   "area": "sign-in",
-   "protects": "The sign-in key goes only to the person's own backend and never to another address.",
-   "owner": "MT-218",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/frontend/handshake_native/src/local_account.rs",
-    "tests": [
-     "account_session_and_channel_are_distinct_and_origin_bound",
-     "authenticated_executor_does_not_follow_cross_origin_redirect"
-    ]
-   }
-  },
-  {
-   "id": "PROT-072",
-   "area": "sign-in",
-   "protects": "An expired sign-in locks the whole app, and the app cannot stretch the time the server allowed.",
-   "owner": "MT-218",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/frontend/handshake_native/src/local_account/session/tests.rs",
-    "tests": [
-     "exchange_keeps_the_earlier_server_cap_and_expiry_locks_all_copies"
-    ]
-   }
-  },
-  {
-   "id": "PROT-073",
-   "area": "isolation",
-   "protects": "Work started under one account stops at sign-out and never continues under another account.",
-   "owner": "MT-218",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/frontend/handshake_native/src/local_account.rs",
-    "tests": [
-     "invalidation_reaches_captured_context_without_retargeting_another_account"
-    ]
-   }
-  },
-  {
-   "id": "PROT-074",
-   "area": "isolation",
-   "protects": "After switching accounts nothing of the earlier person stays on the screen or arrives late.",
-   "owner": "MT-218",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/frontend/handshake_native/src/app.rs",
-    "tests": [
-     "confirmed_account_reset_detaches_private_pane_and_inflight_delivery"
-    ]
-   }
-  },
-  {
-   "id": "PROT-075",
-   "area": "isolation",
-   "protects": "A draft of one account or project never appears in another.",
-   "owner": "MT-217",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/frontend/handshake_native/src/rich_editor/save/draft_manager.rs",
-    "tests": [
-     "mounted_draft_delivery_cannot_cross_a_context_change"
-    ]
-   }
-  },
-  {
-   "id": "PROT-076",
-   "area": "privacy",
-   "protects": "A model that reads the screen never sees the password.",
-   "owner": "MT-214",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/frontend/handshake_native/src/local_account.rs",
-    "tests": [
-     "account_accesskit_and_argus_snapshot_never_publish_password"
-    ]
-   }
-  },
-  {
-   "id": "PROT-077",
-   "area": "privacy",
-   "protects": "Keys typed into secret fields are hidden from models.",
-   "owner": "MT-214",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/frontend/handshake_native/src/accessibility/snapshot.rs",
-    "tests": [
-     "secret_input_value_and_generic_mutation_are_redacted"
-    ]
-   }
-  },
-  {
-   "id": "PROT-078",
-   "area": "privacy",
-   "protects": "After sign-out a model can no longer read the old screen content.",
-   "owner": "MT-214",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/frontend/handshake_native/src/mcp/argus.rs",
-    "tests": [
-     "privacy_retirement_blocks_old_publication_and_cannot_be_revived_by_republish"
-    ]
-   }
-  },
-  {
-   "id": "PROT-079",
-   "area": "privacy",
-   "protects": "A screenshot that was under way at sign-out is thrown away.",
-   "owner": "MT-214",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/frontend/handshake_native/src/mcp/server.rs",
-    "tests": [
-     "screenshot_account_revocation_without_reset_rejects_in_flight_image"
-    ]
-   }
-  },
-  {
-   "id": "PROT-080",
-   "area": "privacy",
-   "protects": "Crash reports leave out the crash text, which can hold private content.",
-   "owner": "MT-214",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/frontend/handshake_native/src/internal_diagnostics.rs",
-    "tests": [
-     "durable_crash_shape_classifies_but_never_serializes_panic_content"
-    ]
-   }
-  },
-  {
-   "id": "PROT-081",
-   "area": "privacy",
-   "protects": "A cloud key is wiped from memory after use, also when sending fails.",
-   "owner": "MT-245",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/frontend/handshake_native/tests/test_cloud_access_client_zeroizing.rs",
-    "tests": [
-     "cloud_access_client_consumes_zeroizing_key_on_success_and_transport_failure"
-    ]
-   }
-  },
-  {
-   "id": "PROT-082",
-   "area": "privacy",
-   "protects": "What a person types never ends up in a log of the new shell.",
-   "owner": "MT-214",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/frontend/handshake_shell/window/src/input.rs",
-    "tests": [
-     "a_key_event_prints_no_key_code_meaning_or_text"
-    ]
-   }
-  },
-  {
-   "id": "PROT-083",
-   "area": "deletion",
-   "protects": "Deleting a file removes only that file, and creating or renaming never overwrites another one.",
-   "owner": "MT-216",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/frontend/handshake_native/src/app/code_files.rs",
-    "tests": [
-     "new_and_rename_never_replace_and_delete_takes_only_the_named_file"
-    ]
-   }
-  },
-  {
-   "id": "PROT-084",
-   "area": "deletion",
-   "protects": "Nothing is deleted before the person confirms it.",
-   "owner": "MT-261",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/frontend/handshake_native/tests/test_drawer_item_actions.rs",
-    "tests": [
-     "choosing_discard_arms_confirm_window_and_makes_no_call"
-    ]
-   }
-  },
-  {
-   "id": "PROT-085",
-   "area": "saving",
-   "protects": "When a person and a model save the same note at once, the late one gets a clear conflict and nothing is overwritten.",
-   "owner": "MT-264",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/backend/handshake_core/tests/knowledge_crdt_concurrency_tests.rs",
-    "tests": [
-     "concurrent_saves_yield_typed_conflicts_and_durable_receipts"
-    ]
-   }
-  },
-  {
-   "id": "PROT-086",
-   "area": "model-rights",
-   "protects": "A memory proposal never changes what is already stored in the memory.",
-   "owner": "MT-236",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/backend/handshake_core/src/api/memory.rs",
-    "tests": [
-     "proposal_cannot_mutate_committed_memory"
-    ]
-   }
-  },
-  {
-   "id": "PROT-087",
-   "area": "model-rights",
-   "protects": "A memory job is refused once the right for it is taken away.",
-   "owner": "MT-240",
-   "status": "OPEN",
-   "new_check": null,
-   "old_test": {
-    "file": "src/backend/handshake_core/src/api/jobs.rs",
-    "tests": [
-     "a_memory_job_stores_its_pack_only_with_the_memory_commit_right"
-    ]
-   }
-  }
- ]
+  "schema": "hsk.protection_list@1",
+  "status": "ACTIVE",
+  "made": "2027-01-01",
+  "debt_ref": "TECHDEBT-002",
+  "commit_with_old_tests": "aa90cb148dc7e0b0a2386b88e33afee5afdb1ced",
+  "meaning": "What the old tests guarded for the person. After the deletion nothing checks this automatically until the owner microtask brings a small new check.",
+  "rules": [
+    "The owner microtask does not pass while one of its protections is OPEN.",
+    "A check is small, new, lives outside the product folders, and is written for the new crate. Old tests are read for the idea and not copied.",
+    "Until then a change to the code concerned is checked by hand for its protections.",
+    "Close an entry with the check and the commit that showed it."
+  ],
+  "protections": [
+    {
+      "id": "PROT-001",
+      "area": "sign-in",
+      "protects": "First set-up, sign-in, sign-out and the refusals for wrong sign-ins work through the real web route.",
+      "owner": "MT-232",
+      "status": "OPEN",
+      "new_check": null,
+      "old_test": {
+        "file": "src/backend/handshake_core/tests/local_account_http_setup_tests.rs",
+        "tests": "ALL"
+      }
+    },
+    {
+      "id": "PROT-002",
+      "area": "sign-in",
+      "protects": "A first set-up that was interrupted can be finished only with the password, and only once.",
+      "owner": "MT-232",
+      "status": "OPEN",
+      "new_check": null,
+      "old_test": {
+        "file": "src/backend/handshake_core/src/api/authority.rs",
+        "tests": [
+          "incomplete_owner_setup_recovery_requires_password_and_preserves_one_time_gate"
+        ]
+      }
+    },
+    {
+      "id": "PROT-003",
+      "area": "sign-in",
+      "protects": "Only one owner can be set up, a wrong password is refused, a used sign-in token cannot be used again, and signing out ends the session.",
+      "owner": "MT-232",
+      "status": "OPEN",
+      "new_check": null,
+      "old_test": {
+        "file": "src/backend/handshake_core/src/storage/surreal/local_accounts.rs",
+        "tests": [
+          "local_owner_setup_login_replay_and_revocation_embedded_production_schema"
+        ]
+      }
+    },
+    {
+      "id": "PROT-004",
+      "area": "sign-in",
+      "protects": "An ended sign-in or a disabled account gets nothing any more.",
+      "owner": "MT-232",
+      "status": "OPEN",
+      "new_check": null,
+      "old_test": {
+        "file": "src/backend/handshake_core/src/storage/surreal/resource_authority_tests.rs",
+        "tests": [
+          "revoked_session_and_disabled_account_fail_closed"
+        ]
+      }
+    },
+    {
+      "id": "PROT-005",
+      "area": "privacy",
+      "protects": "Two people on one computer cannot reach each other's data, checked in the real database.",
+      "owner": "MT-232",
+      "status": "OPEN",
+      "new_check": null,
+      "old_test": {
+        "file": "src/backend/handshake_core/src/storage/surreal/resource_authority_tests.rs",
+        "tests": [
+          "two_account_two_space_resource_broker_and_record_user_boundary_fail_closed"
+        ]
+      }
+    },
+    {
+      "id": "PROT-006",
+      "area": "privacy",
+      "protects": "Someone who is not signed in, or is another person, cannot read or change your imported files, document edits or memory.",
+      "owner": "MT-257",
+      "status": "OPEN",
+      "new_check": null,
+      "old_test": {
+        "file": "src/backend/handshake_core/tests/mt154_non_loom_route_authority_tests.rs",
+        "tests": [
+          "mt154_knowledge_crdt_ingestion_memory_retrieval_authority"
+        ]
+      }
+    },
+    {
+      "id": "PROT-007",
+      "area": "privacy",
+      "protects": "Your layout, settings and bookmarks are kept and nobody else can read or change them.",
+      "owner": "MT-232",
+      "status": "OPEN",
+      "new_check": null,
+      "old_test": {
+        "file": "src/backend/handshake_core/src/api/workspaces.rs",
+        "tests": [
+          "owned_workspace_state_routes_roundtrip_and_deny_other_account"
+        ]
+      }
+    },
+    {
+      "id": "PROT-008",
+      "area": "privacy",
+      "protects": "Your history stays yours over several sign-ins and is hidden from another person.",
+      "owner": "MT-231",
+      "status": "OPEN",
+      "new_check": null,
+      "old_test": {
+        "file": "src/backend/handshake_core/src/api/flight_recorder.rs",
+        "tests": [
+          "mounted_recorder_keeps_own_history_over_logins_and_hides_it_from_another_person"
+        ]
+      }
+    },
+    {
+      "id": "PROT-009",
+      "area": "privacy",
+      "protects": "Another person cannot find your notes by searching.",
+      "owner": "MT-260",
+      "status": "OPEN",
+      "new_check": null,
+      "old_test": {
+        "file": "src/backend/handshake_core/src/storage/surreal/loom_search.rs",
+        "tests": [
+          "nobody_else_finds_or_reindexes_the_blocks_of_an_earlier_login"
+        ]
+      }
+    },
+    {
+      "id": "PROT-010",
+      "area": "privacy",
+      "protects": "Your settings are still there after a new sign-in and nobody else reads them.",
+      "owner": "MT-232",
+      "status": "OPEN",
+      "new_check": null,
+      "old_test": {
+        "file": "src/backend/handshake_core/tests/workspace_settings_surreal_tests.rs",
+        "tests": [
+          "a_new_login_continues_the_settings_of_the_same_person_and_nobody_else_reads_them"
+        ]
+      }
+    },
+    {
+      "id": "PROT-011",
+      "area": "privacy",
+      "protects": "Your key for a cloud model is stored only in Windows password storage and never shows up in logs, errors or requests other than the one to the provider.",
+      "owner": "MT-245",
+      "status": "OPEN",
+      "new_check": null,
+      "old_test": {
+        "file": "src/backend/handshake_core/tests/cloud_byok_access_config_leak_tests.rs",
+        "tests": [
+          "byok_canary_key_never_leaks_and_round_trips_only_through_os_keychain"
+        ]
+      }
+    },
+    {
+      "id": "PROT-012",
+      "area": "storage",
+      "protects": "Closing the app first finishes the writes that are running and refuses new ones.",
+      "owner": "MT-231",
+      "status": "OPEN",
+      "new_check": null,
+      "old_test": {
+        "file": "src/backend/handshake_core/tests/surreal_storage_lifecycle_tests.rs",
+        "tests": [
+          "shutdown_drains_operations_and_rejects_late_operations"
+        ]
+      }
+    },
+    {
+      "id": "PROT-013",
+      "area": "storage",
+      "protects": "A workspace is still there after the program restarts, and an ended sign-in stays ended.",
+      "owner": "MT-231",
+      "status": "OPEN",
+      "new_check": null,
+      "old_test": {
+        "file": "src/backend/handshake_core/tests/kernel_crdt_snapshot_surreal_tests.rs",
+        "tests": [
+          "public_account_workspace_survives_same_durable_store_reopen"
+        ]
+      }
+    },
+    {
+      "id": "PROT-014",
+      "area": "storage",
+      "protects": "An existing data store is never set up again over your data; only a missing or half-made one is.",
+      "owner": "MT-231",
+      "status": "OPEN",
+      "new_check": null,
+      "old_test": {
+        "file": "src/backend/handshake_core/src/storage/tests.rs",
+        "tests": [
+          "only_a_missing_store_is_set_up_and_a_cut_off_set_up_starts_again"
+        ]
+      }
+    },
+    {
+      "id": "PROT-015",
+      "area": "storage",
+      "protects": "A note and all its versions come back after the store is closed and opened again.",
+      "owner": "MT-262",
+      "status": "OPEN",
+      "new_check": null,
+      "old_test": {
+        "file": "src/backend/handshake_core/tests/knowledge_document_model_tests.rs",
+        "tests": [
+          "crash_recovery_reconstructs_document_from_embedded_store"
+        ]
+      }
+    },
+    {
+      "id": "PROT-016",
+      "area": "saving",
+      "protects": "A save that fails half-way leaves nothing half-saved and can be repeated.",
+      "owner": "MT-262",
+      "status": "OPEN",
+      "new_check": null,
+      "old_test": {
+        "file": "src/backend/handshake_core/tests/knowledge_documents_api_tests.rs",
+        "tests": [
+          "mt169_a_save_without_its_receipt_leaves_nothing_half_and_can_be_repeated"
+        ]
+      }
+    },
+    {
+      "id": "PROT-017",
+      "area": "saving",
+      "protects": "Text you did not save yet comes back, and an old window cannot overwrite a newer name.",
+      "owner": "MT-262",
+      "status": "OPEN",
+      "new_check": null,
+      "old_test": {
+        "file": "src/backend/handshake_core/tests/knowledge_documents_api_tests.rs",
+        "tests": [
+          "mt255_backend_draft_recovery_roundtrips_and_clears_on_save_or_discard",
+          "explorer_document_rename_rejects_stale_token_without_overwrite"
+        ]
+      }
+    },
+    {
+      "id": "PROT-018",
+      "area": "saving",
+      "protects": "Two open windows of one person never silently overwrite each other's settings.",
+      "owner": "MT-232",
+      "status": "OPEN",
+      "new_check": null,
+      "old_test": {
+        "file": "src/backend/handshake_core/tests/workspace_settings_surreal_tests.rs",
+        "tests": [
+          "two_logins_of_one_person_never_replace_a_save_that_the_other_has_not_read"
+        ]
+      }
+    },
+    {
+      "id": "PROT-019",
+      "area": "consent",
+      "protects": "A cloud model does not start without your consent.",
+      "owner": "MT-250",
+      "status": "OPEN",
+      "new_check": null,
+      "old_test": {
+        "file": "src/backend/handshake_core/src/api/jobs.rs",
+        "tests": [
+          "create_cloud_model_run_without_consent_blocks_runtime_session"
+        ]
+      }
+    },
+    {
+      "id": "PROT-020",
+      "area": "consent",
+      "protects": "Missing, expired, withdrawn or wrong consent stops a cloud model before anything is sent, and withdrawing consent stops running work.",
+      "owner": "MT-250",
+      "status": "OPEN",
+      "new_check": null,
+      "old_test": {
+        "file": "src/backend/handshake_core/tests/cloud_model_lane_policy_surreal_tests.rs",
+        "tests": [
+          "cloud_lane_rejects_missing_expired_mismatched_revoked_and_unscoped_consent_before_provider_call",
+          "cloud_consent_revocation_and_context_switch_cancel_covered_lanes_with_eventledger_evidence"
+        ]
+      }
+    },
+    {
+      "id": "PROT-021",
+      "area": "consent",
+      "protects": "One person cannot read or use another person's consent.",
+      "owner": "MT-250",
+      "status": "OPEN",
+      "new_check": null,
+      "old_test": {
+        "file": "src/backend/handshake_core/tests/model_lane_cloud_consent_scope_surreal_tests.rs",
+        "tests": "ALL"
+      }
+    },
+    {
+      "id": "PROT-022",
+      "area": "consent",
+      "protects": "Nobody else can give consent for, or continue, your job.",
+      "owner": "MT-250",
+      "status": "OPEN",
+      "new_check": null,
+      "old_test": {
+        "file": "src/backend/handshake_core/tests/mt154_non_loom_route_authority_tests.rs",
+        "tests": [
+          "mt159_resume_and_consent_denials_leave_the_job_unchanged"
+        ]
+      }
+    },
+    {
+      "id": "PROT-023",
+      "area": "model-rights",
+      "protects": "A right works only if it was given exactly, and taking it away works at once.",
+      "owner": "MT-232",
+      "status": "OPEN",
+      "new_check": null,
+      "old_test": {
+        "file": "src/backend/handshake_core/src/storage/surreal/resource_authority_tests.rs",
+        "tests": [
+          "exact_capability_and_grant_are_both_required_and_revocation_is_immediate"
+        ]
+      }
+    },
+    {
+      "id": "PROT-024",
+      "area": "model-rights",
+      "protects": "A cloud model cannot write in your documents.",
+      "owner": "MT-264",
+      "status": "OPEN",
+      "new_check": null,
+      "old_test": {
+        "file": "src/backend/handshake_core/tests/knowledge_documents_api_tests.rs",
+        "tests": [
+          "mt158_cloud_model_cannot_write_and_bogus_kind_is_rejected"
+        ]
+      }
+    },
+    {
+      "id": "PROT-025",
+      "area": "model-rights",
+      "protects": "An AI that does not say which job it works for cannot write, and cannot use another person's job.",
+      "owner": "MT-236",
+      "status": "OPEN",
+      "new_check": null,
+      "old_test": {
+        "file": "src/backend/handshake_core/src/api/workspaces.rs",
+        "tests": [
+          "workspace_creation_refuses_a_silent_ai_and_an_empty_name"
+        ]
+      }
+    },
+    {
+      "id": "PROT-026",
+      "area": "model-rights",
+      "protects": "A model job without the right to run commands is stopped.",
+      "owner": "MT-245",
+      "status": "OPEN",
+      "new_check": null,
+      "old_test": {
+        "file": "src/backend/handshake_core/src/workflows.rs",
+        "tests": [
+          "terminal_job_enforces_capability"
+        ]
+      }
+    },
+    {
+      "id": "PROT-027",
+      "area": "model-rights",
+      "protects": "A tool runs only for the person who allowed it, and not after the permission is taken away.",
+      "owner": "MT-245",
+      "status": "OPEN",
+      "new_check": null,
+      "old_test": {
+        "file": "src/backend/handshake_core/src/mcp/host.rs",
+        "tests": [
+          "mcp_tool_call_job_runs_for_its_login_and_not_after_the_grant_is_revoked"
+        ]
+      }
+    },
+    {
+      "id": "PROT-028",
+      "area": "model-rights",
+      "protects": "A helper model cannot get more rights than the model that started it, and a tool cannot reach files outside its folder.",
+      "owner": "MT-246",
+      "status": "OPEN",
+      "new_check": null,
+      "old_test": {
+        "file": "src/backend/handshake_core/tests/mcp_gate_tests.rs",
+        "tests": [
+          "mcp_tool_call_denies_and_records_tool_call_when_child_session_widens_vs_parent_trust_003",
+          "mcp_path_escape_and_symlink_are_blocked"
+        ]
+      }
+    },
+    {
+      "id": "PROT-029",
+      "area": "model-rights",
+      "protects": "An AI cannot type in your own terminal.",
+      "owner": "MT-245",
+      "status": "OPEN",
+      "new_check": null,
+      "old_test": {
+        "file": "src/backend/handshake_core/tests/terminal_session_tests.rs",
+        "tests": [
+          "blocks_ai_from_human_session_without_attach_capability"
+        ]
+      }
+    },
+    {
+      "id": "PROT-030",
+      "area": "isolation",
+      "protects": "A locked-up model program cannot read files outside its folder, cannot reach the internet, and stops with everything it started.",
+      "owner": "MT-247",
+      "status": "OPEN",
+      "new_check": null,
+      "old_test": {
+        "file": "src/backend/handshake_core/tests/windows_native_jail_adapter_tests.rs",
+        "tests": [
+          "windows_native_jail_enforces_bind_acl_modes_and_outside_denial",
+          "windows_native_jail_deny_all_blocks_outbound_tcp_probe",
+          "windows_native_jail_job_kill_terminates_child_tree"
+        ]
+      }
+    },
+    {
+      "id": "PROT-031",
+      "area": "isolation",
+      "protects": "File rights given to a locked-up model are taken back after a crash.",
+      "owner": "MT-247",
+      "status": "OPEN",
+      "new_check": null,
+      "old_test": {
+        "file": "src/backend/handshake_core/src/sandbox/windows_native_jail/acl_transaction.rs",
+        "tests": [
+          "pending_journal_recovery_revokes_acl_and_removes_journal"
+        ]
+      }
+    },
+    {
+      "id": "PROT-032",
+      "area": "recovery",
+      "protects": "After the program is killed, the saved state is still readable and the next start repairs what was running.",
+      "owner": "MT-241",
+      "status": "OPEN",
+      "new_check": null,
+      "old_test": {
+        "file": "src/backend/handshake_core/tests/crash_recovery_e2e/runtime_chaos.rs",
+        "tests": [
+          "mt195_runtime_hard_kill_child_leaves_reopened_checkpoint_and_active_process_evidence",
+          "mt195_runtime_real_handshake_core_binary_runs_startup_recovery_and_persists_report"
+        ]
+      }
+    },
+    {
+      "id": "PROT-034",
+      "area": "recovery",
+      "protects": "A local model that crashed is closed properly and its session continues at the next start.",
+      "owner": "MT-241",
+      "status": "OPEN",
+      "new_check": null,
+      "old_test": {
+        "file": "src/backend/handshake_core/src/process_ledger/restart_resume.rs",
+        "tests": [
+          "mt172_crashed_local_launch_is_closed_and_resumed_at_the_next_start"
+        ]
+      }
+    },
+    {
+      "id": "PROT-035",
+      "area": "deletion",
+      "protects": "Only the owner can delete a workspace, everything in it goes with it, and a failed delete leaves everything in place.",
+      "owner": "MT-261",
+      "status": "OPEN",
+      "new_check": null,
+      "old_test": {
+        "file": "src/backend/handshake_core/src/api/workspaces.rs",
+        "tests": [
+          "owned_workspace_delete_denies_other_account_ownerless_and_foreign_descendants",
+          "owned_workspace_delete_rolls_back_source_and_grant_revocation_on_cascade_failure",
+          "owned_workspace_delete_cascades_documents_versions_and_canvas_with_audit"
+        ]
+      }
+    },
+    {
+      "id": "PROT-036",
+      "area": "deletion",
+      "protects": "Deleting one note works, and a refused delete changes nothing.",
+      "owner": "MT-261",
+      "status": "OPEN",
+      "new_check": null,
+      "old_test": {
+        "file": "src/backend/handshake_core/tests/wp_kernel_012_native_editor_routes_tests.rs",
+        "tests": [
+          "route6_document_soft_delete_tombstones_and_receipts"
+        ]
+      }
+    },
+    {
+      "id": "PROT-037",
+      "area": "deletion",
+      "protects": "Text you removed from a file is really gone from Handshake, and a stranger cannot change it.",
+      "owner": "MT-261",
+      "status": "OPEN",
+      "new_check": null,
+      "old_test": {
+        "file": "src/backend/handshake_core/tests/knowledge_ingestion_api_tests.rs",
+        "tests": [
+          "mt172_a_second_run_of_the_owner_removes_the_old_text_and_a_stranger_changes_nothing"
+        ]
+      }
+    },
+    {
+      "id": "PROT-038",
+      "area": "recovery",
+      "protects": "When Handshake is killed or crashes, the separate watcher keeps running and writes down what happened.",
+      "owner": "MT-214",
+      "status": "CLOSED",
+      "new_check": {
+        "tests": [
+          "tests/handshake_shell/tests/checks/watcher.rs::the_watcher_outlives_a_killed_and_a_crashed_shell"
+        ],
+        "commit": "d2290270d",
+        "shown": "9 of 9 passed"
+      },
+      "old_test": {
+        "file": "src/frontend/palmistry/tests/test_lifecycle.rs",
+        "tests": [
+          "survives_hard_kill_of_parent_and_records_abnormal_exit"
+        ]
+      }
+    },
+    {
+      "id": "PROT-039",
+      "area": "isolation",
+      "protects": "The watcher proves who it is with a signed identity, so another program cannot pose as it and take control.",
+      "owner": "MT-214",
+      "status": "CLOSED",
+      "new_check": {
+        "tests": [
+          "tests/handshake_shell/tests/checks/watcher.rs::another_program_cannot_pose_as_the_watcher"
+        ],
+        "commit": "d2290270d",
+        "shown": "9 of 9 passed"
+      },
+      "old_test": {
+        "file": "src/frontend/palmistry/tests/test_lifecycle.rs",
+        "tests": [
+          "current_owned_v2_child_private_seed_signs_exact_identity_and_keeps_control"
+        ]
+      }
+    },
+    {
+      "id": "PROT-040",
+      "area": "recovery",
+      "protects": "A crash really leaves a crash file that can be used to find the cause.",
+      "owner": "MT-214",
+      "status": "CLOSED",
+      "new_check": {
+        "tests": [
+          "tests/handshake_shell/tests/checks/watcher.rs::a_crash_leaves_a_crash_file_that_can_be_read"
+        ],
+        "commit": "d2290270d",
+        "shown": "9 of 9 passed"
+      },
+      "old_test": {
+        "file": "src/frontend/palmistry/src/crash_capture.rs",
+        "tests": [
+          "shipped_handler_captures_dump_and_thread_id_via_real_roundtrip"
+        ]
+      }
+    },
+    {
+      "id": "PROT-041",
+      "area": "recovery",
+      "protects": "The record of a freeze is still there after a restart.",
+      "owner": "MT-214",
+      "status": "CLOSED",
+      "new_check": {
+        "tests": [
+          "tests/handshake_shell/tests/checks.rs::the_shell_runs_reads_idles_freezes_and_closes",
+          "tests/handshake_shell/tests/checks/watcher.rs::freeze_record_is_kept"
+        ],
+        "commit": "d2290270d",
+        "shown": "9 of 9 passed"
+      },
+      "old_test": {
+        "file": "src/frontend/palmistry/tests/test_survivor_store.rs",
+        "tests": [
+          "freeze_record_is_durable_and_survives_a_palmistry_restart"
+        ]
+      }
+    },
+    {
+      "id": "PROT-042",
+      "area": "privacy",
+      "protects": "Freeze and crash records hold no free text, so nothing a person typed can leak into them.",
+      "owner": "MT-214",
+      "status": "CLOSED",
+      "new_check": {
+        "tests": [
+          "tests/handshake_shell/tests/checks.rs::the_shell_runs_reads_idles_freezes_and_closes",
+          "tests/handshake_shell/tests/checks/watcher.rs::freeze_record_is_kept",
+          "tests/handshake_shell/tests/checks/watcher.rs::the_watcher_outlives_a_killed_and_a_crashed_shell"
+        ],
+        "commit": "d2290270d",
+        "shown": "9 of 9 passed"
+      },
+      "old_test": {
+        "file": "src/frontend/palmistry/tests/test_survivor_store.rs",
+        "tests": [
+          "survivor_record_is_typed_allowlist_no_free_text"
+        ]
+      }
+    },
+    {
+      "id": "PROT-043",
+      "area": "recovery",
+      "protects": "A frozen window is noticed in time, and a window that is only idle is never called frozen.",
+      "owner": "MT-214",
+      "status": "CLOSED",
+      "new_check": {
+        "tests": [
+          "tests/handshake_shell/tests/checks.rs::the_shell_runs_reads_idles_freezes_and_closes"
+        ],
+        "commit": "d2290270d",
+        "shown": "9 of 9 passed"
+      },
+      "old_test": {
+        "file": "src/frontend/handshake_host_ports/ui_heartbeat/tests/test_watcher_agreement.rs",
+        "tests": [
+          "blocked_ui_thread_is_confirmed_frozen_within_the_watchers_threshold",
+          "idle_ui_without_frames_never_looks_frozen"
+        ]
+      }
+    },
+    {
+      "id": "PROT-044",
+      "area": "recovery",
+      "protects": "Busy background work cannot hide that the window is frozen.",
+      "owner": "MT-214",
+      "status": "CLOSED",
+      "new_check": {
+        "tests": [
+          "tests/handshake_shell/tests/checks.rs::the_shell_runs_reads_idles_freezes_and_closes"
+        ],
+        "commit": "d2290270d",
+        "shown": "9 of 9 passed"
+      },
+      "old_test": {
+        "file": "src/frontend/handshake_host_ports/ui_heartbeat/tests/test_real_threads.rs",
+        "tests": [
+          "a_blocked_ui_thread_stops_the_beat_whatever_other_threads_post"
+        ]
+      }
+    },
+    {
+      "id": "PROT-045",
+      "area": "recovery",
+      "protects": "When the new shell crashes, the real signed watcher survives, records it and then ends.",
+      "owner": "MT-214",
+      "status": "CLOSED",
+      "new_check": {
+        "tests": [
+          "tests/handshake_shell/tests/checks/watcher.rs::the_watcher_outlives_a_killed_and_a_crashed_shell"
+        ],
+        "commit": "d2290270d",
+        "shown": "9 of 9 passed"
+      },
+      "old_test": {
+        "file": "src/frontend/handshake_shell/shell/tests/palmistry_live.rs",
+        "tests": [
+          "unasked_watcher_survives_parent_panic_records_and_exits"
+        ]
+      }
+    },
+    {
+      "id": "PROT-046",
+      "area": "recovery",
+      "protects": "The real app is frozen on purpose and the real signed watcher reports it.",
+      "owner": "MT-202",
+      "status": "OPEN",
+      "new_check": null,
+      "old_test": {
+        "file": "src/frontend/handshake_native/tests/test_three_tier_end_to_end.rs",
+        "tests": [
+          "live_real_binary_freeze_detected_by_signed_palmistry"
+        ]
+      }
+    },
+    {
+      "id": "PROT-047",
+      "area": "recovery",
+      "protects": "If the graphics card keeps failing, the new shell stops retrying instead of looping for ever.",
+      "owner": "MT-214",
+      "status": "CLOSED",
+      "new_check": {
+        "tests": [
+          "tests/handshake_shell/tests/checks.rs::lost_and_missing_devices_recover_or_end_readably"
+        ],
+        "commit": "d2290270d",
+        "shown": "9 of 9 passed"
+      },
+      "old_test": {
+        "file": "src/frontend/handshake_shell/surface/src/recovery.rs",
+        "tests": [
+          "repeated_loss_is_bounded_and_ends_without_a_device"
+        ]
+      }
+    },
+    {
+      "id": "PROT-048",
+      "area": "recovery",
+      "protects": "If the backend stops, it can be started again from the app, and it does not stay behind when the app ends.",
+      "owner": "MT-227",
+      "status": "OPEN",
+      "new_check": null,
+      "old_test": {
+        "file": "src/frontend/handshake_native/tests/test_own_backend.rs",
+        "tests": [
+          "own_backend_starts_again_only_when_asked_and_ends_with_the_app"
+        ]
+      }
+    },
+    {
+      "id": "PROT-049",
+      "area": "recovery",
+      "protects": "An error in one part of the code editor does not take the typed code with it.",
+      "owner": "MT-216",
+      "status": "OPEN",
+      "new_check": null,
+      "old_test": {
+        "file": "src/frontend/handshake_code_editor/document_state/src/lib.rs",
+        "tests": [
+          "poisoned_lock_recovers_the_retained_buffer"
+        ]
+      }
+    },
+    {
+      "id": "PROT-050",
+      "area": "recovery",
+      "protects": "Unsaved code is kept in a safe copy, so it can be restored after a crash.",
+      "owner": "MT-216",
+      "status": "OPEN",
+      "new_check": null,
+      "old_test": {
+        "file": "src/frontend/handshake_native/src/app/code_documents.rs",
+        "tests": [
+          "unsaved_text_is_on_disk_outside_the_project_until_it_is_removed"
+        ]
+      }
+    },
+    {
+      "id": "PROT-051",
+      "area": "recovery",
+      "protects": "Closing the app while it still reads old recovery copies loses neither those copies nor the new text.",
+      "owner": "MT-216",
+      "status": "OPEN",
+      "new_check": null,
+      "old_test": {
+        "file": "src/frontend/handshake_native/src/app/code_recovery_view.rs",
+        "tests": [
+          "closing_while_old_records_are_read_keeps_them_and_what_was_typed"
+        ]
+      }
+    },
+    {
+      "id": "PROT-052",
+      "area": "recovery",
+      "protects": "An unsaved note is offered again when the note is opened the next time, and restoring it works.",
+      "owner": "MT-217",
+      "status": "OPEN",
+      "new_check": null,
+      "old_test": {
+        "file": "src/frontend/handshake_native/tests/test_notes_end_to_end.rs",
+        "tests": [
+          "draft_recovery_banner_restores_draft_through_mounted_pane_on_second_open"
+        ]
+      }
+    },
+    {
+      "id": "PROT-053",
+      "area": "model-rights",
+      "protects": "A model can steer the app only with the right token, on the current screen, and not while the person is working.",
+      "owner": "MT-214",
+      "status": "CLOSED",
+      "new_check": {
+        "tests": [
+          "tests/handshake_shell/tests/checks/models.rs::a_model_needs_the_token_sees_no_password_and_loses_all_at_sign_out"
+        ],
+        "commit": "d2290270d",
+        "shown": "9 of 9 passed"
+      },
+      "old_test": {
+        "file": "src/frontend/handshake_host_ports/mcp_wire/tests/plain_host_conformance.rs",
+        "tests": [
+          "plain_host_passes_the_shared_conformance_suite"
+        ]
+      }
+    },
+    {
+      "id": "PROT-054",
+      "area": "model-rights",
+      "protects": "Only the person's real mouse and keyboard count as the person. A model cannot pass for them.",
+      "owner": "MT-214",
+      "status": "CLOSED",
+      "new_check": {
+        "tests": [
+          "tests/handshake_shell/tests/checks.rs::only_the_person_moves_their_window_their_clipboard_and_their_text"
+        ],
+        "commit": "d2290270d",
+        "shown": "9 of 9 passed"
+      },
+      "old_test": {
+        "file": "src/frontend/handshake_shell/window/src/origin.rs",
+        "tests": [
+          "only_the_operators_own_input_carries_the_operators_authority"
+        ]
+      }
+    },
+    {
+      "id": "PROT-055",
+      "area": "model-rights",
+      "protects": "A model cannot overwrite the person's clipboard or close their window on its own.",
+      "owner": "MT-214",
+      "status": "CLOSED",
+      "new_check": {
+        "tests": [
+          "tests/handshake_shell/tests/checks.rs::only_the_person_moves_their_window_their_clipboard_and_their_text"
+        ],
+        "commit": "d2290270d",
+        "shown": "9 of 9 passed"
+      },
+      "old_test": {
+        "file": "src/frontend/handshake_shell/window/src/policy.rs",
+        "tests": [
+          "only_the_operator_replaces_the_clipboard",
+          "a_model_removes_the_operators_window_only_after_a_close_request"
+        ]
+      }
+    },
+    {
+      "id": "PROT-056",
+      "area": "model-rights",
+      "protects": "A model cannot type into text the person is still writing.",
+      "owner": "MT-214",
+      "status": "CLOSED",
+      "new_check": {
+        "tests": [
+          "tests/handshake_shell/tests/checks.rs::only_the_person_moves_their_window_their_clipboard_and_their_text"
+        ],
+        "commit": "d2290270d",
+        "shown": "9 of 9 passed"
+      },
+      "old_test": {
+        "file": "src/frontend/handshake_shell/input/src/tracker_tests.rs",
+        "tests": [
+          "a_model_cannot_type_into_the_operators_composition"
+        ]
+      }
+    },
+    {
+      "id": "PROT-057",
+      "area": "model-rights",
+      "protects": "A model cannot throw away the person's unsaved code.",
+      "owner": "MT-216",
+      "status": "OPEN",
+      "new_check": null,
+      "old_test": {
+        "file": "src/frontend/handshake_native/src/app/code_recovery_view.rs",
+        "tests": [
+          "a_model_does_not_discard_unsaved_code"
+        ]
+      }
+    },
+    {
+      "id": "PROT-058",
+      "area": "consent",
+      "protects": "Work is approved only after the whole text was shown, and never by an accidental double click.",
+      "owner": "MT-254",
+      "status": "OPEN",
+      "new_check": null,
+      "old_test": {
+        "file": "src/frontend/handshake_native/tests/test_operator_chat_selection_and_transcript_argus.rs",
+        "tests": [
+          "waiting_work_is_approved_only_when_it_is_shown_whole",
+          "the_second_half_of_a_double_click_approves_nothing"
+        ]
+      }
+    },
+    {
+      "id": "PROT-059",
+      "area": "consent",
+      "protects": "A model can see the button that lets the browser companion in, but only the person can press it.",
+      "owner": "MT-212",
+      "status": "OPEN",
+      "new_check": null,
+      "old_test": {
+        "file": "src/frontend/handshake_native/src/backend_client/companion/shell_tests.rs",
+        "tests": [
+          "companion_argus_projection_exposes_controls_without_model_approval"
+        ]
+      }
+    },
+    {
+      "id": "PROT-060",
+      "area": "saving",
+      "protects": "Text typed with an input method (for example Chinese or accents) is entered once: not lost and not doubled.",
+      "owner": "MT-214",
+      "status": "CLOSED",
+      "new_check": {
+        "tests": [
+          "tests/handshake_shell/tests/checks.rs::only_the_person_moves_their_window_their_clipboard_and_their_text",
+          "tests/handshake_shell/tests/checks/typing.rs::composed_text_is_entered_once"
+        ],
+        "commit": "d2290270d",
+        "shown": "9 of 9 passed"
+      },
+      "old_test": {
+        "file": "src/frontend/handshake_shell/input/src/ime_tests.rs",
+        "tests": [
+          "every_interleaving_keeps_one_target_one_end_and_never_a_commit_and_a_cancel"
+        ]
+      }
+    },
+    {
+      "id": "PROT-061",
+      "area": "saving",
+      "protects": "A failed copy does not wipe the text that was already on the clipboard.",
+      "owner": "MT-214",
+      "status": "CLOSED",
+      "new_check": {
+        "tests": [
+          "tests/handshake_shell/tests/checks.rs::only_the_person_moves_their_window_their_clipboard_and_their_text"
+        ],
+        "commit": "d2290270d",
+        "shown": "9 of 9 passed"
+      },
+      "old_test": {
+        "file": "src/frontend/handshake_shell/window/src/platform/clipboard_tests.rs",
+        "tests": [
+          "plain_text_is_kept_and_put_back_when_the_put_is_refused"
+        ]
+      }
+    },
+    {
+      "id": "PROT-062",
+      "area": "saving",
+      "protects": "Saving a note never loses newer typing, and a clash with another version is shown instead of overwritten.",
+      "owner": "MT-217",
+      "status": "OPEN",
+      "new_check": null,
+      "old_test": {
+        "file": "src/frontend/handshake_native/src/rich_editor/save/save_manager.rs",
+        "tests": [
+          "rapid_save_uses_latest_snapshot_and_confirmed_version_without_clearing_newer_edits",
+          "conflict_409_sets_conflict_state_with_both_versions",
+          "keep_yours_requires_confirmation_before_resave",
+          "unknown_save_and_dismiss_preserve_snapshot_without_automatic_resend"
+        ]
+      }
+    },
+    {
+      "id": "PROT-063",
+      "area": "saving",
+      "protects": "The safety copy of a note is removed only when that exact text is really saved.",
+      "owner": "MT-217",
+      "status": "OPEN",
+      "new_check": null,
+      "old_test": {
+        "file": "src/frontend/handshake_native/src/rich_editor/save/draft_manager.rs",
+        "tests": [
+          "saved_snapshot_cannot_clear_newer_dirty_edits_or_a_reopened_owner",
+          "restore_draft_keeps_recovery_and_does_not_admit_clear",
+          "lost_write_response_cannot_be_erased_by_a_later_delete_response"
+        ]
+      }
+    },
+    {
+      "id": "PROT-064",
+      "area": "saving",
+      "protects": "Loading a note from the backend never replaces text that is not saved yet.",
+      "owner": "MT-217",
+      "status": "OPEN",
+      "new_check": null,
+      "old_test": {
+        "file": "src/frontend/handshake_rich_editor/document_state/src/lib.rs",
+        "tests": [
+          "loaded_document_with_unsaved_edits_is_kept",
+          "first_load_over_unsaved_edits_is_refused"
+        ]
+      }
+    },
+    {
+      "id": "PROT-065",
+      "area": "saving",
+      "protects": "Code typed while a save is running still counts as unsaved.",
+      "owner": "MT-216",
+      "status": "OPEN",
+      "new_check": null,
+      "old_test": {
+        "file": "src/frontend/handshake_code_editor/document_state/src/lib.rs",
+        "tests": [
+          "completed_save_keeps_the_captured_revision"
+        ]
+      }
+    },
+    {
+      "id": "PROT-066",
+      "area": "saving",
+      "protects": "Saving code never overwrites a change another program made, and the app asks before unsaved code is replaced.",
+      "owner": "MT-216",
+      "status": "OPEN",
+      "new_check": null,
+      "old_test": {
+        "file": "src/frontend/handshake_native/src/app/code_documents.rs",
+        "tests": [
+          "save_keeps_the_form_never_overwrites_an_outside_change_and_refuses_what_is_no_text",
+          "an_outside_change_reloads_a_clean_tab_and_asks_about_unsaved_text"
+        ]
+      }
+    },
+    {
+      "id": "PROT-067",
+      "area": "saving",
+      "protects": "If Windows stops halfway through replacing a file, both the old file and the new text are still there.",
+      "owner": "MT-216",
+      "status": "OPEN",
+      "new_check": null,
+      "old_test": {
+        "file": "src/frontend/handshake_native/src/app.rs",
+        "tests": [
+          "partial_1177_restores_the_named_backup_and_preserves_the_new_snapshot"
+        ]
+      }
+    },
+    {
+      "id": "PROT-068",
+      "area": "saving",
+      "protects": "Closing a note right after typing still stores the last words.",
+      "owner": "MT-217",
+      "status": "OPEN",
+      "new_check": null,
+      "old_test": {
+        "file": "src/frontend/handshake_native/src/editor_pane_factories.rs",
+        "tests": [
+          "closing_the_last_view_of_a_note_sends_the_draft_that_still_waits"
+        ]
+      }
+    },
+    {
+      "id": "PROT-069",
+      "area": "saving",
+      "protects": "The app asks before it closes over unsaved text, and a quickly closed new note keeps its text.",
+      "owner": "MT-217",
+      "status": "OPEN",
+      "new_check": null,
+      "old_test": {
+        "file": "src/frontend/handshake_native/tests/test_notes_end_to_end.rs",
+        "tests": [
+          "closing_the_app_asks_before_the_text_of_an_unstored_note_is_lost",
+          "newer_text_of_a_closed_start_note_is_kept_when_its_document_arrives"
+        ]
+      }
+    },
+    {
+      "id": "PROT-070",
+      "area": "saving",
+      "protects": "A failed save of a character sheet keeps the text that was written.",
+      "owner": "MT-268",
+      "status": "OPEN",
+      "new_check": null,
+      "old_test": {
+        "file": "src/frontend/handshake_native/src/atelier_panel.rs",
+        "tests": [
+          "conflict_and_transport_error_keep_the_draft_and_saved_parent"
+        ]
+      }
+    },
+    {
+      "id": "PROT-071",
+      "area": "sign-in",
+      "protects": "The sign-in key goes only to the person's own backend and never to another address.",
+      "owner": "MT-218",
+      "status": "OPEN",
+      "new_check": null,
+      "old_test": {
+        "file": "src/frontend/handshake_native/src/local_account.rs",
+        "tests": [
+          "account_session_and_channel_are_distinct_and_origin_bound",
+          "authenticated_executor_does_not_follow_cross_origin_redirect"
+        ]
+      }
+    },
+    {
+      "id": "PROT-072",
+      "area": "sign-in",
+      "protects": "An expired sign-in locks the whole app, and the app cannot stretch the time the server allowed.",
+      "owner": "MT-218",
+      "status": "OPEN",
+      "new_check": null,
+      "old_test": {
+        "file": "src/frontend/handshake_native/src/local_account/session/tests.rs",
+        "tests": [
+          "exchange_keeps_the_earlier_server_cap_and_expiry_locks_all_copies"
+        ]
+      }
+    },
+    {
+      "id": "PROT-073",
+      "area": "isolation",
+      "protects": "Work started under one account stops at sign-out and never continues under another account.",
+      "owner": "MT-218",
+      "status": "OPEN",
+      "new_check": null,
+      "old_test": {
+        "file": "src/frontend/handshake_native/src/local_account.rs",
+        "tests": [
+          "invalidation_reaches_captured_context_without_retargeting_another_account"
+        ]
+      }
+    },
+    {
+      "id": "PROT-074",
+      "area": "isolation",
+      "protects": "After switching accounts nothing of the earlier person stays on the screen or arrives late.",
+      "owner": "MT-218",
+      "status": "OPEN",
+      "new_check": null,
+      "old_test": {
+        "file": "src/frontend/handshake_native/src/app.rs",
+        "tests": [
+          "confirmed_account_reset_detaches_private_pane_and_inflight_delivery"
+        ]
+      }
+    },
+    {
+      "id": "PROT-075",
+      "area": "isolation",
+      "protects": "A draft of one account or project never appears in another.",
+      "owner": "MT-217",
+      "status": "OPEN",
+      "new_check": null,
+      "old_test": {
+        "file": "src/frontend/handshake_native/src/rich_editor/save/draft_manager.rs",
+        "tests": [
+          "mounted_draft_delivery_cannot_cross_a_context_change"
+        ]
+      }
+    },
+    {
+      "id": "PROT-076",
+      "area": "privacy",
+      "protects": "A model that reads the screen never sees the password.",
+      "owner": "MT-214",
+      "status": "CLOSED",
+      "new_check": {
+        "tests": [
+          "tests/handshake_shell/tests/checks/models.rs::a_model_needs_the_token_sees_no_password_and_loses_all_at_sign_out"
+        ],
+        "commit": "d2290270d",
+        "shown": "9 of 9 passed"
+      },
+      "old_test": {
+        "file": "src/frontend/handshake_native/src/local_account.rs",
+        "tests": [
+          "account_accesskit_and_argus_snapshot_never_publish_password"
+        ]
+      }
+    },
+    {
+      "id": "PROT-077",
+      "area": "privacy",
+      "protects": "Keys typed into secret fields are hidden from models.",
+      "owner": "MT-214",
+      "status": "CLOSED",
+      "new_check": {
+        "tests": [
+          "tests/handshake_shell/tests/checks/models.rs::a_model_needs_the_token_sees_no_password_and_loses_all_at_sign_out"
+        ],
+        "commit": "d2290270d",
+        "shown": "9 of 9 passed"
+      },
+      "old_test": {
+        "file": "src/frontend/handshake_native/src/accessibility/snapshot.rs",
+        "tests": [
+          "secret_input_value_and_generic_mutation_are_redacted"
+        ]
+      }
+    },
+    {
+      "id": "PROT-078",
+      "area": "privacy",
+      "protects": "After sign-out a model can no longer read the old screen content.",
+      "owner": "MT-214",
+      "status": "CLOSED",
+      "new_check": {
+        "tests": [
+          "tests/handshake_shell/tests/checks/models.rs::a_model_needs_the_token_sees_no_password_and_loses_all_at_sign_out"
+        ],
+        "commit": "d2290270d",
+        "shown": "9 of 9 passed"
+      },
+      "old_test": {
+        "file": "src/frontend/handshake_native/src/mcp/argus.rs",
+        "tests": [
+          "privacy_retirement_blocks_old_publication_and_cannot_be_revived_by_republish"
+        ]
+      }
+    },
+    {
+      "id": "PROT-079",
+      "area": "privacy",
+      "protects": "A screenshot that was under way at sign-out is thrown away.",
+      "owner": "MT-214",
+      "status": "CLOSED",
+      "new_check": {
+        "tests": [
+          "tests/handshake_shell/tests/checks/models.rs::a_model_needs_the_token_sees_no_password_and_loses_all_at_sign_out"
+        ],
+        "commit": "d2290270d",
+        "shown": "9 of 9 passed"
+      },
+      "old_test": {
+        "file": "src/frontend/handshake_native/src/mcp/server.rs",
+        "tests": [
+          "screenshot_account_revocation_without_reset_rejects_in_flight_image"
+        ]
+      }
+    },
+    {
+      "id": "PROT-080",
+      "area": "privacy",
+      "protects": "Crash reports leave out the crash text, which can hold private content.",
+      "owner": "MT-214",
+      "status": "CLOSED",
+      "new_check": {
+        "tests": [
+          "tests/handshake_shell/tests/checks/watcher.rs::the_watcher_outlives_a_killed_and_a_crashed_shell"
+        ],
+        "commit": "d2290270d",
+        "shown": "9 of 9 passed"
+      },
+      "old_test": {
+        "file": "src/frontend/handshake_native/src/internal_diagnostics.rs",
+        "tests": [
+          "durable_crash_shape_classifies_but_never_serializes_panic_content"
+        ]
+      }
+    },
+    {
+      "id": "PROT-081",
+      "area": "privacy",
+      "protects": "A cloud key is wiped from memory after use, also when sending fails.",
+      "owner": "MT-245",
+      "status": "OPEN",
+      "new_check": null,
+      "old_test": {
+        "file": "src/frontend/handshake_native/tests/test_cloud_access_client_zeroizing.rs",
+        "tests": [
+          "cloud_access_client_consumes_zeroizing_key_on_success_and_transport_failure"
+        ]
+      }
+    },
+    {
+      "id": "PROT-082",
+      "area": "privacy",
+      "protects": "What a person types never ends up in a log of the new shell.",
+      "owner": "MT-214",
+      "status": "CLOSED",
+      "new_check": {
+        "tests": [
+          "tests/handshake_shell/tests/checks.rs::the_shell_runs_reads_idles_freezes_and_closes",
+          "tests/handshake_shell/tests/checks.rs::only_the_person_moves_their_window_their_clipboard_and_their_text"
+        ],
+        "commit": "d2290270d",
+        "shown": "9 of 9 passed"
+      },
+      "old_test": {
+        "file": "src/frontend/handshake_shell/window/src/input.rs",
+        "tests": [
+          "a_key_event_prints_no_key_code_meaning_or_text"
+        ]
+      }
+    },
+    {
+      "id": "PROT-083",
+      "area": "deletion",
+      "protects": "Deleting a file removes only that file, and creating or renaming never overwrites another one.",
+      "owner": "MT-216",
+      "status": "OPEN",
+      "new_check": null,
+      "old_test": {
+        "file": "src/frontend/handshake_native/src/app/code_files.rs",
+        "tests": [
+          "new_and_rename_never_replace_and_delete_takes_only_the_named_file"
+        ]
+      }
+    },
+    {
+      "id": "PROT-084",
+      "area": "deletion",
+      "protects": "Nothing is deleted before the person confirms it.",
+      "owner": "MT-261",
+      "status": "OPEN",
+      "new_check": null,
+      "old_test": {
+        "file": "src/frontend/handshake_native/tests/test_drawer_item_actions.rs",
+        "tests": [
+          "choosing_discard_arms_confirm_window_and_makes_no_call"
+        ]
+      }
+    },
+    {
+      "id": "PROT-085",
+      "area": "saving",
+      "protects": "When a person and a model save the same note at once, the late one gets a clear conflict and nothing is overwritten.",
+      "owner": "MT-264",
+      "status": "OPEN",
+      "new_check": null,
+      "old_test": {
+        "file": "src/backend/handshake_core/tests/knowledge_crdt_concurrency_tests.rs",
+        "tests": [
+          "concurrent_saves_yield_typed_conflicts_and_durable_receipts"
+        ]
+      }
+    },
+    {
+      "id": "PROT-086",
+      "area": "model-rights",
+      "protects": "A memory proposal never changes what is already stored in the memory.",
+      "owner": "MT-236",
+      "status": "OPEN",
+      "new_check": null,
+      "old_test": {
+        "file": "src/backend/handshake_core/src/api/memory.rs",
+        "tests": [
+          "proposal_cannot_mutate_committed_memory"
+        ]
+      }
+    },
+    {
+      "id": "PROT-087",
+      "area": "model-rights",
+      "protects": "A memory job is refused once the right for it is taken away.",
+      "owner": "MT-240",
+      "status": "OPEN",
+      "new_check": null,
+      "old_test": {
+        "file": "src/backend/handshake_core/src/api/jobs.rs",
+        "tests": [
+          "a_memory_job_stores_its_pack_only_with_the_memory_commit_right"
+        ]
+      }
+    }
+  ]
 }
