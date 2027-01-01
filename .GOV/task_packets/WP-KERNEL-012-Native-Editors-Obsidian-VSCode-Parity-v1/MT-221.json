@@ -1024,5 +1024,25 @@
       "updated_at_utc": "2026-12-24T21:22:49Z",
       "write_paths": "The prohibition on product paths in execution stays as it is."
     }
+  },
+  "operator_decision_old_app_20270101": {
+    "by": "Operator, in chat, 2027-01-01",
+    "question": "Plan to delete the whole old web app, or only its old notes and drawing?",
+    "words": "Whole old app",
+    "meaning": "The complete app/ tree is planned for removal in this MT instead of WP-KERNEL-018. Scope only: the exact checked list still needs approval (CX-107), and nothing is deleted yet.",
+    "conditions": [
+      "Every function without a working native screen is first on the work list of WP-KERNEL-012, with an owner; the Operator may drop functions one by one.",
+      "The current flight recorder stays complete in backend and native app.",
+      "The parts the backend still uses move out first."
+    ],
+    "criteria_to_rewrite_with_the_list": [
+      "AC221-1",
+      "AC221-2",
+      "AC221-3",
+      "AC221-4",
+      "execution.allowed_write_paths",
+      "rewrite_20270101"
+    ],
+    "list_ref": "WP-KERNEL-012-first-version-to-delete-20270101.json (being corrected)"
   }
 }
