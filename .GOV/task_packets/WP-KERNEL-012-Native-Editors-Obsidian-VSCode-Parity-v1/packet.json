@@ -19439,7 +19439,18 @@
         "AI suggestions and summaries inside a note come back into WP-KERNEL-012",
         "Simple drawing in Notes is in WP-KERNEL-012; the full drawing work stays with Studio"
       ],
-      "still_open": "The form of a note inside the database, being worked out"
+      "still_open": "Trial of the chosen form, then the Master Spec text for the approval of the Operator",
+      "lead_decision_note_form": {
+        "decided_by": "Lead, under the delegation of 2027-01-01",
+        "form": "The database stores the exact Markdown text of a note with an edit log and snapshots. Block tree, links, tags, properties and search rows are derived from it and can be rebuilt. Notes and code share one text engine.",
+        "why": "Source mode, lossless export and the editing functions of both stock apps need the exact text; the present block tree loses what it does not know.",
+        "project_records": "Separate HSKernel records; a note only shows them",
+        "changes_by_models": "Identity comes from the sign-in, not from a header; a model sends a replacement against an exact revision; outdated proposals are refused; history gets a hash chain that models cannot reach",
+        "first": "A trial: lossless round trip, speed with a 1 MB note and 10,000 notes, Yrs against Loro, people and a model at once with a crash. Live preview in the Vulkan shell follows after MT-214.",
+        "until_then": "No new work on the old note model (MT-217, MT-231 note tables)",
+        "operator_decides": "Master Spec rules 2.2.1.1, 2.3.9, 2.3.13.11, 2.3.13.11.1, 7.1.1.3, 7.1.1.8 to 7.1.1.10, LM-LINK-002/003, LM-NOTES-004",
+        "not_measured": "Nothing was built or measured for this design yet"
+      }
     },
     "later_idea_ghidra": {
       "operator_verbatim": "is a ghidra clone in rust too much too ask?",
