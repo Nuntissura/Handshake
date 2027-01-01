@@ -28,6 +28,7 @@ use winit::platform::windows::WindowAttributesExtWindows;
 use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use winit::window::{WindowAttributes, WindowId};
 
+use super::alt_code::AltCode;
 use super::closing::{self, Closing, Pending};
 use super::key_gate::{self, KeyGate, Kept, Passed};
 use super::loop_core::{Core, Creation, MessageOrigin};
@@ -40,7 +41,7 @@ use crate::frame::FrameLedger;
 use crate::geometry::{
     ClientPoint, ClientRect, LogicalSize, PhysicalPosition, PhysicalSize, ScaleFactor,
 };
-use crate::input::{CursorShape, ImeChange, ImeInput, Modifiers};
+use crate::input::{CursorShape, ImeChange, ImeInput, Modifiers, TextEvent, TypedText};
 use crate::monitor::{centered, outside_all, MonitorKey};
 use crate::origin::{DeviceKind, InputStamp, Origin};
 use crate::token::Win32Window;
@@ -81,6 +82,8 @@ pub(super) struct Window {
     position_reported: Cell<PhysicalPosition>,
     /// Where the newest key message came from. Its text messages are posted by the system and no longer say.
     key_origin: Cell<Option<(Origin, DeviceKind)>>,
+    /// A character typed by its number.
+    alt_code: AltCode,
     /// Where the keyboard message the window library is handling now came from: what the input method makes of a key
     /// during that key's own dispatch is that key's (MT-214 E6-F4).
     dispatching_key: Cell<Option<(Origin, DeviceKind)>>,
@@ -162,6 +165,7 @@ impl Window {
             monitor: Cell::new(None),
             size_reported: Cell::new((PhysicalSize::default(), ScaleFactor::ONE)),
             position_reported: Cell::default(),
+            alt_code: AltCode::default(),
             key_origin: Cell::new(None),
             dispatching_key: Cell::new(None),
             composing: Cell::new(false),
@@ -559,11 +563,18 @@ impl Window {
 
     /// Where an input message came from; nothing for any other message. Text that the system made of the newest key
     /// (`retrieval.rs`) takes that key's origin (MT-214 S3); the input method's composition messages take a key's only
-    /// during that key's own dispatch, and are not attributed otherwise (E6-F4).
-    fn origin_of(&self, message: u32, wparam: WPARAM, arrival: Arrival) -> MessageOrigin {
+    /// during that key's own dispatch, and are not attributed otherwise (E6-F4). With it, the character when this is one
+    /// typed by its number, which the window library drops (`alt_code.rs`).
+    fn origin_of(
+        &self,
+        message: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+        arrival: Arrival,
+    ) -> (MessageOrigin, Option<char>) {
         let kind = MessageKind::of(message);
         if kind == MessageKind::Other {
-            return MessageOrigin::NONE;
+            return (MessageOrigin::NONE, None);
         }
         let mut source = INPUT_MESSAGE_SOURCE {
             deviceType: 0,
@@ -581,23 +592,31 @@ impl Window {
         } else {
             UNSAID
         };
+        let queued = arrival == Arrival::Queue;
         let typed = kind == MessageKind::Text
-            && arrival == Arrival::Queue
-            && retrieval::is_typed(message, wparam);
+            && queued
+            && retrieval::is_typed(self.hwnd, message, wparam);
+        let by_number = (message == WM_CHAR && queued)
+            .then(|| self.alt_code.character(wparam))
+            .flatten();
         let from = attributed(
             kind,
             reported,
-            self.key_origin.get().filter(|_| typed),
+            by_number.map_or(self.key_origin.get().filter(|_| typed), |(_, from)| from),
             self.dispatching_key.get(),
         );
         if kind == MessageKind::Key {
             self.key_origin.set(Some(from));
+            if queued {
+                self.alt_code.key(message, wparam, lparam, from);
+            }
         }
-        MessageOrigin {
+        let origin = MessageOrigin {
             os_millis: Some(time as u32),
             origin: from.0,
             device: from.1,
-        }
+        };
+        (origin, by_number.map(|(character, _)| character))
     }
 }
 
@@ -695,7 +714,14 @@ unsafe extern "system" fn hook(
     };
     let arrival = retrieval::arrival(hwnd, message, wparam, lparam);
     // Nested messages have origins of their own; this one's is put back when they are done.
-    let outer = core.set_message(window.origin_of(message, wparam, arrival));
+    let (origin, by_number) = window.origin_of(message, wparam, lparam, arrival);
+    let outer = core.set_message(origin);
+    if let Some(character) = by_number.filter(|character| !character.is_control()) {
+        core.guarded(|| {
+            let (text, stamp) = (TypedText::new(character), window.stamp(&core));
+            core.push_window(window.key, WindowEvent::Text(TextEvent { text, stamp }));
+        });
+    }
     // A key's own dispatch: what the input method sends meanwhile takes its origin (MT-214 E6-F4). Not a character the
     // system made of a key, which has that key's origin.
     let outer_key = (MessageKind::of(message) == MessageKind::Key).then(|| {

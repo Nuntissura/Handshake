@@ -17,10 +17,10 @@ use handshake_shell_window::{
 };
 use windows_sys::Win32::Foundation::HWND;
 use windows_sys::Win32::System::Memory::{GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE};
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::GetActiveWindow;
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{GetActiveWindow, SetKeyboardState, VK_MENU};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     PostMessageW, WM_CHAR, WM_DROPFILES, WM_IME_COMPOSITION, WM_IME_ENDCOMPOSITION, WM_IME_STARTCOMPOSITION, WM_KEYDOWN,
-    WM_KILLFOCUS, WM_NCACTIVATE, WM_SETFOCUS,
+    WM_KEYUP, WM_KILLFOCUS, WM_NCACTIVATE, WM_SETFOCUS, WM_SYSKEYDOWN,
 };
 
 use crate::{check, clip, wide};
@@ -202,10 +202,31 @@ impl Rules {
         self.post(&[(WM_KEYDOWN, 0x74, 0x003F_0001), (WM_CHAR, usize::from(b'x'), 0x003F_0001)]);
     }
 
+    /// Alt held and 0233 on the numeric keypad: from the keyboard, or from another program.
+    fn digits(&self, keyboard: bool) {
+        KEYBOARD.store(keyboard, Ordering::SeqCst);
+        let mut held = [0u8; 256];
+        held[usize::from(VK_MENU)] = 0x80;
+        // SAFETY: a buffer of the size the call reads; this thread's own keyboard state.
+        unsafe { SetKeyboardState(held.as_ptr()) };
+        self.post(&[(WM_SYSKEYDOWN, 0x12, 0x2038_0001), (WM_SYSKEYDOWN, 0x60, 0x2052_0001)]);
+        self.post(&[(WM_SYSKEYDOWN, 0x62, 0x2050_0001), (WM_SYSKEYDOWN, 0x63, 0x2051_0001)]);
+        self.post(&[(WM_SYSKEYDOWN, 0x63, 0x2051_0001)]);
+    }
+
+    /// The person releases Alt, and the character comes.
+    fn alt_released(&self) {
+        KEYBOARD.store(true, Ordering::SeqCst);
+        self.post(&[(WM_KEYUP, 0x12, 0xC038_0001u32 as i32 as isize), (WM_CHAR, 0xE9, 0x0038_0001)]);
+    }
+
     fn typed(&self) {
         KEYBOARD.store(false, Ordering::SeqCst);
+        // SAFETY: as above.
+        unsafe { SetKeyboardState([0u8; 256].as_ptr()) };
         let typed: Vec<_> = self.texts.borrow().iter().map(|(text, own)| (text.to_lowercase(), *own)).collect();
-        same("the key's text and the posted one", typed, vec![("q".to_owned(), true), ("x".to_owned(), false)]);
+        let wanted = [("q", true), ("x", false), ("é", true), ("é", false)].map(|(text, own)| (text.to_owned(), own));
+        same("a key's text, a posted one, Alt+0233 and one with posted digits", typed, wanted.to_vec());
         self.post(&[(WM_KILLFOCUS, 0, 0)]);
     }
 
@@ -302,11 +323,15 @@ impl ShellHost for Rules {
             2 => self.another_program(control),
             3 => self.a_person(control),
             4 => self.a_posted_character(),
-            5 => {
+            5 => self.digits(true),
+            6 => self.alt_released(),
+            7 => self.digits(false),
+            8 => self.alt_released(),
+            9 => {
                 self.typed();
                 self.compose(control);
             }
-            6 => self.a_model_while_composing(control),
+            10 => self.a_model_while_composing(control),
             _ => {
                 self.ended();
                 for key in self.keys.borrow().iter() {
@@ -337,6 +362,6 @@ pub fn run() -> i32 {
     let config = LoopConfig { launched_by_operator: true, ..LoopConfig::default() };
     let rules = Rc::new(Rules::default());
     let report = run_loop(config, rules.clone());
-    check(report.is_ok() && rules.step.get() == 7, || format!("step {}: {report:?}", rules.step.get()));
+    check(report.is_ok() && rules.step.get() == 11, || format!("step {}: {report:?}", rules.step.get()));
     0
 }

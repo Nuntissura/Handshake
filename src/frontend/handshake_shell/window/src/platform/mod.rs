@@ -4,6 +4,7 @@
 //! `app`, `translate` and the handle inside `window`.
 #![allow(unsafe_code)]
 
+mod alt_code;
 mod app;
 mod clipboard;
 mod closing;

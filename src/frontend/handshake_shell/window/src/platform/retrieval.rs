@@ -21,7 +21,7 @@
 //!
 //! The hook also notes the text each key press gives, before the system makes its character messages: the system's own
 //! answer for that key and the keys held with it, without using up a waiting accent (`ToUnicode`, flag 4). Only
-//! character messages that are this text, in this order, are the key's ([`is_typed`]); any program can post others.
+//! character messages in the same window that are this text, in this order, are the key's ([`is_typed`]); any program can post others.
 //!
 //! Lifetime as `guard.rs`: installed on the loop's thread before the window library makes its first window, removed
 //! when the loop is over, also when it unwinds. One per thread. The hook neither panics nor unwinds into the system.
@@ -64,8 +64,9 @@ struct Taken {
 struct State {
     hook: Cell<HHOOK>,
     newest: Cell<Option<Taken>>,
-    /// What the newest key message still has to give; `None` stands for an accent that waits for its letter.
-    text: RefCell<VecDeque<Option<u16>>>,
+    /// The window of the newest key message and the text it still has to give; `None` stands for an accent that waits
+    /// for its letter.
+    text: RefCell<(HWND, VecDeque<Option<u16>>)>,
 }
 
 thread_local! {
@@ -158,16 +159,18 @@ fn decide(matched: Option<bool>, inside_sent: bool) -> Arrival {
     }
 }
 
-/// Whether this character message is the next text of the newest key. Anything else ends what that key may give.
-pub(super) fn is_typed(message: u32, wparam: WPARAM) -> bool {
+/// Whether this character message is the next text of the newest key, in that key's window. Anything else ends what that
+/// key may give.
+pub(super) fn is_typed(hwnd: HWND, message: u32, wparam: WPARAM) -> bool {
     STATE
         .try_with(|state| {
-            let mut text = state.text.borrow_mut();
-            let typed = match (text.pop_front(), message) {
-                (Some(None), WM_DEADCHAR | WM_SYSDEADCHAR) => true,
-                (Some(Some(unit)), WM_CHAR | WM_SYSCHAR) => usize::from(unit) == wparam,
-                _ => false,
-            };
+            let (window, text) = &mut *state.text.borrow_mut();
+            let typed = *window == hwnd
+                && match (text.pop_front(), message) {
+                    (Some(None), WM_DEADCHAR | WM_SYSDEADCHAR) => true,
+                    (Some(Some(unit)), WM_CHAR | WM_SYSCHAR) => usize::from(unit) == wparam,
+                    _ => false,
+                };
             if !typed {
                 text.clear();
             }
@@ -216,7 +219,7 @@ unsafe extern "system" fn on_get_message(code: i32, wparam: WPARAM, lparam: LPAR
         let _ = STATE.try_with(|state| {
             state.newest.set(Some(taken));
             if key {
-                state.text.replace(text_of(message));
+                state.text.replace((message.hwnd, text_of(message)));
             }
         });
     }
