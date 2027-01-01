@@ -199,6 +199,17 @@
         "meaning": "Solve it now, in the release build that is being made; do not postpone it."
       },
       "seen_2": "2027-01-01, first real try with WiX 5.0.2: handshake_native.wxs(91) error WIX0005, Package contains an unexpected child element Fragment. Log: Handshake_Artifacts/WP-KERNEL-012/MT-229/installer-trial/wix-build-1.log"
+    },
+    {
+      "scope": "Handshake (Product)",
+      "status": "OPEN",
+      "work_packet": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+      "id": "TECHDEBT-009",
+      "title": "Ledger receipts of terminal commands: no permission rule, and lost when the backend stops",
+      "owner": "MT-231",
+      "seen": "By reading 53bd2a145 (MT-225), not run: a command run by a job under a person's login is refused a receipt, a signed-in person cannot read these receipts, and a receipt that still waits when the backend stops is lost. The command and its Flight Recorder event are not affected. The old app gave receipts to the interactive terminal only.",
+      "cause": "The database definitions have no permission rule for this kind of ledger entry, and the receipt is written in the background.",
+      "closes_when": "Job commands get their receipt, the person who ran the command can read it, and closing the app first stores the waiting receipts."
     }
   ]
 }
