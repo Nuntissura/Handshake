@@ -36,9 +36,9 @@
       },
       "closes_when": "Everything on the approved list is gone, the app builds and starts, the installer builds, and a search finds no test code in product folders.",
       "progress": {
-        "commit": "6dbc873cf",
-        "state": "Everything approved is deleted and pushed.",
-        "left": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/WP-KERNEL-012-test-leftovers-to-delete-20270101.json (138 items, 8,101 lines; approved 2027-01-01, not deleted yet)",
+        "commit": "1845d9146",
+        "state": "Everything approved is deleted and pushed, leftovers included.",
+        "left": "Installer not built; four functions became unused (MT-229 result).",
         "unconnected_code": "1,160 functions and types in the same file were used only by deleted tests and look like product parts that were never connected. Decide them per part with HSKernel, Loom and CastKit, never as a block."
       },
       "leftovers_approved": {
@@ -110,7 +110,12 @@
         "list_commit": "1ae296198",
         "list_sha256_lf": "cd30259f63ad9db6550d0e213f36e14102c23f88e6dc8a420162a6fe6bc04fa7"
       },
-      "closes_when": "Everything on the approved list is gone and the CastKit functions that stay still work."
+      "closes_when": "Everything on the approved list is gone and the CastKit functions that stay still work.",
+      "progress": {
+        "commit": "98b4585be",
+        "state": "The approved list is deleted and pushed.",
+        "left": "CastKit tab crash and CSV import 403; then show the kept functions working. 175 newly unused items wait for a list and approval."
+      }
     },
     {
       "id": "TECHDEBT-004",
@@ -149,14 +154,26 @@
     },
     {
       "scope": "Handshake (Product)",
-      "status": "OPEN",
+      "status": "CLOSED",
       "work_packet": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
       "id": "TECHDEBT-006",
       "title": "Built-in manual is not complete",
       "owner": "MT-277",
       "seen": "No page names POST /atelier/media-assets (registry.rs:2028), so the manual reports fresh: false; the same at aa90cb148. manual_content_editors.rs:443 and 456 still name deleted tests.",
       "do_with": "The next product change that needs a backend build.",
-      "closes_when": "The manual reports fresh: true and names no deleted test."
+      "closes_when": "The manual reports fresh: true and names no deleted test.",
+      "closed_by": "98b4585be: manual 2.0.73 reports fresh: true, 0 problems; independent check GREEN 2027-01-01"
+    },
+    {
+      "scope": "Handshake (Product)",
+      "status": "OPEN",
+      "work_packet": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+      "id": "TECHDEBT-007",
+      "title": "Each Handshake database leaves an entry in the Windows password store forever",
+      "owner": "MT-232",
+      "seen": "2027-01-01: the store was full (CredWrite error 8), new databases could not start, and the log hid the reason.",
+      "cause": "One member-enrollment entry per database path (secrets_vault.rs); nothing removes it. Older builds also left login keys.",
+      "closes_when": "Removing a database also removes its entry, test runs leave none, and a full store gives a clear message."
     }
   ]
 }

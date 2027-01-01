@@ -123,14 +123,14 @@
     "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
   },
   "lifecycle": {
-    "status": "PENDING",
+    "status": "IN_PROGRESS",
     "depends_on": [
       "MT-229"
     ],
     "blocks": [
       "MT-266"
     ],
-    "active": false,
+    "active": true,
     "validator_verdict": "PENDING",
     "claimed_by": null,
     "completed_by": null,
@@ -263,7 +263,7 @@
   "validation": {
     "review_verdict": "PENDING",
     "proof_records": [],
-    "implementation_result": "NOT_IMPLEMENTED_NOT_RUN"
+    "implementation_result": "DELETED_AND_PUSHED_KEPT_FUNCTIONS_NOT_PROVEN"
   },
   "deletion_list": {
     "list_ref": "WP-KERNEL-012-castkit-code-to-delete-20270101.json",
@@ -275,5 +275,24 @@
     "list_commit": "1ae296198",
     "list_sha256_lf": "cd30259f63ad9db6550d0e213f36e14102c23f88e6dc8a420162a6fe6bc04fa7",
     "not_covered": "Moving the existing database folder aside: show the Operator the exact folder and ask first."
+  },
+  "result_20270101": {
+    "product_commit": "98b4585be6675c0108afded5602f90fdaf334b24",
+    "deletion_commit": "8c020f487",
+    "pushed": true,
+    "independent_review": "GREEN for the push, 2027-01-01. Not a verdict on this microtask.",
+    "lines": "60,568 deleted. The list total of 46,258 did not count the upgrade code for older databases (about 10,300 lines, named in the list under database.remove_upgrade_code) and about 3,500 lines of imports, comments, manual text and call sites. The check found nothing removed beyond the list.",
+    "tables": "100 gone: the 96 in the summary and 4 more that the delete section names.",
+    "acceptance": {
+      "AC230-1": "Met by code and live run; final proof stays with the validator",
+      "AC230-2": "Met for the approved list; 175 items (2,769 lines), mostly old upgrade code, became unused and are not approved for deletion",
+      "AC230-3": "NOT_MET: the CastKit tab crashes once an account has a character, and CSV import answers 403. Both are also in 6dbc873cf. Fix in progress."
+    },
+    "not_proven": [
+      "CastKit on screen with a character",
+      "deletion preview, archive and restore",
+      "starting a new store on this computer while the Windows credential store is full"
+    ],
+    "evidence": "Handshake_Artifacts/WP-KERNEL-012/MT-230"
   }
 }

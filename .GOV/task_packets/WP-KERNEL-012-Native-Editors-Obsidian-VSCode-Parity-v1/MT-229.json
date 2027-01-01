@@ -382,6 +382,16 @@
       "installer",
       "old web app build",
       "CI on the pushed commit: result not read"
-    ]
+    ],
+    "leftovers": {
+      "product_commit": "1845d9146",
+      "pushed": true,
+      "independent_review": "GREEN for the push, 2027-01-01. Not a verdict on this microtask.",
+      "lines_removed": 8814,
+      "still_unused": [
+        "persist_and_read_back (model_registry.rs)",
+        "record_recovery_event, record_lane_lease, schema_registry_rows (model_lane.rs)"
+      ]
+    }
   }
 }
