@@ -1522,6 +1522,7 @@
       "If the sandbox check task panics, every sandbox request says try again until the workspace is opened again.",
       "The Settings search field has no accessible name. The search bar may repaint every frame while an input method composes text (unproven)."
     ],
-    "credential_entry_left_by_the_live_run": "server/member-enrollment-recipient/admission-v1.handshake-member-enrollment-recipient-50418e1121fb374bc8124d186760307ed5ed76781a07b2b092ed1ee13ee7a88e"
+    "credential_entry_left_by_the_live_run": "server/member-enrollment-recipient/admission-v1.handshake-member-enrollment-recipient-50418e1121fb374bc8124d186760307ed5ed76781a07b2b092ed1ee13ee7a88e",
+    "credential_entry_disposition": "Removed on 2027-01-01 after the Operator answered Approved to that exact entry. Entries 293 before, 292 after; no other entry changed."
   }
 }
