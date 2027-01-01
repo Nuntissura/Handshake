@@ -52,6 +52,22 @@ pub struct SeedCorpus {
     pub aliases: Vec<LegacyAliasRow>,
 }
 
+const SURFACE_ORIGIN: &str = "wp009_surface";
+const LEGACY_MANUAL_ORIGIN: &str = "legacy_model_manual";
+
+/// Every origin that this seed writes, or wrote in an earlier manual version, on tool entries. A stored
+/// entry with one of them belongs to the seed. Keep an origin here after its last entry is gone: older
+/// stores still hold those entries.
+pub(super) const SEED_TOOL_ORIGINS: [&str; 7] = [
+    SURFACE_ORIGIN,
+    LEGACY_MANUAL_ORIGIN,
+    "wp1_model_lane",
+    "wp1_mt012_operator_chat",
+    "wp1_mt013_embedded_model",
+    "wp1_mt015_cloud_model_access",
+    "wp1_mt016_dedicated_embedding_model",
+];
+
 /// What one `ensure_seeded` run changed.
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct SeedReport {
@@ -63,6 +79,8 @@ pub struct SeedReport {
     pub pages_removed: usize,
     pub tools_total: usize,
     pub tools_changed: usize,
+    /// Tool entries of the seed that this corpus does not declare, whatever manual version stored them.
+    pub tools_removed: usize,
     pub features_total: usize,
     pub features_changed: usize,
     pub aliases_total: usize,
@@ -8350,7 +8368,9 @@ fn page_model_lane_validation_harness() -> NewUserManualPage {
             section(
                 "purpose",
                 "What the validation harness proves",
-                "The mixed-lane validation harness proves that Dexterity can create a \
+                "The automatic checks of this harness were removed; there is no command to run them. \
+                 This page keeps the rules that they covered. \
+                 The mixed-lane validation harness proves that Dexterity can create a \
                  mixed local/cloud/subagent ModelLaneRun using deterministic provider fakes, \
                  persist it through embedded SurrealDB and kernel_event_ledger, replay and recover it \
                  after restart, inspect it through native_swarm_lane_diagnostics, and fail \
@@ -8427,9 +8447,8 @@ fn page_model_lane_validation_harness() -> NewUserManualPage {
                  and refuses with a durable `ai_edit_applied_update_missing` receipt when none \
                  exists. Identity failure and internal-consistency failure emit DISTINCT \
                  CX-MM-006 denial reasons so they are diagnosable apart. \
-                 The harness is \
-                 Rust-only product validation; React, TypeScript, Tauri/WebView, npm tests, \
-                 terminal scrollback, provider chat history, and chat memory are not authority.",
+                 React, TypeScript, Tauri/WebView, terminal scrollback, provider chat history, \
+                 and chat memory are not authority.",
             ),
             section_with_json(
                 "schema",
@@ -8438,16 +8457,9 @@ fn page_model_lane_validation_harness() -> NewUserManualPage {
                  machine-readable coverage matrix for this WP. It is keyed by behavior_id and \
                  carries schema/event family, runtime surface id, UserManual page/tool id, \
                  EventLedger/FlightRecorder evidence path, internal_diagnostics posture, \
-                 Palmistry posture, computed consistency proof, deferred reason, and follow-up \
-                 ref. The consistency proof resolves the exact runtime id through a typed \
-                 compile anchor or the canonical HTTP surface registry, then checks schema, \
-                 page, tool, event-evidence, and diagnostic-posture authorities. A renamed or \
-                 deleted claimed Rust symbol fails compilation; an unknown nonempty string \
-                 fails consistency. Operator Chat and Model Access route rows are generated \
-                 from the shipped route registry rather than a duplicated expected list. Private \
-                 helper names retained in procedural detail are descriptive disclosure only; the \
-                 consistency contract anchors their public owning type, method, event, or route \
-                 boundary and does not label the private helper itself verified.",
+                 Palmistry posture, deferred reason, and follow-up ref. It is a declaration, not \
+                 a proof: no command, route or screen runs its verification function, and some \
+                 rows still name manual entries that were removed.",
                 json!({
                     "schema_id": "hsk.user_manual_behavior_coverage@1",
                     "matrix_function": "user_manual::model_lane_behavior_coverage_matrix",
@@ -9353,7 +9365,7 @@ fn seed_tool_entries() -> Vec<UserManualToolEntry> {
             schema_fields: Vec::new(),
             common_errors: group_common_errors(s.group),
             recovery_steps: group_recovery_steps(s.group),
-            origin: "wp009_surface".into(),
+            origin: SURFACE_ORIGIN.into(),
             content_hash,
             manual_version: USER_MANUAL_VERSION.into(),
         });
@@ -9413,7 +9425,7 @@ fn seed_tool_entries() -> Vec<UserManualToolEntry> {
                 .iter()
                 .map(|s| s.to_string())
                 .collect(),
-            origin: "legacy_model_manual".into(),
+            origin: LEGACY_MANUAL_ORIGIN.into(),
             content_hash,
             manual_version: USER_MANUAL_VERSION.into(),
         });
@@ -9527,7 +9539,7 @@ fn seed_feature_entries() -> Vec<UserManualFeatureEntry> {
             title,
             description,
             tool_ids,
-            origin: "wp009_surface".into(),
+            origin: SURFACE_ORIGIN.into(),
             content_hash,
             manual_version: USER_MANUAL_VERSION.into(),
         });
@@ -9551,7 +9563,7 @@ fn seed_feature_entries() -> Vec<UserManualFeatureEntry> {
             title: group.title.to_string(),
             description: group.description.to_string(),
             tool_ids,
-            origin: "legacy_model_manual".into(),
+            origin: LEGACY_MANUAL_ORIGIN.into(),
             content_hash,
             manual_version: USER_MANUAL_VERSION.into(),
         });
@@ -9746,8 +9758,8 @@ pub async fn seeded_page_content_hash(
 /// Seed (or re-sync) the UserManual corpus into embedded SurrealDB. Idempotent: rows
 /// short-circuit on content hash; receipts are appended only for changed
 /// pages plus one summary receipt when anything changed. Stored `builtin_seed`
-/// pages that the corpus does not declare are removed, each with a receipt;
-/// pages of another source kind stay. Also rewrites a
+/// pages and seed-origin tool entries that the corpus does not declare are removed,
+/// each with a receipt; pages and entries of another source stay. Also rewrites a
 /// `user_manual_versions` row whose hash or counts differ from the corpus.
 pub async fn ensure_seeded(db: &SurrealDatabase) -> StorageResult<SeedReport> {
     let store = UserManualStore::new(db);
@@ -9787,6 +9799,19 @@ pub async fn ensure_seeded(db: &SurrealDatabase) -> StorageResult<SeedReport> {
             tools_changed += 1;
         }
     }
+    let declared_tools: std::collections::BTreeSet<&str> = corpus
+        .tools
+        .iter()
+        .map(|tool| tool.tool_id.as_str())
+        .collect();
+    let mut tools_removed = 0usize;
+    for stored in store.list_tool_entries(None, None, LIST_CAP).await? {
+        if !declared_tools.contains(stored.tool_id.as_str())
+            && store.remove_surplus_seed_tool(&stored.tool_id).await?
+        {
+            tools_removed += 1;
+        }
+    }
     let mut features_changed = 0usize;
     for feature in &corpus.features {
         if store.upsert_feature_entry(feature).await? {
@@ -9800,8 +9825,13 @@ pub async fn ensure_seeded(db: &SurrealDatabase) -> StorageResult<SeedReport> {
         }
     }
 
-    let anything_changed =
-        pages_changed + pages_removed + tools_changed + features_changed + aliases_changed > 0;
+    let anything_changed = pages_changed
+        + pages_removed
+        + tools_changed
+        + tools_removed
+        + features_changed
+        + aliases_changed
+        > 0;
     let version_metadata_changed = existing_version.as_ref().is_some_and(|row| {
         row.seed_content_hash != seed_hash
             || row.page_count != corpus.pages.len() as i32
@@ -9826,6 +9856,7 @@ pub async fn ensure_seeded(db: &SurrealDatabase) -> StorageResult<SeedReport> {
                         "pages_changed": pages_changed,
                         "pages_removed": pages_removed,
                         "tools_changed": tools_changed,
+                        "tools_removed": tools_removed,
                         "features_changed": features_changed,
                         "aliases_changed": aliases_changed,
                     }),
@@ -9845,6 +9876,7 @@ pub async fn ensure_seeded(db: &SurrealDatabase) -> StorageResult<SeedReport> {
         pages_removed,
         tools_total: corpus.tools.len(),
         tools_changed,
+        tools_removed,
         features_total: corpus.features.len(),
         features_changed,
         aliases_total: corpus.aliases.len(),

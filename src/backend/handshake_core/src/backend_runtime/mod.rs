@@ -583,6 +583,7 @@ async fn run(
                 pages_changed = report.pages_changed,
                 pages_removed = report.pages_removed,
                 tools_changed = report.tools_changed,
+                tools_removed = report.tools_removed,
                 features_changed = report.features_changed,
                 aliases_changed = report.aliases_changed,
                 "UserManual corpus seed synchronized against embedded SurrealDB"

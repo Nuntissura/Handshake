@@ -1,3 +1,7 @@
+// The `verify_*` functions in this file have no caller in the product. Only tests called them, and
+// those are removed. Rows here still name manual tool entries that are removed too, so a check of
+// those rows now reports them as missing.
+
 use std::collections::BTreeSet;
 
 use crate::api::model_runtime_registry::{

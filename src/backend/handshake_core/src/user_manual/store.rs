@@ -1100,6 +1100,51 @@ impl<'a> UserManualStore<'a> {
         Ok(true)
     }
 
+    /// Remove a stored tool entry that the running corpus does not declare and append a
+    /// `tool_removed` receipt in the same transaction. The caller decides that the id is not
+    /// declared. An entry whose origin is not one of the seed's own is kept.
+    pub(super) async fn remove_surplus_seed_tool(&self, tool_id: &str) -> StorageResult<bool> {
+        let _guard = USER_MANUAL_MUTATION_LOCK.lock().await;
+        let Some(stored) = self.get_tool_entry(tool_id).await? else {
+            return Ok(false);
+        };
+        if !super::seed::SEED_TOOL_ORIGINS.contains(&stored.origin.as_str()) {
+            return Ok(false);
+        }
+        // A fresh receipt key: an older program can store the same entry again, and its next
+        // removal is a new event.
+        let (_, event) = prepare_event(self.manual_receipt_event(
+            "tool_removed",
+            tool_id,
+            json!({
+                "content_hash": stored.content_hash,
+                "manual_version": stored.manual_version,
+                "origin": stored.origin,
+            }),
+        )?)?;
+        #[derive(SurrealValue)]
+        struct Bindings {
+            tool_record: RecordId,
+            content_hash: String,
+            origin: String,
+            event: LedgerWrite,
+        }
+        self.rows_at::<surrealdb::types::Value, _>(
+            "BEGIN TRANSACTION; IF array::len((SELECT VALUE id FROM $tool_record WHERE origin = $origin \
+                AND content_hash = $content_hash LIMIT 1)) != 1 \
+                { THROW 'user manual tool entry changed before its removal'; }; CREATE $event.record CONTENT { event_id: $event.event_id, event_version: $event.event_version, kernel_task_run_id: $event.kernel_task_run_id, session_run_id: $event.session_run_id, aggregate_type: $event.aggregate_type, aggregate_id: $event.aggregate_id, idempotency_key: $event.idempotency_key, event_type: $event.event_type, actor_kind: $event.actor_kind, actor_id: $event.actor_id, causation_id: $event.causation_id, correlation_id: $event.correlation_id, payload_hash: $event.payload_hash, source_component: $event.source_component, payload: $event.payload, wsids: $event.wsids, authority_resource_id: $event.authority_resource_id, authority_session_id: $event.authority_session_id, authority_capability_id: $event.authority_capability_id, authority_action: $event.authority_action, created_at: $event.created_at }; DELETE $tool_record; COMMIT TRANSACTION;",
+            Bindings {
+                tool_record: manual_thing("user_manual_tool_entries", tool_id),
+                content_hash: stored.content_hash,
+                origin: stored.origin,
+                event,
+            },
+            3,
+        )
+        .await?;
+        Ok(true)
+    }
+
     pub async fn get_tool_entry(
         &self,
         tool_id: &str,
