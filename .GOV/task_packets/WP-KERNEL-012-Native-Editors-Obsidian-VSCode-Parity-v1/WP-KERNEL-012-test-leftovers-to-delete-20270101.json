@@ -1,0 +1,3567 @@
+{
+ "schema": "mt229-second-list@2",
+ "microtask": "MT-229",
+ "commit": "6dbc873cf2b348f4f36aa51c1444cb445bf73f10",
+ "status": "PROPOSED, not approved, nothing deleted",
+ "note": "Lines are of this commit. The 1,160 unconnected functions stay in second-list.json. Six items of the old list moved to the CastKit list (MT-230): EventFamilyBinding, atelier_side_panel_mut, count_events, seed_rows, with_characters, with_rows. Text row 17 (schema.rs 3548, 3571) is left out: it explains a database upgrade.",
+ "totals": {
+  "delete": {
+   "items": 134,
+   "lines": 2489
+  },
+  "behavior_coverage_rs": {
+   "items": 1,
+   "lines": 5312
+  },
+  "delete_all": {
+   "items": 135,
+   "lines": 7801
+  },
+  "reword": {
+   "items": 85,
+   "lines": 535
+  },
+  "follow_up": 43,
+  "to_decide": 7,
+  "disputed": 3
+ },
+ "delete": [
+  {
+   "file": "app/scripts/lib/worker_bundling_scan.d.mts",
+   "name": "whole file",
+   "ranges": [
+    [
+     1,
+     38
+    ]
+   ],
+   "lines": 38,
+   "why": "No script, package or source file imports it. Only a deleted test did.",
+   "source": "old list"
+  },
+  {
+   "file": "app/scripts/lib/worker_bundling_scan.mjs",
+   "name": "whole file",
+   "ranges": [
+    [
+     1,
+     102
+    ]
+   ],
+   "lines": 102,
+   "why": "No script, package or source file imports it. Only a deleted test did.",
+   "source": "old list"
+  },
+  {
+   "file": "app/src-tauri/src/commands/swarm_runtime.rs",
+   "name": "with_spawn_template_store",
+   "ranges": [
+    [
+     1005,
+     1012
+    ]
+   ],
+   "lines": 8,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). The deleted tests named it 5 times.",
+   "source": "old list"
+  },
+  {
+   "file": "app/src-tauri/src/commands/swarm_runtime.rs",
+   "name": "is_provider_not_configured",
+   "ranges": [
+    [
+     3741,
+     3746
+    ]
+   ],
+   "lines": 6,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). The deleted tests named it 4 times.",
+   "source": "old list"
+  },
+  {
+   "file": "src/backend/handshake_core/src/api/account_scope.rs",
+   "name": "rejection_body_shape",
+   "ranges": [
+    [
+     304,
+     307
+    ]
+   ],
+   "lines": 4,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). Its only user was its comment or a removed helper.",
+   "source": "old list"
+  },
+  {
+   "file": "src/backend/handshake_core/src/api/model_access.rs",
+   "name": "with_provider_and_cli_auth_probe",
+   "ranges": [
+    [
+     500,
+     512
+    ]
+   ],
+   "lines": 13,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). The deleted tests named it 3 times.",
+   "source": "old list"
+  },
+  {
+   "file": "src/backend/handshake_core/src/api/user_manual.rs",
+   "name": "own_registry_rows",
+   "ranges": [
+    [
+     733,
+     740
+    ]
+   ],
+   "lines": 8,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). Its only user was its comment or a removed helper.",
+   "source": "old list"
+  },
+  {
+   "file": "src/backend/handshake_core/src/kernel/crdt/agent_lease.rs",
+   "name": "ulid_at",
+   "ranges": [
+    [
+     57,
+     60
+    ]
+   ],
+   "lines": 4,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). The deleted tests named it 4 times.",
+   "source": "old list"
+  },
+  {
+   "file": "src/backend/handshake_core/src/kernel/sandbox/hard_isolation_microvm.rs",
+   "name": "with_forced_host",
+   "ranges": [
+    [
+     35,
+     43
+    ]
+   ],
+   "lines": 9,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). The deleted tests named it 6 times.",
+   "source": "old list"
+  },
+  {
+   "file": "src/backend/handshake_core/src/kernel/sandbox/replay_projection.rs",
+   "name": "FORBIDDEN_REPLAY_INPUT_KINDS",
+   "ranges": [
+    [
+     134,
+     141
+    ]
+   ],
+   "lines": 8,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). The deleted tests named it 2 times.",
+   "source": "old list"
+  },
+  {
+   "file": "src/backend/handshake_core/src/knowledge_code_index/engine.rs",
+   "name": "register_code_source",
+   "ranges": [
+    [
+     3124,
+     3156
+    ]
+   ],
+   "lines": 33,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). The deleted tests named it 29 times.",
+   "source": "old list"
+  },
+  {
+   "file": "src/backend/handshake_core/src/memory/trace_export.rs",
+   "name": "with_max_bytes",
+   "ranges": [
+    [
+     228,
+     233
+    ]
+   ],
+   "lines": 6,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). The deleted tests named it 1 times.",
+   "source": "old list"
+  },
+  {
+   "file": "src/backend/handshake_core/src/mt_executor/scheduler.rs",
+   "name": "claim_next_priority_surql",
+   "ranges": [
+    [
+     268,
+     278
+    ]
+   ],
+   "lines": 11,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). The deleted tests named it 2 times.",
+   "source": "old list"
+  },
+  {
+   "file": "src/backend/handshake_core/src/role_mailbox_v1/backpressure.rs",
+   "name": "with_clock",
+   "ranges": [
+    [
+     305,
+     310
+    ]
+   ],
+   "lines": 6,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). The deleted tests named it 4 times.",
+   "source": "old list"
+  },
+  {
+   "file": "src/backend/handshake_core/src/storage/surreal/knowledge.rs",
+   "name": "lookup_code_symbols",
+   "ranges": [
+    [
+     1650,
+     1663
+    ]
+   ],
+   "lines": 14,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). The deleted tests named it 2 times.",
+   "source": "old list"
+  },
+  {
+   "file": "src/backend/handshake_core/src/storage/surreal/resource_authority.rs",
+   "name": "resource_authority_test_base_schema",
+   "ranges": [
+    [
+     5853,
+     5874
+    ]
+   ],
+   "lines": 22,
+   "why": "Only items of this list use it (found by leaving those out and searching again).",
+   "source": "old list"
+  },
+  {
+   "file": "src/backend/handshake_core/src/storage/surreal/resource_authority.rs",
+   "name": "bootstrap_resource_authority_test_base_schema",
+   "ranges": [
+    [
+     6066,
+     6083
+    ]
+   ],
+   "lines": 18,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). The deleted tests named it 1 times.",
+   "source": "old list"
+  },
+  {
+   "file": "src/backend/handshake_core/src/storage/surreal/resource_authority.rs",
+   "name": "bootstrap_resource_authority_schema",
+   "ranges": [
+    [
+     6085,
+     6103
+    ]
+   ],
+   "lines": 19,
+   "why": "The compiler reports it as never used. Only deleted tests called it.",
+   "source": "old list"
+  },
+  {
+   "file": "src/backend/handshake_core/src/storage/surreal/schema.rs",
+   "name": "bounded_resource_authority_schema_statements",
+   "ranges": [
+    [
+     7152,
+     7178
+    ]
+   ],
+   "lines": 27,
+   "why": "Only items of this list use it (found by leaving those out and searching again).",
+   "source": "old list"
+  },
+  {
+   "file": "src/backend/handshake_core/src/storage/surreal/schema.rs",
+   "name": "mt154_authority_function_block",
+   "ranges": [
+    [
+     7180,
+     7192
+    ]
+   ],
+   "lines": 13,
+   "why": "Only items of this list use it (found by leaving those out and searching again).",
+   "source": "old list"
+  },
+  {
+   "file": "src/backend/handshake_core/src/swarm_orchestration/model_lane.rs",
+   "name": "new_surreal_cloud_authority_only",
+   "ranges": [
+    [
+     716,
+     725
+    ]
+   ],
+   "lines": 10,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). The deleted tests named it 3 times.",
+   "source": "old list"
+  },
+  {
+   "file": "src/backend/handshake_core/src/user_manual/behavior_coverage.rs",
+   "name": "whole file",
+   "ranges": [
+    [
+     1,
+     5312
+    ]
+   ],
+   "lines": 5312,
+   "why": "No product code uses a name of this file: outside it only the pub use in user_manual/mod.rs and manual text name it. Its verify_* functions: verify_diagnostic_tier_evidence_uri, verify_manual_named_surface_existence, verify_manual_literal_claims, verify_model_runtime_registry_behavior_coverage, verify_cloud_model_access_behavior_coverage, verify_embedded_model_behavior_coverage, verify_model_lane_behavior_coverage, verify_model_lane_behavior_evidence, verify_user_manual_behavior_coverage_matrix. They can only fail now, because rows name removed manual entries.",
+   "source": "old list"
+  },
+  {
+   "file": "src/backend/handshake_core/src/user_manual/registry.rs",
+   "name": "probe_path",
+   "ranges": [
+    [
+     2380,
+     2401
+    ]
+   ],
+   "lines": 22,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). The deleted tests named it 5 times.",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/handshake_host_ports/action_port/src/channel.rs",
+   "name": "drain_into_events",
+   "ranges": [
+    [
+     1454,
+     1477
+    ]
+   ],
+   "lines": 24,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). The deleted tests named it 13 times.",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/handshake_host_ports/mcp_wire/src/binding.rs",
+   "name": "restore_binding_if_current",
+   "ranges": [
+    [
+     489,
+     514
+    ]
+   ],
+   "lines": 26,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). The deleted tests named it 1 times.",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/handshake_host_ports/mcp_wire/src/leases.rs",
+   "name": "active_resource_count",
+   "ranges": [
+    [
+     284,
+     289
+    ]
+   ],
+   "lines": 6,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). The deleted tests named it 11 times.",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/handshake_host_ports/mcp_wire/src/server.rs",
+   "name": "action_log",
+   "ranges": [
+    [
+     468,
+     473
+    ]
+   ],
+   "lines": 6,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). The deleted tests named it 3 times.",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/handshake_host_ports/mcp_wire/src/server.rs",
+   "name": "handle_line",
+   "ranges": [
+    [
+     625,
+     645
+    ]
+   ],
+   "lines": 21,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). The deleted tests named it 10 times.",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/handshake_host_ports/palmistry_launch/src/lib.rs",
+   "name": "signed_watcher_argv_without_spawn",
+   "ranges": [
+    [
+     1828,
+     1862
+    ]
+   ],
+   "lines": 35,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). The deleted tests named it 5 times.",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/handshake_native/diag_ring/src/ring.rs",
+   "name": "debug_corrupt_byte",
+   "ranges": [
+    [
+     480,
+     489
+    ]
+   ],
+   "lines": 10,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). The deleted tests named it 3 times.",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/app.rs",
+   "name": "with_health",
+   "ranges": [
+    [
+     12395,
+     12817
+    ]
+   ],
+   "lines": 423,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). The deleted tests named it 206 times.",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/app.rs",
+   "name": "tab_bar_states_mut",
+   "ranges": [
+    [
+     13289,
+     13293
+    ]
+   ],
+   "lines": 5,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). The deleted tests named it 77 times.",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/app.rs",
+   "name": "pending_explorer_rename_target",
+   "ranges": [
+    [
+     13512,
+     13516
+    ]
+   ],
+   "lines": 5,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). The deleted tests named it 2 times.",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/app.rs",
+   "name": "mounted_diff_slot",
+   "ranges": [
+    [
+     15565,
+     15571
+    ]
+   ],
+   "lines": 7,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). The deleted tests named it 7 times.",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/app.rs",
+   "name": "apply_loaded_rich_document",
+   "ranges": [
+    [
+     15863,
+     15876
+    ]
+   ],
+   "lines": 14,
+   "why": "The compiler reports it as never used. Only deleted tests called it.",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/app.rs",
+   "name": "set_quick_switcher_transport",
+   "ranges": [
+    [
+     16149,
+     16156
+    ]
+   ],
+   "lines": 8,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). The deleted tests named it 3 times.",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/app.rs",
+   "name": "set_runtime_handle",
+   "ranges": [
+    [
+     16158,
+     16206
+    ]
+   ],
+   "lines": 49,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). The deleted tests named it 81 times.",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/app.rs",
+   "name": "lsp_doc_sync_watermark",
+   "ranges": [
+    [
+     16271,
+     16276
+    ]
+   ],
+   "lines": 6,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). The deleted tests named it 9 times.",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/app.rs",
+   "name": "mounted_code_panel",
+   "ranges": [
+    [
+     16493,
+     16498
+    ]
+   ],
+   "lines": 6,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). The deleted tests named it 100 times.",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/app.rs",
+   "name": "mounted_rich_state",
+   "ranges": [
+    [
+     16666,
+     16670
+    ]
+   ],
+   "lines": 5,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). The deleted tests named it 88 times.",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/app.rs",
+   "name": "mounted_canvas_events",
+   "ranges": [
+    [
+     16706,
+     16712
+    ]
+   ],
+   "lines": 7,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). The deleted tests named it 7 times.",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/app.rs",
+   "name": "mounted_canvas_board",
+   "ranges": [
+    [
+     16714,
+     16719
+    ]
+   ],
+   "lines": 6,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). The deleted tests named it 42 times.",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/app.rs",
+   "name": "canvas_op_cells_in_flight",
+   "ranges": [
+    [
+     16735,
+     16745
+    ]
+   ],
+   "lines": 11,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). The deleted tests named it 4 times.",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/app.rs",
+   "name": "mounted_graph_view",
+   "ranges": [
+    [
+     16756,
+     16761
+    ]
+   ],
+   "lines": 6,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). The deleted tests named it 23 times.",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/app.rs",
+   "name": "mounted_outgoing_links",
+   "ranges": [
+    [
+     16763,
+     16769
+    ]
+   ],
+   "lines": 7,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). The deleted tests named it 1 times.",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/app.rs",
+   "name": "editor_session_context",
+   "ranges": [
+    [
+     17596,
+     17601
+    ]
+   ],
+   "lines": 6,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). The deleted tests named it 3 times.",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/app.rs",
+   "name": "set_quick_switcher_recents",
+   "ranges": [
+    [
+     17843,
+     17847
+    ]
+   ],
+   "lines": 5,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). Its only user was its comment or a removed helper.",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/app.rs",
+   "name": "quick_switcher_search_results",
+   "ranges": [
+    [
+     17878,
+     17882
+    ]
+   ],
+   "lines": 5,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). The deleted tests named it 11 times.",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/app.rs",
+   "name": "confirm_discard_block_id",
+   "ranges": [
+    [
+     19022,
+     19029
+    ]
+   ],
+   "lines": 8,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). The deleted tests named it 5 times.",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/app.rs",
+   "name": "set_suppress_cli_login_launch",
+   "ranges": [
+    [
+     19182,
+     19187
+    ]
+   ],
+   "lines": 6,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). Its only user was its comment or a removed helper.",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/app.rs",
+   "name": "set_settings_transport",
+   "ranges": [
+    [
+     19807,
+     19814
+    ]
+   ],
+   "lines": 8,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). The deleted tests named it 35 times.",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/app.rs",
+   "name": "set_preference_transport",
+   "ranges": [
+    [
+     19816,
+     19824
+    ]
+   ],
+   "lines": 9,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). The deleted tests named it 1 times.",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/app.rs",
+   "name": "preference_write_queue_len",
+   "ranges": [
+    [
+     20273,
+     20277
+    ]
+   ],
+   "lines": 5,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). Its only user was its comment or a removed helper.",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/backend_client.rs",
+   "name": "HEALTH_URL",
+   "ranges": [
+    [
+     1651,
+     1652
+    ]
+   ],
+   "lines": 2,
+   "why": "Only items of this list use it (found by leaving those out and searching again).",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/backend_client.rs",
+   "name": "with_http_client",
+   "ranges": [
+    [
+     4366,
+     4380
+    ]
+   ],
+   "lines": 15,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). The deleted tests named it 3 times.",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/code_editor/lsp_client.rs",
+   "name": "install_test_transport",
+   "ranges": [
+    [
+     641,
+     651
+    ]
+   ],
+   "lines": 11,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). The deleted tests named it 34 times.",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/code_editor/lsp_client.rs",
+   "name": "install_uninitialized_test_transport",
+   "ranges": [
+    [
+     653,
+     658
+    ]
+   ],
+   "lines": 6,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). The deleted tests named it 3 times.",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/code_editor/lsp_client.rs",
+   "name": "install_test_transport_with_state",
+   "ranges": [
+    [
+     660,
+     705
+    ]
+   ],
+   "lines": 46,
+   "why": "Only items of this list use it (found by leaving those out and searching again).",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/code_editor/lsp_client.rs",
+   "name": "initialize_test_transport",
+   "ranges": [
+    [
+     707,
+     745
+    ]
+   ],
+   "lines": 39,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). The deleted tests named it 4 times.",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/code_editor/lsp_client.rs",
+   "name": "read_test_request",
+   "ranges": [
+    [
+     747,
+     763
+    ]
+   ],
+   "lines": 17,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). The deleted tests named it 16 times.",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/code_editor/panel.rs",
+   "name": "is_quickfix_menu_open",
+   "ranges": [
+    [
+     5071,
+     5078
+    ]
+   ],
+   "lines": 8,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). The deleted tests named it 5 times.",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/code_editor/panel.rs",
+   "name": "quickfix_action_titles",
+   "ranges": [
+    [
+     5089,
+     5100
+    ]
+   ],
+   "lines": 12,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). The deleted tests named it 1 times.",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/code_editor/panel.rs",
+   "name": "set_quickfix_actions",
+   "ranges": [
+    [
+     5102,
+     5115
+    ]
+   ],
+   "lines": 14,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). The deleted tests named it 7 times.",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/code_editor/panel.rs",
+   "name": "last_quickfix_cross_file_result",
+   "ranges": [
+    [
+     5482,
+     5493
+    ]
+   ],
+   "lines": 12,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). The deleted tests named it 1 times.",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/code_editor/panel.rs",
+   "name": "matching_bracket_at",
+   "ranges": [
+    [
+     6436,
+     6444
+    ]
+   ],
+   "lines": 9,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). The deleted tests named it 3 times.",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/code_editor/panel.rs",
+   "name": "indent_guide_count_for_line",
+   "ranges": [
+    [
+     6446,
+     6457
+    ]
+   ],
+   "lines": 12,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). The deleted tests named it 3 times.",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/code_editor/panel.rs",
+   "name": "gutter_breakpoint_pos_for_line",
+   "ranges": [
+    [
+     7087,
+     7113
+    ]
+   ],
+   "lines": 27,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). The deleted tests named it 7 times.",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/code_editor/panel.rs",
+   "name": "gutter_fold_pos_for_line",
+   "ranges": [
+    [
+     7115,
+     7142
+    ]
+   ],
+   "lines": 28,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). The deleted tests named it 3 times.",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/code_editor/panel.rs",
+   "name": "measured_line_height_px",
+   "ranges": [
+    [
+     7254,
+     7262
+    ]
+   ],
+   "lines": 9,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). The deleted tests named it 1 times.",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/code_editor/panel.rs",
+   "name": "create_note_confirm_counts",
+   "ranges": [
+    [
+     9077,
+     9086
+    ]
+   ],
+   "lines": 10,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). The deleted tests named it 1 times.",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/code_editor/panel.rs",
+   "name": "measured_glyph_width",
+   "ranges": [
+    [
+     12239,
+     12248
+    ]
+   ],
+   "lines": 10,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). The deleted tests named it 11 times.",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/console_stream_pane.rs",
+   "name": "with_entries",
+   "ranges": [
+    [
+     123,
+     132
+    ]
+   ],
+   "lines": 10,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). The deleted tests named it 1 times.",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/context_menu_surfaces.rs",
+   "name": "EDITOR_BODY_REQUIRED_IDS",
+   "ranges": [
+    [
+     1497,
+     1507
+    ]
+   ],
+   "lines": 11,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). The deleted tests named it 6 times.",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/context_menu_surfaces.rs",
+   "name": "collect_item_ids",
+   "ranges": [
+    [
+     1764,
+     1783
+    ]
+   ],
+   "lines": 20,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). The deleted tests named it 12 times.",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/diagnostics/recorder.rs",
+   "name": "in_process_only",
+   "ranges": [
+    [
+     91,
+     95
+    ]
+   ],
+   "lines": 5,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). The deleted tests named it 2 times.",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/editor_pane_factories.rs",
+   "name": "set_start_note",
+   "ranges": [
+    [
+     266,
+     271
+    ]
+   ],
+   "lines": 6,
+   "why": "Only items of this list use it (found by leaving those out and searching again).",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/editor_pane_factories.rs",
+   "name": "instance_namespace_for_content_id",
+   "ranges": [
+    [
+     1334,
+     1338
+    ]
+   ],
+   "lines": 5,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). Its only user was its comment or a removed helper.",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/graph/canvas_board.rs",
+   "name": "canvas_point_to_screen",
+   "ranges": [
+    [
+     1327,
+     1334
+    ]
+   ],
+   "lines": 8,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). The deleted tests named it 5 times.",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/graph/graph_view.rs",
+   "name": "node_degree_cached",
+   "ranges": [
+    [
+     804,
+     809
+    ]
+   ],
+   "lines": 6,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). The deleted tests named it 3 times.",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/graph/graph_view.rs",
+   "name": "group_color_for",
+   "ranges": [
+    [
+     819,
+     824
+    ]
+   ],
+   "lines": 6,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). The deleted tests named it 4 times.",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/interop/cross_ref.rs",
+   "name": "BACKEND_LOOM_CONTENT_TYPE_TOKENS",
+   "ranges": [
+    [
+     103,
+     117
+    ]
+   ],
+   "lines": 15,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). The deleted tests named it 2 times.",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/interop/interaction_bus.rs",
+   "name": "retained_event_emitter_workspace_count",
+   "ranges": [
+    [
+     1573,
+     1576
+    ]
+   ],
+   "lines": 4,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). The deleted tests named it 1 times.",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/manual_content_editors.rs",
+   "name": "REQUIRED_HEADINGS",
+   "ranges": [
+    [
+     63,
+     74
+    ]
+   ],
+   "lines": 12,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). The deleted tests named it 4 times.",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/manual_content_editors.rs",
+   "name": "WP_SURFACE_HEADINGS",
+   "ranges": [
+    [
+     102,
+     129
+    ]
+   ],
+   "lines": 28,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). The deleted tests named it 5 times.",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/model_runtime_panel.rs",
+   "name": "take_process_ledger_navigation_request",
+   "ranges": [
+    [
+     29,
+     37
+    ]
+   ],
+   "lines": 9,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). Its only user was its comment or a removed helper.",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/preference_client.rs",
+   "name": "EDITOR_PREFERENCE_IDS",
+   "ranges": [
+    [
+     91,
+     109
+    ]
+   ],
+   "lines": 19,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). The deleted tests named it 9 times.",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/rich_editor/daily_notes/journal_panel.rs",
+   "name": "tick_auto_save",
+   "ranges": [
+    [
+     488,
+     493
+    ]
+   ],
+   "lines": 6,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). The deleted tests named it 1 times.",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/rich_editor/daily_notes/journal_store.rs",
+   "name": "seed_ready",
+   "ranges": [
+    [
+     1219,
+     1224
+    ]
+   ],
+   "lines": 6,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). The deleted tests named it 6 times.",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/rich_editor/daily_notes/journal_store.rs",
+   "name": "seed_error",
+   "ranges": [
+    [
+     1226,
+     1232
+    ]
+   ],
+   "lines": 7,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). The deleted tests named it 1 times.",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/rich_editor/daily_notes/journal_store.rs",
+   "name": "seed_loading",
+   "ranges": [
+    [
+     1234,
+     1240
+    ]
+   ],
+   "lines": 7,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). The deleted tests named it 1 times.",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/rich_editor/mod.rs",
+   "name": "with_window",
+   "ranges": [
+    [
+     447,
+     453
+    ]
+   ],
+   "lines": 7,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). Its only user was its comment or a removed helper.",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/rich_editor/renderer/block_renderer.rs",
+   "name": "_no_color",
+   "ranges": [
+    [
+     649,
+     654
+    ]
+   ],
+   "lines": 6,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). Its only user was its comment or a removed helper.",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/rich_editor/renderer/rich_editor_widget.rs",
+   "name": "with_save_managers",
+   "ranges": [
+    [
+     1122,
+     1132
+    ]
+   ],
+   "lines": 11,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). The deleted tests named it 2 times.",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/rich_editor/renderer/rich_editor_widget.rs",
+   "name": "with_wikilink_runtime",
+   "ranges": [
+    [
+     1329,
+     1336
+    ]
+   ],
+   "lines": 8,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). The deleted tests named it 23 times.",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/rich_editor/renderer/rich_editor_widget.rs",
+   "name": "with_properties",
+   "ranges": [
+    [
+     1370,
+     1380
+    ]
+   ],
+   "lines": 11,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). The deleted tests named it 1 times.",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/rich_editor/renderer/rich_editor_widget.rs",
+   "name": "with_embed_runtime",
+   "ranges": [
+    [
+     1404,
+     1408
+    ]
+   ],
+   "lines": 5,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). The deleted tests named it 3 times.",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/rich_editor/slash_commands/mod.rs",
+   "name": "is_url_or_path_char",
+   "ranges": [
+    [
+     259,
+     265
+    ]
+   ],
+   "lines": 7,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). The deleted tests named it 2 times.",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/rich_editor/wikilinks/runtime.rs",
+   "name": "stage_resolver_seed",
+   "ranges": [
+    [
+     891,
+     903
+    ]
+   ],
+   "lines": 13,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). The deleted tests named it 5 times.",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/rich_editor/wikilinks/runtime.rs",
+   "name": "is_seeding_resolver_index",
+   "ranges": [
+    [
+     905,
+     909
+    ]
+   ],
+   "lines": 5,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). The deleted tests named it 7 times.",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/rich_editor/wikilinks/runtime.rs",
+   "name": "stage_create",
+   "ranges": [
+    [
+     1076,
+     1086
+    ]
+   ],
+   "lines": 11,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). The deleted tests named it 11 times.",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/settings_editor_section.rs",
+   "name": "is_control_role",
+   "ranges": [
+    [
+     1430,
+     1434
+    ]
+   ],
+   "lines": 5,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). Its only user was its comment or a removed helper.",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/theme/egui_apply.rs",
+   "name": "installed_panel_fill",
+   "ranges": [
+    [
+     59,
+     64
+    ]
+   ],
+   "lines": 6,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). Its only user was its comment or a removed helper.",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/palmistry/src/freeze_detect.rs",
+   "name": "with_start_limit",
+   "ranges": [
+    [
+     232,
+     236
+    ]
+   ],
+   "lines": 5,
+   "why": "No code in the product names it (searched all tracked Rust, script and build files). The deleted tests named it 1 times.",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/palmistry/src/main.rs",
+   "name": "fn handle_probe_flags(",
+   "ranges": [
+    [
+     137,
+     150
+    ]
+   ],
+   "lines": 14,
+   "why": "It handles only the two probe flags that deleted tests passed. Its call in main goes too.",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/palmistry/src/main.rs",
+   "name": "fn run_child_stall_helper(",
+   "ranges": [
+    [
+     152,
+     177
+    ]
+   ],
+   "lines": 26,
+   "why": "Behind --child-stall-helper. No program passes that flag.",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/palmistry/src/main.rs",
+   "name": "fn run_crash_server_probe(",
+   "ranges": [
+    [
+     179,
+     261
+    ]
+   ],
+   "lines": 83,
+   "why": "Behind --crash-server-probe. No program passes that flag.",
+   "source": "old list"
+  },
+  {
+   "file": "src/backend/handshake_core/src/user_manual/mod.rs",
+   "name": "pub mod and pub use behavior_coverage",
+   "ranges": [
+    [
+     40,
+     40
+    ],
+    [
+     50,
+     72
+    ]
+   ],
+   "lines": 24,
+   "why": "They name the deleted file behavior_coverage.rs.",
+   "source": "A"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/app.rs",
+   "name": "extra_frame_work_micros",
+   "ranges": [
+    [
+     4888,
+     4892
+    ],
+    [
+     7397,
+     7397
+    ],
+    [
+     38700,
+     38708
+    ]
+   ],
+   "lines": 15,
+   "why": "Test delay in the frame loop. Always 0 in the product.",
+   "source": "A"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/app.rs",
+   "name": "export_save_sink",
+   "ranges": [
+    [
+     5045,
+     5050
+    ],
+    [
+     7454,
+     7454
+    ],
+    [
+     15444,
+     15449
+    ],
+    [
+     15451,
+     15451
+    ]
+   ],
+   "lines": 14,
+   "why": "Test target for exports. Always None in the product, so line 15450 stays as the only path.",
+   "source": "A"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/app.rs",
+   "name": "sidebar_backend_base_url",
+   "ranges": [
+    [
+     6223,
+     6223
+    ],
+    [
+     6892,
+     6892
+    ]
+   ],
+   "lines": 2,
+   "why": "Field that nothing reads or writes.",
+   "source": "old list"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/code_editor/diff_editor_panel.rs",
+   "name": "backgrounded",
+   "ranges": [
+    [
+     152,
+     152
+    ],
+    [
+     206,
+     206
+    ],
+    [
+     258,
+     258
+    ]
+   ],
+   "lines": 3,
+   "why": "Field that nothing reads.",
+   "source": "A"
+  },
+  {
+   "file": "src/frontend/palmistry/src/main.rs",
+   "name": "call of handle_probe_flags",
+   "ranges": [
+    [
+     78,
+     81
+    ]
+   ],
+   "lines": 4,
+   "why": "The function is deleted.",
+   "source": "A"
+  },
+  {
+   "file": "src/frontend/palmistry/src/main.rs",
+   "name": "header of the crash probe",
+   "ranges": [
+    [
+     127,
+     135
+    ]
+   ],
+   "lines": 9,
+   "why": "Describes the deleted probe.",
+   "source": "A"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/app.rs",
+   "name": "NullLayoutTransport",
+   "ranges": [
+    [
+     3896,
+     3916
+    ]
+   ],
+   "lines": 21,
+   "why": "Only with_health uses it.",
+   "source": "B1"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/app.rs",
+   "name": "suppress_cli_login_launch",
+   "ranges": [
+    [
+     5304,
+     5304
+    ],
+    [
+     7546,
+     7546
+    ],
+    [
+     19461,
+     19463
+    ]
+   ],
+   "lines": 5,
+   "why": "Always false once the setter is deleted.",
+   "source": "B2"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/app.rs",
+   "name": "last_cli_login_input and the branch that fills it",
+   "ranges": [
+    [
+     5303,
+     5303
+    ],
+    [
+     7545,
+     7545
+    ],
+    [
+     19176,
+     19180
+    ],
+    [
+     19528,
+     19534
+    ]
+   ],
+   "lines": 14,
+   "why": "Filled only for tests.",
+   "source": "B2"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/app.rs",
+   "name": "last_cli_login_launch",
+   "ranges": [
+    [
+     5302,
+     5302
+    ],
+    [
+     7544,
+     7544
+    ],
+    [
+     19171,
+     19174
+    ],
+    [
+     19460,
+     19460
+    ]
+   ],
+   "lines": 7,
+   "why": "Written but never read.",
+   "source": "B2"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/app.rs",
+   "name": "LayoutLoadPublicationPause",
+   "ranges": [
+    [
+     3852,
+     3861
+    ],
+    [
+     5121,
+     5123
+    ],
+    [
+     7482,
+     7482
+    ],
+    [
+     35170,
+     35176
+    ],
+    [
+     35180,
+     35180
+    ],
+    [
+     35203,
+     35217
+    ]
+   ],
+   "lines": 37,
+   "why": "Test pause in the layout load. Nothing switches it on.",
+   "source": "B3"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/rich_editor/save/conflict_ui.rs",
+   "name": "FileSaveSink and PathFileSaveSink",
+   "ranges": [
+    [
+     381,
+     416
+    ]
+   ],
+   "lines": 36,
+   "why": "Used only by the deleted export_save_sink.",
+   "source": "B4"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/rich_editor/save/conflict_ui.rs",
+   "name": "resolved_for_test",
+   "ranges": [
+    [
+     484,
+     490
+    ]
+   ],
+   "lines": 7,
+   "why": "Used only by the deleted export_save_sink.",
+   "source": "B4"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/code_editor/lsp_client.rs",
+   "name": "test_server_read",
+   "ranges": [
+    [
+     506,
+     509
+    ],
+    [
+     531,
+     531
+    ]
+   ],
+   "lines": 5,
+   "why": "Used only by the deleted test transport.",
+   "source": "B5"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/rich_editor/renderer/rich_editor_widget.rs",
+   "name": "demo",
+   "ranges": [
+    [
+     1415,
+     1432
+    ]
+   ],
+   "lines": 18,
+   "why": "Sample note, used only by with_health.",
+   "source": "B6"
+  },
+  {
+   "file": "src/frontend/palmistry/src/crash_capture.rs",
+   "name": "with_minidump",
+   "ranges": [
+    [
+     134,
+     160
+    ]
+   ],
+   "lines": 27,
+   "why": "Used only by the deleted crash probe. The watcher uses with_minidump_with_event_count.",
+   "source": "B7"
+  },
+  {
+   "file": "src/backend/handshake_core/src/role_mailbox_v1/backpressure.rs",
+   "name": "FixedClock",
+   "ranges": [
+    [
+     191,
+     220
+    ]
+   ],
+   "lines": 30,
+   "why": "Test clock.",
+   "source": "B8"
+  },
+  {
+   "file": "src/backend/handshake_core/src/session_checkpoint/writer.rs",
+   "name": "InMemoryCheckpointSink",
+   "ranges": [
+    [
+     152,
+     184
+    ]
+   ],
+   "lines": 33,
+   "why": "Test store.",
+   "source": "B9"
+  },
+  {
+   "file": "app/scripts/lib/dependency_policy_scans.mjs",
+   "name": "externalWorkerLoads",
+   "ranges": [
+    [
+     578,
+     601
+    ]
+   ],
+   "lines": 24,
+   "why": "Only the deleted worker scan called it.",
+   "source": "B10"
+  },
+  {
+   "file": "app/scripts/lib/dependency_policy_scans.mjs",
+   "name": "partitionCdnHits",
+   "ranges": [
+    [
+     603,
+     643
+    ]
+   ],
+   "lines": 41,
+   "why": "Only the deleted worker scan called it.",
+   "source": "B10"
+  },
+  {
+   "file": "app/scripts/lib/dependency_policy_scans.mjs",
+   "name": "countOccurrences",
+   "ranges": [
+    [
+     645,
+     657
+    ]
+   ],
+   "lines": 13,
+   "why": "Only assertSingleOccurrenceExceptions calls it.",
+   "source": "found now"
+  },
+  {
+   "file": "app/scripts/lib/dependency_policy_scans.mjs",
+   "name": "assertSingleOccurrenceExceptions",
+   "ranges": [
+    [
+     659,
+     706
+    ]
+   ],
+   "lines": 48,
+   "why": "Only the deleted worker scan called it.",
+   "source": "B10"
+  },
+  {
+   "file": "app/scripts/lib/dependency_policy_scans.mjs",
+   "name": "normalizeSplitHostLiterals",
+   "ranges": [
+    [
+     708,
+     734
+    ]
+   ],
+   "lines": 27,
+   "why": "Only scanSplitHostCdn calls it.",
+   "source": "found now"
+  },
+  {
+   "file": "app/scripts/lib/dependency_policy_scans.mjs",
+   "name": "scanSplitHostCdn",
+   "ranges": [
+    [
+     736,
+     753
+    ]
+   ],
+   "lines": 18,
+   "why": "Only the deleted worker scan called it.",
+   "source": "B10"
+  },
+  {
+   "file": "app/scripts/lib/dependency_policy_scans.d.mts",
+   "name": "types of externalWorkerLoads, partitionCdnHits, assertSingleOccurrenceExceptions, normalizeSplitHostLiterals and scanSplitHostCdn",
+   "ranges": [
+    [
+     144,
+     182
+    ]
+   ],
+   "lines": 39,
+   "why": "The functions are deleted.",
+   "source": "B10"
+  },
+  {
+   "file": "src/frontend/handshake_native/src/manual_content_editors.rs",
+   "name": "MT108_ARGUS_OUTLINE_PROOF_AUTHOR_ID, ArgusEvidenceRow, ArgusAutomationStatus, MT108_ARGUS_EVIDENCE_MATRIX",
+   "ranges": [
+    [
+     142,
+     231
+    ]
+   ],
+   "lines": 90,
+   "why": "Table of deleted tests in the manual.",
+   "source": "B11 and text row 70"
+  },
+  {
+   "file": "src/backend/handshake_core/src/user_manual/seed.rs",
+   "name": "manual section \"Behavior coverage matrix\"",
+   "ranges": [
+    [
+     8453,
+     8479
+    ]
+   ],
+   "lines": 27,
+   "why": "Describes the deleted file behavior_coverage.rs.",
+   "source": "C"
+  },
+  {
+   "file": "src/backend/handshake_core/src/user_manual/seed.rs",
+   "name": "manual anchor hsk.user_manual_behavior_coverage@1",
+   "ranges": [
+    [
+     8562,
+     8566
+    ]
+   ],
+   "lines": 5,
+   "why": "Points to the deleted matrix.",
+   "source": "C"
+  },
+  {
+   "file": "src/backend/handshake_core/Cargo.toml",
+   "ranges": [
+    [
+     249,
+     249
+    ]
+   ],
+   "name": "feature kernel-proof",
+   "why": "A build option that nothing switches on. It was already unused before."
+  },
+  {
+   "file": "src/backend/handshake_companion/examples/companion_transport.rs",
+   "ranges": [
+    [
+     1,
+     62
+    ]
+   ],
+   "name": "example",
+   "why": "A small example program for the connection between Handshake and its companion. Nothing uses it."
+  },
+  {
+   "file": "src/frontend/handshake_shell/shell/examples/shell_program.rs",
+   "ranges": [
+    [
+     1,
+     88
+    ]
+   ],
+   "name": "example",
+   "why": "A small program to start the new window by hand. Useful for a look, not needed by the app."
+  },
+  {
+   "file": "src/frontend/handshake_shell/surface/examples/first_frame.rs",
+   "ranges": [
+    [
+     1,
+     237
+    ]
+   ],
+   "name": "example",
+   "why": "A small program that shows one picture in the new window. Same question."
+  }
+ ],
+ "reword": [
+  {
+   "file": "app/scripts/generate-third-party-notices.mjs",
+   "ranges": [
+    [
+     26,
+     28
+    ]
+   ],
+   "say": "--check: compares with the committed file and exits 1 on a difference (MT-032 hook calls this)."
+  },
+  {
+   "file": "app/scripts/lib/dependency_policy_scans.mjs",
+   "ranges": [
+    [
+     3,
+     7
+    ]
+   ],
+   "say": "The only user is the MT-032 hook app/scripts/check-dependency-policy.mjs. The vitest tests are gone."
+  },
+  {
+   "file": "app/scripts/lib/dependency_policy_scans.mjs",
+   "ranges": [
+    [
+     62,
+     65
+    ],
+    [
+     218,
+     220
+    ],
+    [
+     290,
+     292
+    ]
+   ],
+   "say": "Keep why the paths are matched exactly. Say \"a product file whose path only contains dependency_policy\" instead of the deleted file dependency_policy_harness.tsx. Do not touch the rule."
+  },
+  {
+   "file": "app/src/lib/dependency_policy/allowlist.ts",
+   "ranges": [
+    [
+     9,
+     13
+    ]
+   ],
+   "say": "Take the four test lines out of the list of consumers; lines 14-16 stay."
+  },
+  {
+   "file": "app/src/lib/dependency_policy/allowlist.ts",
+   "ranges": [
+    [
+     100,
+     104
+    ]
+   ],
+   "say": "Same as the scanner: say \"a product file\" instead of the deleted file name."
+  },
+  {
+   "file": "app/src/lib/dependency_policy/runtime_dependency_allowlist.json",
+   "ranges": [
+    [
+     164,
+     164
+    ]
+   ],
+   "say": "Only the text of \"description\": take out both mentions of dependency_policy_harness.tsx. The file must stay valid JSON."
+  },
+  {
+   "file": "app/src/lib/editor/export_formats.ts",
+   "ranges": [
+    [
+     368,
+     369
+    ]
+   ],
+   "say": "Keep \"near-lossless: importHtml() gives the same structure\". Take out \"proven in export_formats.test.ts\"."
+  },
+  {
+   "file": "src/backend/handshake_core/src/bin/abliterate.rs",
+   "ranges": [
+    [
+     5,
+     7
+    ]
+   ],
+   "say": "The rule stays (no generate.rs may use it). Say that no test checks it now."
+  },
+  {
+   "file": "src/backend/handshake_core/src/dependency_policy/manifest_tripwires.rs",
+   "ranges": [
+    [
+     17,
+     18
+    ]
+   ],
+   "say": "\"Honest scope note: Cargo.lock ...\". Take out the bracket about the node test."
+  },
+  {
+   "file": "src/backend/handshake_core/src/distillation/flight_recorder_ledger.rs",
+   "ranges": [
+    [
+     16,
+     24
+    ]
+   ],
+   "say": "Take out the paragraph about the tests, up to its end."
+  },
+  {
+   "file": "src/backend/handshake_core/src/flight_recorder/fr_emitter.rs",
+   "ranges": [
+    [
+     41,
+     44
+    ]
+   ],
+   "say": "Drop on panic: the SpanGuard Drop in spans.rs always calls the emitter, so a panic writes the same record. Take out the test."
+  },
+  {
+   "file": "src/backend/handshake_core/src/flight_recorder/fr_event_registry.rs",
+   "ranges": [
+    [
+     18,
+     21
+    ],
+    [
+     54,
+     57
+    ],
+    [
+     299,
+     302
+    ]
+   ],
+   "say": "The JSON manifest must be changed by hand in the same commit. Nothing checks or generates it any more."
+  },
+  {
+   "file": "src/backend/handshake_core/src/mt_executor/job.rs",
+   "ranges": [
+    [
+     35,
+     35
+    ]
+   ],
+   "say": "Take out the sentence \"MT-184 ... locks the wire form\"."
+  },
+  {
+   "file": "src/backend/handshake_core/src/mt_executor/outcome.rs",
+   "ranges": [
+    [
+     254,
+     256
+    ]
+   ],
+   "say": "Keep \"Evaluate whether the given outcome warrants emission\". Take out the test."
+  },
+  {
+   "file": "src/backend/handshake_core/src/self_improve/loop_core.rs",
+   "ranges": [
+    [
+     495,
+     496
+    ]
+   ],
+   "say": "End the sentence after Arc<Mutex<SelfImprovementLoop>>."
+  },
+  {
+   "file": "src/backend/handshake_core/src/session_checkpoint/crash_recovery.rs",
+   "ranges": [
+    [
+     4,
+     5
+    ]
+   ],
+   "say": "Take out the sentence about tests/crash_recovery_e2e."
+  },
+  {
+   "file": "src/backend/handshake_core/src/session_transcript/export.rs",
+   "ranges": [
+    [
+     12,
+     14
+    ]
+   ],
+   "say": "Keep what the file owns and that it needs no Tauri runtime. Take out the cargo test command."
+  },
+  {
+   "file": "src/backend/handshake_core/src/session_transcript/mod.rs",
+   "ranges": [
+    [
+     12,
+     13
+    ]
+   ],
+   "say": "Same: needs no Tauri runtime. Take out the cargo test command."
+  },
+  {
+   "file": "src/backend/handshake_core/src/storage/surreal/knowledge.rs",
+   "ranges": [
+    [
+     278,
+     279
+    ]
+   ],
+   "say": "Take out \"proven against case and whitespace variants by tests/...\". The rest stays."
+  },
+  {
+   "file": "src/backend/handshake_core/src/storage/surreal/knowledge.rs",
+   "ranges": [
+    [
+     874,
+     878
+    ]
+   ],
+   "say": "Say only: the operation is Surreal-specific and not part of the KnowledgeStore trait. The reason \"for a test\" is gone."
+  },
+  {
+   "file": "src/backend/handshake_core/src/swarm_orchestration/events.rs",
+   "ranges": [
+    [
+     11,
+     13
+    ]
+   ],
+   "say": "The enum and its JSON manifest must be kept equal by hand. No test fails on a difference now."
+  },
+  {
+   "file": "src/backend/handshake_core/src/user_manual/mod.rs",
+   "ranges": [
+    [
+     27,
+     29
+    ]
+   ],
+   "say": "Keep that the aliases are seeded. Take out \"enforced by tests\" and \"can never silently diverge\"."
+  },
+  {
+   "file": "src/backend/handshake_core/src/user_manual/registry.rs",
+   "ranges": [
+    [
+     10,
+     12
+    ]
+   ],
+   "say": "A row needs an http_route anchor on a manual page. The freshness check reports a missing one; no test breaks the build now."
+  },
+  {
+   "file": "src/frontend/handshake_host_ports/palmistry_launch/Cargo.toml",
+   "ranges": [
+    [
+     6,
+     7
+    ]
+   ],
+   "say": "The rule stays. Take out the name of the deleted test: nothing checks this rule by itself any more."
+  },
+  {
+   "file": "src/frontend/handshake_host_ports/palmistry_launch/src/lib.rs",
+   "ranges": [
+    [
+     19,
+     20
+    ]
+   ],
+   "say": "Take out the sentence about the focus test."
+  },
+  {
+   "file": "src/frontend/handshake_host_ports/palmistry_launch/src/lib.rs",
+   "ranges": [
+    [
+     254,
+     256
+    ]
+   ],
+   "say": "The two derivations must stay equal. No test checks that now."
+  },
+  {
+   "file": "src/frontend/handshake_native/.cargo/config.toml",
+   "ranges": [
+    [
+     9,
+     10
+    ]
+   ],
+   "say": "Take out the sentence about test_single_binary.rs."
+  },
+  {
+   "file": "src/frontend/handshake_native/.gitignore",
+   "ranges": [
+    [
+     1,
+     9
+    ],
+    [
+     12,
+     15
+    ]
+   ],
+   "say": "Say: output of old test runs that may still be on disk. The ignore rules stay."
+  },
+  {
+   "file": "src/frontend/handshake_native/Cargo.toml",
+   "ranges": [
+    [
+     17,
+     20
+    ]
+   ],
+   "say": "Say \"cargo build\" instead of the cargo test command. The reason for the separate workspace stays."
+  },
+  {
+   "file": "src/frontend/handshake_native/Cargo.toml",
+   "ranges": [
+    [
+     363,
+     378
+    ]
+   ],
+   "say": "Both paragraphs explain features that only deleted tests used. Say that no code in src uses them now."
+  },
+  {
+   "file": "src/frontend/handshake_native/clippy.toml",
+   "ranges": [
+    [
+     5,
+     7
+    ],
+    [
+     12,
+     14
+    ],
+    [
+     19,
+     21
+    ]
+   ],
+   "say": "Say that clippy.toml is the only check. The source scan tests/test_focus_audit_quiet.rs is gone."
+  },
+  {
+   "file": "src/frontend/handshake_native/diag_ring/Cargo.toml",
+   "ranges": [
+    [
+     13,
+     15
+    ]
+   ],
+   "say": "Say \"cargo build\" instead of the cargo test command. The reason for the separate workspace stays."
+  },
+  {
+   "file": "src/frontend/handshake_native/installer/windows/BUNDLED_DEPS_POLICY.md",
+   "ranges": [
+    [
+     29,
+     32
+    ],
+    [
+     63,
+     64
+    ]
+   ],
+   "say": "check_bundle_integrity checks the tree at run time. Take out bundled_deps_audit.rs and say the build-time check is gone."
+  },
+  {
+   "file": "src/frontend/handshake_native/installer/windows/handshake_native.wxs",
+   "ranges": [
+    [
+     32,
+     33
+    ]
+   ],
+   "say": "Take out \"which is itself audited by bundled_deps_audit.rs\"."
+  },
+  {
+   "file": "src/frontend/handshake_native/src/accessibility/layout_projection.rs",
+   "ranges": [
+    [
+     51,
+     52
+    ]
+   ],
+   "say": "End the sentence after \"stay behind with them\"."
+  },
+  {
+   "file": "src/frontend/handshake_native/src/accessibility/popup_projection.rs",
+   "ranges": [
+    [
+     13,
+     14
+    ]
+   ],
+   "say": "Take out the bracket with the test."
+  },
+  {
+   "file": "src/frontend/handshake_native/src/accessibility/registry.rs",
+   "ranges": [
+    [
+     676,
+     678
+    ]
+   ],
+   "say": "Keep \"Panics if any interactive node has no author_id\". Take out both tests."
+  },
+  {
+   "file": "src/frontend/handshake_native/src/backend_client.rs",
+   "ranges": [
+    [
+     11620,
+     11622
+    ]
+   ],
+   "say": "Name loom.rs LoomSearchQueryParams as the only source. Take out api.test.ts."
+  },
+  {
+   "file": "src/frontend/handshake_native/src/find_in_files.rs",
+   "ranges": [
+    [
+     19,
+     21
+    ]
+   ],
+   "say": "Same: take out api.test.ts."
+  },
+  {
+   "file": "src/frontend/handshake_native/src/code_editor/diff_editor_panel.rs",
+   "ranges": [
+    [
+     31,
+     33
+    ]
+   ],
+   "say": "Keep the rule that colours live in the theme files. Take out tests/test_theme.rs and \"guard\", \"grep-enforced\" or \"flags\": no check runs now."
+  },
+  {
+   "file": "src/frontend/handshake_native/src/context_menu_surfaces.rs",
+   "ranges": [
+    [
+     1715,
+     1721
+    ]
+   ],
+   "say": "The product does not use this function; no test uses it either. Keep how the live menu works."
+  },
+  {
+   "file": "src/frontend/handshake_native/src/diagnostics/palmistry_launch.rs",
+   "ranges": [
+    [
+     15,
+     16
+    ]
+   ],
+   "say": "Say that they belong to the launcher crate. Take out \"covered by its tests\"."
+  },
+  {
+   "file": "src/frontend/handshake_native/src/diagnostics/panel.rs",
+   "ranges": [
+    [
+     38,
+     40
+    ]
+   ],
+   "say": "Keep the rule that colours live in the theme files. Take out tests/test_theme.rs and \"guard\", \"grep-enforced\" or \"flags\": no check runs now."
+  },
+  {
+   "file": "src/frontend/handshake_native/src/fems/memory_client.rs",
+   "ranges": [
+    [
+     55,
+     63
+    ]
+   ],
+   "say": "Take out the paragraph about the test proof. Keep that the client reads the real ace::MemoryPack item shape."
+  },
+  {
+   "file": "src/frontend/handshake_native/src/graph/canvas_sections.rs",
+   "ranges": [
+    [
+     35,
+     36
+    ]
+   ],
+   "say": "Keep the rule that colours live in the theme files. Take out tests/test_theme.rs and \"guard\", \"grep-enforced\" or \"flags\": no check runs now."
+  },
+  {
+   "file": "src/frontend/handshake_native/src/graph/tags_panel.rs",
+   "ranges": [
+    [
+     189,
+     192
+    ]
+   ],
+   "say": "Keep the rule that colours live in the theme files. Take out tests/test_theme.rs and \"guard\", \"grep-enforced\" or \"flags\": no check runs now. Keep TAG_CHIP_PALETTE_LEN."
+  },
+  {
+   "file": "src/frontend/handshake_native/src/main.rs",
+   "ranges": [
+    [
+     634,
+     635
+    ]
+   ],
+   "say": "Say that clippy.toml is the only check. The source scan tests/test_focus_audit_quiet.rs is gone."
+  },
+  {
+   "file": "src/frontend/handshake_native/src/manual_content_editors.rs",
+   "ranges": [
+    [
+     438,
+     466
+    ]
+   ],
+   "say": "The topic text becomes the first three paragraphs (Replace All, operation watchdog, HBR-INT-009 posture) as plain text. From \"V3 Argus closure\" on, the matrix and the two .replace calls go: they describe deleted tests."
+  },
+  {
+   "file": "src/frontend/handshake_native/src/manual_content_editors.rs",
+   "ranges": [
+    [
+     371,
+     371
+    ]
+   ],
+   "say": "Heading without \"and Argus Evidence\": that part is gone."
+  },
+  {
+   "file": "src/frontend/handshake_native/src/manual_content_editors.rs",
+   "ranges": [
+    [
+     960,
+     966
+    ],
+    [
+     969,
+     969
+    ]
+   ],
+   "say": "Take out from \"Knowledge proofs exercise\" to \"from one run id\", and \"they do not widen validation budgets\". It describes a deleted performance run. The settings and menu text stays."
+  },
+  {
+   "file": "src/frontend/handshake_native/src/navigation_bus.rs",
+   "ranges": [
+    [
+     11,
+     12
+    ]
+   ],
+   "say": "Take out \"(proven by ...)\"."
+  },
+  {
+   "file": "src/frontend/handshake_native/src/navigation_bus.rs",
+   "ranges": [
+    [
+     60,
+     61
+    ]
+   ],
+   "say": "Take out the sentence about test_navigation_bus.rs."
+  },
+  {
+   "file": "src/frontend/handshake_native/src/project_tree.rs",
+   "ranges": [
+    [
+     1058,
+     1060
+    ]
+   ],
+   "say": "Take out \"(theme-hygiene gate in test_theme.rs)\"."
+  },
+  {
+   "file": "src/frontend/handshake_native/src/quiet_mode/focus_guard.rs",
+   "ranges": [
+    [
+     7,
+     9
+    ],
+    [
+     11,
+     14
+    ],
+    [
+     25,
+     29
+    ],
+    [
+     33,
+     36
+    ],
+    [
+     38,
+     43
+    ]
+   ],
+   "say": "Say that clippy.toml is the only check. The source scan tests/test_focus_audit_quiet.rs is gone. The module holds the list and the token; it no longer makes the build fail."
+  },
+  {
+   "file": "src/frontend/handshake_native/src/quiet_mode/mod.rs",
+   "ranges": [
+    [
+     5,
+     6
+    ]
+   ],
+   "say": "Say that clippy.toml is the only check. The source scan tests/test_focus_audit_quiet.rs is gone."
+  },
+  {
+   "file": "src/frontend/handshake_native/src/rich_editor/renderer/rich_editor_widget.rs",
+   "ranges": [
+    [
+     14,
+     16
+    ]
+   ],
+   "say": "Keep the rule that it never takes the focus. Take out the test that proved it."
+  },
+  {
+   "file": "src/frontend/handshake_native/src/rich_editor/slash_commands/mod.rs",
+   "ranges": [
+    [
+     27,
+     27
+    ]
+   ],
+   "say": "Say: http://foo opens no menu."
+  },
+  {
+   "file": "src/frontend/handshake_native/src/rich_editor/wikilinks/outgoing_links_panel.rs",
+   "ranges": [
+    [
+     25,
+     26
+    ]
+   ],
+   "say": "Keep the rule that colours live in the theme files. Take out tests/test_theme.rs and \"guard\", \"grep-enforced\" or \"flags\": no check runs now."
+  },
+  {
+   "file": "src/frontend/handshake_native/src/rich_editor/wikilinks/transclusion_resolver.rs",
+   "ranges": [
+    [
+     10,
+     12
+    ],
+    [
+     17,
+     18
+    ]
+   ],
+   "say": "Keep who uses the resolver. Take out where it came from and the perf tests."
+  },
+  {
+   "file": "src/frontend/handshake_native/src/theme/mod.rs",
+   "ranges": [
+    [
+     7,
+     8
+    ]
+   ],
+   "say": "Keep the rule that colours live in the theme files. Take out tests/test_theme.rs and \"guard\", \"grep-enforced\" or \"flags\": no check runs now."
+  },
+  {
+   "file": "src/frontend/handshake_native/src/theme/palette.rs",
+   "ranges": [
+    [
+     12,
+     13
+    ],
+    [
+     102,
+     105
+    ],
+    [
+     411,
+     415
+    ],
+    [
+     439,
+     443
+    ],
+    [
+     466,
+     470
+    ]
+   ],
+   "say": "Keep the rule that colours live in the theme files. Take out tests/test_theme.rs and \"guard\", \"grep-enforced\" or \"flags\": no check runs now."
+  },
+  {
+   "file": "src/frontend/handshake_native/src/theme/syntax.rs",
+   "ranges": [
+    [
+     59,
+     62
+    ]
+   ],
+   "say": "Keep the rule that colours live in the theme files. Take out tests/test_theme.rs and \"guard\", \"grep-enforced\" or \"flags\": no check runs now."
+  },
+  {
+   "file": "src/frontend/handshake_shell/accessibility/clippy.toml",
+   "ranges": [
+    [
+     1,
+     4
+    ]
+   ],
+   "say": "Keep which bindings are banned. Take out the tests, their control window and the source scan: clippy is the only check now."
+  },
+  {
+   "file": "src/frontend/handshake_shell/input/clippy.toml",
+   "ranges": [
+    [
+     1,
+     2
+    ]
+   ],
+   "say": "Keep the first sentence. Take out the source scan test: clippy is the only check now."
+  },
+  {
+   "file": "src/frontend/handshake_shell/shell/clippy.toml",
+   "ranges": [
+    [
+     1,
+     2
+    ]
+   ],
+   "say": "Keep the first sentence. Take out the source scan test: clippy is the only check now."
+  },
+  {
+   "file": "src/frontend/handshake_shell/surface/clippy.toml",
+   "ranges": [
+    [
+     1,
+     2
+    ]
+   ],
+   "say": "Keep the first sentence. Take out the source scan test: clippy is the only check now."
+  },
+  {
+   "file": "src/frontend/handshake_shell/window/clippy.toml",
+   "ranges": [
+    [
+     1,
+     2
+    ]
+   ],
+   "say": "Keep the first sentence. Take out the source scan test: clippy is the only check now."
+  },
+  {
+   "file": "src/frontend/handshake_shell/shell/README.md",
+   "ranges": [
+    [
+     19,
+     21
+    ],
+    [
+     23,
+     24
+    ],
+    [
+     26,
+     29
+    ]
+   ],
+   "say": "Take out the three table rows, the paragraph \"Default tests guard\" and the test sentence. What is still unproven on real hardware may stay."
+  },
+  {
+   "file": "src/frontend/handshake_shell/shell/README.md",
+   "ranges": [
+    [
+     34,
+     36
+    ],
+    [
+     46,
+     46
+    ]
+   ],
+   "say": "Keep the facts. Take out tests/source_scan.rs."
+  },
+  {
+   "file": "src/frontend/handshake_shell/shell/README.md",
+   "ranges": [
+    [
+     89,
+     132
+    ]
+   ],
+   "say": "Take out the whole block: it explains how to run deleted tests and read their output."
+  },
+  {
+   "file": "src/frontend/handshake_shell/shell/README.md",
+   "ranges": [
+    [
+     136,
+     138
+    ],
+    [
+     141,
+     142
+    ]
+   ],
+   "say": "Keep the quiet root for examples. Take out \"a source scan fails otherwise\" and the \"Tests:\" paragraph."
+  },
+  {
+   "file": "src/frontend/handshake_shell/shell/src/authority.rs",
+   "ranges": [
+    [
+     13,
+     14
+    ]
+   ],
+   "say": "Only examples may declare one. No scan checks that now."
+  },
+  {
+   "file": "src/frontend/handshake_shell/shell/src/heartbeat.rs",
+   "ranges": [
+    [
+     32,
+     34
+    ],
+    [
+     38,
+     39
+    ]
+   ],
+   "say": "Keep the rules (one writer, no allocation, no lock). Take out the three tests."
+  },
+  {
+   "file": "src/frontend/handshake_shell/window/src/platform/place.rs",
+   "ranges": [
+    [
+     1,
+     1
+    ]
+   ],
+   "say": "Take out the bracket with the test."
+  },
+  {
+   "file": "src/frontend/handshake_shell_gate/README.md",
+   "ranges": [
+    [
+     37,
+     37
+    ]
+   ],
+   "say": "Take out. The test and its dependencies are gone."
+  },
+  {
+   "file": "src/frontend/handshake_shell_gate/README.md",
+   "ranges": [
+    [
+     43,
+     105
+    ]
+   ],
+   "say": "Take out all sections from \"Prove the offscreen owner lifecycle\" to the end: each one builds and reads a deleted test."
+  },
+  {
+   "file": "src/frontend/palmistry/Cargo.toml",
+   "ranges": [
+    [
+     11,
+     13
+    ]
+   ],
+   "say": "Say \"cargo build\" instead of the cargo test command. The reason for the separate workspace stays."
+  },
+  {
+   "file": "src/frontend/palmistry/Cargo.toml",
+   "ranges": [
+    [
+     109,
+     112
+    ]
+   ],
+   "say": "The two features served the window of a deleted test. Say that nothing uses them now."
+  },
+  {
+   "file": "src/frontend/palmistry/src/crash_capture.rs",
+   "ranges": [
+    [
+     199,
+     202
+    ]
+   ],
+   "say": "The two derivations must stay equal. Take out the wire test."
+  },
+  {
+   "file": "src/frontend/palmistry/src/hung_window_probe.rs",
+   "ranges": [
+    [
+     70,
+     77
+    ]
+   ],
+   "say": "Keep that it is used on systems other than Windows. Take out the tests."
+  },
+  {
+   "file": "src/frontend/palmistry/src/lib.rs",
+   "ranges": [
+    [
+     4,
+     8
+    ]
+   ],
+   "say": "The binary is thin over these modules. Take out the integration tests as the reason."
+  },
+  {
+   "file": "src/backend/handshake_core/src/user_manual/seed.rs",
+   "ranges": [
+    [
+     5010,
+     5013
+    ]
+   ],
+   "say": "Keep that a refused spawn has no run yet and so no run-level record. Take out \"that the wp1.model_lane.* behaviors declare as RUN_LEVEL_WIRED\"."
+  },
+  {
+   "file": "src/backend/handshake_core/src/user_manual/seed.rs",
+   "ranges": [
+    [
+     7775,
+     7783
+    ],
+    [
+     8040,
+     8048
+    ]
+   ],
+   "say": "Keep that there is one record per run and the meaning of NOT_APPLICABLE and DEFERRED. Take out the 24 behaviors, the coverage rows, RUN_LEVEL_WIRED and verify_model_lane_behavior_evidence."
+  },
+  {
+   "file": "src/backend/handshake_core/src/user_manual/seed.rs",
+   "ranges": [
+    [
+     7787,
+     7803
+    ],
+    [
+     8052,
+     8072
+    ]
+   ],
+   "say": "Title and text: only diagnostic privacy, and that Tier 2 and Tier 3 watch different failures. Take out the refusal with the three DIAGNOSTIC_EVIDENCE_* codes: the product does not make it. The privacy part after it stays."
+  },
+  {
+   "file": "src/backend/handshake_core/src/user_manual/seed.rs",
+   "ranges": [
+    [
+     8489,
+     8489
+    ]
+   ],
+   "say": "Take out \"Rust UserManual behavior coverage matrix entries\"."
+  }
+ ],
+ "follow_up": [
+  {
+   "kind": "export",
+   "file": "src/frontend/handshake_native/src/mcp/mod.rs",
+   "ranges": [
+    [
+     77,
+     77
+    ]
+   ],
+   "what": "Take out restore_binding_if_current."
+  },
+  {
+   "kind": "export",
+   "file": "src/backend/handshake_core/src/role_mailbox_v1/mod.rs",
+   "ranges": [
+    [
+     35,
+     35
+    ]
+   ],
+   "what": "Take out FixedClock."
+  },
+  {
+   "kind": "export",
+   "file": "src/backend/handshake_core/src/session_checkpoint/mod.rs",
+   "ranges": [
+    [
+     37,
+     37
+    ]
+   ],
+   "what": "Take out InMemoryCheckpointSink."
+  },
+  {
+   "kind": "import",
+   "file": "src/backend/handshake_core/src/api/user_manual.rs",
+   "ranges": [
+    [
+     51,
+     51
+    ]
+   ],
+   "what": "wp009_surface_registry: Becomes unused; the compiler confirms."
+  },
+  {
+   "kind": "import",
+   "file": "src/backend/handshake_core/src/knowledge_code_index/engine.rs",
+   "ranges": [
+    [
+     47,
+     47
+    ]
+   ],
+   "what": "KnowledgePermissionScope: Becomes unused; the compiler confirms."
+  },
+  {
+   "kind": "import",
+   "file": "src/backend/handshake_core/src/knowledge_code_index/engine.rs",
+   "ranges": [
+    [
+     47,
+     47
+    ]
+   ],
+   "what": "KnowledgeRedactionState: Becomes unused; the compiler confirms."
+  },
+  {
+   "kind": "import",
+   "file": "src/backend/handshake_core/src/knowledge_code_index/engine.rs",
+   "ranges": [
+    [
+     47,
+     47
+    ]
+   ],
+   "what": "KnowledgeSourceKind: Becomes unused; the compiler confirms."
+  },
+  {
+   "kind": "import",
+   "file": "src/backend/handshake_core/src/knowledge_code_index/engine.rs",
+   "ranges": [
+    [
+     49,
+     49
+    ]
+   ],
+   "what": "NewKnowledgeSource: Becomes unused; the compiler confirms."
+  },
+  {
+   "kind": "import",
+   "file": "src/backend/handshake_core/src/swarm_orchestration/model_lane.rs",
+   "ranges": [
+    [
+     48,
+     48
+    ]
+   ],
+   "what": "bootstrap_cloud_model_lane_schema: Becomes unused; the compiler confirms."
+  },
+  {
+   "kind": "import",
+   "file": "src/frontend/handshake_host_ports/mcp_wire/src/server.rs",
+   "ranges": [
+    [
+     48,
+     48
+    ]
+   ],
+   "what": "ActionLog: Becomes unused; the compiler confirms."
+  },
+  {
+   "kind": "import",
+   "file": "src/frontend/handshake_native/diag_ring/src/ring.rs",
+   "ranges": [
+    [
+     45,
+     45
+    ]
+   ],
+   "what": "SeekFrom: Becomes unused; the compiler confirms."
+  },
+  {
+   "kind": "import",
+   "file": "src/frontend/handshake_native/src/app.rs",
+   "ranges": [
+    [
+     27,
+     27
+    ]
+   ],
+   "what": "HEALTH_URL: Becomes unused; the compiler confirms."
+  },
+  {
+   "kind": "import",
+   "file": "src/frontend/handshake_native/src/code_editor/lsp_client.rs",
+   "ranges": [
+    [
+     59,
+     59
+    ]
+   ],
+   "what": "read_one_frame: Becomes unused; the compiler confirms."
+  },
+  {
+   "kind": "import",
+   "file": "src/frontend/handshake_native/src/context_menu_surfaces.rs",
+   "ranges": [
+    [
+     75,
+     75
+    ]
+   ],
+   "what": "MenuItemKind: Becomes unused; the compiler confirms."
+  },
+  {
+   "kind": "import",
+   "file": "src/frontend/handshake_native/src/rich_editor/renderer/block_renderer.rs",
+   "ranges": [
+    [
+     23,
+     23
+    ]
+   ],
+   "what": "Color32: Becomes unused; the compiler confirms."
+  },
+  {
+   "kind": "import",
+   "file": "src/frontend/handshake_native/src/theme/egui_apply.rs",
+   "ranges": [
+    [
+     13,
+     13
+    ]
+   ],
+   "what": "Color32: Becomes unused; the compiler confirms."
+  },
+  {
+   "kind": "code edit",
+   "file": "src/frontend/handshake_native/src/code_editor/diff_editor_panel.rs",
+   "ranges": [
+    [
+     180,
+     180
+    ],
+    [
+     228,
+     228
+    ],
+    [
+     945,
+     949
+    ],
+    [
+     952,
+     952
+    ],
+    [
+     962,
+     962
+    ]
+   ],
+   "what": "diff_or_background returns two values instead of three; the bool goes here and at both calls."
+  },
+  {
+   "kind": "code edit",
+   "file": "src/frontend/handshake_native/src/app.rs",
+   "ranges": [
+    [
+     19437,
+     19441
+    ]
+   ],
+   "what": "The command of last_cli_login_launch is not needed any more. Keep the check: only claude_code and codex go on, others return false."
+  },
+  {
+   "kind": "code edit",
+   "file": "src/frontend/handshake_native/src/editor_pane_factories.rs",
+   "ranges": [
+    [
+     204,
+     205
+    ],
+    [
+     233,
+     233
+    ],
+    [
+     275,
+     276
+    ]
+   ],
+   "what": "start_note always holds blank. May be replaced with RichEditorState::blank() in next_start_note. Not needed for the build."
+  },
+  {
+   "kind": "code edit",
+   "file": "src/frontend/palmistry/src/freeze_detect.rs",
+   "ranges": [
+    [
+     228,
+     228
+    ]
+   ],
+   "what": "start_limit always holds START_LIMIT. Can wait."
+  },
+  {
+   "kind": "code edit",
+   "file": "src/frontend/handshake_native/src/code_editor/panel.rs",
+   "ranges": [],
+   "what": "last_quickfix_cross_file, create_note_confirms and create_note_confirms_staged are written but never read. Can wait."
+  },
+  {
+   "kind": "comment",
+   "file": "src/frontend/handshake_native/src/app.rs",
+   "ranges": [
+    [
+     4902,
+     4902
+    ],
+    [
+     5230,
+     5231
+    ],
+    [
+     5333,
+     5335
+    ],
+    [
+     5386,
+     5388
+    ],
+    [
+     5580,
+     5580
+    ],
+    [
+     5594,
+     5595
+    ],
+    [
+     7906,
+     7907
+    ],
+    [
+     15378,
+     15384
+    ],
+    [
+     16500,
+     16501
+    ]
+   ],
+   "what": "Comment names a deleted item. Take the name out."
+  },
+  {
+   "kind": "comment",
+   "file": "src/frontend/handshake_native/src/code_editor/panel.rs",
+   "ranges": [
+    [
+     1282,
+     1283
+    ],
+    [
+     1288,
+     1290
+    ],
+    [
+     4176,
+     4176
+    ],
+    [
+     5277,
+     5277
+    ],
+    [
+     5299,
+     5299
+    ],
+    [
+     6395,
+     6397
+    ],
+    [
+     6409,
+     6411
+    ],
+    [
+     6416,
+     6419
+    ],
+    [
+     10672,
+     10673
+    ],
+    [
+     10759,
+     10760
+    ]
+   ],
+   "what": "Comment names a deleted item. Take the name out."
+  },
+  {
+   "kind": "comment",
+   "file": "src/frontend/handshake_host_ports/action_port/src/channel.rs",
+   "ranges": [
+    [
+     41,
+     41
+    ]
+   ],
+   "what": "Comment names a deleted item. Take the name out."
+  },
+  {
+   "kind": "comment",
+   "file": "src/frontend/handshake_host_ports/mcp_wire/src/server.rs",
+   "ranges": [
+    [
+     17,
+     17
+    ]
+   ],
+   "what": "Comment names a deleted item. Take the name out."
+  },
+  {
+   "kind": "comment",
+   "file": "src/backend/handshake_core/src/api/model_access.rs",
+   "ranges": [
+    [
+     51,
+     55
+    ]
+   ],
+   "what": "Comment names a deleted item. Take the name out."
+  },
+  {
+   "kind": "comment",
+   "file": "src/frontend/handshake_native/src/atelier_side_panel.rs",
+   "ranges": [
+    [
+     122,
+     123
+    ],
+    [
+     175,
+     176
+    ]
+   ],
+   "what": "Comment names a deleted item. Take the name out. with_rows itself is on the CastKit list (MT-230): do this with MT-230."
+  },
+  {
+   "kind": "comment",
+   "file": "src/frontend/handshake_native/src/interop/cross_ref.rs",
+   "ranges": [
+    [
+     98,
+     100
+    ]
+   ],
+   "what": "Comment names a deleted item. Take the name out."
+  },
+  {
+   "kind": "comment",
+   "file": "src/frontend/handshake_native/src/rich_editor/daily_notes/journal_store.rs",
+   "ranges": [
+    [
+     640,
+     643
+    ]
+   ],
+   "what": "Comment names a deleted item. Take the name out."
+  },
+  {
+   "kind": "comment",
+   "file": "src/frontend/handshake_native/src/rich_editor/renderer/rich_editor_widget.rs",
+   "ranges": [
+    [
+     658,
+     659
+    ],
+    [
+     673,
+     673
+    ],
+    [
+     685,
+     686
+    ]
+   ],
+   "what": "Comment names a deleted item. Take the name out."
+  },
+  {
+   "kind": "comment",
+   "file": "src/frontend/handshake_native/src/rich_editor/wikilinks/runtime.rs",
+   "ranges": [
+    [
+     837,
+     837
+    ]
+   ],
+   "what": "Comment names a deleted item. Take the name out."
+  },
+  {
+   "kind": "comment",
+   "file": "src/backend/handshake_core/src/api/user_manual.rs",
+   "ranges": [
+    [
+     729,
+     731
+    ]
+   ],
+   "what": "Header of the deleted own_registry_rows. Take it out."
+  },
+  {
+   "kind": "comment",
+   "file": "src/backend/handshake_core/src/role_mailbox_v1/backpressure.rs",
+   "ranges": [
+    [
+     24,
+     25
+    ],
+    [
+     174,
+     176
+    ],
+    [
+     287,
+     288
+    ]
+   ],
+   "what": "Comment names a deleted item. Take the name out."
+  },
+  {
+   "kind": "comment",
+   "file": "src/frontend/handshake_native/src/rich_editor/save/conflict_ui.rs",
+   "ranges": [
+    [
+     24,
+     25
+    ]
+   ],
+   "what": "Take out the sentence about PathFileSaveSink."
+  },
+  {
+   "kind": "comment",
+   "file": "src/frontend/handshake_native/src/rich_editor/save/mod.rs",
+   "ranges": [
+    [
+     22,
+     22
+    ]
+   ],
+   "what": "Take out \"the mockable FileSaveSink\"."
+  },
+  {
+   "kind": "comment",
+   "file": "src/frontend/handshake_native/Cargo.toml",
+   "ranges": [
+    [
+     271,
+     274
+    ]
+   ],
+   "what": "Take out FileSaveSink and PathFileSaveSink; the dialog facts stay."
+  },
+  {
+   "kind": "new leftover",
+   "file": "src/backend/handshake_core/src/storage/surreal/model_registry.rs",
+   "ranges": [
+    [
+     1528,
+     1539
+    ]
+   ],
+   "what": "persist_and_read_back. Found now. Only behavior_coverage.rs named it, so it becomes unused. Not on the delete list: it is product code, not test code."
+  },
+  {
+   "kind": "new leftover",
+   "file": "src/backend/handshake_core/src/swarm_orchestration/model_lane.rs",
+   "ranges": [
+    [
+     8410,
+     8457
+    ]
+   ],
+   "what": "record_recovery_event. Found now. Only behavior_coverage.rs named it, so it becomes unused. Not on the delete list: it is product code, not test code."
+  },
+  {
+   "kind": "new leftover",
+   "file": "src/backend/handshake_core/src/swarm_orchestration/model_lane.rs",
+   "ranges": [
+    [
+     8571,
+     8584
+    ]
+   ],
+   "what": "record_lane_lease. Found now. Only behavior_coverage.rs named it, so it becomes unused. Not on the delete list: it is product code, not test code."
+  },
+  {
+   "kind": "new leftover",
+   "file": "src/backend/handshake_core/src/swarm_orchestration/model_lane.rs",
+   "ranges": [
+    [
+     10355,
+     10364
+    ]
+   ],
+   "what": "schema_registry_rows. Found now. Only behavior_coverage.rs named it, so it becomes unused. Not on the delete list: it is product code, not test code."
+  },
+  {
+   "kind": "import",
+   "file": "src/frontend/palmistry/src/main.rs",
+   "ranges": [
+    [
+     38,
+     38
+    ]
+   ],
+   "what": "std::io::Write: Becomes unused; the compiler confirms."
+  },
+  {
+   "kind": "import",
+   "file": "src/frontend/handshake_native/src/app.rs",
+   "ranges": [
+    [
+     37,
+     37
+    ]
+   ],
+   "what": "LayoutTransport: Becomes unused; the compiler confirms."
+  },
+  {
+   "kind": "import",
+   "file": "src/frontend/handshake_native/src/app.rs",
+   "ranges": [
+    [
+     15389,
+     15389
+    ]
+   ],
+   "what": "PendingFileSave: Becomes unused; the compiler confirms."
+  },
+  {
+   "file": "src/backend/handshake_companion/Cargo.toml",
+   "what": "The dev-dependency tokio goes with the example companion_transport.rs."
+  }
+ ],
+ "disputed": [
+  {
+   "point": "B1 NullLayoutTransport 3896-3918",
+   "reason": "Line 3918 already starts the product type HealthDisplayState. The right range is 3896-3916."
+  },
+  {
+   "point": "B10 four functions",
+   "reason": "Two more go with them: countOccurrences (646-657) and normalizeSplitHostLiterals (708-734). Nothing else calls them. They are on the delete list."
+  },
+  {
+   "point": "A backgrounded, B4 and B8",
+   "reason": "Comments were missing: app.rs 15378-15384, save/mod.rs 22, handshake_native/Cargo.toml 271-274 and backpressure.rs 24-25, 174-176, 287-288. They are under follow_up."
+  }
+ ],
+ "decisions": [
+  {
+   "file": "src/frontend/handshake_native/src/main.rs",
+   "ranges": [
+    [
+     203,
+     216
+    ],
+    [
+     398,
+     571
+    ]
+   ],
+   "name": "--crash-client-selftest",
+   "plain": "A command that checks whether crash reports still work. Only a deleted test used it, but a person can use it too. Keep it as a self-check, or delete it?",
+   "decision": "STAYS: a person or model can use it to check that crash reports work."
+  },
+  {
+   "file": "src/backend/handshake_core/Cargo.toml",
+   "ranges": [
+    [
+     249,
+     249
+    ]
+   ],
+   "name": "feature kernel-proof",
+   "plain": "A build option that nothing switches on. It was already unused before.",
+   "decision": "DELETE"
+  },
+  {
+   "file": "src/backend/handshake_companion/examples/companion_transport.rs",
+   "ranges": [
+    [
+     1,
+     62
+    ]
+   ],
+   "name": "example",
+   "plain": "A small example program for the connection between Handshake and its companion. Nothing uses it.",
+   "decision": "DELETE"
+  },
+  {
+   "file": "src/frontend/handshake_shell/shell/examples/shell_program.rs",
+   "ranges": [
+    [
+     1,
+     88
+    ]
+   ],
+   "name": "example",
+   "plain": "A small program to start the new window by hand. Useful for a look, not needed by the app.",
+   "decision": "DELETE"
+  },
+  {
+   "file": "src/frontend/handshake_shell/surface/examples/first_frame.rs",
+   "ranges": [
+    [
+     1,
+     237
+    ]
+   ],
+   "name": "example",
+   "plain": "A small program that shows one picture in the new window. Same question.",
+   "decision": "DELETE"
+  },
+  {
+   "file": "src/frontend/handshake_native/vulkan-renderer/src/vulkan/fault.rs",
+   "ranges": [
+    [
+     1,
+     59
+    ]
+   ],
+   "name": "product calls it",
+   "plain": "Code that makes the graphics card fail on purpose, for tests. The product still calls it, so it cannot just be deleted.",
+   "decision": "STAYS here: the product calls it."
+  },
+  {
+   "file": "src/backend/handshake_core/src/diagnostics/product_anchor_matrix.rs",
+   "ranges": [
+    [
+     1,
+     266
+    ]
+   ],
+   "name": "catalogue",
+   "plain": "A check table that nothing uses. It is already on the CastKit list (MT-230), so decide it there.",
+   "decision": "Decided on the list of MT-230."
+  }
+ ],
+ "delete_summary": {
+  "items": 139,
+  "lines": 8189
+ }
+}

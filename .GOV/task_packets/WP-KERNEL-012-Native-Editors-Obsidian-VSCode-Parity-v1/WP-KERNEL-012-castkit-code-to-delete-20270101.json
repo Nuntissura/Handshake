@@ -2,7 +2,8 @@
  "schema": "hsk.code_deletion_list@1",
  "microtask": "MT-230",
  "debt_ref": "TECHDEBT-003",
- "commit": "aa90cb148dc7e0b0a2386b88e33afee5afdb1ced",
+ "commit": "6dbc873cf2b348f4f36aa51c1444cb445bf73f10",
+ "carried_from": "aa90cb148dc7e0b0a2386b88e33afee5afdb1ced",
  "status": "PROPOSED, nothing approved or deleted",
  "made": "2027-01-01",
  "list": "mood boards, story and unused CastKit code to delete (MT-230)",
@@ -11,32 +12,32 @@
   "effect": "The stored database layout changes. The app refuses to start on an existing Handshake database, so that database folder is moved aside once and the app then sets up a new, empty one. The owner account must be made again.",
   "why": "The Operator said Handshake holds no valuable data. Upgrades from older layouts are removed instead of rewritten.",
   "also_change": [
-   "src/backend/handshake_core/src/storage/surreal/schema.rs:304 schema revision",
-   "src/backend/handshake_core/src/storage/surreal/schema.rs:369-373",
-   "src/backend/handshake_core/src/storage/surreal/schema.rs:380-381",
-   "src/backend/handshake_core/src/storage/surreal/schema.rs:5343",
-   "src/backend/handshake_core/src/storage/surreal/schema.rs:5390",
-   "src/backend/handshake_core/src/storage/surreal/schema.rs:5519",
-   "src/backend/handshake_core/src/storage/surreal/schema.rs:5525",
-   "src/backend/handshake_core/src/storage/surreal/schema.rs:5866 number of tables",
-   "src/backend/handshake_core/src/storage/surreal/schema.rs:5873",
-   "src/backend/handshake_core/src/storage/surreal/schema.rs:5874",
-   "src/backend/handshake_core/src/storage/surreal/schema.rs:5891",
-   "src/backend/handshake_core/src/storage/surreal/schema.rs:5892",
-   "src/backend/handshake_core/src/storage/surreal/schema.rs:5893",
-   "src/backend/handshake_core/src/storage/surreal/schema.rs:5476, 5875-5878, 5886, 5894-5895, 5907-5913, 5919-5920"
+   "src/backend/handshake_core/src/storage/surreal/schema.rs:302 schema revision",
+   "src/backend/handshake_core/src/storage/surreal/schema.rs:367-371",
+   "src/backend/handshake_core/src/storage/surreal/schema.rs:378-379",
+   "src/backend/handshake_core/src/storage/surreal/schema.rs:3727",
+   "src/backend/handshake_core/src/storage/surreal/schema.rs:3774",
+   "src/backend/handshake_core/src/storage/surreal/schema.rs:3903",
+   "src/backend/handshake_core/src/storage/surreal/schema.rs:3909",
+   "src/backend/handshake_core/src/storage/surreal/schema.rs:4246 number of tables",
+   "src/backend/handshake_core/src/storage/surreal/schema.rs:4253",
+   "src/backend/handshake_core/src/storage/surreal/schema.rs:4254",
+   "src/backend/handshake_core/src/storage/surreal/schema.rs:4271",
+   "src/backend/handshake_core/src/storage/surreal/schema.rs:4272",
+   "src/backend/handshake_core/src/storage/surreal/schema.rs:4273",
+   "src/backend/handshake_core/src/storage/surreal/schema.rs:3860, 4255-4258, 4266, 4274-4275, 4287-4293, 4297-4298"
   ],
   "one_time_step": "Move the existing store folder aside (not delete). The exact folder is shown to the Operator for approval when MT-230 reaches this step. Without a store folder the app makes a new one (backend_runtime/mod.rs:339).",
   "remove_upgrade_code": [
-   "src/backend/handshake_core/src/storage/surreal/schema.rs:8603-8644 and 8876-8971 (branches for older layouts)",
+   "src/backend/handshake_core/src/storage/surreal/schema.rs:6672-6713 and 6945-7040 (branches for older layouts)",
    "the upgrade_* functions these call",
    "the schema_revision* files; line edits in revision171 and revision172 are then not needed"
   ]
  },
  "totals": {
   "entries": 90,
-  "lines": 46801,
-  "of_which_test_lines_also_in_list_1": 456,
+  "lines": 46258,
+  "of_which_test_lines_also_in_list_1": 0,
   "database_tables": 96
  },
  "delete": [
@@ -48,7 +49,7 @@
    "plain": "The mood boards of a character are gone; this is the approved cut.",
    "evidence": "Reached only from the mood board routes or screen; trace without those handlers shows no other caller.",
    "must_change_too": [
-    "src/backend/handshake_core/Cargo.toml:202",
+    "src/backend/handshake_core/Cargo.toml:118",
     "src/backend/handshake_core/src/atelier/moodboards.rs (goes too)"
    ],
    "decision_why": "approved cut"
@@ -95,11 +96,7 @@
    "must_change_too": [
     "src/backend/handshake_core/src/atelier/mod.rs:132",
     "src/backend/handshake_core/src/atelier/sheet.rs:14",
-    "src/backend/handshake_core/src/atelier/sheet.rs:20",
-    "src/backend/handshake_core/tests/atelier_bulk_operations_tests.rs:15 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_core_data_tests.rs:72 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_sheet_parser_tests.rs:13 (test uses it)",
-    "src/backend/handshake_ckc_sheet_parser/src/editing_tests.rs (136 lines of tests for it)"
+    "src/backend/handshake_core/src/atelier/sheet.rs:20"
    ],
    "decision_why": "nothing uses it"
   },
@@ -110,20 +107,12 @@
    "group": "nothing calls it",
    "plain": "Nothing.",
    "evidence": "Traced by script from all CastKit routes in api/mod.rs, startup (bootstrap_schema, bootstrap_builtin_command_corpus) and the schema; not reached. Names also searched in the rest of handshake_core, the native app, app/src-tauri and string tables: only tests, comments or manual text name it.",
-   "must_change_too": [
-    "src/backend/handshake_core/tests/atelier_ckc_media_api_tests.rs:300 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_contact_sheet_tests.rs:22 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_facial_api_tests.rs:501 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_loom_projection_api_tests.rs:532 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_pose_tests.rs:517 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_stealth_window_tests.rs:302 (test uses it)",
-    "src/backend/handshake_core/tests/wp_kernel_012_native_editor_routes_tests.rs:1721 (test uses it)"
-   ],
+   "must_change_too": [],
    "decision_why": "nothing uses it"
   },
   {
    "file": "src/backend/handshake_core/src/api/atelier.rs",
-   "what": "struct RunFilesystemHealthCheckRequest 769-772; fn run_filesystem_health_check 774-807; fn list_filesystem_health_findings 809-833; struct ClipboardImageImportApiRequest 1114-1123; fn import_clipboard_image 1135-1166",
+   "what": "struct RunFilesystemHealthCheckRequest 755-758; fn run_filesystem_health_check 760-793; fn list_filesystem_health_findings 795-819; struct ClipboardImageImportApiRequest 1100-1109; fn import_clipboard_image 1121-1152",
    "lines": 105,
    "group": "route without user",
    "plain": "Nothing: no screen, tool or manual uses this address.",
@@ -214,8 +203,7 @@
    "plain": "Nothing.",
    "evidence": "Traced by script from all CastKit routes in api/mod.rs, startup (bootstrap_schema, bootstrap_builtin_command_corpus) and the schema; not reached. Names also searched in the rest of handshake_core, the native app, app/src-tauri and string tables: only tests, comments or manual text name it.",
    "must_change_too": [
-    "src/backend/handshake_core/src/atelier/mod.rs:64",
-    "src/backend/handshake_core/tests/atelier_core_data_tests.rs:21 (test uses it)"
+    "src/backend/handshake_core/src/atelier/mod.rs:64"
    ],
    "decision_why": "nothing uses it"
   },
@@ -236,10 +224,7 @@
    "group": "route without user",
    "plain": "Nothing: no screen, tool or manual uses this address.",
    "evidence": "The route is registered, but no live function in the native app builds this address, no MCP tool, job or manual page names it, and the wrapper in app/src/lib/api.ts, where one exists, is called by no screen. Trace without these handlers shows this code has no other caller.",
-   "must_change_too": [
-    "src/backend/handshake_core/tests/atelier_action_receipt_tests.rs:84 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_kernel_smoke_tests.rs:235 (test uses it)"
-   ],
+   "must_change_too": [],
    "decision_why": "nothing uses it"
   },
   {
@@ -250,9 +235,7 @@
    "plain": "Nothing: notes drawn on images could be stored, but no screen offers it.",
    "evidence": "Traced by script from all CastKit routes in api/mod.rs, startup (bootstrap_schema, bootstrap_builtin_command_corpus) and the schema; not reached. Names also searched in the rest of handshake_core, the native app, app/src-tauri and string tables: only tests, comments or manual text name it.",
    "must_change_too": [
-    "src/backend/handshake_core/src/atelier/mod.rs:72",
-    "src/backend/handshake_core/tests/atelier_core_data_tests.rs:22 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_media_annotation_overlay_proof_tests.rs:27 (test uses it)"
+    "src/backend/handshake_core/src/atelier/mod.rs:72"
    ],
    "decision_why": "nothing uses it"
   },
@@ -265,55 +248,36 @@
    "evidence": "Traced by script from all CastKit routes in api/mod.rs, startup (bootstrap_schema, bootstrap_builtin_command_corpus) and the schema; not reached. Names also searched in the rest of handshake_core, the native app, app/src-tauri and string tables: only tests, comments or manual text name it.",
    "must_change_too": [
     "src/backend/handshake_core/src/atelier/mod.rs:107",
-    "src/backend/handshake_core/src/atelier/search.rs:45",
-    "src/backend/handshake_core/tests/atelier_bulk_operations_tests.rs:12 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_stealth_window_tests.rs:610 (test uses it)"
+    "src/backend/handshake_core/src/atelier/search.rs:45"
    ],
    "decision_why": "nothing uses it"
   },
   {
    "file": "src/backend/handshake_core/src/atelier/collections.rs",
-   "what": "struct CollectionMember 73-84; struct CollectionMetadataApplicationRequest 213-220; struct CollectionMetadataApplication 222-232; struct ContactSheet 234-253; struct ContactSheetSvgArtifact 255-266; const CONTACT_SHEET_MANIFEST_SCHEMA 268-268; fn legacy_contact_sheet_manifest_schema 270-272; const COLLECTION_UPDATED 277-277; const COLLECTION_IMAGES_REMOVED 279-279; const COLLECTION_METADATA_APPLIED 282-282; const CONTACT_SHEET_CREATED 283-283; const CONTACT_SHEET_SVG_RENDERED 284-284; const ALL 293-307; struct CollectionMemberRow 579-589; impl impl From<CollectionMemberRow> for CollectionMember 591-604; struct CollectionMetadataApplicationRow 794-803; impl impl From<CollectionMetadataApplicationRow> for CollectionMetadataApplication 805-817; struct ContactSheetRow 819-831; impl impl From<ContactSheetRow> for ContactSheet 833-848; struct ContactSheetSvgArtifactRow 850-860; impl impl From<ContactSheetSvgArtifactRow> for ContactSheetSvgArtifact 862-875; fn sha256_ref 877-879; fn deterministic_uuid 881-888; fn escape_xml 890-897; fn contact_sheet_manifest_items 899-942; fn render_contact_sheet_svg_text 944-1018; macro_rules! collection_member_select 1031-1038; macro_rules! contact_sheet_select 1061-1070; macro_rules! svg_artifact_select 1072-1077; struct UnlinkReceiptIdBinding 1197-1200; struct UpdateCollectionBindings 1212-1219; struct RemoveImageInput 1238-1244; struct RemoveImagesBindings 1246-1252; struct AssetIdBinding 1254-1257; struct TagMediaAssetBindings 1264-1271; struct UntagMediaAssetBindings 1273-1277; struct MetadataTagCandidate 1279-1284; struct ApplyCollectionMetadataBindings 1286-1296; struct CreateContactSheetBindings 1309-1321; struct SheetIdBinding 1323-1326; struct SourceTypeBinding 1328-1331; struct FindSvgArtifactBindings 1333-1337; struct CreateSvgArtifactBindings 1339-1349; struct SvgArtifactWriteResult 1351-1355; const GET_UNLINK_RECEIPT_STATEMENT 1455-1460; const LIST_COLLECTIONS_STATEMENT 1583-1587; const UPDATE_COLLECTION_STATEMENT 1589-1598; const REMOVE_IMAGES_STATEMENT 1641-1668; const LIST_COLLECTION_IMAGES_STATEMENT 1670-1675; const TAG_MEDIA_ASSET_STATEMENT 1677-1691; const UNTAG_MEDIA_ASSET_STATEMENT 1693-1698; const APPLY_COLLECTION_METADATA_STATEMENT 1706-1741; const CREATE_CONTACT_SHEET_STATEMENT 1746-1757; const GET_CONTACT_SHEET_STATEMENT 1759-1763; const LIST_CONTACT_SHEETS_STATEMENT 1765-1771; const FIND_SVG_ARTIFACT_STATEMENT 1773-1778; const CREATE_SVG_ARTIFACT_STATEMENT 1780-1790; method AtelierStore::create_collection 1793-1798; method AtelierStore::list_collections 2129-2138; method AtelierStore::update_collection 2140-2180; method AtelierStore::add_images_to_collection 2182-2194; method AtelierStore::add_images_to_collection_attributed 2196-2208; method AtelierStore::remove_images_from_collection 2354-2412; method AtelierStore::get_collection_item_unlink_receipt 2633-2648; method AtelierStore::list_collection_images 3053-3072; method AtelierStore::tag_media_asset 3074-3132; method AtelierStore::untag_media_asset 3134-3169; method AtelierStore::apply_collection_metadata_to_images 3188-3247; method AtelierStore::create_contact_sheet 3249-3378; method AtelierStore::get_contact_sheet 3380-3395; method AtelierStore::list_contact_sheets 3397-3417; method AtelierStore::render_contact_sheet_svg_artifact 3419-3511",
+   "what": "struct CollectionMember 73-84; struct CollectionMetadataApplicationRequest 213-220; struct CollectionMetadataApplication 222-232; struct ContactSheet 234-253; struct ContactSheetSvgArtifact 255-266; const CONTACT_SHEET_MANIFEST_SCHEMA 268-268; fn legacy_contact_sheet_manifest_schema 270-272; const COLLECTION_UPDATED 277-277; const COLLECTION_IMAGES_REMOVED 279-279; const COLLECTION_METADATA_APPLIED 282-282; const CONTACT_SHEET_CREATED 283-283; const CONTACT_SHEET_SVG_RENDERED 284-284; const ALL 293-307; struct CollectionMemberRow 579-589; impl impl From<CollectionMemberRow> for CollectionMember 591-604; struct CollectionMetadataApplicationRow 794-803; impl impl From<CollectionMetadataApplicationRow> for CollectionMetadataApplication 805-817; struct ContactSheetRow 819-831; impl impl From<ContactSheetRow> for ContactSheet 833-848; struct ContactSheetSvgArtifactRow 850-860; impl impl From<ContactSheetSvgArtifactRow> for ContactSheetSvgArtifact 862-875; fn sha256_ref 877-879; fn deterministic_uuid 881-888; fn escape_xml 890-897; fn contact_sheet_manifest_items 899-942; fn render_contact_sheet_svg_text 944-1018; macro_rules! collection_member_select 1031-1038; macro_rules! contact_sheet_select 1061-1070; macro_rules! svg_artifact_select 1072-1077; struct UnlinkReceiptIdBinding 1197-1200; struct UpdateCollectionBindings 1212-1219; struct RemoveImageInput 1238-1244; struct RemoveImagesBindings 1246-1252; struct AssetIdBinding 1254-1257; struct TagMediaAssetBindings 1264-1271; struct UntagMediaAssetBindings 1273-1277; struct MetadataTagCandidate 1279-1284; struct ApplyCollectionMetadataBindings 1286-1296; struct CreateContactSheetBindings 1309-1321; struct SheetIdBinding 1323-1326; struct SourceTypeBinding 1328-1331; struct FindSvgArtifactBindings 1333-1337; struct CreateSvgArtifactBindings 1339-1349; struct SvgArtifactWriteResult 1351-1355; const GET_UNLINK_RECEIPT_STATEMENT 1455-1460; const LIST_COLLECTIONS_STATEMENT 1583-1587; const UPDATE_COLLECTION_STATEMENT 1589-1598; const REMOVE_IMAGES_STATEMENT 1641-1668; const LIST_COLLECTION_IMAGES_STATEMENT 1670-1675; const TAG_MEDIA_ASSET_STATEMENT 1677-1691; const UNTAG_MEDIA_ASSET_STATEMENT 1693-1698; const APPLY_COLLECTION_METADATA_STATEMENT 1706-1741; const CREATE_CONTACT_SHEET_STATEMENT 1746-1757; const GET_CONTACT_SHEET_STATEMENT 1759-1763; const LIST_CONTACT_SHEETS_STATEMENT 1765-1771; const FIND_SVG_ARTIFACT_STATEMENT 1773-1778; const CREATE_SVG_ARTIFACT_STATEMENT 1780-1790; method AtelierStore::create_collection 1793-1798; method AtelierStore::list_collections 2129-2138; method AtelierStore::update_collection 2140-2180; method AtelierStore::add_images_to_collection 2182-2194; method AtelierStore::add_images_to_collection_attributed 2196-2208; method AtelierStore::remove_images_from_collection 2354-2412; method AtelierStore::get_collection_item_unlink_receipt 2605-2620; method AtelierStore::list_collection_images 3025-3044; method AtelierStore::tag_media_asset 3046-3104; method AtelierStore::untag_media_asset 3106-3141; method AtelierStore::apply_collection_metadata_to_images 3160-3219; method AtelierStore::create_contact_sheet 3221-3350; method AtelierStore::get_contact_sheet 3352-3367; method AtelierStore::list_contact_sheets 3369-3389; method AtelierStore::render_contact_sheet_svg_artifact 3391-3483",
    "lines": 1199,
    "group": "nothing calls it",
    "plain": "Nothing: older album and contact sheet functions; the album and contact sheet functions on screen stay.",
    "evidence": "Traced by script from all CastKit routes in api/mod.rs, startup (bootstrap_schema, bootstrap_builtin_command_corpus) and the schema; not reached. Names also searched in the rest of handshake_core, the native app, app/src-tauri and string tables: only tests, comments or manual text name it.",
-   "must_change_too": [
-    "src/backend/handshake_core/tests/atelier_ckc_media_api_tests.rs:1107 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_core_data_tests.rs:24 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_fixture_corpus_tests.rs:461 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_pose_fixture_corpus_tests.rs:402 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_pose_tests.rs:2903 (test uses it)"
-   ],
+   "must_change_too": [],
    "decision_why": "nothing uses it"
   },
   {
    "file": "src/backend/handshake_core/src/atelier/comfy.rs",
    "what": "WHOLE FILE",
-   "lines": 4185,
+   "lines": 4113,
    "group": "nothing calls it",
    "plain": "Nothing: records of ComfyUI jobs were written, but no screen, route or model command stores or reads them.",
    "evidence": "Traced by script from all CastKit routes in api/mod.rs, startup (bootstrap_schema, bootstrap_builtin_command_corpus) and the schema; not reached. Names also searched in the rest of handshake_core, the native app, app/src-tauri and string tables: only tests, comments or manual text name it.",
    "must_change_too": [
     "src/backend/handshake_core/src/atelier/mod.rs:177",
-    "src/backend/handshake_core/src/atelier/mod.rs:75",
-    "src/backend/handshake_core/tests/atelier_comfy_intake_routing_tests.rs:23 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_comfy_job_tests.rs:9 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_comfy_tests.rs:20 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_diagnostic_bundle_tests.rs:9 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_downloader_tests.rs:92 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_image_import_tests.rs:260 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_manual_rows_parity_tests.rs:27 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_pose_pipeline_integration_tests.rs:13 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_replay_contract_tests.rs:4 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_stealth_window_tests.rs:788 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_workflow_spec_tests.rs:22 (test uses it)"
+    "src/backend/handshake_core/src/atelier/mod.rs:75"
    ],
    "decision_why": "nothing uses it"
   },
   {
    "file": "src/backend/handshake_core/src/atelier/command_corpus.rs",
-   "what": "const CORPUS_PARITY_REPORTED 67-68; const ALL 70-77; struct RecordCommandCorpusInvocation 285-300; struct CommandCorpusInvocationReceipt 302-314; struct ParityDefectRow 333-341; struct CommandCorpusParityReport 343-357; struct ParityReportRow 428-437; fn parity_from_row 439-450; fn validate_invocation_ref 464-485; struct OwnerBinding 507-510; struct ParityBindings 554-563; const RECORD_PARITY_STATEMENT 629-637; method AtelierStore::list_command_corpus_entries 780-793; method AtelierStore::guard_command_corpus_invocable 954-1003; method AtelierStore::record_command_corpus_invocation 1005-1088; method AtelierStore::build_command_corpus_parity_report 1090-1192; method AtelierStore::latest_command_corpus_parity_report 1194-1202; const DIAGNOSTICS_ERROR_TAXONOMY_RECORDED 1298-1300; const DIAGNOSTICS_PROMPT_RESPONSE_MATRIX_RECORDED 1301-1304; const DIAGNOSTICS_RESET_ORPHAN_PROJECTED 1305-1308; const ALL 1310-1315; enum DiagnosticsErrorClass 1327-1343; const DiagnosticsErrorClass::ALL 1346-1358; method DiagnosticsErrorClass::as_token 1360-1374; method DiagnosticsErrorClass::from_token 1376-1392; method DiagnosticsErrorClass::description 1394-1428; method DiagnosticsErrorClass::recovery_hint 1430-1472; struct DiagnosticsErrorTaxonomyEntry 1475-1482; fn error_taxonomy_catalog 1484-1491; enum PromptResponseMatrixStatus 1497-1506; method PromptResponseMatrixStatus::as_token 1509-1514; method PromptResponseMatrixStatus::from_token 1516-1524; struct NewPromptResponseMatrixEntry 1527-1540; struct PromptResponseMatrixEntry 1542-1551; fn prompt_response_matrix_catalog 1553-1660; struct ResetDiagnosticsRow 1670-1681; struct ResetOrphanDiagnostics 1683-1695; struct ErrorTaxonomyRow 1697-1703; fn error_taxonomy_from_row 1704-1711; struct PromptMatrixRow 1713-1721; fn prompt_matrix_from_row 1722-1731; struct ResetDiagnosticsDbRow 1733-1743; struct OrphanCountsRow 1745-1749; struct ErrorTaxonomyBindings 1751-1757; struct PromptMatrixBindings 1758-1766; const RECORD_ERROR_TAXONOMY 1770-1770; const RECORD_PROMPT_MATRIX 1771-1771; method AtelierStore::record_diagnostics_error_class 1774-1822; method AtelierStore::record_error_taxonomy_catalog 1824-1836; method AtelierStore::list_diagnostics_error_taxonomy 1838-1844; method AtelierStore::record_prompt_response_matrix_entry 1846-1904; method AtelierStore::record_prompt_response_matrix_catalog 1906-1915; method AtelierStore::list_prompt_response_matrix 1917-1923; method AtelierStore::record_reset_orphan_diagnostics_projection 1925-1945; method AtelierStore::list_reset_orphan_diagnostics 1947-1979; const COMMAND_LOG_RECORDED 2008-2009; const SESSION_HEARTBEAT_RECORDED 2010-2011; const SESSION_FLAGGED_STALE 2012-2014; const ALL 2016-2021; struct NewCommandLogEntry 2032-2052; struct CommandLogEntry 2054-2064; struct CommandLogRow 2066-2075; fn command_log_from_row 2076-2086; enum SessionStatus 2092-2100; method SessionStatus::as_token 2103-2108; method SessionStatus::from_token 2110-2118; struct DiagnosticsSession 2121-2128; struct DiagnosticsSessionRow 2130-2136; fn diagnostics_session_from_row 2137-2144; struct StringBinding 2146-2149; struct CommandLogBindings 2150-2159; struct HeartbeatBindings 2160-2164; struct StaleBindings 2165-2168; const RECORD_COMMAND_LOG 2169-2169; const RECORD_HEARTBEAT 2170-2170; const FLAG_STALE 2171-2171; struct FlaggedSessionRows 2172-2175; fn detect_stale_sessions 2177-2194; method AtelierStore::record_command_log_entry 2197-2272; method AtelierStore::list_command_log_for_session 2274-2281; method AtelierStore::record_session_heartbeat 2283-2313; method AtelierStore::list_diagnostics_sessions 2315-2320; method AtelierStore::flag_stale_sessions 2322-2370; method AtelierStore::list_stale_sessions 2372-2378",
+   "what": "const CORPUS_PARITY_REPORTED 67-68; const ALL 70-77; struct RecordCommandCorpusInvocation 285-300; struct CommandCorpusInvocationReceipt 302-314; struct ParityDefectRow 333-341; struct CommandCorpusParityReport 343-357; struct ParityReportRow 428-437; fn parity_from_row 439-450; fn validate_invocation_ref 464-485; struct OwnerBinding 507-510; struct ParityBindings 554-563; const RECORD_PARITY_STATEMENT 629-637; method AtelierStore::list_command_corpus_entries 780-793; method AtelierStore::guard_command_corpus_invocable 954-1003; method AtelierStore::record_command_corpus_invocation 1005-1088; method AtelierStore::build_command_corpus_parity_report 1090-1192; method AtelierStore::latest_command_corpus_parity_report 1194-1202; const DIAGNOSTICS_ERROR_TAXONOMY_RECORDED 1230-1232; const DIAGNOSTICS_PROMPT_RESPONSE_MATRIX_RECORDED 1233-1236; const DIAGNOSTICS_RESET_ORPHAN_PROJECTED 1237-1240; const ALL 1242-1247; enum DiagnosticsErrorClass 1259-1275; const DiagnosticsErrorClass::ALL 1278-1290; method DiagnosticsErrorClass::as_token 1292-1306; method DiagnosticsErrorClass::from_token 1308-1324; method DiagnosticsErrorClass::description 1326-1360; method DiagnosticsErrorClass::recovery_hint 1362-1404; struct DiagnosticsErrorTaxonomyEntry 1407-1414; fn error_taxonomy_catalog 1416-1423; enum PromptResponseMatrixStatus 1429-1438; method PromptResponseMatrixStatus::as_token 1441-1446; method PromptResponseMatrixStatus::from_token 1448-1456; struct NewPromptResponseMatrixEntry 1459-1472; struct PromptResponseMatrixEntry 1474-1483; fn prompt_response_matrix_catalog 1485-1592; struct ResetDiagnosticsRow 1602-1613; struct ResetOrphanDiagnostics 1615-1627; struct ErrorTaxonomyRow 1629-1635; fn error_taxonomy_from_row 1636-1643; struct PromptMatrixRow 1645-1653; fn prompt_matrix_from_row 1654-1663; struct ResetDiagnosticsDbRow 1665-1675; struct OrphanCountsRow 1677-1681; struct ErrorTaxonomyBindings 1683-1689; struct PromptMatrixBindings 1690-1698; const RECORD_ERROR_TAXONOMY 1702-1702; const RECORD_PROMPT_MATRIX 1703-1703; method AtelierStore::record_diagnostics_error_class 1706-1754; method AtelierStore::record_error_taxonomy_catalog 1756-1768; method AtelierStore::list_diagnostics_error_taxonomy 1770-1776; method AtelierStore::record_prompt_response_matrix_entry 1778-1836; method AtelierStore::record_prompt_response_matrix_catalog 1838-1847; method AtelierStore::list_prompt_response_matrix 1849-1855; method AtelierStore::record_reset_orphan_diagnostics_projection 1857-1877; method AtelierStore::list_reset_orphan_diagnostics 1879-1911; const COMMAND_LOG_RECORDED 1940-1941; const SESSION_HEARTBEAT_RECORDED 1942-1943; const SESSION_FLAGGED_STALE 1944-1946; const ALL 1948-1953; struct NewCommandLogEntry 1964-1984; struct CommandLogEntry 1986-1996; struct CommandLogRow 1998-2007; fn command_log_from_row 2008-2018; enum SessionStatus 2024-2032; method SessionStatus::as_token 2035-2040; method SessionStatus::from_token 2042-2050; struct DiagnosticsSession 2053-2060; struct DiagnosticsSessionRow 2062-2068; fn diagnostics_session_from_row 2069-2076; struct StringBinding 2078-2081; struct CommandLogBindings 2082-2091; struct HeartbeatBindings 2092-2096; struct StaleBindings 2097-2100; const RECORD_COMMAND_LOG 2101-2101; const RECORD_HEARTBEAT 2102-2102; const FLAG_STALE 2103-2103; struct FlaggedSessionRows 2104-2107; fn detect_stale_sessions 2109-2126; method AtelierStore::record_command_log_entry 2129-2204; method AtelierStore::list_command_log_for_session 2206-2213; method AtelierStore::record_session_heartbeat 2215-2245; method AtelierStore::list_diagnostics_sessions 2247-2252; method AtelierStore::flag_stale_sessions 2254-2302; method AtelierStore::list_stale_sessions 2304-2310",
    "lines": 1350,
    "group": "nothing calls it",
    "plain": "Nothing.",
@@ -346,37 +310,19 @@
     "src/backend/handshake_core/src/api/atelier_ckc_ops.rs:1236",
     "src/backend/handshake_core/src/api/atelier_ckc_ops.rs:1410",
     "src/backend/handshake_core/src/atelier/command_corpus.rs:83",
-    "src/backend/handshake_core/src/atelier/command_corpus.rs:1319",
-    "src/backend/handshake_core/src/atelier/command_corpus.rs:1320",
-    "src/backend/handshake_core/src/atelier/command_corpus.rs:1345",
-    "src/backend/handshake_core/src/atelier/command_corpus.rs:1508",
-    "src/backend/handshake_core/src/atelier/command_corpus.rs:2025",
-    "src/backend/handshake_core/src/atelier/command_corpus.rs:2102",
+    "src/backend/handshake_core/src/atelier/command_corpus.rs:1251",
+    "src/backend/handshake_core/src/atelier/command_corpus.rs:1252",
+    "src/backend/handshake_core/src/atelier/command_corpus.rs:1277",
+    "src/backend/handshake_core/src/atelier/command_corpus.rs:1440",
+    "src/backend/handshake_core/src/atelier/command_corpus.rs:1957",
+    "src/backend/handshake_core/src/atelier/command_corpus.rs:2034",
     "src/backend/handshake_core/src/atelier/prompt_feedback/model.rs:255",
     "src/backend/handshake_core/src/api/atelier_ckc_intake_facial.rs:1808",
     "src/backend/handshake_core/src/api/atelier_ckc_intake_facial.rs:2816",
     "src/backend/handshake_core/src/api/atelier_ckc_intake_facial.rs:2886",
     "src/backend/handshake_core/src/api/atelier_ckc_intake_facial.rs:2938",
     "src/backend/handshake_core/src/api/atelier_ckc_intake_facial.rs:2939",
-    "src/backend/handshake_core/src/api/atelier_ckc_intake_facial.rs:2976",
-    "src/backend/handshake_core/src/storage/surreal/mt136_adversarial_regression_proof.rs:735 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_action_receipt_tests.rs:45 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_ckc_sheets_api_tests.rs:1198 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_command_corpus_tests.rs:17 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_command_log_session_tests.rs:19 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_core_data_tests.rs:4546 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_diagnostics_typed_surfaces_tests.rs:19 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_editable_surface_authority_tests.rs:58 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_facial_api_tests.rs:360 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_fixture_corpus_tests.rs:1343 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_kernel_smoke_tests.rs:10 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_manual_rows_parity_tests.rs:603 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_model_manual_merge_tests.rs:51 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_model_ops_api_tests.rs:194 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_moodboard_tests.rs:55 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_pose_fixture_corpus_tests.rs:197 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_pose_tests.rs:3805 (test uses it)",
-    "src/backend/handshake_core/tests/wp_kernel_012_native_editor_routes_tests.rs:508 (test uses it)"
+    "src/backend/handshake_core/src/api/atelier_ckc_intake_facial.rs:2976"
    ],
    "decision_why": "nothing uses it"
   },
@@ -387,23 +333,19 @@
    "group": "nothing calls it",
    "plain": "Nothing.",
    "evidence": "Traced by script from all CastKit routes in api/mod.rs, startup (bootstrap_schema, bootstrap_builtin_command_corpus) and the schema; not reached. Names also searched in the rest of handshake_core, the native app, app/src-tauri and string tables: only tests, comments or manual text name it.",
-   "must_change_too": [
-    "src/backend/handshake_core/tests/atelier_fixture_corpus_tests.rs:131 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_foundation_tests.rs:33 (test uses it)"
-   ],
+   "must_change_too": [],
    "decision_why": "nothing uses it"
   },
   {
    "file": "src/backend/handshake_core/src/atelier/dcc_flight_recorder.rs",
    "what": "WHOLE FILE",
-   "lines": 649,
+   "lines": 557,
    "group": "nothing calls it",
    "plain": "Nothing.",
    "evidence": "Traced by script from all CastKit routes in api/mod.rs, startup (bootstrap_schema, bootstrap_builtin_command_corpus) and the schema; not reached. Names also searched in the rest of handshake_core, the native app, app/src-tauri and string tables: only tests, comments or manual text name it.",
    "must_change_too": [
     "src/backend/handshake_core/src/atelier/mod.rs:180",
-    "src/backend/handshake_core/src/atelier/mod.rs:78",
-    "src/backend/handshake_core/tests/atelier_dcc_flight_recorder_tests.rs:28 (test uses it)"
+    "src/backend/handshake_core/src/atelier/mod.rs:78"
    ],
    "decision_why": "nothing uses it"
   },
@@ -424,7 +366,6 @@
     "src/backend/handshake_core/src/atelier/downloader.rs:271",
     "src/backend/handshake_core/src/atelier/downloader.rs:329",
     "src/backend/handshake_core/src/atelier/downloader.rs:369",
-    "src/backend/handshake_core/tests/atelier_downloader_tests.rs:21 (test uses it)",
     "src/backend/handshake_core/src/api/atelier.rs:37",
     "src/backend/handshake_core/src/api/atelier.rs:43",
     "src/backend/handshake_core/src/atelier/image_import.rs:18"
@@ -439,8 +380,7 @@
    "plain": "Nothing.",
    "evidence": "Traced by script from all CastKit routes in api/mod.rs, startup (bootstrap_schema, bootstrap_builtin_command_corpus) and the schema; not reached. Names also searched in the rest of handshake_core, the native app, app/src-tauri and string tables: only tests, comments or manual text name it.",
    "must_change_too": [
-    "src/backend/handshake_core/src/atelier/mod.rs:81",
-    "src/backend/handshake_core/tests/atelier_editable_surface_authority_tests.rs:16 (test uses it)"
+    "src/backend/handshake_core/src/atelier/mod.rs:81"
    ],
    "decision_why": "nothing uses it"
   },
@@ -455,12 +395,7 @@
     "src/backend/handshake_core/src/atelier/bulk.rs:15",
     "src/backend/handshake_core/src/atelier/mod.rs:182",
     "src/backend/handshake_core/src/atelier/mod.rs:82",
-    "src/backend/handshake_core/src/model_manual/content.rs:2003",
-    "src/backend/handshake_core/tests/atelier_bulk_operations_tests.rs:9 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_core_data_tests.rs:31 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_fixture_corpus_tests.rs:27 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_manual_rows_parity_tests.rs:34 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_media_annotation_overlay_proof_tests.rs:29 (test uses it)"
+    "src/backend/handshake_core/src/model_manual/content.rs:1863"
    ],
    "decision_why": "nothing uses it"
   },
@@ -484,8 +419,7 @@
    "must_change_too": [
     "src/backend/handshake_core/src/atelier/mod.rs:112",
     "src/backend/handshake_core/src/atelier/mod.rs:183",
-    "src/backend/handshake_core/src/atelier/mod.rs:83",
-    "src/backend/handshake_core/tests/atelier_core_data_tests.rs:69 (test uses it)"
+    "src/backend/handshake_core/src/atelier/mod.rs:83"
    ],
    "decision_why": "nothing uses it"
   },
@@ -500,7 +434,6 @@
     "src/backend/handshake_core/src/atelier/mod.rs:117",
     "src/backend/handshake_core/src/api/atelier.rs:41",
     "src/backend/handshake_core/src/api/atelier.rs:119",
-    "src/backend/handshake_core/tests/atelier_image_import_tests.rs:11 (test uses it)",
     "src/backend/handshake_core/src/api/atelier.rs:37",
     "src/backend/handshake_core/src/api/atelier.rs:43",
     "src/backend/handshake_core/src/atelier/image_import.rs:18"
@@ -509,21 +442,14 @@
   },
   {
    "file": "src/backend/handshake_core/src/atelier/intake.rs",
-   "what": "const ORPHAN_MANIFEST_SCHEMA_ID 75-75; const INTAKE_BATCH_CLOSED 91-92; const INTAKE_BATCH_RESUMED 93-94; const INTAKE_FOLDER_SCAN_COMPLETED 95-96; const RESET_RECORDED 97-98; const ORPHAN_MANIFEST_RECORDED 99-100; const ORPHAN_MANIFEST_ITEM_ADOPTED 101-102; const ALL 107-121; struct IntakeItemRejectionAudit 370-382; enum AtelierResetMode 514-519; method AtelierResetMode::as_str 522-527; method AtelierResetMode::parse 529-537; struct AtelierResetRequest 540-545; struct AtelierResetRecord 547-557; enum OrphanAdoptionStatus 559-564; method OrphanAdoptionStatus::as_str 567-572; method OrphanAdoptionStatus::parse 574-582; struct OrphanManifestItem 585-601; struct OrphanAdoptionRequest 603-607; struct OrphanAdoptionResult 609-614; struct InboxFolderScanRequest 616-628; struct InboxFolderScanResult 630-644; struct PendingInboxFile 657-662; struct InboxFolderEnumeration 664-671; fn inbox_io_error 691-693; fn image_mime_for_path 695-703; fn scan_source_path 709-722; fn enumerate_inbox_folder 907-1001; fn rejection_audit_from_row 1042-1053; fn reset_from_row 1055-1067; fn orphan_manifest_item_from_row 1069-1087; fn orphan_intake_file_name 1089-1098; struct ManifestRefBinding 1131-1134; struct OrphanItemRefBinding 1136-1139; struct BatchResumeBindings 1188-1192; struct ItemClassificationBindings 1205-1211; struct RejectionAuditBindings 1213-1222; struct OrphanAdoptionBindings 1224-1230; struct ResetBindings 1232-1246; struct ResetMediaInput 1248-1258; macro_rules! orphan_item_columns 1285-1293; const RESUME_BATCH_STATEMENT 1320-1330; const CLOSE_BATCH_STATEMENT 1331-1339; const CLASSIFY_ITEM_STATEMENT 1372-1382; const LIST_AUDITS_STATEMENT 1384-1389; const WRITE_AUDIT_STATEMENT 1396-1405; const GET_ORPHAN_ITEM_STATEMENT 1407-1411; const LIST_ORPHAN_ITEMS_STATEMENT 1412-1417; const ADOPT_ORPHAN_ITEM_STATEMENT 1418-1429; const COUNT_PREFERENCES_STATEMENT 1451-1452; const LIST_ORIGINAL_MEDIA_STATEMENT 1453-1461; struct RetentionClassBinding 1463-1466; macro_rules! reset_columns 1468-1473; const WRITE_RESET_STATEMENT 1475-1496; method AtelierStore::scan_inbox_folder_import 2970-3005; method AtelierStore::scan_inbox_folder_import_embedded 3007-3129; method AtelierStore::insert_rejection_audit 3306-3425; method AtelierStore::list_intake_batches_by_profile_mode 3560-3591; method AtelierStore::mark_intake_batch_in_progress 3593-3642; method AtelierStore::list_intake_rejection_audits 3785-3802; method AtelierStore::record_atelier_reset 3804-3922; method AtelierStore::list_orphan_manifest_items 3924-3942; method AtelierStore::adopt_orphan_manifest_item 3944-4052; method AtelierStore::classify_intake_item 4054-4098; method AtelierStore::close_intake_batch 4241-4280",
+   "what": "const ORPHAN_MANIFEST_SCHEMA_ID 75-75; const INTAKE_BATCH_CLOSED 91-92; const INTAKE_BATCH_RESUMED 93-94; const INTAKE_FOLDER_SCAN_COMPLETED 95-96; const RESET_RECORDED 97-98; const ORPHAN_MANIFEST_RECORDED 99-100; const ORPHAN_MANIFEST_ITEM_ADOPTED 101-102; const ALL 107-121; struct IntakeItemRejectionAudit 370-382; enum AtelierResetMode 514-519; method AtelierResetMode::as_str 522-527; method AtelierResetMode::parse 529-537; struct AtelierResetRequest 540-545; struct AtelierResetRecord 547-557; enum OrphanAdoptionStatus 559-564; method OrphanAdoptionStatus::as_str 567-572; method OrphanAdoptionStatus::parse 574-582; struct OrphanManifestItem 585-601; struct OrphanAdoptionRequest 603-607; struct OrphanAdoptionResult 609-614; struct InboxFolderScanRequest 616-628; struct InboxFolderScanResult 630-644; struct PendingInboxFile 657-662; struct InboxFolderEnumeration 664-671; fn inbox_io_error 691-693; fn image_mime_for_path 695-703; fn scan_source_path 709-722; fn enumerate_inbox_folder 907-1001; fn rejection_audit_from_row 1042-1053; fn reset_from_row 1055-1067; fn orphan_manifest_item_from_row 1069-1087; fn orphan_intake_file_name 1089-1098; struct ManifestRefBinding 1131-1134; struct OrphanItemRefBinding 1136-1139; struct BatchResumeBindings 1188-1192; struct ItemClassificationBindings 1205-1211; struct RejectionAuditBindings 1213-1222; struct OrphanAdoptionBindings 1224-1230; struct ResetBindings 1232-1246; struct ResetMediaInput 1248-1258; macro_rules! orphan_item_columns 1285-1293; const RESUME_BATCH_STATEMENT 1320-1330; const CLOSE_BATCH_STATEMENT 1331-1339; const CLASSIFY_ITEM_STATEMENT 1372-1382; const LIST_AUDITS_STATEMENT 1384-1389; const WRITE_AUDIT_STATEMENT 1396-1405; const GET_ORPHAN_ITEM_STATEMENT 1407-1411; const LIST_ORPHAN_ITEMS_STATEMENT 1412-1417; const ADOPT_ORPHAN_ITEM_STATEMENT 1418-1429; const COUNT_PREFERENCES_STATEMENT 1451-1452; const LIST_ORIGINAL_MEDIA_STATEMENT 1453-1461; struct RetentionClassBinding 1463-1466; macro_rules! reset_columns 1468-1473; const WRITE_RESET_STATEMENT 1475-1496; method AtelierStore::scan_inbox_folder_import 2970-3005; method AtelierStore::scan_inbox_folder_import_embedded 3007-3129; method AtelierStore::insert_rejection_audit 3306-3425; method AtelierStore::list_intake_batches_by_profile_mode 3552-3583; method AtelierStore::mark_intake_batch_in_progress 3585-3634; method AtelierStore::list_intake_rejection_audits 3777-3794; method AtelierStore::record_atelier_reset 3796-3914; method AtelierStore::list_orphan_manifest_items 3916-3934; method AtelierStore::adopt_orphan_manifest_item 3936-4044; method AtelierStore::classify_intake_item 4046-4090; method AtelierStore::close_intake_batch 4233-4272",
    "lines": 1241,
    "group": "nothing calls it",
    "plain": "Nothing: reset, orphan list and older folder scan; the intake on screen stays.",
    "evidence": "Traced by script from all CastKit routes in api/mod.rs, startup (bootstrap_schema, bootstrap_builtin_command_corpus) and the schema; not reached. Names also searched in the rest of handshake_core, the native app, app/src-tauri and string tables: only tests, comments or manual text name it.",
    "must_change_too": [
     "src/backend/handshake_core/src/atelier/intake.rs:521",
-    "src/backend/handshake_core/src/atelier/intake.rs:566",
-    "src/backend/handshake_core/src/storage/surreal/mt136_adversarial_regression_proof.rs:709 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_core_data_tests.rs:42 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_diagnostics_typed_surfaces_tests.rs:23 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_event_ledger_tests.rs:498 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_facial_api_tests.rs:2403 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_fixture_corpus_tests.rs:36 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_intake_folder_scan_tests.rs:12 (test uses it)"
+    "src/backend/handshake_core/src/atelier/intake.rs:566"
    ],
    "decision_why": "nothing uses it"
   },
@@ -536,8 +462,7 @@
    "evidence": "Traced by script from all CastKit routes in api/mod.rs, startup (bootstrap_schema, bootstrap_builtin_command_corpus) and the schema; not reached. Names also searched in the rest of handshake_core, the native app, app/src-tauri and string tables: only tests, comments or manual text name it.",
    "must_change_too": [
     "src/backend/handshake_core/src/atelier/mod.rs:185",
-    "src/backend/handshake_core/src/atelier/mod.rs:86",
-    "src/backend/handshake_core/tests/atelier_core_data_tests.rs:47 (test uses it)"
+    "src/backend/handshake_core/src/atelier/mod.rs:86"
    ],
    "decision_why": "nothing uses it"
   },
@@ -553,12 +478,7 @@
     "src/backend/handshake_core/src/atelier/mod.rs:122",
     "src/backend/handshake_core/src/atelier/mod.rs:123",
     "src/backend/handshake_core/src/atelier/mod.rs:124",
-    "src/backend/handshake_core/src/atelier/media.rs:81",
-    "src/backend/handshake_core/tests/atelier_bulk_operations_tests.rs:465 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_core_data_tests.rs:71 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_fixture_corpus_tests.rs:46 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_media_artifact_tests.rs:15 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_stealth_window_tests.rs:33 (test uses it)"
+    "src/backend/handshake_core/src/atelier/media.rs:81"
    ],
    "decision_why": "nothing uses it"
   },
@@ -569,23 +489,7 @@
    "group": "nothing calls it",
    "plain": "Nothing.",
    "evidence": "Traced by script from all CastKit routes in api/mod.rs, startup (bootstrap_schema, bootstrap_builtin_command_corpus) and the schema; not reached. Names also searched in the rest of handshake_core, the native app, app/src-tauri and string tables: only tests, comments or manual text name it.",
-   "must_change_too": [
-    "src/backend/handshake_core/tests/atelier_bulk_operations_tests.rs:136 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_comfy_tests.rs:211 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_core_data_tests.rs:3467 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_downloader_tests.rs:12 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_event_ledger_tests.rs:1206 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_foundation_tests.rs:108 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_image_import_tests.rs:696 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_media_artifact_tests.rs:342 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_model_config_apply_tests.rs:225 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_pose_tests.rs:11 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_sheet_parser_tests.rs:56 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_sourcing_tests.rs:12 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_stealth_window_tests.rs:12 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_transcript_tests.rs:202 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_surreal_support/mod.rs:202 (test uses it)"
-   ],
+   "must_change_too": [],
    "decision_why": "nothing uses it"
   },
   {
@@ -605,23 +509,19 @@
    "group": "route without user",
    "plain": "Nothing: no screen, tool or manual uses this address.",
    "evidence": "The route is registered, but no live function in the native app builds this address, no MCP tool, job or manual page names it, and the wrapper in app/src/lib/api.ts, where one exists, is called by no screen. Trace without these handlers shows this code has no other caller.",
-   "must_change_too": [
-    "src/backend/handshake_core/tests/atelier_model_lease_tests.rs:229 (test uses it)"
-   ],
+   "must_change_too": [],
    "decision_why": "nothing uses it"
   },
   {
    "file": "src/backend/handshake_core/src/atelier/model_manual_merge.rs",
    "what": "WHOLE FILE",
-   "lines": 995,
+   "lines": 993,
    "group": "nothing calls it",
    "plain": "Nothing.",
    "evidence": "Traced by script from all CastKit routes in api/mod.rs, startup (bootstrap_schema, bootstrap_builtin_command_corpus) and the schema; not reached. Names also searched in the rest of handshake_core, the native app, app/src-tauri and string tables: only tests, comments or manual text name it.",
    "must_change_too": [
     "src/backend/handshake_core/src/atelier/mod.rs:186",
-    "src/backend/handshake_core/src/atelier/mod.rs:89",
-    "src/backend/handshake_core/tests/atelier_kernel_smoke_tests.rs:487 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_model_manual_merge_tests.rs:14 (test uses it)"
+    "src/backend/handshake_core/src/atelier/mod.rs:89"
    ],
    "decision_why": "nothing uses it"
   },
@@ -633,33 +533,28 @@
    "plain": "The mood boards of a character are gone; this is the approved cut.",
    "evidence": "Reached only from the mood board routes or screen; trace without those handlers shows no other caller.",
    "must_change_too": [
-    "src/backend/handshake_core/src/api/atelier.rs:587",
+    "src/backend/handshake_core/src/api/atelier.rs:573",
     "src/backend/handshake_core/src/api/atelier_ckc_sheets.rs:42",
     "src/backend/handshake_core/src/atelier/mod.rs:187",
     "src/backend/handshake_core/src/atelier/mod.rs:90",
-    "src/backend/handshake_core/tests/atelier_core_data_tests.rs:49 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_fixture_corpus_tests.rs:39 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_moodboard_tests.rs:15 (test uses it)",
-    "src/backend/handshake_core/src/api/atelier.rs:462",
-    "src/backend/handshake_core/src/api/atelier.rs:477",
-    "src/backend/handshake_core/src/api/atelier.rs:556-606",
-    "src/backend/handshake_core/src/api/atelier.rs:645",
+    "src/backend/handshake_core/src/api/atelier.rs:448",
+    "src/backend/handshake_core/src/api/atelier.rs:463",
+    "src/backend/handshake_core/src/api/atelier.rs:542-592",
+    "src/backend/handshake_core/src/api/atelier.rs:631",
     "src/backend/handshake_core/src/atelier/settings.rs:64",
     "src/backend/handshake_core/src/atelier/documents.rs:30-60 (document types)",
     "src/backend/handshake_core/src/storage/loom.rs:84",
     "src/backend/handshake_core/src/storage/loom.rs:101",
     "src/backend/handshake_core/src/storage/loom.rs:119",
-    "src/backend/handshake_core/src/storage/loom.rs:1935-1964 (test)",
-    "src/backend/handshake_core/src/storage/surreal/loom_canvas_store.rs:1018-1023",
+    "src/backend/handshake_core/src/storage/surreal/loom_canvas_store.rs:749-754",
     "src/backend/handshake_core/src/storage/surreal/schema.surql:595 (Loom item type ckc_moodboard)",
     "src/backend/handshake_core/src/storage/surreal/schema.surql:2653 (document types)",
     "src/frontend/handshake_native/src/interop/drag_payload.rs:53-118",
     "src/frontend/handshake_native/src/graph/canvas_board.rs:127-151 (canvas mode SnapshotProjection, used only by mood boards)",
     "src/frontend/handshake_native/src/backend/loom.rs:135",
     "src/frontend/handshake_native/src/backend/loom.rs:149",
-    "src/frontend/handshake_native/src/backend/loom.rs:1356",
     "src/frontend/handshake_native/src/manual_content_editors.rs:718-730",
-    "src/frontend/handshake_native/src/manual_content_editors.rs:1990"
+    "src/frontend/handshake_native/src/manual_content_editors.rs:1900"
    ],
    "decision_why": "approved cut"
   },
@@ -703,14 +598,7 @@
     "src/backend/handshake_core/src/atelier/pose.rs:231",
     "src/backend/handshake_core/src/atelier/pose.rs:332",
     "src/backend/handshake_core/src/atelier/pose.rs:433",
-    "src/backend/handshake_core/src/atelier/pose.rs:5013",
-    "src/backend/handshake_core/src/storage/surreal/mt136_adversarial_regression_proof.rs:15 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_manual_rows_parity_tests.rs:40 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_media_annotation_overlay_proof_tests.rs:169 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_pose_deferred_feature_tests.rs:16 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_pose_fixture_corpus_tests.rs:11 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_pose_pipeline_integration_tests.rs:11 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_pose_tests.rs:32 (test uses it)"
+    "src/backend/handshake_core/src/atelier/pose.rs:5013"
    ],
    "decision_why": "nothing uses it"
   },
@@ -745,12 +633,10 @@
     "src/backend/handshake_core/src/atelier/mod.rs:126",
     "src/backend/handshake_core/src/atelier/mod.rs:189",
     "src/backend/handshake_core/src/atelier/mod.rs:93",
-    "src/backend/handshake_core/src/knowledge_code_index/engine.rs:2635",
-    "src/backend/handshake_core/src/knowledge_code_index/engine.rs:3301",
-    "src/backend/handshake_core/src/knowledge_code_index/engine.rs:72",
-    "src/backend/handshake_core/src/knowledge_code_index/mod.rs:80",
-    "src/backend/handshake_core/tests/atelier_core_data_tests.rs:53 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_fixture_corpus_tests.rs:40 (test uses it)"
+    "src/backend/handshake_core/src/knowledge_code_index/engine.rs:2594",
+    "src/backend/handshake_core/src/knowledge_code_index/engine.rs:3260",
+    "src/backend/handshake_core/src/knowledge_code_index/engine.rs:70",
+    "src/backend/handshake_core/src/knowledge_code_index/mod.rs:80"
    ],
    "decision_why": "nothing uses it"
   },
@@ -763,8 +649,7 @@
    "evidence": "Traced by script from all CastKit routes in api/mod.rs, startup (bootstrap_schema, bootstrap_builtin_command_corpus) and the schema; not reached. Names also searched in the rest of handshake_core, the native app, app/src-tauri and string tables: only tests, comments or manual text name it.",
    "must_change_too": [
     "src/backend/handshake_core/src/atelier/mod.rs:190",
-    "src/backend/handshake_core/src/atelier/mod.rs:94",
-    "src/backend/handshake_core/tests/atelier_core_data_tests.rs:56 (test uses it)"
+    "src/backend/handshake_core/src/atelier/mod.rs:94"
    ],
    "decision_why": "nothing uses it"
   },
@@ -782,12 +667,7 @@
     "src/backend/handshake_core/src/atelier/search.rs:339",
     "src/backend/handshake_core/src/atelier/search.rs:356",
     "src/backend/handshake_core/src/atelier/search.rs:398",
-    "src/backend/handshake_core/src/atelier/search.rs:489",
-    "src/backend/handshake_core/tests/atelier_bulk_operations_tests.rs:182 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_ckc_media_api_tests.rs:2122 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_core_data_tests.rs:59 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_event_ledger_tests.rs:536 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_fixture_corpus_tests.rs:42 (test uses it)"
+    "src/backend/handshake_core/src/atelier/search.rs:489"
    ],
    "decision_why": "nothing uses it"
   },
@@ -802,12 +682,7 @@
     "src/backend/handshake_core/src/atelier/settings.rs:1357",
     "src/backend/handshake_core/src/atelier/settings.rs:1358",
     "src/backend/handshake_core/src/atelier/settings.rs:1448",
-    "src/backend/handshake_core/src/atelier/settings.rs:1519",
-    "src/backend/handshake_core/tests/atelier_core_data_tests.rs:8060 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_event_ledger_tests.rs:856 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_fixture_corpus_tests.rs:1257 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_model_config_apply_tests.rs:18 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_settings_preference_tests.rs:6 (test uses it)"
+    "src/backend/handshake_core/src/atelier/settings.rs:1519"
    ],
    "decision_why": "nothing uses it"
   },
@@ -820,11 +695,7 @@
    "evidence": "Traced by script from all CastKit routes in api/mod.rs, startup (bootstrap_schema, bootstrap_builtin_command_corpus) and the schema; not reached. Names also searched in the rest of handshake_core, the native app, app/src-tauri and string tables: only tests, comments or manual text name it.",
    "must_change_too": [
     "src/backend/handshake_core/src/atelier/mod.rs:131",
-    "src/backend/handshake_core/src/atelier/mod.rs:133",
-    "src/backend/handshake_core/tests/atelier_bulk_operations_tests.rs:15 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_core_data_tests.rs:72 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_fixture_corpus_tests.rs:204 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_sheet_parser_tests.rs:13 (test uses it)"
+    "src/backend/handshake_core/src/atelier/mod.rs:133"
    ],
    "decision_why": "nothing uses it"
   },
@@ -835,22 +706,18 @@
    "group": "nothing calls it",
    "plain": "Nothing.",
    "evidence": "Traced by script from all CastKit routes in api/mod.rs, startup (bootstrap_schema, bootstrap_builtin_command_corpus) and the schema; not reached. Names also searched in the rest of handshake_core, the native app, app/src-tauri and string tables: only tests, comments or manual text name it.",
-   "must_change_too": [
-    "src/backend/handshake_core/tests/atelier_sheet_artifact_link_tests.rs:168 (test uses it)"
-   ],
+   "must_change_too": [],
    "decision_why": "nothing uses it"
   },
   {
    "file": "src/backend/handshake_core/src/atelier/source_evidence.rs",
-   "what": "const SOURCE_EVIDENCE_MATRIX_RECORDED 17-17; const ALL 19-19; const CORE_DATA_SOURCE_EVIDENCE_MATRIX_ID 24-24; const POSE_COMFY_SOURCE_EVIDENCE_MATRIX_ID 25-25; const POSE_MEDIA_ANCHOR_VERIFICATION_MATRIX_ID 26-27; fn ckc_source_ref_readout 43-53; method SourceMaturityStatus::as_token 121-127; method SourceMaturityStatus::from_token 129-138; method AnchorVerificationStatus::as_token 149-154; method AnchorVerificationStatus::from_token 156-164; struct SourceEvidenceRecord 199-212; struct AnchorVerificationRecord 214-225; struct SourceEvidenceMatrix 227-232; fn core_data_source_evidence_matrix 234-362; fn pose_comfy_source_evidence_matrix 364-550; fn pose_media_anchor_verification_matrix 552-748; struct SourceEvidenceRow 750-763; impl impl TryFrom<SourceEvidenceRow> for SourceEvidenceRecord 765-783; struct AnchorVerificationRow 785-796; impl impl TryFrom<AnchorVerificationRow> for AnchorVerificationRecord 798-814; struct SourceEvidenceInput 816-827; struct AnchorVerificationInput 829-838; struct RecordMatrixBindings 840-847; struct MatrixIdBinding 849-852; const RECORD_MATRIX_STATEMENT 854-884; const GET_SOURCES_STATEMENT 886-889; const GET_ANCHORS_STATEMENT 891-895; method AtelierStore::record_source_evidence_matrix 898-986; method AtelierStore::get_source_evidence_matrix 988-1038; fn validate_matrix 1041-1131; fn validate_token 1133-1140; fn validate_ref 1142-1150; fn validate_ref_list 1152-1157",
-   "lines": 984,
+   "what": "const SOURCE_EVIDENCE_MATRIX_RECORDED 17-17; const ALL 19-19; const CORE_DATA_SOURCE_EVIDENCE_MATRIX_ID 24-24; const POSE_COMFY_SOURCE_EVIDENCE_MATRIX_ID 25-25; const POSE_MEDIA_ANCHOR_VERIFICATION_MATRIX_ID 26-27; fn ckc_source_ref_readout 43-53; method SourceMaturityStatus::as_token 121-127; method SourceMaturityStatus::from_token 129-138; method AnchorVerificationStatus::as_token 149-154; method AnchorVerificationStatus::from_token 156-164; struct SourceEvidenceRecord 199-212; struct AnchorVerificationRecord 214-225; struct SourceEvidenceMatrix 227-232; fn core_data_source_evidence_matrix 234-349; fn pose_comfy_source_evidence_matrix 351-517; fn pose_media_anchor_verification_matrix 519-697; struct SourceEvidenceRow 699-712; impl impl TryFrom<SourceEvidenceRow> for SourceEvidenceRecord 714-732; struct AnchorVerificationRow 734-745; impl impl TryFrom<AnchorVerificationRow> for AnchorVerificationRecord 747-763; struct SourceEvidenceInput 765-776; struct AnchorVerificationInput 778-787; struct RecordMatrixBindings 789-796; struct MatrixIdBinding 798-801; const RECORD_MATRIX_STATEMENT 803-833; const GET_SOURCES_STATEMENT 835-838; const GET_ANCHORS_STATEMENT 840-844; method AtelierStore::record_source_evidence_matrix 847-935; method AtelierStore::get_source_evidence_matrix 937-987; fn validate_matrix 990-1080; fn validate_token 1082-1089; fn validate_ref 1091-1099; fn validate_ref_list 1101-1106",
+   "lines": 933,
    "group": "nothing calls it",
    "plain": "Nothing.",
    "evidence": "Traced by script from all CastKit routes in api/mod.rs, startup (bootstrap_schema, bootstrap_builtin_command_corpus) and the schema; not reached. Names also searched in the rest of handshake_core, the native app, app/src-tauri and string tables: only tests, comments or manual text name it.",
    "must_change_too": [
     "src/backend/handshake_core/src/atelier/source_evidence.rs:22",
-    "src/backend/handshake_core/tests/atelier_kernel_diagnostics_anchor_tests.rs:116 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_source_evidence_tests.rs:10 (test uses it)",
     "also the empty impl blocks at source_evidence.rs:120 and 148"
    ],
    "decision_why": "nothing uses it"
@@ -863,15 +730,14 @@
    "plain": "Nothing: image sourcing rules were written, but nothing starts them.",
    "evidence": "Traced by script from all CastKit routes in api/mod.rs, startup (bootstrap_schema, bootstrap_builtin_command_corpus) and the schema; not reached. Names also searched in the rest of handshake_core, the native app, app/src-tauri and string tables: only tests, comments or manual text name it.",
    "must_change_too": [
-    "src/backend/handshake_core/src/atelier/mod.rs:99",
-    "src/backend/handshake_core/tests/atelier_sourcing_tests.rs:20 (test uses it)"
+    "src/backend/handshake_core/src/atelier/mod.rs:99"
    ],
    "decision_why": "nothing uses it"
   },
   {
    "file": "src/backend/handshake_core/src/atelier/state_probe.rs",
    "what": "WHOLE FILE",
-   "lines": 2473,
+   "lines": 2472,
    "group": "nothing calls it",
    "plain": "Nothing.",
    "evidence": "Traced by script from all CastKit routes in api/mod.rs, startup (bootstrap_schema, bootstrap_builtin_command_corpus) and the schema; not reached. Names also searched in the rest of handshake_core, the native app, app/src-tauri and string tables: only tests, comments or manual text name it.",
@@ -880,26 +746,19 @@
     "src/backend/handshake_core/src/atelier/dcc_flight_recorder.rs:34",
     "src/backend/handshake_core/src/atelier/mod.rs:100",
     "src/backend/handshake_core/src/atelier/mod.rs:195",
-    "src/backend/handshake_core/src/atelier/mod.rs:196",
-    "src/backend/handshake_core/tests/atelier_dcc_flight_recorder_tests.rs:32 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_diagnostics_projections_tests.rs:26 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_diagnostics_validation_matrix_tests.rs:21 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_kernel_smoke_tests.rs:13 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_state_probe_tests.rs:9 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_visual_retention_redaction_tests.rs:13 (test uses it)"
+    "src/backend/handshake_core/src/atelier/mod.rs:196"
    ],
    "decision_why": "nothing uses it"
   },
   {
    "file": "src/backend/handshake_core/src/atelier/transcript.rs",
    "what": "WHOLE FILE",
-   "lines": 1603,
+   "lines": 1573,
    "group": "nothing calls it",
    "plain": "Nothing: storage for video transcripts and captions, never used.",
    "evidence": "Traced by script from all CastKit routes in api/mod.rs, startup (bootstrap_schema, bootstrap_builtin_command_corpus) and the schema; not reached. Names also searched in the rest of handshake_core, the native app, app/src-tauri and string tables: only tests, comments or manual text name it.",
    "must_change_too": [
-    "src/backend/handshake_core/src/atelier/mod.rs:102",
-    "src/backend/handshake_core/tests/atelier_transcript_tests.rs:15 (test uses it)"
+    "src/backend/handshake_core/src/atelier/mod.rs:102"
    ],
    "decision_why": "nothing uses it"
   },
@@ -924,8 +783,7 @@
    "evidence": "Traced by script from all CastKit routes in api/mod.rs, startup (bootstrap_schema, bootstrap_builtin_command_corpus) and the schema; not reached. Names also searched in the rest of handshake_core, the native app, app/src-tauri and string tables: only tests, comments or manual text name it.",
    "must_change_too": [
     "src/backend/handshake_core/src/atelier/mod.rs:104",
-    "src/backend/handshake_core/src/atelier/mod.rs:198",
-    "src/backend/handshake_core/tests/atelier_visual_steer_feedback_tests.rs:8 (test uses it)"
+    "src/backend/handshake_core/src/atelier/mod.rs:198"
    ],
    "decision_why": "nothing uses it"
   },
@@ -947,7 +805,7 @@
    "plain": "The mood boards of a character are gone; this is the approved cut.",
    "evidence": "The small crate has one user: atelier/moodboards.rs.",
    "must_change_too": [
-    "src/backend/handshake_core/Cargo.toml:202",
+    "src/backend/handshake_core/Cargo.toml:118",
     "src/backend/handshake_core/Cargo.lock:3034",
     "src/backend/handshake_core/Cargo.lock:3135",
     "src/frontend/handshake_native_composition_tests/Cargo.lock:3403",
@@ -959,14 +817,12 @@
   },
   {
    "file": "src/frontend/handshake_native/src/app.rs",
-   "what": "method HandshakeApp::atelier_side_panel_mut 14096-14102",
+   "what": "method HandshakeApp::atelier_side_panel_mut 13062-13068",
    "lines": 7,
    "group": "nothing calls it",
    "plain": "Nothing.",
    "evidence": "Name search over the whole native app: only tests use it, or nothing.",
-   "must_change_too": [
-    "src/frontend/handshake_native/tests/test_ckc_embed.rs:1811 (test uses it)"
-   ],
+   "must_change_too": [],
    "decision_why": "nothing uses it"
   },
   {
@@ -1029,10 +885,7 @@
     "src/frontend/handshake_native/src/atelier_panel.rs:12403",
     "src/frontend/handshake_native/src/atelier_panel.rs:12409-12416",
     "src/frontend/handshake_native/src/atelier_panel.rs:12424-12431",
-    "src/frontend/handshake_native/src/atelier_panel.rs:12443-12445",
-    "src/frontend/handshake_native/tests/test_canvas_board_argus.rs:1518 (test uses it)",
-    "src/frontend/handshake_native/tests/test_ckc_embed.rs:3394 (test uses it)",
-    "src/frontend/handshake_native/tests/test_manual_content.rs:1984 (test uses it)"
+    "src/frontend/handshake_native/src/atelier_panel.rs:12443-12445"
    ],
    "decision_why": "approved cut"
   },
@@ -1100,9 +953,7 @@
     "src/frontend/handshake_native/src/atelier_panel.rs:11494",
     "src/frontend/handshake_native/src/atelier_panel.rs:12403-12411",
     "src/frontend/handshake_native/src/atelier_panel.rs:12416-12425",
-    "src/frontend/handshake_native/src/atelier_panel.rs:12439-12444",
-    "src/frontend/handshake_native/tests/test_canvas_board_argus.rs:1513 (test uses it)",
-    "src/frontend/handshake_native/tests/test_manual_content.rs:1984 (test uses it)"
+    "src/frontend/handshake_native/src/atelier_panel.rs:12439-12444"
    ],
    "decision_why": "approved cut"
   },
@@ -1128,8 +979,7 @@
     "src/frontend/handshake_native/src/atelier_side_panel.rs:692",
     "src/frontend/handshake_native/src/atelier_side_panel.rs:722-728",
     "src/frontend/handshake_native/src/atelier_side_panel.rs:734-740",
-    "src/frontend/handshake_native/src/atelier_side_panel.rs:842",
-    "src/frontend/handshake_native/tests/test_ckc_embed.rs:1884 (test uses it)"
+    "src/frontend/handshake_native/src/atelier_side_panel.rs:842"
    ],
    "decision_why": "approved cut"
   },
@@ -1140,14 +990,12 @@
    "group": "nothing calls it",
    "plain": "Nothing.",
    "evidence": "Name search over the whole native app: only tests use it, or nothing.",
-   "must_change_too": [
-    "src/frontend/handshake_native/tests/test_ckc_embed.rs:490 (test uses it)"
-   ],
+   "must_change_too": [],
    "decision_why": "nothing uses it"
   },
   {
    "file": "src/frontend/handshake_native/src/backend_client.rs",
-   "what": "type AtelierMoodboardsCell 13327-13332; method AtelierClient::fetch_moodboards 13424-13444; struct AtelierCkcMoodboardSnapshotRow 18293-18308; type AtelierCkcMoodboardSnapshotCell 18640-18642; fn fetch_atelier_moodboard_snapshot 19567-19611; fn parse_atelier_ckc_moodboard_snapshot_row 19802-19831; method AtelierClient::latest_moodboard_snapshot_request 22114-22124; method AtelierClient::record_moodboard_snapshot_request 22126-22144; method AtelierClient::record_moodboard_snapshot_actor_request 22146-22165; method AtelierClient::create_ckc_moodboard_document_snapshot 22208-22294; method AtelierClient::fetch_ckc_latest_moodboard_snapshot 22398-22419; method AtelierClient::save_ckc_moodboard_document_snapshot 22421-22507",
+   "what": "type AtelierMoodboardsCell 13092-13097; method AtelierClient::fetch_moodboards 13189-13209; struct AtelierCkcMoodboardSnapshotRow 14827-14842; type AtelierCkcMoodboardSnapshotCell 15174-15176; fn fetch_atelier_moodboard_snapshot 16101-16145; fn parse_atelier_ckc_moodboard_snapshot_row 16336-16365; method AtelierClient::latest_moodboard_snapshot_request 18648-18658; method AtelierClient::record_moodboard_snapshot_request 18660-18678; method AtelierClient::record_moodboard_snapshot_actor_request 18680-18699; method AtelierClient::create_ckc_moodboard_document_snapshot 18742-18828; method AtelierClient::fetch_ckc_latest_moodboard_snapshot 18932-18953; method AtelierClient::save_ckc_moodboard_document_snapshot 18955-19041",
    "lines": 367,
    "group": "mood boards",
    "plain": "The mood boards of a character are gone; this is the approved cut.",
@@ -1158,155 +1006,148 @@
     "src/frontend/handshake_native/src/backend_client.rs:5647",
     "src/frontend/handshake_native/src/backend_client.rs:5813",
     "src/frontend/handshake_native/src/backend_client.rs:5923",
-    "src/frontend/handshake_native/src/backend_client.rs:11138",
-    "src/frontend/handshake_native/src/backend_client.rs:11175",
-    "src/frontend/handshake_native/src/backend_client.rs:18250",
-    "src/frontend/handshake_native/src/backend_client.rs:18363-18364",
-    "src/frontend/handshake_native/src/backend_client.rs:19105",
-    "src/frontend/handshake_native/src/backend_client.rs:19123",
-    "src/frontend/handshake_native/src/backend_client.rs:19308-19322",
-    "src/frontend/handshake_native/src/backend_client.rs:19337-19338",
-    "src/frontend/handshake_native/tests/test_ckc_embed.rs:3961 (test uses it)"
+    "src/frontend/handshake_native/src/backend_client.rs:10903",
+    "src/frontend/handshake_native/src/backend_client.rs:10940",
+    "src/frontend/handshake_native/src/backend_client.rs:14784",
+    "src/frontend/handshake_native/src/backend_client.rs:14897-14898",
+    "src/frontend/handshake_native/src/backend_client.rs:15639",
+    "src/frontend/handshake_native/src/backend_client.rs:15657",
+    "src/frontend/handshake_native/src/backend_client.rs:15842-15856",
+    "src/frontend/handshake_native/src/backend_client.rs:15871-15872"
    ],
    "decision_why": "approved cut"
   },
   {
    "file": "src/frontend/handshake_native/src/backend_client.rs",
-   "what": "const ATELIER_CKC_ACTOR_ID 17992-17994; fn normalize_atelier_actor_id 18008-18016; struct AtelierFacialArtifactReadRow 18540-18551; fn parse_atelier_facial_artifact_read_row 20764-20788; method AtelierClient::new_with_actor_id 20916-20929; method AtelierClient::model_operation_leases_request 20956-20962; method AtelierClient::model_operation_lease_request 20964-20970; method AtelierClient::model_operation_renew_lease_actor_request 20999-21021; method AtelierClient::model_operation_action_receipt_request 21079-21088; method AtelierClient::apply_intake_classification_actor_request 21262-21284; method AtelierClient::create_character_request 21352-21362; method AtelierClient::create_character_actor_request 21381-21395; method AtelierClient::sheet_artifact_link_request 21549-21556; method AtelierClient::facial_artifact_read_request 21737-21744; method AtelierClient::media_albums_request 22509-22517; method AtelierClient::apply_intake_classifications 23114-23173; method AtelierClient::fetch_ckc_sheet_artifact_links 24059-24079",
+   "what": "const ATELIER_CKC_ACTOR_ID 14526-14528; fn normalize_atelier_actor_id 14542-14550; struct AtelierFacialArtifactReadRow 15074-15085; fn parse_atelier_facial_artifact_read_row 17298-17322; method AtelierClient::new_with_actor_id 17450-17463; method AtelierClient::model_operation_leases_request 17490-17496; method AtelierClient::model_operation_lease_request 17498-17504; method AtelierClient::model_operation_renew_lease_actor_request 17533-17555; method AtelierClient::model_operation_action_receipt_request 17613-17622; method AtelierClient::apply_intake_classification_actor_request 17796-17818; method AtelierClient::create_character_request 17886-17896; method AtelierClient::create_character_actor_request 17915-17929; method AtelierClient::sheet_artifact_link_request 18083-18090; method AtelierClient::facial_artifact_read_request 18271-18278; method AtelierClient::media_albums_request 19043-19051; method AtelierClient::apply_intake_classifications 19648-19707; method AtelierClient::fetch_ckc_sheet_artifact_links 20593-20613",
    "lines": 265,
    "group": "nothing calls it",
    "plain": "Nothing.",
    "evidence": "Name search over the whole native app: only tests use it, or nothing.",
-   "must_change_too": [
-    "src/frontend/handshake_native/tests/test_ckc_embed.rs:3854 (test uses it)"
-   ],
+   "must_change_too": [],
    "decision_why": "nothing uses it"
   },
   {
    "file": "src/frontend/handshake_native/src/backend_client.rs",
-   "what": "struct AtelierCkcStoryCardRow 18267-18278; struct AtelierCkcStoryBeatRow 18280-18291; type AtelierCkcStoryCardsCell 18628-18629; type AtelierCkcStoryCardCell 18631-18632; type AtelierCkcStoryBeatsCell 18634-18635; type AtelierCkcStoryBeatCell 18637-18638; fn fetch_atelier_story_cards 19529-19546; fn fetch_atelier_story_beats 19548-19565; fn parse_atelier_ckc_story_card_row 19772-19785; fn parse_atelier_ckc_story_beat_row 19787-19800; method AtelierClient::create_character_document_request 21915-21937; method AtelierClient::create_character_document_actor_request 21939-21962; method AtelierClient::append_character_document_version_request 21964-21986; method AtelierClient::append_character_document_version_actor_request 21988-22011; method AtelierClient::story_cards_request 22013-22023; method AtelierClient::add_story_card_request 22025-22045; method AtelierClient::add_story_card_actor_request 22047-22063; method AtelierClient::story_beats_request 22065-22075; method AtelierClient::add_story_beat_request 22077-22095; method AtelierClient::add_story_beat_actor_request 22097-22112; method AtelierClient::create_ckc_character_document 22167-22206; method AtelierClient::append_ckc_character_document_version 22296-22335; method AtelierClient::add_ckc_story_card 22337-22366; method AtelierClient::add_ckc_story_beat 22368-22396",
+   "what": "struct AtelierCkcStoryCardRow 14801-14812; struct AtelierCkcStoryBeatRow 14814-14825; type AtelierCkcStoryCardsCell 15162-15163; type AtelierCkcStoryCardCell 15165-15166; type AtelierCkcStoryBeatsCell 15168-15169; type AtelierCkcStoryBeatCell 15171-15172; fn fetch_atelier_story_cards 16063-16080; fn fetch_atelier_story_beats 16082-16099; fn parse_atelier_ckc_story_card_row 16306-16319; fn parse_atelier_ckc_story_beat_row 16321-16334; method AtelierClient::create_character_document_request 18449-18471; method AtelierClient::create_character_document_actor_request 18473-18496; method AtelierClient::append_character_document_version_request 18498-18520; method AtelierClient::append_character_document_version_actor_request 18522-18545; method AtelierClient::story_cards_request 18547-18557; method AtelierClient::add_story_card_request 18559-18579; method AtelierClient::add_story_card_actor_request 18581-18597; method AtelierClient::story_beats_request 18599-18609; method AtelierClient::add_story_beat_request 18611-18629; method AtelierClient::add_story_beat_actor_request 18631-18646; method AtelierClient::create_ckc_character_document 18701-18740; method AtelierClient::append_ckc_character_document_version 18830-18869; method AtelierClient::add_ckc_story_card 18871-18900; method AtelierClient::add_ckc_story_beat 18902-18930",
    "lines": 424,
    "group": "story",
    "plain": "The story pages, story cards and story beats of a character are gone; this is the approved cut.",
    "evidence": "Named for the story feature, or called only by such code. show_ckc_story_and_moodboard draws both the story and the mood board surface in one function.",
    "must_change_too": [
-    "src/frontend/handshake_native/src/backend_client.rs:18250",
-    "src/frontend/handshake_native/src/backend_client.rs:18263-18264",
-    "src/frontend/handshake_native/src/backend_client.rs:18362",
-    "src/frontend/handshake_native/src/backend_client.rs:18620",
-    "src/frontend/handshake_native/src/backend_client.rs:19289-19306",
-    "src/frontend/handshake_native/src/backend_client.rs:19336",
-    "src/frontend/handshake_native/src/backend_client.rs:19767-19768",
-    "src/frontend/handshake_native/tests/test_ckc_embed.rs:3867 (test uses it)"
+    "src/frontend/handshake_native/src/backend_client.rs:14784",
+    "src/frontend/handshake_native/src/backend_client.rs:14797-14798",
+    "src/frontend/handshake_native/src/backend_client.rs:14896",
+    "src/frontend/handshake_native/src/backend_client.rs:15154",
+    "src/frontend/handshake_native/src/backend_client.rs:15823-15840",
+    "src/frontend/handshake_native/src/backend_client.rs:15870",
+    "src/frontend/handshake_native/src/backend_client.rs:16301-16302"
    ],
    "decision_why": "approved cut"
   },
   {
    "file": "src/backend/handshake_core/src/model_manual/content.rs",
-   "what": "CommandReference atelier_get_character_by_public_id 1320-1333; CommandReference atelier_apply_sheet_field_edits 1356-1375; CommandReference atelier_bulk_update_media_review_metadata 1511-1527; CommandReference atelier_create_collection 1529-1542; CommandReference atelier_add_images_to_collection 1543-1559; CommandReference atelier_create_contact_sheet 1560-1581; CommandReference atelier_render_contact_sheet_svg_artifact 1582-1598; CommandReference atelier_create_character_script 1682-1706; CommandReference atelier_create_character_relationship 1776-1800; CommandReference atelier_update_character_relationship 1801-1814; CommandReference atelier_character_relationship_graph 1815-1828; CommandReference atelier_global_search_with_lens_filters 1830-1843; CommandReference atelier_create_tag_rule 1858-1874; CommandReference atelier_request_sheet_export 1928-1953; CommandReference atelier_build_share_pack_manifest 1954-1974; CommandReference atelier_request_web_portfolio_export 1975-2000; CommandReference atelier_record_backup_manifest 2028-2055; CommandReference atelier_backup_restore_preflight 2056-2081; CommandReference atelier_record_atelier_reset 2083-2107; CommandReference atelier_list_orphan_manifest_items 2108-2121; CommandReference atelier_adopt_orphan_manifest_item 2122-2146; CommandReference atelier_set_pose_context_state 2149-2174; CommandReference atelier_current_pose_context_state 2175-2188; CommandReference atelier_ingest_pose_rig 2189-2215; CommandReference atelier_list_pose_rigs 2216-2234; CommandReference atelier_set_pose_calibration 2249-2274; CommandReference atelier_get_calibration 2275-2288; CommandReference atelier_record_pose_sidecar 2290-2316; CommandReference atelier_list_pose_sidecars 2317-2330; CommandReference atelier_pose_sidecar_gallery_projection 2331-2350; CommandReference atelier_append_identity_profile 2351-2374; CommandReference atelier_update_identity_profile 2375-2397; CommandReference atelier_record_identity_crop_artifact 2398-2424; CommandReference atelier_latest_identity_profile 2425-2438; CommandReference atelier_record_comfy_workflow_receipt 2440-2466; CommandReference atelier_get_comfy_workflow_receipt 2467-2480; CommandReference atelier_produce_intake_receipt 2501-2520; CommandReference atelier_mark_saveimage_fallback 2521-2534; CommandReference atelier_record_comfy_output_registration_failure 2535-2561; CommandReference atelier_retry_comfy_output_registration_failure 2562-2583; CommandReference atelier_register_bridge_capability 2585-2610; CommandReference atelier_list_capability_rejects 2611-2624; CommandReference atelier_set_calibration_blocked 2651-2670; ManualWorkflow atelier_collections_and_contact_sheets 3332-3348; ManualWorkflow atelier_relationship_graph 3380-3394; ManualWorkflow atelier_web_portfolio_export 3414-3424; ManualWorkflow atelier_share_pack_export 3425-3441; ManualWorkflow atelier_llm_evidence_pack_export 3442-3455; ManualWorkflow atelier_backup_restore_preflight 3456-3469; ManualWorkflow atelier_reset_recovery_and_orphan_adoption 3470-3485; ManualWorkflow atelier_pose_sidecar_and_identity 3506-3521; ManualWorkflow atelier_comfy_workflow_receipts 3522-3540",
+   "what": "CommandReference atelier_get_character_by_public_id 1180-1193; CommandReference atelier_apply_sheet_field_edits 1216-1235; CommandReference atelier_bulk_update_media_review_metadata 1371-1387; CommandReference atelier_create_collection 1389-1402; CommandReference atelier_add_images_to_collection 1403-1419; CommandReference atelier_create_contact_sheet 1420-1441; CommandReference atelier_render_contact_sheet_svg_artifact 1442-1458; CommandReference atelier_create_character_script 1542-1566; CommandReference atelier_create_character_relationship 1636-1660; CommandReference atelier_update_character_relationship 1661-1674; CommandReference atelier_character_relationship_graph 1675-1688; CommandReference atelier_global_search_with_lens_filters 1690-1703; CommandReference atelier_create_tag_rule 1718-1734; CommandReference atelier_request_sheet_export 1788-1813; CommandReference atelier_build_share_pack_manifest 1814-1834; CommandReference atelier_request_web_portfolio_export 1835-1860; CommandReference atelier_record_backup_manifest 1888-1915; CommandReference atelier_backup_restore_preflight 1916-1941; CommandReference atelier_record_atelier_reset 1943-1967; CommandReference atelier_list_orphan_manifest_items 1968-1981; CommandReference atelier_adopt_orphan_manifest_item 1982-2006; CommandReference atelier_set_pose_context_state 2009-2034; CommandReference atelier_current_pose_context_state 2035-2048; CommandReference atelier_ingest_pose_rig 2049-2075; CommandReference atelier_list_pose_rigs 2076-2094; CommandReference atelier_set_pose_calibration 2109-2134; CommandReference atelier_get_calibration 2135-2148; CommandReference atelier_record_pose_sidecar 2150-2176; CommandReference atelier_list_pose_sidecars 2177-2190; CommandReference atelier_pose_sidecar_gallery_projection 2191-2210; CommandReference atelier_append_identity_profile 2211-2234; CommandReference atelier_update_identity_profile 2235-2257; CommandReference atelier_record_identity_crop_artifact 2258-2284; CommandReference atelier_latest_identity_profile 2285-2298; CommandReference atelier_record_comfy_workflow_receipt 2300-2326; CommandReference atelier_get_comfy_workflow_receipt 2327-2340; CommandReference atelier_produce_intake_receipt 2361-2380; CommandReference atelier_mark_saveimage_fallback 2381-2394; CommandReference atelier_record_comfy_output_registration_failure 2395-2421; CommandReference atelier_retry_comfy_output_registration_failure 2422-2443; CommandReference atelier_register_bridge_capability 2445-2470; CommandReference atelier_list_capability_rejects 2471-2484; CommandReference atelier_set_calibration_blocked 2511-2530; ManualWorkflow atelier_collections_and_contact_sheets 3192-3208; ManualWorkflow atelier_relationship_graph 3240-3254; ManualWorkflow atelier_web_portfolio_export 3274-3284; ManualWorkflow atelier_share_pack_export 3285-3301; ManualWorkflow atelier_llm_evidence_pack_export 3302-3315; ManualWorkflow atelier_backup_restore_preflight 3316-3329; ManualWorkflow atelier_reset_recovery_and_orphan_adoption 3330-3345; ManualWorkflow atelier_pose_sidecar_and_identity 3366-3381; ManualWorkflow atelier_comfy_workflow_receipts 3382-3400",
    "lines": 1019,
    "group": "nothing calls it",
    "plain": "The old model manual no longer describes functions that cannot be used.",
    "evidence": "Each entry names an AtelierStore function that is on this list; the entry has no working route.",
    "must_change_too": [
-    "src/backend/handshake_core/src/model_manual/content.rs:95",
-    "src/backend/handshake_core/src/model_manual/content.rs:97",
-    "src/backend/handshake_core/src/model_manual/content.rs:111",
-    "src/backend/handshake_core/src/model_manual/content.rs:119",
-    "src/backend/handshake_core/src/model_manual/content.rs:120",
-    "src/backend/handshake_core/src/model_manual/content.rs:121",
-    "src/backend/handshake_core/src/model_manual/content.rs:122",
-    "src/backend/handshake_core/src/model_manual/content.rs:133",
-    "src/backend/handshake_core/src/model_manual/content.rs:134",
-    "src/backend/handshake_core/src/model_manual/content.rs:135",
-    "src/backend/handshake_core/src/model_manual/content.rs:143",
-    "src/backend/handshake_core/src/model_manual/content.rs:144",
-    "src/backend/handshake_core/src/model_manual/content.rs:145",
-    "src/backend/handshake_core/src/model_manual/content.rs:153",
-    "src/backend/handshake_core/src/model_manual/content.rs:154",
-    "src/backend/handshake_core/src/model_manual/content.rs:155",
-    "src/backend/handshake_core/src/model_manual/content.rs:163",
-    "src/backend/handshake_core/src/model_manual/content.rs:165",
-    "src/backend/handshake_core/src/model_manual/content.rs:175",
-    "src/backend/handshake_core/src/model_manual/content.rs:176",
-    "src/backend/handshake_core/src/model_manual/content.rs:177",
-    "src/backend/handshake_core/src/model_manual/content.rs:179",
-    "src/backend/handshake_core/src/model_manual/content.rs:180",
-    "src/backend/handshake_core/src/model_manual/content.rs:188",
-    "src/backend/handshake_core/src/model_manual/content.rs:189",
-    "src/backend/handshake_core/src/model_manual/content.rs:190",
+    "src/backend/handshake_core/src/model_manual/content.rs:89",
+    "src/backend/handshake_core/src/model_manual/content.rs:91",
+    "src/backend/handshake_core/src/model_manual/content.rs:105",
+    "src/backend/handshake_core/src/model_manual/content.rs:113",
+    "src/backend/handshake_core/src/model_manual/content.rs:114",
+    "src/backend/handshake_core/src/model_manual/content.rs:115",
+    "src/backend/handshake_core/src/model_manual/content.rs:116",
+    "src/backend/handshake_core/src/model_manual/content.rs:127",
+    "src/backend/handshake_core/src/model_manual/content.rs:128",
+    "src/backend/handshake_core/src/model_manual/content.rs:129",
+    "src/backend/handshake_core/src/model_manual/content.rs:137",
+    "src/backend/handshake_core/src/model_manual/content.rs:138",
+    "src/backend/handshake_core/src/model_manual/content.rs:139",
+    "src/backend/handshake_core/src/model_manual/content.rs:147",
+    "src/backend/handshake_core/src/model_manual/content.rs:148",
+    "src/backend/handshake_core/src/model_manual/content.rs:149",
+    "src/backend/handshake_core/src/model_manual/content.rs:157",
+    "src/backend/handshake_core/src/model_manual/content.rs:159",
+    "src/backend/handshake_core/src/model_manual/content.rs:169",
+    "src/backend/handshake_core/src/model_manual/content.rs:170",
+    "src/backend/handshake_core/src/model_manual/content.rs:171",
+    "src/backend/handshake_core/src/model_manual/content.rs:173",
+    "src/backend/handshake_core/src/model_manual/content.rs:174",
+    "src/backend/handshake_core/src/model_manual/content.rs:182",
+    "src/backend/handshake_core/src/model_manual/content.rs:183",
+    "src/backend/handshake_core/src/model_manual/content.rs:184",
+    "src/backend/handshake_core/src/model_manual/content.rs:193",
+    "src/backend/handshake_core/src/model_manual/content.rs:194",
+    "src/backend/handshake_core/src/model_manual/content.rs:195",
+    "src/backend/handshake_core/src/model_manual/content.rs:196",
+    "src/backend/handshake_core/src/model_manual/content.rs:198",
     "src/backend/handshake_core/src/model_manual/content.rs:199",
-    "src/backend/handshake_core/src/model_manual/content.rs:200",
-    "src/backend/handshake_core/src/model_manual/content.rs:201",
-    "src/backend/handshake_core/src/model_manual/content.rs:202",
-    "src/backend/handshake_core/src/model_manual/content.rs:204",
-    "src/backend/handshake_core/src/model_manual/content.rs:205",
+    "src/backend/handshake_core/src/model_manual/content.rs:207",
+    "src/backend/handshake_core/src/model_manual/content.rs:208",
+    "src/backend/handshake_core/src/model_manual/content.rs:209",
+    "src/backend/handshake_core/src/model_manual/content.rs:210",
+    "src/backend/handshake_core/src/model_manual/content.rs:211",
+    "src/backend/handshake_core/src/model_manual/content.rs:212",
     "src/backend/handshake_core/src/model_manual/content.rs:213",
-    "src/backend/handshake_core/src/model_manual/content.rs:214",
-    "src/backend/handshake_core/src/model_manual/content.rs:215",
-    "src/backend/handshake_core/src/model_manual/content.rs:216",
-    "src/backend/handshake_core/src/model_manual/content.rs:217",
-    "src/backend/handshake_core/src/model_manual/content.rs:218",
-    "src/backend/handshake_core/src/model_manual/content.rs:219",
+    "src/backend/handshake_core/src/model_manual/content.rs:221",
+    "src/backend/handshake_core/src/model_manual/content.rs:222",
+    "src/backend/handshake_core/src/model_manual/content.rs:223",
+    "src/backend/handshake_core/src/model_manual/content.rs:224",
+    "src/backend/handshake_core/src/model_manual/content.rs:225",
+    "src/backend/handshake_core/src/model_manual/content.rs:226",
     "src/backend/handshake_core/src/model_manual/content.rs:227",
-    "src/backend/handshake_core/src/model_manual/content.rs:228",
-    "src/backend/handshake_core/src/model_manual/content.rs:229",
-    "src/backend/handshake_core/src/model_manual/content.rs:230",
-    "src/backend/handshake_core/src/model_manual/content.rs:231",
-    "src/backend/handshake_core/src/model_manual/content.rs:232",
-    "src/backend/handshake_core/src/model_manual/content.rs:233",
-    "src/backend/handshake_core/src/model_manual/content.rs:241",
-    "src/backend/handshake_core/src/model_manual/content.rs:242",
-    "src/backend/handshake_core/src/model_manual/content.rs:244",
-    "src/backend/handshake_core/src/model_manual/content.rs:324",
-    "src/backend/handshake_core/src/model_manual/content.rs:333",
-    "src/backend/handshake_core/src/model_manual/content.rs:334",
-    "src/backend/handshake_core/src/model_manual/content.rs:335",
-    "src/backend/handshake_core/src/model_manual/content.rs:3299-3311 (steps name removed functions)",
-    "src/backend/handshake_core/src/model_manual/content.rs:3312-3331 (steps name removed functions)",
-    "src/backend/handshake_core/src/model_manual/content.rs:3349-3364 (steps name removed functions)",
-    "src/backend/handshake_core/src/model_manual/content.rs:3395-3413 (steps name removed functions)",
-    "src/backend/handshake_core/src/model_manual/content.rs:3487-3505 (steps name removed functions)",
-    "src/backend/handshake_core/src/model_manual/content.rs:3541-3556 (steps name removed functions)",
-    "src/backend/handshake_core/src/user_manual/seed.rs:12411 (copies this list into the user manual)",
+    "src/backend/handshake_core/src/model_manual/content.rs:235",
+    "src/backend/handshake_core/src/model_manual/content.rs:236",
+    "src/backend/handshake_core/src/model_manual/content.rs:238",
+    "src/backend/handshake_core/src/model_manual/content.rs:318",
+    "src/backend/handshake_core/src/model_manual/content.rs:327",
+    "src/backend/handshake_core/src/model_manual/content.rs:328",
+    "src/backend/handshake_core/src/model_manual/content.rs:329",
+    "src/backend/handshake_core/src/model_manual/content.rs:3159-3171 (steps name removed functions)",
+    "src/backend/handshake_core/src/model_manual/content.rs:3172-3191 (steps name removed functions)",
+    "src/backend/handshake_core/src/model_manual/content.rs:3209-3224 (steps name removed functions)",
+    "src/backend/handshake_core/src/model_manual/content.rs:3255-3273 (steps name removed functions)",
+    "src/backend/handshake_core/src/model_manual/content.rs:3347-3365 (steps name removed functions)",
+    "src/backend/handshake_core/src/model_manual/content.rs:3401-3416 (steps name removed functions)",
     "app/MODEL_MANUAL.md (generated from this file)"
    ],
    "decision_why": "nothing uses it"
   },
   {
    "file": "src/backend/handshake_core/src/model_manual/content.rs",
-   "what": "CommandReference atelier_add_story_card 1654-1667; CommandReference atelier_add_story_beat 1668-1681; CommandReference atelier_list_comfy_workflow_history 2481-2500",
+   "what": "CommandReference atelier_add_story_card 1514-1527; CommandReference atelier_add_story_beat 1528-1541; CommandReference atelier_list_comfy_workflow_history 2341-2360",
    "lines": 48,
    "group": "story",
    "plain": "The old model manual no longer describes functions that cannot be used.",
    "evidence": "Each entry names an AtelierStore function that is on this list; the entry has no working route.",
    "must_change_too": [
-    "src/backend/handshake_core/src/model_manual/content.rs:133",
-    "src/backend/handshake_core/src/model_manual/content.rs:134",
-    "src/backend/handshake_core/src/model_manual/content.rs:143",
-    "src/backend/handshake_core/src/model_manual/content.rs:144",
-    "src/backend/handshake_core/src/model_manual/content.rs:145",
-    "src/backend/handshake_core/src/model_manual/content.rs:229",
-    "src/backend/handshake_core/src/user_manual/seed.rs:12411 (copies this list into the user manual)",
+    "src/backend/handshake_core/src/model_manual/content.rs:127",
+    "src/backend/handshake_core/src/model_manual/content.rs:128",
+    "src/backend/handshake_core/src/model_manual/content.rs:137",
+    "src/backend/handshake_core/src/model_manual/content.rs:138",
+    "src/backend/handshake_core/src/model_manual/content.rs:139",
+    "src/backend/handshake_core/src/model_manual/content.rs:223",
     "app/MODEL_MANUAL.md (generated from this file)"
    ],
    "decision_why": "approved cut"
   },
   {
    "file": "src/backend/handshake_core/src/model_manual/content.rs",
-   "what": "CommandReference atelier_record_moodboard_snapshot 1708-1733; CommandReference atelier_record_moodboard_operation 1734-1755; CommandReference atelier_request_moodboard_export 1756-1774; ManualWorkflow atelier_moodboard_snapshot_and_export 3365-3379",
+   "what": "CommandReference atelier_record_moodboard_snapshot 1568-1593; CommandReference atelier_record_moodboard_operation 1594-1615; CommandReference atelier_request_moodboard_export 1616-1634; ManualWorkflow atelier_moodboard_snapshot_and_export 3225-3239",
    "lines": 82,
    "group": "mood boards",
    "plain": "The old model manual no longer describes functions that cannot be used.",
    "evidence": "Each entry names an AtelierStore function that is on this list; the entry has no working route.",
    "must_change_too": [
-    "src/backend/handshake_core/src/model_manual/content.rs:133",
-    "src/backend/handshake_core/src/model_manual/content.rs:134",
-    "src/backend/handshake_core/src/model_manual/content.rs:143",
-    "src/backend/handshake_core/src/model_manual/content.rs:144",
-    "src/backend/handshake_core/src/model_manual/content.rs:145",
-    "src/backend/handshake_core/src/model_manual/content.rs:229",
-    "src/backend/handshake_core/src/user_manual/seed.rs:12411 (copies this list into the user manual)",
+    "src/backend/handshake_core/src/model_manual/content.rs:127",
+    "src/backend/handshake_core/src/model_manual/content.rs:128",
+    "src/backend/handshake_core/src/model_manual/content.rs:137",
+    "src/backend/handshake_core/src/model_manual/content.rs:138",
+    "src/backend/handshake_core/src/model_manual/content.rs:139",
+    "src/backend/handshake_core/src/model_manual/content.rs:223",
     "app/MODEL_MANUAL.md (generated from this file)"
    ],
    "decision_why": "approved cut"
@@ -1319,200 +1160,196 @@
    "plain": "Nothing on screen; stored rows in these tables are gone.",
    "evidence": "No code that stays reads or writes these tables. Only table lists and the row counts of GET /atelier/overview name them.",
    "must_change_too": [
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2861",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2864",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2866",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2867",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2868",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2869",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2872",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2873",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2874",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2875",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2876",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2877",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2878",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2879",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2880",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2881",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2882",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2883",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2884",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2885",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2886",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2887",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2888",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2889",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2890",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2891",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2892",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2893",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2894",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2895",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2896",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2899",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2903",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2906",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2907",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2910",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2918",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2920",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2921",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2922",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2927",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2928",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2932",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2933",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2934",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2935",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2936",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2937",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2938",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2939",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2941",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2942",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2943",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2945",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2946",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2947",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2948",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2949",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2950",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2951",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2952",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2953",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2954",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2955",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2956",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2957",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2958",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2959",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2960",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2961",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2962",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2963",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2964",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2965",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2966",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2967",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2968",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2969",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2970",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2971",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2972",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2974",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2975",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2976",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:5352",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:5479",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:5585",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:5586",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:5587",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:5588",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:5589",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:5590",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:5591",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:5592",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:5593",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:5594",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:5595",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:5596",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:5597",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:5598",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:5599",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:5600",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:5601",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:5602",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:5877",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6738",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6739",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6740",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6741",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6743",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6747",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6748",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6749",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6755",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6756",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6757",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6758",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6759",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6760",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6761",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6762",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6763",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6764",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6765",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6766",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6767",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6770",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6771",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6772",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6773",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6774",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6775",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6776",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6777",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6778",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6779",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6780",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6782",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6783",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6784",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6785",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6788",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6789",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6790",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6791",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6799",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6800",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6801",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6802",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6803",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6804",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6805",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6806",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6810",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6814",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6815",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6817",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6818",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6819",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6823",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6824",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6825",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6826",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6827",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6828",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6831",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6838",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6839",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6840",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6841",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6842",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6843",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6846",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6849",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6850",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6851",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6852",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6853",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6854",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6855",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6861",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6864",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6865",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6866",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6868",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6869",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6870",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6871",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6872",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6873",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:15422",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:15423",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:15434",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:18308",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2490",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2493",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2495",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2496",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2497",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2498",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2501",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2502",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2503",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2504",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2505",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2506",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2507",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2508",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2509",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2510",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2511",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2512",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2513",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2514",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2515",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2516",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2517",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2518",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2519",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2520",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2521",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2522",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2523",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2524",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2525",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2528",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2532",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2535",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2536",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2539",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2547",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2549",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2550",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2551",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2556",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2557",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2561",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2562",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2563",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2564",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2565",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2566",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2567",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2568",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2570",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2571",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2572",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2574",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2575",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2576",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2577",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2578",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2579",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2580",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2581",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2582",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2583",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2584",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2585",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2586",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2587",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2588",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2589",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2590",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2591",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2592",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2593",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2594",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2595",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2596",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2597",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2598",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2599",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2600",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2601",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2603",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2604",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2605",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:3736",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:3863",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:3969",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:3970",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:3971",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:3972",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:3973",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:3974",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:3975",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:3976",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:3977",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:3978",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:3979",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:3980",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:3981",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:3982",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:3983",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:3984",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:3985",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:3986",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4257",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4827",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4828",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4829",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4830",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4832",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4836",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4837",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4838",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4844",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4845",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4846",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4847",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4848",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4849",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4850",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4851",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4852",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4853",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4854",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4855",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4856",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4859",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4860",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4861",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4862",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4863",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4864",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4865",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4866",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4867",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4868",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4869",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4871",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4872",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4873",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4874",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4877",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4878",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4879",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4880",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4888",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4889",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4890",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4891",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4892",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4893",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4894",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4895",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4899",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4903",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4904",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4906",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4907",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4908",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4912",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4913",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4914",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4915",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4916",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4917",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4920",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4927",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4928",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4929",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4930",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4931",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4932",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4935",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4938",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4939",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4940",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4941",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4942",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4943",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4944",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4950",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4953",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4954",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4955",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4957",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4958",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4959",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4960",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4961",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4962",
     "src/backend/handshake_core/src/atelier/mod.rs:895",
     "src/backend/handshake_core/src/atelier/mod.rs:896",
     "src/backend/handshake_core/src/atelier/mod.rs:897",
@@ -1598,9 +1435,6 @@
     "src/backend/handshake_core/src/atelier/mod.rs:1016",
     "src/backend/handshake_core/src/atelier/mod.rs:1017",
     "src/backend/handshake_core/src/atelier/mod.rs:1018",
-    "src/backend/handshake_core/src/atelier/mod.rs:1720",
-    "src/backend/handshake_core/src/atelier/mod.rs:1732",
-    "src/backend/handshake_core/src/atelier/mod.rs:1842",
     "src/backend/handshake_core/src/api/atelier.rs:174",
     "src/backend/handshake_core/src/api/atelier.rs:175",
     "src/backend/handshake_core/src/api/atelier.rs:176",
@@ -1612,7 +1446,7 @@
     "src/backend/handshake_core/src/api/atelier.rs:212",
     "src/backend/handshake_core/src/api/atelier.rs:214",
     "src/backend/handshake_core/src/api/atelier.rs:215",
-    "src/backend/handshake_core/src/storage/surreal/schema_pre_mt109.surql and the schema revision files (frozen older copies; their checks compare table lists)"
+    "the schema revision files (frozen older copies; their checks compare table lists)"
    ],
    "decision_why": "nothing uses it"
   },
@@ -1624,12 +1458,12 @@
    "plain": "Nothing on screen; stored rows in these tables are gone.",
    "evidence": "No code that stays reads or writes these tables. Only table lists and the row counts of GET /atelier/overview name them.",
    "must_change_too": [
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2912",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2913",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2914",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6786",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6787",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6812",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2541",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2542",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2543",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4875",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4876",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4901",
     "src/backend/handshake_core/src/atelier/mod.rs:941",
     "src/backend/handshake_core/src/atelier/mod.rs:942",
     "src/backend/handshake_core/src/atelier/mod.rs:965",
@@ -1641,7 +1475,7 @@
     "src/backend/handshake_core/src/api/atelier.rs:196",
     "src/backend/handshake_core/src/api/atelier.rs:198",
     "src/backend/handshake_core/src/api/atelier.rs:199",
-    "src/backend/handshake_core/src/storage/surreal/schema_pre_mt109.surql and the schema revision files (frozen older copies; their checks compare table lists)"
+    "the schema revision files (frozen older copies; their checks compare table lists)"
    ],
    "decision_why": "nothing uses it"
   },
@@ -1653,14 +1487,13 @@
    "plain": "The story pages, story cards and story beats of a character are gone; this is the approved cut.",
    "evidence": "No code that stays reads or writes these tables. Only table lists and the row counts of GET /atelier/overview name them.",
    "must_change_too": [
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2925",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2926",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6859",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6860",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:15424",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2554",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2555",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4948",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4949",
     "src/backend/handshake_core/src/atelier/mod.rs:1005",
     "src/backend/handshake_core/src/atelier/mod.rs:1006",
-    "src/backend/handshake_core/src/storage/surreal/schema_pre_mt109.surql and the schema revision files (frozen older copies; their checks compare table lists)"
+    "the schema revision files (frozen older copies; their checks compare table lists)"
    ],
    "decision_why": "approved cut"
   },
@@ -1672,16 +1505,16 @@
    "plain": "The mood boards of a character are gone; this is the approved cut.",
    "evidence": "No code that stays reads or writes these tables. Only table lists and the row counts of GET /atelier/overview name them.",
    "must_change_too": [
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2929",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2930",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2931",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6820",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6821",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6822",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2558",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2559",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2560",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4909",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4910",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4911",
     "src/backend/handshake_core/src/atelier/mod.rs:973",
     "src/backend/handshake_core/src/atelier/mod.rs:974",
     "src/backend/handshake_core/src/atelier/mod.rs:975",
-    "src/backend/handshake_core/src/storage/surreal/schema_pre_mt109.surql and the schema revision files (frozen older copies; their checks compare table lists)"
+    "the schema revision files (frozen older copies; their checks compare table lists)"
    ],
    "decision_why": "approved cut"
   },
@@ -1696,7 +1529,7 @@
     "src/backend/handshake_core/src/diagnostics/mod.rs:1",
     "src/backend/handshake_core/src/diagnostics/mod.rs:2",
     "src/backend/handshake_core/src/kernel/mod.rs:139",
-    "src/backend/handshake_core/src/flight_recorder/mod.rs:391",
+    "src/backend/handshake_core/src/flight_recorder/mod.rs:22",
     "also the empty impl blocks at source_evidence.rs:120 and 148"
    ],
    "decision_why": "nothing calls it; these are diagnostics, not CastKit"
@@ -1704,7 +1537,7 @@
   {
    "file": "src/backend/handshake_core/src/diagnostics/bundle_manifest.rs",
    "what": "WHOLE FILE",
-   "lines": 520,
+   "lines": 452,
    "group": "nothing calls it",
    "plain": "Nothing today.",
    "evidence": "No caller found outside tests, but these files belong to diagnostics and window comparison, not to CastKit; they only hang on the CastKit store.",
@@ -1712,14 +1545,14 @@
     "src/backend/handshake_core/src/diagnostics/mod.rs:1",
     "src/backend/handshake_core/src/diagnostics/mod.rs:2",
     "src/backend/handshake_core/src/kernel/mod.rs:139",
-    "src/backend/handshake_core/src/flight_recorder/mod.rs:391"
+    "src/backend/handshake_core/src/flight_recorder/mod.rs:22"
    ],
    "decision_why": "nothing calls it; these are diagnostics, not CastKit"
   },
   {
    "file": "src/backend/handshake_core/src/diagnostics/product_anchor_matrix.rs",
    "what": "WHOLE FILE",
-   "lines": 335,
+   "lines": 266,
    "group": "nothing calls it",
    "plain": "Nothing today.",
    "evidence": "No caller found outside tests, but these files belong to diagnostics and window comparison, not to CastKit; they only hang on the CastKit store.",
@@ -1727,14 +1560,14 @@
     "src/backend/handshake_core/src/diagnostics/mod.rs:1",
     "src/backend/handshake_core/src/diagnostics/mod.rs:2",
     "src/backend/handshake_core/src/kernel/mod.rs:139",
-    "src/backend/handshake_core/src/flight_recorder/mod.rs:391"
+    "src/backend/handshake_core/src/flight_recorder/mod.rs:22"
    ],
    "decision_why": "nothing calls it; these are diagnostics, not CastKit"
   },
   {
    "file": "src/backend/handshake_core/src/flight_recorder/workflow_event_kinds.rs",
    "what": "WHOLE FILE",
-   "lines": 239,
+   "lines": 164,
    "group": "nothing calls it",
    "plain": "Nothing today.",
    "evidence": "No caller found outside tests, but these files belong to diagnostics and window comparison, not to CastKit; they only hang on the CastKit store.",
@@ -1742,14 +1575,14 @@
     "src/backend/handshake_core/src/diagnostics/mod.rs:1",
     "src/backend/handshake_core/src/diagnostics/mod.rs:2",
     "src/backend/handshake_core/src/kernel/mod.rs:139",
-    "src/backend/handshake_core/src/flight_recorder/mod.rs:391"
+    "src/backend/handshake_core/src/flight_recorder/mod.rs:22"
    ],
    "decision_why": "nothing calls it; these are diagnostics, not CastKit"
   },
   {
    "file": "src/backend/handshake_core/src/kernel/visual_diff_baseline.rs",
    "what": "WHOLE FILE",
-   "lines": 778,
+   "lines": 695,
    "group": "nothing calls it",
    "plain": "Nothing today.",
    "evidence": "No caller found outside tests, but these files belong to diagnostics and window comparison, not to CastKit; they only hang on the CastKit store.",
@@ -1757,21 +1590,21 @@
     "src/backend/handshake_core/src/diagnostics/mod.rs:1",
     "src/backend/handshake_core/src/diagnostics/mod.rs:2",
     "src/backend/handshake_core/src/kernel/mod.rs:139",
-    "src/backend/handshake_core/src/flight_recorder/mod.rs:391"
+    "src/backend/handshake_core/src/flight_recorder/mod.rs:22"
    ],
    "decision_why": "nothing calls it; these are diagnostics, not CastKit"
   },
   {
    "file": "src/backend/handshake_core/src/api/atelier.rs",
-   "what": "struct AiTagSuggestionResponse 1483-1499; struct RecordAiTagSuggestionRequest 1501-1510; struct AiTagSuggestionDecisionRequest 1512-1515; fn ai_tag_suggestion_status_token 1517-1524; fn ai_tag_suggestion_response 1526-1543; fn record_ai_tag_suggestion 1545-1581; fn list_ai_tag_suggestions_for_character 1583-1612; fn accept_ai_tag_suggestion 1614-1642; fn reject_ai_tag_suggestion 1644-1672; fn apply_ai_tag_suggestion 1674-1700",
+   "what": "struct AiTagSuggestionResponse 1469-1485; struct RecordAiTagSuggestionRequest 1487-1496; struct AiTagSuggestionDecisionRequest 1498-1501; fn ai_tag_suggestion_status_token 1503-1510; fn ai_tag_suggestion_response 1512-1529; fn record_ai_tag_suggestion 1531-1567; fn list_ai_tag_suggestions_for_character 1569-1598; fn accept_ai_tag_suggestion 1600-1628; fn reject_ai_tag_suggestion 1630-1658; fn apply_ai_tag_suggestion 1660-1686",
    "lines": 209,
    "group": "route without user",
    "plain": "Nothing on screen: tags proposed by a model cannot be seen in the Windows app.",
-   "evidence": "The 5 routes have no native user, but the old model manual tells models to use them (model_manual/content.rs:1876, 3405).",
+   "evidence": "The 5 routes have no native user, but the old model manual tells models to use them (model_manual/content.rs:1736, 3265).",
    "must_change_too": [
     "src/backend/handshake_core/src/api/atelier.rs:124-143",
-    "src/backend/handshake_core/src/model_manual/content.rs:1875",
-    "src/backend/handshake_core/src/model_manual/content.rs:3405"
+    "src/backend/handshake_core/src/model_manual/content.rs:1735",
+    "src/backend/handshake_core/src/model_manual/content.rs:3265"
    ],
    "decision_why": "tags and tag proposals move to Loom"
   },
@@ -1781,11 +1614,11 @@
    "lines": 468,
    "group": "route without user",
    "plain": "Nothing on screen: tags proposed by a model cannot be seen in the Windows app.",
-   "evidence": "The 5 routes have no native user, but the old model manual tells models to use them (model_manual/content.rs:1876, 3405).",
+   "evidence": "The 5 routes have no native user, but the old model manual tells models to use them (model_manual/content.rs:1736, 3265).",
    "must_change_too": [
     "src/backend/handshake_core/src/api/atelier.rs:124-143",
-    "src/backend/handshake_core/src/model_manual/content.rs:1875",
-    "src/backend/handshake_core/src/model_manual/content.rs:3405",
+    "src/backend/handshake_core/src/model_manual/content.rs:1735",
+    "src/backend/handshake_core/src/model_manual/content.rs:3265",
     "src/backend/handshake_core/src/api/atelier.rs:37",
     "src/backend/handshake_core/src/api/atelier.rs:43",
     "src/backend/handshake_core/src/atelier/image_import.rs:18",
@@ -1795,15 +1628,15 @@
   },
   {
    "file": "src/backend/handshake_core/src/api/atelier.rs",
-   "what": "struct UrlImageImportApiRequest 1125-1133; fn record_url_image_import 1168-1199",
+   "what": "struct UrlImageImportApiRequest 1111-1119; fn record_url_image_import 1154-1185",
    "lines": 41,
    "group": "route without user",
    "plain": "Nothing on screen: an image cannot be added from a web address in the Windows app.",
-   "evidence": "Route /atelier/image-import/url has no native user, but the old model manual names it (model_manual/content.rs:2626, 3548).",
+   "evidence": "Route /atelier/image-import/url has no native user, but the old model manual names it (model_manual/content.rs:2486, 3408).",
    "must_change_too": [
     "src/backend/handshake_core/src/api/atelier.rs:121",
-    "src/backend/handshake_core/src/model_manual/content.rs:2625",
-    "src/backend/handshake_core/src/model_manual/content.rs:3548"
+    "src/backend/handshake_core/src/model_manual/content.rs:2485",
+    "src/backend/handshake_core/src/model_manual/content.rs:3408"
    ],
    "decision_why": "no screen offers it; it only stores the address"
   },
@@ -1813,11 +1646,11 @@
    "lines": 70,
    "group": "route without user",
    "plain": "Nothing on screen: an image cannot be added from a web address in the Windows app.",
-   "evidence": "Route /atelier/image-import/url has no native user, but the old model manual names it (model_manual/content.rs:2626, 3548).",
+   "evidence": "Route /atelier/image-import/url has no native user, but the old model manual names it (model_manual/content.rs:2486, 3408).",
    "must_change_too": [
     "src/backend/handshake_core/src/api/atelier.rs:121",
-    "src/backend/handshake_core/src/model_manual/content.rs:2625",
-    "src/backend/handshake_core/src/model_manual/content.rs:3548",
+    "src/backend/handshake_core/src/model_manual/content.rs:2485",
+    "src/backend/handshake_core/src/model_manual/content.rs:3408",
     "src/backend/handshake_core/src/api/atelier.rs:37",
     "src/backend/handshake_core/src/api/atelier.rs:43",
     "src/backend/handshake_core/src/atelier/image_import.rs:18"
@@ -1830,11 +1663,11 @@
    "lines": 362,
    "group": "route without user",
    "plain": "Nothing on screen: an image cannot be added from a web address in the Windows app.",
-   "evidence": "Route /atelier/image-import/url has no native user, but the old model manual names it (model_manual/content.rs:2626, 3548).",
+   "evidence": "Route /atelier/image-import/url has no native user, but the old model manual names it (model_manual/content.rs:2486, 3408).",
    "must_change_too": [
     "src/backend/handshake_core/src/api/atelier.rs:121",
-    "src/backend/handshake_core/src/model_manual/content.rs:2625",
-    "src/backend/handshake_core/src/model_manual/content.rs:3548",
+    "src/backend/handshake_core/src/model_manual/content.rs:2485",
+    "src/backend/handshake_core/src/model_manual/content.rs:3408",
     "src/backend/handshake_core/src/api/atelier.rs:37",
     "src/backend/handshake_core/src/api/atelier.rs:43",
     "src/backend/handshake_core/src/atelier/image_import.rs:18"
@@ -1871,7 +1704,7 @@
   },
   {
    "file": "src/frontend/handshake_native/src/backend_client.rs",
-   "what": "type AtelierCkcDocumentsCell 18620-18622; method AtelierClient::character_documents_request 21894-21913",
+   "what": "type AtelierCkcDocumentsCell 15154-15156; method AtelierClient::character_documents_request 18428-18447",
    "lines": 23,
    "group": "nothing calls it",
    "plain": "Nothing.",
@@ -1887,8 +1720,8 @@
    "plain": "Nothing.",
    "evidence": "Used only by code under doubt above.",
    "must_change_too": [
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6913",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6925-6927"
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:5002",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:5014-5016"
    ],
    "decision_why": "goes with the diagnostics code"
   },
@@ -1898,7 +1731,7 @@
    "lines": 1057,
    "group": "story",
    "plain": "The story pages and the character documents behind story and mood boards are gone.",
-   "evidence": "Only remaining caller is the mood board count in /atelier/overview (api/atelier.rs:576-600), which goes too.",
+   "evidence": "Only remaining caller is the mood board count in /atelier/overview (api/atelier.rs:562-586), which goes too.",
    "must_change_too": [
     "src/backend/handshake_core/src/api/atelier_ckc_sheets.rs:102",
     "src/backend/handshake_core/src/api/atelier_ckc_sheets.rs:38",
@@ -1908,12 +1741,10 @@
     "src/backend/handshake_core/src/atelier/settings.rs:64",
     "src/backend/handshake_core/src/storage/surreal/schema.surql:2653",
     "src/backend/handshake_core/src/storage/surreal/schema.surql:2692 (beat points to document)",
-    "src/backend/handshake_core/tests/atelier_core_data_tests.rs:28 (test uses it)",
-    "src/backend/handshake_core/tests/atelier_fixture_corpus_tests.rs:24 (test uses it)",
     "src/frontend/handshake_native/src/atelier_panel.rs:3573-3645",
     "src/frontend/handshake_native/src/atelier_side_panel.rs:766-801",
     "src/backend/handshake_core/src/atelier/mod.rs:902-903",
-    "src/backend/handshake_core/src/api/atelier.rs:576-600",
+    "src/backend/handshake_core/src/api/atelier.rs:562-586",
     "src/backend/handshake_core/src/atelier/mod.rs:79",
     "src/backend/handshake_core/src/atelier/mod.rs:181",
     "src/backend/handshake_core/src/api/atelier_ckc_sheets.rs:36-40"
@@ -1929,8 +1760,8 @@
    "evidence": "all code that uses it is on this list",
    "must_change_too": [
     "src/backend/handshake_core/src/atelier/mod.rs:902-903",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6745-6746",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2923-2924"
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4834-4835",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2552-2553"
    ],
    "decision_why": "no code uses it after this cut"
   },
@@ -1942,8 +1773,8 @@
    "plain": "Tag proposals move to Loom.",
    "evidence": "all code that uses it is on this list",
    "must_change_too": [
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:2911",
-    "src/backend/handshake_core/src/storage/surreal/schema.rs:6737",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:2540",
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:4826",
     "src/backend/handshake_core/src/atelier/mod.rs:894",
     "src/backend/handshake_core/src/api/atelier.rs:179",
     "src/backend/handshake_core/src/api/atelier.rs:220"
@@ -1952,14 +1783,14 @@
   },
   {
    "file": "src/backend/handshake_core/src/model_manual/content.rs",
-   "what": "CommandReference atelier_create_character_document 1620-1636; CommandReference atelier_append_character_document_version 1637-1653; CommandReference atelier_ensure_tag 1844-1857; CommandReference diagnostics_debug_bundle_export 2885-2914; CommandReference diagnostics_manual_drift_guard 2916-2940; CommandReference diagnostics_core_row_merge 2942-2966; CommandReference diagnostics_pose_row_merge 2968-2992; CommandReference diagnostics_owned_row_merge 2994-3018; CommandReference atelier_record_ai_tag_suggestion 1875-1901",
+   "what": "CommandReference atelier_create_character_document 1480-1496; CommandReference atelier_append_character_document_version 1497-1513; CommandReference atelier_ensure_tag 1704-1717; CommandReference diagnostics_debug_bundle_export 2745-2774; CommandReference diagnostics_manual_drift_guard 2776-2800; CommandReference diagnostics_core_row_merge 2802-2826; CommandReference diagnostics_pose_row_merge 2828-2852; CommandReference diagnostics_owned_row_merge 2854-2878; CommandReference atelier_record_ai_tag_suggestion 1735-1761",
    "lines": 205,
    "group": "nothing calls it",
    "plain": "The old model manual no longer describes functions that cannot be used.",
    "evidence": "they describe code on this list",
    "must_change_too": [
-    "src/backend/handshake_core/src/model_manual/content.rs:128-129, 139-141 (group texts)",
-    "src/backend/handshake_core/src/model_manual/content.rs:131, 132, 164, 303, 311, 321, 332, 343, 347, 166 (lists that name these entries)"
+    "src/backend/handshake_core/src/model_manual/content.rs:122-123, 133-135 (group texts)",
+    "src/backend/handshake_core/src/model_manual/content.rs:125, 126, 158, 297, 305, 315, 326, 337, 341, 160 (lists that name these entries)"
    ],
    "decision_why": "describes removed code"
   }
@@ -2027,18 +1858,17 @@
   },
   {
    "file": "src/backend/handshake_core/src/api/atelier.rs",
-   "what": "struct StealthWindowResponse 1702-1710; fn list_stealth_windows 1712-1750; fn resolve_stealth_ref 1752-1790",
+   "what": "struct StealthWindowResponse 1688-1696; fn list_stealth_windows 1698-1736; fn resolve_stealth_ref 1738-1776",
    "lines": 87,
    "group": "route without user",
    "plain": "The list of reference windows in the old web panel is gone; the Windows app never had it.",
    "evidence": "Routes /atelier/stealth/windows (2) have no native user. AtelierPanel.tsx and app/src-tauri/src/commands/stealth_ref.rs do use this code.",
    "must_change_too": [
     "app/src-tauri/src/commands/stealth_ref.rs (370 lines)",
-    "app/src-tauri/src/lib.rs:45",
-    "app/src-tauri/src/lib.rs:132-134",
-    "app/src-tauri/src/lib.rs:278-280",
-    "app/src-tauri/src/lib.rs:975",
-    "app/src-tauri/src/lib.rs:992",
+    "app/src-tauri/src/lib.rs:44",
+    "app/src-tauri/src/lib.rs:129-131",
+    "app/src-tauri/src/lib.rs:825",
+    "app/src-tauri/src/lib.rs:842",
     "src/backend/handshake_core/src/api/atelier.rs:144",
     "src/backend/handshake_core/src/api/atelier.rs:146",
     "src/backend/handshake_core/src/atelier/mod.rs:101"
@@ -2048,17 +1878,16 @@
   {
    "file": "src/backend/handshake_core/src/atelier/stealth_window.rs",
    "what": "WHOLE FILE",
-   "lines": 1215,
+   "lines": 1172,
    "group": "route without user",
    "plain": "The list of reference windows in the old web panel is gone; the Windows app never had it.",
    "evidence": "Routes /atelier/stealth/windows (2) have no native user. AtelierPanel.tsx and app/src-tauri/src/commands/stealth_ref.rs do use this code.",
    "must_change_too": [
     "app/src-tauri/src/commands/stealth_ref.rs (370 lines)",
-    "app/src-tauri/src/lib.rs:45",
-    "app/src-tauri/src/lib.rs:132-134",
-    "app/src-tauri/src/lib.rs:278-280",
-    "app/src-tauri/src/lib.rs:975",
-    "app/src-tauri/src/lib.rs:992",
+    "app/src-tauri/src/lib.rs:44",
+    "app/src-tauri/src/lib.rs:129-131",
+    "app/src-tauri/src/lib.rs:825",
+    "app/src-tauri/src/lib.rs:842",
     "src/backend/handshake_core/src/api/atelier.rs:144",
     "src/backend/handshake_core/src/api/atelier.rs:146",
     "src/backend/handshake_core/src/atelier/mod.rs:101"
@@ -2067,7 +1896,7 @@
   },
   {
    "file": "src/backend/handshake_core/src/api/atelier.rs",
-   "what": "struct DeletionControlsRequest 835-839; fn preview_deletion_impact 841-868; fn archive_deletion_targets 870-897; fn restore_deletion_targets 899-926",
+   "what": "struct DeletionControlsRequest 821-825; fn preview_deletion_impact 827-854; fn archive_deletion_targets 856-883; fn restore_deletion_targets 885-912",
    "lines": 89,
    "group": "route without user",
    "plain": "Nothing today: no screen offers putting characters or images in the bin this way.",
@@ -2143,7 +1972,7 @@
   },
   {
    "file": "src/frontend/handshake_native/src/backend_client.rs",
-   "what": "method AtelierClient::fetch_prompt_feedback_cases 23926-23967; method AtelierClient::prompt_feedback_verdict_actor_request 21148-21175; method AtelierClient::prompt_feedback_rulepacks_request 21220-21227; method AtelierClient::prompt_feedback_cases_request 21115-21146",
+   "what": "method AtelierClient::fetch_prompt_feedback_cases 20460-20501; method AtelierClient::prompt_feedback_verdict_actor_request 17682-17709; method AtelierClient::prompt_feedback_rulepacks_request 17754-17761; method AtelierClient::prompt_feedback_cases_request 17649-17680",
    "lines": 110,
    "group": "nothing calls it",
    "plain": "Nothing.",
@@ -2153,7 +1982,7 @@
   },
   {
    "file": "src/frontend/handshake_native/src/backend_client.rs",
-   "what": "method AtelierClient::sheet_version_request 21528-21535",
+   "what": "method AtelierClient::sheet_version_request 18062-18069",
    "lines": 8,
    "group": "nothing calls it",
    "plain": "Nothing.",
@@ -2172,8 +2001,7 @@
     "app/src/App.tsx:24",
     "app/src/App.tsx:193",
     "app/src/App.tsx:1812",
-    "app/src/lib/api.ts:2816-2979",
-    "app/tests/atelier/atelier_nav.spec.ts"
+    "app/src/lib/api.ts:2816-2979"
    ],
    "decision_why": "part of the old web app; decided with that app in MT-221"
   },
@@ -2206,7 +2034,7 @@
    "what": "method AtelierStore::with_event_ledger 1031-1038",
    "lines": 8,
    "group": "nothing calls it",
-   "decision_why": "the old web app calls it at start-up (app/src-tauri/src/lib.rs:969); goes with that app in MT-221"
+   "decision_why": "the old web app calls it at start-up (app/src-tauri/src/lib.rs:819); goes with that app in MT-221"
   }
  ],
  "tables": [
@@ -2683,7 +2511,7 @@
   {
    "stored": "Canvas references of kind \"moodboard\"",
    "group": "mood boards",
-   "note": "loom_canvas_store.rs:1018-1023"
+   "note": "loom_canvas_store.rs:749-754"
   },
   {
    "stored": "Setting ckc.book-mode with value \"story\" or \"moodboard\"",
@@ -2767,13 +2595,13 @@
   },
   {
    "file": "src/backend/handshake_core/src/atelier/collections.rs",
-   "lines": "2129-2412, 3053-3247",
+   "lines": "2129-2412, 3025-3219",
    "for_mt": "MT-259, MT-269",
    "why": "Tags and removal for collections. On the delete list; example only."
   },
   {
    "file": "src/backend/handshake_core/src/atelier/intake.rs",
-   "lines": "2970-3129, 3785-3802",
+   "lines": "2970-3129, 3777-3794",
    "for_mt": "MT-270, MT-273",
    "why": "Older folder scan and the list of rejected images (AC273-8). On the delete list; example only."
   },
@@ -2785,7 +2613,7 @@
   },
   {
    "file": "src/frontend/handshake_native/src/graph/canvas_board.rs",
-   "lines": "657-665, 1311-1316, 2132-2150",
+   "lines": "657-665, 1301-1306, 2100-2118",
    "for_mt": "MT-263",
    "why": "Three canvas functions that only mood boards call outside tests. General canvas code, so left off the list."
   },
@@ -2800,6 +2628,385 @@
    "lines": "ranges of the tag proposal entry",
    "for_mt": "MT-259",
    "why": "Accepting or refusing tags that a model proposes (AC259-4, AC259-6). On the delete list; example only."
+  }
+ ],
+ "already_gone": {
+  "note": "MT-229 deleted these parts already. Lines are of aa90cb148.",
+  "lines": 543,
+  "whole_files_now_shorter": [
+   {
+    "file": "src/backend/handshake_core/src/atelier/comfy.rs",
+    "lines_before": 4185,
+    "lines_now": 4113
+   },
+   {
+    "file": "src/backend/handshake_core/src/atelier/dcc_flight_recorder.rs",
+    "lines_before": 649,
+    "lines_now": 557
+   },
+   {
+    "file": "src/backend/handshake_core/src/atelier/model_manual_merge.rs",
+    "lines_before": 995,
+    "lines_now": 993
+   },
+   {
+    "file": "src/backend/handshake_core/src/atelier/state_probe.rs",
+    "lines_before": 2473,
+    "lines_now": 2472
+   },
+   {
+    "file": "src/backend/handshake_core/src/atelier/transcript.rs",
+    "lines_before": 1603,
+    "lines_now": 1573
+   },
+   {
+    "file": "src/backend/handshake_core/src/diagnostics/bundle_manifest.rs",
+    "lines_before": 520,
+    "lines_now": 452
+   },
+   {
+    "file": "src/backend/handshake_core/src/diagnostics/product_anchor_matrix.rs",
+    "lines_before": 335,
+    "lines_now": 266
+   },
+   {
+    "file": "src/backend/handshake_core/src/flight_recorder/workflow_event_kinds.rs",
+    "lines_before": 239,
+    "lines_now": 164
+   },
+   {
+    "file": "src/backend/handshake_core/src/kernel/visual_diff_baseline.rs",
+    "lines_before": 778,
+    "lines_now": 695
+   }
+  ],
+  "ranges_now_shorter": [
+   {
+    "file": "src/backend/handshake_core/src/atelier/source_evidence.rs",
+    "old": [
+     234,
+     362
+    ],
+    "new": [
+     234,
+     349
+    ],
+    "what": "delete: fn core_data_source_evidence_matrix"
+   },
+   {
+    "file": "src/backend/handshake_core/src/atelier/source_evidence.rs",
+    "old": [
+     364,
+     550
+    ],
+    "new": [
+     351,
+     517
+    ],
+    "what": "delete: fn pose_comfy_source_evidence_matrix"
+   },
+   {
+    "file": "src/backend/handshake_core/src/atelier/source_evidence.rs",
+    "old": [
+     552,
+     748
+    ],
+    "new": [
+     519,
+     697
+    ],
+    "what": "delete: fn pose_media_anchor_verification_matrix"
+   }
+  ],
+  "must_change_too_references_removed": 167
+ },
+ "must_also_go": [
+  {
+   "kind": "must go for the build",
+   "file": "src/backend/handshake_ckc_search_metrics/src/lib.rs",
+   "lines": [
+    5
+   ],
+   "why": "Re-exports compute_similarity_from_image_bytes, which the list deletes. Take that one name out of the line."
+  },
+  {
+   "kind": "must go for the build",
+   "file": "src/backend/handshake_ckc_sheet_parser/src/lib.rs",
+   "lines": [
+    16,
+    19
+   ],
+   "why": "Re-exports sheet functions that the list deletes. Keep only validate_sheet_field_selectors and SheetFieldSelector."
+  },
+  {
+   "kind": "must go for the build",
+   "file": "src/backend/handshake_core/src/atelier/bulk.rs",
+   "lines": [
+    15,
+    17
+   ],
+   "why": "The import from exports.rs is three lines; the list names only the first. The whole import goes."
+  },
+  {
+   "kind": "must go for the build",
+   "file": "src/backend/handshake_core/src/atelier/mod.rs",
+   "lines": [
+    112,
+    115
+   ],
+   "why": "The re-export of filesystem_health is four lines; the list names only the first. All four go."
+  },
+  {
+   "kind": "must go for the build",
+   "file": "src/backend/handshake_core/src/atelier/mod.rs",
+   "lines": [
+    126,
+    129
+   ],
+   "why": "The re-export of relationships is four lines; the list names only the first. All four go."
+  },
+  {
+   "kind": "must go for the build",
+   "file": "src/backend/handshake_core/src/api/atelier.rs",
+   "lines": [
+    103,
+    110
+   ],
+   "why": "Two routes of the file check: the list names only the handler lines. The whole .route(...) calls go."
+  },
+  {
+   "kind": "must go for the build",
+   "file": "src/backend/handshake_core/src/api/atelier.rs",
+   "lines": [
+    117,
+    120
+   ],
+   "why": "Route of the clipboard import: the list names only the handler line. The whole .route(...) call goes."
+  },
+  {
+   "kind": "must go for the build",
+   "file": "src/backend/handshake_core/src/api/atelier_ckc_ops.rs",
+   "lines": "routes at 88-99 and around 110",
+   "why": "Same for three model lease and receipt routes. In 88-91 only .get(list_model_operation_leases) goes; the post stays."
+  },
+  {
+   "kind": "must go for the build",
+   "file": "src/backend/handshake_core/src/api/atelier_ckc_sheets.rs",
+   "lines": [
+    84,
+    111
+   ],
+   "why": "Same for the document, story and mood board routes: whole .route(...) calls."
+  },
+  {
+   "kind": "must go for the build",
+   "file": "src/backend/handshake_core/src/api/atelier.rs",
+   "lines": [
+    451,
+    456
+   ],
+   "why": "struct MoodboardSnapshotEventCount: used only by the mood board count that goes. Without removal it is an unused type (a warning)."
+  },
+  {
+   "kind": "must go for the build",
+   "file": "src/backend/handshake_core/Cargo.lock",
+   "lines": [
+    2966,
+    2976
+   ],
+   "why": "Entry of the deleted mood board crate, and its name at line 3068. Cargo rewrites it offline; --locked fails until then."
+  },
+  {
+   "kind": "must go for the build",
+   "file": "app/src-tauri/Cargo.lock",
+   "lines": [
+    3397,
+    3407
+   ],
+   "why": "The same entry for the old web app, and its name at line 3499."
+  }
+ ],
+ "do_not_touch": [
+  {
+   "kind": "still used, leave it",
+   "file": "many",
+   "lines": [
+    "src/backend/handshake_core/src/atelier/action_receipt.rs:78",
+    "src/backend/handshake_core/src/atelier/action_receipt.rs:98",
+    "src/backend/handshake_core/src/atelier/action_receipt.rs:120",
+    "src/backend/handshake_core/src/atelier/action_receipt.rs:149",
+    "src/backend/handshake_core/src/atelier/action_receipt.rs:173",
+    "src/backend/handshake_core/src/atelier/action_receipt.rs:203",
+    "src/backend/handshake_core/src/atelier/action_receipt.rs:249",
+    "src/backend/handshake_core/src/atelier/action_receipt.rs:274",
+    "src/backend/handshake_core/src/atelier/action_receipt.rs:380",
+    "src/backend/handshake_core/src/atelier/prompt_feedback/mod.rs:345",
+    "src/backend/handshake_core/src/atelier/prompt_feedback/mod.rs:360",
+    "src/backend/handshake_core/src/atelier/prompt_feedback/mod.rs:471",
+    "src/backend/handshake_core/src/atelier/prompt_feedback/mod.rs:565",
+    "src/backend/handshake_core/src/atelier/prompt_feedback/mod.rs:730",
+    "src/backend/handshake_core/src/atelier/prompt_feedback/mod.rs:734",
+    "src/backend/handshake_core/src/atelier/prompt_feedback/mod.rs:1225",
+    "src/backend/handshake_core/src/atelier/prompt_feedback/mod.rs:1252",
+    "src/backend/handshake_core/src/api/atelier_ckc_ops.rs:134",
+    "src/backend/handshake_core/src/api/atelier_ckc_ops.rs:147",
+    "src/backend/handshake_core/src/api/atelier_ckc_ops.rs:167",
+    "src/backend/handshake_core/src/api/atelier_ckc_ops.rs:1019",
+    "src/backend/handshake_core/src/api/atelier_ckc_ops.rs:1038",
+    "src/backend/handshake_core/src/api/atelier_ckc_ops.rs:1059",
+    "src/backend/handshake_core/src/api/atelier_ckc_ops.rs:1134",
+    "src/backend/handshake_core/src/api/atelier_ckc_ops.rs:1236",
+    "src/backend/handshake_core/src/api/atelier_ckc_ops.rs:1410",
+    "src/backend/handshake_core/src/atelier/prompt_feedback/model.rs:255",
+    "src/backend/handshake_core/src/api/atelier_ckc_intake_facial.rs:1808",
+    "src/backend/handshake_core/src/api/atelier_ckc_intake_facial.rs:2816",
+    "src/backend/handshake_core/src/api/atelier_ckc_intake_facial.rs:2886",
+    "src/backend/handshake_core/src/api/atelier_ckc_intake_facial.rs:2938",
+    "src/backend/handshake_core/src/api/atelier_ckc_intake_facial.rs:2939",
+    "src/backend/handshake_core/src/api/atelier_ckc_intake_facial.rs:2976"
+   ],
+   "why": "These 33 must_change_too lines of command_corpus.rs are a false match: they are fields called recovery_hint or description, not the deleted functions of that name. Product code uses them. Do not change them."
+  },
+  {
+   "kind": "still used, leave it",
+   "file": "src/backend/handshake_core/src/knowledge_code_index",
+   "lines": [
+    "src/backend/handshake_core/src/knowledge_code_index/engine.rs:2594",
+    "src/backend/handshake_core/src/knowledge_code_index/engine.rs:3260",
+    "src/backend/handshake_core/src/knowledge_code_index/engine.rs:70",
+    "src/backend/handshake_core/src/knowledge_code_index/mod.rs:80"
+   ],
+   "why": "These must_change_too lines of atelier/relationships.rs are a false match: they belong to another module that is also called relationships. Do not change them."
+  }
+ ],
+ "manual_and_notes": [
+  {
+   "file": "src/backend/handshake_core/src/user_manual/seed.rs",
+   "lines": [
+    9377
+   ],
+   "why": "The old list pointed at seed.rs:12411, a test that MT-229 deleted. The product line that copies the command list into the user manual is 9377. It needs no edit by itself.",
+   "decision": "No edit."
+  },
+  {
+   "file": "src/backend/handshake_core/src/model_manual/content.rs",
+   "lines": [
+    120,
+    131
+   ],
+   "why": "Manual group atelier_documents_scripts: all its commands are on the list, so the group stays behind empty. Delete it too?",
+   "decision": "DELETE: an empty manual group."
+  },
+  {
+   "file": "src/backend/handshake_core/src/model_manual/content.rs",
+   "lines": [
+    132,
+    141
+   ],
+   "why": "Manual group atelier_moodboards: all its commands are on the list, so the group stays behind empty. Delete it too?",
+   "decision": "DELETE: an empty manual group."
+  },
+  {
+   "file": "src/backend/handshake_core/src/model_manual/content.rs",
+   "lines": [
+    142,
+    151
+   ],
+   "why": "Manual group atelier_relationships: all its commands are on the list, so the group stays behind empty. Delete it too?",
+   "decision": "DELETE: an empty manual group."
+  },
+  {
+   "file": "src/backend/handshake_core/src/model_manual/content.rs",
+   "lines": [
+    177,
+    186
+   ],
+   "why": "Manual group atelier_reset_recovery: all its commands are on the list, so the group stays behind empty. Delete it too?",
+   "decision": "DELETE: an empty manual group."
+  },
+  {
+   "file": "src/backend/handshake_core/src/model_manual/content.rs",
+   "lines": [
+    202,
+    215
+   ],
+   "why": "Manual group atelier_pose_sidecar_and_identity: all its commands are on the list, so the group stays behind empty. Delete it too?",
+   "decision": "DELETE: an empty manual group."
+  },
+  {
+   "file": "src/backend/handshake_core/src/model_manual/content.rs",
+   "lines": [
+    216,
+    229
+   ],
+   "why": "Manual group atelier_comfy_workflow_receipts: all its commands are on the list, so the group stays behind empty. Delete it too?",
+   "decision": "DELETE: an empty manual group."
+  },
+  {
+   "file": "src/backend/handshake_core/src/model_manual/content.rs",
+   "lines": [
+    321,
+    331
+   ],
+   "why": "Manual group diagnostics_pose_row_merge: all its commands are on the list, so the group stays behind empty. Delete it too?",
+   "decision": "DELETE: an empty manual group."
+  },
+  {
+   "file": "src/backend/handshake_core/src/model_manual/content.rs",
+   "lines": [
+    3487,
+    3505
+   ],
+   "why": "Manual workflow diagnostics_integration_smoke_path still tells the reader to use diagnostics_debug_bundle_export, which the list deletes. Reword or delete it?",
+   "decision": "DELETE the workflow if all its steps are gone; otherwise reword it so that it names only what still exists."
+  },
+  {
+   "file": "src/backend/handshake_core/src/model_manual/content.rs",
+   "lines": [
+    3506,
+    3521
+   ],
+   "why": "Manual workflow diagnostics_red_team_drift_guards still tells the reader to use diagnostics_manual_drift_guard, which the list deletes. Reword or delete it?",
+   "decision": "DELETE the workflow if all its steps are gone; otherwise reword it so that it names only what still exists."
+  },
+  {
+   "file": "src/backend/handshake_core/src/model_manual/content.rs",
+   "lines": [
+    3522,
+    3538
+   ],
+   "why": "Manual workflow diagnostics_core_row_merge still tells the reader to use diagnostics_core_row_merge, which the list deletes. Reword or delete it?",
+   "decision": "DELETE the workflow if all its steps are gone; otherwise reword it so that it names only what still exists."
+  },
+  {
+   "file": "src/backend/handshake_core/src/model_manual/content.rs",
+   "lines": [
+    3539,
+    3553
+   ],
+   "why": "Manual workflow diagnostics_pose_row_merge still tells the reader to use diagnostics_pose_row_merge, which the list deletes. Reword or delete it?",
+   "decision": "DELETE the workflow if all its steps are gone; otherwise reword it so that it names only what still exists."
+  },
+  {
+   "file": "src/backend/handshake_core/src/model_manual/content.rs",
+   "lines": [
+    3554,
+    3570
+   ],
+   "why": "Manual workflow diagnostics_owned_row_merge still tells the reader to use diagnostics_owned_row_merge, which the list deletes. Reword or delete it?",
+   "decision": "DELETE the workflow if all its steps are gone; otherwise reword it so that it names only what still exists."
+  },
+  {
+   "file": "src/backend/handshake_core/src/storage/surreal/schema.surql",
+   "lines": "3478-3481 and 3734-3736",
+   "why": "Comments about table atelier_screenshot_artifact_storage, which the list deletes. Comment only.",
+   "decision": "DELETE the comment with the table."
+  },
+  {
+   "file": "app/MODEL_MANUAL.md",
+   "lines": "generated",
+   "why": "It must be generated again; no separate deletion.",
+   "decision": "Generate again after the deletion."
   }
  ]
 }
