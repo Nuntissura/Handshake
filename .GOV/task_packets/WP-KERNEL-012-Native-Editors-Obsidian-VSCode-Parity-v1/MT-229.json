@@ -331,7 +331,7 @@
     "list_sha256_lf": "115a84e5567e3a9ddd97f38e4bca2d3c20bc1295bb330799332f48d047e6b19c",
     "extra_removals": {
       "list_ref": "WP-KERNEL-012-test-code-extra-removals-20270101.json",
-      "list_sha256_lf": "1de4d245f58b128cf5c00412074098c511555dfda0bc19dbb5647841c41947a1",
+      "list_sha256_lf": "f9dde6f14dc651a24e66afda73afa2fddd13279d2649ffc7406c0cda179dcf58",
       "by": "Operator, in chat, 2027-01-01",
       "words": "approved",
       "question": "Do you approve those extra removals (the 217 unused test helpers, the 19 manual entries about tests and the leftover settings): approved, or put them back?",
@@ -342,11 +342,16 @@
         "CI setup step",
         "configuration line"
       ],
-      "not_named_in_the_question": [
-        "built-in manual section",
-        "dead static",
-        "migration-plan row"
-      ]
+      "second_approval": {
+        "by": "Operator, in chat, 2027-01-01",
+        "words": "approved",
+        "question": "Do you also approve removing these 11 small leftovers (the five manual parts, the three plan rows with their label, and the unused counter): approved, or put them back?",
+        "covers": [
+          "built-in manual section",
+          "dead static",
+          "migration-plan row"
+        ]
+      }
     }
   }
 }

@@ -1983,7 +1983,7 @@
      "size": 2
     }
    ],
-   "approved": false
+   "approved": true
   },
   {
    "kind": "built-in manual tool entry",
@@ -2238,7 +2238,7 @@
      "size": 4
     }
    ],
-   "approved": false
+   "approved": true
   },
   {
    "kind": "migration-plan row",
@@ -2293,7 +2293,7 @@
      "size": 1
     }
    ],
-   "approved": false
+   "approved": true
   },
   {
    "kind": "Cargo dependency or feature",
