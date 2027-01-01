@@ -1165,6 +1165,14 @@ fn ckc_book_page_widths(available_width: f32, has_middle: bool) -> CkcBookPageWi
     }
 }
 
+/// The scope of one book page. The pages may stand side by side, but a child takes over the layout of its
+/// parent, so each page says itself that its own content runs from top to bottom.
+fn ckc_book_page_scope(author_id: &str) -> egui::UiBuilder {
+    egui::UiBuilder::new()
+        .id_salt(egui::Id::new(author_id))
+        .layout(egui::Layout::top_down(egui::Align::Min))
+}
+
 fn constrain_ckc_book_page(ui: &mut egui::Ui, width: f32) {
     ui.set_min_width(width);
     ui.set_max_width(width);
@@ -9980,9 +9988,7 @@ impl AtelierPanelRuntime {
                     ui.with_layout(book_layout, |ui| {
                         let left_response = ui
                             .scope_builder(
-                                egui::UiBuilder::new().id_salt(egui::Id::new(
-                                    ATELIER_CKC_BOOK_LEFT_MEDIA_AUTHOR_ID,
-                                )),
+                                ckc_book_page_scope(ATELIER_CKC_BOOK_LEFT_MEDIA_AUTHOR_ID),
                                 |ui| {
                                     constrain_ckc_book_page(ui, page_widths.left);
                                     let mut scroll = egui::ScrollArea::vertical()
@@ -10548,8 +10554,7 @@ impl AtelierPanelRuntime {
                         if has_middle {
                             let middle_response = ui
                                 .scope_builder(
-                                    egui::UiBuilder::new()
-                                        .id_salt(egui::Id::new(ATELIER_CKC_BOOK_MIDDLE_AUTHOR_ID)),
+                                    ckc_book_page_scope(ATELIER_CKC_BOOK_MIDDLE_AUTHOR_ID),
                                     |ui| {
                                         constrain_ckc_book_page(ui, page_widths.middle);
                                         let mut scroll = egui::ScrollArea::vertical()
@@ -10582,9 +10587,7 @@ impl AtelierPanelRuntime {
                         }
                         let right_response = ui
                             .scope_builder(
-                                egui::UiBuilder::new().id_salt(egui::Id::new(
-                                    ATELIER_CKC_BOOK_RIGHT_SHEET_AUTHOR_ID,
-                                )),
+                                ckc_book_page_scope(ATELIER_CKC_BOOK_RIGHT_SHEET_AUTHOR_ID),
                                 |ui| {
                                     constrain_ckc_book_page(ui, page_widths.right);
                                     let mut scroll = egui::ScrollArea::vertical()
