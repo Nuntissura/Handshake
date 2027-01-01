@@ -1483,5 +1483,45 @@
     ],
     "acceptance_ref": "#/closure_unit/acceptance_refs",
     "proof_ref": "#/proof/checks"
+  },
+  "startup_remediation_20270101": {
+    "kind": "OPERATOR_DIRECTED_REMEDIATION",
+    "operator_words": "lets fix these first",
+    "operator_list": [
+      "After sign-in, no workspace opened in the live test.",
+      "Startup is sometimes slow, up to about 13 seconds, and the crash watcher can wrongly call that a freeze.",
+      "Eight tests fail in the model runtime screen, Settings, the search bar and Operator Chat. One of them is about Handshake not remembering your chosen model at the next start."
+    ],
+    "scope_note": "Recorded here because the start-up criteria of this MT cover the area. The status of MT-199 and MT-202 does not change.",
+    "product_commit": "aa90cb148dc7e0b0a2386b88e33afee5afdb1ced",
+    "product_tree": "d3099b1f78b213f5d5d1143dbd89f416686adc14",
+    "parent": "787147e987f52acadeeb8c8e6cdb55b8c44df206",
+    "branch": "feat/WP-KERNEL-012",
+    "patches_sha256": {
+      "backend/sandbox-check-at-opening.patch": "0853a44477934d96d638d53aae5544cd73bd331bb6483f11fab2a641047127dd",
+      "native-start/native-start.patch": "8b697a0274d2fe97094f8365e6e9bde566bf20c580bfaf93ea3b47c5c40dda7b",
+      "native-tests/native-tests.patch": "0d88c2f4523cc5f813804e543ad7200b0bb03f63b46964069c32a73eb15e7dd1"
+    },
+    "adversarial_review": "All three patches GREEN. The chat patch was RED first on two faults in operator_chat_pane.rs; both repaired and rechecked.",
+    "independent_check": {
+      "verdict_ref": "Handshake_Artifacts/WP-KERNEL-012/MT-199/startup-fix-20261231/startup-fix-verdict.json",
+      "sha256": "9e7b78794df717fd70653345e2706c29fb583f76760288a40d3bb1f4d333a75a",
+      "outcomes": {
+        "workspace_opens_without_waiting_for_sandbox_checks": "MET. Live: opening settled 8.9 s after the sandbox check began; recovery ran 2.5 s before that check ended. The sandboxes answered fast in this run (2.5 s), so an opening with slow sandboxes was not seen live.",
+        "slow_start_is_not_a_freeze_and_a_real_freeze_is": "MET from unit and watcher cases. The live start was fast (first frame after 1.845 s), so no slow start was seen live with the new watcher.",
+        "remembered_model_and_eight_cases": "MET. A newer choice winning is tested for Operator Chat and only read for Runtime Chat. Not tried across a real restart of the app."
+      },
+      "live_case": "mt008_production_socket_diagnostics_scope_and_detached_capture ran once and FAILED after the opening, at live_socket.rs:965 called from 1714."
+    },
+    "slow_start_cause": "The first start from a new program path took 7.8 s to the first frame, 6.0 s of it in vkCreateSwapchainKHR while the NVIDIA driver filled the Windows shader cache. The second start took 1.9 s. No speed change was made.",
+    "open_findings": [
+      "An agent click made before the crash watcher is connected to the backend is carried out, but its receipt is not stored durably (live_socket.rs:965). By reading only: the receipt needs the key of the adopted watcher and the live case does not wait for it. None of the files involved are in this commit.",
+      "Palmistry cases red outside this change: tier3_artifacts_are_typed_allowlist_only, open_default_or_sibling_falls_back_to_a_local_dir, shipped_handler_captures_dump_and_thread_id_via_real_roundtrip.",
+      "Runtime Chat: the open model list closes when the remembered model arrives; the list has no way to close without a choice.",
+      "Closing shortly after opening can leave the backend process alive for up to about 30 s while the jail probe waits for its lock.",
+      "If the sandbox check task panics, every sandbox request says try again until the workspace is opened again.",
+      "The Settings search field has no accessible name. The search bar may repaint every frame while an input method composes text (unproven)."
+    ],
+    "credential_entry_left_by_the_live_run": "server/member-enrollment-recipient/admission-v1.handshake-member-enrollment-recipient-50418e1121fb374bc8124d186760307ed5ed76781a07b2b092ed1ee13ee7a88e"
   }
 }
