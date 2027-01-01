@@ -5,7 +5,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-280",
   "created_at_utc": "2027-01-01T21:20:21Z",
-  "updated_at_utc": "2027-01-01T21:20:21Z",
+  "updated_at_utc": "2027-01-01T22:14:02Z",
   "identity": {
     "mt_id": "MT-280",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -41,7 +41,9 @@
       "AC280-3",
       "AC280-4",
       "AC280-5",
-      "AC280-6"
+      "AC280-6",
+      "AC280-7",
+      "AC280-8"
     ],
     "materialized_acceptance": [
       {
@@ -67,6 +69,14 @@
       {
         "id": "AC280-6",
         "text": "The logic is in small crates without drawing code."
+      },
+      {
+        "id": "AC280-7",
+        "text": "Shortcuts can be searched and recorded by pressing them; a double use is shown; a shortcut can depend on where the person works."
+      },
+      {
+        "id": "AC280-8",
+        "text": "The Windows shortcuts of VS Code are the start, Obsidian shortcuts work in notes, and every shortcut that a menu shows works."
       }
     ]
   },
@@ -103,7 +113,14 @@
       "Any path that the lead has not granted"
     ],
     "reuse_first": "Move code that already works before writing new code. Old code that is touched follows HBR-CHANGE-002.",
-    "foreground_or_interactive_tools_forbidden": true
+    "foreground_or_interactive_tools_forbidden": true,
+    "parity_rows": [
+      "O-150",
+      "O-151",
+      "V-137",
+      "V-138",
+      "V-139"
+    ]
   },
   "proof": {
     "rule": "The running app or module shows each criterion once. Keep at most a few automated checks: only for rights, privacy, saving, recovery or deletion. No test that only tests another test.",
@@ -117,7 +134,9 @@
           "AC280-3",
           "AC280-4",
           "AC280-5",
-          "AC280-6"
+          "AC280-6",
+          "AC280-7",
+          "AC280-8"
         ],
         "command_or_method": "Show each criterion once in the running app, on the named commit.",
         "expected": "Each criterion is seen as written.",
@@ -167,7 +186,9 @@
       "AC280-3: One page shows the health of the backend and the database, recent events and the last log lines, without passwords, keys or content.",
       "AC280-4: When a required program is missing, the app says which one and what to do.",
       "AC280-5: A person exports a debug file to a chosen place; it holds no passwords, keys or content, and says what was left out.",
-      "AC280-6: The logic is in small crates without drawing code."
+      "AC280-6: The logic is in small crates without drawing code.",
+      "AC280-7: Shortcuts can be searched and recorded by pressing them; a double use is shown; a shortcut can depend on where the person works.",
+      "AC280-8: The Windows shortcuts of VS Code are the start, Obsidian shortcuts work in notes, and every shortcut that a menu shows works."
     ],
     "non_goals": [
       "Measuring memory of other programs",

@@ -1,0 +1,231 @@
+{
+  "schema_id": "hsk.microtask_contract@1",
+  "schema_version": "microtask_contract_v1",
+  "contract_authority": "PRIMARY_MACHINE_READABLE",
+  "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+  "mt_id": "MT-290",
+  "created_at_utc": "2027-01-01T22:14:02Z",
+  "updated_at_utc": "2027-01-01T22:14:02Z",
+  "identity": {
+    "mt_id": "MT-290",
+    "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+    "title": "Code editor in the new window",
+    "group": "Stock parity",
+    "version": 1,
+    "contract_revision": 1
+  },
+  "governance_basis": {
+    "pin_rule_ref": "packet.json#/governance_pin",
+    "build_rules_version_at_authoring": "2.0.0 (.GOV/roles_shared/records/HANDSHAKE_BUILD_RULES.json)",
+    "opened_by": "Development Lead, under packet.json#/operator_delegation_20270101",
+    "decision_ref": "packet.json#/operator_direction_stock_parity_20270101"
+  },
+  "context_capsule": {
+    "specification_anchor_refs": [
+      ".GOV/spec/SPEC_CURRENT.md (v02.235)"
+    ],
+    "read_context": [
+      "packet.json#/operator_direction_stock_parity_20270101",
+      "WP-KERNEL-012-stock-parity-20270101.json (rows of this microtask)",
+      "Handshake_Artifacts/WP-KERNEL-012/parity/design.md"
+    ],
+    "module_maintenance_refs": [
+      "MT-290.json#/execution/module_change_stage"
+    ]
+  },
+  "closure_unit": {
+    "outcome": "A person edits files on disk as in VS Code.",
+    "acceptance_refs": [
+      "AC290-1",
+      "AC290-2",
+      "AC290-3",
+      "AC290-4",
+      "AC290-5",
+      "AC290-6",
+      "AC290-7"
+    ],
+    "materialized_acceptance": [
+      {
+        "id": "AC290-1",
+        "text": "A file opens by part of its name, by double click, from Windows and from a link."
+      },
+      {
+        "id": "AC290-2",
+        "text": "It is saved by hand or by itself, in the same encoding and with the same line ends, or in another one by choice."
+      },
+      {
+        "id": "AC290-3",
+        "text": "Formatting works for the file, a selection, and on saving, pasting and typing."
+      },
+      {
+        "id": "AC290-4",
+        "text": "Settings per language and .editorconfig are used."
+      },
+      {
+        "id": "AC290-5",
+        "text": "Snippets, own snippets, Emmet and file paths complete while typing. Spelling is marked in the chosen languages."
+      },
+      {
+        "id": "AC290-6",
+        "text": "Pictures, sound, video and other files open in a view; a CSV file opens as a table."
+      },
+      {
+        "id": "AC290-7",
+        "text": "The language of a file can be changed in the status bar; all languages that VS Code ships have colours."
+      }
+    ]
+  },
+  "model_routing": {
+    "model_tier": "strong",
+    "tier_reason": "Split into picotasks at claim; small models take the picotasks.",
+    "sized_for_declared_tier": true,
+    "escalate_to_tier_on_blocker": "strong"
+  },
+  "attempt_budget": {
+    "max_attempts_per_failing_check": 2,
+    "written_diagnosis_required_before_further_attempts": true,
+    "exhausted_budget_outcome": "blocked_with_diagnosis"
+  },
+  "execution": {
+    "lane": "planned_implementation",
+    "module_change_stage": "host_adaptation",
+    "depends_on": [
+      "MT-285",
+      "MT-281",
+      "MT-283"
+    ],
+    "start_precondition": null,
+    "baseline_commit": "a2cbf7266",
+    "baseline_role": "Read the current head again at claim.",
+    "work_area": [
+      "src/frontend/handshake_code_screens/editor",
+      "src/frontend/handshake_code_editor/files",
+      "src/frontend/handshake_code_editor/highlight"
+    ],
+    "allowed_write_paths": [],
+    "allowed_write_paths_note": "The lead grants the exact files at claim, inside work_area, with one writer per file.",
+    "forbidden_write_paths": [
+      ".GOV/** from the product implementation lane",
+      "Any path that the lead has not granted"
+    ],
+    "reuse_first": "Move code that already works before writing new code. Old code that is touched follows HBR-CHANGE-002.",
+    "foreground_or_interactive_tools_forbidden": true,
+    "size": "large",
+    "can_run_beside": [
+      "MT-284",
+      "MT-286",
+      "MT-287",
+      "MT-288",
+      "MT-289",
+      "MT-295",
+      "MT-297",
+      "MT-298",
+      "MT-299",
+      "MT-300",
+      "MT-301",
+      "MT-302",
+      "MT-303",
+      "MT-304",
+      "MT-305",
+      "MT-307",
+      "MT-308",
+      "MT-309",
+      "MT-314",
+      "MT-315"
+    ],
+    "parity_rows": [
+      "V-022",
+      "V-023",
+      "V-027",
+      "V-028",
+      "V-030",
+      "V-031",
+      "V-032",
+      "V-033",
+      "V-034",
+      "V-146",
+      "V-147",
+      "V-150",
+      "V-151",
+      "V-152",
+      "V-153",
+      "O-031",
+      "VE-20",
+      "VE-23",
+      "VE-27",
+      "VE-30",
+      "VE-36"
+    ]
+  },
+  "proof": {
+    "rule": "The running app or module shows each criterion once. Keep at most a few automated checks: only for rights, privacy, saving, recovery or deletion. No test that only tests another test.",
+    "checks": [
+      {
+        "check_id": "MT290-RUN",
+        "executor_role": "KERNEL_BUILDER",
+        "claim_refs": [
+          "AC290-1",
+          "AC290-2",
+          "AC290-3",
+          "AC290-4",
+          "AC290-5",
+          "AC290-6",
+          "AC290-7"
+        ],
+        "command_or_method": "Show each criterion once in the running app, on the named commit.",
+        "expected": "Each criterion is seen as written.",
+        "evidence_required": [
+          "Commit",
+          "What was seen per criterion"
+        ]
+      }
+    ],
+    "independent_review_required": true,
+    "duplicate_parent_proof_forbidden": true
+  },
+  "authority_files": {
+    "microtask_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-290.json",
+    "packet_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/packet.json",
+    "codex": ".GOV/codex/Handshake_Codex_v1.4.md",
+    "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
+  },
+  "lifecycle": {
+    "status": "PENDING",
+    "depends_on": [
+      "MT-285",
+      "MT-281",
+      "MT-283"
+    ],
+    "blocks": [],
+    "active": false,
+    "validator_verdict": "PENDING",
+    "claimed_by": null,
+    "completed_by": null,
+    "next_actor": "Development Lead",
+    "needed_before": "End of WP-KERNEL-012"
+  },
+  "scope": {
+    "summary": "A person edits files on disk as in VS Code.",
+    "allowed_paths": [
+      "src/frontend/handshake_code_screens/editor",
+      "src/frontend/handshake_code_editor/files",
+      "src/frontend/handshake_code_editor/highlight"
+    ],
+    "allowed_paths_status": "AREA_ONLY; exact files are granted at claim",
+    "forbidden_paths": [
+      ".GOV/** from the product implementation lane"
+    ],
+    "acceptance_criteria": [
+      "AC290-1: A file opens by part of its name, by double click, from Windows and from a link.",
+      "AC290-2: It is saved by hand or by itself, in the same encoding and with the same line ends, or in another one by choice.",
+      "AC290-3: Formatting works for the file, a selection, and on saving, pasting and typing.",
+      "AC290-4: Settings per language and .editorconfig are used.",
+      "AC290-5: Snippets, own snippets, Emmet and file paths complete while typing. Spelling is marked in the chosen languages.",
+      "AC290-6: Pictures, sound, video and other files open in a view; a CSV file opens as a table.",
+      "AC290-7: The language of a file can be changed in the status bar; all languages that VS Code ships have colours."
+    ],
+    "non_goals": [
+      "Extension stores and third-party extensions"
+    ]
+  }
+}

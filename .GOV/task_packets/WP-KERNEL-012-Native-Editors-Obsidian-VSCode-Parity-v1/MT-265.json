@@ -305,5 +305,10 @@
     "review_verdict": "PENDING",
     "proof_records": [],
     "implementation_result": "NOT_IMPLEMENTED_NOT_RUN"
+  },
+  "change_by_stock_parity_20270101": {
+    "change": "Check with 10,000 notes and with one note of 1 MB.",
+    "basis": "packet.json#/operator_direction_stock_parity_20270101",
+    "applies": "After the trial and the approval of the Master Spec text"
   }
 }

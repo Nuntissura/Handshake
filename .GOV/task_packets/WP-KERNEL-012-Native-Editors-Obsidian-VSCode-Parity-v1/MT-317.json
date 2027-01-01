@@ -1,0 +1,193 @@
+{
+  "schema_id": "hsk.microtask_contract@1",
+  "schema_version": "microtask_contract_v1",
+  "contract_authority": "PRIMARY_MACHINE_READABLE",
+  "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+  "mt_id": "MT-317",
+  "created_at_utc": "2027-01-01T22:14:02Z",
+  "updated_at_utc": "2027-01-01T22:14:02Z",
+  "identity": {
+    "mt_id": "MT-317",
+    "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+    "title": "Web pages in a window",
+    "group": "Stock parity",
+    "version": 1,
+    "contract_revision": 1
+  },
+  "governance_basis": {
+    "pin_rule_ref": "packet.json#/governance_pin",
+    "build_rules_version_at_authoring": "2.0.0 (.GOV/roles_shared/records/HANDSHAKE_BUILD_RULES.json)",
+    "opened_by": "Development Lead, under packet.json#/operator_delegation_20270101",
+    "decision_ref": "packet.json#/operator_direction_stock_parity_20270101"
+  },
+  "context_capsule": {
+    "specification_anchor_refs": [
+      ".GOV/spec/SPEC_CURRENT.md (v02.235)"
+    ],
+    "read_context": [
+      "packet.json#/operator_direction_stock_parity_20270101",
+      "WP-KERNEL-012-stock-parity-20270101.json (rows of this microtask)",
+      "Handshake_Artifacts/WP-KERNEL-012/parity/design.md"
+    ],
+    "module_maintenance_refs": [
+      "MT-317.json#/execution/module_change_stage"
+    ]
+  },
+  "closure_unit": {
+    "outcome": "A web page opens as a tab beside notes and code.",
+    "acceptance_refs": [
+      "AC317-1",
+      "AC317-2",
+      "AC317-3",
+      "AC317-4"
+    ],
+    "materialized_acceptance": [
+      {
+        "id": "AC317-1",
+        "text": "A page opens in a tab, has a reading view, and can be saved as a note."
+      },
+      {
+        "id": "AC317-2",
+        "text": "A web page or video shows inside a note, after the person allowed the site."
+      },
+      {
+        "id": "AC317-3",
+        "text": "An own HTML file shows with a preview that follows changes, and with tools to inspect it."
+      },
+      {
+        "id": "AC317-4",
+        "text": "A page cannot read notes, files or sign-ins of Handshake."
+      }
+    ]
+  },
+  "model_routing": {
+    "model_tier": "strong",
+    "tier_reason": "Split into picotasks at claim; small models take the picotasks.",
+    "sized_for_declared_tier": true,
+    "escalate_to_tier_on_blocker": "strong"
+  },
+  "attempt_budget": {
+    "max_attempts_per_failing_check": 2,
+    "written_diagnosis_required_before_further_attempts": true,
+    "exhausted_budget_outcome": "blocked_with_diagnosis"
+  },
+  "execution": {
+    "lane": "planned_implementation",
+    "module_change_stage": "host_adaptation",
+    "depends_on": [
+      "MT-301",
+      "MT-291"
+    ],
+    "start_precondition": "Also needs: OWNER: browser part",
+    "baseline_commit": "a2cbf7266",
+    "baseline_role": "Read the current head again at claim.",
+    "work_area": [
+      "src/frontend/handshake_web_view"
+    ],
+    "allowed_write_paths": [],
+    "allowed_write_paths_note": "The lead grants the exact files at claim, inside work_area, with one writer per file.",
+    "forbidden_write_paths": [
+      ".GOV/** from the product implementation lane",
+      "Any path that the lead has not granted"
+    ],
+    "reuse_first": "Move code that already works before writing new code. Old code that is touched follows HBR-CHANGE-002.",
+    "foreground_or_interactive_tools_forbidden": true,
+    "size": "large",
+    "can_run_beside": [
+      "MT-287",
+      "MT-289",
+      "MT-292",
+      "MT-293",
+      "MT-294",
+      "MT-295",
+      "MT-296",
+      "MT-297",
+      "MT-298",
+      "MT-299",
+      "MT-300",
+      "MT-302",
+      "MT-303",
+      "MT-304",
+      "MT-305",
+      "MT-306",
+      "MT-307",
+      "MT-308",
+      "MT-309",
+      "MT-310",
+      "MT-311",
+      "MT-312",
+      "MT-313",
+      "MT-314",
+      "MT-315",
+      "MT-316",
+      "MT-318"
+    ],
+    "parity_rows": [
+      "O-020",
+      "O-118",
+      "V-132"
+    ]
+  },
+  "proof": {
+    "rule": "The running app or module shows each criterion once. Keep at most a few automated checks: only for rights, privacy, saving, recovery or deletion. No test that only tests another test.",
+    "checks": [
+      {
+        "check_id": "MT317-RUN",
+        "executor_role": "KERNEL_BUILDER",
+        "claim_refs": [
+          "AC317-1",
+          "AC317-2",
+          "AC317-3",
+          "AC317-4"
+        ],
+        "command_or_method": "Show each criterion once in the running app, on the named commit.",
+        "expected": "Each criterion is seen as written.",
+        "evidence_required": [
+          "Commit",
+          "What was seen per criterion"
+        ]
+      }
+    ],
+    "independent_review_required": true,
+    "duplicate_parent_proof_forbidden": true
+  },
+  "authority_files": {
+    "microtask_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-317.json",
+    "packet_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/packet.json",
+    "codex": ".GOV/codex/Handshake_Codex_v1.4.md",
+    "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
+  },
+  "lifecycle": {
+    "status": "PENDING",
+    "depends_on": [
+      "MT-301",
+      "MT-291"
+    ],
+    "blocks": [],
+    "active": false,
+    "validator_verdict": "PENDING",
+    "claimed_by": null,
+    "completed_by": null,
+    "next_actor": "Development Lead",
+    "needed_before": "End of WP-KERNEL-012"
+  },
+  "scope": {
+    "summary": "A web page opens as a tab beside notes and code.",
+    "allowed_paths": [
+      "src/frontend/handshake_web_view"
+    ],
+    "allowed_paths_status": "AREA_ONLY; exact files are granted at claim",
+    "forbidden_paths": [
+      ".GOV/** from the product implementation lane"
+    ],
+    "acceptance_criteria": [
+      "AC317-1: A page opens in a tab, has a reading view, and can be saved as a note.",
+      "AC317-2: A web page or video shows inside a note, after the person allowed the site.",
+      "AC317-3: An own HTML file shows with a preview that follows changes, and with tools to inspect it.",
+      "AC317-4: A page cannot read notes, files or sign-ins of Handshake."
+    ],
+    "non_goals": [
+      "Extension stores and third-party extensions"
+    ]
+  }
+}

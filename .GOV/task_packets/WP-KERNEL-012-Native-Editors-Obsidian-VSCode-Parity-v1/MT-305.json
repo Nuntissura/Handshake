@@ -1,0 +1,227 @@
+{
+  "schema_id": "hsk.microtask_contract@1",
+  "schema_version": "microtask_contract_v1",
+  "contract_authority": "PRIMARY_MACHINE_READABLE",
+  "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+  "mt_id": "MT-305",
+  "created_at_utc": "2027-01-01T22:14:02Z",
+  "updated_at_utc": "2027-01-01T22:14:02Z",
+  "identity": {
+    "mt_id": "MT-305",
+    "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+    "title": "Tasks, lists and formulas over all notes",
+    "group": "Stock parity",
+    "version": 1,
+    "contract_revision": 1
+  },
+  "governance_basis": {
+    "pin_rule_ref": "packet.json#/governance_pin",
+    "build_rules_version_at_authoring": "2.0.0 (.GOV/roles_shared/records/HANDSHAKE_BUILD_RULES.json)",
+    "opened_by": "Development Lead, under packet.json#/operator_delegation_20270101",
+    "decision_ref": "packet.json#/operator_direction_stock_parity_20270101"
+  },
+  "context_capsule": {
+    "specification_anchor_refs": [
+      ".GOV/spec/SPEC_CURRENT.md (v02.235)"
+    ],
+    "read_context": [
+      "packet.json#/operator_direction_stock_parity_20270101",
+      "WP-KERNEL-012-stock-parity-20270101.json (rows of this microtask)",
+      "Handshake_Artifacts/WP-KERNEL-012/parity/design.md"
+    ],
+    "module_maintenance_refs": [
+      "MT-305.json#/execution/module_change_stage"
+    ]
+  },
+  "closure_unit": {
+    "outcome": "Notes work as a small database, in the form of Obsidian Bases.",
+    "acceptance_refs": [
+      "AC305-1",
+      "AC305-2",
+      "AC305-3",
+      "AC305-4",
+      "AC305-5",
+      "AC305-6",
+      "AC305-7"
+    ],
+    "materialized_acceptance": [
+      {
+        "id": "AC305-1",
+        "text": "Notes show as table, board, cards or list, with saved views, filters inside filters, groups and sorting."
+      },
+      {
+        "id": "AC305-2",
+        "text": "A cell or card changes the property in its own note."
+      },
+      {
+        "id": "AC305-3",
+        "text": "The formulas and summaries of Obsidian Bases give the same results on a test set."
+      },
+      {
+        "id": "AC305-4",
+        "text": "Tasks of all notes are in one list with date and repeat; ticking one changes its note once and makes the next."
+      },
+      {
+        "id": "AC305-5",
+        "text": "Tasks with a time show in a day plan."
+      },
+      {
+        "id": "AC305-6",
+        "text": "A list shows only what the viewer may see. With 10,000 notes it opens within one second."
+      },
+      {
+        "id": "AC305-7",
+        "text": "A view is copied or exported as CSV. A Dataview query stays as text and says that it does not run."
+      }
+    ]
+  },
+  "model_routing": {
+    "model_tier": "strong",
+    "tier_reason": "Split into picotasks at claim; small models take the picotasks.",
+    "sized_for_declared_tier": true,
+    "escalate_to_tier_on_blocker": "strong"
+  },
+  "attempt_budget": {
+    "max_attempts_per_failing_check": 2,
+    "written_diagnosis_required_before_further_attempts": true,
+    "exhausted_budget_outcome": "blocked_with_diagnosis"
+  },
+  "execution": {
+    "lane": "planned_implementation",
+    "module_change_stage": "host_adaptation",
+    "depends_on": [
+      "MT-300",
+      "MT-301",
+      "MT-263"
+    ],
+    "start_precondition": null,
+    "baseline_commit": "a2cbf7266",
+    "baseline_role": "Read the current head again at claim.",
+    "work_area": [
+      "src/backend/handshake_note_queries",
+      "src/frontend/handshake_note_screens/bases"
+    ],
+    "allowed_write_paths": [],
+    "allowed_write_paths_note": "The lead grants the exact files at claim, inside work_area, with one writer per file.",
+    "forbidden_write_paths": [
+      ".GOV/** from the product implementation lane",
+      "Any path that the lead has not granted"
+    ],
+    "reuse_first": "Move code that already works before writing new code. Old code that is touched follows HBR-CHANGE-002.",
+    "foreground_or_interactive_tools_forbidden": true,
+    "size": "large",
+    "can_run_beside": [
+      "MT-287",
+      "MT-289",
+      "MT-290",
+      "MT-291",
+      "MT-292",
+      "MT-293",
+      "MT-294",
+      "MT-295",
+      "MT-296",
+      "MT-297",
+      "MT-298",
+      "MT-299",
+      "MT-302",
+      "MT-303",
+      "MT-304",
+      "MT-306",
+      "MT-307",
+      "MT-308",
+      "MT-309",
+      "MT-310",
+      "MT-311",
+      "MT-312",
+      "MT-313",
+      "MT-314",
+      "MT-315",
+      "MT-316",
+      "MT-317",
+      "MT-318"
+    ],
+    "parity_rows": [
+      "O-127",
+      "O-128",
+      "O-129",
+      "O-130",
+      "O-131",
+      "O-132",
+      "O-133",
+      "O-134",
+      "O-135",
+      "OP-dataview",
+      "OP-obsidian-tasks-plugin"
+    ]
+  },
+  "proof": {
+    "rule": "The running app or module shows each criterion once. Keep at most a few automated checks: only for rights, privacy, saving, recovery or deletion. No test that only tests another test.",
+    "checks": [
+      {
+        "check_id": "MT305-RUN",
+        "executor_role": "KERNEL_BUILDER",
+        "claim_refs": [
+          "AC305-1",
+          "AC305-2",
+          "AC305-3",
+          "AC305-4",
+          "AC305-5",
+          "AC305-6",
+          "AC305-7"
+        ],
+        "command_or_method": "Show each criterion once in the running app, on the named commit.",
+        "expected": "Each criterion is seen as written.",
+        "evidence_required": [
+          "Commit",
+          "What was seen per criterion"
+        ]
+      }
+    ],
+    "independent_review_required": true,
+    "duplicate_parent_proof_forbidden": true
+  },
+  "authority_files": {
+    "microtask_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-305.json",
+    "packet_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/packet.json",
+    "codex": ".GOV/codex/Handshake_Codex_v1.4.md",
+    "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
+  },
+  "lifecycle": {
+    "status": "PENDING",
+    "depends_on": [
+      "MT-300",
+      "MT-301",
+      "MT-263"
+    ],
+    "blocks": [],
+    "active": false,
+    "validator_verdict": "PENDING",
+    "claimed_by": null,
+    "completed_by": null,
+    "next_actor": "Development Lead",
+    "needed_before": "End of WP-KERNEL-012"
+  },
+  "scope": {
+    "summary": "Notes work as a small database, in the form of Obsidian Bases.",
+    "allowed_paths": [
+      "src/backend/handshake_note_queries",
+      "src/frontend/handshake_note_screens/bases"
+    ],
+    "allowed_paths_status": "AREA_ONLY; exact files are granted at claim",
+    "forbidden_paths": [
+      ".GOV/** from the product implementation lane"
+    ],
+    "acceptance_criteria": [
+      "AC305-1: Notes show as table, board, cards or list, with saved views, filters inside filters, groups and sorting.",
+      "AC305-2: A cell or card changes the property in its own note.",
+      "AC305-3: The formulas and summaries of Obsidian Bases give the same results on a test set.",
+      "AC305-4: Tasks of all notes are in one list with date and repeat; ticking one changes its note once and makes the next.",
+      "AC305-5: Tasks with a time show in a day plan.",
+      "AC305-6: A list shows only what the viewer may see. With 10,000 notes it opens within one second.",
+      "AC305-7: A view is copied or exported as CSV. A Dataview query stays as text and says that it does not run."
+    ],
+    "non_goals": [
+      "Extension stores and third-party extensions"
+    ]
+  }
+}

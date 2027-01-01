@@ -1,0 +1,2967 @@
+{
+ "file_id": "WP-KERNEL-012-stock-parity-20270101",
+ "file_kind": "function_list",
+ "updated_at": "2027-01-01",
+ "basis": "packet.json#/operator_direction_stock_parity_20270101",
+ "compared_with": "Obsidian 1.16.2 and VS Code 1.151",
+ "counts": {
+  "rows_on_the_four_lists": {
+   "obsidian": 175,
+   "vscode": 213,
+   "obsidian_plugins_take": 17,
+   "vscode_extensions_take": 19
+  },
+  "rows_total": 424,
+  "already_in_code": 51,
+  "to_place": 373,
+  "covered_by_new": 318,
+  "covered_by_existing": 39,
+  "covered": 357,
+  "excluded": 16,
+  "left_over": 0
+ },
+ "functions": [
+  {
+   "id": "O-001",
+   "function": "Edit a note with the layout shown while typing (Live Preview), revealing the Markdown marks at the cursor.",
+   "microtask": [
+    "MT-286"
+   ]
+  },
+  {
+   "id": "O-002",
+   "function": "Edit the whole note as raw Markdown (Source mode).",
+   "microtask": [
+    "MT-286"
+   ]
+  },
+  {
+   "id": "O-003",
+   "function": "Read a note in a clean reading view.",
+   "in_code": "read in the source, not tried in the app"
+  },
+  {
+   "id": "O-004",
+   "function": "Switch views with Ctrl+E, choose the default view for new tabs, and open the same note in editing and reading side by side.",
+   "microtask": [
+    "MT-286"
+   ]
+  },
+  {
+   "id": "O-005",
+   "function": "Type Markdown marks (#, -, 1., >, **, *, `, ==, [ ]) and have them become formatting.",
+   "microtask": [
+    "MT-286"
+   ]
+  },
+  {
+   "id": "O-006",
+   "function": "Use paragraphs, line breaks, bold, italic, strikethrough, inline code, quotes, bullet and numbered lists and nesting.",
+   "in_code": "read in the source, not tried in the app"
+  },
+  {
+   "id": "O-007",
+   "function": "Use headings of levels 1 to 6.",
+   "microtask": [
+    "MT-286"
+   ]
+  },
+  {
+   "id": "O-008",
+   "function": "Insert a horizontal rule and code blocks.",
+   "in_code": "read in the source, not tried in the app"
+  },
+  {
+   "id": "O-009",
+   "function": "Show syntax colours in note code blocks, including after a language name.",
+   "microtask": [
+    "MT-286"
+   ]
+  },
+  {
+   "id": "O-010",
+   "function": "Make task lists and tick a task by clicking it, also in reading view.",
+   "microtask": [
+    "MT-286"
+   ]
+  },
+  {
+   "id": "O-011",
+   "function": "Highlight text, also in six colours with a colour picker.",
+   "microtask": [
+    "MT-286"
+   ]
+  },
+  {
+   "id": "O-012",
+   "function": "Write inline and block comments (%% %%) hidden in reading view.",
+   "microtask": [
+    "MT-286"
+   ]
+  },
+  {
+   "id": "O-013",
+   "function": "Write footnotes, including inline footnotes, and renumber them.",
+   "microtask": [
+    "MT-286"
+   ]
+  },
+  {
+   "id": "O-014",
+   "function": "Insert callouts of all types with custom titles, folding and nesting, and change the type from a menu.",
+   "microtask": [
+    "MT-286"
+   ]
+  },
+  {
+   "id": "O-015",
+   "function": "Create tables and add or delete rows and columns.",
+   "in_code": "read in the source, not tried in the app"
+  },
+  {
+   "id": "O-016",
+   "function": "Align, sort and move table columns and rows, and paste spreadsheet cells into a table.",
+   "microtask": [
+    "MT-302"
+   ]
+  },
+  {
+   "id": "O-017",
+   "function": "Draw Mermaid diagrams from a code block, with internal-link nodes.",
+   "microtask": [
+    "MT-306"
+   ]
+  },
+  {
+   "id": "O-018",
+   "function": "Write LaTeX maths, inline and block (MathJax).",
+   "microtask": [
+    "MT-306"
+   ]
+  },
+  {
+   "id": "O-019",
+   "function": "Put HTML in a note and have it shown, cleaned of scripts.",
+   "microtask": [
+    "MT-306"
+   ]
+  },
+  {
+   "id": "O-020",
+   "function": "Embed a web page (iframe), a YouTube video or a tweet.",
+   "microtask": [
+    "MT-317"
+   ]
+  },
+  {
+   "id": "O-021",
+   "function": "Fold headings and indented lists, with fold all and fold less/more commands.",
+   "microtask": [
+    "MT-285"
+   ]
+  },
+  {
+   "id": "O-022",
+   "function": "Escape Markdown characters and use strict line breaks setting.",
+   "microtask": [
+    "MT-284"
+   ]
+  },
+  {
+   "id": "O-023",
+   "function": "Copy, cut, paste, undo, redo and move or select by word, line and page.",
+   "in_code": "read in the source, not tried in the app"
+  },
+  {
+   "id": "O-024",
+   "function": "Copy or cut the whole paragraph with nothing selected, delete the line with Ctrl+Shift+K, paste without formatting.",
+   "microtask": [
+    "MT-285"
+   ]
+  },
+  {
+   "id": "O-025",
+   "function": "Use several cursors and rectangular selection in a note.",
+   "microtask": [
+    "MT-285"
+   ]
+  },
+  {
+   "id": "O-026",
+   "function": "Find and replace in the open note.",
+   "in_code": "read in the source, not tried in the app"
+  },
+  {
+   "id": "O-027",
+   "function": "Find in view ignoring accents, select all matches, and find in sidebar views.",
+   "microtask": [
+    "MT-285"
+   ]
+  },
+  {
+   "id": "O-028",
+   "function": "Paste web content and have it converted to Markdown formatting, and paste rich text between notes.",
+   "microtask": [
+    "MT-303"
+   ]
+  },
+  {
+   "id": "O-029",
+   "function": "Auto-pair brackets and Markdown marks, smart lists, indent with Tab or spaces, indentation guides.",
+   "microtask": [
+    "MT-285"
+   ]
+  },
+  {
+   "id": "O-030",
+   "function": "Toggle line numbers, readable line length and inline title for notes.",
+   "microtask": [
+    "MT-285"
+   ]
+  },
+  {
+   "id": "O-031",
+   "function": "Spell check with chosen languages and a custom dictionary.",
+   "microtask": [
+    "MT-290"
+   ]
+  },
+  {
+   "id": "O-032",
+   "function": "Use right-to-left text in notes.",
+   "in_code": "read in the source, not tried in the app"
+  },
+  {
+   "id": "O-033",
+   "function": "Use Vim key bindings.",
+   "microtask": [
+    "MT-285"
+   ]
+  },
+  {
+   "id": "O-034",
+   "function": "Insert a command by typing / (Slash commands).",
+   "in_code": "read in the source, not tried in the app"
+  },
+  {
+   "id": "O-035",
+   "function": "See a note title and tags and edit them.",
+   "in_code": "read in the source, not tried in the app"
+  },
+  {
+   "id": "O-036",
+   "function": "Add own properties of types text, list, number, checkbox, date, date and time, with a date picker and hidden/visible/source display.",
+   "microtask": [
+    "MT-300"
+   ]
+  },
+  {
+   "id": "O-037",
+   "function": "See all properties of all notes, rename one everywhere, and see the active note properties in a sidebar (Properties view).",
+   "microtask": [
+    "MT-300"
+   ]
+  },
+  {
+   "id": "O-038",
+   "function": "Give a note cssclasses.",
+   "microtask": [
+    "MT-300"
+   ]
+  },
+  {
+   "id": "O-039",
+   "function": "Type #tag in a note, use nested tags and click a tag to see its notes.",
+   "in_code": "read in the source, not tried in the app"
+  },
+  {
+   "id": "O-040",
+   "function": "List all tags with counts, sorted by name or frequency, as a tree, and filter by one (Tags view).",
+   "microtask": [
+    "MT-300"
+   ]
+  },
+  {
+   "id": "O-041",
+   "function": "Rename a tag in every note, and nest or move tags by drag (new in 1.16).",
+   "microtask": [
+    "MT-300"
+   ]
+  },
+  {
+   "id": "O-042",
+   "function": "Link to a note by typing [[ with suggestions, and create a missing note from the link.",
+   "in_code": "read in the source, not tried in the app"
+  },
+  {
+   "id": "O-043",
+   "function": "Change the shown text of a link by hand (|display text).",
+   "microtask": [
+    "MT-288"
+   ]
+  },
+  {
+   "id": "O-044",
+   "function": "Link to a heading or to a block, including block ids and search for them across notes.",
+   "microtask": [
+    "MT-288"
+   ]
+  },
+  {
+   "id": "O-045",
+   "function": "Give a note aliases and link or search by them.",
+   "microtask": [
+    "MT-288"
+   ]
+  },
+  {
+   "id": "O-046",
+   "function": "Renaming or moving a note keeps all links working.",
+   "microtask": [
+    "MT-288"
+   ]
+  },
+  {
+   "id": "O-047",
+   "function": "Make and open web links in a note.",
+   "microtask": [
+    "MT-288"
+   ]
+  },
+  {
+   "id": "O-048",
+   "function": "Use Markdown-style links instead of wikilinks and choose shortest, relative or absolute paths.",
+   "microtask": [
+    "MT-288"
+   ]
+  },
+  {
+   "id": "O-049",
+   "function": "Embed another note inside a note.",
+   "in_code": "read in the source, not tried in the app"
+  },
+  {
+   "id": "O-050",
+   "function": "Embed only a heading section, a block or a list of another note.",
+   "microtask": [
+    "MT-301"
+   ]
+  },
+  {
+   "id": "O-051",
+   "function": "Embed images and videos and set image width and height.",
+   "microtask": [
+    "MT-301"
+   ]
+  },
+  {
+   "id": "O-052",
+   "function": "Embed and play audio files.",
+   "microtask": [
+    "MT-301"
+   ]
+  },
+  {
+   "id": "O-053",
+   "function": "Embed a PDF, with page and height.",
+   "microtask": [
+    "MT-309"
+   ]
+  },
+  {
+   "id": "O-054",
+   "function": "Embed a canvas, a base or search results (query block) in a note.",
+   "microtask": [
+    "MT-301"
+   ]
+  },
+  {
+   "id": "O-055",
+   "function": "Show external images by web address.",
+   "microtask": [
+    "MT-301"
+   ]
+  },
+  {
+   "id": "O-056",
+   "function": "Embed or open a file of another kind from a note.",
+   "microtask": [
+    "MT-301"
+   ]
+  },
+  {
+   "id": "O-057",
+   "function": "Create, save and reopen a note.",
+   "in_code": "read in the source, not tried in the app"
+  },
+  {
+   "id": "O-058",
+   "function": "Create a note with Ctrl+N, a New note button or a folder right-click.",
+   "microtask": [
+    "MT-287"
+   ]
+  },
+  {
+   "id": "O-059",
+   "function": "Notes save themselves as you type.",
+   "microtask": [
+    "MT-287"
+   ]
+  },
+  {
+   "id": "O-060",
+   "function": "Delete a note or folder, with confirmation and a choice of system trash, vault trash or permanent.",
+   "microtask": [
+    "MT-261"
+   ]
+  },
+  {
+   "id": "O-061",
+   "function": "Browse notes and folders in a tree and rename them.",
+   "in_code": "read in the source, not tried in the app"
+  },
+  {
+   "id": "O-062",
+   "function": "Move notes and folders by drag or \"Move to\", select several at once, and duplicate.",
+   "microtask": [
+    "MT-287"
+   ]
+  },
+  {
+   "id": "O-063",
+   "function": "Sort the tree by name, created or modified time, expand or collapse all, and auto-reveal the open note.",
+   "microtask": [
+    "MT-287"
+   ]
+  },
+  {
+   "id": "O-064",
+   "function": "Open a file in the default app, show it in Explorer, and copy its path.",
+   "excluded": "Notes live only in the database; a file is an export on demand and is not watched or opened as the note."
+  },
+  {
+   "id": "O-065",
+   "function": "Open and edit a Markdown file that lies outside the vault, also from Windows \"Open with\".",
+   "excluded": "Notes live only in the database; a file is an export on demand and is not watched or opened as the note."
+  },
+  {
+   "id": "O-066",
+   "function": "Attach files by paste from the clipboard (screenshot).",
+   "microtask": [
+    "MT-301"
+   ]
+  },
+  {
+   "id": "O-067",
+   "function": "Attach files by dragging from Windows into a note.",
+   "microtask": [
+    "MT-301"
+   ]
+  },
+  {
+   "id": "O-068",
+   "function": "Choose where new attachments and new notes are placed.",
+   "microtask": [
+    "MT-287"
+   ]
+  },
+  {
+   "id": "O-069",
+   "function": "Accept Markdown, canvas, base, the listed image, audio and video types, and PDF.",
+   "microtask": [
+    "MT-301"
+   ]
+  },
+  {
+   "id": "O-070",
+   "function": "See and edit files changed by other programs in the vault at once.",
+   "excluded": "Notes live only in the database; a file is an export on demand and is not watched or opened as the note."
+  },
+  {
+   "id": "O-071",
+   "function": "Create, open, switch, rename, move and remove vaults.",
+   "microtask": [
+    "MT-287"
+   ]
+  },
+  {
+   "id": "O-072",
+   "function": "Open an existing folder of Markdown files as a vault.",
+   "excluded": "Notes live only in the database; a file is an export on demand and is not watched or opened as the note."
+  },
+  {
+   "id": "O-073",
+   "function": "Import a Markdown folder with its attachments and links.",
+   "microtask": [
+    "MT-310"
+   ]
+  },
+  {
+   "id": "O-074",
+   "function": "Take settings, plugins, themes and hotkeys from another vault into a new one (1.16).",
+   "microtask": [
+    "MT-287"
+   ]
+  },
+  {
+   "id": "O-075",
+   "function": "Rebuild the note index on demand.",
+   "microtask": [
+    "MT-284"
+   ]
+  },
+  {
+   "id": "O-076",
+   "function": "Open the sample vault to try things out.",
+   "microtask": [
+    "MT-287"
+   ]
+  },
+  {
+   "id": "O-077",
+   "function": "Search all notes by words.",
+   "in_code": "read in the source, not tried in the app"
+  },
+  {
+   "id": "O-078",
+   "function": "Open search with Ctrl+Shift+F, prefilled with the selected text, and see recent searches.",
+   "microtask": [
+    "MT-289"
+   ]
+  },
+  {
+   "id": "O-079",
+   "function": "Combine words with AND, OR, minus, parentheses and \"exact phrase\".",
+   "microtask": [
+    "MT-289"
+   ]
+  },
+  {
+   "id": "O-080",
+   "function": "Use regular expressions and match case.",
+   "in_code": "read in the source, not tried in the app"
+  },
+  {
+   "id": "O-081",
+   "function": "Use the operators file:, path:, content:, match-case:, ignore-case:, tag:, line:, block:, section:, task:, task-todo:, task-done:.",
+   "microtask": [
+    "MT-289"
+   ]
+  },
+  {
+   "id": "O-082",
+   "function": "Search by property with [name] and [name:value].",
+   "microtask": [
+    "MT-289"
+   ]
+  },
+  {
+   "id": "O-083",
+   "function": "Sort results, show more context, collapse results, explain the query and copy all results.",
+   "microtask": [
+    "MT-289"
+   ]
+  },
+  {
+   "id": "O-084",
+   "function": "Keep files on an excluded list out of search, graph and suggestions.",
+   "microtask": [
+    "MT-289"
+   ]
+  },
+  {
+   "id": "O-085",
+   "function": "Open a note by typing part of its name, with recent notes (Quick switcher, Ctrl+O).",
+   "in_code": "read in the source, not tried in the app"
+  },
+  {
+   "id": "O-086",
+   "function": "From the switcher create the typed note, open in a new tab, and run a file action on a result.",
+   "microtask": [
+    "MT-288"
+   ]
+  },
+  {
+   "id": "O-087",
+   "function": "Run any command from the command palette (Ctrl+P in Obsidian).",
+   "in_code": "read in the source, not tried in the app"
+  },
+  {
+   "id": "O-088",
+   "function": "Pin commands, see recent commands first and find them by other words (1.16).",
+   "microtask": [
+    "MT-299"
+   ]
+  },
+  {
+   "id": "O-089",
+   "function": "Jump to a heading from the outline.",
+   "in_code": "read in the source, not tried in the app"
+  },
+  {
+   "id": "O-090",
+   "function": "Drag headings in the outline to move sections.",
+   "microtask": [
+    "MT-288"
+   ]
+  },
+  {
+   "id": "O-091",
+   "function": "Go back and forward through visited notes (Alt+Left/Right).",
+   "microtask": [
+    "MT-288"
+   ]
+  },
+  {
+   "id": "O-092",
+   "function": "Preview a linked note on hover (Page preview).",
+   "microtask": [
+    "MT-301"
+   ]
+  },
+  {
+   "id": "O-093",
+   "function": "List backlinks of the open note, in a sidebar or below the note.",
+   "in_code": "read in the source, not tried in the app"
+  },
+  {
+   "id": "O-094",
+   "function": "List unlinked mentions and turn one into a link with one click.",
+   "microtask": [
+    "MT-288"
+   ]
+  },
+  {
+   "id": "O-095",
+   "function": "Sort, filter, collapse and widen the backlink results, and open linked backlinks for one note.",
+   "microtask": [
+    "MT-288"
+   ]
+  },
+  {
+   "id": "O-096",
+   "function": "List outgoing links of the open note, including broken ones.",
+   "in_code": "read in the source, not tried in the app"
+  },
+  {
+   "id": "O-097",
+   "function": "Show unlinked mentions in outgoing links.",
+   "microtask": [
+    "MT-288"
+   ]
+  },
+  {
+   "id": "O-098",
+   "function": "List and edit the footnotes of a note (Footnotes view).",
+   "microtask": [
+    "MT-286"
+   ]
+  },
+  {
+   "id": "O-099",
+   "function": "See notes and links in a graph, zoom, pan and open a note from it.",
+   "in_code": "read in the source, not tried in the app"
+  },
+  {
+   "id": "O-100",
+   "function": "See the local graph of one note with a chosen depth.",
+   "in_code": "read in the source, not tried in the app"
+  },
+  {
+   "id": "O-101",
+   "function": "Filter the graph by search text, tags, attachments, existing files only and orphans.",
+   "microtask": [
+    "MT-307"
+   ]
+  },
+  {
+   "id": "O-102",
+   "function": "Colour groups defined by a search query.",
+   "microtask": [
+    "MT-307"
+   ]
+  },
+  {
+   "id": "O-103",
+   "function": "Adjust arrows, text fade, node size, line width, the four forces, and play the time-lapse.",
+   "microtask": [
+    "MT-307"
+   ]
+  },
+  {
+   "id": "O-104",
+   "function": "Open or create today daily note and other days.",
+   "in_code": "read in the source, not tried in the app"
+  },
+  {
+   "id": "O-105",
+   "function": "Choose the daily note name format, folder and own template; date properties link to the daily note.",
+   "microtask": [
+    "MT-304"
+   ]
+  },
+  {
+   "id": "O-106",
+   "function": "Make own templates in a folder and insert one, with {{title}}, {{date}}, {{time}} and formats, merging properties; insert current date or time.",
+   "microtask": [
+    "MT-304"
+   ]
+  },
+  {
+   "id": "O-107",
+   "function": "Set a default template for every new note (1.16).",
+   "microtask": [
+    "MT-304"
+   ]
+  },
+  {
+   "id": "O-108",
+   "function": "Bookmark notes, folders, headings, blocks, searches, graphs and links, in named groups, by drag and order.",
+   "microtask": [
+    "MT-304"
+   ]
+  },
+  {
+   "id": "O-109",
+   "function": "Merge notes, also several at once, and extract a selection into a new note, updating links.",
+   "microtask": [
+    "MT-287"
+   ]
+  },
+  {
+   "id": "O-110",
+   "function": "Create a note named by timestamp (Unique note creator).",
+   "microtask": [
+    "MT-304"
+   ]
+  },
+  {
+   "id": "O-111",
+   "function": "Open a random note.",
+   "microtask": [
+    "MT-287"
+   ]
+  },
+  {
+   "id": "O-112",
+   "function": "Present a note as slides split by ---.",
+   "microtask": [
+    "MT-306"
+   ]
+  },
+  {
+   "id": "O-113",
+   "function": "Record audio into a note.",
+   "microtask": [
+    "MT-301"
+   ]
+  },
+  {
+   "id": "O-114",
+   "function": "Show word and character count, also for a selection, in the status bar.",
+   "microtask": [
+    "MT-303"
+   ]
+  },
+  {
+   "id": "O-115",
+   "function": "Restore an earlier snapshot of a note, with differences shown, kept on a schedule (File recovery).",
+   "microtask": [
+    "MT-287"
+   ]
+  },
+  {
+   "id": "O-116",
+   "function": "Convert old property formats (Format converter).",
+   "microtask": [
+    "MT-300"
+   ]
+  },
+  {
+   "id": "O-117",
+   "function": "Save named window layouts and switch between them (Workspaces).",
+   "microtask": [
+    "MT-200"
+   ]
+  },
+  {
+   "id": "O-118",
+   "function": "Open web pages in a tab inside the app, with reader view, ad blocking and save as note (Web viewer).",
+   "microtask": [
+    "MT-317"
+   ]
+  },
+  {
+   "id": "O-119",
+   "function": "Create a new canvas.",
+   "microtask": [
+    "MT-263"
+   ]
+  },
+  {
+   "id": "O-120",
+   "function": "Open a canvas on screen.",
+   "microtask": [
+    "MT-263"
+   ]
+  },
+  {
+   "id": "O-121",
+   "function": "Add text cards and note cards, move, resize, zoom and pan.",
+   "microtask": [
+    "MT-263"
+   ]
+  },
+  {
+   "id": "O-122",
+   "function": "Add image, media, PDF, web page, base and folder cards, show only a heading or block, and swap a card file.",
+   "microtask": [
+    "MT-307"
+   ]
+  },
+  {
+   "id": "O-123",
+   "function": "Connect cards with arrows that have labels, colours and direction.",
+   "microtask": [
+    "MT-307"
+   ]
+  },
+  {
+   "id": "O-124",
+   "function": "Group cards with names, colours and background images, and jump to a group.",
+   "microtask": [
+    "MT-307"
+   ]
+  },
+  {
+   "id": "O-125",
+   "function": "Multi-select, duplicate, align, distribute, snap, read-only, zoom to fit or selection, undo and redo.",
+   "microtask": [
+    "MT-307"
+   ]
+  },
+  {
+   "id": "O-126",
+   "function": "Export a canvas as PNG, and read and write .canvas (JSON Canvas) files.",
+   "microtask": [
+    "MT-307"
+   ]
+  },
+  {
+   "id": "O-127",
+   "function": "Show notes as a table and sort it.",
+   "microtask": [
+    "MT-305"
+   ]
+  },
+  {
+   "id": "O-128",
+   "function": "Show notes as a board (kanban), dragging cards to change the value.",
+   "microtask": [
+    "MT-305"
+   ]
+  },
+  {
+   "id": "O-129",
+   "function": "Show notes as cards with cover images.",
+   "microtask": [
+    "MT-305"
+   ]
+  },
+  {
+   "id": "O-130",
+   "function": "Show notes as a list.",
+   "microtask": [
+    "MT-305"
+   ]
+  },
+  {
+   "id": "O-131",
+   "function": "Keep several named views in one saved base with filters, sorting and grouping.",
+   "microtask": [
+    "MT-305"
+   ]
+  },
+  {
+   "id": "O-132",
+   "function": "Use note properties and file properties as columns and edit cells in place.",
+   "microtask": [
+    "MT-305"
+   ]
+  },
+  {
+   "id": "O-133",
+   "function": "Write formulas with the function library and column summaries.",
+   "microtask": [
+    "MT-305"
+   ]
+  },
+  {
+   "id": "O-134",
+   "function": "Create a base file, embed it or a base code block in a note or canvas.",
+   "microtask": [
+    "MT-305"
+   ]
+  },
+  {
+   "id": "O-135",
+   "function": "Copy a view or export it as CSV.",
+   "microtask": [
+    "MT-305"
+   ]
+  },
+  {
+   "id": "O-136",
+   "function": "Show notes on a map (official Maps community plugin).",
+   "excluded": "Comes from the plugin store and was not among the additions that the Operator chose (\"maybe\" stays out until he asks)."
+  },
+  {
+   "id": "O-137",
+   "function": "Open, close, pin, reorder and drag tabs, with close others and close all.",
+   "in_code": "read in the source, not tried in the app"
+  },
+  {
+   "id": "O-138",
+   "function": "Use Ctrl+T, Ctrl+W, Ctrl+Tab, Ctrl+1..9 and reopen a closed tab.",
+   "microtask": [
+    "MT-298"
+   ]
+  },
+  {
+   "id": "O-139",
+   "function": "Split right or down again and again, each part with its own tabs, resizable.",
+   "microtask": [
+    "MT-200"
+   ]
+  },
+  {
+   "id": "O-140",
+   "function": "Stack tabs as sliding notes.",
+   "microtask": [
+    "MT-297"
+   ]
+  },
+  {
+   "id": "O-141",
+   "function": "Open linked views that follow a note (local graph, backlinks, outline).",
+   "microtask": [
+    "MT-288"
+   ]
+  },
+  {
+   "id": "O-142",
+   "function": "Move a tab or pane to its own window and back.",
+   "microtask": [
+    "MT-200"
+   ]
+  },
+  {
+   "id": "O-143",
+   "function": "Left and right sidebars that collapse, hold any tabs, split into groups and accept dragged notes.",
+   "microtask": [
+    "MT-200"
+   ]
+  },
+  {
+   "id": "O-144",
+   "function": "Ribbon of icon buttons that can be reordered and hidden.",
+   "microtask": [
+    "MT-200"
+   ]
+  },
+  {
+   "id": "O-145",
+   "function": "Status bar with backlink count, view mode and word count.",
+   "microtask": [
+    "MT-200"
+   ]
+  },
+  {
+   "id": "O-146",
+   "function": "Restore the layout after restart.",
+   "in_code": "read in the source, not tried in the app"
+  },
+  {
+   "id": "O-147",
+   "function": "Right-click menus and the three-dot note menu with all note actions, and a margin menu.",
+   "microtask": [
+    "MT-299"
+   ]
+  },
+  {
+   "id": "O-148",
+   "function": "Drag notes from tree, search or backlinks into a note to make a link, or onto a tab to open.",
+   "microtask": [
+    "MT-288"
+   ]
+  },
+  {
+   "id": "O-149",
+   "function": "One settings screen with search.",
+   "in_code": "read in the source, not tried in the app"
+  },
+  {
+   "id": "O-150",
+   "function": "Set and reset a keyboard shortcut for every command.",
+   "microtask": [
+    "MT-280"
+   ]
+  },
+  {
+   "id": "O-151",
+   "function": "Every shortcut a menu shows actually works.",
+   "microtask": [
+    "MT-280"
+   ]
+  },
+  {
+   "id": "O-152",
+   "function": "Light, dark or follow the system.",
+   "microtask": [
+    "MT-314"
+   ]
+  },
+  {
+   "id": "O-153",
+   "function": "Choose accent colour, interface, text and monospace font, and font size with Ctrl+scroll.",
+   "microtask": [
+    "MT-314"
+   ]
+  },
+  {
+   "id": "O-154",
+   "function": "Load CSS snippets from the vault.",
+   "microtask": [
+    "MT-314"
+   ]
+  },
+  {
+   "id": "O-155",
+   "function": "Install and update community themes.",
+   "excluded": "Store for extensions or themes. The chosen functions are built into Handshake in Rust."
+  },
+  {
+   "id": "O-156",
+   "function": "Choose the interface language from the translations.",
+   "microtask": [
+    "MT-314"
+   ]
+  },
+  {
+   "id": "O-157",
+   "function": "Set date format, first day of week, 24-hour time and digits (1.16).",
+   "microtask": [
+    "MT-314"
+   ]
+  },
+  {
+   "id": "O-158",
+   "function": "Set zoom level, window frame style, custom app icon, hardware acceleration, tab title bar and native menus.",
+   "microtask": [
+    "MT-314"
+   ]
+  },
+  {
+   "id": "O-159",
+   "function": "Keep working on high-DPI and several screens.",
+   "microtask": [
+    "MT-214"
+   ]
+  },
+  {
+   "id": "O-160",
+   "function": "Export one note as Markdown, HTML, text or JSON.",
+   "in_code": "read in the source, not tried in the app"
+  },
+  {
+   "id": "O-161",
+   "function": "Export a note to PDF with page size, margins, landscape, scale and title.",
+   "microtask": [
+    "MT-310"
+   ]
+  },
+  {
+   "id": "O-162",
+   "function": "Open a PDF in a viewer with pages, thumbnails, zoom, search, copy as quote and link to a passage.",
+   "microtask": [
+    "MT-309"
+   ]
+  },
+  {
+   "id": "O-163",
+   "function": "Open vaults and notes, create, append, daily and search through obsidian:// style addresses.",
+   "microtask": [
+    "MT-316"
+   ]
+  },
+  {
+   "id": "O-164",
+   "function": "Do from a terminal command line what the app does (Obsidian CLI and its terminal interface).",
+   "microtask": [
+    "MT-316"
+   ]
+  },
+  {
+   "id": "O-165",
+   "function": "Give agents access to notes (Connectors).",
+   "in_code": "read in the source, not tried in the app"
+  },
+  {
+   "id": "O-166",
+   "function": "Check for and install updates, automatically.",
+   "microtask": [
+    "MT-316"
+   ]
+  },
+  {
+   "id": "O-167",
+   "function": "Keep all data local and back it up by copying.",
+   "excluded": "Notes live only in the database; a file is an export on demand and is not watched or opened as the note."
+  },
+  {
+   "id": "O-168",
+   "function": "Keep symbolic links or junctions inside the vault.",
+   "excluded": "Notes live only in the database; a file is an export on demand and is not watched or opened as the note."
+  },
+  {
+   "id": "O-169",
+   "function": "Export the whole vault as a folder of Markdown files and attachments.",
+   "microtask": [
+    "MT-310"
+   ]
+  },
+  {
+   "id": "O-170",
+   "function": "Sync vaults between devices, with version history (Obsidian Sync).",
+   "excluded": "Paid service of another company."
+  },
+  {
+   "id": "O-171",
+   "function": "Publish notes as a website (Obsidian Publish).",
+   "excluded": "Paid service of another company."
+  },
+  {
+   "id": "O-172",
+   "function": "Sync without the desktop app (Obsidian Headless).",
+   "excluded": "Paid service of another company."
+  },
+  {
+   "id": "O-173",
+   "function": "Browse and install community plugins, with restricted mode.",
+   "excluded": "Store for extensions or themes. The chosen functions are built into Handshake in Rust."
+  },
+  {
+   "id": "O-174",
+   "function": "Convert notes from other apps with the Importer plugin.",
+   "excluded": "Comes from the plugin store and was not among the additions that the Operator chose (\"maybe\" stays out until he asks)."
+  },
+  {
+   "id": "O-175",
+   "function": "Clip web pages with Web Clipper (browser extension).",
+   "microtask": [
+    "MT-310"
+   ]
+  },
+  {
+   "id": "V-001",
+   "function": "Type, select, cut, copy, paste, undo and redo in a code file.",
+   "in_code": "read in the source, not tried in the app"
+  },
+  {
+   "id": "V-002",
+   "function": "Put several cursors with Alt+click or above/below and type at all of them.",
+   "in_code": "read in the source, not tried in the app"
+  },
+  {
+   "id": "V-003",
+   "function": "Add the next occurrence of the selection as another cursor.",
+   "in_code": "read in the source, not tried in the app"
+  },
+  {
+   "id": "V-004",
+   "function": "Select all occurrences at once, skip one occurrence, and undo the last cursor move.",
+   "microtask": [
+    "MT-285"
+   ]
+  },
+  {
+   "id": "V-005",
+   "function": "Select a rectangular block by dragging, with keyboard column selection and a column selection mode.",
+   "microtask": [
+    "MT-285"
+   ]
+  },
+  {
+   "id": "V-006",
+   "function": "Expand and shrink the selection by syntax (smart select).",
+   "microtask": [
+    "MT-285"
+   ]
+  },
+  {
+   "id": "V-007",
+   "function": "Move, copy, duplicate, delete, indent and comment whole lines.",
+   "in_code": "read in the source, not tried in the app"
+  },
+  {
+   "id": "V-008",
+   "function": "Indent a new line automatically on Enter.",
+   "microtask": [
+    "MT-285"
+   ]
+  },
+  {
+   "id": "V-009",
+   "function": "Close brackets and quotes automatically and surround a selection with them.",
+   "microtask": [
+    "MT-285"
+   ]
+  },
+  {
+   "id": "V-010",
+   "function": "Drag selected text to move or copy it.",
+   "microtask": [
+    "MT-285"
+   ]
+  },
+  {
+   "id": "V-011",
+   "function": "Join lines, sort lines, change letter case and trim trailing whitespace by command.",
+   "microtask": [
+    "MT-285"
+   ]
+  },
+  {
+   "id": "V-012",
+   "function": "Use overtype mode with its status bar mark.",
+   "microtask": [
+    "MT-285"
+   ]
+  },
+  {
+   "id": "V-013",
+   "function": "Find and replace in the open file with case, whole word and regex.",
+   "in_code": "read in the source, not tried in the app"
+  },
+  {
+   "id": "V-014",
+   "function": "Find in selection, preserve case, multi-line find input, find history and case-changing regex replacements.",
+   "microtask": [
+    "MT-285"
+   ]
+  },
+  {
+   "id": "V-015",
+   "function": "Fold and unfold regions, all, by level, recursively, region markers and manual ranges.",
+   "microtask": [
+    "MT-285"
+   ]
+  },
+  {
+   "id": "V-016",
+   "function": "Show the minimap with its slider.",
+   "in_code": "read in the source, not tried in the app"
+  },
+  {
+   "id": "V-017",
+   "function": "Keep enclosing scope headers stuck at the top.",
+   "in_code": "read in the source, not tried in the app"
+  },
+  {
+   "id": "V-018",
+   "function": "Highlight matching brackets, colour bracket pairs and draw indent guides; jump to the matching bracket.",
+   "microtask": [
+    "MT-285"
+   ]
+  },
+  {
+   "id": "V-019",
+   "function": "Wrap long lines, on demand or by setting.",
+   "in_code": "read in the source, not tried in the app"
+  },
+  {
+   "id": "V-020",
+   "function": "Show whitespace characters and vertical rulers.",
+   "microtask": [
+    "MT-285"
+   ]
+  },
+  {
+   "id": "V-021",
+   "function": "Show and convert line endings and indentation from the status bar.",
+   "in_code": "read in the source, not tried in the app"
+  },
+  {
+   "id": "V-022",
+   "function": "Open and save in any text encoding and reopen with another one.",
+   "microtask": [
+    "MT-290"
+   ]
+  },
+  {
+   "id": "V-023",
+   "function": "Auto save after a delay, on focus change or window change.",
+   "microtask": [
+    "MT-290"
+   ]
+  },
+  {
+   "id": "V-024",
+   "function": "Keep unsaved files through close or crash and restore them (hot exit).",
+   "in_code": "read in the source, not tried in the app"
+  },
+  {
+   "id": "V-025",
+   "function": "Warn when the file changed on disk and let me compare, keep mine or take theirs.",
+   "in_code": "read in the source, not tried in the app"
+  },
+  {
+   "id": "V-026",
+   "function": "Open very large files and keep scrolling smooth.",
+   "in_code": "read in the source, not tried in the app"
+  },
+  {
+   "id": "V-027",
+   "function": "Format the whole document or a selection.",
+   "microtask": [
+    "MT-290"
+   ]
+  },
+  {
+   "id": "V-028",
+   "function": "Format on type, on paste and on save, and run code actions on save.",
+   "microtask": [
+    "MT-290"
+   ]
+  },
+  {
+   "id": "V-029",
+   "function": "Type Chinese, Japanese, Korean and emoji with composition.",
+   "in_code": "read in the source, not tried in the app"
+  },
+  {
+   "id": "V-030",
+   "function": "Set per-language settings such as tab size for one language.",
+   "microtask": [
+    "MT-290"
+   ]
+  },
+  {
+   "id": "V-031",
+   "function": "Open an image, audio, video or binary file in a preview tab instead of as text.",
+   "microtask": [
+    "MT-290"
+   ]
+  },
+  {
+   "id": "V-032",
+   "function": "Insert built-in language snippets from suggestions or a picker.",
+   "microtask": [
+    "MT-290"
+   ]
+  },
+  {
+   "id": "V-033",
+   "function": "Write my own snippets with tab stops, placeholders, choices, variables and transforms.",
+   "microtask": [
+    "MT-290"
+   ]
+  },
+  {
+   "id": "V-034",
+   "function": "Expand Emmet abbreviations in HTML, CSS, JSX and wrap a selection with one.",
+   "microtask": [
+    "MT-290"
+   ]
+  },
+  {
+   "id": "V-035",
+   "function": "Suggest completions while typing for JavaScript, TypeScript, JSON, HTML, CSS, SCSS and Less out of the box.",
+   "microtask": [
+    "MT-293"
+   ]
+  },
+  {
+   "id": "V-036",
+   "function": "Complete words from the open documents in any language.",
+   "microtask": [
+    "MT-293"
+   ]
+  },
+  {
+   "id": "V-037",
+   "function": "Filter suggestions fuzzily with icons, details pane, snippets placement, recently used order and accept keys settings.",
+   "microtask": [
+    "MT-293"
+   ]
+  },
+  {
+   "id": "V-038",
+   "function": "Show documentation on hover.",
+   "microtask": [
+    "MT-293"
+   ]
+  },
+  {
+   "id": "V-039",
+   "function": "Show parameter hints while typing a call.",
+   "microtask": [
+    "MT-293"
+   ]
+  },
+  {
+   "id": "V-040",
+   "function": "Show inlay hints (types, parameter names).",
+   "microtask": [
+    "MT-293"
+   ]
+  },
+  {
+   "id": "V-041",
+   "function": "Show reference counts and actions above lines (CodeLens).",
+   "microtask": [
+    "MT-293"
+   ]
+  },
+  {
+   "id": "V-042",
+   "function": "Colour code semantically from the language server.",
+   "microtask": [
+    "MT-293"
+   ]
+  },
+  {
+   "id": "V-043",
+   "function": "Colour swatches and a colour picker in CSS/HTML.",
+   "microtask": [
+    "MT-293"
+   ]
+  },
+  {
+   "id": "V-044",
+   "function": "Go to definition and list references.",
+   "microtask": [
+    "MT-293"
+   ]
+  },
+  {
+   "id": "V-045",
+   "function": "Peek definition and references in an inline editor that can be edited.",
+   "microtask": [
+    "MT-293"
+   ]
+  },
+  {
+   "id": "V-046",
+   "function": "Go to type definition, implementations and declaration.",
+   "microtask": [
+    "MT-293"
+   ]
+  },
+  {
+   "id": "V-047",
+   "function": "Call hierarchy and type hierarchy.",
+   "microtask": [
+    "MT-293"
+   ]
+  },
+  {
+   "id": "V-048",
+   "function": "Keep a References view with history of searches.",
+   "microtask": [
+    "MT-293"
+   ]
+  },
+  {
+   "id": "V-049",
+   "function": "Go to a symbol in the file.",
+   "in_code": "read in the source, not tried in the app"
+  },
+  {
+   "id": "V-050",
+   "function": "Go to a symbol in the whole workspace.",
+   "microtask": [
+    "MT-293"
+   ]
+  },
+  {
+   "id": "V-051",
+   "function": "Go to a line and column.",
+   "in_code": "read in the source, not tried in the app"
+  },
+  {
+   "id": "V-052",
+   "function": "Go back and forward through visited places.",
+   "in_code": "read in the source, not tried in the app"
+  },
+  {
+   "id": "V-053",
+   "function": "Show an Outline view in the Explorer that follows the cursor, sorts and filters.",
+   "microtask": [
+    "MT-293"
+   ]
+  },
+  {
+   "id": "V-054",
+   "function": "Show breadcrumbs with folder and symbol path and pick siblings from them.",
+   "microtask": [
+    "MT-293"
+   ]
+  },
+  {
+   "id": "V-055",
+   "function": "Follow links in code and ask before opening an outside address.",
+   "microtask": [
+    "MT-293"
+   ]
+  },
+  {
+   "id": "V-056",
+   "function": "Rename a symbol across files with a preview.",
+   "microtask": [
+    "MT-294"
+   ]
+  },
+  {
+   "id": "V-057",
+   "function": "Offer quick fixes from a lightbulb.",
+   "microtask": [
+    "MT-294"
+   ]
+  },
+  {
+   "id": "V-058",
+   "function": "Extract method or variable and other refactorings, with a refactor menu.",
+   "microtask": [
+    "MT-294"
+   ]
+  },
+  {
+   "id": "V-059",
+   "function": "Preview all edits of a refactoring and accept parts of them.",
+   "microtask": [
+    "MT-294"
+   ]
+  },
+  {
+   "id": "V-060",
+   "function": "Update imports when a file is renamed or moved.",
+   "microtask": [
+    "MT-294"
+   ]
+  },
+  {
+   "id": "V-061",
+   "function": "Mark errors and warnings in the gutter, text and scrollbar and jump to next or previous.",
+   "microtask": [
+    "MT-294"
+   ]
+  },
+  {
+   "id": "V-062",
+   "function": "List all problems in a Problems view with filter and click to open.",
+   "microtask": [
+    "MT-294"
+   ]
+  },
+  {
+   "id": "V-063",
+   "function": "Show error and warning counts in the status bar and on files in the Explorer and tabs.",
+   "microtask": [
+    "MT-294"
+   ]
+  },
+  {
+   "id": "V-064",
+   "function": "Lint JavaScript, TypeScript, CSS, HTML and JSON with built-in checks and JSON schemas.",
+   "microtask": [
+    "MT-294"
+   ]
+  },
+  {
+   "id": "V-065",
+   "function": "Search all files of the open folder with regex, case, whole word, include and exclude globs and ignore files.",
+   "microtask": [
+    "MT-292"
+   ]
+  },
+  {
+   "id": "V-066",
+   "function": "Replace across all files of the folder with diff preview, per match, file or all.",
+   "microtask": [
+    "MT-292"
+   ]
+  },
+  {
+   "id": "V-067",
+   "function": "Show results in a search editor tab with context lines.",
+   "microtask": [
+    "MT-292"
+   ]
+  },
+  {
+   "id": "V-068",
+   "function": "Quick Search in a picker and search only in open or changed files, Find in Folder from the Explorer.",
+   "microtask": [
+    "MT-292"
+   ]
+  },
+  {
+   "id": "V-069",
+   "function": "Open a folder and browse its tree, fast for large folders.",
+   "in_code": "read in the source, not tried in the app"
+  },
+  {
+   "id": "V-070",
+   "function": "Create, rename and delete files and folders, delete to Recycle Bin.",
+   "in_code": "read in the source, not tried in the app"
+  },
+  {
+   "id": "V-071",
+   "function": "Multi-select, drag and drop to move, copy/cut/paste and drop files in from Windows.",
+   "microtask": [
+    "MT-291"
+   ]
+  },
+  {
+   "id": "V-072",
+   "function": "Explorer context menu: reveal in Windows Explorer, copy path and relative path, open in terminal, compare.",
+   "microtask": [
+    "MT-291"
+   ]
+  },
+  {
+   "id": "V-073",
+   "function": "See Git and error decorations, and dim or hide ignored files, on the tree.",
+   "microtask": [
+    "MT-291"
+   ]
+  },
+  {
+   "id": "V-074",
+   "function": "Hide files by exclude patterns and nest related files.",
+   "microtask": [
+    "MT-291"
+   ]
+  },
+  {
+   "id": "V-075",
+   "function": "Filter the tree by typing and see compact folders.",
+   "microtask": [
+    "MT-291"
+   ]
+  },
+  {
+   "id": "V-076",
+   "function": "Refresh the tree when files change on disk by itself.",
+   "microtask": [
+    "MT-291"
+   ]
+  },
+  {
+   "id": "V-077",
+   "function": "Show the Open Editors list.",
+   "microtask": [
+    "MT-291"
+   ]
+  },
+  {
+   "id": "V-078",
+   "function": "Work with several root folders in one saved workspace with per-folder settings.",
+   "microtask": [
+    "MT-291"
+   ]
+  },
+  {
+   "id": "V-079",
+   "function": "Reopen recent folders and files, and restore the folder and open files at start.",
+   "microtask": [
+    "MT-291"
+   ]
+  },
+  {
+   "id": "V-080",
+   "function": "See a Timeline per file with local save history and Git commits; restore or compare any entry.",
+   "microtask": [
+    "MT-291"
+   ]
+  },
+  {
+   "id": "V-081",
+   "function": "Compare two files, the saved version, the clipboard or an Explorer selection.",
+   "microtask": [
+    "MT-291"
+   ]
+  },
+  {
+   "id": "V-082",
+   "function": "Show diffs side by side or inline, collapse unchanged regions, next/previous change, move detection, edit in the diff.",
+   "microtask": [
+    "MT-291"
+   ]
+  },
+  {
+   "id": "V-083",
+   "function": "Show one scrolling diff of many files.",
+   "microtask": [
+    "MT-291"
+   ]
+  },
+  {
+   "id": "V-084",
+   "function": "See changed and staged files, tree or list, with badge counts.",
+   "microtask": [
+    "MT-296"
+   ]
+  },
+  {
+   "id": "V-085",
+   "function": "Stage, unstage and discard files and commit with a message.",
+   "microtask": [
+    "MT-296"
+   ]
+  },
+  {
+   "id": "V-086",
+   "function": "Stage or revert single lines and hunks, and from gutter buttons.",
+   "microtask": [
+    "MT-296"
+   ]
+  },
+  {
+   "id": "V-087",
+   "function": "Amend, undo last commit, revert a commit and recall commit messages.",
+   "microtask": [
+    "MT-296"
+   ]
+  },
+  {
+   "id": "V-088",
+   "function": "Show added, changed and removed lines in the editor gutter with inline diff.",
+   "microtask": [
+    "MT-296"
+   ]
+  },
+  {
+   "id": "V-089",
+   "function": "Show who changed a line (blame), inline, in the status bar and on hover.",
+   "microtask": [
+    "MT-296"
+   ]
+  },
+  {
+   "id": "V-090",
+   "function": "Show the commit graph with incoming and outgoing, open a commit's changes, cherry-pick, compare and check out.",
+   "microtask": [
+    "MT-296"
+   ]
+  },
+  {
+   "id": "V-091",
+   "function": "Create, switch, rename, delete, merge and rebase branches.",
+   "microtask": [
+    "MT-296"
+   ]
+  },
+  {
+   "id": "V-092",
+   "function": "Fetch, pull, push, sync, publish, manage remotes and auto-fetch.",
+   "microtask": [
+    "MT-296"
+   ]
+  },
+  {
+   "id": "V-093",
+   "function": "Clone a repository and initialise a new one.",
+   "microtask": [
+    "MT-296"
+   ]
+  },
+  {
+   "id": "V-094",
+   "function": "Stash, inspect, apply, pop and drop stashes.",
+   "microtask": [
+    "MT-296"
+   ]
+  },
+  {
+   "id": "V-095",
+   "function": "Create, open, compare and delete Git worktrees.",
+   "microtask": [
+    "MT-296"
+   ]
+  },
+  {
+   "id": "V-096",
+   "function": "Handle several repositories and submodules in one view.",
+   "microtask": [
+    "MT-296"
+   ]
+  },
+  {
+   "id": "V-097",
+   "function": "See conflict markers with accept current, incoming or both above them.",
+   "microtask": [
+    "MT-296"
+   ]
+  },
+  {
+   "id": "V-098",
+   "function": "Resolve in a three-way merge editor and complete the merge; abort merge or rebase.",
+   "microtask": [
+    "MT-296"
+   ]
+  },
+  {
+   "id": "V-099",
+   "function": "See Git output log and set credential prompts for remotes.",
+   "microtask": [
+    "MT-296"
+   ]
+  },
+  {
+   "id": "V-100",
+   "function": "Tag commits and push tags.",
+   "microtask": [
+    "MT-296"
+   ]
+  },
+  {
+   "id": "V-101",
+   "function": "Open a real terminal in the project folder, type, restart and close it.",
+   "microtask": [
+    "MT-295"
+   ]
+  },
+  {
+   "id": "V-102",
+   "function": "Keep several terminals in tabs with a list, names, icons, colours and status.",
+   "microtask": [
+    "MT-295"
+   ]
+  },
+  {
+   "id": "V-103",
+   "function": "Split terminals side by side and open terminals as editor tabs or in their own window.",
+   "microtask": [
+    "MT-295"
+   ]
+  },
+  {
+   "id": "V-104",
+   "function": "Choose shell profiles (PowerShell, cmd, Git Bash, WSL) with arguments, environment and default.",
+   "microtask": [
+    "MT-295"
+   ]
+  },
+  {
+   "id": "V-105",
+   "function": "Shell integration: command marks, exit status, jump between commands, rerun, recent commands and directories, sticky command.",
+   "microtask": [
+    "MT-295"
+   ]
+  },
+  {
+   "id": "V-106",
+   "function": "Suggest commands, paths and arguments while typing in the terminal.",
+   "microtask": [
+    "MT-295"
+   ]
+  },
+  {
+   "id": "V-107",
+   "function": "Click file:line and web links.",
+   "microtask": [
+    "MT-295"
+   ]
+  },
+  {
+   "id": "V-108",
+   "function": "Find in the terminal, scrollback size, copy on select, multi-line paste warning, block selection, drop a file to paste its path.",
+   "microtask": [
+    "MT-295"
+   ]
+  },
+  {
+   "id": "V-109",
+   "function": "Set terminal font, cursor, ligatures, ANSI colours and contrast.",
+   "microtask": [
+    "MT-295"
+   ]
+  },
+  {
+   "id": "V-110",
+   "function": "Render full colour, box drawing and full-screen programs with mouse reporting.",
+   "microtask": [
+    "MT-295"
+   ]
+  },
+  {
+   "id": "V-111",
+   "function": "Run the selected text or active file in the terminal.",
+   "microtask": [
+    "MT-295"
+   ]
+  },
+  {
+   "id": "V-112",
+   "function": "Open an external Windows terminal at the folder.",
+   "microtask": [
+    "MT-295"
+   ]
+  },
+  {
+   "id": "V-113",
+   "function": "Define tasks in tasks.json (shell or process) with variables, inputs, groups and compound dependencies.",
+   "microtask": [
+    "MT-311"
+   ]
+  },
+  {
+   "id": "V-114",
+   "function": "Detect npm, gulp, grunt, jake and TypeScript tasks automatically.",
+   "microtask": [
+    "MT-311"
+   ]
+  },
+  {
+   "id": "V-115",
+   "function": "Run, rerun, terminate and run the default build or test task, with keys.",
+   "microtask": [
+    "MT-311"
+   ]
+  },
+  {
+   "id": "V-116",
+   "function": "Parse task output with problem matchers into Problems, including watch tasks.",
+   "microtask": [
+    "MT-311"
+   ]
+  },
+  {
+   "id": "V-117",
+   "function": "Set and remove breakpoints that survive a restart.",
+   "microtask": [
+    "MT-311"
+   ]
+  },
+  {
+   "id": "V-118",
+   "function": "Start, pause, step, restart and stop a debug session with a toolbar.",
+   "microtask": [
+    "MT-311"
+   ]
+  },
+  {
+   "id": "V-119",
+   "function": "Inspect variables, watch, call stack, loaded scripts and hover values; edit values.",
+   "microtask": [
+    "MT-311"
+   ]
+  },
+  {
+   "id": "V-120",
+   "function": "Evaluate expressions in a Debug Console.",
+   "microtask": [
+    "MT-311"
+   ]
+  },
+  {
+   "id": "V-121",
+   "function": "Use conditional, hit count, triggered, inline, function, data and exception breakpoints and logpoints.",
+   "microtask": [
+    "MT-311"
+   ]
+  },
+  {
+   "id": "V-122",
+   "function": "Keep launch.json configurations, attach and compounds.",
+   "microtask": [
+    "MT-311"
+   ]
+  },
+  {
+   "id": "V-123",
+   "function": "Debug Node.js and browser JavaScript/TypeScript with no extension.",
+   "microtask": [
+    "MT-311"
+   ]
+  },
+  {
+   "id": "V-124",
+   "function": "Run without debugging, and debug several sessions at once.",
+   "microtask": [
+    "MT-311"
+   ]
+  },
+  {
+   "id": "V-125",
+   "function": "Discover tests in a Test Explorer tree, run and debug them, with gutter marks and results.",
+   "microtask": [
+    "MT-311"
+   ]
+  },
+  {
+   "id": "V-126",
+   "function": "Show test coverage in the editor and a coverage view.",
+   "microtask": [
+    "MT-311"
+   ]
+  },
+  {
+   "id": "V-127",
+   "function": "Open, edit and save .ipynb notebooks with markdown and code cells and rendered outputs.",
+   "microtask": [
+    "MT-312"
+   ]
+  },
+  {
+   "id": "V-128",
+   "function": "Run cells against a kernel, inspect variables and debug cells.",
+   "microtask": [
+    "MT-312"
+   ]
+  },
+  {
+   "id": "V-129",
+   "function": "Open a .md file and see a live preview beside it with scroll sync and source jump.",
+   "microtask": [
+    "MT-306"
+   ]
+  },
+  {
+   "id": "V-130",
+   "function": "Render math (KaTeX) and Mermaid diagrams in the preview.",
+   "microtask": [
+    "MT-306"
+   ]
+  },
+  {
+   "id": "V-131",
+   "function": "Complete and check links and headings, update links on rename, paste or drop images into .md files.",
+   "microtask": [
+    "MT-306"
+   ]
+  },
+  {
+   "id": "V-132",
+   "function": "Preview local HTML in a built-in browser with developer tools.",
+   "microtask": [
+    "MT-317"
+   ]
+  },
+  {
+   "id": "V-133",
+   "function": "Change settings in a searchable Settings page grouped by feature, with modified marks and reset.",
+   "microtask": [
+    "MT-299"
+   ]
+  },
+  {
+   "id": "V-134",
+   "function": "Edit settings as JSON with completion.",
+   "microtask": [
+    "MT-299"
+   ]
+  },
+  {
+   "id": "V-135",
+   "function": "Keep user settings and folder (.vscode) settings with precedence.",
+   "microtask": [
+    "MT-299"
+   ]
+  },
+  {
+   "id": "V-136",
+   "function": "Set editor font, size, line height, tab size, minimap, line numbers, whitespace, syntax colours.",
+   "in_code": "read in the source, not tried in the app"
+  },
+  {
+   "id": "V-137",
+   "function": "Change keyboard shortcuts in an editor with search, record keys, conflicts and reset.",
+   "microtask": [
+    "MT-280"
+   ]
+  },
+  {
+   "id": "V-138",
+   "function": "Edit keybindings.json with when-clauses, chords, arguments and unbinding.",
+   "microtask": [
+    "MT-280"
+   ]
+  },
+  {
+   "id": "V-139",
+   "function": "Use VS Code's default Windows shortcuts throughout.",
+   "microtask": [
+    "MT-280"
+   ]
+  },
+  {
+   "id": "V-140",
+   "function": "Keep several profiles of settings, keys, snippets and layout, switch, export and import.",
+   "microtask": [
+    "MT-299"
+   ]
+  },
+  {
+   "id": "V-141",
+   "function": "Trust or restrict a folder before running anything from it.",
+   "microtask": [
+    "MT-293"
+   ]
+  },
+  {
+   "id": "V-142",
+   "function": "Pick a dark or light theme.",
+   "microtask": [
+    "MT-314"
+   ]
+  },
+  {
+   "id": "V-143",
+   "function": "Use high contrast themes and follow the Windows light/dark setting.",
+   "microtask": [
+    "MT-314"
+   ]
+  },
+  {
+   "id": "V-144",
+   "function": "Load VS Code colour themes and customise token colours by scope.",
+   "microtask": [
+    "MT-314"
+   ]
+  },
+  {
+   "id": "V-145",
+   "function": "Show file type icons in the tree and tabs (Seti) and switch icon themes.",
+   "microtask": [
+    "MT-314"
+   ]
+  },
+  {
+   "id": "V-146",
+   "function": "Highlight syntax for the roughly 60 languages VS Code ships.",
+   "microtask": [
+    "MT-290"
+   ]
+  },
+  {
+   "id": "V-147",
+   "function": "Choose the language of a file from the status bar and associate file patterns.",
+   "microtask": [
+    "MT-290"
+   ]
+  },
+  {
+   "id": "V-148",
+   "function": "Switch the display language of the app.",
+   "microtask": [
+    "MT-314"
+   ]
+  },
+  {
+   "id": "V-149",
+   "function": "Run any command from the Command Palette with its shortcut shown and recently used first.",
+   "microtask": [
+    "MT-299"
+   ]
+  },
+  {
+   "id": "V-150",
+   "function": "Quick open a file of the folder by fuzzy name (Ctrl+P).",
+   "microtask": [
+    "MT-290"
+   ]
+  },
+  {
+   "id": "V-151",
+   "function": "Use Quick Open prefixes > @ @: # : ? and 'term', 'task', 'edt', 'view', 'debug'.",
+   "microtask": [
+    "MT-290"
+   ]
+  },
+  {
+   "id": "V-152",
+   "function": "Open several results in the background and to the side from Quick Open.",
+   "microtask": [
+    "MT-290"
+   ]
+  },
+  {
+   "id": "V-153",
+   "function": "Switch recent editors with Ctrl+Tab.",
+   "microtask": [
+    "MT-290"
+   ]
+  },
+  {
+   "id": "V-154",
+   "function": "Use the app with a screen reader, with accessible names on everything.",
+   "microtask": [
+    "MT-315"
+   ]
+  },
+  {
+   "id": "V-155",
+   "function": "Use everything by keyboard: focus next/previous part, tab trapping toggle.",
+   "microtask": [
+    "MT-315"
+   ]
+  },
+  {
+   "id": "V-156",
+   "function": "Zoom the whole window in and out and keep it.",
+   "microtask": [
+    "MT-315"
+   ]
+  },
+  {
+   "id": "V-157",
+   "function": "Accessibility signals (sounds), accessible view, accessible diff viewer.",
+   "microtask": [
+    "MT-315"
+   ]
+  },
+  {
+   "id": "V-158",
+   "function": "Reduce motion.",
+   "in_code": "read in the source, not tried in the app"
+  },
+  {
+   "id": "V-159",
+   "function": "Start from a terminal with a file or folder, -g file:line, -n, -r, --diff, --merge, --wait and stdin.",
+   "microtask": [
+    "MT-316"
+   ]
+  },
+  {
+   "id": "V-160",
+   "function": "Open files from Windows (Open with, jump list, drag onto window) and vscode:// style links.",
+   "microtask": [
+    "MT-316"
+   ]
+  },
+  {
+   "id": "V-161",
+   "function": "Keep one running instance and open more main windows, each with its own folder.",
+   "microtask": [
+    "MT-316"
+   ]
+  },
+  {
+   "id": "V-162",
+   "function": "Install with a Windows installer.",
+   "microtask": [
+    "MT-202"
+   ]
+  },
+  {
+   "id": "V-163",
+   "function": "Update itself and show release notes.",
+   "microtask": [
+    "MT-316"
+   ]
+  },
+  {
+   "id": "V-164",
+   "function": "Have a menu bar like VS Code's (File, Edit, Selection, View, Go, Run, Terminal, Help).",
+   "microtask": [
+    "MT-299"
+   ]
+  },
+  {
+   "id": "V-165",
+   "function": "Show notifications with actions, a notification centre and do not disturb.",
+   "microtask": [
+    "MT-299"
+   ]
+  },
+  {
+   "id": "V-166",
+   "function": "Show an Output panel with selectable log channels.",
+   "microtask": [
+    "MT-299"
+   ]
+  },
+  {
+   "id": "V-167",
+   "function": "Forward and list ports.",
+   "microtask": [
+    "MT-318"
+   ]
+  },
+  {
+   "id": "V-168",
+   "function": "Open a welcome page and walkthroughs, and a searchable built-in help.",
+   "microtask": [
+    "MT-299"
+   ]
+  },
+  {
+   "id": "V-169",
+   "function": "Activity bar with view icons and badges; move it top, bottom or hide it.",
+   "microtask": [
+    "MT-200"
+   ]
+  },
+  {
+   "id": "V-170",
+   "function": "Primary side bar with switchable views, resizable, hideable, movable to the right.",
+   "microtask": [
+    "MT-200"
+   ]
+  },
+  {
+   "id": "V-171",
+   "function": "Secondary side bar on the other side.",
+   "microtask": [
+    "MT-200"
+   ]
+  },
+  {
+   "id": "V-172",
+   "function": "Bottom panel with tabs (Problems, Output, Debug Console, Terminal), toggle and maximise.",
+   "microtask": [
+    "MT-200"
+   ]
+  },
+  {
+   "id": "V-173",
+   "function": "Move the panel left, right, top or bottom and align it left, right, centre or justify.",
+   "microtask": [
+    "MT-200"
+   ]
+  },
+  {
+   "id": "V-174",
+   "function": "Status bar with branch, sync, problems, cursor position, indentation, encoding, EOL, language; items clickable and hideable.",
+   "microtask": [
+    "MT-200"
+   ]
+  },
+  {
+   "id": "V-175",
+   "function": "Split any editor left, right, up or down, again and again (nested grid).",
+   "microtask": [
+    "MT-200"
+   ]
+  },
+  {
+   "id": "V-176",
+   "function": "Resize splits by dragging, reset to equal sizes and use preset layouts (two columns, 2x2).",
+   "microtask": [
+    "MT-200"
+   ]
+  },
+  {
+   "id": "V-177",
+   "function": "Show the same file in two groups, and split within one group.",
+   "microtask": [
+    "MT-298"
+   ]
+  },
+  {
+   "id": "V-178",
+   "function": "Each group has tabs that open, close, close others and close all, with an unsaved mark.",
+   "in_code": "read in the source, not tried in the app"
+  },
+  {
+   "id": "V-179",
+   "function": "Open a single click as a preview tab (italic) that the next click replaces.",
+   "microtask": [
+    "MT-297"
+   ]
+  },
+  {
+   "id": "V-180",
+   "function": "Pin tabs, with compact or shrink sizing and a separate row.",
+   "microtask": [
+    "MT-297"
+   ]
+  },
+  {
+   "id": "V-181",
+   "function": "Wrap tabs to several rows or scroll them with an overflow list.",
+   "microtask": [
+    "MT-297"
+   ]
+  },
+  {
+   "id": "V-182",
+   "function": "Select several tabs and move or close them together.",
+   "microtask": [
+    "MT-297"
+   ]
+  },
+  {
+   "id": "V-183",
+   "function": "Drag a tab to reorder it or move it to another group.",
+   "in_code": "read in the source, not tried in the app"
+  },
+  {
+   "id": "V-184",
+   "function": "Drag a tab or file to an edge to create a new split.",
+   "microtask": [
+    "MT-200"
+   ]
+  },
+  {
+   "id": "V-185",
+   "function": "Hold Ctrl while dragging to copy a tab into another group.",
+   "microtask": [
+    "MT-297"
+   ]
+  },
+  {
+   "id": "V-186",
+   "function": "Reopen the last closed tab (Ctrl+Shift+T).",
+   "microtask": [
+    "MT-298"
+   ]
+  },
+  {
+   "id": "V-187",
+   "function": "Open a tab to the side from the explorer, quick open or a link.",
+   "microtask": [
+    "MT-298"
+   ]
+  },
+  {
+   "id": "V-188",
+   "function": "Drag an editor or whole group out into its own window and back.",
+   "microtask": [
+    "MT-200"
+   ]
+  },
+  {
+   "id": "V-189",
+   "function": "Split and tab inside a detached window, keep it always on top, compact mode, restored after restart.",
+   "microtask": [
+    "MT-297"
+   ]
+  },
+  {
+   "id": "V-190",
+   "function": "Lock an editor group (auto-lock for terminals).",
+   "microtask": [
+    "MT-297"
+   ]
+  },
+  {
+   "id": "V-191",
+   "function": "Maximise or expand one group and restore.",
+   "microtask": [
+    "MT-200"
+   ]
+  },
+  {
+   "id": "V-192",
+   "function": "Zen mode with its options.",
+   "microtask": [
+    "MT-200"
+   ]
+  },
+  {
+   "id": "V-193",
+   "function": "Centred editor layout with resizable margins.",
+   "microtask": [
+    "MT-298"
+   ]
+  },
+  {
+   "id": "V-194",
+   "function": "Full screen.",
+   "microtask": [
+    "MT-200"
+   ]
+  },
+  {
+   "id": "V-195",
+   "function": "Move views between side bars and panel by dragging, group them, and reset view locations.",
+   "microtask": [
+    "MT-298"
+   ]
+  },
+  {
+   "id": "V-196",
+   "function": "Restore the whole layout, open editors and view state after restart; reset layout.",
+   "microtask": [
+    "MT-200"
+   ]
+  },
+  {
+   "id": "V-197",
+   "function": "Show or hide each part from a Customize Layout control and View > Appearance.",
+   "microtask": [
+    "MT-200"
+   ]
+  },
+  {
+   "id": "V-198",
+   "function": "Let any module's surface, including one that draws continuously, be a tab that stops drawing when hidden.",
+   "microtask": [
+    "MT-200"
+   ]
+  },
+  {
+   "id": "V-199",
+   "function": "Open settings, shortcuts and extensions as tabs or modal overlays.",
+   "microtask": [
+    "MT-200"
+   ]
+  },
+  {
+   "id": "V-200",
+   "function": "Open folders over SSH, WSL and dev containers.",
+   "microtask": [
+    "MT-318"
+   ]
+  },
+  {
+   "id": "V-201",
+   "function": "Serve this machine through a tunnel and reach it from a browser or another device.",
+   "microtask": [
+    "MT-318"
+   ]
+  },
+  {
+   "id": "V-202",
+   "function": "Sync settings, shortcuts, snippets, tasks and profiles between machines.",
+   "microtask": [
+    "MT-318"
+   ]
+  },
+  {
+   "id": "V-203",
+   "function": "Sign in to GitHub and publish or clone repositories from the list; Git authentication helper.",
+   "microtask": [
+    "MT-296"
+   ]
+  },
+  {
+   "id": "V-204",
+   "function": "Chat panel beside the editor that can read files and workspace as context.",
+   "microtask": [
+    "MT-254"
+   ]
+  },
+  {
+   "id": "V-205",
+   "function": "Agent mode that edits files and runs commands with approvals, showing diffs to keep or undo.",
+   "microtask": [
+    "MT-264"
+   ]
+  },
+  {
+   "id": "V-206",
+   "function": "Several agent sessions at once with worktrees and history.",
+   "microtask": [
+    "MT-254"
+   ]
+  },
+  {
+   "id": "V-207",
+   "function": "MCP servers, custom instructions, skills, custom agents, prompt files and hooks.",
+   "microtask": [
+    "MT-254"
+   ]
+  },
+  {
+   "id": "V-208",
+   "function": "Inline suggestions (ghost text) and next-edit suggestions while typing.",
+   "microtask": [
+    "MT-313"
+   ]
+  },
+  {
+   "id": "V-209",
+   "function": "Inline chat in the editor and terminal, quick chat, smart actions, AI commit messages and review.",
+   "microtask": [
+    "MT-313"
+   ]
+  },
+  {
+   "id": "V-210",
+   "function": "Use own API key or local models in chat without an account.",
+   "microtask": [
+    "MT-254"
+   ]
+  },
+  {
+   "id": "V-211",
+   "function": "Install, update, disable and remove extensions and .vsix files.",
+   "excluded": "Store for extensions or themes. The chosen functions are built into Handshake in Rust."
+  },
+  {
+   "id": "V-212",
+   "function": "Browse and install from the Marketplace (Microsoft terms limit it to Microsoft products; Open VSX is the open registry).",
+   "excluded": "Store for extensions or themes. The chosen functions are built into Handshake in Rust."
+  },
+  {
+   "id": "V-213",
+   "function": "Let extensions add languages, grammars, themes, snippets, debuggers, test providers, views and commands.",
+   "excluded": "Store for extensions or themes. The chosen functions are built into Handshake in Rust."
+  }
+ ],
+ "chosen_plugin_functions": [
+  {
+   "id": "OP-obsidian-admonition",
+   "microtask": [
+    "MT-286"
+   ]
+  },
+  {
+   "id": "OP-highlightr-plugin",
+   "microtask": [
+    "MT-286"
+   ]
+  },
+  {
+   "id": "VE-20",
+   "microtask": [
+    "MT-290"
+   ]
+  },
+  {
+   "id": "VE-23",
+   "microtask": [
+    "MT-290"
+   ]
+  },
+  {
+   "id": "VE-27",
+   "microtask": [
+    "MT-290"
+   ]
+  },
+  {
+   "id": "VE-30",
+   "microtask": [
+    "MT-290"
+   ]
+  },
+  {
+   "id": "VE-36",
+   "microtask": [
+    "MT-290"
+   ]
+  },
+  {
+   "id": "VE-TODO",
+   "microtask": [
+    "MT-292"
+   ]
+  },
+  {
+   "id": "VE-1",
+   "microtask": [
+    "MT-293"
+   ]
+  },
+  {
+   "id": "VE-3",
+   "microtask": [
+    "MT-293"
+   ]
+  },
+  {
+   "id": "VE-25",
+   "microtask": [
+    "MT-293"
+   ]
+  },
+  {
+   "id": "VE-29",
+   "microtask": [
+    "MT-293"
+   ]
+  },
+  {
+   "id": "VE-12",
+   "microtask": [
+    "MT-294"
+   ]
+  },
+  {
+   "id": "VE-48",
+   "microtask": [
+    "MT-294"
+   ]
+  },
+  {
+   "id": "VE-11",
+   "microtask": [
+    "MT-296"
+   ]
+  },
+  {
+   "id": "OP-tag-wrangler",
+   "microtask": [
+    "MT-300"
+   ]
+  },
+  {
+   "id": "OP-obsidian-hover-editor",
+   "microtask": [
+    "MT-301"
+   ]
+  },
+  {
+   "id": "OP-table-editor-obsidian",
+   "microtask": [
+    "MT-302"
+   ]
+  },
+  {
+   "id": "OP-obsidian-outliner",
+   "microtask": [
+    "MT-302"
+   ]
+  },
+  {
+   "id": "OP-various-complements",
+   "microtask": [
+    "MT-303"
+   ]
+  },
+  {
+   "id": "OP-better-word-count",
+   "microtask": [
+    "MT-303"
+   ]
+  },
+  {
+   "id": "OP-obsidian-linter",
+   "microtask": [
+    "MT-303"
+   ]
+  },
+  {
+   "id": "OP-templater-obsidian",
+   "microtask": [
+    "MT-304"
+   ]
+  },
+  {
+   "id": "OP-quickadd",
+   "microtask": [
+    "MT-304"
+   ]
+  },
+  {
+   "id": "OP-periodic-notes",
+   "microtask": [
+    "MT-304"
+   ]
+  },
+  {
+   "id": "OP-dataview",
+   "microtask": [
+    "MT-305"
+   ]
+  },
+  {
+   "id": "OP-obsidian-tasks-plugin",
+   "microtask": [
+    "MT-305"
+   ]
+  },
+  {
+   "id": "VE-37",
+   "microtask": [
+    "MT-306"
+   ]
+  },
+  {
+   "id": "OP-obsidian-excalidraw-plugin",
+   "microtask": [
+    "MT-308"
+   ]
+  },
+  {
+   "id": "OP-pdf-plus",
+   "microtask": [
+    "MT-309"
+   ]
+  },
+  {
+   "id": "VE-39",
+   "microtask": [
+    "MT-309"
+   ]
+  },
+  {
+   "id": "OP-obsidian-pandoc",
+   "microtask": [
+    "MT-310"
+   ]
+  },
+  {
+   "id": "VE-16",
+   "microtask": [
+    "MT-311"
+   ]
+  },
+  {
+   "id": "VE-43",
+   "microtask": [
+    "MT-311"
+   ]
+  },
+  {
+   "id": "VE-5",
+   "microtask": [
+    "MT-313"
+   ]
+  },
+  {
+   "id": "VE-18",
+   "microtask": [
+    "MT-314"
+   ]
+  }
+ ],
+ "logic_rows": [
+  {
+   "id": "MT-216",
+   "rows": [
+    "O-025",
+    "O-033",
+    "V-004",
+    "V-005",
+    "V-006",
+    "V-008",
+    "V-009",
+    "V-010",
+    "V-011",
+    "V-012",
+    "V-014",
+    "V-015",
+    "V-018",
+    "V-020",
+    "V-042"
+   ]
+  },
+  {
+   "id": "MT-279",
+   "rows": [
+    "V-084",
+    "V-085",
+    "V-086",
+    "V-087",
+    "V-088",
+    "V-089",
+    "V-090",
+    "V-091",
+    "V-092",
+    "V-093",
+    "V-094",
+    "V-095",
+    "V-096",
+    "V-097",
+    "V-098",
+    "V-099",
+    "V-100",
+    "V-101",
+    "V-102",
+    "V-103",
+    "V-104",
+    "V-105",
+    "V-106",
+    "V-107",
+    "V-108",
+    "V-109",
+    "V-110",
+    "V-111",
+    "V-112",
+    "V-203",
+    "VE-11"
+   ]
+  },
+  {
+   "id": "MT-281",
+   "rows": [
+    "V-027",
+    "V-028",
+    "V-035",
+    "V-036",
+    "V-037",
+    "V-038",
+    "V-039",
+    "V-040",
+    "V-041",
+    "V-042",
+    "V-043",
+    "V-044",
+    "V-045",
+    "V-046",
+    "V-047",
+    "V-048",
+    "V-049",
+    "V-050",
+    "V-051",
+    "V-052",
+    "V-053",
+    "V-054",
+    "V-055",
+    "V-056",
+    "V-057",
+    "V-058",
+    "V-059",
+    "V-060",
+    "V-061",
+    "V-062",
+    "V-063",
+    "V-064",
+    "V-141",
+    "V-146",
+    "VE-1",
+    "VE-3",
+    "VE-12",
+    "VE-20",
+    "VE-25",
+    "VE-48"
+   ]
+  },
+  {
+   "id": "MT-282",
+   "rows": [
+    "V-113",
+    "V-114",
+    "V-115",
+    "V-116",
+    "V-117",
+    "V-118",
+    "V-119",
+    "V-120",
+    "V-121",
+    "V-122",
+    "V-123",
+    "V-124",
+    "VE-16",
+    "VE-43"
+   ]
+  },
+  {
+   "id": "MT-283",
+   "rows": [
+    "O-031",
+    "V-030",
+    "V-032",
+    "V-033",
+    "V-034",
+    "V-065",
+    "V-066",
+    "V-067",
+    "V-068",
+    "V-150",
+    "VE-23",
+    "VE-27",
+    "VE-29",
+    "VE-30",
+    "VE-36"
+   ]
+  }
+ ]
+}

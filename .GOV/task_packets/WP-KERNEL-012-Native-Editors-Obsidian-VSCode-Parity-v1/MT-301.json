@@ -1,0 +1,221 @@
+{
+  "schema_id": "hsk.microtask_contract@1",
+  "schema_version": "microtask_contract_v1",
+  "contract_authority": "PRIMARY_MACHINE_READABLE",
+  "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+  "mt_id": "MT-301",
+  "created_at_utc": "2027-01-01T22:14:02Z",
+  "updated_at_utc": "2027-01-01T22:14:02Z",
+  "identity": {
+    "mt_id": "MT-301",
+    "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+    "title": "Pictures, sound, files and notes inside a note",
+    "group": "Stock parity",
+    "version": 1,
+    "contract_revision": 1
+  },
+  "governance_basis": {
+    "pin_rule_ref": "packet.json#/governance_pin",
+    "build_rules_version_at_authoring": "2.0.0 (.GOV/roles_shared/records/HANDSHAKE_BUILD_RULES.json)",
+    "opened_by": "Development Lead, under packet.json#/operator_delegation_20270101",
+    "decision_ref": "packet.json#/operator_direction_stock_parity_20270101"
+  },
+  "context_capsule": {
+    "specification_anchor_refs": [
+      ".GOV/spec/SPEC_CURRENT.md (v02.235)"
+    ],
+    "read_context": [
+      "packet.json#/operator_direction_stock_parity_20270101",
+      "WP-KERNEL-012-stock-parity-20270101.json (rows of this microtask)",
+      "Handshake_Artifacts/WP-KERNEL-012/parity/design.md"
+    ],
+    "module_maintenance_refs": [
+      "MT-301.json#/execution/module_change_stage"
+    ]
+  },
+  "closure_unit": {
+    "outcome": "A note shows other things in place, and lets a person look into a link.",
+    "acceptance_refs": [
+      "AC301-1",
+      "AC301-2",
+      "AC301-3",
+      "AC301-4",
+      "AC301-5",
+      "AC301-6"
+    ],
+    "materialized_acceptance": [
+      {
+        "id": "AC301-1",
+        "text": "Notes, headings, blocks, pictures, sound, video, canvases, lists and searches show inside a note, with a set size."
+      },
+      {
+        "id": "AC301-2",
+        "text": "A screenshot is pasted and a file dropped from Windows; the file lands in the list of files once."
+      },
+      {
+        "id": "AC301-3",
+        "text": "Sound can be recorded into a note."
+      },
+      {
+        "id": "AC301-4",
+        "text": "Holding the mouse on a link shows the note; it can be edited there and grow into a window."
+      },
+      {
+        "id": "AC301-5",
+        "text": "A surface of another module, also a moving one, shows inside a note and stops drawing out of view."
+      },
+      {
+        "id": "AC301-6",
+        "text": "A picture from the web loads only after the person allowed that site."
+      }
+    ]
+  },
+  "model_routing": {
+    "model_tier": "strong",
+    "tier_reason": "Split into picotasks at claim; small models take the picotasks.",
+    "sized_for_declared_tier": true,
+    "escalate_to_tier_on_blocker": "strong"
+  },
+  "attempt_budget": {
+    "max_attempts_per_failing_check": 2,
+    "written_diagnosis_required_before_further_attempts": true,
+    "exhausted_budget_outcome": "blocked_with_diagnosis"
+  },
+  "execution": {
+    "lane": "planned_implementation",
+    "module_change_stage": "host_adaptation",
+    "depends_on": [
+      "MT-286",
+      "MT-288",
+      "MT-258",
+      "MT-262"
+    ],
+    "start_precondition": null,
+    "baseline_commit": "a2cbf7266",
+    "baseline_role": "Read the current head again at claim.",
+    "work_area": [
+      "src/frontend/handshake_embed_views",
+      "src/frontend/handshake_rich_editor/embed_model",
+      "src/frontend/handshake_asset_resolver"
+    ],
+    "allowed_write_paths": [],
+    "allowed_write_paths_note": "The lead grants the exact files at claim, inside work_area, with one writer per file.",
+    "forbidden_write_paths": [
+      ".GOV/** from the product implementation lane",
+      "Any path that the lead has not granted"
+    ],
+    "reuse_first": "Move code that already works before writing new code. Old code that is touched follows HBR-CHANGE-002.",
+    "foreground_or_interactive_tools_forbidden": true,
+    "size": "large",
+    "can_run_beside": [
+      "MT-287",
+      "MT-289",
+      "MT-290",
+      "MT-291",
+      "MT-292",
+      "MT-293",
+      "MT-294",
+      "MT-295",
+      "MT-296",
+      "MT-297",
+      "MT-298",
+      "MT-299",
+      "MT-300",
+      "MT-302",
+      "MT-303",
+      "MT-304",
+      "MT-306",
+      "MT-311",
+      "MT-312",
+      "MT-313",
+      "MT-314",
+      "MT-315",
+      "MT-316",
+      "MT-318"
+    ],
+    "parity_rows": [
+      "O-050",
+      "O-051",
+      "O-052",
+      "O-054",
+      "O-055",
+      "O-056",
+      "O-066",
+      "O-067",
+      "O-069",
+      "O-092",
+      "O-113",
+      "OP-obsidian-hover-editor"
+    ]
+  },
+  "proof": {
+    "rule": "The running app or module shows each criterion once. Keep at most a few automated checks: only for rights, privacy, saving, recovery or deletion. No test that only tests another test.",
+    "checks": [
+      {
+        "check_id": "MT301-RUN",
+        "executor_role": "KERNEL_BUILDER",
+        "claim_refs": [
+          "AC301-1",
+          "AC301-2",
+          "AC301-3",
+          "AC301-4",
+          "AC301-5",
+          "AC301-6"
+        ],
+        "command_or_method": "Show each criterion once in the running app, on the named commit.",
+        "expected": "Each criterion is seen as written.",
+        "evidence_required": [
+          "Commit",
+          "What was seen per criterion"
+        ]
+      }
+    ],
+    "independent_review_required": true,
+    "duplicate_parent_proof_forbidden": true
+  },
+  "authority_files": {
+    "microtask_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-301.json",
+    "packet_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/packet.json",
+    "codex": ".GOV/codex/Handshake_Codex_v1.4.md",
+    "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
+  },
+  "lifecycle": {
+    "status": "PENDING",
+    "depends_on": [
+      "MT-286",
+      "MT-288",
+      "MT-258",
+      "MT-262"
+    ],
+    "blocks": [],
+    "active": false,
+    "validator_verdict": "PENDING",
+    "claimed_by": null,
+    "completed_by": null,
+    "next_actor": "Development Lead",
+    "needed_before": "End of WP-KERNEL-012"
+  },
+  "scope": {
+    "summary": "A note shows other things in place, and lets a person look into a link.",
+    "allowed_paths": [
+      "src/frontend/handshake_embed_views",
+      "src/frontend/handshake_rich_editor/embed_model",
+      "src/frontend/handshake_asset_resolver"
+    ],
+    "allowed_paths_status": "AREA_ONLY; exact files are granted at claim",
+    "forbidden_paths": [
+      ".GOV/** from the product implementation lane"
+    ],
+    "acceptance_criteria": [
+      "AC301-1: Notes, headings, blocks, pictures, sound, video, canvases, lists and searches show inside a note, with a set size.",
+      "AC301-2: A screenshot is pasted and a file dropped from Windows; the file lands in the list of files once.",
+      "AC301-3: Sound can be recorded into a note.",
+      "AC301-4: Holding the mouse on a link shows the note; it can be edited there and grow into a window.",
+      "AC301-5: A surface of another module, also a moving one, shows inside a note and stops drawing out of view.",
+      "AC301-6: A picture from the web loads only after the person allowed that site."
+    ],
+    "non_goals": [
+      "Extension stores and third-party extensions"
+    ]
+  }
+}

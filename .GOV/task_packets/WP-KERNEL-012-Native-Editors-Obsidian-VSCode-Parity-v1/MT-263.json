@@ -5,7 +5,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-263",
   "created_at_utc": "2027-01-01T01:08:25Z",
-  "updated_at_utc": "2027-01-01T01:08:25Z",
+  "updated_at_utc": "2027-01-01T22:14:02Z",
   "identity": {
     "mt_id": "MT-263",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -40,7 +40,8 @@
     "acceptance_refs": [
       "AC263-1",
       "AC263-2",
-      "AC263-3"
+      "AC263-3",
+      "AC263-4"
     ],
     "materialized_acceptance": [
       {
@@ -54,6 +55,10 @@
       {
         "id": "AC263-3",
         "text": "Canvas, table, board, calendar and gallery keep their filters, grouping and order."
+      },
+      {
+        "id": "AC263-4",
+        "text": "A person makes a canvas, opens it, adds text and notes as cards, moves and sizes them, zooms, and finds all of it after a restart."
       }
     ]
   },
@@ -89,7 +94,12 @@
       "Any path that the lead has not granted"
     ],
     "reuse_first": "Move code that already works before writing new code. Old code that is touched follows HBR-CHANGE-002.",
-    "foreground_or_interactive_tools_forbidden": true
+    "foreground_or_interactive_tools_forbidden": true,
+    "parity_rows": [
+      "O-119",
+      "O-120",
+      "O-121"
+    ]
   },
   "proof": {
     "rule": "The running app or module shows each criterion once. Keep at most a few automated checks: only for rights, privacy, saving, recovery or deletion. No test that only tests another test.",
@@ -100,7 +110,8 @@
         "claim_refs": [
           "AC263-1",
           "AC263-2",
-          "AC263-3"
+          "AC263-3",
+          "AC263-4"
         ],
         "command_or_method": "Show each criterion once in the running app, on the named commit.",
         "expected": "Each criterion is seen as written.",
@@ -147,7 +158,8 @@
     "acceptance_criteria": [
       "AC263-1: Folders, tags, pins, backlinks, graph, canvas, collection views and search show the shared items, the open workspace first, and can switch to the whole account.",
       "AC263-2: Folders, wiki pages, canvases, saved views, graph, journal, pins, recent items, Markdown import and item history work, each only for who may see it.",
-      "AC263-3: Canvas, table, board, calendar and gallery keep their filters, grouping and order."
+      "AC263-3: Canvas, table, board, calendar and gallery keep their filters, grouping and order.",
+      "AC263-4: A person makes a canvas, opens it, adds text and notes as cards, moves and sizes them, zooms, and finds all of it after a restart."
     ],
     "non_goals": [
       "Studio, new mood boards and CUI Studio features",

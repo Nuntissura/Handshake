@@ -1,0 +1,225 @@
+{
+  "schema_id": "hsk.microtask_contract@1",
+  "schema_version": "microtask_contract_v1",
+  "contract_authority": "PRIMARY_MACHINE_READABLE",
+  "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+  "mt_id": "MT-287",
+  "created_at_utc": "2027-01-01T22:14:02Z",
+  "updated_at_utc": "2027-01-01T22:14:02Z",
+  "identity": {
+    "mt_id": "MT-287",
+    "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+    "title": "Notes in the tree: make, move, delete and get back",
+    "group": "Stock parity",
+    "version": 1,
+    "contract_revision": 1
+  },
+  "governance_basis": {
+    "pin_rule_ref": "packet.json#/governance_pin",
+    "build_rules_version_at_authoring": "2.0.0 (.GOV/roles_shared/records/HANDSHAKE_BUILD_RULES.json)",
+    "opened_by": "Development Lead, under packet.json#/operator_delegation_20270101",
+    "decision_ref": "packet.json#/operator_direction_stock_parity_20270101"
+  },
+  "context_capsule": {
+    "specification_anchor_refs": [
+      ".GOV/spec/SPEC_CURRENT.md (v02.235)"
+    ],
+    "read_context": [
+      "packet.json#/operator_direction_stock_parity_20270101",
+      "WP-KERNEL-012-stock-parity-20270101.json (rows of this microtask)",
+      "Handshake_Artifacts/WP-KERNEL-012/parity/design.md"
+    ],
+    "module_maintenance_refs": [
+      "MT-287.json#/execution/module_change_stage"
+    ]
+  },
+  "closure_unit": {
+    "outcome": "A person keeps notes and folders in order and never loses one.",
+    "acceptance_refs": [
+      "AC287-1",
+      "AC287-2",
+      "AC287-3",
+      "AC287-4",
+      "AC287-5",
+      "AC287-6"
+    ],
+    "materialized_acceptance": [
+      {
+        "id": "AC287-1",
+        "text": "Ctrl+N makes a note; notes and folders can be dragged, selected together, copied, sorted and moved."
+      },
+      {
+        "id": "AC287-2",
+        "text": "A note saves itself while typing, without a save button."
+      },
+      {
+        "id": "AC287-3",
+        "text": "The history shows earlier versions with their differences and puts one back; the person sets how often and how long."
+      },
+      {
+        "id": "AC287-4",
+        "text": "Workspaces can be made, renamed, moved, removed and opened from one list, and can take over the settings of another."
+      },
+      {
+        "id": "AC287-5",
+        "text": "Two notes, or many, can be merged; a selection can become a new note, and links keep working."
+      },
+      {
+        "id": "AC287-6",
+        "text": "The place of new notes and attachments can be chosen. A sample workspace can be opened."
+      }
+    ]
+  },
+  "model_routing": {
+    "model_tier": "strong",
+    "tier_reason": "Split into picotasks at claim; small models take the picotasks.",
+    "sized_for_declared_tier": true,
+    "escalate_to_tier_on_blocker": "strong"
+  },
+  "attempt_budget": {
+    "max_attempts_per_failing_check": 2,
+    "written_diagnosis_required_before_further_attempts": true,
+    "exhausted_budget_outcome": "blocked_with_diagnosis"
+  },
+  "execution": {
+    "lane": "planned_implementation",
+    "module_change_stage": "host_adaptation",
+    "depends_on": [
+      "MT-284",
+      "MT-257",
+      "MT-261"
+    ],
+    "start_precondition": null,
+    "baseline_commit": "a2cbf7266",
+    "baseline_role": "Read the current head again at claim.",
+    "work_area": [
+      "src/frontend/handshake_folder_tree",
+      "src/frontend/handshake_rich_editor/drafts",
+      "src/frontend/handshake_rich_editor/saving"
+    ],
+    "allowed_write_paths": [],
+    "allowed_write_paths_note": "The lead grants the exact files at claim, inside work_area, with one writer per file.",
+    "forbidden_write_paths": [
+      ".GOV/** from the product implementation lane",
+      "Any path that the lead has not granted"
+    ],
+    "reuse_first": "Move code that already works before writing new code. Old code that is touched follows HBR-CHANGE-002.",
+    "foreground_or_interactive_tools_forbidden": true,
+    "size": "medium",
+    "can_run_beside": [
+      "MT-285",
+      "MT-286",
+      "MT-288",
+      "MT-289",
+      "MT-290",
+      "MT-291",
+      "MT-292",
+      "MT-293",
+      "MT-294",
+      "MT-295",
+      "MT-296",
+      "MT-297",
+      "MT-298",
+      "MT-299",
+      "MT-300",
+      "MT-301",
+      "MT-302",
+      "MT-303",
+      "MT-304",
+      "MT-305",
+      "MT-306",
+      "MT-307",
+      "MT-308",
+      "MT-309",
+      "MT-310",
+      "MT-311",
+      "MT-312",
+      "MT-313",
+      "MT-314",
+      "MT-315",
+      "MT-317"
+    ],
+    "parity_rows": [
+      "O-058",
+      "O-059",
+      "O-062",
+      "O-063",
+      "O-068",
+      "O-071",
+      "O-074",
+      "O-076",
+      "O-109",
+      "O-111",
+      "O-115"
+    ]
+  },
+  "proof": {
+    "rule": "The running app or module shows each criterion once. Keep at most a few automated checks: only for rights, privacy, saving, recovery or deletion. No test that only tests another test.",
+    "checks": [
+      {
+        "check_id": "MT287-RUN",
+        "executor_role": "KERNEL_BUILDER",
+        "claim_refs": [
+          "AC287-1",
+          "AC287-2",
+          "AC287-3",
+          "AC287-4",
+          "AC287-5",
+          "AC287-6"
+        ],
+        "command_or_method": "Show each criterion once in the running app, on the named commit.",
+        "expected": "Each criterion is seen as written.",
+        "evidence_required": [
+          "Commit",
+          "What was seen per criterion"
+        ]
+      }
+    ],
+    "independent_review_required": true,
+    "duplicate_parent_proof_forbidden": true
+  },
+  "authority_files": {
+    "microtask_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-287.json",
+    "packet_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/packet.json",
+    "codex": ".GOV/codex/Handshake_Codex_v1.4.md",
+    "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
+  },
+  "lifecycle": {
+    "status": "PENDING",
+    "depends_on": [
+      "MT-284",
+      "MT-257",
+      "MT-261"
+    ],
+    "blocks": [],
+    "active": false,
+    "validator_verdict": "PENDING",
+    "claimed_by": null,
+    "completed_by": null,
+    "next_actor": "Development Lead",
+    "needed_before": "End of WP-KERNEL-012"
+  },
+  "scope": {
+    "summary": "A person keeps notes and folders in order and never loses one.",
+    "allowed_paths": [
+      "src/frontend/handshake_folder_tree",
+      "src/frontend/handshake_rich_editor/drafts",
+      "src/frontend/handshake_rich_editor/saving"
+    ],
+    "allowed_paths_status": "AREA_ONLY; exact files are granted at claim",
+    "forbidden_paths": [
+      ".GOV/** from the product implementation lane"
+    ],
+    "acceptance_criteria": [
+      "AC287-1: Ctrl+N makes a note; notes and folders can be dragged, selected together, copied, sorted and moved.",
+      "AC287-2: A note saves itself while typing, without a save button.",
+      "AC287-3: The history shows earlier versions with their differences and puts one back; the person sets how often and how long.",
+      "AC287-4: Workspaces can be made, renamed, moved, removed and opened from one list, and can take over the settings of another.",
+      "AC287-5: Two notes, or many, can be merged; a selection can become a new note, and links keep working.",
+      "AC287-6: The place of new notes and attachments can be chosen. A sample workspace can be opened."
+    ],
+    "non_goals": [
+      "Extension stores and third-party extensions"
+    ]
+  }
+}

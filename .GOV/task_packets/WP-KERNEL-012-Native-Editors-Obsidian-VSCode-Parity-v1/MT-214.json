@@ -359,7 +359,10 @@
       "test_entry": "cargo test per member crate (validator only)",
       "dependency_direction": "shell crates depend on MT-203 and AccessKit core; panes depend on shell contracts, never the reverse",
       "naming": "Crate and binary names here are generic working paths in the existing src/frontend/handshake_* pattern; no canonical product name is verified and a product name needs Operator naming work (HSK naming rule)."
-    }
+    },
+    "parity_rows": [
+      "O-159"
+    ]
   },
   "proof": {
     "parent_proof_refs": [],
@@ -917,7 +920,7 @@
     "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
   },
   "created_at_utc": "2026-11-25T19:06:54Z",
-  "updated_at_utc": "2026-12-30T10:47:51.689150+00:00",
+  "updated_at_utc": "2027-01-01T22:14:02Z",
   "conditional_dependencies": [
     {
       "mt_ref": "MT-219.json",

@@ -35,7 +35,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-202",
   "created_at_utc": "2026-10-24T16:59:01.024Z",
-  "updated_at_utc": "2026-11-25T19:06:54Z",
+  "updated_at_utc": "2027-01-01T22:14:02Z",
   "identity": {
     "mt_id": "MT-202",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -244,7 +244,10 @@
       "prototype": "Controlled quiet isolated prototype interaction with owned test window/session, preserve Operator focus/input and explicit actual owner.",
       "genuine_product": "Only separately admitted genuine Product GUI proof under current named independent route, resource/auth/process safeguards and actual allowance. Prototype permission is not a runtime grant.",
       "source_stage": "No arbitrary app launch or authority bypass from source work."
-    }
+    },
+    "parity_rows": [
+      "V-162"
+    ]
   },
   "proof": {
     "parent_proof_refs": [

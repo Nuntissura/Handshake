@@ -313,5 +313,10 @@
     "review_verdict": "PENDING",
     "proof_records": [],
     "implementation_result": "NOT_IMPLEMENTED_NOT_RUN"
+  },
+  "change_by_stock_parity_20270101": {
+    "change": "Stays for projects and backup; notes in and out go to MT-310.",
+    "basis": "packet.json#/operator_direction_stock_parity_20270101",
+    "applies": "After the trial and the approval of the Master Spec text"
   }
 }

@@ -63,7 +63,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-200",
   "created_at_utc": "2026-10-24T16:59:01.024Z",
-  "updated_at_utc": "2026-11-25T19:06:54Z",
+  "updated_at_utc": "2027-01-01T22:14:02Z",
   "identity": {
     "mt_id": "MT-200",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -115,7 +115,11 @@
       "MT-200.json#/scope/acceptance_criteria/11",
       "MT-200.json#/scope/acceptance_criteria/12",
       "MT-200.json#/scope/acceptance_criteria/13",
-      "MT-200.json#/scope/acceptance_criteria/14"
+      "MT-200.json#/scope/acceptance_criteria/14",
+      "AC200-16",
+      "AC200-17",
+      "AC200-18",
+      "AC200-19"
     ],
     "materialized_acceptance": [
       {
@@ -177,6 +181,22 @@
       {
         "id": "AC200-15",
         "text": "AC200-15: Any docked window can be split to the left, right, top or bottom, again and again, and each part has its own tabs. Tabs can be dragged to reorder them, to another part, to an edge to make a new split, or out to a window of their own, and the layout is back after a restart. Every module uses these same windows: a surface that draws continuously, such as a 3D view, sits next to a note without slowing down typing, and a hidden tab draws nothing."
+      },
+      {
+        "id": "AC200-16",
+        "text": "The bar with icons, the side bars on both sides, the panel below or beside, and the status bar work as in VS Code; each can be moved, sized and hidden."
+      },
+      {
+        "id": "AC200-17",
+        "text": "Settings, a terminal, a picture and a moving 3D surface can each be a tab in the same nested windows."
+      },
+      {
+        "id": "AC200-18",
+        "text": "One window can fill the app and go back. Full screen and a view without distractions work."
+      },
+      {
+        "id": "AC200-19",
+        "text": "Ready-made and own named layouts can be chosen; windows can be made the same size; after a restart everything stands where it stood."
       }
     ]
   },
@@ -255,7 +275,32 @@
     ],
     "depends_on_scope_20261125": {
       "MT-213": "Only docking, layout, motion and design work on the new shell waits for MT-213 PASS; the already published egui layout work and its open proofs continue."
-    }
+    },
+    "parity_rows": [
+      "O-117",
+      "O-139",
+      "O-142",
+      "O-143",
+      "O-144",
+      "O-145",
+      "V-169",
+      "V-170",
+      "V-171",
+      "V-172",
+      "V-173",
+      "V-174",
+      "V-175",
+      "V-176",
+      "V-184",
+      "V-188",
+      "V-191",
+      "V-192",
+      "V-194",
+      "V-196",
+      "V-197",
+      "V-198",
+      "V-199"
+    ]
   },
   "proof": {
     "parent_proof_refs": [
@@ -289,7 +334,11 @@
           "AC200-5",
           "AC200-6",
           "AC200-7",
-          "AC200-8"
+          "AC200-8",
+          "AC200-16",
+          "AC200-17",
+          "AC200-18",
+          "AC200-19"
         ],
         "command_or_method": "Reuse unchanged valid native coverage. On stable authorized app inputs, independent proof inspects Argus/AccessKit and renders and performs resize/navigation/persistence and original affected multi-step workflows. No runtime is granted by this contract creation.",
         "expected": "Professional materially distinct native docked workbench with shared edges/dividers and all retained workflows reachable.",
@@ -417,7 +466,11 @@
       "AC200-12: Alignment and readability checks pass on real readback captures at 100, 125, 150 and 200 percent scale and at the minimum window size: no clipped text, shared edges on one physical pixel, icon boxes centred, grid steps respected, text and control contrast at least WCAG 2.2 AA measured from pixels, pointer targets at least 24 px.",
       "AC200-13: Windows and panels come from Kumihimo, file trees from Cabinet and the search bar is Handpick; the host has no private dock, splitter, tab, tree or search implementation.",
       "AC200-14: Docking and layout work on the new shell starts only after MT-213 PASS; existing egui layout behaviour (RestoreLayout, Redock, live divider, persistence) is re-proven on the new shell.",
-      "AC200-15: Any docked window can be split to the left, right, top or bottom, again and again, and each part has its own tabs. Tabs can be dragged to reorder them, to another part, to an edge to make a new split, or out to a window of their own, and the layout is back after a restart. Every module uses these same windows: a surface that draws continuously, such as a 3D view, sits next to a note without slowing down typing, and a hidden tab draws nothing."
+      "AC200-15: Any docked window can be split to the left, right, top or bottom, again and again, and each part has its own tabs. Tabs can be dragged to reorder them, to another part, to an edge to make a new split, or out to a window of their own, and the layout is back after a restart. Every module uses these same windows: a surface that draws continuously, such as a 3D view, sits next to a note without slowing down typing, and a hidden tab draws nothing.",
+      "AC200-16: The bar with icons, the side bars on both sides, the panel below or beside, and the status bar work as in VS Code; each can be moved, sized and hidden.",
+      "AC200-17: Settings, a terminal, a picture and a moving 3D surface can each be a tab in the same nested windows.",
+      "AC200-18: One window can fill the app and go back. Full screen and a view without distractions work.",
+      "AC200-19: Ready-made and own named layouts can be chosen; windows can be made the same size; after a restart everything stands where it stood."
     ],
     "proof_targets": [
       "Genuine native workbench shared dividers and retained workflows"

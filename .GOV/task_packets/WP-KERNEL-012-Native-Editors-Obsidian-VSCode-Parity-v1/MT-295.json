@@ -1,0 +1,213 @@
+{
+  "schema_id": "hsk.microtask_contract@1",
+  "schema_version": "microtask_contract_v1",
+  "contract_authority": "PRIMARY_MACHINE_READABLE",
+  "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+  "mt_id": "MT-295",
+  "created_at_utc": "2027-01-01T22:14:02Z",
+  "updated_at_utc": "2027-01-01T22:14:02Z",
+  "identity": {
+    "mt_id": "MT-295",
+    "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+    "title": "Terminal on the screen",
+    "group": "Stock parity",
+    "version": 1,
+    "contract_revision": 1
+  },
+  "governance_basis": {
+    "pin_rule_ref": "packet.json#/governance_pin",
+    "build_rules_version_at_authoring": "2.0.0 (.GOV/roles_shared/records/HANDSHAKE_BUILD_RULES.json)",
+    "opened_by": "Development Lead, under packet.json#/operator_delegation_20270101",
+    "decision_ref": "packet.json#/operator_direction_stock_parity_20270101"
+  },
+  "context_capsule": {
+    "specification_anchor_refs": [
+      ".GOV/spec/SPEC_CURRENT.md (v02.235)"
+    ],
+    "read_context": [
+      "packet.json#/operator_direction_stock_parity_20270101",
+      "WP-KERNEL-012-stock-parity-20270101.json (rows of this microtask)",
+      "Handshake_Artifacts/WP-KERNEL-012/parity/design.md"
+    ],
+    "module_maintenance_refs": [
+      "MT-295.json#/execution/module_change_stage"
+    ]
+  },
+  "closure_unit": {
+    "outcome": "The terminal of VS Code as a tab in any window.",
+    "acceptance_refs": [
+      "AC295-1",
+      "AC295-2",
+      "AC295-3",
+      "AC295-4",
+      "AC295-5"
+    ],
+    "materialized_acceptance": [
+      {
+        "id": "AC295-1",
+        "text": "Full-screen programs, colours, box lines and the mouse work in it."
+      },
+      {
+        "id": "AC295-2",
+        "text": "PowerShell, cmd, Git Bash and WSL can be chosen; terminals have names, icons and a list, and can be split."
+      },
+      {
+        "id": "AC295-3",
+        "text": "Commands are marked with their result; a person jumps between them, runs one again and gets suggestions."
+      },
+      {
+        "id": "AC295-4",
+        "text": "Find, copy, large pastes, font, colours and length of the history can be set."
+      },
+      {
+        "id": "AC295-5",
+        "text": "A click on a file with a line number opens that line. Selected text can be run, and an outside terminal opened."
+      }
+    ]
+  },
+  "model_routing": {
+    "model_tier": "strong",
+    "tier_reason": "Split into picotasks at claim; small models take the picotasks.",
+    "sized_for_declared_tier": true,
+    "escalate_to_tier_on_blocker": "strong"
+  },
+  "attempt_budget": {
+    "max_attempts_per_failing_check": 2,
+    "written_diagnosis_required_before_further_attempts": true,
+    "exhausted_budget_outcome": "blocked_with_diagnosis"
+  },
+  "execution": {
+    "lane": "planned_implementation",
+    "module_change_stage": "host_adaptation",
+    "depends_on": [
+      "MT-279",
+      "MT-214"
+    ],
+    "start_precondition": null,
+    "baseline_commit": "a2cbf7266",
+    "baseline_role": "Read the current head again at claim.",
+    "work_area": [
+      "src/frontend/handshake_code_screens/terminal"
+    ],
+    "allowed_write_paths": [],
+    "allowed_write_paths_note": "The lead grants the exact files at claim, inside work_area, with one writer per file.",
+    "forbidden_write_paths": [
+      ".GOV/** from the product implementation lane",
+      "Any path that the lead has not granted"
+    ],
+    "reuse_first": "Move code that already works before writing new code. Old code that is touched follows HBR-CHANGE-002.",
+    "foreground_or_interactive_tools_forbidden": true,
+    "size": "medium",
+    "can_run_beside": [
+      "MT-284",
+      "MT-285",
+      "MT-286",
+      "MT-287",
+      "MT-288",
+      "MT-289",
+      "MT-290",
+      "MT-291",
+      "MT-292",
+      "MT-293",
+      "MT-294",
+      "MT-296",
+      "MT-297",
+      "MT-298",
+      "MT-299",
+      "MT-300",
+      "MT-301",
+      "MT-302",
+      "MT-303",
+      "MT-304",
+      "MT-305",
+      "MT-306",
+      "MT-307",
+      "MT-308",
+      "MT-309",
+      "MT-310",
+      "MT-313",
+      "MT-314",
+      "MT-315",
+      "MT-316",
+      "MT-317"
+    ],
+    "parity_rows": [
+      "V-101",
+      "V-102",
+      "V-103",
+      "V-104",
+      "V-105",
+      "V-106",
+      "V-107",
+      "V-108",
+      "V-109",
+      "V-110",
+      "V-111",
+      "V-112"
+    ]
+  },
+  "proof": {
+    "rule": "The running app or module shows each criterion once. Keep at most a few automated checks: only for rights, privacy, saving, recovery or deletion. No test that only tests another test.",
+    "checks": [
+      {
+        "check_id": "MT295-RUN",
+        "executor_role": "KERNEL_BUILDER",
+        "claim_refs": [
+          "AC295-1",
+          "AC295-2",
+          "AC295-3",
+          "AC295-4",
+          "AC295-5"
+        ],
+        "command_or_method": "Show each criterion once in the running app, on the named commit.",
+        "expected": "Each criterion is seen as written.",
+        "evidence_required": [
+          "Commit",
+          "What was seen per criterion"
+        ]
+      }
+    ],
+    "independent_review_required": true,
+    "duplicate_parent_proof_forbidden": true
+  },
+  "authority_files": {
+    "microtask_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-295.json",
+    "packet_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/packet.json",
+    "codex": ".GOV/codex/Handshake_Codex_v1.4.md",
+    "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
+  },
+  "lifecycle": {
+    "status": "PENDING",
+    "depends_on": [
+      "MT-279",
+      "MT-214"
+    ],
+    "blocks": [],
+    "active": false,
+    "validator_verdict": "PENDING",
+    "claimed_by": null,
+    "completed_by": null,
+    "next_actor": "Development Lead",
+    "needed_before": "End of WP-KERNEL-012"
+  },
+  "scope": {
+    "summary": "The terminal of VS Code as a tab in any window.",
+    "allowed_paths": [
+      "src/frontend/handshake_code_screens/terminal"
+    ],
+    "allowed_paths_status": "AREA_ONLY; exact files are granted at claim",
+    "forbidden_paths": [
+      ".GOV/** from the product implementation lane"
+    ],
+    "acceptance_criteria": [
+      "AC295-1: Full-screen programs, colours, box lines and the mouse work in it.",
+      "AC295-2: PowerShell, cmd, Git Bash and WSL can be chosen; terminals have names, icons and a list, and can be split.",
+      "AC295-3: Commands are marked with their result; a person jumps between them, runs one again and gets suggestions.",
+      "AC295-4: Find, copy, large pastes, font, colours and length of the history can be set.",
+      "AC295-5: A click on a file with a line number opens that line. Selected text can be run, and an outside terminal opened."
+    ],
+    "non_goals": [
+      "Extension stores and third-party extensions"
+    ]
+  }
+}

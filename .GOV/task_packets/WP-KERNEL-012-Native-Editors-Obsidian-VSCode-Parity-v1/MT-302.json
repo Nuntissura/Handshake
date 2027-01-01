@@ -1,0 +1,202 @@
+{
+  "schema_id": "hsk.microtask_contract@1",
+  "schema_version": "microtask_contract_v1",
+  "contract_authority": "PRIMARY_MACHINE_READABLE",
+  "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+  "mt_id": "MT-302",
+  "created_at_utc": "2027-01-01T22:14:02Z",
+  "updated_at_utc": "2027-01-01T22:14:02Z",
+  "identity": {
+    "mt_id": "MT-302",
+    "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+    "title": "Tables and outlines in notes",
+    "group": "Stock parity",
+    "version": 1,
+    "contract_revision": 1
+  },
+  "governance_basis": {
+    "pin_rule_ref": "packet.json#/governance_pin",
+    "build_rules_version_at_authoring": "2.0.0 (.GOV/roles_shared/records/HANDSHAKE_BUILD_RULES.json)",
+    "opened_by": "Development Lead, under packet.json#/operator_delegation_20270101",
+    "decision_ref": "packet.json#/operator_direction_stock_parity_20270101"
+  },
+  "context_capsule": {
+    "specification_anchor_refs": [
+      ".GOV/spec/SPEC_CURRENT.md (v02.235)"
+    ],
+    "read_context": [
+      "packet.json#/operator_direction_stock_parity_20270101",
+      "WP-KERNEL-012-stock-parity-20270101.json (rows of this microtask)",
+      "Handshake_Artifacts/WP-KERNEL-012/parity/design.md"
+    ],
+    "module_maintenance_refs": [
+      "MT-302.json#/execution/module_change_stage"
+    ]
+  },
+  "closure_unit": {
+    "outcome": "Tables and lists are edited as easily as in a spreadsheet and an outliner.",
+    "acceptance_refs": [
+      "AC302-1",
+      "AC302-2",
+      "AC302-3",
+      "AC302-4",
+      "AC302-5"
+    ],
+    "materialized_acceptance": [
+      {
+        "id": "AC302-1",
+        "text": "In a table, Tab goes to the next cell; rows and columns are added, moved, sorted and aligned."
+      },
+      {
+        "id": "AC302-2",
+        "text": "Cells pasted from a spreadsheet become a table."
+      },
+      {
+        "id": "AC302-3",
+        "text": "A formula under a table fills its cells when the person asks for it."
+      },
+      {
+        "id": "AC302-4",
+        "text": "A list item moves and folds together with everything under it."
+      },
+      {
+        "id": "AC302-5",
+        "text": "The note is still an ordinary Markdown table in an export."
+      }
+    ]
+  },
+  "model_routing": {
+    "model_tier": "strong",
+    "tier_reason": "Split into picotasks at claim; small models take the picotasks.",
+    "sized_for_declared_tier": true,
+    "escalate_to_tier_on_blocker": "strong"
+  },
+  "attempt_budget": {
+    "max_attempts_per_failing_check": 2,
+    "written_diagnosis_required_before_further_attempts": true,
+    "exhausted_budget_outcome": "blocked_with_diagnosis"
+  },
+  "execution": {
+    "lane": "planned_implementation",
+    "module_change_stage": "host_adaptation",
+    "depends_on": [
+      "MT-286"
+    ],
+    "start_precondition": null,
+    "baseline_commit": "a2cbf7266",
+    "baseline_role": "Read the current head again at claim.",
+    "work_area": [
+      "src/frontend/handshake_rich_editor/tables"
+    ],
+    "allowed_write_paths": [],
+    "allowed_write_paths_note": "The lead grants the exact files at claim, inside work_area, with one writer per file.",
+    "forbidden_write_paths": [
+      ".GOV/** from the product implementation lane",
+      "Any path that the lead has not granted"
+    ],
+    "reuse_first": "Move code that already works before writing new code. Old code that is touched follows HBR-CHANGE-002.",
+    "foreground_or_interactive_tools_forbidden": true,
+    "size": "medium",
+    "can_run_beside": [
+      "MT-287",
+      "MT-288",
+      "MT-289",
+      "MT-290",
+      "MT-291",
+      "MT-292",
+      "MT-293",
+      "MT-294",
+      "MT-295",
+      "MT-296",
+      "MT-297",
+      "MT-298",
+      "MT-299",
+      "MT-300",
+      "MT-301",
+      "MT-303",
+      "MT-304",
+      "MT-305",
+      "MT-306",
+      "MT-307",
+      "MT-308",
+      "MT-309",
+      "MT-310",
+      "MT-311",
+      "MT-312",
+      "MT-313",
+      "MT-314",
+      "MT-315",
+      "MT-316",
+      "MT-317",
+      "MT-318"
+    ],
+    "parity_rows": [
+      "O-016",
+      "OP-table-editor-obsidian",
+      "OP-obsidian-outliner"
+    ]
+  },
+  "proof": {
+    "rule": "The running app or module shows each criterion once. Keep at most a few automated checks: only for rights, privacy, saving, recovery or deletion. No test that only tests another test.",
+    "checks": [
+      {
+        "check_id": "MT302-RUN",
+        "executor_role": "KERNEL_BUILDER",
+        "claim_refs": [
+          "AC302-1",
+          "AC302-2",
+          "AC302-3",
+          "AC302-4",
+          "AC302-5"
+        ],
+        "command_or_method": "Show each criterion once in the running app, on the named commit.",
+        "expected": "Each criterion is seen as written.",
+        "evidence_required": [
+          "Commit",
+          "What was seen per criterion"
+        ]
+      }
+    ],
+    "independent_review_required": true,
+    "duplicate_parent_proof_forbidden": true
+  },
+  "authority_files": {
+    "microtask_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-302.json",
+    "packet_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/packet.json",
+    "codex": ".GOV/codex/Handshake_Codex_v1.4.md",
+    "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
+  },
+  "lifecycle": {
+    "status": "PENDING",
+    "depends_on": [
+      "MT-286"
+    ],
+    "blocks": [],
+    "active": false,
+    "validator_verdict": "PENDING",
+    "claimed_by": null,
+    "completed_by": null,
+    "next_actor": "Development Lead",
+    "needed_before": "End of WP-KERNEL-012"
+  },
+  "scope": {
+    "summary": "Tables and lists are edited as easily as in a spreadsheet and an outliner.",
+    "allowed_paths": [
+      "src/frontend/handshake_rich_editor/tables"
+    ],
+    "allowed_paths_status": "AREA_ONLY; exact files are granted at claim",
+    "forbidden_paths": [
+      ".GOV/** from the product implementation lane"
+    ],
+    "acceptance_criteria": [
+      "AC302-1: In a table, Tab goes to the next cell; rows and columns are added, moved, sorted and aligned.",
+      "AC302-2: Cells pasted from a spreadsheet become a table.",
+      "AC302-3: A formula under a table fills its cells when the person asks for it.",
+      "AC302-4: A list item moves and folds together with everything under it.",
+      "AC302-5: The note is still an ordinary Markdown table in an export."
+    ],
+    "non_goals": [
+      "Extension stores and third-party extensions"
+    ]
+  }
+}

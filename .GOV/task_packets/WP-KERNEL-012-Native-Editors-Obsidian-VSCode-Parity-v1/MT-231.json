@@ -353,5 +353,10 @@
   "carried_finding_20270101": {
     "from": "Independent check of MT-221, MT-229 and MT-230",
     "what": "schema.surql:1160 forbids deleting document snapshots, and deleting a workspace (workspaces.rs:14-27) leaves them behind. Nothing writes snapshots today. Solve it here, before anything does (PROT-035)."
+  },
+  "change_by_stock_parity_20270101": {
+    "change": "Note tables hold text, edit log and snapshots; text, event and author are saved together.",
+    "basis": "packet.json#/operator_direction_stock_parity_20270101",
+    "applies": "After the trial and the approval of the Master Spec text"
   }
 }

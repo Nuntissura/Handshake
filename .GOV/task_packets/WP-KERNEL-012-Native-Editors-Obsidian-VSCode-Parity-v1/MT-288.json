@@ -1,0 +1,221 @@
+{
+  "schema_id": "hsk.microtask_contract@1",
+  "schema_version": "microtask_contract_v1",
+  "contract_authority": "PRIMARY_MACHINE_READABLE",
+  "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+  "mt_id": "MT-288",
+  "created_at_utc": "2027-01-01T22:14:02Z",
+  "updated_at_utc": "2027-01-01T22:14:02Z",
+  "identity": {
+    "mt_id": "MT-288",
+    "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+    "title": "Links between notes",
+    "group": "Stock parity",
+    "version": 1,
+    "contract_revision": 1
+  },
+  "governance_basis": {
+    "pin_rule_ref": "packet.json#/governance_pin",
+    "build_rules_version_at_authoring": "2.0.0 (.GOV/roles_shared/records/HANDSHAKE_BUILD_RULES.json)",
+    "opened_by": "Development Lead, under packet.json#/operator_delegation_20270101",
+    "decision_ref": "packet.json#/operator_direction_stock_parity_20270101"
+  },
+  "context_capsule": {
+    "specification_anchor_refs": [
+      ".GOV/spec/SPEC_CURRENT.md (v02.235)"
+    ],
+    "read_context": [
+      "packet.json#/operator_direction_stock_parity_20270101",
+      "WP-KERNEL-012-stock-parity-20270101.json (rows of this microtask)",
+      "Handshake_Artifacts/WP-KERNEL-012/parity/design.md"
+    ],
+    "module_maintenance_refs": [
+      "MT-288.json#/execution/module_change_stage"
+    ]
+  },
+  "closure_unit": {
+    "outcome": "Links are quick to make and never break.",
+    "acceptance_refs": [
+      "AC288-1",
+      "AC288-2",
+      "AC288-3",
+      "AC288-4",
+      "AC288-5",
+      "AC288-6"
+    ],
+    "materialized_acceptance": [
+      {
+        "id": "AC288-1",
+        "text": "Typing [[ offers notes, headings, blocks and other names; the shown text can be set."
+      },
+      {
+        "id": "AC288-2",
+        "text": "Renaming or moving a note, heading or block corrects all links as one action that can be undone."
+      },
+      {
+        "id": "AC288-3",
+        "text": "A linking note that the person may not edit keeps working and is named."
+      },
+      {
+        "id": "AC288-4",
+        "text": "Backlinks and mentions without a link are listed, sorted and filtered; a click makes a link."
+      },
+      {
+        "id": "AC288-5",
+        "text": "Back and forward go through visited notes, and a linked list follows the open note."
+      },
+      {
+        "id": "AC288-6",
+        "text": "Dragging a note from the tree or a list into the text makes a link. Web links and Markdown links work."
+      }
+    ]
+  },
+  "model_routing": {
+    "model_tier": "strong",
+    "tier_reason": "Split into picotasks at claim; small models take the picotasks.",
+    "sized_for_declared_tier": true,
+    "escalate_to_tier_on_blocker": "strong"
+  },
+  "attempt_budget": {
+    "max_attempts_per_failing_check": 2,
+    "written_diagnosis_required_before_further_attempts": true,
+    "exhausted_budget_outcome": "blocked_with_diagnosis"
+  },
+  "execution": {
+    "lane": "planned_implementation",
+    "module_change_stage": "host_adaptation",
+    "depends_on": [
+      "MT-284",
+      "MT-286",
+      "MT-259"
+    ],
+    "start_precondition": null,
+    "baseline_commit": "a2cbf7266",
+    "baseline_role": "Read the current head again at claim.",
+    "work_area": [
+      "src/frontend/handshake_rich_editor/links",
+      "src/frontend/handshake_rich_editor/outline",
+      "src/frontend/handshake_rich_editor/block_identity"
+    ],
+    "allowed_write_paths": [],
+    "allowed_write_paths_note": "The lead grants the exact files at claim, inside work_area, with one writer per file.",
+    "forbidden_write_paths": [
+      ".GOV/** from the product implementation lane",
+      "Any path that the lead has not granted"
+    ],
+    "reuse_first": "Move code that already works before writing new code. Old code that is touched follows HBR-CHANGE-002.",
+    "foreground_or_interactive_tools_forbidden": true,
+    "size": "medium",
+    "can_run_beside": [
+      "MT-287",
+      "MT-289",
+      "MT-290",
+      "MT-291",
+      "MT-292",
+      "MT-293",
+      "MT-294",
+      "MT-295",
+      "MT-296",
+      "MT-297",
+      "MT-298",
+      "MT-299",
+      "MT-300",
+      "MT-302",
+      "MT-303",
+      "MT-304",
+      "MT-306",
+      "MT-311",
+      "MT-312",
+      "MT-313",
+      "MT-314",
+      "MT-315",
+      "MT-316",
+      "MT-318"
+    ],
+    "parity_rows": [
+      "O-043",
+      "O-044",
+      "O-045",
+      "O-046",
+      "O-047",
+      "O-048",
+      "O-086",
+      "O-090",
+      "O-091",
+      "O-094",
+      "O-095",
+      "O-097",
+      "O-141",
+      "O-148"
+    ]
+  },
+  "proof": {
+    "rule": "The running app or module shows each criterion once. Keep at most a few automated checks: only for rights, privacy, saving, recovery or deletion. No test that only tests another test.",
+    "checks": [
+      {
+        "check_id": "MT288-RUN",
+        "executor_role": "KERNEL_BUILDER",
+        "claim_refs": [
+          "AC288-1",
+          "AC288-2",
+          "AC288-3",
+          "AC288-4",
+          "AC288-5",
+          "AC288-6"
+        ],
+        "command_or_method": "Show each criterion once in the running app, on the named commit.",
+        "expected": "Each criterion is seen as written.",
+        "evidence_required": [
+          "Commit",
+          "What was seen per criterion"
+        ]
+      }
+    ],
+    "independent_review_required": true,
+    "duplicate_parent_proof_forbidden": true
+  },
+  "authority_files": {
+    "microtask_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-288.json",
+    "packet_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/packet.json",
+    "codex": ".GOV/codex/Handshake_Codex_v1.4.md",
+    "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
+  },
+  "lifecycle": {
+    "status": "PENDING",
+    "depends_on": [
+      "MT-284",
+      "MT-286",
+      "MT-259"
+    ],
+    "blocks": [],
+    "active": false,
+    "validator_verdict": "PENDING",
+    "claimed_by": null,
+    "completed_by": null,
+    "next_actor": "Development Lead",
+    "needed_before": "End of WP-KERNEL-012"
+  },
+  "scope": {
+    "summary": "Links are quick to make and never break.",
+    "allowed_paths": [
+      "src/frontend/handshake_rich_editor/links",
+      "src/frontend/handshake_rich_editor/outline",
+      "src/frontend/handshake_rich_editor/block_identity"
+    ],
+    "allowed_paths_status": "AREA_ONLY; exact files are granted at claim",
+    "forbidden_paths": [
+      ".GOV/** from the product implementation lane"
+    ],
+    "acceptance_criteria": [
+      "AC288-1: Typing [[ offers notes, headings, blocks and other names; the shown text can be set.",
+      "AC288-2: Renaming or moving a note, heading or block corrects all links as one action that can be undone.",
+      "AC288-3: A linking note that the person may not edit keeps working and is named.",
+      "AC288-4: Backlinks and mentions without a link are listed, sorted and filtered; a click makes a link.",
+      "AC288-5: Back and forward go through visited notes, and a linked list follows the open note.",
+      "AC288-6: Dragging a note from the tree or a list into the text makes a link. Web links and Markdown links work."
+    ],
+    "non_goals": [
+      "Extension stores and third-party extensions"
+    ]
+  }
+}

@@ -5,7 +5,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-261",
   "created_at_utc": "2027-01-01T01:08:25Z",
-  "updated_at_utc": "2027-01-01T12:00:00Z",
+  "updated_at_utc": "2027-01-01T22:14:02Z",
   "identity": {
     "mt_id": "MT-261",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -43,7 +43,8 @@
       "AC261-3",
       "AC261-4",
       "AC261-5",
-      "AC261-6"
+      "AC261-6",
+      "AC261-7"
     ],
     "materialized_acceptance": [
       {
@@ -69,6 +70,10 @@
       {
         "id": "AC261-6",
         "text": "Each protection of this microtask on the protection list has a small new check outside the product folders, and its entry is CLOSED: PROT-035, PROT-036, PROT-037, PROT-084."
+      },
+      {
+        "id": "AC261-7",
+        "text": "A note or folder can be deleted from the tree and the command list, and put back from a list of deleted items."
       }
     ]
   },
@@ -103,7 +108,10 @@
       "Any path that the lead has not granted"
     ],
     "reuse_first": "Move code that already works before writing new code. Old code that is touched follows HBR-CHANGE-002.",
-    "foreground_or_interactive_tools_forbidden": true
+    "foreground_or_interactive_tools_forbidden": true,
+    "parity_rows": [
+      "O-060"
+    ]
   },
   "proof": {
     "rule": "The running app or module shows each criterion once. Keep at most a few automated checks: only for rights, privacy, saving, recovery or deletion. No test that only tests another test.",
@@ -117,7 +125,8 @@
           "AC261-3",
           "AC261-4",
           "AC261-5",
-          "AC261-6"
+          "AC261-6",
+          "AC261-7"
         ],
         "command_or_method": "Show each criterion once in the running app, on the named commit.",
         "expected": "Each criterion is seen as written.",
@@ -166,7 +175,8 @@
       "AC261-3: Before deletion the person sees where the item is used, with the same fixed line every time that there may be other uses.",
       "AC261-4: A deleted item can be restored, with its content, for the period that the person set.",
       "AC261-5: Cleanup leaves bytes alone that an item, a restorable item or a module still uses, also of another account.",
-      "AC261-6: Each protection of this microtask on the protection list has a small new check outside the product folders, and its entry is CLOSED: PROT-035, PROT-036, PROT-037, PROT-084."
+      "AC261-6: Each protection of this microtask on the protection list has a small new check outside the product folders, and its entry is CLOSED: PROT-035, PROT-036, PROT-037, PROT-084.",
+      "AC261-7: A note or folder can be deleted from the tree and the command list, and put back from a list of deleted items."
     ],
     "non_goals": [
       "Studio, new mood boards and CUI Studio features",

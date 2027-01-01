@@ -1424,5 +1424,10 @@
       "New note, type, close: the app asks first",
       "Slash menu, links, tags, find and replace, table, reading mode, outline, daily note, export, input method"
     ]
+  },
+  "change_by_stock_parity_20270101": {
+    "change": "AC217-2 and AC217-8 protect the old block form. Replace: session, selection, drafts and find work on the note text of MT-284.",
+    "basis": "packet.json#/operator_direction_stock_parity_20270101",
+    "applies": "After the trial and the approval of the Master Spec text"
   }
 }

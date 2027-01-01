@@ -1,0 +1,208 @@
+{
+  "schema_id": "hsk.microtask_contract@1",
+  "schema_version": "microtask_contract_v1",
+  "contract_authority": "PRIMARY_MACHINE_READABLE",
+  "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+  "mt_id": "MT-306",
+  "created_at_utc": "2027-01-01T22:14:02Z",
+  "updated_at_utc": "2027-01-01T22:14:02Z",
+  "identity": {
+    "mt_id": "MT-306",
+    "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+    "title": "Formulas, diagrams, HTML and slides",
+    "group": "Stock parity",
+    "version": 1,
+    "contract_revision": 1
+  },
+  "governance_basis": {
+    "pin_rule_ref": "packet.json#/governance_pin",
+    "build_rules_version_at_authoring": "2.0.0 (.GOV/roles_shared/records/HANDSHAKE_BUILD_RULES.json)",
+    "opened_by": "Development Lead, under packet.json#/operator_delegation_20270101",
+    "decision_ref": "packet.json#/operator_direction_stock_parity_20270101"
+  },
+  "context_capsule": {
+    "specification_anchor_refs": [
+      ".GOV/spec/SPEC_CURRENT.md (v02.235)"
+    ],
+    "read_context": [
+      "packet.json#/operator_direction_stock_parity_20270101",
+      "WP-KERNEL-012-stock-parity-20270101.json (rows of this microtask)",
+      "Handshake_Artifacts/WP-KERNEL-012/parity/design.md"
+    ],
+    "module_maintenance_refs": [
+      "MT-306.json#/execution/module_change_stage"
+    ]
+  },
+  "closure_unit": {
+    "outcome": "A note shows more than text.",
+    "acceptance_refs": [
+      "AC306-1",
+      "AC306-2",
+      "AC306-3",
+      "AC306-4",
+      "AC306-5"
+    ],
+    "materialized_acceptance": [
+      {
+        "id": "AC306-1",
+        "text": "LaTeX formulas show in the line and as a block."
+      },
+      {
+        "id": "AC306-2",
+        "text": "Mermaid diagrams show, and a name in a diagram opens the note."
+      },
+      {
+        "id": "AC306-3",
+        "text": "HTML in a note shows without scripts. A mistake shows the source with the reason."
+      },
+      {
+        "id": "AC306-4",
+        "text": "A Markdown file in the code editor has a preview beside it that scrolls along; its links and headings complete and are checked."
+      },
+      {
+        "id": "AC306-5",
+        "text": "A note can be shown as slides. A contents list can be put in and refreshed."
+      }
+    ]
+  },
+  "model_routing": {
+    "model_tier": "strong",
+    "tier_reason": "Split into picotasks at claim; small models take the picotasks.",
+    "sized_for_declared_tier": true,
+    "escalate_to_tier_on_blocker": "strong"
+  },
+  "attempt_budget": {
+    "max_attempts_per_failing_check": 2,
+    "written_diagnosis_required_before_further_attempts": true,
+    "exhausted_budget_outcome": "blocked_with_diagnosis"
+  },
+  "execution": {
+    "lane": "planned_implementation",
+    "module_change_stage": "host_adaptation",
+    "depends_on": [
+      "MT-286",
+      "MT-290"
+    ],
+    "start_precondition": null,
+    "baseline_commit": "a2cbf7266",
+    "baseline_role": "Read the current head again at claim.",
+    "work_area": [
+      "src/frontend/handshake_rich_editor/rendered_blocks",
+      "src/frontend/handshake_code_screens/markdown_preview"
+    ],
+    "allowed_write_paths": [],
+    "allowed_write_paths_note": "The lead grants the exact files at claim, inside work_area, with one writer per file.",
+    "forbidden_write_paths": [
+      ".GOV/** from the product implementation lane",
+      "Any path that the lead has not granted"
+    ],
+    "reuse_first": "Move code that already works before writing new code. Old code that is touched follows HBR-CHANGE-002.",
+    "foreground_or_interactive_tools_forbidden": true,
+    "size": "medium",
+    "can_run_beside": [
+      "MT-287",
+      "MT-288",
+      "MT-289",
+      "MT-291",
+      "MT-292",
+      "MT-293",
+      "MT-294",
+      "MT-295",
+      "MT-296",
+      "MT-297",
+      "MT-298",
+      "MT-299",
+      "MT-300",
+      "MT-301",
+      "MT-302",
+      "MT-303",
+      "MT-304",
+      "MT-305",
+      "MT-307",
+      "MT-308",
+      "MT-309",
+      "MT-311",
+      "MT-313",
+      "MT-314",
+      "MT-315",
+      "MT-316",
+      "MT-317",
+      "MT-318"
+    ],
+    "parity_rows": [
+      "O-017",
+      "O-018",
+      "O-019",
+      "O-112",
+      "V-129",
+      "V-130",
+      "V-131",
+      "VE-37"
+    ]
+  },
+  "proof": {
+    "rule": "The running app or module shows each criterion once. Keep at most a few automated checks: only for rights, privacy, saving, recovery or deletion. No test that only tests another test.",
+    "checks": [
+      {
+        "check_id": "MT306-RUN",
+        "executor_role": "KERNEL_BUILDER",
+        "claim_refs": [
+          "AC306-1",
+          "AC306-2",
+          "AC306-3",
+          "AC306-4",
+          "AC306-5"
+        ],
+        "command_or_method": "Show each criterion once in the running app, on the named commit.",
+        "expected": "Each criterion is seen as written.",
+        "evidence_required": [
+          "Commit",
+          "What was seen per criterion"
+        ]
+      }
+    ],
+    "independent_review_required": true,
+    "duplicate_parent_proof_forbidden": true
+  },
+  "authority_files": {
+    "microtask_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-306.json",
+    "packet_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/packet.json",
+    "codex": ".GOV/codex/Handshake_Codex_v1.4.md",
+    "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
+  },
+  "lifecycle": {
+    "status": "PENDING",
+    "depends_on": [
+      "MT-286",
+      "MT-290"
+    ],
+    "blocks": [],
+    "active": false,
+    "validator_verdict": "PENDING",
+    "claimed_by": null,
+    "completed_by": null,
+    "next_actor": "Development Lead",
+    "needed_before": "End of WP-KERNEL-012"
+  },
+  "scope": {
+    "summary": "A note shows more than text.",
+    "allowed_paths": [
+      "src/frontend/handshake_rich_editor/rendered_blocks",
+      "src/frontend/handshake_code_screens/markdown_preview"
+    ],
+    "allowed_paths_status": "AREA_ONLY; exact files are granted at claim",
+    "forbidden_paths": [
+      ".GOV/** from the product implementation lane"
+    ],
+    "acceptance_criteria": [
+      "AC306-1: LaTeX formulas show in the line and as a block.",
+      "AC306-2: Mermaid diagrams show, and a name in a diagram opens the note.",
+      "AC306-3: HTML in a note shows without scripts. A mistake shows the source with the reason.",
+      "AC306-4: A Markdown file in the code editor has a preview beside it that scrolls along; its links and headings complete and are checked.",
+      "AC306-5: A note can be shown as slides. A contents list can be put in and refreshed."
+    ],
+    "non_goals": [
+      "Extension stores and third-party extensions"
+    ]
+  }
+}
