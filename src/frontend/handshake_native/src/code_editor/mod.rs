@@ -76,7 +76,6 @@ pub mod formatting;
 pub use handshake_gutter::gutter;
 pub mod highlight;
 pub mod keymap;
-pub use handshake_code_editor_text_input::keymap_settings;
 // WP-KERNEL-012 MT-051 (E1 — VS Code parity): Line-edit buffer transforms behind the MT-010 keymap. The
 // real handlers for ToggleComment / DuplicateLine / MoveLineUp/Down / DeleteLine / IndentLine /
 // DedentLine / InsertTab — pure functions on the MT-001 TextBuffer + MT-003 CursorSet (no backend). Each

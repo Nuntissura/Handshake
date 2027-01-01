@@ -2631,7 +2631,7 @@ pub fn agent_tool_rows() -> Vec<AgentToolRow> {
             description: "click_widget{target:'menu.operator.flight-recorder'} opens flight-recorder-pane.",
         },
         AgentToolRow {
-            author_id: crate::app::MT036_FLIGHT_RECORDER_OPEN_COMPLETION_AUTHOR_ID,
+            author_id: handshake_app_state_operations::flight_recorder_open::FlightRecorderOpen::CHANNEL.observer,
             surface: ManualSurface::Diagnostics,
             action_label: "Read Flight Recorder open completion",
             mcp_tool: "list_widgets",

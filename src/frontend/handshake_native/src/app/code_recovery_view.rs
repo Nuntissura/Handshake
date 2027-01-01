@@ -1,6 +1,6 @@
 //! Unsaved code survives: it is kept beside the account while it is typed, asked about when Handshake
-//! closes, and put back into its tab after a crash. The files are handled by `code_documents`.
-use super::code_documents::{self as documents, Baseline, Decision, Keeper, Unsaved};
+//! closes, and put back into its tab after a crash. The files are handled by `handshake_code_editor_files`.
+use handshake_code_editor_files::{self as documents, Baseline, Decision, Keeper, Unsaved};
 use super::code_files_view::{is_dirty, named_button};
 use super::*;
 use crate::code_editor::Eol;

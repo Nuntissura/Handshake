@@ -1,6 +1,6 @@
 //! The tab Problems: what the language servers report. A click opens the line.
 //! What is shown is worked out in `crate::problems`.
-use super::code_documents as documents;
+use handshake_code_editor_files as documents;
 use super::code_explorer_view::asked_now;
 use super::code_files_view::named_button;
 use super::*;

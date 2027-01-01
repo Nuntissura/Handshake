@@ -1626,6 +1626,25 @@ impl InteractionBus {
         Ok(())
     }
 
+    /// How many events and reports wait here for an emitter.
+    pub fn waiting_events(&self) -> usize {
+        let unreported = self.unreported_emit_failures.iter().map(|entry| match entry.error {
+            crate::event_emitter::EmitError::NotRecorded { count } => count,
+            _ => 1,
+        });
+        self.events_awaiting_emitter.len() + unreported.sum::<usize>()
+    }
+
+    /// Events of an earlier account were dropped. The next emitter shows their number in its error list.
+    pub fn report_dropped_events(&mut self, count: usize) {
+        if count > 0 {
+            self.unreported_emit_failures.push_back(crate::event_emitter::EmitErrorEntry {
+                action: "account_change".to_owned(),
+                error: crate::event_emitter::EmitError::NotRecorded { count },
+            });
+        }
+    }
+
     /// Emit an event, or keep it until the shell installs the emitter of its workspace. Returns `true`
     /// when the event was accepted or kept. An event that cannot be kept (the queue is full, or no
     /// workspace is bound) is reported in the error ring once an emitter is installed.

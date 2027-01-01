@@ -554,6 +554,8 @@ pub enum EmitError {
     },
     /// A note was saved, but the backend sent no receipt for it, so no event could be made.
     MissingSaveReceipt { document_id: String },
+    /// Events that still waited when the account changed. Only their number is kept, nothing of the earlier account.
+    NotRecorded { count: usize },
     /// The transport POST failed (backend unreachable / non-2xx). Carries the reason.
     Transport(String),
     /// The ordered worker did not return a persistence receipt inside the caller's hard bound. The
@@ -593,6 +595,9 @@ impl std::fmt::Display for EmitError {
                 f,
                 "document saved without a receipt, no event was sent: document={document_id}"
             ),
+            EmitError::NotRecorded { count } => {
+                write!(f, "{count} waiting events were not recorded because the account changed")
+            }
             EmitError::Transport(r) => write!(f, "emit transport failure: {r}"),
             EmitError::PersistenceTimeout {
                 event_id,
@@ -724,6 +729,7 @@ fn record_emit_failure_diagnostic(entry: &EmitErrorEntry) {
         EmitError::MissingSessionBinding { .. } => 8,
         EmitError::SessionRejected { .. } => 9,
         EmitError::MissingSaveReceipt { .. } => 10,
+        EmitError::NotRecorded { .. } => 11,
     };
     let timestamp_nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -798,6 +804,12 @@ pub fn report_missing_save_receipt(ctx: &egui::Context, document_id: String) {
             error: EmitError::MissingSaveReceipt { document_id },
         });
     }
+}
+
+/// How many events wait in the frame queue and would still be sent.
+pub fn waiting_frame_events(ctx: &egui::Context) -> usize {
+    ctx.data(|data| data.get_temp::<VecDeque<PendingFrameEvent>>(pending_frame_events_id()))
+        .map_or(0, |pending| pending.iter().filter(|event| event.is_current()).count())
 }
 
 fn queue_pending_frame_event(ctx: &egui::Context, pending_event: PendingFrameEvent) {

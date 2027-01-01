@@ -23,7 +23,7 @@ use crate::event_emitter::{EmitErrorEntry, ErrorRing};
 use crate::theme::HsPalette;
 
 /// AccessKit author_id for the pane root (Role::Region — the MT contract's exact id).
-pub const FLIGHT_RECORDER_PANE_AUTHOR_ID: &str = "flight-recorder-pane";
+pub const FLIGHT_RECORDER_PANE_AUTHOR_ID: &str = handshake_app_state_operations::flight_recorder_open::PANE_AUTHOR_ID;
 
 /// Stable operator/model controls and status surfaces beneath the pane root.
 pub const FLIGHT_RECORDER_REFRESH_AUTHOR_ID: &str = "flight-recorder.refresh";

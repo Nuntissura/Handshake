@@ -1,5 +1,5 @@
 //! "Index this folder": start, stop, how far it is, and the plain words where there is no index yet.
-use super::code_documents::plain;
+use handshake_code_editor_files::plain;
 use super::code_explorer_view::by_model;
 use super::code_files::{self, IndexEnd, IndexRun, IndexServer};
 use super::code_files_view::named_button;

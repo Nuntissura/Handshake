@@ -3,7 +3,6 @@
 //! a central work-surface placeholder. Render logic lives in `ui()` (no eframe::Frame) so it is
 //! driveable headlessly by egui_kittest.
 
-mod code_documents;
 mod code_explorer_view;
 mod code_files;
 mod code_files_view;
@@ -13,10 +12,14 @@ mod journal_editor;
 mod layout_restore;
 mod new_note;
 mod note_reference_navigation;
+mod observed_actions;
 mod problems_view;
+
+use observed_actions::{find_result_open, host_mount, routed_locus_ref, search_result_open, DispatchGate};
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
+use std::time::Instant;
 
 use base64::Engine as _;
 use handshake_app_state_layout::{LayoutChangeDetector, LayoutLoadOwnership};
@@ -34,7 +37,7 @@ use crate::editor_pane_factories::{
 use crate::error::AppError;
 use crate::event_bus::{new_shell_event_bus, ShellEvent, ShellEventReceiver, ShellEventSender};
 use crate::layout_persistence::{
-    DrawersState, LayoutPersistenceManager, LayoutPersistenceStatus, LayoutSnapshot,
+    DrawersState, LayoutPersistenceManager, LayoutSnapshot,
     PopOutSnapshot,
 };
 use crate::left_rail::{LeftRail, LeftRailColors, LeftRailEvent};
@@ -68,3103 +71,6 @@ use crate::top_menu_bar::{
 /// How long the visible Graph or Tags page, loaded again after a save at `last`, waits before the next time.
 fn links_refresh_wait(last: std::time::Instant) -> Option<std::time::Duration> {
     std::time::Duration::from_secs(5).checked_sub(last.elapsed()).filter(|wait| !wait.is_zero())
-}
-
-/// MT-033 V4: one persistent, app-owned observer for the five transient CKC/Stage controls whose
-/// completion cannot remain on the clicked popup row after that row closes.
-pub const MT033_ARGUS_ACTION_COMPLETION_AUTHOR_ID: &str = "mt033.argus-action-completion";
-const MT033_ARGUS_COMPLETION_EFFECT: &str = "mt033.ckc-stage-action";
-const MT033_ARGUS_COMPLETION_CONTEXT: &str = "wp-kernel-012-mt-033-v4";
-
-/// MT-034 V4: one app-owned observer for slash-dialog activation and both cross-reference reveal
-/// directions. It binds model attribution to the exact dispatched target/payload and only settles
-/// after the corresponding live editor state is observable.
-pub const MT034_ARGUS_ACTION_COMPLETION_AUTHOR_ID: &str = "mt034.argus-action-completion";
-const MT034_ARGUS_COMPLETION_EFFECT: &str = "mt034.code-note-cross-ref";
-const MT034_ARGUS_COMPLETION_CONTEXT: &str = "wp-kernel-012-mt-034-v4";
-
-/// MT-035 V4: persistent completion and state surfaces for the exact unified-undo transition.
-pub const MT035_ARGUS_ACTION_COMPLETION_AUTHOR_ID: &str = "mt035.argus-action-completion";
-pub const MT035_UNDO_STATE_AUTHOR_ID: &str = "mt035.undo-state";
-const MT035_ARGUS_COMPLETION_EFFECT: &str = "mt035.unified-undo";
-const MT035_ARGUS_COMPLETION_CONTEXT: &str = "wp-kernel-012-mt-035-v4";
-
-/// MT-036 V4: app-owned completion for the transient operator/run menu leaves which mount the
-/// production Flight Recorder pane. The popup leaf disappears after dispatch, so the durable observer
-/// is the only action-specific terminal authority.
-pub const MT036_FLIGHT_RECORDER_OPEN_COMPLETION_AUTHOR_ID: &str =
-    "mt036.flight-recorder-open-completion";
-const MT036_FLIGHT_RECORDER_OPEN_EFFECT: &str = "mt036.open-flight-recorder";
-const MT036_FLIGHT_RECORDER_OPEN_CONTEXT: &str = "wp-kernel-012-mt-036-v4";
-
-/// MT-046 V4: app-owned completion for the transient EDIT/VIEW/GO menu leaves which mount the
-/// production Quick Switcher. The popup leaf disappears after dispatch, so the durable observer
-/// terminalizes the click only after the overlay's real dialog and search input are mounted.
-pub const MT046_QUICK_SWITCHER_OPEN_COMPLETION_AUTHOR_ID: &str =
-    "mt046.quick-switcher-open-completion";
-const MT046_QUICK_SWITCHER_OPEN_EFFECT: &str = "mt046.open-quick-switcher";
-const MT046_QUICK_SWITCHER_OPEN_CONTEXT: &str = "wp-kernel-012-mt-046-v4";
-pub const MT046_QUICK_SWITCHER_SEARCH_COMPLETION_AUTHOR_ID: &str =
-    "mt046.quick-switcher-search-completion";
-const MT046_QUICK_SWITCHER_SEARCH_EFFECT: &str = "mt046.search-quick-switcher";
-const MT046_QUICK_SWITCHER_SEARCH_CONTEXT: &str = "wp-kernel-012-mt-046-v4";
-pub const MT046_CKC_MODULE_COMPLETION_AUTHOR_ID: &str = "mt046.ckc-module-completion";
-const MT046_CKC_MODULE_EFFECT: &str = "mt046.select-ckc-module";
-const MT046_CKC_MODULE_CONTEXT: &str = "wp-kernel-012-mt-046-v4";
-
-/// Stable observer node used to causally terminalize MT-042 graph-node navigation through Argus.
-pub const MT042_GRAPH_OPEN_COMPLETION_AUTHOR_ID: &str = "mt042.graph-open-completion";
-const MT042_GRAPH_OPEN_EFFECT: &str = "mt042.graph-open-node";
-const MT042_GRAPH_OPEN_CONTEXT: &str = "wp-kernel-012-mt-042-v4";
-
-/// MT-024 V4: the durable observer that terminalizes a mounted sidebar pin removal.
-///
-/// `validation_v4` failed MT-024 because the mounted sidebar "changes after the pin-removal click, but
-/// the required proof cannot distinguish a successful persisted removal from a failed request, stale
-/// refresh, or target disappearance". The Remove control is a TRANSIENT-on-success / PRESENT-on-failure
-/// target, so it is declared with the flexible observer form: the ActionChannel only accepts
-///   * `Applied` when the Remove control is GONE, and
-///   * `Failed` when the exact Remove control is still mounted (the rollback preserved the pin),
-///
-/// The app only publishes `Applied` after the AUTHORITATIVE post-mutation pin refresh has been
-/// received from SurrealDB and no longer contains the block. Target disappearance alone can never
-/// terminalize the receipt.
-pub const MT024_SIDEBAR_PIN_REMOVAL_COMPLETION_AUTHOR_ID: &str =
-    "mt024.sidebar-pin-removal-completion";
-const MT024_SIDEBAR_PIN_REMOVAL_EFFECT: &str = "mt024.sidebar-remove-pin";
-const MT024_SIDEBAR_PIN_REMOVAL_CONTEXT: &str = "wp-kernel-012-mt-024-v4";
-
-/// The authoritative terminal state of one mounted sidebar pin removal.
-#[derive(Debug, Clone)]
-struct Mt024SidebarPinRemovalCompletion {
-    generation: u64,
-    state: crate::mcp::action::ClickCompletionState,
-    pending_target: Option<String>,
-    block_id: Option<String>,
-    workspace_id: Option<String>,
-    semantic_value: Option<String>,
-    /// The backend's own operation receipt, retained until the authoritative refresh confirms the
-    /// persisted post-state. Never published as `Applied` on its own.
-    receipt: Option<crate::backend_client::SidebarMutationReceipt>,
-    terminal_detail: Option<String>,
-    terminal_error: Option<String>,
-}
-
-impl Default for Mt024SidebarPinRemovalCompletion {
-    fn default() -> Self {
-        Self {
-            generation: 0,
-            state: crate::mcp::action::ClickCompletionState::Ready,
-            pending_target: None,
-            block_id: None,
-            workspace_id: None,
-            semantic_value: None,
-            receipt: None,
-            terminal_detail: None,
-            terminal_error: None,
-        }
-    }
-}
-
-impl Mt024SidebarPinRemovalCompletion {
-    /// The exact pre-dispatch semantic a Remove control declares. Derived only from stable identity
-    /// (workspace + block + target author id) so the declaration an Argus client inspects is
-    /// byte-identical to the one the host binds when the click is dispatched.
-    fn semantic(workspace_id: &str, block_id: &str, target_author_id: &str) -> String {
-        serde_json::json!({
-            "action": "sidebar.remove-pin",
-            "target_author_id": target_author_id,
-            "workspace_id": workspace_id,
-            "block_id": block_id,
-        })
-        .to_string()
-    }
-
-    fn declaration(&self, target_author_id: &str, semantic_value: &str) -> Option<String> {
-        let semantic_value = if self.pending_target.as_deref() == Some(target_author_id) {
-            self.semantic_value.as_deref().unwrap_or(semantic_value)
-        } else {
-            semantic_value
-        };
-        crate::mcp::action::serialize_flexible_observer_click_target(
-            MT024_SIDEBAR_PIN_REMOVAL_EFFECT,
-            MT024_SIDEBAR_PIN_REMOVAL_CONTEXT,
-            self.generation,
-            MT024_SIDEBAR_PIN_REMOVAL_COMPLETION_AUTHOR_ID,
-            semantic_value,
-        )
-    }
-
-    fn is_pending(&self) -> bool {
-        self.state == crate::mcp::action::ClickCompletionState::Pending
-    }
-
-    /// The shared observer can own only one removal. The event that opened that binding may continue
-    /// to dispatch; a different block/workspace must wait so it cannot execute without a receipt.
-    fn allows_dispatch(&self, workspace_id: &str, block_id: &str) -> bool {
-        !self.is_pending()
-            || (self.workspace_id.as_deref() == Some(workspace_id)
-                && self.block_id.as_deref() == Some(block_id))
-    }
-
-    /// A workspace epoch change discards that workspace's async deliveries. Reset its observer at the
-    /// same boundary so A cannot leave B (or a later return to A) permanently blocked as Pending.
-    fn reset_for_workspace_change(&mut self, workspace_id: &str) -> bool {
-        if self
-            .workspace_id
-            .as_deref()
-            .is_none_or(|bound| bound == workspace_id)
-        {
-            return false;
-        }
-        self.state = crate::mcp::action::ClickCompletionState::Ready;
-        self.pending_target = None;
-        self.block_id = None;
-        self.workspace_id = None;
-        self.semantic_value = None;
-        self.receipt = None;
-        self.terminal_detail = None;
-        self.terminal_error = None;
-        true
-    }
-
-    fn begin(
-        &mut self,
-        target_author_id: String,
-        workspace_id: String,
-        block_id: String,
-        semantic_value: String,
-    ) {
-        if self.is_pending() {
-            return;
-        }
-        self.generation = self.generation.wrapping_add(1).max(1);
-        self.state = crate::mcp::action::ClickCompletionState::Pending;
-        self.pending_target = Some(target_author_id);
-        self.workspace_id = Some(workspace_id);
-        self.block_id = Some(block_id);
-        self.semantic_value = Some(semantic_value);
-        self.receipt = None;
-        self.terminal_detail = None;
-        self.terminal_error = None;
-    }
-
-    /// Retain the backend's authoritative operation receipt while the app awaits the refreshed
-    /// SurrealDB pin list. This is deliberately NOT a terminal transition.
-    ///
-    /// Returns `false` when the delivery does not belong to the in-flight action, so a slow or
-    /// reordered completion can never attach another block's receipt to this observer.
-    fn record_backend_receipt(
-        &mut self,
-        block_id: &str,
-        receipt: crate::backend_client::SidebarMutationReceipt,
-    ) -> bool {
-        if self.is_pending() && self.block_id.as_deref() == Some(block_id) {
-            self.receipt = Some(receipt);
-            return true;
-        }
-        false
-    }
-
-    fn complete_applied(&mut self, detail: String) {
-        if self.is_pending() {
-            self.state = crate::mcp::action::ClickCompletionState::Applied;
-            self.terminal_detail = Some(detail);
-        }
-    }
-
-    fn complete_failed(&mut self, error: String, detail: String) {
-        if self.is_pending() {
-            self.state = crate::mcp::action::ClickCompletionState::Failed;
-            self.terminal_error = Some(error);
-            self.terminal_detail = Some(detail);
-        }
-    }
-
-    fn observer_value(&self) -> Option<String> {
-        match self.state {
-            crate::mcp::action::ClickCompletionState::Ready
-            | crate::mcp::action::ClickCompletionState::Pending => {
-                crate::mcp::action::serialize_observer_click_state(
-                    MT024_SIDEBAR_PIN_REMOVAL_EFFECT,
-                    MT024_SIDEBAR_PIN_REMOVAL_CONTEXT,
-                    self.generation,
-                    self.state,
-                    self.pending_target.as_deref(),
-                    self.semantic_value.as_deref(),
-                )
-            }
-            crate::mcp::action::ClickCompletionState::Applied => {
-                crate::mcp::action::serialize_observer_click_applied(
-                    MT024_SIDEBAR_PIN_REMOVAL_EFFECT,
-                    MT024_SIDEBAR_PIN_REMOVAL_CONTEXT,
-                    self.generation,
-                    self.pending_target.as_deref()?,
-                    self.semantic_value.as_deref()?,
-                    self.terminal_detail.as_deref()?,
-                )
-            }
-            crate::mcp::action::ClickCompletionState::Failed => {
-                crate::mcp::action::serialize_observer_click_failure(
-                    MT024_SIDEBAR_PIN_REMOVAL_EFFECT,
-                    MT024_SIDEBAR_PIN_REMOVAL_CONTEXT,
-                    self.generation,
-                    self.pending_target.as_deref()?,
-                    self.semantic_value.as_deref()?,
-                    self.terminal_error.as_deref()?,
-                    self.terminal_detail.as_deref(),
-                )
-            }
-        }
-    }
-}
-
-// ── WP-KERNEL-012 MT-064 V5: canonical mounted FEMS proposal-flow action completion ──────────────
-//
-// `validation_v4` failed MT-064 because EVERY canonical action receipt in the mounted
-// palette -> dialog -> confirm flow terminated `indeterminate`: the steered controls published no
-// action-specific completion token, so `crate::mcp::action` had nothing to acknowledge and fell back
-// to the conservative Indeterminate verdict. "The dialog is open now" and "the confirm button
-// disappeared" are NOT proof that THAT action produced THAT effect.
-//
-// This extends the EXISTING opt-in completion-token mechanism (`handshake.click-completion/v1`,
-// observer mode) instead of inventing a parallel one — the same shape MT-024 (sidebar pin removal)
-// and MT-026 (canvas viewport / placement mutation) already prove. ONE durable Role::Status observer
-// serves the four proposal-flow steps whose effect is not a plain menu-open:
-//
-//   * `menu.edit.select-all`                                     (TRANSIENT target — the menu closes)
-//   * `command-palette.option.hs-fems-palette-propose-to-memory`  (TRANSIENT target — palette closes)
-//   * `fems-class-{episodic|semantic|procedural}`                 (PERSISTENT target — radio stays)
-//   * `fems-propose-confirm`                                      (TRANSIENT target — dialog closes)
-//
-// Each step terminalizes ONLY on its own authoritative post-state:
-//   * select-all      -> the shared-selection substrate CHANGED to the exact full-document range and
-//                        the selected content hash equals the mounted document's content hash,
-//   * palette row     -> a FRESH proposal operation exists and the dialog + class-state + confirm
-//                        author_ids are addressable in the same fresh tree,
-//   * class radio     -> `fems-propose-class-state` reports the exact requested class as BOTH the
-//                        selected radio and the previewed proposal class,
-//   * confirm         -> `fems-propose-status` reports `state=completed;outcome=event_persisted` for
-//                        THIS operation with non-empty `proposal_id`/`event_id`; a partial/failed/
-//                        blocked terminal status publishes a typed FAILURE (terminal `Rejected`),
-//                        never a silent Indeterminate.
-//
-// `menu-edit` / `menu-go` keep the existing same-target menu-open tokens (MT-035 / MT-033) and
-// `menu.go.command-palette` reuses the MT-033 command-palette observer, so no surface that already
-// has a completion mechanism gets a second one.
-//
-// The observer is proof-only: it never gates product behavior (the flow works identically with no
-// Argus binding open), so an un-instrumented host is unaffected.
-
-/// Durable Role::Status observer publishing MT-064 proposal-flow action completion.
-pub const MT064_FEMS_PROPOSAL_FLOW_COMPLETION_AUTHOR_ID: &str =
-    "mt064.fems-proposal-flow-completion";
-/// Durable Role::Status node publishing the AUTHORITATIVE shared-selection state (pane, byte range,
-/// selected length, and loom content hash) so a select-all receipt binds to a selection value rather
-/// than to the transient menu item that disappeared.
-pub const MT064_SHARED_SELECTION_STATE_AUTHOR_ID: &str = "mt064.shared-selection-state";
-const MT064_FEMS_PROPOSAL_FLOW_EFFECT: &str = "mt064.fems-proposal-flow";
-const MT064_FEMS_PROPOSAL_FLOW_CONTEXT: &str = "wp-kernel-012-mt-064-v5";
-const MT064_SELECT_ALL_TARGET: &str = "menu.edit.select-all";
-const MT064_PALETTE_ROW_TARGET: &str = "command-palette.option.hs-fems-palette-propose-to-memory";
-/// BOUNDED observation window for one proposal-flow action. Polling is bounded, not open-ended: if the
-/// action-specific predicate never appears within this window the observer publishes a TYPED terminal
-/// rejection instead of staying Pending forever. A permanently pending observer would silently block
-/// every later action from binding a completion at all, which is a worse failure than an honest typed
-/// rejection. Deliberately longer than the `ActionChannel` lease so a receipt that already expired
-/// still leaves a settled, non-Pending observer baseline behind.
-const MT064_PENDING_OBSERVATION_WINDOW: std::time::Duration = std::time::Duration::from_secs(12);
-
-// ── WP-KERNEL-012 MT-028: shell-owned Notes-Search result-navigation completion ────────────────────
-//
-// Activating a Loom Search result routes the block into the target editor ON THE ORIGINATING PANE, so
-// the clicked row AND every pane-local status node are replaced by the routed tab in the same frame. A
-// pane-local observer would therefore disappear together with its target and could never publish a
-// terminal acknowledgement. The shell owns this durable observer instead: it survives the target's
-// disappearance (the MT-064 pattern) and terminalizes ONLY when the exact declared block is really
-// bound into the routed pane type by THIS shell's MT-028 open path.
-/// BOUNDED observation window for one result-navigation action, mirroring MT-064's rationale: an
-/// observer that stays Pending forever would silently strand every later action as `Indeterminate`.
-const MT028_LOOM_SEARCH_OPEN_OBSERVATION_WINDOW: std::time::Duration =
-    std::time::Duration::from_secs(12);
-
-/// The exact canonical navigation this shell last performed for a Loom Search result row.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct Mt028LoomSearchRouted {
-    block_id: String,
-    content_type: String,
-    pane_id: String,
-    pane_type_label: String,
-}
-
-/// MT-029 V5: the shell-owned durable observer that terminalises Find-in-Files RESULT NAVIGATION.
-///
-/// Activating a result row routes the target onto the ORIGIN pane, which replaces the Find surface, so
-/// the clicked row is a transient target whose acknowledgement must outlive it. This observer is
-/// projected into the MCP snapshot (outside the pane) and terminalises ONLY when the exact routed
-/// content identity is mounted as a tab on the exact origin pane — never on the click being consumed
-/// and never on the row disappearing.
-#[derive(Debug, Clone)]
-struct Mt029FindResultOpenCompletion {
-    generation: u64,
-    state: crate::mcp::action::ClickCompletionState,
-    target: Option<String>,
-    semantic: Option<String>,
-    expected: Option<Mt029FindResultRouted>,
-    terminal_detail: Option<String>,
-}
-
-/// The exact routed identity a dispatched Find-in-Files navigation must produce.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct Mt029FindResultRouted {
-    pane_id: String,
-    pane_type_label: String,
-    /// `None` for the code-symbol route, which MT-034 deliberately leaves without a symbol-id tab.
-    content_id: Option<String>,
-}
-
-impl Default for Mt029FindResultOpenCompletion {
-    fn default() -> Self {
-        Self {
-            generation: 0,
-            state: crate::mcp::action::ClickCompletionState::Ready,
-            target: None,
-            semantic: None,
-            expected: None,
-            terminal_detail: None,
-        }
-    }
-}
-
-impl Mt029FindResultOpenCompletion {
-    fn is_pending(&self) -> bool {
-        self.state == crate::mcp::action::ClickCompletionState::Pending
-    }
-
-    fn binding(&self) -> crate::find_in_files::FindResultOpenCompletionBinding {
-        crate::find_in_files::FindResultOpenCompletionBinding {
-            generation: self.generation,
-            ready: !self.is_pending(),
-        }
-    }
-
-    fn begin(&mut self, target: String, semantic: String) {
-        if self.is_pending() {
-            return;
-        }
-        self.generation = self.generation.wrapping_add(1);
-        self.state = crate::mcp::action::ClickCompletionState::Pending;
-        self.target = Some(target);
-        self.semantic = Some(semantic);
-        self.expected = None;
-        self.terminal_detail = None;
-    }
-
-    fn record_dispatch(&mut self, routed: Mt029FindResultRouted) {
-        if self.is_pending() && self.expected.is_none() {
-            self.expected = Some(routed);
-        }
-    }
-
-    fn complete_if_routed(&mut self, mounted: bool) {
-        if !self.is_pending() || !mounted {
-            return;
-        }
-        let Some(expected) = self.expected.clone() else {
-            return;
-        };
-        self.state = crate::mcp::action::ClickCompletionState::Applied;
-        self.terminal_detail = Some(
-            serde_json::json!({
-                "routed_pane_id": expected.pane_id,
-                "routed_pane_type": expected.pane_type_label,
-                "routed_content_id": expected.content_id,
-                "mounted": true,
-            })
-            .to_string(),
-        );
-    }
-
-    fn observer_value(&self) -> Option<String> {
-        match self.state {
-            crate::mcp::action::ClickCompletionState::Ready
-            | crate::mcp::action::ClickCompletionState::Pending => {
-                crate::mcp::action::serialize_observer_click_state(
-                    crate::find_in_files::RESULT_OPEN_COMPLETION_EFFECT,
-                    crate::find_in_files::RESULT_OPEN_COMPLETION_CONTEXT,
-                    self.generation,
-                    self.state,
-                    (self.state == crate::mcp::action::ClickCompletionState::Pending)
-                        .then_some(self.target.as_deref())
-                        .flatten(),
-                    (self.state == crate::mcp::action::ClickCompletionState::Pending)
-                        .then_some(self.semantic.as_deref())
-                        .flatten(),
-                )
-            }
-            crate::mcp::action::ClickCompletionState::Applied => {
-                crate::mcp::action::serialize_observer_click_applied(
-                    crate::find_in_files::RESULT_OPEN_COMPLETION_EFFECT,
-                    crate::find_in_files::RESULT_OPEN_COMPLETION_CONTEXT,
-                    self.generation,
-                    self.target.as_deref()?,
-                    self.semantic.as_deref()?,
-                    self.terminal_detail.as_deref()?,
-                )
-            }
-            crate::mcp::action::ClickCompletionState::Failed => None,
-        }
-    }
-}
-
-// ── WP-KERNEL-012 MT-068 V5: canonical mounted Locus chip navigation completion ──────────────────
-//
-// `validation_v4` remediation item 6 requires every canonical Argus action on the Locus surface to be
-// bound to a fresh terminal observation AND an exact navigation identity, and explicitly forbids
-// accepting immediate click dispatch as final proof. Before this observer a `locus-ref-chip-*` click
-// terminated `Indeterminate` through `crate::mcp::action`'s conservative fallback — literally "click
-// was dispatched, but this target exposes no action-specific completion predicate" — because the chip
-// published no completion token at all.
-//
-// This extends the EXISTING opt-in `handshake.click-completion/v1` observer mechanism, the same shape
-// MT-024, MT-026, MT-028, MT-029, MT-042, MT-064 and MT-079 already prove; it does not invent a second
-// one. A Locus chip is a TRANSIENT target: activating it routes a `KernelDcc` WP/MT tab onto the active
-// pane, replacing the rich-document view the chip was painted in, so the chip is gone by the time the
-// receipt is acknowledged and its completion must outlive it. The shell therefore owns one durable
-// `Role::Status` observer that publishes `Applied` ONLY when the exact declared work-unit identity is
-// mounted as a `KernelDcc` tab bound to that record's canonical navigator content id.
-//
-// The observer is proof-only: it never gates product behavior (a Locus chip navigates identically with
-// no Argus binding open), so an un-instrumented host is unaffected.
-/// Durable `Role::Status` observer publishing MT-068 Locus chip navigation completion.
-pub const MT068_LOCUS_REF_OPEN_COMPLETION_AUTHOR_ID: &str = "mt068.locus-ref-open-completion";
-const MT068_LOCUS_REF_OPEN_EFFECT: &str = "mt068.locus-ref-open";
-const MT068_LOCUS_REF_OPEN_CONTEXT: &str = "mt068.locus-ref-open:shell";
-/// BOUNDED observation window for one Locus navigation, mirroring the MT-028/MT-029 rationale: an
-/// observer that stayed Pending forever would silently strand every later action as `Indeterminate`,
-/// so an unreached navigation publishes a TYPED terminal rejection instead of an honest-looking hang.
-const MT068_LOCUS_REF_OPEN_OBSERVATION_WINDOW: std::time::Duration =
-    std::time::Duration::from_secs(12);
-
-/// The exact navigation a dispatched Locus chip click must produce.
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct Mt068LocusRouted {
-    /// `work_packet` | `microtask` — the resolved kind, matching the Flight Recorder `target_kind`.
-    target_kind: String,
-    /// The work-unit id exactly as authored (case preserved).
-    target_id: String,
-    /// The canonical navigator content id (`WP:{id}` for a work packet, `MT::{id}` for a microtask).
-    content_id: String,
-    /// The pane type label the navigator routed the record onto.
-    pane_type_label: String,
-}
-
-impl Mt068LocusRouted {
-    /// The identity a mounted `locus-ref-chip-*` author id addresses, derived through the renderer's own
-    /// author-id mapping so the declaration and the completion bind the same tuple.
-    fn for_chip_author_id(author_id: &str) -> Option<Self> {
-        let uri = crate::rich_editor::wikilinks::inline_view::locus_ref_uri_from_chip_author_id(
-            author_id,
-        )?;
-        let locus = crate::interop::locus_interop::parse_locus_ref(&uri)?;
-        Some(Self::for_locus_ref(&locus))
-    }
-
-    fn for_locus_ref(locus: &crate::interop::locus_interop::LocusRef) -> Self {
-        match locus.kind {
-            crate::interop::locus_interop::LocusRefKind::WorkPacket => Self {
-                target_kind: "work_packet".to_owned(),
-                target_id: locus.id.clone(),
-                content_id: format!("WP:{}", locus.id),
-                pane_type_label: PaneType::KernelDcc.label().to_owned(),
-            },
-            crate::interop::locus_interop::LocusRefKind::Microtask => Self {
-                target_kind: "microtask".to_owned(),
-                target_id: locus.id.clone(),
-                content_id: format!("MT::{}", locus.id),
-                pane_type_label: PaneType::KernelDcc.label().to_owned(),
-            },
-        }
-    }
-
-    /// The declaration/observer semantic value. Byte-identical at declaration time and at dispatch
-    /// binding time, because both derive it from this same tuple.
-    fn semantic(&self, target_author_id: &str) -> String {
-        serde_json::json!({
-            "action": "open-locus-ref",
-            "target_author_id": target_author_id,
-            "target_kind": self.target_kind,
-            "target_id": self.target_id,
-            "content_id": self.content_id,
-        })
-        .to_string()
-    }
-}
-
-/// The shell-owned durable observer that terminalizes MT-068 Locus chip navigation.
-#[derive(Debug, Clone)]
-struct Mt068LocusRefOpenCompletion {
-    generation: u64,
-    state: crate::mcp::action::ClickCompletionState,
-    target: Option<String>,
-    semantic: Option<String>,
-    expected: Option<Mt068LocusRouted>,
-    terminal_detail: Option<String>,
-    terminal_error: Option<String>,
-    pending_since: Option<std::time::Instant>,
-}
-
-impl Default for Mt068LocusRefOpenCompletion {
-    fn default() -> Self {
-        Self {
-            generation: 0,
-            state: crate::mcp::action::ClickCompletionState::Ready,
-            target: None,
-            semantic: None,
-            expected: None,
-            terminal_detail: None,
-            terminal_error: None,
-            pending_since: None,
-        }
-    }
-}
-
-impl Mt068LocusRefOpenCompletion {
-    fn is_pending(&self) -> bool {
-        self.state == crate::mcp::action::ClickCompletionState::Pending
-    }
-
-    /// The TRANSIENT observer-target declaration a mounted chip publishes while the observer is settled.
-    /// A chip declares nothing while a navigation is in flight, so a stale declaration can never race a
-    /// live generation transition.
-    fn declaration(&self, semantic: &str) -> Option<String> {
-        if self.is_pending() {
-            return None;
-        }
-        crate::mcp::action::serialize_observer_click_target(
-            MT068_LOCUS_REF_OPEN_EFFECT,
-            MT068_LOCUS_REF_OPEN_CONTEXT,
-            self.generation,
-            MT068_LOCUS_REF_OPEN_COMPLETION_AUTHOR_ID,
-            semantic,
-        )
-    }
-
-    fn begin(&mut self, target: String, semantic: String, expected: Mt068LocusRouted) {
-        if self.is_pending() {
-            return;
-        }
-        self.generation = self.generation.wrapping_add(1).max(1);
-        self.state = crate::mcp::action::ClickCompletionState::Pending;
-        self.target = Some(target);
-        self.semantic = Some(semantic);
-        self.expected = Some(expected);
-        self.terminal_detail = None;
-        self.terminal_error = None;
-        self.pending_since = Some(std::time::Instant::now());
-    }
-
-    /// Terminalize against the AUTHORITATIVE routed pane state. `routed` is the exact navigation this
-    /// shell performed from the MT-068 locus drain; `mounted` proves the routed tab is bound to that
-    /// record's canonical content id right now.
-    ///
-    /// Returns `true` when the routed record was CONSUMED as proof, so the caller can clear it. A
-    /// navigation record is single-use: without that, clicking the same chip twice would let the second
-    /// action terminalize against the FIRST action's still-mounted tab (the MT-027 same-target defect
-    /// class) instead of requiring a fresh navigation of its own.
-    fn complete_if_routed(&mut self, routed: Option<&Mt068LocusRouted>, mounted: bool) -> bool {
-        if !self.is_pending() {
-            return false;
-        }
-        let Some(expected) = self.expected.clone() else {
-            self.state = crate::mcp::action::ClickCompletionState::Failed;
-            self.terminal_error =
-                Some("locus chip declaration carried no canonical work-unit identity".to_owned());
-            return false;
-        };
-        if routed.is_some_and(|routed| *routed == expected) && mounted {
-            self.state = crate::mcp::action::ClickCompletionState::Applied;
-            self.terminal_detail = Some(
-                serde_json::json!({
-                    "routed_target_kind": expected.target_kind,
-                    "routed_target_id": expected.target_id,
-                    "routed_content_id": expected.content_id,
-                    "routed_pane_type": expected.pane_type_label,
-                    "mounted_tab_bound_to_record": true,
-                })
-                .to_string(),
-            );
-            return true;
-        }
-        if self
-            .pending_since
-            .is_some_and(|since| since.elapsed() >= MT068_LOCUS_REF_OPEN_OBSERVATION_WINDOW)
-        {
-            self.state = crate::mcp::action::ClickCompletionState::Failed;
-            self.terminal_error = Some(format!(
-                "Locus navigation for {} did not reach a mounted {} tab within the bounded {}s window",
-                expected.content_id,
-                expected.pane_type_label,
-                MT068_LOCUS_REF_OPEN_OBSERVATION_WINDOW.as_secs()
-            ));
-            self.terminal_detail = Some(
-                serde_json::json!({
-                    "expected_content_id": expected.content_id,
-                    "expected_pane_type": expected.pane_type_label,
-                    "observed_routed_content_id": routed.map(|routed| routed.content_id.clone()),
-                    "mounted_tab_bound_to_record": mounted,
-                })
-                .to_string(),
-            );
-        }
-        false
-    }
-
-    fn observer_value(&self) -> Option<String> {
-        match self.state {
-            // A settled Ready baseline must ALWAYS be publishable, including before the first
-            // navigation: without it a chip would declare against a missing observer and every Locus
-            // click would fall back to `Indeterminate`.
-            crate::mcp::action::ClickCompletionState::Ready => {
-                crate::mcp::action::serialize_observer_click_state(
-                    MT068_LOCUS_REF_OPEN_EFFECT,
-                    MT068_LOCUS_REF_OPEN_CONTEXT,
-                    self.generation,
-                    self.state,
-                    None,
-                    None,
-                )
-            }
-            crate::mcp::action::ClickCompletionState::Pending => {
-                crate::mcp::action::serialize_observer_click_state(
-                    MT068_LOCUS_REF_OPEN_EFFECT,
-                    MT068_LOCUS_REF_OPEN_CONTEXT,
-                    self.generation,
-                    self.state,
-                    self.target.as_deref(),
-                    self.semantic.as_deref(),
-                )
-            }
-            crate::mcp::action::ClickCompletionState::Applied => {
-                crate::mcp::action::serialize_observer_click_applied(
-                    MT068_LOCUS_REF_OPEN_EFFECT,
-                    MT068_LOCUS_REF_OPEN_CONTEXT,
-                    self.generation,
-                    self.target.as_deref()?,
-                    self.semantic.as_deref()?,
-                    self.terminal_detail.as_deref().unwrap_or("{}"),
-                )
-            }
-            crate::mcp::action::ClickCompletionState::Failed => {
-                crate::mcp::action::serialize_observer_click_failure(
-                    MT068_LOCUS_REF_OPEN_EFFECT,
-                    MT068_LOCUS_REF_OPEN_CONTEXT,
-                    self.generation,
-                    self.target.as_deref()?,
-                    self.semantic.as_deref()?,
-                    self.terminal_error
-                        .as_deref()
-                        .unwrap_or("Locus chip navigation failed"),
-                    self.terminal_detail.as_deref(),
-                )
-            }
-        }
-    }
-}
-
-// ── WP-KERNEL-012 MT-117: Stage / rich-save / Calendar canonical action completion ───────────────
-//
-// MT-074 proved with runtime evidence that SEVEN of its thirteen canonical Argus receipts terminalize
-// `indeterminate`. Four target ids cover all seven (the Stage embed-back and both Calendar actions each
-// appear twice — once in their own OP scenario and once in the OP-04 aggregate), because each falls
-// through `crate::mcp::action`'s conservative fallback — literally "click was dispatched, but this
-// target exposes no action-specific completion predicate" — having published no completion token at all.
-// MT-074 is proof-only and structurally cannot fix it.
-//
-// This extends the EXISTING opt-in `handshake.click-completion/v1` observer mechanism, the same shape
-// MT-024, MT-026, MT-028, MT-029, MT-042, MT-064, MT-065, MT-068 and MT-079 already prove; it does NOT
-// invent a second one. In the SAME MT-074 matrix the Locus chip already terminalizes `applied` precisely
-// because MT-068 built a durable shell-owned observer for it, so the fix shape is proven in this WP.
-//
-// Each target terminalizes ONLY on its own AUTHORITATIVE DURABLE effect, read from the live app model
-// and the SAME fresh snapshot the `ActionChannel` acknowledges — never on the click being consumed,
-// never on the target appearing or disappearing, never on same-process state that merely says a
-// request was issued:
-//
-//   * `stage-capture-embed-back` (PERSISTENT target — the capture button keeps its exact node while
-//     the embed lands, because only a NEW route clears Stage content) -> `StagePane::last_embed_back`
-//     reaches `EmbedBackOutcome::Embedded { artifact_id, sha256 }`, which the shell sets ONLY after the
-//     EventLedger acknowledgement (`Persisting` is deliberately non-terminal), AND the mounted
-//     `stage-embed-back-status` node exposes that exact artifact id plus its 12-character sha prefix —
-//     the same identity MT-074's `mt074-op0N-embed-back-exposes-exact-artifact-and-digest` recomputes.
-//   * `editor.rich.save` (PERSISTENT target — the Save action node is `always_present` and enabled) ->
-//     a FRESH authoritative `GET /knowledge/documents/{id}` reports a `doc_version` STRICTLY GREATER
-//     than the pre-dispatch version. The local dirty-flag clear is NOT sufficient, and neither is the
-//     save response the frontend already holds: the readback is an independent re-read of canonical
-//     SurrealDB state, exactly what MT-074's
-//     `mt074-op01-save-persists-exact-embed-provenance-in-postgresql` performs.
-//   * `daily-journal-calendar-event-chip` (TRANSIENT target — activating it routes a `CalendarEvent`
-//     tab over the journal that painted the chip, so the chip is gone by acknowledgement) -> the EXACT
-//     bound CalendarEvent id owns the ACTIVE tab of the ACTIVE pane and the mounted
-//     `calendar-event-details` projection exposes that id.
-//   * `calendar-event-tab-activity` (PERSISTENT target — the sub-tab stays mounted and selectable) ->
-//     the EXACT persisted ActivitySpan node AND at least one of its declared correlated
-//     edited-document chips are addressable in the terminal tree.
-//
-// Every action is BOUNDED: an effect that never arrives publishes a TYPED terminal rejection after
-// [`MT117_OBSERVATION_WINDOW`] instead of hanging `Pending`. A stuck-`Pending` observer would silently
-// strand every LATER action as `indeterminate`, which is exactly the defect this MT exists to remove.
-//
-// The observer is proof-only: it never gates product behavior (every route works identically with no
-// Argus binding open), and the save readback is issued ONLY while an Argus-bound observation is already
-// `Pending`, so an un-instrumented host performs no extra request and is unaffected.
-
-/// Durable `Role::Status` observer publishing MT-117 Stage / rich-save / Calendar action completion.
-///
-/// MT-113 bounded every author-id-shaped completion-token field to
-/// [`crate::mcp::action::MAX_CLICK_COMPLETION_AUTHOR_BYTES`]. This id, the effect and the context are
-/// FIXED literals (no user content is concatenated into any of them), so they cannot overrun; the only
-/// content-derived field is `semantic_value`, which is checked against
-/// [`crate::mcp::action::MAX_CLICK_COMPLETION_SEMANTIC_BYTES`] before it is ever published.
-pub const MT117_INTEROP_ACTION_COMPLETION_AUTHOR_ID: &str = "mt117.interop-action-completion";
-const MT117_INTEROP_ACTION_EFFECT: &str = "mt117.interop-action";
-const MT117_INTEROP_ACTION_CONTEXT: &str = "wp-kernel-012-mt-117";
-/// BOUNDED observation window for one MT-117 action, mirroring the MT-064/MT-065/MT-068 rationale.
-/// Deliberately longer than the `ActionChannel` lease so an expired receipt still leaves a settled,
-/// non-`Pending` observer baseline behind for the next action to declare against.
-const MT117_OBSERVATION_WINDOW: std::time::Duration = std::time::Duration::from_secs(12);
-/// The rich-document Save action node (`rich_author_id_static("save")`).
-const MT117_RICH_SAVE_TARGET: &str = "editor.rich.save";
-
-/// The exact durable effect a dispatched MT-117 action must produce before it may terminalize.
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum Mt117Expectation {
-    StageEmbedBack {
-        baseline_artifact_id: Option<String>,
-        baseline_sha256: Option<String>,
-    },
-    RichSave {
-        document_id: String,
-        baseline_doc_version: u64,
-    },
-    CalendarEvent {
-        calendar_event_id: String,
-    },
-    CalendarActivity {
-        calendar_event_id: String,
-        activity_span_id: String,
-        edited_document_ids: Vec<String>,
-    },
-    /// Daily-journal date navigation. Added after the four original targets because
-    /// `test_calendar_interop::open_or_create_daily_note_is_idempotent_against_real_backend_live`
-    /// proved `daily-journal-next-day` has the SAME defect the other four had: its AccessKit
-    /// `value` was `null`, so a canonical Argus click on it finished `indeterminate` with
-    /// "click was dispatched, but this target exposes no action-specific completion predicate",
-    /// and the suite's terminal-predicate assertion could never pass. It publishes no declaration
-    /// of its own, so this is a pre-existing gap rather than a regression - MT-117 could not have
-    /// removed a declaration that never existed.
-    JournalDateNav {
-        /// The displayed date BEFORE the click, captured at declaration time. Single-use: if the
-        /// header still reads this value the navigation has not happened yet, so a stale frame can
-        /// never be replayed as proof of THIS click.
-        baseline_date_display: String,
-    },
-}
-
-impl Mt117Expectation {
-    /// Rebuild the expectation from the semantic tuple the target DECLARED before dispatch.
-    ///
-    /// The baseline deliberately comes from the DECLARATION rather than being resampled when the shell
-    /// observes the dispatch: these effects are asynchronous, so by bind time the embed may already be
-    /// `Persisting`/`Embedded` and the save may already have advanced. A baseline sampled then would
-    /// make the transition unobservable and would let a stale success be replayed as proof of THIS click.
-    fn from_semantic(target: &str, semantic: &str) -> Option<Self> {
-        let value: serde_json::Value = serde_json::from_str(semantic).ok()?;
-        if value.get("target").and_then(serde_json::Value::as_str) != Some(target) {
-            return None;
-        }
-        let text = |key: &str| {
-            value
-                .get(key)
-                .and_then(serde_json::Value::as_str)
-                .map(str::to_owned)
-        };
-        match value.get("action").and_then(serde_json::Value::as_str)? {
-            "stage-embed-back" => Some(Self::StageEmbedBack {
-                baseline_artifact_id: text("baseline_artifact_id"),
-                baseline_sha256: text("baseline_sha256"),
-            }),
-            "save-rich-document" => Some(Self::RichSave {
-                document_id: text("document_id")?,
-                baseline_doc_version: value
-                    .get("baseline_doc_version")
-                    .and_then(serde_json::Value::as_u64)?,
-            }),
-            "open-calendar-event" => Some(Self::CalendarEvent {
-                calendar_event_id: text("calendar_event_id")?,
-            }),
-            "open-calendar-activity" => Some(Self::CalendarActivity {
-                calendar_event_id: text("calendar_event_id")?,
-                activity_span_id: text("activity_span_id")?,
-                edited_document_ids: value
-                    .get("edited_document_ids")?
-                    .as_array()?
-                    .iter()
-                    .filter_map(|id| id.as_str().map(str::to_owned))
-                    .collect(),
-            }),
-            "journal-date-nav" => Some(Self::JournalDateNav {
-                baseline_date_display: text("baseline_date_display")?,
-            }),
-            _ => None,
-        }
-    }
-}
-
-/// One completed independent re-read of canonical document state, delivered off the frame thread.
-#[derive(Debug, Clone)]
-struct Mt117SaveReadback {
-    document_id: String,
-    /// `Ok(doc_version)` from a fresh authoritative GET, or the typed transport/parse failure.
-    result: Result<u64, String>,
-}
-
-/// The shell-owned durable observer that terminalizes the four MT-117 canonical actions.
-#[derive(Debug, Clone)]
-struct Mt117InteropActionCompletion {
-    generation: u64,
-    state: crate::mcp::action::ClickCompletionState,
-    pending_target: Option<String>,
-    semantic_value: Option<String>,
-    expectation: Option<Mt117Expectation>,
-    /// When the current action was bound. Bounds the observation window.
-    pending_since: Option<std::time::Instant>,
-    /// True once the independent save readback has been REQUESTED for the current action, so the frame
-    /// loop issues exactly one re-read per dispatched save rather than one per frame (HBR-QUIET).
-    save_readback_requested: bool,
-    terminal_detail: Option<String>,
-    terminal_error: Option<String>,
-}
-
-impl Default for Mt117InteropActionCompletion {
-    fn default() -> Self {
-        Self {
-            generation: 0,
-            state: crate::mcp::action::ClickCompletionState::Ready,
-            pending_target: None,
-            semantic_value: None,
-            expectation: None,
-            pending_since: None,
-            save_readback_requested: false,
-            terminal_detail: None,
-            terminal_error: None,
-        }
-    }
-}
-
-impl Mt117InteropActionCompletion {
-    fn is_pending(&self) -> bool {
-        self.state == crate::mcp::action::ClickCompletionState::Pending
-    }
-
-    /// The declaration a steerable MT-117 target publishes as its AccessKit `value`.
-    ///
-    /// While an action bound to THIS exact control is open the ORIGINAL semantic is republished
-    /// verbatim, because `crate::mcp::action` requires a persistent target's post-action declaration to
-    /// advance by exactly one generation while carrying an UNCHANGED semantic tuple — and these
-    /// semantics are baselines that the action itself invalidates.
-    ///
-    /// A TRANSIENT target declares only while the observer is settled, so a stale declaration can never
-    /// race a live generation transition.
-    fn declaration(
-        &self,
-        author_id: &str,
-        semantic_value: &str,
-        mode: Mt117TargetMode,
-    ) -> Option<String> {
-        let bound_to_this_target = self.pending_target.as_deref() == Some(author_id);
-        let semantic_value = if bound_to_this_target {
-            self.semantic_value.as_deref().unwrap_or(semantic_value)
-        } else {
-            semantic_value
-        };
-        match mode {
-            Mt117TargetMode::Persistent => {
-                crate::mcp::action::serialize_persistent_observer_click_target(
-                    MT117_INTEROP_ACTION_EFFECT,
-                    MT117_INTEROP_ACTION_CONTEXT,
-                    self.generation,
-                    MT117_INTEROP_ACTION_COMPLETION_AUTHOR_ID,
-                    semantic_value,
-                )
-            }
-            // A flexible target may legitimately vanish or change capability as a result of its own
-            // click, so the driver must not treat that as drift. Completion is read from the
-            // shell-owned observer node, which outlives the target - the MT-068 Locus shape.
-            // Declared unconditionally (not gated on `!is_pending`) so the declaration is still on
-            // the node at dispatch time; gating it there is what leaves a target undeclared and
-            // produces an `indeterminate` receipt with no predicate at all.
-            Mt117TargetMode::Flexible => {
-                crate::mcp::action::serialize_flexible_observer_click_target(
-                    MT117_INTEROP_ACTION_EFFECT,
-                    MT117_INTEROP_ACTION_CONTEXT,
-                    self.generation,
-                    MT117_INTEROP_ACTION_COMPLETION_AUTHOR_ID,
-                    semantic_value,
-                )
-            }
-        }
-    }
-
-    /// Bind ONE dispatched action. The `is_pending` guard is the shared-observer quiescence gate: a
-    /// second observer-backed action dispatched before the first settles is never absorbed into the
-    /// open generation, it simply finds a `Pending` observer and falls back to `Indeterminate`.
-    fn begin(&mut self, target: String, semantic_value: String, expectation: Mt117Expectation) {
-        if self.is_pending() {
-            return;
-        }
-        self.generation = self.generation.wrapping_add(1).max(1);
-        self.state = crate::mcp::action::ClickCompletionState::Pending;
-        self.pending_target = Some(target);
-        self.semantic_value = Some(semantic_value);
-        self.expectation = Some(expectation);
-        self.pending_since = Some(std::time::Instant::now());
-        self.save_readback_requested = false;
-        self.terminal_detail = None;
-        self.terminal_error = None;
-    }
-
-    /// `true` once the BOUNDED observation window for the in-flight action has elapsed.
-    fn observation_window_elapsed(&self) -> bool {
-        self.is_pending()
-            && self
-                .pending_since
-                .is_some_and(|since| since.elapsed() >= MT117_OBSERVATION_WINDOW)
-    }
-
-    fn complete_applied(&mut self, detail: String) {
-        if self.is_pending() {
-            self.state = crate::mcp::action::ClickCompletionState::Applied;
-            self.terminal_detail = Some(detail);
-            self.terminal_error = None;
-        }
-    }
-
-    fn complete_failed(&mut self, error: String, detail: String) {
-        if self.is_pending() {
-            self.state = crate::mcp::action::ClickCompletionState::Failed;
-            self.terminal_error = Some(error);
-            self.terminal_detail = Some(detail);
-        }
-    }
-
-    fn observer_value(&self) -> Option<String> {
-        match self.state {
-            // A settled Ready baseline must ALWAYS be publishable, including before the first action:
-            // without it every target would declare against a missing observer and every MT-117 click
-            // would fall straight back to `Indeterminate`.
-            crate::mcp::action::ClickCompletionState::Ready
-            | crate::mcp::action::ClickCompletionState::Pending => {
-                crate::mcp::action::serialize_observer_click_state(
-                    MT117_INTEROP_ACTION_EFFECT,
-                    MT117_INTEROP_ACTION_CONTEXT,
-                    self.generation,
-                    self.state,
-                    self.pending_target.as_deref(),
-                    self.semantic_value.as_deref(),
-                )
-            }
-            crate::mcp::action::ClickCompletionState::Applied => {
-                crate::mcp::action::serialize_observer_click_applied(
-                    MT117_INTEROP_ACTION_EFFECT,
-                    MT117_INTEROP_ACTION_CONTEXT,
-                    self.generation,
-                    self.pending_target.as_deref()?,
-                    self.semantic_value.as_deref()?,
-                    self.terminal_detail.as_deref()?,
-                )
-            }
-            crate::mcp::action::ClickCompletionState::Failed => {
-                crate::mcp::action::serialize_observer_click_failure(
-                    MT117_INTEROP_ACTION_EFFECT,
-                    MT117_INTEROP_ACTION_CONTEXT,
-                    self.generation,
-                    self.pending_target.as_deref()?,
-                    self.semantic_value.as_deref()?,
-                    self.terminal_error.as_deref()?,
-                    self.terminal_detail.as_deref(),
-                )
-            }
-        }
-    }
-}
-
-/// The MT-117 targets that keep their exact mounted node through their own action, and therefore
-/// declare the STRICTER persistent form. The Calendar event chip is the one transient target: routing
-/// its CalendarEvent tab replaces the journal that painted it.
-/// How an MT-117 target behaves across its OWN action, which decides the declaration mode.
-///
-/// Getting this wrong does not fail loudly at compile time - it fails as an `indeterminate`
-/// receipt with a drift/disappearance rejection, while the suite still passes because the strict
-/// no-indeterminate gate is not enforced. Measured from the MT-074 canonical-argus evidence.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Mt117TargetMode {
-    /// Keeps its exact mounted node, role and action capability through its own action.
-    Persistent,
-    /// May be removed, replaced, or have its capability change as a DIRECT result of its own
-    /// action. Completion is carried by the shell-owned observer node instead of by the target.
-    Flexible,
-}
-
-fn mt117_target_mode(author_id: &str) -> Mt117TargetMode {
-    // MEASURED, not assumed. The MT-074 canonical-argus receipts showed these two targets rejecting
-    // with "persistent observer target identity or action capability drifted" (stage embed-back,
-    // whose control changes capability while the capture runs) and "click target disappeared before
-    // its effect could be observed" (the calendar chip, which is replaced when the event opens).
-    // Both are therefore FLEXIBLE, matching the MT-024 sidebar-pin-removal shape - a target that
-    // legitimately does not survive its own action - and the MT-068 Locus pattern, which is 2/2
-    // applied precisely because its shell-owned observer node outlives the target.
-    // The calendar chip is REPLACED when the event opens, and `flexible` is precisely the
-    // "target presence encodes the outcome" contract: Applied requires the target to be gone.
-    if author_id == crate::graph::daily_journal_panel::DAILY_JOURNAL_CALENDAR_EVENT_CHIP_AUTHOR_ID {
-        return Mt117TargetMode::Flexible;
-    }
-    // stage-capture-embed-back stays PERSISTENT. Measured, not assumed: in the op01-stage
-    // canonical-argus evidence its node is byte-identical before and after its own click -
-    // node_id 2126558061106822000, role Button, not disabled, actions [Click, Focus], matching
-    // `expected_node_id`/`expected_role` exactly - so `post_render_target_identity_matches` is
-    // satisfied and it does NOT drift. It also stays PRESENT on success, which makes `flexible`
-    // actively wrong for it: that contract rejects Applied-with-target-still-present, and moving
-    // it there swapped one rejection for another ("flexible observer terminal state does not
-    // match Retry target presence").
-    Mt117TargetMode::Persistent
-}
-
-/// Read one node's projected value out of the SAME fresh tree the `ActionChannel` acknowledges.
-fn mt117_snapshot_value<'a>(
-    snapshot: &'a crate::accessibility::UiTreeSnapshot,
-    author_id: &str,
-) -> Option<&'a str> {
-    snapshot
-        .find_by_author_id(author_id)
-        .and_then(|node| node.value.as_deref())
-}
-
-#[derive(Debug, Clone)]
-struct Mt028LoomSearchOpenCompletion {
-    generation: u64,
-    state: crate::mcp::action::ClickCompletionState,
-    target: Option<String>,
-    semantic: Option<String>,
-    expected_block_id: Option<String>,
-    expected_content_type: Option<String>,
-    terminal_detail: Option<String>,
-    terminal_error: Option<String>,
-    pending_since: Option<std::time::Instant>,
-}
-
-impl Default for Mt028LoomSearchOpenCompletion {
-    fn default() -> Self {
-        Self {
-            generation: 0,
-            state: crate::mcp::action::ClickCompletionState::Ready,
-            target: None,
-            semantic: None,
-            expected_block_id: None,
-            expected_content_type: None,
-            terminal_detail: None,
-            terminal_error: None,
-            pending_since: None,
-        }
-    }
-}
-
-impl Mt028LoomSearchOpenCompletion {
-    fn is_pending(&self) -> bool {
-        self.state == crate::mcp::action::ClickCompletionState::Pending
-    }
-
-    /// The binding the shell pushes into the Loom Search pane each frame. A row declares only while
-    /// the observer is settled, so a stale declaration can never race a live transition.
-    fn binding(&self) -> crate::loom_search_v2::LoomSearchOpenCompletionBinding {
-        crate::loom_search_v2::LoomSearchOpenCompletionBinding {
-            generation: self.generation,
-            ready: !self.is_pending(),
-        }
-    }
-
-    fn begin(&mut self, target: String, semantic: String) {
-        let parsed: Option<serde_json::Value> = serde_json::from_str(&semantic).ok();
-        let block_id = parsed
-            .as_ref()
-            .and_then(|value| value.get("block_id"))
-            .and_then(serde_json::Value::as_str)
-            .map(str::to_owned);
-        let content_type = parsed
-            .as_ref()
-            .and_then(|value| value.get("content_type"))
-            .and_then(serde_json::Value::as_str)
-            .map(str::to_owned);
-        self.generation = self.generation.wrapping_add(1).max(1);
-        self.state = crate::mcp::action::ClickCompletionState::Pending;
-        self.target = Some(target);
-        self.semantic = Some(semantic);
-        self.expected_block_id = block_id;
-        self.expected_content_type = content_type;
-        self.terminal_detail = None;
-        self.terminal_error = None;
-        self.pending_since = Some(std::time::Instant::now());
-    }
-
-    /// Terminalize against the AUTHORITATIVE routed pane state. `routed` is the exact navigation this
-    /// shell performed from the MT-028 open queue; `mounted` proves the routed tab is live now.
-    fn complete_if_routed(&mut self, routed: Option<&Mt028LoomSearchRouted>, mounted: bool) {
-        if !self.is_pending() {
-            return;
-        }
-        let (Some(block_id), Some(content_type)) = (
-            self.expected_block_id.clone(),
-            self.expected_content_type.clone(),
-        ) else {
-            self.state = crate::mcp::action::ClickCompletionState::Failed;
-            self.terminal_error =
-                Some("result declaration carried no canonical block identity".to_owned());
-            return;
-        };
-        if let Some(routed) = routed {
-            if routed.block_id == block_id && routed.content_type == content_type && mounted {
-                self.state = crate::mcp::action::ClickCompletionState::Applied;
-                self.terminal_detail = Some(
-                    serde_json::json!({
-                        "routed_block_id": routed.block_id,
-                        "routed_content_type": routed.content_type,
-                        "routed_pane_id": routed.pane_id,
-                        "routed_pane_type": routed.pane_type_label,
-                        "mounted_tab_bound_to_block": true,
-                    })
-                    .to_string(),
-                );
-                return;
-            }
-        }
-        if self
-            .pending_since
-            .is_some_and(|since| since.elapsed() >= MT028_LOOM_SEARCH_OPEN_OBSERVATION_WINDOW)
-        {
-            self.state = crate::mcp::action::ClickCompletionState::Failed;
-            self.terminal_error = Some(format!(
-                "Loom Search result navigation for {block_id} did not reach a routed {content_type} pane within the bounded {}s window",
-                MT028_LOOM_SEARCH_OPEN_OBSERVATION_WINDOW.as_secs()
-            ));
-            self.terminal_detail = Some(
-                serde_json::json!({
-                    "expected_block_id": block_id,
-                    "expected_content_type": content_type,
-                    "observed_routed": routed.map(|routed| serde_json::json!({
-                        "block_id": routed.block_id,
-                        "content_type": routed.content_type,
-                        "pane_id": routed.pane_id,
-                        "pane_type": routed.pane_type_label,
-                    })),
-                    "mounted_tab_bound_to_block": mounted,
-                })
-                .to_string(),
-            );
-        }
-    }
-
-    fn observer_value(&self) -> Option<String> {
-        match self.state {
-            // A settled Ready baseline must ALWAYS be publishable, including before the first
-            // navigation: without it a result row would declare against a missing observer and every
-            // navigation would terminate as `Indeterminate`.
-            crate::mcp::action::ClickCompletionState::Ready => {
-                crate::mcp::action::serialize_observer_click_state(
-                    crate::loom_search_v2::OPEN_COMPLETION_EFFECT,
-                    crate::loom_search_v2::OPEN_COMPLETION_CONTEXT,
-                    self.generation,
-                    self.state,
-                    None,
-                    None,
-                )
-            }
-            crate::mcp::action::ClickCompletionState::Pending => {
-                crate::mcp::action::serialize_observer_click_state(
-                    crate::loom_search_v2::OPEN_COMPLETION_EFFECT,
-                    crate::loom_search_v2::OPEN_COMPLETION_CONTEXT,
-                    self.generation,
-                    self.state,
-                    self.target.as_deref(),
-                    self.semantic.as_deref(),
-                )
-            }
-            crate::mcp::action::ClickCompletionState::Applied => {
-                crate::mcp::action::serialize_observer_click_applied(
-                    crate::loom_search_v2::OPEN_COMPLETION_EFFECT,
-                    crate::loom_search_v2::OPEN_COMPLETION_CONTEXT,
-                    self.generation,
-                    self.target.as_deref()?,
-                    self.semantic.as_deref()?,
-                    self.terminal_detail.as_deref().unwrap_or("{}"),
-                )
-            }
-            crate::mcp::action::ClickCompletionState::Failed => {
-                crate::mcp::action::serialize_observer_click_failure(
-                    crate::loom_search_v2::OPEN_COMPLETION_EFFECT,
-                    crate::loom_search_v2::OPEN_COMPLETION_CONTEXT,
-                    self.generation,
-                    self.target.as_deref()?,
-                    self.semantic.as_deref()?,
-                    self.terminal_error
-                        .as_deref()
-                        .unwrap_or("Loom Search result navigation failed"),
-                    self.terminal_detail.as_deref(),
-                )
-            }
-        }
-    }
-}
-
-/// Read one `key=value` field out of a stable semicolon-delimited machine projection.
-fn mt064_structured_field<'a>(value: &'a str, key: &str) -> Option<&'a str> {
-    value.split(';').find_map(|part| {
-        part.strip_prefix(key)
-            .and_then(|rest| rest.strip_prefix('='))
-    })
-}
-
-/// The authoritative shared-selection state MT-064 binds a select-all receipt to.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-struct Mt064SelectionState {
-    pane_id: Option<String>,
-    surface: Option<String>,
-    start: Option<usize>,
-    end: Option<usize>,
-    text_len: Option<usize>,
-    content_hash: Option<String>,
-}
-
-impl Mt064SelectionState {
-    fn from_shared_selection(selection: &crate::interop::SharedSelection) -> Self {
-        match selection {
-            crate::interop::SharedSelection::TextRange {
-                pane_id,
-                surface,
-                start,
-                end,
-                text,
-            } => Self {
-                pane_id: Some(pane_id.to_string()),
-                surface: Some(format!("{surface:?}")),
-                start: Some(*start),
-                end: Some(*end),
-                text_len: Some(text.len()),
-                content_hash: Some(crate::fems::memory_proposal::content_hash_of_selection(
-                    text,
-                )),
-            },
-            crate::interop::SharedSelection::BlockRef { pane_id, block_id } => Self {
-                pane_id: Some(pane_id.to_string()),
-                surface: Some(format!("block:{block_id}")),
-                ..Self::default()
-            },
-            crate::interop::SharedSelection::NodeRef {
-                pane_id,
-                surface,
-                node_id,
-            } => Self {
-                pane_id: Some(pane_id.to_string()),
-                surface: Some(format!("{surface:?}:{node_id}")),
-                ..Self::default()
-            },
-            crate::interop::SharedSelection::None => Self::default(),
-        }
-    }
-
-    /// The stable machine projection published on [`MT064_SHARED_SELECTION_STATE_AUTHOR_ID`]. Also
-    /// used as the change fingerprint: a select-all receipt requires this to have CHANGED.
-    fn value(&self) -> String {
-        format!(
-            "pane_id={};surface={};start={};end={};len={};content_hash={}",
-            self.pane_id.as_deref().unwrap_or("none"),
-            self.surface.as_deref().unwrap_or("none"),
-            self.start
-                .map(|value| value.to_string())
-                .unwrap_or_else(|| "none".to_owned()),
-            self.end
-                .map(|value| value.to_string())
-                .unwrap_or_else(|| "none".to_owned()),
-            self.text_len
-                .map(|value| value.to_string())
-                .unwrap_or_else(|| "none".to_owned()),
-            self.content_hash.as_deref().unwrap_or("none"),
-        )
-    }
-}
-
-/// The exact post-state one bound MT-064 proposal-flow action is waiting for.
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum Mt064FlowExpectation {
-    SelectAll {
-        pane_id: String,
-        document_id: String,
-        document_len: usize,
-        document_content_hash: String,
-        /// The selection fingerprint observed in the LAST snapshot before this dispatch. The receipt
-        /// requires the selection to have moved off this exact value, so an already-full selection
-        /// can never be replayed as proof of this click.
-        prior_selection: String,
-    },
-    OpenDialog {
-        /// The proposal operation id present before this dispatch (`none` when no dialog was open).
-        /// A receipt completes only against a FRESH operation identity, so a dialog opened by some
-        /// other command can never satisfy this click.
-        prior_operation_id: String,
-    },
-    SelectClass {
-        class_wire: String,
-    },
-    Confirm {
-        operation_id: String,
-    },
-}
-
-/// One durable MT-064 proposal-flow observer. Mirrors the proven MT-024 / MT-026 observer shape: a
-/// monotonic generation, the exact pending target, the pre-dispatch semantic that binds the receipt
-/// causally, and a bounded terminal detail carrying the authoritative post-state.
-#[derive(Debug, Clone)]
-struct Mt064FemsProposalFlowCompletion {
-    generation: u64,
-    state: crate::mcp::action::ClickCompletionState,
-    pending_target: Option<String>,
-    semantic_value: Option<String>,
-    expectation: Option<Mt064FlowExpectation>,
-    /// When the current action was bound. Bounds the observation window (see
-    /// [`MT064_PENDING_OBSERVATION_WINDOW`]).
-    pending_since: Option<std::time::Instant>,
-    terminal_detail: Option<String>,
-    terminal_error: Option<String>,
-}
-
-impl Default for Mt064FemsProposalFlowCompletion {
-    fn default() -> Self {
-        Self {
-            generation: 0,
-            state: crate::mcp::action::ClickCompletionState::Ready,
-            pending_target: None,
-            semantic_value: None,
-            expectation: None,
-            pending_since: None,
-            terminal_detail: None,
-            terminal_error: None,
-        }
-    }
-}
-
-impl Mt064FemsProposalFlowCompletion {
-    fn is_pending(&self) -> bool {
-        self.state == crate::mcp::action::ClickCompletionState::Pending
-    }
-
-    /// The declaration a steerable proposal-flow control publishes as its AccessKit `value`.
-    ///
-    /// While an action bound to THIS exact control is open the ORIGINAL semantic is republished
-    /// verbatim, because `crate::mcp::action` requires a persistent target's post-action declaration
-    /// to advance by exactly one generation while carrying an unchanged semantic tuple.
-    fn declaration(
-        &self,
-        author_id: &str,
-        semantic_value: &str,
-        persistent_target: bool,
-    ) -> Option<String> {
-        let bound_to_this_target = self.pending_target.as_deref() == Some(author_id);
-        let semantic_value = if bound_to_this_target {
-            self.semantic_value.as_deref().unwrap_or(semantic_value)
-        } else {
-            semantic_value
-        };
-        if persistent_target {
-            crate::mcp::action::serialize_persistent_observer_click_target(
-                MT064_FEMS_PROPOSAL_FLOW_EFFECT,
-                MT064_FEMS_PROPOSAL_FLOW_CONTEXT,
-                self.generation,
-                MT064_FEMS_PROPOSAL_FLOW_COMPLETION_AUTHOR_ID,
-                semantic_value,
-            )
-        } else {
-            (!self.is_pending())
-                .then(|| {
-                    crate::mcp::action::serialize_observer_click_target(
-                        MT064_FEMS_PROPOSAL_FLOW_EFFECT,
-                        MT064_FEMS_PROPOSAL_FLOW_CONTEXT,
-                        self.generation,
-                        MT064_FEMS_PROPOSAL_FLOW_COMPLETION_AUTHOR_ID,
-                        semantic_value,
-                    )
-                })
-                .flatten()
-        }
-    }
-
-    fn begin(&mut self, target: String, semantic_value: String, expectation: Mt064FlowExpectation) {
-        if self.is_pending() {
-            return;
-        }
-        self.generation = self.generation.wrapping_add(1).max(1);
-        self.state = crate::mcp::action::ClickCompletionState::Pending;
-        self.pending_target = Some(target);
-        self.semantic_value = Some(semantic_value);
-        self.expectation = Some(expectation);
-        self.pending_since = Some(std::time::Instant::now());
-        self.terminal_detail = None;
-        self.terminal_error = None;
-    }
-
-    /// `true` once the BOUNDED observation window for the in-flight action has elapsed.
-    fn observation_window_elapsed(&self) -> bool {
-        self.is_pending()
-            && self
-                .pending_since
-                .is_some_and(|since| since.elapsed() >= MT064_PENDING_OBSERVATION_WINDOW)
-    }
-
-    fn complete_applied(&mut self, detail: String) {
-        if self.is_pending() {
-            self.state = crate::mcp::action::ClickCompletionState::Applied;
-            self.terminal_detail = Some(detail);
-            self.terminal_error = None;
-        }
-    }
-
-    fn complete_failed(&mut self, error: String, detail: String) {
-        if self.is_pending() {
-            self.state = crate::mcp::action::ClickCompletionState::Failed;
-            self.terminal_error = Some(error);
-            self.terminal_detail = Some(detail);
-        }
-    }
-
-    fn observer_value(&self) -> Option<String> {
-        match self.state {
-            crate::mcp::action::ClickCompletionState::Ready
-            | crate::mcp::action::ClickCompletionState::Pending => {
-                crate::mcp::action::serialize_observer_click_state(
-                    MT064_FEMS_PROPOSAL_FLOW_EFFECT,
-                    MT064_FEMS_PROPOSAL_FLOW_CONTEXT,
-                    self.generation,
-                    self.state,
-                    self.pending_target.as_deref(),
-                    self.semantic_value.as_deref(),
-                )
-            }
-            crate::mcp::action::ClickCompletionState::Applied => {
-                crate::mcp::action::serialize_observer_click_applied(
-                    MT064_FEMS_PROPOSAL_FLOW_EFFECT,
-                    MT064_FEMS_PROPOSAL_FLOW_CONTEXT,
-                    self.generation,
-                    self.pending_target.as_deref()?,
-                    self.semantic_value.as_deref()?,
-                    self.terminal_detail.as_deref()?,
-                )
-            }
-            crate::mcp::action::ClickCompletionState::Failed => {
-                crate::mcp::action::serialize_observer_click_failure(
-                    MT064_FEMS_PROPOSAL_FLOW_EFFECT,
-                    MT064_FEMS_PROPOSAL_FLOW_CONTEXT,
-                    self.generation,
-                    self.pending_target.as_deref()?,
-                    self.semantic_value.as_deref()?,
-                    self.terminal_error.as_deref()?,
-                    self.terminal_detail.as_deref(),
-                )
-            }
-        }
-    }
-}
-
-// ── WP-KERNEL-012 MT-065 V5: canonical FEMS SWARM-FLOW action completion ─────────────────────────
-//
-// `validation_v4` failed MT-065 because EVERY canonical action receipt in the FEMS-03 swarm proof
-// terminated `indeterminate`. MT-033 (menu open / command palette), MT-035 (EDIT menu open), MT-046
-// (Quick Switcher open) and MT-064 (select-all / palette row / class radio / confirm) already publish
-// action-specific completion tokens for their own controls, so this MT owns ONLY the four remaining
-// FEMS-03 steps that still had no authoritative terminal predicate:
-//
-//   * `menu.editors.relevant-memory`      (TRANSIENT target — the EDITORS menu closes)
-//   * `editor.fems.memorypack-refresh`    (PERSISTENT target — the Refresh control stays mounted)
-//   * `fems-propose-cancel`               (TRANSIENT target — the proposal dialog closes)
-//   * `tab-{pane_id}-{index}`             (DURABLE target — the tab stays mounted and becomes selected)
-//
-// Each step terminalizes ONLY on its own authoritative post-state, read from the live app model and
-// the SAME fresh snapshot the `ActionChannel` acknowledges — never on the click being consumed and
-// never on the target disappearing:
-//
-//   * relevant-memory leaf -> the Relevant Memory utility surface is the ACTIVE tab on the active
-//     pane AND its `relevant-memory-panel` + `editor.fems.memorypack-status` nodes are addressable,
-//   * memorypack refresh   -> the panel's completed-refresh counter AND its refresh generation are
-//     both STRICTLY NEWER than the values the previously published snapshot carried, the read is no
-//     longer in flight, the mounted status node reports a terminal `ready`/`empty`/`error` state, and
-//     the context key still matches the one declared before dispatch (a click without the observed
-//     generation transition stays non-terminal),
-//   * propose cancel       -> the dialog is CLOSED (no pending dialog and `fems-propose-dialog` is
-//     absent from the fresh tree) and `fems-propose-status` reports
-//     `state=cancelled;outcome=cancelled_before_submit` for THAT exact operation_id; any other
-//     terminal outcome for the same operation publishes a typed terminal FAILURE,
-//   * tab activation       -> the exact pane's `active_index` is the clicked tab index and that pane
-//     is the active pane. This one uses the SAME-TARGET token form (the tab is durable and its
-//     activation is synchronous), so an activation that does not happen simply fails to advance the
-//     generation and the receipt stays `Indeterminate` exactly as before — it can never regress an
-//     unrelated suite's tab click into a typed rejection.
-//
-// The observer is proof-only: it never gates product behavior (every route works identically with no
-// Argus binding open), so an un-instrumented host is unaffected.
-
-/// Durable `Role::Status` observer publishing MT-065 FEMS swarm-flow action completion.
-pub const MT065_FEMS_SWARM_FLOW_COMPLETION_AUTHOR_ID: &str = "mt065.fems-swarm-flow-completion";
-const MT065_FEMS_SWARM_FLOW_EFFECT: &str = "mt065.fems-swarm-flow";
-const MT065_FEMS_SWARM_FLOW_CONTEXT: &str = "wp-kernel-012-mt-065-v5";
-/// The EDITORS menu leaf that opens the mounted FEMS Relevant Memory utility surface.
-const MT065_RELEVANT_MEMORY_MENU_TARGET: &str = "menu.editors.relevant-memory";
-/// BOUNDED observation window for one swarm-flow action, mirroring MT-064/MT-079: an observer that
-/// stays `Pending` forever would silently strand every later action as `Indeterminate`, which is a
-/// worse failure than an honest typed rejection. Deliberately longer than the `ActionChannel` lease
-/// so an expired receipt still leaves a settled, non-Pending observer baseline behind.
-const MT065_PENDING_OBSERVATION_WINDOW: std::time::Duration = std::time::Duration::from_secs(12);
-
-/// The exact authoritative post-state one bound MT-065 swarm-flow action is waiting for.
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum Mt065SwarmFlowExpectation {
-    /// The EDITORS leaf mounted the FEMS Relevant Memory utility surface as the active tab.
-    OpenRelevantMemoryPane,
-    /// The Refresh control forced a NEW live MemoryPack read to a terminal state.
-    RefreshMemoryPack {
-        context_key: String,
-        prior_completed: u64,
-        prior_generation: u64,
-    },
-    /// Cancel closed the proposal dialog for THIS operation without submitting.
-    CancelProposalDialog { operation_id: String },
-}
-
-/// The authoritative live MemoryPack read state sampled from the mounted MT-063 panel (never from the
-/// AccessKit projection), used both as the published prior baseline and as the terminal predicate.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-struct Mt065MemoryPackState {
-    context_key: String,
-    completed: u64,
-    generation: u64,
-    in_flight: bool,
-    state: String,
-    items: usize,
-}
-
-impl Mt065MemoryPackState {
-    fn is_terminal(&self) -> bool {
-        !self.in_flight && matches!(self.state.as_str(), "ready" | "empty" | "error")
-    }
-}
-
-#[derive(Debug, Clone)]
-struct Mt065FemsSwarmFlowCompletion {
-    generation: u64,
-    state: crate::mcp::action::ClickCompletionState,
-    pending_target: Option<String>,
-    semantic_value: Option<String>,
-    expectation: Option<Mt065SwarmFlowExpectation>,
-    pending_since: Option<std::time::Instant>,
-    terminal_detail: Option<String>,
-    terminal_error: Option<String>,
-    /// Per-tab SAME-TARGET activation tokens, keyed by the tab's stable AccessKit author id.
-    tab_activation: BTreeMap<String, (u64, crate::mcp::action::ClickCompletionState)>,
-    /// The tab target whose activation has already been acknowledged for the in-flight dispatch, so
-    /// one click can never advance the same-target generation twice.
-    tab_activation_bound: Option<String>,
-}
-
-impl Default for Mt065FemsSwarmFlowCompletion {
-    fn default() -> Self {
-        Self {
-            generation: 0,
-            state: crate::mcp::action::ClickCompletionState::Ready,
-            pending_target: None,
-            semantic_value: None,
-            expectation: None,
-            pending_since: None,
-            terminal_detail: None,
-            terminal_error: None,
-            tab_activation: BTreeMap::new(),
-            tab_activation_bound: None,
-        }
-    }
-}
-
-impl Mt065FemsSwarmFlowCompletion {
-    fn is_pending(&self) -> bool {
-        self.state == crate::mcp::action::ClickCompletionState::Pending
-    }
-
-    /// The declaration a steerable swarm-flow control publishes as its AccessKit `value`.
-    ///
-    /// While an action bound to THIS exact control is open the ORIGINAL semantic is republished
-    /// verbatim, because `crate::mcp::action` requires a persistent target's post-action declaration
-    /// to advance by exactly one generation while carrying an unchanged semantic tuple.
-    fn declaration(
-        &self,
-        author_id: &str,
-        semantic_value: &str,
-        persistent_target: bool,
-    ) -> Option<String> {
-        let bound_to_this_target = self.pending_target.as_deref() == Some(author_id);
-        let semantic_value = if bound_to_this_target {
-            self.semantic_value.as_deref().unwrap_or(semantic_value)
-        } else {
-            semantic_value
-        };
-        if persistent_target {
-            crate::mcp::action::serialize_persistent_observer_click_target(
-                MT065_FEMS_SWARM_FLOW_EFFECT,
-                MT065_FEMS_SWARM_FLOW_CONTEXT,
-                self.generation,
-                MT065_FEMS_SWARM_FLOW_COMPLETION_AUTHOR_ID,
-                semantic_value,
-            )
-        } else {
-            (!self.is_pending())
-                .then(|| {
-                    crate::mcp::action::serialize_observer_click_target(
-                        MT065_FEMS_SWARM_FLOW_EFFECT,
-                        MT065_FEMS_SWARM_FLOW_CONTEXT,
-                        self.generation,
-                        MT065_FEMS_SWARM_FLOW_COMPLETION_AUTHOR_ID,
-                        semantic_value,
-                    )
-                })
-                .flatten()
-        }
-    }
-
-    fn begin(
-        &mut self,
-        target: String,
-        semantic_value: String,
-        expectation: Mt065SwarmFlowExpectation,
-    ) {
-        if self.is_pending() {
-            return;
-        }
-        self.generation = self.generation.wrapping_add(1).max(1);
-        self.state = crate::mcp::action::ClickCompletionState::Pending;
-        self.pending_target = Some(target);
-        self.semantic_value = Some(semantic_value);
-        self.expectation = Some(expectation);
-        self.pending_since = Some(std::time::Instant::now());
-        self.terminal_detail = None;
-        self.terminal_error = None;
-    }
-
-    fn observation_window_elapsed(&self) -> bool {
-        self.is_pending()
-            && self
-                .pending_since
-                .is_some_and(|since| since.elapsed() >= MT065_PENDING_OBSERVATION_WINDOW)
-    }
-
-    fn complete_applied(&mut self, detail: String) {
-        if self.is_pending() {
-            self.state = crate::mcp::action::ClickCompletionState::Applied;
-            self.terminal_detail = Some(detail);
-            self.terminal_error = None;
-        }
-    }
-
-    fn complete_failed(&mut self, error: String, detail: String) {
-        if self.is_pending() {
-            self.state = crate::mcp::action::ClickCompletionState::Failed;
-            self.terminal_error = Some(error);
-            self.terminal_detail = Some(detail);
-        }
-    }
-
-    /// The SAME-TARGET activation token a durable pane tab publishes as its AccessKit `value`.
-    fn tab_token(&self, author_id: &str) -> Option<String> {
-        let (generation, state) = self
-            .tab_activation
-            .get(author_id)
-            .copied()
-            .unwrap_or((0, crate::mcp::action::ClickCompletionState::Ready));
-        crate::mcp::action::serialize_same_target_click_completion(
-            &format!("mt065.activate-{author_id}"),
-            MT065_FEMS_SWARM_FLOW_CONTEXT,
-            generation,
-            state,
-        )
-    }
-
-    /// Advance the exact tab's same-target generation by one and publish `Applied`.
-    fn complete_tab_activation(&mut self, author_id: &str) {
-        let entry = self
-            .tab_activation
-            .entry(author_id.to_owned())
-            .or_insert((0, crate::mcp::action::ClickCompletionState::Ready));
-        entry.0 = entry.0.wrapping_add(1);
-        entry.1 = crate::mcp::action::ClickCompletionState::Applied;
-    }
-
-    fn observer_value(&self) -> Option<String> {
-        match self.state {
-            crate::mcp::action::ClickCompletionState::Ready
-            | crate::mcp::action::ClickCompletionState::Pending => {
-                crate::mcp::action::serialize_observer_click_state(
-                    MT065_FEMS_SWARM_FLOW_EFFECT,
-                    MT065_FEMS_SWARM_FLOW_CONTEXT,
-                    self.generation,
-                    self.state,
-                    self.pending_target.as_deref(),
-                    self.semantic_value.as_deref(),
-                )
-            }
-            crate::mcp::action::ClickCompletionState::Applied => {
-                crate::mcp::action::serialize_observer_click_applied(
-                    MT065_FEMS_SWARM_FLOW_EFFECT,
-                    MT065_FEMS_SWARM_FLOW_CONTEXT,
-                    self.generation,
-                    self.pending_target.as_deref()?,
-                    self.semantic_value.as_deref()?,
-                    self.terminal_detail.as_deref()?,
-                )
-            }
-            crate::mcp::action::ClickCompletionState::Failed => {
-                crate::mcp::action::serialize_observer_click_failure(
-                    MT065_FEMS_SWARM_FLOW_EFFECT,
-                    MT065_FEMS_SWARM_FLOW_CONTEXT,
-                    self.generation,
-                    self.pending_target.as_deref()?,
-                    self.semantic_value.as_deref()?,
-                    self.terminal_error.as_deref()?,
-                    self.terminal_detail.as_deref(),
-                )
-            }
-        }
-    }
-}
-
-#[derive(Debug, Clone)]
-struct Mt036FlightRecorderOpenCompletion {
-    generation: u64,
-    state: crate::mcp::action::ClickCompletionState,
-    target: Option<String>,
-    semantic: Option<String>,
-    expected_pane_id: Option<String>,
-    terminal_detail: Option<String>,
-}
-
-impl Default for Mt036FlightRecorderOpenCompletion {
-    fn default() -> Self {
-        Self {
-            generation: 0,
-            state: crate::mcp::action::ClickCompletionState::Ready,
-            target: None,
-            semantic: None,
-            expected_pane_id: None,
-            terminal_detail: None,
-        }
-    }
-}
-
-impl Mt036FlightRecorderOpenCompletion {
-    fn semantic(target: &str) -> String {
-        serde_json::json!({
-            "action": "open-flight-recorder",
-            "target": target,
-            "expected_pane": crate::flight_recorder_pane::FLIGHT_RECORDER_PANE_AUTHOR_ID,
-        })
-        .to_string()
-    }
-
-    fn declaration(&self, target: &str) -> Option<String> {
-        (self.state != crate::mcp::action::ClickCompletionState::Pending)
-            .then(|| {
-                crate::mcp::action::serialize_observer_click_target(
-                    MT036_FLIGHT_RECORDER_OPEN_EFFECT,
-                    MT036_FLIGHT_RECORDER_OPEN_CONTEXT,
-                    self.generation,
-                    MT036_FLIGHT_RECORDER_OPEN_COMPLETION_AUTHOR_ID,
-                    &Self::semantic(target),
-                )
-            })
-            .flatten()
-    }
-
-    fn begin(&mut self, target: &str, expected_pane_id: String) {
-        if self.state == crate::mcp::action::ClickCompletionState::Pending {
-            return;
-        }
-        self.generation = self.generation.wrapping_add(1);
-        self.state = crate::mcp::action::ClickCompletionState::Pending;
-        self.target = Some(target.to_owned());
-        self.semantic = Some(Self::semantic(target));
-        self.expected_pane_id = Some(expected_pane_id);
-        self.terminal_detail = None;
-    }
-
-    fn complete_if_mounted(&mut self, targeted_pane_mounted: bool) {
-        if targeted_pane_mounted && self.state == crate::mcp::action::ClickCompletionState::Pending
-        {
-            self.state = crate::mcp::action::ClickCompletionState::Applied;
-            self.terminal_detail = Some(
-                serde_json::json!({
-                    "pane_mounted": true,
-                    "pane_author_id": crate::flight_recorder_pane::FLIGHT_RECORDER_PANE_AUTHOR_ID,
-                    "target_pane_id": self.expected_pane_id,
-                })
-                .to_string(),
-            );
-        }
-    }
-
-    fn observer_value(&self) -> Option<String> {
-        match self.state {
-            crate::mcp::action::ClickCompletionState::Ready
-            | crate::mcp::action::ClickCompletionState::Pending => {
-                crate::mcp::action::serialize_observer_click_state(
-                    MT036_FLIGHT_RECORDER_OPEN_EFFECT,
-                    MT036_FLIGHT_RECORDER_OPEN_CONTEXT,
-                    self.generation,
-                    self.state,
-                    self.target.as_deref(),
-                    self.semantic.as_deref(),
-                )
-            }
-            crate::mcp::action::ClickCompletionState::Applied => {
-                crate::mcp::action::serialize_observer_click_applied(
-                    MT036_FLIGHT_RECORDER_OPEN_EFFECT,
-                    MT036_FLIGHT_RECORDER_OPEN_CONTEXT,
-                    self.generation,
-                    self.target.as_deref()?,
-                    self.semantic.as_deref()?,
-                    self.terminal_detail.as_deref()?,
-                )
-            }
-            crate::mcp::action::ClickCompletionState::Failed => None,
-        }
-    }
-}
-
-// ── WP-KERNEL-012 MT-079 V5: canonical HOST-MOUNT lifecycle action completion ────────────────────
-//
-// `validation_v4` failed MT-079 because every canonical action in the two MT-079 proofs reached
-// `canonical_argus_driver::finish` without an authoritative, action-specific terminal binding: the
-// steered host-mount controls published no completion token, so `crate::mcp::action` had nothing to
-// acknowledge and could only fall back to the conservative `Indeterminate` verdict. "A pane looks
-// mounted now" and "the menu leaf disappeared" are NOT proof that THAT click produced THAT effect.
-//
-// This extends the EXISTING opt-in completion-token mechanism (`handshake.click-completion/v1`,
-// observer mode) — the same shape MT-024 (sidebar pin removal), MT-028 (Notes-Search navigation),
-// MT-036 (Flight Recorder open) and MT-064 (FEMS proposal flow) already prove — instead of inventing
-// a parallel one. ONE durable `Role::Status` observer serves the three host-mount lifecycle steps
-// whose click target is TRANSIENT (it disappears with its menu) and whose effect is a pane/tab
-// mutation the surviving tree cannot causally attribute on its own:
-//
-//   * `menu.view.open-*`      OPEN one editor surface on the module target pane
-//   * `tab-close-{pane}-{i}`  CLOSE one exact mounted tab
-//   * `ctx-menu.pane.pop_out` DETACH one exact mounted pane into its own window
-//
-// Each step terminalizes ONLY on its own authoritative post-state, captured from the LIVE tab/pane
-// model (never from the click being consumed and never from the target disappearing):
-//
-//   * open  -> the exact target pane's active tab carries the intended `PaneType` with no content id,
-//              the pane's tab count moved by EXACTLY the reuse-or-create delta recorded before
-//              dispatch, and the TOTAL tab count across every pane moved by the same delta (so a
-//              duplicate pane opened anywhere is a typed FAILURE, not a silent pass),
-//   * close -> the exact closed tab identity is ABSENT from its pane, that pane lost exactly one tab,
-//              and no sibling pane's tab count changed,
-//   * popout-> the exact pane id is registered popped-out in the live `PopOutManager` and its record
-//              still exists in the registry (a detached pane is moved, never destroyed).
-//
-// The observer is proof-only: it never gates product behavior (every route works identically with no
-// Argus binding open), so an un-instrumented host is unaffected.
-
-/// Durable `Role::Status` observer publishing MT-079 host-mount action completion.
-pub const MT079_HOST_MOUNT_COMPLETION_AUTHOR_ID: &str = "mt079.host-mount-completion";
-const MT079_HOST_MOUNT_EFFECT: &str = "mt079.host-mount";
-const MT079_HOST_MOUNT_CONTEXT: &str = "wp-kernel-012-mt-079-v5";
-/// The pane-header context menu's "Pop Out Pane" leaf (`ctx-menu.{pane_ids::POP_OUT}`).
-const MT079_PANE_POP_OUT_TARGET: &str = "ctx-menu.pane.pop_out";
-/// The tab context menu's "Pop Out" leaf (`ctx-menu.{tab_ids::POP_OUT}`).
-const MT079_TAB_POP_OUT_TARGET: &str = "ctx-menu.tab.pop_out";
-
-use handshake_app_state_operations::host_mount::{
-    Completion as HostMountCompletion, Effect as HostMountEffect, Mt079HostMountExpectation,
-    Mt079HostMountObservation,
-};
-
-#[derive(Debug, Clone, Default)]
-struct Mt079HostMountCompletion(HostMountCompletion);
-
-impl Mt079HostMountCompletion {
-    /// The declaration a steerable host-mount control publishes as its AccessKit `value`. Every
-    /// MT-079 host-mount target is TRANSIENT (the owning menu closes on activation), so a declaration
-    /// is published only while the observer is settled — a stale declaration can never race a live
-    /// transition, and the acknowledgement requires the target to be gone.
-    fn declaration(&self, semantic_value: &str) -> Option<String> {
-        (!self.0.is_pending())
-            .then(|| {
-                crate::mcp::action::serialize_observer_click_target(
-                    MT079_HOST_MOUNT_EFFECT,
-                    MT079_HOST_MOUNT_CONTEXT,
-                    self.0.generation(),
-                    MT079_HOST_MOUNT_COMPLETION_AUTHOR_ID,
-                    semantic_value,
-                )
-            })
-            .flatten()
-    }
-
-    fn begin(
-        &mut self,
-        target: String,
-        semantic_value: String,
-        expectation: Mt079HostMountExpectation,
-    ) -> bool {
-        self.0
-            .begin(std::time::Instant::now, target, semantic_value, expectation)
-    }
-
-    fn reconcile(&mut self, observed: &Mt079HostMountObservation) {
-        let render = |expectation: &Mt079HostMountExpectation, pane_tabs: Option<usize>,
-                      siblings_intact: Option<bool>| {
-            match expectation {
-                Mt079HostMountExpectation::OpenSurface {
-                    target_pane_id,
-                    pane_type_label,
-                    prior_pane_tabs,
-                    prior_total_tabs,
-                    expect_reuse,
-                } => {
-                    serde_json::json!({
-                        "schema_id": "hsk.wp_kernel_012.mt_079.open_surface_post_state@1",
-                        "target_pane_id": target_pane_id,
-                        "pane_type_label": pane_type_label,
-                        "expected_reuse": expect_reuse,
-                        "prior_pane_tabs": prior_pane_tabs,
-                        "observed_pane_tabs": pane_tabs,
-                        "prior_total_tabs": prior_total_tabs,
-                        "observed_total_tabs": observed.total_tabs,
-                        "active_pane_id": observed.active_pane_id,
-                        "active_tab_pane_type": observed.active_tab_pane_type_label,
-                        "active_tab_content_id": observed.active_tab_content_id,
-                        "target_pane_type_instances": observed.target_pane_type_instances,
-                    })
-                    .to_string()
-                }
-                Mt079HostMountExpectation::CloseTab {
-                    pane_id,
-                    closed_pane_type_label,
-                    closed_content_id,
-                    prior_pane_tabs,
-                    prior_total_tabs,
-                    prior_sibling_tabs,
-                } => {
-                    serde_json::json!({
-                        "schema_id": "hsk.wp_kernel_012.mt_079.close_tab_post_state@1",
-                        "pane_id": pane_id,
-                        "closed_pane_type_label": closed_pane_type_label,
-                        "closed_content_id": closed_content_id,
-                        "closed_identity_absent": observed.closed_identity_absent,
-                        "prior_pane_tabs": prior_pane_tabs,
-                        "observed_pane_tabs": pane_tabs,
-                        "prior_total_tabs": prior_total_tabs,
-                        "observed_total_tabs": observed.total_tabs,
-                        "prior_sibling_tabs": prior_sibling_tabs,
-                        "observed_sibling_tabs": observed.pane_tabs,
-                        "siblings_intact": siblings_intact,
-                    })
-                    .to_string()
-                }
-                Mt079HostMountExpectation::PopOut { pane_id } => {
-                    serde_json::json!({
-                        "schema_id": "hsk.wp_kernel_012.mt_079.popout_post_state@1",
-                        "pane_id": pane_id,
-                        "popped_out": observed.popped_out,
-                        "pane_record_present": observed.pane_record_present,
-                    })
-                    .to_string()
-                }
-            }
-        };
-        self.0.update(std::time::Instant::now, observed, render);
-    }
-
-    fn observer_value(&self) -> Option<String> {
-        match self.0.effect() {
-            HostMountEffect::Ready => {
-                // A settled Ready baseline must ALWAYS be publishable, including before the first
-                // host-mount action: without it every declaration would reference a missing observer
-                // and every action would terminate `Indeterminate`.
-                crate::mcp::action::serialize_observer_click_state(
-                    MT079_HOST_MOUNT_EFFECT,
-                    MT079_HOST_MOUNT_CONTEXT,
-                    self.0.generation(),
-                    crate::mcp::action::ClickCompletionState::Ready,
-                    None,
-                    None,
-                )
-            }
-            HostMountEffect::AwaitObservation { .. } => {
-                crate::mcp::action::serialize_observer_click_state(
-                    MT079_HOST_MOUNT_EFFECT,
-                    MT079_HOST_MOUNT_CONTEXT,
-                    self.0.generation(),
-                    crate::mcp::action::ClickCompletionState::Pending,
-                    self.0.target(),
-                    self.0.semantic(),
-                )
-            }
-            HostMountEffect::Applied { detail } => {
-                crate::mcp::action::serialize_observer_click_applied(
-                    MT079_HOST_MOUNT_EFFECT,
-                    MT079_HOST_MOUNT_CONTEXT,
-                    self.0.generation(),
-                    self.0.target()?,
-                    self.0.semantic()?,
-                    detail,
-                )
-            }
-            HostMountEffect::Failed { error, detail } => {
-                crate::mcp::action::serialize_observer_click_failure(
-                    MT079_HOST_MOUNT_EFFECT,
-                    MT079_HOST_MOUNT_CONTEXT,
-                    self.0.generation(),
-                    self.0.target()?,
-                    self.0.semantic()?,
-                    error,
-                    Some(detail),
-                )
-            }
-        }
-    }
-}
-
-use handshake_app_state_operations::{
-    ckc_module::{Select as CkcSelect, SelectEffect},
-    quick_switcher::{
-        Open as SwitcherOpen, OpenEffect, Search as SwitcherSearch, SearchBeginEffect,
-        SearchDeliveryEffect,
-    },
-};
-
-#[derive(Debug, Clone, Default)]
-struct Mt046QuickSwitcherOpenCompletion(SwitcherOpen);
-
-impl Mt046QuickSwitcherOpenCompletion {
-    fn semantic(target: &str) -> String {
-        serde_json::json!({
-            "action": "open-quick-switcher",
-            "target": target,
-            "expected_dialog": crate::quick_switcher::SWITCHER_DIALOG_AUTHOR_ID,
-            "expected_search": crate::quick_switcher::SWITCHER_SEARCH_AUTHOR_ID,
-        })
-        .to_string()
-    }
-
-    fn declaration(&self, target: &str) -> Option<String> {
-        (!self.0.is_pending())
-            .then(|| {
-                crate::mcp::action::serialize_observer_click_target(
-                    MT046_QUICK_SWITCHER_OPEN_EFFECT,
-                    MT046_QUICK_SWITCHER_OPEN_CONTEXT,
-                    self.0.generation(),
-                    MT046_QUICK_SWITCHER_OPEN_COMPLETION_AUTHOR_ID,
-                    &Self::semantic(target),
-                )
-            })
-            .flatten()
-    }
-
-    fn begin(&mut self, target: &str, expected_open_count: u64) {
-        self.0.begin(target, expected_open_count, Self::semantic);
-    }
-
-    fn complete_if_mounted(
-        &mut self,
-        overlay_open: bool,
-        open_count: u64,
-        dialog_mounted: bool,
-        search_mounted: bool,
-    ) {
-        self.0.update(
-            overlay_open,
-            open_count,
-            dialog_mounted,
-            search_mounted,
-            |open_count| {
-                serde_json::json!({
-                    "quick_switcher_open": true,
-                    "quick_switcher_open_count": open_count,
-                    "dialog_author_id": crate::quick_switcher::SWITCHER_DIALOG_AUTHOR_ID,
-                    "search_author_id": crate::quick_switcher::SWITCHER_SEARCH_AUTHOR_ID,
-                })
-                .to_string()
-            },
-        );
-    }
-
-    fn observer_value(&self) -> Option<String> {
-        use crate::mcp::action::ClickCompletionState;
-        let state = match self.0.effect() {
-            OpenEffect::Ready => ClickCompletionState::Ready,
-            OpenEffect::AwaitMount { .. } => ClickCompletionState::Pending,
-            OpenEffect::Applied { detail } => {
-                return crate::mcp::action::serialize_observer_click_applied(
-                    MT046_QUICK_SWITCHER_OPEN_EFFECT,
-                    MT046_QUICK_SWITCHER_OPEN_CONTEXT,
-                    self.0.generation(),
-                    self.0.target()?,
-                    self.0.semantic()?,
-                    detail,
-                );
-            }
-        };
-        crate::mcp::action::serialize_observer_click_state(
-            MT046_QUICK_SWITCHER_OPEN_EFFECT,
-            MT046_QUICK_SWITCHER_OPEN_CONTEXT,
-            self.0.generation(),
-            state,
-            self.0.target(),
-            self.0.semantic(),
-        )
-    }
-}
-
-#[derive(Debug, Clone)]
-struct Mt046QuickSwitcherSearchCompletion {
-    search: SwitcherSearch,
-    state: crate::mcp::action::ClickCompletionState,
-    terminal_detail: Option<String>,
-    terminal_error: Option<String>,
-}
-
-impl Default for Mt046QuickSwitcherSearchCompletion {
-    fn default() -> Self {
-        Self {
-            search: SwitcherSearch::default(),
-            state: crate::mcp::action::ClickCompletionState::Ready,
-            terminal_detail: None,
-            terminal_error: None,
-        }
-    }
-}
-
-impl Mt046QuickSwitcherSearchCompletion {
-    fn semantic() -> String {
-        serde_json::json!({
-            "action": "search-quick-switcher",
-            "target": crate::quick_switcher::SWITCHER_SEARCH_ACTION_AUTHOR_ID,
-            "payload_schema": ["query", "expected_result_author_id"],
-        })
-        .to_string()
-    }
-
-    fn declaration(&self) -> Option<String> {
-        let default_semantic = Self::semantic();
-        crate::mcp::action::serialize_persistent_observer_click_target(
-            MT046_QUICK_SWITCHER_SEARCH_EFFECT,
-            MT046_QUICK_SWITCHER_SEARCH_CONTEXT,
-            self.search.generation(),
-            MT046_QUICK_SWITCHER_SEARCH_COMPLETION_AUTHOR_ID,
-            self.search.semantic().unwrap_or(&default_semantic),
-        )
-    }
-
-    fn begin(
-        &mut self,
-        payload: Option<String>,
-        semantic: String,
-        explicit_submission: Option<(String, u64)>,
-    ) {
-        use crate::mcp::action::ClickCompletionState;
-        let effect = self.search.begin(payload.as_deref(), semantic, explicit_submission, |raw| {
-            crate::quick_switcher::parse_search_action_payload(raw)
-                .ok()
-                .map(|parsed| (parsed.query, parsed.expected_result_author_id))
-        });
-        match effect {
-            SearchBeginEffect::Unchanged => {}
-            SearchBeginEffect::AwaitDelivery => {
-                self.state = ClickCompletionState::Pending;
-                self.terminal_detail = None;
-                self.terminal_error = None;
-            }
-            SearchBeginEffect::Malformed { payload_bytes } => {
-                self.state = ClickCompletionState::Failed;
-                self.terminal_error =
-                    Some(crate::quick_switcher::SWITCHER_SEARCH_ACTION_PAYLOAD_ERROR.to_owned());
-                self.terminal_detail = Some(
-                    serde_json::json!({
-                        "payload_present": payload_bytes.is_some(),
-                        "payload_bytes": payload_bytes.unwrap_or_default(),
-                        "payload_omitted": true,
-                    })
-                    .to_string(),
-                );
-            }
-            SearchBeginEffect::NotDispatched { query, explicit_submission, error } => {
-                self.state = ClickCompletionState::Failed;
-                self.terminal_error = Some(error.to_owned());
-                self.terminal_detail = Some(
-                    serde_json::json!({
-                        "query": query,
-                        "explicit_submission": explicit_submission,
-                    })
-                    .to_string(),
-                );
-            }
-        }
-    }
-
-    fn observe_dispatch_and_delivery(
-        &mut self,
-        overlay_open: bool,
-        snapshot_query: &str,
-        search: &crate::quick_switcher::SearchManager,
-        snapshot: &crate::accessibility::UiTreeSnapshot,
-    ) {
-        use crate::mcp::action::ClickCompletionState;
-        let effect = self.search.update(
-            overlay_open,
-            snapshot_query,
-            search.completed_sequence(),
-            search.error(),
-            |expected| snapshot.author_id_match_count(expected),
-        );
-        match effect {
-            SearchDeliveryEffect::Unchanged => {}
-            SearchDeliveryEffect::Applied(dispatch) => {
-                let expected = dispatch.expected_result_author_id.as_str();
-                let result = snapshot
-                    .find_unique_by_author_id(expected)
-                    .expect("one exact Quick Switcher result in captured snapshot");
-                self.state = ClickCompletionState::Applied;
-                self.terminal_detail = Some(
-                    serde_json::json!({
-                        "query": dispatch.query,
-                        "search_sequence": dispatch.sequence,
-                        "completed_sequence": search.completed_sequence(),
-                        "expected_result_author_id": expected,
-                        "mounted_visible_unique": true,
-                        "mounted_result_node_id": result.node_id,
-                        "mounted_result_role": result.role,
-                        "mounted_result_label": result.label,
-                    })
-                    .to_string(),
-                );
-            }
-            SearchDeliveryEffect::Failed { dispatch, match_count, error } => {
-                self.state = ClickCompletionState::Failed;
-                self.terminal_error = Some(error);
-                self.terminal_detail = Some(
-                    serde_json::json!({
-                        "query": dispatch.query,
-                        "search_sequence": dispatch.sequence,
-                        "completed_sequence": search.completed_sequence(),
-                        "expected_result_author_id": dispatch.expected_result_author_id,
-                        "captured_snapshot_match_count": match_count,
-                        "overlay_open": overlay_open,
-                        "snapshot_query": snapshot_query,
-                        "delivery_error": search.error(),
-                    })
-                    .to_string(),
-                );
-            }
-        }
-    }
-
-    fn observer_value(&self) -> Option<String> {
-        match self.state {
-            crate::mcp::action::ClickCompletionState::Ready
-            | crate::mcp::action::ClickCompletionState::Pending => {
-                crate::mcp::action::serialize_observer_click_state(
-                    MT046_QUICK_SWITCHER_SEARCH_EFFECT,
-                    MT046_QUICK_SWITCHER_SEARCH_CONTEXT,
-                    self.search.generation(),
-                    self.state,
-                    (self.state == crate::mcp::action::ClickCompletionState::Pending)
-                        .then_some(crate::quick_switcher::SWITCHER_SEARCH_ACTION_AUTHOR_ID),
-                    self.search.semantic(),
-                )
-            }
-            crate::mcp::action::ClickCompletionState::Applied => {
-                crate::mcp::action::serialize_observer_click_applied(
-                    MT046_QUICK_SWITCHER_SEARCH_EFFECT,
-                    MT046_QUICK_SWITCHER_SEARCH_CONTEXT,
-                    self.search.generation(),
-                    crate::quick_switcher::SWITCHER_SEARCH_ACTION_AUTHOR_ID,
-                    self.search.semantic()?,
-                    self.terminal_detail.as_deref()?,
-                )
-            }
-            crate::mcp::action::ClickCompletionState::Failed => {
-                crate::mcp::action::serialize_observer_click_failure(
-                    MT046_QUICK_SWITCHER_SEARCH_EFFECT,
-                    MT046_QUICK_SWITCHER_SEARCH_CONTEXT,
-                    self.search.generation(),
-                    crate::quick_switcher::SWITCHER_SEARCH_ACTION_AUTHOR_ID,
-                    self.search.semantic()?,
-                    self.terminal_error.as_deref()?,
-                    self.terminal_detail.as_deref(),
-                )
-            }
-        }
-    }
-}
-
-#[derive(Debug, Clone, Default)]
-struct Mt046CkcModuleCompletion(CkcSelect);
-
-impl Mt046CkcModuleCompletion {
-    const TARGET: &'static str = "module-ckc";
-
-    fn semantic() -> String {
-        serde_json::json!({
-            "action": "select-module",
-            "target": Self::TARGET,
-            "expected_active_module": "CKC",
-        })
-        .to_string()
-    }
-
-    fn declaration(&self) -> Option<String> {
-        let default_semantic = Self::semantic();
-        // The menu closes with the click, so the target is usually gone when the switch is done.
-        crate::mcp::action::serialize_flexible_observer_click_target(
-            MT046_CKC_MODULE_EFFECT,
-            MT046_CKC_MODULE_CONTEXT,
-            self.0.generation(),
-            MT046_CKC_MODULE_COMPLETION_AUTHOR_ID,
-            self.0.semantic().unwrap_or(&default_semantic),
-        )
-    }
-
-    fn begin(&mut self, semantic: String) {
-        self.0.begin(semantic);
-    }
-
-    fn complete_if_selected(&mut self, active_module: ModuleId) {
-        self.0.update(active_module == ModuleId::Ckc, || {
-            serde_json::json!({
-                "active_module": active_module.as_str(),
-                "target": Self::TARGET,
-            })
-            .to_string()
-        });
-    }
-
-    fn observer_value(&self) -> Option<String> {
-        use crate::mcp::action::ClickCompletionState;
-        let state = match self.0.effect() {
-            SelectEffect::Ready => ClickCompletionState::Ready,
-            SelectEffect::AwaitSelection => ClickCompletionState::Pending,
-            SelectEffect::Applied { detail } => {
-                return crate::mcp::action::serialize_observer_click_applied(
-                    MT046_CKC_MODULE_EFFECT,
-                    MT046_CKC_MODULE_CONTEXT,
-                    self.0.generation(),
-                    Self::TARGET,
-                    self.0.semantic()?,
-                    detail,
-                );
-            }
-        };
-        crate::mcp::action::serialize_observer_click_state(
-            MT046_CKC_MODULE_EFFECT,
-            MT046_CKC_MODULE_CONTEXT,
-            self.0.generation(),
-            state,
-            (state == ClickCompletionState::Pending).then_some(Self::TARGET),
-            self.0.semantic(),
-        )
-    }
-}
-
-#[derive(Debug, Clone)]
-struct Mt034ArgusActionCompletion {
-    generation: u64,
-    state: crate::mcp::action::ClickCompletionState,
-    pending_target: Option<String>,
-    semantic_value: Option<String>,
-    terminal_detail: Option<String>,
-}
-
-impl Default for Mt034ArgusActionCompletion {
-    fn default() -> Self {
-        Self {
-            generation: 0,
-            state: crate::mcp::action::ClickCompletionState::Ready,
-            pending_target: None,
-            semantic_value: None,
-            terminal_detail: None,
-        }
-    }
-}
-
-impl Mt034ArgusActionCompletion {
-    fn declaration(
-        &self,
-        author_id: &str,
-        semantic_value: &str,
-        persistent: bool,
-    ) -> Option<String> {
-        let semantic_value = if persistent && self.pending_target.as_deref() == Some(author_id) {
-            self.semantic_value.as_deref().unwrap_or(semantic_value)
-        } else {
-            semantic_value
-        };
-        (persistent || self.state != crate::mcp::action::ClickCompletionState::Pending)
-            .then(|| {
-                if persistent {
-                    crate::mcp::action::serialize_persistent_observer_click_target(
-                        MT034_ARGUS_COMPLETION_EFFECT,
-                        MT034_ARGUS_COMPLETION_CONTEXT,
-                        self.generation,
-                        MT034_ARGUS_ACTION_COMPLETION_AUTHOR_ID,
-                        semantic_value,
-                    )
-                } else {
-                    crate::mcp::action::serialize_observer_click_target(
-                        MT034_ARGUS_COMPLETION_EFFECT,
-                        MT034_ARGUS_COMPLETION_CONTEXT,
-                        self.generation,
-                        MT034_ARGUS_ACTION_COMPLETION_AUTHOR_ID,
-                        semantic_value,
-                    )
-                }
-            })
-            .flatten()
-    }
-
-    fn begin(&mut self, author_id: String, semantic_value: String) {
-        if self.state == crate::mcp::action::ClickCompletionState::Pending {
-            return;
-        }
-        self.generation = self.generation.wrapping_add(1);
-        self.state = crate::mcp::action::ClickCompletionState::Pending;
-        self.pending_target = Some(author_id);
-        self.semantic_value = Some(semantic_value);
-        self.terminal_detail = None;
-    }
-
-    fn complete(&mut self, detail: String) {
-        if self.state == crate::mcp::action::ClickCompletionState::Pending {
-            self.state = crate::mcp::action::ClickCompletionState::Applied;
-            self.terminal_detail = Some(detail);
-        }
-    }
-
-    fn observer_value(&self) -> Option<String> {
-        match self.state {
-            crate::mcp::action::ClickCompletionState::Ready
-            | crate::mcp::action::ClickCompletionState::Pending => {
-                crate::mcp::action::serialize_observer_click_state(
-                    MT034_ARGUS_COMPLETION_EFFECT,
-                    MT034_ARGUS_COMPLETION_CONTEXT,
-                    self.generation,
-                    self.state,
-                    self.pending_target.as_deref(),
-                    self.semantic_value.as_deref(),
-                )
-            }
-            crate::mcp::action::ClickCompletionState::Applied => {
-                crate::mcp::action::serialize_observer_click_applied(
-                    MT034_ARGUS_COMPLETION_EFFECT,
-                    MT034_ARGUS_COMPLETION_CONTEXT,
-                    self.generation,
-                    self.pending_target.as_deref()?,
-                    self.semantic_value.as_deref()?,
-                    self.terminal_detail.as_deref()?,
-                )
-            }
-            crate::mcp::action::ClickCompletionState::Failed => None,
-        }
-    }
-}
-
-#[derive(Debug, Clone)]
-struct Mt042GraphOpenCompletion {
-    generation: u64,
-    state: crate::mcp::action::ClickCompletionState,
-    pending_author_id: Option<String>,
-    raw_block_id: Option<String>,
-    pending_payload: Option<String>,
-    rich_load_generation: Option<u64>,
-    operation_outcome: Option<Result<(), String>>,
-    operation_cell_identity: Option<usize>,
-    backend_operation_generation: Option<u64>,
-    operation_generation: Option<u64>,
-    operation_result_identity: Option<String>,
-    semantic_value: Option<String>,
-    terminal_detail: Option<String>,
-    terminal_error: Option<String>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Mt042DispatchGate {
-    /// The event originated from the operator rather than an Argus activation.
-    NoModelActivation,
-    /// The exact inspected declaration still describes the event being dispatched.
-    Accepted,
-    /// Argus dispatched this event, but its inspected context is stale. The caller must not mutate.
-    RejectedStale,
-}
-
-impl Default for Mt042GraphOpenCompletion {
-    fn default() -> Self {
-        Self {
-            generation: 0,
-            state: crate::mcp::action::ClickCompletionState::Ready,
-            pending_author_id: None,
-            raw_block_id: None,
-            pending_payload: None,
-            rich_load_generation: None,
-            operation_outcome: None,
-            operation_cell_identity: None,
-            backend_operation_generation: None,
-            operation_generation: None,
-            operation_result_identity: None,
-            semantic_value: None,
-            terminal_detail: None,
-            terminal_error: None,
-        }
-    }
-}
-
-impl Mt042GraphOpenCompletion {
-    fn declaration(&self, author_id: &str, semantic_value: &str) -> Option<String> {
-        let semantic_value = if self.pending_author_id.as_deref() == Some(author_id) {
-            self.semantic_value.as_deref().unwrap_or(semantic_value)
-        } else {
-            semantic_value
-        };
-        if author_id == crate::graph::graph_view::RETRY_AUTHOR_ID {
-            crate::mcp::action::serialize_flexible_observer_click_target(
-                MT042_GRAPH_OPEN_EFFECT,
-                MT042_GRAPH_OPEN_CONTEXT,
-                self.generation,
-                MT042_GRAPH_OPEN_COMPLETION_AUTHOR_ID,
-                semantic_value,
-            )
-        } else if author_id.starts_with("graph.node.") {
-            crate::mcp::action::serialize_observer_click_target(
-                MT042_GRAPH_OPEN_EFFECT,
-                MT042_GRAPH_OPEN_CONTEXT,
-                self.generation,
-                MT042_GRAPH_OPEN_COMPLETION_AUTHOR_ID,
-                semantic_value,
-            )
-        } else {
-            crate::mcp::action::serialize_persistent_observer_click_target(
-                MT042_GRAPH_OPEN_EFFECT,
-                MT042_GRAPH_OPEN_CONTEXT,
-                self.generation,
-                MT042_GRAPH_OPEN_COMPLETION_AUTHOR_ID,
-                semantic_value,
-            )
-        }
-    }
-
-    fn begin(
-        &mut self,
-        author_id: String,
-        raw_block_id: Option<String>,
-        payload: Option<String>,
-        semantic_value: String,
-    ) {
-        if self.state == crate::mcp::action::ClickCompletionState::Pending {
-            return;
-        }
-        self.generation = self.generation.wrapping_add(1).max(1);
-        self.state = crate::mcp::action::ClickCompletionState::Pending;
-        self.pending_author_id = Some(author_id);
-        self.raw_block_id = raw_block_id;
-        self.pending_payload = payload;
-        self.rich_load_generation = None;
-        self.operation_outcome = None;
-        self.operation_cell_identity = None;
-        self.backend_operation_generation = None;
-        self.operation_generation = None;
-        self.operation_result_identity = None;
-        self.semantic_value = Some(semantic_value);
-        self.terminal_detail = None;
-        self.terminal_error = None;
-    }
-
-    fn complete_applied(&mut self, detail: String) {
-        if self.state == crate::mcp::action::ClickCompletionState::Pending {
-            self.state = crate::mcp::action::ClickCompletionState::Applied;
-            self.terminal_detail = Some(detail);
-        }
-    }
-
-    fn complete_failed(&mut self, error: String, detail: String) {
-        if self.state == crate::mcp::action::ClickCompletionState::Pending {
-            self.state = crate::mcp::action::ClickCompletionState::Failed;
-            self.terminal_error = Some(error);
-            self.terminal_detail = Some(detail);
-        }
-    }
-
-    fn settle_for_next_action(&mut self) {
-        if matches!(
-            self.state,
-            crate::mcp::action::ClickCompletionState::Applied
-                | crate::mcp::action::ClickCompletionState::Failed
-        ) {
-            self.state = crate::mcp::action::ClickCompletionState::Ready;
-            self.pending_author_id = None;
-            self.raw_block_id = None;
-            self.pending_payload = None;
-            self.rich_load_generation = None;
-            self.operation_outcome = None;
-            self.operation_cell_identity = None;
-            self.backend_operation_generation = None;
-            self.operation_generation = None;
-            self.operation_result_identity = None;
-            self.semantic_value = None;
-            self.terminal_detail = None;
-            self.terminal_error = None;
-        }
-    }
-
-    fn observer_value(&self) -> Option<String> {
-        match self.state {
-            crate::mcp::action::ClickCompletionState::Ready
-            | crate::mcp::action::ClickCompletionState::Pending => {
-                crate::mcp::action::serialize_observer_click_state(
-                    MT042_GRAPH_OPEN_EFFECT,
-                    MT042_GRAPH_OPEN_CONTEXT,
-                    self.generation,
-                    self.state,
-                    self.pending_author_id.as_deref(),
-                    self.semantic_value.as_deref(),
-                )
-            }
-            crate::mcp::action::ClickCompletionState::Applied => {
-                crate::mcp::action::serialize_observer_click_applied(
-                    MT042_GRAPH_OPEN_EFFECT,
-                    MT042_GRAPH_OPEN_CONTEXT,
-                    self.generation,
-                    self.pending_author_id.as_deref()?,
-                    self.semantic_value.as_deref()?,
-                    self.terminal_detail.as_deref()?,
-                )
-            }
-            crate::mcp::action::ClickCompletionState::Failed => {
-                crate::mcp::action::serialize_observer_click_failure(
-                    MT042_GRAPH_OPEN_EFFECT,
-                    MT042_GRAPH_OPEN_CONTEXT,
-                    self.generation,
-                    self.pending_author_id.as_deref()?,
-                    self.semantic_value.as_deref()?,
-                    self.terminal_error.as_deref()?,
-                    self.terminal_detail.as_deref(),
-                )
-            }
-        }
-    }
-}
-
-#[derive(Debug, Clone)]
-struct Mt035UndoBaseline {
-    transition_generation: u64,
-    pane_id: Option<PaneId>,
-    local_count: usize,
-    cross_count: usize,
-    pending: Option<crate::undo_stack::PendingCrossPaneObservation>,
-}
-
-#[derive(Debug, Clone)]
-struct Mt035ArgusActionCompletion {
-    menu_generation: u64,
-    menu_state: crate::mcp::action::ClickCompletionState,
-    observer_generation: u64,
-    observer_state: crate::mcp::action::ClickCompletionState,
-    pending_target: Option<String>,
-    semantic_value: Option<String>,
-    baseline: Option<Mt035UndoBaseline>,
-    terminal_error: Option<String>,
-    terminal_detail: Option<String>,
-}
-
-impl Default for Mt035ArgusActionCompletion {
-    fn default() -> Self {
-        Self {
-            menu_generation: 0,
-            menu_state: crate::mcp::action::ClickCompletionState::Ready,
-            observer_generation: 0,
-            observer_state: crate::mcp::action::ClickCompletionState::Ready,
-            pending_target: None,
-            semantic_value: None,
-            baseline: None,
-            terminal_error: None,
-            terminal_detail: None,
-        }
-    }
-}
-
-impl Mt035ArgusActionCompletion {
-    fn menu_token(&self) -> Option<String> {
-        crate::mcp::action::serialize_same_target_click_completion(
-            "mt035.open-edit-menu",
-            MT035_ARGUS_COMPLETION_CONTEXT,
-            self.menu_generation,
-            self.menu_state,
-        )
-    }
-
-    fn complete_menu_open(&mut self) {
-        self.menu_generation = self.menu_generation.wrapping_add(1);
-        self.menu_state = crate::mcp::action::ClickCompletionState::Applied;
-    }
-
-    fn declaration(&self, author_id: &str, semantic_value: &str) -> Option<String> {
-        let semantic_value = if self.observer_state
-            == crate::mcp::action::ClickCompletionState::Pending
-            && self.pending_target.as_deref() == Some(author_id)
-        {
-            self.semantic_value.as_deref().unwrap_or(semantic_value)
-        } else {
-            semantic_value
-        };
-        (self.observer_state != crate::mcp::action::ClickCompletionState::Pending)
-            .then(|| {
-                crate::mcp::action::serialize_observer_click_target(
-                    MT035_ARGUS_COMPLETION_EFFECT,
-                    MT035_ARGUS_COMPLETION_CONTEXT,
-                    self.observer_generation,
-                    MT035_ARGUS_ACTION_COMPLETION_AUTHOR_ID,
-                    semantic_value,
-                )
-            })
-            .flatten()
-    }
-
-    fn begin(&mut self, author_id: &str, semantic_value: String, baseline: Mt035UndoBaseline) {
-        if self.observer_state == crate::mcp::action::ClickCompletionState::Pending {
-            return;
-        }
-        self.observer_generation = self.observer_generation.wrapping_add(1);
-        self.observer_state = crate::mcp::action::ClickCompletionState::Pending;
-        self.pending_target = Some(author_id.to_owned());
-        self.semantic_value = Some(semantic_value);
-        self.baseline = Some(baseline);
-        self.terminal_error = None;
-        self.terminal_detail = None;
-    }
-
-    fn complete_applied(&mut self, detail: String) {
-        if self.observer_state == crate::mcp::action::ClickCompletionState::Pending {
-            self.observer_state = crate::mcp::action::ClickCompletionState::Applied;
-            self.terminal_detail = Some(detail);
-        }
-    }
-
-    fn complete_failed(&mut self, error: String, detail: String) {
-        if self.observer_state == crate::mcp::action::ClickCompletionState::Pending {
-            self.observer_state = crate::mcp::action::ClickCompletionState::Failed;
-            self.terminal_error = Some(error);
-            self.terminal_detail = Some(detail);
-        }
-    }
-
-    fn observer_value(&self) -> Option<String> {
-        match self.observer_state {
-            crate::mcp::action::ClickCompletionState::Ready
-            | crate::mcp::action::ClickCompletionState::Pending => {
-                crate::mcp::action::serialize_observer_click_state(
-                    MT035_ARGUS_COMPLETION_EFFECT,
-                    MT035_ARGUS_COMPLETION_CONTEXT,
-                    self.observer_generation,
-                    self.observer_state,
-                    self.pending_target.as_deref(),
-                    self.semantic_value.as_deref(),
-                )
-            }
-            crate::mcp::action::ClickCompletionState::Applied => {
-                crate::mcp::action::serialize_observer_click_applied(
-                    MT035_ARGUS_COMPLETION_EFFECT,
-                    MT035_ARGUS_COMPLETION_CONTEXT,
-                    self.observer_generation,
-                    self.pending_target.as_deref()?,
-                    self.semantic_value.as_deref()?,
-                    self.terminal_detail.as_deref()?,
-                )
-            }
-            crate::mcp::action::ClickCompletionState::Failed => {
-                crate::mcp::action::serialize_observer_click_failure(
-                    MT035_ARGUS_COMPLETION_EFFECT,
-                    MT035_ARGUS_COMPLETION_CONTEXT,
-                    self.observer_generation,
-                    self.pending_target.as_deref()?,
-                    self.semantic_value.as_deref()?,
-                    self.terminal_error.as_deref()?,
-                    self.terminal_detail.as_deref(),
-                )
-            }
-        }
-    }
-}
-
-#[derive(Debug, Clone)]
-struct Mt033ArgusActionCompletion {
-    observer_generation: u64,
-    observer_state: crate::mcp::action::ClickCompletionState,
-    pending_target: Option<String>,
-    semantic_value: Option<String>,
-    terminal_error: Option<String>,
-    terminal_detail: Option<String>,
-    expected_route_event_id: Option<String>,
-    expected_route_error_request_id: Option<String>,
-    expected_route_causal_action_id: Option<String>,
-    menu_completions: BTreeMap<String, (u64, crate::mcp::action::ClickCompletionState)>,
-}
-
-impl Default for Mt033ArgusActionCompletion {
-    fn default() -> Self {
-        Self {
-            observer_generation: 0,
-            observer_state: crate::mcp::action::ClickCompletionState::Ready,
-            pending_target: None,
-            semantic_value: None,
-            terminal_error: None,
-            terminal_detail: None,
-            expected_route_event_id: None,
-            expected_route_error_request_id: None,
-            expected_route_causal_action_id: None,
-            menu_completions: BTreeMap::new(),
-        }
-    }
-}
-
-impl Mt033ArgusActionCompletion {
-    fn menu_token(&self, author_id: &str) -> Option<String> {
-        let (generation, state) = self
-            .menu_completions
-            .get(author_id)
-            .copied()
-            .unwrap_or((0, crate::mcp::action::ClickCompletionState::Ready));
-        crate::mcp::action::serialize_same_target_click_completion(
-            &format!("mt033.open-{author_id}"),
-            MT033_ARGUS_COMPLETION_CONTEXT,
-            generation,
-            state,
-        )
-    }
-
-    fn complete_menu_open(&mut self, author_id: &str) {
-        let completion = self
-            .menu_completions
-            .entry(author_id.to_owned())
-            .or_insert((0, crate::mcp::action::ClickCompletionState::Ready));
-        completion.0 = completion.0.wrapping_add(1);
-        completion.1 = crate::mcp::action::ClickCompletionState::Applied;
-    }
-
-    fn target_declaration(
-        &self,
-        author_id: &str,
-        semantic_value: &str,
-        persistent_target: bool,
-    ) -> Option<String> {
-        let semantic_value = if persistent_target
-            && self.pending_target.as_deref() == Some(author_id)
-            && matches!(
-                self.observer_state,
-                crate::mcp::action::ClickCompletionState::Pending
-                    | crate::mcp::action::ClickCompletionState::Applied
-                    | crate::mcp::action::ClickCompletionState::Failed
-            ) {
-            self.semantic_value.as_deref().unwrap_or(semantic_value)
-        } else {
-            semantic_value
-        };
-        (persistent_target
-            || self.observer_state != crate::mcp::action::ClickCompletionState::Pending)
-            .then(|| {
-                if persistent_target {
-                    crate::mcp::action::serialize_persistent_observer_click_target(
-                        MT033_ARGUS_COMPLETION_EFFECT,
-                        MT033_ARGUS_COMPLETION_CONTEXT,
-                        self.observer_generation,
-                        MT033_ARGUS_ACTION_COMPLETION_AUTHOR_ID,
-                        semantic_value,
-                    )
-                } else {
-                    crate::mcp::action::serialize_observer_click_target(
-                        MT033_ARGUS_COMPLETION_EFFECT,
-                        MT033_ARGUS_COMPLETION_CONTEXT,
-                        self.observer_generation,
-                        MT033_ARGUS_ACTION_COMPLETION_AUTHOR_ID,
-                        semantic_value,
-                    )
-                }
-            })
-            .flatten()
-            .filter(|_| !author_id.is_empty())
-    }
-
-    fn begin(&mut self, author_id: &str, semantic_value: String) -> bool {
-        if self.observer_state == crate::mcp::action::ClickCompletionState::Pending {
-            return false;
-        }
-        self.observer_generation = self.observer_generation.wrapping_add(1);
-        self.observer_state = crate::mcp::action::ClickCompletionState::Pending;
-        self.pending_target = Some(author_id.to_owned());
-        self.semantic_value = Some(semantic_value);
-        self.terminal_error = None;
-        self.terminal_detail = None;
-        self.expected_route_event_id = None;
-        self.expected_route_error_request_id = None;
-        self.expected_route_causal_action_id = None;
-        true
-    }
-
-    fn begin_route_success(
-        &mut self,
-        author_id: &str,
-        semantic_value: String,
-        event_id: String,
-        causal_action_id: String,
-    ) -> bool {
-        if !self.begin(author_id, semantic_value) {
-            return false;
-        }
-        self.expected_route_event_id = Some(event_id);
-        self.expected_route_causal_action_id = Some(causal_action_id);
-        true
-    }
-
-    fn begin_route_error(
-        &mut self,
-        author_id: &str,
-        semantic_value: String,
-        request_id: String,
-        causal_action_id: String,
-    ) -> bool {
-        if !self.begin(author_id, semantic_value) {
-            return false;
-        }
-        self.expected_route_error_request_id = Some(request_id);
-        self.expected_route_causal_action_id = Some(causal_action_id);
-        true
-    }
-
-    fn matches_route_success(&self, event_id: &str, causal_action_id: &str) -> bool {
-        self.observer_state == crate::mcp::action::ClickCompletionState::Pending
-            && self.expected_route_event_id.as_deref() == Some(event_id)
-            && self.expected_route_causal_action_id.as_deref() == Some(causal_action_id)
-    }
-
-    fn matches_route_error(&self, request_id: &str, causal_action_id: &str) -> bool {
-        self.observer_state == crate::mcp::action::ClickCompletionState::Pending
-            && self.expected_route_error_request_id.as_deref() == Some(request_id)
-            && self.expected_route_causal_action_id.as_deref() == Some(causal_action_id)
-    }
-
-    fn complete_applied(&mut self, author_id: &str, detail: String) -> bool {
-        if self.observer_state != crate::mcp::action::ClickCompletionState::Pending
-            || self.pending_target.as_deref() != Some(author_id)
-        {
-            return false;
-        }
-        self.observer_state = crate::mcp::action::ClickCompletionState::Applied;
-        self.terminal_detail = Some(detail);
-        true
-    }
-
-    fn complete_failed(&mut self, author_id: &str, error: String, detail: String) -> bool {
-        if self.observer_state != crate::mcp::action::ClickCompletionState::Pending
-            || self.pending_target.as_deref() != Some(author_id)
-        {
-            return false;
-        }
-        self.observer_state = crate::mcp::action::ClickCompletionState::Failed;
-        self.terminal_error = Some(error);
-        self.terminal_detail = Some(detail);
-        true
-    }
-
-    fn observer_value(&self) -> Option<String> {
-        match self.observer_state {
-            crate::mcp::action::ClickCompletionState::Ready => {
-                crate::mcp::action::serialize_observer_click_state(
-                    MT033_ARGUS_COMPLETION_EFFECT,
-                    MT033_ARGUS_COMPLETION_CONTEXT,
-                    self.observer_generation,
-                    self.observer_state,
-                    None,
-                    None,
-                )
-            }
-            crate::mcp::action::ClickCompletionState::Pending => {
-                crate::mcp::action::serialize_observer_click_state(
-                    MT033_ARGUS_COMPLETION_EFFECT,
-                    MT033_ARGUS_COMPLETION_CONTEXT,
-                    self.observer_generation,
-                    self.observer_state,
-                    self.pending_target.as_deref(),
-                    self.semantic_value.as_deref(),
-                )
-            }
-            crate::mcp::action::ClickCompletionState::Applied => {
-                crate::mcp::action::serialize_observer_click_applied(
-                    MT033_ARGUS_COMPLETION_EFFECT,
-                    MT033_ARGUS_COMPLETION_CONTEXT,
-                    self.observer_generation,
-                    self.pending_target.as_deref()?,
-                    self.semantic_value.as_deref()?,
-                    self.terminal_detail.as_deref()?,
-                )
-            }
-            crate::mcp::action::ClickCompletionState::Failed => {
-                crate::mcp::action::serialize_observer_click_failure(
-                    MT033_ARGUS_COMPLETION_EFFECT,
-                    MT033_ARGUS_COMPLETION_CONTEXT,
-                    self.observer_generation,
-                    self.pending_target.as_deref()?,
-                    self.semantic_value.as_deref()?,
-                    self.terminal_error.as_deref()?,
-                    self.terminal_detail.as_deref(),
-                )
-            }
-        }
-    }
-}
-
-fn mt033_set_snapshot_node_value(
-    node: &mut crate::accessibility::UiTreeNode,
-    author_id: &str,
-    value: &str,
-) -> bool {
-    if node.author_id.as_deref() == Some(author_id) {
-        node.value = Some(value.to_owned());
-        return true;
-    }
-    node.children
-        .iter_mut()
-        .any(|child| mt033_set_snapshot_node_value(child, author_id, value))
-}
-
-fn mt024_disable_snapshot_target(
-    node: &mut crate::accessibility::UiTreeNode,
-    author_id: &str,
-) -> bool {
-    if node.author_id.as_deref() == Some(author_id) {
-        node.disabled = true;
-        node.actions.retain(|action| action != "Click");
-        return true;
-    }
-    node.children
-        .iter_mut()
-        .any(|child| mt024_disable_snapshot_target(child, author_id))
 }
 
 struct PreparedStageEmbed {
@@ -5030,65 +1936,8 @@ pub struct HandshakeApp {
     mcp_open_document_formatter: Option<bool>,
     /// Whether the ATELIER list of the WINDOW menu was open in the last live frame.
     mcp_atelier_menu_open: bool,
-    /// MT-033 V4: action-specific completion state projected only into the canonical MCP snapshot.
-    /// It observes existing product transitions; it does not own or duplicate CKC/Stage behavior.
-    mt033_argus_action_completion: Mt033ArgusActionCompletion,
-    /// MT-034 V4 action-specific completion plus the last canonical code target resolved for its
-    /// pending code-chip action. The latter is retained until the real panel has loaded and painted it.
-    mt034_argus_action_completion: Mt034ArgusActionCompletion,
-    mt034_last_resolved_code_ref: Option<crate::interop::cross_ref::CodeRef>,
-    /// MT-035 V4 exact unified-undo action completion and before-state correlation.
-    mt035_argus_action_completion: Mt035ArgusActionCompletion,
-    /// MT-036 V4 action completion for the transient menu leaf which mounts Flight Recorder.
-    mt036_flight_recorder_open_completion: Mt036FlightRecorderOpenCompletion,
-    /// WP-KERNEL-012 MT-079 V5: the durable observer that terminalises canonical host-mount
-    /// open-surface / close-tab / pop-out actions against authoritative live tab+pane state.
-    mt079_host_mount_completion: Mt079HostMountCompletion,
-    /// MT-046 V4 action completion for the transient menu leaves which mount Quick Switcher.
-    mt046_quick_switcher_open_completion: Mt046QuickSwitcherOpenCompletion,
-    /// MT-046 V4 payload-bound completion for a Quick Switcher query and exact mounted result.
-    mt046_quick_switcher_search_completion: Mt046QuickSwitcherSearchCompletion,
-    /// MT-046 V4 receipt-bound completion for selecting the mounted CKC module.
-    mt046_ckc_module_completion: Mt046CkcModuleCompletion,
-    /// MT-042 V4 app-owned terminal observer for exact graph-node document navigation.
-    mt042_graph_open_completion: Mt042GraphOpenCompletion,
-    /// MT-024 V4: the durable observer that terminalizes a mounted sidebar pin removal.
-    mt024_sidebar_pin_removal_completion: Mt024SidebarPinRemovalCompletion,
-    /// MT-064 V5: the durable observer that terminalizes each mounted FEMS proposal-flow action
-    /// against its OWN authoritative post-state.
-    mt064_fems_proposal_flow_completion: Mt064FemsProposalFlowCompletion,
-    /// MT-065 V5: the durable observer that terminalizes the remaining FEMS swarm-flow actions
-    /// (Relevant Memory pane open, MemoryPack refresh, proposal cancel, tab activation).
-    mt065_fems_swarm_flow_completion: Mt065FemsSwarmFlowCompletion,
-    /// MT-065 V5: the live MemoryPack read state published by the PREVIOUS snapshot projection. A
-    /// refresh receipt binds to a STRICTLY NEWER generation/completed pair than the snapshot the
-    /// client actually inspected before dispatch, never to a value sampled after the click landed.
-    mt065_prior_memory_pack: Mt065MemoryPackState,
-    /// WP-KERNEL-012 MT-028: shell-owned durable observer for Notes-Search result navigation.
-    mt028_loom_search_open_completion: Mt028LoomSearchOpenCompletion,
-    /// MT-029 V5: shell-owned durable observer for Find-in-Files result navigation.
-    mt029_find_result_open_completion: Mt029FindResultOpenCompletion,
-    /// The exact routed identity of the navigation currently awaiting acknowledgement.
-    mt029_find_result_routed: Option<Mt029FindResultRouted>,
-    /// The exact navigation the MT-028 open queue last performed (block, content type, routed pane).
-    mt028_loom_search_routed: Option<Mt028LoomSearchRouted>,
-    /// MT-068 V5: shell-owned durable observer for Locus WP/MT chip navigation.
-    mt068_locus_ref_open_completion: Mt068LocusRefOpenCompletion,
-    /// The exact navigation the MT-068 locus drain last performed (kind, id, routed content id).
-    mt068_locus_ref_routed: Option<Mt068LocusRouted>,
-    /// MT-117: shell-owned durable observer for the Stage embed-back, rich-document save, and the two
-    /// Calendar actions, whose MT-074 receipts previously had no action-specific completion predicate.
-    mt117_interop_action_completion: Mt117InteropActionCompletion,
-    /// MT-117: one-slot delivery cell for the INDEPENDENT post-save document re-read. Populated only
-    /// while an Argus-bound save observation is `Pending`, so an un-instrumented host never issues it.
-    mt117_save_readback_cell: Arc<Mutex<Option<Mt117SaveReadback>>>,
-    /// MT-064 V5: the shared-selection fingerprint published by the PREVIOUS snapshot projection. A
-    /// select-all receipt requires the live selection to have moved off this exact value, so an
-    /// already-full selection can never be replayed as proof of the dispatched click.
-    mt064_prior_selection_fingerprint: String,
-    /// MT-064 V5: the proposal operation id present in the PREVIOUS snapshot projection. A
-    /// dialog-open receipt completes only against a FRESH operation identity.
-    mt064_prior_proposal_operation_id: String,
+    /// What a model's running actions must still be seen to do.
+    observed: observed_actions::ObservedActions,
     /// MT-027: the per-session HMAC token gating every MCP request. Generated at startup; written into
     /// the discovery binding file so an authorized agent can present it.
     mcp_token: crate::mcp::SessionToken,
@@ -5486,10 +2335,8 @@ struct EditorMountHandles {
     /// The session-context cell every editor mount reads each frame; the shell overwrites it with the
     /// active workspace + runtime so the editors thread real session context on mount (AC-079-2).
     session: SharedSessionContext,
-    /// The Arc-shared code panel behind the mounted code pane (AC-079-3 proof drives this directly).
-    code_panel: Arc<CodeEditorPanel>,
     /// Per-content-id code panels rendered by the existing CodeSymbol mount. File-backed tabs own
-    /// independent editor state; `code_panel` remains the original untitled panel/test seam.
+    /// independent editor state.
     code_documents: Arc<CodeEditorDocumentStore>,
     /// Per-document rich editor states behind the mounted Notes panes. The base state remains the
     /// untitled/demo compatibility seam; file-backed tabs are isolated by content id.
@@ -5866,7 +2713,6 @@ fn install_editor_mounts(map: &mut HashMap<PaneType, Box<dyn PaneFactory>>) -> E
 
     EditorMountHandles {
         session,
-        code_panel,
         code_documents,
         rich_documents,
         rich_embedded_mount,
@@ -6620,13 +3466,6 @@ impl HandshakeApp {
         Self::new_with_diagnostics(cc, None, false)
     }
 
-    pub fn new_with_diagnostic_provenance(
-        cc: &eframe::CreationContext<'_>,
-        provenance: Option<crate::internal_diagnostics::AdoptedDiagnosticProvenance>,
-    ) -> Self {
-        Self::new_with_diagnostics(cc, provenance, true)
-    }
-
     pub fn new_with_prestarted_mcp(
         cc: &eframe::CreationContext<'_>,
         provenance: Option<crate::internal_diagnostics::AdoptedDiagnosticProvenance>,
@@ -7038,30 +3877,7 @@ impl HandshakeApp {
             mcp_open_top_menu_state: None,
             mcp_open_document_formatter: None,
             mcp_atelier_menu_open: false,
-            mt033_argus_action_completion: Mt033ArgusActionCompletion::default(),
-            mt034_argus_action_completion: Mt034ArgusActionCompletion::default(),
-            mt034_last_resolved_code_ref: None,
-            mt035_argus_action_completion: Mt035ArgusActionCompletion::default(),
-            mt036_flight_recorder_open_completion: Mt036FlightRecorderOpenCompletion::default(),
-            mt079_host_mount_completion: Mt079HostMountCompletion::default(),
-            mt046_quick_switcher_open_completion: Mt046QuickSwitcherOpenCompletion::default(),
-            mt046_quick_switcher_search_completion: Mt046QuickSwitcherSearchCompletion::default(),
-            mt046_ckc_module_completion: Mt046CkcModuleCompletion::default(),
-            mt042_graph_open_completion: Mt042GraphOpenCompletion::default(),
-            mt024_sidebar_pin_removal_completion: Mt024SidebarPinRemovalCompletion::default(),
-            mt064_fems_proposal_flow_completion: Mt064FemsProposalFlowCompletion::default(),
-            mt065_fems_swarm_flow_completion: Mt065FemsSwarmFlowCompletion::default(),
-            mt065_prior_memory_pack: Mt065MemoryPackState::default(),
-            mt028_loom_search_open_completion: Mt028LoomSearchOpenCompletion::default(),
-            mt029_find_result_open_completion: Mt029FindResultOpenCompletion::default(),
-            mt029_find_result_routed: None,
-            mt028_loom_search_routed: None,
-            mt068_locus_ref_open_completion: Mt068LocusRefOpenCompletion::default(),
-            mt068_locus_ref_routed: None,
-            mt117_interop_action_completion: Mt117InteropActionCompletion::default(),
-            mt117_save_readback_cell: Arc::new(Mutex::new(None)),
-            mt064_prior_selection_fingerprint: Mt064SelectionState::default().value(),
-            mt064_prior_proposal_operation_id: "none".to_owned(),
+            observed: Default::default(),
             mcp_token: mcp.token,
             capturing_snapshot: false,
             ime_allowed_sent: false,
@@ -7340,4189 +4156,6 @@ impl HandshakeApp {
         crate::mcp::startup::shutdown_server(&mut server);
     }
 
-    fn mt033_content_hash(content: &serde_json::Value) -> String {
-        use sha2::Digest as _;
-        let bytes = serde_json::to_vec(content).unwrap_or_default();
-        format!("{:x}", sha2::Sha256::digest(bytes))
-    }
-
-    fn mt033_dispatched_target(&self) -> Option<String> {
-        self.mcp_action_channel
-            .lock()
-            .map(|channel| channel.unique_dispatched_click_author_id())
-            .unwrap_or_else(|poisoned| poisoned.into_inner().unique_dispatched_click_author_id())
-    }
-
-    fn mt033_item_semantic(&self, target: &str) -> String {
-        let rich = self.active_rich_state();
-        let (document_id, revision, content_hash) = rich
-            .lock()
-            .map(|state| {
-                let content = state.current_content_json();
-                (
-                    state.active_document_id().unwrap_or("unbound").to_owned(),
-                    state.doc_revision(),
-                    Self::mt033_content_hash(&content),
-                )
-            })
-            .unwrap_or_else(|_| ("contended".to_owned(), 0, "contended".to_owned()));
-        serde_json::json!({
-            "action": "insert-atelier-hslink",
-            "target": target,
-            "document_id": document_id,
-            "before_revision": revision,
-            "before_content_hash": content_hash,
-        })
-        .to_string()
-    }
-
-    fn mt033_route_semantic(&self, target: &str) -> String {
-        let rich = self.active_rich_state();
-        let (document_id, selected_text) = rich
-            .lock()
-            .map(|state| {
-                (
-                    state.active_document_id().unwrap_or("unbound").to_owned(),
-                    state
-                        .selected_text()
-                        .map(|(_, _, _, text)| text)
-                        .unwrap_or_default(),
-                )
-            })
-            .unwrap_or_else(|_| ("contended".to_owned(), String::new()));
-        serde_json::json!({
-            "action": "route-to-stage",
-            "target": target,
-            "document_id": document_id,
-            "selection": selected_text,
-        })
-        .to_string()
-    }
-
-    fn project_mt033_argus_completion(&self, snapshot: &mut crate::accessibility::UiTreeSnapshot) {
-        // Every top-level menu confirms its own opening; without its token a click could only ever
-        // terminate `indeterminate`. EDIT carries the MT-035 token instead.
-        for author_id in crate::top_menu_bar::MENU_DEFINITIONS
-            .into_iter()
-            .filter(|menu| *menu != crate::top_menu_bar::MenuId::Edit)
-            .map(crate::top_menu_bar::MenuId::author_id)
-            .chain([crate::top_menu_bar::ATELIER_MENU_AUTHOR_ID])
-        {
-            if let Some(value) = self.mt033_argus_action_completion.menu_token(author_id) {
-                mt033_set_snapshot_node_value(&mut snapshot.root, author_id, &value);
-            }
-        }
-
-        let mut declarations = Vec::new();
-        for node in snapshot.iter_nodes() {
-            let Some(author_id) = node.author_id.as_deref() else {
-                continue;
-            };
-            let semantic = match author_id {
-                "menu.view.toggle-atelier" => Some(
-                    serde_json::json!({
-                        "action": "toggle-atelier-panel",
-                        "target": author_id,
-                        "expected_panel": crate::atelier_side_panel::PANEL_AUTHOR_ID,
-                    })
-                    .to_string(),
-                ),
-                "menu.editors.route-to-stage" | "command-palette.option.hs-stage-palette-route" => {
-                    Some(self.mt033_route_semantic(author_id))
-                }
-                // MT-064 V5 adds `menu.go.command-palette` to the SAME observer declaration the
-                // OPERATOR entry already uses; both open the one command palette.
-                "menu.operator.command-palette" | "menu.go.command-palette" => Some(
-                    serde_json::json!({
-                        "action": "open-command-palette",
-                        "target": author_id,
-                        "expected_dialog": crate::command_palette::PALETTE_DIALOG_AUTHOR_ID,
-                    })
-                    .to_string(),
-                ),
-                _ if author_id.starts_with("atelier-item-") => {
-                    Some(self.mt033_item_semantic(author_id))
-                }
-                _ => None,
-            };
-            if let Some(semantic) = semantic {
-                if let Some(value) = self.mt033_argus_action_completion.target_declaration(
-                    author_id,
-                    &semantic,
-                    author_id.starts_with("atelier-item-"),
-                ) {
-                    declarations.push((author_id.to_owned(), value));
-                }
-            }
-        }
-        for (author_id, value) in declarations {
-            mt033_set_snapshot_node_value(&mut snapshot.root, &author_id, &value);
-        }
-
-        if let Some(value) = self.mt033_argus_action_completion.observer_value() {
-            snapshot
-                .root
-                .children
-                .push(crate::accessibility::UiTreeNode {
-                    id: MT033_ARGUS_ACTION_COMPLETION_AUTHOR_ID.to_owned(),
-                    author_id: Some(MT033_ARGUS_ACTION_COMPLETION_AUTHOR_ID.to_owned()),
-                    node_id: egui::Id::new(MT033_ARGUS_ACTION_COMPLETION_AUTHOR_ID).value(),
-                    role: "Status".to_owned(),
-                    label: Some("MT-033 CastKit and Stage action completion".to_owned()),
-                    value: Some(value),
-                    disabled: false,
-                    actions: Vec::new(),
-                    bounds: None,
-                    children: Vec::new(),
-                });
-            snapshot.widget_count = snapshot.widget_count.saturating_add(1);
-        }
-    }
-
-    fn mt034_semantic(
-        author_id: &str,
-        code_symbol_search_generation: u64,
-        node_value: Option<&str>,
-    ) -> Option<String> {
-        if author_id.strip_prefix("ctx-menu.")
-            == Some(crate::code_editor::CODE_EDITOR_CTX_COPY_NOTE_REF_AUTHOR_ID)
-        {
-            return Some(
-                serde_json::json!({
-                    "action": "copy-code-as-note-reference",
-                    "target": author_id,
-                })
-                .to_string(),
-            );
-        }
-        if author_id == "editor.rich.insert-slash-command" {
-            return Some(
-                serde_json::json!({
-                    "action": "open-code-symbol-search",
-                    "command_id": "code-ref",
-                    "dialog_generation_before": code_symbol_search_generation,
-                    "target": author_id,
-                })
-                .to_string(),
-            );
-        }
-        if let Some(symbol_entity_id) = author_id.strip_prefix("code-ref-chip-") {
-            if !symbol_entity_id.is_empty() {
-                return Some(
-                    serde_json::json!({
-                        "action": "reveal-code-symbol",
-                        "symbol_entity_id": symbol_entity_id,
-                        "target": author_id,
-                    })
-                    .to_string(),
-                );
-            }
-        }
-        if let Some(document_id) = author_id.strip_prefix("note-ref-") {
-            if !document_id.is_empty()
-                && author_id != crate::code_editor::note_refs_panel::OPEN_PENDING_AUTHOR_ID
-            {
-                return Some(
-                    serde_json::json!({
-                        "action": "reveal-rich-document",
-                        "document_id": document_id,
-                        "target": author_id,
-                    })
-                    .to_string(),
-                );
-            }
-        }
-        if author_id.starts_with(crate::code_editor::CODE_EDITOR_DIAGNOSTIC_NOTE_REF_AUTHOR_PREFIX)
-        {
-            let document_id = node_value.filter(|value| !value.is_empty())?;
-            return Some(
-                serde_json::json!({
-                    "action": "reveal-diagnostic-related-note",
-                    "document_id": document_id,
-                    "target": author_id,
-                })
-                .to_string(),
-            );
-        }
-        None
-    }
-
-    fn mt034_code_ref_matches_target(
-        requested_ref: &str,
-        resolved: &crate::interop::cross_ref::CodeRef,
-    ) -> bool {
-        if resolved.symbol_entity_id == requested_ref {
-            return true;
-        }
-        let Some((requested_path, requested_name)) = requested_ref.rsplit_once('#') else {
-            return false;
-        };
-        let Some((symbol_path_with_kind, symbol_name)) = resolved.symbol_key.rsplit_once('#')
-        else {
-            return false;
-        };
-        let symbol_path = symbol_path_with_kind
-            .split_once(':')
-            .map_or(symbol_path_with_kind, |(_, path)| path);
-        requested_name == symbol_name
-            && requested_path.replace('\\', "/").trim_start_matches("./")
-                == symbol_path.replace('\\', "/").trim_start_matches("./")
-    }
-
-    fn mt034_payload_matches_target(author_id: &str, payload: Option<&str>) -> bool {
-        if author_id != "editor.rich.insert-slash-command" {
-            return payload.is_none();
-        }
-        let Ok(value) = serde_json::from_str::<serde_json::Value>(payload.unwrap_or_default())
-        else {
-            return false;
-        };
-        value.as_object().is_some_and(|object| {
-            object.len() == 2
-                && object.get("kind").and_then(serde_json::Value::as_str) == Some("slash_command")
-                && object.get("command_id").and_then(serde_json::Value::as_str) == Some("code-ref")
-        })
-    }
-
-    fn reconcile_mt034_argus_completion(
-        &mut self,
-        snapshot: &crate::accessibility::UiTreeSnapshot,
-    ) {
-        if self.mt034_argus_action_completion.state
-            != crate::mcp::action::ClickCompletionState::Pending
-        {
-            let activation = self
-                .mcp_action_channel
-                .lock()
-                .map(|channel| channel.unique_dispatched_activation())
-                .unwrap_or_else(|poisoned| poisoned.into_inner().unique_dispatched_activation());
-            if let Some((author_id, payload, semantic)) = activation {
-                if (Self::mt034_semantic(&author_id, 0, None).is_some()
-                    || author_id.starts_with(
-                        crate::code_editor::CODE_EDITOR_DIAGNOSTIC_NOTE_REF_AUTHOR_PREFIX,
-                    ))
-                    && Self::mt034_payload_matches_target(&author_id, payload.as_deref())
-                {
-                    if let Some(semantic) = semantic {
-                        self.mt034_argus_action_completion
-                            .begin(author_id, semantic);
-                        self.mt034_last_resolved_code_ref = None;
-                    }
-                }
-            }
-        }
-
-        if self.mt034_argus_action_completion.state
-            != crate::mcp::action::ClickCompletionState::Pending
-        {
-            return;
-        }
-        let Some(target) = self
-            .mt034_argus_action_completion
-            .pending_target
-            .as_deref()
-            .map(ToOwned::to_owned)
-        else {
-            return;
-        };
-        if target.strip_prefix("ctx-menu.")
-            == Some(crate::code_editor::CODE_EDITOR_CTX_COPY_NOTE_REF_AUTHOR_ID)
-        {
-            let panel = self.active_mounted_code_panel();
-            let Some(expected_reference) = panel.note_reference_for_cursor() else {
-                return;
-            };
-            let clipboard_reference = self.mt035_live_context().and_then(|ctx| {
-                let bus = crate::interop::InteractionBus::get_or_init(&ctx);
-                crate::interop::InteractionBus::with_try_lock(&bus, |bus| bus.clipboard_read_text())
-                    .flatten()
-            });
-            let menu_closed = snapshot.iter_nodes().all(|node| {
-                !node
-                    .author_id
-                    .as_deref()
-                    .is_some_and(|id| id.starts_with("ctx-menu."))
-            });
-            if clipboard_reference.as_deref() == Some(expected_reference.as_str()) && menu_closed {
-                self.mt034_argus_action_completion.complete(
-                    serde_json::json!({
-                        "clipboard_reference": clipboard_reference,
-                        "expected_reference": expected_reference,
-                        "context_menu_closed": true,
-                    })
-                    .to_string(),
-                );
-            }
-            return;
-        }
-        if target == "editor.rich.insert-slash-command" {
-            let baseline_generation = self
-                .mt034_argus_action_completion
-                .semantic_value
-                .as_deref()
-                .and_then(|semantic| serde_json::from_str::<serde_json::Value>(semantic).ok())
-                .and_then(|semantic| semantic["dialog_generation_before"].as_u64());
-            let current_generation = self
-                .active_rich_state()
-                .lock()
-                .map(|state| state.code_symbol_search_generation)
-                .unwrap_or_default();
-            if baseline_generation.is_some_and(|baseline| current_generation > baseline)
-                && snapshot.find_by_author_id("code-symbol-search").is_some()
-            {
-                self.mt034_argus_action_completion.complete(
-                    serde_json::json!({
-                        "command_id": "code-ref",
-                        "visible_dialog": "code-symbol-search",
-                        "dialog_generation_before": baseline_generation,
-                        "dialog_generation_after": current_generation,
-                    })
-                    .to_string(),
-                );
-            }
-            return;
-        }
-        if let Some(document_id) = target.strip_prefix("note-ref-") {
-            if let Some((pane_id, active_document_id)) = self.active_rich_document_binding() {
-                if active_document_id == document_id {
-                    let rich = self.active_rich_state();
-                    let revision = rich
-                        .lock()
-                        .map(|state| state.doc_revision())
-                        .unwrap_or_default();
-                    self.mt034_argus_action_completion.complete(
-                        serde_json::json!({
-                            "active_document_id": active_document_id,
-                            "rich_document_id": active_document_id,
-                            "active_pane_id": pane_id,
-                            "rich_document_revision": revision,
-                        })
-                        .to_string(),
-                    );
-                }
-            }
-            return;
-        }
-        if target.starts_with(crate::code_editor::CODE_EDITOR_DIAGNOSTIC_NOTE_REF_AUTHOR_PREFIX) {
-            let document_id = self
-                .mt034_argus_action_completion
-                .semantic_value
-                .as_deref()
-                .and_then(|semantic| serde_json::from_str::<serde_json::Value>(semantic).ok())
-                .filter(|semantic| {
-                    semantic["action"].as_str() == Some("reveal-diagnostic-related-note")
-                        && semantic["target"].as_str() == Some(target.as_str())
-                })
-                .and_then(|semantic| semantic["document_id"].as_str().map(ToOwned::to_owned));
-            let Some(document_id) = document_id else {
-                return;
-            };
-            let rich_document_author_id = format!("rich-editor.document.{document_id}");
-            let exact_document_mounted = snapshot
-                .find_by_author_id(&rich_document_author_id)
-                .is_some_and(|node| node.value.as_deref() == Some(document_id.as_str()));
-            let rich_text_mounted = snapshot.find_by_author_id("editor.rich.text").is_some();
-            if let Some((pane_id, active_document_id)) = self.active_rich_document_binding() {
-                if active_document_id == document_id && exact_document_mounted && rich_text_mounted
-                {
-                    let rich = self.active_rich_state();
-                    let revision = rich
-                        .lock()
-                        .map(|state| state.doc_revision())
-                        .unwrap_or_default();
-                    self.mt034_argus_action_completion.complete(
-                        serde_json::json!({
-                            "active_document_id": active_document_id,
-                            "rich_document_author_id": rich_document_author_id,
-                            "active_pane_id": pane_id,
-                            "rich_document_revision": revision,
-                            "rich_text_author_id": "editor.rich.text",
-                        })
-                        .to_string(),
-                    );
-                }
-            }
-            return;
-        }
-        if let Some(symbol_entity_id) = target.strip_prefix("code-ref-chip-") {
-            let Some(code_ref) = self.mt034_last_resolved_code_ref.as_ref() else {
-                return;
-            };
-            if !Self::mt034_code_ref_matches_target(symbol_entity_id, code_ref) {
-                return;
-            }
-            let panel = self.active_mounted_code_panel();
-            let actual_path = panel.file_path().replace('\\', "/");
-            let expected_path = code_ref.file_path.replace('\\', "/");
-            let path_matches =
-                actual_path == expected_path || actual_path.ends_with(&format!("/{expected_path}"));
-            let visible = panel.last_visible_buffer_range();
-            let expected_line = code_ref.line_start as usize;
-            if path_matches && panel.is_buffer_line_painted(expected_line) {
-                self.mt034_argus_action_completion.complete(
-                    serde_json::json!({
-                        "symbol_entity_id": code_ref.symbol_entity_id,
-                        "source_id": code_ref.source_id,
-                        "file_path": actual_path,
-                        "line_start": expected_line,
-                        "visible_line_start": visible.start,
-                        "visible_line_end_exclusive": visible.end,
-                    })
-                    .to_string(),
-                );
-            }
-        }
-    }
-
-    fn project_mt034_argus_completion(
-        &mut self,
-        snapshot: &mut crate::accessibility::UiTreeSnapshot,
-    ) {
-        self.reconcile_mt034_argus_completion(snapshot);
-        let code_symbol_search_generation = self
-            .active_rich_state()
-            .lock()
-            .map(|state| state.code_symbol_search_generation)
-            .unwrap_or_default();
-        let declarations = snapshot
-            .iter_nodes()
-            .filter_map(|node| {
-                let author_id = node.author_id.as_deref()?;
-                let semantic = Self::mt034_semantic(
-                    author_id,
-                    code_symbol_search_generation,
-                    node.value.as_deref(),
-                )?;
-                let persistent = author_id.strip_prefix("ctx-menu.")
-                    != Some(crate::code_editor::CODE_EDITOR_CTX_COPY_NOTE_REF_AUTHOR_ID);
-                self.mt034_argus_action_completion
-                    // The split editor intentionally keeps both rich and code panes mounted. A
-                    // code chip or NoteRefs row can therefore remain AccessKit-visible after the
-                    // other pane becomes active; bind its exact stable node/declaration across the
-                    // generation transition instead of falsely requiring disappearance.
-                    .declaration(author_id, &semantic, persistent)
-                    .map(|value| (author_id.to_owned(), value))
-            })
-            .collect::<Vec<_>>();
-        for (author_id, value) in declarations {
-            mt033_set_snapshot_node_value(&mut snapshot.root, &author_id, &value);
-        }
-        if let Some(value) = self.mt034_argus_action_completion.observer_value() {
-            snapshot
-                .root
-                .children
-                .push(crate::accessibility::UiTreeNode {
-                    id: MT034_ARGUS_ACTION_COMPLETION_AUTHOR_ID.to_owned(),
-                    author_id: Some(MT034_ARGUS_ACTION_COMPLETION_AUTHOR_ID.to_owned()),
-                    node_id: egui::Id::new(MT034_ARGUS_ACTION_COMPLETION_AUTHOR_ID).value(),
-                    role: "Status".to_owned(),
-                    label: Some("MT-034 cross-reference action completion".to_owned()),
-                    value: Some(value),
-                    disabled: false,
-                    actions: Vec::new(),
-                    bounds: None,
-                    children: Vec::new(),
-                });
-            snapshot.widget_count = snapshot.widget_count.saturating_add(1);
-        }
-    }
-
-    fn mt042_graph_open_semantic(&self, author_id: &str) -> Option<(String, String)> {
-        let graph = self.editor_mounts.secondary.graph_view.lock().ok()?;
-        let node = graph
-            .nodes
-            .iter()
-            .find(|node| crate::graph::graph_view::node_author_id(&node.block_id) == author_id)?;
-        let raw_block_id = node.block_id.clone();
-        let semantic = serde_json::json!({
-            "action": "graph.open-node",
-            "target_author_id": author_id,
-            "raw_block_id": raw_block_id,
-            "content_type": node.content_type,
-            "workspace_id": graph.workspace_id,
-            "graph_request_generation": self.graph_request_generation,
-            "source_pane_id": self.active_pane.as_ref().map(ToString::to_string),
-        })
-        .to_string();
-        Some((raw_block_id, semantic))
-    }
-
-    fn mt042_action_semantic(&self, author_id: &str) -> Option<(Option<String>, String)> {
-        if let Some((raw_block_id, semantic)) = self.mt042_graph_open_semantic(author_id) {
-            return Some((Some(raw_block_id), semantic));
-        }
-        match author_id {
-            "graph.add-edge" | "graph.remove-edge" => {
-                let graph = self.editor_mounts.secondary.graph_view.lock().ok()?;
-                let edges = graph
-                    .edges
-                    .iter()
-                    .map(|edge| {
-                        serde_json::json!({
-                            "edge_id": edge.edge_id,
-                            "source_id": edge.source,
-                            "target_id": edge.target,
-                        })
-                    })
-                    .collect::<Vec<_>>();
-                Some((
-                    None,
-                    serde_json::json!({
-                        "action": author_id,
-                        "workspace_id": graph.workspace_id,
-                        "graph_request_generation": self.graph_request_generation,
-                        "edges_before": edges,
-                    })
-                    .to_string(),
-                ))
-            }
-            "canvas.place-block" | "canvas.remove-placement" => {
-                let board = self.editor_mounts.secondary.canvas_board.lock().ok()?;
-                let placements = board
-                    .placements
-                    .iter()
-                    .map(|placement| {
-                        serde_json::json!({
-                            "placement_id": placement.placement_id,
-                            "block_id": placement.placed_block_id,
-                            "x": placement.x,
-                            "y": placement.y,
-                        })
-                    })
-                    .collect::<Vec<_>>();
-                Some((
-                    None,
-                    serde_json::json!({
-                        "action": author_id,
-                        "workspace_id": board.workspace_id,
-                        "canvas_block_id": board.canvas_block_id,
-                        "canvas_request_generation": self.canvas_request_generation,
-                        "canvas_request_sequence": self.canvas_request_sequence,
-                        "placements_before": placements,
-                    })
-                    .to_string(),
-                ))
-            }
-            "collection.kanban-move" => {
-                let view = self.editor_mounts.secondary.collection_view.lock().ok()?;
-                let lanes = view
-                    .results
-                    .as_ref()
-                    .map(|results| {
-                        results
-                            .groups
-                            .iter()
-                            .map(|lane| {
-                                serde_json::json!({
-                                    "lane": lane.key,
-                                    "members": lane.blocks.iter().map(|block| &block.block_id).collect::<Vec<_>>(),
-                                })
-                            })
-                            .collect::<Vec<_>>()
-                    })
-                    .unwrap_or_default();
-                Some((
-                    None,
-                    serde_json::json!({
-                        "action": author_id,
-                        "workspace_id": view.workspace_id,
-                        "view_block_id": view.view_block_id,
-                        "collection_load_generation": self
-                            .editor_mounts
-                            .secondary
-                            .collection_load_generation
-                            .load(std::sync::atomic::Ordering::Acquire),
-                        "lanes_before": lanes,
-                    })
-                    .to_string(),
-                ))
-            }
-            crate::graph::graph_view::RETRY_AUTHOR_ID => {
-                let graph = self.editor_mounts.secondary.graph_view.lock().ok()?;
-                graph.error.as_ref()?;
-                Some((
-                    None,
-                    serde_json::json!({
-                        "action": author_id,
-                        "workspace_id": graph.workspace_id,
-                        "graph_request_generation": self.graph_request_generation,
-                        "error_before": graph.error,
-                    })
-                    .to_string(),
-                ))
-            }
-            _ => None,
-        }
-    }
-
-    fn begin_mt042_dispatched_action(&mut self, expected_author_id: &str) -> Mt042DispatchGate {
-        if self.mt042_graph_open_completion.state
-            == crate::mcp::action::ClickCompletionState::Pending
-        {
-            return Mt042DispatchGate::NoModelActivation;
-        }
-        let activation = self
-            .mcp_action_channel
-            .lock()
-            .map(|channel| channel.unique_dispatched_activation())
-            .unwrap_or_else(|poisoned| poisoned.into_inner().unique_dispatched_activation());
-        let Some((author_id, payload, declared_semantic)) = activation else {
-            return Mt042DispatchGate::NoModelActivation;
-        };
-        if author_id != expected_author_id {
-            return Mt042DispatchGate::NoModelActivation;
-        }
-        let expected_semantic_action = if author_id.starts_with("graph.node.") {
-            "graph.open-node"
-        } else {
-            author_id.as_str()
-        };
-        let Some(declared_semantic) = declared_semantic.filter(|semantic| {
-            serde_json::from_str::<serde_json::Value>(semantic)
-                .ok()
-                .is_some_and(|value| {
-                    value["action"].as_str() == Some(expected_semantic_action)
-                        && (!author_id.starts_with("graph.node.")
-                            || value["target_author_id"].as_str() == Some(author_id.as_str()))
-                })
-        }) else {
-            return Mt042DispatchGate::RejectedStale;
-        };
-        let Some((raw_block_id, current_semantic)) = self.mt042_action_semantic(&author_id) else {
-            self.mt042_graph_open_completion.begin(
-                author_id,
-                None,
-                payload,
-                declared_semantic.clone(),
-            );
-            self.mt042_graph_open_completion.complete_failed(
-                "MT-042 action context disappeared between inspect and dispatch".to_owned(),
-                serde_json::json!({
-                    "declared_semantic": declared_semantic,
-                    "current_semantic": null,
-                })
-                .to_string(),
-            );
-            return Mt042DispatchGate::RejectedStale;
-        };
-        if declared_semantic != current_semantic {
-            self.mt042_graph_open_completion.begin(
-                author_id,
-                raw_block_id,
-                payload,
-                declared_semantic.clone(),
-            );
-            self.mt042_graph_open_completion.complete_failed(
-                "stale MT-042 action context changed between inspect and dispatch".to_owned(),
-                serde_json::json!({
-                    "declared_semantic": declared_semantic,
-                    "current_semantic": current_semantic,
-                })
-                .to_string(),
-            );
-            return Mt042DispatchGate::RejectedStale;
-        }
-        self.mt042_graph_open_completion
-            .begin(author_id, raw_block_id, payload, declared_semantic);
-        Mt042DispatchGate::Accepted
-    }
-
-    fn reconcile_mt042_graph_open_completion(&mut self) {
-        if self.mt042_graph_open_completion.state
-            != crate::mcp::action::ClickCompletionState::Pending
-        {
-            let activation = self
-                .mcp_action_channel
-                .lock()
-                .map(|channel| channel.unique_dispatched_activation())
-                .unwrap_or_else(|poisoned| poisoned.into_inner().unique_dispatched_activation());
-            if let Some((author_id, payload, declared_semantic)) = activation {
-                if let Some((raw_block_id, current_semantic)) =
-                    self.mt042_action_semantic(&author_id)
-                {
-                    let Some(declared_semantic) = declared_semantic.filter(|semantic| {
-                        serde_json::from_str::<serde_json::Value>(semantic)
-                            .ok()
-                            .is_some_and(|value| {
-                                value["action"].as_str() == Some(author_id.as_str())
-                            })
-                    }) else {
-                        return;
-                    };
-                    self.mt042_graph_open_completion.begin(
-                        author_id,
-                        raw_block_id,
-                        payload,
-                        declared_semantic.clone(),
-                    );
-                    if declared_semantic != current_semantic {
-                        self.mt042_graph_open_completion.complete_failed(
-                            "stale MT-042 action context changed between inspect and dispatch"
-                                .to_owned(),
-                            serde_json::json!({
-                                "declared_semantic": declared_semantic,
-                                "current_semantic": current_semantic,
-                            })
-                            .to_string(),
-                        );
-                    }
-                }
-            } else {
-                self.mt042_graph_open_completion.settle_for_next_action();
-            }
-        }
-
-        if self.mt042_graph_open_completion.state
-            != crate::mcp::action::ClickCompletionState::Pending
-        {
-            return;
-        }
-        let Some(author_id) = self
-            .mt042_graph_open_completion
-            .pending_author_id
-            .as_deref()
-            .map(ToOwned::to_owned)
-        else {
-            return;
-        };
-        if author_id != crate::graph::graph_view::RETRY_AUTHOR_ID
-            && !author_id.starts_with("graph.node.")
-        {
-            self.reconcile_mt042_mutation_completion(&author_id);
-            return;
-        }
-        if author_id == crate::graph::graph_view::RETRY_AUTHOR_ID {
-            let graph = self.editor_mounts.secondary.graph_view.lock();
-            let Ok(graph) = graph else { return };
-            let baseline = self
-                .mt042_graph_open_completion
-                .semantic_value
-                .as_deref()
-                .and_then(|value| serde_json::from_str::<serde_json::Value>(value).ok())
-                .and_then(|value| value["graph_request_generation"].as_u64())
-                .unwrap_or_default();
-            if self.graph_request_generation <= baseline || graph.loading {
-                return;
-            }
-            let detail = serde_json::json!({
-                "workspace_id": graph.workspace_id,
-                "request_generation_before": baseline,
-                "request_generation_after": self.graph_request_generation,
-                "node_count": graph.nodes.len(),
-                "terminal_error": graph.error,
-            })
-            .to_string();
-            if let Some(error) = graph.error.clone() {
-                drop(graph);
-                self.mt042_graph_open_completion
-                    .complete_failed(error, detail);
-            } else {
-                drop(graph);
-                self.mt042_graph_open_completion.complete_applied(detail);
-            }
-            return;
-        }
-        let Some(raw_block_id) = self
-            .mt042_graph_open_completion
-            .raw_block_id
-            .as_deref()
-            .map(ToOwned::to_owned)
-        else {
-            return;
-        };
-        let semantic = self
-            .mt042_graph_open_completion
-            .semantic_value
-            .as_deref()
-            .and_then(|value| serde_json::from_str::<serde_json::Value>(value).ok());
-        let expected_workspace = semantic
-            .as_ref()
-            .and_then(|value| value["workspace_id"].as_str())
-            .unwrap_or_default();
-        let expected_graph_generation = semantic
-            .as_ref()
-            .and_then(|value| value["graph_request_generation"].as_u64())
-            .unwrap_or_default();
-        let expected_pane_id = semantic
-            .as_ref()
-            .and_then(|value| value["source_pane_id"].as_str())
-            .unwrap_or_default();
-        if self.active_project_id != expected_workspace
-            || self.graph_request_generation != expected_graph_generation
-        {
-            self.mt042_graph_open_completion.complete_failed(
-                "graph open context changed before the exact document load terminalized".to_owned(),
-                serde_json::json!({
-                    "requested_raw_block_id": raw_block_id,
-                    "expected_workspace_id": expected_workspace,
-                    "current_workspace_id": self.active_project_id,
-                    "expected_graph_request_generation": expected_graph_generation,
-                    "current_graph_request_generation": self.graph_request_generation,
-                })
-                .to_string(),
-            );
-            return;
-        }
-        let content_type = semantic
-            .as_ref()
-            .and_then(|value| value["content_type"].as_str())
-            .unwrap_or_default();
-        if content_type != "note" {
-            let active_pane_id = self.active_pane.as_ref().map(ToString::to_string);
-            let exact_tab_open = self
-                .tab_bar_states
-                .get(&PaneId::from(expected_pane_id))
-                .and_then(|bar| bar.active())
-                .is_some_and(|tab| {
-                    tab.pane_type == PaneType::LoomBlock
-                        && tab.content_id.as_deref() == Some(raw_block_id.as_str())
-                });
-            if active_pane_id.as_deref() == Some(expected_pane_id) && exact_tab_open {
-                self.mt042_graph_open_completion.complete_applied(
-                    serde_json::json!({
-                        "requested_raw_block_id": raw_block_id,
-                        "opened_content_id": raw_block_id,
-                        "active_pane_id": expected_pane_id,
-                        "pane_type": "LoomBlock",
-                        "graph_request_generation": expected_graph_generation,
-                        "action_generation": self.mt042_graph_open_completion.generation,
-                    })
-                    .to_string(),
-                );
-            } else {
-                self.mt042_graph_open_completion.complete_failed(
-                    "graph open did not mount the exact LoomBlock target in the source pane"
-                        .to_owned(),
-                    serde_json::json!({
-                        "requested_raw_block_id": raw_block_id,
-                        "expected_pane_id": expected_pane_id,
-                        "active_pane_id": active_pane_id,
-                        "exact_tab_open": exact_tab_open,
-                    })
-                    .to_string(),
-                );
-            }
-            return;
-        }
-        let Some((pane_id, active_document_id)) = self.active_rich_document_binding() else {
-            self.mt042_graph_open_completion.complete_failed(
-                "graph open did not produce an active rich-document binding".to_owned(),
-                serde_json::json!({
-                    "requested_raw_block_id": raw_block_id,
-                    "expected_pane_id": expected_pane_id,
-                })
-                .to_string(),
-            );
-            return;
-        };
-        if active_document_id != raw_block_id || pane_id != expected_pane_id {
-            self.mt042_graph_open_completion.complete_failed(
-                "graph open navigated to a different pane or document".to_owned(),
-                serde_json::json!({
-                    "requested_raw_block_id": raw_block_id,
-                    "opened_rich_document_id": active_document_id,
-                    "expected_pane_id": expected_pane_id,
-                    "active_pane_id": pane_id,
-                })
-                .to_string(),
-            );
-            return;
-        }
-        let view_key = (pane_id.clone(), raw_block_id.clone());
-        let Some(load) = self.note_loads.load(&view_key).cloned() else {
-            return;
-        };
-        let observed_generation = load
-            .loading_generation
-            .or(load.completed_generation)
-            .or_else(|| load.failure.as_ref().map(|failure| failure.generation));
-        let Some(expected_load_generation) = self.mt042_graph_open_completion.rich_load_generation
-        else {
-            self.mt042_graph_open_completion.complete_failed(
-                "exact graph-open load generation was never bound".to_owned(),
-                serde_json::json!({
-                    "requested_raw_block_id": raw_block_id,
-                    "observed_rich_load_generation": observed_generation,
-                })
-                .to_string(),
-            );
-            return;
-        };
-        if observed_generation != Some(expected_load_generation) {
-            self.mt042_graph_open_completion.complete_failed(
-                "rich document load generation changed before graph-open completion".to_owned(),
-                serde_json::json!({
-                    "requested_raw_block_id": raw_block_id,
-                    "expected_rich_load_generation": expected_load_generation,
-                    "observed_rich_load_generation": observed_generation,
-                })
-                .to_string(),
-            );
-            return;
-        }
-        if let Some(failure) = load.failure.as_ref() {
-            if failure.document_id == raw_block_id && failure.generation == expected_load_generation
-            {
-                self.mt042_graph_open_completion.complete_failed(
-                    failure.message.clone(),
-                    serde_json::json!({
-                        "requested_raw_block_id": raw_block_id,
-                        "opened_rich_document_id": active_document_id,
-                        "active_pane_id": pane_id,
-                        "rich_document_load_generation": expected_load_generation,
-                        "graph_request_generation": expected_graph_generation,
-                    })
-                    .to_string(),
-                );
-            }
-            return;
-        }
-        let Some(loaded_version) = load.loaded_version else {
-            return;
-        };
-        if load.loading_generation.is_some()
-            || load.completed_generation != Some(expected_load_generation)
-            || !self
-                .editor_mounts
-                .rich_documents
-                .is_view_ready(&raw_block_id, &pane_id)
-        {
-            return;
-        }
-        let rich_state = self
-            .editor_mounts
-            .rich_documents
-            .state_for_view(Some(&raw_block_id), &pane_id);
-        let document_revision = rich_state
-            .lock()
-            .map(|state| state.doc_revision())
-            .unwrap_or_default();
-        self.mt042_graph_open_completion.complete_applied(
-            serde_json::json!({
-                "requested_raw_block_id": raw_block_id,
-                "opened_rich_document_id": active_document_id,
-                "active_pane_id": pane_id,
-                "rich_document_load_revision": loaded_version,
-                "rich_document_load_generation": expected_load_generation,
-                "rich_document_model_revision": document_revision,
-                "graph_request_generation": expected_graph_generation,
-                "action_generation": self.mt042_graph_open_completion.generation,
-            })
-            .to_string(),
-        );
-    }
-
-    fn reconcile_mt042_mutation_completion(&mut self, author_id: &str) {
-        let semantic = self
-            .mt042_graph_open_completion
-            .semantic_value
-            .as_deref()
-            .and_then(|value| serde_json::from_str::<serde_json::Value>(value).ok());
-        let payload = self
-            .mt042_graph_open_completion
-            .pending_payload
-            .as_deref()
-            .and_then(|value| serde_json::from_str::<serde_json::Value>(value).ok());
-        let (Some(semantic), Some(payload)) = (semantic, payload) else {
-            self.mt042_graph_open_completion.complete_failed(
-                "malformed or missing parameterized knowledge-action payload".to_owned(),
-                serde_json::json!({
-                    "target_author_id": author_id,
-                    "payload": self.mt042_graph_open_completion.pending_payload,
-                })
-                .to_string(),
-            );
-            return;
-        };
-        let expected_workspace = semantic["workspace_id"].as_str().unwrap_or_default();
-        if expected_workspace != self.active_project_id {
-            self.mt042_graph_open_completion.complete_failed(
-                "knowledge-action workspace changed before completion".to_owned(),
-                serde_json::json!({
-                    "target_author_id": author_id,
-                    "expected_workspace_id": expected_workspace,
-                    "current_workspace_id": self.active_project_id,
-                })
-                .to_string(),
-            );
-            return;
-        }
-        let payload_error = match author_id {
-            "graph.add-edge" => (payload["source_id"].as_str().unwrap_or_default().is_empty()
-                || payload["target_id"].as_str().unwrap_or_default().is_empty())
-            .then_some("graph.add-edge requires non-empty source_id and target_id"),
-            "graph.remove-edge" => {
-                let edge_id = payload["edge_id"].as_str().unwrap_or_default();
-                (edge_id.is_empty()
-                    || !semantic["edges_before"]
-                        .as_array()
-                        .is_some_and(|edges| edges.iter().any(|edge| edge["edge_id"] == edge_id)))
-                .then_some("graph.remove-edge requires an edge in the declared baseline")
-            }
-            "canvas.place-block" => (payload["block_id"].as_str().unwrap_or_default().is_empty()
-                || payload["x"].as_f64().is_none()
-                || payload["y"].as_f64().is_none())
-            .then_some("canvas.place-block requires block_id, x, and y"),
-            "canvas.remove-placement" => {
-                let placement_id = payload["placement_id"].as_str().unwrap_or_default();
-                (placement_id.is_empty()
-                    || !semantic["placements_before"]
-                        .as_array()
-                        .is_some_and(|placements| {
-                            placements
-                                .iter()
-                                .any(|placement| placement["placement_id"] == placement_id)
-                        }))
-                .then_some("canvas.remove-placement requires a placement in the declared baseline")
-            }
-            "collection.kanban-move" => {
-                let block_id = payload["block_id"].as_str().unwrap_or_default();
-                let from_lane = payload["from_lane"].as_str().unwrap_or_default();
-                let to_lane = payload["to_lane"].as_str().unwrap_or_default();
-                let baseline_has_source =
-                    semantic["lanes_before"].as_array().is_some_and(|lanes| {
-                        lanes.iter().any(|lane| {
-                            lane["lane"] == from_lane
-                                && lane["members"].as_array().is_some_and(|members| {
-                                    members.iter().any(|member| member == block_id)
-                                })
-                        })
-                    });
-                (block_id.is_empty()
-                    || from_lane.is_empty()
-                    || to_lane.is_empty()
-                    || from_lane == to_lane
-                    || !baseline_has_source)
-                    .then_some(
-                        "collection.kanban-move payload does not match the declared source lane",
-                    )
-            }
-            _ => Some("unsupported MT-042 parameterized action"),
-        };
-        if let Some(error) = payload_error {
-            self.mt042_graph_open_completion.complete_failed(
-                error.to_owned(),
-                serde_json::json!({
-                    "target_author_id": author_id,
-                    "payload": payload,
-                    "declared_semantic": semantic,
-                })
-                .to_string(),
-            );
-            return;
-        }
-        if self.mt042_graph_open_completion.operation_generation
-            != Some(self.mt042_graph_open_completion.generation)
-        {
-            self.mt042_graph_open_completion.complete_failed(
-                "validated model action did not launch an operation".to_owned(),
-                serde_json::json!({
-                    "target_author_id": author_id,
-                    "action_generation": self.mt042_graph_open_completion.generation,
-                    "operation_generation": self.mt042_graph_open_completion.operation_generation,
-                })
-                .to_string(),
-            );
-            return;
-        }
-        match self.mt042_graph_open_completion.operation_outcome.as_ref() {
-            Some(Ok(())) => {}
-            Some(Err(error)) => {
-                self.mt042_graph_open_completion.complete_failed(
-                    error.clone(),
-                    serde_json::json!({
-                        "target_author_id": author_id,
-                        "operation_generation": self.mt042_graph_open_completion.operation_generation,
-                        "operation_cell_identity": self.mt042_graph_open_completion.operation_cell_identity,
-                        "payload": payload,
-                    })
-                    .to_string(),
-                );
-                return;
-            }
-            None => return,
-        }
-        match author_id {
-            "graph.add-edge" => {
-                let source_id = payload["source_id"].as_str().unwrap_or_default();
-                let target_id = payload["target_id"].as_str().unwrap_or_default();
-                if source_id.is_empty() || target_id.is_empty() {
-                    self.mt042_graph_open_completion.complete_failed(
-                        "graph.add-edge requires non-empty source_id and target_id".to_owned(),
-                        payload.to_string(),
-                    );
-                    return;
-                }
-                let baseline_generation = semantic["graph_request_generation"]
-                    .as_u64()
-                    .unwrap_or_default();
-                let Some(created_edge_id) = self
-                    .mt042_graph_open_completion
-                    .operation_result_identity
-                    .clone()
-                else {
-                    self.mt042_graph_open_completion.complete_failed(
-                        "graph edge create returned no backend-minted edge identity".to_owned(),
-                        payload.to_string(),
-                    );
-                    return;
-                };
-                let baseline_edge_ids = semantic["edges_before"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|edge| edge["edge_id"].as_str())
-                    .map(ToOwned::to_owned)
-                    .collect::<Vec<_>>();
-                if baseline_edge_ids
-                    .iter()
-                    .any(|edge_id| edge_id == &created_edge_id)
-                {
-                    self.mt042_graph_open_completion.complete_failed(
-                        "backend edge receipt reused an identity already present in the declared baseline"
-                            .to_owned(),
-                        serde_json::json!({
-                            "backend_minted_edge_id": created_edge_id,
-                            "baseline_edge_ids": baseline_edge_ids,
-                        })
-                        .to_string(),
-                    );
-                    return;
-                }
-                let graph = self.editor_mounts.secondary.graph_view.lock();
-                let Ok(graph) = graph else { return };
-                if let Some(error) = graph.error.clone() {
-                    drop(graph);
-                    self.mt042_graph_open_completion
-                        .complete_failed(error, payload.to_string());
-                    return;
-                }
-                if graph.workspace_id != expected_workspace
-                    || graph.loading
-                    || self.graph_request_generation <= baseline_generation
-                {
-                    return;
-                }
-                let created = graph.edges.iter().find(|edge| {
-                    edge.edge_id.as_deref() == Some(created_edge_id.as_str())
-                        && edge.source == source_id
-                        && edge.target == target_id
-                });
-                let Some(created) = created else {
-                    drop(graph);
-                    self.mt042_graph_open_completion.complete_failed(
-                        "authoritative graph refresh omitted the exact created edge".to_owned(),
-                        serde_json::json!({
-                            "backend_minted_edge_id": created_edge_id,
-                            "source_id": source_id,
-                            "target_id": target_id,
-                        })
-                        .to_string(),
-                    );
-                    return;
-                };
-                let detail = serde_json::json!({
-                    "workspace_id": expected_workspace,
-                    "source_id": source_id,
-                    "target_id": target_id,
-                    "backend_minted_edge_id": created.edge_id,
-                    "baseline_edge_ids": baseline_edge_ids,
-                    "backend_minted_edge_absent_from_baseline": true,
-                    "request_generation_before": baseline_generation,
-                    "request_generation_after": self.graph_request_generation,
-                })
-                .to_string();
-                drop(graph);
-                self.mt042_graph_open_completion.complete_applied(detail);
-            }
-            "graph.remove-edge" => {
-                let edge_id = payload["edge_id"].as_str().unwrap_or_default();
-                let baseline_generation = semantic["graph_request_generation"]
-                    .as_u64()
-                    .unwrap_or_default();
-                let existed_before = semantic["edges_before"]
-                    .as_array()
-                    .is_some_and(|edges| edges.iter().any(|edge| edge["edge_id"] == edge_id));
-                if edge_id.is_empty() || !existed_before {
-                    self.mt042_graph_open_completion.complete_failed(
-                        "graph.remove-edge requires an edge present in the declared baseline"
-                            .to_owned(),
-                        payload.to_string(),
-                    );
-                    return;
-                }
-                let graph = self.editor_mounts.secondary.graph_view.lock();
-                let Ok(graph) = graph else { return };
-                if let Some(error) = graph.error.clone() {
-                    drop(graph);
-                    self.mt042_graph_open_completion
-                        .complete_failed(error, payload.to_string());
-                    return;
-                }
-                if graph.workspace_id != expected_workspace
-                    || graph.loading
-                    || self.graph_request_generation <= baseline_generation
-                {
-                    return;
-                }
-                if graph
-                    .edges
-                    .iter()
-                    .any(|edge| edge.edge_id.as_deref() == Some(edge_id))
-                {
-                    drop(graph);
-                    self.mt042_graph_open_completion.complete_failed(
-                        "authoritative graph refresh still contains the removed edge".to_owned(),
-                        payload.to_string(),
-                    );
-                    return;
-                }
-                let detail = serde_json::json!({
-                    "workspace_id": expected_workspace,
-                    "removed_edge_id": edge_id,
-                    "request_generation_before": baseline_generation,
-                    "request_generation_after": self.graph_request_generation,
-                })
-                .to_string();
-                drop(graph);
-                self.mt042_graph_open_completion.complete_applied(detail);
-            }
-            "canvas.place-block" => {
-                let block_id = payload["block_id"].as_str().unwrap_or_default();
-                let x = payload["x"].as_f64();
-                let y = payload["y"].as_f64();
-                if block_id.is_empty() || x.is_none() || y.is_none() {
-                    self.mt042_graph_open_completion.complete_failed(
-                        "canvas.place-block requires block_id, x, and y".to_owned(),
-                        payload.to_string(),
-                    );
-                    return;
-                }
-                let baseline_ids = semantic["placements_before"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|placement| placement["placement_id"].as_str())
-                    .collect::<std::collections::HashSet<_>>();
-                let baseline_generation = semantic["canvas_request_generation"]
-                    .as_u64()
-                    .unwrap_or_default();
-                let baseline_sequence = semantic["canvas_request_sequence"]
-                    .as_u64()
-                    .unwrap_or_default();
-                let board = self.editor_mounts.secondary.canvas_board.lock();
-                let Ok(board) = board else { return };
-                if let Some(error) = board.error.clone() {
-                    drop(board);
-                    self.mt042_graph_open_completion
-                        .complete_failed(error, payload.to_string());
-                    return;
-                }
-                if board.workspace_id != expected_workspace
-                    || board.canvas_block_id
-                        != semantic["canvas_block_id"].as_str().unwrap_or_default()
-                    || self.canvas_request_generation != baseline_generation
-                    || board.loading
-                    || self.canvas_request_sequence <= baseline_sequence
-                {
-                    return;
-                }
-                let Some(exact_placement_id) = self
-                    .mt042_graph_open_completion
-                    .operation_result_identity
-                    .as_deref()
-                else {
-                    return;
-                };
-                let placed = board.placements.iter().find(|placement| {
-                    placement.placement_id == exact_placement_id
-                        && placement.placed_block_id == block_id
-                        && (f64::from(placement.x) - x.unwrap()).abs() < 0.1
-                        && (f64::from(placement.y) - y.unwrap()).abs() < 0.1
-                        && !baseline_ids.contains(placement.placement_id.as_str())
-                });
-                let Some(placed) = placed else { return };
-                let detail = serde_json::json!({
-                    "workspace_id": expected_workspace,
-                    "canvas_block_id": board.canvas_block_id,
-                    "placed_block_id": block_id,
-                    "backend_minted_placement_id": exact_placement_id,
-                    "x": placed.x,
-                    "y": placed.y,
-                    "request_generation": baseline_generation,
-                    "request_sequence_before": baseline_sequence,
-                    "request_sequence_after": self.canvas_request_sequence,
-                })
-                .to_string();
-                drop(board);
-                self.mt042_graph_open_completion.complete_applied(detail);
-            }
-            "canvas.remove-placement" => {
-                let placement_id = payload["placement_id"].as_str().unwrap_or_default();
-                let existed_before =
-                    semantic["placements_before"]
-                        .as_array()
-                        .is_some_and(|placements| {
-                            placements
-                                .iter()
-                                .any(|placement| placement["placement_id"] == placement_id)
-                        });
-                if placement_id.is_empty() || !existed_before {
-                    self.mt042_graph_open_completion.complete_failed(
-                        "canvas.remove-placement requires a placement in the declared baseline"
-                            .to_owned(),
-                        payload.to_string(),
-                    );
-                    return;
-                }
-                let baseline_generation = semantic["canvas_request_generation"]
-                    .as_u64()
-                    .unwrap_or_default();
-                let baseline_sequence = semantic["canvas_request_sequence"]
-                    .as_u64()
-                    .unwrap_or_default();
-                let board = self.editor_mounts.secondary.canvas_board.lock();
-                let Ok(board) = board else { return };
-                if let Some(error) = board.error.clone() {
-                    drop(board);
-                    self.mt042_graph_open_completion
-                        .complete_failed(error, payload.to_string());
-                    return;
-                }
-                if board.workspace_id != expected_workspace
-                    || board.canvas_block_id
-                        != semantic["canvas_block_id"].as_str().unwrap_or_default()
-                    || self.canvas_request_generation != baseline_generation
-                    || board.loading
-                    || self.canvas_request_sequence <= baseline_sequence
-                {
-                    return;
-                }
-                if board
-                    .placements
-                    .iter()
-                    .any(|placement| placement.placement_id == placement_id)
-                {
-                    drop(board);
-                    self.mt042_graph_open_completion.complete_failed(
-                        "authoritative canvas refresh still contains the removed placement"
-                            .to_owned(),
-                        payload.to_string(),
-                    );
-                    return;
-                }
-                let detail = serde_json::json!({
-                    "workspace_id": expected_workspace,
-                    "canvas_block_id": board.canvas_block_id,
-                    "removed_placement_id": placement_id,
-                    "request_generation": baseline_generation,
-                    "request_sequence_before": baseline_sequence,
-                    "request_sequence_after": self.canvas_request_sequence,
-                })
-                .to_string();
-                drop(board);
-                self.mt042_graph_open_completion.complete_applied(detail);
-            }
-            "collection.kanban-move" => {
-                let block_id = payload["block_id"].as_str().unwrap_or_default();
-                let from_lane = payload["from_lane"].as_str().unwrap_or_default();
-                let to_lane = payload["to_lane"].as_str().unwrap_or_default();
-                let baseline_has_source =
-                    semantic["lanes_before"].as_array().is_some_and(|lanes| {
-                        lanes.iter().any(|lane| {
-                            lane["lane"] == from_lane
-                                && lane["members"].as_array().is_some_and(|members| {
-                                    members.iter().any(|member| member == block_id)
-                                })
-                        })
-                    });
-                if block_id.is_empty()
-                    || from_lane.is_empty()
-                    || to_lane.is_empty()
-                    || from_lane == to_lane
-                    || !baseline_has_source
-                {
-                    self.mt042_graph_open_completion.complete_failed(
-                        "collection.kanban-move payload does not match the declared source lane"
-                            .to_owned(),
-                        payload.to_string(),
-                    );
-                    return;
-                }
-                let baseline_generation = semantic["collection_load_generation"]
-                    .as_u64()
-                    .unwrap_or_default();
-                let current_generation = self
-                    .editor_mounts
-                    .secondary
-                    .collection_load_generation
-                    .load(std::sync::atomic::Ordering::Acquire);
-                let view = self.editor_mounts.secondary.collection_view.lock();
-                let Ok(view) = view else { return };
-                if let Some(error) = view.error.clone() {
-                    drop(view);
-                    self.mt042_graph_open_completion
-                        .complete_failed(error, payload.to_string());
-                    return;
-                }
-                if view.workspace_id != expected_workspace
-                    || view.view_block_id != semantic["view_block_id"].as_str().unwrap_or_default()
-                    || view.loading
-                    || view.in_flight
-                    || current_generation <= baseline_generation
-                {
-                    return;
-                }
-                let Some(results) = view.results.as_ref() else {
-                    drop(view);
-                    self.mt042_graph_open_completion.complete_failed(
-                        "authoritative collection refresh returned no grouped results".to_owned(),
-                        payload.to_string(),
-                    );
-                    return;
-                };
-                let in_target = results.groups.iter().any(|lane| {
-                    lane.key == to_lane
-                        && lane.blocks.iter().any(|block| block.block_id == block_id)
-                });
-                let in_source = results.groups.iter().any(|lane| {
-                    lane.key == from_lane
-                        && lane.blocks.iter().any(|block| block.block_id == block_id)
-                });
-                if !in_target || in_source {
-                    drop(view);
-                    self.mt042_graph_open_completion.complete_failed(
-                        "authoritative collection refresh did not apply the exact lane move"
-                            .to_owned(),
-                        payload.to_string(),
-                    );
-                    return;
-                }
-                let detail = serde_json::json!({
-                    "workspace_id": expected_workspace,
-                    "view_block_id": view.view_block_id,
-                    "block_id": block_id,
-                    "from_lane": from_lane,
-                    "to_lane": to_lane,
-                    "request_generation_before": baseline_generation,
-                    "request_generation_after": current_generation,
-                })
-                .to_string();
-                drop(view);
-                self.mt042_graph_open_completion.complete_applied(detail);
-            }
-            _ => {}
-        }
-    }
-
-    fn project_mt042_graph_open_completion(
-        &mut self,
-        snapshot: &mut crate::accessibility::UiTreeSnapshot,
-    ) {
-        self.reconcile_mt042_graph_open_completion();
-        let declarations = snapshot
-            .iter_nodes()
-            .filter_map(|node| {
-                let author_id = node.author_id.as_deref()?;
-                let (_, semantic) = self.mt042_action_semantic(author_id)?;
-                self.mt042_graph_open_completion
-                    .declaration(author_id, &semantic)
-                    .map(|value| (author_id.to_owned(), value))
-            })
-            .collect::<Vec<_>>();
-        for (author_id, value) in declarations {
-            mt033_set_snapshot_node_value(&mut snapshot.root, &author_id, &value);
-        }
-        if let Some(value) = self.mt042_graph_open_completion.observer_value() {
-            snapshot
-                .root
-                .children
-                .push(crate::accessibility::UiTreeNode {
-                    id: MT042_GRAPH_OPEN_COMPLETION_AUTHOR_ID.to_owned(),
-                    author_id: Some(MT042_GRAPH_OPEN_COMPLETION_AUTHOR_ID.to_owned()),
-                    node_id: egui::Id::new(MT042_GRAPH_OPEN_COMPLETION_AUTHOR_ID).value(),
-                    role: "Status".to_owned(),
-                    label: Some("MT-042 graph open completion".to_owned()),
-                    value: Some(value),
-                    disabled: false,
-                    actions: Vec::new(),
-                    bounds: None,
-                    children: Vec::new(),
-                });
-            snapshot.widget_count = snapshot.widget_count.saturating_add(1);
-        }
-    }
-
-    // ── WP-KERNEL-012 MT-024 V4: authoritative mounted pin-removal completion ────────────────────────
-
-    /// The `(workspace_id, block_id)` a mounted `sidebar.pin.{id}.remove` control currently addresses.
-    /// Derived from the live mounted panel, so a control that is no longer backed by a real pinned row
-    /// produces no declaration and therefore cannot be steered into an unbacked completion.
-    fn mt024_sidebar_pin_removal_target(&self, author_id: &str) -> Option<(String, String)> {
-        let panel = self.editor_mounts.secondary.sidebar_panel.lock().ok()?;
-        let workspace_id = panel.workspace_id.clone();
-        if workspace_id.is_empty() {
-            return None;
-        }
-        let block = panel.pins.iter().find(|block| {
-            crate::graph::sidebar_panel::pin_remove_author_id(&block.block_id) == author_id
-        })?;
-        Some((workspace_id, block.block_id.clone()))
-    }
-
-    /// Bind a mounted `SidebarEvent::RemovePin` to the durable MT-024 observer. Called from the host
-    /// event pump so an operator-driven removal is equally observable; the projection reconcile below
-    /// covers the Argus dispatch ordering.
-    fn begin_mt024_sidebar_pin_removal(&mut self, workspace_id: &str, block_id: &str) {
-        let target = crate::graph::sidebar_panel::pin_remove_author_id(block_id);
-        let semantic = Mt024SidebarPinRemovalCompletion::semantic(workspace_id, block_id, &target);
-        self.mt024_sidebar_pin_removal_completion.begin(
-            target,
-            workspace_id.to_owned(),
-            block_id.to_owned(),
-            semantic,
-        );
-    }
-
-    /// Collapse a backend-authored message into a single control-character-free line no longer than
-    /// `max_bytes`. The click-completion token rejects control characters and caps its error/detail
-    /// fields, so an unbounded or multi-line backend body would otherwise make the whole terminal
-    /// token unserializable and silently degrade the receipt back to `Indeterminate`.
-    fn mt024_bounded_text(value: &str, max_bytes: usize) -> String {
-        let sanitized = value
-            .chars()
-            .map(|character| {
-                if character.is_control() {
-                    ' '
-                } else {
-                    character
-                }
-            })
-            .collect::<String>();
-        let trimmed = sanitized.trim();
-        if trimmed.is_empty() {
-            return "unspecified sidebar mutation failure".to_owned();
-        }
-        if trimmed.len() <= max_bytes {
-            return trimmed.to_owned();
-        }
-        let mut cut = max_bytes.saturating_sub(1);
-        while cut > 0 && !trimmed.is_char_boundary(cut) {
-            cut -= 1;
-        }
-        format!("{}…", &trimmed[..cut])
-    }
-
-    /// Bounded terminal proof detail for one pin removal: the backend's authoritative operation
-    /// receipt plus the authoritative refreshed-pin evidence. Stays inside the click-completion
-    /// `terminal_detail` byte budget because only counts (not the whole refreshed list) are carried.
-    fn mt024_sidebar_pin_removal_detail(
-        completion: &Mt024SidebarPinRemovalCompletion,
-        refreshed_pin_count: Option<usize>,
-        refreshed_contains_block: Option<bool>,
-        refresh_error: Option<&str>,
-    ) -> String {
-        // The backend-authored strings inside the receipt are bounded here so the whole terminal
-        // token always fits the click-completion detail budget.
-        let mut receipt = completion.receipt.clone();
-        if let Some(receipt) = receipt.as_mut() {
-            receipt.failure = receipt
-                .failure
-                .as_deref()
-                .map(|failure| Self::mt024_bounded_text(failure, 320));
-            receipt.event_ledger_lookup =
-                Self::mt024_bounded_text(&receipt.event_ledger_lookup, 160);
-        }
-        serde_json::json!({
-            "schema_id": "hsk.wp_kernel_012.mt_024.pin_removal_terminal_detail@1",
-            "target_author_id": completion.pending_target,
-            "workspace_id": completion.workspace_id,
-            "block_id": completion.block_id,
-            "operation_receipt": receipt,
-            "authoritative_refreshed_pin_count": refreshed_pin_count,
-            "authoritative_refresh_contains_block": refreshed_contains_block,
-            "authoritative_refresh_error": refresh_error
-                .map(|error| Self::mt024_bounded_text(error, 320)),
-        })
-        .to_string()
-    }
-
-    /// Advance the durable observer for an Argus-dispatched Remove control before the same captured
-    /// snapshot is acknowledged. Without this the first post-dispatch snapshot would still show the
-    /// observer at its pre-click generation and the ActionChannel would terminalize the receipt as
-    /// `Indeterminate` — the exact MT-024 FAIL_V4 defect.
-    fn reconcile_mt024_sidebar_pin_removal_completion(&mut self) {
-        if self.mt024_sidebar_pin_removal_completion.is_pending() {
-            return;
-        }
-        let activation = self
-            .mcp_action_channel
-            .lock()
-            .map(|channel| channel.unique_dispatched_activation())
-            .unwrap_or_else(|poisoned| poisoned.into_inner().unique_dispatched_activation());
-        // NOTE: a terminal (Applied/Failed) observer is deliberately NOT reset here. The durable
-        // terminal token — including the authoritative operation receipt in `terminal_detail` — must
-        // stay inspectable after the ActionChannel has acknowledged the receipt, so an external
-        // verifier can re-read the exact proof. A later removal advances it in place: the terminal
-        // state is a valid, non-Pending baseline at the same generation the controls declare.
-        let Some((author_id, _payload, declared_semantic)) = activation else {
-            return;
-        };
-        let Some((workspace_id, block_id)) = self.mt024_sidebar_pin_removal_target(&author_id)
-        else {
-            return;
-        };
-        let current_semantic =
-            Mt024SidebarPinRemovalCompletion::semantic(&workspace_id, &block_id, &author_id);
-        let Some(declared_semantic) = declared_semantic.filter(|semantic| {
-            serde_json::from_str::<serde_json::Value>(semantic)
-                .ok()
-                .is_some_and(|value| {
-                    value["action"].as_str() == Some("sidebar.remove-pin")
-                        && value["target_author_id"].as_str() == Some(author_id.as_str())
-                })
-        }) else {
-            return;
-        };
-        self.mt024_sidebar_pin_removal_completion.begin(
-            author_id,
-            workspace_id,
-            block_id,
-            declared_semantic.clone(),
-        );
-        if declared_semantic != current_semantic {
-            self.mt024_sidebar_pin_removal_completion.complete_failed(
-                "stale MT-024 sidebar pin-removal context changed between inspect and dispatch"
-                    .to_owned(),
-                serde_json::json!({
-                    "declared_semantic": declared_semantic,
-                    "current_semantic": current_semantic,
-                })
-                .to_string(),
-            );
-        }
-    }
-
-    fn project_mt024_sidebar_pin_removal_completion(
-        &mut self,
-        snapshot: &mut crate::accessibility::UiTreeSnapshot,
-    ) {
-        self.reconcile_mt024_sidebar_pin_removal_completion();
-        let declarations = snapshot
-            .iter_nodes()
-            .filter_map(|node| {
-                let author_id = node.author_id.as_deref()?;
-                let (workspace_id, block_id) = self.mt024_sidebar_pin_removal_target(author_id)?;
-                let semantic =
-                    Mt024SidebarPinRemovalCompletion::semantic(&workspace_id, &block_id, author_id);
-                self.mt024_sidebar_pin_removal_completion
-                    .declaration(author_id, &semantic)
-                    .map(|value| (author_id.to_owned(), value))
-            })
-            .collect::<Vec<_>>();
-        for (author_id, value) in declarations {
-            mt033_set_snapshot_node_value(&mut snapshot.root, &author_id, &value);
-            if self.mt024_sidebar_pin_removal_completion.is_pending() {
-                mt024_disable_snapshot_target(&mut snapshot.root, &author_id);
-            }
-        }
-        if let Some(value) = self.mt024_sidebar_pin_removal_completion.observer_value() {
-            snapshot
-                .root
-                .children
-                .push(crate::accessibility::UiTreeNode {
-                    id: MT024_SIDEBAR_PIN_REMOVAL_COMPLETION_AUTHOR_ID.to_owned(),
-                    author_id: Some(MT024_SIDEBAR_PIN_REMOVAL_COMPLETION_AUTHOR_ID.to_owned()),
-                    node_id: egui::Id::new(MT024_SIDEBAR_PIN_REMOVAL_COMPLETION_AUTHOR_ID).value(),
-                    role: "Status".to_owned(),
-                    label: Some("MT-024 sidebar pin removal completion".to_owned()),
-                    value: Some(value),
-                    disabled: false,
-                    actions: Vec::new(),
-                    bounds: None,
-                    children: Vec::new(),
-                });
-            snapshot.widget_count = snapshot.widget_count.saturating_add(1);
-        }
-    }
-
-    // ── WP-KERNEL-012 MT-064 V5: canonical proposal-flow completion ─────────────────────────────
-
-    /// The class a `fems-class-{class}` radio addresses, or `None` for any other author id.
-    fn mt064_class_for_author_id(
-        author_id: &str,
-    ) -> Option<crate::fems::memory_proposal::MemoryClass> {
-        crate::fems::memory_proposal::MemoryClass::ORDER
-            .into_iter()
-            .find(|class| crate::fems::memory_proposal::fems_class_author_id(*class) == author_id)
-    }
-
-    /// The LIVE shared-selection state. Read from the live frame context's interaction bus, never
-    /// from the throwaway snapshot-capture context (which owns no bus state).
-    fn mt064_live_selection_state(&self) -> Mt064SelectionState {
-        let Some(ctx) = self.mt035_live_context() else {
-            return Mt064SelectionState::default();
-        };
-        let bus = crate::interop::InteractionBus::get_or_init(&ctx);
-        crate::interop::InteractionBus::with_try_lock(&bus, |bus| {
-            Mt064SelectionState::from_shared_selection(bus.shared_selection())
-        })
-        .unwrap_or_default()
-    }
-
-    /// The current proposal operation identity (`none` when no proposal dialog/operation is open).
-    fn mt064_current_operation_id(&self) -> String {
-        self.memory_proposal_operation
-            .as_ref()
-            .map(|operation| operation.operation_id.clone())
-            .unwrap_or_else(|| "none".to_owned())
-    }
-
-    /// The exact pre-dispatch semantic an MT-064 proposal-flow control declares. Derived ONLY from
-    /// state that is stable across the dispatch (pane/document identity, the requested class, the
-    /// operation identity), so the declaration an Argus client inspects is byte-identical to the one
-    /// the host binds when the click is dispatched.
-    fn mt064_semantic(&self, author_id: &str) -> Option<String> {
-        match author_id {
-            MT064_SELECT_ALL_TARGET => {
-                let pane_id = self.active_pane.clone()?;
-                let workspace_id = self.active_project_id.clone();
-                let source = self.authoritative_text_source_for_pane(&pane_id, &workspace_id)?;
-                let content = source.document_content?;
-                Some(
-                    serde_json::json!({
-                        "action": "editor-select-all",
-                        "target": author_id,
-                        "pane_id": pane_id.to_string(),
-                        "workspace_id": workspace_id,
-                        "document_id": source.document_id,
-                        "document_len": content.len(),
-                        "document_content_hash":
-                            crate::fems::memory_proposal::content_hash_of_selection(&content),
-                        "expected_selection_state": MT064_SHARED_SELECTION_STATE_AUTHOR_ID,
-                    })
-                    .to_string(),
-                )
-            }
-            MT064_PALETTE_ROW_TARGET => Some(
-                serde_json::json!({
-                    "action": "open-propose-to-memory-dialog",
-                    "target": author_id,
-                    "command_id": crate::fems::memory_proposal::FEMS_PROPOSE_COMMAND_ID,
-                    "expected_dialog": crate::fems::memory_proposal::FEMS_PROPOSE_DIALOG_AUTHOR_ID,
-                    "expected_class_state":
-                        crate::fems::memory_proposal::FEMS_PROPOSE_CLASS_STATE_AUTHOR_ID,
-                    "expected_confirm":
-                        crate::fems::memory_proposal::FEMS_PROPOSE_CONFIRM_AUTHOR_ID,
-                })
-                .to_string(),
-            ),
-            crate::fems::memory_proposal::FEMS_PROPOSE_CONFIRM_AUTHOR_ID => {
-                let operation = self.memory_proposal_operation.as_ref()?;
-                Some(
-                    serde_json::json!({
-                        "action": "confirm-memory-proposal",
-                        "target": author_id,
-                        "operation_id": operation.operation_id,
-                        "workspace_id": operation.workspace_id,
-                        "expected_status":
-                            crate::fems::memory_proposal::FEMS_PROPOSE_STATUS_AUTHOR_ID,
-                        "expected_state": "completed",
-                        "expected_outcome": "event_persisted",
-                    })
-                    .to_string(),
-                )
-            }
-            _ => {
-                let class = Self::mt064_class_for_author_id(author_id)?;
-                Some(
-                    serde_json::json!({
-                        "action": "select-memory-class",
-                        "target": author_id,
-                        "class": class.wire(),
-                        "expected_class_state":
-                            crate::fems::memory_proposal::FEMS_PROPOSE_CLASS_STATE_AUTHOR_ID,
-                    })
-                    .to_string(),
-                )
-            }
-        }
-    }
-
-    /// `true` only for a declaration THIS observer authored for THIS target. A neighbouring observer
-    /// (MT-033's palette/menu declarations, MT-035's undo declarations) can address the same node, so
-    /// a receipt is never bound to another mechanism's semantic.
-    fn mt064_declaration_is_own(declared_semantic: &str, author_id: &str) -> bool {
-        serde_json::from_str::<serde_json::Value>(declared_semantic)
-            .ok()
-            .is_some_and(|value| {
-                value["target"].as_str() == Some(author_id)
-                    && matches!(
-                        value["action"].as_str(),
-                        Some(
-                            "editor-select-all"
-                                | "open-propose-to-memory-dialog"
-                                | "select-memory-class"
-                                | "confirm-memory-proposal"
-                        )
-                    )
-            })
-    }
-
-    /// Advance the durable observer for an Argus-dispatched proposal-flow control BEFORE the same
-    /// captured snapshot is acknowledged. Without this the first post-dispatch snapshot would still
-    /// show the observer at its pre-click generation and the ActionChannel would terminalize the
-    /// receipt as `Indeterminate` — the exact MT-064 FAIL_V4 defect.
-    fn reconcile_mt064_proposal_flow_completion(&mut self) {
-        if self.mt064_fems_proposal_flow_completion.is_pending() {
-            return;
-        }
-        let activation = self
-            .mcp_action_channel
-            .lock()
-            .map(|channel| channel.unique_dispatched_activation())
-            .unwrap_or_else(|poisoned| poisoned.into_inner().unique_dispatched_activation());
-        let Some((author_id, _payload, declared_semantic)) = activation else {
-            return;
-        };
-        let Some(declared_semantic) = declared_semantic
-            .filter(|semantic| Self::mt064_declaration_is_own(semantic, &author_id))
-        else {
-            return;
-        };
-        let Ok(declared) = serde_json::from_str::<serde_json::Value>(&declared_semantic) else {
-            return;
-        };
-        let expectation = match declared["action"].as_str() {
-            Some("editor-select-all") => {
-                let (Some(pane_id), Some(document_id), Some(document_len), Some(content_hash)) = (
-                    declared["pane_id"].as_str(),
-                    declared["document_id"].as_str(),
-                    declared["document_len"].as_u64(),
-                    declared["document_content_hash"].as_str(),
-                ) else {
-                    return;
-                };
-                Mt064FlowExpectation::SelectAll {
-                    pane_id: pane_id.to_owned(),
-                    document_id: document_id.to_owned(),
-                    document_len: document_len as usize,
-                    document_content_hash: content_hash.to_owned(),
-                    prior_selection: self.mt064_prior_selection_fingerprint.clone(),
-                }
-            }
-            Some("open-propose-to-memory-dialog") => Mt064FlowExpectation::OpenDialog {
-                prior_operation_id: self.mt064_prior_proposal_operation_id.clone(),
-            },
-            Some("select-memory-class") => {
-                let Some(class_wire) = declared["class"].as_str() else {
-                    return;
-                };
-                Mt064FlowExpectation::SelectClass {
-                    class_wire: class_wire.to_owned(),
-                }
-            }
-            Some("confirm-memory-proposal") => {
-                let Some(operation_id) = declared["operation_id"].as_str() else {
-                    return;
-                };
-                Mt064FlowExpectation::Confirm {
-                    operation_id: operation_id.to_owned(),
-                }
-            }
-            _ => return,
-        };
-        let current_semantic = self.mt064_semantic(&author_id);
-        self.mt064_fems_proposal_flow_completion.begin(
-            author_id,
-            declared_semantic.clone(),
-            expectation,
-        );
-        if current_semantic.as_deref() != Some(declared_semantic.as_str()) {
-            // The exact declared context no longer exists at dispatch time. That is a causally owned
-            // failure of THIS action, not an unknown outcome, so it publishes a typed terminal
-            // failure instead of decaying into a silent Indeterminate.
-            self.mt064_fems_proposal_flow_completion.complete_failed(
-                "stale MT-064 proposal-flow context changed between inspect and dispatch"
-                    .to_owned(),
-                serde_json::json!({
-                    "schema_id": "hsk.wp_kernel_012.mt_064.stale_context@1",
-                    "declared_semantic": declared_semantic,
-                    "current_semantic": current_semantic,
-                })
-                .to_string(),
-            );
-        }
-    }
-
-    /// Terminalize the bound proposal-flow action from its OWN authoritative post-state.
-    fn advance_mt064_proposal_flow_completion(
-        &mut self,
-        snapshot: &crate::accessibility::UiTreeSnapshot,
-        selection: &Mt064SelectionState,
-    ) {
-        if !self.mt064_fems_proposal_flow_completion.is_pending() {
-            return;
-        }
-        let Some(expectation) = self.mt064_fems_proposal_flow_completion.expectation.clone() else {
-            return;
-        };
-        match expectation {
-            Mt064FlowExpectation::SelectAll {
-                pane_id,
-                document_id,
-                document_len,
-                document_content_hash,
-                prior_selection,
-            } => {
-                let observed = selection.value();
-                let changed = observed != prior_selection;
-                let full_range = selection.pane_id.as_deref() == Some(pane_id.as_str())
-                    && selection.start == Some(0)
-                    && selection.end == Some(document_len)
-                    && selection.text_len == Some(document_len)
-                    && selection.content_hash.as_deref() == Some(document_content_hash.as_str());
-                if changed && full_range {
-                    self.mt064_fems_proposal_flow_completion.complete_applied(
-                        serde_json::json!({
-                            "schema_id": "hsk.wp_kernel_012.mt_064.select_all_terminal_detail@1",
-                            "target_author_id": MT064_SELECT_ALL_TARGET,
-                            "pane_id": pane_id,
-                            "document_id": document_id,
-                            "document_len": document_len,
-                            "document_content_hash": document_content_hash,
-                            "prior_selection_state": prior_selection,
-                            "observed_selection_state": observed,
-                            "selection_state_author_id": MT064_SHARED_SELECTION_STATE_AUTHOR_ID,
-                        })
-                        .to_string(),
-                    );
-                }
-            }
-            Mt064FlowExpectation::OpenDialog { prior_operation_id } => {
-                let current_operation_id = self.mt064_current_operation_id();
-                let fresh_operation =
-                    current_operation_id != "none" && current_operation_id != prior_operation_id;
-                let required = [
-                    crate::fems::memory_proposal::FEMS_PROPOSE_DIALOG_AUTHOR_ID.to_owned(),
-                    crate::fems::memory_proposal::FEMS_PROPOSE_CLASS_STATE_AUTHOR_ID.to_owned(),
-                    crate::fems::memory_proposal::FEMS_PROPOSE_CONFIRM_AUTHOR_ID.to_owned(),
-                    crate::fems::memory_proposal::fems_class_author_id(
-                        crate::fems::memory_proposal::MemoryClass::Episodic,
-                    ),
-                    crate::fems::memory_proposal::fems_class_author_id(
-                        crate::fems::memory_proposal::MemoryClass::Semantic,
-                    ),
-                    crate::fems::memory_proposal::fems_class_author_id(
-                        crate::fems::memory_proposal::MemoryClass::Procedural,
-                    ),
-                ];
-                let mounted = required
-                    .iter()
-                    .all(|author_id| Self::mt064_snapshot_has(snapshot, author_id));
-                if self.pending_memory_proposal.is_some() && fresh_operation && mounted {
-                    self.mt064_fems_proposal_flow_completion.complete_applied(
-                        serde_json::json!({
-                            "schema_id": "hsk.wp_kernel_012.mt_064.open_dialog_terminal_detail@1",
-                            "target_author_id": MT064_PALETTE_ROW_TARGET,
-                            "prior_operation_id": prior_operation_id,
-                            "operation_id": current_operation_id,
-                            "mounted_author_ids": required,
-                            "class_state": Self::mt064_snapshot_value(
-                                snapshot,
-                                crate::fems::memory_proposal::FEMS_PROPOSE_CLASS_STATE_AUTHOR_ID,
-                            ),
-                        })
-                        .to_string(),
-                    );
-                }
-            }
-            Mt064FlowExpectation::SelectClass { class_wire } => {
-                let Some(dialog) = self.pending_memory_proposal.as_ref() else {
-                    return;
-                };
-                let class_state = Self::mt064_snapshot_value(
-                    snapshot,
-                    crate::fems::memory_proposal::FEMS_PROPOSE_CLASS_STATE_AUTHOR_ID,
-                );
-                let selected_matches = class_state.as_deref().is_some_and(|value| {
-                    mt064_structured_field(value, "selected_class") == Some(class_wire.as_str())
-                        && mt064_structured_field(value, "proposal_class")
-                            == Some(class_wire.as_str())
-                });
-                let radio_author_id = format!(
-                    "{}{class_wire}",
-                    crate::fems::memory_proposal::FEMS_CLASS_AUTHOR_PREFIX
-                );
-                if selected_matches
-                    && dialog.class.wire() == class_wire
-                    && dialog.proposal.class.wire() == class_wire
-                    && Self::mt064_snapshot_has(snapshot, &radio_author_id)
-                {
-                    let detail = serde_json::json!({
-                        "schema_id": "hsk.wp_kernel_012.mt_064.select_class_terminal_detail@1",
-                        "target_author_id": radio_author_id,
-                        "requested_class": class_wire,
-                        "selected_class": class_wire,
-                        "previewed_proposal_class": dialog.proposal.class.wire(),
-                        "review_gated": dialog.proposal.is_review_gated(),
-                        "class_state_author_id":
-                            crate::fems::memory_proposal::FEMS_PROPOSE_CLASS_STATE_AUTHOR_ID,
-                        "class_state": class_state,
-                        "content_hash": dialog.proposal.source.content_hash,
-                    })
-                    .to_string();
-                    self.mt064_fems_proposal_flow_completion
-                        .complete_applied(detail);
-                }
-            }
-            Mt064FlowExpectation::Confirm { operation_id } => {
-                let Some(app_status) = self.memory_proposal_status_value.clone() else {
-                    return;
-                };
-                if mt064_structured_field(&app_status, "operation_id")
-                    != Some(operation_id.as_str())
-                {
-                    return;
-                }
-                // The mounted status node must carry the SAME value in this exact fresh tree; an
-                // app-side field alone is not an observable post-state.
-                let mounted_status = Self::mt064_snapshot_value(
-                    snapshot,
-                    crate::fems::memory_proposal::FEMS_PROPOSE_STATUS_AUTHOR_ID,
-                );
-                if mounted_status.as_deref() != Some(app_status.as_str()) {
-                    return;
-                }
-                let state = mt064_structured_field(&app_status, "state");
-                let outcome = mt064_structured_field(&app_status, "outcome");
-                let proposal_id = mt064_structured_field(&app_status, "proposal_id")
-                    .filter(|value| !value.is_empty() && *value != "none");
-                let event_id = mt064_structured_field(&app_status, "event_id")
-                    .filter(|value| !value.is_empty() && *value != "none");
-                let detail = serde_json::json!({
-                    "schema_id": "hsk.wp_kernel_012.mt_064.confirm_terminal_detail@1",
-                    "target_author_id":
-                        crate::fems::memory_proposal::FEMS_PROPOSE_CONFIRM_AUTHOR_ID,
-                    "operation_id": operation_id,
-                    "status_author_id":
-                        crate::fems::memory_proposal::FEMS_PROPOSE_STATUS_AUTHOR_ID,
-                    "status_value": app_status,
-                    "proposal_id": proposal_id,
-                    "event_id": event_id,
-                })
-                .to_string();
-                match (state, outcome, proposal_id, event_id) {
-                    (Some("completed"), Some("event_persisted"), Some(_), Some(_)) => {
-                        self.mt064_fems_proposal_flow_completion
-                            .complete_applied(detail);
-                    }
-                    (Some("submitting"), _, _, _) => {}
-                    (Some(state), _, _, _) => {
-                        // A terminal non-success status is a causally owned FAILURE of this exact
-                        // confirm click (proposal rejected, FR event missing, backend error). It
-                        // publishes a typed terminal failure, never a silent success.
-                        self.mt064_fems_proposal_flow_completion.complete_failed(
-                            format!(
-                                "mounted proposal confirm reached terminal state={state} outcome={}",
-                                outcome.unwrap_or("unknown")
-                            ),
-                            detail,
-                        );
-                    }
-                    _ => {}
-                }
-            }
-        }
-    }
-
-    fn mt064_snapshot_has(
-        snapshot: &crate::accessibility::UiTreeSnapshot,
-        author_id: &str,
-    ) -> bool {
-        snapshot
-            .iter_nodes()
-            .any(|node| node.author_id.as_deref() == Some(author_id))
-    }
-
-    fn mt064_snapshot_value(
-        snapshot: &crate::accessibility::UiTreeSnapshot,
-        author_id: &str,
-    ) -> Option<String> {
-        snapshot
-            .iter_nodes()
-            .find(|node| node.author_id.as_deref() == Some(author_id))
-            .and_then(|node| node.value.clone())
-    }
-
-    /// Project the MT-064 proposal-flow declarations, the authoritative shared-selection state node,
-    /// and the durable completion observer into the fresh snapshot the ActionChannel acknowledges.
-    fn project_mt064_fems_proposal_flow_completion(
-        &mut self,
-        snapshot: &mut crate::accessibility::UiTreeSnapshot,
-    ) {
-        let selection = self.mt064_live_selection_state();
-        self.reconcile_mt064_proposal_flow_completion();
-        self.advance_mt064_proposal_flow_completion(snapshot, &selection);
-        // BOUNDED polling: a predicate that never appears fails with a TYPED rejection instead of
-        // leaving the observer pending forever (which would block every later action from binding).
-        if self
-            .mt064_fems_proposal_flow_completion
-            .observation_window_elapsed()
-        {
-            let expectation = self.mt064_fems_proposal_flow_completion.expectation.clone();
-            self.mt064_fems_proposal_flow_completion.complete_failed(
-                format!(
-                    "MT-064 proposal-flow completion predicate did not appear within the bounded {}s observation window",
-                    MT064_PENDING_OBSERVATION_WINDOW.as_secs()
-                ),
-                serde_json::json!({
-                    "schema_id": "hsk.wp_kernel_012.mt_064.observation_window_elapsed@1",
-                    "expectation": format!("{expectation:?}"),
-                    "observed_selection_state": selection.value(),
-                    "observed_status_value": self.memory_proposal_status_value,
-                })
-                .to_string(),
-            );
-        }
-
-        let declarations = snapshot
-            .iter_nodes()
-            .filter_map(|node| {
-                let author_id = node.author_id.as_deref()?;
-                // The class radios intentionally stay mounted after activation, so they declare the
-                // stricter PERSISTENT form; every other proposal-flow control disappears with its
-                // menu / palette / dialog and declares the transient form.
-                let persistent_target = Self::mt064_class_for_author_id(author_id).is_some();
-                let semantic = self.mt064_semantic(author_id)?;
-                self.mt064_fems_proposal_flow_completion
-                    .declaration(author_id, &semantic, persistent_target)
-                    .map(|value| (author_id.to_owned(), value))
-            })
-            .collect::<Vec<_>>();
-        for (author_id, value) in declarations {
-            mt033_set_snapshot_node_value(&mut snapshot.root, &author_id, &value);
-        }
-
-        let selection_value = selection.value();
-        snapshot
-            .root
-            .children
-            .push(crate::accessibility::UiTreeNode {
-                id: MT064_SHARED_SELECTION_STATE_AUTHOR_ID.to_owned(),
-                author_id: Some(MT064_SHARED_SELECTION_STATE_AUTHOR_ID.to_owned()),
-                node_id: egui::Id::new(MT064_SHARED_SELECTION_STATE_AUTHOR_ID).value(),
-                role: "Status".to_owned(),
-                label: Some("MT-064 shared selection state".to_owned()),
-                value: Some(selection_value.clone()),
-                disabled: false,
-                actions: Vec::new(),
-                bounds: None,
-                children: Vec::new(),
-            });
-        snapshot.widget_count = snapshot.widget_count.saturating_add(1);
-
-        if let Some(value) = self.mt064_fems_proposal_flow_completion.observer_value() {
-            snapshot
-                .root
-                .children
-                .push(crate::accessibility::UiTreeNode {
-                    id: MT064_FEMS_PROPOSAL_FLOW_COMPLETION_AUTHOR_ID.to_owned(),
-                    author_id: Some(MT064_FEMS_PROPOSAL_FLOW_COMPLETION_AUTHOR_ID.to_owned()),
-                    node_id: egui::Id::new(MT064_FEMS_PROPOSAL_FLOW_COMPLETION_AUTHOR_ID).value(),
-                    role: "Status".to_owned(),
-                    label: Some("MT-064 FEMS proposal flow completion".to_owned()),
-                    value: Some(value),
-                    disabled: false,
-                    actions: Vec::new(),
-                    bounds: None,
-                    children: Vec::new(),
-                });
-            snapshot.widget_count = snapshot.widget_count.saturating_add(1);
-        }
-
-        // Record the priors LAST, so the next dispatch's expectation carries the state this exact
-        // snapshot published rather than the post-click state it is meant to be compared against.
-        self.mt064_prior_selection_fingerprint = selection_value;
-        self.mt064_prior_proposal_operation_id = self.mt064_current_operation_id();
-    }
-
-    // ── WP-KERNEL-012 MT-065 V5 ─────────────────────────────────────────────────────────────────
-
-    /// Sample the AUTHORITATIVE live MemoryPack read state from the mounted MT-063 panel. This is the
-    /// same state machine the panel projects into `editor.fems.memorypack-status`, read from the app
-    /// model rather than re-parsed out of the AccessKit projection.
-    fn mt065_memory_pack_state(&self) -> Mt065MemoryPackState {
-        self.editor_mounts
-            .secondary
-            .relevant_memory
-            .lock()
-            .map(|panel| {
-                let context_key = panel
-                    .last_context()
-                    .map(crate::fems::memory_client::MemoryContext::context_key)
-                    .unwrap_or_else(|| "none".to_owned());
-                let (state, items) = if panel.blocker().is_some() {
-                    ("error".to_owned(), 0)
-                } else if panel.in_flight() {
-                    ("loading".to_owned(), 0)
-                } else if let Some(pack) = panel.current() {
-                    let items = pack.items.len();
-                    (if items == 0 { "empty" } else { "ready" }.to_owned(), items)
-                } else {
-                    ("idle".to_owned(), 0)
-                };
-                Mt065MemoryPackState {
-                    context_key,
-                    completed: panel.completed_refreshes(),
-                    generation: panel.refresh_generation(),
-                    in_flight: panel.in_flight(),
-                    state,
-                    items,
-                }
-            })
-            .unwrap_or_default()
-    }
-
-    /// The mounted FEMS Relevant Memory utility surface's pane type.
-    fn mt065_relevant_memory_pane_type() -> PaneType {
-        crate::editor_pane_factories::placeholder_pane_type(
-            crate::editor_pane_factories::RELEVANT_MEMORY_PANE_LABEL,
-        )
-    }
-
-    /// Resolve a tab AccessKit author id back to its exact `(pane, index)` in the live tab model.
-    /// The author id is matched through the production [`crate::tab_bar::tab_author_id_for`] contract
-    /// (which owns the pane-a User Manual stable-id override) rather than parsed by hand.
-    fn mt065_resolve_tab_target(&self, author_id: &str) -> Option<(PaneId, usize)> {
-        self.tab_bar_states.iter().find_map(|(pane_id, bar)| {
-            bar.tabs.iter().enumerate().find_map(|(index, tab)| {
-                (crate::tab_bar::tab_author_id_for(pane_id.as_ref(), index, &tab.pane_type)
-                    == author_id)
-                    .then(|| (pane_id.clone(), index))
-            })
-        })
-    }
-
-    /// The ONE shared intent helper both the declaration and the dispatch binding build their
-    /// semantic from, so an inspected declaration and its bound completion can never drift into
-    /// differently-shaped JSON (the acknowledgement compares them byte-for-byte). Volatile pre-state
-    /// (refresh counters) lives in the observer's expectation, never in the semantic, because the
-    /// declaration is published one snapshot BEFORE the dispatch frame.
-    fn mt065_semantic(&self, author_id: &str) -> Option<String> {
-        match author_id {
-            MT065_RELEVANT_MEMORY_MENU_TARGET => Some(
-                serde_json::json!({
-                    "action": "mt065.open-relevant-memory-pane",
-                    "target": author_id,
-                    "pane_label": crate::editor_pane_factories::RELEVANT_MEMORY_PANE_LABEL,
-                    "expected_panel":
-                        crate::fems::relevant_memory_panel::RELEVANT_MEMORY_PANEL_AUTHOR_ID,
-                    "expected_status":
-                        crate::fems::relevant_memory_panel::RELEVANT_MEMORY_STATUS_AUTHOR_ID,
-                })
-                .to_string(),
-            ),
-            crate::fems::relevant_memory_panel::RELEVANT_MEMORY_REFRESH_AUTHOR_ID => Some(
-                serde_json::json!({
-                    "action": "mt065.refresh-memory-pack",
-                    "target": author_id,
-                    "context_key": self.mt065_memory_pack_state().context_key,
-                    "expected_status":
-                        crate::fems::relevant_memory_panel::RELEVANT_MEMORY_STATUS_AUTHOR_ID,
-                })
-                .to_string(),
-            ),
-            crate::fems::memory_proposal::FEMS_PROPOSE_CANCEL_AUTHOR_ID => {
-                let operation = self.memory_proposal_operation.as_ref()?;
-                Some(
-                    serde_json::json!({
-                        "action": "mt065.cancel-memory-proposal",
-                        "target": author_id,
-                        "operation_id": operation.operation_id,
-                        "workspace_id": operation.workspace_id,
-                        "expected_dialog_absent":
-                            crate::fems::memory_proposal::FEMS_PROPOSE_DIALOG_AUTHOR_ID,
-                        "expected_status":
-                            crate::fems::memory_proposal::FEMS_PROPOSE_STATUS_AUTHOR_ID,
-                        "expected_state": "cancelled",
-                        "expected_outcome": "cancelled_before_submit",
-                    })
-                    .to_string(),
-                )
-            }
-            _ => None,
-        }
-    }
-
-    /// `true` only for a declaration THIS observer authored for THIS target. Neighbouring observers
-    /// (MT-033's menu/palette declarations, MT-064's proposal-flow declarations) can address adjacent
-    /// nodes, so a receipt is never bound to another mechanism's semantic.
-    fn mt065_declaration_is_own(declared_semantic: &str, author_id: &str) -> bool {
-        serde_json::from_str::<serde_json::Value>(declared_semantic)
-            .ok()
-            .is_some_and(|value| {
-                value["target"].as_str() == Some(author_id)
-                    && matches!(
-                        value["action"].as_str(),
-                        Some(
-                            "mt065.open-relevant-memory-pane"
-                                | "mt065.refresh-memory-pack"
-                                | "mt065.cancel-memory-proposal"
-                        )
-                    )
-            })
-    }
-
-    /// Bind an Argus-dispatched swarm-flow control BEFORE the same captured snapshot is acknowledged.
-    /// Without this the first post-dispatch snapshot would still show the observer at its pre-click
-    /// generation and the `ActionChannel` would terminalize the receipt `Indeterminate`.
-    fn reconcile_mt065_fems_swarm_flow_completion(&mut self) {
-        if self.mt065_fems_swarm_flow_completion.is_pending() {
-            return;
-        }
-        let activation = self
-            .mcp_action_channel
-            .lock()
-            .map(|channel| channel.unique_dispatched_activation())
-            .unwrap_or_else(|poisoned| poisoned.into_inner().unique_dispatched_activation());
-        let Some((author_id, _payload, declared_semantic)) = activation else {
-            return;
-        };
-        let Some(declared_semantic) = declared_semantic
-            .filter(|semantic| Self::mt065_declaration_is_own(semantic, &author_id))
-        else {
-            return;
-        };
-        let Ok(declared) = serde_json::from_str::<serde_json::Value>(&declared_semantic) else {
-            return;
-        };
-        let prior = self.mt065_prior_memory_pack.clone();
-        let expectation = match declared["action"].as_str() {
-            Some("mt065.open-relevant-memory-pane") => {
-                Mt065SwarmFlowExpectation::OpenRelevantMemoryPane
-            }
-            Some("mt065.refresh-memory-pack") => {
-                let Some(context_key) = declared["context_key"].as_str() else {
-                    return;
-                };
-                Mt065SwarmFlowExpectation::RefreshMemoryPack {
-                    context_key: context_key.to_owned(),
-                    prior_completed: prior.completed,
-                    prior_generation: prior.generation,
-                }
-            }
-            Some("mt065.cancel-memory-proposal") => {
-                let Some(operation_id) = declared["operation_id"].as_str() else {
-                    return;
-                };
-                Mt065SwarmFlowExpectation::CancelProposalDialog {
-                    operation_id: operation_id.to_owned(),
-                }
-            }
-            _ => return,
-        };
-        let current_semantic = self.mt065_semantic(&author_id);
-        self.mt065_fems_swarm_flow_completion.begin(
-            author_id,
-            declared_semantic.clone(),
-            expectation,
-        );
-        if current_semantic.as_deref() != Some(declared_semantic.as_str()) {
-            // The exact declared context no longer exists at dispatch time. That is a causally owned
-            // failure of THIS action, not an unknown outcome, so it publishes a typed terminal
-            // failure instead of decaying into a silent Indeterminate.
-            self.mt065_fems_swarm_flow_completion.complete_failed(
-                "stale MT-065 swarm-flow context changed between inspect and dispatch".to_owned(),
-                serde_json::json!({
-                    "schema_id": "hsk.wp_kernel_012.mt_065.stale_context@1",
-                    "declared_semantic": declared_semantic,
-                    "current_semantic": current_semantic,
-                })
-                .to_string(),
-            );
-        }
-    }
-
-    /// Terminalize the bound swarm-flow action from its OWN authoritative post-state.
-    fn advance_mt065_fems_swarm_flow_completion(
-        &mut self,
-        snapshot: &crate::accessibility::UiTreeSnapshot,
-    ) {
-        if !self.mt065_fems_swarm_flow_completion.is_pending() {
-            return;
-        }
-        let Some(expectation) = self.mt065_fems_swarm_flow_completion.expectation.clone() else {
-            return;
-        };
-        match expectation {
-            Mt065SwarmFlowExpectation::OpenRelevantMemoryPane => {
-                let panel_author_id =
-                    crate::fems::relevant_memory_panel::RELEVANT_MEMORY_PANEL_AUTHOR_ID;
-                let status_author_id =
-                    crate::fems::relevant_memory_panel::RELEVANT_MEMORY_STATUS_AUTHOR_ID;
-                let mounted = Self::mt064_snapshot_has(snapshot, panel_author_id)
-                    && Self::mt064_snapshot_has(snapshot, status_author_id);
-                let relevant_memory_type = Self::mt065_relevant_memory_pane_type();
-                let active_pane_id = self.active_pane.clone();
-                let active_tab_is_pane = active_pane_id.as_ref().is_some_and(|pane_id| {
-                    self.tab_bar_states
-                        .get(pane_id)
-                        .and_then(|bar| bar.active())
-                        .is_some_and(|tab| tab.pane_type == relevant_memory_type)
-                });
-                if mounted && active_tab_is_pane {
-                    self.mt065_fems_swarm_flow_completion.complete_applied(
-                        serde_json::json!({
-                            "schema_id":
-                                "hsk.wp_kernel_012.mt_065.open_relevant_memory_terminal_detail@1",
-                            "target_author_id": MT065_RELEVANT_MEMORY_MENU_TARGET,
-                            "active_pane_id": active_pane_id.as_ref().map(ToString::to_string),
-                            "pane_label": crate::editor_pane_factories::RELEVANT_MEMORY_PANE_LABEL,
-                            "panel_author_id": panel_author_id,
-                            "status_author_id": status_author_id,
-                            "status_value": Self::mt064_snapshot_value(snapshot, status_author_id),
-                        })
-                        .to_string(),
-                    );
-                }
-            }
-            Mt065SwarmFlowExpectation::RefreshMemoryPack {
-                context_key,
-                prior_completed,
-                prior_generation,
-            } => {
-                let status_author_id =
-                    crate::fems::relevant_memory_panel::RELEVANT_MEMORY_STATUS_AUTHOR_ID;
-                let live = self.mt065_memory_pack_state();
-                // The MOUNTED status node must carry the SAME terminal counters in this exact fresh
-                // tree; an app-side field alone is not an observable post-state.
-                let mounted_status = Self::mt064_snapshot_value(snapshot, status_author_id);
-                let mounted_agrees = mounted_status.as_deref().is_some_and(|value| {
-                    mt064_structured_field(value, "completed")
-                        .and_then(|completed| completed.parse::<u64>().ok())
-                        == Some(live.completed)
-                        && mt064_structured_field(value, "generation")
-                            .and_then(|generation| generation.parse::<u64>().ok())
-                            == Some(live.generation)
-                        && mt064_structured_field(value, "state") == Some(live.state.as_str())
-                });
-                let newer = live.completed > prior_completed && live.generation > prior_generation;
-                if newer && live.is_terminal() && live.context_key == context_key && mounted_agrees
-                {
-                    self.mt065_fems_swarm_flow_completion.complete_applied(
-                        serde_json::json!({
-                            "schema_id":
-                                "hsk.wp_kernel_012.mt_065.memorypack_refresh_terminal_detail@1",
-                            "target_author_id":
-                                crate::fems::relevant_memory_panel::RELEVANT_MEMORY_REFRESH_AUTHOR_ID,
-                            "status_author_id": status_author_id,
-                            "context_key": context_key,
-                            "prior_completed": prior_completed,
-                            "prior_generation": prior_generation,
-                            "completed": live.completed,
-                            "generation": live.generation,
-                            "state": live.state,
-                            "items": live.items,
-                            "status_value": mounted_status,
-                        })
-                        .to_string(),
-                    );
-                }
-            }
-            Mt065SwarmFlowExpectation::CancelProposalDialog { operation_id } => {
-                let dialog_author_id = crate::fems::memory_proposal::FEMS_PROPOSE_DIALOG_AUTHOR_ID;
-                let status_author_id = crate::fems::memory_proposal::FEMS_PROPOSE_STATUS_AUTHOR_ID;
-                let Some(app_status) = self.memory_proposal_status_value.clone() else {
-                    return;
-                };
-                if mt064_structured_field(&app_status, "operation_id")
-                    != Some(operation_id.as_str())
-                {
-                    return;
-                }
-                let mounted_status = Self::mt064_snapshot_value(snapshot, status_author_id);
-                if mounted_status.as_deref() != Some(app_status.as_str()) {
-                    return;
-                }
-                let dialog_closed = self.pending_memory_proposal.is_none()
-                    && !Self::mt064_snapshot_has(snapshot, dialog_author_id);
-                let state = mt064_structured_field(&app_status, "state");
-                let outcome = mt064_structured_field(&app_status, "outcome");
-                let detail = serde_json::json!({
-                    "schema_id": "hsk.wp_kernel_012.mt_065.cancel_terminal_detail@1",
-                    "target_author_id": crate::fems::memory_proposal::FEMS_PROPOSE_CANCEL_AUTHOR_ID,
-                    "operation_id": operation_id,
-                    "dialog_author_id": dialog_author_id,
-                    "dialog_absent": !Self::mt064_snapshot_has(snapshot, dialog_author_id),
-                    "pending_dialog_cleared": self.pending_memory_proposal.is_none(),
-                    "status_author_id": status_author_id,
-                    "status_value": app_status,
-                })
-                .to_string();
-                match (state, outcome) {
-                    (Some("cancelled"), Some("cancelled_before_submit")) if dialog_closed => {
-                        self.mt065_fems_swarm_flow_completion
-                            .complete_applied(detail);
-                    }
-                    (Some("cancelled"), Some("cancelled_before_submit")) => {}
-                    (Some(state), _) => {
-                        // A different terminal status for THIS operation is a causally owned FAILURE
-                        // of this exact cancel click, never a silent success.
-                        self.mt065_fems_swarm_flow_completion.complete_failed(
-                            format!(
-                                "mounted proposal cancel reached terminal state={state} outcome={}",
-                                outcome.unwrap_or("unknown")
-                            ),
-                            detail,
-                        );
-                    }
-                    _ => {}
-                }
-            }
-        }
-    }
-
-    /// Advance the SAME-TARGET activation token for a durable pane tab. Tab activation is applied
-    /// synchronously by `split_layout`, so the exact post-state is already authoritative on the first
-    /// post-dispatch snapshot. An activation that did NOT happen simply leaves the generation
-    /// unchanged and the receipt stays `Indeterminate` — it is never turned into a typed rejection.
-    fn reconcile_mt065_tab_activation(&mut self) {
-        let dispatched = self.mt033_dispatched_target();
-        let already_bound = dispatched.as_deref().is_some_and(|target| {
-            self.mt065_fems_swarm_flow_completion
-                .tab_activation_bound
-                .as_deref()
-                == Some(target)
-        });
-        if already_bound {
-            // The SAME dispatch is still in flight; one click advances the generation exactly once.
-            return;
-        }
-        self.mt065_fems_swarm_flow_completion.tab_activation_bound = None;
-        let Some(target) = dispatched else {
-            return;
-        };
-        if !crate::tab_bar::is_tab_author_id(&target) {
-            return;
-        }
-        let Some((pane_id, index)) = self.mt065_resolve_tab_target(&target) else {
-            return;
-        };
-        let activated = self
-            .tab_bar_states
-            .get(&pane_id)
-            .is_some_and(|bar| bar.active_index == index)
-            && self.active_pane.as_ref() == Some(&pane_id);
-        if activated {
-            self.mt065_fems_swarm_flow_completion
-                .complete_tab_activation(&target);
-            self.mt065_fems_swarm_flow_completion.tab_activation_bound = Some(target);
-        }
-    }
-
-    /// Project the MT-065 swarm-flow declarations, the per-tab activation tokens, and the durable
-    /// completion observer into the fresh snapshot the `ActionChannel` acknowledges.
-    fn project_mt065_fems_swarm_flow_completion(
-        &mut self,
-        snapshot: &mut crate::accessibility::UiTreeSnapshot,
-    ) {
-        self.reconcile_mt065_fems_swarm_flow_completion();
-        self.advance_mt065_fems_swarm_flow_completion(snapshot);
-        // BOUNDED polling: a predicate that never appears fails with a TYPED rejection instead of
-        // leaving the observer pending forever (which would block every later action from binding).
-        if self
-            .mt065_fems_swarm_flow_completion
-            .observation_window_elapsed()
-        {
-            let expectation = self.mt065_fems_swarm_flow_completion.expectation.clone();
-            let live = self.mt065_memory_pack_state();
-            self.mt065_fems_swarm_flow_completion.complete_failed(
-                format!(
-                    "MT-065 swarm-flow completion predicate did not appear within the bounded {}s observation window",
-                    MT065_PENDING_OBSERVATION_WINDOW.as_secs()
-                ),
-                serde_json::json!({
-                    "schema_id": "hsk.wp_kernel_012.mt_065.observation_window_elapsed@1",
-                    "expectation": format!("{expectation:?}"),
-                    "observed_memory_pack_state": format!("{live:?}"),
-                    "observed_proposal_status_value": self.memory_proposal_status_value,
-                })
-                .to_string(),
-            );
-        }
-        self.reconcile_mt065_tab_activation();
-
-        let declarations = snapshot
-            .iter_nodes()
-            .filter_map(|node| {
-                let author_id = node.author_id.as_deref()?;
-                // The Refresh control intentionally stays mounted (and briefly disabled) across its
-                // async read, so it declares the stricter PERSISTENT form; the menu leaf and the
-                // dialog Cancel button disappear with their surface and declare the transient form.
-                let persistent_target = author_id
-                    == crate::fems::relevant_memory_panel::RELEVANT_MEMORY_REFRESH_AUTHOR_ID;
-                let semantic = self.mt065_semantic(author_id)?;
-                self.mt065_fems_swarm_flow_completion
-                    .declaration(author_id, &semantic, persistent_target)
-                    .map(|value| (author_id.to_owned(), value))
-            })
-            .collect::<Vec<_>>();
-        for (author_id, value) in declarations {
-            mt033_set_snapshot_node_value(&mut snapshot.root, &author_id, &value);
-        }
-
-        let tab_tokens = snapshot
-            .iter_nodes()
-            .filter_map(|node| {
-                let author_id = node.author_id.as_deref()?;
-                if !crate::tab_bar::is_tab_author_id(author_id) {
-                    return None;
-                }
-                self.mt065_fems_swarm_flow_completion
-                    .tab_token(author_id)
-                    .map(|value| (author_id.to_owned(), value))
-            })
-            .collect::<Vec<_>>();
-        for (author_id, value) in tab_tokens {
-            mt033_set_snapshot_node_value(&mut snapshot.root, &author_id, &value);
-        }
-
-        if let Some(value) = self.mt065_fems_swarm_flow_completion.observer_value() {
-            snapshot
-                .root
-                .children
-                .push(crate::accessibility::UiTreeNode {
-                    id: MT065_FEMS_SWARM_FLOW_COMPLETION_AUTHOR_ID.to_owned(),
-                    author_id: Some(MT065_FEMS_SWARM_FLOW_COMPLETION_AUTHOR_ID.to_owned()),
-                    node_id: egui::Id::new(MT065_FEMS_SWARM_FLOW_COMPLETION_AUTHOR_ID).value(),
-                    role: "Status".to_owned(),
-                    label: Some("MT-065 FEMS swarm flow completion".to_owned()),
-                    value: Some(value),
-                    disabled: false,
-                    actions: Vec::new(),
-                    bounds: None,
-                    children: Vec::new(),
-                });
-            snapshot.widget_count = snapshot.widget_count.saturating_add(1);
-        }
-
-        // Record the prior LAST, so the next dispatch's expectation carries the read state THIS exact
-        // snapshot published rather than the post-click state it is meant to be compared against.
-        self.mt065_prior_memory_pack = self.mt065_memory_pack_state();
-    }
-
-    fn mt035_live_context(&self) -> Option<egui::Context> {
-        self.frame_ctx.clone()
-    }
-
-    fn mt035_undo_baseline(&self, ctx: &egui::Context) -> Mt035UndoBaseline {
-        let pane_id = self.undo_target_pane(ctx);
-        let bus = crate::interop::InteractionBus::get_or_init(ctx);
-        crate::interop::InteractionBus::with_try_lock(&bus, |bus| Mt035UndoBaseline {
-            transition_generation: bus
-                .last_undo_transition()
-                .map(|transition| transition.generation)
-                .unwrap_or_default(),
-            pane_id: pane_id.clone(),
-            local_count: pane_id
-                .as_ref()
-                .map(|pane| bus.undo_scope().local_undo_count(pane))
-                .unwrap_or_default(),
-            cross_count: bus.undo_scope().cross_pane_undo_count(),
-            pending: bus.pending_cross_pane_observation(),
-        })
-        .unwrap_or(Mt035UndoBaseline {
-            transition_generation: 0,
-            pane_id,
-            local_count: 0,
-            cross_count: 0,
-            pending: None,
-        })
-    }
-
-    fn mt035_semantic(&self, author_id: &str, ctx: &egui::Context) -> Option<String> {
-        let command_id = match author_id {
-            "menu.edit.undo" => crate::command_registry::CMD_EDITOR_EDIT_UNDO,
-            "menu.edit.undo-cross-pane" => crate::command_registry::CMD_EDITOR_EDIT_UNDO_CROSS_PANE,
-            _ => return None,
-        };
-        let baseline = self.mt035_undo_baseline(ctx);
-        Some(
-            serde_json::json!({
-                "action": if author_id == "menu.edit.undo" { "focused-local-undo" } else { "cross-pane-undo" },
-                "target": author_id,
-                "command_id": command_id,
-                "transition_generation_before": baseline.transition_generation,
-                "focused_pane_id": baseline.pane_id.as_ref().map(ToString::to_string),
-                "focused_local_count_before": baseline.local_count,
-                "cross_count_before": baseline.cross_count,
-                "pending_action_id_before": baseline.pending.as_ref().map(|pending| pending.action_id.as_str()),
-            })
-            .to_string(),
-        )
-    }
-
-    fn mt035_dispatched_semantic(&self, author_id: &str) -> Option<String> {
-        self.mcp_action_channel
-            .lock()
-            .map(|channel| channel.unique_dispatched_activation())
-            .unwrap_or_else(|poisoned| poisoned.into_inner().unique_dispatched_activation())
-            .and_then(|(target, _payload, semantic)| (target == author_id).then_some(semantic))
-            .flatten()
-    }
-
-    fn mt035_transition_detail(
-        transition: &crate::interop::interaction_bus::UndoTransitionObservation,
-    ) -> String {
-        let pending_action_id = transition
-            .pending_after
-            .as_ref()
-            .or(transition.pending_before.as_ref())
-            .map(|pending| pending.action_id.as_str());
-        serde_json::json!({
-            "transition_generation": transition.generation,
-            "operation": Self::mt035_operation_name(transition.operation),
-            "ok": transition.result.ok,
-            "error": transition.result.error,
-            "focused_pane_id": transition.pane_id.as_ref().map(ToString::to_string),
-            "action_id": transition.action_id,
-            "direction": transition.direction.map(|direction| format!("{:?}", direction)),
-            "description": transition.description,
-            "local_before": transition.local_before,
-            "local_after": transition.local_after,
-            "cross_before": transition.cross_before,
-            "cross_after": transition.cross_after,
-            "pending": transition.pending_after.is_some(),
-            "pending_action_id": pending_action_id,
-            "pending_before_action_id": transition.pending_before.as_ref().map(|pending| pending.action_id.as_str()),
-            "pending_after_action_id": transition.pending_after.as_ref().map(|pending| pending.action_id.as_str()),
-        })
-        .to_string()
-    }
-
-    fn mt035_operation_name(
-        operation: crate::interop::interaction_bus::UndoTransitionOperation,
-    ) -> &'static str {
-        match operation {
-            crate::interop::interaction_bus::UndoTransitionOperation::LocalUndo => "local_undo",
-            crate::interop::interaction_bus::UndoTransitionOperation::CrossPaneUndo => {
-                "cross_pane_undo"
-            }
-            crate::interop::interaction_bus::UndoTransitionOperation::CompensationSettled => {
-                "compensation_settled"
-            }
-            crate::interop::interaction_bus::UndoTransitionOperation::CompensationCancelled => {
-                "compensation_cancelled"
-            }
-        }
-    }
-
-    fn reconcile_mt035_argus_completion(&mut self, ctx: &egui::Context) {
-        if self.mt035_argus_action_completion.observer_state
-            != crate::mcp::action::ClickCompletionState::Pending
-        {
-            return;
-        }
-        let Some(target) = self
-            .mt035_argus_action_completion
-            .pending_target
-            .as_deref()
-            .map(ToOwned::to_owned)
-        else {
-            return;
-        };
-        let Some(baseline) = self.mt035_argus_action_completion.baseline.clone() else {
-            return;
-        };
-        let bus = crate::interop::InteractionBus::get_or_init(ctx);
-        let transition = crate::interop::InteractionBus::with_try_lock(&bus, |bus| {
-            bus.undo_transitions_after(baseline.transition_generation)
-                .find(|transition| match target.as_str() {
-                    "menu.edit.undo" => {
-                        matches!(
-                            transition.operation,
-                            crate::interop::interaction_bus::UndoTransitionOperation::LocalUndo
-                        ) && transition.pane_id == baseline.pane_id
-                    }
-                    "menu.edit.undo-cross-pane" => matches!(
-                        transition.operation,
-                        crate::interop::interaction_bus::UndoTransitionOperation::CrossPaneUndo
-                    ),
-                    _ => false,
-                })
-                .cloned()
-        })
-        .flatten();
-        let Some(transition) = transition else {
-            return;
-        };
-
-        let detail = Self::mt035_transition_detail(&transition);
-        if transition.result.ok {
-            self.mt035_argus_action_completion.complete_applied(detail);
-        } else {
-            self.mt035_argus_action_completion.complete_failed(
-                transition
-                    .result
-                    .error
-                    .clone()
-                    .unwrap_or_else(|| "undo transition failed".to_owned()),
-                detail,
-            );
-        }
-    }
-
-    fn mt035_undo_state_value(&self, ctx: &egui::Context) -> String {
-        let baseline = self.mt035_undo_baseline(ctx);
-        let bus = crate::interop::InteractionBus::get_or_init(ctx);
-        let transition = crate::interop::InteractionBus::with_try_lock(&bus, |bus| {
-            bus.last_undo_transition().cloned()
-        })
-        .flatten();
-        let pending_action_id = baseline
-            .pending
-            .as_ref()
-            .map(|pending| pending.action_id.as_str());
-        serde_json::json!({
-            "focused_pane_id": baseline.pane_id.as_ref().map(ToString::to_string),
-            "focused_local_count": baseline.local_count,
-            "cross_undo_count": baseline.cross_count,
-            "pending": baseline.pending.is_some(),
-            "pending_action_id": pending_action_id,
-            "pending_detail": baseline.pending.as_ref().map(|pending| serde_json::json!({
-                "action_id": pending.action_id,
-                "direction": format!("{:?}", pending.direction),
-                "description": pending.description,
-            })),
-            "last_operation": transition.as_ref().map(|transition| Self::mt035_operation_name(transition.operation)),
-            "last_action_id": transition.as_ref().and_then(|transition| transition.action_id.as_deref()),
-            "transition": transition.as_ref().map(|transition| serde_json::json!({
-                "generation": transition.generation,
-                "operation": Self::mt035_operation_name(transition.operation),
-                "ok": transition.result.ok,
-                "error": transition.result.error,
-                "action_id": transition.action_id,
-                "pane_id": transition.pane_id.as_ref().map(ToString::to_string),
-                "local_before": transition.local_before,
-                "local_after": transition.local_after,
-                "cross_before": transition.cross_before,
-                "cross_after": transition.cross_after,
-            })),
-        })
-        .to_string()
-    }
-
-    fn project_mt035_argus_completion(
-        &mut self,
-        snapshot: &mut crate::accessibility::UiTreeSnapshot,
-    ) {
-        let Some(ctx) = self.mt035_live_context() else {
-            return;
-        };
-        self.reconcile_mt035_argus_completion(&ctx);
-
-        if let Some(value) = self.mt035_argus_action_completion.menu_token() {
-            mt033_set_snapshot_node_value(&mut snapshot.root, "menu-edit", &value);
-        }
-
-        let declarations = snapshot
-            .iter_nodes()
-            .filter_map(|node| {
-                let author_id = node.author_id.as_deref()?;
-                let semantic = self.mt035_semantic(author_id, &ctx)?;
-                self.mt035_argus_action_completion
-                    .declaration(author_id, &semantic)
-                    .map(|value| (author_id.to_owned(), value))
-            })
-            .collect::<Vec<_>>();
-        for (author_id, value) in declarations {
-            mt033_set_snapshot_node_value(&mut snapshot.root, &author_id, &value);
-        }
-
-        let state_value = self.mt035_undo_state_value(&ctx);
-        mt033_set_snapshot_node_value(&mut snapshot.root, MT035_UNDO_STATE_AUTHOR_ID, &state_value);
-        let pane_ids = self
-            .pane_registry
-            .lock()
-            .map(|registry| registry.pane_ids())
-            .unwrap_or_default();
-        let live_bus = crate::interop::InteractionBus::get_or_init(&ctx);
-        let live_counts = crate::interop::InteractionBus::with_try_lock(&live_bus, |bus| {
-            pane_ids
-                .into_iter()
-                .map(|pane_id| {
-                    let count = bus.local_undo_count(&pane_id);
-                    (pane_id, count)
-                })
-                .collect::<Vec<_>>()
-        })
-        .unwrap_or_default();
-        for (pane_id, count) in live_counts {
-            let undo_count_author_id = crate::interop::undo_count_author_id(&pane_id);
-            mt033_set_snapshot_node_value(
-                &mut snapshot.root,
-                &undo_count_author_id,
-                &format!("Undo ({count})"),
-            );
-        }
-
-        if let Some(value) = self.mt035_argus_action_completion.observer_value() {
-            snapshot
-                .root
-                .children
-                .push(crate::accessibility::UiTreeNode {
-                    id: MT035_ARGUS_ACTION_COMPLETION_AUTHOR_ID.to_owned(),
-                    author_id: Some(MT035_ARGUS_ACTION_COMPLETION_AUTHOR_ID.to_owned()),
-                    node_id: egui::Id::new(MT035_ARGUS_ACTION_COMPLETION_AUTHOR_ID).value(),
-                    role: "Status".to_owned(),
-                    label: Some("MT-035 unified undo action completion".to_owned()),
-                    value: Some(value),
-                    disabled: false,
-                    actions: Vec::new(),
-                    bounds: None,
-                    children: Vec::new(),
-                });
-            snapshot.widget_count = snapshot.widget_count.saturating_add(1);
-        }
-    }
-
-    // ── WP-KERNEL-012 MT-079 V5: host-mount lifecycle action completion ─────────────────────────────
-
-    /// The exact `PaneType` a VIEW > Open Editor Surfaces leaf opens, for the leaves whose route is a
-    /// plain `open_content_on_active_pane(pane_type, None)`. `menu.view.open-wiki-projection` is
-    /// deliberately absent: with no bound projection it opens the Quick Switcher rather than a pane,
-    /// so a pane-delta expectation would be a lie about what that leaf does.
-    fn mt079_view_surface_pane_type(author_id: &str) -> Option<PaneType> {
-        if let Some(pane_type) = crate::settings_dialog::feature_from_open_author_id(author_id) {
-            return Some(pane_type);
-        }
-        let pane_type = match author_id {
-            "menu.view.open-code-editor" => PaneType::CodeSymbol,
-            "menu.view.open-rich-note" => PaneType::LoomWikiPage,
-            "menu.view.open-runtime-chat" => PaneType::RuntimeChat,
-            "menu.view.open-canvas" => PaneType::AtelierEditor,
-            "menu.view.open-loom-search" => PaneType::LoomSearchV2,
-            "menu.view.open-find-in-files" => PaneType::FindInFiles,
-            "menu.view.open-daily-journal" => PaneType::LoomDailyJournal,
-            "menu.view.open-knowledge-graph" => {
-                crate::editor_pane_factories::placeholder_pane_type(
-                    crate::editor_pane_factories::GRAPH_VIEW_PANE_LABEL,
-                )
-            }
-            "menu.view.open-folders" => crate::editor_pane_factories::placeholder_pane_type(
-                crate::editor_pane_factories::FOLDER_TREE_PANE_LABEL,
-            ),
-            "menu.view.open-tags" => crate::editor_pane_factories::placeholder_pane_type(
-                crate::editor_pane_factories::TAGS_PANE_LABEL,
-            ),
-            "menu.view.open-block-collections" => {
-                crate::editor_pane_factories::placeholder_pane_type(
-                    crate::editor_pane_factories::BLOCK_COLLECTIONS_PANE_LABEL,
-                )
-            }
-            "menu.view.open-diff-editor" => crate::editor_pane_factories::placeholder_pane_type(
-                crate::editor_pane_factories::DIFF_MERGE_PANE_LABEL,
-            ),
-            _ => return None,
-        };
-        Some(pane_type)
-    }
-
-    /// The ONE shared intent helper both the declaration and the dispatch binding build their
-    /// semantic from, so an inspected declaration and its bound completion can never drift into
-    /// differently-shaped JSON (the acknowledgement compares them byte-for-byte). Deliberately
-    /// IDENTITY-ONLY: volatile pre-state (tab counts) lives in the observer's expectation, never in
-    /// the semantic, because the declaration is published one snapshot before the dispatch frame.
-    fn mt079_open_surface_semantic(author_id: &str) -> Option<String> {
-        let pane_type = Self::mt079_view_surface_pane_type(author_id)?;
-        Some(
-            serde_json::json!({
-                "action": "mt079.open-editor-surface",
-                "target": author_id,
-                "pane_type": pane_type.label(),
-            })
-            .to_string(),
-        )
-    }
-
-    /// The shared intent helper for a tab close button (`tab-close-{pane_id}-{index}`).
-    fn mt079_close_tab_semantic(author_id: &str, pane_id: &str, index: usize) -> String {
-        serde_json::json!({
-            "action": "mt079.close-mounted-tab",
-            "target": author_id,
-            "pane_id": pane_id,
-            "tab_index": index,
-        })
-        .to_string()
-    }
-
-    /// The shared intent helper for a pane-header / tab "Pop Out" entry. The detached pane identity is
-    /// deliberately NOT part of the semantic: the context-menu owner is not addressable from the
-    /// snapshot projection, so including it would let the declaration and the dispatch binding drift.
-    /// The exact pane id is carried by the expectation and republished in the terminal detail.
-    fn mt079_pop_out_semantic(author_id: &str) -> String {
-        serde_json::json!({
-            "action": "mt079.pop-out-mounted-pane",
-            "target": author_id,
-        })
-        .to_string()
-    }
-
-    /// Parse a tab close button's stable `tab-close-{pane_id}-{index}` author id. Pane ids themselves
-    /// contain `-`, so the INDEX is split off the tail.
-    fn mt079_parse_tab_close_author_id(author_id: &str) -> Option<(String, usize)> {
-        let rest = author_id.strip_prefix("tab-close-")?;
-        let (pane_id, index) = rest.rsplit_once('-')?;
-        if pane_id.is_empty() {
-            return None;
-        }
-        Some((pane_id.to_owned(), index.parse().ok()?))
-    }
-
-    /// Sample the AUTHORITATIVE live tab/pane facts the host-mount observer reconciles against.
-    fn mt079_host_mount_observation(&self) -> Mt079HostMountObservation {
-        let mut pane_tabs: Vec<(String, usize)> = self
-            .tab_bar_states
-            .iter()
-            .map(|(pane_id, bar)| (pane_id.as_ref().to_owned(), bar.tabs.len()))
-            .collect();
-        pane_tabs.sort();
-        let total_tabs = pane_tabs.iter().map(|(_, count)| *count).sum();
-        let active_tab = self
-            .active_pane
-            .as_ref()
-            .and_then(|pane_id| self.tab_bar_states.get(pane_id))
-            .and_then(|bar| bar.active());
-        let mut observation = Mt079HostMountObservation {
-            pane_tabs,
-            total_tabs,
-            active_pane_id: self.active_pane.as_ref().map(ToString::to_string),
-            active_tab_pane_type_label: active_tab.map(|tab| tab.pane_type.label()),
-            active_tab_content_id: active_tab.and_then(|tab| tab.content_id.clone()),
-            ..Mt079HostMountObservation::default()
-        };
-        match self.mt079_host_mount_completion.0.expectation() {
-            Some(Mt079HostMountExpectation::OpenSurface {
-                target_pane_id,
-                pane_type_label,
-                ..
-            }) => {
-                let instances = self
-                    .tab_bar_states
-                    .get(&PaneId::from(target_pane_id.as_str()))
-                    .map(|bar| {
-                        bar.tabs
-                            .iter()
-                            .filter(|tab| {
-                                &tab.pane_type.label() == pane_type_label
-                                    && tab.content_id.is_none()
-                            })
-                            .count()
-                    })
-                    .unwrap_or_default();
-                observation.target_pane_hosts_type = instances > 0;
-                observation.target_pane_type_instances = instances;
-            }
-            Some(Mt079HostMountExpectation::CloseTab {
-                pane_id,
-                closed_pane_type_label,
-                closed_content_id,
-                ..
-            }) => {
-                observation.closed_identity_absent = self
-                    .tab_bar_states
-                    .get(&PaneId::from(pane_id.as_str()))
-                    .map(|bar| {
-                        !bar.tabs.iter().any(|tab| {
-                            &tab.pane_type.label() == closed_pane_type_label
-                                && &tab.content_id == closed_content_id
-                        })
-                    })
-                    .unwrap_or(true);
-            }
-            Some(Mt079HostMountExpectation::PopOut { pane_id }) => {
-                let pane_id = PaneId::from(pane_id.as_str());
-                observation.popped_out = self.popout_manager.is_popped_out(&pane_id);
-                observation.pane_record_present = self
-                    .pane_registry
-                    .lock()
-                    .map(|registry| registry.get(&pane_id).is_some())
-                    .unwrap_or(false);
-            }
-            None => {}
-        }
-        observation
-    }
-
-    /// Bind the canonical Argus click that is dispatching THIS frame to a VIEW open-surface action.
-    /// Captures the pre-dispatch tab facts so the reconciler can prove an exact reuse-or-create
-    /// outcome (and reject a duplicate) rather than accepting "a matching pane exists now".
-    fn mt079_begin_open_surface(&mut self, author_id: &str) -> bool {
-        let Some(pane_type) = Self::mt079_view_surface_pane_type(author_id) else {
-            return false;
-        };
-        let Some(semantic) = Self::mt079_open_surface_semantic(author_id) else {
-            return false;
-        };
-        let Some(target_pane) = self.module_target_pane() else {
-            return false;
-        };
-        let pane_type_label = pane_type.label();
-        let prior_pane_tabs = self
-            .tab_bar_states
-            .get(&target_pane)
-            .map(|bar| bar.tabs.len())
-            .unwrap_or_default();
-        let expect_reuse = self
-            .tab_bar_states
-            .get(&target_pane)
-            .map(|bar| {
-                bar.tabs
-                    .iter()
-                    .any(|tab| tab.pane_type.label() == pane_type_label && tab.content_id.is_none())
-            })
-            .unwrap_or(false);
-        let prior_total_tabs = self.tab_bar_states.values().map(|bar| bar.tabs.len()).sum();
-        self.mt079_host_mount_completion.begin(
-            author_id.to_owned(),
-            semantic,
-            Mt079HostMountExpectation::OpenSurface {
-                target_pane_id: target_pane.as_ref().to_owned(),
-                pane_type_label,
-                prior_pane_tabs,
-                prior_total_tabs,
-                expect_reuse,
-            },
-        )
-    }
-
-    /// Bind a canonical Argus tab-close click to its exact closed tab identity + sibling baseline.
-    fn mt079_begin_close_tab(&mut self, author_id: &str, pane_id: &PaneId, index: usize) -> bool {
-        let Some(bar) = self.tab_bar_states.get(pane_id) else {
-            return false;
-        };
-        let Some(tab) = bar.tabs.get(index) else {
-            return false;
-        };
-        let closed_pane_type_label = tab.pane_type.label();
-        let closed_content_id = tab.content_id.clone();
-        let prior_pane_tabs = bar.tabs.len();
-        let prior_total_tabs = self.tab_bar_states.values().map(|bar| bar.tabs.len()).sum();
-        let mut prior_sibling_tabs: Vec<(String, usize)> = self
-            .tab_bar_states
-            .iter()
-            .filter(|(sibling, _)| *sibling != pane_id)
-            .map(|(sibling, bar)| (sibling.as_ref().to_owned(), bar.tabs.len()))
-            .collect();
-        prior_sibling_tabs.sort();
-        let semantic = Self::mt079_close_tab_semantic(author_id, pane_id.as_ref(), index);
-        self.mt079_host_mount_completion.begin(
-            author_id.to_owned(),
-            semantic,
-            Mt079HostMountExpectation::CloseTab {
-                pane_id: pane_id.as_ref().to_owned(),
-                closed_pane_type_label,
-                closed_content_id,
-                prior_pane_tabs,
-                prior_total_tabs,
-                prior_sibling_tabs,
-            },
-        )
-    }
-
-    /// Bind a canonical Argus "Pop Out" click to its exact detached pane identity.
-    fn mt079_begin_pop_out(&mut self, author_id: &str, pane_id: &PaneId) -> bool {
-        let semantic = Self::mt079_pop_out_semantic(author_id);
-        self.mt079_host_mount_completion.begin(
-            author_id.to_owned(),
-            semantic,
-            Mt079HostMountExpectation::PopOut {
-                pane_id: pane_id.as_ref().to_owned(),
-            },
-        )
-    }
-
-    /// Project the MT-079 host-mount declarations onto every steerable host-mount target present in
-    /// the fresh snapshot, reconcile the in-flight action against authoritative live tab/pane state,
-    /// and publish the durable observer the ActionChannel acknowledges.
-    fn project_mt079_host_mount_completion(
-        &mut self,
-        snapshot: &mut crate::accessibility::UiTreeSnapshot,
-    ) {
-        let observation = self.mt079_host_mount_observation();
-        self.mt079_host_mount_completion.reconcile(&observation);
-
-        let mut declarations: Vec<(String, String)> = Vec::new();
-        for node in snapshot.iter_nodes() {
-            let Some(author_id) = node.author_id.as_deref() else {
-                continue;
-            };
-            let semantic = if let Some(semantic) = Self::mt079_open_surface_semantic(author_id) {
-                semantic
-            } else if let Some((pane_id, index)) = Self::mt079_parse_tab_close_author_id(author_id)
-            {
-                Self::mt079_close_tab_semantic(author_id, &pane_id, index)
-            } else if matches!(
-                author_id,
-                MT079_PANE_POP_OUT_TARGET | MT079_TAB_POP_OUT_TARGET
-            ) {
-                Self::mt079_pop_out_semantic(author_id)
-            } else {
-                continue;
-            };
-            if let Some(value) = self.mt079_host_mount_completion.declaration(&semantic) {
-                declarations.push((author_id.to_owned(), value));
-            }
-        }
-        for (author_id, value) in declarations {
-            mt033_set_snapshot_node_value(&mut snapshot.root, &author_id, &value);
-        }
-
-        if let Some(value) = self.mt079_host_mount_completion.observer_value() {
-            snapshot
-                .root
-                .children
-                .push(crate::accessibility::UiTreeNode {
-                    id: MT079_HOST_MOUNT_COMPLETION_AUTHOR_ID.to_owned(),
-                    author_id: Some(MT079_HOST_MOUNT_COMPLETION_AUTHOR_ID.to_owned()),
-                    node_id: egui::Id::new(MT079_HOST_MOUNT_COMPLETION_AUTHOR_ID).value(),
-                    role: "Status".to_owned(),
-                    label: Some("MT-079 host-mount action completion".to_owned()),
-                    value: Some(value),
-                    disabled: false,
-                    actions: Vec::new(),
-                    bounds: None,
-                    children: Vec::new(),
-                });
-            snapshot.widget_count = snapshot.widget_count.saturating_add(1);
-        }
-    }
-
-    fn project_mt036_flight_recorder_open_completion(
-        &mut self,
-        snapshot: &mut crate::accessibility::UiTreeSnapshot,
-    ) {
-        let pane_mounted = snapshot.iter_nodes().any(|node| {
-            node.author_id.as_deref()
-                == Some(crate::flight_recorder_pane::FLIGHT_RECORDER_PANE_AUTHOR_ID)
-        });
-        let targeted_active_pane = self
-            .mt036_flight_recorder_open_completion
-            .expected_pane_id
-            .as_deref()
-            .zip(self.active_pane.as_ref())
-            .is_some_and(|(expected, active)| {
-                expected == active.as_ref()
-                    && self
-                        .tab_bar_states
-                        .get(active)
-                        .and_then(|bar| bar.active())
-                        .is_some_and(|tab| tab.pane_type == PaneType::FlightRecorder)
-            });
-        self.mt036_flight_recorder_open_completion
-            .complete_if_mounted(pane_mounted && targeted_active_pane);
-
-        for target in ["menu.operator.flight-recorder", "menu.run.flight-recorder"] {
-            if let Some(value) = self
-                .mt036_flight_recorder_open_completion
-                .declaration(target)
-            {
-                mt033_set_snapshot_node_value(&mut snapshot.root, target, &value);
-            }
-        }
-
-        if let Some(value) = self.mt036_flight_recorder_open_completion.observer_value() {
-            snapshot
-                .root
-                .children
-                .push(crate::accessibility::UiTreeNode {
-                    id: MT036_FLIGHT_RECORDER_OPEN_COMPLETION_AUTHOR_ID.to_owned(),
-                    author_id: Some(MT036_FLIGHT_RECORDER_OPEN_COMPLETION_AUTHOR_ID.to_owned()),
-                    node_id: egui::Id::new(MT036_FLIGHT_RECORDER_OPEN_COMPLETION_AUTHOR_ID).value(),
-                    role: "Status".to_owned(),
-                    label: Some("MT-036 Flight Recorder open completion".to_owned()),
-                    value: Some(value),
-                    disabled: false,
-                    actions: Vec::new(),
-                    bounds: None,
-                    children: Vec::new(),
-                });
-            snapshot.widget_count = snapshot.widget_count.saturating_add(1);
-        }
-    }
-
-    fn project_mt046_quick_switcher_open_completion(
-        &mut self,
-        snapshot: &mut crate::accessibility::UiTreeSnapshot,
-    ) {
-        let dialog_mounted = snapshot.iter_nodes().any(|node| {
-            node.author_id.as_deref() == Some(crate::quick_switcher::SWITCHER_DIALOG_AUTHOR_ID)
-        });
-        let search_mounted = snapshot.iter_nodes().any(|node| {
-            node.author_id.as_deref() == Some(crate::quick_switcher::SWITCHER_SEARCH_AUTHOR_ID)
-        });
-        self.mt046_quick_switcher_open_completion
-            .complete_if_mounted(
-                self.quick_switcher_open,
-                self.quick_switcher_open_count,
-                dialog_mounted,
-                search_mounted,
-            );
-
-        for target in [
-            "menu.edit.quick-switcher",
-            "menu.view.open-quick-switcher",
-            "menu.go.quick-switcher",
-        ] {
-            if let Some(value) = self
-                .mt046_quick_switcher_open_completion
-                .declaration(target)
-            {
-                mt033_set_snapshot_node_value(&mut snapshot.root, target, &value);
-            }
-        }
-
-        if let Some(value) = self.mt046_quick_switcher_open_completion.observer_value() {
-            snapshot
-                .root
-                .children
-                .push(crate::accessibility::UiTreeNode {
-                    id: MT046_QUICK_SWITCHER_OPEN_COMPLETION_AUTHOR_ID.to_owned(),
-                    author_id: Some(MT046_QUICK_SWITCHER_OPEN_COMPLETION_AUTHOR_ID.to_owned()),
-                    node_id: egui::Id::new(MT046_QUICK_SWITCHER_OPEN_COMPLETION_AUTHOR_ID).value(),
-                    role: "Status".to_owned(),
-                    label: Some("MT-046 Quick Switcher open completion".to_owned()),
-                    value: Some(value),
-                    disabled: false,
-                    actions: Vec::new(),
-                    bounds: None,
-                    children: Vec::new(),
-                });
-            snapshot.widget_count = snapshot.widget_count.saturating_add(1);
-        }
-    }
-
-    fn project_mt046_quick_switcher_search_completion(
-        &mut self,
-        snapshot: &mut crate::accessibility::UiTreeSnapshot,
-    ) {
-        if !self.mt046_quick_switcher_search_completion.search.is_pending()
-        {
-            let activation = self
-                .mcp_action_channel
-                .lock()
-                .map(|channel| channel.unique_dispatched_activation())
-                .unwrap_or_else(|poisoned| poisoned.into_inner().unique_dispatched_activation());
-            if let Some((target, payload, semantic)) = activation {
-                let expected_semantic = Mt046QuickSwitcherSearchCompletion::semantic();
-                if target == crate::quick_switcher::SWITCHER_SEARCH_ACTION_AUTHOR_ID
-                    && semantic.as_deref() == Some(expected_semantic.as_str())
-                {
-                    let explicit_submission = self.quick_switcher_explicit_search_submission.take();
-                    self.mt046_quick_switcher_search_completion.begin(
-                        payload,
-                        expected_semantic,
-                        explicit_submission,
-                    );
-                }
-            }
-        }
-
-        self.mt046_quick_switcher_search_completion
-            .observe_dispatch_and_delivery(
-                self.quick_switcher_open,
-                &self.quick_switcher_snapshot_query,
-                &self.quick_switcher_search,
-                snapshot,
-            );
-
-        if let Some(value) = self.mt046_quick_switcher_search_completion.declaration() {
-            mt033_set_snapshot_node_value(
-                &mut snapshot.root,
-                crate::quick_switcher::SWITCHER_SEARCH_ACTION_AUTHOR_ID,
-                &value,
-            );
-        }
-        if let Some(value) = self.mt046_quick_switcher_search_completion.observer_value() {
-            snapshot
-                .root
-                .children
-                .push(crate::accessibility::UiTreeNode {
-                    id: MT046_QUICK_SWITCHER_SEARCH_COMPLETION_AUTHOR_ID.to_owned(),
-                    author_id: Some(MT046_QUICK_SWITCHER_SEARCH_COMPLETION_AUTHOR_ID.to_owned()),
-                    node_id: egui::Id::new(MT046_QUICK_SWITCHER_SEARCH_COMPLETION_AUTHOR_ID)
-                        .value(),
-                    role: "Status".to_owned(),
-                    label: Some("MT-046 Quick Switcher search completion".to_owned()),
-                    value: Some(value),
-                    disabled: false,
-                    actions: Vec::new(),
-                    bounds: None,
-                    children: Vec::new(),
-                });
-            snapshot.widget_count = snapshot.widget_count.saturating_add(1);
-        }
-    }
-
-    /// WP-KERNEL-012 MT-028: publish the shell-owned Notes-Search result-navigation observer.
-    ///
-    /// The clicked row is a TRANSIENT target (routing replaces the search surface with the target
-    /// editor on the same pane), so its declaration lives on the row while this durable `Role::Status`
-    /// observer lives on the shell and survives the row's disappearance. `Applied` is published only
-    /// when the exact declared block/content-type pair was routed by THIS shell's MT-028 open queue
-    /// AND that routed tab is bound to the same canonical id in the live tab state.
-    fn project_mt028_loom_search_open_completion(
-        &mut self,
-        snapshot: &mut crate::accessibility::UiTreeSnapshot,
-    ) {
-        if !self.mt028_loom_search_open_completion.is_pending() {
-            let activation = self
-                .mcp_action_channel
-                .lock()
-                .map(|channel| channel.unique_dispatched_activation())
-                .unwrap_or_else(|poisoned| poisoned.into_inner().unique_dispatched_activation());
-            if let Some((target, _payload, Some(semantic))) = activation {
-                if target.starts_with(crate::loom_search_v2::RESULT_AUTHOR_ID_PREFIX)
-                    && semantic.contains("\"open-search-result\"")
-                {
-                    self.mt028_loom_search_open_completion
-                        .begin(target, semantic);
-                }
-            }
-        }
-
-        let routed = self.mt028_loom_search_routed.clone();
-        let mounted = routed.as_ref().is_some_and(|routed| {
-            self.tab_bar_states.values().any(|bar| {
-                bar.tabs.iter().any(|tab| {
-                    tab.pane_type.label() == routed.pane_type_label
-                        && tab.content_id.as_deref() == Some(routed.block_id.as_str())
-                })
-            })
-        });
-        self.mt028_loom_search_open_completion
-            .complete_if_routed(routed.as_ref(), mounted);
-
-        if let Some(value) = self.mt028_loom_search_open_completion.observer_value() {
-            snapshot
-                .root
-                .children
-                .push(crate::accessibility::UiTreeNode {
-                    id: crate::loom_search_v2::OPEN_COMPLETION_AUTHOR_ID.to_owned(),
-                    author_id: Some(crate::loom_search_v2::OPEN_COMPLETION_AUTHOR_ID.to_owned()),
-                    node_id: egui::Id::new(crate::loom_search_v2::OPEN_COMPLETION_AUTHOR_ID)
-                        .value(),
-                    role: "Status".to_owned(),
-                    label: Some("MT-028 Notes Search result navigation completion".to_owned()),
-                    value: Some(value),
-                    disabled: false,
-                    actions: Vec::new(),
-                    bounds: None,
-                    children: Vec::new(),
-                });
-            snapshot.widget_count = snapshot.widget_count.saturating_add(1);
-        }
-    }
-
-    /// MT-029 V5: project the shell-owned Find-in-Files result-navigation observer into the
-    /// authoritative MCP snapshot. `begin` binds the exact dispatched row + its pre-dispatch semantic;
-    /// the terminal transition requires the routed content identity to be mounted on the origin pane.
-    fn project_mt029_find_result_open_completion(
-        &mut self,
-        snapshot: &mut crate::accessibility::UiTreeSnapshot,
-    ) {
-        if !self.mt029_find_result_open_completion.is_pending() {
-            let activation = self
-                .mcp_action_channel
-                .lock()
-                .map(|channel| channel.unique_dispatched_activation())
-                .unwrap_or_else(|poisoned| poisoned.into_inner().unique_dispatched_activation());
-            if let Some((target, _payload, Some(semantic))) = activation {
-                if target.starts_with(crate::find_in_files::RESULT_AUTHOR_ID_PREFIX)
-                    && semantic.contains("\"open-find-result\"")
-                {
-                    self.mt029_find_result_open_completion
-                        .begin(target, semantic);
-                }
-            }
-        }
-
-        if let Some(routed) = self.mt029_find_result_routed.clone() {
-            self.mt029_find_result_open_completion
-                .record_dispatch(routed);
-        }
-        let mounted = self
-            .mt029_find_result_open_completion
-            .expected
-            .clone()
-            .is_some_and(|expected| {
-                self.tab_bar_states.iter().any(|(pane_id, bar)| {
-                    pane_id.as_ref() == expected.pane_id
-                        && bar.tabs.iter().any(|tab| {
-                            tab.pane_type.label() == expected.pane_type_label
-                                && match expected.content_id.as_deref() {
-                                    Some(content_id) => {
-                                        tab.content_id.as_deref() == Some(content_id)
-                                    }
-                                    None => true,
-                                }
-                        })
-                })
-            });
-        self.mt029_find_result_open_completion
-            .complete_if_routed(mounted);
-
-        if let Some(value) = self.mt029_find_result_open_completion.observer_value() {
-            snapshot
-                .root
-                .children
-                .push(crate::accessibility::UiTreeNode {
-                    id: crate::find_in_files::RESULT_OPEN_COMPLETION_AUTHOR_ID.to_owned(),
-                    author_id: Some(
-                        crate::find_in_files::RESULT_OPEN_COMPLETION_AUTHOR_ID.to_owned(),
-                    ),
-                    node_id: egui::Id::new(crate::find_in_files::RESULT_OPEN_COMPLETION_AUTHOR_ID)
-                        .value(),
-                    role: "Status".to_owned(),
-                    label: Some("MT-029 Find-in-Files result navigation completion".to_owned()),
-                    value: Some(value),
-                    disabled: false,
-                    actions: Vec::new(),
-                    bounds: None,
-                    children: Vec::new(),
-                });
-            snapshot.widget_count = snapshot.widget_count.saturating_add(1);
-        }
-    }
-
-    /// MT-068 V5: project the shell-owned Locus chip navigation observer into the authoritative MCP
-    /// snapshot and publish each mounted chip's transient target declaration.
-    ///
-    /// `begin` binds the exact dispatched chip and the semantic tuple that chip already declared, so a
-    /// receipt can never be attached to a different work unit. The terminal transition requires the
-    /// routed record identity this shell actually navigated to be mounted as a `KernelDcc` tab bound to
-    /// that record's canonical content id — never the click being consumed, never the chip vanishing.
-    fn project_mt068_locus_ref_open_completion(
-        &mut self,
-        snapshot: &mut crate::accessibility::UiTreeSnapshot,
-    ) {
-        if !self.mt068_locus_ref_open_completion.is_pending() {
-            let activation = self
-                .mcp_action_channel
-                .lock()
-                .map(|channel| channel.unique_dispatched_activation())
-                .unwrap_or_else(|poisoned| poisoned.into_inner().unique_dispatched_activation());
-            if let Some((target, _payload, Some(semantic))) = activation {
-                if let Some(expected) = Mt068LocusRouted::for_chip_author_id(&target) {
-                    if semantic == expected.semantic(&target) {
-                        self.mt068_locus_ref_open_completion
-                            .begin(target, semantic, expected);
-                    }
-                }
-            }
-        }
-
-        let routed = self.mt068_locus_ref_routed.clone();
-        let mounted = routed.as_ref().is_some_and(|routed| {
-            self.tab_bar_states.values().any(|bar| {
-                bar.tabs.iter().any(|tab| {
-                    tab.pane_type.label() == routed.pane_type_label
-                        && tab.content_id.as_deref() == Some(routed.content_id.as_str())
-                })
-            })
-        });
-        if self
-            .mt068_locus_ref_open_completion
-            .complete_if_routed(routed.as_ref(), mounted)
-        {
-            // The navigation record has now been consumed as this action's proof; a later action must
-            // produce its own.
-            self.mt068_locus_ref_routed = None;
-        }
-
-        let declarations = snapshot
-            .iter_nodes()
-            .filter_map(|node| {
-                let author_id = node.author_id.as_deref()?;
-                let identity = Mt068LocusRouted::for_chip_author_id(author_id)?;
-                let semantic = identity.semantic(author_id);
-                self.mt068_locus_ref_open_completion
-                    .declaration(&semantic)
-                    .map(|value| (author_id.to_owned(), value))
-            })
-            .collect::<Vec<_>>();
-        for (author_id, value) in declarations {
-            mt033_set_snapshot_node_value(&mut snapshot.root, &author_id, &value);
-        }
-
-        if let Some(value) = self.mt068_locus_ref_open_completion.observer_value() {
-            snapshot
-                .root
-                .children
-                .push(crate::accessibility::UiTreeNode {
-                    id: MT068_LOCUS_REF_OPEN_COMPLETION_AUTHOR_ID.to_owned(),
-                    author_id: Some(MT068_LOCUS_REF_OPEN_COMPLETION_AUTHOR_ID.to_owned()),
-                    node_id: egui::Id::new(MT068_LOCUS_REF_OPEN_COMPLETION_AUTHOR_ID).value(),
-                    role: "Status".to_owned(),
-                    label: Some("MT-068 Locus reference navigation completion".to_owned()),
-                    value: Some(value),
-                    disabled: false,
-                    actions: Vec::new(),
-                    bounds: None,
-                    children: Vec::new(),
-                });
-            snapshot.widget_count = snapshot.widget_count.saturating_add(1);
-        }
-    }
-
-    /// The pre-dispatch semantic tuple an MT-117 target declares, or `None` when this author_id is not
-    /// an MT-117 target or its surface currently carries no bindable identity.
-    ///
-    /// Every value here is read BEFORE the action runs and becomes the causal binding the terminal
-    /// state is checked against, so the receipt can never be attached to a different artifact, document,
-    /// calendar event, or activity span.
-    fn mt117_semantic(&self, author_id: &str) -> Option<String> {
-        let semantic = match author_id {
-            crate::stage_pane::STAGE_CAPTURE_EMBED_BACK_AUTHOR_ID => {
-                // Only an ALREADY-terminal embed is a baseline. `Persisting`/`LedgerPending`/`Failed`
-                // are not durable successes, so they must not suppress the transition this click makes.
-                let baseline = self.stage_pane.lock().ok().and_then(|pane| {
-                    match pane.last_embed_back.as_ref() {
-                        Some(crate::stage_pane::EmbedBackOutcome::Embedded {
-                            artifact_id,
-                            sha256,
-                            ..
-                        }) => Some((artifact_id.clone(), sha256.clone())),
-                        _ => None,
-                    }
-                });
-                serde_json::json!({
-                    "action": "stage-embed-back",
-                    "target": author_id,
-                    "baseline_artifact_id": baseline.as_ref().map(|(id, _)| id.as_str()),
-                    "baseline_sha256": baseline.as_ref().map(|(_, sha)| sha.as_str()),
-                })
-            }
-            MT117_RICH_SAVE_TARGET => {
-                let state = self.active_rich_state();
-                let state = state.lock().ok()?;
-                let save = state.save.as_ref()?;
-                serde_json::json!({
-                    "action": "save-rich-document",
-                    "target": author_id,
-                    "document_id": save.document_id(),
-                    "baseline_doc_version": save.doc_version,
-                })
-            }
-            id if id
-                == crate::rich_editor::daily_notes::date_nav::DAILY_JOURNAL_DATE_NAV_AUTHOR_IDS
-                    .next_day =>
-            {
-                // The baseline is the CURRENTLY displayed date. Navigation is what this click must
-                // durably produce, so the header still reading this value means it has not happened.
-                let journal = self.editor_mounts.secondary.daily_journal.lock().ok()?;
-                serde_json::json!({
-                    "action": "journal-date-nav",
-                    "target": author_id,
-                    "baseline_date_display": journal.nav.current_display(),
-                })
-            }
-            crate::graph::daily_journal_panel::DAILY_JOURNAL_CALENDAR_EVENT_CHIP_AUTHOR_ID => {
-                let journal = self.editor_mounts.secondary.daily_journal.lock().ok()?;
-                let event = journal.event.as_ref()?;
-                // MT-130: the chip's structured DOMAIN identity travels inside this semantic.
-                //
-                // The chip node can carry exactly one AccessKit value, and two readers want it:
-                // `pending_click_completion` parses the WHOLE value as a closed
-                // `handshake.click-completion/v1` token (deny_unknown_fields), while the MT-067 proof
-                // reads `calendar_event_id` / `daily_note_doc_id` off that same value. A merged object
-                // satisfies the second and makes the FIRST fail to parse, which is why every chip
-                // receipt was indeterminate with "click target disappeared before its effect could be
-                // observed" - the declaration never registered at all.
-                //
-                // Carrying the domain identity in `semantic_value` keeps BOTH properties on the same
-                // node: the token stays closed, and the exact event + daily-note binding stays
-                // addressable. Nothing is relaxed and no other microtask's predicate is rewritten -
-                // the MT-067 reader is pointed at where the product now publishes it.
-                serde_json::json!({
-                    "action": "open-calendar-event",
-                    "target": author_id,
-                    "calendar_event_id": event.id,
-                    "daily_note_doc_id": event
-                        .daily_note_doc_id
-                        .as_ref()
-                        .map(crate::interop::DocId::as_str),
-                })
-            }
-            crate::graph::daily_journal_panel::CALENDAR_EVENT_ACTIVITY_TAB_AUTHOR_ID => {
-                let journal = self.editor_mounts.secondary.daily_journal.lock().ok()?;
-                let event = journal.event.as_ref()?;
-                let spans = match &journal.activity {
-                    crate::graph::daily_journal_panel::ActivityCorrelation::Spans(spans) => spans,
-                    _ => return None,
-                };
-                // Bind the EXACT span already correlated to this event, plus the exact documents it
-                // says were edited during it. Both are read from persisted interop state, never
-                // invented, so an activation that renders a DIFFERENT span cannot terminalize.
-                let span = spans
-                    .iter()
-                    .find(|span| span.calendar_event_id.as_deref() == Some(event.id.as_str()))?;
-                serde_json::json!({
-                    "action": "open-calendar-activity",
-                    "target": author_id,
-                    "calendar_event_id": event.id,
-                    "activity_span_id": span.span_id,
-                    "edited_document_ids": span
-                        .edited_doc_ids
-                        .iter()
-                        .map(|doc| doc.as_str())
-                        .collect::<Vec<_>>(),
-                })
-            }
-            _ => return None,
-        }
-        .to_string();
-        // MT-113 authoring contract: an over-budget field would make `serialize_*` return `None` and
-        // silently disable the very token this MT adds. Refuse to publish an unbindable declaration
-        // instead, so the receipt stays an honest `indeterminate` rather than a broken acknowledgement.
-        (semantic.len() <= crate::mcp::action::MAX_CLICK_COMPLETION_SEMANTIC_BYTES)
-            .then_some(semantic)
-    }
-
-    /// Request ONE independent re-read of canonical document state for a dispatched save.
-    ///
-    /// This is the save action's authoritative effect: a fresh authoritative GET, NOT the frontend's own
-    /// save response and NOT the local dirty flag. It is spawned off the frame thread (HBR-QUIET) and is
-    /// issued only while an Argus-bound observation is `Pending`, which is what keeps the observer
-    /// proof-only.
-    fn mt117_request_save_readback(&self, document_id: &str) -> bool {
-        let Some(handle) = self.runtime_handle.clone() else {
-            return false;
-        };
-        let client =
-            crate::backend_client::RichDocClient::new(&self.rich_doc_base_url, handle.clone())
-                .with_authenticated_context(self.local_account.context.clone());
-        let cell = Arc::clone(&self.mt117_save_readback_cell);
-        let document_id = document_id.to_owned();
-        handle.spawn(async move {
-            let result = client
-                .load_document(&document_id)
-                .await
-                .map(|body| body.doc_version)
-                .map_err(|error| error.to_string());
-            if let Ok(mut slot) = cell.lock() {
-                *slot = Some(Mt117SaveReadback {
-                    document_id,
-                    result,
-                });
-            }
-        });
-        true
-    }
-
-    /// Advance the in-flight MT-117 action against its AUTHORITATIVE durable effect, read from the live
-    /// app model and from `snapshot` — the SAME fresh tree `ActionChannel::acknowledge_after_render`
-    /// then acknowledges the receipt against.
-    fn mt117_advance(&mut self, snapshot: &crate::accessibility::UiTreeSnapshot) {
-        if !self.mt117_interop_action_completion.is_pending() {
-            return;
-        }
-        let Some(expectation) = self.mt117_interop_action_completion.expectation.clone() else {
-            return;
-        };
-        match expectation {
-            Mt117Expectation::JournalDateNav {
-                baseline_date_display,
-            } => {
-                // The authoritative durable effect of a date-nav click is that the journal actually
-                // navigated: the date header, read from the SAME fresh tree the ActionChannel
-                // acknowledges, now shows a DIFFERENT date than it did at declaration time. Reading
-                // it from the snapshot rather than from panel state keeps this bound to what the
-                // operator and a steering model can both observe.
-                let Some(header) = mt117_snapshot_value(
-                    snapshot,
-                    crate::graph::daily_journal_panel::DAILY_JOURNAL_DATE_HEADER_AUTHOR_ID,
-                ) else {
-                    return;
-                };
-                if header == baseline_date_display {
-                    // Still the pre-click date: navigation has not landed. Stay Pending so the
-                    // bounded window can publish a typed rejection rather than a false Applied.
-                    return;
-                }
-                let header = header.to_owned();
-                self.mt117_interop_action_completion.complete_applied(
-                    serde_json::json!({
-                        "schema_id": "hsk.wp_kernel_012.mt_117.journal_date_nav_applied@1",
-                        "baseline_date_display": baseline_date_display,
-                        "resulting_date_display": header,
-                        "date_header_author_id":
-                            crate::graph::daily_journal_panel::DAILY_JOURNAL_DATE_HEADER_AUTHOR_ID,
-                    })
-                    .to_string(),
-                );
-            }
-            Mt117Expectation::StageEmbedBack {
-                baseline_artifact_id,
-                baseline_sha256,
-            } => {
-                let outcome = self
-                    .stage_pane
-                    .lock()
-                    .ok()
-                    .and_then(|pane| pane.last_embed_back.clone());
-                let Some(crate::stage_pane::EmbedBackOutcome::Embedded {
-                    artifact_id,
-                    sha256,
-                    target_pane,
-                }) = outcome
-                else {
-                    return;
-                };
-                // Single-use: an embed identical to the one already terminal before dispatch is the
-                // PRIOR action's success and can never be replayed as proof of this one.
-                let baseline = baseline_artifact_id.zip(baseline_sha256);
-                if baseline.as_ref() == Some(&(artifact_id.clone(), sha256.clone())) {
-                    return;
-                }
-                let short_sha = sha256.chars().take(12).collect::<String>();
-                let status = mt117_snapshot_value(
-                    snapshot,
-                    crate::stage_pane::STAGE_EMBED_BACK_STATUS_AUTHOR_ID,
-                );
-                if !status
-                    .is_some_and(|value| value.contains(&artifact_id) && value.contains(&short_sha))
-                {
-                    return;
-                }
-                self.mt117_interop_action_completion.complete_applied(
-                    serde_json::json!({
-                        "schema_id": "hsk.wp_kernel_012.mt_117.stage_embed_back_applied@1",
-                        "persisted_artifact_id": artifact_id,
-                        "persisted_sha256": sha256,
-                        "persisted_short_sha256": short_sha,
-                        "embed_target_pane": target_pane,
-                        "status_node_author_id":
-                            crate::stage_pane::STAGE_EMBED_BACK_STATUS_AUTHOR_ID,
-                        "ledger_acknowledged": true,
-                    })
-                    .to_string(),
-                );
-            }
-            Mt117Expectation::RichSave {
-                document_id,
-                baseline_doc_version,
-            } => {
-                // A delivered readback is terminal either way: it is an independent canonical re-read,
-                // so it can prove the advance OR prove it did not happen.
-                let delivered = self
-                    .mt117_save_readback_cell
-                    .lock()
-                    .ok()
-                    .and_then(|mut slot| slot.take());
-                if let Some(readback) = delivered {
-                    if readback.document_id != document_id {
-                        // A re-read of some OTHER document can never acknowledge this action.
-                        return;
-                    }
-                    match readback.result {
-                        Ok(observed) if observed > baseline_doc_version => {
-                            self.mt117_interop_action_completion.complete_applied(
-                                serde_json::json!({
-                                    "schema_id":
-                                        "hsk.wp_kernel_012.mt_117.rich_save_applied@1",
-                                    "document_id": document_id,
-                                    "baseline_doc_version": baseline_doc_version,
-                                    "readback_doc_version": observed,
-                                    "readback": "GET /knowledge/documents/{document_id}",
-                                    "proof": "advanced doc_version from a fresh authoritative re-read",
-                                })
-                                .to_string(),
-                            );
-                        }
-                        Ok(observed) => self.mt117_interop_action_completion.complete_failed(
-                            format!(
-                                "the fresh authoritative re-read of {document_id} reports doc_version {observed}, which did not advance past the pre-dispatch {baseline_doc_version}"
-                            ),
-                            serde_json::json!({
-                                "schema_id": "hsk.wp_kernel_012.mt_117.rich_save_not_advanced@1",
-                                "document_id": document_id,
-                                "baseline_doc_version": baseline_doc_version,
-                                "readback_doc_version": observed,
-                            })
-                            .to_string(),
-                        ),
-                        Err(error) => self.mt117_interop_action_completion.complete_failed(
-                            format!(
-                                "the fresh authoritative re-read of {document_id} failed: {error}"
-                            ),
-                            serde_json::json!({
-                                "schema_id": "hsk.wp_kernel_012.mt_117.rich_save_readback_failed@1",
-                                "document_id": document_id,
-                                "baseline_doc_version": baseline_doc_version,
-                                "readback_error": error,
-                            })
-                            .to_string(),
-                        ),
-                    }
-                    return;
-                }
-                if self.mt117_interop_action_completion.save_readback_requested {
-                    return;
-                }
-                // Only ask for the re-read once the mounted SaveManager has actually SETTLED a save —
-                // a re-read issued mid-flight would race the write and could read the pre-save version.
-                let settled = {
-                    let state = self.active_rich_state();
-                    let state = state
-                        .lock()
-                        .unwrap_or_else(|poisoned| poisoned.into_inner());
-                    state.save.as_ref().is_some_and(|save| {
-                        save.document_id() == document_id
-                            && !save.is_saving()
-                            && save.doc_version > baseline_doc_version
-                            && save.last_save_receipt_event_id.is_some()
-                    })
-                };
-                if settled && self.mt117_request_save_readback(&document_id) {
-                    self.mt117_interop_action_completion.save_readback_requested = true;
-                }
-            }
-            Mt117Expectation::CalendarEvent { calendar_event_id } => {
-                // The TabBarState routing model is not projected as an addressable value, so the exact
-                // event must own the ACTIVE tab of the ACTIVE pane in the live model AND be exposed by
-                // the mounted Details projection in this same terminal tree.
-                let active_tab_is_the_event = self
-                    .active_pane
-                    .as_ref()
-                    .and_then(|pane| self.tab_bar_states.get(pane))
-                    .and_then(|bar| bar.tabs.get(bar.active_index))
-                    .is_some_and(|tab| {
-                        tab.pane_type == PaneType::CalendarEvent
-                            && tab.content_id.as_deref() == Some(calendar_event_id.as_str())
-                    });
-                let details_expose_the_event = mt117_snapshot_value(
-                    snapshot,
-                    crate::graph::daily_journal_panel::CALENDAR_EVENT_DETAILS_AUTHOR_ID,
-                )
-                .is_some_and(|value| value.contains(&calendar_event_id));
-                let pane_mounted = snapshot
-                    .find_by_author_id(
-                        crate::graph::daily_journal_panel::CALENDAR_EVENT_PANE_AUTHOR_ID,
-                    )
-                    .is_some();
-                if active_tab_is_the_event && details_expose_the_event && pane_mounted {
-                    self.mt117_interop_action_completion.complete_applied(
-                        serde_json::json!({
-                            "schema_id": "hsk.wp_kernel_012.mt_117.calendar_event_applied@1",
-                            "mounted_calendar_event_id": calendar_event_id,
-                            "active_tab_pane_type": PaneType::CalendarEvent.label(),
-                            "details_author_id":
-                                crate::graph::daily_journal_panel::CALENDAR_EVENT_DETAILS_AUTHOR_ID,
-                            "pane_author_id":
-                                crate::graph::daily_journal_panel::CALENDAR_EVENT_PANE_AUTHOR_ID,
-                        })
-                        .to_string(),
-                    );
-                }
-            }
-            Mt117Expectation::CalendarActivity {
-                calendar_event_id,
-                activity_span_id,
-                edited_document_ids,
-            } => {
-                let span_author = crate::graph::daily_journal_panel::calendar_event_span_author_id(
-                    &activity_span_id,
-                );
-                if snapshot.find_by_author_id(&span_author).is_none() {
-                    return;
-                }
-                let observed_documents = edited_document_ids
-                    .iter()
-                    .filter(|doc_id| {
-                        let author = crate::graph::daily_journal_panel::activity_item_author_id(
-                            &crate::interop::DocId::from((*doc_id).clone()),
-                        );
-                        snapshot.find_by_author_id(&author).is_some()
-                    })
-                    .cloned()
-                    .collect::<Vec<_>>();
-                if observed_documents.is_empty() {
-                    return;
-                }
-                self.mt117_interop_action_completion.complete_applied(
-                    serde_json::json!({
-                        "schema_id": "hsk.wp_kernel_012.mt_117.calendar_activity_applied@1",
-                        "calendar_event_id": calendar_event_id,
-                        "activity_span_id": activity_span_id,
-                        "span_author_id": span_author,
-                        "declared_edited_document_ids": edited_document_ids,
-                        "observed_edited_document_ids": observed_documents,
-                    })
-                    .to_string(),
-                );
-            }
-        }
-    }
-
-    /// MT-117: project the shell-owned Stage / rich-save / Calendar observer into the authoritative MCP
-    /// snapshot and publish each mounted target's declaration.
-    fn project_mt117_interop_action_completion(
-        &mut self,
-        snapshot: &mut crate::accessibility::UiTreeSnapshot,
-    ) {
-        if !self.mt117_interop_action_completion.is_pending() {
-            let activation = self
-                .mcp_action_channel
-                .lock()
-                .map(|channel| channel.unique_dispatched_activation())
-                .unwrap_or_else(|poisoned| poisoned.into_inner().unique_dispatched_activation());
-            if let Some((target, _payload, Some(semantic))) = activation {
-                if let Some(expectation) = Mt117Expectation::from_semantic(&target, &semantic) {
-                    // A stale readback from an earlier action must never acknowledge this one.
-                    if let Ok(mut slot) = self.mt117_save_readback_cell.lock() {
-                        *slot = None;
-                    }
-                    self.mt117_interop_action_completion
-                        .begin(target, semantic, expectation);
-                }
-            }
-        }
-
-        self.mt117_advance(snapshot);
-
-        // BOUNDED polling: an effect that never arrives fails with a TYPED rejection instead of leaving
-        // the observer pending forever, which would block every LATER action from binding at all.
-        if self
-            .mt117_interop_action_completion
-            .observation_window_elapsed()
-        {
-            let expectation = self.mt117_interop_action_completion.expectation.clone();
-            let target = self
-                .mt117_interop_action_completion
-                .pending_target
-                .clone()
-                .unwrap_or_default();
-            self.mt117_interop_action_completion.complete_failed(
-                format!(
-                    "the MT-117 durable effect for {target} did not appear within the bounded {}s observation window",
-                    MT117_OBSERVATION_WINDOW.as_secs()
-                ),
-                serde_json::json!({
-                    "schema_id": "hsk.wp_kernel_012.mt_117.observation_window_elapsed@1",
-                    "target": target,
-                    "expectation": format!("{expectation:?}"),
-                    "save_readback_requested":
-                        self.mt117_interop_action_completion.save_readback_requested,
-                })
-                .to_string(),
-            );
-        }
-
-        let declarations = snapshot
-            .iter_nodes()
-            .filter_map(|node| {
-                let author_id = node.author_id.as_deref()?;
-                let semantic = self.mt117_semantic(author_id)?;
-                self.mt117_interop_action_completion
-                    .declaration(author_id, &semantic, mt117_target_mode(author_id))
-                    .map(|value| (author_id.to_owned(), value))
-            })
-            .collect::<Vec<_>>();
-        for (author_id, value) in declarations {
-            // MT-130: the declaration now OWNS the chip value outright.
-            //
-            // It was previously MERGED into the chip domain object, because test_calendar_interop
-            // reads calendar_event_id / daily_note_doc_id straight off this node and clobbering
-            // put them out of reach. But a merged object is not a valid closed token:
-            // pending_click_completion parses the WHOLE value as ClickCompletionToken, which
-            // carries deny_unknown_fields, so the foreign domain keys made that parse fail and NO
-            // completion was ever registered. Every chip receipt came back indeterminate with
-            // "click target disappeared before its effect could be observed" - a string emitted
-            // ONLY from the generic no-completion arm, which is what proved the declaration never
-            // parsed rather than merely failing later.
-            //
-            // The domain identity is not lost. mt117_semantic now carries calendar_event_id AND
-            // daily_note_doc_id inside the token semantic_value, on the SAME node, so both readers
-            // are satisfied without relaxing the token schema and without rewriting another
-            // microtask terminal predicate. When MT-117 publishes nothing, the panel own domain
-            // value remains exactly as before.
-            mt033_set_snapshot_node_value(&mut snapshot.root, &author_id, &value);
-        }
-
-        if let Some(value) = self.mt117_interop_action_completion.observer_value() {
-            snapshot
-                .root
-                .children
-                .push(crate::accessibility::UiTreeNode {
-                    id: MT117_INTEROP_ACTION_COMPLETION_AUTHOR_ID.to_owned(),
-                    author_id: Some(MT117_INTEROP_ACTION_COMPLETION_AUTHOR_ID.to_owned()),
-                    node_id: egui::Id::new(MT117_INTEROP_ACTION_COMPLETION_AUTHOR_ID).value(),
-                    role: "Status".to_owned(),
-                    label: Some(
-                        "MT-117 Stage, rich-save and Calendar action completion".to_owned(),
-                    ),
-                    value: Some(value),
-                    disabled: false,
-                    actions: Vec::new(),
-                    bounds: None,
-                    children: Vec::new(),
-                });
-            snapshot.widget_count = snapshot.widget_count.saturating_add(1);
-        }
-    }
-
-    fn project_mt046_ckc_module_completion(
-        &mut self,
-        snapshot: &mut crate::accessibility::UiTreeSnapshot,
-    ) {
-        if !self.mt046_ckc_module_completion.0.is_pending()
-        {
-            let activation = self
-                .mcp_action_channel
-                .lock()
-                .map(|channel| channel.unique_dispatched_activation())
-                .unwrap_or_else(|poisoned| poisoned.into_inner().unique_dispatched_activation());
-            if let Some((target, _payload, semantic)) = activation {
-                let expected_semantic = Mt046CkcModuleCompletion::semantic();
-                if target == Mt046CkcModuleCompletion::TARGET
-                    && semantic.as_deref() == Some(expected_semantic.as_str())
-                {
-                    self.mt046_ckc_module_completion.begin(expected_semantic);
-                }
-            }
-        }
-
-        self.mt046_ckc_module_completion
-            .complete_if_selected(self.module_switcher.active());
-
-        if let Some(value) = self.mt046_ckc_module_completion.declaration() {
-            mt033_set_snapshot_node_value(
-                &mut snapshot.root,
-                Mt046CkcModuleCompletion::TARGET,
-                &value,
-            );
-        }
-        if let Some(value) = self.mt046_ckc_module_completion.observer_value() {
-            snapshot
-                .root
-                .children
-                .push(crate::accessibility::UiTreeNode {
-                    id: MT046_CKC_MODULE_COMPLETION_AUTHOR_ID.to_owned(),
-                    author_id: Some(MT046_CKC_MODULE_COMPLETION_AUTHOR_ID.to_owned()),
-                    node_id: egui::Id::new(MT046_CKC_MODULE_COMPLETION_AUTHOR_ID).value(),
-                    role: "Status".to_owned(),
-                    label: Some("MT-046 CastKit module completion".to_owned()),
-                    value: Some(value),
-                    disabled: false,
-                    actions: Vec::new(),
-                    bounds: None,
-                    children: Vec::new(),
-                });
-            snapshot.widget_count = snapshot.widget_count.saturating_add(1);
-        }
-    }
 
     /// Resolve the viewport the MCP snapshot capture pass must lay out against (WP-KERNEL-012 MT-121).
     ///
@@ -11677,27 +4310,27 @@ impl HandshakeApp {
                 Some(declared_viewport),
             );
             let original_children = snapshot.root.children.len();
-            self.project_mt033_argus_completion(&mut snapshot);
-            self.project_mt034_argus_completion(&mut snapshot);
-            self.project_mt035_argus_completion(&mut snapshot);
-            self.project_mt036_flight_recorder_open_completion(&mut snapshot);
-            self.project_mt046_quick_switcher_open_completion(&mut snapshot);
-            self.project_mt046_quick_switcher_search_completion(&mut snapshot);
-            self.project_mt046_ckc_module_completion(&mut snapshot);
-            self.project_mt042_graph_open_completion(&mut snapshot);
-            self.project_mt024_sidebar_pin_removal_completion(&mut snapshot);
-            self.project_mt064_fems_proposal_flow_completion(&mut snapshot);
-            self.project_mt028_loom_search_open_completion(&mut snapshot);
-            self.project_mt029_find_result_open_completion(&mut snapshot);
-            self.project_mt068_locus_ref_open_completion(&mut snapshot);
+            self.project_stage_action(&mut snapshot);
+            self.project_cross_reference(&mut snapshot);
+            self.project_unified_undo(&mut snapshot);
+            self.project_flight_recorder_open(&mut snapshot);
+            self.project_quick_switcher_open(&mut snapshot);
+            self.project_quick_switcher_search(&mut snapshot);
+            self.project_ckc_module(&mut snapshot);
+            self.project_graph_open(&mut snapshot);
+            self.project_sidebar_pin_removal(&mut snapshot);
+            self.project_fems_proposal_flow(&mut snapshot);
+            self.project_loom_search_open(&mut snapshot);
+            self.project_find_result_open(&mut snapshot);
+            self.project_locus_ref_open(&mut snapshot);
             // MT-117 owns only the four Stage/rich-save/Calendar targets no earlier observer claims,
             // so it can never overwrite another mechanism's declaration.
-            self.project_mt117_interop_action_completion(&mut snapshot);
-            self.project_mt079_host_mount_completion(&mut snapshot);
+            self.project_interop_action(&mut snapshot);
+            self.project_host_mount(&mut snapshot);
             // MT-065 V5 projects LAST: it owns only the four FEMS swarm-flow targets no earlier
             // observer claims, so publishing it last keeps its declarations from being overwritten
             // without ever overwriting another mechanism's declaration.
-            self.project_mt065_fems_swarm_flow_completion(&mut snapshot);
+            self.project_fems_swarm_flow(&mut snapshot);
             // Publish the post-render tree and release its ActionChannel transactions as one ordered
             // handoff. Mutation dispatch takes these locks snapshot -> channel; retaining that order
             // here prevents a waiter from observing "target free" and cloning the pre-render tree in
@@ -11760,39 +4393,6 @@ impl HandshakeApp {
     /// running shell drains, proving a connected client steers the live app.
     pub fn mcp_action_channel(&self) -> Arc<Mutex<crate::mcp::ActionChannel>> {
         self.mcp_action_channel.clone()
-    }
-
-    /// The shared MCP snapshot slot (MT-027): the live UI-tree the server's `list_widgets` reads.
-    pub fn mcp_snapshot_slot(&self) -> Arc<Mutex<crate::accessibility::UiTreeSnapshot>> {
-        self.mcp_snapshot.clone()
-    }
-
-    /// MT-103 foreground-safe navigation: refresh and return the same in-process MCP widget snapshot
-    /// used by `list_widgets`/`click_widget`/`set_value`, without mutating app state beyond the
-    /// existing model-vision snapshot slot.
-    pub fn capture_mcp_snapshot_for_navigation(&mut self) -> crate::accessibility::UiTreeSnapshot {
-        self.refresh_mcp_snapshot();
-        match self.mcp_snapshot.lock() {
-            Ok(slot) => slot.clone(),
-            Err(poisoned) => poisoned.into_inner().clone(),
-        }
-    }
-
-    /// MT-102 Visual Debugger: compose a live worksurface/window-structure snapshot and write it to
-    /// an external artifact directory. This is the runtime seam behind Settings -> Diagnostics; tests
-    /// pass an explicit root, while the Settings button uses [`crate::visual_debugger::default_artifact_root`].
-    pub fn capture_worksurface_snapshot_to(
-        &mut self,
-        artifact_root: impl AsRef<std::path::Path>,
-    ) -> std::io::Result<crate::visual_debugger::SnapshotWriteReceipt> {
-        let artifact_root =
-            crate::visual_debugger::validate_external_artifact_root(artifact_root.as_ref())?;
-        let capture_id = crate::visual_debugger::WorksurfaceInspector::new_capture_id();
-        let screenshot = Self::capture_worksurface_screenshot_to(&artifact_root, &capture_id, None);
-        let snapshot = self.compose_worksurface_snapshot(capture_id, screenshot);
-        let receipt = Self::write_worksurface_snapshot(&snapshot, &artifact_root)?;
-        self.publish_worksurface_receipt(&receipt);
-        Ok(receipt)
     }
 
     fn compose_worksurface_snapshot(
@@ -11979,20 +4579,6 @@ impl HandshakeApp {
         self.pane_registry.clone()
     }
 
-    /// Whether the shell can still open `pane_type` through the factory map. MT-098 proves stripped
-    /// feature panes were removed only from the default seed, not from registration.
-    pub fn pane_factory_registered(&self, pane_type: &PaneType) -> bool {
-        self.factories.contains_key(pane_type)
-    }
-
-    pub fn set_pane_factory(
-        &mut self,
-        pane_type: PaneType,
-        factory: Box<dyn crate::pane_registry::PaneFactory>,
-    ) {
-        self.factories.insert(pane_type, factory);
-    }
-
     /// Active base theme (for tests / future settings binding).
     pub fn current_theme(&self) -> HsTheme {
         self.current_theme
@@ -12173,14 +4759,6 @@ impl HandshakeApp {
         true
     }
 
-    /// A clonable producer handle onto the shell event bus (MT-014 FIX-B). A future surface that
-    /// performs a delete (document / canvas / bookmark) clones this and publishes a [`ShellEvent`] so
-    /// the project tree drops the row on the next frame. No production emitter exists yet (FIX-B); this
-    /// is the wired entry point for one.
-    pub fn event_bus_sender(&self) -> ShellEventSender {
-        self.event_bus_tx.clone()
-    }
-
     /// Drain the shell event bus (MT-014 FIX-B) and apply each event to the live project tree so a
     /// document / bookmark deleted from another surface disappears with no stale row. Called
     /// once per frame at the top of [`ui`](Self::ui), before the tree renders. Returns the number of
@@ -12320,7 +4898,7 @@ impl HandshakeApp {
     fn mt029_routed_identity(
         pane_id: &PaneId,
         target: &crate::quick_switcher::QuickSwitcherTarget,
-    ) -> Option<Mt029FindResultRouted> {
+    ) -> Option<find_result_open::Routed> {
         use crate::quick_switcher::QuickSwitcherTarget;
 
         let (pane_type_label, content_id) = match target {
@@ -12360,7 +4938,7 @@ impl HandshakeApp {
             }
             QuickSwitcherTarget::Unsupported => return None,
         };
-        Some(Mt029FindResultRouted {
+        Some(find_result_open::Routed {
             pane_id: pane_id.as_ref().to_owned(),
             pane_type_label,
             content_id,
@@ -12399,7 +4977,7 @@ impl HandshakeApp {
                     self.dispatch_find_in_files_target_on_pane(&request.origin_pane_id, &target);
                 if opened {
                     if let Some(routed) = routed {
-                        self.mt029_find_result_routed = Some(routed);
+                        self.observed.routed_find_result = Some(routed);
                     }
                 }
                 dispatched += usize::from(opened);
@@ -12437,24 +5015,6 @@ impl HandshakeApp {
         &self.project_tabs
     }
 
-    /// Mutable view of the top project-tab strip (MT-011): tests seed the workspace list directly (no
-    /// live backend), and a future workspace-sidebar MT pushes a refreshed list here.
-    pub fn project_tabs_mut(&mut self) -> &mut ProjectTabBar {
-        &mut self.project_tabs
-    }
-
-    /// Bind the operator-selected filesystem directory to the active workspace.
-    ///
-    /// Workspace opening/sidebars call this seam after a folder has been chosen. The path must already
-    /// exist, be a directory, and be absolute; failures stay typed and no process-cwd fallback exists.
-    pub fn bind_active_workspace_root(
-        &mut self,
-        root: impl AsRef<std::path::Path>,
-    ) -> Result<(), WorkspaceRootError> {
-        let workspace_id = self.active_project_id.clone();
-        self.bind_workspace_root(&workspace_id, root)
-    }
-
     fn bind_workspace_root(
         &mut self,
         workspace_id: &str,
@@ -12468,7 +5028,7 @@ impl HandshakeApp {
             .project_tabs
             .workspace_root_text(&self.active_project_id)
             .unwrap_or_default();
-        let path = code_documents::plain(std::path::Path::new(&path));
+        let path = handshake_code_editor_files::plain(std::path::Path::new(&path));
         let workspace = self.active_project_id.as_str();
         let gone = self.project_tabs.chosen_root(workspace)
             .filter(|_| self.project_tabs.workspace_root_text(workspace).is_err())
@@ -12496,13 +5056,6 @@ impl HandshakeApp {
         self.left_rail_open
     }
 
-    /// Set the left-rail open flag directly (tests / a future settings surface). The change is picked
-    /// up by the MT-009 layout change-detector (drawers are part of the captured snapshot), so it
-    /// persists through the debounced save.
-    pub fn set_left_rail_open(&mut self, open: bool) {
-        self.left_rail_open = open;
-    }
-
     /// MT-033: open/close the right-edge Atelier/CKC side panel. Like the left rail, an OPEN panel is a
     /// `SidePanel::right` that narrows + shifts the central 2x2 pane grid; geometry-sensitive tests
     /// (live tab click/drag) close it for stable pane rects, exactly as they close the left rail.
@@ -12513,41 +5066,6 @@ impl HandshakeApp {
     /// Whether the bottom stash drawer is open (MT-014). Persisted as `drawers.bottom`.
     pub fn bottom_drawer_open(&self) -> bool {
         self.bottom_drawer_open
-    }
-
-    /// Set the bottom-drawer open flag directly (MT-023): the out-of-process/agent + test driver for the
-    /// drawer (HBR-MAN: drawer open/close state is settable/observable outside the UI). Setting it true
-    /// arms the one-shot card fetches on the next frame (via the open transition the drawer driver
-    /// detects), exactly as clicking the affordance does. The change is picked up by the MT-009 layout
-    /// change-detector (`drawers.bottom`), so it persists through the debounced save.
-    pub fn set_bottom_drawer_open(&mut self, open: bool) {
-        self.bottom_drawer_open = open;
-    }
-
-    /// A no-context debug projection of the MT-023 drawer state (HBR-MAN): the open flag, the resizable
-    /// height, and each card's `(title, badge_count, loading, error)` — readable from AppState without
-    /// scraping the UI, so a model can inspect the drawer (and the live card counts) out-of-process.
-    pub fn drawer_debug_state(&self) -> serde_json::Value {
-        let cards: Vec<serde_json::Value> = self
-            .drawer
-            .cards
-            .iter()
-            .map(|c| {
-                serde_json::json!({
-                    "kind": c.kind.snake(),
-                    "title": c.kind.title(),
-                    "badge_count": c.badge_count,
-                    "subtitle": c.subtitle,
-                    "loading": c.loading,
-                    "error": c.error,
-                })
-            })
-            .collect();
-        serde_json::json!({
-            "open": self.bottom_drawer_open,
-            "height": self.drawer.height,
-            "cards": cards,
-        })
     }
 
     // ── MT-015 top menu bar: state the VIEW/GO/HELP menus read + mutate ─────────────────────────────
@@ -12702,7 +5220,7 @@ impl HandshakeApp {
                 // context-menu "Route to Stage" path stages content THEN dispatches the same command); the
                 // palette entry dispatches the command so it is discoverable + runnable out-of-process.
                 // Registering the command is idempotent, so a first palette use wires it up.
-                let mt033_target = self.mt033_dispatched_target().filter(|target| {
+                let mt033_target = self.dispatched_target().filter(|target| {
                     matches!(
                         target.as_str(),
                         "menu.editors.route-to-stage"
@@ -12752,29 +5270,27 @@ impl HandshakeApp {
                     })
                     .unwrap_or((false, None, None));
                 if let Some(target) = mt033_target.as_deref() {
-                    let mt033_semantic = self.mt033_route_semantic(target);
+                    let mt033_semantic = self.stage_route_semantic(target);
                     if let Some(route) = admitted_route.as_ref() {
                         let admitted_causal = route
                             .causal_action_id
                             .clone()
                             .expect("MT-033 model route always carries its generated causal id");
-                        self.mt033_argus_action_completion.begin_route_success(
-                            target,
+                        self.observed.stage_action.begin_route_success(Instant::now(), target,
                             mt033_semantic,
                             route.receipt.event_id.clone(),
                             admitted_causal,
                         );
                     } else if let Some(error) = admitted_error.as_ref() {
-                        self.mt033_argus_action_completion.begin_route_error(
-                            target,
+                        self.observed.stage_action.begin_route_error(Instant::now(), target,
                             mt033_semantic,
                             error.request_id.clone(),
                             error.causal_action_id.clone(),
                         );
                     } else {
-                        self.mt033_argus_action_completion
-                            .begin(target, mt033_semantic);
-                        self.mt033_argus_action_completion.complete_failed(
+                        self.observed.stage_action
+                            .begin(Instant::now(), target, mt033_semantic);
+                        self.observed.stage_action.failed_for(
                             target,
                             "Route to Stage is busy; another exact request is pending.".to_owned(),
                             serde_json::json!({
@@ -12865,7 +5381,7 @@ impl HandshakeApp {
             }
             crate::command_registry::CMD_VIEW_ATELIER => {
                 let target = "menu.view.toggle-atelier";
-                let attributed = self.mt033_dispatched_target().as_deref() == Some(target);
+                let attributed = self.dispatched_target().as_deref() == Some(target);
                 if attributed {
                     let semantic = serde_json::json!({
                         "action": "toggle-atelier-panel",
@@ -12873,11 +5389,11 @@ impl HandshakeApp {
                         "expected_panel": crate::atelier_side_panel::PANEL_AUTHOR_ID,
                     })
                     .to_string();
-                    self.mt033_argus_action_completion.begin(target, semantic);
+                    self.observed.stage_action.begin(Instant::now(), target, semantic);
                 }
                 self.atelier_panel_open = !self.atelier_panel_open;
                 if attributed {
-                    self.mt033_argus_action_completion.complete_applied(
+                    self.observed.stage_action.applied_for(
                         target,
                         serde_json::json!({
                             "panel_author_id": crate::atelier_side_panel::PANEL_AUTHOR_ID,
@@ -13099,10 +5615,10 @@ impl HandshakeApp {
                 }) => false,
             cr::CMD_EDITOR_EDIT_UNDO => {
                 let mt035_target = "menu.edit.undo";
-                if let Some(semantic) = self.mt035_dispatched_semantic(mt035_target) {
-                    let baseline = self.mt035_undo_baseline(ctx);
-                    self.mt035_argus_action_completion
-                        .begin(mt035_target, semantic, baseline);
+                if let Some(semantic) = self.dispatched_semantic(mt035_target) {
+                    let baseline = self.undo_baseline(ctx);
+                    self.observed.unified_undo
+                        .begin(Instant::now(), mt035_target, semantic, baseline);
                 }
                 self.publish_undo_documents(ctx);
                 let bus = InteractionBus::get_or_init(ctx);
@@ -13149,10 +5665,10 @@ impl HandshakeApp {
             }
             cr::CMD_EDITOR_EDIT_UNDO_CROSS_PANE => {
                 let mt035_target = "menu.edit.undo-cross-pane";
-                if let Some(semantic) = self.mt035_dispatched_semantic(mt035_target) {
-                    let baseline = self.mt035_undo_baseline(ctx);
-                    self.mt035_argus_action_completion
-                        .begin(mt035_target, semantic, baseline);
+                if let Some(semantic) = self.dispatched_semantic(mt035_target) {
+                    let baseline = self.undo_baseline(ctx);
+                    self.observed.unified_undo
+                        .begin(Instant::now(), mt035_target, semantic, baseline);
                 }
                 let bus = InteractionBus::get_or_init(ctx);
                 let dispatched = InteractionBus::with_try_lock(&bus, |b| {
@@ -14655,10 +7171,10 @@ impl HandshakeApp {
         let (request, runtime) = match (effect, runtime) {
             (NoteEffect::Begin { request, .. }, Some(runtime)) => (request, runtime),
             (NoteEffect::NoRuntime { view: (pane_id, document_id), failure, .. }, _) => {
-                if self.mt042_graph_open_completion.state == crate::mcp::action::ClickCompletionState::Pending
-                    && self.mt042_graph_open_completion.raw_block_id.as_deref() == Some(document_id.as_str())
+                if self.observed.graph_action.is_pending()
+                    && self.observed.graph_action.progress.raw_block_id.as_deref() == Some(document_id.as_str())
                 {
-                    self.mt042_graph_open_completion.complete_failed(
+                    self.observed.graph_action.complete_failed(
                         failure.message,
                         serde_json::json!({
                             "requested_raw_block_id": document_id,
@@ -14673,20 +7189,17 @@ impl HandshakeApp {
         };
         let (pane_id, document_id) = request.view().clone();
         let load_generation = request.generation();
-        if self.mt042_graph_open_completion.state
-            == crate::mcp::action::ClickCompletionState::Pending
-            && self.mt042_graph_open_completion.raw_block_id.as_deref()
+        if self.observed.graph_action.is_pending()
+            && self.observed.graph_action.progress.raw_block_id.as_deref()
                 == Some(document_id.as_str())
             && self
-                .mt042_graph_open_completion
-                .semantic_value
-                .as_deref()
+                .observed.graph_action.semantic()
                 .and_then(|semantic| serde_json::from_str::<serde_json::Value>(semantic).ok())
                 .and_then(|semantic| semantic["source_pane_id"].as_str().map(ToOwned::to_owned))
                 .as_deref()
                 == Some(pane_id.as_str())
         {
-            self.mt042_graph_open_completion.rich_load_generation = Some(load_generation);
+            self.observed.graph_action.progress.rich_load_generation = Some(load_generation);
         }
         let token = match self.begin_rich_document_view_load(&document_id, &pane_id, load_generation) {
             Ok(token) => token,
@@ -15001,7 +7514,7 @@ impl HandshakeApp {
     /// generation, so it does not wipe an in-progress query). The GO menu, the Ctrl+P chord, and tests
     /// all route through here.
     pub fn open_quick_switcher(&mut self) {
-        let attributed_target = self.mt033_dispatched_target().filter(|target| {
+        let attributed_target = self.dispatched_target().filter(|target| {
             matches!(
                 target.as_str(),
                 "menu.edit.quick-switcher"
@@ -15015,8 +7528,8 @@ impl HandshakeApp {
             } else {
                 self.quick_switcher_open_count.wrapping_add(1)
             };
-            self.mt046_quick_switcher_open_completion
-                .begin(&target, expected_open_count);
+            self.observed.switcher_open
+                .begin(Instant::now(), &target, expected_open_count);
         }
         if !self.quick_switcher_open {
             self.quick_switcher_open = true;
@@ -15086,12 +7599,6 @@ impl HandshakeApp {
         self.lsp_attach_by_language
             .insert(language_id.to_owned(), state.clone());
         state
-    }
-
-    /// WP-KERNEL-012 MT-008 REMEDIATION: the typed LSP attach state for the mounted code pane (the
-    /// honest live surface a test/operator/agent reads — `Attached` vs the typed `Absent`).
-    pub fn lsp_attach_state(&self) -> LspAttachState {
-        self.lsp_attach.clone()
     }
 
     /// WP-KERNEL-012 MT-008 REMEDIATION: the per-frame LSP document-sync pump, called from
@@ -15282,14 +7789,6 @@ impl HandshakeApp {
         }
     }
 
-    /// A clone of the rail's emitted-intent slot (MT-022, the contract's `search_rail_query`:
-    /// `Arc<Mutex<Option<RailQuery>>>`). A downstream search-results consumer / concurrent swarm thread
-    /// holds this clone and reads the latest emitted intent off the shared lock to EXECUTE the search
-    /// (search execution + results display are deferred to that consumer per AC-022-9). Cheap `Arc` clone.
-    pub fn search_rail_query_slot(&self) -> crate::search_rail::RailQuerySlot {
-        self.search_rail_query.clone()
-    }
-
     /// The rail's latest emitted-intent query (MT-022, the contract's `search_rail_query` slot), cloned
     /// off the shared lock. `None` until the first rail fire (and after a clear). Read by tests + a
     /// concurrent swarm reader to observe what the rail last emitted (free-text + scope + facets). The
@@ -15302,7 +7801,7 @@ impl HandshakeApp {
     /// open-code-symbol resolver at the same code-nav backend. Production uses
     /// [`CodeNavClient::production`]; kittests use this to prove the live shell route against an
     /// in-process HTTP server without touching the managed-SurrealDB gate.
-    pub fn install_mounted_code_nav_client_for_test(&mut self, client: CodeNavClient) {
+    pub fn mount_code_nav_client(&mut self, client: CodeNavClient) {
         self.editor_mounts
             .code_documents
             .install_code_nav_client(client.clone());
@@ -15509,20 +8008,6 @@ impl HandshakeApp {
         true
     }
 
-    /// WP-KERNEL-012 MT-027: the Arc-shared block collection view behind the mounted collection pane.
-    pub fn mounted_block_collection_view(
-        &self,
-    ) -> Arc<Mutex<crate::graph::block_collection_view::BlockCollectionView>> {
-        Arc::clone(&self.editor_mounts.secondary.collection_view)
-    }
-
-    /// WP-KERNEL-012 MT-027: the outbound event queue the mounted collection pane drains into the host.
-    pub fn mounted_block_collection_events(
-        &self,
-    ) -> Arc<Mutex<Vec<crate::graph::block_collection_view::BlockViewEvent>>> {
-        Arc::clone(&self.editor_mounts.secondary.collection_events)
-    }
-
     fn next_canvas_create_sequence(&mut self, workspace_id: &str, canvas_block_id: &str) -> u64 {
         self.canvas_create_sequence = self.canvas_create_sequence.wrapping_add(1).max(1);
         self.canvas_latest_create_sequence.insert(
@@ -15530,33 +8015,6 @@ impl HandshakeApp {
             self.canvas_create_sequence,
         );
         self.canvas_create_sequence
-    }
-
-    /// WP-KERNEL-012 MT-080: the Arc-shared relevant-memory panel behind the mounted relevant-memory pane.
-    /// The host drives its live FEMS MemoryPack route and retains typed blocker state for transport or
-    /// compatibility failures.
-    pub fn mounted_relevant_memory(
-        &self,
-    ) -> Arc<Mutex<crate::fems::relevant_memory_panel::RelevantMemoryPanel>> {
-        Arc::clone(&self.editor_mounts.secondary.relevant_memory)
-    }
-
-    /// WP-KERNEL-012 MT-080: the Arc-shared daily-journal state behind the MOUNTED daily-journal pane.
-    pub fn mounted_daily_journal(
-        &self,
-    ) -> Arc<Mutex<crate::graph::daily_journal_panel::DailyJournalState>> {
-        Arc::clone(&self.editor_mounts.secondary.daily_journal)
-    }
-
-    /// WP-KERNEL-012 MT-080: the Arc-shared Stage pane behind the MOUNTED Stage pane.
-    pub fn mounted_stage(&self) -> Arc<Mutex<crate::stage_pane::StagePane>> {
-        Arc::clone(&self.editor_mounts.secondary.stage)
-    }
-
-    /// WP-KERNEL-012 MT-080: the Arc-shared manual pane search/selection state behind the MOUNTED manual
-    /// pane (the registry CONTENT is immutable, held by the factory).
-    pub fn mounted_manual_state(&self) -> Arc<Mutex<crate::manual_pane::ManualPaneState>> {
-        Arc::clone(&self.editor_mounts.secondary.manual_state)
     }
 
     fn pane_type_for(&self, pane_id: &PaneId) -> Option<PaneType> {
@@ -16196,12 +8654,6 @@ impl HandshakeApp {
         true
     }
 
-    /// Whether the active note may be changed from outside its own input path: it is loaded and shown
-    /// in Edit mode. A change before the load has landed would also make the load refuse to install.
-    fn active_note_takes_edits(&self) -> bool {
-        self.note_takes_edits(self.active_note_view())
-    }
-
     fn note_takes_edits(&self, view: Option<RichDocumentViewKey>) -> bool {
         let loaded = view
             .as_ref()
@@ -16363,41 +8815,6 @@ impl HandshakeApp {
     /// buffer off the UI thread before advancing its saved-version watermark.
     pub fn last_editor_command(&self) -> Option<&CodeEditorAction> {
         self.last_editor_command.as_ref()
-    }
-
-    /// Configure the durable participant identity used by every subsequently mounted native rich
-    /// document SaveManager. This is a production host/session surface (parallel native-editor hosts
-    /// call it before mounting documents), not a test-only mutation of RichEditorState internals.
-    /// Rebinding after a save context exists is rejected so an in-flight/conflicted session cannot
-    /// silently change attribution halfway through its receipt lineage.
-    pub fn set_native_editor_participant_actor_id(
-        &mut self,
-        actor_id: impl Into<String>,
-    ) -> Result<(), String> {
-        let actor_id = actor_id.into();
-        let actor_id = actor_id.trim();
-        if actor_id.is_empty() {
-            return Err("native editor participant actor id must not be empty".to_owned());
-        }
-        if self
-            .editor_mounts
-            .rich_documents
-            .states()
-            .iter()
-            .any(|state| {
-                state
-                    .lock()
-                    .map(|state| state.save.is_some())
-                    .unwrap_or(true)
-            })
-        {
-            return Err(
-                "native editor participant actor id must be configured before rich documents mount"
-                    .to_owned(),
-            );
-        }
-        self.native_editor_participant_actor_id = actor_id.to_owned();
-        Ok(())
     }
 
     /// Current participant identity used for future native rich-document save bindings.
@@ -16569,7 +8986,7 @@ impl HandshakeApp {
         // production navigation path. Keep both clients on the same explicitly bound backend;
         // otherwise a managed-runtime search can return an entity from `base_url` and Enter can
         // silently point-get that same id from the production default instead.
-        self.install_mounted_code_nav_client_for_test(
+        self.mount_code_nav_client(
             CodeNavClient::new(base_url)
                 .with_authenticated_context(self.local_account.context.clone()),
         );
@@ -17304,12 +9721,6 @@ impl HandshakeApp {
         &self.drawer
     }
 
-    /// Mutable view of the bottom drawer stash shelf (MT-024): tests + agents bind a card to a concrete
-    /// Loom block (via `card_mut(..).action_target = Some(..)`) so its persisting actions are enabled.
-    pub fn drawer_mut(&mut self) -> &mut crate::stash_shelf::DrawerStashShelf {
-        &mut self.drawer
-    }
-
     /// Drain any delivered drawer-card fetch result into the matching card, then render the MT-023 bottom
     /// drawer: the always-visible affordance tab (open or collapsed) plus — when open — the shelf panel
     /// ABOVE the rail with the four cards + the resize handle.
@@ -17747,11 +10158,6 @@ impl HandshakeApp {
             .unwrap_or_default()
     }
 
-    /// A cheap clone of the concurrency-safe drawer-intents handle for a swarm reader (HBR-SWARM).
-    pub fn drawer_intents_handle(&self) -> std::sync::Arc<std::sync::Mutex<DrawerIntents>> {
-        self.drawer_intents.clone()
-    }
-
     /// The last drawer card-action error (MT-024), surfaced to tests + the drawer debug state. `None`
     /// when the last action succeeded or none has run.
     pub fn drawer_action_error(&self) -> Option<&str> {
@@ -17762,12 +10168,6 @@ impl HandshakeApp {
     /// + the drawer debug state. `None` when the last action failed or none has run.
     pub fn drawer_action_success(&self) -> Option<crate::stash_shelf::DrawerCardKind> {
         self.drawer_action_success
-    }
-
-    /// Set the active job id an Attach-evidence action records against (MT-024 AC-024-9). `None` disables
-    /// the backend call (the action then shows a "no active job" message).
-    pub fn set_active_job_id(&mut self, job_id: Option<String>) {
-        self.active_job_id = job_id;
     }
 
     /// Fire the three one-shot off-thread drawer-card fetches (Agenda/Lists/Notes) against the verified
@@ -17896,12 +10296,6 @@ impl HandshakeApp {
     /// theme/view_mode flags where they map.
     pub fn cloud_models(&self) -> &crate::settings_dialog::CloudModelsSettingsState {
         &self.cloud_models
-    }
-
-    /// MT-015 accessor: whether a BYOK provider's key edit buffer is currently empty (proves the buffer
-    /// clears after a Save is dispatched — the key never lingers in the UI).
-    pub fn cloud_key_draft_is_empty(&self, provider: &str) -> bool {
-        self.cloud_models.key_draft_is_empty(provider)
     }
 
     fn clear_cloud_edit_state(&mut self) {
@@ -19149,7 +11543,7 @@ impl HandshakeApp {
     /// [`RichEditorState`](crate::rich_editor::renderer::rich_editor_widget::RichEditorState) runtime
     /// map. Invalid persisted rich chords keep their working default and emit a warning, never a panic.
     fn sync_editor_keymap_to_panel(&self) {
-        use crate::code_editor::keymap_settings::{KeymapOverride, KeymapSettings};
+        use handshake_code_editor_text_input::keymap_settings::{KeymapOverride, KeymapSettings};
         use crate::settings_editor_section::CODE_ACTION_ID_PREFIX;
         let overrides = self
             .workspace_settings
@@ -19257,8 +11651,8 @@ impl HandshakeApp {
             }
             O::OpenModuleFeature(pane_type) => {
                 let author = crate::settings_dialog::feature_open_author_id(&pane_type);
-                let attributed = self.mt033_dispatched_target().as_deref() == Some(author.as_str());
-                if attributed && !self.mt079_begin_open_surface(&author) {
+                let attributed = self.dispatched_target().as_deref() == Some(author.as_str());
+                if attributed && !self.begin_open_surface(&author) {
                     self.engine_profiles.navigation_failed();
                 } else if self.open_content_on_active_pane(pane_type, None) {
                     self.close_settings();
@@ -20653,7 +13047,7 @@ impl HandshakeApp {
                 let _ = self.confirm_pending_dirty_code_close_save();
             }
             Some(UnsavedCloseChoice::Discard) => {
-                let refused = code_documents::Decision::DiscardUnsaved.refused(model_is_acting(ctx));
+                let refused = handshake_code_editor_files::Decision::DiscardUnsaved.refused(model_is_acting(ctx));
                 if let Some(why) = refused {
                     self.quick_switcher_nav_status = Some(why.to_owned());
                     return;
@@ -20821,7 +13215,7 @@ impl HandshakeApp {
     fn open_model_session_launch_dialog(&mut self) -> bool {
         if self.model_session_launch_dialog.is_none() {
             let workspace_folder = match self.active_workspace_model_folder() {
-                Ok(workspace_folder) => code_documents::plain(std::path::Path::new(&workspace_folder)),
+                Ok(workspace_folder) => handshake_code_editor_files::plain(std::path::Path::new(&workspace_folder)),
                 Err(error) => {
                     self.model_session_launch_status = Some(format!(
                         "Model session: {error}; recovery=FILE > Open Workspace… then retry"
@@ -21127,7 +13521,7 @@ impl HandshakeApp {
             match self.bind_workspace_root(&target_workspace_id, dialog.path.trim()) {
                 Ok(()) => match self.project_tabs.workspace_root_text(&target_workspace_id) {
                     Ok(root) => {
-                        let root = code_documents::plain(std::path::Path::new(&root));
+                        let root = handshake_code_editor_files::plain(std::path::Path::new(&root));
                         // The person who opens a folder also sees its files.
                         if !code_explorer_view::by_model(ctx) {
                             self.open_chosen_folder(ctx, &target_workspace_id, root.clone().into());
@@ -21422,7 +13816,7 @@ impl HandshakeApp {
                 // MT-064 V5: both palette openers (OPERATOR and GO) are canonical Argus steps, so
                 // the attribution follows the ACTUAL dispatched target instead of one hardcoded id.
                 // A GO-menu palette open previously had no completion predicate at all.
-                let dispatched = self.mt033_dispatched_target();
+                let dispatched = self.dispatched_target();
                 let mt033_target = dispatched
                     .as_deref()
                     .filter(|target| {
@@ -21442,12 +13836,12 @@ impl HandshakeApp {
                         "expected_dialog": crate::command_palette::PALETTE_DIALOG_AUTHOR_ID,
                     })
                     .to_string();
-                    self.mt033_argus_action_completion
-                        .begin(mt033_target, semantic);
+                    self.observed.stage_action
+                        .begin(Instant::now(), mt033_target, semantic);
                 }
                 self.open_command_palette();
                 if mt033_attributed {
-                    self.mt033_argus_action_completion.complete_applied(
+                    self.observed.stage_action.applied_for(
                         mt033_target,
                         serde_json::json!({
                             "palette_open": self.command_palette_open,
@@ -21473,7 +13867,7 @@ impl HandshakeApp {
             MenuBarAction::OpenSwarmBoard => self.navigate_to_tab("swarm"),
             MenuBarAction::NavigateToTab(tab_id) => {
                 let attributed_target = (tab_id == "flight-recorder")
-                    .then(|| self.mt033_dispatched_target())
+                    .then(|| self.dispatched_target())
                     .flatten()
                     .filter(|target| {
                         matches!(
@@ -21494,8 +13888,8 @@ impl HandshakeApp {
                     if let (Some(target), Some(pane_id)) =
                         (attributed_target, self.active_pane.as_ref())
                     {
-                        self.mt036_flight_recorder_open_completion
-                            .begin(&target, pane_id.to_string());
+                        self.observed.flight_recorder_open
+                            .begin(Instant::now(), &target, pane_id.to_string());
                     }
                 }
                 opened
@@ -21533,10 +13927,10 @@ impl HandshakeApp {
                 // is by the exact dispatched click target (the MT-036 discipline), so a pointer-driven
                 // operator open never binds a receipt.
                 let attributed = self
-                    .mt033_dispatched_target()
-                    .filter(|target| Self::mt079_view_surface_pane_type(target).is_some());
+                    .dispatched_target()
+                    .filter(|target| Self::view_surface_pane_type(target).is_some());
                 if let Some(target) = attributed {
-                    self.mt079_begin_open_surface(&target);
+                    self.begin_open_surface(&target);
                 }
                 self.dispatch_palette_action(ctx, command_id)
             }
@@ -21943,12 +14337,6 @@ impl HandshakeApp {
     /// Read-only view of the left rail (tests assert the project tree / quick-links state).
     pub fn left_rail(&self) -> &LeftRail {
         &self.left_rail
-    }
-
-    /// Mutable view of the left rail (tests seed the project tree's documents directly, with no
-    /// live backend, via `left_rail_mut().project_tree.set_content(...)`).
-    pub fn left_rail_mut(&mut self) -> &mut LeftRail {
-        &mut self.left_rail
     }
 
     /// The pane a module switch targets: the active pane if one is set, else the alphabetically-first
@@ -23291,13 +15679,6 @@ impl HandshakeApp {
         }
     }
 
-    /// A canvas placement at the FRONT of the board gets this `z_index` (top of the stack); the BACK gets
-    /// [`CANVAS_Z_BACK`]. The live canvas-board host (future content WP) refines these to the actual
-    /// `max+1`/`min-1` of the loaded board; these sentinels are the V1 front/back the menu sends so the
-    /// PATCH is real and the ordering is correct relative to a freshly seeded board.
-    const CANVAS_Z_FRONT: i32 = 1_000_000;
-    const CANVAS_Z_BACK: i32 = -1_000_000;
-
     /// Drain any delivered SCM write/read result into the panel display/error state (HBR-QUIET: the
     /// network ran off the UI thread; this just reads the cells). Called per-frame. A delivered diff/blame
     /// `Ok(text)` becomes `scm_display_text`; an `Err` becomes `scm_error`.
@@ -23321,60 +15702,6 @@ impl HandshakeApp {
         }
     }
 
-    /// Dispatch a confirmed source-control row menu event to the verified backend off the UI thread
-    /// (MT-021 MAJOR #1/#3 — the `source_control_client` is genuinely CONSUMED here). `repo_path` is the
-    /// git repo root the live SCM panel host (future content WP) supplies. Returns `true` if a backend
-    /// call was dispatched (so the caller can repaint). `CopyPath` is handled by the caller (clipboard,
-    /// no backend). A `None` client (headless/no-runtime) surfaces a disclosed error instead of panicking.
-    pub fn apply_source_control_event(
-        &mut self,
-        event: crate::source_control::SourceControlEvent,
-        repo_path: &str,
-    ) -> bool {
-        use crate::backend_client::ScmWriteOp;
-        use crate::source_control::SourceControlEvent as E;
-        let Some(client) = self.source_control_client.clone() else {
-            self.scm_error = Some("Source control unavailable (no backend runtime)".to_owned());
-            return false;
-        };
-        // MT-109 C2: source-control routes require the current account session.
-        let client = client.with_authenticated_context(self.local_account.context.clone());
-        match event {
-            E::Stage { path } => {
-                self.scm_error = None;
-                client.stage_paths(
-                    ScmWriteOp::Stage,
-                    repo_path,
-                    &path,
-                    self.scm_receipt_cell.clone(),
-                );
-                true
-            }
-            E::Unstage { path } => {
-                self.scm_error = None;
-                client.stage_paths(
-                    ScmWriteOp::Unstage,
-                    repo_path,
-                    &path,
-                    self.scm_receipt_cell.clone(),
-                );
-                true
-            }
-            E::Diff { path, scope } => {
-                self.scm_error = None;
-                // `scope` is already the verified `backend_client::ScmDiffScope` the event carries.
-                client.diff(repo_path, &path, scope, self.scm_text_cell.clone());
-                true
-            }
-            E::Blame { path } => {
-                self.scm_error = None;
-                client.blame(repo_path, &path, self.scm_text_cell.clone());
-                true
-            }
-            E::CopyPath { .. } => false, // clipboard is the caller's job; no backend call.
-        }
-    }
-
     /// Drain any delivered canvas mutation result into the canvas error state (HBR-QUIET). Per-frame.
     fn drive_canvas(&mut self, ctx: &egui::Context) {
         if let Some(result) = self.canvas_op_cell.lock().ok().and_then(|mut s| s.take()) {
@@ -23383,69 +15710,6 @@ impl HandshakeApp {
                 Err(msg) => self.canvas_error = Some(msg),
             }
             ctx.request_repaint();
-        }
-    }
-
-    /// Dispatch a confirmed canvas-node menu event to the verified backend off the UI thread (MT-021
-    /// MAJOR #1/#3 — the `canvas_client` is genuinely CONSUMED here). `workspace_id` is the active
-    /// workspace the live canvas host supplies. `MoveToFront`/`MoveToBack` PATCH the placement `z_index`
-    /// (front/back sentinels); `Remove` DELETEs the placement (NOT the block); `RemoveEdges` DELETEs the
-    /// placement's visual-only edges (`visual_edge_ids`, never a semantic Loom edge — red-team control).
-    /// `OpenBlock`/`EditCard`/`CopyBlockId` are local UI actions handled by the caller (no backend).
-    /// Returns `true` if a backend call was dispatched.
-    pub fn apply_canvas_event(
-        &mut self,
-        event: crate::canvas_board::CanvasBoardEvent,
-        workspace_id: &str,
-        visual_edge_ids: &[String],
-    ) -> bool {
-        use crate::canvas_board::CanvasBoardEvent as E;
-        let Some(client) = self.canvas_client.clone() else {
-            self.canvas_error = Some("Canvas backend unavailable (no runtime)".to_owned());
-            return false;
-        };
-        // MT-153 C3: Loom routes run as the account record user; carry the current account session.
-        let client = client.with_authenticated_context(self.local_account.context.clone());
-        match event {
-            E::MoveToFront { placement_id } => {
-                self.canvas_error = None;
-                client.set_z_index(
-                    workspace_id,
-                    &placement_id,
-                    Self::CANVAS_Z_FRONT,
-                    self.canvas_op_cell.clone(),
-                );
-                true
-            }
-            E::MoveToBack { placement_id } => {
-                self.canvas_error = None;
-                client.set_z_index(
-                    workspace_id,
-                    &placement_id,
-                    Self::CANVAS_Z_BACK,
-                    self.canvas_op_cell.clone(),
-                );
-                true
-            }
-            E::Remove { placement_id } => {
-                self.canvas_error = None;
-                client.remove_placement(workspace_id, &placement_id, self.canvas_op_cell.clone());
-                true
-            }
-            E::RemoveEdges { placement_id: _ } => {
-                self.canvas_error = None;
-                // Remove only the VISUAL-only edges the live board already loaded for this placement.
-                // Each is DELETEd via the verified canvas-visual-edges endpoint; a semantic Loom edge is
-                // NEVER passed here (the caller enumerates `visual_edges` only — red-team control).
-                let mut dispatched = false;
-                for edge_id in visual_edge_ids {
-                    client.remove_visual_edge(workspace_id, edge_id, self.canvas_op_cell.clone());
-                    dispatched = true;
-                }
-                dispatched
-            }
-            // Local UI actions (open a tab / inline edit / clipboard): no backend call here.
-            E::OpenBlock { .. } | E::EditCard { .. } | E::CopyBlockId { .. } => false,
         }
     }
 
@@ -23681,7 +15945,7 @@ impl HandshakeApp {
             .clone()
             .unwrap_or_else(|| self.runtime().handle().clone());
         runtime.spawn_blocking(move || {
-            let result = code_documents::read_text_file(&path_for_read).map(|disk| {
+            let result = handshake_code_editor_files::read_text_file(&path_for_read).map(|disk| {
                 loading.lock().unwrap_or_else(|error| error.into_inner()).insert(generation, disk.form);
                 disk.text
             });
@@ -24027,7 +16291,7 @@ impl HandshakeApp {
             .unwrap_or_else(|| self.runtime().handle().clone());
         runtime.spawn_blocking(move || {
             let result = baselines.save(&key, &path, baseline, &text, eol, |bytes, still| {
-                code_documents::atomic_save(&path, bytes, still)
+                handshake_code_editor_files::atomic_save(&path, bytes, still)
             });
             let delivery = (key, path, version, incarnation, result);
             match cell.lock() {
@@ -24103,7 +16367,7 @@ impl HandshakeApp {
                     self.quick_switcher_nav_status =
                         Some(format!("Code save failed for {}: {error}", path.display()));
                     tracing::warn!(path = %path.display(), %error, "atomic code document save failed");
-                    if error.starts_with(code_documents::CHANGED_ON_DISK) {
+                    if error.starts_with(handshake_code_editor_files::CHANGED_ON_DISK) {
                         // A queued save would fail the same way: the person decides first.
                         self.code_document_saves_queued.remove(&key);
                         self.code_files.watch.ask(&key, &path);
@@ -24510,8 +16774,8 @@ impl HandshakeApp {
                                         locus_outcome,
                                         crate::quick_switcher::NavDispatchOutcome::Opened { .. }
                                     ) {
-                                        self.mt068_locus_ref_routed =
-                                            Some(Mt068LocusRouted::for_locus_ref(&locus));
+                                        self.observed.routed_locus =
+                                            Some(routed_locus_ref(&locus));
                                     }
                                     locus_outcome
                                 }
@@ -26408,7 +18672,7 @@ impl HandshakeApp {
             .map(|panel| panel.workspace_id != workspace)
             .unwrap_or(false);
         if changed {
-            self.mt024_sidebar_pin_removal_completion
+            self.observed.pin_removal
                 .reset_for_workspace_change(workspace);
             let sec = &self.editor_mounts.secondary;
             sec.sidebar_workspace_epoch
@@ -26626,10 +18890,10 @@ impl HandshakeApp {
                     match result {
                         Ok(pins) => {
                             if let Some(block_id) =
-                                self.mt024_sidebar_pin_removal_completion.block_id.clone()
+                                self.observed.pin_removal.block_id().clone()
                             {
-                                if self.mt024_sidebar_pin_removal_completion.is_pending()
-                                    && self.mt024_sidebar_pin_removal_completion.receipt.is_some()
+                                if self.observed.pin_removal.is_pending()
+                                    && self.observed.pin_removal.receipt().is_some()
                                 {
                                     let contains =
                                         pins.iter().any(|block| block.block_id == block_id);
@@ -26648,8 +18912,8 @@ impl HandshakeApp {
                             }
                         }
                         Err(e) => {
-                            if self.mt024_sidebar_pin_removal_completion.is_pending()
-                                && self.mt024_sidebar_pin_removal_completion.receipt.is_some()
+                            if self.observed.pin_removal.is_pending()
+                                && self.observed.pin_removal.receipt().is_some()
                             {
                                 refreshed_terminal = Some((None, None, Some(e.clone())));
                             }
@@ -26658,26 +18922,26 @@ impl HandshakeApp {
                     }
                 }
                 if let Some((count, contains, refresh_error)) = refreshed_terminal {
-                    let detail = Self::mt024_sidebar_pin_removal_detail(
-                        &self.mt024_sidebar_pin_removal_completion,
+                    let detail = Self::sidebar_pin_removal_detail(
+                        &self.observed.pin_removal,
                         count,
                         contains,
                         refresh_error.as_deref(),
                     );
                     match (contains, refresh_error) {
                         (Some(false), None) => self
-                            .mt024_sidebar_pin_removal_completion
+                            .observed.pin_removal
                             .complete_applied(detail),
                         (Some(true), None) => {
-                            self.mt024_sidebar_pin_removal_completion.complete_failed(
+                            self.observed.pin_removal.complete_failed(
                                 "authoritative pin refresh still lists the removed block"
                                     .to_owned(),
                                 detail,
                             )
                         }
                         (_, Some(error)) => {
-                            self.mt024_sidebar_pin_removal_completion.complete_failed(
-                                Self::mt024_bounded_text(
+                            self.observed.pin_removal.complete_failed(
+                                Self::bounded_text(
                                     &format!("authoritative pin refresh failed: {error}"),
                                     512,
                                 ),
@@ -26818,7 +19082,7 @@ impl HandshakeApp {
                             // observer stays Pending until the refreshed SurrealDB pin list below
                             // proves the persisted absence.
                             let _bound = self
-                                .mt024_sidebar_pin_removal_completion
+                                .observed.pin_removal
                                 .record_backend_receipt(&block_id, receipt);
                             self.event_bus_tx
                                 .send(crate::event_bus::ShellEvent::BookmarkRemoved {
@@ -26857,21 +19121,21 @@ impl HandshakeApp {
                         }
                         if section == SectionKind::Pins
                             && self
-                                .mt024_sidebar_pin_removal_completion
+                                .observed.pin_removal
                                 .record_backend_receipt(&block_id, (*failure.receipt).clone())
                         {
                             // MT-024 V4: a terminal TYPED failure with the original pin preserved by
                             // the rollback above. The flexible observer form requires the exact
                             // Remove control to still be mounted for this state, so a failed removal
                             // can never be read as a success.
-                            let detail = Self::mt024_sidebar_pin_removal_detail(
-                                &self.mt024_sidebar_pin_removal_completion,
+                            let detail = Self::sidebar_pin_removal_detail(
+                                &self.observed.pin_removal,
                                 None,
                                 None,
                                 None,
                             );
-                            self.mt024_sidebar_pin_removal_completion
-                                .complete_failed(Self::mt024_bounded_text(&e, 512), detail);
+                            self.observed.pin_removal
+                                .complete_failed(Self::bounded_text(&e, 512), detail);
                         }
                     }
                 }
@@ -26925,7 +19189,7 @@ impl HandshakeApp {
                 }
                 SidebarEvent::RemovePin { block_id } => {
                     if !self
-                        .mt024_sidebar_pin_removal_completion
+                        .observed.pin_removal
                         .allows_dispatch(workspace, &block_id)
                     {
                         // One shared observer can causally own only one removal. Leave this row
@@ -26954,7 +19218,7 @@ impl HandshakeApp {
                         };
                         // MT-024 V4: bind the durable observer BEFORE the optimistic row leaves the
                         // tree, so the terminal receipt is owned by this exact mutation.
-                        self.begin_mt024_sidebar_pin_removal(workspace, &block_id);
+                        self.begin_sidebar_pin_removal(workspace, &block_id);
                         let sec = &self.editor_mounts.secondary;
                         if let Ok(mut latest) = sec.sidebar_action_latest.lock() {
                             latest.insert(key.clone(), sequence);
@@ -26976,14 +19240,14 @@ impl HandshakeApp {
                         }
                         // MT-024 V4: no runtime means no mutation was attempted and the pin row is
                         // preserved — a terminal typed failure, never an ambiguous receipt.
-                        self.begin_mt024_sidebar_pin_removal(workspace, &block_id);
-                        let detail = Self::mt024_sidebar_pin_removal_detail(
-                            &self.mt024_sidebar_pin_removal_completion,
+                        self.begin_sidebar_pin_removal(workspace, &block_id);
+                        let detail = Self::sidebar_pin_removal_detail(
+                            &self.observed.pin_removal,
                             None,
                             None,
                             Some(message),
                         );
-                        self.mt024_sidebar_pin_removal_completion
+                        self.observed.pin_removal
                             .complete_failed(message.to_owned(), detail);
                     }
                 }
@@ -28173,8 +20437,8 @@ impl HandshakeApp {
             .unwrap_or_default();
         for event in events {
             if matches!(&event, BlockViewEvent::CardMove { .. })
-                && self.begin_mt042_dispatched_action("collection.kanban-move")
-                    == Mt042DispatchGate::RejectedStale
+                && self.begin_dispatched_action("collection.kanban-move")
+                    == DispatchGate::RejectedStale
             {
                 continue;
             }
@@ -28379,15 +20643,12 @@ impl HandshakeApp {
                                     .fetch_add(1, std::sync::atomic::Ordering::AcqRel)
                                     .wrapping_add(1);
                                 if self
-                                    .mt042_graph_open_completion
-                                    .pending_author_id
-                                    .as_deref()
+                                    .observed.graph_action.target()
                                     == Some("collection.kanban-move")
                                 {
-                                    self.mt042_graph_open_completion.operation_generation =
-                                        Some(self.mt042_graph_open_completion.generation);
-                                    self.mt042_graph_open_completion
-                                        .backend_operation_generation = Some(op_generation);
+                                    self.observed.graph_action.progress.operation_generation =
+                                        Some(self.observed.graph_action.generation());
+                                    self.observed.graph_action.progress.backend_operation_generation = Some(op_generation);
                                 }
                                 if let Ok(mut cell) = sec.collection_op_cell.lock() {
                                     *cell = None;
@@ -28432,17 +20693,14 @@ impl HandshakeApp {
                     .expected_bound_view_id
                     .as_ref()
                     .is_none_or(|expected| expected == &current_view_block_id);
-            let is_mt042_operation = self
-                .mt042_graph_open_completion
-                .pending_author_id
-                .as_deref()
+            let is_model_operation = self
+                .observed.graph_action.target()
                 == Some("collection.kanban-move")
                 && self
-                    .mt042_graph_open_completion
-                    .backend_operation_generation
+                    .observed.graph_action.progress.backend_operation_generation
                     == Some(delivery.generation);
-            if is_mt042_operation && !identity_is_current {
-                self.mt042_graph_open_completion.operation_outcome = Some(Err(format!(
+            if is_model_operation && !identity_is_current {
+                self.observed.graph_action.progress.operation_outcome = Some(Err(format!(
                     "collection mutation delivery was stale: workspace={} generation={} bound_view={}",
                     delivery.workspace_id, delivery.generation, current_view_block_id
                 )));
@@ -28450,8 +20708,8 @@ impl HandshakeApp {
             if identity_is_current {
                 match delivery.result {
                     Ok(resolved_view_block_id) => {
-                        if is_mt042_operation {
-                            self.mt042_graph_open_completion.operation_outcome = Some(Ok(()));
+                        if is_model_operation {
+                            self.observed.graph_action.progress.operation_outcome = Some(Ok(()));
                         }
                         let view_block_id = if resolved_view_block_id.is_empty() {
                             current_view_block_id
@@ -28502,8 +20760,8 @@ impl HandshakeApp {
                         }
                     }
                     Err(e) => {
-                        if is_mt042_operation {
-                            self.mt042_graph_open_completion.operation_outcome =
+                        if is_model_operation {
+                            self.observed.graph_action.progress.operation_outcome =
                                 Some(Err(e.clone()));
                         }
                         if let Ok(mut v) = sec.collection_view.lock() {
@@ -29436,15 +21694,15 @@ impl HandshakeApp {
         let place_gate = backend_events
             .iter()
             .any(|event| matches!(event, CanvasEvent::PlaceBlock { .. }))
-            .then(|| self.begin_mt042_dispatched_action("canvas.place-block"));
+            .then(|| self.begin_dispatched_action("canvas.place-block"));
         let remove_gate = backend_events
             .iter()
             .any(|event| matches!(event, CanvasEvent::RemovePlacement { .. }))
-            .then(|| self.begin_mt042_dispatched_action("canvas.remove-placement"));
+            .then(|| self.begin_dispatched_action("canvas.remove-placement"));
         backend_events.retain(|event| match event {
-            CanvasEvent::PlaceBlock { .. } => place_gate != Some(Mt042DispatchGate::RejectedStale),
+            CanvasEvent::PlaceBlock { .. } => place_gate != Some(DispatchGate::RejectedStale),
             CanvasEvent::RemovePlacement { .. } => {
-                remove_gate != Some(Mt042DispatchGate::RejectedStale)
+                remove_gate != Some(DispatchGate::RejectedStale)
             }
             _ => true,
         });
@@ -29493,12 +21751,10 @@ impl HandshakeApp {
                     board.error = Some(failure.clone());
                 }
             }
-            if matches!(place_gate, Some(Mt042DispatchGate::Accepted))
-                || matches!(remove_gate, Some(Mt042DispatchGate::Accepted))
+            if matches!(place_gate, Some(DispatchGate::Accepted))
+                || matches!(remove_gate, Some(DispatchGate::Accepted))
             {
-                self.mt042_graph_open_completion.operation_generation =
-                    Some(self.mt042_graph_open_completion.generation);
-                self.mt042_graph_open_completion.operation_outcome = Some(Err(failure));
+                self.observed.graph_action.refuse(failure);
             }
             return;
         };
@@ -29793,15 +22049,10 @@ impl HandshakeApp {
                             Arc::clone(&cell),
                         );
                         if self
-                            .mt042_graph_open_completion
-                            .pending_author_id
-                            .as_deref()
+                            .observed.graph_action.target()
                             == Some("canvas.remove-placement")
                         {
-                            self.mt042_graph_open_completion.operation_cell_identity =
-                                Some(Arc::as_ptr(&cell) as usize);
-                            self.mt042_graph_open_completion.operation_generation =
-                                Some(self.mt042_graph_open_completion.generation);
+                            self.observed.graph_action.await_cell(Arc::as_ptr(&cell) as usize);
                         }
                         self.canvas_removal_cells
                             .push(PendingCanvasPlacementRemoval {
@@ -29818,15 +22069,10 @@ impl HandshakeApp {
                             Arc::new(Mutex::new(None));
                         client.dispatch(spec, Arc::clone(&cell));
                         if self
-                            .mt042_graph_open_completion
-                            .pending_author_id
-                            .as_deref()
+                            .observed.graph_action.target()
                             == Some("canvas.remove-placement")
                         {
-                            self.mt042_graph_open_completion.operation_cell_identity =
-                                Some(Arc::as_ptr(&cell) as usize);
-                            self.mt042_graph_open_completion.operation_generation =
-                                Some(self.mt042_graph_open_completion.generation);
+                            self.observed.graph_action.await_cell(Arc::as_ptr(&cell) as usize);
                         }
                         self.canvas_op_cells.push(PendingCanvasMutation {
                             cell,
@@ -29843,15 +22089,10 @@ impl HandshakeApp {
                             Arc::new(Mutex::new(None));
                         client.dispatch_created_placement(spec, Arc::clone(&cell));
                         if self
-                            .mt042_graph_open_completion
-                            .pending_author_id
-                            .as_deref()
+                            .observed.graph_action.target()
                             == Some("canvas.place-block")
                         {
-                            self.mt042_graph_open_completion.operation_cell_identity =
-                                Some(Arc::as_ptr(&cell) as usize);
-                            self.mt042_graph_open_completion.operation_generation =
-                                Some(self.mt042_graph_open_completion.generation);
+                            self.observed.graph_action.await_cell(Arc::as_ptr(&cell) as usize);
                         }
                         let operation_sequence =
                             self.next_canvas_create_sequence(&workspace_id, &canvas_block_id);
@@ -30051,8 +22292,8 @@ impl HandshakeApp {
                 }
                 GraphEvent::Retry => {
                     let gate = self
-                        .begin_mt042_dispatched_action(crate::graph::graph_view::RETRY_AUTHOR_ID);
-                    if gate == Mt042DispatchGate::RejectedStale {
+                        .begin_dispatched_action(crate::graph::graph_view::RETRY_AUTHOR_ID);
+                    if gate == DispatchGate::RejectedStale {
                         continue;
                     }
                     let retry = self
@@ -30071,12 +22312,12 @@ impl HandshakeApp {
                     let dispatched = retry.is_some_and(|(ws, mode, depth)| {
                         self.dispatch_graph_fetch(ws, mode, depth, ctx)
                     });
-                    if gate == Mt042DispatchGate::Accepted && !dispatched {
-                        self.mt042_graph_open_completion.complete_failed(
+                    if gate == DispatchGate::Accepted && !dispatched {
+                        self.observed.graph_action.complete_failed(
                             "graph Retry could not launch the exact recovery request".to_owned(),
                             serde_json::json!({
                                 "runtime_available": self.runtime_handle.is_some(),
-                                "action_generation": self.mt042_graph_open_completion.generation,
+                                "action_generation": self.observed.graph_action.generation(),
                             })
                             .to_string(),
                         );
@@ -30086,8 +22327,8 @@ impl HandshakeApp {
                     source_block_id,
                     target_block_id,
                 } => {
-                    if self.begin_mt042_dispatched_action("graph.add-edge")
-                        == Mt042DispatchGate::RejectedStale
+                    if self.begin_dispatched_action("graph.add-edge")
+                        == DispatchGate::RejectedStale
                     {
                         continue;
                     }
@@ -30097,8 +22338,8 @@ impl HandshakeApp {
                     self.dispatch_graph_edge_create(ctx, &source_block_id, &target_block_id);
                 }
                 GraphEvent::RemoveEdge { edge_id } => {
-                    if self.begin_mt042_dispatched_action("graph.remove-edge")
-                        == Mt042DispatchGate::RejectedStale
+                    if self.begin_dispatched_action("graph.remove-edge")
+                        == DispatchGate::RejectedStale
                     {
                         continue;
                     }
@@ -30112,8 +22353,8 @@ impl HandshakeApp {
                     // makes the later observer completion causal to this click rather than to a
                     // previously loaded or later retried document.
                     let expected_author = crate::graph::graph_view::node_author_id(&block_id);
-                    if self.begin_mt042_dispatched_action(&expected_author)
-                        == Mt042DispatchGate::RejectedStale
+                    if self.begin_dispatched_action(&expected_author)
+                        == DispatchGate::RejectedStale
                     {
                         continue;
                     }
@@ -30515,10 +22756,7 @@ impl HandshakeApp {
         target_block_id: &str,
     ) {
         let Some(rt) = self.runtime_handle.clone() else {
-            self.mt042_graph_open_completion.operation_generation =
-                Some(self.mt042_graph_open_completion.generation);
-            self.mt042_graph_open_completion.operation_outcome =
-                Some(Err("graph edge create runtime is unavailable".to_owned()));
+            self.observed.graph_action.refuse("graph edge create runtime is unavailable".to_owned());
             return;
         };
         let workspace_id = self
@@ -30529,10 +22767,7 @@ impl HandshakeApp {
             .map(|view| view.workspace_id.clone())
             .unwrap_or_default();
         if workspace_id.is_empty() {
-            self.mt042_graph_open_completion.operation_generation =
-                Some(self.mt042_graph_open_completion.generation);
-            self.mt042_graph_open_completion.operation_outcome =
-                Some(Err("graph edge create has no bound workspace".to_owned()));
+            self.observed.graph_action.refuse("graph edge create has no bound workspace".to_owned());
             return;
         }
         let client = crate::backend_client::CanvasBoardClient::new(&self.rich_doc_base_url, rt)
@@ -30542,15 +22777,10 @@ impl HandshakeApp {
             Arc::new(std::sync::Mutex::new(None));
         client.dispatch_created_semantic_edge(spec, Arc::clone(&cell));
         if self
-            .mt042_graph_open_completion
-            .pending_author_id
-            .as_deref()
+            .observed.graph_action.target()
             == Some("graph.add-edge")
         {
-            self.mt042_graph_open_completion.operation_cell_identity =
-                Some(Arc::as_ptr(&cell) as usize);
-            self.mt042_graph_open_completion.operation_generation =
-                Some(self.mt042_graph_open_completion.generation);
+            self.observed.graph_action.await_cell(Arc::as_ptr(&cell) as usize);
         }
         self.graph_edge_create_cells.push(cell);
         ctx.request_repaint();
@@ -30568,10 +22798,7 @@ impl HandshakeApp {
         ) -> crate::backend_client::RequestSpec,
     ) {
         let Some(rt) = self.runtime_handle.clone() else {
-            self.mt042_graph_open_completion.operation_generation =
-                Some(self.mt042_graph_open_completion.generation);
-            self.mt042_graph_open_completion.operation_outcome =
-                Some(Err("graph edge mutation runtime is unavailable".to_owned()));
+            self.observed.graph_action.refuse("graph edge mutation runtime is unavailable".to_owned());
             return;
         };
         let ws = self
@@ -30582,10 +22809,7 @@ impl HandshakeApp {
             .map(|v| v.workspace_id.clone())
             .unwrap_or_default();
         if ws.is_empty() {
-            self.mt042_graph_open_completion.operation_generation =
-                Some(self.mt042_graph_open_completion.generation);
-            self.mt042_graph_open_completion.operation_outcome =
-                Some(Err("graph edge mutation has no bound workspace".to_owned()));
+            self.observed.graph_action.refuse("graph edge mutation has no bound workspace".to_owned());
             return;
         }
         let client = crate::backend_client::CanvasBoardClient::new(&self.rich_doc_base_url, rt)
@@ -30595,15 +22819,10 @@ impl HandshakeApp {
             std::sync::Arc::new(std::sync::Mutex::new(None));
         client.dispatch(spec, std::sync::Arc::clone(&cell));
         if self
-            .mt042_graph_open_completion
-            .pending_author_id
-            .as_deref()
+            .observed.graph_action.target()
             .is_some_and(|author| matches!(author, "graph.add-edge" | "graph.remove-edge"))
         {
-            self.mt042_graph_open_completion.operation_cell_identity =
-                Some(std::sync::Arc::as_ptr(&cell) as usize);
-            self.mt042_graph_open_completion.operation_generation =
-                Some(self.mt042_graph_open_completion.generation);
+            self.observed.graph_action.await_cell(std::sync::Arc::as_ptr(&cell) as usize);
         }
         self.graph_op_cells.push(cell);
         ctx.request_repaint();
@@ -31008,22 +23227,19 @@ impl HandshakeApp {
             let mut unresolved = Vec::new();
             let mut resolved_any = false;
             for cell in std::mem::take(&mut self.graph_edge_create_cells) {
-                let is_mt042_cell = self.mt042_graph_open_completion.operation_cell_identity
-                    == Some(Arc::as_ptr(&cell) as usize)
-                    && self.mt042_graph_open_completion.operation_generation
-                        == Some(self.mt042_graph_open_completion.generation);
+                let is_model_cell = self.observed.graph_action.owns_cell(Arc::as_ptr(&cell) as usize);
                 match cell.lock().ok().and_then(|mut value| value.take()) {
                     Some(Ok(created)) => {
-                        if is_mt042_cell {
-                            self.mt042_graph_open_completion.operation_result_identity =
+                        if is_model_cell {
+                            self.observed.graph_action.progress.operation_result_identity =
                                 Some(created.edge_id);
-                            self.mt042_graph_open_completion.operation_outcome = Some(Ok(()));
+                            self.observed.graph_action.progress.operation_outcome = Some(Ok(()));
                         }
                         resolved_any = true;
                     }
                     Some(Err(error)) => {
-                        if is_mt042_cell {
-                            self.mt042_graph_open_completion.operation_outcome =
+                        if is_model_cell {
+                            self.observed.graph_action.progress.operation_outcome =
                                 Some(Err(error.clone()));
                         }
                         tracing::warn!("graph edge create failed: {error}");
@@ -31060,20 +23276,17 @@ impl HandshakeApp {
             let mut unresolved = Vec::new();
             let mut resolved_any = false;
             for cell in std::mem::take(&mut self.graph_op_cells) {
-                let is_mt042_cell = self.mt042_graph_open_completion.operation_cell_identity
-                    == Some(std::sync::Arc::as_ptr(&cell) as usize)
-                    && self.mt042_graph_open_completion.operation_generation
-                        == Some(self.mt042_graph_open_completion.generation);
+                let is_model_cell = self.observed.graph_action.owns_cell(std::sync::Arc::as_ptr(&cell) as usize);
                 match cell.lock().ok().and_then(|mut c| c.take()) {
                     Some(Ok(())) => {
-                        if is_mt042_cell {
-                            self.mt042_graph_open_completion.operation_outcome = Some(Ok(()));
+                        if is_model_cell {
+                            self.observed.graph_action.progress.operation_outcome = Some(Ok(()));
                         }
                         resolved_any = true;
                     }
                     Some(Err(msg)) => {
-                        if is_mt042_cell {
-                            self.mt042_graph_open_completion.operation_outcome =
+                        if is_model_cell {
+                            self.observed.graph_action.progress.operation_outcome =
                                 Some(Err(msg.clone()));
                         }
                         tracing::warn!(
@@ -31236,10 +23449,7 @@ impl HandshakeApp {
 
             let mut create_unresolved = Vec::new();
             for pending in std::mem::take(&mut self.canvas_create_cells) {
-                let is_mt042_cell = self.mt042_graph_open_completion.operation_cell_identity
-                    == Some(Arc::as_ptr(&pending.cell) as usize)
-                    && self.mt042_graph_open_completion.operation_generation
-                        == Some(self.mt042_graph_open_completion.generation);
+                let is_model_cell = self.observed.graph_action.owns_cell(Arc::as_ptr(&pending.cell) as usize);
                 let pending_key = (
                     pending.workspace_id.clone(),
                     pending.canvas_block_id.clone(),
@@ -31256,10 +23466,10 @@ impl HandshakeApp {
                     == Some(pending.operation_sequence);
                 match pending.cell.lock().ok().and_then(|mut c| c.take()) {
                     Some(Ok(created)) => {
-                        if is_mt042_cell {
-                            self.mt042_graph_open_completion.operation_outcome =
+                        if is_model_cell {
+                            self.observed.graph_action.progress.operation_outcome =
                                 if pending_is_current && pending_is_latest {
-                                    self.mt042_graph_open_completion.operation_result_identity =
+                                    self.observed.graph_action.progress.operation_result_identity =
                                         Some(created.placement_id.clone());
                                     Some(Ok(()))
                                 } else {
@@ -31347,8 +23557,8 @@ impl HandshakeApp {
                         }
                     }
                     Some(Err(msg)) => {
-                        if is_mt042_cell {
-                            self.mt042_graph_open_completion.operation_outcome =
+                        if is_model_cell {
+                            self.observed.graph_action.progress.operation_outcome =
                                 Some(Err(msg.clone()));
                         }
                         tracing::warn!(
@@ -31516,10 +23726,7 @@ impl HandshakeApp {
 
             let mut removal_unresolved = Vec::new();
             for pending in std::mem::take(&mut self.canvas_removal_cells) {
-                let is_mt042_cell = self.mt042_graph_open_completion.operation_cell_identity
-                    == Some(Arc::as_ptr(&pending.cell) as usize)
-                    && self.mt042_graph_open_completion.operation_generation
-                        == Some(self.mt042_graph_open_completion.generation);
+                let is_model_cell = self.observed.graph_action.owns_cell(Arc::as_ptr(&pending.cell) as usize);
                 let pending_key = (
                     pending.workspace_id.clone(),
                     pending.canvas_block_id.clone(),
@@ -31569,8 +23776,8 @@ impl HandshakeApp {
                         };
                         match application {
                             Ok(true) => {
-                                if is_mt042_cell {
-                                    self.mt042_graph_open_completion.operation_outcome =
+                                if is_model_cell {
+                                    self.observed.graph_action.progress.operation_outcome =
                                         Some(Ok(()));
                                 }
                                 resolved_any = true;
@@ -31585,8 +23792,8 @@ impl HandshakeApp {
                                 resolved_any |= pending_is_current;
                             }
                             Err(message) => {
-                                if is_mt042_cell {
-                                    self.mt042_graph_open_completion.operation_outcome =
+                                if is_model_cell {
+                                    self.observed.graph_action.progress.operation_outcome =
                                         Some(Err(message.clone()));
                                 }
                                 if let Some((action_id, generation)) = correlation {
@@ -31639,8 +23846,8 @@ impl HandshakeApp {
                             true
                         };
                         if applies {
-                            if is_mt042_cell {
-                                self.mt042_graph_open_completion.operation_outcome =
+                            if is_model_cell {
+                                self.observed.graph_action.progress.operation_outcome =
                                     Some(Err(message.clone()));
                             }
                             tracing::warn!(
@@ -31667,21 +23874,18 @@ impl HandshakeApp {
                     &pending.canvas_block_id,
                 );
                 let cell = &pending.cell;
-                let is_mt042_cell = self.mt042_graph_open_completion.operation_cell_identity
-                    == Some(Arc::as_ptr(cell) as usize)
-                    && self.mt042_graph_open_completion.operation_generation
-                        == Some(self.mt042_graph_open_completion.generation);
+                let is_model_cell = self.observed.graph_action.owns_cell(Arc::as_ptr(cell) as usize);
                 let outcome = cell.lock().ok().and_then(|mut c| c.take());
                 match outcome {
                     Some(Ok(())) => {
-                        if is_mt042_cell {
-                            self.mt042_graph_open_completion.operation_outcome = Some(Ok(()));
+                        if is_model_cell {
+                            self.observed.graph_action.progress.operation_outcome = Some(Ok(()));
                         }
                         resolved_any |= pending_is_current;
                     }
                     Some(Err(msg)) => {
-                        if is_mt042_cell {
-                            self.mt042_graph_open_completion.operation_outcome =
+                        if is_model_cell {
+                            self.observed.graph_action.progress.operation_outcome =
                                 Some(Err(msg.clone()));
                         }
                         tracing::warn!(
@@ -31942,23 +24146,17 @@ impl HandshakeApp {
         match resolved {
             Ok(code_ref) => {
                 let pending_completion_matches = self
-                    .mt034_argus_action_completion
-                    .pending_target
-                    .as_deref()
+                    .observed.cross_reference.target()
                     .and_then(|target| target.strip_prefix("code-ref-chip-"))
                     == Some(symbol_entity_id.as_str());
-                let dispatched_activation_matches = self
-                    .mcp_action_channel
-                    .lock()
-                    .map(|channel| channel.unique_dispatched_activation())
-                    .unwrap_or_else(|poisoned| poisoned.into_inner().unique_dispatched_activation())
+                let dispatched_activation_matches = self.dispatched_activation()
                     .is_some_and(|(target, _payload, _semantic)| {
                         target
                             .strip_prefix("code-ref-chip-")
                             .is_some_and(|symbol| symbol == symbol_entity_id)
                     });
                 if pending_completion_matches || dispatched_activation_matches {
-                    self.mt034_last_resolved_code_ref = Some(code_ref.clone());
+                    self.observed.resolved_code_ref = Some(code_ref.clone());
                 }
                 if let Some((pane_id, document_id)) = operation.origin_rich_view.as_ref() {
                     let rich_state = self
@@ -32213,13 +24411,13 @@ impl HandshakeApp {
                             .unwrap_or("uncorrelated")
                             .to_owned();
                         if self
-                            .mt033_argus_action_completion
+                            .observed.stage_action
                             .matches_route_success(&receipt.event_id, &causal_action_id)
                         {
                             let target = self
-                                .mt033_argus_action_completion
-                                .pending_target
-                                .clone()
+                                .observed.stage_action
+                                .target()
+                                .map(str::to_owned)
                                 .expect("exact route completion retains its target");
                             let detail = serde_json::json!({
                                 "route_receipt_event_id": receipt.event_id,
@@ -32231,8 +24429,7 @@ impl HandshakeApp {
                                 "content_summary": route.content.summary(),
                             })
                             .to_string();
-                            self.mt033_argus_action_completion
-                                .complete_applied(&target, detail);
+                            self.observed.stage_action.applied_for(&target, detail);
                         }
                         dispatch_or_retain_stage_route_receipt(
                             ctx,
@@ -32247,21 +24444,21 @@ impl HandshakeApp {
                     self.open_stage_surface(ctx);
                 }
                 if let Some(error) = route_error {
-                    if self.mt033_argus_action_completion.pending_target.as_deref()
+                    if self.observed.stage_action.target()
                         == Some("command-palette.option.hs-stage-palette-route")
                         && self
-                            .mt033_argus_action_completion
+                            .observed.stage_action
                             .matches_route_error(&error.request_id, &error.causal_action_id)
                     {
                         let target = "command-palette.option.hs-stage-palette-route";
-                        self.mt033_argus_action_completion.complete_failed(
+                        self.observed.stage_action.failed_for(
                             target,
                             error.message.clone(),
                             serde_json::json!({
                                 "typed_outcome": "route_unavailable",
                                 "route_error_request_id": error.request_id,
                                 "causal_action_id": error.causal_action_id,
-                                "correlation_generation": self.mt033_argus_action_completion.observer_generation,
+                                "correlation_generation": self.observed.stage_action.generation(),
                                 "stage_content": "empty",
                                 "stage_visible_value": "(nothing routed to Stage)",
                             })
@@ -32340,8 +24537,8 @@ impl HandshakeApp {
                                 outcome,
                                 crate::quick_switcher::NavDispatchOutcome::Opened { .. }
                             ) {
-                                self.mt068_locus_ref_routed =
-                                    Some(Mt068LocusRouted::for_locus_ref(&locus));
+                                self.observed.routed_locus =
+                                    Some(routed_locus_ref(&locus));
                             }
                             self.surface_nav_outcome(&outcome);
                         }
@@ -32395,10 +24592,10 @@ impl HandshakeApp {
                         let target =
                             crate::atelier_side_panel::item_author_id(&atelier_ref.item_id);
                         let attributed =
-                            self.mt033_dispatched_target().as_deref() == Some(target.as_str());
+                            self.dispatched_target().as_deref() == Some(target.as_str());
                         if attributed {
-                            let semantic = self.mt033_item_semantic(&target);
-                            self.mt033_argus_action_completion.begin(&target, semantic);
+                            let semantic = self.stage_item_semantic(&target);
+                            self.observed.stage_action.begin(Instant::now(), &target, semantic);
                         }
                         let link = crate::interop::DragPayload::AtelierRef(atelier_ref)
                             .to_hs_link()
@@ -32412,14 +24609,13 @@ impl HandshakeApp {
                                 let detail = serde_json::json!({
                                     "document_id": state.active_document_id().unwrap_or("unbound"),
                                     "after_revision": state.doc_revision(),
-                                    "after_content_hash": Self::mt033_content_hash(&content),
+                                    "after_content_hash": Self::stage_content_hash(&content),
                                     "ref_kind": ref_kind,
                                     "ref_value": ref_value,
                                 })
                                 .to_string();
                                 if attributed {
-                                    self.mt033_argus_action_completion
-                                        .complete_applied(&target, detail);
+                                    self.observed.stage_action.applied_for(&target, detail);
                                 }
                             } else {
                                 state.interop_error = Some(
@@ -32427,7 +24623,7 @@ impl HandshakeApp {
                                         .to_owned(),
                                 );
                                 if attributed {
-                                    self.mt033_argus_action_completion.complete_failed(
+                                    self.observed.stage_action.failed_for(
                                         &target,
                                         "atelier insert failed".to_owned(),
                                         serde_json::json!({
@@ -32462,79 +24658,6 @@ impl HandshakeApp {
         // Stage is hosted only by the docked StagePaneMount. Route-to-Stage calls
         // `open_stage_surface`; rendering a second bottom host here would duplicate the stable
         // `stage-pane` AccessKit id and make its role depend on entry order.
-    }
-
-    /// Dispatch a confirmed Loom-graph-node menu event (MT-021 MAJOR #2, AC#73). `SetPinned`/`SetFavorite`
-    /// PATCH the single flag via the verified `LoomBlockClient::set_flag` (the `loom_block_client` is
-    /// CONSUMED for the flag toggle, not only for rename). `Rename` opens the inline rename dialog (reuses
-    /// the MT-020 path). `Open`/`OpenToSide`/`CopyBlockId`/`RevealInPanel` are local UI actions handled by
-    /// the caller (no backend). Returns `true` if a backend call was dispatched.
-    pub fn apply_loom_node_event(
-        &mut self,
-        event: crate::loom_graph::LoomGraphEvent,
-        workspace_id: &str,
-    ) -> bool {
-        use crate::backend_client::LoomBlockFlag;
-        use crate::loom_graph::LoomGraphEvent as E;
-        match event {
-            E::SetPinned { block_id, target } => {
-                let Some(client) = self.loom_block_client.clone() else {
-                    self.loom_flag_error =
-                        Some("Loom flag update unavailable (no backend runtime)".to_owned());
-                    return false;
-                };
-                // MT-153 C3: Loom routes run as the account record user; carry the current account session.
-                let client = client.with_authenticated_context(self.local_account.context.clone());
-                self.loom_flag_error = None;
-                client.set_flag(
-                    workspace_id,
-                    &block_id,
-                    LoomBlockFlag::Pinned,
-                    target,
-                    self.loom_flag_cell.clone(),
-                );
-                true
-            }
-            E::SetFavorite { block_id, target } => {
-                let Some(client) = self.loom_block_client.clone() else {
-                    self.loom_flag_error =
-                        Some("Loom flag update unavailable (no backend runtime)".to_owned());
-                    return false;
-                };
-                // MT-153 C3: Loom routes run as the account record user; carry the current account session.
-                let client = client.with_authenticated_context(self.local_account.context.clone());
-                self.loom_flag_error = None;
-                client.set_flag(
-                    workspace_id,
-                    &block_id,
-                    LoomBlockFlag::Favorite,
-                    target,
-                    self.loom_flag_cell.clone(),
-                );
-                true
-            }
-            E::Rename {
-                block_id,
-                current_title,
-            } => {
-                self.rename_error = None;
-                self.pending_rename = Some(PendingRename {
-                    origin: ExplorerRenameOrigin::Loom,
-                    target: ExplorerRenameTarget::LoomBlock {
-                        block_id,
-                        expected_updated_at: None,
-                    },
-                    text: current_title,
-                    operation_id: None,
-                });
-                true
-            }
-            // Local UI actions (open a tab / clipboard / focus a pane): no backend call here.
-            E::Open { .. }
-            | E::OpenToSide { .. }
-            | E::CopyBlockId { .. }
-            | E::RevealInPanel { .. } => false,
-        }
     }
 
     /// The last delivered SCM diff/blame display text (MT-021), for the live SCM panel host + tests.
@@ -33219,19 +25342,6 @@ impl HandshakeApp {
         self.split_weights
     }
 
-    /// Mutable split weights (for tests that change the layout before capturing a snapshot, and for
-    /// future agent/operator split mutation).
-    pub fn split_weights_mut(&mut self) -> &mut SplitWeights {
-        &mut self.split_weights
-    }
-
-    /// Replace the layout persistence manager (tests inject a manager wired with a stub transport so
-    /// the full capture -> save -> load -> apply round trip is provable with no live backend).
-    /// Production wires the real [`WorkbenchLayoutClient`] via `new`.
-    pub fn set_layout_manager(&mut self, manager: LayoutPersistenceManager) {
-        self.layout_manager = Arc::new(Mutex::new(manager));
-    }
-
     /// Linearizably retire the current layout-load generation without waiting for its network request.
     /// The publication gate is never held during network I/O, so endpoint replacement remains bounded
     /// and cannot freeze the UI thread. A retired worker still exits at the canonical request deadline
@@ -33446,16 +25556,6 @@ impl HandshakeApp {
         self.layout_manager.clone()
     }
 
-    /// The current UI-readable persistence status (HBR: important state is visible). The status bar
-    /// can render this so the operator sees Saved / Pending / Error.
-    pub fn layout_persistence_status(&self) -> LayoutPersistenceStatus {
-        self.layout_manager
-            .lock()
-            .expect("layout manager mutex poisoned")
-            .status()
-            .clone()
-    }
-
     /// Signal that a layout-affecting change happened this frame, so the next frame marks the manager
     /// dirty and (re)starts the debounce window. Public so a future pane-header / divider / tab MT can
     /// announce a change, and so tests can drive the save lifecycle directly. The actual `mark_dirty`
@@ -33467,12 +25567,6 @@ impl HandshakeApp {
     /// The full all-monitors extent used for the restore-time pop-out clamp.
     pub fn monitor_extent(&self) -> egui::Rect {
         self.monitor_extent
-    }
-
-    /// Override the monitor extent (tests set a specific multi-monitor desktop so the restore clamp is
-    /// deterministic). Production refreshes it from egui each frame in `ui()`.
-    pub fn set_monitor_extent(&mut self, extent: egui::Rect) {
-        self.monitor_extent = extent;
     }
 
     /// Capture the FULL current work-surface layout into a [`LayoutSnapshot`] (MT-009).
@@ -33578,7 +25672,7 @@ impl HandshakeApp {
     }
 
     fn folder_gone_text(folder: &str) -> String {
-        let folder = code_documents::plain(std::path::Path::new(folder));
+        let folder = handshake_code_editor_files::plain(std::path::Path::new(folder));
         format!("The folder of this workspace is gone: {folder}. Choose it again with FILE > Open Workspace.")
     }
 
@@ -33689,20 +25783,6 @@ impl HandshakeApp {
         Ok(())
     }
 
-    /// Persist the current layout for the active project NOW (MT-009), bypassing the debounce window.
-    /// Captures a snapshot and routes it through the persistence manager's retry/LKG `save_now` against
-    /// the backend's SurrealDB-authoritative layout endpoint. Used by tests and for an explicit
-    /// save-on-exit; the steady-state path is the debounced flush in
-    /// [`drive_layout_persistence`](Self::drive_layout_persistence). Blocks until the save attempt(s)
-    /// resolve, so it is NOT called on the steady-state UI path.
-    pub fn save_layout_now(&self) {
-        let snapshot = self.capture_layout_snapshot();
-        self.layout_manager
-            .lock()
-            .expect("layout manager mutex poisoned")
-            .save_now(&snapshot);
-    }
-
     /// WP-KERNEL-012 MT-088 (§5.8.5 HARD): persist the current layout NOW but OFF the egui UI thread —
     /// the non-blocking sibling of [`save_layout_now`](Self::save_layout_now), used on the UI-action path
     /// (a project switch). The snapshot is captured on the UI thread (it reads live shell state), then the
@@ -33740,40 +25820,6 @@ impl HandshakeApp {
             Self::finish_layout_save_worker(&publication_gate, &shutdown, &in_flight, wake_ctx);
         });
         self.layout_workers.push(worker);
-    }
-
-    /// Load and apply the persisted layout for `project_id` (MT-009) SYNCHRONOUSLY, with the documented
-    /// fallback chain (delegated to the manager): a valid stored blob is applied; a corrupt/foreign/
-    /// wrong-project one falls back to the manager's in-memory last-known-good, then to the seeded default
-    /// layout (which is infallible). `monitor_extent` is the full all-monitors rect used for the restore
-    /// clamp. Returns `true` if a stored snapshot was applied, `false` if the default was kept.
-    ///
-    /// The manager never returns an unvalidated snapshot, so `apply_layout_snapshot` here is always
-    /// applied to a validated layout — no infinite restore loop. Marks `loaded_project_id` so the
-    /// lifecycle does not reload the same project every frame.
-    ///
-    /// WP-KERNEL-012 MT-088: this path runs the transport `GET` to completion in the caller's thread (the
-    /// manager's `load` `block_on`s internally). It is therefore only safe to call OFF the egui UI thread
-    /// — tests use it directly with a stub/Null transport (instant, no network), and the steady-state
-    /// frame path NO LONGER calls it. The live per-frame lifecycle uses [`spawn_layout_load`] +
-    /// [`poll_layout_load`] so a backend-down `GET` can never stall the frame loop (the freeze fix).
-    pub fn load_layout(&mut self, project_id: &str, monitor_extent: egui::Rect) -> bool {
-        let loaded = {
-            let mut mgr = self
-                .layout_manager
-                .lock()
-                .expect("layout manager mutex poisoned");
-            mgr.load(project_id)
-        };
-        self.loaded_project_id = Some(project_id.to_owned());
-        match loaded {
-            Ok(Some(snapshot)) => {
-                // The manager already validated it; apply (which re-validates + clamps, all-or-nothing).
-                self.apply_layout_snapshot(snapshot, monitor_extent).is_ok()
-            }
-            // No stored layout (first run) or a failed load with no LKG: keep the seeded default.
-            Ok(None) | Err(_) => false,
-        }
     }
 
     /// WP-KERNEL-012 MT-088 (D2 internal_diagnostics — backend-down graceful degradation, §5.8.5 HARD):
@@ -34482,7 +26528,7 @@ impl HandshakeApp {
     /// operator informed while the full identity/count/transition object is projected into this same
     /// stable AccessKit node for Argus.
     fn mt035_undo_status_segment(&self, ui: &mut egui::Ui, ctx: &egui::Context) {
-        let baseline = self.mt035_undo_baseline(ctx);
+        let baseline = self.undo_baseline(ctx);
         let bus = crate::interop::InteractionBus::get_or_init(ctx);
         let transition = crate::interop::InteractionBus::with_try_lock(&bus, |bus| {
             bus.last_undo_transition().cloned()
@@ -34515,7 +26561,7 @@ impl HandshakeApp {
                 baseline.local_count, baseline.cross_count
             )
         };
-        let state_value = self.mt035_undo_state_value(ctx);
+        let state_value = self.undo_state_value(ctx);
         let response = ui
             .add(egui::Label::new(
                 egui::RichText::new(&text).color(self.current_theme.palette().text_subtle),
@@ -34523,7 +26569,7 @@ impl HandshakeApp {
             .on_hover_text(&state_value);
         ui.ctx().accesskit_node_builder(response.id, |node| {
             node.set_role(egui::accesskit::Role::Status);
-            node.set_author_id(MT035_UNDO_STATE_AUTHOR_ID.to_owned());
+            node.set_author_id(observed_actions::UNDO_STATE_AUTHOR_ID.to_owned());
             node.set_label(text);
             node.set_value(state_value);
         });
@@ -34726,11 +26772,6 @@ impl HandshakeApp {
         }
     }
 
-    /// Whether a status-bar segment is currently hidden (MT-021; tests / a future settings surface).
-    pub fn statusbar_segment_hidden(&self, segment_id: &str) -> bool {
-        self.statusbar_hidden.contains(segment_id)
-    }
-
     fn poll_health(&mut self) {
         // MT-027: a snapshot-capture pass must not consume the async health result (the real frame owns it).
         if self.capturing_snapshot {
@@ -34790,28 +26831,6 @@ impl HandshakeApp {
                 ctx.request_repaint_after(delay.max(std::time::Duration::from_millis(50)));
             }
         }
-    }
-
-    /// Render the shell. Split from eframe::App::update so egui_kittest can drive it without a Frame.
-    /// Bind a session obtained through the authority login flow before mounting workspace content.
-    pub fn bind_initial_account(
-        &mut self,
-        context: Arc<crate::local_account::AuthenticatedContext>,
-    ) -> Result<(), String> {
-        if self.account_has_private_state || !context.is_active() {
-            return Err("Account transition requires the discard confirmation".into());
-        }
-        self.mcp_windows.lock().unwrap_or_else(|e| e.into_inner())
-            .bind_capture_owner(Some(context.clone()), &self.active_project_id);
-        self.local_account.context = Some(context);
-        self.account_has_private_state = true;
-        let base = self.rich_doc_base_url.clone();
-        let handle = self
-            .runtime_handle
-            .clone()
-            .unwrap_or_else(|| self.runtime().handle().clone());
-        self.bind_backend_clients(&base, handle);
-        Ok(())
     }
 
     fn bind_mcp_capture_owner(&self, workspace_id: &str) {
@@ -34913,7 +26932,10 @@ impl HandshakeApp {
         ].into_iter().flatten() {
             motion_preference::apply_motion_preference(motion_ctx, false);
         }
+        let waiting = crate::event_emitter::waiting_frame_events(ctx)
+            + crate::interop::InteractionBus::get_or_init(ctx).lock().unwrap_or_else(|e| e.into_inner()).waiting_events();
         ctx.data_mut(|data| data.clear());
+        crate::interop::InteractionBus::get_or_init(ctx).lock().unwrap_or_else(|e| e.into_inner()).report_dropped_events(waiting);
         let base = self.rich_doc_base_url.clone();
         let handle = fresh.runtime().handle().clone();
         fresh.bind_backend_clients(&base, handle.clone());
@@ -35350,7 +27372,10 @@ impl HandshakeApp {
             let palette = self.current_theme.palette();
             // MT-028: the shell-owned result-navigation completion binding must reach the pane BEFORE
             // it renders, so a result row declares the exact current observer generation.
-            let loom_search_open_completion = self.mt028_loom_search_open_completion.binding();
+            let loom_search_open_completion = crate::loom_search_v2::LoomSearchOpenCompletionBinding {
+                generation: self.observed.search_result_open.generation(),
+                ready: !self.observed.search_result_open.is_pending(),
+            };
             if let Ok(mut shared) = self.loom_search_v2_shared.lock() {
                 shared.workspace_id = workspace_id.clone();
                 shared.palette = palette.clone();
@@ -35361,7 +27386,10 @@ impl HandshakeApp {
             // search targets the active workspace and its highlight tracks the live theme.
             // MT-029 V5: the shell-owned result-navigation completion binding must reach the pane
             // BEFORE it renders, so a result row declares the exact current observer generation.
-            let find_result_open_completion = self.mt029_find_result_open_completion.binding();
+            let find_result_open_completion = crate::find_in_files::FindResultOpenCompletionBinding {
+                generation: self.observed.find_result_open.generation(),
+                ready: !self.observed.find_result_open.is_pending(),
+            };
             if let Ok(mut shared) = self.find_in_files_shared.lock() {
                 if shared.workspace_id != workspace_id {
                     shared.workspace_generation = shared.workspace_generation.wrapping_add(1);
@@ -35393,7 +27421,7 @@ impl HandshakeApp {
             // Not while the dialog is open: the folder chosen there is the one to offer.
             if (chat_wants_folder || operator_chat.is_some()) && self.workspace_root_dialog.is_none() {
                 if let Ok(folder) = self.active_workspace_root_text() {
-                    let folder = code_documents::plain(std::path::Path::new(&folder));
+                    let folder = handshake_code_editor_files::plain(std::path::Path::new(&folder));
                     if let (Some(chat), Some(workspace)) = (operator_chat, open_workspace) {
                         chat.offer_folder(workspace, folder.clone());
                     }
@@ -35687,14 +27715,14 @@ impl HandshakeApp {
                     .mcp_open_top_menu
                     .map(crate::top_menu_bar::MenuId::author_id);
                 if let Some(target) = target {
-                    if self.mt033_dispatched_target().as_deref() == Some(target) {
-                        self.mt033_argus_action_completion
+                    if self.dispatched_target().as_deref() == Some(target) {
+                        self.observed.stage_action
                             .complete_menu_open(target);
                     }
                     if target == "menu-edit"
-                        && self.mt033_dispatched_target().as_deref() == Some(target)
+                        && self.dispatched_target().as_deref() == Some(target)
                     {
-                        self.mt035_argus_action_completion.complete_menu_open();
+                        self.observed.unified_undo.complete_menu_open();
                     }
                 }
             }
@@ -35703,9 +27731,9 @@ impl HandshakeApp {
             let atelier = crate::top_menu_bar::ATELIER_MENU_AUTHOR_ID;
             if atelier_open
                 && !atelier_was_open
-                && self.mt033_dispatched_target().as_deref() == Some(atelier)
+                && self.dispatched_target().as_deref() == Some(atelier)
             {
-                self.mt033_argus_action_completion
+                self.observed.stage_action
                     .complete_menu_open(atelier);
             }
         }
@@ -36151,16 +28179,16 @@ impl HandshakeApp {
             // observer BEFORE the tab is removed, so the exact closed identity + sibling baseline are
             // captured from live state rather than reconstructed after the fact.
             let close_target = self
-                .mt033_dispatched_target()
-                .filter(|target| Self::mt079_parse_tab_close_author_id(target).is_some());
+                .dispatched_target()
+                .filter(|target| Self::parse_tab_close_author_id(target).is_some());
             if let Some(target) = close_target {
-                if let Some((pane_id, index)) = Self::mt079_parse_tab_close_author_id(&target) {
+                if let Some((pane_id, index)) = Self::parse_tab_close_author_id(&target) {
                     let pane_id = PaneId::from(pane_id.as_str());
                     if tab_close_requests
                         .iter()
                         .any(|request| request.pane_id == pane_id && request.tab_index == index)
                     {
-                        self.mt079_begin_close_tab(&target, &pane_id, index);
+                        self.begin_close_tab(&target, &pane_id, index);
                     }
                 }
             }
@@ -36214,7 +28242,7 @@ impl HandshakeApp {
                 // MT-028: record the exact canonical navigation this shell performed so the durable
                 // result-navigation observer can terminalize on authoritative routed state instead of
                 // on a merely-present tab it did not cause.
-                self.mt028_loom_search_routed = Some(Mt028LoomSearchRouted {
+                self.observed.routed_search_result = Some(search_result_open::Routed {
                     block_id,
                     content_type: request.content_type.clone(),
                     pane_id: origin_pane_id.as_ref().to_owned(),
@@ -36288,15 +28316,15 @@ impl HandshakeApp {
         if let Some(pane_id) = pop_out_requests.last() {
             // WP-KERNEL-012 MT-079 V5: attribute a canonical Argus "Pop Out" click to the durable
             // host-mount observer, carrying the EXACT pane the confirmed menu entry detaches.
-            let pop_out_target = self.mt033_dispatched_target().filter(|target| {
+            let pop_out_target = self.dispatched_target().filter(|target| {
                 matches!(
                     target.as_str(),
-                    MT079_PANE_POP_OUT_TARGET | MT079_TAB_POP_OUT_TARGET
+                    host_mount::PANE_POP_OUT_TARGET | host_mount::TAB_POP_OUT_TARGET
                 )
             });
             if let Some(target) = pop_out_target {
                 let pane_id = pane_id.clone();
-                self.mt079_begin_pop_out(&target, &pane_id);
+                self.begin_pop_out(&target, &pane_id);
             }
             self.request_pop_out(pane_id.clone());
         }
@@ -37151,6 +29179,7 @@ fn fit_window_after_scale_change(ctx: &egui::Context) {
 }
 
 impl eframe::App for HandshakeApp {
+
     /// MT-027 live steering: inject any model actions queued by the MCP server into THIS frame's input,
     /// BEFORE egui processes the frame, so a connected out-of-process client steers the running shell.
     /// `raw_input_hook` is eframe's supported pre-frame seam; pushing `AccessKitActionRequest` / `Text`

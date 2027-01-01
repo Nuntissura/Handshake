@@ -36,6 +36,7 @@
 //! namespace, attached through [`crate::accessibility::emit_interactive_node`] (the SAME hook the
 //! shell chrome + toolbar use), so an out-of-process swarm agent drives the panel by id.
 
+use handshake_app_state_operations::search_result_open::SearchResultOpen;
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
@@ -76,11 +77,11 @@ const ACTION_COMPLETION_EFFECT: &str = "loom-search-v2.action";
 /// The app-owned durable observer that terminalises a result-row activation. It lives OUTSIDE this
 /// pane (the routed target tab replaces the search surface, so a pane-local observer would disappear
 /// with the row); the shell projects it and advances it only after the exact block is really routed.
-pub const OPEN_COMPLETION_AUTHOR_ID: &str = "loom-search-v2.open-completion";
+pub const OPEN_COMPLETION_AUTHOR_ID: &str = SearchResultOpen::CHANNEL.observer;
 /// The observer-mode `effect` for [`OPEN_COMPLETION_AUTHOR_ID`].
-pub const OPEN_COMPLETION_EFFECT: &str = "loom-search-v2.open-result";
+pub const OPEN_COMPLETION_EFFECT: &str = SearchResultOpen::CHANNEL.effect;
 /// The observer-mode `context` for [`OPEN_COMPLETION_AUTHOR_ID`].
-pub const OPEN_COMPLETION_CONTEXT: &str = "loom-search-v2.open-result:shell";
+pub const OPEN_COMPLETION_CONTEXT: &str = SearchResultOpen::CHANNEL.context;
 
 /// Which authoritative delivery terminalises the current [`ACTION_COMPLETION_AUTHOR_ID`] transition.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

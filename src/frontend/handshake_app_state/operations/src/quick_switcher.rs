@@ -1,210 +1,194 @@
-//! Quick Switcher completion decisions. The host owns parsing, snapshots and wire receipts.
+//! Opening the Quick Switcher, and a search in it.
 
-#[derive(Debug, Clone, Default)]
-pub enum OpenEffect {
-    #[default]
-    Ready,
-    AwaitMount { expected_open_count: u64 },
-    Applied { detail: String },
-}
+use std::time::Instant;
+
+use crate::observed::{observed_operation, Channel, Observed, TargetMode};
+
+pub const DIALOG_AUTHOR_ID: &str = "quick-switcher.dialog";
+pub const SEARCH_AUTHOR_ID: &str = "quick-switcher.search";
+pub const SEARCH_ACTION_AUTHOR_ID: &str = "quick-switcher.search-submit";
 
 #[derive(Debug, Clone, Default)]
 pub struct Open {
-    generation: u64,
-    target: Option<String>,
-    semantic: Option<String>,
-    effect: OpenEffect,
+    observed: Observed,
+    expected_open_count: u64,
+}
+
+observed_operation!(Open, Channel {
+    effect: "mt046.open-quick-switcher",
+    context: "wp-kernel-012-mt-046-v4",
+    observer: "mt046.quick-switcher-open-completion",
+    label: "MT-046 Quick Switcher open completion",
+});
+
+fn open_semantic(target: &str) -> String {
+    serde_json::json!({
+        "action": "open-quick-switcher",
+        "target": target,
+        "expected_dialog": DIALOG_AUTHOR_ID,
+        "expected_search": SEARCH_AUTHOR_ID,
+    })
+    .to_string()
 }
 
 impl Open {
-    pub fn generation(&self) -> u64 {
-        self.generation
+    pub fn declaration(&self, target: &str) -> Option<String> {
+        self.observed.declare(&Self::CHANNEL, TargetMode::Transient, &open_semantic(target))
     }
 
-    pub fn target(&self) -> Option<&str> {
-        self.target.as_deref()
-    }
-
-    pub fn semantic(&self) -> Option<&str> {
-        self.semantic.as_deref()
-    }
-
-    pub fn effect(&self) -> &OpenEffect {
-        &self.effect
-    }
-
-    pub fn is_pending(&self) -> bool {
-        matches!(self.effect, OpenEffect::AwaitMount { .. })
-    }
-
-    pub fn begin(
-        &mut self,
-        target: &str,
-        expected_open_count: u64,
-        semantic: impl FnOnce(&str) -> String,
-    ) {
-        if self.is_pending() {
-            return;
+    pub fn begin(&mut self, now: Instant, target: &str, expected_open_count: u64) {
+        if self.observed.begin(now, target.to_owned(), open_semantic(target)) {
+            self.expected_open_count = expected_open_count;
         }
-        self.generation = self.generation.wrapping_add(1);
-        self.target = Some(target.to_owned());
-        self.semantic = Some(semantic(target));
-        self.effect = OpenEffect::AwaitMount { expected_open_count };
     }
 
-    pub fn update(
-        &mut self,
-        overlay_open: bool,
-        open_count: u64,
-        dialog_mounted: bool,
-        search_mounted: bool,
-        render: impl FnOnce(u64) -> String,
-    ) -> &OpenEffect {
-        if let OpenEffect::AwaitMount { expected_open_count } = &self.effect {
-            if overlay_open
-                && *expected_open_count == open_count
-                && dialog_mounted
-                && search_mounted
-            {
-                self.effect = OpenEffect::Applied {
-                    detail: render(open_count),
-                };
-            }
+    /// `mounted`: the switcher is open and both its dialog and its search field are in the tree.
+    pub fn update(&mut self, mounted: bool, open_count: u64) {
+        if mounted && open_count == self.expected_open_count {
+            let detail = serde_json::json!({
+                "quick_switcher_open": true,
+                "quick_switcher_open_count": open_count,
+                "dialog_author_id": DIALOG_AUTHOR_ID,
+                "search_author_id": SEARCH_AUTHOR_ID,
+            });
+            self.observed.applied(detail.to_string());
         }
-        &self.effect
     }
 }
 
+/// The search that was sent for the pending action.
 #[derive(Debug, Clone)]
-pub struct Dispatch {
-    pub query: String,
-    pub expected_result_author_id: String,
-    pub sequence: u64,
+struct Dispatch {
+    query: String,
+    expected_result_author_id: String,
+    sequence: u64,
 }
 
-/// Transient instructions for projecting the receipt. Only Search owns the live dispatch.
-#[derive(Debug)]
-#[must_use]
-pub enum SearchBeginEffect {
-    Unchanged,
-    AwaitDelivery,
-    /// None means absent. Never echo the original payload.
-    Malformed { payload_bytes: Option<usize> },
-    NotDispatched {
-        query: String,
-        explicit_submission: Option<(String, u64)>,
-        error: &'static str,
-    },
+/// The one row in the tree with the expected author id.
+#[derive(Debug, Clone)]
+pub struct ResultRow {
+    pub node_id: u64,
+    pub role: String,
+    pub label: Option<String>,
 }
 
-#[derive(Debug)]
-#[must_use]
-pub enum SearchDeliveryEffect {
-    Unchanged,
-    Applied(Dispatch),
-    Failed {
-        dispatch: Dispatch,
-        match_count: usize,
-        error: String,
-    },
+/// The switcher after a frame.
+#[derive(Debug, Clone, Copy)]
+pub struct SearchState<'a> {
+    pub overlay_open: bool,
+    pub shown_query: &'a str,
+    pub completed_sequence: Option<u64>,
+    pub delivery_error: Option<&'a str>,
 }
 
 #[derive(Debug, Clone, Default)]
 pub struct Search {
-    generation: u64,
-    semantic: Option<String>,
-    pending: Option<Dispatch>,
+    observed: Observed,
+    dispatch: Option<Dispatch>,
+}
+
+observed_operation!(Search, Channel {
+    effect: "mt046.search-quick-switcher",
+    context: "wp-kernel-012-mt-046-v4",
+    observer: "mt046.quick-switcher-search-completion",
+    label: "MT-046 Quick Switcher search completion",
+});
+
+pub fn search_semantic() -> String {
+    serde_json::json!({
+        "action": "search-quick-switcher",
+        "target": SEARCH_ACTION_AUTHOR_ID,
+        "payload_schema": ["query", "expected_result_author_id"],
+    })
+    .to_string()
 }
 
 impl Search {
-    pub fn generation(&self) -> u64 {
-        self.generation
+    pub fn declaration(&self) -> Option<String> {
+        let own = search_semantic();
+        self.observed.declare(&Self::CHANNEL, TargetMode::Persistent, self.semantic().unwrap_or(&own))
     }
 
-    pub fn semantic(&self) -> Option<&str> {
-        self.semantic.as_deref()
-    }
-
-    pub fn is_pending(&self) -> bool {
-        self.pending.is_some()
-    }
-
+    /// `request` is the query and the row it must show, or why the payload was refused; a refused payload is never
+    /// repeated in the receipt. `submitted` is the search the switcher really sent, with its sequence.
     pub fn begin(
         &mut self,
-        payload: Option<&str>,
-        semantic: String,
-        explicit_submission: Option<(String, u64)>,
-        parse: impl FnOnce(&str) -> Option<(String, String)>,
-    ) -> SearchBeginEffect {
-        if self.is_pending() {
-            return SearchBeginEffect::Unchanged;
+        now: Instant,
+        payload_bytes: Option<usize>,
+        request: Result<(String, String), &str>,
+        submitted: Option<(String, u64)>,
+    ) {
+        if !self.observed.begin(now, SEARCH_ACTION_AUTHOR_ID.to_owned(), search_semantic()) {
+            return;
         }
-        self.generation = self.generation.wrapping_add(1).max(1);
-        self.semantic = Some(semantic);
-        let Some((query, expected_result_author_id)) = payload.and_then(parse) else {
-            return SearchBeginEffect::Malformed {
-                payload_bytes: payload.map(str::len),
-            };
-        };
-        match explicit_submission.as_ref() {
-            Some((submitted, sequence)) if submitted == &query => {
-                self.pending = Some(Dispatch {
-                    query,
-                    expected_result_author_id,
-                    sequence: *sequence,
+        self.dispatch = None;
+        let (query, expected_result_author_id) = match request {
+            Ok(request) => request,
+            Err(why) => {
+                let detail = serde_json::json!({
+                    "payload_present": payload_bytes.is_some(),
+                    "payload_bytes": payload_bytes.unwrap_or_default(),
+                    "payload_omitted": true,
                 });
-                SearchBeginEffect::AwaitDelivery
+                self.observed.failed(why.to_owned(), Some(detail.to_string()));
+                return;
             }
-            _ => SearchBeginEffect::NotDispatched {
-                query,
-                explicit_submission,
-                error: "valid quick-switcher search payload did not create a fresh explicit dispatch",
-            },
+        };
+        match &submitted {
+            Some((sent, sequence)) if *sent == query => {
+                self.dispatch = Some(Dispatch { query, expected_result_author_id, sequence: *sequence });
+            }
+            _ => {
+                let detail = serde_json::json!({ "query": query, "explicit_submission": submitted });
+                self.observed.failed(
+                    "valid quick-switcher search payload did not create a fresh explicit dispatch".to_owned(),
+                    Some(detail.to_string()),
+                );
+            }
         }
     }
 
-    /// A stale delivery cannot consume this dispatch or trigger a row lookup.
-    pub fn update(
-        &mut self,
-        overlay_open: bool,
-        snapshot_query: &str,
-        completed_sequence: Option<u64>,
-        delivery_error: Option<&str>,
-        count_matches: impl FnOnce(&str) -> usize,
-    ) -> SearchDeliveryEffect {
-        let Some(dispatch) = self
-            .pending
-            .take_if(|pending| completed_sequence == Some(pending.sequence))
-        else {
-            return SearchDeliveryEffect::Unchanged;
+    /// `find` looks a row up by author id and counts its matches. An answer to an older search changes nothing and
+    /// looks up nothing.
+    pub fn update(&mut self, state: SearchState<'_>, find: impl FnOnce(&str) -> (usize, Option<ResultRow>)) {
+        let Some(dispatch) = self.dispatch.take_if(|sent| state.completed_sequence == Some(sent.sequence)) else {
+            return;
         };
-
-        let match_count = count_matches(&dispatch.expected_result_author_id);
-        let query = dispatch.query.as_str();
-        if overlay_open && snapshot_query == query && delivery_error.is_none() && match_count == 1 {
-            return SearchDeliveryEffect::Applied(dispatch);
-        }
-        let error = match delivery_error {
-            Some(error) => format!("quick-switcher search delivery failed: {error}"),
-            None if !overlay_open => {
-                "quick-switcher closed before search delivery mounted".to_owned()
+        let (matches, row) = find(&dispatch.expected_result_author_id);
+        let query_shown = state.shown_query == dispatch.query;
+        let error = match (state.delivery_error, row) {
+            (None, Some(row)) if state.overlay_open && query_shown && matches == 1 => {
+                let detail = serde_json::json!({
+                    "query": dispatch.query,
+                    "search_sequence": dispatch.sequence,
+                    "completed_sequence": state.completed_sequence,
+                    "expected_result_author_id": dispatch.expected_result_author_id,
+                    "mounted_visible_unique": true,
+                    "mounted_result_node_id": row.node_id,
+                    "mounted_result_role": row.role,
+                    "mounted_result_label": row.label,
+                });
+                self.observed.applied(detail.to_string());
+                return;
             }
-            None if snapshot_query != query => {
-                "quick-switcher query changed before search delivery mounted".to_owned()
+            (Some(error), _) => format!("quick-switcher search delivery failed: {error}"),
+            _ if !state.overlay_open => "quick-switcher closed before search delivery mounted".to_owned(),
+            _ if !query_shown => "quick-switcher query changed before search delivery mounted".to_owned(),
+            _ if matches == 0 => {
+                "expected quick-switcher result was absent from the captured AccessKit snapshot".to_owned()
             }
-            None if match_count == 0 => {
-                "expected quick-switcher result was absent from the captured AccessKit snapshot"
-                    .to_owned()
-            }
-            None => {
-                "expected quick-switcher result was not unique in the captured AccessKit snapshot"
-                    .to_owned()
-            }
+            _ => "expected quick-switcher result was not unique in the captured AccessKit snapshot".to_owned(),
         };
-        SearchDeliveryEffect::Failed {
-            dispatch,
-            match_count,
-            error,
-        }
+        let detail = serde_json::json!({
+            "query": dispatch.query,
+            "search_sequence": dispatch.sequence,
+            "completed_sequence": state.completed_sequence,
+            "expected_result_author_id": dispatch.expected_result_author_id,
+            "captured_snapshot_match_count": matches,
+            "overlay_open": state.overlay_open,
+            "snapshot_query": state.shown_query,
+            "delivery_error": state.delivery_error,
+        });
+        self.observed.failed(error, Some(detail.to_string()));
     }
 }

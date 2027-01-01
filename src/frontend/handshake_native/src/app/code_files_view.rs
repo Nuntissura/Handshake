@@ -1,6 +1,6 @@
-//! The screen side of code files: it joins the toolkit-free logic of `code_documents` to the tabs and
+//! The screen side of code files: it joins the toolkit-free logic of `handshake_code_editor_files` to the tabs and
 //! draws the questions. No file is read or written on the drawing thread.
-use super::code_documents::{self as documents, Baseline, Baselines, Decision, OnDisk, Seen, Stamp, Watch};
+use handshake_code_editor_files::{self as documents, Baseline, Baselines, Decision, OnDisk, Seen, Stamp, Watch};
 use super::*;
 
 const LOOK_EVERY: std::time::Duration = std::time::Duration::from_secs(1);

@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use serde_json::Value;
 
-use super::code_documents::plain;
+use handshake_code_editor_files::plain;
 use crate::local_account::AuthenticatedContext;
 
 pub(super) use handshake_code_editor_files::{

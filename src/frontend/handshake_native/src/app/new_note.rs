@@ -3,6 +3,7 @@
 //! The first save creates the document. From then on the tab shows that document, with its text, undo and
 //! caret unchanged, and is saved like every other note.
 use super::*;
+use handshake_code_editor_files::Decision;
 use crate::editor_pane_factories::{is_new_note_id, new_note_id};
 use crate::rich_editor::document_model::doc_json::to_content_json_value;
 use crate::rich_editor::document_owner::EditorSaveContext;
@@ -597,6 +598,12 @@ impl HandshakeApp {
             ctx, "Unsaved note", "This note has never been saved.", "new-note-close-dialog", "new-note.close",
         );
         let Some(choice) = choice else { return };
+        let by_model = model_is_acting(ctx);
+        if matches!(choice, UnsavedCloseChoice::Discard) && Decision::DiscardUnsaved.refused(by_model).is_some() {
+            self.quick_switcher_nav_status =
+                Some("Only the person at this computer discards an unsaved note.".to_owned());
+            return;
+        }
         self.new_notes.closing = None;
         match choice {
             UnsavedCloseChoice::Save => {

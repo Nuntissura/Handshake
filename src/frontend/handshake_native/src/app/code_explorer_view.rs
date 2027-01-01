@@ -1,6 +1,6 @@
 //! The code folder in the left rail: the tree, Open Folder, Open File, new, rename and delete. The tree is
 //! `crate::code_explorer`, the file work `code_files`; every read and write runs off the drawing thread.
-use super::code_documents::{self as documents, DiskText};
+use handshake_code_editor_files::{self as documents, DiskText};
 use super::code_files;
 use super::code_files_view::{is_dirty, named_button};
 use super::code_index_view::IndexLine;

@@ -1884,6 +1884,11 @@ version = "0.1.0"
 [[package]]
 name = "handshake_app_state_operations"
 version = "0.1.0"
+dependencies = [
+ "action_port",
+ "semantic_snapshot",
+ "serde_json",
+]
 
 [[package]]
 name = "handshake_asset_resolver"

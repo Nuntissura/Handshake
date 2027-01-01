@@ -4,7 +4,7 @@
 //! A tab of the layout only names its content. Files are read again. A file whose drive is not there has no
 //! tab now, but stays in the stored layout and is asked for again at the next start. A note that is gone or may not be read
 //! any more loses its tab, before a view of it asks for the text and reports an error.
-use super::code_documents::DiskText;
+use handshake_code_editor_files::DiskText;
 use super::*;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -103,7 +103,7 @@ fn read_code_tab(content_id: &str) -> Result<(PathBuf, DiskText), FileNotRead> {
     let drive_is_there = path.ancestors().last().is_some_and(|root| root.exists());
     let path = canonical_or_lexical_code_path(&path);
     // Read like any opened file: its form is kept, and a save checks the file first.
-    match super::code_documents::read_text_file(&path) {
+    match handshake_code_editor_files::read_text_file(&path) {
         Ok(disk) => Ok((path, disk)),
         Err(error) => {
             tracing::info!(path = %path.display(), %error, "a file of the stored layout was left out");

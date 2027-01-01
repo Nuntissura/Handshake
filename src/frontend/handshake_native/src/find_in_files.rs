@@ -55,6 +55,7 @@
 //! kebab-case `author_id` under the `find-in-files.` namespace via
 //! [`crate::accessibility::emit_interactive_node`].
 
+use handshake_app_state_operations::find_result_open::FindResultOpen;
 use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::sync::{
     atomic::{AtomicBool, Ordering},
@@ -162,11 +163,11 @@ pub const BOOKMARK_LOAD_COMPLETION_AUTHOR_ID: &str = "find-in-files.bookmark-loa
 /// Shell-owned durable observer for RESULT NAVIGATION. Activating a result row REPLACES this whole
 /// surface with the routed editor, so the row is a TRANSIENT observer target bound to an observer the
 /// shell projects outside the pane — the acknowledgement therefore survives the row's disappearance.
-pub const RESULT_OPEN_COMPLETION_AUTHOR_ID: &str = "find-in-files.result-open-completion";
+pub const RESULT_OPEN_COMPLETION_AUTHOR_ID: &str = FindResultOpen::CHANNEL.observer;
 /// See [`RESULT_OPEN_COMPLETION_AUTHOR_ID`].
-pub const RESULT_OPEN_COMPLETION_EFFECT: &str = "find-in-files.result-open";
+pub const RESULT_OPEN_COMPLETION_EFFECT: &str = FindResultOpen::CHANNEL.effect;
 /// See [`RESULT_OPEN_COMPLETION_AUTHOR_ID`].
-pub const RESULT_OPEN_COMPLETION_CONTEXT: &str = "find-in-files.result-open:shell";
+pub const RESULT_OPEN_COMPLETION_CONTEXT: &str = FindResultOpen::CHANNEL.context;
 
 /// The shell's current result-navigation observer generation. `ready` is false while a routed
 /// navigation is still in flight, which WITHHOLDS the declaration instead of publishing a stale one.

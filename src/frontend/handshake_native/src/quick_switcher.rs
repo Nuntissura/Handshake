@@ -76,12 +76,13 @@ pub const SWITCHER_SEARCH_NODE_ID: u64 = 15;
 pub const SWITCHER_LIST_NODE_ID: u64 = 16;
 
 /// Stable out-of-process author_id for the switcher dialog root.
-pub const SWITCHER_DIALOG_AUTHOR_ID: &str = "quick-switcher.dialog";
+pub const SWITCHER_DIALOG_AUTHOR_ID: &str = handshake_app_state_operations::quick_switcher::DIALOG_AUTHOR_ID;
 /// Stable out-of-process author_id for the switcher search box.
-pub const SWITCHER_SEARCH_AUTHOR_ID: &str = "quick-switcher.search";
+pub const SWITCHER_SEARCH_AUTHOR_ID: &str = handshake_app_state_operations::quick_switcher::SEARCH_AUTHOR_ID;
 /// Payload-capable model-facing search action. Its closed JSON payload contains `query` and
 /// `expected_result_author_id`, allowing app-owned completion to bind the query to its mounted row.
-pub const SWITCHER_SEARCH_ACTION_AUTHOR_ID: &str = "quick-switcher.search-submit";
+pub const SWITCHER_SEARCH_ACTION_AUTHOR_ID: &str =
+    handshake_app_state_operations::quick_switcher::SEARCH_ACTION_AUTHOR_ID;
 pub const SWITCHER_SEARCH_ACTION_PAYLOAD_ERROR: &str =
     "quick-switcher search payload must contain only non-empty query and expected_result_author_id";
 /// Stable out-of-process author_id for the switcher list container.
