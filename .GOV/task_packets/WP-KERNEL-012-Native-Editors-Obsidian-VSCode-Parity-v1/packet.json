@@ -19377,7 +19377,52 @@
     "status": "Both comparisons and both plugin lists are done: Handshake_Artifacts/WP-KERNEL-012/parity/*.json. Microtasks follow after the storage design.",
     "plugins": {
       "operator_verbatim": "perhaps now we are adding features, lets take a look at top 50 plug in people instal for obsidian and vs code  and lets see what useful tech and tools we can add (this must be rewritten in rust too)",
-      "status": "Researched; the Operator chooses per group"
+      "status": "Chosen; microtasks follow after the storage design",
+      "choice": {
+        "operator_verbatim": "i want all tye suggested additions",
+        "meaning": "Every addition with the verdict \"take\" is built in WP-KERNEL-012, in Rust. The ones with \"maybe\" were not suggested and stay out until the Operator asks.",
+        "take": {
+          "obsidian-plugins": [
+            "Excalidraw",
+            "Templater",
+            "Dataview",
+            "Tasks",
+            "Advanced Tables",
+            "QuickAdd",
+            "Outliner",
+            "Linter",
+            "Tag Wrangler",
+            "Admonition",
+            "PDF++",
+            "Periodic Notes",
+            "Highlightr",
+            "Various Complements",
+            "Better Word Count",
+            "Hover Editor",
+            "Pandoc Plugin"
+          ],
+          "vscode-extensions": [
+            "Python (language, type server, debugger, environments, sorting, indent)",
+            "C/C++ (language, themes, packs, syntax, dev tools)",
+            "AI completion and chat (Copilot, Copilot Chat, IntelliCode, API examples)",
+            "Git history and blame (GitLens, Git History, Git Graph)",
+            "ESLint",
+            "Code Runner",
+            "File icon themes",
+            "YAML (with Kubernetes schemas)",
+            "CSV colouring and queries (Rainbow CSV)",
+            "PowerShell",
+            "Code snippets (JavaScript, React, HTML)",
+            "Path and package name completion",
+            "Spell checking",
+            "EditorConfig",
+            "Markdown authoring and preview (All in One, Preview Enhanced)",
+            "PDF viewer",
+            "Native debugger (CodeLLDB)",
+            "Inline error messages (Error Lens)"
+          ]
+        }
+      }
     },
     "languages": {
       "operator_verbatim": "yes use the existing helper programs for languages but make a compatible adapter for handshake. but if we can rewrite in rust as part of Notes we should",
@@ -19395,6 +19440,10 @@
         "Simple drawing in Notes is in WP-KERNEL-012; the full drawing work stays with Studio"
       ],
       "still_open": "The form of a note inside the database, being worked out"
+    },
+    "later_idea_ghidra": {
+      "operator_verbatim": "is a ghidra clone in rust too much too ask?",
+      "lead_advice": "Not in WP-KERNEL-012. Possible later as a module of its own, with our own windows and the Ghidra decompiler as a helper program. Question only; no work."
     }
   }
 }
