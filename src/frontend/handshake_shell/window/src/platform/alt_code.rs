@@ -1,8 +1,8 @@
 //! Characters typed by their number: Alt held, digits on the numeric keypad, Alt released.
 //!
 //! The system posts the character when Alt is released. The window library knows no key for it then and drops it, so the
-//! hook in `window.rs` reports it. It has the rights of the keys behind it only when every digit and the release came
-//! from the same kind of source and it is the character of that number; any other character that comes before the next
+//! hook in `window.rs` reports it. It has the rights of the keys behind it only when the press of Alt, every digit and the
+//! release came from the same kind of source and it is the character of that number; any other character that comes before the next
 //! key is text without an origin, as anybody can post one.
 
 use std::cell::Cell;
@@ -20,8 +20,9 @@ type From = (Origin, DeviceKind);
 
 #[derive(Clone, Copy, Debug)]
 struct Code {
-    number: u32,
-    /// Where all its keys came from; `None` when they differ.
+    /// `None` before the first digit.
+    number: Option<u32>,
+    /// Where Alt and all the digits came from; `None` when they differ, or when it was not seen from its start.
     from: Option<From>,
     /// Alt was released: the character is due.
     released: bool,
@@ -39,19 +40,26 @@ impl AltCode {
         let held = self.0.get().filter(|code| !code.released);
         let joined = |code: Code| code.from.filter(|first| *first == from);
         self.0.set(match (down, alt) {
-            (false, true) => held.map(|code| Code { from: joined(code), released: true, ..code }),
-            // The release of a digit changes nothing.
+            (false, true) => held
+                .filter(|code| code.number.is_some())
+                .map(|code| Code { from: joined(code), released: true, ..code }),
+            // The release of any other key changes nothing.
             (false, false) => held,
-            // Alt repeats while it is held.
-            (true, true) => held.filter(|_| lparam >> 30 & 1 == 1),
-            (true, false) => digit(wparam, lparam).filter(|_| message == WM_SYSKEYDOWN).map(|digit| match held {
-                Some(code) => Code {
-                    number: code.number.wrapping_mul(10).wrapping_add(digit),
-                    from: joined(code),
-                    ..code
-                },
-                None => Code { number: digit, from: Some(from), released: false },
+            (true, true) => Some(match held {
+                // Alt repeats while it is held.
+                Some(code) if lparam >> 30 & 1 == 1 => Code { from: joined(code), ..code },
+                // Only a press of Alt starts a code whose origin is known.
+                _ => Code { number: None, from: Some(from), released: false },
             }),
+            (true, false) => match digit(wparam, lparam).filter(|_| message == WM_SYSKEYDOWN) {
+                Some(digit) => Some(Code {
+                    number: Some(held.and_then(|code| code.number).unwrap_or(0).wrapping_mul(10).wrapping_add(digit)),
+                    from: held.and_then(joined),
+                    released: false,
+                }),
+                // Another key between the digits: what follows is not the number the person types.
+                None => held.map(|code| Code { from: None, ..code }),
+            },
         });
     }
 
@@ -59,7 +67,7 @@ impl AltCode {
     pub(super) fn character(&self, unit: WPARAM) -> Option<(char, Option<From>)> {
         let code = self.0.get().filter(|code| code.released)?;
         let character = char::from_u32(u32::try_from(unit).ok()?)?;
-        let its = is_of(code.number, character);
+        let its = code.number.is_some_and(|number| is_of(number, character));
         if its {
             self.0.set(None);
         }

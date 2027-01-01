@@ -214,6 +214,20 @@ impl Rules {
         self.post(&[(WM_SYSKEYDOWN, 0x63, 0x2051_0001)]);
     }
 
+    /// The person holds Alt and types 2, 3, 3. After the 2 another program posts a press of Alt, which starts the number
+    /// again: 33 is the character it then posts.
+    fn begun_again(&self, part: u32) {
+        KEYBOARD.store(part != 1, Ordering::SeqCst);
+        match part {
+            0 => self.post(&[(WM_SYSKEYDOWN, 0x12, 0x2038_0001), (WM_SYSKEYDOWN, 0x62, 0x2050_0001)]),
+            1 => self.post(&[(WM_SYSKEYDOWN, 0x12, 0x2038_0001)]),
+            _ => {
+                self.post(&[(WM_SYSKEYDOWN, 0x63, 0x2051_0001), (WM_SYSKEYDOWN, 0x63, 0x2051_0001)]);
+                self.post(&[(WM_KEYUP, 0x12, 0xC038_0001u32 as i32 as isize), (WM_CHAR, 0x21, 0x0038_0001)]);
+            }
+        }
+    }
+
     /// The person releases Alt, and the character comes.
     fn alt_released(&self) {
         KEYBOARD.store(true, Ordering::SeqCst);
@@ -225,8 +239,8 @@ impl Rules {
         // SAFETY: as above.
         unsafe { SetKeyboardState([0u8; 256].as_ptr()) };
         let typed: Vec<_> = self.texts.borrow().iter().map(|(text, own)| (text.to_lowercase(), *own)).collect();
-        let wanted = [("q", true), ("x", false), ("é", true), ("é", false)].map(|(text, own)| (text.to_owned(), own));
-        same("a key's text, a posted one, Alt+0233 and one with posted digits", typed, wanted.to_vec());
+        let wanted = [("q", true), ("x", false), ("é", true), ("é", false), ("!", false)].map(|(text, own)| (text.to_owned(), own));
+        same("a key's text, a posted one, Alt+0233, one with posted digits, one begun again", typed, wanted.to_vec());
         self.post(&[(WM_KILLFOCUS, 0, 0)]);
     }
 
@@ -327,11 +341,12 @@ impl ShellHost for Rules {
             6 => self.alt_released(),
             7 => self.digits(false),
             8 => self.alt_released(),
-            9 => {
+            part @ 9..=11 => self.begun_again(part - 9),
+            12 => {
                 self.typed();
                 self.compose(control);
             }
-            10 => self.a_model_while_composing(control),
+            13 => self.a_model_while_composing(control),
             _ => {
                 self.ended();
                 for key in self.keys.borrow().iter() {
@@ -362,6 +377,6 @@ pub fn run() -> i32 {
     let config = LoopConfig { launched_by_operator: true, ..LoopConfig::default() };
     let rules = Rc::new(Rules::default());
     let report = run_loop(config, rules.clone());
-    check(report.is_ok() && rules.step.get() == 11, || format!("step {}: {report:?}", rules.step.get()));
+    check(report.is_ok() && rules.step.get() == 14, || format!("step {}: {report:?}", rules.step.get()));
     0
 }
