@@ -3,7 +3,7 @@
 //! The product binary opens the GPU owner only with the [`IssuedAuthority`] that [`resolve_product`] gets from the kernel
 //! issuer, the crate `handshake_kernel_authority` (MT-222). That issuer binds it to this process and one shell
 //! generation, and gives it only when the capability registry beside the program is the published one and holds the exact
-//! entry `device.gpu.shell`. MT-219 has not published that entry, so today every start is refused with a typed outcome. No
+//! entry `device.gpu.shell`. Otherwise the start is refused, with the reason and what a person can do. No
 //! caller-supplied identity, serialized decision, registry label or capability string can stand in for the issuer's value
 //! (NATIVE-RENDER-BOOT-002).
 //!
@@ -11,16 +11,12 @@
 //! sources with an authority of their own in place of this file (`tests/handshake_shell/src/lib.rs`).
 
 use handshake_kernel_authority::{
-    Attribution, Denial, IssueRefusal, ProcessRoot, Revoker, ShellAuthority,
+    Attribution, Denial, IssueRefusal, ProcessRoot, RegistryRefusal, Revoker, ShellAuthority,
 };
 use handshake_vulkan_renderer::QuotaPolicy;
 
 /// The registered full capability the pre-account shell needs (NATIVE-RENDER-REG-001).
 pub const CAPABILITY: &str = handshake_kernel_authority::CAPABILITY;
-
-/// What is missing for the product binary.
-pub const MISSING: [&str; 1] =
-    ["device.gpu.shell registered in the capability registry (MT-219, not published)"];
 
 /// Where the product reads the registry, from the folder of its program.
 const REGISTRY: &str = "assets/capability_registry.json";
@@ -91,11 +87,45 @@ impl StartupRefusal {
     pub fn line(self) -> String {
         let Self::NoDeviceAuthority(reason) = self;
         format!(
-            "HSK_SHELL_REFUSED code={} capability={CAPABILITY} reason={} missing=\"{}\"",
+            "HSK_SHELL_REFUSED code={} capability={CAPABILITY} reason={} meaning=\"{}\" action=\"{}\"",
             self.code(),
             reason.code(),
-            MISSING[0]
+            meaning(reason),
+            action(reason)
         )
+    }
+}
+
+/// The reason of a refusal in plain words.
+fn meaning(reason: IssueRefusal) -> &'static str {
+    match reason {
+        IssueRefusal::Registry(RegistryRefusal::Missing) => {
+            "there is no permissions list beside the program"
+        }
+        IssueRefusal::Registry(RegistryRefusal::Unreadable) => {
+            "the permissions list beside the program could not be read"
+        }
+        IssueRefusal::Registry(RegistryRefusal::VersionMismatch) => {
+            "the permissions list beside the program is not the version this program was built for"
+        }
+        IssueRefusal::Registry(_) => {
+            "the permissions list beside the program does not hold the permission as published"
+        }
+        _ => "the issuer inside the program gave no permission to this start",
+    }
+}
+
+/// What a person can do about a refusal.
+fn action(reason: IssueRefusal) -> &'static str {
+    match reason {
+        IssueRefusal::Registry(RegistryRefusal::Unreadable) => {
+            "allow this user to read assets/capability_registry.json beside the program, then start again"
+        }
+        IssueRefusal::Registry(_) => {
+            "put the assets/capability_registry.json that came with this version of the program in the assets folder \
+             beside it, unchanged, then start again"
+        }
+        _ => "start the program again; if it is refused again, report this line",
     }
 }
 

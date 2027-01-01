@@ -68,8 +68,8 @@
 //!
 //! # Not here yet
 //!
-//! The product's authority and quota come from the kernel issuer and Core's ledger, which do not exist
-//! ([`crate::MISSING`]). The UI layer's requests to detach and close are not published; [`ProgramConfig::plan`] stands in.
+//! The product's quota comes from Core's installation-wide ledger, which does not exist, so the GPU owner denies every
+//! claim of the product binary. The UI layer's requests to detach and close are not published; [`ProgramConfig::plan`] stands in.
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, VecDeque};

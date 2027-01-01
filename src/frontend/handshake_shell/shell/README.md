@@ -42,8 +42,8 @@ no canonical product name is verified). Its checks: `node tests/run.mjs handshak
 Exit codes: 0 clean, 2 usage, 3 unsupported, 4 device unavailable, 5 no window, 6 loop failed, 7 no device authority, 8
 shutdown unsettled, 9 watcher not acknowledged, 10 heartbeat refused (`ExitKind`).
 
-Missing from other MTs (nothing was invented): `device.gpu.shell` in the capability registry (MT-219 is not published);
-Core's installation-wide quota ledger (the checks use their own policy).
+Missing from other MTs (nothing was invented): Core's installation-wide quota ledger, so the
+GPU owner denies every claim of the product binary (the checks use their own policy).
 
 ## The Palmistry session (MT-214 S7, AC214-11)
 

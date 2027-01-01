@@ -1830,13 +1830,19 @@ fn page_gpu_owner_and_vulkan_shell() -> NewUserManualPage {
                  workspace.\n\n\
                  1. The product binary: \
                  `cargo run --manifest-path src/frontend/handshake_shell/Cargo.toml -p handshake_shell --bin handshake_shell`. \
-                 Current behaviour: it refuses before it opens anything. It prints one line on standard \
-                 error, `HSK_SHELL_REFUSED code=startup.no_device_authority capability=device.gpu.shell missing=\"...\"`, \
-                 and exits with code 7. No device, window, ring or thread was made. NOT YET WIRED: the \
-                 product's device authority. Two things are missing and the line names both: the \
-                 capability `device.gpu.shell` in the capability registry, and the kernel issuer's \
-                 reviewed binding. Nothing a caller supplies can stand in for them, so this refusal is \
-                 the correct outcome today and not a fault to repair.\n\
+                 It starts only with the published permissions list: the file \
+                 `assets/capability_registry.json` of the same version, unchanged, in the folder of the \
+                 program. `cargo run` does not put it there. Otherwise it refuses before it opens \
+                 anything: one line on standard error, \
+                 `HSK_SHELL_REFUSED code=startup.no_device_authority capability=device.gpu.shell reason=<reason> meaning=\"...\" action=\"...\"`, \
+                 and exit code 7. `meaning` is the reason in plain words and `action` is what a person \
+                 can do. Reasons about the list: `registry.missing`, `registry.unreadable`, \
+                 `registry.version_mismatch`, `registry.malformed`, `registry.entry_missing`, \
+                 `registry.entry_altered`. Every other reason comes from the issuer inside the program. \
+                 With the list its first line is \
+                 `HSK_SHELL_RECEIPT binary=product product=true device_authority=device.gpu.shell purpose=renderer_only process=<n> birth=<n> generation=<n>`. \
+                 NOT YET WIRED: the product's graphics memory quota. Until it exists the owner denies \
+                 every claim, so the product shows no window.\n\
                  2. The shell program under test authority, for a person to look at by hand: \
                  `cargo run --manifest-path src/frontend/handshake_shell/Cargo.toml -p handshake_shell --example shell_program -- --show-on-my-desktop --seconds 30`. \
                  Add `--diag-ring <path>` to name the file of the version 2 diagnostics ring. Without \
@@ -2010,9 +2016,11 @@ fn page_gpu_owner_and_vulkan_shell() -> NewUserManualPage {
             section(
                 "recovery",
                 "Recovery, per outcome",
-                "- `startup.no_device_authority` (exit code 7): nothing on this machine repairs it. Use \
-                 a test or example binary to exercise the owner. The product starts once the capability \
-                 is registered and the issuer exists.\n\
+                "- `startup.no_device_authority` (exit code 7): do what `action` in the printed line \
+                 says. For a `registry.` reason that is: put the published \
+                 `assets/capability_registry.json` of the same version beside the program, unchanged. \
+                 For any other reason: start the program again, and report the line if it is refused \
+                 again.\n\
                  - `device_unavailable` at the start (exit code 4): read `reason`, then fix the driver \
                  or the hardware and start again. \
                  `software_device_refused`, `layered_driver_refused` and `no_suitable_device` mean that \

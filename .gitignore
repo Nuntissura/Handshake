@@ -62,6 +62,9 @@ logs/
 .GOV/roles_shared/runtime/GIT_TOPOLOGY_REGISTRY.json
 .GOV/roles_shared/runtime/WP_COMMUNICATIONS/
 
+# Written by the product when it publishes the registry: ids of the local database and the earlier bytes
+/assets/capability_registry.json.publication-owner
+
 # Existing project entries
 data/
 ai_review.json

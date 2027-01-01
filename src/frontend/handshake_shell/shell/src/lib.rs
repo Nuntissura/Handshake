@@ -52,7 +52,7 @@ pub mod program;
 #[cfg(windows)]
 pub use argus::{Argus, ArgusContent};
 pub use authority::{
-    resolve_product, run_product, IssuedAuthority, StartupRefusal, CAPABILITY, MISSING,
+    resolve_product, run_product, IssuedAuthority, StartupRefusal, CAPABILITY,
 };
 #[cfg(windows)]
 pub use heartbeat::{OpenRefused, ShellHeartbeat};
