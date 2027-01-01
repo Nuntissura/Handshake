@@ -1429,5 +1429,22 @@
     "change": "AC217-2 and AC217-8 protect the old block form. Replace: session, selection, drafts and find work on the note text of MT-284.",
     "basis": "packet.json#/operator_direction_stock_parity_20270101",
     "applies": "After the trial and the approval of the Master Spec text"
+  },
+  "live_run_1_20270101": {
+    "commit": "075cc0faf",
+    "evidence": "Handshake_Artifacts/WP-KERNEL-012/MT-225/modules/live-1/run1/result.json",
+    "input": "Simulated keys and mouse on a hidden desktop",
+    "result": "FAILED",
+    "seen": [
+      "Closing question, conflict, slash menu, table, links, find, reading mode, outline and daily note work",
+      "Main thread panics at close after Cancel and save: JoinHandle polled after completion",
+      "Layout is no longer saved after opening Outline; later tabs are lost at restart"
+    ],
+    "not_run": [
+      "Two windows",
+      "Export to a file",
+      "Return of never-saved text (the script had already saved it)"
+    ],
+    "next": "Repair, then repeat the open steps on the next release build"
   }
 }

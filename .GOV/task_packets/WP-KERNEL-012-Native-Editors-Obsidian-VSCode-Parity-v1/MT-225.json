@@ -1737,5 +1737,22 @@
     "finding": "The recorder pane showed no events and once stayed on Loading for 6 seconds. Its export is refused by the app's own check: bundle_index.json is missing from the file list and a hash differs.",
     "evidence": "Handshake_Artifacts/WP-KERNEL-012/MT-230/live/final1/result.json and new/flight-recorder.png",
     "solve_here": "The pane shows recorded events and the export passes its own check."
+  },
+  "live_run_1_20270101": {
+    "commit": "075cc0faf",
+    "evidence": "Handshake_Artifacts/WP-KERNEL-012/MT-225/modules/live-1/run1/result.json",
+    "input": "Simulated keys and mouse on a hidden desktop",
+    "result": "FAILED",
+    "seen": [
+      "Login, filters without load, double and changed events, retention, bundle and logout work",
+      "At about 6,000 of 50,000 events the whole backend froze for 11 to 267 s: event_ledger.rs:1106-1110 and a loop started per routes() call, api/flight_recorder.rs:1429 and :231",
+      "Backend did not end within 180 s after Ctrl+C",
+      "Filters p95 75 to 589 ms at 6,000 events with that loop running",
+      "Terminal and MCP events are written but not returned"
+    ],
+    "not_run": [
+      "Account B"
+    ],
+    "next": "Repair, then repeat the open steps on the next release build"
   }
 }

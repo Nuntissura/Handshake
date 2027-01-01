@@ -1395,5 +1395,18 @@
     "finding": "After a saved document edit the flight recorder holds 0 events. emit_document_saved has no caller, so a save never sends its event. Older than the removal.",
     "evidence": "Handshake_Artifacts/WP-KERNEL-012/MT-230/live/final1/result.json",
     "solve_here": "A real save records its event and the recorder shows it."
+  },
+  "live_run_1_20270101": {
+    "commit": "075cc0faf",
+    "evidence": "Handshake_Artifacts/WP-KERNEL-012/MT-225/modules/live-1/run1/result.json",
+    "input": "Simulated keys and mouse on a hidden desktop",
+    "result": "OPEN",
+    "seen": [
+      "Typing, saving and undo appear with the actor from the sign-in"
+    ],
+    "not_run": [
+      "Claim by a second principal: POST /authority/member-enrollments answered 403 three times, cause unknown"
+    ],
+    "next": "Repair, then repeat the open steps on the next release build"
   }
 }

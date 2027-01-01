@@ -2335,5 +2335,23 @@
     "show_in_app": [
       "Completion, hover, F12, Shift+F12, signature help, note references, outline, word wrap with folding"
     ]
+  },
+  "live_run_1_20270101": {
+    "commit": "075cc0faf",
+    "evidence": "Handshake_Artifacts/WP-KERNEL-012/MT-225/modules/live-1/run1/result.json",
+    "input": "Simulated keys and mouse on a hidden desktop",
+    "result": "FAILED",
+    "seen": [
+      "Colours, folding, minimap, two cursors, find and replace, changed editor shortcut, refusals for models work",
+      "Go to Line also types into the file",
+      "Changed Quick Switcher shortcut is ignored",
+      "code_editor_cmd_* buttons for models do nothing"
+    ],
+    "not_run": [
+      "Discard by a person",
+      "Completion, hover, large files",
+      "Repeat on a build with 6bab32a2f"
+    ],
+    "next": "Repair, then repeat the open steps on the next release build"
   }
 }
