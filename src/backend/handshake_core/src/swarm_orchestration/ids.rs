@@ -457,6 +457,9 @@ pub struct RunBudget {
     pub refuse_saturated_cold_start: bool,
 }
 
+/// HBR-SWARM-002: most model starts in one run.
+pub const HBR_SWARM_002_LOOP_CAP: usize = 1000;
+
 impl RunBudget {
     /// Default fan-out bound: concurrency capped at `min(cpus, n)` and a
     /// generous-but-finite lifetime ceiling drawn from the HBR-SWARM-002 loop
@@ -469,7 +472,7 @@ impl RunBudget {
         Self {
             max_concurrent,
             max_concurrent_cold_starts: max_concurrent,
-            max_lifetime_spawns: crate::test_harness::invariants::HBR_SWARM_002_LOOP_CAP as u64,
+            max_lifetime_spawns: HBR_SWARM_002_LOOP_CAP as u64,
             max_total_tokens: None,
             max_total_cost_micros: None,
             max_committed_memory_bytes: None,

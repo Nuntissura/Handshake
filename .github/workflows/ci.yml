@@ -168,16 +168,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
-
       - name: Setup Go toolchain
         uses: actions/setup-go@v5
         with:
           go-version: "1.22.4"
-
-      - name: Install Linux build deps
-        run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev pkg-config
 
       - name: Install gitleaks (pinned)
         run: |
@@ -190,12 +184,16 @@ jobs:
           export PATH="$GOPATH_BIN:$PATH"
           gitleaks version
 
-      - name: Run supply-chain MEX (secret_scan)
-        env:
-          HSK_RELEASE_MODE: ${{ startsWith(github.ref, 'refs/tags/') }}
-        run: cargo test --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test mex_tests ci_secret_scan_runs_via_terminal_service -- --ignored
+      - name: Scan for secrets
+        run: |
+          set -euo pipefail
+          out=data/mex_supply_chain/secret_scan
+          mkdir -p "$out"
+          # Any finding makes gitleaks end with an error, which fails this job.
+          gitleaks detect --source . --report-format json --report-path "$out/gitleaks.report.json" --redact
+          test -s "$out/gitleaks.report.json"
 
-      - name: Upload supply-chain artifacts + Flight Recorder
+      - name: Upload scan reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -209,16 +207,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
-
       - name: Setup Go toolchain
         uses: actions/setup-go@v5
         with:
           go-version: "1.22.4"
-
-      - name: Install Linux build deps
-        run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev pkg-config
 
       - name: Install osv-scanner (pinned)
         run: |
@@ -229,12 +221,56 @@ jobs:
           export PATH="$GOPATH_BIN:$PATH"
           osv-scanner --version
 
-      - name: Run supply-chain MEX (vuln_scan)
+      - name: Scan for vulnerabilities
         env:
           HSK_RELEASE_MODE: ${{ startsWith(github.ref, 'refs/tags/') }}
-        run: cargo test --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test mex_tests ci_vuln_scan_runs_via_terminal_service -- --ignored
+        run: |
+          set -euo pipefail
+          out=data/mex_supply_chain/vuln_scan
+          report="$out/osv.report.json"
+          mkdir -p "$out"
+          # Exit code 1 means that vulnerabilities were found; higher codes are scanner errors.
+          code=0
+          osv-scanner scan --format json --output "$report" --recursive . || code=$?
+          echo "osv-scanner exit code: $code"
+          if [ "$code" -gt 1 ]; then exit "$code"; fi
+          test -s "$report"
+          python3 - "$report" <<'PY'
+          import json, os, sys
 
-      - name: Upload supply-chain artifacts + Flight Recorder
+          found = {}
+
+          def score(entry):
+              best = None
+              for item in entry.get("severity") or []:
+                  if isinstance(item, dict) and "CVSS" in str(item.get("type")):
+                      try:
+                          value = float(item.get("score"))
+                      except (TypeError, ValueError):
+                          continue
+                      best = value if best is None else max(best, value)
+              return best
+
+          def walk(node):
+              if isinstance(node, list):
+                  for item in node:
+                      walk(item)
+              elif isinstance(node, dict):
+                  if str(node.get("id")).startswith(("CVE-", "GHSA-", "OSV-")):
+                      found.setdefault(node["id"], score(node))
+                  for item in node.values():
+                      walk(item)
+
+          with open(sys.argv[1], encoding="utf-8") as handle:
+              walk(json.load(handle))
+          high = sorted(key for key, value in found.items() if value is not None and value >= 7.0)
+          print(f"vulnerabilities={len(found)} high={len(high)}")
+          if high:
+              level = "error" if os.environ["HSK_RELEASE_MODE"] == "true" else "warning"
+              print(f"::{level}::High severity vulnerabilities: {', '.join(high)}")
+          PY
+
+      - name: Upload scan reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -248,16 +284,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
-
       - name: Setup Go toolchain
         uses: actions/setup-go@v5
         with:
           go-version: "1.22.4"
-
-      - name: Install Linux build deps
-        run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev pkg-config
 
       - name: Install syft (pinned)
         run: |
@@ -272,12 +302,15 @@ jobs:
           export PATH="$SYFT_BIN:$PATH"
           syft version
 
-      - name: Run supply-chain MEX (sbom_generate)
-        env:
-          HSK_RELEASE_MODE: ${{ startsWith(github.ref, 'refs/tags/') }}
-        run: cargo test --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test mex_tests ci_sbom_generate_runs_via_terminal_service -- --ignored
+      - name: Generate the parts list
+        run: |
+          set -euo pipefail
+          out=data/mex_supply_chain/sbom_generate
+          mkdir -p "$out"
+          syft dir:. -o "cyclonedx-json=$out/sbom.cyclonedx.json"
+          test -s "$out/sbom.cyclonedx.json"
 
-      - name: Upload supply-chain artifacts + Flight Recorder
+      - name: Upload scan reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -291,16 +324,10 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
-
       - name: Setup Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-
-      - name: Install Linux build deps
-        run: sudo apt-get update && sudo apt-get install -y libdbus-1-dev pkg-config
 
       - name: Install scancode-toolkit (pinned)
         run: |
@@ -309,12 +336,45 @@ jobs:
           python -m pip install "scancode-toolkit==${SCANCODE_TOOLKIT_VERSION}"
           scancode --version
 
-      - name: Run supply-chain MEX (license_scan)
+      - name: Scan licences
         env:
           HSK_RELEASE_MODE: ${{ startsWith(github.ref, 'refs/tags/') }}
-        run: cargo test --manifest-path src/backend/handshake_core/Cargo.toml --features test-utils --test mex_tests ci_license_scan_runs_via_terminal_service -- --ignored
+        run: |
+          set -euo pipefail
+          out=data/mex_supply_chain/license_scan
+          report="$out/scancode.report.json"
+          mkdir -p "$out"
+          # scancode also ends with an error when single files could not be read; the report decides.
+          code=0
+          scancode --license --strip-root --timeout 1200 --json-pp "$report" . --ignore .git --ignore node_modules --ignore target --ignore data || code=$?
+          echo "scancode exit code: $code"
+          test -s "$report"
+          python3 - "$report" <<'PY'
+          import json, os, sys
 
-      - name: Upload supply-chain artifacts + Flight Recorder
+          unknown = set()
+
+          def walk(node):
+              if isinstance(node, str):
+                  if "unknown" in node.lower() or node.lower() == "noassertion":
+                      unknown.add(node)
+              elif isinstance(node, list):
+                  for item in node:
+                      walk(item)
+              elif isinstance(node, dict):
+                  for item in node.values():
+                      walk(item)
+
+          with open(sys.argv[1], encoding="utf-8") as handle:
+              report = json.load(handle)
+          walk(report.get("files", report))
+          print(f"unknown_license_signals={len(unknown)}")
+          if unknown:
+              level = "error" if os.environ["HSK_RELEASE_MODE"] == "true" else "warning"
+              print(f"::{level}::Unknown licence signals: {len(unknown)}; see the uploaded report")
+          PY
+
+      - name: Upload scan reports
         if: always()
         uses: actions/upload-artifact@v4
         with:

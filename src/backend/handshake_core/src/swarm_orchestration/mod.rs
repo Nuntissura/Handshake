@@ -14,7 +14,7 @@
 //!
 //! - **Two-level fan-out bound** — a `tokio::sync::Semaphore` concurrency cap
 //!   AND a monotonic lifetime spawn counter with a hard ceiling reusing the
-//!   [`crate::test_harness::invariants::HBR_SWARM_002_LOOP_CAP`] semantics.
+//!   [`ids::HBR_SWARM_002_LOOP_CAP`] semantics.
 //!   Exceeding either returns a typed [`error::SwarmError`], never silently.
 //! - **Claim-lease + TTL + reaper** — each live session holds a
 //!   [`coordinator::ClaimLease`]; a single background reaper task reclaims
@@ -38,7 +38,7 @@
 //! - [`crate::model_runtime`]: `ModelRuntime`, `CancellationToken`, `ModelId`.
 //! - [`crate::process_ledger`]: `LedgerBatcher`, `ProcessStop`,
 //!   `ProcessOwnershipRecordId`, `ReclaimTrigger` for spawn/stop attribution.
-//! - [`crate::test_harness::invariants::HBR_SWARM_002_LOOP_CAP`]: lifetime
+//! - [`ids::HBR_SWARM_002_LOOP_CAP`]: lifetime
 //!   spawn ceiling default.
 //! - [`crate::flight_recorder`]: `FlightRecorderEvent` for the production sink.
 

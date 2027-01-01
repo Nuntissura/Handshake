@@ -5,7 +5,7 @@ use uuid::Uuid;
 
 pub const HBR_SWARM_INVARIANT_FAIL: &str = "HBR_SWARM_INVARIANT_FAIL";
 pub const FR_EVT_LOOP_CAP: &str = "FR-EVT-LOOP-CAP";
-pub const HBR_SWARM_002_LOOP_CAP: usize = 1000;
+pub use crate::swarm_orchestration::ids::HBR_SWARM_002_LOOP_CAP;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct HbrSwarmInvariantFail {
