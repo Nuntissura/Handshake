@@ -123,18 +123,18 @@
     "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
   },
   "lifecycle": {
-    "status": "IN_PROGRESS",
+    "status": "PASS_V1",
     "depends_on": [
       "MT-229"
     ],
     "blocks": [
       "MT-266"
     ],
-    "active": true,
-    "validator_verdict": "PENDING",
+    "active": false,
+    "validator_verdict": "PASS_V1",
     "claimed_by": null,
-    "completed_by": null,
-    "next_actor": "Development Lead"
+    "completed_by": "Independent checker, 2027-01-01",
+    "next_actor": null
   },
   "scope": {
     "summary": "The parts of CastKit that were cut are gone from the screen, the backend and the database.",
@@ -314,5 +314,19 @@
     "state": "CastKit opens and works with a character in the running app; prompt rows import. CSV files have no route or screen.",
     "evidence": "Handshake_Artifacts/WP-KERNEL-012/MT-230/live/final1/result.json",
     "independent_check": "NOT_DONE"
+  },
+  "independent_check_20270101": {
+    "recorded_at_utc": "2027-01-01T21:15:32Z",
+    "by": "Independent agent that wrote none of the code; read code, lists and logs at ead4413ec, ran nothing",
+    "verdict": "PASS",
+    "criteria": {
+      "AC230-1": "PASS",
+      "AC230-2": "PASS",
+      "AC230-3": "PASS"
+    },
+    "limits": [
+      "Contact sheet, archive and restore were shown through the API only",
+      "The narrow and wide layout steps passed in round 3; the check script was last changed during that run"
+    ]
   }
 }

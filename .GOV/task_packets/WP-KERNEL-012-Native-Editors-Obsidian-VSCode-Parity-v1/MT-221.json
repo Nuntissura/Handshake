@@ -1196,5 +1196,23 @@
     "pushed_head": "ead4413ec",
     "state": "The approved list and the 68 .sql files are gone; live run passed except the findings in MT-120, MT-225 and MT-263.",
     "independent_check": "NOT_DONE: the Operator asked for fewer checks. Needed before this microtask passes."
+  },
+  "independent_check_20270101": {
+    "recorded_at_utc": "2027-01-01T21:15:32Z",
+    "by": "Independent agent that wrote none of the code; read code, lists and logs at ead4413ec, ran nothing",
+    "verdict": "NOT_PASS",
+    "finding": "The removal is sound. Two rows were open, two criteria still asked to keep the old app, and two guards had stopped working.",
+    "defects": [
+      "SQL could return unnoticed: dependency_policy has no callers, deny.toml bans no SQL package",
+      "A serious vulnerability only prints a message in ci.yml and stops nothing"
+    ],
+    "remedy": "Both guards are being repaired."
+  },
+  "lead_decision_20270101": {
+    "drawing_canvas": "Free drawing belongs to Studio, not to WP-KERNEL-012. Loom boards keep cards and lines.",
+    "AC221-2": "Replaced: the Operator had the old app deleted on 2027-01-01. Met when nothing in the product still refers to app/.",
+    "AC221-3": "Replaced likewise: every outside user of the old app (CI, allow lists, docs) points to what exists now, and the guards that must stay work without it.",
+    "vulnerabilities": "Severity 7.0 or higher, or unreadable, stops a release. Exceptions only in one file with a reason and an end date.",
+    "partly_compared_rows_and_colours": "Being compared action by action"
   }
 }
