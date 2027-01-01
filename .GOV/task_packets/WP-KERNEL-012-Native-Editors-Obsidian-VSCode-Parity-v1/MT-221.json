@@ -1044,5 +1044,116 @@
       "rewrite_20270101"
     ],
     "list_ref": "WP-KERNEL-012-first-version-to-delete-20270101.json (being corrected)"
+  },
+  "operator_approval_removal_20270101": {
+    "by": "Operator, in chat, 2027-01-01",
+    "question": "May I delete the old web app folder, the font system and media downloader, the old notes and drawing canvases with their five database tables, and the unused code from Handshake?",
+    "words": "Delete it all",
+    "limits": [
+      "make sure you do not delete the current flight recorder",
+      "Fonts for Handshake's own text stay",
+      "Files on disk outside the repository are not covered"
+    ]
+  },
+  "functions_without_native_screen_20270101": {
+    "status": "OPEN. Each needs a native screen in WP-KERNEL-012 or an Operator-approved drop.",
+    "source": "Reading of 98b4585be; not run",
+    "rows": [
+      {
+        "feature": "Drawing canvas",
+        "could": "draw on an Excalidraw canvas and save it",
+        "native": "Free drawing (pen, shapes) does not exist natively. Loom boards hold cards and lines."
+      },
+      {
+        "feature": "Timeline",
+        "could": "browse recorded events on a time line and pin slices",
+        "native": "PaneType::Timeline is a placeholder. The Flight Recorder list stays."
+      },
+      {
+        "feature": "Status and debug panel",
+        "could": "see backend health, database, recent events and backend log lines",
+        "native": "No backend log lines in the native app."
+      },
+      {
+        "feature": "Dependency failure banner",
+        "could": "be told that a required program is missing",
+        "native": "No counterpart found."
+      },
+      {
+        "feature": "Evidence drawer",
+        "could": "open the evidence behind a problem or job",
+        "native": "No counterpart found."
+      },
+      {
+        "feature": "Debug bundle export",
+        "could": "export a debug bundle and save it",
+        "native": "No export screen at this commit (app/debug_bundle.rs is absent here); the backend route stays."
+      },
+      {
+        "feature": "Governance pack export",
+        "could": "export a governance pack",
+        "native": "No counterpart found."
+      },
+      {
+        "feature": "Session chat log drawer (ANS001)",
+        "could": "read the recorded chat of this app's model sessions",
+        "native": "No counterpart found."
+      },
+      {
+        "feature": "Kernel DCC projection",
+        "could": "read the projection of work packets and runtime state",
+        "native": "PaneType::KernelDcc is a placeholder in the default factory list."
+      },
+      {
+        "feature": "Loom block panel",
+        "could": "open one Loom block with its fields and links",
+        "native": "PaneType::LoomBlock has no own screen."
+      },
+      {
+        "feature": "Loom AI review",
+        "could": "review AI suggestions for Loom blocks",
+        "native": "Native has no call to ai-jobs or ai-suggestions."
+      },
+      {
+        "feature": "Source control",
+        "could": "status, diff, blame, branches, stage and commit",
+        "native": "source_control.rs exists, but no pane shows it at this commit: PaneType::SourceControl has only the placeholder (app.rs:6023)."
+      },
+      {
+        "feature": "Terminal panel",
+        "could": "open a terminal, search it, follow links",
+        "native": "No terminal screen in the native sources at this commit; the census names files that are not here."
+      },
+      {
+        "feature": "Inference lab",
+        "could": "LoRA stack, steering and refusal vectors, contrastive capture, AB compare, KV cache, speculative decoding, state vectors, distillation queue",
+        "native": "PaneType::InferenceLab is a placeholder."
+      },
+      {
+        "feature": "Session replay and search",
+        "could": "list all recorded sessions, search across them, replay and export one",
+        "native": "Native shows one run, no list of all sessions, no search, replay or export."
+      },
+      {
+        "feature": "Visual debugger",
+        "could": "inspect the screen and capture it",
+        "native": "PaneType::VisualDebugger is a placeholder; a snapshot from Settings exists."
+      },
+      {
+        "feature": "AI suggestions inside a note by role, and \"summarise document\"",
+        "could": "ask for an edit suggestion or a summary on an old note",
+        "native": "Already unusable: the notes addresses refuse every call."
+      },
+      {
+        "feature": "Partly compared only",
+        "could": "settings, model access and consent prompts, swarm board, terminal search",
+        "native": "MT-221 census marks these as partly compared. Not checked action by action here."
+      },
+      {
+        "feature": "Fonts and media downloader",
+        "could": "see the separate list",
+        "native": "Decided and listed separately."
+      }
+    ]
   }
 }

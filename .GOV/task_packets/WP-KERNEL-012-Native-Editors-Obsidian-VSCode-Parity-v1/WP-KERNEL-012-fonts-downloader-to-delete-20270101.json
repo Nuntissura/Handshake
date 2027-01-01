@@ -1,7 +1,7 @@
 {
  "schema": "hsk.mt228.deletion_list@1",
  "commit": "98b4585be6675c0108afded5602f90fdaf334b24",
- "status": "PROPOSED, nothing deleted. The Operator decided on 2027-01-01 that both systems go; this exact list still needs approval.",
+ "status": "APPROVED by the Operator, 2027-01-01. Not carried out yet.",
  "groups": [
   "fonts",
   "downloader"
@@ -1902,5 +1902,15 @@
   "QuietWindowBuilder": "Is deleted, with its imports and the texts that name it. The module quiet_window and its `mod` line stay, because ForegroundExceptionWindowBuilder in it is still used. The clippy rules stay with a new reason text. No allow(dead_code).",
   "master_spec": "Gets a note: fonts return in Studio, the downloader under Stage.",
   "files_on_disk": "Not covered by this list."
+ },
+ "approval": {
+  "by": "Operator, in chat, 2027-01-01",
+  "question": "May I delete the old web app folder, the font system and media downloader, the old notes and drawing canvases with their five database tables, and the unused code from Handshake?",
+  "words": "Delete it all",
+  "limits": [
+   "make sure you do not delete the current flight recorder",
+   "Fonts for Handshake's own text stay",
+   "Files on disk outside the repository are not covered"
+  ]
  }
 }
