@@ -1,6 +1,6 @@
 //! Record the same borrowed pass inside the presenting window's submission.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use ash::vk::{self, Handle};
 use handshake_shell_surface::{ContentRefusal, Shell, WindowContent, WindowResources};
@@ -11,7 +11,7 @@ use handshake_vulkan_renderer::{
 };
 use kumihimo_vulkan::prepare::PreparedFrame;
 
-use super::{Checkout, FrameSlot, Resources, load_instance, prepare_pass};
+use super::{Checkout, FrameSlot, FrameTimes, Resources, load_instance, prepare_pass};
 
 /// Use a distinct slot for each window and retain it through the presenter's shutdown.
 /// The source builds display lists for the supplied extent without calling back into the shell.
@@ -46,6 +46,7 @@ where
         resources: &WindowResources<'_>,
         swap: SwapchainInfo,
     ) -> Result<(), RecordAborted> {
+        let began = Instant::now();
         let info = resources.info();
         if self.pending.is_some() || info.operation != OperationKind::Display || !swap.usage.transfer_dst {
             return Err(RecordAborted);
@@ -60,8 +61,13 @@ where
         if frame.extent() != (swap.extent.width, swap.extent.height) {
             return Err(RecordAborted);
         }
+        let source = began.elapsed();
         let pass = prepare_pass(Resources::Window(resources), lease, frame).map_err(|_| RecordAborted)?;
+        let pipeline = pass.made_in;
         checkout.pass = Some(pass);
+        let objects = began.elapsed() - source;
+        let record = Duration::ZERO;
+        self.slot.times().push(FrameTimes { began, source, objects, pipeline, record, whole: None, gpu: None });
         self.pending = Some(Pending { checkout, swap, clear: Some(clear) });
         Ok(())
     }
@@ -72,6 +78,7 @@ where
         image: &Frame,
         end: ImageLayout,
     ) -> Result<(), RecordAborted> {
+        let began = Instant::now();
         let pending = self.pending.as_mut().ok_or(RecordAborted)?;
         let clear = pending.clear.take().ok_or(RecordAborted)?;
         let pass = pending.checkout.pass.as_mut().ok_or(RecordAborted)?;
@@ -86,6 +93,8 @@ where
         {
             return Err(RecordAborted);
         }
+        // SAFETY: the open command buffer and the pool are on this leased device.
+        unsafe { pass.timer.start(pass.lease.handles().map_err(|_| RecordAborted)?, recording.command_buffer()) };
         // The owner checks the recording seat, generation and exact acquired frame.
         recording
             .transition(image, ImageLayout::Undefined, ImageLayout::TransferDst)
@@ -131,7 +140,13 @@ where
                 vk::Filter::NEAREST,
             );
         }
-        recording.transition(image, ImageLayout::TransferDst, end).map_err(|_| RecordAborted)
+        recording.transition(image, ImageLayout::TransferDst, end).map_err(|_| RecordAborted)?;
+        // SAFETY: as for the start.
+        unsafe { pass.timer.stop(pass.lease.handles().map_err(|_| RecordAborted)?, recording.command_buffer()) };
+        if let Some(last) = self.slot.times().last_mut() {
+            last.record = began.elapsed();
+        }
+        Ok(())
     }
 
     fn retire(&mut self) -> bool {

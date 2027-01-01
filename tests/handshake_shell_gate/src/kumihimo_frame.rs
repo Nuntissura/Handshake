@@ -4,7 +4,7 @@
 //! Kumihimo supplies a pipeline and recorded commands only.
 
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use ash::vk::{self, Handle};
 #[cfg(windows)]
@@ -22,6 +22,7 @@ use kumihimo_vulkan::borrowed::{
 };
 use kumihimo_vulkan::prepare::{FrameCaps, PreparedFrame};
 
+mod timer;
 #[cfg(windows)]
 mod window;
 #[cfg(windows)]
@@ -59,7 +60,28 @@ pub struct DrawnFrame {
 
 /// One fixed slot per gate client. Its caller supplies storage lasting through shutdown so even
 /// cancellation or unwinding cannot discard a submitted pass. No owner points back to this slot.
-pub struct FrameSlot(Mutex<Slot>);
+pub struct FrameSlot {
+    slot: Mutex<Slot>,
+    times: Mutex<Vec<FrameTimes>>,
+}
+
+/// What one frame of a window took.
+#[derive(Clone, Copy, Debug)]
+pub struct FrameTimes {
+    began: Instant,
+    /// The source: layout, display list and the frame's bytes.
+    pub source: Duration,
+    /// The owner's resources and the asset's pipeline for this frame.
+    pub objects: Duration,
+    /// Of those, the asset's own: layouts, pipeline and descriptors, made anew for every frame.
+    pub pipeline: Duration,
+    /// Recording the commands.
+    pub record: Duration,
+    /// From the start until the frame was submitted and handed to the system: all of the above and more.
+    pub whole: Option<Duration>,
+    /// Timestamp queries around the frame's commands.
+    pub gpu: Option<Duration>,
+}
 
 enum Slot {
     Empty,
@@ -76,6 +98,9 @@ struct HeldPass {
     instances: OwnerBuffer,
     readback: Option<OwnerBuffer>,
     capabilities: Capabilities,
+    timer: timer::Timer,
+    /// How long the asset took for `objects`.
+    made_in: Duration,
     // Last to drop, after explicit pass destruction and every binding.
     lease: DeviceLease,
 }
@@ -120,7 +145,7 @@ struct Checkout {
 impl Drop for Checkout {
     fn drop(&mut self) {
         let next = self.pass.take().map_or(Slot::Empty, Slot::Held);
-        *self.slot.0.lock().unwrap_or_else(|e| e.into_inner()) = next;
+        *self.slot.slot.lock().unwrap_or_else(|e| e.into_inner()) = next;
     }
 }
 
@@ -133,12 +158,30 @@ pub struct Retirement {
 
 impl FrameSlot {
     pub const fn new() -> Self {
-        Self(Mutex::new(Slot::Empty))
+        Self { slot: Mutex::new(Slot::Empty), times: Mutex::new(Vec::new()) }
+    }
+
+    fn times(&self) -> std::sync::MutexGuard<'_, Vec<FrameTimes>> {
+        self.times.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Call in the loop's own event of the frame, which comes after the presenter submitted and presented it.
+    pub fn handed_over(&self) {
+        if let Some(last) = self.times().last_mut().filter(|last| last.whole.is_none()) {
+            last.whole = Some(last.began.elapsed());
+        }
+    }
+
+    /// The times of every window frame since the last call, but the newest: the graphics card still works on it.
+    pub fn take_times_but_last(&self) -> Vec<FrameTimes> {
+        let mut times = self.times();
+        let keep = times.len().saturating_sub(1);
+        times.drain(..keep).collect()
     }
 
     // Only the state transfer takes the lock. The owner and callbacks run outside it.
     fn checkout(&'static self) -> Result<Checkout, DrawError> {
-        let mut slot = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let mut slot = self.slot.lock().unwrap_or_else(|e| e.into_inner());
         let pass = match std::mem::replace(&mut *slot, Slot::Busy) {
             Slot::Busy => return Err(DrawError::Occupied),
             Slot::Empty => None,
@@ -176,6 +219,13 @@ impl Checkout {
         // SAFETY: the owner confirmed retirement of this client's work on the original leased
         // generation. Every binding remains live until destroy succeeds.
         unsafe { pass.objects.destroy(device, authorization) }.map_err(DrawError::Asset)?;
+        let finished = submission == Some(SubmissionState::Finished(SubmissionObservation::Completed))
+            || (submission.is_none() && matches!(authorization, ReleaseAuthorization::Retired { .. }));
+        // SAFETY: as above; the pool was made on this generation and is used no more.
+        let gpu = unsafe { pass.timer.finish(handles, finished) };
+        if let Some(last) = self.slot.times().last_mut().filter(|last| last.gpu.is_none()) {
+            last.gpu = gpu;
+        }
         drop(self.pass.take());
         Ok(Some(Retirement { generation, submission, authorization }))
     }
@@ -358,7 +408,11 @@ fn prepare_pass(
     let device = borrowed_device(lease.handles().map_err(DrawError::NotAuthorized)?, capabilities);
     // SAFETY: fresh live lease, matching owner resources and the exact immutable prepared bytes.
     // The slot takes every binding before any command can reference the pass.
+    let began = Instant::now();
     let objects = unsafe { PassObjects::create(device, frame, bindings) }.map_err(DrawError::Asset)?;
+    let made_in = began.elapsed();
+    // SAFETY: the same live lease.
+    let timer = unsafe { timer::Timer::new(lease.handles().map_err(DrawError::NotAuthorized)?) };
     Ok(Box::new(HeldPass {
         objects,
         submission: None,
@@ -368,6 +422,8 @@ fn prepare_pass(
         instances,
         readback,
         capabilities,
+        timer,
+        made_in,
         lease,
     }))
 }
