@@ -89,6 +89,18 @@ impl FolderRow {
     }
 }
 
+pub fn content_icon(content_type: &str) -> char {
+    match content_type {
+        "note" => '📝',
+        "file" | "annotated_file" => '📄',
+        "tag_hub" => '#',
+        "journal" => '📔',
+        "canvas" => '🎨',
+        "view_def" => '▦',
+        _ => '•',
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LeafBlock {
     pub block_id: String,
@@ -110,15 +122,7 @@ impl LeafBlock {
     }
 
     pub fn icon(&self) -> char {
-        match self.content_type.as_str() {
-            "note" => '📝',
-            "file" | "annotated_file" => '📄',
-            "tag_hub" => '#',
-            "journal" => '📔',
-            "canvas" => '🎨',
-            "view_def" => '▦',
-            _ => '•',
-        }
+        content_icon(&self.content_type)
     }
 }
 
