@@ -1,0 +1,303 @@
+{
+  "schema_id": "hsk.microtask_contract@1",
+  "schema_version": "microtask_contract_v1",
+  "contract_authority": "PRIMARY_MACHINE_READABLE",
+  "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+  "mt_id": "MT-278",
+  "created_at_utc": "2027-01-01T18:11:12Z",
+  "updated_at_utc": "2027-01-01T18:11:12Z",
+  "identity": {
+    "mt_id": "MT-278",
+    "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+    "title": "Graphics memory limit: one policy and one ledger for all graphics memory",
+    "group": "New Vulkan shell",
+    "version": 1,
+    "contract_revision": 1
+  },
+  "governance_basis": {
+    "pin_rule_ref": "packet.json#/governance_pin",
+    "build_rules_version_at_authoring": "2.0.0 (.GOV/roles_shared/records/HANDSHAKE_BUILD_RULES.json)",
+    "opened_by": "Development Lead, on approval of the Operator",
+    "decision_ref": "MT-278.json#/operator_decision_20270101"
+  },
+  "context_capsule": {
+    "specification_anchor_refs": [
+      ".GOV/spec/SPEC_CURRENT.md (v02.234), section 15.10: GPU-QUOTA-001 to GPU-QUOTA-016",
+      "Section 15.9: NATIVE-RENDER-BOOT, for the start before sign-in"
+    ],
+    "read_context": [
+      "MT-214.json#/shell_gaps_ownership_20261126/pieces/4_quota_ledger (why this was postponed)",
+      "MT-203.json#/gpu_contract_result (the graphics memory owner and its port)",
+      "MT-222.json#/implementation_result_20270101"
+    ],
+    "module_maintenance_refs": [
+      "MT-278.json#/execution/module_change_stage"
+    ]
+  },
+  "closure_unit": {
+    "outcome": "Handshake keeps account of its graphics memory and refuses work above the limit, so the new window may open in the product.",
+    "acceptance_refs": [
+      "AC278-1",
+      "AC278-2",
+      "AC278-3",
+      "AC278-4",
+      "AC278-5",
+      "AC278-6",
+      "AC278-7"
+    ],
+    "materialized_acceptance": [
+      {
+        "id": "AC278-1",
+        "text": "The owner of the installation can set how much graphics memory Handshake may use. The limit has one policy with a fixed identity and a revision. Only a signed-in owner or administrator with the right for it can read or change it."
+      },
+      {
+        "id": "AC278-2",
+        "text": "One ledger in SurrealDB counts all graphics memory that is reserved, in use or kept back, over every running Handshake process on the installation. Two requests at once can never use the same free memory twice."
+      },
+      {
+        "id": "AC278-3",
+        "text": "Without a valid policy, limit or right the answer is HostQuotaUnavailable, never an unlimited amount."
+      },
+      {
+        "id": "AC278-4",
+        "text": "A cancelled, timed out or unknown result, a sign-out, a restart or a new graphics device does not give memory back by itself. Each claim is settled exactly once, by its own operation."
+      },
+      {
+        "id": "AC278-5",
+        "text": "The ledger holds no content, prompts, file names or paths, and one account never sees the claims of another."
+      },
+      {
+        "id": "AC278-6",
+        "text": "The new Vulkan window gets its limit from this policy instead of QuotaPolicy unavailable, before sign-in too, as far as sections 15.9 and 15.10 allow. With MT-222 and the published entry of MT-219 the product opens its window."
+      },
+      {
+        "id": "AC278-7",
+        "text": "Policy, ledger and decision are a small crate of their own, without drawing code. Small checks outside the product folders cover two requests at once, the refusal without a policy, one settlement per claim and the separation of accounts."
+      }
+    ]
+  },
+  "model_routing": {
+    "model_tier": "strong",
+    "tier_reason": "Split into picotasks at claim; small models take the picotasks.",
+    "sized_for_declared_tier": true,
+    "escalate_to_tier_on_blocker": "strong"
+  },
+  "attempt_budget": {
+    "max_attempts_per_failing_check": 2,
+    "written_diagnosis_required_before_further_attempts": true,
+    "exhausted_budget_outcome": "blocked_with_diagnosis"
+  },
+  "execution": {
+    "lane": "planned_implementation",
+    "module_change_stage": "host_adaptation",
+    "depends_on": [
+      "MT-232"
+    ],
+    "start_precondition": null,
+    "baseline_commit": "a911fa2f6",
+    "baseline_role": "Commit with the issuer of MT-222. Read the current head again at claim.",
+    "work_area": [
+      "src/backend/",
+      "src/frontend/",
+      "Cargo files",
+      "the folder for tests outside the product code"
+    ],
+    "allowed_write_paths": [],
+    "allowed_write_paths_note": "The lead grants the exact files at claim, inside work_area, with one writer per file.",
+    "forbidden_write_paths": [
+      ".GOV/** from the product implementation lane",
+      "Any path that the lead has not granted"
+    ],
+    "reuse_first": "Move code that already works before writing new code. Old code that is touched follows HBR-CHANGE-002.",
+    "foreground_or_interactive_tools_forbidden": true
+  },
+  "proof": {
+    "rule": "The running app or module shows each criterion once. Keep at most a few automated checks: only for rights, privacy, saving, recovery or deletion. No test that only tests another test.",
+    "checks": [
+      {
+        "check_id": "MT278-RUN",
+        "executor_role": "KERNEL_BUILDER",
+        "claim_refs": [
+          "AC278-1",
+          "AC278-2",
+          "AC278-3",
+          "AC278-4",
+          "AC278-5",
+          "AC278-6",
+          "AC278-7"
+        ],
+        "command_or_method": "Show each criterion once in the running app, on the named commit.",
+        "expected": "Each criterion is seen as written.",
+        "evidence_required": [
+          "Commit",
+          "What was seen per criterion"
+        ]
+      }
+    ],
+    "independent_review_required": true,
+    "duplicate_parent_proof_forbidden": true
+  },
+  "authority_files": {
+    "microtask_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-278.json",
+    "packet_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/packet.json",
+    "codex": ".GOV/codex/Handshake_Codex_v1.4.md",
+    "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
+  },
+  "lifecycle": {
+    "status": "PENDING",
+    "depends_on": [
+      "MT-232"
+    ],
+    "blocks": [],
+    "active": false,
+    "validator_verdict": "PENDING",
+    "claimed_by": null,
+    "completed_by": null,
+    "next_actor": "Development Lead",
+    "needed_before": "Opening the new window in the product, and step 7 of the order (the switch to the Vulkan app)."
+  },
+  "scope": {
+    "summary": "Handshake keeps account of its graphics memory and refuses work above the limit, so the new window may open in the product.",
+    "allowed_paths": [
+      "src/backend/",
+      "src/frontend/",
+      "Cargo files",
+      "the folder for tests outside the product code"
+    ],
+    "allowed_paths_status": "AREA_ONLY; exact files are granted at claim",
+    "forbidden_paths": [
+      ".GOV/** from the product implementation lane"
+    ],
+    "acceptance_criteria": [
+      "AC278-1: The owner of the installation can set how much graphics memory Handshake may use. The limit has one policy with a fixed identity and a revision. Only a signed-in owner or administrator with the right for it can read or change it.",
+      "AC278-2: One ledger in SurrealDB counts all graphics memory that is reserved, in use or kept back, over every running Handshake process on the installation. Two requests at once can never use the same free memory twice.",
+      "AC278-3: Without a valid policy, limit or right the answer is HostQuotaUnavailable, never an unlimited amount.",
+      "AC278-4: A cancelled, timed out or unknown result, a sign-out, a restart or a new graphics device does not give memory back by itself. Each claim is settled exactly once, by its own operation.",
+      "AC278-5: The ledger holds no content, prompts, file names or paths, and one account never sees the claims of another.",
+      "AC278-6: The new Vulkan window gets its limit from this policy instead of QuotaPolicy unavailable, before sign-in too, as far as sections 15.9 and 15.10 allow. With MT-222 and the published entry of MT-219 the product opens its window.",
+      "AC278-7: Policy, ledger and decision are a small crate of their own, without drawing code. Small checks outside the product folders cover two requests at once, the refusal without a policy, one settlement per claim and the separation of accounts."
+    ],
+    "non_goals": [
+      "Measuring memory of other programs",
+      "The permission to open the graphics device (MT-222) and its publication (MT-219)"
+    ]
+  },
+  "carried_over": {
+    "rule": "Nothing is carried over from an older microtask.",
+    "items": []
+  },
+  "gui_obligation": {
+    "operator_surface_required": true,
+    "argus_required": true,
+    "surfaces": [
+      "A setting for the owner to see and change the limit"
+    ]
+  },
+  "user_manual_obligation": {
+    "required": true,
+    "same_change_update_required": true
+  },
+  "resource_privacy_obligation": {
+    "required": true,
+    "applicable": true,
+    "rule_refs": [
+      "HBR-PRIV-001",
+      "HBR-PRIV-002"
+    ]
+  },
+  "hbr_obligations": [
+    {
+      "rule_ref": "HBR-INT-009",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT278-RUN",
+      "obligation_or_reason": "The behaviour is visible in the three diagnostic tiers, or the reason why not is recorded."
+    },
+    {
+      "rule_ref": "HBR-QUIET-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT278-RUN",
+      "obligation_or_reason": "Automated checks run hidden and take no focus."
+    },
+    {
+      "rule_ref": "HBR-MAN-004",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT278-RUN",
+      "obligation_or_reason": "The manual changes in the same change."
+    },
+    {
+      "rule_ref": "HBR-PROOF-DEDUP-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT278-RUN",
+      "obligation_or_reason": "No second proof for a claim that is already shown."
+    },
+    {
+      "rule_ref": "HBR-CHANGE-002",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT278-RUN",
+      "obligation_or_reason": "Trigger: work changes existing product code that predates rulebook 2 0 0"
+    },
+    {
+      "rule_ref": "HBR-TEST-PLACEMENT-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT278-RUN",
+      "obligation_or_reason": "Trigger: test code is created moved or retained"
+    },
+    {
+      "rule_ref": "HBR-ARCH-MODULE-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT278-RUN",
+      "obligation_or_reason": "Trigger: meaningful module is created moved split merged or extracted"
+    },
+    {
+      "rule_ref": "HBR-PRIV-002",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT278-RUN",
+      "obligation_or_reason": "Trigger: WP exposes or consumes resources through SurrealDB, storage, filesystem, resource broker, API, search, model retrieval, tool calls, previews, exports, synchronization, or UI queries"
+    },
+    {
+      "rule_ref": "HBR-SECURITY-001",
+      "disposition": "APPLICABLE",
+      "proof_ref": "MT278-RUN",
+      "obligation_or_reason": "Trigger: untrusted input identity authorization secret command query path or external boundary changes"
+    }
+  ],
+  "hbr_int_009_tier_obligations": [
+    {
+      "tier": "FLIGHT_RECORDER",
+      "required_outcome": "DISPOSITION_REQUIRED_BEFORE_CLAIM",
+      "result": "NOT_IMPLEMENTED_NOT_RUN"
+    },
+    {
+      "tier": "INTERNAL_DIAGNOSTICS",
+      "required_outcome": "DISPOSITION_REQUIRED_BEFORE_CLAIM",
+      "result": "NOT_IMPLEMENTED_NOT_RUN"
+    },
+    {
+      "tier": "PALMISTRY",
+      "required_outcome": "DISPOSITION_REQUIRED_BEFORE_CLAIM",
+      "result": "NOT_IMPLEMENTED_NOT_RUN"
+    }
+  ],
+  "red_team": {
+    "required": true,
+    "risks": [
+      "RT278-1 The start before sign-in has no person with rights, while the ledger may only be read with a real login. A shortcut here would open the ledger to everyone.",
+      "RT278-2 A crash leaves claims that are never settled, so the limit fills up."
+    ],
+    "minimum_controls": [
+      "RT278-1: Decide at claim, from sections 15.9 and 15.10, which limit the window uses before sign-in; refuse when that is unclear.",
+      "RT278-2: Claims of a process that has ended are settled only with evidence, and the owner can see what is kept back."
+    ]
+  },
+  "open_items": [],
+  "validation": {
+    "review_verdict": "PENDING",
+    "proof_records": [],
+    "implementation_result": "NOT_IMPLEMENTED_NOT_RUN"
+  },
+  "operator_decision_20270101": {
+    "by": "Operator, in chat, 2027-01-01",
+    "question": "Add a microtask to WP-KERNEL-012 for the graphics memory limit?",
+    "words": "Add it"
+  }
+}

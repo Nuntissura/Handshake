@@ -141,13 +141,15 @@
         "MT-214",
         "MT-219",
         "MT-222",
+        "MT-278",
         "MT-213",
         "MT-216",
         "MT-217",
         "MT-218",
         "MT-200",
         "MT-199"
-      ]
+      ],
+      "note_20270101": "MT-278 added by the Operator on 2027-01-01. It starts after MT-232."
     },
     {
       "step": 6,

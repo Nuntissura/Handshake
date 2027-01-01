@@ -882,5 +882,21 @@
     ],
     "acceptance_ref": "#/closure_unit/acceptance_refs",
     "proof_ref": "#/proof/checks"
+  },
+  "implementation_result_20270101": {
+    "recorded_at_utc": "2027-01-01T18:11:12Z",
+    "commits": [
+      "4b17dbb1d",
+      "a911fa2f6"
+    ],
+    "branch": "feat/WP-KERNEL-012-modules",
+    "reported_by": "implementing agent; not yet checked by another agent",
+    "result": "Issuer crate and hand-over built, 4 checks pass. Without the published entry the program refuses with registry.unpublished and ends with 7.",
+    "open": [
+      "AC222-7, second half: passing the gate waits for MT-219",
+      "AC222-8: independent check of the refusals",
+      "The shell must ask the issuer before each use of the graphics device (MT-214 agent, in progress)"
+    ],
+    "logs": "Handshake_Artifacts/WP-KERNEL-012/MT-222/modules/"
   }
 }
