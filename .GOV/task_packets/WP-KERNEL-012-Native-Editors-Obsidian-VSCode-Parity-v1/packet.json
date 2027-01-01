@@ -19374,6 +19374,14 @@
       "The same windows show the surfaces of other modules later, so 3D work sits next to notes"
     ],
     "effect": "Replaces the older yardstick in scope, parity with the old React version, as the minimum. The list of functions is compared with both stock apps; what is missing gets a microtask or a question to the Operator.",
-    "status": "Comparison started; no scope change decided yet"
+    "status": "Comparison started; no scope change decided yet",
+    "plugins": {
+      "operator_verbatim": "perhaps now we are adding features, lets take a look at top 50 plug in people instal for obsidian and vs code  and lets see what useful tech and tools we can add (this must be rewritten in rust too)",
+      "status": "Being researched; nothing is added before the Operator chooses per group"
+    },
+    "languages": {
+      "operator_verbatim": "yes use the existing helper programs for languages but make a compatible adapter for handshake. but if we can rewrite in rust as part of Notes we should",
+      "rule": "Own Rust inside Notes where that is reasonable. Otherwise the existing helper program, through one adapter of Handshake."
+    }
   }
 }
