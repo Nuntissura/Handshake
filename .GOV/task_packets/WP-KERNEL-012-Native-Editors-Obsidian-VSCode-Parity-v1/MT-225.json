@@ -193,7 +193,10 @@
     "baseline_commit": "b5b03d612c99b3c972cb2d96a00dc9aa6a84e9da",
     "baseline_role": "Read-only inspection baseline for source_evidence (branch tip at authoring). The worktree had uncommitted coder edits in user_manual/mod.rs and tests/model_lane_launch_surreal_tests.rs that were not inspected. The branch tip moved to f61a0fb95d430a7df77b9dde155fcfbdd52e6a6f during authoring (7a11e7e0, f61a0fb9: MT-172 B5 test change and UserManual 2.0.40); that diff touches only user_manual/mod.rs and tests/model_lane_launch_surreal_tests.rs and contains no DuckDB lines. Re-read exact preimages at claim.",
     "foreground_or_interactive_tools_forbidden": true,
-    "depends_on": ["MT-172", "MT-120"],
+    "depends_on": [
+      "MT-172",
+      "MT-120"
+    ],
     "depends_on_reason": {
       "MT-172": "Owns flight_recorder/duckdb.rs and api/flight_recorder.rs; FAIL_V1 at authoring.",
       "MT-174": "Owns flight_recorder/mod.rs; BLOCKED at authoring.",
@@ -809,7 +812,10 @@
   },
   "lifecycle": {
     "status": "PENDING",
-    "depends_on": ["MT-172", "MT-120"],
+    "depends_on": [
+      "MT-172",
+      "MT-120"
+    ],
     "blocks": [],
     "active": false,
     "validator_verdict": "PENDING",
@@ -1725,5 +1731,11 @@
     ],
     "unchanged": "Status, validator verdict and acceptance criteria.",
     "updated_at_utc": "2026-12-24T20:23:13.975739+00:00"
+  },
+  "finding_20270101": {
+    "commit": "ead4413ec",
+    "finding": "The recorder pane showed no events and once stayed on Loading for 6 seconds. Its export is refused by the app's own check: bundle_index.json is missing from the file list and a hash differs.",
+    "evidence": "Handshake_Artifacts/WP-KERNEL-012/MT-230/live/final1/result.json and new/flight-recorder.png",
+    "solve_here": "The pane shows recorded events and the export passes its own check."
   }
 }

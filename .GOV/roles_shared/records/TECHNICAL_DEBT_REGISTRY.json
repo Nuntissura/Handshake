@@ -1,7 +1,7 @@
 {
   "schema": "hsk.technical_debt_registry@1",
   "status": "ACTIVE",
-  "updated_at": "2027-01-01T15:00:00Z",
+  "updated_at": "2027-01-01",
   "rule_ref": "CX-DEBT-001 to CX-DEBT-003 in .GOV/codex/Handshake_Codex_v1.4.md",
   "operator_words": [
     "place it in gov kernel the list and link it in the codex that this is code that needs resolvig",
@@ -112,9 +112,9 @@
       },
       "closes_when": "Everything on the approved list is gone and the CastKit functions that stay still work.",
       "progress": {
-        "commit": "98b4585be",
-        "state": "The approved list is deleted and pushed.",
-        "left": "CastKit tab crash and CSV import 403; then show the kept functions working. 175 newly unused items wait for a list and approval."
+        "commit": "ead4413ec",
+        "state": "List deleted; the kept CastKit functions shown working in the running app.",
+        "left": "Independent check. Newly unused items go when their code is touched."
       }
     },
     {
@@ -128,7 +128,7 @@
       "seen_so_far": "Quick look on 2027-01-01 after the test code deletion: the old web app in app/ started on 2025-12-07 and holds the Excalidraw canvas (app/src/components/CanvasView.tsx, ExcalidrawCanvas.tsx). 332 files are left there. The word is also in storage/loom.rs, atelier_panel.rs and manual_content_editors.rs of the current product. NOT_INSPECTED: old notes and flight recorder code in the backend.",
       "keep_in_mind": "MT-228 names five functions that still have to work in the native app, and MT-221 names more without an owner. Those need an owner or an approved cut first.",
       "list_ref": null,
-      "deletion_approved": false,
+      "deletion_approved": true,
       "starts_when": "After MT-229. The Operator also has a new list of things that can go.",
       "closes_when": "Everything on a list that the Operator approved is gone and the functions that stay work in the native app.",
       "likely_cuts": {
@@ -147,6 +147,11 @@
         "by": "Operator, in chat, 2027-01-01",
         "words": "fonts and media downloader also can be removed now",
         "still_needed": "An exact list and approval of that list (CX-107). Fonts that show Handshake's own text stay."
+      },
+      "progress": {
+        "commit": "ead4413ec",
+        "state": "Approved list deleted and pushed; app, fonts, downloader, old notes, canvases and .sql files are gone.",
+        "left": "Independent check; about 245 comments and names that mention old systems, corrected when that code is touched; 19 functions without a screen (MT-221)."
       }
     },
     {
@@ -198,7 +203,13 @@
         "words": "this is not accepted debt",
         "meaning": "Solve it now, in the release build that is being made; do not postpone it."
       },
-      "seen_2": "2027-01-01, first real try with WiX 5.0.2: handshake_native.wxs(91) error WIX0005, Package contains an unexpected child element Fragment. Log: Handshake_Artifacts/WP-KERNEL-012/MT-229/installer-trial/wix-build-1.log"
+      "seen_2": "2027-01-01, first real try with WiX 5.0.2: handshake_native.wxs(91) error WIX0005, Package contains an unexpected child element Fragment. Log: Handshake_Artifacts/WP-KERNEL-012/MT-229/installer-trial/wix-build-1.log",
+      "progress": {
+        "commit": "ead4413ec",
+        "state": "One MSI made with every file; all three programs have the C runtime built in.",
+        "msi_sha256_start": "eb5b5f0f35ed",
+        "left": "Install and start the installed copy on a Windows without the Visual C++ runtime."
+      }
     },
     {
       "scope": "Handshake (Product)",

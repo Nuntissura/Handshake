@@ -303,5 +303,16 @@
       "starting a new store on this computer while the Windows credential store is full"
     ],
     "evidence": "Handshake_Artifacts/WP-KERNEL-012/MT-230"
+  },
+  "result_20270101_final": {
+    "commits": [
+      "51f9b734f",
+      "689efff3d",
+      "5bc035982",
+      "ead4413ec"
+    ],
+    "state": "CastKit opens and works with a character in the running app; prompt rows import. CSV files have no route or screen.",
+    "evidence": "Handshake_Artifacts/WP-KERNEL-012/MT-230/live/final1/result.json",
+    "independent_check": "NOT_DONE"
   }
 }

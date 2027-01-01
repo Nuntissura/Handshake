@@ -294,5 +294,11 @@
     "review_verdict": "PENDING",
     "proof_records": [],
     "implementation_result": "NOT_IMPLEMENTED_NOT_RUN"
+  },
+  "finding_20270101": {
+    "commit": "ead4413ec",
+    "finding": "A Loom board works through the API but cannot be opened on screen: search says it is not a note, and View > Open Canvas shows CastKit.",
+    "evidence": "Handshake_Artifacts/WP-KERNEL-012/MT-230/live/final1/new/canvas-board.png",
+    "solve_here": "A chosen board opens on screen."
   }
 }
