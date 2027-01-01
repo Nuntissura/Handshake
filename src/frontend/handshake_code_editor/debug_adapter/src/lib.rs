@@ -1,0 +1,57 @@
+//! Running and debugging programs, without a screen. A client of the Debug Adapter Protocol.
+//!
+//! # Public interface
+//!
+//! - [`Debugger`]: one for the editor. It holds the breakpoints, the watches and the sessions, and tells through
+//!   `changes()` when to draw again. `saved()` is what to keep for the next run of Handshake.
+//! - [`Session`]: one program. `read(|state| ..)` gives the [`SessionState`] to draw: threads, call stack, values,
+//!   console. Its other functions are the buttons: `resume`, `step`, `pause`, `stop`, `restart`, `focus`, `open`.
+//! - [`Breakpoints`]: all breakpoints of the person, with and without a running debugger.
+//! - [`adapters_for`], [`find`], [`prepare`]: which debugger takes a launch configuration, where it is on this computer,
+//!   and the configuration in its words. Together they fill a [`StartRequest`].
+//! - [`DebugHost`]: the port for what a debugger asks of the editor. [`FolderTrust`] of the helper programs is the other:
+//!   no session starts for a folder that the person does not trust.
+//! - [`expression_at`]: what to evaluate under the mouse.
+//!
+//! # What always holds
+//!
+//! - Lines and columns start at 0, as in the editor.
+//! - No function waits for the debugger, except the `async` ones.
+//! - An answer about an earlier stop is never shown at a later one.
+//! - The debugger, and a program that it started, end with the session and with Handshake.
+
+mod adapters;
+mod breakpoints;
+mod connection;
+mod debugger;
+mod events;
+mod expression;
+mod host;
+mod line_map;
+mod protocol;
+mod session;
+mod state;
+mod values;
+
+pub use adapters::{adapters_for, find, prepare, Adapter, Found, Places, ADAPTERS};
+pub use breakpoints::{
+    same_file, Bound, BreakpointId, Breakpoints, DataBreakpoint, ExceptionFilter, FunctionBreakpoint, LineBreakpoint, Mark, Rule,
+};
+pub use connection::Endpoint;
+pub use debugger::{Debugger, SavedDebug, Watch};
+pub use expression::expression_at;
+pub use handshake_code_editor_helper_process::FolderTrust;
+pub use host::{DebugHost, RunInTerminal, StartDebugging, TerminalAnswer};
+pub use protocol::{Capabilities, Completion, ExceptionDetails, ExceptionFilterInfo, ExceptionInfo, Source};
+pub use session::{Session, SessionId, StartRequest, Step};
+pub use state::{Console, Entry, EntryKind, Focus, Frame, Phase, Process, Progress, SessionState, Stop, Thread};
+pub use values::{Children, Node, NodeId, Values};
+
+/// The id of a watch in the values of a session.
+pub fn watch_node(id: u64) -> NodeId {
+    format!("watch/{id}")
+}
+
+fn lock<T>(mutex: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}

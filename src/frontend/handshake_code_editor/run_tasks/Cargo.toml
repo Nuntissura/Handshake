@@ -1,0 +1,18 @@
+[package]
+name = "handshake_code_editor_run_tasks"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Toolkit-free tasks and launch configurations of the Handshake code editor: tasks.json, launch.json, tasks of Cargo and npm, problem matchers, and running them."
+
+[dependencies]
+fancy-regex = "0.22"
+glob = "0.3"
+handshake_code_editor_helper_process = { path = "../helper_process" }
+jsonc-parser = { version = "0.35", features = ["serde"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "=1.0.151"
+strip-ansi-escapes = "0.2"
+tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
+toml = { version = "1", default-features = false, features = ["parse", "serde", "std"] }
+which = "8"

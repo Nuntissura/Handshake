@@ -1,0 +1,20 @@
+[package]
+name = "handshake_code_editor_run_tasks_checks"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[[bin]]
+name = "stub"
+path = "src/stub.rs"
+
+[dev-dependencies]
+handshake_code_editor_run_tasks = { path = "../../src/frontend/handshake_code_editor/run_tasks" }
+handshake_code_editor_helper_process = { path = "../../src/frontend/handshake_code_editor/helper_process" }
+tempfile = "3"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "time"] }
+
+[target.'cfg(windows)'.dev-dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_Threading"] }
