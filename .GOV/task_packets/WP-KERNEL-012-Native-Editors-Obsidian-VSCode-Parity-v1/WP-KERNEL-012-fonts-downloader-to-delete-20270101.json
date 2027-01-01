@@ -334,11 +334,9 @@
    ],
    "lines": 16,
    "plain": "The job type 'media download'.",
-   "evidence": "Once the type is gone, an old stored row with it cannot be read: ai_job_store.rs:567 parses the kind, and list() at 332 fails as a whole on one bad row.",
+   "evidence": "Old stored jobs of this type can no longer be read (ai_job_store.rs 332 and 567). That code does not change: the schema revision goes up, so a database that could hold such a job is refused before its jobs are read.",
    "must_change_too": [
-    "src/backend/handshake_core/src/storage/surreal/ai_job_store.rs:332",
-    "src/backend/handshake_core/src/storage/surreal/ai_job_store.rs:567",
-    "src/backend/handshake_core/src/storage/surreal/schema.surql:441 pattern for moving old rows"
+    "src/backend/handshake_core/src/storage/surreal/schema.rs:270"
    ]
   },
   {
@@ -544,13 +542,22 @@
    "must_change_too": [
     "src/frontend/handshake_native/src/app.rs:6473-6484",
     "src/frontend/handshake_native/src/module_switcher.rs:261"
-   ]
+   ],
+   "end_result": {
+    "INGEST tabs": [
+     "AtelierEditor",
+     "FlightRecorder",
+     "VisualDebugger",
+     "Problems"
+    ],
+    "INGEST default_tab": "AtelierEditor"
+   }
   },
   {
    "group": "downloader",
    "file": "src/frontend/handshake_native/src/app.rs",
    "action": "edit",
-   "what": "MediaDownloader in the pane list, in AtelierEditorPaneMount::render and in the registration loop",
+   "what": "MediaDownloader in the pane list; field pane_type of AtelierEditorPaneMount and its use; the registration loop becomes one insert",
    "ranges": [
     {
      "from": 6024,
@@ -559,22 +566,39 @@
      "last_line": "PaneType::MediaDownloader,"
     },
     {
+     "from": 6462,
+     "to": 6462,
+     "first_line": "pane_type: PaneType,",
+     "last_line": "pane_type: PaneType,"
+    },
+    {
+     "from": 6470,
+     "to": 6470,
+     "first_line": "self.pane_type.clone()",
+     "last_line": "self.pane_type.clone()"
+    },
+    {
      "from": 6476,
-     "to": 6476,
+     "to": 6479,
      "first_line": "if self.pane_type == PaneType::MediaDownloader",
-     "last_line": "if self.pane_type == PaneType::MediaDownloader"
+     "last_line": "{"
     },
     {
      "from": 6537,
-     "to": 6537,
+     "to": 6544,
      "first_line": "for pane_type in [PaneType::AtelierEditor, PaneType::MediaDownloader] {",
-     "last_line": "for pane_type in [PaneType::AtelierEditor, PaneType::MediaDownloader] {"
+     "last_line": "}"
     }
    ],
-   "lines": 3,
-   "plain": "Three places that connect the tab name to the import page.",
-   "evidence": "Keep the import page itself and the registration of AtelierEditor.",
-   "must_change_too": []
+   "lines": 15,
+   "plain": "The places that connect the tab name to the import page. Only the Atelier tab is registered now.",
+   "evidence": "The import page stays. With one pane type left the field is always AtelierEditor.",
+   "must_change_too": [],
+   "end_result": {
+    "6470": "PaneType::AtelierEditor",
+    "6476-6479": "if ctx.record.content_id.is_none() && matches!(module, Some(ModuleId::Ckc | ModuleId::Ingest)) {",
+    "6537-6544": "map.insert(PaneType::AtelierEditor, Box::new(AtelierEditorPaneMount { modules: Arc::clone(&atelier_modules), canvas: Arc::clone(&canvas_mount), atelier: Arc::clone(&atelier) }));"
+   }
   },
   {
    "group": "downloader",
@@ -721,11 +745,61 @@
     }
    ],
    "lines": 5,
-   "plain": "The old app needs another first tab for INGEST.",
-   "evidence": "An old saved layout that names a removed tab is refused whole (440-455, 527-530) and the default layout is used.",
-   "must_change_too": [
-    "app/src/App.tsx:440"
-   ]
+   "plain": "INGEST in the old app opens on Flight Recorder.",
+   "evidence": "end_result is the state after both groups. A layout that names a removed tab is refused whole (440-455, 527-530) and the default layout is used.",
+   "must_change_too": [],
+   "end_result": {
+    "INGEST (243-244)": {
+     "tabs": [
+      "flight-recorder",
+      "visual-debugger",
+      "problems"
+     ],
+     "defaultTab": "flight-recorder"
+    },
+    "STAGE (250-251)": {
+     "tabs": [
+      "inference-lab",
+      "visual-debugger",
+      "flight-recorder",
+      "problems"
+     ],
+     "defaultTab": "flight-recorder"
+    },
+    "LAB (257)": {
+     "tabs": [
+      "inference-lab",
+      "model-runtime",
+      "swarm",
+      "kernel-dcc",
+      "user-manual"
+     ],
+     "defaultTab": "inference-lab"
+    },
+    "STUDIO (264)": {
+     "tabs": [
+      "model-runtime",
+      "swarm",
+      "inference-lab",
+      "kernel-dcc",
+      "user-manual"
+     ],
+     "defaultTab": "model-runtime"
+    },
+    "pane-c (295-296)": {
+     "activeTab": "flight-recorder",
+     "tabs": [
+      "flight-recorder"
+     ]
+    },
+    "pane-d (306-307)": {
+     "activeTab": "flight-recorder",
+     "tabs": [
+      "flight-recorder",
+      "inference-lab"
+     ]
+    }
+   }
   },
   {
    "group": "downloader",
@@ -970,9 +1044,61 @@
     }
    ],
    "lines": 8,
-   "plain": "The old app needs another first tab for STAGE.",
-   "evidence": "Lines 243, 296 and 307 are shared with the downloader edit and counted once per group.",
-   "must_change_too": []
+   "plain": "STAGE in the old app opens on Flight Recorder.",
+   "evidence": "end_result is the state after both groups. Lines 243, 296 and 307 are shared with the downloader edit; totals.together counts them once.",
+   "must_change_too": [],
+   "end_result": {
+    "INGEST (243-244)": {
+     "tabs": [
+      "flight-recorder",
+      "visual-debugger",
+      "problems"
+     ],
+     "defaultTab": "flight-recorder"
+    },
+    "STAGE (250-251)": {
+     "tabs": [
+      "inference-lab",
+      "visual-debugger",
+      "flight-recorder",
+      "problems"
+     ],
+     "defaultTab": "flight-recorder"
+    },
+    "LAB (257)": {
+     "tabs": [
+      "inference-lab",
+      "model-runtime",
+      "swarm",
+      "kernel-dcc",
+      "user-manual"
+     ],
+     "defaultTab": "inference-lab"
+    },
+    "STUDIO (264)": {
+     "tabs": [
+      "model-runtime",
+      "swarm",
+      "inference-lab",
+      "kernel-dcc",
+      "user-manual"
+     ],
+     "defaultTab": "model-runtime"
+    },
+    "pane-c (295-296)": {
+     "activeTab": "flight-recorder",
+     "tabs": [
+      "flight-recorder"
+     ]
+    },
+    "pane-d (306-307)": {
+     "activeTab": "flight-recorder",
+     "tabs": [
+      "flight-recorder",
+      "inference-lab"
+     ]
+    }
+   }
   },
   {
    "group": "fonts",
@@ -1169,9 +1295,8 @@
    ],
    "lines": 3,
    "plain": "The empty Fonts tab of the native app.",
-   "evidence": "No pane is registered for it; it shows the placeholder page. Comment 112-113 uses the name as an example.",
+   "evidence": "No pane is registered for it; it shows the placeholder page.",
    "must_change_too": [
-    "src/frontend/handshake_native/src/pane_registry.rs:112",
     "src/frontend/handshake_native/src/module_switcher.rs:222"
    ]
   },
@@ -1222,8 +1347,17 @@
    "plain": "The Fonts tab in four modules; STAGE needs another default tab.",
    "evidence": "start_tab (99-106) already opens Flight Recorder for STAGE, so what a person sees first does not change.",
    "must_change_too": [
-    "src/frontend/handshake_native/src/module_switcher.rs:96-102"
-   ]
+    "src/frontend/handshake_native/src/module_switcher.rs:102"
+   ],
+   "end_result": {
+    "STAGE tabs": [
+     "InferenceLab",
+     "VisualDebugger",
+     "FlightRecorder",
+     "Problems"
+    ],
+    "STAGE default_tab": "FlightRecorder"
+   }
   },
   {
    "group": "fonts",
@@ -1377,20 +1511,195 @@
    "must_change_too": [
     "app/src-tauri/src/fonts.rs:1"
    ]
+  },
+  {
+   "group": "downloader",
+   "file": "src/backend/handshake_core/src/storage/surreal/schema.rs",
+   "action": "edit",
+   "what": "SCHEMA_REVISION 177 to 178, with one comment line above it: `// Revision 178: stored jobs of kind media_downloader are no longer readable.`",
+   "ranges": [
+    {
+     "from": 270,
+     "to": 270,
+     "first_line": "pub const SCHEMA_REVISION: i64 = 177;",
+     "last_line": "pub const SCHEMA_REVISION: i64 = 177;"
+    }
+   ],
+   "lines": 1,
+   "plain": "A database made before this change is refused, because old download jobs in it can no longer be read.",
+   "evidence": "is_exact_current asks for the same revision (6106-6107); any other is refused at 6384-6392 with HANDSHAKE_SURREAL_SCHEMA_UNSUPPORTED_LINEAGE. No table or field changes.",
+   "must_change_too": [
+    "src/backend/handshake_core/src/storage/mod.rs:611"
+   ]
+  },
+  {
+   "group": "downloader",
+   "file": "app/src-tauri/src/quiet_window.rs",
+   "action": "remove",
+   "what": "struct QuietWindowBuilder and its impl; `use std::path::PathBuf`",
+   "ranges": [
+    {
+     "from": 1,
+     "to": 2,
+     "first_line": "use std::path::PathBuf;",
+     "last_line": ""
+    },
+    {
+     "from": 6,
+     "to": 48,
+     "first_line": "pub struct QuietWindowBuilder<'a, R: Runtime> {",
+     "last_line": ""
+    }
+   ],
+   "lines": 45,
+   "plain": "The builder for hidden windows, which only the sign-in windows of the downloader used.",
+   "evidence": "Only caller is lib.rs:691, which goes. The MODULE STAYS, with lib.rs:18 `mod quiet_window`: ForegroundExceptionWindowBuilder (59-100) in the same file is used by foreground_exception_window.rs 28 and 119, which serves the command foreground_exception_window_open (lib.rs:149).",
+   "must_change_too": [
+    "app/src-tauri/src/lib.rs:54",
+    "clippy.toml:3"
+   ]
+  },
+  {
+   "group": "downloader",
+   "file": "app/src-tauri/src/quiet_window.rs",
+   "action": "edit",
+   "what": "import `Url` (only on_navigation used it); comment 52-58 without the name QuietWindowBuilder",
+   "ranges": [
+    {
+     "from": 4,
+     "to": 4,
+     "first_line": "use tauri::{AppHandle, Runtime, Url, WebviewUrl};",
+     "last_line": "use tauri::{AppHandle, Runtime, Url, WebviewUrl};"
+    },
+    {
+     "from": 52,
+     "to": 58,
+     "first_line": "/// Unlike [`QuietWindowBuilder`] (which forces every window off-screen and",
+     "last_line": "/// `WebviewWindowBuilder::new` stays scoped to this one file."
+    }
+   ],
+   "lines": 8,
+   "plain": "The comment no longer names the removed builder.",
+   "evidence": "Url is used in this file only at 37. AppHandle, Runtime and WebviewUrl stay. Comment: this builder makes a shown, focused, bounded window and is the only window builder; the clippy exemption stays limited to this file.",
+   "must_change_too": []
+  },
+  {
+   "group": "downloader",
+   "file": "clippy.toml",
+   "action": "edit",
+   "what": "reason text of the two window rules",
+   "ranges": [
+    {
+     "from": 3,
+     "to": 4,
+     "first_line": "{ path = \"tauri::webview::WebviewWindowBuilder::new\", reason = \"Use QuietWindowBuilder so model-driven work cannot pop, focus, or foreground",
+     "last_line": "{ path = \"tauri::window::WindowBuilder::new\", reason = \"Use QuietWindowBuilder so model-driven work cannot pop, focus, or foreground windows"
+    }
+   ],
+   "lines": 2,
+   "plain": "The rule against pop-up windows stays; only its explanation changes.",
+   "evidence": "The rules still protect other code: lib.rs:1 denies disallowed_methods and the one exemption left is quiet_window.rs:64. New reason for both: \"Model-driven work must not pop, focus, or foreground windows; the only allowed window is ForegroundExceptionWindowBuilder\".",
+   "must_change_too": []
+  },
+  {
+   "group": "fonts",
+   "file": "src/frontend/handshake_native/src/module_switcher.rs",
+   "action": "remove",
+   "what": "arm `ModuleId::Stage => PaneType::FlightRecorder` in start_tab",
+   "ranges": [
+    {
+     "from": 102,
+     "to": 102,
+     "first_line": "ModuleId::Stage => PaneType::FlightRecorder,",
+     "last_line": "ModuleId::Stage => PaneType::FlightRecorder,"
+    }
+   ],
+   "lines": 1,
+   "plain": "STAGE needs no exception any more: its default tab is the same page.",
+   "evidence": "Line 104 returns default_tab, which becomes FlightRecorder.",
+   "must_change_too": [
+    "src/frontend/handshake_native/src/module_switcher.rs:222"
+   ]
+  },
+  {
+   "group": "fonts",
+   "file": "src/frontend/handshake_native/src/module_switcher.rs",
+   "action": "edit",
+   "what": "comments on start_tab, on the default tab and on the old app as the source",
+   "ranges": [
+    {
+     "from": 19,
+     "to": 23,
+     "first_line": "//! [`MODULE_DEFINITIONS`] is a compile-time const array that ports the React `MODULE_DEFINITIONS` const",
+     "last_line": "//! switcher reuses the one tab-identity vocabulary the rest of the shell already shares."
+    },
+    {
+     "from": 96,
+     "to": 98,
+     "first_line": "/// The tab a switch to this module opens. The default tabs of MAIN, STAGE and LAB have no content yet, so these open",
+     "last_line": "/// creates the note of the day when it opens."
+    },
+    {
+     "from": 137,
+     "to": 138,
+     "first_line": "/// author_id), the canonical tab set it opens, and the tab it activates by default. Ported verbatim",
+     "last_line": "/// from the React `MODULE_DEFINITIONS` const objects (`app/src/App.tsx` lines 197-267)."
+    },
+    {
+     "from": 155,
+     "to": 155,
+     "first_line": "/// The tab activated when this module is selected (always the first effective tab after dedup).",
+     "last_line": "/// The tab activated when this module is selected (always the first effective tab after dedup)."
+    },
+    {
+     "from": 159,
+     "to": 161,
+     "first_line": "/// Every work-surface module, in display order. A const array (NOT config-loaded) so the",
+     "last_line": "/// `MODULE_DEFINITIONS` const (`app/src/App.tsx` lines 197-267) exactly."
+    },
+    {
+     "from": 303,
+     "to": 307,
+     "first_line": "/// The React kebab-case `PaneTabId` string for a [`PaneType`] — the inverse of the React",
+     "last_line": "/// widen the `PaneType` public surface owned by MT-005."
+    }
+   ],
+   "lines": 19,
+   "plain": "The comments say what is true after the change.",
+   "evidence": "96-98: only MAIN and LAB still have a default tab without content. 155: the default tab of STAGE is not the first in its list. 19-23, 137-138, 159-161: not the same lists as the old app (INGEST opens AtelierEditor here and flight-recorder there; MAIN already differs at this commit). 303-307 and 20-21 name a test definitions_match_react or snapshot test that no longer exists, and App.tsx line numbers that move.",
+   "must_change_too": []
+  },
+  {
+   "group": "fonts",
+   "file": "src/frontend/handshake_native/src/pane_registry.rs",
+   "action": "edit",
+   "what": "comment of default_label: examples without `Fonts` and `Font Manager`",
+   "ranges": [
+    {
+     "from": 112,
+     "to": 113,
+     "first_line": "/// (e.g. `Fonts`, `Journal`, `Atelier`) where the pane container uses the longer descriptive",
+     "last_line": "/// label (`Font Manager`, `Loom Daily Journal`, `Atelier Editor`). MT-007's tab bar renders the"
+    }
+   ],
+   "lines": 2,
+   "plain": "The comment no longer uses the removed tab as an example.",
+   "evidence": "Keep `Journal`, `Atelier` and `Loom Daily Journal`, `Atelier Editor`.",
+   "must_change_too": []
   }
  ],
  "tables": [
   {
    "table": "(own tables)",
-   "note": "None. No table, field or function in src/backend/handshake_core/src/storage/surreal names fonts or the downloader, except the two tab names in state_store.rs 993-994. The structure does not change, so SCHEMA_REVISION (schema.rs:270, now 177) need not go up for that."
+   "note": "None. No table, field or function in src/backend/handshake_core/src/storage/surreal names fonts or the downloader, except the two tab names in state_store.rs 993-994. The structure does not change. SCHEMA_REVISION (schema.rs:270) still goes up from 177 to 178, because stored jobs of kind media_downloader are no longer readable."
   },
   {
    "table": "ai_jobs",
-   "note": "job_kind is free text, so the definition stays. Old rows with job_kind 'media_downloader' break reading: ai_job_store.rs:332 fails the whole list on one unknown kind. A clean-up needs a step in schema.surql (pattern at 441-448) and then the revision must go up to 178; or the reader must skip or accept unknown kinds, which needs no revision."
+   "note": "job_kind is free text, so the definition stays. An old row with job_kind 'media_downloader' could not be read (ai_job_store.rs 332 and 567). No conversion and no step in schema.surql: with revision 178 a database made with revision 177 is refused as a whole, so such a row is never read. A new database cannot get one."
   },
   {
    "table": "workflow_runs, workflow_node_executions",
-   "note": "Can hold runs of old media downloads. Definition unchanged. If old jobs are deleted, their runs should go with them."
+   "note": "Definition unchanged. Runs of old media downloads exist only in databases that are refused. No conversion."
   },
   {
    "table": "atelier_command_corpus_entry, atelier_command_corpus_blocked",
@@ -1398,15 +1707,15 @@
   },
   {
    "table": "knowledge_workbench_layout_states",
-   "note": "Layouts of the old app can name the removed tabs. They are then refused and the default layout is used. No revision unless they are rewritten."
+   "note": "Definition unchanged, no conversion. Layouts that name a removed tab exist only in databases that are refused; a new database starts with the standard layout."
   },
   {
    "table": "preferences row view-defaults.native-worksurface.layout",
-   "note": "Layouts of the native app can name MediaDownloader or FontManager as pane type. The app then cannot read the layout and opens the default one. No revision unless they are rewritten."
+   "note": "Definition unchanged, no conversion. Layouts that name MediaDownloader or FontManager exist only in databases that are refused; a new database starts with the standard layout."
   },
   {
    "table": "flight recorder store",
-   "note": "Old media_downloader.* events stay as history. Nothing changes."
+   "note": "The flight recorder code and its table definitions stay complete. Its history is stored in the same database (tables flight_recorder_*, schema.surql 8241 on). A database made with revision 177 is refused as a whole, so its history cannot be opened in the new version. The database is not changed or deleted."
   }
  ],
  "stays_because_shared": [
@@ -1441,10 +1750,10 @@
    "other_user": "lib.rs 240, 290, 310"
   },
   {
-   "what": "QuietWindowBuilder (6-47)",
+   "what": "Module quiet_window with ForegroundExceptionWindowBuilder (49-100), and lib.rs:18 `mod quiet_window`",
    "file": "app/src-tauri/src/quiet_window.rs",
-   "why": "Its only caller goes, but clippy.toml 3-4 names it as the allowed way to open a window. Without a caller the compiler may warn; see open question.",
-   "other_user": "clippy.toml rule; the other builder in the file serves foreground_exception_window.rs"
+   "why": "Only QuietWindowBuilder in this file goes. The other builder makes the visible warning window.",
+   "other_user": "foreground_exception_window.rs 28 and 119; command foreground_exception_window_open"
   },
   {
    "what": "tauri-plugin-dialog",
@@ -1514,7 +1823,8 @@
   "The sign-in windows for downloads, the cookie import and the choice of the output folder go.",
   "The native app loses the empty Fonts tab in INGEST, STAGE, LAB and STUDIO. That tab never had content.",
   "The native INGEST tab called Media Downloader gets another name. The import page in it stays.",
-  "A saved window layout that names one of the two tabs is replaced once by the standard layout, unless old layouts are converted first."
+  "Window layouts that were saved before this change are not taken over; the standard layout opens.",
+  "A database made before this change (revision 177) is refused as a whole. Everything in it, the history of the flight recorder included, cannot be opened in the new version. The database is not changed or deleted. The flight recorder itself stays complete and starts a new history in the new database."
  ],
  "open_questions": [
   "Old media download jobs in the database: delete them, or keep them readable as history? Without one of the two, one old row can make the whole job list fail. Recommendation: convert or delete them in the same change.",
@@ -1522,7 +1832,7 @@
   "Which tab becomes the default tab of STAGE (native and old app) and of INGEST in the old app? Recommendation: Flight Recorder; the native app already opens STAGE on it.",
   "Saved window layouts: convert them, or accept that they fall back once to the standard layout?",
   "Files on disk are outside this code list. Found in the code: .handshake/tools/media_downloader (yt-dlp, ffmpeg), .handshake/tmp/media_downloader, .handshake/gov/media_downloader, .handshake/gov/media_downloader_sessions.json, .handshake/gov/output_root_dir.json, data/mex_media_downloader, <app data>/stage_sessions, <app data>/fonts (holds fonts the person imported), and the person's own downloads in Documents/Handshake_Output/media_downloader or another chosen folder. Which may be deleted? Cookies and sign-in data are among them. NOT_INSPECTED whether these exist on this computer.",
-  "QuietWindowBuilder has no caller left. Keep it with a note, or remove it and change clippy.toml 3-4?",
+  "Settled, see lead_choices: QuietWindowBuilder is deleted, its module stays.",
   "The Master Spec still asks for both (section 10.14 Media Downloader; 'Import Font'). It needs a change or a note that both return later."
  ],
  "criteria_and_microtasks": {
@@ -1544,30 +1854,40 @@
   "Not checked whether the real database holds old media download jobs or layouts that name the tabs.",
   "Not determined what an old 'workflow_run' job with a media downloader protocol does if it is started again after the removal.",
   "The product checkout also holds an old .GOV folder in which 196 files mention one of the two systems. It is not live and is not in this list.",
-  "Cargo.lock effects beyond the two lines are not known until cargo runs."
+  "Cargo.lock effects beyond the two lines are not known until cargo runs.",
+  "Whether the measured schema pins in schema.rs (INFO hashes near 272-349) change when only the revision number goes up. The structure does not change; a run must show it."
  ],
  "totals": {
+  "note": "Every line of a file counts once, also when several entries name it. Whole files are included in unique_lines. The font folder is not.",
   "fonts": {
-   "entries": 18,
+   "entries": 21,
+   "unique_lines": 977,
+   "of_which_in_whole_files": 873,
+   "of_which_only_in_edit_entries": 44,
    "whole_files": 3,
-   "whole_file_lines": 873,
    "files_changed_in_part": 13,
-   "lines_in_ranges": 955,
-   "of_which_edit_entries": 23,
-   "folder_files": 81,
-   "folder_bytes": 17729622,
-   "folder_licence_text_lines": 4005
+   "folder_files_not_in_lines": 81,
+   "folder_bytes": 17729622
   },
   "downloader": {
-   "entries": 32,
+   "entries": 36,
+   "unique_lines": 6620,
+   "of_which_in_whole_files": 690,
+   "of_which_only_in_edit_entries": 61,
    "whole_files": 2,
-   "whole_file_lines": 690,
-   "files_changed_in_part": 16,
-   "lines_in_ranges": 6552,
-   "of_which_edit_entries": 38,
-   "folder_files": 0,
-   "folder_bytes": 0,
-   "folder_licence_text_lines": 0
+   "files_changed_in_part": 19,
+   "folder_files_not_in_lines": 0,
+   "folder_bytes": 0
+  },
+  "together": {
+   "entries": 57,
+   "unique_lines": 7594,
+   "of_which_in_whole_files": 1563,
+   "of_which_only_in_edit_entries": 102,
+   "whole_files": 5,
+   "files_changed_in_part": 23,
+   "folder_files_not_in_lines": 81,
+   "folder_bytes": 17729622
   }
  },
  "range_check": {
@@ -1579,7 +1899,7 @@
   "native_INGEST_tab": "The existing Atelier tab takes the place of the tab named Media Downloader.",
   "default_tabs": "Flight Recorder for STAGE (both apps) and INGEST (old app).",
   "saved_layouts": "They fall back once to the standard layout.",
-  "QuietWindowBuilder": "Stays.",
+  "QuietWindowBuilder": "Is deleted, with its imports and the texts that name it. The module quiet_window and its `mod` line stay, because ForegroundExceptionWindowBuilder in it is still used. The clippy rules stay with a new reason text. No allow(dead_code).",
   "master_spec": "Gets a note: fonts return in Studio, the downloader under Stage.",
   "files_on_disk": "Not covered by this list."
  }
