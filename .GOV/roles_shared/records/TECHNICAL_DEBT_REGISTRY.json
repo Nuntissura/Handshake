@@ -138,6 +138,15 @@
           "Font system: out now, back later in Studio",
           "Media downloader: out now, back later in the Stage module"
         ]
+      },
+      "operator_limit": {
+        "by": "Operator, in chat, 2027-01-01",
+        "words": "make sure you do not delete the current flight recorder"
+      },
+      "operator_decision": {
+        "by": "Operator, in chat, 2027-01-01",
+        "words": "fonts and media downloader also can be removed now",
+        "still_needed": "An exact list and approval of that list (CX-107). Fonts that show Handshake's own text stay."
       }
     },
     {
@@ -174,6 +183,16 @@
       "seen": "2027-01-01: the store was full (CredWrite error 8), new databases could not start, and the log hid the reason.",
       "cause": "One member-enrollment entry per database path (secrets_vault.rs); nothing removes it. Older builds also left login keys.",
       "closes_when": "Removing a database also removes its entry, test runs leave none, and a full store gives a clear message."
+    },
+    {
+      "scope": "Handshake (Product)",
+      "status": "OPEN",
+      "work_packet": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+      "id": "TECHDEBT-008",
+      "title": "Backend and Palmistry need the Visual C++ runtime, and the installer does not bring it",
+      "owner": "MT-229",
+      "seen": "Release programs of 98b4585be name VCRUNTIME140.dll (both), MSVCP140.dll and VCRUNTIME140_1.dll (backend). Only handshake-native.exe has the runtime built in. Not tried on a clean computer.",
+      "closes_when": "An installed copy starts on a Windows without the Visual C++ runtime."
     }
   ]
 }

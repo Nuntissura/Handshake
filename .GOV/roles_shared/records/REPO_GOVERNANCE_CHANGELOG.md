@@ -5556,3 +5556,20 @@
   - `WP-KERNEL-012 gameplan file paths still use ../Handshake_Artifacts relative to the kernel (other device's file; not changed here)`
   - `a stray-root finder scoped to the Handshake project folder (never whole disks)`
 - OUTCOME: Build output location no longer depends on the command's working directory; both root authority files carry identical HSK-ART-001..004 text; Studio env verified to resolve the same path as before on this machine.
+
+### 2027.01.01.1 / GOV-CHANGE-20270101-01
+
+- STATUS: APPLIED
+- SUMMARY: Added the Handshake build guide and the rule to keep it current (CX-BUILD-GUIDE-001, HSK-START-015).
+- CHANGE_TYPE: POLICY_ADDITION
+- DRIVER_EVIDENCE:
+  - `AUDIT_ID: N/A (Operator request in chat 2027-01-01)`
+  - `SMOKETEST_REVIEW_ID: N/A`
+- SURFACES:
+  - `.GOV/roles_shared/docs/HANDSHAKE_BUILD_GUIDE.md`
+  - `.GOV/codex/Handshake_Codex_v1.4.md`
+  - `AGENTS.md`
+  - `CLAUDE.md`
+- FOLLOW_ON_ITEMS:
+  - `Prove the installer topic once WiX is installed (AC229-6)`
+- OUTCOME: One place tells how the product is built; the existing build rules stay the authority.
