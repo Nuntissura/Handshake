@@ -38,8 +38,17 @@
       "progress": {
         "commit": "6dbc873cf",
         "state": "Everything approved is deleted and pushed.",
-        "left": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/WP-KERNEL-012-test-leftovers-20270101.json (sure: 188 items, 7,471 lines; waits for a check and Operator approval)",
+        "left": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/WP-KERNEL-012-test-leftovers-to-delete-20270101.json (138 items, 8,101 lines; approved 2027-01-01, not deleted yet)",
         "unconnected_code": "1,160 functions and types in the same file were used only by deleted tests and look like product parts that were never connected. Decide them per part with HSKernel, Loom and CastKit, never as a block."
+      },
+      "leftovers_approved": {
+        "list_ref": "WP-KERNEL-012-test-leftovers-to-delete-20270101.json",
+        "list_sha256_lf": "95cea4b21ee41ccad961641df7196968ad5b1a10d3cd8c1e1d3403589c01d406",
+        "approved": true,
+        "by": "Operator, in chat, 2027-01-01",
+        "words": "Both approved",
+        "question": "Do you approve deleting everything on list 1 (test leftovers) and list 2 (mood boards, story and unused CastKit code) from the Handshake product branch feat/WP-KERNEL-012: both approved, only list 1, or not yet?",
+        "list_commit": "1ae296198"
       }
     },
     {
@@ -90,11 +99,17 @@
       "list_ref": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/WP-KERNEL-012-castkit-code-to-delete-20270101.json",
       "size": {
         "entries": 90,
-        "lines": 46801,
-        "of_which_test_lines_also_in_list_1": 456,
+        "lines": 46258,
         "database_tables": 96
       },
-      "deletion_approved": false,
+      "deletion_approved": {
+        "approved": true,
+        "by": "Operator, in chat, 2027-01-01",
+        "words": "Both approved",
+        "question": "Do you approve deleting everything on list 1 (test leftovers) and list 2 (mood boards, story and unused CastKit code) from the Handshake product branch feat/WP-KERNEL-012: both approved, only list 1, or not yet?",
+        "list_commit": "1ae296198",
+        "list_sha256_lf": "cd30259f63ad9db6550d0e213f36e14102c23f88e6dc8a420162a6fe6bc04fa7"
+      },
       "closes_when": "Everything on the approved list is gone and the CastKit functions that stay still work."
     },
     {

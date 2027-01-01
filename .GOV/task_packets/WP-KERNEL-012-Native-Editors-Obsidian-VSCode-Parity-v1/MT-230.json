@@ -268,6 +268,12 @@
   "deletion_list": {
     "list_ref": "WP-KERNEL-012-castkit-code-to-delete-20270101.json",
     "debt_ref": "TECHDEBT-003",
-    "approved": false
+    "approved": true,
+    "by": "Operator, in chat, 2027-01-01",
+    "words": "Both approved",
+    "question": "Do you approve deleting everything on list 1 (test leftovers) and list 2 (mood boards, story and unused CastKit code) from the Handshake product branch feat/WP-KERNEL-012: both approved, only list 1, or not yet?",
+    "list_commit": "1ae296198",
+    "list_sha256_lf": "cd30259f63ad9db6550d0e213f36e14102c23f88e6dc8a420162a6fe6bc04fa7",
+    "not_covered": "Moving the existing database folder aside: show the Operator the exact folder and ask first."
   }
 }
