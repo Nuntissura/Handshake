@@ -16099,16 +16099,6 @@ impl HandshakeApp {
         ))
     }
 
-    /// Test seam variant for proofs that depend on the live frame's focus owner, clipboard, and command
-    /// bus state. This reaches the exact production dispatcher without replacing the frame context.
-    pub fn dispatch_palette_action_for_test_with_ctx(
-        &mut self,
-        ctx: &egui::Context,
-        command_id: &str,
-    ) -> bool {
-        self.dispatch_palette_action(ctx, command_id)
-    }
-
     /// Whether the quick-switcher overlay is requested open (MT-015 GO menu / Ctrl+P; overlay UI is
     /// MT-017).
     pub fn quick_switcher_open(&self) -> bool {
