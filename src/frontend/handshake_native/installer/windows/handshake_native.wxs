@@ -1,100 +1,65 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  WP-KERNEL-011 MT-031 — Handshake native single-installer (WiX 4/5) source.
+  The single Windows installer of Handshake (WiX 5). scripts/build_installer.ps1 stages the programs, fonts,
+  grammars and licenses and then runs:
 
-  This is the REAL WiX authoring for the single MSI artifact. It is NOT a stub: it declares a complete
-  product, install directory tree, the native shell binary, and a HarvestDirectory of the staged bundle
-  (backend/watcher binaries, fonts, grammars) so EVERY runtime asset ships inside the one .msi. A clean Windows
-  profile installs this MSI and launches with zero external prerequisites (CX-008-VIS).
+    wix build handshake_native.wxs -d StagingDir=<staging folder> -d ProductVersion=<x.y.z> -arch x64 -o handshake-setup.msi
 
-  WHY IT IS NOT BUILT IN THIS WORKTREE: the WiX toolchain (the `wix` dotnet tool, or legacy
-  candle.exe/light.exe) is NOT installed on this build host (verified through the WiX and cargo-wix
-  version commands; `candle`/`light` and `makensis` are also absent; `dotnet` IS present). The MSI build
-  step is therefore GATED in scripts/build_installer.ps1 to run only on a host WITH the WiX toolchain,
-  mirroring the GPU / live-desktop gating pattern used elsewhere in WP-KERNEL-011. On a host without
-  WiX, build_installer.ps1 produces the zip fallback (still a single self-contained artifact) and the
-  build smoke proves the single self-contained binary. Do NOT fake an .msi artifact.
+  It installs the whole staging folder for all users in Program Files\Handshake. A file that is added to the staging
+  folder needs no change here. The list of what must be there is REQUIRED_ASSETS in src/installer/mod.rs.
 
-  BUILD COMMAND (run on a host WITH the WiX 4/5 global dotnet tool installed):
-
-    wix build src/frontend/handshake_native/installer/windows/handshake_native.wxs ^
-        -d StagingDir=<abs path to target/release-native/staging> ^
-        -d ProductVersion=0.1.0 ^
-        -arch x64 ^
-        -ext WixToolset.Util.wixext ^
-        -o <out>/handshake-setup.msi
-
-  The -d StagingDir bind variable points at the directory build_installer.ps1 stages (the native exe +
-  bundled/ + fonts/ + grammars/). HarvestDirectory pulls every file under it into the MSI automatically,
-  so adding a bundled asset to staging needs no .wxs edit. See installer/windows/BUNDLED_DEPS_POLICY.md.
-
-  HBR-MAN: this manifest is the human-reviewable component list the installer ships; it must be reviewed
-  before the installer is signed/released. The exhaustive per-file component set is produced by
-  HarvestDirectory at build time from the staging tree.
+  The user's data is in %LOCALAPPDATA%\handshake. This installer does not name that folder, so neither an uninstall
+  nor an upgrade touches it.
 -->
-<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
-     xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
 
-  <!--
-    UpgradeCode is a STABLE GUID identifying this product family across versions (never change it).
-    The Package/@Version is supplied at build time via the ProductVersion bind variable so the same
-    .wxs builds every release. Manufacturer/Name match the cargo metadata (package.metadata.bundle).
-  -->
+  <!-- The UpgradeCode identifies Handshake across all versions. Never change it. -->
   <Package Name="Handshake"
            Manufacturer="Handshake"
-           Version="!(bind.fileVersion.HandshakeNativeExe)"
+           Version="$(ProductVersion)"
            UpgradeCode="6F3B1C2A-9D44-4E1F-8B7A-2C5E9A0D6F31"
            Scope="perMachine"
            Compressed="yes">
 
     <!--
-      Standard major-upgrade behaviour: a newer install removes the older one cleanly. The downgrade
-      message prevents installing an older MSI over a newer one (a common single-installer support trap).
+      An older or equal version is removed before the new files are copied. Equal counts too, because several builds
+      can carry the same version; without it Windows would list Handshake twice. Warning ICE61 points at this choice.
     -->
-    <MajorUpgrade DowngradeErrorMessage="A newer version of Handshake is already installed." />
+    <MajorUpgrade AllowSameVersionUpgrades="yes"
+                  DowngradeErrorMessage="A newer version of Handshake is already installed." />
 
-    <!-- Single embedded cabinet so the whole payload ships inside the one .msi file. -->
     <MediaTemplate EmbedCab="yes" />
 
-    <!--
-      Install tree:  [ProgramFiles64Folder]\Handshake\
-      The native shell binary is the primary keyed component; everything else (backend, watcher, fonts, grammars)
-      is harvested from the staging directory into the same INSTALLFOLDER so the runtime exe-relative
-      bundle layout matches installer::check_bundle_integrity.
-    -->
     <StandardDirectory Id="ProgramFiles64Folder">
       <Directory Id="INSTALLFOLDER" Name="Handshake">
-        <Component Id="HandshakeNativeExeComponent" Guid="*">
-          <File Id="HandshakeNativeExe"
-                Source="!(bind.variable.StagingDir)\handshake-native.exe"
-                KeyPath="yes" />
-        </Component>
+        <!-- Empty for now, and a folder without files is not taken over from the staging folder. -->
+        <Directory Id="GRAMMARSFOLDER" Name="grammars" />
       </Directory>
     </StandardDirectory>
 
-    <!--
-      Harvest the ENTIRE staging tree, including the exact SurrealDB BUSL notices staged under
-      licenses/ (minus the exe already declared above is fine; WiX dedupes by
-      path) into INSTALLFOLDER. This is what guarantees the backend, watcher, fonts, and grammars all land
-      next to the exe. The harvested component group is referenced by the feature below.
-    -->
-    <Feature Id="MainFeature" Title="Handshake" Level="1">
-      <ComponentRef Id="HandshakeNativeExeComponent" />
-      <ComponentGroupRef Id="StagedBundle" />
-    </Feature>
+    <Feature Id="MainFeature" Title="Handshake">
+      <Component Id="HandshakeNativeExeComponent" Directory="INSTALLFOLDER">
+        <File Id="HandshakeNativeExe" Source="$(StagingDir)\handshake-native.exe" KeyPath="yes">
+          <Shortcut Id="StartMenuShortcut"
+                    Directory="ProgramMenuFolder"
+                    Name="Handshake"
+                    WorkingDirectory="INSTALLFOLDER"
+                    Advertise="yes" />
+        </File>
+      </Component>
 
-    <!--
-      HarvestDirectory (WiX 4/5 built-in) walks StagingDir at build time and emits one component per
-      file under it into the StagedBundle group, rooted at INSTALLFOLDER. SuppressRootDirectory keeps
-      the harvested paths relative to INSTALLFOLDER, matching the exe-relative bundle contract.
-    -->
-    <Fragment>
-      <util:HarvestDirectory
-          Files="!(bind.variable.StagingDir)\**"
-          ComponentGroupName="StagedBundle"
-          DirectoryRef="INSTALLFOLDER"
-          SuppressRootDirectory="yes" />
-    </Fragment>
+      <Component Id="GrammarsFolderComponent" Directory="GRAMMARSFOLDER" Guid="B7C0D5E4-3A5B-4C0E-9B5B-5F0B7B7A2C61">
+        <CreateFolder />
+      </Component>
+
+      <!--
+        Each file becomes its own component, in the same subfolder. Warning ICE60 names the font files: it asks for
+        a language that only matters for fonts installed into Windows. These fonts are private to Handshake.
+      -->
+      <Files Directory="INSTALLFOLDER" Include="$(StagingDir)\**">
+        <Exclude Files="$(StagingDir)\handshake-native.exe" />
+      </Files>
+    </Feature>
 
   </Package>
 </Wix>

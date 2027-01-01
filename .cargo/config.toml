@@ -8,6 +8,16 @@ target-dir = "../Handshake_Artifacts/handshake-cargo-target"
 # its supported prebuilt assembly objects while allowing explicit build
 # environments to override the setting when needed.
 AWS_LC_SYS_PREBUILT_NASM = { value = "1", force = false }
+# llama.cpp is built by CMake, which does not see the Rust flag below. These two give it the same C runtime.
+LLAMA_STATIC_CRT = { value = "1", force = true }
+CMAKE_MSVC_RUNTIME_LIBRARY = { value = "MultiThreaded", force = true }
+
+# Every program has the Microsoft C runtime built in, so an installed copy needs no runtime library on the
+# computer. All C and C++ dependencies follow this flag. Two C runtimes in one program corrupt its memory.
+# Cargo reads this file only when it is started inside this repository; RUSTFLAGS in the environment replaces it.
+# handshake_core and palmistry refuse a release build without it; build_installer.ps1 checks all three programs.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
 
 [net]
 # Handforge authenticates private source through the Git credential helper.

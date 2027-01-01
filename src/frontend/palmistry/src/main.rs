@@ -28,6 +28,12 @@
 #[cfg(windows)]
 mod p8b_shutdown_receipt;
 
+#[cfg(all(target_env = "msvc", not(debug_assertions), not(target_feature = "crt-static")))]
+compile_error!(
+    "a release build must have the C runtime built in (crt-static). Start cargo inside the repository, without \
+     RUSTFLAGS in the environment, so that .cargo/config.toml of the repository root applies."
+);
+
 // The watcher's reusable modules live in the `palmistry` LIBRARY crate (src/lib.rs) so the integration
 // tests under `tests/` can drive the REAL production types. The binary is a thin entrypoint over them.
 use palmistry::{

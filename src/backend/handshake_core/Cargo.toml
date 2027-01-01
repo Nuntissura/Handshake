@@ -262,6 +262,7 @@ app-runtime = ["runtime-full", "llama-cpp-runtime-engine"]
 tokenization = ["dep:tiktoken-rs", "dep:tokenizers"]
 win-native-integration = []
 
+# The C runtime is built into every program, llama.cpp included: see .cargo/config.toml of the repository root.
 # llama.cpp itself is built in Release. With debug assertions its build script still links the debug C runtime,
 # and two C runtimes in one program corrupt its memory (a debug build crashed in the flight recorder).
 [profile.dev.package.llama-cpp-sys-2]

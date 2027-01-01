@@ -1,7 +1,7 @@
 ---
 file_id: handshake-native-bundled-deps-policy
 file_kind: operator_prose_installer_policy
-updated_at: 2026-08-15
+updated_at: 2027-01-01
 wp: WP-KERNEL-012
 mt: MT-031
 ---
@@ -13,6 +13,10 @@ mt: MT-031
 Handshake ships as ONE installable artifact that bundles every runtime dependency. A clean Windows user
 profile can install and launch the native shell with ZERO external prerequisites:
 
+- no Visual C++ runtime: all three programs have the Microsoft C runtime built in and import only DLLs of Windows.
+  `.cargo/config.toml` of the repository root sets this for Rust and for the C and C++ libraries. A release build of
+  `handshake_core` or `palmistry` without it stops, and `build_installer.ps1` reads the import table (delay-loaded DLLs
+  included) of every staged program and fails on a DLL that is not in its list of Windows DLLs;
 - no system WebView2 runtime (the native shell uses wgpu/egui, not a webview);
 - no separately installed or bundled database server (SurrealDB runs in-process in `handshake_core.exe`);
 - no CDN / network download at install time or first launch (fonts, grammars, runtime assets all bundled).
@@ -26,14 +30,15 @@ by `Cargo.toml` (`workspace.metadata.handshake-native.installer`) and `build.rs`
 
 # Bundle Layout (exe-relative)
 
-The installer stages all assets next to the native binary. Both the WiX MSI and the zip fallback install
-this exact tree, and `installer::check_bundle_integrity` verifies it at run time; there is no build-time check.
+The installer stages all assets next to the native binary. The MSI installs this exact tree for all users in
+`Program Files\Handshake` and adds a Start menu shortcut; the development zip contains the same tree.
+`installer::check_bundle_integrity` verifies it at run time; there is no build-time check.
 The canonical list lives in code at `src/installer/mod.rs::REQUIRED_ASSETS` — this table must
 stay in sync with that constant (the constant is authoritative).
 
 ```text
 <install_dir>/
-  handshake-native.exe          # the single native shell binary (crt-static, no non-system DLLs)
+  handshake-native.exe          # the native shell
   handshake_core.exe            # backend with in-process embedded SurrealDB
   palmistry.exe                 # external crash/freeze watcher
   fonts/
@@ -69,10 +74,16 @@ legacy PostgreSQL utilities, SQLite utilities, a standalone `surreal.exe`, or `b
 
 # Installer Tooling Decision
 
-Windows installer: **WiX 4/5** (`handshake_native.wxs`). WiX is the field-standard MSI authoring toolkit,
-ships a built-in `HarvestDirectory` that pulls the whole staging tree into the MSI (no per-file edits
-when assets change), and produces a signed-installable `.msi`. NSIS is a documented alternative; the
-`build_installer.ps1 -ForceZip` produces a development zip so the smoke can complete on any host.
+Windows installer: **WiX 5** (`handshake_native.wxs`). Its `Files` element takes the whole staging tree into the
+MSI, so a new asset needs no edit there. The `.msi` is not signed yet. `build_installer.ps1 -ForceZip` produces a
+development zip on a computer without WiX.
+
+- Version: the version of the `handshake-native` crate.
+- Upgrade: an older or equal version is removed first. A newer installed version stops the installer.
+- Uninstall: removes what was installed. The user's data in `%LOCALAPPDATA%\handshake` is never touched, neither
+  by an uninstall nor by an upgrade.
+- `wix msi validate` gives two harmless warnings: ICE60 (the private fonts name no language) and ICE61 (an equal
+  version is replaced too; this is intended).
 
 ## Toolchain gating
 
@@ -82,13 +93,10 @@ the script fails. Only `-ForceZip` produces a zip, named `handshake-development-
 ## Build the MSI on a WiX-equipped host
 
 ```powershell
-dotnet tool install --global wix          # one-time: installs the `wix` build tool
-wix extension add --global WixToolset.Util.wixext
-pwsh -NoProfile -File scripts/build_installer.ps1   # detects wix and produces handshake-setup.msi
+pwsh -NoProfile -File scripts/build_installer.ps1   # finds wix on PATH and produces handshake-setup.msi
 ```
 
-`build_installer.ps1` auto-detects the toolchain; the manual `wix build` command is documented at the top
-of `handshake_native.wxs`.
+WiX 5 needs no extension for this installer. The `wix build` command itself is at the top of `handshake_native.wxs`.
 
 </topic>
 
@@ -120,10 +128,10 @@ when a font file changes.
 
 # CI / build prerequisites
 
-- Repo-pinned Rust toolchain, `cargo` on PATH.
+- Repo-pinned Rust toolchain, `cargo` on PATH. CMake and LLVM (libclang) for llama.cpp.
 - PowerShell 7 (`pwsh`) for `build_installer.ps1`.
 - A writable project-allocated `Handshake_Artifacts` root; the script derives the release target.
-- WiX 4/5 (`dotnet tool install --global wix`) for the `.msi`. Absent it, the script fails unless
+- WiX 5 (`wix` on PATH) for the `.msi`. Absent it, the script fails unless
   `-ForceZip` asks for the unsigned development zip.
 - No database server toolchain is a prerequisite. SurrealDB compiles into `handshake_core.exe`.
 

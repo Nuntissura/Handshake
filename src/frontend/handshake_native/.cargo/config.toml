@@ -3,9 +3,4 @@
 [build]
 target-dir = "../../../../Handshake_Artifacts/handshake-cargo-target"
 
-# MT-004 single-binary requirement (a): statically link the MSVC CRT so the shipped exe has NO
-# VCRUNTIME140.dll / MSVCP140.dll runtime dependency. This is a CRATE-LOCAL config (not the
-# workspace/repo root) on purpose (CONTROL-1 / RISK-1): placing crt-static at a shared root would
-# contaminate handshake_core.
-[target.x86_64-pc-windows-msvc]
-rustflags = ["-C", "target-feature=+crt-static"]
+# The built-in C runtime (crt-static) is set for all programs in the .cargo/config.toml of the repository root.
