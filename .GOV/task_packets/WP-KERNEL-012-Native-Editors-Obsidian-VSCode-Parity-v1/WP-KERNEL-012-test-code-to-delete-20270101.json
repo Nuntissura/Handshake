@@ -9,10 +9,10 @@
  "totals": {
   "whole_files": 1239,
   "whole_file_lines": 776495,
-  "files_with_blocks": 795,
-  "blocks": 2112,
-  "block_lines": 247330,
-  "all_lines": 1023825
+  "files_with_blocks": 793,
+  "blocks": 2110,
+  "block_lines": 247198,
+  "all_lines": 1023693
  },
  "rules": [
   "Line numbers are those of the named commit.",
@@ -114,7 +114,7 @@
   {
    "file": "app/scripts/check-worker-bundling.mjs",
    "lines": 201,
-   "why": "checks only the deleted test pages"
+   "why": "check script of the old web app; it needs the deleted test pages"
   },
   {
    "file": "app/src-tauri/src/swarm.rs",
@@ -10578,21 +10578,6 @@
    ]
   },
   {
-   "file": "src/backend/handshake_core/src/llm/in_memory.rs",
-   "lines": 41,
-   "blocks": [
-    {
-     "lines": [
-      153,
-      193
-     ],
-     "kind": "mod",
-     "name": "tests",
-     "switch": "#[cfg(test)]"
-    }
-   ]
-  },
-  {
    "file": "src/backend/handshake_core/src/llm/local_router.rs",
    "lines": 97,
    "blocks": [
@@ -18724,21 +18709,6 @@
      "lines": [
       443,
       668
-     ],
-     "kind": "mod",
-     "name": "tests",
-     "switch": "#[cfg(test)]"
-    }
-   ]
-  },
-  {
-   "file": "src/backend/handshake_core/src/storage/surreal/test_inspector.rs",
-   "lines": 91,
-   "blocks": [
-    {
-     "lines": [
-      1474,
-      1564
      ],
      "kind": "mod",
      "name": "tests",
@@ -29436,8 +29406,7 @@
   {
    "file": "src/backend/handshake_core/src/lib.rs",
    "line": "149",
-   "fix": "Delete the module line, after HBR_SWARM_002_LOOP_CAP has moved.",
-   "why": "`pub mod test_harness;` is ungated (about 9,800 lines) and the product uses it at run time. Do not delete it as a whole."
+   "fix": "Delete the module line, after HBR_SWARM_002_LOOP_CAP has moved."
   },
   {
    "file": "src/backend/handshake_core/src/swarm_orchestration/ids.rs",
@@ -29733,8 +29702,7 @@
   {
    "file": "src/backend/handshake_core/src/mex/mod.rs",
    "line": "7",
-   "fix": "Delete lines 7 and 14. No product code uses it.",
-   "why": "`pub mod conformance;` (re-exported at line 14) and operator_foreground/mod.rs:11 `pub mod keyboard_inject_test;` are ungated, test-like modules. Product use NOT confirmed."
+   "fix": "Delete lines 7 and 14. No product code uses it."
   },
   {
    "file": "src/backend/handshake_core/src/knowledge_code_index/mod.rs",
@@ -30368,8 +30336,8 @@
   },
   {
    "file": "app/scripts/check-dependency-policy.mjs",
-   "line": "290-300",
-   "fix": "Remove the part that reads deleted files."
+   "line": "296-324",
+   "fix": "Remove this step. Lines 289-294 stay."
   },
   {
    "file": "app/scripts/lib/portable_artifacts_check.mjs",
@@ -30386,5 +30354,6 @@
    "line": "17",
    "fix": "Point the comment to the new place of the constant."
   }
- ]
+ ],
+ "independent_check": "GREEN on 2027-01-01 by reading and scripts; nothing was compiled."
 }

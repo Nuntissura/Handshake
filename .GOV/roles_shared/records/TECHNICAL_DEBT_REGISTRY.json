@@ -21,10 +21,10 @@
       "size": {
         "whole_files": 1239,
         "whole_file_lines": 776495,
-        "files_with_blocks": 795,
-        "blocks": 2112,
-        "block_lines": 247330,
-        "all_lines": 1023825
+        "files_with_blocks": 793,
+        "blocks": 2110,
+        "block_lines": 247198,
+        "all_lines": 1023693
       },
       "deletion_approved": false,
       "closes_when": "Everything on the approved list is gone, the app builds and starts, the installer builds, and a search finds no test code in product folders."
