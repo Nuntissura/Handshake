@@ -8960,7 +8960,8 @@
     "recorded_at_utc": "2027-01-01T18:50:54Z",
     "commits": [
       "d8155fcb8",
-      "0923baac9"
+      "0923baac9",
+      "5febab0b6"
     ],
     "branch": "feat/WP-KERNEL-012-modules",
     "reported_by": "implementing agent; not yet checked by another agent",
@@ -8973,7 +8974,21 @@
       "Crash sockets in the user's Temp folder failed with error 10022 for programs started from the Claude app; cause not proven"
     ],
     "open": [
-      "Independent check, together with MT-222"
+      "Key text is paired without its window (low), Alt codes do not arrive: in progress"
+    ]
+  },
+  "independent_check_20270101": {
+    "recorded_at_utc": "2027-01-01T19:27:08Z",
+    "by": "Independent agent that wrote none of the code; read code and logs, ran nothing",
+    "commits_checked": [
+      "08e54358a",
+      "5febab0b6"
+    ],
+    "verdict": "PASS once MT-219 is published",
+    "not_a_pass_yet": true,
+    "not_provable_now": [
+      "A person's window beside a quiet one, real monitors and DPI, real keyboard, touchpad and input method, drivers without present fences",
+      "Opening the product window: needs MT-219 and the limit of MT-278"
     ]
   }
 }

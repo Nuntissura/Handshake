@@ -887,16 +887,31 @@
     "recorded_at_utc": "2027-01-01T18:11:12Z",
     "commits": [
       "4b17dbb1d",
-      "a911fa2f6"
+      "a911fa2f6",
+      "08e54358a",
+      "5febab0b6"
     ],
     "branch": "feat/WP-KERNEL-012-modules",
     "reported_by": "implementing agent; not yet checked by another agent",
-    "result": "Issuer crate and hand-over built, 4 checks pass. Without the published entry the program refuses with registry.unpublished and ends with 7.",
+    "result": "Issuer, hand-over and revocation built. The checks run the real program with a permission that refuses and is revoked; each question taken out makes them fail. 9 of 9 and 4 of 4 pass at 0c2fe9b0a. The product refuses with registry.unpublished and ends with 7.",
     "open": [
-      "AC222-7, second half: passing the gate waits for MT-219",
-      "AC222-8: independent check of the refusals",
-      "The shell must ask the issuer before each use of the graphics device (MT-214 agent, in progress)"
+      "Passing the gate with the published entry (MT-219)",
+      "No product event calls revoke() yet; the contract names none"
     ],
     "logs": "Handshake_Artifacts/WP-KERNEL-012/MT-222/modules/"
+  },
+  "independent_check_20270101": {
+    "recorded_at_utc": "2027-01-01T19:27:08Z",
+    "by": "Independent agent that wrote none of the code; read code and logs, ran nothing",
+    "commits_checked": [
+      "08e54358a",
+      "5febab0b6"
+    ],
+    "verdict": "PASS once MT-219 is published",
+    "not_a_pass_yet": true,
+    "findings": "No way found to forge, copy, reuse or keep the permission (AC222-8). Four weak points found and fixed in 5febab0b6.",
+    "not_provable_now": [
+      "The product's own IssuedAuthority::admit: needs MT-219"
+    ]
   }
 }
