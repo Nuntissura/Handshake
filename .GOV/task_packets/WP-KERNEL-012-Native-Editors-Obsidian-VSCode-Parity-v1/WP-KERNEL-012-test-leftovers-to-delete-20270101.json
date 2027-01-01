@@ -5,25 +5,11 @@
  "status": "PROPOSED, not approved, nothing deleted",
  "note": "Lines are of this commit. The 1,160 unconnected functions stay in second-list.json. Six items of the old list moved to the CastKit list (MT-230): EventFamilyBinding, atelier_side_panel_mut, count_events, seed_rows, with_characters, with_rows. Text row 17 (schema.rs 3548, 3571) is left out: it explains a database upgrade.",
  "totals": {
-  "delete": {
-   "items": 134,
-   "lines": 2489
-  },
-  "behavior_coverage_rs": {
-   "items": 1,
-   "lines": 5312
-  },
-  "delete_all": {
-   "items": 135,
-   "lines": 7801
-  },
-  "reword": {
-   "items": 85,
-   "lines": 535
-  },
-  "follow_up": 43,
-  "to_decide": 7,
-  "disputed": 3
+  "delete_items": 138,
+  "delete_lines": 8101,
+  "of_which_behavior_coverage_rs": 5312,
+  "reword_items": 86,
+  "follow_up_items": 46
  },
  "delete": [
   {
@@ -1896,17 +1882,6 @@
    "why": "A small example program for the connection between Handshake and its companion. Nothing uses it."
   },
   {
-   "file": "src/frontend/handshake_shell/shell/examples/shell_program.rs",
-   "ranges": [
-    [
-     1,
-     88
-    ]
-   ],
-   "name": "example",
-   "why": "A small program to start the new window by hand. Useful for a look, not needed by the app."
-  },
-  {
    "file": "src/frontend/handshake_shell/surface/examples/first_frame.rs",
    "ranges": [
     [
@@ -2868,6 +2843,16 @@
     ]
    ],
    "say": "Take out \"Rust UserManual behavior coverage matrix entries\"."
+  },
+  {
+   "file": "src/frontend/handshake_shell/surface/README.md",
+   "ranges": [
+    [
+     26,
+     26
+    ]
+   ],
+   "say": "Take out the example first_frame, and the whole section \"The example\" (from its heading, about line 102, to its end)."
   }
  ],
  "follow_up": [
@@ -3454,6 +3439,14 @@
   {
    "file": "src/backend/handshake_companion/Cargo.toml",
    "what": "The dev-dependency tokio goes with the example companion_transport.rs."
+  },
+  {
+   "file": "src/frontend/handshake_shell",
+   "what": "shell_program.rs stays. Every text edit on this list keeps naming that example."
+  },
+  {
+   "file": "src/backend/handshake_companion/Cargo.toml",
+   "what": "Lines 20-21: the comment and the [dev-dependencies] header go with tokio."
   }
  ],
  "disputed": [
@@ -3521,7 +3514,7 @@
    ],
    "name": "example",
    "plain": "A small program to start the new window by hand. Useful for a look, not needed by the app.",
-   "decision": "DELETE"
+   "decision": "STAYS: until the new window is the real app (MT-199, MT-214) this is the only program that opens it, and the manual names it."
   },
   {
    "file": "src/frontend/handshake_shell/surface/examples/first_frame.rs",
@@ -3559,9 +3552,5 @@
    "plain": "A check table that nothing uses. It is already on the CastKit list (MT-230), so decide it there.",
    "decision": "Decided on the list of MT-230."
   }
- ],
- "delete_summary": {
-  "items": 139,
-  "lines": 8189
- }
+ ]
 }

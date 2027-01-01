@@ -38,7 +38,8 @@
   "entries": 90,
   "lines": 46258,
   "of_which_test_lines_also_in_list_1": 0,
-  "database_tables": 96
+  "database_tables": 96,
+  "lines_note": "46,258 lines in the 90 entries. must_also_go adds about 400 lines and the rest of downloader.rs."
  },
  "delete": [
   {
@@ -550,7 +551,7 @@
     "src/backend/handshake_core/src/storage/surreal/schema.surql:595 (Loom item type ckc_moodboard)",
     "src/backend/handshake_core/src/storage/surreal/schema.surql:2653 (document types)",
     "src/frontend/handshake_native/src/interop/drag_payload.rs:53-118",
-    "src/frontend/handshake_native/src/graph/canvas_board.rs:127-151 (canvas mode SnapshotProjection, used only by mood boards)",
+    "src/frontend/handshake_native/src/graph/canvas_board.rs:127-135 (only the variant SnapshotProjection at 135 and its words in the comment 127-130 go; HostBacked, the enum and everything from 138 on stay)",
     "src/frontend/handshake_native/src/backend/loom.rs:135",
     "src/frontend/handshake_native/src/backend/loom.rs:149",
     "src/frontend/handshake_native/src/manual_content_editors.rs:718-730",
@@ -2824,6 +2825,167 @@
     3407
    ],
    "why": "The same entry for the old web app, and its name at line 3499."
+  },
+  {
+   "kind": "left without a user",
+   "file": "src/frontend/handshake_native/src/backend_client.rs",
+   "lines": [
+    [
+     16041,
+     16061
+    ],
+    [
+     16260,
+     16304
+    ],
+    [
+     14771,
+     14799
+    ],
+    [
+     15158,
+     15160
+    ]
+   ],
+   "why": "Fetching and reading character documents: fetch_atelier_character_documents, the two parse functions, AtelierCkcDocumentVersionRow, AtelierCkcCharacterDocumentRow and its cell. Take each item whole, with its comment."
+  },
+  {
+   "kind": "left without a user",
+   "file": "src/frontend/handshake_native/src/atelier_panel.rs",
+   "lines": [
+    [
+     9866,
+     9944
+    ],
+    [
+     6228,
+     6231
+    ]
+   ],
+   "why": "The whole read block of the character documents and is_pending_ckc_document_id. Also the imports at 16-17 and the field ckc_character_document_cell (7746, 7825)."
+  },
+  {
+   "kind": "left without a user",
+   "file": "src/frontend/handshake_native/src/atelier_side_panel.rs",
+   "lines": [
+    [
+     40,
+     40
+    ]
+   ],
+   "why": "Only the import of the deleted types."
+  },
+  {
+   "kind": "left without a user",
+   "file": "src/backend/handshake_core/src/atelier/mod.rs",
+   "lines": [
+    [
+     1610,
+     1639
+    ],
+    [
+     751,
+     756
+    ]
+   ],
+   "why": "count_events_for_aggregate and its bindings. Line 1640 closes the impl and stays."
+  },
+  {
+   "kind": "left without a user",
+   "file": "src/backend/handshake_core/src/api/atelier.rs",
+   "lines": [
+    [
+     446,
+     449
+    ]
+   ],
+   "why": "OverviewQuery is empty after the change."
+  },
+  {
+   "kind": "left without a user",
+   "file": "src/frontend/handshake_native/src/graph/canvas_board.rs",
+   "lines": [
+    [
+     657,
+     665
+    ],
+    [
+     1301,
+     1306
+    ],
+    [
+     2100,
+     2118
+    ],
+    [
+     1199,
+     1211
+    ]
+   ],
+   "why": "as_text_card, set_section_labels, set_board and set_mutation_policy: only mood boards called them. The canvas of Loom stays."
+  },
+  {
+   "kind": "left without a user",
+   "file": "src/backend/handshake_core/src/storage/artifacts.rs",
+   "lines": [
+    [
+     1294,
+     1304
+    ]
+   ],
+   "why": "format_sha256_ref: its only caller, editable_surface_authority.rs, goes."
+  },
+  {
+   "kind": "left without a user",
+   "file": "src/backend/handshake_core/src/model_manual/content.rs",
+   "lines": [
+    [
+     1459,
+     1478
+    ],
+    [
+     1861,
+     1887
+    ],
+    [
+     2485,
+     2510
+    ],
+    [
+     117,
+     117
+    ],
+    [
+     172,
+     172
+    ],
+    [
+     237,
+     237
+    ]
+   ],
+   "why": "Three whole manual entries for deleted functions and their lines in the groups."
+  },
+  {
+   "kind": "left without a user",
+   "file": "src/backend/handshake_core/src/atelier/downloader.rs",
+   "lines": "WHOLE FILE",
+   "why": "Only imports and empty blocks stay behind. Also mod.rs:80."
+  },
+  {
+   "kind": "left without a user",
+   "file": "src/backend/handshake_core/src/atelier/source_evidence.rs",
+   "lines": [
+    [
+     16,
+     20
+    ],
+    [
+     846,
+     988
+    ]
+   ],
+   "why": "Empty module and empty impl."
   }
  ],
  "do_not_touch": [
@@ -3007,6 +3169,35 @@
    "lines": "generated",
    "why": "It must be generated again; no separate deletion.",
    "decision": "Generate again after the deletion."
+  },
+  {
+   "file": "src/backend/handshake_core/src/model_manual/content.rs",
+   "lines": [
+    1177,
+    1367,
+    1368,
+    1783
+   ],
+   "why": "Recovery steps name deleted functions.",
+   "decision": "Reword."
+  },
+  {
+   "file": "src/backend/handshake_core/src/model_manual/content.rs",
+   "lines": "310-320 and 332-343",
+   "why": "These groups keep other commands.",
+   "decision": "Reword the text about merging."
+  },
+  {
+   "file": "many",
+   "lines": "imports",
+   "why": "Imports that become unused go too; the compiler names them.",
+   "decision": "DELETE"
+  },
+  {
+   "file": "app/src/lib/api.ts",
+   "lines": "2854-2872, 2906-2927, 2928-2975",
+   "why": "Calls of the old web app to deleted routes; no screen uses them.",
+   "decision": "Stays here; goes with the old web app (MT-221)."
   }
  ]
 }
