@@ -230,6 +230,24 @@ impl OsKeychainSecretsVault {
     }
 }
 
+/// What a refused write means. Windows answers error 8 (not enough memory) when its store of passwords holds
+/// no further entry.
+#[cfg(feature = "os-keychain")]
+fn keychain_write_failure(err: &keyring::Error) -> String {
+    #[cfg(windows)]
+    if let keyring::Error::PlatformFailure(source) = err {
+        let code = source
+            .downcast_ref::<keyring::windows::Error>()
+            .map(|error| error.0);
+        if code == Some(windows_sys::Win32::Foundation::ERROR_NOT_ENOUGH_MEMORY) {
+            return "the Windows password store is full (Windows error 8). Remove old entries in Credential \
+                    Manager, under Windows Credentials"
+                .to_owned();
+        }
+    }
+    err.to_string()
+}
+
 #[cfg(feature = "os-keychain")]
 impl SecretsVault for OsKeychainSecretsVault {
     fn put(&self, lane: &str, secret: &str) -> Result<(), SecretsVaultError> {
@@ -244,7 +262,7 @@ impl SecretsVault for OsKeychainSecretsVault {
         // un-zeroized `String` copy is materialised on the store path.
         entry
             .set_password(secret)
-            .map_err(|err| SecretsVaultError::KeychainBackend(err.to_string()))
+            .map_err(|err| SecretsVaultError::KeychainBackend(keychain_write_failure(&err)))
     }
 
     fn get(&self, lane: &str) -> Result<Zeroizing<String>, SecretsVaultError> {
@@ -316,6 +334,12 @@ pub(crate) enum MemberRecipientCredentialError {
     Storage(#[from] SurrealStorageError),
     #[error("recipient credential vault operation failed")]
     Vault(#[from] SecretsVaultError),
+    /// The write is marked as started before it runs, and a started write is never repeated.
+    #[error(
+        "the key could not be saved. This new database is unfinished and stays unusable: once the cause is \
+         solved, move its folder aside and start Handshake again. Cause"
+    )]
+    SecretWrite(#[source] SecretsVaultError),
     #[error("recipient credential entropy unavailable")]
     Entropy,
     #[error("recipient credential canonical state differs")]
@@ -474,7 +498,9 @@ async fn write_reserved_recipient_secret(
             if actual == verifier_hex => {}
         _ => return Err(MemberRecipientCredentialError::CanonicalStateMismatch),
     }
-    vault.put(MEMBER_ENROLLMENT_RECIPIENT_VAULT_REF, secret_hex.as_str())?;
+    vault
+        .put(MEMBER_ENROLLMENT_RECIPIENT_VAULT_REF, secret_hex.as_str())
+        .map_err(MemberRecipientCredentialError::SecretWrite)?;
     let readback = recipient_vault_secret(vault)?
         .ok_or(MemberRecipientCredentialError::UnknownNoRegeneration)?;
     let readback_verifier = recipient_credential_verifier(readback.as_str())?;

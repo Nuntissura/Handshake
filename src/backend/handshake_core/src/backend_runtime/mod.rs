@@ -390,7 +390,20 @@ async fn run(
             Ok(runtime) => Arc::clone(runtime),
             Err(_) => retain_failed_runtime(&terminal, "member recipient factory failed; backend owner retained").await,
         },
-        Err(_) => retain_failed_runtime(&terminal, "member recipient initialization failed; backend owner retained").await,
+        Err(error) => {
+            // None of these errors carries the secret: it is never part of a query or an error text.
+            let causes: Vec<String> =
+                std::iter::successors(Some(error as &dyn std::error::Error), |cause| {
+                    cause.source()
+                })
+                .map(ToString::to_string)
+                .collect();
+            let message = format!(
+                "Handshake could not start, because the key for member invitations could not be prepared: {}",
+                causes.join(": "),
+            );
+            retain_failed_runtime(&terminal, &message).await
+        }
     };
     #[cfg(feature = "os-keychain")]
     let recipient_lifecycle = Arc::new(member_recipient_startup::MemberRecipientLifecycle::new(Arc::clone(&recipient_runtime)));
