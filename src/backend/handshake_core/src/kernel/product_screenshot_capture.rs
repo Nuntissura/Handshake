@@ -2,6 +2,7 @@ use std::{collections::HashSet, path::Path};
 
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::operator_foreground::focus_audit::{assert_no_handshake_foreground, FocusAuditReport};

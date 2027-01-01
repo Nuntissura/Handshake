@@ -1157,7 +1157,7 @@ DEFINE INDEX OVERWRITE idx_kernel_crdt_snapshots_event ON TABLE kernel_crdt_snap
 DEFINE INDEX OVERWRITE idx_kernel_crdt_snapshots_bytes_ref ON TABLE kernel_crdt_snapshots FIELDS snapshot_bytes_ref UNIQUE;
 DEFINE INDEX OVERWRITE idx_kernel_crdt_snapshots_latest ON TABLE kernel_crdt_snapshots FIELDS workspace_id, document_id, crdt_document_id, covered_update_seq;
 DEFINE INDEX OVERWRITE idx_kernel_crdt_snapshots_state_vector ON TABLE kernel_crdt_snapshots FIELDS state_vector;
-DEFINE EVENT OVERWRITE kernel_crdt_snapshots_append_only ON TABLE kernel_crdt_snapshots WHEN $event = 'UPDATE' THEN { THROW 'HSK-CRDT-APPEND-ONLY'; };
+DEFINE EVENT OVERWRITE kernel_crdt_snapshots_append_only ON TABLE kernel_crdt_snapshots WHEN $event != 'CREATE' THEN { THROW 'HSK-CRDT-APPEND-ONLY'; };
 
 -- 0021_kernel_process_lifecycle
 DEFINE TABLE OVERWRITE kernel_process_lifecycle SCHEMAFULL PERMISSIONS FOR select WHERE (fn::wp012_palmistry_watcher_start($this, false) OR fn::wp012_model_registry_process_read($this, $wp012_original_resource, $wp012_original_grant, $wp012_original_session, $wp012_original_workspace, $wp012_original_capability, $wp012_original_action)) FOR create WHERE fn::wp012_palmistry_watcher_start($this, true) FOR update, delete NONE;

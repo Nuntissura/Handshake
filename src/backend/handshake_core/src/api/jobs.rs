@@ -573,13 +573,11 @@ async fn create_new_job(
         .with_record_user_scope(record_user_scope, async {
             let memory_workspace_id = workspace_id.clone();
             let input = prepare_job_input(
-                &state,
                 &payload,
                 workspace_id,
                 job_kind,
                 capability_profile_id.id.clone(),
-            )
-            .await?;
+            )?;
             let memory_pack_authority = if crate::workflows::fems_memory_pack_persistence_required(
                 &input.job_kind,
                 &input.protocol_id,

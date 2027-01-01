@@ -2372,6 +2372,17 @@ FOR $item IN $items {
                     AND payload.metadata_jsonb.access_space_id = $item.incoming.access_space_id
                     AND payload.metadata_jsonb.workspace_id = $item.incoming.workspace_id;
             IF $prior_event != NONE { THROW $item.verification_mismatch_marker; };
+            -- One runtime instance has one owner descriptor, in every row.
+            IF $item.incoming.owner_runtime_instance_id != NONE AND array::len((
+                SELECT VALUE id FROM kernel_process_lifecycle
+                WHERE owner_runtime_instance_id = $item.incoming.owner_runtime_instance_id
+                    AND (owner_host_scope_id != $item.incoming.owner_host_scope_id
+                        OR owner_lease_schema_id != $item.incoming.owner_lease_schema_id
+                        OR owner_lease_protocol != $item.incoming.owner_lease_protocol
+                        OR owner_lease_address != $item.incoming.owner_lease_address
+                        OR owner_lease_port != $item.incoming.owner_lease_port)
+                LIMIT 1)) > 0
+            { THROW $item.identity_conflict_marker; };
             LET $event = CREATE $item.event_record CONTENT {
                 event_id: $item.event_id,
                 event_version: 'hsk.process_ownership@1',
