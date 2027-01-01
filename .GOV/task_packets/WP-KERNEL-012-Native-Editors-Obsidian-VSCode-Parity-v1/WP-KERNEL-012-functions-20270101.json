@@ -1,6 +1,6 @@
 {
   "schema": "hsk.function_list@1",
-  "status": "PROPOSED",
+  "status": "APPROVED",
   "made": "2027-01-01",
   "microtask": "MT-229 (AC229-4), used by MT-277",
   "commit": "aa90cb148dc7e0b0a2386b88e33afee5afdb1ced",
@@ -4716,5 +4716,11 @@
       "shown_by_hand_in": "MT-277"
     }
   ],
-  "corrected_20270101": "Brought in line with the decisions in MT-221, MT-228 and MT-278; 12 functions added (F-328 to F-339), three moved to after WP-KERNEL-012 (F-137, F-161, F-168), F-165 is not in the native app."
+  "corrected_20270101": "Brought in line with the decisions in MT-221, MT-228 and MT-278; 12 functions added (F-328 to F-339), three moved to after WP-KERNEL-012 (F-137, F-161, F-168), F-165 is not in the native app.",
+  "operator_approval": {
+    "recorded_at_utc": "2027-01-01T21:43:41Z",
+    "operator_verbatim": "Yes, approve",
+    "question": "Approve the list of 339 functions for WP-KERNEL-012?",
+    "functions": 339
+  }
 }

@@ -402,12 +402,13 @@
       "AC229-1": "Small leftovers: two files in the repository root, product functions named _for_test",
       "AC229-2": "PASS",
       "AC229-3": "PASS",
-      "AC229-4": "NOT_MET: the function list waits for the Operator; the lead corrects it first with the decisions of 2027-01-01",
+      "AC229-4": "MET after the check: the Operator approved the list of 339 functions on 2027-01-01 (\"Yes, approve\")",
       "AC229-5": "PASS",
       "AC229-6": "PASS for building; never installed",
       "AC229-7": "For later groups",
       "AC229-8": "PASS"
     },
-    "protections": "About 47 of 86 compared with aa90cb148: no lost access rule, refusal or atomic save found. All 86 stay OPEN until their new check exists."
+    "protections": "About 47 of 86 compared with aa90cb148: no lost access rule, refusal or atomic save found. All 86 stay OPEN until their new check exists.",
+    "left": "AC229-1: product functions named _for_test, and remove_user_manual_legacy_sql.ps1"
   }
 }
