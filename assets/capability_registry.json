@@ -2,12 +2,12 @@
   "entries": [
     {
       "capability_id": "CALENDAR_ACTIVITY_SUMMARY",
-      "default_governance_mode": "gov_standard",
-      "display_name": "Calendar Activity Summary",
       "kind": "surface",
-      "required_capabilities": [],
-      "risk_class": "medium",
+      "display_name": "Calendar Activity Summary",
       "section_ref": "11.9",
+      "required_capabilities": [],
+      "default_governance_mode": "gov_standard",
+      "risk_class": "medium",
       "tags": [
         "calendar",
         "capability"
@@ -15,12 +15,12 @@
     },
     {
       "capability_id": "CALENDAR_COMPARE_ACTIVITY_WINDOWS",
-      "default_governance_mode": "gov_standard",
-      "display_name": "Calendar Compare Activity Windows",
       "kind": "surface",
-      "required_capabilities": [],
-      "risk_class": "medium",
+      "display_name": "Calendar Compare Activity Windows",
       "section_ref": "11.9",
+      "required_capabilities": [],
+      "default_governance_mode": "gov_standard",
+      "risk_class": "medium",
       "tags": [
         "calendar",
         "capability"
@@ -28,12 +28,12 @@
     },
     {
       "capability_id": "CALENDAR_DELETE_EXTERNAL",
-      "default_governance_mode": "gov_standard",
-      "display_name": "Calendar Delete External",
       "kind": "surface",
-      "required_capabilities": [],
-      "risk_class": "high",
+      "display_name": "Calendar Delete External",
       "section_ref": "11.9",
+      "required_capabilities": [],
+      "default_governance_mode": "gov_standard",
+      "risk_class": "high",
       "tags": [
         "calendar",
         "capability"
@@ -41,12 +41,12 @@
     },
     {
       "capability_id": "CALENDAR_DELETE_LOCAL",
-      "default_governance_mode": "gov_standard",
-      "display_name": "Calendar Delete Local",
       "kind": "surface",
-      "required_capabilities": [],
-      "risk_class": "high",
+      "display_name": "Calendar Delete Local",
       "section_ref": "11.9",
+      "required_capabilities": [],
+      "default_governance_mode": "gov_standard",
+      "risk_class": "high",
       "tags": [
         "calendar",
         "capability"
@@ -54,12 +54,12 @@
     },
     {
       "capability_id": "CALENDAR_MOVE_EVENT",
-      "default_governance_mode": "gov_standard",
-      "display_name": "Calendar Move Event",
       "kind": "surface",
-      "required_capabilities": [],
-      "risk_class": "medium",
+      "display_name": "Calendar Move Event",
       "section_ref": "11.9",
+      "required_capabilities": [],
+      "default_governance_mode": "gov_standard",
+      "risk_class": "medium",
       "tags": [
         "calendar",
         "capability"
@@ -67,12 +67,12 @@
     },
     {
       "capability_id": "CALENDAR_READ_ANALYTICS",
-      "default_governance_mode": "gov_standard",
-      "display_name": "Calendar Read Analytics",
       "kind": "surface",
-      "required_capabilities": [],
-      "risk_class": "medium",
+      "display_name": "Calendar Read Analytics",
       "section_ref": "11.9",
+      "required_capabilities": [],
+      "default_governance_mode": "gov_standard",
+      "risk_class": "medium",
       "tags": [
         "calendar",
         "capability"
@@ -80,12 +80,12 @@
     },
     {
       "capability_id": "CALENDAR_READ_BASIC",
-      "default_governance_mode": "gov_standard",
-      "display_name": "Calendar Read Basic",
       "kind": "surface",
-      "required_capabilities": [],
-      "risk_class": "medium",
+      "display_name": "Calendar Read Basic",
       "section_ref": "11.9",
+      "required_capabilities": [],
+      "default_governance_mode": "gov_standard",
+      "risk_class": "medium",
       "tags": [
         "calendar",
         "capability"
@@ -93,12 +93,12 @@
     },
     {
       "capability_id": "CALENDAR_READ_DETAILS",
-      "default_governance_mode": "gov_standard",
-      "display_name": "Calendar Read Details",
       "kind": "surface",
-      "required_capabilities": [],
-      "risk_class": "medium",
+      "display_name": "Calendar Read Details",
       "section_ref": "11.9",
+      "required_capabilities": [],
+      "default_governance_mode": "gov_standard",
+      "risk_class": "medium",
       "tags": [
         "calendar",
         "capability"
@@ -106,12 +106,12 @@
     },
     {
       "capability_id": "CALENDAR_RESOLVE_CONFLICT",
-      "default_governance_mode": "gov_standard",
-      "display_name": "Calendar Resolve Conflict",
       "kind": "surface",
-      "required_capabilities": [],
-      "risk_class": "medium",
+      "display_name": "Calendar Resolve Conflict",
       "section_ref": "11.9",
+      "required_capabilities": [],
+      "default_governance_mode": "gov_standard",
+      "risk_class": "medium",
       "tags": [
         "calendar",
         "capability"
@@ -119,12 +119,12 @@
     },
     {
       "capability_id": "CALENDAR_WRITE_EXTERNAL",
-      "default_governance_mode": "gov_standard",
-      "display_name": "Calendar Write External",
       "kind": "surface",
-      "required_capabilities": [],
-      "risk_class": "medium",
+      "display_name": "Calendar Write External",
       "section_ref": "11.9",
+      "required_capabilities": [],
+      "default_governance_mode": "gov_standard",
+      "risk_class": "medium",
       "tags": [
         "calendar",
         "capability"
@@ -132,49 +132,90 @@
     },
     {
       "capability_id": "CALENDAR_WRITE_LOCAL",
-      "default_governance_mode": "gov_standard",
-      "display_name": "Calendar Write Local",
       "kind": "surface",
-      "required_capabilities": [],
-      "risk_class": "medium",
+      "display_name": "Calendar Write Local",
       "section_ref": "11.9",
+      "required_capabilities": [],
+      "default_governance_mode": "gov_standard",
+      "risk_class": "medium",
       "tags": [
         "calendar",
         "capability"
       ]
     },
     {
-      "capability_id": "creative",
-      "default_governance_mode": "gov_light",
-      "display_name": "Creative",
+      "capability_id": "artifact.read",
       "kind": "runtime",
+      "display_name": "Artifact Read",
+      "section_ref": "2.6.6.8.15.1",
       "required_capabilities": [],
-      "risk_class": "low",
+      "default_governance_mode": "gov_standard",
+      "risk_class": "medium",
+      "tags": [
+        "capability",
+        "artifacts"
+      ]
+    },
+    {
+      "capability_id": "creative",
+      "kind": "runtime",
+      "display_name": "Creative",
       "section_ref": "11.1",
+      "required_capabilities": [],
+      "default_governance_mode": "gov_light",
+      "risk_class": "low",
       "tags": [
         "capability"
       ]
     },
     {
       "capability_id": "device",
-      "default_governance_mode": "gov_standard",
-      "display_name": "Device",
       "kind": "runtime",
-      "required_capabilities": [],
-      "risk_class": "medium",
+      "display_name": "Device",
       "section_ref": "11.1",
+      "required_capabilities": [],
+      "default_governance_mode": "gov_standard",
+      "risk_class": "medium",
       "tags": [
         "capability"
       ]
     },
     {
-      "capability_id": "diagnostics.read",
-      "default_governance_mode": "gov_standard",
-      "display_name": "Diagnostics Read",
+      "capability_id": "device.gpu.shell",
       "kind": "runtime",
+      "display_name": "Device Gpu Shell",
+      "section_ref": "11.1",
       "required_capabilities": [],
-      "risk_class": "medium",
+      "default_governance_mode": "gov_standard",
+      "risk_class": "high",
+      "tags": [
+        "capability",
+        "device",
+        "gpu",
+        "shell"
+      ]
+    },
+    {
+      "capability_id": "diagnostics.read",
+      "kind": "runtime",
+      "display_name": "Diagnostics Read",
       "section_ref": "11.5",
+      "required_capabilities": [],
+      "default_governance_mode": "gov_standard",
+      "risk_class": "medium",
+      "tags": [
+        "capability",
+        "observability"
+      ]
+    },
+    {
+      "capability_id": "diagnostics.watcher.adopt_existing",
+      "kind": "runtime",
+      "display_name": "Diagnostics Watcher Adopt Existing",
+      "section_ref": "11.1.6.2",
+      "required_capabilities": [],
+      "default_governance_mode": "gov_standard",
+      "risk_class": "medium",
       "tags": [
         "capability",
         "observability"
@@ -182,29 +223,43 @@
     },
     {
       "capability_id": "doc.summarize",
-      "default_governance_mode": "gov_standard",
-      "display_name": "Doc Summarize",
       "kind": "surface",
-      "required_capabilities": [],
-      "risk_class": "medium",
+      "display_name": "Doc Summarize",
       "section_ref": "7.1.1",
+      "required_capabilities": [],
+      "default_governance_mode": "gov_standard",
+      "risk_class": "medium",
       "tags": [
         "capability",
         "docs"
       ]
     },
     {
-      "capability_id": "engine.guard.secret_scan",
-      "default_governance_mode": "gov_standard",
-      "display_name": "Engine Guard Secret Scan",
+      "capability_id": "engine.comfyui",
       "kind": "engine",
+      "display_name": "Engine Comfyui",
+      "section_ref": "9.12",
+      "required_capabilities": [],
+      "default_governance_mode": "gov_standard",
+      "risk_class": "medium",
+      "tags": [
+        "capability",
+        "engine",
+        "mechanical_engine"
+      ]
+    },
+    {
+      "capability_id": "engine.guard.secret_scan",
+      "kind": "engine",
+      "display_name": "Engine Guard Secret Scan",
+      "section_ref": "11.8",
       "required_capabilities": [
         "fs.read:inputs",
         "fs.write:artifacts",
         "proc.exec:gitleaks"
       ],
+      "default_governance_mode": "gov_standard",
       "risk_class": "medium",
-      "section_ref": "11.8",
       "tags": [
         "capability",
         "engine",
@@ -213,16 +268,16 @@
     },
     {
       "capability_id": "engine.spatial",
-      "default_governance_mode": "gov_standard",
-      "display_name": "Engine Spatial",
       "kind": "engine",
+      "display_name": "Engine Spatial",
+      "section_ref": "11.8",
       "required_capabilities": [
         "fs.read",
         "fs.write",
         "proc.exec"
       ],
+      "default_governance_mode": "gov_standard",
       "risk_class": "medium",
-      "section_ref": "11.8",
       "tags": [
         "capability",
         "engine",
@@ -231,16 +286,16 @@
     },
     {
       "capability_id": "engine.supply_chain.license",
-      "default_governance_mode": "gov_standard",
-      "display_name": "Engine Supply Chain License",
       "kind": "engine",
+      "display_name": "Engine Supply Chain License",
+      "section_ref": "11.8",
       "required_capabilities": [
         "fs.read:inputs",
         "fs.write:artifacts",
         "proc.exec:scancode"
       ],
+      "default_governance_mode": "gov_standard",
       "risk_class": "medium",
-      "section_ref": "11.8",
       "tags": [
         "capability",
         "engine",
@@ -249,16 +304,16 @@
     },
     {
       "capability_id": "engine.supply_chain.sbom",
-      "default_governance_mode": "gov_standard",
-      "display_name": "Engine Supply Chain Sbom",
       "kind": "engine",
+      "display_name": "Engine Supply Chain Sbom",
+      "section_ref": "11.8",
       "required_capabilities": [
         "fs.read:inputs",
         "fs.write:artifacts",
         "proc.exec:syft"
       ],
+      "default_governance_mode": "gov_standard",
       "risk_class": "medium",
-      "section_ref": "11.8",
       "tags": [
         "capability",
         "engine",
@@ -267,16 +322,16 @@
     },
     {
       "capability_id": "engine.supply_chain.vuln",
-      "default_governance_mode": "gov_standard",
-      "display_name": "Engine Supply Chain Vuln",
       "kind": "engine",
+      "display_name": "Engine Supply Chain Vuln",
+      "section_ref": "11.8",
       "required_capabilities": [
         "fs.read:inputs",
         "fs.write:artifacts",
         "proc.exec:osv-scanner"
       ],
+      "default_governance_mode": "gov_standard",
       "risk_class": "medium",
-      "section_ref": "11.8",
       "tags": [
         "capability",
         "engine",
@@ -285,12 +340,12 @@
     },
     {
       "capability_id": "export.debug_bundle",
-      "default_governance_mode": "gov_standard",
-      "display_name": "Export Debug Bundle",
       "kind": "workflow",
-      "required_capabilities": [],
-      "risk_class": "medium",
+      "display_name": "Export Debug Bundle",
       "section_ref": "11.5",
+      "required_capabilities": [],
+      "default_governance_mode": "gov_standard",
+      "risk_class": "medium",
       "tags": [
         "capability",
         "workflow"
@@ -298,12 +353,12 @@
     },
     {
       "capability_id": "export.governance_pack",
-      "default_governance_mode": "gov_standard",
-      "display_name": "Export Governance Pack",
       "kind": "workflow",
-      "required_capabilities": [],
-      "risk_class": "medium",
+      "display_name": "Export Governance Pack",
       "section_ref": "11.5",
+      "required_capabilities": [],
+      "default_governance_mode": "gov_standard",
+      "risk_class": "medium",
       "tags": [
         "capability",
         "workflow"
@@ -311,12 +366,12 @@
     },
     {
       "capability_id": "export.include_payloads",
-      "default_governance_mode": "gov_standard",
-      "display_name": "Export Include Payloads",
       "kind": "workflow",
-      "required_capabilities": [],
-      "risk_class": "medium",
+      "display_name": "Export Include Payloads",
       "section_ref": "11.5",
+      "required_capabilities": [],
+      "default_governance_mode": "gov_standard",
+      "risk_class": "medium",
       "tags": [
         "capability",
         "workflow"
@@ -324,12 +379,12 @@
     },
     {
       "capability_id": "fr.read",
-      "default_governance_mode": "gov_standard",
-      "display_name": "Fr Read",
       "kind": "runtime",
-      "required_capabilities": [],
-      "risk_class": "medium",
+      "display_name": "Fr Read",
       "section_ref": "11.5",
+      "required_capabilities": [],
+      "default_governance_mode": "gov_standard",
+      "risk_class": "medium",
       "tags": [
         "capability",
         "observability"
@@ -337,36 +392,36 @@
     },
     {
       "capability_id": "fs.read",
-      "default_governance_mode": "gov_standard",
-      "display_name": "Fs Read",
       "kind": "runtime",
-      "required_capabilities": [],
-      "risk_class": "medium",
+      "display_name": "Fs Read",
       "section_ref": "11.1",
+      "required_capabilities": [],
+      "default_governance_mode": "gov_standard",
+      "risk_class": "medium",
       "tags": [
         "capability"
       ]
     },
     {
       "capability_id": "fs.write",
-      "default_governance_mode": "gov_standard",
-      "display_name": "Fs Write",
       "kind": "runtime",
-      "required_capabilities": [],
-      "risk_class": "high",
+      "display_name": "Fs Write",
       "section_ref": "11.1",
+      "required_capabilities": [],
+      "default_governance_mode": "gov_standard",
+      "risk_class": "high",
       "tags": [
         "capability"
       ]
     },
     {
       "capability_id": "jobs.read",
-      "default_governance_mode": "gov_standard",
-      "display_name": "Jobs Read",
       "kind": "runtime",
-      "required_capabilities": [],
-      "risk_class": "medium",
+      "display_name": "Jobs Read",
       "section_ref": "2.6",
+      "required_capabilities": [],
+      "default_governance_mode": "gov_standard",
+      "risk_class": "medium",
       "tags": [
         "capability",
         "jobs"
@@ -374,12 +429,12 @@
     },
     {
       "capability_id": "locus.delete",
-      "default_governance_mode": "gov_strict",
-      "display_name": "Locus Delete",
       "kind": "runtime",
-      "required_capabilities": [],
-      "risk_class": "critical",
+      "display_name": "Locus Delete",
       "section_ref": "11.1",
+      "required_capabilities": [],
+      "default_governance_mode": "gov_strict",
+      "risk_class": "critical",
       "tags": [
         "capability",
         "locus"
@@ -387,12 +442,12 @@
     },
     {
       "capability_id": "locus.gate",
-      "default_governance_mode": "gov_standard",
-      "display_name": "Locus Gate",
       "kind": "runtime",
-      "required_capabilities": [],
-      "risk_class": "high",
+      "display_name": "Locus Gate",
       "section_ref": "11.1",
+      "required_capabilities": [],
+      "default_governance_mode": "gov_standard",
+      "risk_class": "high",
       "tags": [
         "capability",
         "locus"
@@ -400,12 +455,12 @@
     },
     {
       "capability_id": "locus.read",
-      "default_governance_mode": "gov_standard",
-      "display_name": "Locus Read",
       "kind": "runtime",
-      "required_capabilities": [],
-      "risk_class": "medium",
+      "display_name": "Locus Read",
       "section_ref": "11.1",
+      "required_capabilities": [],
+      "default_governance_mode": "gov_standard",
+      "risk_class": "medium",
       "tags": [
         "capability",
         "locus"
@@ -413,12 +468,12 @@
     },
     {
       "capability_id": "locus.sync",
-      "default_governance_mode": "gov_standard",
-      "display_name": "Locus Sync",
       "kind": "runtime",
-      "required_capabilities": [],
-      "risk_class": "high",
+      "display_name": "Locus Sync",
       "section_ref": "11.1",
+      "required_capabilities": [],
+      "default_governance_mode": "gov_standard",
+      "risk_class": "high",
       "tags": [
         "capability",
         "locus"
@@ -426,61 +481,101 @@
     },
     {
       "capability_id": "locus.write",
-      "default_governance_mode": "gov_standard",
-      "display_name": "Locus Write",
       "kind": "runtime",
-      "required_capabilities": [],
-      "risk_class": "high",
+      "display_name": "Locus Write",
       "section_ref": "11.1",
+      "required_capabilities": [],
+      "default_governance_mode": "gov_standard",
+      "risk_class": "high",
       "tags": [
         "capability",
         "locus"
       ]
     },
     {
-      "capability_id": "net.http",
-      "default_governance_mode": "gov_standard",
-      "display_name": "Net Http",
+      "capability_id": "model_lane.navigation.read",
       "kind": "runtime",
-      "required_capabilities": [],
-      "risk_class": "high",
+      "display_name": "Model Lane Navigation Read",
       "section_ref": "11.1",
+      "required_capabilities": [],
+      "default_governance_mode": "gov_standard",
+      "risk_class": "medium",
+      "tags": [
+        "capability",
+        "model_lane",
+        "navigation"
+      ]
+    },
+    {
+      "capability_id": "model_lane.recovery.execute",
+      "kind": "runtime",
+      "display_name": "Model Lane Recovery Execute",
+      "section_ref": "11.1",
+      "required_capabilities": [],
+      "default_governance_mode": "gov_standard",
+      "risk_class": "high",
+      "tags": [
+        "capability",
+        "model_lane"
+      ]
+    },
+    {
+      "capability_id": "net.http",
+      "kind": "runtime",
+      "display_name": "Net Http",
+      "section_ref": "11.1",
+      "required_capabilities": [],
+      "default_governance_mode": "gov_standard",
+      "risk_class": "high",
       "tags": [
         "capability"
       ]
     },
     {
       "capability_id": "proc.exec",
-      "default_governance_mode": "gov_standard",
-      "display_name": "Proc Exec",
       "kind": "runtime",
-      "required_capabilities": [],
-      "risk_class": "high",
+      "display_name": "Proc Exec",
       "section_ref": "11.1",
+      "required_capabilities": [],
+      "default_governance_mode": "gov_standard",
+      "risk_class": "high",
       "tags": [
         "capability"
       ]
     },
     {
       "capability_id": "secrets.use",
-      "default_governance_mode": "gov_strict",
-      "display_name": "Secrets Use",
       "kind": "runtime",
-      "required_capabilities": [],
-      "risk_class": "critical",
+      "display_name": "Secrets Use",
       "section_ref": "11.1",
+      "required_capabilities": [],
+      "default_governance_mode": "gov_strict",
+      "risk_class": "critical",
       "tags": [
         "capability"
       ]
     },
     {
-      "capability_id": "terminal.attach_human",
-      "default_governance_mode": "gov_standard",
-      "display_name": "Terminal Attach Human",
+      "capability_id": "stage.jobs.enqueue",
       "kind": "surface",
+      "display_name": "Stage Jobs Enqueue",
+      "section_ref": "6.8.2",
       "required_capabilities": [],
-      "risk_class": "high",
+      "default_governance_mode": "gov_standard",
+      "risk_class": "medium",
+      "tags": [
+        "capability",
+        "stage"
+      ]
+    },
+    {
+      "capability_id": "terminal.attach_human",
+      "kind": "surface",
+      "display_name": "Terminal Attach Human",
       "section_ref": "11.7.1",
+      "required_capabilities": [],
+      "default_governance_mode": "gov_standard",
+      "risk_class": "high",
       "tags": [
         "capability",
         "terminal"
@@ -488,12 +583,12 @@
     },
     {
       "capability_id": "terminal.exec",
-      "default_governance_mode": "gov_standard",
-      "display_name": "Terminal Exec",
       "kind": "surface",
-      "required_capabilities": [],
-      "risk_class": "high",
+      "display_name": "Terminal Exec",
       "section_ref": "11.7.1",
+      "required_capabilities": [],
+      "default_governance_mode": "gov_standard",
+      "risk_class": "high",
       "tags": [
         "capability",
         "terminal"

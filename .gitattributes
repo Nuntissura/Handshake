@@ -7,6 +7,8 @@
 # Same hazard: these exact files are include_str!-ed and their bytes are
 # sha256-pinned by the revision-166 first-pin tests, so a CRLF checkout fails them.
 src/backend/handshake_core/Cargo.lock text eol=lf
+# The version of the published registry is the SHA-256 of these bytes.
+assets/capability_registry.json text eol=lf
 Handshake_Master_Spec_v*.md text eol=lf
 .GOV/roles_shared/SPEC_CURRENT.md text eol=lf
 .GOV/roles_shared/START_HERE.md text eol=lf

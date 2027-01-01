@@ -41,11 +41,17 @@ fn only_the_live_generation_of_the_one_root_stands() {
     );
     assert!(second.standing().is_ok(), "the stale handle ended the live one");
 
-    // No registry was published, so nothing is issued, whatever file the caller names.
+    // Only the published registry arms: one byte more is another version, with the same entry in it.
+    let changed = Path::new(env!("CARGO_TARGET_TMPDIR")).join("changed_registry.json");
+    let mut bytes = std::fs::read(PRODUCT_REGISTRY).unwrap();
+    bytes.push(b'\n');
+    std::fs::write(&changed, bytes).unwrap();
     assert_eq!(
-        second.arm(Path::new(PRODUCT_REGISTRY)).unwrap_err(),
-        IssueRefusal::Registry(RegistryRefusal::Unpublished)
+        second.arm(&changed).unwrap_err(),
+        IssueRefusal::Registry(RegistryRefusal::VersionMismatch)
     );
+    let armed = root.begin_generation().arm(Path::new(PRODUCT_REGISTRY)).unwrap();
+    armed.admit().unwrap();
 
     let third = root.begin_generation();
     third.standing().unwrap();

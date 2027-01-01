@@ -8,16 +8,14 @@ use sha2::{Digest, Sha256};
 /// The registered full capability the issuer arms under.
 pub const CAPABILITY: &str = "device.gpu.shell";
 
-/// The version (SHA-256 of the file, lower-case hex) of the published registry that holds [`CAPABILITY`]. `None` until
-/// MT-219 has published it and the published file was read again independently. Only that version is set here.
-const PUBLISHED_VERSION: Option<&str> = None;
+/// The version (SHA-256 of the file, lower-case hex) of the published registry that holds [`CAPABILITY`] (MT-219). Each
+/// publication sets it here, after the published file was read again independently.
+const PUBLISHED_VERSION: &str = "4b7dd30e10e2d1417becef866c65e282691253ce3ded91e608fd8a8488558bd1";
 
 /// Why the registry does not allow the issuer to arm.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum RegistryRefusal {
-    /// No registry with the entry was published for this build.
-    Unpublished,
     /// The registry file does not exist.
     Missing,
     /// The registry file exists and could not be read.
@@ -36,7 +34,6 @@ impl RegistryRefusal {
     /// A stable name, for diagnostics.
     pub const fn code(self) -> &'static str {
         match self {
-            Self::Unpublished => "registry.unpublished",
             Self::Missing => "registry.missing",
             Self::Unreadable => "registry.unreadable",
             Self::VersionMismatch => "registry.version_mismatch",
@@ -49,7 +46,7 @@ impl RegistryRefusal {
 
 /// Check the file against the version published for this build.
 pub(crate) fn verify_published(path: &Path) -> Result<(), RegistryRefusal> {
-    verify_registry(path, PUBLISHED_VERSION.ok_or(RegistryRefusal::Unpublished)?)
+    verify_registry(path, PUBLISHED_VERSION)
 }
 
 /// Check that the registry file at `path` has this `version` and holds the exact entry of [`CAPABILITY`] once. A pass

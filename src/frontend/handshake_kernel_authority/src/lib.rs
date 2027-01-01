@@ -14,8 +14,6 @@
 //!
 //! The issuer owns no GPU work. Work that was submitted before a retirement stays with the GPU owner until it settles;
 //! the issuer neither settles nor releases it.
-//!
-//! Until MT-219 has published the entry, [`ShellGeneration::arm`] refuses with [`RegistryRefusal::Unpublished`].
 
 #![deny(missing_docs)]
 #![forbid(unsafe_code)]
