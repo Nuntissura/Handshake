@@ -1,0 +1,8 @@
+[package]
+name = "handshake_code_editor_csv_table"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Toolkit-free table over a CSV or TSV text: cells, columns, sorting, filtering and editing of a cell."
+
+[dependencies]

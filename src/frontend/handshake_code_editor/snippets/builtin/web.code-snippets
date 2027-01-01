@@ -1,0 +1,57 @@
+{
+  "Page": {
+    "scope": "html",
+    "prefix": ["html5", "!"],
+    "isFileTemplate": true,
+    "body": [
+      "<!doctype html>",
+      "<html lang=\"${1|en,nl|}\">",
+      "<head>",
+      "\t<meta charset=\"utf-8\">",
+      "\t<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">",
+      "\t<title>${2:Title}</title>",
+      "</head>",
+      "<body>",
+      "\t$0",
+      "</body>",
+      "</html>"
+    ],
+    "description": "New page"
+  },
+  "Link": {
+    "scope": "html",
+    "prefix": "a",
+    "body": "<a href=\"${1:#}\">${2:$TM_SELECTED_TEXT}</a>$0",
+    "description": "Link"
+  },
+  "Image": {
+    "scope": "html",
+    "prefix": "img",
+    "body": "<img src=\"$1\" alt=\"$2\">$0",
+    "description": "Image"
+  },
+  "Style sheet": {
+    "scope": "html",
+    "prefix": "link",
+    "body": "<link rel=\"stylesheet\" href=\"${1:style.css}\">$0",
+    "description": "Style sheet"
+  },
+  "Script": {
+    "scope": "html",
+    "prefix": "script",
+    "body": "<script type=\"module\" src=\"${1:main.js}\"></script>$0",
+    "description": "Script"
+  },
+  "Region": {
+    "scope": "css,scss,less",
+    "prefix": "#region",
+    "body": ["/* #region $1 */", "$TM_SELECTED_TEXT$0", "/* #endregion */"],
+    "description": "Region that folds"
+  },
+  "Media query": {
+    "scope": "css,scss,less",
+    "prefix": "media",
+    "body": ["@media (${1|min-width,max-width|}: ${2:48rem}) {", "\t$0", "}"],
+    "description": "Media query"
+  }
+}

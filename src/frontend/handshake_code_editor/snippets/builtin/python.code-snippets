@@ -1,0 +1,44 @@
+{
+  "Function": {
+    "scope": "python",
+    "prefix": "def",
+    "body": ["def ${1:name}(${2:args}):", "\t${0:pass}"],
+    "description": "Function"
+  },
+  "Class": {
+    "scope": "python",
+    "prefix": "class",
+    "body": ["class ${1:Name}:", "\tdef __init__(self${2:, args}):", "\t\t${0:pass}"],
+    "description": "Class"
+  },
+  "If": {
+    "scope": "python",
+    "prefix": "if",
+    "body": ["if ${1:condition}:", "\t${0:pass}"],
+    "description": "If"
+  },
+  "For": {
+    "scope": "python",
+    "prefix": "for",
+    "body": ["for ${1:item} in ${2:items}:", "\t${0:pass}"],
+    "description": "Loop over the values"
+  },
+  "With": {
+    "scope": "python",
+    "prefix": "with",
+    "body": ["with ${1:expression} as ${2:name}:", "\t${0:pass}"],
+    "description": "With"
+  },
+  "Try except": {
+    "scope": "python",
+    "prefix": "try",
+    "body": ["try:", "\t${1:pass}", "except ${2:Exception} as ${3:error}:", "\t${0:raise}"],
+    "description": "Try and except"
+  },
+  "Main": {
+    "scope": "python",
+    "prefix": "main",
+    "body": ["if __name__ == \"__main__\":", "\t${0:main()}"],
+    "description": "Runs only as a program"
+  }
+}

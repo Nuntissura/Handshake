@@ -1,0 +1,10 @@
+[package]
+name = "handshake_code_editor_editor_config"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Toolkit-free settings from .editorconfig files, for files on disk."
+
+[dependencies]
+document_state = { path = "../document_state" }
+ec4rs = "1.2"

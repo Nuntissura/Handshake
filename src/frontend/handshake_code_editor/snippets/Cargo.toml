@@ -1,0 +1,13 @@
+[package]
+name = "handshake_code_editor_snippets"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Toolkit-free snippets in the format of VS Code, and completion of file paths and package names."
+
+[dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+fancy-regex = "0.22"
+jsonc-parser = { version = "0.35", features = ["serde"] }
+serde = { version = "1", features = ["derive"] }
+uuid = { version = "1", features = ["v4"] }

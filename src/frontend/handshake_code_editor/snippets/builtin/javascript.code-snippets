@@ -1,0 +1,116 @@
+{
+  "For loop": {
+    "scope": "javascript,typescript,javascriptreact,typescriptreact",
+    "prefix": "for",
+    "body": ["for (let ${1:index} = 0; ${1:index} < ${2:array}.length; ${1:index}++) {", "\tconst ${3:element} = ${2:array}[${1:index}];", "\t$TM_SELECTED_TEXT$0", "}"],
+    "description": "Loop that counts"
+  },
+  "For each of": {
+    "scope": "javascript,typescript,javascriptreact,typescriptreact",
+    "prefix": "forof",
+    "body": ["for (const ${1:item} of ${2:items}) {", "\t$TM_SELECTED_TEXT$0", "}"],
+    "description": "Loop over the values"
+  },
+  "For each key in": {
+    "scope": "javascript,typescript,javascriptreact,typescriptreact",
+    "prefix": "forin",
+    "body": ["for (const ${1:key} in ${2:object}) {", "\tif (Object.hasOwn(${2:object}, ${1:key})) {", "\t\t$TM_SELECTED_TEXT$0", "\t}", "}"],
+    "description": "Loop over the keys"
+  },
+  "If": {
+    "scope": "javascript,typescript,javascriptreact,typescriptreact",
+    "prefix": "if",
+    "body": ["if (${1:condition}) {", "\t$TM_SELECTED_TEXT$0", "}"],
+    "description": "If"
+  },
+  "If else": {
+    "scope": "javascript,typescript,javascriptreact,typescriptreact",
+    "prefix": "ifelse",
+    "body": ["if (${1:condition}) {", "\t$TM_SELECTED_TEXT$2", "} else {", "\t$0", "}"],
+    "description": "If and else"
+  },
+  "Switch": {
+    "scope": "javascript,typescript,javascriptreact,typescriptreact",
+    "prefix": "switch",
+    "body": ["switch (${1:key}) {", "\tcase ${2:value}:", "\t\t$0", "\t\tbreak;", "\tdefault:", "\t\tbreak;", "}"],
+    "description": "Switch"
+  },
+  "Try catch": {
+    "scope": "javascript,typescript,javascriptreact,typescriptreact",
+    "prefix": "trycatch",
+    "body": ["try {", "\t$TM_SELECTED_TEXT$0", "} catch (${1:error}) {", "\t$2", "}"],
+    "description": "Try and catch"
+  },
+  "Function": {
+    "scope": "javascript,typescript,javascriptreact,typescriptreact",
+    "prefix": "function",
+    "body": ["function ${1:name}(${2:params}) {", "\t$TM_SELECTED_TEXT$0", "}"],
+    "description": "Function"
+  },
+  "Async function": {
+    "scope": "javascript,typescript,javascriptreact,typescriptreact",
+    "prefix": "async function",
+    "body": ["async function ${1:name}(${2:params}) {", "\t$TM_SELECTED_TEXT$0", "}"],
+    "description": "Async function"
+  },
+  "Class": {
+    "scope": "javascript,typescript,javascriptreact,typescriptreact",
+    "prefix": "class",
+    "body": ["class ${1:Name} {", "\tconstructor(${2:params}) {", "\t\t$0", "\t}", "}"],
+    "description": "Class"
+  },
+  "Import": {
+    "scope": "javascript,typescript,javascriptreact,typescriptreact",
+    "prefix": "import",
+    "body": "import { $0 } from \"${1:module}\";",
+    "description": "Import from a module"
+  },
+  "Log": {
+    "scope": "javascript,typescript,javascriptreact,typescriptreact",
+    "prefix": "log",
+    "body": "console.log($1);$0",
+    "description": "Log to the console"
+  },
+  "New promise": {
+    "scope": "javascript,typescript,javascriptreact,typescriptreact",
+    "prefix": "newpromise",
+    "body": ["new Promise((resolve, reject) => {", "\t$TM_SELECTED_TEXT$0", "})"],
+    "description": "New promise"
+  },
+  "Interface": {
+    "scope": "typescript,typescriptreact",
+    "prefix": "interface",
+    "body": ["interface ${1:Name} {", "\t$0", "}"],
+    "description": "Interface"
+  },
+  "Type": {
+    "scope": "typescript,typescriptreact",
+    "prefix": "type",
+    "body": "type ${1:Name} = $0;",
+    "description": "Type"
+  },
+  "Enum": {
+    "scope": "typescript,typescriptreact",
+    "prefix": "enum",
+    "body": ["enum ${1:Name} {", "\t$0", "}"],
+    "description": "Enum"
+  },
+  "React component": {
+    "scope": "javascriptreact,typescriptreact",
+    "prefix": "component",
+    "body": ["export function ${1:${TM_FILENAME_BASE/(.*)/${1:/pascalcase}/}}() {", "\treturn (", "\t\t<div>$0</div>", "\t);", "}"],
+    "description": "React component with the name of the file"
+  },
+  "React state": {
+    "scope": "javascriptreact,typescriptreact",
+    "prefix": "usestate",
+    "body": "const [${1:state}, set${1/(.*)/${1:/capitalize}/}] = useState($2);$0",
+    "description": "State of a React component"
+  },
+  "React effect": {
+    "scope": "javascriptreact,typescriptreact",
+    "prefix": "useeffect",
+    "body": ["useEffect(() => {", "\t$0", "}, [$1]);"],
+    "description": "Effect of a React component"
+  }
+}

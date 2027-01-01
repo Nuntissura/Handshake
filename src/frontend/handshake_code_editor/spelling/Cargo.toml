@@ -1,0 +1,9 @@
+[package]
+name = "handshake_code_editor_spelling"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Toolkit-free spell checking of text, comments and strings in Dutch and English."
+
+[dependencies]
+spellbook = "0.4"

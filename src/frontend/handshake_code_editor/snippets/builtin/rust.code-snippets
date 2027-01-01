@@ -1,0 +1,80 @@
+{
+  "Function": {
+    "scope": "rust",
+    "prefix": "fn",
+    "body": ["fn ${1:name}($2)$3 {", "\t$TM_SELECTED_TEXT$0", "}"],
+    "description": "Function"
+  },
+  "Main": {
+    "scope": "rust",
+    "prefix": "main",
+    "body": ["fn main() {", "\t$0", "}"],
+    "description": "Main function"
+  },
+  "Struct": {
+    "scope": "rust",
+    "prefix": "struct",
+    "body": ["struct ${1:Name} {", "\t$0", "}"],
+    "description": "Struct"
+  },
+  "Enum": {
+    "scope": "rust",
+    "prefix": "enum",
+    "body": ["enum ${1:Name} {", "\t$0", "}"],
+    "description": "Enum"
+  },
+  "Implementation": {
+    "scope": "rust",
+    "prefix": "impl",
+    "body": ["impl ${1:Name} {", "\t$0", "}"],
+    "description": "Implementation"
+  },
+  "Implementation of a trait": {
+    "scope": "rust",
+    "prefix": "implfor",
+    "body": ["impl ${1:Trait} for ${2:Name} {", "\t$0", "}"],
+    "description": "Implementation of a trait"
+  },
+  "Trait": {
+    "scope": "rust",
+    "prefix": "trait",
+    "body": ["trait ${1:Name} {", "\t$0", "}"],
+    "description": "Trait"
+  },
+  "Match": {
+    "scope": "rust",
+    "prefix": "match",
+    "body": ["match ${1:value} {", "\t${2:_} => $0,", "}"],
+    "description": "Match"
+  },
+  "If let": {
+    "scope": "rust",
+    "prefix": "iflet",
+    "body": ["if let ${1:Some(value)} = ${2:option} {", "\t$TM_SELECTED_TEXT$0", "}"],
+    "description": "If let"
+  },
+  "For": {
+    "scope": "rust",
+    "prefix": "for",
+    "body": ["for ${1:item} in ${2:items} {", "\t$TM_SELECTED_TEXT$0", "}"],
+    "description": "Loop over the values"
+  },
+  "Derive": {
+    "scope": "rust",
+    "prefix": "derive",
+    "body": "#[derive(${1:Debug})]",
+    "description": "Derive"
+  },
+  "Print line": {
+    "scope": "rust",
+    "prefix": "println",
+    "body": "println!(\"$1\");$0",
+    "description": "Print a line"
+  },
+  "Tests": {
+    "scope": "rust",
+    "prefix": "tests",
+    "body": ["#[cfg(test)]", "mod tests {", "\tuse super::*;", "", "\t#[test]", "\tfn ${1:name}() {", "\t\t$0", "\t}", "}"],
+    "description": "Module with a test"
+  }
+}
