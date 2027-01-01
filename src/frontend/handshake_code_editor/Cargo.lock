@@ -379,6 +379,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "handshake_code_editor_helper_process"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "tokio",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "handshake_code_editor_highlight"
 version = "0.1.0"
 dependencies = [
