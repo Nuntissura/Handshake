@@ -1,0 +1,20 @@
+# WP-KERNEL-012 MT-283: what helps while typing in the code editor, without a screen: the list of snippets and file
+# paths, the stops of a snippet, and the spelling check on a thread of its own. The text surface draws and calls it.
+[workspace]
+
+[package]
+name = "handshake_code_assist"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Snippets and file paths while typing, and the spelling check, for the text surface of the code editor."
+
+[dependencies]
+document_state = { path = "../../handshake_code_editor/document_state" }
+handshake_code_editor_quick_open = { path = "../../handshake_code_editor/quick_open" }
+handshake_code_editor_snippets = { path = "../../handshake_code_editor/snippets" }
+handshake_code_editor_spelling = { path = "../../handshake_code_editor/spelling" }
+
+[profile.dev]
+debug = "line-tables-only"
+incremental = false

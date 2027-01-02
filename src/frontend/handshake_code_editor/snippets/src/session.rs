@@ -61,6 +61,20 @@ impl Session {
         edits
     }
 
+    /// The whole snippet.
+    pub fn range(&self) -> Range<usize> {
+        self.whole.clone()
+    }
+
+    /// The document changed before the snippet: `range` became `length` bytes.
+    pub fn shifted(&mut self, range: Range<usize>, length: usize) {
+        let move_range = |own: &mut Range<usize>| {
+            *own = own.start - range.len() + length..own.end - range.len() + length;
+        };
+        move_range(&mut self.whole);
+        self.stops.iter_mut().flat_map(|stop| &mut stop.places).for_each(|place| move_range(&mut place.range));
+    }
+
     /// Goes to the next stop, or to the one before. False when there is none.
     pub fn go(&mut self, forward: bool) -> bool {
         let to = if forward { self.current.checked_add(1) } else { self.current.checked_sub(1) };
