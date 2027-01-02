@@ -29,8 +29,52 @@ impl LoomBackend {
     }
 
     async fn deliver(&self, request: reqwest::RequestBuilder) -> Result<reqwest::Response, String> {
-        let request = request.timeout(REQUEST_TIMEOUT);
-        AuthenticatedRequest::new(shared_client(), self.account.clone(), request).send().await
+        self.deliver_within(REQUEST_TIMEOUT, request).await
+    }
+
+    async fn deliver_within(
+        &self,
+        limit: Duration,
+        request: reqwest::RequestBuilder,
+    ) -> Result<reqwest::Response, String> {
+        AuthenticatedRequest::new(shared_client(), self.account.clone(), request.timeout(limit)).send().await
+    }
+
+    pub fn account_id(&self) -> Option<&str> {
+        self.account.as_ref().map(|account| account.account_id.as_str())
+    }
+
+    pub fn is_signed_in(&self) -> bool {
+        self.account.as_ref().is_some_and(|account| account.is_active())
+    }
+
+    /// Any route of the same backend, with its own time limit.
+    pub async fn open(
+        &self,
+        method: Method,
+        path: &str,
+        limit: Duration,
+        fill: impl FnOnce(reqwest::RequestBuilder) -> reqwest::RequestBuilder,
+    ) -> Result<reqwest::Response, String> {
+        let request = fill(shared_client().request(method, format!("{}/{path}", self.address)));
+        self.deliver_within(limit, request).await
+    }
+
+    /// The same, with the whole answer. It also comes back when the backend refuses.
+    pub async fn reach(
+        &self,
+        method: Method,
+        path: &str,
+        limit: Duration,
+        fill: impl FnOnce(reqwest::RequestBuilder) -> reqwest::RequestBuilder,
+    ) -> Result<(reqwest::StatusCode, Vec<u8>), String> {
+        let response = self.open(method, path, limit, fill).await?;
+        let status = response.status();
+        let body = response.bytes().await.map_err(|error| error.to_string())?;
+        match self.is_signed_in() {
+            true => Ok((status, body.to_vec())),
+            false => Err(ENDED.to_owned()),
+        }
     }
 
     async fn send(&self, verb: &Method, request: reqwest::RequestBuilder) -> Result<reqwest::Response, String> {
@@ -43,7 +87,7 @@ impl LoomBackend {
 
     async fn body(&self, response: reqwest::Response) -> Result<Value, String> {
         let body = response.json().await.map_err(|error| error.to_string())?;
-        match self.account.as_ref().is_some_and(|account| account.is_active()) {
+        match self.is_signed_in() {
             true => Ok(body),
             false => Err(ENDED.to_owned()),
         }

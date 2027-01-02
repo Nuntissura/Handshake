@@ -204,20 +204,19 @@ impl Provider {
                             && plan.choice().key.result.as_str() == id => {
                         let block_id = document.block_id.as_deref().filter(|id| !id.trim().is_empty())
                             .ok_or("The selected note has no canonical Loom identity; writing retained")?;
-                        let loom = crate::backend::loom::LoomClient::with_client(
-                            handshake_backend_connection::shared_client(), &self.base)
-                            .with_authenticated_context(Some(self.account.clone()));
-                        let source = loom.get_loom_block_transclusion(&self.workspace, block_id).await
+                        let backend = handshake_backend_loom::LoomBackend::new(&self.base, Some(self.account.clone()));
+                        let route = format!("blocks/{}/transclusion", handshake_backend_loom::part(block_id));
+                        let source = backend.get(&self.workspace, &route, &[]).await
                             .map_err(|_| "The selected note embed could not be resolved; writing retained")?;
                         self.active()?;
-                        if source.block_id != block_id || source.workspace_id != self.workspace
-                            || source.source_document_id.as_deref() != Some(id.as_str()) {
+                        if source["block_id"] != *block_id || source["workspace_id"] != *self.workspace
+                            || source["source_document_id"] != **id {
                             return Err("The selected note embed belongs to a different source; writing retained".into());
                         }
-                        if !source.resolved || source.content_json.is_none() {
+                        if source["resolved"] != true || source["content_json"].is_null() {
                             return Err("The selected note embed is unavailable; writing retained".into());
                         }
-                        if source.source_doc_version.and_then(|version| u64::try_from(version).ok()) != Some(document.doc_version) {
+                        if source["source_doc_version"].as_u64() != Some(document.doc_version) {
                             return Err("The selected note changed; invoke completion again".into());
                         }
                         Material::NoteEmbed { note_id: id.clone(), block_id: block_id.to_owned() }

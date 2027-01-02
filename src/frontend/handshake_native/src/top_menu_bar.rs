@@ -69,7 +69,7 @@
 //!   Launch Model Session in Workspace Folder
 //!                           ENABLED -> OpenModelSessionLaunch (compact in-app launch dialog)
 //!   Open Terminal in Workspace Folder
-//!                           -> surfaces EndpointMissing until native HTTP terminal route exists
+//!                           -> the status line says that this window has no terminal
 //! HELP
 //!   Open User Manual        ENABLED -> NavigateToTab("user-manual")
 //!   Open Settings…          ENABLED -> OpenSettings (sets settings_open; UI = MT-018)
@@ -498,7 +498,7 @@ pub enum MenuBarAction {
     /// Navigate the active pane to a named tab/surface (the React `PaneTabId` string).
     NavigateToTab(String),
     OpenModelSessionLaunch,
-    OpenTerminal, // surfaces typed EndpointMissing until a native HTTP terminal route exists.
+    OpenTerminal, // this window has no terminal; the status line says so
     // HELP
     OpenSettings,
     ShowAbout,

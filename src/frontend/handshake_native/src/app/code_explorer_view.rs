@@ -603,7 +603,7 @@ impl HandshakeApp {
                         continue;
                     }
                     // The picked folder is also the workspace folder of terminals and model sessions.
-                    if let Err(error) = self.bind_workspace_root(&workspace_id, &path) {
+                    if let Err(error) = self.workspaces.list.bind_workspace_root(&workspace_id, &path) {
                         self.quick_switcher_nav_status =
                             Some(format!("The folder is shown but is not the workspace folder: {error}"));
                     }

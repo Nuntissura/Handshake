@@ -1,69 +1,8 @@
-//! WP-KERNEL-012 MT-037 (E6 — backend reuse wiring): the CONSOLIDATED typed native Rust client for the
-//! handshake_core `/knowledge/documents/*` HTTP surface (WP-KERNEL-009 RichDocumentCore,
-//! `api::knowledge_documents`). The explorer list binding is backed by the collection GET so row ids
-//! and optimistic tokens come from the same RichDocument authority the mutation routes update.
+//! The client for the routes `/knowledge/documents`.
 //!
-//! ## Why this module exists (and the SINGLE load/save wire path)
-//!
-//! Prior MTs bound TWO knowledge-document routes through [`crate::backend_client::RichDocClient`]:
-//!   * `GET  /knowledge/documents/{id}`        — the MT-029 find/replace load primitive (returns the
-//!     narrow [`crate::backend_client::RichDocBody`]).
-//!   * `PUT  /knowledge/documents/{id}/save`   — the MT-020/029 optimistic-concurrency save (409 ->
-//!     [`crate::backend_client::DocSaveOutcome::Conflict`]).
-//!
-//! This MT is the CONSOLIDATED, single owner of the `/knowledge/documents/*` load + save wire path.
-//! There is NO second forked load/save: [`KnowledgeDocumentsClient::load_document`] and
-//! [`KnowledgeDocumentsClient::save_document`] are the ONE wire implementation, and
-//! `RichDocClient::load_document` / `RichDocClient::save_document` now DELEGATE here (mapping this
-//! client's [`DocumentLoadResponse`] -> `RichDocBody` and [`KnowledgeDocumentsError::SaveConflict`] ->
-//! `DocSaveOutcome::Conflict`), so the find/replace pipeline and the editor share ONE save path with
-//! ONE conflict semantic (the REUSE-NOT-DUPLICATE gate). The 409 -> [`KnowledgeDocumentsError::
-//! SaveConflict`] mapping IS the MT-020 conflict pattern, not a divergent re-implementation.
-//!
-//! This module also REUSES the canonical identity-header constants and base URL `backend_client.rs`
-//! owns ([`crate::backend_client::HSK_HEADER_ACTOR_ID`] etc., [`crate::backend_client::BACKEND_BASE_URL`],
-//! [`crate::backend_client::DOC_ACTOR_ID`] / [`crate::backend_client::DOC_ACTOR_KIND`]) so the wire
-//! identity is constructed in ONE place, and it shares the ONE process-wide
-//! [`handshake_backend_connection::shared_client`] connection pool (production() does NOT mint a second
-//! reqwest stack). On top of the shared transport it binds the collection list plus the 17 mutation/
-//! detail routes no prior MT bound (create /
-//! import / draft GET-PUT-DELETE / blocks / history + version / projection / embeds + broken + repair /
-//! backlinks list + rebuild / rename / move / batch) plus the richer typed response projections, the
-//! [`HskDocumentHeaders`] struct, and the typed [`KnowledgeDocumentsError`] enum.
-//!
-//! ## Stateless adapter
-//!
-//! This module holds NO document state. It is a stateless HTTP adapter: every function takes typed
-//! request arguments and returns a typed response or a typed [`KnowledgeDocumentsError`]. State (the
-//! open document, the draft, the undo stack) lives in the editor layer that calls this.
-//!
-//! ## Verification provenance (SPEC-REALISM GATE)
-//!
-//! Every route + request/response shape + header + status-code mapping below was VERIFIED READ-ONLY
-//! against the REAL running backend source `src/backend/handshake_core/src/api/knowledge_documents.rs`
-//! (the `routes()` table + the per-handler bodies), NOT taken from the MT contract prose. The verified
-//! facts that shape this client:
-//!   * The three identity headers `x-hsk-actor-id` / `x-hsk-kernel-task-run-id` / `x-hsk-session-run-id`
-//!     are REQUIRED (a missing one is `doc_context`'s hard `bad_request("<header> header is required")`
-//!     -> HTTP 400). `x-hsk-actor-kind` is OPTIONAL but a MISSING kind is the least-privileged read-only
-//!     actor server-side, so a WRITE with no kind 403s; an UNKNOWN kind is a 400. `x-hsk-correlation-id`
-//!     is optional.
-//!   * The save 409 body is `{"error":"conflict","detail":"..."}` — it does NOT carry a server version
-//!     field, so [`KnowledgeDocumentsError::SaveConflict::server_version`] is parsed best-effort and is
-//!     `None` against the current backend (the field is kept so a future backend can populate it without
-//!     a client API break; the editor still gets a DISTINCT conflict variant, never a generic error).
-//!   * `MoveBody` uses the serde double-Option idiom (`#[serde(default, deserialize_with = double_option)]`):
-//!     an ABSENT field leaves that membership unchanged, an explicit `null` clears it, a string sets it
-//!     (adversarial-v2 MT-157). This client mirrors it with `Option<Option<String>>` + a custom serializer
-//!     ([`serialize_double_option`]) so absent omits the key, inner-`None` emits `null`, inner-`Some` emits
-//!     the string.
-//!   * The batch route caps at 100 operations (`BATCH_MAX_OPERATIONS`), rejects an empty list, and tags
-//!     each op with `op` = `rename` | `move` | `set_authority_label` (snake_case). This client enforces
-//!     the 1..=100 bound CLIENT-SIDE before sending so a too-large batch is a typed
-//!     [`KnowledgeDocumentsError::BatchTooLarge`] (and an empty batch a [`KnowledgeDocumentsError::BatchEmpty`])
-//!     BEFORE a wasted round-trip.
-//!   * The history list clamps `limit` to 1..=200 (default 50) and `offset` to >= 0 server-side; this
-//!     client clamps the same range CLIENT-SIDE so the request never relies on server clamping.
+//! The actor, kernel task run and session run headers are required: without one the backend answers 400.
+//! Without an actor kind the backend takes a reader, so a write without one answers 403.
+//! In a move, a field that is absent leaves that place as it is, `null` clears it.
 
 use handshake_backend_connection::Authorize as _;
 use std::time::Duration;
@@ -92,15 +31,6 @@ pub const HSK_HEADER_CORRELATION_ID: &str = "x-hsk-correlation-id";
 // bounded local build/validation load, so keep the request fail-closed but leave enough headroom for
 // that legitimate path instead of surfacing a false transport failure to the mounted editor.
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
-
-/// History pagination bounds, mirrored from the backend (`HISTORY_DEFAULT_LIMIT` / `HISTORY_MAX_LIMIT`)
-/// so the client clamps the same range before sending (RISK: over-fetch / truncation confusion).
-pub const HISTORY_DEFAULT_LIMIT: i64 = 50;
-pub const HISTORY_MAX_LIMIT: i64 = 200;
-
-/// Max operations in one batch request, mirrored from the backend (`BATCH_MAX_OPERATIONS`) so the
-/// client rejects a too-large batch BEFORE sending (RISK: runtime 400 on large batches).
-pub const BATCH_MAX_OPERATIONS: usize = 100;
 
 // ════════════════════════════════════════════════════════════════════════════════════════════════
 // Identity headers.
@@ -221,12 +151,6 @@ pub enum KnowledgeDocumentsError {
     Transport(String),
     /// The response body could not be parsed into the expected typed shape.
     Parse(String),
-    /// A CLIENT-SIDE guard rejected the request before sending: the batch exceeded
-    /// [`BATCH_MAX_OPERATIONS`] (RISK: runtime 400 on large batches — caught before the round-trip).
-    BatchTooLarge { len: usize, max: usize },
-    /// A CLIENT-SIDE guard rejected the request before sending: the batch was empty (the backend
-    /// rejects an empty batch with a 400 — caught before the round-trip).
-    BatchEmpty,
 }
 
 impl std::fmt::Display for KnowledgeDocumentsError {
@@ -248,10 +172,6 @@ impl std::fmt::Display for KnowledgeDocumentsError {
             }
             Self::Transport(e) => write!(f, "transport error: {e}"),
             Self::Parse(e) => write!(f, "parse error: {e}"),
-            Self::BatchTooLarge { len, max } => {
-                write!(f, "batch too large: {len} operations (max {max})")
-            }
-            Self::BatchEmpty => write!(f, "batch is empty (at least one operation is required)"),
         }
     }
 }
@@ -311,15 +231,6 @@ pub struct UpsertDraftRequest {
     pub content_json: Value,
 }
 
-/// `POST /knowledge/documents/import` body. `format` is `markdown` | `plain_text` | `html`.
-#[derive(Debug, Clone, Serialize)]
-pub struct ImportDocumentRequest {
-    pub workspace_id: String,
-    pub title: String,
-    pub format: String,
-    pub snippet: String,
-}
-
 /// `POST /knowledge/documents/:id/move` body with the VERIFIED double-Option (absent != null) semantics
 /// (adversarial-v2 MT-157): an ABSENT field leaves that membership unchanged, an explicit `null` clears
 /// it, a string sets it. Serialized via [`serialize_double_option`]: outer-`None` omits the key,
@@ -346,55 +257,6 @@ pub struct RenameDocumentRequest {
     pub title: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub expected_updated_at: Option<String>,
-}
-
-/// `POST /knowledge/documents/embeds/:embed_id/repair` body. `action` is the recorded intent
-/// (`relink` | `reresolve` | `remove`); `broken_reason` marks the embed broken with a reason when
-/// present, or repairs it back to ok when absent.
-#[derive(Debug, Clone, Default, Serialize)]
-pub struct RepairEmbedRequest {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub action: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub broken_reason: Option<String>,
-}
-
-/// One operation in a [`BatchRequest`] — the VERIFIED serde tagged union (`#[serde(tag = "op",
-/// rename_all = "snake_case")]`) the backend `BatchOperation` deserializes. `Move` carries the same
-/// double-Option (absent != null) semantics as [`MoveDocumentRequest`].
-#[derive(Debug, Clone, Serialize)]
-#[serde(tag = "op", rename_all = "snake_case")]
-pub enum BatchOperation {
-    Rename {
-        document_id: String,
-        title: String,
-    },
-    Move {
-        document_id: String,
-        #[serde(
-            default,
-            skip_serializing_if = "Option::is_none",
-            serialize_with = "serialize_double_option"
-        )]
-        project_ref: Option<Option<String>>,
-        #[serde(
-            default,
-            skip_serializing_if = "Option::is_none",
-            serialize_with = "serialize_double_option"
-        )]
-        folder_ref: Option<Option<String>>,
-    },
-    SetAuthorityLabel {
-        document_id: String,
-        authority_label: String,
-    },
-}
-
-/// `POST /knowledge/documents/batch` body. Bounded to 1..=[`BATCH_MAX_OPERATIONS`] client-side
-/// (see [`batch_documents`]).
-#[derive(Debug, Clone, Serialize)]
-pub struct BatchRequest {
-    pub operations: Vec<BatchOperation>,
 }
 
 /// Serialize an `Option<Option<String>>` with the double-Option (absent != null) semantics: the OUTER
@@ -534,61 +396,6 @@ pub struct DraftWriteResponse {
     pub receipt_error: Option<String>,
 }
 
-/// `GET /knowledge/documents/:id/history` response (paginated metadata; no content bodies — those load
-/// lazily via [`load_history_version`]).
-#[derive(Debug, Clone, Deserialize)]
-pub struct HistoryListResponse {
-    pub rich_document_id: String,
-    pub current_version: i64,
-    pub versions: Value,
-    pub total_versions: i64,
-    pub limit: i64,
-    pub offset: i64,
-    #[serde(default)]
-    pub authority_label: Option<String>,
-}
-
-/// `GET /knowledge/documents/:id/history/:v` response (one revision incl. its content body).
-#[derive(Debug, Clone, Deserialize)]
-pub struct HistoryVersionResponse {
-    pub rich_document_id: String,
-    pub version: Value,
-}
-
-/// `GET /knowledge/documents/:id/projection?format=` response. `projection` is the rendered string in
-/// the requested format (rendering never mutates authority).
-#[derive(Debug, Clone, Deserialize)]
-pub struct ProjectionResponse {
-    pub rich_document_id: String,
-    pub projection: Value,
-}
-
-/// `GET /knowledge/documents/:id/embeds` response.
-#[derive(Debug, Clone, Deserialize)]
-pub struct EmbedListResponse {
-    pub rich_document_id: String,
-    pub embeds: Value,
-}
-
-/// `GET /knowledge/documents/:id/embeds/broken` response.
-#[derive(Debug, Clone, Deserialize)]
-pub struct BrokenEmbedListResponse {
-    pub rich_document_id: String,
-    pub broken_embeds: Value,
-    #[serde(default)]
-    pub available_actions: Vec<String>,
-}
-
-/// `POST /knowledge/documents/embeds/:embed_id/repair` response.
-#[derive(Debug, Clone, Deserialize)]
-pub struct RepairEmbedResponse {
-    pub embed: Value,
-    #[serde(default)]
-    pub save_receipt_event_id: Option<String>,
-    #[serde(default)]
-    pub receipt_error: Option<String>,
-}
-
 /// `GET /knowledge/documents/:id/backlinks` / `POST .../backlinks` (rebuild) response.
 #[derive(Debug, Clone, Deserialize)]
 pub struct BacklinksResponse {
@@ -606,14 +413,6 @@ pub struct MoveDocumentResponse {
     pub save_receipt_event_id: Option<String>,
     #[serde(default)]
     pub receipt_error: Option<String>,
-}
-
-/// `POST /knowledge/documents/batch` response (per-item results + counts).
-#[derive(Debug, Clone, Deserialize)]
-pub struct BatchResponse {
-    pub results: Value,
-    pub succeeded: usize,
-    pub failed: usize,
 }
 
 // ════════════════════════════════════════════════════════════════════════════════════════════════
@@ -740,20 +539,6 @@ impl KnowledgeDocumentsClient {
             .await
     }
 
-    // ── Route 2: POST /knowledge/documents/import — import a snippet into a new document. ────────
-    /// Calls `POST /knowledge/documents/import` (import_document).
-    pub async fn import_document(
-        &self,
-        headers: &HskDocumentHeaders,
-        body: &ImportDocumentRequest,
-    ) -> DocResult<DocumentWriteResponse> {
-        let builder = self
-            .client
-            .post(self.url("/knowledge/documents/import"))
-            .json(body);
-        self.send_json(headers.apply(builder)).await
-    }
-
     // ── Route 3: GET /knowledge/documents/:id — load document + block tree + code nodes. ────────
     /// Calls `GET /knowledge/documents/:document_id` (load_document).
     pub async fn load_document(
@@ -825,110 +610,6 @@ impl KnowledgeDocumentsClient {
         self.send_json(headers.apply(builder)).await
     }
 
-    // ── Route 8: GET /knowledge/documents/:id/blocks — typed block tree only. ───────────────────
-    /// Calls `GET /knowledge/documents/:document_id/blocks` (load_blocks).
-    pub async fn load_blocks(
-        &self,
-        headers: &HskDocumentHeaders,
-        document_id: &str,
-    ) -> DocResult<BlockTreeResponse> {
-        let builder = self
-            .client
-            .get(self.url(&format!("/knowledge/documents/{document_id}/blocks")));
-        self.send_json(headers.apply(builder)).await
-    }
-
-    // ── Route 9: GET /knowledge/documents/:id/history — paginated revision metadata. ────────────
-    /// Calls `GET /knowledge/documents/:document_id/history?limit=&offset=` (load_history). `limit` is
-    /// clamped CLIENT-SIDE to 1..=[`HISTORY_MAX_LIMIT`] and `offset` to >= 0 so the request never
-    /// relies on server clamping (RISK: over-fetch / truncation confusion).
-    pub async fn load_history(
-        &self,
-        headers: &HskDocumentHeaders,
-        document_id: &str,
-        limit: i64,
-        offset: i64,
-    ) -> DocResult<HistoryListResponse> {
-        let limit = limit.clamp(1, HISTORY_MAX_LIMIT);
-        let offset = offset.max(0);
-        let builder = self
-            .client
-            .get(self.url(&format!("/knowledge/documents/{document_id}/history")))
-            .query(&[("limit", limit), ("offset", offset)]);
-        self.send_json(headers.apply(builder)).await
-    }
-
-    // ── Route 10: GET /knowledge/documents/:id/history/:v — one revision incl. content. ─────────
-    /// Calls `GET /knowledge/documents/:document_id/history/:doc_version` (load_history_version).
-    pub async fn load_history_version(
-        &self,
-        headers: &HskDocumentHeaders,
-        document_id: &str,
-        doc_version: i64,
-    ) -> DocResult<HistoryVersionResponse> {
-        let builder = self.client.get(self.url(&format!(
-            "/knowledge/documents/{document_id}/history/{doc_version}"
-        )));
-        self.send_json(headers.apply(builder)).await
-    }
-
-    // ── Route 11: GET /knowledge/documents/:id/projection?format= — render a projection. ────────
-    /// Calls `GET /knowledge/documents/:document_id/projection?format=` (export_projection). `format`
-    /// is one of `markdown` | `html` | `plain_text` | `wiki_loom` | `context_bundle`.
-    pub async fn export_projection(
-        &self,
-        headers: &HskDocumentHeaders,
-        document_id: &str,
-        format: &str,
-    ) -> DocResult<ProjectionResponse> {
-        let builder = self
-            .client
-            .get(self.url(&format!("/knowledge/documents/{document_id}/projection")))
-            .query(&[("format", format)]);
-        self.send_json(headers.apply(builder)).await
-    }
-
-    // ── Route 12: GET /knowledge/documents/:id/embeds — typed embed refs. ───────────────────────
-    /// Calls `GET /knowledge/documents/:document_id/embeds` (list_embeds).
-    pub async fn list_embeds(
-        &self,
-        headers: &HskDocumentHeaders,
-        document_id: &str,
-    ) -> DocResult<EmbedListResponse> {
-        let builder = self
-            .client
-            .get(self.url(&format!("/knowledge/documents/{document_id}/embeds")));
-        self.send_json(headers.apply(builder)).await
-    }
-
-    // ── Route 13: GET /knowledge/documents/:id/embeds/broken — broken-embed repair queue. ───────
-    /// Calls `GET /knowledge/documents/:document_id/embeds/broken` (list_broken_embeds).
-    pub async fn list_broken_embeds(
-        &self,
-        headers: &HskDocumentHeaders,
-        document_id: &str,
-    ) -> DocResult<BrokenEmbedListResponse> {
-        let builder = self
-            .client
-            .get(self.url(&format!("/knowledge/documents/{document_id}/embeds/broken")));
-        self.send_json(headers.apply(builder)).await
-    }
-
-    // ── Route 14: POST /knowledge/documents/embeds/:embed_id/repair — mark/repair an embed. ─────
-    /// Calls `POST /knowledge/documents/embeds/:embed_id/repair` (repair_embed).
-    pub async fn repair_embed(
-        &self,
-        headers: &HskDocumentHeaders,
-        embed_id: &str,
-        body: &RepairEmbedRequest,
-    ) -> DocResult<RepairEmbedResponse> {
-        let builder = self
-            .client
-            .post(self.url(&format!("/knowledge/documents/embeds/{embed_id}/repair")))
-            .json(body);
-        self.send_json(headers.apply(builder)).await
-    }
-
     // ── Route 15: GET /knowledge/documents/:id/backlinks — forward backlinks. ───────────────────
     /// Calls `GET /knowledge/documents/:document_id/backlinks` (list_backlinks).
     pub async fn list_backlinks(
@@ -939,20 +620,6 @@ impl KnowledgeDocumentsClient {
         let builder = self
             .client
             .get(self.url(&format!("/knowledge/documents/{document_id}/backlinks")));
-        self.send_json(headers.apply(builder)).await
-    }
-
-    // ── Route 16: POST /knowledge/documents/:id/backlinks — rebuild backlinks. ──────────────────
-    /// Calls `POST /knowledge/documents/:document_id/backlinks` (rebuild_backlinks). Requires the
-    /// `Index` permission server-side (a read-only kind 403s).
-    pub async fn rebuild_backlinks(
-        &self,
-        headers: &HskDocumentHeaders,
-        document_id: &str,
-    ) -> DocResult<BacklinksResponse> {
-        let builder = self
-            .client
-            .post(self.url(&format!("/knowledge/documents/{document_id}/backlinks")));
         self.send_json(headers.apply(builder)).await
     }
 
@@ -984,33 +651,6 @@ impl KnowledgeDocumentsClient {
         let builder = self
             .client
             .post(self.url(&format!("/knowledge/documents/{document_id}/move")))
-            .json(body);
-        self.send_json(headers.apply(builder)).await
-    }
-
-    // ── Route 19: POST /knowledge/documents/batch — bounded batch ops. ──────────────────────────
-    /// Calls `POST /knowledge/documents/batch` (batch_documents). The operation count is guarded
-    /// CLIENT-SIDE to 1..=[`BATCH_MAX_OPERATIONS`] BEFORE sending: an empty list is
-    /// [`KnowledgeDocumentsError::BatchEmpty`] and an over-large list is
-    /// [`KnowledgeDocumentsError::BatchTooLarge`], so a runtime backend 400 on a bad batch size is
-    /// caught before the round-trip (RISK: runtime errors on large batches).
-    pub async fn batch_documents(
-        &self,
-        headers: &HskDocumentHeaders,
-        body: &BatchRequest,
-    ) -> DocResult<BatchResponse> {
-        if body.operations.is_empty() {
-            return Err(KnowledgeDocumentsError::BatchEmpty);
-        }
-        if body.operations.len() > BATCH_MAX_OPERATIONS {
-            return Err(KnowledgeDocumentsError::BatchTooLarge {
-                len: body.operations.len(),
-                max: BATCH_MAX_OPERATIONS,
-            });
-        }
-        let builder = self
-            .client
-            .post(self.url("/knowledge/documents/batch"))
             .json(body);
         self.send_json(headers.apply(builder)).await
     }

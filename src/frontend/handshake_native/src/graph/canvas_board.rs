@@ -11,28 +11,8 @@
 //! ONE canvas-to-screen / screen-to-canvas transform pair used by BOTH the draw pass and the hit-test
 //! pass (RISK-1 / MC-1).
 //!
-//! Backend authority is SurrealDB + EventLedger; this widget is a projection. Every mutating action is
-//! a typed [`CanvasEvent`] the host applies through [`crate::backend_client::CanvasBoardClient`]
-//! (off the UI thread), then re-fetches the board + re-resolves live titles — never a per-frame fetch.
-//!
-//! ## Backend reality (verified read-only — the MT-022/023/024 lesson)
-//!
-//! The MT contract's `binds_backend_api` URLs were STALE (the `.../loom/canvas/{cb}/...` shape does not
-//! exist). Verified against `src/backend/handshake_core/src/api/loom.rs` + `storage/loom.rs`, the REAL
-//! routes the host drives through [`crate::backend_client::CanvasBoardClient`] are:
-//!   - `GET    /workspaces/:ws/loom/canvas-boards/:block_id`            getCanvasBoard -> LoomCanvasBoardView
-//!   - `PUT    /workspaces/:ws/loom/canvas-boards/:block_id/viewport`   updateViewport  body `{board_state:{pan_x,pan_y,zoom,schema_id}}`
-//!   - `POST   /workspaces/:ws/loom/canvas-boards/:block_id/placements` placeBlock      body `{placed_block_id,x,y,w,h}`
-//!   - `POST   /workspaces/:ws/loom/canvas-boards/:block_id/cards`      createCard      body `{title,body,x,y,w,h}`
-//!   - `PATCH  /workspaces/:ws/loom/canvas-placements/:placement_id`    updatePlacement body `{group_id}` (NOT `.../canvas/{cb}/placements/{p}`)
-//!   - `DELETE /workspaces/:ws/loom/canvas-placements/:placement_id`    removePlacement
-//!   - `POST   /workspaces/:ws/loom/edges`                              createLoomEdge  body `{source_block_id,target_block_id,edge_type:"mention",created_by:"user"}`
-//!   - `POST   /workspaces/:ws/loom/canvas-boards/:block_id/visual-edges` addVisualEdge body `{from_placement_id,to_placement_id}`
-//!   - `GET    /workspaces/:ws/loom/blocks/:block_id`                   getLoomBlock -> LoomBlock (live title)
-//!
-//! Placement `x/y/w/h` are `f64` on the wire; the widget keeps them as `f32` for egui math and the host
-//! round-trips through the f64 client. The board viewport persists under `board_state.{pan_x,pan_y,zoom}`
-//! (NOT a top-level `{pan_x,pan_y,zoom}` body — that was the contract's stale shape).
+//! The backend holds the canvas; this widget shows it. Every change goes out as a [`CanvasEvent`] to
+//! `handshake_app_state_canvas`, which asks the backend and then loads the canvas again.
 //!
 //! ## Repaint discipline (the MT-015 idle-repaint lesson)
 //!
@@ -65,6 +45,13 @@ use crate::accessibility::knowledge_action_registry::{
     CANVAS_CONTROL_CATALOG,
 };
 use crate::theme::HsPalette;
+use handshake_app_state_canvas::card::{BlockError, LiveBlock};
+pub use handshake_app_state_canvas::card::{CanvasCardKind, CanvasLinkResolution, CanvasPlacementCard, VisualEdge};
+use handshake_app_state_canvas::{Loaded, RemovalReceipt, ViewportReceipt};
+
+fn card_rect(card: &CanvasPlacementCard) -> Rect {
+    Rect::from_min_size(Pos2::new(card.x, card.y), Vec2::new(card.w, card.h))
+}
 
 /// Default card dimensions on a drop / new card (React `DEFAULT_CARD_W` / `DEFAULT_CARD_H`).
 pub const DEFAULT_CARD_W: f32 = 200.0;
@@ -463,7 +450,7 @@ struct PendingViewportAction {
     requested_zoom: f32,
     /// Exact successful PUT receipt. Matching numeric state alone is insufficient because another
     /// writer may persist the same values; only this EventLedger revision can close the action.
-    receipt: Option<crate::backend_client::CanvasViewportMutationReceipt>,
+    receipt: Option<ViewportReceipt>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -492,38 +479,7 @@ struct PendingPlacementRemoval {
     /// Exact backend receipt for the DELETE transaction. The refreshed projection and source-block
     /// probe cannot terminalize this action until this receipt has been correlated to the pending
     /// workspace/board/placement/source identities.
-    receipt: Option<crate::backend_client::CanvasPlacementRemovalReceipt>,
-}
-
-/// What backs a placement card, deciding whether it is INLINE-EDITABLE on the canvas (WP-KERNEL-012
-/// MT-061, the load-bearing reference-not-copy gate, AC-061-5).
-///
-/// - [`CanvasCardKind::TextCard`]: a FREE-TEXT card created via the cards endpoint (a `note` LoomBlock the
-///   canvas owns the editing surface for). Double-click enters in-place editing; committing would mutate
-///   only THAT card's own content. NOTE (MT-061 typed blocker): commit currently emits
-///   [`CanvasEvent::TextCardEditBlocked`] — the cards endpoint is create-only and the real edit route
-///   (`PUT /knowledge/documents/:id/save`) was not bound by this MT (RISK-061-5 / MC-061-5).
-/// - [`CanvasCardKind::BlockRef`]: a placed REFERENCE to an existing Loom block (the MT-026 default).
-///   NEVER inline-editable — double-clicking navigates to the block. This preserves reference-not-copy:
-///   a canvas edit can never fork or copy the underlying block.
-///
-/// The host sets `TextCard` for placements it created through `createCard` (it holds the
-/// `CreateCanvasCardResponse`); every other placement defaults to `BlockRef`. The widget NEVER guesses
-/// from content_type — the kind is an explicit, testable flag.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum CanvasCardKind {
-    /// A free-text note card the canvas can inline-edit (its content is the card's own RichDocument).
-    TextCard,
-    /// A reference to an existing Loom block — navigate on double-click, never inline-edit (default).
-    #[default]
-    BlockRef,
-}
-
-impl CanvasCardKind {
-    /// `true` only for a free-text card (the inline editor gate — AC-061-5 reference-not-copy).
-    pub fn is_text_card(self) -> bool {
-        matches!(self, CanvasCardKind::TextCard)
-    }
+    receipt: Option<RemovalReceipt>,
 }
 
 /// Which kind of edge `Draw edge` creates. `Semantic` calls `createLoomEdge` (a real, graph-authority
@@ -549,181 +505,6 @@ impl EdgeMode {
             EdgeMode::Semantic => EdgeMode::Visual,
             EdgeMode::Visual => EdgeMode::Semantic,
         }
-    }
-}
-
-/// Resolution state for a block-reference card. Loading is deliberately distinct from a confirmed
-/// unresolved reference: only the latter may offer "Create note from link", and only when the real
-/// source title survived the drag/import boundary.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum CanvasLinkResolution {
-    Loading,
-    Resolved,
-    Unresolved { title: Option<String> },
-    Failed { reason: String },
-}
-
-/// One placement card rendered by the board: a block-id REFERENCE positioned on the canvas with its
-/// resolved-once live title + content_type (NEVER copied content).
-#[derive(Debug, Clone, PartialEq)]
-pub struct CanvasPlacementCard {
-    pub placement_id: String,
-    pub placed_block_id: String,
-    pub x: f32,
-    pub y: f32,
-    pub w: f32,
-    pub h: f32,
-    pub z_index: i32,
-    pub group_id: Option<String>,
-    /// Live block title resolved ONCE on load via `getLoomBlock` (reference, not copy). `None` => the
-    /// block is missing -> "(stale reference)".
-    pub live_title: Option<String>,
-    /// Explicit live-resolution phase. This prevents a not-yet-resolved reference from being mistaken
-    /// for a confirmed broken link and prevents an opaque block id from becoming a note title.
-    pub link_resolution: CanvasLinkResolution,
-    /// Live block content_type (muted subtitle). `None` when unresolved.
-    pub live_content_type: Option<String>,
-    /// WP-KERNEL-012 MT-032 (E5 "everything is a Loom block"): the backend-computed content hash read
-    /// from the resolved `LoomBlock` (getLoomBlock carries `content_hash`). `None` when unresolved or
-    /// the backend block had no hash. Shown as a short suffix on the `loom://` chip; READ-ONLY (the
-    /// canvas never writes a hash — the backend computes it).
-    pub loom_content_hash: Option<String>,
-    /// WP-KERNEL-012 MT-061: what backs this card, deciding inline-editability (reference-not-copy gate,
-    /// AC-061-5). Defaults to [`CanvasCardKind::BlockRef`] (the MT-026 reference semantics). The host sets
-    /// [`CanvasCardKind::TextCard`] for free-text cards it created via `createCard`.
-    pub card_kind: CanvasCardKind,
-    /// WP-KERNEL-012 MT-061: the free-text card's body (markdown), resolved on load for a [`TextCard`].
-    /// Seeds the in-place editor's buffer so a double-click opens the card with its existing content.
-    /// `None`/empty for a block reference (which is never inline-edited). The board never copies a block's
-    /// content here — this is only ever a text card's OWN body.
-    ///
-    /// [`TextCard`]: CanvasCardKind::TextCard
-    pub live_body: Option<String>,
-    /// MT-033: the Atelier items this card stands for, each `"{refKind}:{item_id}"`, as stored on the
-    /// placement. Empty for an ordinary card.
-    pub atelier_refs: Vec<String>,
-}
-
-impl CanvasPlacementCard {
-    /// A placement with no resolved live block yet (the host fills `live_title`/`live_content_type`
-    /// after the `getLoomBlock` resolve cycle).
-    pub fn new(
-        placement_id: impl Into<String>,
-        placed_block_id: impl Into<String>,
-        x: f32,
-        y: f32,
-        w: f32,
-        h: f32,
-    ) -> Self {
-        Self {
-            placement_id: placement_id.into(),
-            placed_block_id: placed_block_id.into(),
-            x,
-            y,
-            w,
-            h,
-            z_index: 0,
-            group_id: None,
-            live_title: None,
-            link_resolution: CanvasLinkResolution::Loading,
-            live_content_type: None,
-            loom_content_hash: None,
-            card_kind: CanvasCardKind::BlockRef,
-            live_body: None,
-            atelier_refs: Vec::new(),
-        }
-    }
-
-    /// The line a card shows under its title: the block's type and what it stands for in Atelier.
-    fn subtitle(&self) -> Option<String> {
-        let atelier = match crate::interop::drag_payload::atelier_open_targets(&self.atelier_refs)
-            .as_slice()
-        {
-            [] => None,
-            [only] => only
-                .split_once(':')
-                .map(|(kind, _)| format!("Atelier {kind}")),
-            several => Some(format!("{} Atelier items", several.len())),
-        };
-        match (self.live_content_type.clone(), atelier) {
-            (Some(content_type), Some(atelier)) => Some(format!("{content_type} · {atelier}")),
-            (content_type, atelier) => content_type.or(atelier),
-        }
-    }
-
-    pub fn mark_live_resolved(
-        &mut self,
-        title: Option<String>,
-        content_type: String,
-        content_hash: Option<String>,
-    ) {
-        self.live_title = title;
-        self.live_content_type = Some(content_type);
-        self.loom_content_hash = content_hash;
-        self.link_resolution = CanvasLinkResolution::Resolved;
-    }
-
-    pub fn mark_live_unresolved(&mut self, title: Option<String>) {
-        self.live_title = None;
-        self.live_content_type = None;
-        self.loom_content_hash = None;
-        self.link_resolution = CanvasLinkResolution::Unresolved {
-            title: title.filter(|value| !value.trim().is_empty()),
-        };
-    }
-
-    pub fn mark_live_failed(&mut self, reason: impl Into<String>) {
-        self.live_title = None;
-        self.live_content_type = None;
-        self.loom_content_hash = None;
-        self.link_resolution = CanvasLinkResolution::Failed {
-            reason: reason.into(),
-        };
-    }
-
-    pub fn unresolved_link_title(&self) -> Option<&str> {
-        match &self.link_resolution {
-            CanvasLinkResolution::Unresolved { title: Some(title) } if !title.trim().is_empty() => {
-                Some(title.as_str())
-            }
-            _ => None,
-        }
-    }
-
-    /// The `loom://{workspace_id}/{placed_block_id}` address of the block this card references, when
-    /// `placed_block_id` is non-empty (MT-032). `None` for a placement with no block id (RISK-3: the
-    /// chip is then skipped — no panic, no fabricated `loom://` URI). `workspace_id` is the board's.
-    pub fn loom_addr(&self, workspace_id: &str) -> Option<crate::loom_address::LoomBlockAddr> {
-        let addr = crate::loom_address::LoomBlockAddr::new(workspace_id, &self.placed_block_id);
-        addr.is_addressable().then_some(addr)
-    }
-
-    /// The display title: the live block title, or `(stale reference)` when the referenced block could
-    /// not be resolved (AC1 / AC4 — never a copied content string).
-    pub fn display_title(&self) -> &str {
-        match &self.live_title {
-            Some(t) if !t.trim().is_empty() => t.as_str(),
-            _ => match &self.link_resolution {
-                CanvasLinkResolution::Loading => "(loading reference)",
-                CanvasLinkResolution::Unresolved { title: Some(title) }
-                    if !title.trim().is_empty() =>
-                {
-                    title.as_str()
-                }
-                CanvasLinkResolution::Failed { .. } => "(reference unavailable)",
-                _ => "(stale reference)",
-            },
-        }
-    }
-
-    /// This card's rect in CANVAS space (`[x, y, x+w, y+h]`).
-    fn canvas_rect(&self) -> Rect {
-        Rect::from_min_size(Pos2::new(self.x, self.y), Vec2::new(self.w, self.h))
-    }
-
-    /// This card's centre in CANVAS space (visual-edge endpoint).
-    fn canvas_center(&self) -> Pos2 {
-        Pos2::new(self.x + self.w * 0.5, self.y + self.h * 0.5)
     }
 }
 
@@ -754,7 +535,7 @@ pub fn placement_menu_availability(
         unresolved_link: has_block
             && !card.card_kind.is_text_card()
             && card.unresolved_link_title().is_some(),
-        atelier_targets: crate::interop::drag_payload::atelier_open_targets(&card.atelier_refs)
+        atelier_targets: handshake_app_state_atelier_item::atelier_open_targets(&card.atelier_refs)
             .len(),
     }
 }
@@ -773,14 +554,6 @@ pub enum CanvasProjectionState {
         workspace_id: String,
         canvas_block_id: String,
     },
-}
-
-/// A visual-only edge between two placements (board decoration; NOT a `loom_edge`).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct VisualEdge {
-    pub visual_edge_id: String,
-    pub from_placement_id: String,
-    pub to_placement_id: String,
 }
 
 /// The typed inter-panel drag payload a Loom block source (folder tree, graph view, search result)
@@ -1233,10 +1006,7 @@ impl LoomCanvasBoard {
     pub fn apply_live_block_resolution(
         &mut self,
         block_id: &str,
-        result: &Result<
-            crate::backend_client::LiveBlock,
-            crate::backend_client::LiveBlockResolveError,
-        >,
+        result: &Result<LiveBlock, BlockError>,
     ) -> bool {
         let title_hint = self.unresolved_title_hints.get(block_id).cloned();
         let mut matched = false;
@@ -1247,15 +1017,11 @@ impl LoomCanvasBoard {
         {
             matched = true;
             match result {
-                Ok((title, content_type, content_hash)) => card.mark_live_resolved(
-                    title.clone(),
-                    content_type.clone(),
-                    content_hash.clone(),
-                ),
-                Err(crate::backend_client::LiveBlockResolveError::Missing) => {
+                Ok(block) => card.mark_live_resolved(block),
+                Err(BlockError::Missing) => {
                     card.mark_live_unresolved(title_hint.clone())
                 }
-                Err(crate::backend_client::LiveBlockResolveError::Unavailable(reason)) => {
+                Err(BlockError::Unavailable(reason)) => {
                     card.mark_live_failed(reason.clone())
                 }
             }
@@ -1594,7 +1360,7 @@ impl LoomCanvasBoard {
         &mut self,
         action_id: &str,
         action_generation: u64,
-        receipt: crate::backend_client::CanvasViewportMutationReceipt,
+        receipt: ViewportReceipt,
     ) -> Result<bool, String> {
         let Some(pending) = self.pending_viewport.as_mut() else {
             return Ok(false);
@@ -1813,7 +1579,7 @@ impl LoomCanvasBoard {
     /// different board, placement, or source block fails closed and never advances the proof.
     pub fn apply_placement_removal_receipt(
         &mut self,
-        receipt: crate::backend_client::CanvasPlacementRemovalReceipt,
+        receipt: RemovalReceipt,
     ) -> Result<bool, String> {
         let Some(pending) = self.pending_removal.as_mut() else {
             return Ok(false);
@@ -1920,31 +1686,12 @@ impl LoomCanvasBoard {
         }
     }
 
-    /// The block ids the host must additionally resolve through `getLoomBlock` so a removal receipt can
-    /// carry an EXPLICIT source-block existence confirmation. The removed placement is gone from the
-    /// board, so its source block would otherwise never be probed again.
-    pub fn retention_probe_block_ids(&self) -> Vec<String> {
-        match &self.pending_removal {
-            Some(pending)
-                if pending.absent_board_generation.is_some()
-                    && pending.receipt.is_some()
-                    && !pending.placed_block_id.trim().is_empty() =>
-            {
-                vec![pending.placed_block_id.clone()]
-            }
-            _ => Vec::new(),
-        }
-    }
-
     /// Terminalize a pending removal with the explicit source-block retention proof. Returns `true`
     /// when this delivery closed the removal receipt.
     fn complete_removal_with_source_proof(
         &mut self,
         block_id: &str,
-        result: &Result<
-            crate::backend_client::LiveBlock,
-            crate::backend_client::LiveBlockResolveError,
-        >,
+        result: &Result<LiveBlock, BlockError>,
     ) -> bool {
         let Some(pending) = self.pending_removal.clone() else {
             return false;
@@ -1959,13 +1706,13 @@ impl LoomCanvasBoard {
             return false;
         };
         let (source_present, content_type, failure) = match result {
-            Ok((_, content_type, _)) => (true, Some(content_type.clone()), None),
-            Err(crate::backend_client::LiveBlockResolveError::Missing) => (
+            Ok(block) => (true, Some(block.content_type.clone()), None),
+            Err(BlockError::Missing) => (
                 false,
                 None,
                 Some("source block is ABSENT after placement removal".to_owned()),
             ),
-            Err(crate::backend_client::LiveBlockResolveError::Unavailable(reason)) => (
+            Err(BlockError::Unavailable(reason)) => (
                 false,
                 None,
                 Some(format!("source-block retention unproven: {reason}")),
@@ -2055,13 +1802,10 @@ impl LoomCanvasBoard {
     /// Apply a fetched board projection together with its SurrealDB/EventLedger revision identity.
     pub fn set_authoritative_board(
         &mut self,
-        placements: Vec<CanvasPlacementCard>,
-        visual_edges: Vec<VisualEdge>,
-        pan: Vec2,
-        zoom: f32,
-        updated_at: String,
-        event_ledger_event_id: String,
+        loaded: Loaded,
     ) {
+        let Loaded { placements, visual_edges, pan_x, pan_y, zoom, updated_at, event_ledger_event_id } = loaded;
+        let pan = Vec2::new(pan_x, pan_y);
         self.placements = placements;
         self.visual_edges = visual_edges;
         self.authoritative_updated_at = updated_at;
@@ -2125,32 +1869,6 @@ impl LoomCanvasBoard {
         self.observe_removal_refresh();
     }
 
-    /// WP-KERNEL-012 MT-080 FIX A: mark every placement whose `placed_block_id` the host recorded as a
-    /// free-text card (created via `AddCard`) as a [`CanvasCardKind::TextCard`], so the inline text-card
-    /// editor is REACHABLE after a `getCanvasBoard` (re-)load. The backend `LoomCanvasPlacement` carries no
-    /// card-vs-reference field (a card is just a `note`-block reference), so `placement_from_json` defaults
-    /// every placement to `BlockRef`; the host — the only authority that knows which placements it created
-    /// as cards — re-applies the mark here after each load. Reference-not-copy safe: this NEVER copies
-    /// block content; `live_body` is only seeded to an empty buffer when absent so a double-click opens an
-    /// editable (initially empty) card. A placement already marked `TextCard` is left untouched. Called by
-    /// the host right after [`Self::set_board`].
-    pub fn mark_text_cards(&mut self, text_card_block_ids: &HashSet<String>) {
-        if text_card_block_ids.is_empty() {
-            return;
-        }
-        for card in &mut self.placements {
-            if card.card_kind.is_text_card() {
-                continue;
-            }
-            if text_card_block_ids.contains(&card.placed_block_id) {
-                card.card_kind = CanvasCardKind::TextCard;
-                if card.live_body.is_none() {
-                    card.live_body = Some(String::new());
-                }
-            }
-        }
-    }
-
     /// WP-KERNEL-012 MT-080 FIX A: the edit-entry decision a double-click on a card makes. A
     /// [`CanvasCardKind::TextCard`] ENTERS in-place editing (its own body seeds the buffer — never a block
     /// copy); a [`CanvasCardKind::BlockRef`] navigates to its block instead (reference-not-copy gate). This
@@ -2200,7 +1918,7 @@ impl LoomCanvasBoard {
         indices.sort_by(|&a, &b| self.placements[b].z_index.cmp(&self.placements[a].z_index));
         indices
             .into_iter()
-            .find(|&i| self.placements[i].canvas_rect().contains(canvas_pos))
+            .find(|&i| card_rect(&self.placements[i]).contains(canvas_pos))
     }
 
     /// Apply a scroll-wheel zoom around `pointer` (zoom-to-pointer): keep the canvas point under the
@@ -2846,7 +2564,7 @@ impl LoomCanvasBoard {
                 let id = egui::Id::new(placement_author_id(&card.placement_id));
                 crate::context_menu::model_asked(ui.ctx(), id)
             })
-            .map(|card| (card.placement_id.clone(), self.canvas_to_screen(card.canvas_center(), origin)));
+            .map(|card| (card.placement_id.clone(), self.canvas_to_screen(card_rect(card).center(), origin)));
         let clicked_pos = canvas_resp
             .secondary_clicked()
             .then(|| canvas_resp.interact_pointer_pos())
@@ -2891,7 +2609,7 @@ impl LoomCanvasBoard {
                     crate::context_menu::request_open(
                         ui.ctx(),
                         canvas_resp.id,
-                        self.canvas_to_screen(card.canvas_center(), origin),
+                        self.canvas_to_screen(card_rect(card).center(), origin),
                     );
                 }
                 let block_id = card.placed_block_id.clone();
@@ -3442,8 +3160,8 @@ impl LoomCanvasBoard {
                 .iter()
                 .find(|p| p.placement_id == edge.to_placement_id);
             if let (Some(from), Some(to)) = (from, to) {
-                let a = self.canvas_to_screen(from.canvas_center(), origin);
-                let b = self.canvas_to_screen(to.canvas_center(), origin);
+                let a = self.canvas_to_screen(card_rect(from).center(), origin);
+                let b = self.canvas_to_screen(card_rect(to).center(), origin);
                 draw_dashed_line(painter, a, b, stroke);
             }
         }
@@ -3467,7 +3185,7 @@ impl LoomCanvasBoard {
         // `&mut self` for the resize accumulator + inline editor without overlapping borrows.
         let placement_id = self.placements[idx].placement_id.clone();
         let placed_block_id = self.placements[idx].placed_block_id.clone();
-        let canvas_rect = self.placements[idx].canvas_rect();
+        let canvas_rect = card_rect(&self.placements[idx]);
         let screen_min = self.canvas_to_screen(canvas_rect.min, origin);
         let screen_max = self.canvas_to_screen(canvas_rect.max, origin);
         let screen_rect = Rect::from_min_max(screen_min, screen_max);
@@ -3505,8 +3223,11 @@ impl LoomCanvasBoard {
         // for any placement that maps to a real Loom block (RISK-3: skipped — no panic, no fabricated
         // URI — when `placed_block_id` is empty). The chip shows the full loom:// address; a resolved
         // content_hash adds a short ` #<8hex>` suffix (READ from the backend block, never written).
-        let chip_text = self.placements[idx]
-            .loom_addr(&self.workspace_id)
+        let chip_text = Some(crate::loom_address::LoomBlockAddr::new(
+            &self.workspace_id,
+            &self.placements[idx].placed_block_id,
+        ))
+            .filter(|addr| addr.is_addressable())
             .map(|addr| {
                 let mut s = addr.to_uri();
                 if let Some(hash) = self.placements[idx]

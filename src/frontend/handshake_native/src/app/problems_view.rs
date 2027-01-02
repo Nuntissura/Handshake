@@ -265,7 +265,7 @@ impl HandshakeApp {
             // A document behind another tab is not drawn, so its reports are taken in here.
             panel.drain_lsp_diagnostics();
             let path = documents::plain(std::path::Path::new(&path));
-            open.push(crate::source_control::same_file_key(std::path::Path::new(&path)));
+            open.push(same_file_key(std::path::Path::new(&path)));
             files.extend(File::read(content_id, path, &panel.diagnostic_markers()));
         }
         let problems = &mut self.problems;
@@ -279,7 +279,7 @@ impl HandshakeApp {
                 let reports = at.reports.lock().unwrap_or_else(|error| error.into_inner());
                 files.extend(reports.files.iter().filter_map(|(path, reports)| {
                     let path = documents::plain(path);
-                    let shown = open.contains(&crate::source_control::same_file_key(std::path::Path::new(&path)));
+                    let shown = open.contains(&same_file_key(std::path::Path::new(&path)));
                     if shown { None } else { File::reported(path, reports) }
                 }));
             }
@@ -341,4 +341,11 @@ impl HandshakeApp {
             self.open_content_on_active_pane(PaneType::Problems, None);
         }
     }
+}
+
+/// The same file has the same key, however its path is written. Windows does not look at capitals.
+fn same_file_key(path: &std::path::Path) -> String {
+    let path = path.to_string_lossy().replace('\\', "/");
+    let path = path.trim_start_matches("//?/").trim_end_matches('/');
+    if cfg!(windows) { path.to_lowercase() } else { path.to_owned() }
 }

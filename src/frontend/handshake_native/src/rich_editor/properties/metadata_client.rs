@@ -91,10 +91,6 @@ fn document_client_error_to_metadata_error(
         KnowledgeDocumentsError::TitleAmbiguous { detail } => {
             MetadataError::ServerError(format!("ambiguous title: {detail}"))
         }
-        KnowledgeDocumentsError::BatchTooLarge { len, max } => {
-            MetadataError::ServerError(format!("batch too large: {len} > {max}"))
-        }
-        KnowledgeDocumentsError::BatchEmpty => MetadataError::ServerError("batch empty".into()),
     }
 }
 

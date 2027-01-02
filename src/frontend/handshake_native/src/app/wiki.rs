@@ -86,7 +86,7 @@ impl HandshakeApp {
             return self.open_content_on_active_pane(placeholder_pane_type(WIKI_PAGE_PANE_LABEL), Some(page));
         }
         self.open_quick_switcher();
-        crate::quick_switcher::prime_query(ctx, self.quick_switcher_open_count, "wiki");
+        self.quick_switcher.acts.push(handshake_app_state_quick_switcher::Act::Type("wiki".to_owned()));
         self.quick_switcher_nav_status =
             Some("No active wiki projection. Choose a wiki page from Quick Switcher.".to_owned());
         true

@@ -3,8 +3,7 @@
 //! Method names, the registry, capture tickets and snapshot demand are shared with the Vulkan shell. What stays here is
 //! egui's own: the effect tickets as widgets acknowledge them, and the output plugin that publishes detached viewports.
 
-use std::sync::{atomic::Ordering, Arc};
-use std::time::Instant;
+use std::sync::atomic::Ordering;
 
 use crate::mcp::host::EguiHost;
 pub use mcp_wire::argus::{
@@ -19,19 +18,6 @@ pub type ArgusWindowDescriptor = mcp_wire::argus::ArgusWindowDescriptor<EguiHost
 pub type WindowSnapshotRegistry = mcp_wire::argus::WindowSnapshotRegistry<EguiHost>;
 pub(crate) type RegisteredWindow = mcp_wire::argus::RegisteredWindow<EguiHost>;
 pub(crate) type WindowCaptureTicket = mcp_wire::argus::WindowCaptureTicket<EguiHost>;
-
-/// Admit only the actual root raw-input viewport. Unknown/child viewports never acquire a root
-/// reservation or receive an injected event through this bridge.
-pub(crate) fn register_action_effect(
-    ctx: &egui::Context,
-    viewport: egui::ViewportId,
-    receipt_id: u64,
-    author_id: &str,
-    request: &egui::accesskit::ActionRequest,
-    deadline: Instant,
-) -> Option<Arc<action_port::ActionEffectTicket<EguiHost>>> {
-    action_port::register_action_effect::<EguiHost>(ctx, viewport, receipt_id, author_id, request, deadline)
-}
 
 /// Signal the exact dispatched request only after the named production handler applies its effect.
 /// A signal remains nonterminal until the channel observes a later completed live frame.

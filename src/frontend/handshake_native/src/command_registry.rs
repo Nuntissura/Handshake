@@ -252,7 +252,7 @@ const APP_COMMANDS: &[AppCommand] = &[
         id: CMD_MODEL_SESSION_LAUNCH_WORKSPACE,
         kind: CommandKind::App,
         label: "Model Session: Launch in Workspace Folder",
-        description: "Open a compact launch dialog that issues real POST /jobs for model_run and reports EndpointMissing for direct repo-folder spawn while the backend has no address for it.",
+        description: "Open a compact launch dialog that issues real POST /jobs for model_run.",
         keywords: &[
             "model",
             "session",
@@ -273,7 +273,7 @@ const APP_COMMANDS: &[AppCommand] = &[
         id: CMD_TERMINAL_OPEN_WORKSPACE,
         kind: CommandKind::App,
         label: "Terminal: Open in Workspace Folder",
-        description: "Runs the native terminal launch affordance; until HTTP /terminal/sessions exists it surfaces EndpointMissing.",
+        description: "This window has no terminal; the status line says so.",
         keywords: &[
             "terminal",
             "shell",

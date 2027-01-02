@@ -229,6 +229,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "handshake_app_state_atelier_item"
+version = "0.1.0"
+dependencies = [
+ "serde",
+]
+
+[[package]]
 name = "handshake_app_state_background"
 version = "0.1.0"
 
@@ -241,6 +248,14 @@ dependencies = [
  "handshake_app_state_newest",
  "handshake_rich_editor_daily_notes",
  "serde",
+]
+
+[[package]]
+name = "handshake_app_state_canvas"
+version = "0.1.0"
+dependencies = [
+ "handshake_app_state_atelier_item",
+ "handshake_app_state_newest",
 ]
 
 [[package]]
@@ -300,6 +315,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "handshake_app_state_memory_proposals"
+version = "0.1.0"
+dependencies = [
+ "handshake_app_state_newest",
+ "serde",
+]
+
+[[package]]
+name = "handshake_app_state_model_launch"
+version = "0.1.0"
+
+[[package]]
 name = "handshake_app_state_motion"
 version = "0.1.0"
 
@@ -317,6 +344,25 @@ version = "0.1.0"
 dependencies = [
  "action_port",
  "semantic_snapshot",
+ "serde_json",
+]
+
+[[package]]
+name = "handshake_app_state_quick_switcher"
+version = "0.1.0"
+dependencies = [
+ "handshake_app_state_search_hits",
+]
+
+[[package]]
+name = "handshake_app_state_rename"
+version = "0.1.0"
+
+[[package]]
+name = "handshake_app_state_search_hits"
+version = "0.1.0"
+dependencies = [
+ "serde",
  "serde_json",
 ]
 

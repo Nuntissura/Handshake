@@ -4,6 +4,7 @@
 //! driveable headlessly by egui_kittest.
 
 mod calendar;
+mod canvas;
 mod code_explorer_view;
 mod code_files;
 mod code_files_view;
@@ -15,7 +16,7 @@ mod folders;
 mod graph;
 mod node_menu;
 use handshake_app_state_settings::shortcut;
-use node_menu::NodeMenuSource;
+use handshake_app_state_rename::{Act, Kind, Target};
 mod journal_editor;
 mod layout_restore;
 mod new_note;
@@ -24,6 +25,13 @@ mod settings_saving;
 mod backend_watch;
 mod workspaces;
 mod layout_saving;
+mod memory_proposals;
+mod model_launch;
+mod workspace_folder;
+pub use model_launch::*;
+pub use workspace_folder::*;
+mod rename;
+mod quick_switching;
 pub(crate) use folders::{FoldersPage, SharedFoldersPage};
 pub(crate) use collections::{CollectionPage, SharedCollectionPage};
 pub(crate) use wiki::{SharedWikiPages, WikiPages};
@@ -87,6 +95,9 @@ use crate::top_menu_bar::{
     MenuBarState, MenuWindow,
 };
 
+use handshake_app_state_canvas::{Board, Created, Frame};
+use handshake_backend_canvas::stage::Capture;
+
 struct PreparedStageEmbed {
     in_flight_lease: crate::stage_pane::StageEmbedInFlightLease,
     launch_runtime: tokio::runtime::Handle,
@@ -96,8 +107,8 @@ struct PreparedStageEmbed {
     causal_action_id: Option<String>,
     fetch_result: Result<crate::interop::StageArtifactRef, crate::interop::StageInteropError>,
     canvas_inserted: bool,
-    canvas_created: Option<(String, crate::backend_client::CreatedCanvasPlacement)>,
-    canvas_client: crate::backend_client::CanvasBoardClient,
+    /// The card that this capture made, so that it can be taken away when its target is gone.
+    canvas_created: Option<(Board, Created, Capture)>,
     event_emitter: Option<crate::event_emitter::NativeEditorEventEmitter>,
 }
 
@@ -326,217 +337,6 @@ fn spawn_stage_ledger_emit(
     });
 }
 
-type MemoryProposalSubmitCell = Arc<
-    Mutex<
-        VecDeque<(
-            MemoryProposalOperation,
-            Result<
-                crate::fems::memory_proposal::ProposalSubmitOutcome,
-                crate::fems::memory_proposal::MemoryProposalError,
-            >,
-        )>,
-    >,
->;
-type MemoryProposalReviewCell = Arc<
-    Mutex<
-        VecDeque<(
-            MemoryProposalReviewOperation,
-            Result<MemoryProposalResolutionAck, crate::fems::memory_proposal::MemoryProposalError>,
-        )>,
-    >,
->;
-type MemoryProposalReviewListCell = Arc<
-    Mutex<
-        VecDeque<(
-            String,
-            u64,
-            Result<
-                Vec<crate::fems::memory_proposal::ActionableProposalSummary>,
-                crate::fems::memory_proposal::MemoryProposalError,
-            >,
-        )>,
-    >,
->;
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct MemoryProposalOperation {
-    operation_id: String,
-    workspace_id: String,
-    workspace_generation: u64,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct MemoryProposalReviewOperation {
-    operation_id: String,
-    workspace_id: String,
-    workspace_generation: u64,
-    proposal_id: String,
-    action: MemoryProposalReviewAction,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum MemoryProposalReviewAction {
-    Review(crate::fems::memory_proposal::ProposalReviewDecision),
-    CommitApproved,
-}
-
-impl MemoryProposalReviewAction {
-    fn outcome_wire(self) -> &'static str {
-        match self {
-            Self::Review(decision) => decision.wire(),
-            Self::CommitApproved => "commit_approved",
-        }
-    }
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-enum MemoryProposalResolutionAck {
-    Reviewed(crate::fems::memory_proposal::ProposalReviewAck),
-    Committed(crate::fems::memory_proposal::ProposalCommitAck),
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct MemoryProposalReviewTarget {
-    workspace_id: String,
-    proposal_id: String,
-    workspace_generation: u64,
-    lifecycle: crate::fems::memory_proposal::ActionableProposalLifecycle,
-    /// The proposed text. Without it the window offers no approval outside "Details".
-    content: Option<String>,
-}
-
-/// What is now true about a memory proposal, without ids. `value` is the machine text of the same status.
-fn memory_proposal_plain_text<'a>(value: &str, note: &'a str) -> &'a str {
-    let field = |name: &str| value.split(';').find_map(|part| part.strip_prefix(name)?.strip_prefix('='));
-    match field("state").unwrap_or_default() {
-        "submitting" => "Your text is being sent for review.",
-        "completed" => "Your text was sent for review. Nothing is stored in memory yet.",
-        "partial" => "Your text was sent for review. Its entry in the Flight Recorder is not confirmed.",
-        "failed" => "It is not confirmed that your text was sent for review. Look under Details.",
-        "review_pending" => "This text waits for your decision.",
-        "commit_pending" => "This text was approved, but it is not stored yet.",
-        "reviewing" => "Your decision is being sent.",
-        "review_blocked" => "Your decision could not be sent. Try again.",
-        "committed" => "The text is now stored in memory.",
-        "reviewed" => "The text was rejected. Nothing was stored in memory.",
-        "review_failed" if field("terminal") == Some("true") => {
-            "This proposal cannot be decided here any more. Handshake loads the open proposals again."
-        }
-        "review_failed" => "Your decision was not confirmed. You can choose again.",
-        "review_refresh_failed" => "The proposals that wait for you could not be loaded.",
-        "terminal" if field("outcome") == Some("committed_replay") => "This text is already stored in memory.",
-        "terminal" => "This text was rejected before. Nothing was stored in memory.",
-        "blocked" if field("outcome") == Some("emitter_workspace_mismatch") => {
-            "The workspace changed. Nothing was sent."
-        }
-        _ => note,
-    }
-}
-
-/// The two controls of a memory review. Returns the decision that was chosen in this frame.
-fn memory_proposal_review_buttons(
-    ui: &mut egui::Ui,
-    enabled: bool,
-    approved_recovery: bool,
-) -> Option<crate::fems::memory_proposal::ProposalReviewDecision> {
-    use crate::fems::memory_proposal::{
-        ProposalReviewDecision, FEMS_REVIEW_APPROVE_AUTHOR_ID, FEMS_REVIEW_REJECT_AUTHOR_ID,
-    };
-    let approve = if approved_recovery { "Store it now" } else { "Approve" };
-    let mut decision = None;
-    ui.horizontal(|ui| {
-        for (label, author_id, enabled, choice) in [
-            (approve, FEMS_REVIEW_APPROVE_AUTHOR_ID, enabled, ProposalReviewDecision::Approved),
-            ("Reject", FEMS_REVIEW_REJECT_AUTHOR_ID, enabled && !approved_recovery, ProposalReviewDecision::Rejected),
-        ] {
-            let button = ui.add_enabled(enabled, egui::Button::new(label));
-            crate::accessibility::emit_interactive_node(ui.ctx(), button.id, author_id);
-            ui.ctx().accesskit_node_builder(button.id, |node| {
-                if enabled {
-                    node.clear_disabled();
-                } else {
-                    node.set_disabled();
-                }
-            });
-            let accesskit = enabled
-                && ui.input(|input| {
-                    input.accesskit_action_requests(button.id, egui::accesskit::Action::Click).next().is_some()
-                });
-            // The next proposal can take this place at once; a double click must not decide on it unread.
-            let repeated = crate::accessibility::is_repeated_click(ui.ctx());
-            if (button.clicked() && !repeated) || accesskit {
-                decision = Some(choice);
-            }
-        }
-    });
-    decision
-}
-
-struct AuthoritativeProposalSource {
-    document_id: String,
-    document_content: Option<String>,
-}
-
-fn rename_delivery_is_current(
-    pending: Option<&PendingRename>,
-    delivery: &crate::backend_client::RenameDelivery,
-) -> bool {
-    pending.is_some_and(|pending| {
-        pending.operation_id == Some(delivery.operation.operation_id)
-            && pending.target.entity_key() == delivery.operation.entity_key
-    })
-}
-
-struct PendingCanvasPlacementCreateUndo {
-    cell: crate::backend_client::CanvasBoardCreateCell,
-    client: Arc<crate::backend_client::CanvasBoardClient>,
-    workspace_id: String,
-    canvas_block_id: String,
-    /// Monotonic dispatch identity within the shell. Completion effects that represent operator-visible
-    /// status (clear/set error) are accepted only when this is still the latest create for the board.
-    operation_sequence: u64,
-    description: String,
-    /// WP-KERNEL-012 MT-080 FIX A: `true` when this create came from `CanvasEvent::AddCard` (a free-text
-    /// card via `POST .../cards`), so when it resolves the host records the minted `placed_block_id` as a
-    /// TextCard. `false` for a `PlaceBlock` (a reference to an existing block — never inline-editable).
-    is_text_card: bool,
-}
-
-struct PendingCanvasPlacementRemoval {
-    cell: crate::backend_client::CanvasPlacementRemovalCell,
-    workspace_id: String,
-    canvas_block_id: String,
-    placement_id: String,
-    action_id: Option<String>,
-    action_generation: Option<u64>,
-}
-
-struct PendingCanvasViewportMutation {
-    cell: crate::backend_client::CanvasViewportMutationCell,
-    workspace_id: String,
-    canvas_block_id: String,
-    requested_pan_x: f32,
-    requested_pan_y: f32,
-    requested_zoom: f32,
-    action_id: Option<String>,
-    action_generation: Option<u64>,
-}
-
-struct PendingCanvasMutation {
-    cell: crate::backend_client::CanvasBoardOpCell,
-    workspace_id: String,
-    canvas_block_id: String,
-}
-
-fn canvas_identity_matches(
-    current: Option<&(String, String)>,
-    workspace_id: &str,
-    canvas_block_id: &str,
-) -> bool {
-    current
-        .is_some_and(|(workspace, canvas)| workspace == workspace_id && canvas == canvas_block_id)
-}
-
 /// Stable AccessKit id for the theme-toggle button. egui maps `accesskit::NodeId` directly
 /// from an `egui::Id`'s u64 value (egui 0.33 `Id::accesskit_id`), so a fixed-value `Id`
 /// yields a fixed `NodeId`. The contract requires `NodeId(10)` for out-of-process/kittest
@@ -553,35 +353,6 @@ const THEME_TOGGLE_AUTHOR_ID: &str = "shell.chrome.theme-toggle";
 /// both route to the same typed blocker, then this status segment makes the result visible to the
 /// operator and addressable to a no-context model.
 pub const TERMINAL_LAUNCH_STATUS_AUTHOR_ID: &str = "terminal-launch-status";
-
-/// MT-125 canonical workspace-root binding dialog. FILE > Open Workspace and both typed no-root
-/// launch failures route here, so an operator or model has a reachable recovery path without an OS
-/// foreground dialog or hidden process-cwd assumption.
-pub const WORKSPACE_ROOT_DIALOG_AUTHOR_ID: &str = "workspace-root.dialog";
-pub const WORKSPACE_ROOT_PATH_AUTHOR_ID: &str = "workspace-root.path";
-pub const WORKSPACE_ROOT_APPLY_AUTHOR_ID: &str = "workspace-root.apply";
-pub const WORKSPACE_ROOT_CANCEL_AUTHOR_ID: &str = "workspace-root.cancel";
-pub const WORKSPACE_ROOT_STATUS_AUTHOR_ID: &str = "workspace-root.status";
-pub const WORKSPACE_ROOT_BROWSE_AUTHOR_ID: &str = "workspace-root.browse";
-
-/// WP-KERNEL-012 MT-101: compact model-session launch dialog and status author ids. These are stable so
-/// MT-102/MT-103 model-driven navigation can open the dialog, set values, submit, and read back status
-/// without guessing from screen pixels.
-pub const MODEL_SESSION_LAUNCH_DIALOG_AUTHOR_ID: &str = "model-session-launch.dialog";
-pub const MODEL_SESSION_LAUNCH_PROVIDER_AUTHOR_ID: &str = "model-session-launch.provider";
-pub const MODEL_SESSION_LAUNCH_PROVIDER_LOCAL_AUTHOR_ID: &str =
-    "model-session-launch.provider.local";
-pub const MODEL_SESSION_LAUNCH_PROVIDER_CLOUD_AUTHOR_ID: &str =
-    "model-session-launch.provider.cloud";
-pub const MODEL_SESSION_LAUNCH_FOLDER_AUTHOR_ID: &str = "model-session-launch.folder";
-pub const MODEL_SESSION_LAUNCH_MODEL_AUTHOR_ID: &str = "model-session-launch.model";
-pub const MODEL_SESSION_LAUNCH_WRAPPER_AUTHOR_ID: &str = "model-session-launch.wrapper";
-pub const MODEL_SESSION_LAUNCH_START_AUTHOR_ID: &str = "model-session-launch.start";
-pub const MODEL_SESSION_LAUNCH_CANCEL_AUTHOR_ID: &str = "model-session-launch.cancel";
-pub const MODEL_SESSION_LAUNCH_INLINE_STATUS_AUTHOR_ID: &str = "model-session-launch.inline-status";
-pub const MODEL_SESSION_LAUNCH_STATUS_AUTHOR_ID: &str = "model-session-launch-status";
-const MODEL_SESSION_CHOOSE_STATUS: &str = "Model session: choose folder, model, and wrapper";
-const MODEL_SESSION_READY_STATUS: &str = "Model session: ready to issue POST /jobs";
 
 /// The content-presentation mode the shell is in (MT-015 VIEW menu). Mirrors the React workspace
 /// `viewMode` (`NSFW`/`SFW`): NSFW shows adult content surfaces, SFW hides them. The native shell
@@ -973,7 +744,7 @@ pub struct HandshakeApp {
     browser_import: crate::backend_client::companion::BrowserImport,
     /// MT-125 in-app binding surface for the active workspace's canonical filesystem root. This is
     /// deliberately app-local and non-blocking: no foreground OS picker and no process-cwd fallback.
-    workspace_root_dialog: Option<WorkspaceRootDialogState>,
+    workspace_root_dialog: Option<workspace_folder::WorkspaceFolderDialog>,
     /// The active MODULE (MT-012), which the WINDOW menu marks; switching a module mutates the ACTIVE
     /// pane's tab list and active tab via [`HandshakeApp::set_module`]. Serialized into the layout snapshot as
     /// `active_module` by MT-009, so the module survives a project switch and an app restart.
@@ -1013,67 +784,10 @@ pub struct HandshakeApp {
     /// whenever it sees a new value, so a re-open never shows the previous session's text (red-team
     /// R1/MC1). Set via [`open_command_palette`](Self::open_command_palette).
     command_palette_open_count: u64,
-    /// Whether the quick-switcher overlay is requested open (MT-015 GO menu / Ctrl+P; UI is MT-017).
-    /// The MT-017 overlay (`crate::quick_switcher`) renders when this is true.
-    quick_switcher_open: bool,
-    /// Monotonic counter incremented each time [`quick_switcher_open`](Self::quick_switcher_open) flips
-    /// from closed to open (MT-017). The switcher resets its transient query/selection whenever it sees
-    /// a new value, so a re-open never shows the previous session's text. Set via
-    /// [`open_quick_switcher`](Self::open_quick_switcher).
-    quick_switcher_open_count: u64,
-    /// Last rendered query retained so canonical MCP capture on a fresh egui context reproduces the
-    /// same visible result rows instead of silently reverting the dynamic overlay to an empty query.
-    quick_switcher_snapshot_query: String,
-    /// The exact query + sequence created by the latest explicit Search-button submission. MT-046's
-    /// completion observer consumes this once, preventing an older debounced query/result from
-    /// satisfying a later parameterized model action.
-    quick_switcher_explicit_search_submission: Option<(String, u64)>,
-    /// The Loom-graph search transport the quick switcher (MT-017) drives: `GET graph-search`,
-    /// `GET/POST quick-switcher/recents` against the REAL SurrealDB backend. A synchronous seam
-    /// ([`crate::quick_switcher::LoomGraphSearchTransport`]) so the search state machine stays
-    /// unit-testable; the production [`crate::quick_switcher::LoomGraphSearchClient`] bridges async onto
-    /// the app's tokio runtime. `None` without a runtime.
-    quick_switcher_transport: Option<Arc<dyn crate::quick_switcher::LoomGraphSearchTransport>>,
-    /// The MT-017 debounce/sequence state machine. Ticked each open frame with the live query; emits a
-    /// [`crate::quick_switcher::SearchAction`] the app spawns on the runtime.
-    quick_switcher_search: crate::quick_switcher::SearchManager,
-    /// The async results cell the spawned search task writes into; drained (try_lock) each frame and
-    /// folded into [`quick_switcher_search`](Self::quick_switcher_search) (red-team MC1/MC2). Shared
-    /// with the background task via `Arc`.
-    quick_switcher_results_cell: crate::quick_switcher::SearchDeliveryCell,
-    /// Most-recent-first list of `"{source_kind}:{ref_id}"` hit keys the quick switcher (MT-017) ranks
-    /// its rows by. Loaded from the durable backend recents store (`GET quick-switcher/recents`) on
-    /// open, then updated optimistically when a row is picked (the returned key is prepended,
-    /// de-duplicated, capped at 20).
-    quick_switcher_recents: Vec<String>,
-    /// Set true when the switcher opens so the recents load fires once (red-team: load on first open,
-    /// not every frame). Cleared after the load is dispatched.
-    quick_switcher_recents_pending: bool,
-    /// The async cell a spawned recents-load task writes into: `Ok(hit_keys)` or `Err(message)`.
-    /// Drained (try_lock) each frame and folded into `quick_switcher_recents` /
-    /// `quick_switcher_recents_error` (red-team MC1: never hold the lock across `ui.*`).
-    quick_switcher_recents_cell: crate::quick_switcher::RecentsDeliveryCell,
-    /// The async cell a spawned recents-RECORD (`POST recents`) task writes into: `Ok(hit_key)` or
-    /// `Err(message)`. Drained (try_lock) each frame so the `POST recents` network round-trip runs OFF
-    /// the egui UI thread (HBR-QUIET) — selecting a hit jumps immediately + prepends the recent
-    /// optimistically; this only reconciles the backend-confirmed key / surfaces the failure (MC3).
-    quick_switcher_record_recent_cell: crate::quick_switcher::RecordRecentDeliveryCell,
-    /// The last transient recents error (a failed `GET`/`POST quick-switcher/recents`), surfaced on the
-    /// status row so a recents failure degrades ordering visibly without a crash (red-team MC3).
-    quick_switcher_recents_error: Option<String>,
-    /// The last quick-switcher NAVIGATION status (MT-030): set when a jump dispatched through the
-    /// [`ShellNavigator`](crate::quick_switcher::ShellNavigator) bus did NOT land on a real surface —
-    /// most importantly the editor-pane TYPED SEAM ("Rich-text/Code editor pane not mounted yet
-    /// (E11/MT-069)"). When `Some`, it is RENDERED as a persistent status-bar segment and emitted as a
-    /// live AccessKit node (`quick-switcher.nav-status`) by
-    /// [`quick_switcher_nav_status_segment`](Self::quick_switcher_nav_status_segment), so the seam
-    /// outcome is perceivable to the operator AND a swarm agent after the overlay closes — never a
-    /// silent no-op or a faked open. Cleared on a successful `Opened` dispatch.
+    quick_switcher: quick_switching::QuickSwitcherHost,
+    /// What could not be opened or done, for the status bar.
     quick_switcher_nav_status: Option<String>,
-    /// Transient label carried from [`open_switcher_hit`](Self::open_switcher_hit) into the
-    /// [`ShellNavigator`](crate::quick_switcher::ShellNavigator) arms so the opened tab is labelled with
-    /// the hit title (the trait arms take only ids per the MT-030 contract signature). `Some` only for
-    /// the duration of one `dispatch_target` call; `None` otherwise.
+    /// The title for the tab that is being opened.
     nav_pending_label: Option<String>,
     /// MT-032 retry queue: a mounted rich-editor backlink click has already left `pending_events`, so if
     /// the shared command bus is briefly contended we retry next frame instead of dropping the click or
@@ -1148,40 +862,8 @@ pub struct HandshakeApp {
     /// accident (red-team R7). No foreground dialog is popped (HBR-QUIET) — the confirm is a flag a
     /// future overlay/agent path reads.
     reset_layout_pending: Option<ResetLayoutRequest>,
-    /// MT-020 explorer-row bookmark rename client (PATCH off the UI thread). Document rows use the
-    /// consolidated knowledge-document client through the same delivery cell.
-    loom_block_client: Option<crate::backend_client::LoomBlockClient>,
-    /// The async cell a spawned explorer-row rename PATCH writes into: `Ok(new_title)` / `Err(message)`.
-    /// Drained (try_lock) each frame so the network `PATCH` runs OFF the egui UI thread (HBR-QUIET).
-    rename_cell: crate::backend_client::RenameDeliveryCell,
-    /// Monotonic identity for explorer rename workers. Late completions are accepted only when this
-    /// id and the target entity still match the open dialog.
-    rename_operation_sequence: u64,
-    /// A pending explorer-row rename the operator is editing: its typed destination + live text buffer
-    /// (seeded from the row's current title). `Some` while the small rename dialog is open; the
-    /// dialog confirms -> spawns the PATCH -> clears this. Kept as app state (not a foreground OS popup)
-    /// so it is observable + non-intrusive (HBR-QUIET).
-    pending_rename: Option<PendingRename>,
-    /// The last explorer-row rename error, surfaced on the rename dialog status row (HBR: visible).
-    rename_error: Option<String>,
-    /// WP-KERNEL-012 MT-064 (E9 — FEMS memory-write proposal): the open "Propose to Memory" dialog, set
-    /// when the `fems.propose_to_memory` palette command dispatches over a live SharedSelection. `Some`
-    /// while the dialog is open; rendered by `drive_propose_to_memory`. Kept as app state (not a
-    /// foreground OS popup) so it is observable + non-intrusive (HBR-QUIET). Confirm dispatches the live
-    /// review-gated proposal POST and consumes the backend's durable FR-EVT-MEM-001 acknowledgement.
-    pending_memory_proposal: Option<crate::fems::memory_proposal::ProposeToMemoryDialog>,
-    /// The exact workspace/session emitter captured with the selection when the proposal dialog opens.
-    /// A later workspace switch must not replace it with the new workspace's emitter at confirmation.
-    pending_memory_proposal_emitter: Option<crate::event_emitter::NativeEditorEventEmitter>,
-    /// Immutable identity for the open/in-flight operation. Delivered async results are accepted only
-    /// while this exact workspace generation remains active, preventing A→B→A stale completion.
-    memory_proposal_operation: Option<MemoryProposalOperation>,
-    /// The last "Propose to Memory" outcome message (the typed blocker / disclosed-no-runtime note),
-    /// surfaced on the dialog status row so the operator/agent sees a real result, never a silent drop.
-    memory_proposal_status: Option<String>,
-    /// Structured AccessKit value paired with `memory_proposal_status`. Agents consume this stable
-    /// state/outcome/correlation projection instead of scraping the human-facing status sentence.
-    memory_proposal_status_value: Option<String>,
+    rename: rename::RenameHost,
+    memory_proposals: memory_proposals::MemoryProposalsHost,
     /// Last authoritative context observed while a code/rich editor tab was active. Opening the
     /// Relevant Memory tab replaces the active tab in the same pane, so the mounted read/proposal flow
     /// retains this editor identity instead of degrading to workspace-only or inventing pane provenance.
@@ -1190,92 +872,11 @@ pub struct HandshakeApp {
     /// binding: editor -> Relevant Memory retains context, while editor A -> editor B (directly or via
     /// a utility tab) invalidates A's pane-owned text selection before a proposal request can drain.
     last_editor_document_by_pane: HashMap<PaneId, (String, PaneType, String)>,
-    /// Delivery cell for the live review-gated proposal POST plus the MT-036 Flight Recorder emit.
-    /// The worker writes once and wakes egui; the frame thread drains it without blocking.
-    memory_proposal_submit_cell: MemoryProposalSubmitCell,
-    /// True from dispatch until the delivery cell is drained; prevents duplicate confirmation POSTs.
-    memory_proposal_submit_pending: bool,
-    /// Durable proposal currently awaiting an operator decision in the native status surface.
-    memory_proposal_review_target: Option<MemoryProposalReviewTarget>,
-    /// The text of the submitted proposal, until its answer comes. The answer carries only the id.
-    memory_proposal_submitted_text: Option<String>,
-    /// Off-frame review delivery queue. Results are accepted only for the exact workspace generation,
-    /// proposal, decision, and operation identity that dispatched them.
-    memory_proposal_review_cell: MemoryProposalReviewCell,
-    memory_proposal_review_operation: Option<MemoryProposalReviewOperation>,
-    /// Canonical pending-proposal refresh. The workspace/generation tuple prevents late A results from
-    /// recovering controls into B after a workspace rebind.
-    memory_proposal_review_list_cell: MemoryProposalReviewListCell,
-    memory_proposal_review_refresh: Option<(String, u64)>,
-    /// A same-scope refresh request that arrived while the canonical GET was already in flight. It is
-    /// dispatched after that GET drains so a late durable submit cannot be hidden by request coalescing.
-    memory_proposal_review_refresh_deferred: Option<(String, u64)>,
-    memory_proposal_review_retry: Option<(String, u64)>,
     /// WP-KERNEL-012 MT-100: last native terminal-launch outcome. The backend offers no address
     /// for the PTY surface yet, so launching from RUN or the palette records a compact `EndpointMissing`
     /// status here instead of fabricating a terminal session or silently doing nothing.
     terminal_launch_status: Option<String>,
-    /// WP-KERNEL-012 MT-101: model-session launch client for the real reachable `/jobs` request. `None`
-    /// in no-runtime tests; the direct-spawn blocker is still available as a pure typed result.
-    model_session_launch_client: Option<crate::backend_client::ModelSessionLaunchClient>,
-    /// Delivery cell for the off-thread MT-101 `POST /jobs` model-session request.
-    model_session_launch_cell: crate::backend_client::ModelSessionLaunchCell,
-    /// Compact in-app launch dialog state. It opens from RUN > Launch Model Session in Workspace Folder
-    /// or the command palette, and keeps one-shot launch fields out of Settings.
-    model_session_launch_dialog: Option<ModelSessionLaunchDialogState>,
-    /// Last MT-101 visible launch outcome. The text always distinguishes `/jobs` creation from the
-    /// direct repo-folder spawn blocker.
-    model_session_launch_status: Option<String>,
-    /// Last direct-spawn blocker paired with the current/last MT-101 `/jobs` attempt. Kept separately so
-    /// async job completion cannot drop the exact probed URL needed for state recovery.
-    model_session_launch_direct_status: Option<String>,
-    /// Last operator-issued model-session id. It is generated before `/jobs` dispatch and carried in
-    /// both the job inputs and visible status so a no-context recovery pass can inspect the durable
-    /// backend ModelSession by id instead of guessing from a job list.
-    model_session_launch_last_session_id: Option<String>,
-    /// Prevents duplicate `/jobs` dispatch while the current off-thread request is still unresolved.
-    model_session_launch_pending: bool,
-    /// MT-021 source-control off-thread client (verified `/source-control/*` endpoints). `None` in the
-    /// no-runtime test app (the SCM menu is then a disclosed no-op rather than a panic). Wired so the
-    /// production shell can drive stage/unstage/diff/blame off the UI thread (HBR-QUIET) when the native
-    /// source-control panel is mounted by its owning pane-content WP.
-    source_control_client: Option<crate::backend_client::SourceControlClient>,
-    /// Delivery cell a spawned SCM write (stage/unstage/discard) result is written into; drained next
-    /// frame so the network POST runs OFF the egui UI thread (HBR-QUIET). `Err` surfaces on the panel.
-    scm_receipt_cell: crate::backend_client::ScmReceiptCell,
-    /// Delivery cell a spawned SCM diff/blame text result is written into (drained next frame).
-    scm_text_cell: crate::backend_client::ScmTextCell,
-    /// The last delivered SCM diff/blame text (drained from `scm_text_cell`); the live SCM panel host
-    /// (future content WP) reads this into its display area. Observable here so the off-thread path is
-    /// proven without the live host.
-    scm_display_text: Option<String>,
-    /// The last SCM write/read error (drained from the cells), surfaced on the SCM panel status row.
-    scm_error: Option<String>,
-    /// MT-021 canvas off-thread client (verified canvas-placement + visual-edge endpoints). `None` in
-    /// the no-runtime test app. Wired for the same interconnectivity reason as `source_control_client`.
-    canvas_client: Option<crate::backend_client::CanvasClient>,
-    /// Delivery cell a spawned canvas placement/edge mutation result is written into (drained next
-    /// frame, OFF the egui UI thread — HBR-QUIET).
-    canvas_op_cell: crate::backend_client::CanvasOpCell,
-    /// The last canvas mutation error (drained from `canvas_op_cell`), surfaced on the canvas board.
-    canvas_error: Option<String>,
-    /// Canvas-placement failures keyed by their originating board. A late A completion cannot paint
-    /// B; returning to A restores its attributable failure until a successful A create clears it.
-    canvas_board_errors: HashMap<(String, String), String>,
-    /// Backend-touching undo/redo failures keyed independently from ordinary create/load failures.
-    /// A success clears only its own class of error, so a late compensation result cannot erase a
-    /// newer create failure (or vice versa) on the same board.
-    canvas_compensation_errors: HashMap<(String, String), String>,
-    /// Monotonic identity for placement creates and the latest dispatched identity per board. Unlike
-    /// board-load request identity, this follows the mutation itself so reordered completions for the
-    /// same mounted board cannot let an older result overwrite the newer operation's status.
-    canvas_create_sequence: u64,
-    canvas_latest_create_sequence: HashMap<(String, String), u64>,
-    /// Delivery cell a spawned Loom-block flag PATCH (pin/favorite) result is written into (drained next
-    /// frame). Reuses the receipt-cell shape (`Ok(())`/`Err(msg)`).
-    loom_flag_cell: crate::backend_client::ScmReceiptCell,
-    /// The last Loom-node flag-toggle error (drained from `loom_flag_cell`), surfaced on the graph view.
-    loom_flag_error: Option<String>,
+    model_launch: model_launch::ModelLaunchHost,
     /// MT-021 status-bar segment visibility (segment_id -> hidden). A segment whose id is in this set is
     /// not rendered; `statusbar.toggle_visibility` flips membership. Empty by default (all visible).
     /// TODO(MT-018): the settings dialog should expose a "Restore hidden status bar items" control so a
@@ -1444,58 +1045,6 @@ pub struct HandshakeApp {
     /// MT-035 operator inspector visibility. Opened by the real static command palette or Edit menu;
     /// renders the last ten local and cross-pane undo descriptions from the shared scope.
     undo_history_open: bool,
-    /// Full identity of the newest board request the mounted pane may accept. The generation advances
-    /// on every `(workspace, canvas)` rebind; the sequence advances on every request, including retry
-    /// and post-mutation reconcile for the same board.
-    canvas_request_generation: u64,
-    canvas_request_sequence: u64,
-    canvas_expected_request: Option<crate::backend_client::CanvasBoardRequestIdentity>,
-    /// WP-KERNEL-012 MT-026 REMEDIATION: the ONE delivery cell canvas-board fetches (initial load +
-    /// every post-mutation reconcile/rollback re-fetch) resolve into; the per-frame feed drain applies
-    /// a delivered board via `LoomCanvasBoard::set_board`.
-    canvas_data_cell: crate::backend_client::CanvasBoardCell,
-    /// WP-KERNEL-012 MT-026 REMEDIATION: generation-stamped in-flight `getLoomBlock` live-title
-    /// resolves for the mounted canvas placements. `getCanvasBoard` returns reference placements only;
-    /// every fresh board load bumps the generation and resolves each distinct `placed_block_id` so cards
-    /// render live titles/content types instead of permanent `(stale reference)` labels.
-    canvas_live_block_generation: u64,
-    canvas_live_block_cells: Vec<(
-        crate::backend_client::CanvasBoardRequestIdentity,
-        crate::backend_client::LiveBlockCell,
-    )>,
-    /// WP-KERNEL-012 MT-035/026 REMEDIATION: in-flight canvas creation results whose JSON response
-    /// carries a backend-minted placement id. Draining an `Ok` registers the MT-035 compensating undo;
-    /// errors use the same board-error + re-fetch path as generic mutations.
-    canvas_create_cells: Vec<PendingCanvasPlacementCreateUndo>,
-    /// Placement DELETE completions are typed separately because their response body carries the exact
-    /// deleted identities and EventLedger receipt needed by the removal completion proof.
-    canvas_removal_cells: Vec<PendingCanvasPlacementRemoval>,
-    /// Viewport PUT completions retain the exact returned board/EventLedger revision and the action
-    /// identity that dispatched them. A late completion for a previous board is discarded.
-    canvas_viewport_cells: Vec<PendingCanvasViewportMutation>,
-    /// The canvas views that are being stored, so that closing the app can wait for them.
-    canvas_viewport_sends: Vec<tokio::task::JoinHandle<()>>,
-    /// MT-033: completion queue for backend-touching Canvas undo/redo. The async compensation publishes
-    /// success or failure here; the shell finalizes the provisional undo-ring transition, surfaces a
-    /// typed failure, and reloads the authoritative board on both successful undo and successful redo.
-    canvas_compensation_cell: crate::graph::interop_adapter::CanvasCompensationCell,
-    /// WP-KERNEL-012 MT-080 FIX A: the `placed_block_id`s the host minted as FREE-TEXT cards via
-    /// `CanvasEvent::AddCard` (`POST .../cards`). A canvas placement is inline-editable ONLY when its kind
-    /// is `TextCard`, but the backend `LoomCanvasPlacement` carries NO field distinguishing a text card
-    /// from a block reference (a card is just a `note`-block reference) — so `placement_from_json` cannot
-    /// know, and every `getCanvasBoard` (re-)load would otherwise default the card to `BlockRef` and make
-    /// the inline text-card editor UNREACHABLE. The host is the only authority that KNOWS which placements
-    /// it created as cards (it holds the `CreateCanvasCardResponse`), matching the reference-not-copy design
-    /// (`CanvasCardKind` docs). Every board (re-)load re-applies these marks via `mark_text_cards`. Session
-    /// -scoped: a card created in a PRIOR session is not re-marked until the backend exposes a card-origin
-    /// field (documented limitation, NOT a fake).
-    canvas_text_card_block_ids: std::collections::HashSet<String>,
-    /// WP-KERNEL-012 MT-026 REMEDIATION: the in-flight generic canvas mutation (PATCH/POST) result
-    /// cells. Each frame the feed drain reads the RESOLVED ones (previously the results were dispatched
-    /// into throwaway cells and never read): `Ok(())` reconciles by re-fetching the board; `Err` logs
-    /// the typed failure AND re-fetches the board — the ROLLBACK that replaces the optimistic in-widget
-    /// value with server truth (never a silently-kept fake success).
-    canvas_op_cells: Vec<PendingCanvasMutation>,
     /// WP-KERNEL-012 MT-062 REMEDIATION: the outgoing links extracted from the ACTIVE document's
     /// `content_json` on the document-LOAD path (off the render path — extraction runs once per load,
     /// never per frame). Re-bucketed against the live wikilink resolver index whenever the index grows
@@ -1516,122 +1065,6 @@ pub struct DrawerIntents {
     pub promote_block_id: Option<String>,
     /// `Some((block_id, pane_id))` when a Send-to-pane action asked to route a block to a pane.
     pub send_to_pane: Option<(String, String)>,
-}
-
-/// An in-progress explorer-row rename (MT-020): typed destination + live edit buffer.
-#[derive(Debug, Clone)]
-pub struct PendingRename {
-    /// The exact backend entity and id the rename mutates.
-    pub target: ExplorerRenameTarget,
-    pub origin: ExplorerRenameOrigin,
-    /// The live text buffer, seeded from the row's current title and edited in the rename dialog.
-    pub text: String,
-    /// The one currently in-flight worker. `None` means the dialog is editable/retryable.
-    pub operation_id: Option<u64>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ExplorerRenameOrigin {
-    ProjectTree,
-    Loom,
-}
-
-impl PendingRename {
-    fn prepare_dispatch(
-        &self,
-        project_tree: &mut crate::project_tree::ProjectTree,
-        title: &str,
-        operation_id: u64,
-    ) -> Result<(), String> {
-        match self.origin {
-            ExplorerRenameOrigin::ProjectTree => project_tree.cabinet_prepare_rename(
-                &self.target.entity_key(),
-                title,
-                operation_id,
-            ),
-            ExplorerRenameOrigin::Loom => Ok(()),
-        }
-    }
-}
-
-/// Typed explorer rename destination. This prevents cross-entity id confusion at the final dispatch
-/// boundary: a document id can only reach the knowledge-document route and a block id can only reach
-/// the Loom route.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ExplorerRenameTarget {
-    LoomBlock {
-        block_id: String,
-        expected_updated_at: Option<String>,
-    },
-    Document {
-        document_id: String,
-        expected_updated_at: Option<String>,
-    },
-}
-
-impl ExplorerRenameTarget {
-    fn entity_key(&self) -> String {
-        match self {
-            Self::LoomBlock { block_id, .. } => format!("loom-block:{block_id}"),
-            Self::Document { document_id, .. } => format!("rich-document:{document_id}"),
-        }
-    }
-}
-
-#[derive(Debug, Clone, Default)]
-struct WorkspaceRootDialogState {
-    workspace_id: String,
-    path: String,
-    error: Option<String>,
-    /// Set while the Windows folder window of "Browse..." is open; it answers with the folder, or with nothing.
-    browsing: Option<FolderAnswer>,
-}
-
-type FolderAnswer = Arc<Mutex<Option<Option<std::path::PathBuf>>>>;
-
-/// WP-KERNEL-012 MT-101: the compact model-session launch form. It stays in app state while the in-app
-/// dialog is open; no foreground OS window is spawned and no model session is claimed until the backend
-/// returns real evidence.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ModelSessionLaunchDialogState {
-    /// Workspace identity captured when the dialog opens. Submission must not consult the live active
-    /// tab because the operator can switch tabs while completing this form.
-    pub workspace_id: String,
-    pub provider: backend_client::ModelSessionProvider,
-    pub workspace_folder: String,
-    pub model_id: String,
-    pub wrapper: String,
-}
-
-impl ModelSessionLaunchDialogState {
-    pub fn new(workspace_id: impl Into<String>, workspace_folder: impl Into<String>) -> Self {
-        Self {
-            workspace_id: workspace_id.into(),
-            provider: backend_client::ModelSessionProvider::Local,
-            workspace_folder: workspace_folder.into(),
-            model_id: String::new(),
-            wrapper: "repo-folder-wrapper-v1".to_owned(),
-        }
-    }
-
-    fn is_ready(&self) -> bool {
-        !self.workspace_folder.trim().is_empty()
-            && !self.model_id.trim().is_empty()
-            && !self.wrapper.trim().is_empty()
-    }
-
-    /// What still has to be filled in, one thing at a time.
-    fn missing(&self) -> Option<&'static str> {
-        if self.workspace_folder.trim().is_empty() {
-            Some("Fill in the workspace folder.")
-        } else if self.model_id.trim().is_empty() {
-            Some("Fill in the model.")
-        } else if self.wrapper.trim().is_empty() {
-            Some("Fill in the wrapper. The usual one is repo-folder-wrapper-v1.")
-        } else {
-            None
-        }
-    }
 }
 
 /// The seed panes for a fresh editor-first work surface. MT-098 keeps feature pane factories registered,
@@ -1760,9 +1193,7 @@ struct EditorMountHandles {
 struct SecondaryMountHandles {
     /// The shared theme palette every secondary factory reads each frame (pushed from the active theme).
     palette: crate::editor_pane_factories::SharedPalette,
-    /// The canvas board state behind the mounted canvas pane + its outbound CanvasEvent queue.
-    canvas_board: Arc<Mutex<crate::graph::canvas_board::LoomCanvasBoard>>,
-    canvas_events: Arc<Mutex<Vec<crate::graph::canvas_board::CanvasEvent>>>,
+    canvas: canvas::CanvasHost,
     atelier_side_panel: Arc<Mutex<AtelierSidePanel>>,
     atelier_panel: Arc<crate::atelier_panel::AtelierPanel>,
     atelier_modules: Arc<Mutex<HashMap<PaneId, ModuleId>>>,
@@ -1813,41 +1244,6 @@ struct SecondaryMountHandles {
     /// pane (canvas / graph / block collections).
     _knowledge_registry:
         Arc<Mutex<crate::accessibility::knowledge_action_registry::KnowledgeActionRegistry>>,
-}
-
-fn next_async_sequence(counter: &std::sync::atomic::AtomicU64) -> u64 {
-    counter
-        .fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-        .wrapping_add(1)
-}
-
-fn register_latest_async_sequence(
-    latest: &Mutex<HashMap<(String, String), u64>>,
-    workspace: &str,
-    key: &str,
-    sequence: u64,
-) {
-    if let Ok(mut latest) = latest.lock() {
-        latest.insert((workspace.to_owned(), key.to_owned()), sequence);
-    }
-}
-
-fn async_sequence_is_latest(
-    latest: &Mutex<HashMap<(String, String), u64>>,
-    workspace: &str,
-    key: &str,
-    sequence: u64,
-) -> bool {
-    latest
-        .lock()
-        .map(|latest| {
-            latest
-                .get(&(workspace.to_owned(), key.to_owned()))
-                .copied()
-                .unwrap_or(0)
-                == sequence
-        })
-        .unwrap_or(false)
 }
 
 /// Build the pane factory map AND install the CONCRETE [`LoomSearchV2PaneFactory`] over its placeholder
@@ -2049,29 +1445,28 @@ fn install_secondary_mounts(
     ));
 
     // ── Canvas board (PaneType::AtelierEditor) ───────────────────────────────────────────────────────
-    let mut canvas = crate::graph::canvas_board::LoomCanvasBoard::new(
+    let mut canvas_board = crate::graph::canvas_board::LoomCanvasBoard::new(
         DEFAULT_PROJECT_ID,
         crate::graph::canvas_board::NO_CANVAS_BLOCK_ID,
     );
     // MT-042 REMEDIATION: install the shared knowledge registry on the mounted canvas (previously
     // kittest-only), so the `canvas.*` swarm action nodes exist in the LIVE app tree.
-    canvas.install_knowledge_action_registry(Arc::clone(&knowledge_registry));
-    let canvas_board = Arc::new(Mutex::new(canvas));
-    let canvas_events = Arc::new(Mutex::new(Vec::new()));
+    canvas_board.install_knowledge_action_registry(Arc::clone(&knowledge_registry));
+    let canvas = canvas::CanvasHost::new(canvas_board);
     let atelier_side_panel = Arc::new(Mutex::new(AtelierSidePanel::with_client(None)));
     let atelier = Arc::new(crate::atelier_panel::AtelierPanelPaneMount::new(
         Arc::clone(&atelier_side_panel),
-        Arc::clone(&canvas_board),
+        Arc::clone(&canvas.view),
         Arc::clone(&palette),
-        Arc::clone(&canvas_events),
+        Arc::clone(&canvas.events),
     ));
     let atelier_panel = atelier.panel_handle();
     atelier_panel.rebind_client(None);
     let atelier_modules = Arc::new(Mutex::new(HashMap::new()));
     let canvas_mount = Arc::new(CanvasBoardPaneMount::new(
-        Arc::clone(&canvas_board),
+        Arc::clone(&canvas.view),
         Arc::clone(&palette),
-        Arc::clone(&canvas_events),
+        Arc::clone(&canvas.events),
     ));
     map.insert(
         PaneType::AtelierEditor,
@@ -2278,8 +1673,7 @@ fn install_secondary_mounts(
 
     SecondaryMountHandles {
         palette,
-        canvas_board,
-        canvas_events,
+        canvas,
         atelier_side_panel,
         atelier_panel,
         atelier_modules,
@@ -2662,12 +2056,6 @@ impl HandshakeApp {
         // Clone the runtime handle BEFORE moving `rt` into the struct, so the left-rail project tree can
         // spawn its async document/canvas loads on the same multi-thread runtime (MT-014).
         let rt_handle = rt.handle().clone();
-        // MT-017: the REAL Loom-graph search transport, bridged onto the app runtime (MT-009 pattern).
-        let quick_switcher_transport: Option<
-            Arc<dyn crate::quick_switcher::LoomGraphSearchTransport>,
-        > = Some(Arc::new(
-            crate::quick_switcher::LoomGraphSearchClient::production(rt_handle.clone()),
-        ));
         // MT-014 FIX-B: the in-process shell event bus, constructed once at app construction (the
         // "subscribe at app/LeftRail construction" control). Drained each frame in `ui()`.
         let (event_bus_tx, event_bus_rx) = new_shell_event_bus();
@@ -2770,18 +2158,7 @@ impl HandshakeApp {
             view_mode: ViewMode::Nsfw,
             command_palette_open: false,
             command_palette_open_count: 0,
-            quick_switcher_open: false,
-            quick_switcher_open_count: 0,
-            quick_switcher_snapshot_query: String::new(),
-            quick_switcher_explicit_search_submission: None,
-            quick_switcher_transport,
-            quick_switcher_search: crate::quick_switcher::SearchManager::default(),
-            quick_switcher_results_cell: Arc::new(Mutex::new(None)),
-            quick_switcher_recents: Vec::new(),
-            quick_switcher_recents_pending: false,
-            quick_switcher_recents_cell: Arc::new(Mutex::new(None)),
-            quick_switcher_record_recent_cell: Arc::new(Mutex::new(None)),
-            quick_switcher_recents_error: None,
+            quick_switcher: Default::default(),
             quick_switcher_nav_status: None,
             nav_pending_label: None,
             pending_backlink_open_retry: VecDeque::new(),
@@ -2823,58 +2200,12 @@ impl HandshakeApp {
             pending_theme_change: None,
             about_open: false,
             reset_layout_pending: None,
-            loom_block_client: Some(crate::backend_client::LoomBlockClient::production(
-                rt_handle.clone(),
-            )),
-            rename_cell: Arc::new(Mutex::new(VecDeque::new())),
-            rename_operation_sequence: 0,
-            pending_rename: None,
-            rename_error: None,
-            pending_memory_proposal: None,
-            pending_memory_proposal_emitter: None,
-            memory_proposal_operation: None,
-            memory_proposal_status: None,
-            memory_proposal_status_value: None,
+            rename: rename::RenameHost::default(),
+            memory_proposals: memory_proposals::MemoryProposalsHost::default(),
             last_editor_memory_context: None,
             last_editor_document_by_pane: HashMap::new(),
-            memory_proposal_submit_cell: Arc::new(Mutex::new(VecDeque::new())),
-            memory_proposal_submit_pending: false,
-            memory_proposal_review_target: None,
-            memory_proposal_submitted_text: None,
-            memory_proposal_review_cell: Arc::new(Mutex::new(VecDeque::new())),
-            memory_proposal_review_operation: None,
-            memory_proposal_review_list_cell: Arc::new(Mutex::new(VecDeque::new())),
-            memory_proposal_review_refresh: None,
-            memory_proposal_review_refresh_deferred: None,
-            memory_proposal_review_retry: None,
             terminal_launch_status: None,
-            model_session_launch_client: Some(
-                crate::backend_client::ModelSessionLaunchClient::production(rt_handle.clone()),
-            ),
-            model_session_launch_cell: Arc::new(Mutex::new(None)),
-            model_session_launch_dialog: None,
-            model_session_launch_status: None,
-            model_session_launch_direct_status: None,
-            model_session_launch_last_session_id: None,
-            model_session_launch_pending: false,
-            source_control_client: Some(crate::backend_client::SourceControlClient::production(
-                rt_handle.clone(),
-            )),
-            scm_receipt_cell: Arc::new(Mutex::new(None)),
-            scm_text_cell: Arc::new(Mutex::new(None)),
-            scm_display_text: None,
-            scm_error: None,
-            canvas_client: Some(crate::backend_client::CanvasClient::production(
-                rt_handle.clone(),
-            )),
-            canvas_op_cell: Arc::new(Mutex::new(None)),
-            canvas_error: None,
-            canvas_board_errors: HashMap::new(),
-            canvas_compensation_errors: HashMap::new(),
-            canvas_create_sequence: 0,
-            canvas_latest_create_sequence: HashMap::new(),
-            loom_flag_cell: Arc::new(Mutex::new(None)),
-            loom_flag_error: None,
+            model_launch: model_launch::ModelLaunchHost::default(),
             statusbar_hidden: std::collections::HashSet::new(),
             // MT-022: the rail emits a RailQuery intent into this lock-guarded slot (AC-022-9). It makes
             // NO backend call; a downstream search-results consumer reads the slot and executes the search.
@@ -2930,19 +2261,6 @@ impl HandshakeApp {
             event_emitter_bound_ws: None,
             native_editor_error_ring: crate::event_emitter::ErrorRing::new(),
             undo_history_open: false,
-            canvas_request_generation: 0,
-            canvas_request_sequence: 0,
-            canvas_expected_request: None,
-            canvas_data_cell: Arc::new(Mutex::new(std::collections::VecDeque::new())),
-            canvas_live_block_generation: 0,
-            canvas_live_block_cells: Vec::new(),
-            canvas_create_cells: Vec::new(),
-            canvas_removal_cells: Vec::new(),
-            canvas_viewport_cells: Vec::new(),
-            canvas_viewport_sends: Vec::new(),
-            canvas_compensation_cell: Arc::new(Mutex::new(std::collections::VecDeque::new())),
-            canvas_text_card_block_ids: std::collections::HashSet::new(),
-            canvas_op_cells: Vec::new(),
             outgoing_links_raw: Vec::new(),
             outgoing_links_index_watermark: None,
         }
@@ -3282,7 +2600,7 @@ impl HandshakeApp {
         if let Some(menu) = self.mcp_open_top_menu {
             crate::top_menu_bar::set_menu_popup_open(&ctx, menu, true);
         }
-        if let Ok(mut board) = self.editor_mounts.secondary.canvas_board.lock() {
+        if let Ok(mut board) = self.editor_mounts.secondary.canvas.view.lock() {
             board.set_snapshot_capture_mode(true);
         }
         if let Ok(mut graph) = self.editor_mounts.secondary.graph.view.lock() {
@@ -3294,7 +2612,7 @@ impl HandshakeApp {
         crate::accessibility::mark_capture_context(&ctx);
         let output = ctx.run(raw_input, |ctx| self.ui(ctx));
         self.capturing_snapshot = false;
-        if let Ok(mut board) = self.editor_mounts.secondary.canvas_board.lock() {
+        if let Ok(mut board) = self.editor_mounts.secondary.canvas.view.lock() {
             board.set_snapshot_capture_mode(false);
         }
         if let Ok(mut graph) = self.editor_mounts.secondary.graph.view.lock() {
@@ -3381,7 +2699,7 @@ impl HandshakeApp {
         // Canvas viewport/removal declarations include action-specific prior/requested state.
         // Retain that semantic through the terminal snapshot above, then rearm so the next inspect
         // of the same control cannot inherit stale action context.
-        if let Ok(mut board) = self.editor_mounts.secondary.canvas_board.lock() {
+        if let Ok(mut board) = self.editor_mounts.secondary.canvas.view.lock() {
             board.acknowledge_action_terminal_snapshot();
         }
     }
@@ -3640,7 +2958,7 @@ impl HandshakeApp {
                 .or_else(|| {
                     self.editor_mounts
                         .secondary
-                        .canvas_board
+                        .canvas.view
                         .lock()
                         .ok()
                         .map(|board| board.canvas_block_id.clone())
@@ -3690,7 +3008,7 @@ impl HandshakeApp {
                 let board_live = self
                     .editor_mounts
                     .secondary
-                    .canvas_board
+                    .canvas.view
                     .lock()
                     .map(|board| board.canvas_block_id == *canvas_id)
                     .unwrap_or(false);
@@ -3793,13 +3111,13 @@ impl HandshakeApp {
     fn dispatch_find_in_files_target_on_pane(
         &mut self,
         pane_id: &PaneId,
-        target: &crate::quick_switcher::QuickSwitcherTarget,
+        target: &handshake_app_state_search_hits::Target,
     ) -> bool {
-        use crate::quick_switcher::QuickSwitcherTarget;
+        use handshake_app_state_search_hits::Target;
 
         let pane = pane_id.as_ref();
         match target {
-            QuickSwitcherTarget::Document { document_id } => {
+            Target::Document { document_id } => {
                 self.ensure_rich_document_workspace();
                 let opened = self
                     .open_navigator_tab_in_pane(
@@ -3819,13 +3137,13 @@ impl HandshakeApp {
                 }
                 opened
             }
-            QuickSwitcherTarget::LoomBlock { block_id }
+            Target::LoomBlock { block_id }
                 if page_of(PaneType::LoomBlock, Some(block_id)) == PaneType::LoomWikiPage =>
             {
-                let note = QuickSwitcherTarget::Document { document_id: block_id.clone() };
+                let note = Target::Document { document_id: block_id.clone() };
                 self.dispatch_find_in_files_target_on_pane(pane_id, &note)
             }
-            QuickSwitcherTarget::LoomBlock { block_id } => {
+            Target::LoomBlock { block_id } => {
                 let opened = self
                     .open_navigator_tab_in_pane(
                         pane,
@@ -3839,7 +3157,7 @@ impl HandshakeApp {
                 }
                 opened
             }
-            QuickSwitcherTarget::BlockCollectionView { view_block_id } => {
+            Target::BlockCollectionView { view_block_id } => {
                 let opened = self
                     .open_navigator_tab_in_pane(
                         pane,
@@ -3853,7 +3171,7 @@ impl HandshakeApp {
                 }
                 opened
             }
-            QuickSwitcherTarget::CodeSymbol { symbol_entity_id } => {
+            Target::CodeSymbol { symbol_entity_id } => {
                 crate::quick_switcher::ShellNavigator::open_code_symbol_in_pane(
                     self,
                     pane,
@@ -3861,10 +3179,10 @@ impl HandshakeApp {
                 )
                 .opened()
             }
-            QuickSwitcherTarget::WorkPacket { wp_id } => self
+            Target::WorkPacket { wp_id } => self
                 .open_navigator_tab_in_pane(pane, PaneType::KernelDcc, format!("WP:{wp_id}"), wp_id)
                 .is_some(),
-            QuickSwitcherTarget::MicroTask { mt_id, wp_id } => self
+            Target::MicroTask { mt_id, wp_id } => self
                 .open_navigator_tab_in_pane(
                     pane,
                     PaneType::KernelDcc,
@@ -3872,10 +3190,10 @@ impl HandshakeApp {
                     mt_id,
                 )
                 .is_some(),
-            QuickSwitcherTarget::UserManual { slug } => self
+            Target::UserManual { slug } => self
                 .open_navigator_tab_in_pane(pane, PaneType::UserManual, slug.clone(), slug)
                 .is_some(),
-            QuickSwitcherTarget::WikiPage { projection_id } => self
+            Target::WikiPage { projection_id } => self
                 .open_navigator_tab_in_pane(
                     pane,
                     crate::editor_pane_factories::placeholder_pane_type(
@@ -3885,7 +3203,7 @@ impl HandshakeApp {
                     projection_id,
                 )
                 .is_some(),
-            QuickSwitcherTarget::Unsupported => false,
+            Target::Unsupported => false,
         }
     }
 
@@ -3894,24 +3212,24 @@ impl HandshakeApp {
     /// and only the routed pane type is required.
     fn mt029_routed_identity(
         pane_id: &PaneId,
-        target: &crate::quick_switcher::QuickSwitcherTarget,
+        target: &handshake_app_state_search_hits::Target,
     ) -> Option<find_result_open::Routed> {
-        use crate::quick_switcher::QuickSwitcherTarget;
+        use handshake_app_state_search_hits::Target;
 
         let (pane_type_label, content_id) = match target {
-            QuickSwitcherTarget::Document { document_id } => (
+            Target::Document { document_id } => (
                 PaneType::LoomWikiPage.label().to_owned(),
                 Some(document_id.clone()),
             ),
-            QuickSwitcherTarget::LoomBlock { block_id } => (
+            Target::LoomBlock { block_id } => (
                 page_of(PaneType::LoomBlock, Some(block_id)).label().to_owned(),
                 Some(block_id.clone()),
             ),
-            QuickSwitcherTarget::BlockCollectionView { view_block_id } => (
+            Target::BlockCollectionView { view_block_id } => (
                 Self::block_collections_pane_type().label().to_owned(),
                 Some(view_block_id.clone()),
             ),
-            QuickSwitcherTarget::WikiPage { projection_id } => (
+            Target::WikiPage { projection_id } => (
                 crate::editor_pane_factories::placeholder_pane_type(
                     crate::editor_pane_factories::WIKI_PAGE_PANE_LABEL,
                 )
@@ -3919,21 +3237,21 @@ impl HandshakeApp {
                 .to_owned(),
                 Some(projection_id.clone()),
             ),
-            QuickSwitcherTarget::UserManual { slug } => {
+            Target::UserManual { slug } => {
                 (PaneType::UserManual.label().to_owned(), Some(slug.clone()))
             }
-            QuickSwitcherTarget::WorkPacket { wp_id } => (
+            Target::WorkPacket { wp_id } => (
                 PaneType::KernelDcc.label().to_owned(),
                 Some(format!("WP:{wp_id}")),
             ),
-            QuickSwitcherTarget::MicroTask { mt_id, wp_id } => (
+            Target::MicroTask { mt_id, wp_id } => (
                 PaneType::KernelDcc.label().to_owned(),
                 Some(format!("MT:{}:{mt_id}", wp_id.clone().unwrap_or_default())),
             ),
-            QuickSwitcherTarget::CodeSymbol { .. } => {
+            Target::CodeSymbol { .. } => {
                 (PaneType::CodeSymbol.label().to_owned(), None)
             }
-            QuickSwitcherTarget::Unsupported => return None,
+            Target::Unsupported => return None,
         };
         Some(find_result_open::Routed {
             pane_id: pane_id.as_ref().to_owned(),
@@ -3965,7 +3283,7 @@ impl HandshakeApp {
             {
                 continue;
             }
-            if let Some(target) = crate::find_in_files::shell_open_target_from_hit(&request.hit) {
+            if let Some(target) = Some(request.hit.target()).filter(|target| target.enabled()) {
                 // MT-029 V5: capture the EXACT routed identity this dispatch must produce, so the
                 // shell-owned navigation observer terminalises on the mounted tab and never on the
                 // click merely being consumed.
@@ -4010,36 +3328,6 @@ impl HandshakeApp {
     /// and fetch state.
     pub fn project_tabs(&self) -> &WorkspaceList {
         &self.workspaces.list
-    }
-
-    fn bind_workspace_root(
-        &mut self,
-        workspace_id: &str,
-        root: impl AsRef<std::path::Path>,
-    ) -> Result<(), WorkspaceRootError> {
-        self.workspaces.list.bind_workspace_root(workspace_id, root)
-    }
-
-    fn open_workspace_root_dialog_with_error(&mut self, error: Option<WorkspaceRootError>) -> bool {
-        let path = self.workspaces.list
-            .workspace_root_text(&self.active_project_id)
-            .unwrap_or_default();
-        let path = handshake_code_editor_files::plain(std::path::Path::new(&path));
-        let workspace = self.active_project_id.as_str();
-        let gone = self.workspaces.list.chosen_root(workspace)
-            .filter(|_| self.workspaces.list.workspace_root_text(workspace).is_err())
-            .map(|folder| Self::folder_gone_text(&folder));
-        self.workspace_root_dialog = Some(WorkspaceRootDialogState {
-            workspace_id: self.active_project_id.clone(),
-            path,
-            error: error.map(|error| error.to_string()).or(gone),
-            browsing: None,
-        });
-        true
-    }
-
-    fn open_workspace_root_dialog(&mut self) -> bool {
-        self.open_workspace_root_dialog_with_error(None)
     }
 
     /// The active work-surface MODULE (MT-012).
@@ -4138,7 +3426,7 @@ impl HandshakeApp {
             }
             crate::command_registry::CMD_TERMINAL_OPEN_WORKSPACE => self.open_workspace_terminal(),
             crate::command_registry::CMD_MODEL_SESSION_LAUNCH_WORKSPACE => {
-                self.open_model_session_launch_dialog()
+                self.open_model_launch()
             }
             "theme.toggle" => {
                 self.current_theme = self.current_theme.toggled();
@@ -4203,8 +3491,7 @@ impl HandshakeApp {
                 })
                 .unwrap_or((false, None));
                 if let Some(request) = dispatched.1 {
-                    let workspace_id = self.active_project_id.clone();
-                    self.open_memory_proposal_request(request, &workspace_id);
+                    self.draft_memory_proposal(request);
                 }
                 dispatched.0
             }
@@ -5360,140 +4647,6 @@ impl HandshakeApp {
             .bind_workspace(&self.active_project_id);
     }
 
-    fn authoritative_text_source_for_pane(
-        &self,
-        pane_id: &PaneId,
-        workspace_id: &str,
-    ) -> Option<AuthoritativeProposalSource> {
-        let tab_bar = self.tab_bar_states.get(pane_id.as_ref())?;
-        let tab = tab_bar
-            .active()
-            .filter(|tab| matches!(tab.pane_type, PaneType::CodeSymbol | PaneType::LoomWikiPage))
-            .or_else(|| {
-                // Opening Relevant Memory activates that utility tab in the same pane. Resolve
-                // proposal provenance from the exact editor context retained immediately before
-                // that navigation, rather than misclassifying the still-valid selection as an
-                // identity-less utility-pane selection.
-                let (retained_pane, retained_context) = self.last_editor_memory_context.as_ref()?;
-                if retained_pane != pane_id || retained_context.workspace_id != workspace_id {
-                    return None;
-                }
-                let retained_document_id = retained_context.document_id.as_deref()?;
-                tab_bar.tabs.iter().find(|tab| {
-                    matches!(tab.pane_type, PaneType::CodeSymbol | PaneType::LoomWikiPage)
-                        && tab
-                            .content_id
-                            .as_deref()
-                            .is_some_and(|content_id| content_id.trim() == retained_document_id)
-                })
-            })?;
-        let tab_document_id = tab
-            .content_id
-            .as_deref()
-            .map(str::trim)
-            .filter(|id| !id.is_empty() && !crate::editor_pane_factories::is_new_note_id(id))?;
-        match tab.pane_type {
-            PaneType::LoomWikiPage => Some(AuthoritativeProposalSource {
-                document_id: tab_document_id.to_owned(),
-                document_content: None,
-            }),
-            PaneType::CodeSymbol => {
-                let source_id = self
-                    .code_opening
-                    .sources
-                    .get(&workspace_id, &tab_document_id)?
-                    .clone();
-                let panel = self
-                    .editor_mounts
-                    .code_documents
-                    .panel_for_content_id(Some(tab_document_id));
-                Some(AuthoritativeProposalSource {
-                    document_id: source_id,
-                    document_content: Some(panel.buffer().to_string()),
-                })
-            }
-            _ => None,
-        }
-    }
-
-    /// Resolve proposal provenance from the selection owner without conflating a pane instance with the
-    /// document shown in that pane. Rich text uses the active tab's canonical document id. Code uses the
-    /// separate KnowledgeSource binding captured for this exact workspace + filesystem tab key; returning
-    /// A→B→A can recover A's binding without ever exposing it in B. Addressable block/node selections
-    /// already carry their canonical identity directly.
-    fn authoritative_selection_source(
-        &self,
-        selection: &crate::interop::SharedSelection,
-        workspace_id: &str,
-    ) -> Option<AuthoritativeProposalSource> {
-        match selection {
-            crate::interop::SharedSelection::None => None,
-            crate::interop::SharedSelection::TextRange { pane_id, .. } => {
-                self.authoritative_text_source_for_pane(pane_id, workspace_id)
-            }
-            crate::interop::SharedSelection::BlockRef { block_id, .. } => {
-                (!block_id.trim().is_empty()).then(|| AuthoritativeProposalSource {
-                    document_id: block_id.clone(),
-                    document_content: None,
-                })
-            }
-            crate::interop::SharedSelection::NodeRef { node_id, .. } => {
-                (!node_id.trim().is_empty()).then(|| AuthoritativeProposalSource {
-                    document_id: node_id.clone(),
-                    document_content: None,
-                })
-            }
-        }
-    }
-
-    /// Revalidate the open proposal against the interaction bus's *current* editor owner and canonical
-    /// document binding. A proposal request is drained before mounted panes render; therefore the bus can
-    /// observe a later same-frame pane/document focus transfer after the dialog snapshot was created.
-    /// The selected bytes/range remain deliberately frozen at dialog-open (the review preview contract),
-    /// but that immutable snapshot may no longer be submitted from a different pane or document.
-    /// `None` means the non-blocking bus lock was busy and the caller must defer the dialog for this frame.
-    fn open_memory_proposal_context_is_current(
-        &self,
-        ctx: &egui::Context,
-        dialog: &crate::fems::memory_proposal::ProposeToMemoryDialog,
-    ) -> Option<bool> {
-        let bus = crate::interop::InteractionBus::get_or_init(ctx);
-        let (selection, focus_owner) =
-            crate::interop::InteractionBus::with_try_lock(&bus, |bus| {
-                (bus.shared_selection().clone(), bus.focus_owner().cloned())
-            })?;
-        let proposal = &dialog.proposal;
-        if matches!(&selection, crate::interop::SharedSelection::None) {
-            // AccessKit code-editor edits can clear both the shared selection and focus owner while
-            // leaving the same editor mounted. Use the app's active pane as the final owner signal;
-            // the authoritative document binding below still gates the frozen proposal snapshot.
-            let Some(pane_id) = focus_owner.or_else(|| self.active_pane.clone()) else {
-                return Some(false);
-            };
-            if pane_id.as_ref() != proposal.source.pane_id {
-                return Some(false);
-            }
-            let Some(source) =
-                self.authoritative_text_source_for_pane(&pane_id, &proposal.source.workspace_id)
-            else {
-                return Some(false);
-            };
-            return Some(source.document_id == proposal.source.document_id);
-        }
-        if selection
-            .pane_id()
-            .is_none_or(|pane| pane.as_ref() != proposal.source.pane_id)
-        {
-            return Some(false);
-        }
-        let Some(source) =
-            self.authoritative_selection_source(&selection, &proposal.source.workspace_id)
-        else {
-            return Some(false);
-        };
-        Some(source.document_id == proposal.source.document_id)
-    }
-
     /// Record each pane's active editor document and return panes whose editor identity changed. A
     /// utility tab is intentionally transparent so Relevant Memory can use the retained editor
     /// context; activating a different editor after that utility tab still compares against the last
@@ -5529,151 +4682,6 @@ impl HandshakeApp {
             }
         }
         invalidations
-    }
-
-    /// Open the proposal dialog from the request captured by the shared command bus. Workspace identity
-    /// is checked again at the app boundary so even an unexpectedly delayed request cannot cross-bind.
-    fn open_memory_proposal_request(
-        &mut self,
-        request: crate::interop::interaction_bus::PendingMemoryProposalRequest,
-        active_workspace_id: &str,
-    ) {
-        if self.memory_proposal_submit_pending
-            || self.memory_proposal_review_operation.is_some()
-            || self.memory_proposal_review_target.is_some()
-            || self.memory_proposal_review_refresh.is_some()
-            || self.memory_proposal_review_retry.is_some()
-        {
-            self.memory_proposal_status = Some(
-                "The canonical FEMS review queue is loading, requires retry, or already has a durable proposal awaiting review. Resolve that queue before opening another proposal."
-                    .to_owned(),
-            );
-            let operation_id = self
-                .memory_proposal_operation
-                .as_ref()
-                .map(|operation| operation.operation_id.as_str())
-                .unwrap_or("none");
-            self.memory_proposal_status_value = Some(format!(
-                "state=review_pending;outcome=reentry_blocked;operation_id={operation_id}"
-            ));
-            return;
-        }
-        if request.workspace_id != active_workspace_id {
-            self.pending_memory_proposal = None;
-            self.pending_memory_proposal_emitter = None;
-            self.memory_proposal_operation = None;
-            self.memory_proposal_status = Some(
-                "Propose to Memory request expired after the workspace changed. Nothing was submitted."
-                    .to_owned(),
-            );
-            self.memory_proposal_status_value = Some(format!(
-                "state=blocked;outcome=workspace_changed;request_workspace={};active_workspace={};generation={}",
-                request.workspace_id, active_workspace_id, request.workspace_generation
-            ));
-            return;
-        }
-        let actor_id = request
-            .emitter
-            .as_ref()
-            .map(|emitter| emitter.actor_id().to_owned())
-            .or_else(|| {
-                request
-                    .selection
-                    .pane_id()
-                    .map(|pane| crate::event_emitter::native_editor_actor_id(pane.as_ref()))
-            })
-            .unwrap_or_else(|| crate::event_emitter::DEFAULT_ACTOR_ID.to_owned());
-        let source = self.authoritative_selection_source(&request.selection, active_workspace_id);
-        let dialog = match source {
-            Some(AuthoritativeProposalSource {
-                document_id,
-                document_content: Some(document_content),
-            }) => crate::fems::memory_proposal::ProposeToMemoryDialog::open_for_document_snapshot(
-                &request.selection,
-                &document_id,
-                document_content,
-                active_workspace_id,
-                &actor_id,
-            ),
-            Some(AuthoritativeProposalSource {
-                document_id,
-                document_content: None,
-            }) => crate::fems::memory_proposal::ProposeToMemoryDialog::open_for_document(
-                &request.selection,
-                &document_id,
-                active_workspace_id,
-                &actor_id,
-            ),
-            None => crate::fems::memory_proposal::ProposeToMemoryDialog::open_for_document(
-                &request.selection,
-                "",
-                active_workspace_id,
-                &actor_id,
-            ),
-        };
-        match dialog {
-            Ok(dialog) => {
-                self.memory_proposal_review_target = None;
-                self.memory_proposal_operation = Some(MemoryProposalOperation {
-                    operation_id: uuid::Uuid::new_v4().to_string(),
-                    workspace_id: request.workspace_id.clone(),
-                    workspace_generation: request.workspace_generation,
-                });
-                self.pending_memory_proposal = Some(dialog);
-                self.pending_memory_proposal_emitter = request.emitter;
-                self.memory_proposal_status = None;
-                self.memory_proposal_status_value = None;
-            }
-            Err(error) => {
-                self.pending_memory_proposal = None;
-                self.pending_memory_proposal_emitter = None;
-                self.memory_proposal_operation = None;
-                let outcome = match error {
-                    crate::fems::memory_proposal::MemoryProposalError::NoSelection => "no_selection",
-                    crate::fems::memory_proposal::MemoryProposalError::MissingDocumentIdentity {
-                        ..
-                    } => "missing_document_identity",
-                    _ => "proposal_open_failed",
-                };
-                self.memory_proposal_status = Some(match error {
-                    crate::fems::memory_proposal::MemoryProposalError::NoSelection => {
-                        "Select text or a block first, then run Propose to Memory.".to_owned()
-                    }
-                    other => format!("Cannot propose to memory: {other}"),
-                });
-                self.memory_proposal_status_value = Some(format!(
-                    "state=blocked;outcome={outcome};generation={}",
-                    request.workspace_generation
-                ));
-            }
-        }
-    }
-
-    /// Workspace rebinding invalidates every ephemeral FEMS proposal surface, including late async
-    /// deliveries. The immutable operation identity is deliberately discarded, so returning A→B→A
-    /// cannot revive A's prior dialog, selection, emitter, or status.
-    fn invalidate_memory_proposal_state_on_workspace_change(&mut self) {
-        self.pending_memory_proposal = None;
-        self.pending_memory_proposal_emitter = None;
-        self.memory_proposal_operation = None;
-        self.memory_proposal_status = None;
-        self.memory_proposal_status_value = None;
-        self.memory_proposal_submit_pending = false;
-        self.memory_proposal_submitted_text = None;
-        self.memory_proposal_review_target = None;
-        self.memory_proposal_review_operation = None;
-        self.memory_proposal_review_refresh = None;
-        self.memory_proposal_review_refresh_deferred = None;
-        self.memory_proposal_review_retry = None;
-        if let Ok(mut deliveries) = self.memory_proposal_submit_cell.lock() {
-            deliveries.clear();
-        }
-        if let Ok(mut deliveries) = self.memory_proposal_review_cell.lock() {
-            deliveries.clear();
-        }
-        if let Ok(mut deliveries) = self.memory_proposal_review_list_cell.lock() {
-            deliveries.clear();
-        }
     }
 
     /// Build the FEMS retrieval key from the mounted active editor itself. Rich-document identity comes
@@ -6500,53 +5508,6 @@ impl HandshakeApp {
         ))
     }
 
-    /// Whether the quick-switcher overlay is requested open (MT-015 GO menu / Ctrl+P; overlay UI is
-    /// MT-017).
-    pub fn quick_switcher_open(&self) -> bool {
-        self.quick_switcher_open
-    }
-
-    /// The monotonic open generation of the quick switcher (MT-017). The switcher resets its transient
-    /// state when this changes; exposed for tests that assert a re-open bumps the counter.
-    pub fn quick_switcher_open_count(&self) -> u64 {
-        self.quick_switcher_open_count
-    }
-
-    /// Open the quick switcher (MT-017), bumping the open generation so the overlay resets its query +
-    /// selection on this open. Idempotent while already open (a second open does NOT bump the
-    /// generation, so it does not wipe an in-progress query). The GO menu, the Ctrl+P chord, and tests
-    /// all route through here.
-    pub fn open_quick_switcher(&mut self) {
-        let attributed_target = self.dispatched_target().filter(|target| {
-            matches!(
-                target.as_str(),
-                "menu.edit.quick-switcher"
-                    | "menu.view.open-quick-switcher"
-                    | "menu.go.quick-switcher"
-            )
-        });
-        if let Some(target) = attributed_target {
-            let expected_open_count = if self.quick_switcher_open {
-                self.quick_switcher_open_count
-            } else {
-                self.quick_switcher_open_count.wrapping_add(1)
-            };
-            self.observed.switcher_open
-                .begin(Instant::now(), &target, expected_open_count);
-        }
-        if !self.quick_switcher_open {
-            self.quick_switcher_open = true;
-            self.quick_switcher_open_count = self.quick_switcher_open_count.wrapping_add(1);
-            self.quick_switcher_snapshot_query.clear();
-            self.quick_switcher_explicit_search_submission = None;
-            // Fire the durable recents load once on this open (red-team: load on open, not per-frame).
-            self.quick_switcher_recents_pending = true;
-            // Fresh open: clear the previous open's search state so a re-open starts clean.
-            self.quick_switcher_search = crate::quick_switcher::SearchManager::default();
-            self.quick_switcher_recents_error = None;
-        }
-    }
-
     /// WP-KERNEL-012 MT-008 REMEDIATION: probe the host PATH for the mounted code document's language
     /// server and install it on the mounted [`CodeEditorPanel`]. Idempotent for the same language; a
     /// language change replaces and drops the old client so a Rust server never receives another
@@ -6909,15 +5870,6 @@ impl HandshakeApp {
                 .values()
                 .any(|bar| bar.tabs.iter().any(matches_document))
         }
-    }
-
-    fn next_canvas_create_sequence(&mut self, workspace_id: &str, canvas_block_id: &str) -> u64 {
-        self.canvas_create_sequence = self.canvas_create_sequence.wrapping_add(1).max(1);
-        self.canvas_latest_create_sequence.insert(
-            (workspace_id.to_owned(), canvas_block_id.to_owned()),
-            self.canvas_create_sequence,
-        );
-        self.canvas_create_sequence
     }
 
     fn pane_type_for(&self, pane_id: &PaneId) -> Option<PaneType> {
@@ -7817,35 +6769,7 @@ impl HandshakeApp {
                 .with_authenticated_context(self.local_account.context().cloned()),
         );
         self.cloud_access_refresh_pending = self.settings_open;
-        self.quick_switcher_transport = Some(Arc::new(
-            crate::quick_switcher::LoomGraphSearchClient::new(base_url, handle.clone())
-                .with_authenticated_context(self.local_account.context().cloned()),
-        ));
-        self.quick_switcher_search = crate::quick_switcher::SearchManager::default();
-        if let Ok(mut slot) = self.quick_switcher_results_cell.lock() {
-            *slot = None;
-        }
-        if let Ok(mut slot) = self.quick_switcher_recents_cell.lock() {
-            *slot = None;
-        }
-        if let Ok(mut slot) = self.quick_switcher_record_recent_cell.lock() {
-            *slot = None;
-        }
-        self.loom_block_client = Some(crate::backend_client::LoomBlockClient::new(
-            base_url,
-            handle.clone(),
-        ));
-        self.source_control_client = Some(crate::backend_client::SourceControlClient::new(
-            base_url,
-            handle.clone(),
-        ));
-        self.canvas_client = Some(crate::backend_client::CanvasClient::new(
-            base_url,
-            handle.clone(),
-        ));
-        self.model_session_launch_client = Some(
-            crate::backend_client::ModelSessionLaunchClient::new(base_url, handle.clone()),
-        );
+        self.quick_switcher.forget();
         // MT-024: the drawer card-action client too, so the confirm-discard -> DELETE wire test (mirroring
         // PROOF-024-2(e)) can drive the REAL dispatch path against a localhost capture server.
         self.drawer_action_client = Some(crate::backend_client::DrawerActionClient::new(
@@ -7915,35 +6839,6 @@ impl HandshakeApp {
             .project_tree
             .load_from_backend(base_url, &handle);
         self.runtime_handle = Some(handle);
-    }
-
-    /// Close the quick switcher (MT-017). Used by the overlay's Escape / Close / backdrop dismiss and
-    /// after a jump. Safe to call when already closed.
-    pub fn close_quick_switcher(&mut self) {
-        self.quick_switcher_open = false;
-        self.quick_switcher_explicit_search_submission = None;
-    }
-
-    /// Toggle the quick switcher open/closed (MT-017 Ctrl+P chord). Opening bumps the open generation
-    /// (state reset); closing does not.
-    pub fn toggle_quick_switcher(&mut self) {
-        if self.quick_switcher_open {
-            self.close_quick_switcher();
-        } else {
-            self.open_quick_switcher();
-        }
-    }
-
-    /// The most-recent-first quick-switcher recents key list (`"{source_kind}:{ref_id}"`), for tests +
-    /// the overlay's ordering. Loaded from the durable backend recents store on open and updated
-    /// optimistically on selection (MT-017).
-    pub fn quick_switcher_recents(&self) -> &[String] {
-        &self.quick_switcher_recents
-    }
-
-    /// The last transient quick-switcher recents error, if any (MT-017), for tests + the status row.
-    pub fn quick_switcher_recents_error(&self) -> Option<&str> {
-        self.quick_switcher_recents_error.as_deref()
     }
 
     /// The active pane id, if any (MT-006 focus). Read by tests asserting a jump landed, and by future
@@ -8203,242 +7098,6 @@ impl HandshakeApp {
         candidates.into_iter().next()
     }
 
-    /// Open a selected Loom-graph hit (MT-017 jump, refactored through the MT-030 [`ShellNavigator`]
-    /// bus): record the durable recent (`POST recents`, OFF the egui UI thread — HBR-QUIET) with an
-    /// immediate optimistic local prepend, then JUMP by dispatching the hit's typed target through the
-    /// shell navigation bus ([`crate::quick_switcher::dispatch_target`]). Returns the typed
-    /// [`NavDispatchOutcome`] so the caller can surface the editor-pane seam status (a `Document` /
-    /// `CodeSymbol` target before E11 mounts the editor panes returns `EditorPaneNotMounted`, NOT a
-    /// silent no-op or a faked open). An `Unsupported` target is a safe typed no-op (the row was disabled
-    /// and never reaches here in normal flow).
-    ///
-    /// The network POST is NEVER awaited on the frame thread. The optimistic local recents update uses
-    /// the hit's own [`hit_key`](crate::quick_switcher::hit_key) (which equals the backend-confirmed key
-    /// for any well-formed hit) so the recents-first ordering is correct on the very next open without
-    /// waiting for the round-trip; the spawned task writes the backend-confirmed key (or an error) into
-    /// `quick_switcher_record_recent_cell`, drained next frame by [`drive_quick_switcher`] to reconcile
-    /// the key and surface failures via `recents_error` (red-team MC3).
-    fn open_switcher_hit(
-        &mut self,
-        hit: &crate::quick_switcher::LoomGraphSearchHit,
-    ) -> crate::quick_switcher::NavDispatchOutcome {
-        // 1. Optimistic local recents prepend (immediate, no I/O): the hit_key matches what the backend
-        //    returns for a well-formed hit, so ordering is correct on the next open without blocking.
-        let optimistic_key = crate::quick_switcher::hit_key(hit);
-        self.quick_switcher_recents.retain(|k| k != &optimistic_key);
-        self.quick_switcher_recents.insert(0, optimistic_key);
-        self.quick_switcher_recents.truncate(20);
-
-        // 2. Record the durable recent through the backend OFF the egui UI thread (HBR-QUIET: the network
-        //    round-trip must not freeze the frame). Spawn on the runtime handle and write the result into
-        //    the delivery cell; drive_quick_switcher drains it next frame (red-team MC3 surfaces errors).
-        //    The same off-thread spawn pattern as the one-shot recents LOAD in drive_quick_switcher.
-        let workspace = self.active_project_id.clone();
-        if let (Some(transport), Some(handle)) = (
-            self.quick_switcher_transport.clone(),
-            self.runtime_handle.clone(),
-        ) {
-            let cell = self.quick_switcher_record_recent_cell.clone();
-            let hit = hit.clone();
-            handle.spawn_blocking(move || {
-                let result = transport
-                    .record_recent(&workspace, &hit)
-                    .map_err(|e| e.to_string());
-                if let Ok(mut slot) = cell.lock() {
-                    *slot = Some(result);
-                }
-            });
-        }
-
-        // 3. Navigate: resolve the typed target and dispatch it through the MT-030 ShellNavigator bus.
-        //    The hit title is stashed so the trait arms can label the opened tab (the arms take only ids
-        //    per the contract signature; the label is presentation carried alongside).
-        let target = crate::quick_switcher::resolve_open_target(hit);
-        self.nav_pending_label = Some(hit.title.clone());
-        let outcome = crate::quick_switcher::dispatch_target(self, &target);
-        self.nav_pending_label = None;
-        // Surface the dispatch status (the editor-pane seam shows "...not mounted yet (E11/MT-069)").
-        match &outcome {
-            crate::quick_switcher::NavDispatchOutcome::Opened { .. } => {
-                self.quick_switcher_nav_status = None;
-            }
-            other => {
-                self.quick_switcher_nav_status = Some(other.status_text());
-            }
-        }
-        outcome
-    }
-
-    /// Drive one frame of the open quick switcher (MT-017): drain async deliveries, dispatch the
-    /// debounced graph-search + the one-shot recents load on the tokio runtime, render the overlay with
-    /// the recents-first ordered results, and apply the outcome (open a hit / close). All HTTP I/O runs
-    /// on a spawned runtime task; this method only does non-blocking try_lock drains + spawns, so the
-    /// egui frame thread is never blocked (HBR-QUIET). No-op-safe when there is no runtime/transport
-    /// (headless) — the overlay then shows the empty/no-result state and search never fires.
-    fn drive_quick_switcher(&mut self, ctx: &egui::Context) {
-        let workspace = self.active_project_id.clone();
-        let has_workspace = !workspace.is_empty();
-
-        // 1. Drain a delivered recents load (try_lock; never hold across ui.* — red-team MC1).
-        if let Ok(mut cell) = self.quick_switcher_recents_cell.try_lock() {
-            if let Some(result) = cell.take() {
-                match result {
-                    Ok(keys) => {
-                        self.quick_switcher_recents = keys;
-                        self.quick_switcher_recents_error = None;
-                    }
-                    Err(msg) => {
-                        // Keep whatever recents we had; surface the failure (red-team MC3).
-                        self.quick_switcher_recents_error = Some(msg);
-                    }
-                }
-                ctx.request_repaint();
-            }
-        }
-
-        // 2. Drain a delivered search result into the search manager (stale deliveries dropped — MC2).
-        if let Ok(mut cell) = self.quick_switcher_results_cell.try_lock() {
-            if let Some(delivery) = cell.take() {
-                if self.quick_switcher_search.drain(delivery) {
-                    ctx.request_repaint();
-                }
-            }
-        }
-
-        // 2b. Drain a delivered recents-RECORD result (the off-thread `POST recents` for a picked hit;
-        //     HBR-QUIET — the POST never blocked the frame). On success reconcile the backend-confirmed
-        //     key to the front (the optimistic prepend used the hit's own key, normally identical); on
-        //     failure surface it via recents_error without disturbing the optimistic local order (MC3).
-        if let Ok(mut cell) = self.quick_switcher_record_recent_cell.try_lock() {
-            if let Some(result) = cell.take() {
-                match result {
-                    Ok(key) => {
-                        self.quick_switcher_recents.retain(|k| k != &key);
-                        self.quick_switcher_recents.insert(0, key);
-                        self.quick_switcher_recents.truncate(20);
-                        self.quick_switcher_recents_error = None;
-                    }
-                    Err(msg) => {
-                        self.quick_switcher_recents_error = Some(msg);
-                    }
-                }
-                ctx.request_repaint();
-            }
-        }
-
-        // 3. Fire the one-shot durable recents load on open (red-team MC4: guard on workspace).
-        if self.quick_switcher_recents_pending {
-            self.quick_switcher_recents_pending = false;
-            if has_workspace {
-                if let (Some(transport), Some(handle)) = (
-                    self.quick_switcher_transport.clone(),
-                    self.runtime_handle.clone(),
-                ) {
-                    let cell = self.quick_switcher_recents_cell.clone();
-                    let ws = workspace.clone();
-                    handle.spawn_blocking(move || {
-                        let result = transport.list_recents(&ws).map_err(|e| e.to_string());
-                        if let Ok(mut slot) = cell.lock() {
-                            *slot = Some(result);
-                        }
-                    });
-                }
-            }
-        }
-
-        // 4. Render the overlay. The query is owned by egui memory; `show` returns it so the search
-        //    manager can be ticked with the live text after rendering.
-        let ordered = crate::quick_switcher::ordered_results(
-            self.quick_switcher_search.results(),
-            &self.quick_switcher_recents,
-        );
-        if self.capturing_snapshot && !self.quick_switcher_snapshot_query.is_empty() {
-            crate::quick_switcher::prime_query(
-                ctx,
-                self.quick_switcher_open_count,
-                self.quick_switcher_snapshot_query.clone(),
-            );
-        }
-        let frame = crate::quick_switcher::show(
-            ctx,
-            crate::quick_switcher::SwitcherView {
-                open_count: self.quick_switcher_open_count,
-                results: &ordered,
-                unreadable: self.quick_switcher_search.unreadable(),
-                has_workspace,
-                loading: self.quick_switcher_search.loading(),
-                error: self.quick_switcher_search.error(),
-                recents_error: self.quick_switcher_recents_error.as_deref(),
-            },
-        );
-        if !self.capturing_snapshot || frame.search_submitted {
-            self.quick_switcher_snapshot_query = frame.query.clone();
-        }
-
-        // 5. An explicit Search-button submission creates a fresh sequence immediately; ordinary text
-        //    edits retain the 150 ms debounce. Both paths use the same off-frame transport and delivery
-        //    gate (red-team MC4: only with a workspace).
-        let trimmed = frame.query.trim().to_owned();
-        let explicit_submission = frame.search_submitted;
-        let action = if explicit_submission {
-            self.quick_switcher_search.submit(&trimmed, has_workspace)
-        } else {
-            self.quick_switcher_search
-                .tick(&trimmed, has_workspace, std::time::Instant::now())
-        };
-        if let crate::quick_switcher::SearchAction::Fire { query, sequence } = action {
-            if explicit_submission {
-                self.quick_switcher_explicit_search_submission = Some((query.clone(), sequence));
-            }
-            if let (Some(transport), Some(handle)) = (
-                self.quick_switcher_transport.clone(),
-                self.runtime_handle.clone(),
-            ) {
-                let cell = self.quick_switcher_results_cell.clone();
-                let ws = workspace.clone();
-                handle.spawn_blocking(move || {
-                    let outcome = transport.search(&ws, &query).map_err(|e| e.to_string());
-                    if let Ok(mut slot) = cell.lock() {
-                        *slot = Some(crate::quick_switcher::SearchDelivery { sequence, outcome });
-                    }
-                });
-            } else {
-                let _accepted =
-                    self.quick_switcher_search
-                        .drain(crate::quick_switcher::SearchDelivery {
-                            sequence,
-                            outcome: Err(
-                                "Quick Switcher search transport is unavailable".to_owned()
-                            ),
-                        });
-            }
-            ctx.request_repaint();
-        } else if self.quick_switcher_search.loading()
-            || self.quick_switcher_search.debounce_pending()
-        {
-            // While a request is in flight OR the debounce is still timing out, keep repainting so the
-            // timer elapses + the delivery is drained promptly even with no further input events.
-            ctx.request_repaint();
-        }
-
-        // 6. Apply the outcome.
-        match frame.outcome {
-            crate::quick_switcher::SwitcherOutcome::Open(hit) => {
-                self.close_quick_switcher();
-                // Dispatch through the MT-030 ShellNavigator bus. An `Opened` outcome changed pane/tab
-                // state (repaint to land the jump); a typed non-open outcome (editor-pane seam / no pane)
-                // is recorded in `quick_switcher_nav_status` and still repaints so the status shows.
-                let _outcome = self.open_switcher_hit(&hit);
-                ctx.request_repaint();
-            }
-            crate::quick_switcher::SwitcherOutcome::Close => {
-                self.close_quick_switcher();
-                ctx.request_repaint();
-            }
-            crate::quick_switcher::SwitcherOutcome::None => {}
-        }
-    }
-
     /// Mount the persistent Handpick header and retain the legacy search intent.
     fn drive_search_rail(&mut self, ctx: &egui::Context) {
         let has_workspace = !self.active_project_id.is_empty();
@@ -8505,9 +7164,7 @@ impl HandshakeApp {
             }
             active
         }) {
-            let target = crate::quick_switcher::resolve_open_target(&hit);
-            self.nav_pending_label = Some(hit.title);
-            let outcome = crate::quick_switcher::dispatch_target(self, &target);
+            self.open_hit(&hit);
             // Mechanical publication of a typed navigation intent, never an open/save receipt.
             if !self.capturing_snapshot {
                 crate::diagnostics::gui_events::record_gui_observation(
@@ -8515,11 +7172,6 @@ impl HandshakeApp {
                     crate::diagnostics::gui_events::GuiDiagnosticPhase::Accepted,
                 );
             }
-            self.nav_pending_label = None;
-            self.quick_switcher_nav_status = match outcome {
-                crate::quick_switcher::NavDispatchOutcome::Opened { .. } => None,
-                other => Some(format!("{other:?}")),
-            };
             ctx.request_repaint();
         }
 
@@ -10119,7 +8771,7 @@ impl HandshakeApp {
             }
             O::OpenModelSessionLaunch => {
                 self.close_settings();
-                self.open_model_session_launch_dialog();
+                self.open_model_launch();
                 true
             }
             O::RetryPersistence => {
@@ -11005,636 +9657,6 @@ impl HandshakeApp {
             .workspace_root_text(&self.active_project_id)
     }
 
-    fn active_workspace_terminal_cwd(&self) -> Result<String, WorkspaceRootError> {
-        self.active_workspace_root_text()
-    }
-
-    fn active_workspace_model_folder(&self) -> Result<String, WorkspaceRootError> {
-        self.active_workspace_root_text()
-    }
-
-    fn terminal_launch_status_text(err: &backend_client::TerminalLaunchError) -> String {
-        match err {
-            backend_client::TerminalLaunchError::EndpointMissing {
-                probed_path,
-                request,
-                ..
-            } => format!(
-                "Terminal: EndpointMissing {probed_path} (the backend does not offer it yet); requested cwd={} shell={}",
-                request.cwd, request.shell
-            ),
-        }
-    }
-
-    fn model_session_direct_blocker_status(
-        err: &backend_client::ModelSessionLaunchError,
-    ) -> String {
-        match err {
-            backend_client::ModelSessionLaunchError::EndpointMissing {
-                probed_url,
-                request,
-                ..
-            } => {
-                let local_load = if request.provider == backend_client::ModelSessionProvider::Local
-                {
-                    "; LocalModelLoadEndpointMissing (the backend has no address to load a local model)".to_owned()
-                } else {
-                    String::new()
-                };
-                format!(
-                    "Model session: EndpointMissing (direct spawn with wrapper has no backend address yet; probed {probed_url}){local_load}"
-                )
-            }
-            backend_client::ModelSessionLaunchError::InvalidRequest { field, reason } => {
-                format!("Model session: InvalidRequest {field}: {reason}")
-            }
-        }
-    }
-
-    /// WP-KERNEL-012 MT-100: execute the native terminal-launch affordance. Until handshake_core exposes
-    /// a native HTTP terminal-session route, this sets a typed visible blocker instead of pretending a
-    /// terminal opened. Both RUN > Open Terminal in Workspace Folder and the palette command call here.
-    fn open_workspace_terminal(&mut self) -> bool {
-        let cwd = match self.active_workspace_terminal_cwd() {
-            Ok(cwd) => cwd,
-            Err(error) => {
-                self.terminal_launch_status = Some(format!(
-                    "Terminal: {error}; recovery=FILE > Open Workspace… then retry"
-                ));
-                self.open_workspace_root_dialog_with_error(Some(error));
-                return true;
-            }
-        };
-        match backend_client::TerminalLaunchClient::production().open_workspace_terminal(cwd) {
-            Ok(session) => {
-                self.terminal_launch_status =
-                    Some(format!("Terminal session opened: {}", session.session_id));
-                true
-            }
-            Err(err) => {
-                self.terminal_launch_status = Some(Self::terminal_launch_status_text(&err));
-                true
-            }
-        }
-    }
-
-    /// WP-KERNEL-012 MT-101: open the compact launch dialog from RUN or the command palette. This is a
-    /// one-shot operational surface, not Settings and not a new worksurface pane.
-    fn open_model_session_launch_dialog(&mut self) -> bool {
-        if self.model_session_launch_dialog.is_none() {
-            let workspace_folder = match self.active_workspace_model_folder() {
-                Ok(workspace_folder) => handshake_code_editor_files::plain(std::path::Path::new(&workspace_folder)),
-                Err(error) => {
-                    self.model_session_launch_status = Some(format!(
-                        "Model session: {error}; recovery=FILE > Open Workspace… then retry"
-                    ));
-                    self.open_workspace_root_dialog_with_error(Some(error));
-                    return true;
-                }
-            };
-            self.model_session_launch_dialog = Some(ModelSessionLaunchDialogState::new(
-                self.active_project_id.clone(),
-                workspace_folder,
-            ));
-        }
-        self.model_session_launch_status
-            .get_or_insert_with(|| MODEL_SESSION_CHOOSE_STATUS.to_owned());
-        true
-    }
-
-    fn model_session_launch_request(
-        &self,
-        dialog: &ModelSessionLaunchDialogState,
-    ) -> backend_client::ModelSessionLaunchRequest {
-        backend_client::ModelSessionLaunchRequest::new(
-            dialog.provider,
-            dialog.workspace_id.clone(),
-            dialog.workspace_folder.clone(),
-            dialog.model_id.clone(),
-            dialog.wrapper.clone(),
-        )
-    }
-
-    fn submit_model_session_launch(&mut self, dialog: &ModelSessionLaunchDialogState) -> bool {
-        if self.model_session_launch_pending {
-            self.model_session_launch_status = Some(
-                "Model session: POST /jobs already pending; duplicate launch ignored".to_owned(),
-            );
-            return true;
-        }
-        let request = self.model_session_launch_request(dialog);
-        let session_id = request.session_id.clone();
-        self.model_session_launch_last_session_id = Some(session_id.clone());
-        // MT-159: bind the current account session at launch time (login may happen after the
-        // client was constructed).
-        let Some(client) = self
-            .model_session_launch_client
-            .clone()
-            .map(|client| client.with_authenticated_context(self.local_account.context().cloned()))
-        else {
-            let direct_status =
-                match backend_client::ModelSessionLaunchClient::direct_spawn_workspace(
-                    backend_client::BACKEND_BASE_URL,
-                    &request,
-                ) {
-                    Ok(_) => {
-                        "Model session: direct spawn returned unexpectedly; no runtime proof accepted"
-                            .to_owned()
-                    }
-                    Err(err) => Self::model_session_direct_blocker_status(&err),
-                };
-            self.model_session_launch_direct_status = Some(direct_status.clone());
-            self.model_session_launch_status = Some(format!(
-                "Model session: POST /jobs not issued (no backend runtime); session {session_id}; {direct_status}"
-            ));
-            return true;
-        };
-        let direct_status = match backend_client::ModelSessionLaunchClient::direct_spawn_workspace(
-            client.base_url(),
-            &request,
-        ) {
-            Ok(_) => "Model session: direct spawn returned unexpectedly; no runtime proof accepted"
-                .to_owned(),
-            Err(err) => Self::model_session_direct_blocker_status(&err),
-        };
-        self.model_session_launch_direct_status = Some(direct_status.clone());
-
-        match client.launch_workspace_model_job(request, self.model_session_launch_cell.clone()) {
-            Ok(_spec) => {
-                self.model_session_launch_pending = true;
-                self.model_session_launch_status = Some(format!(
-                    "Model session: POST /jobs pending; session {session_id}; {direct_status}"
-                ));
-                true
-            }
-            Err(err) => {
-                self.model_session_launch_pending = false;
-                self.model_session_launch_status = Some(format!(
-                    "Model session: POST /jobs not issued; session {session_id}; {}; {direct_status}",
-                    err
-                ));
-                true
-            }
-        }
-    }
-
-    fn drain_model_session_launch_cell(&mut self) {
-        let delivered = self
-            .model_session_launch_cell
-            .try_lock()
-            .ok()
-            .and_then(|mut slot| slot.take());
-        let Some(result) = delivered else {
-            return;
-        };
-        self.model_session_launch_pending = false;
-        let direct_status = self
-            .model_session_launch_direct_status
-            .as_deref()
-            .unwrap_or("EndpointMissing");
-        let session_id = self
-            .model_session_launch_last_session_id
-            .as_deref()
-            .unwrap_or("unknown-session");
-        self.model_session_launch_status = Some(match result {
-            Ok(job) => {
-                let status = job.status.as_deref().unwrap_or("unknown");
-                let workflow = job
-                    .workflow_run_id
-                    .as_deref()
-                    .map(|id| format!(" workflow {id}"))
-                    .unwrap_or_default();
-                format!(
-                    "Model session: /jobs job {}{workflow} session {session_id} status={status}; NEEDS_MANAGED_RESOURCE_PROOF; {direct_status}",
-                    job.job_id
-                )
-            }
-            Err(message) => format!(
-                "Model session: POST /jobs failed for session {session_id}: {message}; {direct_status}"
-            ),
-        });
-    }
-
-    fn name_launch_node(
-        ctx: &egui::Context,
-        id: egui::Id,
-        role: egui::accesskit::Role,
-        author_id: &'static str,
-        label: impl Into<String>,
-        enabled_for_accesskit: bool,
-    ) {
-        let label = label.into();
-        ctx.accesskit_node_builder(id, |node| {
-            node.set_role(role);
-            node.set_author_id(author_id.to_owned());
-            node.set_label(label.clone());
-            if enabled_for_accesskit {
-                node.clear_disabled();
-            }
-        });
-    }
-
-    /// The Windows folder window, on its own thread so that the app keeps drawing while it is open.
-    fn browse_for_folder(ctx: &egui::Context, start: &str) -> FolderAnswer {
-        let slot = FolderAnswer::default();
-        let answer = Arc::clone(&slot);
-        let ctx = ctx.clone();
-        let start = std::path::PathBuf::from(start.trim());
-        let spawned = std::thread::Builder::new()
-            .name("hs-workspace-folder-dialog".to_owned())
-            .spawn(move || {
-                let mut window = rfd::FileDialog::new().set_title("Open Workspace Folder");
-                if start.is_dir() {
-                    window = window.set_directory(&start);
-                }
-                let picked = window.pick_folder();
-                if let Ok(mut answer) = answer.lock() {
-                    *answer = Some(picked);
-                }
-                ctx.request_repaint();
-            });
-        if spawned.is_err() {
-            if let Ok(mut answer) = slot.lock() {
-                *answer = Some(None);
-            }
-        }
-        slot
-    }
-
-    fn drive_workspace_root_dialog(&mut self, ctx: &egui::Context) {
-        let Some(mut dialog) = self.workspace_root_dialog.take() else {
-            return;
-        };
-
-        let mut window_open = true;
-        let mut apply = false;
-        let mut cancel = false;
-        let target_workspace_id = dialog.workspace_id.clone();
-        let answer = dialog.browsing.as_ref().and_then(|slot| slot.lock().ok().and_then(|mut slot| slot.take()));
-        if let Some(picked) = answer {
-            dialog.browsing = None;
-            if let Some(folder) = picked {
-                dialog.path = folder.display().to_string();
-                dialog.error = None;
-            }
-        }
-        let shown = centred(ctx, egui::Window::new("Open Workspace Folder"))
-            .id(egui::Id::new(WORKSPACE_ROOT_DIALOG_AUTHOR_ID))
-            .collapsible(false)
-            .resizable(false)
-            .default_width(500.0)
-            .open(&mut window_open)
-            .show(ctx, |ui| {
-                ui.set_min_width(460.0);
-                ui.label(format!("Workspace: {target_workspace_id}"));
-                ui.label(
-                    "Enter an existing absolute folder, or choose one with Browse. Handshake stores its canonical path on this open workspace for terminal cwd and model-session folder seeding.",
-                );
-                ui.add_space(6.0);
-                ui.horizontal(|ui| {
-                    let path = ui.add(
-                        egui::TextEdit::singleline(&mut dialog.path)
-                            .hint_text("Absolute workspace folder")
-                            .desired_width(350.0),
-                    );
-                    Self::name_launch_node(
-                        ui.ctx(),
-                        path.id,
-                        egui::accesskit::Role::TextInput,
-                        WORKSPACE_ROOT_PATH_AUTHOR_ID,
-                        "Workspace root path",
-                        true,
-                    );
-                    ui.ctx().accesskit_node_builder(path.id, |node| {
-                        node.add_action(egui::accesskit::Action::SetValue);
-                    });
-                    if let Some(value) = crate::mcp::accesskit_string_set_value(ui, path.id) {
-                        dialog.path = value;
-                    }
-                    let idle = dialog.browsing.is_none();
-                    let browse = ui.add_enabled(idle, egui::Button::new("Browse..."));
-                    Self::name_launch_node(
-                        ui.ctx(),
-                        browse.id,
-                        egui::accesskit::Role::Button,
-                        WORKSPACE_ROOT_BROWSE_AUTHOR_ID,
-                        "Browse for the workspace folder",
-                        idle,
-                    );
-                    if browse.clicked() {
-                        if ui.input(|input| input.has_accesskit_action_request(browse.id, egui::accesskit::Action::Click)) {
-                            // That window would take the person's focus, and a model cannot use it.
-                            dialog.error = Some(
-                                "Browse opens a Windows window for a person. Enter the path in the folder field instead."
-                                    .to_owned(),
-                            );
-                        } else {
-                            dialog.browsing = Some(Self::browse_for_folder(ui.ctx(), &dialog.path));
-                        }
-                    }
-                });
-                ui.add_space(8.0);
-                ui.horizontal(|ui| {
-                    let ready = !dialog.path.trim().is_empty();
-                    let apply_response = ui.add_enabled(ready, egui::Button::new("Use Folder"));
-                    Self::name_launch_node(
-                        ui.ctx(),
-                        apply_response.id,
-                        egui::accesskit::Role::Button,
-                        WORKSPACE_ROOT_APPLY_AUTHOR_ID,
-                        "Use workspace folder",
-                        ready,
-                    );
-                    if apply_response.clicked() {
-                        apply = true;
-                    }
-                    let cancel_response = ui.button("Cancel");
-                    Self::name_launch_node(
-                        ui.ctx(),
-                        cancel_response.id,
-                        egui::accesskit::Role::Button,
-                        WORKSPACE_ROOT_CANCEL_AUTHOR_ID,
-                        "Cancel workspace folder binding",
-                        true,
-                    );
-                    if cancel_response.clicked() {
-                        cancel = true;
-                    }
-                });
-                if let Some(error) = dialog.error.as_deref() {
-                    ui.add_space(6.0);
-                    let status = ui.add(egui::Label::new(error).wrap());
-                    Self::name_launch_node(
-                        ui.ctx(),
-                        status.id,
-                        egui::accesskit::Role::Status,
-                        WORKSPACE_ROOT_STATUS_AUTHOR_ID,
-                        error,
-                        false,
-                    );
-                }
-            });
-
-        if let Some(inner) = shown {
-            Self::name_launch_node(
-                ctx,
-                inner.response.id,
-                egui::accesskit::Role::Dialog,
-                WORKSPACE_ROOT_DIALOG_AUTHOR_ID,
-                "Open Workspace Folder",
-                true,
-            );
-        }
-        if apply {
-            match self.bind_workspace_root(&target_workspace_id, dialog.path.trim()) {
-                Ok(()) => match self.workspaces.list.workspace_root_text(&target_workspace_id) {
-                    Ok(root) => {
-                        let root = handshake_code_editor_files::plain(std::path::Path::new(&root));
-                        // The person who opens a folder also sees its files.
-                        if !code_explorer_view::by_model(ctx) {
-                            self.open_chosen_folder(ctx, &target_workspace_id, root.clone().into());
-                        }
-                        self.terminal_launch_status = Some(format!(
-                                "Terminal: WorkspaceRootBound workspace_id={target_workspace_id} root={root}; retry terminal launch"
-                            ));
-                        self.model_session_launch_status = Some(format!(
-                                "Model session: WorkspaceRootBound workspace_id={target_workspace_id} root={root}; retry model-session launch"
-                            ));
-                        window_open = false;
-                    }
-                    Err(error) => {
-                        let error = error.to_string();
-                        self.terminal_launch_status = Some(format!(
-                                "Terminal: {error}; workspace root changed during binding; choose the folder again"
-                            ));
-                        self.model_session_launch_status = Some(format!(
-                                "Model session: {error}; workspace root changed during binding; choose the folder again"
-                            ));
-                        dialog.error = Some(error);
-                    }
-                },
-                Err(error) => dialog.error = Some(error.to_string()),
-            }
-            ctx.request_repaint();
-        }
-        if cancel {
-            window_open = false;
-        }
-        if window_open {
-            self.workspace_root_dialog = Some(dialog);
-        }
-    }
-
-    fn drive_model_session_launch_dialog(&mut self, ctx: &egui::Context) {
-        self.drain_model_session_launch_cell();
-        let Some(mut dialog) = self.model_session_launch_dialog.take() else {
-            return;
-        };
-
-        let mut window_open = true;
-        let mut cancel = false;
-        let mut launch = false;
-        let mut status = self
-            .model_session_launch_status
-            .clone()
-            .unwrap_or_else(|| MODEL_SESSION_CHOOSE_STATUS.to_owned());
-        if !self.model_session_launch_pending
-            && (status == MODEL_SESSION_CHOOSE_STATUS || status == MODEL_SESSION_READY_STATUS)
-        {
-            status = if dialog.is_ready() {
-                MODEL_SESSION_READY_STATUS
-            } else {
-                MODEL_SESSION_CHOOSE_STATUS
-            }
-            .to_owned();
-            self.model_session_launch_status = Some(status.clone());
-        }
-
-        let shown = centred(ctx, egui::Window::new("Launch Model Session"))
-            .id(egui::Id::new(MODEL_SESSION_LAUNCH_DIALOG_AUTHOR_ID))
-            .collapsible(false)
-            .resizable(false)
-            .default_width(460.0)
-            .open(&mut window_open)
-            .show(ctx, |ui| {
-                ui.set_min_width(420.0);
-                ui.vertical(|ui| {
-                    ui.horizontal(|ui| {
-                        ui.label("Provider");
-                        let combo =
-                            egui::ComboBox::from_id_salt(MODEL_SESSION_LAUNCH_PROVIDER_AUTHOR_ID)
-                                .selected_text(dialog.provider.label())
-                                .show_ui(ui, |ui| {
-                                    let local = ui.selectable_value(
-                                        &mut dialog.provider,
-                                        backend_client::ModelSessionProvider::Local,
-                                        "Local",
-                                    );
-                                    Self::name_launch_node(
-                                        ui.ctx(),
-                                        local.id,
-                                        egui::accesskit::Role::MenuItem,
-                                        MODEL_SESSION_LAUNCH_PROVIDER_LOCAL_AUTHOR_ID,
-                                        "Local model provider",
-                                        true,
-                                    );
-                                    let cloud = ui.selectable_value(
-                                        &mut dialog.provider,
-                                        backend_client::ModelSessionProvider::Cloud,
-                                        "Cloud",
-                                    );
-                                    Self::name_launch_node(
-                                        ui.ctx(),
-                                        cloud.id,
-                                        egui::accesskit::Role::MenuItem,
-                                        MODEL_SESSION_LAUNCH_PROVIDER_CLOUD_AUTHOR_ID,
-                                        "Cloud model provider",
-                                        true,
-                                    );
-                                });
-                        Self::name_launch_node(
-                            ui.ctx(),
-                            combo.response.id,
-                            egui::accesskit::Role::ComboBox,
-                            MODEL_SESSION_LAUNCH_PROVIDER_AUTHOR_ID,
-                            format!("Provider {}", dialog.provider.label()),
-                            true,
-                        );
-                    });
-                    ui.add_space(6.0);
-                    ui.label("Workspace folder");
-                    let folder = ui.add(
-                        egui::TextEdit::singleline(&mut dialog.workspace_folder)
-                            .desired_width(400.0),
-                    );
-                    Self::name_launch_node(
-                        ui.ctx(),
-                        folder.id,
-                        egui::accesskit::Role::TextInput,
-                        MODEL_SESSION_LAUNCH_FOLDER_AUTHOR_ID,
-                        "Workspace folder",
-                        true,
-                    );
-                    ui.ctx().accesskit_node_builder(folder.id, |node| {
-                        node.add_action(egui::accesskit::Action::SetValue);
-                    });
-                    if let Some(value) = crate::mcp::accesskit_string_set_value(ui, folder.id) {
-                        dialog.workspace_folder = value;
-                    }
-                    ui.add_space(6.0);
-                    ui.label("Model");
-                    let model = ui
-                        .add(egui::TextEdit::singleline(&mut dialog.model_id).desired_width(400.0));
-                    Self::name_launch_node(
-                        ui.ctx(),
-                        model.id,
-                        egui::accesskit::Role::TextInput,
-                        MODEL_SESSION_LAUNCH_MODEL_AUTHOR_ID,
-                        "Model id or cloud model name",
-                        true,
-                    );
-                    ui.ctx().accesskit_node_builder(model.id, |node| {
-                        node.add_action(egui::accesskit::Action::SetValue);
-                    });
-                    if let Some(value) = crate::mcp::accesskit_string_set_value(ui, model.id) {
-                        dialog.model_id = value;
-                    }
-                    ui.add_space(6.0);
-                    ui.label("Wrapper");
-                    let wrapper = ui
-                        .add(egui::TextEdit::singleline(&mut dialog.wrapper).desired_width(400.0));
-                    Self::name_launch_node(
-                        ui.ctx(),
-                        wrapper.id,
-                        egui::accesskit::Role::TextInput,
-                        MODEL_SESSION_LAUNCH_WRAPPER_AUTHOR_ID,
-                        "Wrapper",
-                        true,
-                    );
-                    ui.ctx().accesskit_node_builder(wrapper.id, |node| {
-                        node.add_action(egui::accesskit::Action::SetValue);
-                    });
-                    if let Some(value) = crate::mcp::accesskit_string_set_value(ui, wrapper.id) {
-                        dialog.wrapper = value;
-                    }
-                    if dialog.provider == backend_client::ModelSessionProvider::Cloud {
-                        ui.add_space(6.0);
-                        let note = ui.label(
-                            "A cloud model started here will stop, because this window cannot ask for your permission. \
-                             Use Operator Chat for a cloud model.",
-                        );
-                        crate::accessibility::emit_interactive_node(
-                            ui.ctx(), note.id, "model-session-launch.cloud-note");
-                    }
-                    ui.add_space(10.0);
-                    ui.horizontal(|ui| {
-                        let launch_response = ui.add_enabled(
-                            dialog.is_ready() && !self.model_session_launch_pending,
-                            egui::Button::new("Launch"),
-                        );
-                        Self::name_launch_node(
-                            ui.ctx(),
-                            launch_response.id,
-                            egui::accesskit::Role::Button,
-                            MODEL_SESSION_LAUNCH_START_AUTHOR_ID,
-                            "Launch model session",
-                            dialog.is_ready() && !self.model_session_launch_pending,
-                        );
-                        if launch_response.clicked() {
-                            launch = true;
-                        }
-                        let cancel_response = ui.button("Cancel");
-                        Self::name_launch_node(
-                            ui.ctx(),
-                            cancel_response.id,
-                            egui::accesskit::Role::Button,
-                            MODEL_SESSION_LAUNCH_CANCEL_AUTHOR_ID,
-                            "Cancel model session launch",
-                            true,
-                        );
-                        if cancel_response.clicked() {
-                            cancel = true;
-                        }
-                    });
-                    ui.add_space(6.0);
-                    let plain = self.plain_model_session_status(&status, Some(&dialog));
-                    let status_response = ui.add(egui::Label::new(plain).wrap());
-                    Self::name_launch_node(
-                        ui.ctx(),
-                        status_response.id,
-                        egui::accesskit::Role::Status,
-                        MODEL_SESSION_LAUNCH_INLINE_STATUS_AUTHOR_ID,
-                        status.clone(),
-                        false,
-                    );
-                    crate::waiting_items::details_fold(ui, "model-session-launch.details", |ui| {
-                        ui.label(&status);
-                    });
-                });
-            });
-
-        if let Some(inner) = shown {
-            Self::name_launch_node(
-                ctx,
-                inner.response.id,
-                egui::accesskit::Role::Dialog,
-                MODEL_SESSION_LAUNCH_DIALOG_AUTHOR_ID,
-                "Launch Model Session",
-                true,
-            );
-        }
-        if launch {
-            self.submit_model_session_launch(&dialog);
-            ctx.request_repaint();
-        }
-        if cancel {
-            window_open = false;
-        }
-        if window_open {
-            self.model_session_launch_dialog = Some(dialog);
-        }
-    }
-
     /// Dispatch a [`MenuBarAction`] returned by the top menu bar into the shell's existing state-
     /// mutation paths (MT-015). Returns `true` if app state changed (so the caller can request a
     /// repaint + let the layout change-detector schedule a save). EXHAUSTIVE on `MenuBarAction` so a
@@ -11762,7 +9784,7 @@ impl HandshakeApp {
                 }
                 opened
             }
-            MenuBarAction::OpenModelSessionLaunch => self.open_model_session_launch_dialog(),
+            MenuBarAction::OpenModelSessionLaunch => self.open_model_launch(),
             MenuBarAction::OpenTerminal => self.open_workspace_terminal(),
             MenuBarAction::OpenWorkspacePicker => self.open_workspace_root_dialog(),
             MenuBarAction::OpenCodeFile => {
@@ -12405,18 +10427,8 @@ impl HandshakeApp {
                 current_title,
                 expected_updated_at,
             } => {
-                // Open the small inline rename dialog seeded with the current title; the dialog confirm
-                // spawns the verified PATCH off the UI thread (see `drive_rename` + the dialog render).
-                self.rename_error = None;
-                self.pending_rename = Some(PendingRename {
-                    origin: ExplorerRenameOrigin::ProjectTree,
-                    target: ExplorerRenameTarget::LoomBlock {
-                        block_id,
-                        expected_updated_at,
-                    },
-                    text: current_title,
-                    operation_id: None,
-                });
+                let target = Target { kind: Kind::Block, id: block_id, expected_updated_at };
+                self.rename.acts.push(Act::Open { target, title: current_title });
                 true
             }
             LeftRailEvent::RenameDocument {
@@ -12424,16 +10436,8 @@ impl HandshakeApp {
                 current_title,
                 expected_updated_at,
             } => {
-                self.rename_error = None;
-                self.pending_rename = Some(PendingRename {
-                    origin: ExplorerRenameOrigin::ProjectTree,
-                    target: ExplorerRenameTarget::Document {
-                        document_id,
-                        expected_updated_at,
-                    },
-                    text: current_title,
-                    operation_id: None,
-                });
+                let target = Target { kind: Kind::Document, id: document_id, expected_updated_at };
+                self.rename.acts.push(Act::Open { target, title: current_title });
                 true
             }
             LeftRailEvent::RouteToStage { document_id, title } => {
@@ -12504,1091 +10508,6 @@ impl HandshakeApp {
         };
         if changed { self.left_rail.project_tree.cabinet_acknowledge_read(); }
         changed
-    }
-
-    /// MT-020 explorer-row rename driver: drain any delivered rename PATCH result, then render the
-    /// small inline rename dialog while a rename is pending.
-    ///
-    /// Drain: a delivered `Ok(_)` clears the pending rename and triggers a project-tree RELOAD (the
-    /// renamed title is owned by the backend; reloading is what makes the new title appear in the tree —
-    /// the externally-meaningful result). A delivered `Err(msg)` is surfaced on the dialog status row
-    /// and leaves the dialog open so the operator can retry.
-    ///
-    /// Render: while `pending_rename` is `Some`, a non-foreground `egui::Window` shows a single-line
-    /// text edit seeded from the current title plus Rename / Cancel. Confirm spawns the verified PATCH
-    /// off the UI thread; Cancel/empty-title closes the dialog with no backend call.
-    fn drive_rename(&mut self, ctx: &egui::Context) {
-        // ── Drain a delivered PATCH result ───────────────────────────────────────────────────────────
-        let delivered = self
-            .rename_cell
-            .lock()
-            .map(|mut queue| std::mem::take(&mut *queue))
-            .unwrap_or_default();
-        for delivery in delivered {
-            let is_current = rename_delivery_is_current(self.pending_rename.as_ref(), &delivery);
-            let cabinet_current = self.left_rail.project_tree.cabinet_accepts_rename_delivery(delivery.operation.operation_id, &delivery.operation.entity_key);
-            if !is_current && !cabinet_current {
-                tracing::debug!(
-                    operation_id = delivery.operation.operation_id,
-                    entity_key = %delivery.operation.entity_key,
-                    "ignored stale explorer rename completion"
-                );
-                continue;
-            }
-            if cabinet_current {
-                self.left_rail.project_tree.cabinet_rename_terminal(
-                    delivery.operation.operation_id,
-                    delivery.result.as_ref().map(|_| ()).map_err(Clone::clone),
-                );
-            }
-            if !is_current {
-                // Closing a dialog does not cancel the dispatched rename or retire its identity.
-                // Reconcile the exact terminal without reopening or replacing another dialog.
-                if let Some(handle) = self.runtime_handle.clone() {
-                    self.left_rail.project_tree.retry(&handle);
-                } else {
-                    self.left_rail.project_tree.set_error("Previous rename settled; confirmed project data is unavailable: runtime unavailable");
-                }
-                ctx.request_repaint();
-                continue;
-            }
-            match delivery.result {
-                Ok(_new_title) => {
-                    self.pending_rename = None;
-                    self.rename_error = None;
-                    // Reload the tree so the backend-owned new title shows (the visible result).
-                    if let Some(handle) = self.runtime_handle.clone() {
-                        self.left_rail.project_tree.retry(&handle);
-                    } else {
-                        self.left_rail.project_tree.set_error("Rename returned success, but confirmed project data is unavailable: runtime unavailable");
-                    }
-                    ctx.request_repaint();
-                }
-                Err(msg) => {
-                    if let Some(pending) = self.pending_rename.as_mut() {
-                        pending.operation_id = None;
-                    }
-                    self.rename_error = Some(msg);
-                    if let Some(handle) = self.runtime_handle.clone() {
-                        self.left_rail.project_tree.retry(&handle);
-                    }
-                    ctx.request_repaint();
-                }
-            }
-        }
-
-        // ── Render the rename dialog while a rename is pending ────────────────────────────────────────
-        let Some(mut pending) = self.pending_rename.take() else {
-            return;
-        };
-        // Source the error color from the active theme palette (theme-hygiene gate: no hardcoded
-        // Color32 outside the theme module).
-        let error_color = self.current_theme.palette().error_text;
-        let mut keep_open = true;
-        let mut confirm = false;
-        let in_flight = pending.operation_id.is_some();
-        egui::Window::new("Rename")
-            .id(egui::Id::new("explorer-rename-dialog"))
-            .collapsible(false)
-            .resizable(false)
-            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
-            .show(ctx, |ui| {
-                ui.label("New title:");
-                let mut edit = ui.add_enabled(
-                    !in_flight,
-                    egui::TextEdit::singleline(&mut pending.text)
-                        .id(egui::Id::new("explorer-rename-field"))
-                        .desired_width(240.0),
-                );
-                crate::mcp::accesskit_text_field(ui, &mut edit, &mut pending.text);
-                ui.ctx().accesskit_node_builder(edit.id, |node| {
-                    node.set_role(egui::accesskit::Role::TextInput);
-                    node.set_author_id(
-                        crate::context_menu_surfaces::EXPLORER_RENAME_INPUT_AUTHOR_ID.to_owned(),
-                    );
-                    node.set_label("Explorer rename title".to_owned());
-                });
-                // Enter in the field confirms (keyboard parity).
-                if !in_flight && edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter))
-                {
-                    confirm = true;
-                }
-                if let Some(err) = &self.rename_error {
-                    ui.colored_label(error_color, format!("Rename failed: {err}"));
-                } else if in_flight {
-                    ui.label("Renaming…");
-                }
-                ui.horizontal(|ui| {
-                    if ui
-                        .add_enabled(!in_flight, egui::Button::new("Rename"))
-                        .clicked()
-                    {
-                        confirm = true;
-                    }
-                    if ui.button("Cancel").clicked() {
-                        keep_open = false;
-                    }
-                });
-            });
-
-        if confirm && pending.operation_id.is_none() {
-            let new_title = pending.text.trim().to_owned();
-            // An empty title is rejected (no backend call); keep the dialog open with a hint.
-            if new_title.is_empty() {
-                self.rename_error = Some("Title cannot be empty".to_owned());
-                self.pending_rename = Some(pending);
-                return;
-            }
-            let workspace_id = self
-                .left_rail
-                .project_tree
-                .workspace_id()
-                .map(|s| s.to_owned());
-            self.rename_operation_sequence = self.rename_operation_sequence.wrapping_add(1);
-            if self.rename_operation_sequence == 0 {
-                self.rename_operation_sequence = 1;
-            }
-            let operation = crate::backend_client::RenameOperation {
-                operation_id: self.rename_operation_sequence,
-                entity_key: pending.target.entity_key(),
-            };
-            if let Err(error) = pending.prepare_dispatch(&mut self.left_rail.project_tree, &new_title, operation.operation_id) {
-                self.rename_error = Some(error);
-                self.pending_rename = Some(pending);
-                return;
-            }
-            pending.operation_id = Some(operation.operation_id);
-            match pending.target.clone() {
-                ExplorerRenameTarget::LoomBlock {
-                    block_id,
-                    expected_updated_at,
-                } => {
-                    let (Some(client), Some(ws)) = (self.loom_block_client.clone(), workspace_id)
-                    else {
-                        self.rename_error =
-                            Some("Rename unavailable (no backend runtime/workspace)".to_owned());
-                        self.left_rail.project_tree.cabinet_rename_unstarted(operation.operation_id, self.rename_error.clone().unwrap_or_else(|| "Rename did not start".to_owned()));
-                        pending.operation_id = None;
-                        self.pending_rename = Some(pending);
-                        return;
-                    };
-                    // MT-153 C3: Loom routes run as the account record user; carry the current account session.
-                    let client =
-                        client.with_authenticated_context(self.local_account.context().cloned());
-                    self.rename_error = None;
-                    client.rename_block(
-                        &ws,
-                        &block_id,
-                        &new_title,
-                        expected_updated_at.as_deref(),
-                        operation,
-                        self.rename_cell.clone(),
-                    );
-                    // Keep the dialog open until the delivered result clears it (or surfaces an error),
-                    // so a failed PATCH does not silently lose the operator's edit.
-                    self.pending_rename = Some(pending);
-                }
-                ExplorerRenameTarget::Document {
-                    document_id,
-                    expected_updated_at,
-                } => {
-                    let Some(runtime) = self.runtime_handle.clone() else {
-                        self.rename_error =
-                            Some("Rename unavailable (no backend runtime)".to_owned());
-                        self.left_rail.project_tree.cabinet_rename_unstarted(operation.operation_id, self.rename_error.clone().unwrap_or_else(|| "Rename did not start".to_owned()));
-                        pending.operation_id = None;
-                        self.pending_rename = Some(pending);
-                        return;
-                    };
-                    self.rename_error = None;
-                    let client =
-                        crate::backend::knowledge_documents::KnowledgeDocumentsClient::with_client(
-                            handshake_backend_connection::shared_client(),
-                            self.rich_doc_base_url.clone(),
-                        )
-                        .with_optional_authenticated_context(self.local_account.context().cloned());
-                    let headers =
-                        crate::backend::knowledge_documents::HskDocumentHeaders::for_operator(
-                            crate::rich_editor::save::save_manager::new_session_run_id(),
-                            &document_id,
-                        );
-                    let body = crate::backend::knowledge_documents::RenameDocumentRequest {
-                        title: new_title.clone(),
-                        expected_updated_at,
-                    };
-                    let cell = self.rename_cell.clone();
-                    runtime.spawn(async move {
-                        let result = client
-                            .rename_document(&headers, &document_id, &body)
-                            .await
-                            .map(|_| body.title)
-                            .map_err(|error| error.to_string());
-                        if let Ok(mut queue) = cell.lock() {
-                            queue.push_back(crate::backend_client::RenameDelivery {
-                                operation,
-                                result,
-                            });
-                        }
-                    });
-                    self.pending_rename = Some(pending);
-                }
-            }
-        } else if keep_open {
-            // Still editing: keep the buffer.
-            self.pending_rename = Some(pending);
-        } else {
-            // Cancel: drop the pending rename + clear any error.
-            self.rename_error = None;
-        }
-    }
-
-    fn refresh_pending_memory_proposal_reviews(
-        &mut self,
-        ctx: &egui::Context,
-        workspace_id: String,
-        workspace_generation: u64,
-    ) {
-        if workspace_id.is_empty() {
-            return;
-        }
-        let requested_scope = (workspace_id.clone(), workspace_generation);
-        if self.memory_proposal_review_refresh.as_ref() == Some(&requested_scope) {
-            self.memory_proposal_review_refresh_deferred = Some(requested_scope);
-            return;
-        }
-        let Some(runtime) = self.runtime_handle.clone() else {
-            return;
-        };
-        self.memory_proposal_review_refresh = Some((workspace_id.clone(), workspace_generation));
-        let client = crate::fems::memory_proposal::HandshakeCoreClient::with_base_url(
-            self.rich_doc_base_url.clone(),
-        )
-        .with_authenticated_context(self.local_account.context().cloned());
-        let deliveries = Arc::clone(&self.memory_proposal_review_list_cell);
-        let wake = ctx.clone();
-        runtime.spawn(async move {
-            let result =
-                crate::fems::memory_proposal::list_actionable_proposals(&workspace_id, &client)
-                    .await;
-            if let Ok(mut queue) = deliveries.lock() {
-                queue.push_back((workspace_id, workspace_generation, result));
-            }
-            wake.request_repaint();
-        });
-    }
-
-    fn dispatch_memory_proposal_review(
-        &mut self,
-        ctx: &egui::Context,
-        decision: crate::fems::memory_proposal::ProposalReviewDecision,
-    ) {
-        if self.memory_proposal_review_operation.is_some() {
-            return;
-        }
-        let Some(target) = self.memory_proposal_review_target.clone() else {
-            return;
-        };
-        let workspace_id = target.workspace_id;
-        let proposal_id = target.proposal_id;
-        let workspace_generation = target.workspace_generation;
-        let action = match target.lifecycle {
-            crate::fems::memory_proposal::ActionableProposalLifecycle::PendingReview => {
-                MemoryProposalReviewAction::Review(decision)
-            }
-            crate::fems::memory_proposal::ActionableProposalLifecycle::Approved => {
-                if decision == crate::fems::memory_proposal::ProposalReviewDecision::Rejected {
-                    return;
-                }
-                MemoryProposalReviewAction::CommitApproved
-            }
-        };
-        let Some(runtime) = self.runtime_handle.clone() else {
-            self.memory_proposal_status = Some(
-                "Proposal review unavailable: the native backend runtime is not mounted."
-                    .to_owned(),
-            );
-            self.memory_proposal_status_value = Some(format!(
-                "state=review_blocked;outcome=runtime_missing;proposal_id={proposal_id}"
-            ));
-            return;
-        };
-        let operation = MemoryProposalReviewOperation {
-            operation_id: uuid::Uuid::new_v4().to_string(),
-            workspace_id: workspace_id.clone(),
-            workspace_generation,
-            proposal_id: proposal_id.clone(),
-            action,
-        };
-        self.memory_proposal_review_operation = Some(operation.clone());
-        self.memory_proposal_status = Some(format!(
-            "Recording native operator {} decision for proposal {proposal_id}…",
-            action.outcome_wire()
-        ));
-        self.memory_proposal_status_value = Some(format!(
-            "state=reviewing;outcome={};operation_id={};proposal_id={proposal_id}",
-            action.outcome_wire(),
-            operation.operation_id
-        ));
-        let client = crate::fems::memory_proposal::HandshakeCoreClient::with_base_url(
-            self.rich_doc_base_url.clone(),
-        )
-        .with_authenticated_context(self.local_account.context().cloned());
-        let deliveries = Arc::clone(&self.memory_proposal_review_cell);
-        let wake = ctx.clone();
-        runtime.spawn(async move {
-            let result = match action {
-                MemoryProposalReviewAction::Review(decision) => {
-                    crate::fems::memory_proposal::review_proposal(
-                        &workspace_id,
-                        &proposal_id,
-                        decision,
-                        &client,
-                    )
-                    .await
-                    .map(MemoryProposalResolutionAck::Reviewed)
-                }
-                MemoryProposalReviewAction::CommitApproved => {
-                    crate::fems::memory_proposal::commit_approved_proposal(
-                        &workspace_id,
-                        &proposal_id,
-                        &client,
-                    )
-                    .await
-                    .map(MemoryProposalResolutionAck::Committed)
-                }
-            };
-            if let Ok(mut queue) = deliveries.lock() {
-                queue.push_back((operation, result));
-            }
-            wake.request_repaint();
-        });
-    }
-
-    /// WP-KERNEL-012 MT-064 (E9 — FEMS memory-write proposal): render the open "Propose to Memory" dialog
-    /// while `pending_memory_proposal` is `Some`. The dialog (built by `fems::memory_proposal`) lets the
-    /// operator pick the memory class, previews the selected content + its loom content_hash, and confirms
-    /// or cancels. Rendered as a non-foreground `egui::Window` (HBR-QUIET — never an OS popup that steals
-    /// focus), the same observable, non-intrusive pattern `drive_rename` uses.
-    ///
-    /// Confirm dispatches the real review-gated proposal POST off-frame and accepts FR-EVT-MEM-001 only after
-    /// the backend acknowledges the proposal. The result cell wakes and reports success/failure without a
-    /// direct memory write or a fabricated success. Cancel closes with no write.
-    fn drive_propose_to_memory(&mut self, ctx: &egui::Context) {
-        let recovered = self
-            .memory_proposal_review_list_cell
-            .lock()
-            .map(|mut deliveries| std::mem::take(&mut *deliveries))
-            .unwrap_or_default();
-        for (workspace_id, workspace_generation, result) in recovered {
-            if self.memory_proposal_review_refresh.as_ref()
-                != Some(&(workspace_id.clone(), workspace_generation))
-            {
-                tracing::warn!(
-                    workspace_id,
-                    workspace_generation,
-                    "discarded stale FEMS pending-review projection"
-                );
-                continue;
-            }
-            self.memory_proposal_review_refresh = None;
-            let completed_scope = (workspace_id.clone(), workspace_generation);
-            match result {
-                Ok(rows) => {
-                    self.memory_proposal_review_retry = None;
-                    // A newer same-scope refresh means this snapshot predates a durable submit or
-                    // review transition. Never revive its actionable row: the deferred canonical read
-                    // owns reconciliation. This closes the post-commit race without letting an older
-                    // empty snapshot erase a newly submitted target.
-                    if self.memory_proposal_review_target.is_none()
-                        && self.memory_proposal_review_refresh_deferred.as_ref()
-                            != Some(&completed_scope)
-                    {
-                        if let Some(row) = rows.first() {
-                            self.memory_proposal_review_target = Some(MemoryProposalReviewTarget {
-                                workspace_id,
-                                proposal_id: row.proposal_id.clone(),
-                                workspace_generation,
-                                lifecycle: row.status,
-                                content: row.content.clone(),
-                            });
-                            self.memory_proposal_status = Some(format!(
-                                "Recovered {} proposal {} from the canonical workspace action queue (created {}).",
-                                row.status.wire(), row.proposal_id, row.created_at
-                            ));
-                            self.memory_proposal_status_value = Some(format!(
-                                "state={};outcome=recovered;proposal_id={};generation={workspace_generation};actionable_count={}",
-                                if row.status == crate::fems::memory_proposal::ActionableProposalLifecycle::Approved { "commit_pending" } else { "review_pending" },
-                                row.proposal_id,
-                                rows.len()
-                            ));
-                        }
-                    }
-                }
-                Err(error) => {
-                    self.memory_proposal_review_retry =
-                        Some((workspace_id.clone(), workspace_generation));
-                    if self.memory_proposal_review_target.is_none() {
-                        self.memory_proposal_status = Some(format!(
-                            "Pending FEMS proposal review refresh failed: {error}."
-                        ));
-                        self.memory_proposal_status_value = Some(format!(
-                            "state=review_refresh_failed;outcome=backend_error;generation={workspace_generation}"
-                        ));
-                    }
-                }
-            }
-            if self.memory_proposal_review_refresh_deferred.as_ref() == Some(&completed_scope) {
-                self.memory_proposal_review_refresh_deferred = None;
-                self.refresh_pending_memory_proposal_reviews(
-                    ctx,
-                    completed_scope.0,
-                    completed_scope.1,
-                );
-            }
-        }
-
-        let mut refresh_after_review = None;
-        let reviewed = self
-            .memory_proposal_review_cell
-            .lock()
-            .map(|mut deliveries| std::mem::take(&mut *deliveries))
-            .unwrap_or_default();
-        for (operation, result) in reviewed {
-            if self.memory_proposal_review_operation.as_ref() != Some(&operation) {
-                tracing::warn!(
-                    operation_id = %operation.operation_id,
-                    proposal_id = %operation.proposal_id,
-                    "discarded stale FEMS review delivery"
-                );
-                continue;
-            }
-            self.memory_proposal_review_operation = None;
-            match result {
-                Ok(resolution) => {
-                    self.memory_proposal_review_target = None;
-                    refresh_after_review = Some((
-                        operation.workspace_id.clone(),
-                        operation.workspace_generation,
-                    ));
-                    let (review_ack, commit) = match &resolution {
-                        MemoryProposalResolutionAck::Reviewed(ack) => {
-                            (Some(ack), ack.commit.as_ref())
-                        }
-                        MemoryProposalResolutionAck::Committed(commit) => (None, Some(commit)),
-                    };
-                    if let Some(commit) = commit {
-                        self.memory_proposal_status = Some(format!(
-                            "Proposal {} was approved and explicitly committed as memory {}. Commit report {}, EventLedger receipt {}, Flight Recorder FR-EVT-MEM-003 {}, and strict MemoryPack {} are durable.",
-                            commit.proposal_id,
-                            commit.memory_id,
-                            commit.commit_id,
-                            commit.event_ledger_event_id,
-                            commit.flight_recorder_event_id,
-                            commit.memory_pack_id
-                        ));
-                        self.memory_proposal_status_value = Some(format!(
-                            "state=committed;outcome=approved;operation_id={};proposal_id={};memory_id={};commit_id={};memory_pack_id={};memory_pack_hash={};commit_report_hash={};event_ledger_event_id={};flight_recorder_event_id={};committed_at={}",
-                            operation.operation_id,
-                            commit.proposal_id,
-                            commit.memory_id,
-                            commit.commit_id,
-                            commit.memory_pack_id,
-                            commit.memory_pack_hash,
-                            commit.commit_report_hash,
-                            commit.event_ledger_event_id,
-                            commit.flight_recorder_event_id,
-                            commit.committed_at
-                        ));
-                    } else if let Some(ack) = review_ack {
-                        self.memory_proposal_status = Some(format!(
-                            "Proposal {} was rejected by the native operator review control. Review receipt {} and Flight Recorder event {} are durable; no memory item was committed.",
-                            ack.proposal_id,
-                            ack.event_ledger_event_id,
-                            ack.flight_recorder_event_id
-                        ));
-                        self.memory_proposal_status_value = Some(format!(
-                            "state=reviewed;outcome=rejected;terminal=true;operation_id={};proposal_id={};actor_id={};correlation_id={};event_ledger_event_id={};flight_recorder_event_id={};reviewed_at={}",
-                            operation.operation_id,
-                            ack.proposal_id,
-                            ack.actor_id,
-                            ack.correlation_id,
-                            ack.event_ledger_event_id,
-                            ack.flight_recorder_event_id,
-                            ack.reviewed_at
-                        ));
-                    }
-                }
-                Err(error) => {
-                    let terminal = matches!(
-                        error,
-                        crate::fems::memory_proposal::MemoryProposalError::ReviewTargetMissing { .. }
-                            | crate::fems::memory_proposal::MemoryProposalError::ReviewConflict(_)
-                            | crate::fems::memory_proposal::MemoryProposalError::ReviewAckMismatch(
-                                _
-                            )
-                    );
-                    if terminal {
-                        self.memory_proposal_review_target = None;
-                        refresh_after_review = Some((
-                            operation.workspace_id.clone(),
-                            operation.workspace_generation,
-                        ));
-                    }
-                    self.memory_proposal_status = Some(format!(
-                        "Proposal {} review failed: {error}. {}",
-                        operation.proposal_id,
-                        if terminal {
-                            "This control was retired because the canonical target is gone, conflicted, or its receipt identity is uncertain; refresh the workspace proposal list before acting again."
-                        } else {
-                            "The proposal remains available for an explicit retry."
-                        }
-                    ));
-                    self.memory_proposal_status_value = Some(format!(
-                        "state=review_failed;outcome={};terminal={};operation_id={};proposal_id={}",
-                        operation.action.outcome_wire(),
-                        terminal,
-                        operation.operation_id,
-                        operation.proposal_id
-                    ));
-                }
-            }
-        }
-        if let Some((workspace_id, generation)) = refresh_after_review {
-            self.refresh_pending_memory_proposal_reviews(ctx, workspace_id, generation);
-        }
-
-        let delivered = self
-            .memory_proposal_submit_cell
-            .lock()
-            .map(|mut deliveries| std::mem::take(&mut *deliveries))
-            .unwrap_or_default();
-        for (operation, result) in delivered {
-            if self.memory_proposal_operation.as_ref() != Some(&operation) {
-                tracing::warn!(
-                    operation_id = %operation.operation_id,
-                    workspace_id = %operation.workspace_id,
-                    workspace_generation = operation.workspace_generation,
-                    "discarded stale FEMS proposal delivery after workspace rebind"
-                );
-                let may_have_persisted = !matches!(
-                    &result,
-                    Err(crate::fems::memory_proposal::MemoryProposalError::MissingEndpoint { .. })
-                );
-                if may_have_persisted {
-                    let bus = crate::interop::InteractionBus::get_or_init(ctx);
-                    let current = crate::interop::InteractionBus::with_try_lock(&bus, |bus| {
-                        (bus.workspace_id().to_owned(), bus.workspace_generation())
-                    });
-                    let Some((current_workspace, current_generation)) = current else {
-                        if let Ok(mut queue) = self.memory_proposal_submit_cell.lock() {
-                            queue.push_back((operation, result));
-                        }
-                        ctx.request_repaint();
-                        continue;
-                    };
-                    if current_workspace == operation.workspace_id {
-                        self.refresh_pending_memory_proposal_reviews(
-                            ctx,
-                            current_workspace,
-                            current_generation,
-                        );
-                    }
-                }
-                continue;
-            }
-            self.memory_proposal_submit_pending = false;
-            let submitted_text = self.memory_proposal_submitted_text.take();
-            let replayed_lifecycle = result.as_ref().ok().map(|outcome| {
-                (
-                    outcome.ack().proposal_id.clone(),
-                    outcome.ack().status.clone(),
-                )
-            });
-            let review_target = result.as_ref().ok().and_then(|outcome| {
-                let lifecycle = match outcome.ack().status.as_str() {
-                    "pending_review" => Some(
-                        crate::fems::memory_proposal::ActionableProposalLifecycle::PendingReview,
-                    ),
-                    "approved" => {
-                        Some(crate::fems::memory_proposal::ActionableProposalLifecycle::Approved)
-                    }
-                    "rejected" | "committed" => None,
-                    _ => unreachable!("proposal acknowledgement lifecycle was validated"),
-                }?;
-                Some(MemoryProposalReviewTarget {
-                    workspace_id: operation.workspace_id.clone(),
-                    proposal_id: outcome.ack().proposal_id.clone(),
-                    workspace_generation: operation.workspace_generation,
-                    lifecycle,
-                    content: submitted_text,
-                })
-            });
-            let mut reconcile_after_uncertain_submit = false;
-            let (mut message, mut value) = match result {
-                Ok(crate::fems::memory_proposal::ProposalSubmitOutcome::EventPersisted {
-                    ack,
-                    event_id,
-                }) => (
-                    format!(
-                        "Proposal {} accepted for review; correlated FR event {} persisted. Memory was not committed directly.",
-                        ack.proposal_id, event_id
-                    ),
-                    format!(
-                        "state=completed;outcome=event_persisted;operation_id={};proposal_id={};event_id={}",
-                        operation.operation_id, ack.proposal_id, event_id
-                    ),
-                ),
-                Ok(crate::fems::memory_proposal::ProposalSubmitOutcome::EventRejected {
-                    ack,
-                    error,
-                }) => (
-                    format!(
-                        "Proposal {} was accepted for review, but its correlated FR event was NOT queued: {}. Check Flight Recorder diagnostics; memory was not committed directly.",
-                        ack.proposal_id, error
-                    ),
-                    format!(
-                        "state=partial;outcome=event_rejected;operation_id={};proposal_id={};event_id=none",
-                        operation.operation_id, ack.proposal_id
-                    ),
-                ),
-                Ok(
-                    crate::fems::memory_proposal::ProposalSubmitOutcome::EventPersistenceFailed {
-                        ack,
-                        event_id,
-                        error,
-                    },
-                ) => (
-                    format!(
-                        "Proposal {} was accepted for review, but correlated FR event {} failed persistence: {}.",
-                        ack.proposal_id, event_id, error
-                    ),
-                    format!(
-                        "state=partial;outcome=event_persistence_failed;operation_id={};proposal_id={};event_id={}",
-                        operation.operation_id, ack.proposal_id, event_id
-                    ),
-                ),
-                Ok(
-                    crate::fems::memory_proposal::ProposalSubmitOutcome::EventPersistenceTimedOut {
-                        ack,
-                        event_id,
-                        timeout_ms,
-                    },
-                ) => (
-                    format!(
-                        "Proposal {} was accepted for review, but correlated FR event {} has no persistence receipt after {} ms; persistence is unknown.",
-                        ack.proposal_id, event_id, timeout_ms
-                    ),
-                    format!(
-                        "state=partial;outcome=event_persistence_timeout;operation_id={};proposal_id={};event_id={};timeout_ms={}",
-                        operation.operation_id, ack.proposal_id, event_id, timeout_ms
-                    ),
-                ),
-                Err(error) => {
-                    reconcile_after_uncertain_submit = !matches!(
-                        &error,
-                        crate::fems::memory_proposal::MemoryProposalError::MissingEndpoint { .. }
-                    );
-                    (
-                        format!("Proposal failed: {error}"),
-                        format!(
-                            "state=failed;outcome=proposal_failed;operation_id={};proposal_id=none;event_id=none",
-                            operation.operation_id
-                        ),
-                    )
-                }
-            };
-            if let Some((proposal_id, lifecycle)) = replayed_lifecycle {
-                match lifecycle.as_str() {
-                    "approved" => {
-                        message = format!(
-                            "Proposal {proposal_id} was replayed in durable approved state. Only the explicit commit action is available; rejection is disabled. {message}"
-                        );
-                        value = format!(
-                            "state=commit_pending;outcome=approved_replay;operation_id={};proposal_id={proposal_id}",
-                            operation.operation_id
-                        );
-                    }
-                    "rejected" | "committed" => {
-                        message = format!(
-                            "Proposal {proposal_id} was replayed in terminal {lifecycle} state. No review or commit controls were mounted."
-                        );
-                        value = format!(
-                            "state=terminal;outcome={lifecycle}_replay;operation_id={};proposal_id={proposal_id}",
-                            operation.operation_id
-                        );
-                    }
-                    "pending_review" => {}
-                    _ => unreachable!("proposal acknowledgement lifecycle was validated"),
-                }
-            }
-            self.memory_proposal_status = Some(message);
-            self.memory_proposal_status_value = Some(value);
-            if let Some(target) = review_target {
-                self.memory_proposal_review_target = Some(target);
-            }
-            if reconcile_after_uncertain_submit {
-                self.refresh_pending_memory_proposal_reviews(
-                    ctx,
-                    operation.workspace_id,
-                    operation.workspace_generation,
-                );
-            }
-        }
-
-        if let Some(dialog) = self.pending_memory_proposal.as_ref() {
-            match self.open_memory_proposal_context_is_current(ctx, dialog) {
-                None => {
-                    // Never render a confirmable frozen snapshot when the current selection cannot be
-                    // checked. The next repaint retries after the transient bus contention clears.
-                    ctx.request_repaint();
-                    return;
-                }
-                Some(false) => {
-                    let operation_id = self
-                        .memory_proposal_operation
-                        .as_ref()
-                        .map(|operation| operation.operation_id.clone())
-                        .unwrap_or_else(|| "none".to_owned());
-                    self.pending_memory_proposal = None;
-                    self.pending_memory_proposal_emitter = None;
-                    self.memory_proposal_operation = None;
-                    self.memory_proposal_status = Some(
-                        "Proposal expired because the active editor or document changed. Nothing was submitted."
-                            .to_owned(),
-                    );
-                    self.memory_proposal_status_value = Some(format!(
-                        "state=blocked;outcome=selection_context_changed;operation_id={operation_id};proposal_id=none;event_id=none"
-                    ));
-                }
-                Some(true) => {}
-            }
-        }
-
-        let Some(mut dialog) = self.pending_memory_proposal.take() else {
-            // No dialog open: surface a pending status note (e.g. "select text first" / the typed blocker
-            // from the last confirm) in a small non-foreground window with an OK dismiss. Clicking OK
-            // clears the note; otherwise it persists so the operator/agent always sees the dispatch result.
-            if let Some(note) = self.memory_proposal_status.clone() {
-                let status_value = self
-                    .memory_proposal_status_value
-                    .clone()
-                    .unwrap_or_else(|| "state=notice;outcome=unknown".to_owned());
-                let mut dismissed = false;
-                let mut requested_review = None;
-                let mut retry_refresh = false;
-                // A notice raised during this frame has no strip yet; the next frame reserves it.
-                let strip = ctx.data_mut(|data| {
-                    data.remove_temp::<Option<egui::Rect>>(egui::Id::new(
-                        "fems-propose-status-strip",
-                    ))
-                });
-                let strip = strip.flatten();
-                if strip.is_none() {
-                    ctx.request_repaint();
-                }
-                let top = strip.map_or(ctx.available_rect().top(), |strip| strip.top());
-                egui::Window::new("Propose to Memory")
-                    .id(egui::Id::new("fems-propose-status"))
-                    .constrain_to(ctx.content_rect().with_min_y(top))
-                    .collapsible(false)
-                    .resizable(false)
-                    .pivot(egui::Align2::CENTER_TOP)
-                    .fixed_pos(egui::pos2(ctx.content_rect().center().x, top))
-                    .show(ctx, |ui| {
-                        ui.set_max_width(480.0);
-                        let plain = memory_proposal_plain_text(&status_value, &note);
-                        let response = ui.label(plain);
-                        ui.ctx().accesskit_node_builder(response.id, |node| {
-                            node.set_role(egui::accesskit::Role::Status);
-                            node.set_author_id(
-                                crate::fems::memory_proposal::FEMS_PROPOSE_STATUS_AUTHOR_ID
-                                    .to_owned(),
-                            );
-                            node.set_label("Propose to Memory outcome".to_owned());
-                            node.set_value(status_value.clone());
-                        });
-                        let mark_review_status = |ui: &egui::Ui, id: egui::Id| {
-                            ui.ctx().accesskit_node_builder(id, |node| {
-                                node.set_role(egui::accesskit::Role::Status);
-                                node.set_author_id(
-                                    crate::fems::memory_proposal::FEMS_REVIEW_STATUS_AUTHOR_ID
-                                        .to_owned(),
-                                );
-                                node.set_label("FEMS proposal review status".to_owned());
-                                node.set_value(status_value.clone());
-                            });
-                        };
-                        let review_state = status_value.starts_with("state=review");
-                        let target = self.memory_proposal_review_target.as_ref();
-                        let approved_recovery = target.is_some_and(|target| {
-                            target.lifecycle
-                                == crate::fems::memory_proposal::ActionableProposalLifecycle::Approved
-                        });
-                        let enabled = self.memory_proposal_review_operation.is_none();
-                        let content = target.and_then(|target| target.content.as_deref());
-                        if target.is_some() {
-                            ui.separator();
-                            if let Some(content) = content {
-                                let question = ui.strong("Store this text in memory?");
-                                mark_review_status(ui, question.id);
-                                egui::ScrollArea::vertical().max_height(240.0).show(ui, |ui| {
-                                    let text = ui.label(content);
-                                    crate::accessibility::emit_interactive_node(ui.ctx(), text.id, "fems-review.text");
-                                });
-                                requested_review = memory_proposal_review_buttons(ui, enabled, approved_recovery);
-                            } else {
-                                let missing = ui.label(
-                                    "The proposed text could not be loaded, so it cannot be approved here.",
-                                );
-                                mark_review_status(ui, missing.id);
-                            }
-                        }
-                        if target.is_some() || review_state || plain != note {
-                            crate::waiting_items::details_fold(ui, "fems-review.details", |ui| {
-                                ui.label(&note);
-                                if let Some(target) = target {
-                                    let proposal_id = &target.proposal_id;
-                                    ui.label(match (enabled, approved_recovery) {
-                                        (false, true) => format!("Committing approved proposal {proposal_id}"),
-                                        (false, false) => format!("Reviewing proposal {proposal_id}"),
-                                        (true, true) => {
-                                            format!("Proposal {proposal_id} is approved and awaiting explicit commit")
-                                        }
-                                        (true, false) => format!("Proposal {proposal_id} is pending operator review"),
-                                    });
-                                    if content.is_none() {
-                                        requested_review =
-                                            memory_proposal_review_buttons(ui, enabled, approved_recovery);
-                                    }
-                                } else if review_state {
-                                    let status = ui.label("FEMS proposal review state");
-                                    mark_review_status(ui, status.id);
-                                }
-                            });
-                        }
-                        if self.memory_proposal_review_target.is_none() {
-                            if self.memory_proposal_review_retry.is_some() {
-                                let retry = ui.button("Retry pending review refresh");
-                                crate::accessibility::emit_interactive_node(
-                                    ui.ctx(),
-                                    retry.id,
-                                    crate::fems::memory_proposal::FEMS_REVIEW_REFRESH_RETRY_AUTHOR_ID,
-                                );
-                                retry_refresh = retry.clicked();
-                            } else if ui.button("OK").clicked() {
-                                dismissed = true;
-                            }
-                        }
-                    });
-                if let Some(decision) = requested_review {
-                    self.dispatch_memory_proposal_review(ctx, decision);
-                    if self.memory_proposal_review_operation.is_some() {
-                        use crate::fems::memory_proposal::{
-                            ProposalReviewDecision, FEMS_REVIEW_APPROVE_AUTHOR_ID, FEMS_REVIEW_REJECT_AUTHOR_ID,
-                        };
-                        let author_id = match decision {
-                            ProposalReviewDecision::Approved => FEMS_REVIEW_APPROVE_AUTHOR_ID,
-                            ProposalReviewDecision::Rejected => FEMS_REVIEW_REJECT_AUTHOR_ID,
-                        };
-                        crate::mcp::argus::acknowledge_action_effect_allow_target_transition(ctx, author_id);
-                    }
-                }
-                if retry_refresh {
-                    self.memory_proposal_status = None;
-                    self.memory_proposal_status_value = None;
-                    if let Some((workspace_id, generation)) =
-                        self.memory_proposal_review_retry.take()
-                    {
-                        self.refresh_pending_memory_proposal_reviews(ctx, workspace_id, generation);
-                    }
-                }
-                if dismissed {
-                    self.memory_proposal_status = None;
-                    self.memory_proposal_status_value = None;
-                }
-            }
-            return;
-        };
-
-        let palette = self.current_theme.palette();
-        let status_note = self.memory_proposal_status.clone();
-        let status_value = self.memory_proposal_status_value.clone();
-        let mut closed = false;
-        let mut outcome = crate::fems::memory_proposal::ProposeDialogOutcome::Pending;
-        egui::Window::new("Propose to Memory")
-            .id(egui::Id::new("fems-propose-to-memory-dialog"))
-            .collapsible(false)
-            .resizable(false)
-            .anchor(egui::Align2::CENTER_CENTER, egui::vec2(0.0, 0.0))
-            .show(ctx, |ui| {
-                outcome = dialog.show(ui, &palette);
-                if let Some(status) = &status_note {
-                    ui.separator();
-                    let response = ui.colored_label(palette.error_text, status);
-                    let value = status_value
-                        .clone()
-                        .unwrap_or_else(|| "state=notice;outcome=unknown".to_owned());
-                    ui.ctx().accesskit_node_builder(response.id, |node| {
-                        node.set_role(egui::accesskit::Role::Status);
-                        node.set_author_id(
-                            crate::fems::memory_proposal::FEMS_PROPOSE_STATUS_AUTHOR_ID.to_owned(),
-                        );
-                        node.set_label("Propose to Memory outcome".to_owned());
-                        node.set_value(value.clone());
-                    });
-                }
-            });
-
-        match outcome {
-            crate::fems::memory_proposal::ProposeDialogOutcome::Confirmed(proposal) => {
-                if self.memory_proposal_submit_pending {
-                    self.pending_memory_proposal_emitter = None;
-                    self.memory_proposal_status = Some(
-                        "A review-gated proposal is already submitting; duplicate confirmation ignored."
-                            .to_owned(),
-                    );
-                    self.memory_proposal_status_value =
-                        Some("state=submitting;outcome=duplicate_confirmation_ignored".to_owned());
-                    return;
-                }
-                let runtime = self.runtime_handle.clone();
-                // Use the exact emitter/session captured when the selection and workspace were bound.
-                // Reading the current bus emitter here would submit workspace A with workspace B's
-                // emitter after a project switch, producing a partial success hidden as full success.
-                let emitter = self.pending_memory_proposal_emitter.take();
-                match (runtime, emitter) {
-                    (Some(runtime), Some(emitter)) => {
-                        let Some(operation) = self.memory_proposal_operation.clone() else {
-                            self.memory_proposal_status = Some(
-                                "Proposal blocked: operation identity expired. Nothing was submitted."
-                                    .to_owned(),
-                            );
-                            self.memory_proposal_status_value = Some(
-                                "state=blocked;outcome=operation_expired;operation_id=none"
-                                    .to_owned(),
-                            );
-                            return;
-                        };
-                        if emitter.workspace_id() != proposal.source.workspace_id {
-                            self.memory_proposal_status = Some(format!(
-                                "Proposal blocked before submission: captured emitter workspace '{}' does not match proposal workspace '{}'. Nothing was submitted.",
-                                emitter.workspace_id(),
-                                proposal.source.workspace_id
-                            ));
-                            self.memory_proposal_status_value =
-                                Some("state=blocked;outcome=emitter_workspace_mismatch".to_owned());
-                            return;
-                        }
-                        let client =
-                            crate::fems::memory_proposal::HandshakeCoreClient::with_base_url(
-                                self.rich_doc_base_url.clone(),
-                            )
-                            .with_authenticated_context(self.local_account.context().cloned());
-                        let cell = Arc::clone(&self.memory_proposal_submit_cell);
-                        let wake = ctx.clone();
-                        self.memory_proposal_status = Some(
-                            "Submitting review-gated proposal… memory is not committed directly."
-                                .to_owned(),
-                        );
-                        self.memory_proposal_status_value = Some(format!(
-                            "state=submitting;outcome=pending;operation_id={}",
-                            operation.operation_id
-                        ));
-                        self.memory_proposal_submit_pending = true;
-                        self.memory_proposal_submitted_text = Some(proposal.content.clone());
-                        let operation_handle = crate::diagnostics::register_backend_operation();
-                        runtime.spawn(async move {
-                            let result = crate::fems::memory_proposal::submit_proposal_and_emit(
-                                proposal.as_ref(),
-                                &client,
-                                &emitter,
-                            )
-                            .await;
-                            operation_handle.complete();
-                            if let Ok(mut deliveries) = cell.lock() {
-                                deliveries.push_back((operation, result));
-                            }
-                            wake.request_repaint();
-                        });
-                    }
-                    _ => {
-                        self.memory_proposal_status = Some(
-                            "Proposal unavailable: no backend runtime or workspace event emitter. Nothing was committed."
-                                .to_owned(),
-                        );
-                        self.memory_proposal_status_value =
-                            Some("state=blocked;outcome=runtime_or_emitter_missing".to_owned());
-                    }
-                }
-                closed = true;
-            }
-            crate::fems::memory_proposal::ProposeDialogOutcome::Cancelled => {
-                self.pending_memory_proposal_emitter = None;
-                let operation_id = self
-                    .memory_proposal_operation
-                    .as_ref()
-                    .map(|operation| operation.operation_id.as_str())
-                    .unwrap_or("none");
-                self.memory_proposal_status = Some(
-                    "Proposal cancelled before submission. Nothing was written or queued."
-                        .to_owned(),
-                );
-                self.memory_proposal_status_value = Some(format!(
-                    "state=cancelled;outcome=cancelled_before_submit;operation_id={operation_id};proposal_id=none;event_id=none"
-                ));
-                closed = true;
-            }
-            crate::fems::memory_proposal::ProposeDialogOutcome::Pending => {}
-        }
-
-        if !closed {
-            self.pending_memory_proposal = Some(dialog);
-        }
-    }
-
-    /// Drain any delivered SCM write/read result into the panel display/error state (HBR-QUIET: the
-    /// network ran off the UI thread; this just reads the cells). Called per-frame. A delivered diff/blame
-    /// `Ok(text)` becomes `scm_display_text`; an `Err` becomes `scm_error`.
-    fn drive_source_control(&mut self, ctx: &egui::Context) {
-        if let Some(result) = self.scm_receipt_cell.lock().ok().and_then(|mut s| s.take()) {
-            match result {
-                Ok(()) => self.scm_error = None,
-                Err(msg) => self.scm_error = Some(msg),
-            }
-            ctx.request_repaint();
-        }
-        if let Some(result) = self.scm_text_cell.lock().ok().and_then(|mut s| s.take()) {
-            match result {
-                Ok(text) => {
-                    self.scm_display_text = Some(text);
-                    self.scm_error = None;
-                }
-                Err(msg) => self.scm_error = Some(msg),
-            }
-            ctx.request_repaint();
-        }
-    }
-
-    /// Drain any delivered canvas mutation result into the canvas error state (HBR-QUIET). Per-frame.
-    fn drive_canvas(&mut self, ctx: &egui::Context) {
-        if let Some(result) = self.canvas_op_cell.lock().ok().and_then(|mut s| s.take()) {
-            match result {
-                Ok(()) => self.canvas_error = None,
-                Err(msg) => self.canvas_error = Some(msg),
-            }
-            ctx.request_repaint();
-        }
-    }
-
-    /// Drain any delivered Loom-node flag PATCH (pin/favorite) result into the flag error state. Per-frame.
-    fn drive_loom_node(&mut self, ctx: &egui::Context) {
-        if let Some(result) = self.loom_flag_cell.lock().ok().and_then(|mut s| s.take()) {
-            match result {
-                Ok(()) => self.loom_flag_error = None,
-                Err(msg) => self.loom_flag_error = Some(msg),
-            }
-            ctx.request_repaint();
-        }
     }
 
     fn dispatch_backlink_open_through_bus(
@@ -14296,7 +11215,6 @@ impl HandshakeApp {
                         fetch_result,
                         canvas_inserted,
                         canvas_created,
-                        canvas_client,
                         event_emitter,
                     } = prepared;
                     let mut in_flight_lease = Some(in_flight_lease);
@@ -14307,19 +11225,8 @@ impl HandshakeApp {
                         && self.stage_embed_target.as_ref() == Some(&target)
                         && self.retained_stage_embed_target_is_live(&target);
                     if !target_is_current {
-                        let needs_compensation = canvas_created
-                            .as_ref()
-                            .is_some_and(|(_, created)| created.created_by_request);
-                        if needs_compensation {
-                            let artifact = fetch_result.as_ref().expect(
-                                "an owned Canvas placement requires a fetched Stage artifact",
-                            );
-                            let artifact_id = artifact.artifact_id.clone();
-                            let sha256 = artifact.sha256.clone();
-                            let manifest_ref = artifact.manifest.manifest_ref.clone();
-                            let causal_action_id = artifact.correlation_id.clone();
-                            let (canvas_id, created) =
-                                canvas_created.expect("owned Canvas placement was inspected above");
+                        if let Some((board, created, capture)) = canvas_created {
+                            let backend = self.loom_backend();
                             let queue = Arc::clone(&self.stage_embed_ui_queue);
                             let repaint = ctx.clone();
                             let target_pane = target.pane_id().to_owned();
@@ -14327,19 +11234,7 @@ impl HandshakeApp {
                                 .take()
                                 .expect("prepared Stage embed owns its in-flight lease");
                             launch_runtime.spawn(async move {
-                                let result = canvas_client
-                                    .compensate_stage_capture_card_now(
-                                        &workspace_id,
-                                        &canvas_id,
-                                        &created,
-                                        &artifact_id,
-                                        &sha256,
-                                        &manifest_ref,
-                                        &causal_action_id,
-                                    )
-                                    .await
-                                    .map(|_| ())
-                                    .map_err(|error| error.to_string());
+                                let result = handshake_backend_canvas::stage::take_back(&backend, &board, &created, &capture).await;
                                 let mut queue =
                                     queue.lock().unwrap_or_else(|error| error.into_inner());
                                 queue.push(StageEmbedUiCompletion::Compensation {
@@ -14480,7 +11375,7 @@ impl HandshakeApp {
                             };
                             crate::event_emitter::dispatch_event_from_frame(ctx, event);
                         }
-                        if let Ok(mut queue) = self.editor_mounts.secondary.canvas_events.lock() {
+                        if let Ok(mut queue) = self.editor_mounts.secondary.canvas.events.lock() {
                             queue.push(crate::graph::canvas_board::CanvasEvent::Retry);
                         }
                     }
@@ -14594,7 +11489,7 @@ impl HandshakeApp {
         let canvas_events: Vec<crate::graph::canvas_board::CanvasEvent> = self
             .editor_mounts
             .secondary
-            .canvas_events
+            .canvas.events
             .lock()
             .map(|mut q| std::mem::take(&mut *q))
             .unwrap_or_default();
@@ -14838,13 +11733,7 @@ impl HandshakeApp {
                         .flatten()
                     };
                     let account = self.local_account.context().cloned();
-                    let canvas_client = crate::backend_client::CanvasBoardClient::new(
-                        base_url
-                            .clone()
-                            .unwrap_or_else(|| crate::backend_client::BACKEND_BASE_URL.to_owned()),
-                        rt.clone(),
-                    )
-                    .with_authenticated_context(self.local_account.context().cloned());
+                    let backend = self.loom_backend();
                     let in_flight = Arc::clone(&self.stage_embed_back_in_flight);
                     let completion_queue = Arc::clone(&self.stage_embed_ui_queue);
                     let repaint = ctx.clone();
@@ -14877,48 +11766,33 @@ impl HandshakeApp {
                         };
                         let mut canvas_inserted = false;
                         let mut canvas_created_by_this_request = None;
-                        let canvas_capture = match (&fetch_result, &target) {
-                            (
-                                Ok(artifact),
-                                crate::stage_pane::EmbedTarget::Canvas { canvas_id, .. },
-                            ) => Some((
-                                canvas_id.clone(),
+                        if let (Ok(artifact), crate::stage_pane::EmbedTarget::Canvas { canvas_id, .. }) =
+                            (&fetch_result, &target)
+                        {
+                            let board = Board { workspace: workspace.clone(), canvas: canvas_id.clone() };
+                            let capture = Capture::new(
                                 artifact.artifact_id.clone(),
                                 artifact.sha256.clone(),
                                 artifact.manifest.manifest_ref.clone(),
                                 artifact.correlation_id.clone(),
-                            )),
-                            _ => None,
-                        };
-                        if let Some((canvas_id, artifact_id, sha256, manifest_ref, causal_action_id)) = canvas_capture {
-                            match canvas_client
-                                .ensure_stage_capture_card_now(
-                                    &workspace,
-                                    &canvas_id,
-                                    &artifact_id,
-                                    &sha256,
-                                    &manifest_ref,
-                                    &causal_action_id,
-                                    40.0,
-                                    40.0,
-                                    crate::graph::canvas_board::DEFAULT_CARD_W as f64,
-                                    crate::graph::canvas_board::DEFAULT_CARD_H as f64,
-                                )
-                                .await
-                            {
+                            );
+                            let frame = Frame {
+                                x: 40.0,
+                                y: 40.0,
+                                w: crate::graph::canvas_board::DEFAULT_CARD_W,
+                                h: crate::graph::canvas_board::DEFAULT_CARD_H,
+                            };
+                            match handshake_backend_canvas::stage::ensure_card(&backend, &board, &capture, frame).await {
                                 Ok(created) => {
                                     canvas_inserted = true;
-                                    if created.created_by_request {
-                                        canvas_created_by_this_request =
-                                            Some((canvas_id, created));
+                                    if created.by_request {
+                                        canvas_created_by_this_request = Some((board, created, capture));
                                     }
                                 }
                                 Err(error) => {
-                                    fetch_result = Err(
-                                        crate::interop::StageInteropError::Transport(format!(
-                                            "Stage capture stored but Canvas insertion/reconciliation failed: {error}"
-                                        )),
-                                    );
+                                    fetch_result = Err(crate::interop::StageInteropError::Transport(format!(
+                                        "Stage capture stored but Canvas insertion/reconciliation failed: {error}"
+                                    )));
                                 }
                             }
                         }
@@ -14935,7 +11809,6 @@ impl HandshakeApp {
                             fetch_result,
                             canvas_inserted,
                             canvas_created: canvas_created_by_this_request,
-                            canvas_client,
                             event_emitter: stage_event_emitter,
                         }));
                         drop(queue);
@@ -15232,788 +12105,10 @@ impl HandshakeApp {
         });
     }
 
-    /// Host routing decision for [`crate::graph::canvas_board::CanvasEvent::RemoveEdge`]
-    /// (WP-KERNEL-012 W4 review MAJOR — pin the visual-vs-semantic split). A board-local visual
-    /// edge (the id is present in the board's own `visual_edges` projection) deletes via the canvas
-    /// visual-edge route `DELETE .../loom/canvas-visual-edges/:id`; anything else is a semantic loom
-    /// edge `DELETE .../loom/edges/:id`. This is the EXACT `RequestSpec` `route_canvas_events`
-    /// dispatches through (that arm calls `Self::route_remove_edge_spec`), exposed so a host-routing
-    /// test can capture the dispatched spec and prove that inverting the `contains` check flips both
-    /// routes. Previously NO test exercised the host's CHOICE — only the two builders in isolation,
-    /// so a swapped branch was invisible.
-    pub fn route_remove_edge_spec(
-        client: &crate::backend_client::CanvasBoardClient,
-        workspace_id: &str,
-        visual_edge_ids: &std::collections::HashSet<String>,
-        edge_id: &str,
-    ) -> crate::backend_client::RequestSpec {
-        if visual_edge_ids.contains(edge_id) {
-            client.remove_visual_edge_request(workspace_id, edge_id)
-        } else {
-            client.remove_semantic_edge_request(workspace_id, edge_id)
-        }
-    }
-
-    /// WP-KERNEL-012 MT-080 (AC-080-2 / MT-061) + W3 REMEDIATION (MT-026): map EVERY drained
-    /// [`crate::graph::canvas_board::CanvasEvent`] mutation kind to its EXISTING verified
-    /// `CanvasBoardClient` builder + the shared op-cell/re-fetch drain (the live round-trips are gated
-    /// `NEEDS_MANAGED_RESOURCE_PROOF` — they need a live SurrealDB board). The full wiring:
-    ///
-    /// - `ResizePlacement` -> `PATCH .../canvas-placements/:id {w,h}`;
-    /// - `AssignSection` -> the same placement PATCH with `{group_id}` (`Some`) / `{clear_group:true}` (`None`);
-    /// - `MovePlacement` -> one atomic placement PATCH with `{x,y,group_id}` or
-    ///   `{x,y,clear_group:true}`, followed by the authoritative board reload;
-    /// - `PlaceBlock` -> `POST .../canvas-boards/:cb/placements {placed_block_id,x,y,w,h}` (default
-    ///   [`crate::graph::canvas_board::DEFAULT_CARD_W`]x[`DEFAULT_CARD_H`](crate::graph::canvas_board::DEFAULT_CARD_H)
-    ///   geometry — the drop/toolbar event carries only x/y, matching the React drop default);
-    /// - `AddCard` -> `POST .../canvas-boards/:cb/cards {title,body,x,y,w,h}`;
-    /// - `Group` -> ONE placement PATCH `{group_id}` PER member id (the backend groups per placement);
-    /// - `RemovePlacement` -> `DELETE .../canvas-placements/:id` (source block KEPT — reference, not copy);
-    /// - `SemanticEdge` -> `POST /loom/edges {edge_type:"mention"}` (a REAL loom edge between BLOCKS);
-    /// - `VisualEdgeAdded` -> `POST .../canvas-boards/:cb/visual-edges` (board-local, between PLACEMENTS);
-    /// - `RemoveEdge` -> `DELETE /loom/canvas-visual-edges/:id` when the id is one of the board's own
-    ///   `visual_edges`, else `DELETE /loom/edges/:id` (a semantic loom edge — the MT-042 host contract:
-    ///   "routes it through the E6 loom client (semantic edge) or removes the board-local visual edge");
-    /// - `ViewportChanged` -> `PUT .../canvas-boards/:cb/viewport
-    ///   {board_state:{schema_id,pan_x,pan_y,zoom},expected_event_ledger_event_id}`
-    ///   (fired on pan/zoom RELEASE only — the widget debounces, never per frame);
-    /// - `Retry` -> re-run the existing `getCanvasBoard` fetch into the same authoritative board cell;
-    /// - `NodeMenu` -> the MT-070 navigation bus (`node_navigation_target` -> `dispatch`) — not a backend op;
-    /// - `TextCardEditBlocked` -> the HONEST typed blocker surfaced on the board status (the card-edit
-    ///   route is verified ABSENT: the cards endpoint is create-only and `PUT /knowledge/documents/:id/save`
-    ///   is unbound) — never a faked write.
-    ///
-    /// Every dispatched mutation keeps its result cell so the feed drain
-    /// (`drive_graph_and_canvas_feeds`) reads the RESULT and re-fetches the board on resolve: on `Ok` the
-    /// persisted values replace the optimistic ones; on `Err` the SAME re-fetch is the ROLLBACK to server
-    /// truth (+ the typed failure lands on the board's error surface).
-    fn route_canvas_events(
-        &mut self,
-        events: Vec<crate::graph::canvas_board::CanvasEvent>,
-        ctx: &egui::Context,
-    ) {
-        use crate::graph::canvas_board::{CanvasEvent, DEFAULT_CARD_H, DEFAULT_CARD_W};
-        // Navigation is a mounted-shell action, not backend I/O. Drain it before the runtime gate so
-        // headless/Argus hosts exercise the same product route and do not silently drop the event.
-        let mut backend_events = Vec::new();
-        for event in events {
-            match event {
-                CanvasEvent::NodeMenu {
-                    block_id,
-                    source_pane_id,
-                    source_workspace_id,
-                    source_canvas_block_id,
-                    unresolved_link_title,
-                    action,
-                    ..
-                } => {
-                    self.route_node_menu_action(
-                        ctx,
-                        action,
-                        &block_id,
-                        NodeMenuSource::Canvas {
-                            pane_id: source_pane_id,
-                            workspace_id: source_workspace_id,
-                            canvas_block_id: source_canvas_block_id,
-                        },
-                        unresolved_link_title.as_deref(),
-                    );
-                }
-                other => backend_events.push(other),
-            }
-        }
-        if backend_events.is_empty() {
-            return;
-        }
-        let mutation_enabled = self
-            .editor_mounts
-            .secondary
-            .canvas_board
-            .lock()
-            .map(|board| board.mutation_interactions_allowed())
-            .unwrap_or(false);
-        if !mutation_enabled {
-            backend_events.retain(|event| matches!(event, CanvasEvent::Retry));
-            if let Ok(mut board) = self.editor_mounts.secondary.canvas_board.lock() {
-                board.status =
-                    "Canvas mutation blocked until an authoritative revision is loaded".to_owned();
-            }
-        }
-        if backend_events.is_empty() {
-            ctx.request_repaint();
-            return;
-        }
-        let place_gate = backend_events
-            .iter()
-            .any(|event| matches!(event, CanvasEvent::PlaceBlock { .. }))
-            .then(|| self.begin_dispatched_action("canvas.place-block"));
-        let remove_gate = backend_events
-            .iter()
-            .any(|event| matches!(event, CanvasEvent::RemovePlacement { .. }))
-            .then(|| self.begin_dispatched_action("canvas.remove-placement"));
-        backend_events.retain(|event| match event {
-            CanvasEvent::PlaceBlock { .. } => place_gate != Some(DispatchGate::RejectedStale),
-            CanvasEvent::RemovePlacement { .. } => {
-                remove_gate != Some(DispatchGate::RejectedStale)
-            }
-            _ => true,
-        });
-        if backend_events.is_empty() {
-            return;
-        }
-        let Some(rt) = self.runtime_handle.clone() else {
-            let failure = "canvas mutation runtime is unavailable".to_owned();
-            if let Ok(mut board) = self.editor_mounts.secondary.canvas_board.lock() {
-                let workspace_id = board.workspace_id.clone();
-                let canvas_block_id = board.canvas_block_id.clone();
-                let mut failed_observer = false;
-                for event in &backend_events {
-                    match event {
-                        CanvasEvent::ViewportChanged { pan_x, pan_y, zoom } => {
-                            if let Some((action_id, generation)) =
-                                board.pending_viewport_correlation(*pan_x, *pan_y, *zoom)
-                            {
-                                failed_observer |= board.fail_pending_viewport(
-                                    &workspace_id,
-                                    &canvas_block_id,
-                                    &action_id,
-                                    generation,
-                                    failure.clone(),
-                                );
-                            }
-                        }
-                        CanvasEvent::RemovePlacement { placement_id } => {
-                            if let Some((action_id, generation)) =
-                                board.pending_removal_correlation(placement_id)
-                            {
-                                failed_observer |= board.fail_pending_removal(
-                                    &workspace_id,
-                                    &canvas_block_id,
-                                    placement_id,
-                                    &action_id,
-                                    generation,
-                                    failure.clone(),
-                                );
-                            }
-                        }
-                        _ => {}
-                    }
-                }
-                if failed_observer {
-                    board.error = Some(failure.clone());
-                }
-            }
-            if matches!(place_gate, Some(DispatchGate::Accepted))
-                || matches!(remove_gate, Some(DispatchGate::Accepted))
-            {
-                self.observed.graph_action.refuse(failure);
-            }
-            return;
-        };
-        enum CanvasDispatch {
-            Mutation(crate::backend_client::RequestSpec),
-            Viewport {
-                spec: crate::backend_client::RequestSpec,
-                pan_x: f32,
-                pan_y: f32,
-                zoom: f32,
-                action_id: Option<String>,
-                action_generation: Option<u64>,
-            },
-            RemovedPlacement {
-                spec: crate::backend_client::RequestSpec,
-                placement_id: String,
-                action_id: Option<String>,
-                action_generation: Option<u64>,
-            },
-            ResolveAtelier {
-                atelier_ref: crate::interop::AtelierRef,
-                x: f32,
-                y: f32,
-            },
-            CreatedPlacement {
-                spec: crate::backend_client::RequestSpec,
-                description: String,
-                // WP-KERNEL-012 MT-080 FIX A: `true` only for `AddCard` (a free-text card). When the
-                // create resolves, the host records the minted `placed_block_id` as a TextCard so the
-                // inline text-card editor is reachable after the board re-loads.
-                is_text_card: bool,
-            },
-        }
-
-        let client = Arc::new(
-            crate::backend_client::CanvasBoardClient::new(&self.rich_doc_base_url, rt)
-                .with_authenticated_context(self.local_account.context().cloned()),
-        );
-        let (workspace_id, canvas_block_id, visual_edge_ids, board_event_ledger_event_id) =
-            match self.editor_mounts.secondary.canvas_board.lock() {
-                Ok(b) => (
-                    b.workspace_id.clone(),
-                    b.canvas_block_id.clone(),
-                    b.visual_edges
-                        .iter()
-                        .map(|e| e.visual_edge_id.clone())
-                        .collect::<std::collections::HashSet<String>>(),
-                    b.authoritative_event_ledger_event_id()
-                        .unwrap_or_default()
-                        .to_owned(),
-                ),
-                Err(_) => return,
-            };
-        let mut dispatched_any = false;
-        for event in backend_events {
-            // Each event maps to ZERO OR MORE mutation specs (a Group PATCHes one placement per member;
-            // NodeMenu/TextCardEditBlocked dispatch nothing). Exhaustive match — a future CanvasEvent
-            // kind fails compilation here instead of silently draining into a dead catch-all (the W2
-            // audit finding this remediation closes).
-            let dispatches: Vec<CanvasDispatch> = match event {
-                CanvasEvent::Retry => {
-                    if let Ok(mut board) = self.editor_mounts.secondary.canvas_board.lock() {
-                        board.loading = true;
-                    }
-                    self.queue_canvas_board_fetch(&client, &workspace_id, &canvas_block_id, ctx);
-                    vec![]
-                }
-                CanvasEvent::ResizePlacement { placement_id, w, h } => {
-                    vec![CanvasDispatch::Mutation(client.resize_request(
-                        &workspace_id,
-                        &placement_id,
-                        w as f64,
-                        h as f64,
-                    ))]
-                }
-                CanvasEvent::NodeMenu { .. } => unreachable!("node-menu events are drained above"),
-                CanvasEvent::AssignSection {
-                    placement_id,
-                    group_id,
-                } => vec![CanvasDispatch::Mutation(match group_id {
-                    Some(gid) => client.group_request(&workspace_id, &placement_id, &gid),
-                    None => client.clear_group_request(&workspace_id, &placement_id),
-                })],
-                CanvasEvent::MovePlacement {
-                    placement_id,
-                    x,
-                    y,
-                    group_id,
-                } => vec![CanvasDispatch::Mutation(client.move_request(
-                    &workspace_id,
-                    &placement_id,
-                    x as f64,
-                    y as f64,
-                    group_id.as_deref(),
-                ))],
-                CanvasEvent::PlaceBlock {
-                    placed_block_id,
-                    x,
-                    y,
-                } => {
-                    vec![CanvasDispatch::CreatedPlacement {
-                        spec: client.place_block_request(
-                            &workspace_id,
-                            &canvas_block_id,
-                            &placed_block_id,
-                            x as f64,
-                            y as f64,
-                            DEFAULT_CARD_W as f64,
-                            DEFAULT_CARD_H as f64,
-                        ),
-                        description: {
-                            let name = self.editor_mounts.secondary.canvas_board.lock().ok()
-                                .and_then(|board| board.block_name(&placed_block_id).map(str::to_owned));
-                            match name {
-                                Some(name) => format!("placing \"{name}\" on the canvas"),
-                                None => format!("placing block {placed_block_id} on the canvas"),
-                            }
-                        },
-                        is_text_card: false,
-                    }]
-                }
-                CanvasEvent::ResolveAtelierAndPlace { atelier_ref, x, y } => {
-                    vec![CanvasDispatch::ResolveAtelier { atelier_ref, x, y }]
-                }
-                CanvasEvent::AddCard { title, x, y } => vec![CanvasDispatch::CreatedPlacement {
-                    spec: client.create_card_request(
-                        &workspace_id,
-                        &canvas_block_id,
-                        &title,
-                        x as f64,
-                        y as f64,
-                        DEFAULT_CARD_W as f64,
-                        DEFAULT_CARD_H as f64,
-                    ),
-                    description: format!("adding the card \"{title}\""),
-                    is_text_card: true,
-                }],
-                CanvasEvent::Group {
-                    placement_ids,
-                    group_id,
-                } => placement_ids
-                    .iter()
-                    .map(|pid| {
-                        CanvasDispatch::Mutation(client.group_request(
-                            &workspace_id,
-                            pid,
-                            &group_id,
-                        ))
-                    })
-                    .collect(),
-                CanvasEvent::RemovePlacement { placement_id } => {
-                    let correlation = self
-                        .editor_mounts
-                        .secondary
-                        .canvas_board
-                        .lock()
-                        .ok()
-                        .and_then(|board| board.pending_removal_correlation(&placement_id));
-                    vec![CanvasDispatch::RemovedPlacement {
-                        spec: client.remove_placement_request(&workspace_id, &placement_id),
-                        placement_id,
-                        action_id: correlation.as_ref().map(|(action_id, _)| action_id.clone()),
-                        action_generation: correlation.map(|(_, generation)| generation),
-                    }]
-                }
-                CanvasEvent::SemanticEdge {
-                    source_block_id,
-                    target_block_id,
-                } => vec![CanvasDispatch::Mutation(client.semantic_edge_request(
-                    &workspace_id,
-                    &source_block_id,
-                    &target_block_id,
-                ))],
-                CanvasEvent::VisualEdgeAdded {
-                    from_placement_id,
-                    to_placement_id,
-                } => vec![CanvasDispatch::Mutation(client.visual_edge_request(
-                    &workspace_id,
-                    &canvas_block_id,
-                    &from_placement_id,
-                    &to_placement_id,
-                ))],
-                CanvasEvent::RemoveEdge { edge_id } => {
-                    // A board-local visual edge (the id is in the board's own visual_edges projection)
-                    // deletes via the canvas visual-edge route; anything else is a semantic loom edge.
-                    // The single `contains` check lives in `route_remove_edge_spec` so a host-routing
-                    // test pins the CHOICE the host dispatches (W4 review MAJOR).
-                    vec![CanvasDispatch::Mutation(Self::route_remove_edge_spec(
-                        &client,
-                        &workspace_id,
-                        &visual_edge_ids,
-                        &edge_id,
-                    ))]
-                }
-                CanvasEvent::ViewportChanged { pan_x, pan_y, zoom } => {
-                    let correlation = self
-                        .editor_mounts
-                        .secondary
-                        .canvas_board
-                        .lock()
-                        .ok()
-                        .and_then(|board| board.pending_viewport_correlation(pan_x, pan_y, zoom));
-                    vec![CanvasDispatch::Viewport {
-                        spec: client.viewport_request(
-                            &workspace_id,
-                            &canvas_block_id,
-                            pan_x,
-                            pan_y,
-                            zoom,
-                            &board_event_ledger_event_id,
-                        ),
-                        pan_x,
-                        pan_y,
-                        zoom,
-                        action_id: correlation.as_ref().map(|(action_id, _)| action_id.clone()),
-                        action_generation: correlation.map(|(_, generation)| generation),
-                    }]
-                }
-                CanvasEvent::TextCardEditBlocked {
-                    placement_id,
-                    attempted_route,
-                    required_route,
-                    ..
-                } => {
-                    // MT-061 CONTRACT-MANDATED typed blocker: the card-edit persistence route is
-                    // verified ABSENT (the cards endpoint is create-only; the real save route is
-                    // unbound). Surface it on the board's own status surface so the blocked commit is
-                    // operator-perceivable — NEVER a faked write.
-                    if let Ok(mut board) = self.editor_mounts.secondary.canvas_board.lock() {
-                        board.status = format!(
-                            "Text-card edit NOT persisted (typed blocker, {placement_id}): \
-                             attempted {attempted_route}; requires {required_route}"
-                        );
-                    }
-                    ctx.request_repaint();
-                    vec![]
-                }
-            };
-            for dispatch in dispatches {
-                // MT-026 REMEDIATION: keep the op cell so the RESULT is read (previously a throwaway
-                // cell — a failed PATCH was indistinguishable from a success and the optimistic value
-                // stuck). The feed drain (`drive_graph_and_canvas_feeds`) re-fetches the board when the
-                // op resolves: on `Ok` the persisted geometry/group replaces the optimistic value; on
-                // `Err` the SAME re-fetch is the rollback to server truth (+ the typed failure is
-                // logged).
-                match dispatch {
-                    CanvasDispatch::Viewport {
-                        spec,
-                        pan_x,
-                        pan_y,
-                        zoom,
-                        action_id,
-                        action_generation,
-                    } => {
-                        let cell: crate::backend_client::CanvasViewportMutationCell =
-                            Arc::new(Mutex::new(None));
-                        self.canvas_viewport_sends.retain(|sent| !sent.is_finished());
-                        self.canvas_viewport_sends.push(client.dispatch_viewport(
-                            spec,
-                            &workspace_id,
-                            &canvas_block_id,
-                            &board_event_ledger_event_id,
-                            pan_x,
-                            pan_y,
-                            zoom,
-                            Arc::clone(&cell),
-                        ));
-                        self.canvas_viewport_cells
-                            .push(PendingCanvasViewportMutation {
-                                cell,
-                                workspace_id: workspace_id.clone(),
-                                canvas_block_id: canvas_block_id.clone(),
-                                requested_pan_x: pan_x,
-                                requested_pan_y: pan_y,
-                                requested_zoom: zoom,
-                                action_id,
-                                action_generation,
-                            });
-                    }
-                    CanvasDispatch::RemovedPlacement {
-                        spec,
-                        placement_id,
-                        action_id,
-                        action_generation,
-                    } => {
-                        let cell: crate::backend_client::CanvasPlacementRemovalCell =
-                            Arc::new(Mutex::new(None));
-                        client.dispatch_removed_placement(
-                            spec,
-                            &workspace_id,
-                            &placement_id,
-                            Arc::clone(&cell),
-                        );
-                        if self
-                            .observed.graph_action.target()
-                            == Some("canvas.remove-placement")
-                        {
-                            self.observed.graph_action.await_cell(Arc::as_ptr(&cell) as usize);
-                        }
-                        self.canvas_removal_cells
-                            .push(PendingCanvasPlacementRemoval {
-                                cell,
-                                workspace_id: workspace_id.clone(),
-                                canvas_block_id: canvas_block_id.clone(),
-                                placement_id,
-                                action_id,
-                                action_generation,
-                            });
-                    }
-                    CanvasDispatch::Mutation(spec) => {
-                        let cell: crate::backend_client::CanvasBoardOpCell =
-                            Arc::new(Mutex::new(None));
-                        client.dispatch(spec, Arc::clone(&cell));
-                        if self
-                            .observed.graph_action.target()
-                            == Some("canvas.remove-placement")
-                        {
-                            self.observed.graph_action.await_cell(Arc::as_ptr(&cell) as usize);
-                        }
-                        self.canvas_op_cells.push(PendingCanvasMutation {
-                            cell,
-                            workspace_id: workspace_id.clone(),
-                            canvas_block_id: canvas_block_id.clone(),
-                        });
-                    }
-                    CanvasDispatch::CreatedPlacement {
-                        spec,
-                        description,
-                        is_text_card,
-                    } => {
-                        let cell: crate::backend_client::CanvasBoardCreateCell =
-                            Arc::new(Mutex::new(None));
-                        client.dispatch_created_placement(spec, Arc::clone(&cell));
-                        if self
-                            .observed.graph_action.target()
-                            == Some("canvas.place-block")
-                        {
-                            self.observed.graph_action.await_cell(Arc::as_ptr(&cell) as usize);
-                        }
-                        let operation_sequence =
-                            self.next_canvas_create_sequence(&workspace_id, &canvas_block_id);
-                        self.canvas_create_cells
-                            .push(PendingCanvasPlacementCreateUndo {
-                                cell,
-                                client: Arc::clone(&client),
-                                workspace_id: workspace_id.clone(),
-                                canvas_block_id: canvas_block_id.clone(),
-                                operation_sequence,
-                                description,
-                                is_text_card,
-                            });
-                    }
-                    CanvasDispatch::ResolveAtelier { atelier_ref, x, y } => {
-                        let cell: crate::backend_client::CanvasBoardCreateCell =
-                            Arc::new(Mutex::new(None));
-                        client.resolve_atelier_and_place(
-                            &workspace_id,
-                            &canvas_block_id,
-                            &atelier_ref,
-                            x as f64,
-                            y as f64,
-                            DEFAULT_CARD_W as f64,
-                            DEFAULT_CARD_H as f64,
-                            Arc::clone(&cell),
-                        );
-                        let operation_sequence =
-                            self.next_canvas_create_sequence(&workspace_id, &canvas_block_id);
-                        self.canvas_create_cells
-                            .push(PendingCanvasPlacementCreateUndo {
-                                cell,
-                                client: Arc::clone(&client),
-                                workspace_id: workspace_id.clone(),
-                                canvas_block_id: canvas_block_id.clone(),
-                                operation_sequence,
-                                description: format!("placing \"{}\" on the canvas", atelier_ref.display_label()),
-                                is_text_card: false,
-                            });
-                    }
-                }
-                dispatched_any = true;
-            }
-        }
-        if dispatched_any {
-            ctx.request_repaint();
-        }
-    }
-
-    fn queue_canvas_board_fetch(
-        &mut self,
-        client: &crate::backend_client::CanvasBoardClient,
-        workspace_id: &str,
-        canvas_block_id: &str,
-        ctx: &egui::Context,
-    ) -> crate::backend_client::CanvasBoardRequestIdentity {
-        let binding_changed = self
-            .canvas_expected_request
-            .as_ref()
-            .map(|request| {
-                request.workspace_id != workspace_id || request.canvas_block_id != canvas_block_id
-            })
-            .unwrap_or(true);
-        if binding_changed {
-            self.canvas_request_generation = self.canvas_request_generation.wrapping_add(1).max(1);
-        }
-        self.canvas_request_sequence = self.canvas_request_sequence.wrapping_add(1).max(1);
-        let request = crate::backend_client::CanvasBoardRequestIdentity::new(
-            workspace_id,
-            canvas_block_id,
-            self.canvas_request_generation,
-            self.canvas_request_sequence,
-        );
-        self.canvas_expected_request = Some(request.clone());
-        if let Ok(mut board) = self.editor_mounts.secondary.canvas_board.lock() {
-            board.begin_projection_load(workspace_id, canvas_block_id);
-        }
-        client.fetch_board_with_identity(request.clone(), Arc::clone(&self.canvas_data_cell));
-        ctx.request_repaint();
-        request
-    }
-
-    fn queue_canvas_live_block_resolves(
-        &mut self,
-        request: &crate::backend_client::CanvasBoardRequestIdentity,
-        placements: &[crate::graph::canvas_board::CanvasPlacementCard],
-        ctx: &egui::Context,
-    ) {
-        self.canvas_live_block_generation = self.canvas_live_block_generation.wrapping_add(1);
-        self.canvas_live_block_cells.clear();
-        if request.workspace_id.trim().is_empty() {
-            return;
-        }
-        let Some(rt) = self.runtime_handle.clone() else {
-            return;
-        };
-
-        let client = crate::backend_client::CanvasBoardClient::new(&self.rich_doc_base_url, rt)
-            .with_authenticated_context(self.local_account.context().cloned());
-        // WP-KERNEL-012 MT-026 V4: a removed placement is gone from the board, so its SOURCE block
-        // would never be probed again — and a placement-removal receipt must carry an EXPLICIT
-        // source-block existence confirmation (removing a placement must never delete the Loom block).
-        // The board names those ids; they resolve through the same `getLoomBlock` path.
-        let retention_probes = self
-            .editor_mounts
-            .secondary
-            .canvas_board
-            .lock()
-            .map(|board| board.retention_probe_block_ids())
-            .unwrap_or_default();
-        let mut seen = std::collections::BTreeSet::new();
-        for placed_block_id in placements
-            .iter()
-            .map(|p| p.placed_block_id.trim())
-            .chain(retention_probes.iter().map(|id| id.trim()))
-            .filter(|id| !id.is_empty())
-        {
-            if !seen.insert(placed_block_id.to_owned()) {
-                continue;
-            }
-            let cell: crate::backend_client::LiveBlockCell = Arc::new(Mutex::new(None));
-            client.resolve_block(&request.workspace_id, placed_block_id, Arc::clone(&cell));
-            self.canvas_live_block_cells.push((request.clone(), cell));
-        }
-        if !self.canvas_live_block_cells.is_empty() {
-            ctx.request_repaint();
-        }
-    }
-
-    fn drain_canvas_live_block_cells(&mut self, ctx: &egui::Context) {
-        if self.canvas_live_block_cells.is_empty() {
-            return;
-        }
-
-        let expected = self.canvas_expected_request.clone();
-        let mut unresolved = Vec::new();
-        let mut changed = false;
-        for (request, cell) in std::mem::take(&mut self.canvas_live_block_cells) {
-            let delivered = cell.lock().ok().and_then(|mut c| c.take());
-            match delivered {
-                Some((placed_block_id, result)) if expected.as_ref() == Some(&request) => {
-                    if let Ok(mut board) = self.editor_mounts.secondary.canvas_board.lock() {
-                        changed |= board.apply_live_block_resolution(&placed_block_id, &result);
-                    }
-                    if let Err(msg) = result {
-                        tracing::warn!(
-                            "canvas live-block resolve failed for {placed_block_id}: {msg}"
-                        );
-                    }
-                }
-                Some(_) => {}
-                None if expected.as_ref() == Some(&request) => unresolved.push((request, cell)),
-                None => {}
-            }
-        }
-        self.canvas_live_block_cells = unresolved;
-        if changed {
-            ctx.request_repaint();
-        }
-    }
-
-    /// MT-033: finalize async Canvas compensation results without blocking the frame. A failed backend
-    /// operation restores the provisional undo/redo record before it is surfaced; a successful operation
-    /// commits the transition. Either outcome reloads the affected board when it is still the mounted
-    /// board, so backend truth replaces stale optimistic/UI state.
-    fn drain_canvas_compensation_completions(&mut self, ctx: &egui::Context) {
-        let mut completions = {
-            let mut queue = self
-                .canvas_compensation_cell
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            std::mem::take(&mut *queue)
-        };
-        while let Some(completion) = completions.pop_front() {
-            let key = (
-                completion.reload.workspace_id.clone(),
-                completion.reload.canvas_block_id.clone(),
-            );
-            let bus = crate::interop::InteractionBus::get_or_init(ctx);
-            let finalized = crate::interop::InteractionBus::with_try_lock(&bus, |bus| {
-                bus.complete_cross_pane_async(
-                    &completion.action_id,
-                    completion.direction,
-                    completion.result.is_ok(),
-                )
-            });
-            let Some(finalized) = finalized else {
-                self.canvas_compensation_cell
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner())
-                    .push_back(completion);
-                ctx.request_repaint();
-                continue;
-            };
-
-            let current_board_matches = self
-                .editor_mounts
-                .secondary
-                .canvas_board
-                .lock()
-                .ok()
-                .is_some_and(|board| {
-                    (board.workspace_id.clone(), board.canvas_block_id.clone()) == key
-                });
-            if !finalized {
-                tracing::warn!(
-                    action_id = %completion.action_id,
-                    direction = ?completion.direction,
-                    "discarding stale or mismatched canvas compensation completion"
-                );
-                continue;
-            }
-            match &completion.result {
-                Ok(()) => {
-                    self.canvas_compensation_errors.remove(&key);
-                }
-                Err(error) => {
-                    tracing::warn!(
-                        action_id = %completion.action_id,
-                        direction = ?completion.direction,
-                        %error,
-                        "canvas compensating undo/redo failed after reconciliation; history restored"
-                    );
-                    self.canvas_compensation_errors
-                        .insert(key.clone(), error.clone());
-                }
-            }
-            if current_board_matches {
-                if let Ok(mut board) = self.editor_mounts.secondary.canvas_board.lock() {
-                    board.error = self
-                        .canvas_board_errors
-                        .get(&key)
-                        .cloned()
-                        .or_else(|| self.canvas_compensation_errors.get(&key).cloned());
-                    if let Err(error) = &completion.result {
-                        board.status = format!(
-                            "Canvas {:?} failed; undo history restored: {error}",
-                            completion.direction
-                        );
-                    }
-                }
-            }
-            if current_board_matches {
-                if let Some(rt) = self.runtime_handle.clone() {
-                    let client =
-                        crate::backend_client::CanvasBoardClient::new(&self.rich_doc_base_url, rt)
-                            .with_authenticated_context(self.local_account.context().cloned());
-                    self.queue_canvas_board_fetch(
-                        &client,
-                        &completion.reload.workspace_id,
-                        &completion.reload.canvas_block_id,
-                        ctx,
-                    );
-                } else if let Ok(mut board) = self.editor_mounts.secondary.canvas_board.lock() {
-                    board.error = Some(
-                        "Canvas undo/redo completed but authoritative reload is unavailable: no runtime"
-                            .to_owned(),
-                    );
-                }
-            }
-            ctx.request_repaint();
-        }
-    }
-
     fn drive_graph_and_canvas_feeds(&mut self, ctx: &egui::Context) {
         if self.capturing_snapshot {
             return;
         }
-        self.drain_canvas_compensation_completions(ctx);
         let workspace = if self.active_project_id.is_empty() {
             DEFAULT_PROJECT_ID.to_owned()
         } else {
@@ -16021,634 +12116,7 @@ impl HandshakeApp {
         };
 
         self.drive_graph(ctx, &workspace);
-
-        // ── Canvas: INITIAL getCanvasBoard fetch (per-workspace) when the canvas pane is visible ─────
-        if self.any_tab_of_type(&PaneType::AtelierEditor) {
-            let canvas_block_id =
-                self.editor_mounts
-                    .secondary
-                    .canvas_board
-                    .lock()
-                    .ok()
-                    .map(|mut board| {
-                        let canvas_block_id = board.canvas_block_id.clone();
-                        if board.workspace_id != workspace {
-                            board.begin_projection_load(workspace.clone(), canvas_block_id.clone());
-                        }
-                        canvas_block_id
-                    });
-            if let Some(canvas_block_id) = canvas_block_id.as_ref() {
-                let remembered = self
-                    .canvas_board_errors
-                    .get(&(workspace.clone(), canvas_block_id.clone()))
-                    .cloned()
-                    .or_else(|| {
-                        self.canvas_compensation_errors
-                            .get(&(workspace.clone(), canvas_block_id.clone()))
-                            .cloned()
-                    });
-                if let Ok(mut board) = self.editor_mounts.secondary.canvas_board.lock() {
-                    if let Some(error) = remembered {
-                        if board.projection_is_confirmed() {
-                            board.error = Some(error);
-                        } else {
-                            board.fail_projection(error);
-                        }
-                    }
-                }
-            }
-            let needs_fetch = canvas_block_id.as_ref().is_some_and(|canvas_block_id| {
-                canvas_block_id != crate::graph::canvas_board::NO_CANVAS_BLOCK_ID
-                    && self.canvas_expected_request.as_ref().is_none_or(|request| {
-                    request.workspace_id != workspace || request.canvas_block_id != *canvas_block_id
-                })
-            });
-            if !needs_fetch {
-                // The current full workspace + canvas binding is already requested.
-            } else if let Some(rt) = self.runtime_handle.clone() {
-                if let Some(canvas_block_id) = canvas_block_id {
-                    let client =
-                        crate::backend_client::CanvasBoardClient::new(&self.rich_doc_base_url, rt)
-                            .with_authenticated_context(self.local_account.context().cloned());
-                    self.queue_canvas_board_fetch(&client, &workspace, &canvas_block_id, ctx);
-                }
-            }
-        }
-
-        // ── Canvas: drain the board cell -> set_board (applies initial load + every reconcile) ───────
-        let deliveries = self
-            .canvas_data_cell
-            .lock()
-            .map(|mut queue| std::mem::take(&mut *queue))
-            .unwrap_or_default();
-        let delivered = deliveries
-            .into_iter()
-            .rfind(|delivery| self.canvas_expected_request.as_ref() == Some(&delivery.request));
-        if let Some(crate::backend_client::CanvasBoardDelivery { request, result }) = delivered {
-            let mut resolve_after_board = None;
-            let request_key = (
-                request.workspace_id.clone(),
-                request.canvas_block_id.clone(),
-            );
-            let remembered_error = self
-                .canvas_board_errors
-                .get(&request_key)
-                .cloned()
-                .or_else(|| self.canvas_compensation_errors.get(&request_key).cloned());
-            if let Ok(mut board) = self.editor_mounts.secondary.canvas_board.lock() {
-                let still_bound = board.workspace_id == request.workspace_id
-                    && board.canvas_block_id == request.canvas_block_id;
-                if still_bound {
-                    match result {
-                        Ok(data) => {
-                            let placements_for_resolve = data.placements.clone();
-                            board.set_authoritative_board(
-                                data.placements,
-                                data.visual_edges,
-                                egui::Vec2::new(data.pan_x, data.pan_y),
-                                data.zoom,
-                                data.updated_at,
-                                data.event_ledger_event_id,
-                            );
-                            // WP-KERNEL-012 MT-080 FIX A: re-mark host-created free-text cards as `TextCard`
-                            // (the getCanvasBoard payload can't carry the card-vs-reference kind), so a card the
-                            // host created via AddCard stays inline-editable across board re-loads.
-                            board.mark_text_cards(&self.canvas_text_card_block_ids);
-                            board.error = remembered_error;
-                            resolve_after_board = Some(placements_for_resolve);
-                        }
-                        Err(msg) => {
-                            // Typed error on the board's own surface (rendered as "Canvas error: …").
-                            self.canvas_board_errors
-                                .insert(request_key.clone(), msg.clone());
-                            board.fail_projection(msg);
-                        }
-                    }
-                }
-            }
-            if let Some(placements) = resolve_after_board {
-                self.queue_canvas_live_block_resolves(&request, &placements, ctx);
-            }
-            ctx.request_repaint();
-        }
-
-        self.drain_canvas_live_block_cells(ctx);
-
-        // ── Canvas: read resolved mutation results -> re-fetch (reconcile Ok / ROLLBACK Err) ─────────
-        if !self.canvas_create_cells.is_empty()
-            || !self.canvas_removal_cells.is_empty()
-            || !self.canvas_viewport_cells.is_empty()
-            || !self.canvas_op_cells.is_empty()
-        {
-            let mut resolved_any = false;
-            let current_board_key = self
-                .editor_mounts
-                .secondary
-                .canvas_board
-                .lock()
-                .ok()
-                .map(|board| (board.workspace_id.clone(), board.canvas_block_id.clone()));
-
-            let mut create_unresolved = Vec::new();
-            for pending in std::mem::take(&mut self.canvas_create_cells) {
-                let is_model_cell = self.observed.graph_action.owns_cell(Arc::as_ptr(&pending.cell) as usize);
-                let pending_key = (
-                    pending.workspace_id.clone(),
-                    pending.canvas_block_id.clone(),
-                );
-                let pending_is_current = canvas_identity_matches(
-                    current_board_key.as_ref(),
-                    &pending.workspace_id,
-                    &pending.canvas_block_id,
-                );
-                let pending_is_latest = self
-                    .canvas_latest_create_sequence
-                    .get(&pending_key)
-                    .copied()
-                    == Some(pending.operation_sequence);
-                match pending.cell.lock().ok().and_then(|mut c| c.take()) {
-                    Some(Ok(created)) => {
-                        if is_model_cell {
-                            self.observed.graph_action.progress.operation_outcome =
-                                if pending_is_current && pending_is_latest {
-                                    self.observed.graph_action.progress.operation_result_identity =
-                                        Some(created.placement_id.clone());
-                                    Some(Ok(()))
-                                } else {
-                                    Some(Err(format!(
-                                        "canvas placement completion was stale or superseded: workspace={} canvas={} operation_sequence={}",
-                                        pending.workspace_id,
-                                        pending.canvas_block_id,
-                                        pending.operation_sequence
-                                    )))
-                                };
-                        }
-                        if pending_is_latest {
-                            self.canvas_board_errors.remove(&pending_key);
-                            if pending_is_current {
-                                if let Ok(mut board) =
-                                    self.editor_mounts.secondary.canvas_board.lock()
-                                {
-                                    board.error =
-                                        self.canvas_compensation_errors.get(&pending_key).cloned();
-                                }
-                            }
-                        }
-                        // WP-KERNEL-012 MT-080 FIX A: a resolved AddCard create is the ONLY place the host
-                        // learns a placement's backend-minted `placed_block_id` is a free-text card. Record
-                        // it so every subsequent board (re-)load re-marks that placement as `TextCard` (the
-                        // inline-editable kind) — the getCanvasBoard payload carries no card-vs-reference
-                        // field, so without this the card would reload as a `BlockRef` and its inline editor
-                        // would be unreachable.
-                        if pending.is_text_card {
-                            self.canvas_text_card_block_ids
-                                .insert(created.placed_block_id.clone());
-                        }
-                        if !created.created_by_request {
-                            // Reconciled placement: it already existed or the create receipt was
-                            // ambiguous. Reload it, but never register a compensating undo that could
-                            // delete a placement this action cannot prove it created.
-                            resolved_any |= pending_is_current;
-                            continue;
-                        }
-                        let retry = created.clone();
-                        let bus = crate::interop::InteractionBus::get_or_init(ctx);
-                        let registered =
-                            crate::interop::InteractionBus::with_try_lock(&bus, |bus| {
-                                if let Some(rt) = self.runtime_handle.clone() {
-                                    bus.set_undo_runtime(rt);
-                                }
-                                bus.register_undo_commands();
-                                crate::graph::interop_adapter::push_canvas_placement_undo(
-                                    bus,
-                                    Arc::clone(&pending.client),
-                                    pending.workspace_id.clone(),
-                                    pending.canvas_block_id.clone(),
-                                    created.placement_id.clone(),
-                                    created.placed_block_id.clone(),
-                                    created.geometry(),
-                                    Arc::clone(&self.canvas_compensation_cell),
-                                    ctx.clone(),
-                                    pending.description.clone(),
-                                );
-                                let pane_id = format!("canvas:{}", pending.canvas_block_id);
-                                let _ = bus.emit_event(
-                                    crate::event_emitter::NativeEditorEvent::canvas_node_placed(
-                                        pending.canvas_block_id.clone(),
-                                        created.placement_id.clone(),
-                                        if pending.is_text_card {
-                                            "text_card"
-                                        } else {
-                                            "block_ref"
-                                        },
-                                        &pane_id,
-                                        crate::event_emitter::native_editor_actor_id(&pane_id),
-                                        pending.workspace_id.clone(),
-                                    ),
-                                );
-                            })
-                            .is_some();
-                        if registered {
-                            resolved_any |= pending_is_current;
-                        } else {
-                            if let Ok(mut slot) = pending.cell.lock() {
-                                *slot = Some(Ok(retry));
-                            }
-                            create_unresolved.push(pending);
-                            ctx.request_repaint();
-                        }
-                    }
-                    Some(Err(msg)) => {
-                        if is_model_cell {
-                            self.observed.graph_action.progress.operation_outcome =
-                                Some(Err(msg.clone()));
-                        }
-                        tracing::warn!(
-                            "canvas creation failed (re-fetching board = rollback of the optimistic value): {msg}"
-                        );
-                        if pending_is_latest {
-                            self.canvas_board_errors.insert(pending_key, msg.clone());
-                        }
-                        if pending_is_current && pending_is_latest {
-                            if let Ok(mut board) = self.editor_mounts.secondary.canvas_board.lock()
-                            {
-                                board.error = Some(msg);
-                            }
-                        }
-                        // Every resolved current-board create triggers an authoritative reload so any
-                        // optimistic placement is reconciled, but only the newest operation may alter
-                        // the board's attributable error state.
-                        resolved_any |= pending_is_current;
-                    }
-                    None => create_unresolved.push(pending),
-                }
-            }
-            self.canvas_create_cells = create_unresolved;
-
-            let mut viewport_unresolved = Vec::new();
-            for pending in std::mem::take(&mut self.canvas_viewport_cells) {
-                let pending_key = (
-                    pending.workspace_id.clone(),
-                    pending.canvas_block_id.clone(),
-                );
-                let pending_is_current = canvas_identity_matches(
-                    current_board_key.as_ref(),
-                    &pending.workspace_id,
-                    &pending.canvas_block_id,
-                );
-                let correlation = pending.action_id.as_deref().zip(pending.action_generation);
-                let owns_current_action = pending_is_current
-                    && correlation.is_some_and(|(action_id, generation)| {
-                        self.editor_mounts
-                            .secondary
-                            .canvas_board
-                            .lock()
-                            .ok()
-                            .and_then(|board| {
-                                board.pending_viewport_correlation(
-                                    pending.requested_pan_x,
-                                    pending.requested_pan_y,
-                                    pending.requested_zoom,
-                                )
-                            })
-                            .is_some_and(|(current_id, current_generation)| {
-                                current_id == action_id && current_generation == generation
-                            })
-                    });
-                match pending.cell.lock().ok().and_then(|mut cell| cell.take()) {
-                    Some(Ok(receipt)) if pending_is_current => {
-                        let application = match correlation {
-                            Some((action_id, generation)) if owns_current_action => self
-                                .editor_mounts
-                                .secondary
-                                .canvas_board
-                                .lock()
-                                .map_err(|_| "canvas board lock poisoned".to_owned())
-                                .and_then(|mut board| {
-                                    board.apply_viewport_mutation_receipt(
-                                        action_id, generation, receipt,
-                                    )
-                                }),
-                            Some(_) => Ok(false),
-                            None => Ok(true),
-                        };
-                        match application {
-                            Ok(true) => {
-                                self.canvas_board_errors.remove(&pending_key);
-                                resolved_any = true;
-                            }
-                            Ok(false) => {
-                                tracing::debug!(
-                                    workspace_id = %pending.workspace_id,
-                                    canvas_block_id = %pending.canvas_block_id,
-                                    "ignored stale viewport proof correlation; refreshing current board authority"
-                                );
-                                // A -> B -> A can make the proof correlation stale while this successful
-                                // PUT still changed A. Refresh A so the product projection cannot remain
-                                // stale; only the old observer terminalization is discarded.
-                                resolved_any |= pending_is_current;
-                            }
-                            Err(message) => {
-                                if let Some((action_id, generation)) = correlation {
-                                    if let Ok(mut board) =
-                                        self.editor_mounts.secondary.canvas_board.lock()
-                                    {
-                                        board.fail_pending_viewport(
-                                            &pending.workspace_id,
-                                            &pending.canvas_block_id,
-                                            action_id,
-                                            generation,
-                                            message.clone(),
-                                        );
-                                        board.error = Some(message.clone());
-                                    }
-                                }
-                                self.canvas_board_errors
-                                    .insert(pending_key, message.clone());
-                                tracing::warn!(
-                                    "canvas viewport receipt rejected (re-fetching board): {message}"
-                                );
-                                resolved_any = true;
-                            }
-                        }
-                    }
-                    Some(Ok(_)) => {
-                        tracing::debug!(
-                            workspace_id = %pending.workspace_id,
-                            canvas_block_id = %pending.canvas_block_id,
-                            "discarded viewport completion for an unmounted board"
-                        );
-                    }
-                    Some(Err(message)) if pending_is_current => {
-                        let applies = match correlation {
-                            Some((action_id, generation)) if owns_current_action => self
-                                .editor_mounts
-                                .secondary
-                                .canvas_board
-                                .lock()
-                                .ok()
-                                .is_some_and(|mut board| {
-                                    let failed = board.fail_pending_viewport(
-                                        &pending.workspace_id,
-                                        &pending.canvas_block_id,
-                                        action_id,
-                                        generation,
-                                        message.clone(),
-                                    );
-                                    if failed {
-                                        board.error = Some(message.clone());
-                                    }
-                                    failed
-                                }),
-                            Some(_) => false,
-                            None => true,
-                        };
-                        if applies {
-                            tracing::warn!(
-                                "canvas viewport mutation failed (re-fetching board = rollback): {message}"
-                            );
-                            self.canvas_board_errors.insert(pending_key, message);
-                        }
-                        // The String cell does not distinguish a known 409 from a timeout or a
-                        // malformed success after commit. Reconcile every resolved current-board
-                        // outcome; only the exact owning observer receives failure attribution.
-                        resolved_any = true;
-                    }
-                    Some(Err(_)) => {
-                        tracing::debug!(
-                            workspace_id = %pending.workspace_id,
-                            canvas_block_id = %pending.canvas_block_id,
-                            "discarded viewport failure for an unmounted board"
-                        );
-                    }
-                    None => viewport_unresolved.push(pending),
-                }
-            }
-            self.canvas_viewport_cells = viewport_unresolved;
-
-            let mut removal_unresolved = Vec::new();
-            for pending in std::mem::take(&mut self.canvas_removal_cells) {
-                let is_model_cell = self.observed.graph_action.owns_cell(Arc::as_ptr(&pending.cell) as usize);
-                let pending_key = (
-                    pending.workspace_id.clone(),
-                    pending.canvas_block_id.clone(),
-                );
-                let pending_is_current = canvas_identity_matches(
-                    current_board_key.as_ref(),
-                    &pending.workspace_id,
-                    &pending.canvas_block_id,
-                );
-                let correlation = pending.action_id.as_deref().zip(pending.action_generation);
-                let owns_current_action = pending_is_current
-                    && correlation.is_some_and(|(action_id, generation)| {
-                        self.editor_mounts
-                            .secondary
-                            .canvas_board
-                            .lock()
-                            .ok()
-                            .and_then(|board| {
-                                board.pending_removal_correlation(&pending.placement_id)
-                            })
-                            .is_some_and(|(current_id, current_generation)| {
-                                current_id == action_id && current_generation == generation
-                            })
-                    });
-                match pending.cell.lock().ok().and_then(|mut cell| cell.take()) {
-                    Some(Ok(receipt)) => {
-                        let application = if !pending_is_current
-                            || (correlation.is_some() && !owns_current_action)
-                        {
-                            Ok(false)
-                        } else if receipt.canvas_block_id != pending.canvas_block_id {
-                            Err(format!(
-                                "placement-removal receipt canvas_block_id mismatch: expected {}, got {}",
-                                pending.canvas_block_id, receipt.canvas_block_id
-                            ))
-                        } else if correlation.is_some() {
-                            self.editor_mounts
-                                .secondary
-                                .canvas_board
-                                .lock()
-                                .map_err(|_| "canvas board lock poisoned".to_owned())
-                                .and_then(|mut board| {
-                                    board.apply_placement_removal_receipt(receipt)
-                                })
-                        } else {
-                            Ok(true)
-                        };
-                        match application {
-                            Ok(true) => {
-                                if is_model_cell {
-                                    self.observed.graph_action.progress.operation_outcome =
-                                        Some(Ok(()));
-                                }
-                                resolved_any = true;
-                            }
-                            Ok(false) => {
-                                tracing::debug!(
-                                    workspace_id = %pending.workspace_id,
-                                    canvas_block_id = %pending.canvas_block_id,
-                                    placement_id = %pending.placement_id,
-                                    "ignored stale placement-removal proof correlation; refreshing current board authority"
-                                );
-                                resolved_any |= pending_is_current;
-                            }
-                            Err(message) => {
-                                if is_model_cell {
-                                    self.observed.graph_action.progress.operation_outcome =
-                                        Some(Err(message.clone()));
-                                }
-                                if let Some((action_id, generation)) = correlation {
-                                    if owns_current_action {
-                                        if let Ok(mut board) =
-                                            self.editor_mounts.secondary.canvas_board.lock()
-                                        {
-                                            board.fail_pending_removal(
-                                                &pending.workspace_id,
-                                                &pending.canvas_block_id,
-                                                &pending.placement_id,
-                                                action_id,
-                                                generation,
-                                                message.clone(),
-                                            );
-                                            board.error = Some(message.clone());
-                                        }
-                                    }
-                                }
-                                tracing::warn!(
-                                    "canvas placement-removal receipt rejected (re-fetching board): {message}"
-                                );
-                                self.canvas_board_errors
-                                    .insert(pending_key.clone(), message.clone());
-                                resolved_any |= pending_is_current;
-                            }
-                        }
-                    }
-                    Some(Err(message)) => {
-                        let applies = if !pending_is_current
-                            || (correlation.is_some() && !owns_current_action)
-                        {
-                            false
-                        } else {
-                            if let Some((action_id, generation)) = correlation {
-                                if let Ok(mut board) =
-                                    self.editor_mounts.secondary.canvas_board.lock()
-                                {
-                                    board.fail_pending_removal(
-                                        &pending.workspace_id,
-                                        &pending.canvas_block_id,
-                                        &pending.placement_id,
-                                        action_id,
-                                        generation,
-                                        message.clone(),
-                                    );
-                                    board.error = Some(message.clone());
-                                }
-                            }
-                            true
-                        };
-                        if applies {
-                            if is_model_cell {
-                                self.observed.graph_action.progress.operation_outcome =
-                                    Some(Err(message.clone()));
-                            }
-                            tracing::warn!(
-                                "canvas placement removal failed (re-fetching board = rollback): {message}"
-                            );
-                            self.canvas_board_errors.insert(pending_key, message);
-                        }
-                        resolved_any |= pending_is_current;
-                    }
-                    None => removal_unresolved.push(pending),
-                }
-            }
-            self.canvas_removal_cells = removal_unresolved;
-
-            let mut unresolved = Vec::new();
-            for pending in std::mem::take(&mut self.canvas_op_cells) {
-                let pending_key = (
-                    pending.workspace_id.clone(),
-                    pending.canvas_block_id.clone(),
-                );
-                let pending_is_current = canvas_identity_matches(
-                    current_board_key.as_ref(),
-                    &pending.workspace_id,
-                    &pending.canvas_block_id,
-                );
-                let cell = &pending.cell;
-                let is_model_cell = self.observed.graph_action.owns_cell(Arc::as_ptr(cell) as usize);
-                let outcome = cell.lock().ok().and_then(|mut c| c.take());
-                match outcome {
-                    Some(Ok(())) => {
-                        if is_model_cell {
-                            self.observed.graph_action.progress.operation_outcome = Some(Ok(()));
-                        }
-                        resolved_any |= pending_is_current;
-                    }
-                    Some(Err(msg)) => {
-                        if is_model_cell {
-                            self.observed.graph_action.progress.operation_outcome =
-                                Some(Err(msg.clone()));
-                        }
-                        tracing::warn!(
-                            "canvas mutation failed (re-fetching board = rollback of the optimistic value): {msg}"
-                        );
-                        // Keep the failed write visible after the authoritative rollback reload.
-                        // Attribute it to the dispatch board, not a subsequently mounted board.
-                        self.canvas_board_errors.insert(pending_key, msg.clone());
-                        if pending_is_current {
-                            if let Ok(mut board) = self.editor_mounts.secondary.canvas_board.lock()
-                            {
-                                board.error = Some(msg);
-                            }
-                        }
-                        resolved_any |= pending_is_current;
-                    }
-                    None => unresolved.push(pending),
-                }
-            }
-            self.canvas_op_cells = unresolved;
-            if resolved_any {
-                if let Some(rt) = self.runtime_handle.clone() {
-                    let board_key = self
-                        .editor_mounts
-                        .secondary
-                        .canvas_board
-                        .lock()
-                        .ok()
-                        .map(|b| (b.workspace_id.clone(), b.canvas_block_id.clone()));
-                    if let Some((ws, canvas_block_id)) = board_key {
-                        if !ws.is_empty() {
-                            let request_key = (ws.clone(), canvas_block_id.clone());
-                            let remembered_error = self
-                                .canvas_board_errors
-                                .get(&request_key)
-                                .cloned()
-                                .or_else(|| {
-                                    self.canvas_compensation_errors.get(&request_key).cloned()
-                                });
-                            let client = crate::backend_client::CanvasBoardClient::new(
-                                &self.rich_doc_base_url,
-                                rt,
-                            )
-                            .with_authenticated_context(self.local_account.context().cloned());
-                            self.queue_canvas_board_fetch(&client, &ws, &canvas_block_id, ctx);
-                            if let Some(error) = remembered_error {
-                                if let Ok(mut board) =
-                                    self.editor_mounts.secondary.canvas_board.lock()
-                                {
-                                    if board.workspace_id == ws
-                                        && board.canvas_block_id == canvas_block_id
-                                    {
-                                        board.error = Some(error);
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
+        self.drive_canvas(ctx, &workspace);
 
         // ── Outgoing links (MT-062): re-bucket the load-path links when the resolver index grows ─────
         if !self.outgoing_links_raw.is_empty() {
@@ -16728,7 +12196,7 @@ impl HandshakeApp {
             // Stage undo/redo. Settings/palette/switcher own their text-input shortcuts while open: the
             // shell must not consume Ctrl+Z/Y before those overlays render.
             let suppress_undo_shortcuts =
-                self.settings_open || self.command_palette_open || self.quick_switcher_open;
+                self.settings_open || self.command_palette_open || self.quick_switcher.state.is_open();
             if !suppress_undo_shortcuts {
                 if let Some(pane) = self.undo_target_pane(ctx) {
                     let cross_only = self.undo_target_is_cross_only(&pane);
@@ -17069,7 +12537,7 @@ impl HandshakeApp {
                     crate::atelier_side_panel::AtelierPanelAction::PlaceOnActiveCanvas(
                         atelier_ref,
                     ) => {
-                        if let Ok(mut events) = self.editor_mounts.secondary.canvas_events.lock() {
+                        if let Ok(mut events) = self.editor_mounts.secondary.canvas.events.lock() {
                             events.push(
                                 crate::graph::canvas_board::CanvasEvent::ResolveAtelierAndPlace {
                                     atelier_ref,
@@ -17087,26 +12555,6 @@ impl HandshakeApp {
         // Stage is hosted only by the docked StagePaneMount. Route-to-Stage calls
         // `open_stage_surface`; rendering a second bottom host here would duplicate the stable
         // `stage-pane` AccessKit id and make its role depend on entry order.
-    }
-
-    /// The last delivered SCM diff/blame display text (MT-021), for the live SCM panel host + tests.
-    pub fn scm_display_text(&self) -> Option<&str> {
-        self.scm_display_text.as_deref()
-    }
-
-    /// The last SCM write/read error (MT-021), for the SCM panel status row + tests.
-    pub fn scm_error(&self) -> Option<&str> {
-        self.scm_error.as_deref()
-    }
-
-    /// The last canvas mutation error (MT-021), for the canvas board + tests.
-    pub fn canvas_error(&self) -> Option<&str> {
-        self.canvas_error.as_deref()
-    }
-
-    /// The last Loom-node flag-toggle error (MT-021), for the graph view + tests.
-    pub fn loom_flag_error(&self) -> Option<&str> {
-        self.loom_flag_error.as_deref()
     }
 
     /// Open a tab for `pane_type` (carrying optional `content_id`) on the ACTIVE pane (MT-014), the
@@ -17927,7 +13375,7 @@ impl HandshakeApp {
         let Some(text) = self.terminal_launch_status.as_deref() else {
             return;
         };
-        let shown = if text.contains("EndpointMissing") {
+        let shown = if text.contains("not available") {
             "Terminal: Not available in this version."
         } else {
             text
@@ -17941,82 +13389,6 @@ impl HandshakeApp {
             node.set_author_id(TERMINAL_LAUNCH_STATUS_AUTHOR_ID.to_owned());
             node.set_label(text.to_owned());
         });
-    }
-
-    /// WP-KERNEL-012 MT-101: compact status-bar mirror of the model-session launch outcome. It must stay
-    /// honest: `/jobs` creation is reported as job creation, and direct repo-folder session spawn remains
-    /// `EndpointMissing` until a native bridge exists.
-    fn model_session_launch_status_segment(&self, ui: &mut egui::Ui) {
-        let Some(text) = self.model_session_launch_status.as_deref() else {
-            return;
-        };
-        let display_text = self.compact_model_session_status(text);
-        let color = self.current_theme.palette().text_subtle;
-        let response = ui
-            .add(egui::Label::new(
-                egui::RichText::new(display_text).color(color),
-            ))
-            .on_hover_text(text);
-        ui.ctx().accesskit_node_builder(response.id, |node| {
-            node.set_role(egui::accesskit::Role::Status);
-            node.set_author_id(MODEL_SESSION_LAUNCH_STATUS_AUTHOR_ID.to_owned());
-            node.set_label(text.to_owned());
-        });
-    }
-
-    /// What is now true about the launch, in plain words. A text without a plain form comes back unchanged.
-    /// `dialog` is the open launch window, if there is one.
-    fn plain_model_session_status(&self, text: &str, dialog: Option<&ModelSessionLaunchDialogState>) -> String {
-        let missing = dialog.and_then(ModelSessionLaunchDialogState::missing);
-        let job_state = text
-            .strip_prefix("Model session: /jobs job ")
-            .and_then(|rest| rest.split_once("status="))
-            .map(|(_, value)| value.split(';').next().unwrap_or("unknown"));
-        let plain = match job_state {
-            Some("queued") => "The job was created and is waiting to start.",
-            Some("running") => "The job was created and is running.",
-            Some("completed") => "The job was created and is done.",
-            Some("completed_with_issues") => "The job was created and is done, with issues.",
-            Some("failed" | "poisoned") => "The job was created and failed.",
-            Some("cancelled") => "The job was created and then cancelled.",
-            Some("awaiting_user") =>
-                "The job was created, but it stopped and waits for a person. You find it in the tab Jobs.",
-            Some("stalled" | "awaiting_validation") =>
-                "The job was created, but it stopped. You find it in the tab Jobs.",
-            Some(_) => "The job was created. Its state is not known.",
-            None if text == MODEL_SESSION_READY_STATUS => "Ready to launch.",
-            None if text == MODEL_SESSION_CHOOSE_STATUS => missing.unwrap_or("Not everything is filled in yet."),
-            None if text.contains("POST /jobs pending") || text.contains("POST /jobs already pending") =>
-                "The job is being created.",
-            None if text.contains("POST /jobs failed") =>
-                "It is not confirmed that the job was created. If you launch again, it can run twice.",
-            None if text.contains("POST /jobs not issued") => "The job was not created. Nothing was started.",
-            None if text.contains("WorkspaceRootBound") => {
-                let next = match missing {
-                    Some(missing) => missing,
-                    None if dialog.is_some() && !self.model_session_launch_pending => "You can launch now.",
-                    None => return "The workspace folder is set.".to_owned(),
-                };
-                return format!("The workspace folder is set. {next}");
-            }
-            None if text.contains("recovery=FILE > Open Workspace") =>
-                "Choose the workspace folder first: FILE > Open Workspace…",
-            None => text,
-        };
-        plain.to_owned()
-    }
-
-    fn compact_model_session_status(&self, text: &str) -> String {
-        let plain = self.plain_model_session_status(text, self.model_session_launch_dialog.as_ref());
-        if plain != text {
-            return format!("Model session: {plain}");
-        }
-        if text.len() <= 72 {
-            return text.to_owned();
-        }
-        let mut compact: String = text.chars().take(69).collect();
-        compact.push_str("...");
-        compact
     }
 
     /// Apply a confirmed status-bar-segment menu action (MT-021). `segment_id` is the right-clicked
@@ -18437,12 +13809,6 @@ impl HandshakeApp {
                 return;
             };
             if rebound {
-                self.invalidate_memory_proposal_state_on_workspace_change();
-                self.refresh_pending_memory_proposal_reviews(
-                    ctx,
-                    workspace_id.clone(),
-                    workspace_generation,
-                );
                 // Shared Find is workspace-bound bus state. Close both native panels with the rebind so
                 // their old query cannot auto-reactivate in the newly selected workspace next frame.
                 self.active_mounted_code_panel().close_find();
@@ -18451,8 +13817,10 @@ impl HandshakeApp {
                     rich.find_replace = None;
                 };
             }
+            self.memory_proposals.scope = (!workspace_id.is_empty())
+                .then(|| handshake_app_state_memory_proposals::Scope { workspace: workspace_id, generation: workspace_generation });
             if let Some(request) = pending {
-                self.open_memory_proposal_request(request, &workspace_id);
+                self.draft_memory_proposal(request);
             }
         }
         if !self.capturing_snapshot {
@@ -18707,7 +14075,11 @@ impl HandshakeApp {
             ctx.request_repaint();
         }
         if !suppress_global_chords && self.take_shortcut(ctx, shortcut::QUICK_SWITCHER) {
-            self.toggle_quick_switcher();
+            if self.quick_switcher.state.is_open() {
+                self.quick_switcher.acts.push(handshake_app_state_quick_switcher::Act::Close);
+            } else {
+                self.open_quick_switcher();
+            }
             ctx.request_repaint();
         }
 
@@ -18771,7 +14143,7 @@ impl HandshakeApp {
         let editor_clipboard_fallback = !suppress_global_chords
             && !copies_a_label
             && !self.command_palette_open
-            && !self.quick_switcher_open
+            && !self.quick_switcher.state.is_open()
             && self.active_editor_target(ctx).is_some()
             && ctx.memory(|m| m.focused().is_none());
         if editor_clipboard_fallback {
@@ -18865,7 +14237,7 @@ impl HandshakeApp {
             // Without a workspace folder the launch entry opens the folder dialog instead.
             let completed = changed
                 && completes_when_handled
-                && (!opens_launch_dialog || self.model_session_launch_dialog.is_some());
+                && (!opens_launch_dialog || self.model_launch.state.form.is_some());
             if let Some(leaf) = clicked_leaf.filter(|_| completed) {
                 crate::mcp::argus::acknowledge_action_effect_allow_target_transition(ctx, &leaf);
             }
@@ -18961,7 +14333,7 @@ impl HandshakeApp {
                         self.lsp_status_segment(ui);
                         self.problems_segment(ui);
                         self.terminal_launch_status_segment(ui);
-                        self.model_session_launch_status_segment(ui);
+                        self.show_model_launch_status(ui);
                         // WP-KERNEL-012 MT-071: mount the five editor file-metadata segments (LanguageMode
                         // / EOL / Indent / Encoding / RenderWhitespace) in the RIGHT cluster of the LIVE
                         // status bar (NOT a standalone harness). They render only when a code pane is
@@ -18999,21 +14371,7 @@ impl HandshakeApp {
         // open the shelf shows the four typed cards (Agenda/Mail/Lists/Notes) fed by off-thread fetches.
         self.drive_drawer(ctx);
 
-        // The "Propose to Memory" notice gets its own strip above the panes, so it covers no pane control.
-        // `drive_propose_to_memory` draws the notice there later in this frame.
-        if self.pending_memory_proposal.is_none() && self.memory_proposal_status.is_some() {
-            let drawn = ctx.memory(|memory| memory.area_rect(egui::Id::new("fems-propose-status")));
-            let strip = egui::TopBottomPanel::top("fems-propose-status-strip")
-                .exact_height(drawn.map_or(84.0, |notice| notice.height()))
-                .frame(egui::Frame::new().fill(ctx.style().visuals.panel_fill))
-                .show_separator_line(false)
-                .show(ctx, |_| {})
-                .response
-                .rect;
-            ctx.data_mut(|data| {
-                data.insert_temp(egui::Id::new("fems-propose-status-strip"), Some(strip))
-            });
-        }
+        self.reserve_memory_notice(ctx);
 
         // ── Apply a pending pop-out request (MT-008) ───────────────────────────────────────────────
         // A request set by `request_pop_out` (future MT-019 pane-header action / test / out-of-process
@@ -19151,13 +14509,7 @@ impl HandshakeApp {
         self.drive_workspace_root_dialog(ctx);
         // MT-101 model-session launch: render the compact one-shot launch dialog opened from RUN/palette
         // and drain the off-thread `/jobs` result without blocking the UI thread.
-        self.drive_model_session_launch_dialog(ctx);
-        // MT-021: drain any delivered SCM / canvas / Loom-node-flag off-thread results into panel state
-        // (the network already ran off the UI thread — these just read the delivery cells, HBR-QUIET).
-        self.drive_source_control(ctx);
-        self.drive_canvas(ctx);
-        self.drive_loom_node(ctx);
-
+        self.drive_model_launch(ctx);
         // ── CKC / Atelier melt-together: drag-source panel + Route-to-Stage drain + Stage pane (MT-033) ──
         // Rendered AFTER the left rail and BEFORE the CentralPanel borrow-split, so egui carves the right
         // edge (Atelier drag source) and the bottom edge (Stage pane) from the remaining area before the
@@ -19396,7 +14748,7 @@ impl HandshakeApp {
         // document binding before the dialog can be rendered or confirmed. This ordering is the app-level
         // gate for a proposal request that was drained at frame start and then invalidated by a same-frame
         // pane/document switch.
-        self.drive_propose_to_memory(ctx);
+        self.drive_memory_proposals(ctx);
 
         // ── WP-KERNEL-012 MT-072 Fix 3: write a USER Alt+Z / Wrap-button / editor-wrap-toggle change back
         // into the persisted editor prefs (drained AFTER the pane host so a same-frame toggle is captured),
@@ -19693,16 +15045,8 @@ impl HandshakeApp {
             }
         }
 
-        // ── Quick switcher overlay (MT-017) ─────────────────────────────────────────────────────────
-        // Rendered after the command palette so its backdrop + window sit on the Foreground order ABOVE
-        // the whole workspace. The overlay searches the REAL Loom graph over SurrealDB: on open it
-        // loads durable recents (`GET quick-switcher/recents`); typing debounces (~150ms) then queries
-        // `GET graph-search`; selecting a hit records the visit (`POST recents`) + opens its typed
-        // target on a pane. All backend I/O happens on the tokio runtime off the egui frame thread
-        // (HBR-QUIET); the spawned tasks write into shared cells the frame drains with try_lock.
-        if self.quick_switcher_open {
-            self.drive_quick_switcher(ctx);
-        }
+        // After the palette, so that it lies above it.
+        self.drive_quick_switcher(ctx);
 
         // ── Settings dialog overlay (MT-018) ────────────────────────────────────────────────────────
         // Rendered LAST among the overlays so its backdrop + window sit on the Foreground order ABOVE the
@@ -19966,8 +15310,7 @@ impl HandshakeApp {
 /// `open_document` -> the rich-text/Notes editor (`PaneType::LoomWikiPage` -> `RichEditorPaneMount`);
 /// `open_code_symbol` -> the code editor (`PaneType::CodeSymbol` -> `CodeEditorPaneMount`). Both editor
 /// factories are now REGISTERED over their former `PlaceholderPaneFactory` entries (see
-/// `install_editor_mounts`), so these arms open + focus live editor panes; the
-/// `EditorPaneNotMounted` seam these arms returned before E11 is RETIRED.
+/// `install_editor_mounts`), so these arms open + focus live editor panes.
 impl crate::quick_switcher::ShellNavigator for HandshakeApp {
     fn focus_pane_by_id(&mut self, pane_id: &str) -> crate::quick_switcher::NavDispatchOutcome {
         let Some(canonical) = self
@@ -20025,7 +15368,7 @@ impl crate::quick_switcher::ShellNavigator for HandshakeApp {
         self.ensure_rich_document_workspace();
         // WP-KERNEL-012 MT-079 (AC-079-4): the rich-text/Notes editor pane is now MOUNTED
         // (PaneType::LoomWikiPage -> RichEditorPaneMount), so this arm opens + focuses the REAL editor
-        // pane instead of returning the EditorPaneNotMounted seam. Open the document on the Notes
+        // pane. Open the document on the Notes
         // surface through the SAME tab-open primitive every other arm uses (de-dupe + activate + focus).
         let label = self
             .nav_pending_label

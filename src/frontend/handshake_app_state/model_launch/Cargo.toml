@@ -1,0 +1,6 @@
+[package]
+name = "handshake_app_state_model_launch"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Creating the job of a model session in the folder of a workspace."

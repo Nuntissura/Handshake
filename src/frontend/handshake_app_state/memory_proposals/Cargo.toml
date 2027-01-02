@@ -1,0 +1,10 @@
+[package]
+name = "handshake_app_state_memory_proposals"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Proposing a selected text to memory, and deciding on the proposals that wait."
+
+[dependencies]
+handshake_app_state_newest = { path = "../newest" }
+serde = { version = "1", features = ["derive"] }

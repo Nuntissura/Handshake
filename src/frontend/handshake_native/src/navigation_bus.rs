@@ -118,10 +118,6 @@ pub enum NavError {
     /// The target referenced a pane id the navigator could not open / focus (it was closed, or the work
     /// surface had no pane to open the target on). The carried `pane_id` is the stale id, for diagnostics.
     PaneNotFound { pane_id: String },
-    /// The navigator routed the target to an editor pane that is not mounted yet (the honest MT-030
-    /// `EditorPaneNotMounted` seam, retired for the two editor arms by MT-079 but still a possible typed
-    /// outcome for a navigator implementor that has not mounted those panes). Carries the editor label.
-    EditorPaneNotMounted { editor: String },
     /// The target was structurally not navigable (the navigator reported `Unsupported`). Carried as a
     /// typed value so a mis-dispatch is observable, never a panic.
     Unsupported,
@@ -133,9 +129,6 @@ impl NavError {
         match self {
             NavError::PaneNotFound { pane_id } => {
                 format!("navigation target references a pane that is not open: {pane_id}")
-            }
-            NavError::EditorPaneNotMounted { editor } => {
-                format!("{editor} editor pane is not mounted yet")
             }
             NavError::Unsupported => "navigation target is not navigable".to_owned(),
         }
@@ -200,8 +193,6 @@ impl<N: ShellNavigator + ?Sized> NavHandler for N {
 /// - [`NavDispatchOutcome::Opened`] -> `Ok(())` (the focus+reveal landed),
 /// - [`NavDispatchOutcome::NoTargetPane`] -> [`NavError::PaneNotFound`] (no pane to land on — a
 ///   stale/closed pane id or an empty work surface; RISK-070-3 / MC-070-3, NEVER a panic),
-/// - [`NavDispatchOutcome::EditorPaneNotMounted`] -> [`NavError::EditorPaneNotMounted`] (the honest
-///   not-yet-mounted seam),
 /// - [`NavDispatchOutcome::Unsupported`] -> [`NavError::Unsupported`].
 ///
 /// This is the function the quick-switcher confirm path, a clicked link/node, and a context-menu
@@ -216,11 +207,6 @@ pub fn dispatch(handler: &mut dyn NavHandler, target: &NavigationTarget) -> Resu
                 .map(|p| p.as_ref().to_owned())
                 .unwrap_or_else(|| "(no pane id)".to_owned()),
         }),
-        NavDispatchOutcome::EditorPaneNotMounted { editor } => {
-            Err(NavError::EditorPaneNotMounted {
-                editor: editor.label().to_owned(),
-            })
-        }
         NavDispatchOutcome::Unsupported => Err(NavError::Unsupported),
     }
 }

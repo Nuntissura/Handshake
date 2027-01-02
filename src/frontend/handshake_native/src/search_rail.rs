@@ -759,7 +759,7 @@ fn fixed_id_button(
 }
 
 
-type Hit = crate::quick_switcher::LoomGraphSearchHit;
+use handshake_app_state_search_hits::Hit;
 enum HeaderFetchError {
     Denied,
     Retired,
@@ -1153,7 +1153,7 @@ impl HandpickHost {
         }
         // `rows` keeps every loaded hit for the paging offset; the list shows each note once.
         let items: Vec<_> = descriptors.into_iter().zip(&rows)
-            .filter(|(_, hit)| !crate::quick_switcher::is_doubled_note(hit, &rows))
+            .filter(|(_, hit)| !hit.is_doubled_note(&rows))
             .map(|(item, hit)| handpick::PickerItem {
                 item, category: header_category(hit), location: header_location(hit), highlights: Vec::new(), preview: None,
             }).collect();
@@ -1365,7 +1365,7 @@ pub fn show_header(ctx: &egui::Context, view: RailView, host: &mut HandpickHost,
                     host.activate_command(&key);
                 }
                 picked = host.rows.iter().find(|hit| header_key(hit).ok().as_ref() == Some(&key)
-                    && crate::quick_switcher::resolve_open_target(hit).enabled()).cloned();
+                    && hit.target().enabled()).cloned();
             }
         }
         if picked.is_none() && host.command_action.is_none() && !source_activate {
@@ -1455,7 +1455,7 @@ pub fn show_header(ctx: &egui::Context, view: RailView, host: &mut HandpickHost,
                                     continue;
                                 }
                                 if let Some(hit) = host.rows.iter().find(|hit| header_key(hit).ok().as_ref() == Some(&row.item.key)) {
-                                    let supported = crate::quick_switcher::resolve_open_target(hit).enabled();
+                                    let supported = hit.target().enabled();
                                     let response = ui.push_id(
                                         (row.item.key.provider.as_str(), row.item.key.result.as_str()),
                                         |ui| ui.add_enabled(supported && !frame.composing,
@@ -1559,7 +1559,7 @@ fn result_line(hit: &Hit) -> String {
         "loom_block" => "Note",
         "tag_hub" => "Tag",
         "user_manual_page" => "Manual page",
-        kind => crate::quick_switcher::source_label(kind),
+        _ => hit.kind_label(),
     };
     let text = hit.excerpt.split_whitespace().collect::<Vec<_>>().join(" ");
     if text.is_empty() { kind.to_owned() } else { format!("{kind} · {text}") }
@@ -1574,7 +1574,7 @@ fn header_key(hit: &Hit) -> Result<handpick::ResultKey, String> {
 fn header_item(hit: &Hit) -> Result<handpick::SearchItem, String> {
     Ok(handpick::SearchItem { key: header_key(hit)?, label: hit.title.clone(),
         detail: (!hit.excerpt.is_empty()).then(|| hit.excerpt.clone()),
-        actions: if crate::quick_switcher::resolve_open_target(hit).enabled() {
+        actions: if hit.target().enabled() {
             vec![handpick::Action { id: handpick::ActionId::new("open").map_err(str::to_owned)?,
                 kind: handpick::ActionKind::Open }]
         } else { Vec::new() } })

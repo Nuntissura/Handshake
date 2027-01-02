@@ -65,9 +65,8 @@ pub use adapters::{
     text_range_selection, CommandPaletteSurface,
 };
 
-pub use drag_payload::{
-    AtelierItemKind, AtelierRef, DragPayload, LoomBlockRef, ATELIER_EMBED_REF_KINDS,
-};
+pub use drag_payload::{DragPayload, LoomBlockRef};
+pub use handshake_app_state_atelier_item::{AtelierItemKind, AtelierRef, ATELIER_EMBED_REF_KINDS};
 
 pub use cross_ref::{
     dispatch_code_ref_open, dispatch_locus_ref_open, find_notes_referencing_symbol,

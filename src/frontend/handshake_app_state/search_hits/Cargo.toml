@@ -1,0 +1,10 @@
+[package]
+name = "handshake_app_state_search_hits"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "What a search in the workspace finds, and what opening it means."
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

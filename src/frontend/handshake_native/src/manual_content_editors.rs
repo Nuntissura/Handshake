@@ -938,7 +938,7 @@ for the still-active document, and another retry requires another explicit click
 }
 
 fn terminal_launch_body() -> String {
-    "Terminal launch is documented as an honest typed blocker in this native frontend build. The top-menu \
+    "The terminal has no place in this window yet. The top-menu \
 Run item menu.run.terminal is visible as 'Open Terminal in Workspace Folder' and is clickable. Selecting it \
 resolves the active workspace's canonical filesystem root, never the Handshake process cwd. A newly fetched \
 or stale workspace with no usable root returns visible WorkspaceRootMissing/WorkspaceRootUnresolvable and \
@@ -948,17 +948,12 @@ The binding belongs to the captured workspace id, survives in-session workspace 
 single source used by Model Session in Workspace Folder. It is stored with the person's window layout of that \
 workspace and comes back after a restart, for that person only. A folder that is gone is reported, and the path \
 field stays empty until another one is chosen. \
-The terminal launch does not fabricate a PTY: it records terminal-launch-status with 'EndpointMissing: native terminal launch \
-needs HTTP /terminal/sessions' because the backend offers no address for it yet. The backend PTY runtime exists in \
-handshake_core terminal/** and its TerminalRequest carries cwd plus command/args for the shell wrapper, but \
-native Handshake currently has no reachable HTTP /terminal/sessions route and no native terminal client; the \
-typed native reach is EndpointMissing. The command palette exposes the same runnable Terminal: Open \
-in Workspace Folder row as terminal.open-workspace and lands in the same terminal-launch-status blocker. A \
+This window has no terminal, so nothing is started: terminal-launch-status then says 'Terminal: not available in \
+this window' with the folder that was asked for. The command palette exposes the same runnable Terminal: Open \
+in Workspace Folder row as terminal.open-workspace, with the same result. A \
 model should click menu.run.terminal or run terminal.open-workspace, then read terminal-launch-status. Do not \
 claim a terminal opened (the visible text is 'Terminal: Not available in this version.'; the full text is the \
-label of terminal-launch-status and shows on hover), do not expect fake terminal output, and do not synthesize a cwd. The correct future \
-behavior is Terminal: Open in Workspace Folder issuing a real spawn in the repo folder through a native HTTP \
-route or bridge, using the configured platform wrapper such as pwsh/cmd on Windows."
+label of terminal-launch-status and shows on hover), and do not expect terminal output."
         .to_owned()
 }
 
@@ -987,11 +982,7 @@ real follow-up message path, not a canned prompt in job_inputs. The same session
 model-session-launch-status for state recovery. That proves job creation plus durable model-session \
 correlation; live local or cloud execution remains NEEDS_MANAGED_RESOURCE_PROOF until a managed \
 handshake_core returns runtime state. \
-The direct repo-folder-bound session spawn with wrapper has no backend address yet, and local GGUF load has none \
-either. For Local provider launches, model-session-launch-status must \
-therefore include LocalModelLoadEndpointMissing unless a real managed backend has \
-returned loaded/running local-model proof through a native route. The native frontend surfaces these blockers \
-rather than fabricating a running model, local GGUF load, or cloud run result. A model must not fabricate a \
+A model must not fabricate a \
 session id as proof of runtime state; the request session_id is correlation only until a managed backend returns \
 runtime proof. A model must not claim 'model running' state unless a managed backend returns that runtime proof. \
 Inference Lab remains available at menu.run.inference-lab \
@@ -3031,14 +3022,14 @@ pub fn agent_tool_rows() -> Vec<AgentToolRow> {
             surface: ManualSurface::Terminal,
             action_label: "Open terminal launch blocker",
             mcp_tool: "click_widget",
-            description: "click_widget{target:'menu.run.terminal'} records terminal-launch-status as EndpointMissing until a native HTTP /terminal/sessions route exists.",
+            description: "click_widget{target:'menu.run.terminal'} says in terminal-launch-status that this window has no terminal.",
         },
         AgentToolRow {
             author_id: crate::app::TERMINAL_LAUNCH_STATUS_AUTHOR_ID,
             surface: ManualSurface::Terminal,
             action_label: "Read terminal launch status",
             mcp_tool: "list_widgets",
-            description: "list_widgets surfaces terminal-launch-status after menu.run.terminal or terminal.open-workspace records the EndpointMissing blocker.",
+            description: "list_widgets surfaces terminal-launch-status after menu.run.terminal or terminal.open-workspace was used.",
         },
         AgentToolRow {
             author_id: MODEL_SESSION_LAUNCH_MENU_AUTHOR_ID,
@@ -3094,21 +3085,21 @@ pub fn agent_tool_rows() -> Vec<AgentToolRow> {
             surface: ManualSurface::Model,
             action_label: "Set wrapper",
             mcp_tool: "set_value",
-            description: "set_value{target:'model-session-launch.wrapper', value:'<wrapper>'} sets the wrapper attribution carried in /jobs and the direct-spawn blocker request.",
+            description: "set_value{target:'model-session-launch.wrapper', value:'<wrapper>'} sets the wrapper attribution carried in /jobs.",
         },
         AgentToolRow {
             author_id: crate::app::MODEL_SESSION_LAUNCH_START_AUTHOR_ID,
             surface: ManualSurface::Model,
             action_label: "Submit model-session launch",
             mcp_tool: "click_widget",
-            description: "click_widget{target:'model-session-launch.start'} issues real POST /jobs when fields are valid and records EndpointMissing for the direct spawn.",
+            description: "click_widget{target:'model-session-launch.start'} issues real POST /jobs when fields are valid.",
         },
         AgentToolRow {
             author_id: crate::app::MODEL_SESSION_LAUNCH_STATUS_AUTHOR_ID,
             surface: ManualSurface::Model,
             action_label: "Read model-session launch status",
             mcp_tool: "list_widgets",
-            description: "list_widgets surfaces model-session-launch-status after launch; it distinguishes POST /jobs job creation from NEEDS_MANAGED_RESOURCE_PROOF and EndpointMissing.",
+            description: "list_widgets surfaces model-session-launch-status after launch; it says that the job was created, with NEEDS_MANAGED_RESOURCE_PROOF: this does not prove that a model runs.",
         },
         AgentToolRow {
             author_id: "menu.models.operator-chat",
@@ -3540,7 +3531,7 @@ pub fn agent_tool_rows() -> Vec<AgentToolRow> {
         description: "Read the status node value for state, context, generation, completed refresh count, and item count without label scraping.",
     });
     rows.push(AgentToolRow {
-        author_id: crate::fems::FEMS_PROPOSE_DIALOG_AUTHOR_ID,
+        author_id: crate::fems::memory_proposal::FEMS_PROPOSE_DIALOG_AUTHOR_ID,
         surface: ManualSurface::Fems,
         action_label: "Inspect the review-gated proposal dialog",
         mcp_tool: "list_widgets",
@@ -3564,14 +3555,14 @@ pub fn agent_tool_rows() -> Vec<AgentToolRow> {
         });
     }
     rows.push(AgentToolRow {
-        author_id: crate::fems::FEMS_PROPOSE_CANCEL_AUTHOR_ID,
+        author_id: crate::fems::memory_proposal::FEMS_PROPOSE_CANCEL_AUTHOR_ID,
         surface: ManualSurface::Fems,
         action_label: "Cancel the memory-write proposal",
         mcp_tool: "click_widget",
         description: "click_widget{target:'fems-propose-cancel'} closes the review dialog without submitting; fems-propose-status reports the stable cancelled operation.",
     });
     rows.push(AgentToolRow {
-        author_id: crate::fems::FEMS_PROPOSE_CONFIRM_AUTHOR_ID,
+        author_id: crate::fems::memory_proposal::FEMS_PROPOSE_CONFIRM_AUTHOR_ID,
         surface: ManualSurface::Fems,
         action_label: "Confirm the memory-write proposal",
         mcp_tool: "click_widget",
@@ -3579,35 +3570,35 @@ pub fn agent_tool_rows() -> Vec<AgentToolRow> {
             "click_widget{target:'fems-propose-confirm'} submits the review-gated proposal and waits for the bounded correlated EventLedger persistence receipt.",
     });
     rows.push(AgentToolRow {
-        author_id: crate::fems::FEMS_PROPOSE_STATUS_AUTHOR_ID,
+        author_id: crate::fems::memory_proposal::FEMS_PROPOSE_STATUS_AUTHOR_ID,
         surface: ManualSurface::Fems,
         action_label: "Read the structured proposal outcome",
         mcp_tool: "list_widgets",
         description: "Read state, outcome, operation_id, proposal_id, and proposal event_id. After approval, state=committed;outcome=approved also carries memory_id, commit_id, memory_pack_id/hashes, commit EventLedger/Flight Recorder identities, and committed_at.",
     });
     rows.push(AgentToolRow {
-        author_id: crate::fems::FEMS_REVIEW_APPROVE_AUTHOR_ID,
+        author_id: crate::fems::memory_proposal::FEMS_REVIEW_APPROVE_AUTHOR_ID,
         surface: ManualSurface::Fems,
         action_label: "Approve a pending FEMS proposal",
         mcp_tool: "click_widget",
         description: "click_widget{target:'fems-review-approve'} records the live review decision and then invokes the separate explicit approved-proposal commit route; exact retry returns the original review and commit receipts.",
     });
     rows.push(AgentToolRow {
-        author_id: crate::fems::FEMS_REVIEW_REJECT_AUTHOR_ID,
+        author_id: crate::fems::memory_proposal::FEMS_REVIEW_REJECT_AUTHOR_ID,
         surface: ManualSurface::Fems,
         action_label: "Reject a pending FEMS proposal",
         mcp_tool: "click_widget",
         description: "click_widget{target:'fems-review-reject'} records an operator rejection through the live FEMS review route.",
     });
     rows.push(AgentToolRow {
-        author_id: crate::fems::FEMS_REVIEW_STATUS_AUTHOR_ID,
+        author_id: crate::fems::memory_proposal::FEMS_REVIEW_STATUS_AUTHOR_ID,
         surface: ManualSurface::Fems,
         action_label: "Read the structured FEMS review outcome",
         mcp_tool: "list_widgets",
         description: "Read the pending/terminal review state and exact proposal, actor, correlation, EventLedger, Flight Recorder, and reviewed-at identities. Approved completion is reported by fems-propose-status as state=committed;outcome=approved with the explicit commit receipt.",
     });
     rows.push(AgentToolRow {
-        author_id: crate::fems::FEMS_REVIEW_REFRESH_RETRY_AUTHOR_ID,
+        author_id: crate::fems::memory_proposal::FEMS_REVIEW_REFRESH_RETRY_AUTHOR_ID,
         surface: ManualSurface::Fems,
         action_label: "Retry canonical pending-review discovery",
         mcp_tool: "click_widget",

@@ -10,8 +10,7 @@
 //!   `open-code-symbol` on the MT-031 [`crate::interop::InteractionBus`]; the shell routes it through
 //!   the MT-030 [`crate::quick_switcher::ShellNavigator`] `open_code_symbol` seam. [`resolve_code_ref`]
 //!   turns the staged `symbol_entity_id` into a [`CodeRef`] (file path + line span) via the EXISTING
-//!   code-nav backend so the editor can jump-to-line (the actual jump lands when the code pane mounts
-//!   at E11/MT-069 — until then the navigator returns `EditorPaneNotMounted`, never a faked jump).
+//!   code-nav backend so the editor can jump-to-line.
 //!
 //! - (B) code -> notes: from the code pane, [`find_notes_referencing_symbol`] lists the rich documents
 //!   that mention the focused symbol. The [`NoteRefsPanel`](crate::code_editor::note_refs_panel) renders

@@ -1,0 +1,10 @@
+[package]
+name = "handshake_app_state_canvas"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Which canvas is shown, when it is loaded again, and the changes a person makes on it."
+
+[dependencies]
+handshake_app_state_atelier_item = { path = "../atelier_item" }
+handshake_app_state_newest = { path = "../newest" }

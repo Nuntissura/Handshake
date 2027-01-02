@@ -4,7 +4,7 @@ use super::{page_of, HandshakeApp, PaneType};
 use crate::context_menu_surfaces::{node_navigation_target, NodeMenuAction};
 use crate::editor_pane_factories::{placeholder_pane_type, GRAPH_VIEW_PANE_LABEL};
 use crate::graph::canvas_board::CanvasPlacementCard;
-use crate::interop::drag_payload::atelier_open_targets;
+use handshake_app_state_atelier_item::atelier_open_targets;
 use crate::interop::{build_from_canvas_node_live, AtelierRef, CanvasNodeRef, InteractionBus, PendingStageRoute};
 use crate::navigation_bus::NavError;
 use crate::pane_registry::PaneId;
@@ -53,7 +53,7 @@ impl HandshakeApp {
                 if !has_tab(&pane_id, PaneType::AtelierEditor, Some(canvas_block_id.as_str())) {
                     return Err(gone(pane_id.to_string()));
                 }
-                let board = self.editor_mounts.secondary.canvas_board.lock().unwrap_or_else(|error| error.into_inner());
+                let board = self.editor_mounts.secondary.canvas.view.lock().unwrap_or_else(|error| error.into_inner());
                 let is_live = board.workspace_id == *workspace_id
                     && board.canvas_block_id == *canvas_block_id
                     && board.projection_is_confirmed();
@@ -87,7 +87,7 @@ impl HandshakeApp {
             NodeMenuSource::Graph { .. } => None,
         };
         let card = canvas.as_ref().and_then(|_| {
-            let board = self.editor_mounts.secondary.canvas_board.lock().unwrap_or_else(|error| error.into_inner());
+            let board = self.editor_mounts.secondary.canvas.view.lock().unwrap_or_else(|error| error.into_inner());
             let card = board.placements.iter().find(|card| card.placed_block_id == node_id).cloned();
             card
         });

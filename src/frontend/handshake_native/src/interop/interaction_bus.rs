@@ -101,8 +101,7 @@ pub const CMD_EMBED_STAGE_CAPTURE: &str = "interop.embed-stage-capture";
 /// clicked `[[code:…]]` chip in a note dispatches this with the target symbol entity id staged via
 /// [`InteractionBus::request_open_code_symbol`]; the shell drains
 /// [`InteractionBus::take_pending_code_symbol`] each frame and routes it through the MT-030
-/// [`crate::quick_switcher::ShellNavigator::open_code_symbol`] seam (which returns a typed
-/// `EditorPaneNotMounted` until the code pane mounts at E11/MT-069 — never a faked jump). This is the
+/// [`crate::quick_switcher::ShellNavigator::open_code_symbol`]. This is the
 /// melt-together note->code navigation primitive, the symmetric counterpart of [`CMD_OPEN_DOCUMENT`].
 pub const CMD_OPEN_CODE_SYMBOL: &str = "interop.open-code-symbol";
 /// WP-KERNEL-012 MT-068 (E10 — editors<->Locus cross-refs): cross-pane Open-Locus-Ref command id. A

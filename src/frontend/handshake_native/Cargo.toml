@@ -98,6 +98,18 @@ handshake_app_state_graph = { path = "../handshake_app_state/graph" }
 handshake_backend_graph = { path = "../handshake_backend/graph" }
 handshake_app_state_calendar = { path = "../handshake_app_state/calendar" }
 handshake_backend_calendar = { path = "../handshake_backend/calendar" }
+handshake_app_state_atelier_item = { path = "../handshake_app_state/atelier_item" }
+handshake_app_state_memory_proposals = { path = "../handshake_app_state/memory_proposals" }
+handshake_app_state_rename = { path = "../handshake_app_state/rename" }
+handshake_app_state_quick_switcher = { path = "../handshake_app_state/quick_switcher" }
+handshake_app_state_search_hits = { path = "../handshake_app_state/search_hits" }
+handshake_app_state_model_launch = { path = "../handshake_app_state/model_launch" }
+handshake_app_state_canvas = { path = "../handshake_app_state/canvas" }
+handshake_backend_memory_proposals = { path = "../handshake_backend/memory_proposals" }
+handshake_backend_rename = { path = "../handshake_backend/rename" }
+handshake_backend_search = { path = "../handshake_backend/search" }
+handshake_backend_model_launch = { path = "../handshake_backend/model_launch" }
+handshake_backend_canvas = { path = "../handshake_backend/canvas" }
 handshake_code_structure = { git = "https://github.com/Nuntissura/assets.git", rev = "a7938150463bf4d62e2830fb3c2fa08eb63a4875" }
 handshake_diff_merge = { git = "https://github.com/Nuntissura/assets.git", rev = "7e6c64c529575b69ea3f30bc5bab42a133e5ee66" }
 handshake_find_replace = { git = "https://github.com/Nuntissura/assets.git", rev = "cf676f2422aedcfef1e213f3a18118ad4f8c441a" }

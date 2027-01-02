@@ -6,7 +6,7 @@ pub use handshake_rich_editor_daily_notes::journal_store::*;
 
 /// The production [`JournalBackend`]: a thin wrapper over the verified Loom journal endpoint plus the
 /// consolidated knowledge-documents client for linked document load/create. The Loom route intentionally
-/// sends no identity headers (verified in `backend::loom`), while every `/knowledge/documents/*` request
+/// sends no identity headers, while every `/knowledge/documents/*` request
 /// goes through [`crate::backend::knowledge_documents::KnowledgeDocumentsClient`] so the required
 /// `x-hsk-*` identity headers are attached. Read/write of the EXISTING APIs only; no backend code is
 /// touched.

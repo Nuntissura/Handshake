@@ -9,6 +9,7 @@ pub(super) use handshake_app_state_operations::{
     ckc_module, find_result_open, host_mount, locus_open, pin_removal, quick_switcher, search_result_open,
 };
 
+use handshake_app_state_memory_proposals::proposal::MemoryClass;
 use handshake_app_state_operations::cross_reference::{symbol_matches, CrossReference};
 use handshake_app_state_operations::find_result_open::FindResultOpen;
 use handshake_app_state_operations::flight_recorder_open::FlightRecorderOpen;
@@ -661,7 +662,7 @@ impl HandshakeApp {
                 ))
             }
             "canvas.place-block" | "canvas.remove-placement" => {
-                let board = self.editor_mounts.secondary.canvas_board.lock().ok()?;
+                let board = self.editor_mounts.secondary.canvas.view.lock().ok()?;
                 let placements = board
                     .placements
                     .iter()
@@ -680,8 +681,8 @@ impl HandshakeApp {
                         "action": author_id,
                         "workspace_id": board.workspace_id,
                         "canvas_block_id": board.canvas_block_id,
-                        "canvas_request_generation": self.canvas_request_generation,
-                        "canvas_request_sequence": self.canvas_request_sequence,
+                        "canvas_request_generation": self.editor_mounts.secondary.canvas.state.bindings,
+                        "canvas_request_sequence": self.editor_mounts.secondary.canvas.state.loads,
                         "placements_before": placements,
                     })
                     .to_string(),
@@ -1366,7 +1367,7 @@ impl HandshakeApp {
                 let baseline_sequence = semantic["canvas_request_sequence"]
                     .as_u64()
                     .unwrap_or_default();
-                let board = self.editor_mounts.secondary.canvas_board.lock();
+                let board = self.editor_mounts.secondary.canvas.view.lock();
                 let Ok(board) = board else { return };
                 if let Some(error) = board.error.clone() {
                     drop(board);
@@ -1377,9 +1378,9 @@ impl HandshakeApp {
                 if board.workspace_id != expected_workspace
                     || board.canvas_block_id
                         != semantic["canvas_block_id"].as_str().unwrap_or_default()
-                    || self.canvas_request_generation != baseline_generation
+                    || self.editor_mounts.secondary.canvas.state.bindings != baseline_generation
                     || board.loading
-                    || self.canvas_request_sequence <= baseline_sequence
+                    || self.editor_mounts.secondary.canvas.state.loads <= baseline_sequence
                 {
                     return;
                 }
@@ -1406,7 +1407,7 @@ impl HandshakeApp {
                     "y": placed.y,
                     "request_generation": baseline_generation,
                     "request_sequence_before": baseline_sequence,
-                    "request_sequence_after": self.canvas_request_sequence,
+                    "request_sequence_after": self.editor_mounts.secondary.canvas.state.loads,
                 })
                 .to_string();
                 drop(board);
@@ -1436,7 +1437,7 @@ impl HandshakeApp {
                 let baseline_sequence = semantic["canvas_request_sequence"]
                     .as_u64()
                     .unwrap_or_default();
-                let board = self.editor_mounts.secondary.canvas_board.lock();
+                let board = self.editor_mounts.secondary.canvas.view.lock();
                 let Ok(board) = board else { return };
                 if let Some(error) = board.error.clone() {
                     drop(board);
@@ -1447,9 +1448,9 @@ impl HandshakeApp {
                 if board.workspace_id != expected_workspace
                     || board.canvas_block_id
                         != semantic["canvas_block_id"].as_str().unwrap_or_default()
-                    || self.canvas_request_generation != baseline_generation
+                    || self.editor_mounts.secondary.canvas.state.bindings != baseline_generation
                     || board.loading
-                    || self.canvas_request_sequence <= baseline_sequence
+                    || self.editor_mounts.secondary.canvas.state.loads <= baseline_sequence
                 {
                     return;
                 }
@@ -1472,7 +1473,7 @@ impl HandshakeApp {
                     "removed_placement_id": placement_id,
                     "request_generation": baseline_generation,
                     "request_sequence_before": baseline_sequence,
-                    "request_sequence_after": self.canvas_request_sequence,
+                    "request_sequence_after": self.editor_mounts.secondary.canvas.state.loads,
                 })
                 .to_string();
                 drop(board);
@@ -1714,8 +1715,8 @@ impl HandshakeApp {
     /// The class a `fems-class-{class}` radio addresses, or `None` for any other author id.
     pub(super) fn proposal_class_for_author_id(
         author_id: &str,
-    ) -> Option<crate::fems::memory_proposal::MemoryClass> {
-        crate::fems::memory_proposal::MemoryClass::ORDER
+    ) -> Option<MemoryClass> {
+        MemoryClass::ORDER
             .into_iter()
             .find(|class| crate::fems::memory_proposal::fems_class_author_id(*class) == author_id)
     }
@@ -1735,10 +1736,7 @@ impl HandshakeApp {
 
     /// The current proposal operation identity (`none` when no proposal dialog/operation is open).
     pub(super) fn proposal_current_operation_id(&self) -> String {
-        self.memory_proposal_operation
-            .as_ref()
-            .map(|operation| operation.operation_id.clone())
-            .unwrap_or_else(|| "none".to_owned())
+        self.memory_proposals.state.operation().unwrap_or("none").to_owned()
     }
 
     /// The exact pre-dispatch semantic an MT-064 proposal-flow control declares. Derived ONLY from
@@ -1781,13 +1779,14 @@ impl HandshakeApp {
                 .to_string(),
             ),
             crate::fems::memory_proposal::FEMS_PROPOSE_CONFIRM_AUTHOR_ID => {
-                let operation = self.memory_proposal_operation.as_ref()?;
+                let proposals = &self.memory_proposals.state;
+                let (operation, workspace) = (proposals.operation()?, proposals.workspace()?);
                 Some(
                     serde_json::json!({
                         "action": "confirm-memory-proposal",
                         "target": author_id,
-                        "operation_id": operation.operation_id,
-                        "workspace_id": operation.workspace_id,
+                        "operation_id": operation,
+                        "workspace_id": workspace,
                         "expected_status":
                             crate::fems::memory_proposal::FEMS_PROPOSE_STATUS_AUTHOR_ID,
                         "expected_state": "completed",
@@ -1966,19 +1965,19 @@ impl HandshakeApp {
                     crate::fems::memory_proposal::FEMS_PROPOSE_CLASS_STATE_AUTHOR_ID.to_owned(),
                     crate::fems::memory_proposal::FEMS_PROPOSE_CONFIRM_AUTHOR_ID.to_owned(),
                     crate::fems::memory_proposal::fems_class_author_id(
-                        crate::fems::memory_proposal::MemoryClass::Episodic,
+                        MemoryClass::Episodic,
                     ),
                     crate::fems::memory_proposal::fems_class_author_id(
-                        crate::fems::memory_proposal::MemoryClass::Semantic,
+                        MemoryClass::Semantic,
                     ),
                     crate::fems::memory_proposal::fems_class_author_id(
-                        crate::fems::memory_proposal::MemoryClass::Procedural,
+                        MemoryClass::Procedural,
                     ),
                 ];
                 let mounted = required
                     .iter()
                     .all(|author_id| Self::proposal_snapshot_has(snapshot, author_id));
-                if self.pending_memory_proposal.is_some() && fresh_operation && mounted {
+                if self.memory_proposals.state.draft.is_some() && fresh_operation && mounted {
                     self.observed.memory_proposal_flow.complete_applied(
                         serde_json::json!({
                             "schema_id": "hsk.wp_kernel_012.mt_064.open_dialog_terminal_detail@1",
@@ -1996,7 +1995,7 @@ impl HandshakeApp {
                 }
             }
             ProposalStep::SelectClass { class_wire } => {
-                let Some(dialog) = self.pending_memory_proposal.as_ref() else {
+                let Some(dialog) = self.memory_proposals.state.draft.as_ref() else {
                     return;
                 };
                 let class_state = Self::proposal_snapshot_value(
@@ -2013,7 +2012,6 @@ impl HandshakeApp {
                     crate::fems::memory_proposal::FEMS_CLASS_AUTHOR_PREFIX
                 );
                 if selected_matches
-                    && dialog.class.wire() == class_wire
                     && dialog.proposal.class.wire() == class_wire
                     && Self::proposal_snapshot_has(snapshot, &radio_author_id)
                 {
@@ -2023,7 +2021,7 @@ impl HandshakeApp {
                         "requested_class": class_wire,
                         "selected_class": class_wire,
                         "previewed_proposal_class": dialog.proposal.class.wire(),
-                        "review_gated": dialog.proposal.is_review_gated(),
+                        "review_gated": true,
                         "class_state_author_id":
                             crate::fems::memory_proposal::FEMS_PROPOSE_CLASS_STATE_AUTHOR_ID,
                         "class_state": class_state,
@@ -2035,7 +2033,7 @@ impl HandshakeApp {
                 }
             }
             ProposalStep::Confirm { operation_id } => {
-                let Some(app_status) = self.memory_proposal_status_value.clone() else {
+                let Some(app_status) = self.memory_proposals.status_value() else {
                     return;
                 };
                 if structured_field(&app_status, "operation_id")
@@ -2138,7 +2136,7 @@ impl HandshakeApp {
                     "schema_id": "hsk.wp_kernel_012.mt_064.observation_window_elapsed@1",
                     "expectation": format!("{expectation:?}"),
                     "observed_selection_state": selection.value(),
-                    "observed_status_value": self.memory_proposal_status_value,
+                    "observed_status_value": self.memory_proposals.status_value(),
                 })
                 .to_string(),
             );
@@ -2266,13 +2264,14 @@ impl HandshakeApp {
                 .to_string(),
             ),
             crate::fems::memory_proposal::FEMS_PROPOSE_CANCEL_AUTHOR_ID => {
-                let operation = self.memory_proposal_operation.as_ref()?;
+                let proposals = &self.memory_proposals.state;
+                let (operation, workspace) = (proposals.operation()?, proposals.workspace()?);
                 Some(
                     serde_json::json!({
                         "action": "mt065.cancel-memory-proposal",
                         "target": author_id,
-                        "operation_id": operation.operation_id,
-                        "workspace_id": operation.workspace_id,
+                        "operation_id": operation,
+                        "workspace_id": workspace,
                         "expected_dialog_absent":
                             crate::fems::memory_proposal::FEMS_PROPOSE_DIALOG_AUTHOR_ID,
                         "expected_status":
@@ -2460,7 +2459,7 @@ impl HandshakeApp {
             SwarmStep::CancelProposalDialog { operation_id } => {
                 let dialog_author_id = crate::fems::memory_proposal::FEMS_PROPOSE_DIALOG_AUTHOR_ID;
                 let status_author_id = crate::fems::memory_proposal::FEMS_PROPOSE_STATUS_AUTHOR_ID;
-                let Some(app_status) = self.memory_proposal_status_value.clone() else {
+                let Some(app_status) = self.memory_proposals.status_value() else {
                     return;
                 };
                 if structured_field(&app_status, "operation_id")
@@ -2472,7 +2471,7 @@ impl HandshakeApp {
                 if mounted_status.as_deref() != Some(app_status.as_str()) {
                     return;
                 }
-                let dialog_closed = self.pending_memory_proposal.is_none()
+                let dialog_closed = self.memory_proposals.state.draft.is_none()
                     && !Self::proposal_snapshot_has(snapshot, dialog_author_id);
                 let state = structured_field(&app_status, "state");
                 let outcome = structured_field(&app_status, "outcome");
@@ -2482,7 +2481,7 @@ impl HandshakeApp {
                     "operation_id": operation_id,
                     "dialog_author_id": dialog_author_id,
                     "dialog_absent": !Self::proposal_snapshot_has(snapshot, dialog_author_id),
-                    "pending_dialog_cleared": self.pending_memory_proposal.is_none(),
+                    "pending_dialog_cleared": self.memory_proposals.state.draft.is_none(),
                     "status_author_id": status_author_id,
                     "status_value": app_status,
                 })
@@ -2572,7 +2571,7 @@ impl HandshakeApp {
                     "schema_id": "hsk.wp_kernel_012.mt_065.observation_window_elapsed@1",
                     "expectation": format!("{expectation:?}"),
                     "observed_memory_pack_state": format!("{live:?}"),
-                    "observed_proposal_status_value": self.memory_proposal_status_value,
+                    "observed_proposal_status_value": self.memory_proposals.status_value(),
                 })
                 .to_string(),
             );
@@ -3202,10 +3201,10 @@ impl HandshakeApp {
         &mut self,
         snapshot: &mut UiTreeSnapshot,
     ) {
-        let mounted = self.quick_switcher_open
+        let mounted = self.quick_switcher.state.is_open()
             && snapshot.find_by_author_id(quick_switcher::DIALOG_AUTHOR_ID).is_some()
             && snapshot.find_by_author_id(quick_switcher::SEARCH_AUTHOR_ID).is_some();
-        self.observed.switcher_open.update(mounted, self.quick_switcher_open_count);
+        self.observed.switcher_open.update(mounted, self.quick_switcher.state.openings());
 
         for target in [
             "menu.edit.quick-switcher",
@@ -3237,17 +3236,18 @@ impl HandshakeApp {
                         .ok_or(crate::quick_switcher::SWITCHER_SEARCH_ACTION_PAYLOAD_ERROR)
                         .and_then(crate::quick_switcher::parse_search_action_payload)
                         .map(|parsed| (parsed.query, parsed.expected_result_author_id));
-                    let submitted = self.quick_switcher_explicit_search_submission.take();
+                    let submitted = self.quick_switcher.state.take_submitted();
                     let bytes = payload.as_deref().map(str::len);
                     self.observed.switcher_search.begin(Instant::now(), bytes, request, submitted);
                 }
             }
         }
+        let switcher = &self.quick_switcher.state;
         let state = quick_switcher::SearchState {
-            overlay_open: self.quick_switcher_open,
-            shown_query: &self.quick_switcher_snapshot_query,
-            completed_sequence: self.quick_switcher_search.completed_sequence(),
-            delivery_error: self.quick_switcher_search.error(),
+            overlay_open: switcher.is_open(),
+            shown_query: switcher.words(),
+            completed_sequence: switcher.finished_search(),
+            delivery_error: switcher.search_error(),
         };
         self.observed.switcher_search.update(state, |author_id| {
             let row = snapshot.find_unique_by_author_id(author_id).map(|node| quick_switcher::ResultRow {

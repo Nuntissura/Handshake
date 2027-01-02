@@ -1,0 +1,16 @@
+[package]
+name = "handshake_backend_memory_proposals"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "The calls for proposals to memory."
+
+[dependencies]
+handshake_app_state_memory_proposals = { path = "../../handshake_app_state/memory_proposals" }
+handshake_app_state_session = { path = "../../handshake_app_state/session" }
+handshake_backend_connection = { path = "../connection" }
+chrono = { version = "0.4", default-features = false, features = ["std"] }
+reqwest = { version = "0.12", default-features = false, features = ["json"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+uuid = "1"

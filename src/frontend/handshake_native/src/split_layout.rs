@@ -71,51 +71,6 @@ pub const DIVIDER_H_AUTHOR_ID: &str = "divider-horizontal";
 /// Stable out-of-process match key for the vertical divider.
 pub const DIVIDER_V_AUTHOR_ID: &str = "divider-vertical";
 
-/// The four panes of the fixed 2x2 grid, in stable spatial order.
-const PANE_A: &str = "pane-a"; // top-left
-const PANE_B: &str = "pane-b"; // top-right
-const PANE_C: &str = "pane-c"; // bottom-left
-const PANE_D: &str = "pane-d"; // bottom-right
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum PaneLayoutKind {
-    Single,
-    TwoColumn,
-    ThreeColumn,
-    LegacyGrid,
-}
-
-fn pane_layout_kind(registry: &PaneRegistry) -> PaneLayoutKind {
-    let pane_a: PaneId = Arc::from(PANE_A);
-    let pane_b: PaneId = Arc::from(PANE_B);
-    let pane_c: PaneId = Arc::from(PANE_C);
-    let pane_d: PaneId = Arc::from(PANE_D);
-    if registry.len() == 1
-        && registry.get(&pane_a).is_some()
-        && registry.get(&pane_b).is_none()
-        && registry.get(&pane_c).is_none()
-        && registry.get(&pane_d).is_none()
-    {
-        PaneLayoutKind::Single
-    } else if registry.len() == 2
-        && registry.get(&pane_a).is_some()
-        && registry.get(&pane_b).is_some()
-        && registry.get(&pane_c).is_none()
-        && registry.get(&pane_d).is_none()
-    {
-        PaneLayoutKind::TwoColumn
-    } else if registry.len() == 3
-        && registry.get(&pane_a).is_some()
-        && registry.get(&pane_b).is_some()
-        && registry.get(&pane_c).is_some()
-        && registry.get(&pane_d).is_none()
-    {
-        PaneLayoutKind::ThreeColumn
-    } else {
-        PaneLayoutKind::LegacyGrid
-    }
-}
-
 /// Which divider line this is. The variant names the LINE's orientation (matching React's
 /// `aria-orientation` and `DragAxis` union in `app/src/App.tsx`), and each line controls the weight
 /// of the SAME name — exactly as React does:

@@ -62,12 +62,13 @@ use std::sync::{
     Arc, Mutex,
 };
 
+use handshake_app_state_search_hits::Hit;
 use regex::Regex;
 
 use crate::accessibility;
 use crate::backend_client::{
     BookmarkStateCell, FindInFilesOperation, FindInFilesStamp, FindReplaceCell, GraphSearchCell,
-    LoomGraphSearchHit, RichDocClient, WorkspaceSearchClient,
+    RichDocClient, WorkspaceSearchClient,
 };
 use crate::pane_registry::{PaneFactory, PaneId, PaneRenderContext, PaneType};
 use crate::theme::HsPalette;
@@ -987,49 +988,9 @@ fn visit_node(
     serde_json::Value::Object(next)
 }
 
-// ── documentId-from-hit (mirrors the React documentIdFromLoomSearchHit, RISK-5) ───────────────────────
-
-/// Extract the editable rich-document id for a search hit, mirroring the React
-/// `documentIdFromLoomSearchHit` (`loom_search_open_target.ts:15-22`): try `metadata.rich_document_id`,
-/// then `metadata.document_id`, then `block.document_id`, then (when `source_kind == "document"`) the
-/// `ref_id`; accept the candidate ONLY if it starts with `KRD-` (RISK-5 — a non-rich-document id would
-/// 404 the load). Returns `None` when no `KRD-` id is found.
-pub fn document_id_from_hit(hit: &LoomGraphSearchHit) -> Option<String> {
-    let metadata_str = |key: &str| -> Option<String> {
-        hit.metadata
-            .get(key)
-            .and_then(|v| v.as_str())
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(str::to_owned)
-    };
-    let block_document_id = || -> Option<String> {
-        hit.block
-            .as_ref()
-            .and_then(|b| b.get("document_id"))
-            .and_then(|v| v.as_str())
-            .map(str::trim)
-            .filter(|s| !s.is_empty())
-            .map(str::to_owned)
-    };
-    let candidate = metadata_str("rich_document_id")
-        .or_else(|| metadata_str("document_id"))
-        .or_else(block_document_id)
-        .or_else(|| {
-            if hit.source_kind == "document" {
-                let r = hit.ref_id.trim();
-                (!r.is_empty()).then(|| r.to_owned())
-            } else {
-                None
-            }
-        });
-    candidate.filter(|c| c.starts_with("KRD-"))
-}
-
-fn shared_find_block_field(hit: &LoomGraphSearchHit, field: &str) -> Option<String> {
+fn shared_find_block_field(hit: &Hit, field: &str) -> Option<String> {
     hit.block
-        .as_ref()
-        .and_then(|block| block.get(field))
+        .get(field)
         .and_then(serde_json::Value::as_str)
         .map(str::trim)
         .filter(|value| !value.is_empty())
@@ -1041,7 +1002,7 @@ fn shared_find_block_field(hit: &LoomGraphSearchHit, field: &str) -> Option<Stri
 /// whose `content_type=file`; notes are rich-document rows or Loom blocks whose `content_type=note`.
 /// Unrelated graph entities remain in Find-in-Files but are intentionally absent from this editor bridge.
 pub fn shared_editor_find_entries(
-    hits: &[LoomGraphSearchHit],
+    hits: &[Hit],
 ) -> (
     Vec<crate::interop::SharedCodeFindEntry>,
     Vec<crate::interop::SharedNoteFindEntry>,
@@ -1086,7 +1047,7 @@ pub fn shared_editor_find_entries(
             || content_type == "knowledge_rich_document"
             || authority_table == Some("knowledge_rich_documents")
         {
-            let document_id = document_id_from_hit(hit);
+            let document_id = hit.document_id().map(str::to_owned);
             let identity = document_id
                 .clone()
                 .or_else(|| block_id.clone())
@@ -1116,33 +1077,6 @@ pub fn shared_editor_find_entries(
     (code, note)
 }
 
-/// Typed shell-open target for a clicked Find-in-Files result. Find-in-Files intentionally reuses the
-/// production quick-switcher target model so every source kind resolves through the same exhaustive,
-/// field-tested route mapping instead of silently collapsing non-document hits into Loom blocks.
-pub type FindInFilesOpenTarget = crate::quick_switcher::QuickSwitcherTarget;
-
-pub fn shell_open_target_from_hit(hit: &LoomGraphSearchHit) -> Option<FindInFilesOpenTarget> {
-    let canonical_hit = crate::quick_switcher::LoomGraphSearchHit {
-        result_kind: hit.result_kind.clone(),
-        source_kind: hit.source_kind.clone(),
-        ref_id: hit.ref_id.clone(),
-        title: hit.title.clone(),
-        excerpt: hit.excerpt.clone(),
-        block: hit.block.clone().unwrap_or(serde_json::Value::Null),
-        score: 0.0,
-        metadata: hit.metadata.clone(),
-    };
-    let target = crate::quick_switcher::resolve_open_target(&canonical_hit);
-    target.enabled().then_some(target)
-}
-
-pub fn dispatch_shell_open_target(
-    navigator: &mut dyn crate::quick_switcher::ShellNavigator,
-    target: &FindInFilesOpenTarget,
-) -> crate::quick_switcher::NavDispatchOutcome {
-    crate::quick_switcher::dispatch_target(navigator, target)
-}
-
 // ── Client-side option filter (mirrors the React hitMatchesClientOptions) ─────────────────────────────
 
 /// Whether a hit passes the client-side option filter, mirroring the React `hitMatchesClientOptions`
@@ -1150,7 +1084,7 @@ pub fn dispatch_shell_open_target(
 /// the compiled regex must match the `title\nexcerpt` haystack respecting the whole-word boundary. A
 /// query that fails to compile passes everything (the backend already filtered).
 pub fn hit_matches_client_options(
-    hit: &LoomGraphSearchHit,
+    hit: &Hit,
     query: &str,
     opts: MatchOptions,
 ) -> bool {
@@ -1170,7 +1104,7 @@ pub fn hit_matches_client_options(
 /// whole-word boundary. Split out from [`hit_matches_client_options`] so the render path can compile the
 /// regex ONCE per (query, options) change and reuse it across all hits (perf hygiene) instead of
 /// recompiling per hit per frame.
-pub fn hit_matches_regex(hit: &LoomGraphSearchHit, regex: &Regex, opts: MatchOptions) -> bool {
+pub fn hit_matches_regex(hit: &Hit, regex: &Regex, opts: MatchOptions) -> bool {
     let haystack = format!("{}\n{}", hit.title, hit.excerpt);
     let mut search_from = 0usize;
     loop {
@@ -1812,7 +1746,7 @@ pub struct FindInFilesPanelState {
     pub tag_filter: String,
     pub path_filter: String,
     /// The collected, paginated hits from the last search.
-    pub results: Vec<LoomGraphSearchHit>,
+    pub results: Vec<Hit>,
     /// `true` while a search / preview / apply request is genuinely in flight (drives the loading
     /// indicator ONLY while pending — never a perpetual spinner).
     pub loading: bool,
@@ -2372,7 +2306,7 @@ impl FindInFilesPanelState {
 
     /// The hits passing the client-side option filter (the React `visibleResults`), via the memoized
     /// index cache (no per-frame regex recompile or full-set clone — perf hygiene).
-    pub fn visible_results(&self) -> Vec<&LoomGraphSearchHit> {
+    pub fn visible_results(&self) -> Vec<&Hit> {
         self.with_visible_indices(|idx| idx.iter().map(|&i| &self.results[i]).collect())
     }
 
@@ -2986,7 +2920,7 @@ impl FindInFilesPanelState {
         let document_ids: Vec<String> = self
             .results
             .iter()
-            .filter_map(document_id_from_hit)
+            .filter_map(|hit| hit.document_id().map(str::to_owned))
             .filter(|id| seen.insert(id.clone()))
             .collect();
         if document_ids.is_empty() {
@@ -3274,7 +3208,7 @@ fn now_iso8601() -> String {
 pub struct FindInFilesCallbacks<'a> {
     /// Open a hit's target (document/loom-block/etc.) in place — routed by the shell. The
     /// `(source_kind, ref_id, document_id?)` tuple lets the shell pick the open path.
-    pub on_open_hit: &'a mut dyn FnMut(&LoomGraphSearchHit),
+    pub on_open_hit: &'a mut dyn FnMut(&Hit),
 }
 
 // ── Render ────────────────────────────────────────────────────────────────────────────────────────────
@@ -3308,7 +3242,7 @@ fn fit_width(ui: &egui::Ui, preferred: f32) -> f32 {
 ///
 /// Both labels are display-only (`selectable(false)`): the row's `Frame::group` response is its
 /// single click target (AC-122-4), and a selectable label would advertise its own AccessKit `Click`.
-fn show_result_title_line(ui: &mut egui::Ui, hit: &LoomGraphSearchHit) -> bool {
+fn show_result_title_line(ui: &mut egui::Ui, hit: &Hit) -> bool {
     fn natural_width(ui: &egui::Ui, text: &egui::RichText) -> f32 {
         egui::WidgetText::from(text.clone())
             .into_galley(
@@ -4430,7 +4364,7 @@ pub struct FindInFilesPaneShared {
 pub struct FindInFilesOpenRequest {
     pub origin_pane_id: PaneId,
     pub workspace_id: String,
-    pub hit: LoomGraphSearchHit,
+    pub hit: Hit,
 }
 
 impl FindInFilesPaneShared {
@@ -4640,7 +4574,7 @@ impl PaneFactory for FindInFilesPaneFactory {
         let shared_for_open = Arc::clone(&self.shared);
         let origin_pane_id = ctx.record.pane_id.clone();
         let open_workspace_id = workspace_id.clone();
-        let mut on_open = move |hit: &LoomGraphSearchHit| {
+        let mut on_open = move |hit: &Hit| {
             if let (Some(workspace_id), Ok(mut guard)) =
                 (open_workspace_id.as_ref(), shared_for_open.lock())
             {

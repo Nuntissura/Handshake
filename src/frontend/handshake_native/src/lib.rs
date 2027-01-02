@@ -6,11 +6,6 @@
 pub mod accessibility;
 pub mod app;
 pub mod kumihimo;
-// WP-KERNEL-012 MT-037 (E6 — backend reuse wiring): the typed native clients for the EXISTING
-// handshake_core HTTP surfaces. MT-037 adds backend::knowledge_documents — the consolidated typed
-// client for the full /knowledge/documents/* route family (create/import/load/draft/save/blocks/
-// history/projection/embeds/backlinks/rename/move/batch), reusing the WP-011 backend_client identity
-// headers + base URL rather than forking a second HTTP stack.
 pub mod backend;
 // WP-KERNEL-012 MT-033 (E5 — CKC embeds / drag-in): the CKC/Atelier side panel whose item rows are
 // egui drag-sources (DragPayload::AtelierRef) for dropping CKC media/characters into a native
@@ -23,7 +18,6 @@ pub mod atelier_folder_import;
 // steer this surface through (`.GOV/task_packets/WP-CKC-posekit-overhaul/MT-065.json`).
 pub mod atelier_panel;
 pub mod backend_client;
-pub mod canvas_board;
 // The tree of a code folder (no screen toolkit).
 pub mod code_explorer;
 pub mod code_editor;
@@ -64,8 +58,6 @@ pub mod event_bus;
 pub mod event_window;
 pub mod flight_recorder_pane;
 pub mod graph;
-pub mod loom_graph;
-pub mod source_control;
 // WP-KERNEL-012 MT-063 (E9 — FEMS interop): the editors' READ-ONLY consumer of the Pillar 12 FEMS
 // retrieval capsule (MemoryPack). `fems::memory_client` is the typed read client + deserialized
 // MemoryPack model (3 kinds, provenance-first source, <=24 items hard-capped client-side, <=500 token
@@ -81,11 +73,6 @@ pub mod own_backend;
 pub mod interop;
 pub mod layout_persistence;
 pub mod left_rail;
-// WP-KERNEL-012 MT-032 (E5): the "everything is a Loom block" addressing layer (LoomBlockAddr,
-// ContentHash, loom://, LoomBlockResolver). The MT contract also named a `backlink_panel` module, but
-// the KERNEL_BUILDER anti-overlap gate established the backlinks panel ALREADY EXISTS
-// (rich_editor/wikilinks/backlinks_panel.rs, MT-015) — MT-032 REUSES it rather than minting a third
-// duplicate, so no `backlink_panel` module is declared here.
 pub mod loom_address;
 pub mod loom_search_v2;
 // WP-KERNEL-012 MT-073 (E12 — built-in User Manual): `manual_pane` is the native User Manual PANE
@@ -97,7 +84,6 @@ pub mod loom_search_v2;
 pub mod manual_content_editors;
 pub mod manual_pane;
 pub mod mcp;
-pub mod mcp_navigation;
 pub mod module_switcher;
 /// WP-KERNEL-012 MT-070 (E11): the thin NavigationTarget layer over the existing MT-030 ShellNavigator.
 pub mod navigation_bus;

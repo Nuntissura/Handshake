@@ -125,7 +125,7 @@ impl HandshakeApp {
         // What is under way already goes first: a settings save builds on the one before it.
         let mut under_way = std::mem::take(&mut self.settings.tasks);
         under_way.retain(|task| !task.is_finished());
-        under_way.append(&mut self.canvas_viewport_sends);
+        under_way.append(&mut self.editor_mounts.secondary.canvas.sends);
         let waiting = self.settings.state.take_waiting();
         if under_way.is_empty() && waiting.is_empty() {
             return None;

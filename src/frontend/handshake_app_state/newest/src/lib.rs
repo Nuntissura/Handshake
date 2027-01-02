@@ -41,6 +41,10 @@ impl<P: Eq + Hash + Clone, T> Newest<P, T> {
         self.waiting.remove(place).map(|(_, about)| about)
     }
 
+    pub fn cancel_all(&mut self, which: impl Fn(&P) -> bool) {
+        self.waiting.retain(|place, _| !which(place));
+    }
+
     pub fn clear(&mut self) {
         self.waiting.clear();
     }
