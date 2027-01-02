@@ -15,6 +15,7 @@ use handshake_text_view_session::{Indent, TextDocument};
 use crate::file::{file_name, read_file, stamp, File, FileId, FileInfo, Found, Outside, Stamp, State};
 use crate::form::{self, FileForm, WriteError};
 use crate::kept::Kept;
+use crate::sides::{SideId, Sides};
 use crate::viewer::Viewer;
 use crate::{is_same, Recent};
 
@@ -62,6 +63,8 @@ pub trait SaveWatch: Send + Sync {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Asked {
     pub id: FileId,
+    /// Where the person worked when it was asked.
+    pub side: SideId,
     pub line: Option<u32>,
     pub column: Option<u32>,
 }
@@ -81,7 +84,7 @@ struct Inner {
     is_to_keep: bool,
     folders: Vec<PathBuf>,
     files: Vec<File>,
-    front: Option<FileId>,
+    sides: Sides,
     recent: Recent,
     asked: Vec<Asked>,
     next: u64,
@@ -163,7 +166,7 @@ impl OpenFiles {
             is_to_keep: false,
             folders: Vec::new(),
             files: Vec::new(),
-            front: None,
+            sides: Sides::default(),
             recent: Recent::default(),
             asked: Vec::new(),
             next: 1,
@@ -271,9 +274,8 @@ impl OpenFiles {
             (inner.folders, inner.recent, inner.kept) = Default::default();
             inner.place = None;
             inner.files.retain(File::is_unsaved);
-            let Inner { files, front, asked, .. } = &mut *inner;
+            let Inner { files, asked, .. } = &mut *inner;
             let is_open = |id: FileId| files.iter().any(|file| file.id == id);
-            *front = front.filter(|id| is_open(*id));
             asked.retain(|asked| is_open(asked.id));
         }
         self.0.changed();
@@ -404,9 +406,12 @@ impl OpenFiles {
 
     // ---- Files
 
-    /// The open files, in the order of their tabs.
+    /// The open files, in the order of their tabs, side after side; each once.
     pub fn files(&self) -> Vec<FileInfo> {
-        self.inner().files.iter().filter(|file| file.held.is_none()).map(File::info).collect()
+        let mut inner = self.inner();
+        let tabs: Vec<FileId> = inner.sides().all().iter().flat_map(|side| &side.tabs).map(|tab| tab.file).collect();
+        let first = tabs.iter().enumerate().filter(|(at, id)| !tabs[..*at].contains(id));
+        first.filter_map(|(_, id)| inner.find(*id).map(|file| file.info())).collect()
     }
 
     pub fn file(&self, id: FileId) -> Option<FileInfo> {
@@ -438,27 +443,33 @@ impl OpenFiles {
 
     /// The file that the person works in.
     pub fn front(&self) -> Option<FileId> {
-        self.inner().front
+        self.inner().sides().now().front
     }
 
     /// The person works in this file now.
     pub fn set_front(&self, id: Option<FileId>) {
-        self.bring(id, true);
+        let side = self.side();
+        self.bring(side, id, true);
     }
 
-    fn bring(&self, id: Option<FileId>, counts: bool) {
+    pub(crate) fn bring(&self, side: SideId, id: Option<FileId>, counts: bool) {
         let left = {
             let mut inner = self.inner();
-            if inner.front == id {
+            let Some(side) = inner.sides().get(side) else { return };
+            if side.front == id {
                 return;
             }
-            let left = std::mem::replace(&mut inner.front, id);
-            if let Some(path) = id.filter(|_| counts).and_then(|id| inner.find(id)?.path.clone()) {
-                inner.recent.used(&key(&path));
-                inner.is_to_keep = true;
+            let left = side.front;
+            match id {
+                Some(id) => side.show(id),
+                None => side.front = None,
             }
-            left.filter(|_| inner.options.auto_save == AutoSave::OnFocusChange)
+            inner.left(left, id.filter(|_| counts))
         };
+        self.left(left);
+    }
+
+    fn left(&self, left: Option<FileId>) {
         if let Some(left) = left {
             self.save_by_itself(left);
         }
@@ -467,33 +478,101 @@ impl OpenFiles {
 
     /// Brings a file to the front on the way of [`walk`](Self::walk): it does not count as used yet.
     pub fn show(&self, id: FileId) {
-        self.bring(Some(id), false);
+        let side = self.side();
+        self.bring(side, Some(id), false);
     }
 
-    /// Asks the editor to show an open file, at this line and column from 1. Also one that was never saved.
+    /// Asks the editor to show an open file, at this line and column from 1, in the side where it has a tab. Also one that
+    /// was never saved.
     pub fn go_to(&self, id: FileId, line: Option<u32>, column: Option<u32>) {
-        self.inner().asked.push(Asked { id, line, column });
-        self.0.changed();
-    }
-
-    /// Moves a tab by one place, to the left or to the right.
-    pub fn move_tab(&self, id: FileId, right: bool) {
         {
-            let files = &mut self.inner().files;
-            let tabs: Vec<usize> = (0..files.len()).filter(|at| files[*at].held.is_none()).collect();
-            let Some(at) = tabs.iter().position(|at| files[*at].id == id) else { return };
-            let to = if right { at + 1 } else { at.wrapping_sub(1) };
-            let Some(to) = tabs.get(to) else { return };
-            files.swap(tabs[at], *to);
+            let mut inner = self.inner();
+            inner.sides().go_to_file(id);
+            inner.ask(id, line, column);
         }
         self.0.changed();
     }
 
-    /// Ctrl+Tab, or Ctrl+Shift+Tab with `back`: the file to show while Ctrl is held.
+    // ---- Sides
+
+    /// The sides that stand next to each other, from the left. There is always one.
+    pub fn sides(&self) -> Vec<SideId> {
+        self.inner().sides().all().iter().map(|side| side.id).collect()
+    }
+
+    /// The side where the person works.
+    pub fn side(&self) -> SideId {
+        self.inner().sides().now().id
+    }
+
+    /// The person works in this side now.
+    pub fn go_to_side(&self, side: SideId) {
+        self.change_sides(|sides| sides.go_to(side));
+    }
+
+    /// Takes the tab in front to the next side, or to the one before, and goes with it. False: there is nowhere to go.
+    pub fn take_along(&self, right: bool) -> bool {
+        self.change_sides(|sides| sides.take_along(right))
+    }
+
+    /// Shows the file in front also in the next side. False: no file is open.
+    pub fn split(&self) -> bool {
+        self.change_sides(|sides| {
+            let front = sides.now().front;
+            if let Some(front) = front {
+                sides.show_beside(front);
+            }
+            front.is_some()
+        })
+    }
+
+    /// Opens a file in the side to the right of the one where the person works, which is made when there is none.
+    pub fn open_beside(&self, path: &Path) -> FileId {
+        let id = self.open_or_find(path, false, |_| None);
+        self.change_sides(|sides| {
+            sides.show_beside(id);
+            true
+        });
+        id
+    }
+
+    /// `change` gives whether something is different.
+    fn change_sides(&self, change: impl FnOnce(&mut Sides) -> bool) -> bool {
+        let left = {
+            let mut inner = self.inner();
+            let before = inner.sides().now().front;
+            if !change(inner.sides()) {
+                return false;
+            }
+            let now = inner.sides().now().front;
+            if now == before { None } else { inner.left(before, now) }
+        };
+        self.left(left);
+        true
+    }
+
+    /// The files with a tab in this side, in their order, and whether they are pinned.
+    pub(crate) fn files_of(&self, side: SideId) -> Vec<(FileInfo, bool)> {
+        let mut inner = self.inner();
+        let tabs = inner.sides().get(side).map(|side| side.tabs.clone()).unwrap_or_default();
+        tabs.into_iter().filter_map(|tab| Some((inner.find(tab.file)?.info(), tab.pinned))).collect()
+    }
+
+    pub(crate) fn with_sides<R>(&self, work: impl FnOnce(&mut Sides) -> R) -> R {
+        work(self.inner().sides())
+    }
+
+    pub(crate) fn sides_changed(&self) {
+        self.0.changed();
+    }
+
+    /// Ctrl+Tab, or Ctrl+Shift+Tab with `back`: the file of this side to show while Ctrl is held.
     pub fn walk(&self, back: bool) -> Option<FileId> {
         let mut inner = self.inner();
-        let Inner { files, recent, .. } = &mut *inner;
-        let find = |key: &str| files.iter().find(|file| file.held.is_none() && file.is_at(key.as_ref())).map(|file| file.id);
+        inner.sides();
+        let Inner { files, recent, sides, .. } = &mut *inner;
+        let side = sides.now();
+        let find = |key: &str| files.iter().find(|file| side.has(file.id) && file.is_at(key.as_ref())).map(|file| file.id);
         let reached = recent.walk(back, |key| find(key).is_some())?;
         find(reached)
     }
@@ -509,7 +588,7 @@ impl OpenFiles {
 
     /// Opens a file, or finds the tab that it has, and asks the editor to show it at this line and column, from 1.
     pub fn open(&self, path: &Path, line: Option<u32>, column: Option<u32>) -> FileId {
-        self.open_or_find(path, false, |id| Some(Asked { id, line, column }))
+        self.open_or_find(path, false, |_| Some((line, column)))
     }
 
     /// The same without showing it, for a view beside the editor that works in the same text, such as a comparison. It has
@@ -536,7 +615,7 @@ impl OpenFiles {
         }
     }
 
-    fn open_or_find(&self, path: &Path, holds: bool, asks: impl FnOnce(FileId) -> Option<Asked>) -> FileId {
+    fn open_or_find(&self, path: &Path, holds: bool, asks: impl FnOnce(FileId) -> Option<(Option<u32>, Option<u32>)>) -> FileId {
         let (id, reads) = {
             let mut inner = self.inner();
             let open = inner.files.iter_mut().find(|file| file.is_at(path));
@@ -554,7 +633,9 @@ impl OpenFiles {
                     (id, true)
                 }
             };
-            inner.asked.extend(asks(id));
+            if let Some((line, column)) = asks(id) {
+                inner.ask(id, line, column);
+            }
             (id, reads)
         };
         if reads {
@@ -564,9 +645,17 @@ impl OpenFiles {
         id
     }
 
-    /// For the editor: the files to show now, once.
-    pub fn take_asked(&self) -> Vec<Asked> {
-        std::mem::take(&mut self.inner().asked)
+    /// For the editor: the files to show in this side now, once.
+    pub(crate) fn take_asked(&self, side: SideId) -> Vec<Asked> {
+        let mut inner = self.inner();
+        let there: Vec<SideId> = inner.sides().all().iter().map(|side| side.id).collect();
+        let now = inner.sides().now().id;
+        let all = std::mem::take(&mut inner.asked);
+        // A side can be gone in the meantime.
+        let is_here = |asked: &Asked| asked.side == side || (side == now && !there.contains(&asked.side));
+        let (here, other) = all.into_iter().partition(is_here);
+        inner.asked = other;
+        here
     }
 
     /// New text without a file.
@@ -576,7 +665,7 @@ impl OpenFiles {
             let is_free = |name: &String| inner.files.iter().all(|file| file.path.is_some() || file.name != *name);
             let name = (1..).map(|number| format!("Untitled-{number}")).find(is_free).unwrap_or_default();
             let id = inner.add(None, name.clone());
-            inner.asked.push(Asked { id, line: None, column: None });
+            inner.ask(id, None, None);
             let (on_save, typing) = (Arc::clone(&inner.options.on_save), Arc::clone(&inner.options.typing));
             (id, name, inner.folders.first().cloned().unwrap_or_default(), on_save, typing)
         };
@@ -850,7 +939,6 @@ impl OpenFiles {
             let mut inner = self.inner();
             inner.files.retain(|file| file.id != id);
             inner.asked.retain(|asked| asked.id != id);
-            inner.front = inner.front.filter(|front| *front != id);
         }
         self.0.changed();
     }
@@ -1080,6 +1168,27 @@ impl OpenFiles {
 }
 
 impl Inner {
+    /// The sides with the files that are open now.
+    fn sides(&mut self) -> &mut Sides {
+        let open: Vec<FileId> = self.files.iter().filter(|file| file.held.is_none()).map(|file| file.id).collect();
+        self.sides.settle(&open);
+        &mut self.sides
+    }
+
+    fn ask(&mut self, id: FileId, line: Option<u32>, column: Option<u32>) {
+        let side = self.sides().now().id;
+        self.asked.push(Asked { id, side, line, column });
+    }
+
+    /// `used` is in front now, and `left` was before. Gives what is saved because it was left.
+    fn left(&mut self, left: Option<FileId>, used: Option<FileId>) -> Option<FileId> {
+        if let Some(path) = used.and_then(|id| self.find(id)?.path.clone()) {
+            self.recent.used(&key(&path));
+            self.is_to_keep = true;
+        }
+        left.filter(|_| self.options.auto_save == AutoSave::OnFocusChange)
+    }
+
     fn find(&mut self, id: FileId) -> Option<&mut File> {
         self.files.iter_mut().find(|file| file.id == id)
     }

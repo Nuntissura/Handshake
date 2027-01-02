@@ -4,6 +4,7 @@
 //!
 //! - [`OpenFiles`]: which folders and files are open, opened lately and unsaved; opening, saving by hand and by itself,
 //!   and what other programs do to the files. Every change calls the functions given to [`OpenFiles::on_change`].
+//! - [`OfSide`]: the same of one of the sides that stand next to each other, for the view of that side.
 //! - [`form`]: reading a file in its encoding, or in one that the person chose, and writing it back in the same form.
 //!   A file that another program changed is never written over.
 //! - [`viewer`]: in which view a file opens, and the lines of the view byte by byte.
@@ -13,7 +14,9 @@ mod file;
 pub mod form;
 mod kept;
 mod open_files;
+mod of_side;
 mod recent;
+mod sides;
 pub mod viewer;
 
 use std::path::Path;
@@ -24,7 +27,9 @@ use handshake_source_control::same_file_key;
 pub use document_state::Actor;
 pub use file::{FileId, FileInfo, Outside, State};
 pub use open_files::{Asked, AutoSave, OpenFiles, Options, SaveWatch};
+pub use of_side::OfSide;
 pub use recent::Recent;
+pub use sides::SideId;
 pub use handshake_text_view_session::TextDocument;
 
 /// The line ends of a new file when no setting says another.
