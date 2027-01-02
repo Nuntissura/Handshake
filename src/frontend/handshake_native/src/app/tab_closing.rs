@@ -142,8 +142,7 @@ impl HandshakeApp {
                     self.forget_undo_document(&panel.undo_key());
                 }
             }
-            self.code_saves.note_blocks.bound.remove(&content_id);
-            self.code_saves.note_blocks.saving.remove(&content_id);
+            self.code_saves.note_blocks.close(&content_id);
             // A save that was still waiting goes with the tab: the person gave the text up.
             self.code_saves.state.forget(&document_key);
             self.close_code_document(&document_key);

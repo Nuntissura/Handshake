@@ -524,6 +524,7 @@ dependencies = [
 name = "handshake_app_state_document_lifecycle"
 version = "0.1.0"
 dependencies = [
+ "serde_json",
  "url",
 ]
 

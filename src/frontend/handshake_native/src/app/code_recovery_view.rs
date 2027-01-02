@@ -324,7 +324,7 @@ impl HandshakeApp {
             UnsavedCloseChoice::Save => {
                 self.code_files.unsaved.state.save_first();
                 for dirty in dirty {
-                    if self.code_saves.note_blocks.bound.contains_key(&dirty.content_id) {
+                    if self.code_saves.note_blocks.holds(&dirty.content_id) {
                         self.save_note_block(&dirty.content_id, dirty.panel, ctx);
                     } else if !dirty.path.is_empty() {
                         self.save_code_document(&dirty.content_id, dirty.panel, ctx);
@@ -356,7 +356,7 @@ impl HandshakeApp {
         }
         let not_saved = self.unsaved_code().into_iter().any(|dirty| {
             !self.discarded(&dirty)
-                && (!dirty.path.is_empty() || self.code_saves.note_blocks.bound.contains_key(&dirty.content_id))
+                && (!dirty.path.is_empty() || self.code_saves.note_blocks.holds(&dirty.content_id))
         });
         if not_saved {
             self.code_files.unsaved.state.stay();

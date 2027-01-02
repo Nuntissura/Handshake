@@ -1,11 +1,11 @@
 //! Saving code: to its file through the save machine, or into the note that a code block belongs to.
 
-use std::collections::HashMap;
 use std::path::Path;
 use std::sync::{mpsc, Arc};
 
 use handshake_app_state_document_lifecycle::code_path;
 use handshake_app_state_document_lifecycle::code_saving::{CodeSaving, Effect, Ended, Failure, Mark, Snapshot};
+use handshake_app_state_document_lifecycle::note_blocks::{NoteBlock, NoteBlocks};
 use handshake_code_editor_files::CHANGED_ON_DISK;
 
 use super::{model_is_acting, unsaved_close_dialog, CodeEditorPanel, HandshakeApp, PaneType, UnsavedCloseChoice};
@@ -27,30 +27,8 @@ impl Default for CodeSaves {
 
 impl CodeSaves {
     pub(super) fn are_idle(&self) -> bool {
-        self.state.is_idle() && self.note_blocks.saving.is_empty()
+        self.state.is_idle() && self.note_blocks.is_idle()
     }
-}
-
-/// Code panes that show a code block of a note.
-#[derive(Default)]
-pub(super) struct NoteBlocks {
-    pub(super) bound: HashMap<String, NoteBlock>,
-    pub(super) saving: HashMap<String, NoteBlockSave>,
-}
-
-#[derive(Debug, Clone)]
-pub(super) struct NoteBlock {
-    pub(super) document_id: String,
-    pub(super) path: Vec<usize>,
-    /// The note as it was when the pane opened or last stored its code. A note that changed since is refused.
-    pub(super) expected_note: serde_json::Value,
-    pub(super) expected_text: String,
-}
-
-#[derive(Debug, Clone, Copy)]
-pub(super) struct NoteBlockSave {
-    note_version: u64,
-    mark: Mark,
 }
 
 fn mark(panel: &CodeEditorPanel) -> Mark {
@@ -141,17 +119,13 @@ impl HandshakeApp {
         if !self.code_may_be_saved() {
             return;
         }
-        let blocks = &mut self.code_saves.note_blocks;
-        let Some(block) = blocks.bound.get_mut(content_id) else {
-            self.quick_switcher_nav_status =
-                Some(format!("Rich code save failed: code block binding '{content_id}' is unavailable"));
-            return;
+        let block = match self.code_saves.note_blocks.to_save(content_id) {
+            Ok(block) => block,
+            Err(why) => {
+                self.quick_switcher_nav_status = Some(why);
+                return;
+            }
         };
-        if blocks.saving.contains_key(content_id) {
-            self.quick_switcher_nav_status =
-                Some("Rich code save is already in flight; retry after it completes".to_owned());
-            return;
-        }
         let (mark, text) = (mark(&panel), panel.buffer().to_string());
         let replaced = self.editor_mounts.rich_documents.replace_code_block_and_request_save(
             &block.document_id,
@@ -162,10 +136,9 @@ impl HandshakeApp {
         );
         match replaced {
             Ok((note_version, path, note)) => {
-                block.path = path;
-                block.expected_note = note;
-                block.expected_text = text;
-                blocks.saving.insert(content_id.to_owned(), NoteBlockSave { note_version, mark });
+                let document_id = block.document_id.clone();
+                let now = NoteBlock { document_id, path, expected_note: note, expected_text: text };
+                self.code_saves.note_blocks.put(content_id, now, note_version, mark);
                 self.quick_switcher_nav_status =
                     Some("Saving code block through the owning rich document…".to_owned());
                 ctx.request_repaint();
@@ -197,32 +170,26 @@ impl HandshakeApp {
     }
 
     pub(super) fn take_note_block_saves(&mut self, ctx: &egui::Context) {
-        let saving: Vec<_> =
-            self.code_saves.note_blocks.saving.iter().map(|(id, save)| (id.clone(), *save)).collect();
-        for (content_id, save) in saving {
-            let block = self.code_saves.note_blocks.bound.get(&content_id);
-            let Some(document_id) = block.map(|block| block.document_id.clone()) else {
-                self.code_saves.note_blocks.saving.remove(&content_id);
-                continue;
-            };
+        for save in self.code_saves.note_blocks.waiting() {
+            let (content_id, document_id) = (save.id, save.document_id);
             let Some(result) = self.note_block_result(&document_id, save.note_version) else { continue };
-            self.code_saves.note_blocks.saving.remove(&content_id);
+            let Some(mark) = self.code_saves.note_blocks.ended(&content_id) else { continue };
             match result {
                 Ok(()) => {
                     if let Some(panel) = self.mounted_code_panel_for_content_id(&content_id) {
-                        if panel.host_incarnation() == save.mark.opening {
-                            panel.mark_buffer_version_saved(save.mark.version);
+                        if panel.host_incarnation() == mark.opening {
+                            panel.mark_buffer_version_saved(mark.version);
                         }
                     }
                     self.quick_switcher_nav_status = Some(format!(
                         "Saved code block to note '{document_id}' through canonical content_json"
                     ));
-                    if self.code_saves.state.take_close(&content_id, save.mark) {
+                    if self.code_saves.state.take_close(&content_id, mark) {
                         self.close_saved_code(&content_id);
                     }
                 }
                 Err(error) => {
-                    self.code_saves.state.keep_open(&content_id, save.mark.opening);
+                    self.code_saves.state.keep_open(&content_id, mark.opening);
                     tracing::warn!(%document_id, %error, "a note with a changed code block was not saved");
                     self.quick_switcher_nav_status = Some(format!("Rich code save failed: {error}"));
                 }
@@ -292,7 +259,7 @@ impl HandshakeApp {
         } else {
             code_path::key(Path::new(&file))
         };
-        if file.trim().is_empty() && !self.code_saves.note_blocks.bound.contains_key(&key) {
+        if file.trim().is_empty() && !self.code_saves.note_blocks.holds(&key) {
             // Text without a file: Save As names one and the tab moves there. Nothing closes until then.
             self.panes.keep_open();
             if let Some(ctx) = self.frame_ctx.clone() {

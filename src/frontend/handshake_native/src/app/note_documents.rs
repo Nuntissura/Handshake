@@ -262,8 +262,7 @@ impl HandshakeApp {
             return;
         };
         self.pending_note_references.clear();
-        self.code_saves.note_blocks.bound.clear();
-        self.code_saves.note_blocks.saving.clear();
+        self.code_saves.note_blocks.clear();
         self.new_notes.clear();
         self.rich_doc_load_cell
             .lock()

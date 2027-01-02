@@ -6,4 +6,5 @@ publish = false
 description = "Host-independent document lifecycle for Handshake."
 
 [dependencies]
+serde_json = "1"
 url = "2"

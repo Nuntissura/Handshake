@@ -1,4 +1,4 @@
-# Checks of the first save of a new note, and of closing and leaving meanwhile (MT-218). See tests/README.md.
+# Checks of the first save of a new note, of closing and leaving meanwhile, and of code blocks of notes (MT-218). See tests/README.md.
 [workspace]
 
 [package]
@@ -9,3 +9,4 @@ publish = false
 
 [dependencies]
 handshake_app_state_document_lifecycle = { path = "../../src/frontend/handshake_app_state/document_lifecycle" }
+serde_json = "1"

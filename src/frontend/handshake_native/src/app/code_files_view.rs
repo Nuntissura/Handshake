@@ -124,7 +124,7 @@ impl HandshakeApp {
             return false;
         }
         let (content_id, panel) = self.code_panel_in(pane_id.as_ref());
-        if self.code_saves.note_blocks.bound.contains_key(&content_id) {
+        if self.code_saves.note_blocks.holds(&content_id) {
             self.quick_switcher_nav_status =
                 Some("This code belongs to a note: Save writes it into the note.".to_owned());
             return false;

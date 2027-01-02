@@ -1,5 +1,7 @@
 //! What the mounted editors and side panes ask for, each frame.
 
+use handshake_app_state_document_lifecycle::note_blocks::{NoteBlock, Reopened};
+
 use super::*;
 
 impl HandshakeApp {
@@ -53,7 +55,7 @@ impl HandshakeApp {
                         self.mounted_code_panel_for_content_id(&document_id)
                     };
                     if let Some(panel) = panel {
-                        if self.code_saves.note_blocks.bound.contains_key(&document_id) {
+                        if self.code_saves.note_blocks.holds(&document_id) {
                             self.save_note_block(&document_id, panel, ctx);
                         } else {
                             self.save_code_document(&document_id, panel, ctx);
@@ -150,41 +152,29 @@ impl HandshakeApp {
                     code,
                 } => {
                     let content_id = code_path::note_block_key(&document_id, &block_path);
-                    let existing = self
+                    let edited = self
                         .mounted_code_panel_for_content_id(&content_id)
-                        .zip(self.code_saves.note_blocks.bound.get(&content_id).cloned());
-                    if let Some((panel, binding)) = existing {
-                        let clean = panel.saved_buffer_version() == panel.buffer_version();
-                        let canonical_changed = binding.expected_note
-                            != document_snapshot
-                            || binding.expected_text != code;
-                        if clean
-                            && canonical_changed
-                            && !self.code_saves.note_blocks.saving.contains_key(&content_id)
-                        {
-                            if let Some(replaced) = self
-                                .editor_mounts
-                                .code_documents
-                                .remove_document(&content_id)
-                            {
+                        .map(|panel| panel.saved_buffer_version() != panel.buffer_version());
+                    let block = NoteBlock {
+                        document_id,
+                        path: block_path.clone(),
+                        expected_note: document_snapshot,
+                        expected_text: code.clone(),
+                    };
+                    match self.code_saves.note_blocks.open(&content_id, block, edited) {
+                        Reopened::AsItWas => {}
+                        Reopened::ShowAnew => {
+                            if let Some(replaced) = self.editor_mounts.code_documents.remove_document(&content_id) {
                                 self.forget_undo_document(&replaced.undo_key());
                             }
-                            self.code_saves.note_blocks.bound.remove(&content_id);
-                        } else if canonical_changed {
+                        }
+                        Reopened::BothChanged => {
                             self.quick_switcher_nav_status = Some(
                                 "Code block changed in the note while its Code Editor buffer has local edits; save is blocked until reconciled"
                                     .to_owned(),
                             );
                         }
                     }
-                    self.code_saves.note_blocks.bound
-                        .entry(content_id.clone())
-                        .or_insert_with(|| code_saving::NoteBlock {
-                            document_id: document_id.clone(),
-                            path: block_path.clone(),
-                            expected_note: document_snapshot,
-                            expected_text: code.clone(),
-                        });
                     self.editor_mounts.code_documents.insert_rich_code_block(
                         content_id.clone(),
                         &language,
