@@ -1,0 +1,22 @@
+# WP-KERNEL-012 MT-283: the small tools of the code editor as pages of the new window. The work itself is in
+# ../../handshake_code_editor; the drawing is in ../../handshake_page_view.
+[workspace]
+
+[package]
+name = "handshake_code_tools"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Replace in files, open a file by part of its name, the list of snippets and a CSV file as a table, as plain data for the window."
+
+[dependencies]
+handshake_code_editor_csv_table = { path = "../../handshake_code_editor/csv_table" }
+handshake_code_editor_folder_search = { path = "../../handshake_code_editor/folder_search" }
+handshake_code_editor_quick_open = { path = "../../handshake_code_editor/quick_open" }
+handshake_code_editor_snippets = { path = "../../handshake_code_editor/snippets" }
+handshake_page_view = { path = "../../handshake_page_view" }
+handshake_shell_part = { path = "../../handshake_shell/part" }
+
+[profile.dev]
+debug = "line-tables-only"
+incremental = false
