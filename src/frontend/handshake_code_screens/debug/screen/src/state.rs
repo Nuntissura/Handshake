@@ -1,24 +1,22 @@
 //! What the three areas share.
 
 use std::collections::BTreeMap;
-use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use handshake_code_programs::debug::{same_file, BreakpointId, Phase, Session, SessionId, Source, Step};
-use handshake_code_programs::{Programs, Setup, TrustedFolders, What};
+use handshake_code_programs::{Actor, OpenFiles, Programs, Setup, TrustedFolders, What};
+use handshake_code_trust::AccountTrust;
 use handshake_shell_part::PartWaker;
 use tokio::runtime::Handle;
 
 use crate::source::Shown;
 
-/// What the app gives for the signed-in person.
-#[derive(Clone)]
-pub struct Home {
-    /// A folder of Handshake, outside all projects.
-    pub data: PathBuf,
-    /// The decisions of the signed-in person, which hold in the whole app.
-    pub trust: Arc<TrustedFolders>,
+/// What the window gives.
+pub(crate) struct Home {
+    /// The opened folders, the open files, and the folder of the account.
+    pub files: OpenFiles,
+    pub trust: AccountTrust,
     pub runtime: Handle,
 }
 
@@ -33,14 +31,16 @@ pub(crate) enum Results {
 /// Where the program stood still when its source was shown last.
 type Place = (SessionId, String, Option<usize>);
 
-/// Gives it as it is now: none while nobody is signed in. Asked before every drawing.
-pub type HomeNow = Box<dyn Fn() -> Option<Home>>;
-
 pub(crate) struct State {
-    home_now: HomeNow,
-    pub home: Option<Home>,
+    home: Home,
+    /// The list of the account that `programs` are of.
+    account: Option<Arc<TrustedFolders>>,
     waker: Option<PartWaker>,
     pub programs: Option<Programs>,
+    /// The opened folders.
+    pub folders: Vec<PathBuf>,
+    /// The file that the person was in last, as far as it is followed here.
+    front: Option<PathBuf>,
     pub shown: Option<Shown>,
     /// The line that the keys are at.
     pub line: usize,
@@ -55,17 +55,15 @@ pub(crate) struct State {
     stood: Option<Place>,
 }
 
-fn last_folder(home: &Home) -> PathBuf {
-    home.data.join("debug").join("last-folder.txt")
-}
-
 impl State {
-    pub fn new(home_now: HomeNow) -> Self {
+    pub fn new(home: Home) -> Self {
         Self {
-            home_now,
-            home: None,
+            home,
+            account: None,
             waker: None,
             programs: None,
+            folders: Vec::new(),
+            front: None,
             shown: None,
             line: 0,
             typed: BTreeMap::new(),
@@ -77,61 +75,66 @@ impl State {
         }
     }
 
-    fn home(&self) -> Result<Home, String> {
-        self.home.clone().ok_or_else(|| "Sign in first.".to_owned())
-    }
-
     pub fn started(&mut self, waker: PartWaker) {
+        let wake = waker.clone();
+        self.home.files.on_change(move || wake.wake());
         self.waker = Some(waker);
     }
 
-    /// Somebody signed in or out: what ran for the other one ends, and the folder of the last time opens.
-    pub fn follow_account(&mut self) {
-        let now = (self.home_now)();
-        let same = match (&now, &self.home) {
-            (Some(now), Some(before)) => Arc::ptr_eq(&now.trust, &before.trust) && now.data == before.data,
+    pub fn is_signed_in(&self) -> bool {
+        self.account.is_some()
+    }
+
+    /// The account, the opened folders and the file in front, as they are now. What ran for another one ends.
+    pub fn follow_window(&mut self) {
+        let account = self.home.trust.now();
+        let same = match (&account, &self.account) {
+            (Some(now), Some(before)) => Arc::ptr_eq(now, before),
             (None, None) => true,
             _ => false,
         };
-        if same {
-            return;
+        self.account = account;
+        self.folders = self.home.files.folders();
+        let open = self.programs.as_ref().map(|programs| programs.project().to_path_buf());
+        if !same || open.as_ref().is_none_or(|open| !self.folders.contains(open)) {
+            self.open_folder(0);
         }
-        self.close_folder();
-        self.home = now;
-        let Some(home) = &self.home else { return };
-        if let Ok(folder) = fs::read_to_string(last_folder(home)) {
-            // It may be gone; then the page asks for one.
-            let _ = self.open_folder(Path::new(&folder));
+        let front = self.front_file();
+        if front != self.front {
+            self.front = front.clone();
+            // At the start there can be a file without a folder.
+            if let Some(file) = front {
+                let _ = self.show_file(&file, 0);
+            }
         }
     }
 
-    fn close_folder(&mut self) {
+    fn front_file(&self) -> Option<PathBuf> {
+        let files = &self.home.files;
+        files.front().and_then(|id| files.file(id))?.path
+    }
+
+    /// Runs and debugs this one of the opened folders from now on.
+    pub fn open_folder(&mut self, at: usize) {
         self.programs = None;
-        (self.shown, self.line, self.rule_of, self.run, self.stood) = (None, 0, None, None, None);
+        (self.shown, self.front, self.line) = (None, None, 0);
+        (self.rule_of, self.run, self.stood) = (None, None, None);
         self.typed.clear();
         self.chosen.clear();
-    }
-
-    pub fn open_folder(&mut self, folder: &Path) -> Result<(), String> {
-        if !folder.is_absolute() || !folder.is_dir() {
-            return Err(format!("There is no folder {}. Write its whole path.", folder.display()));
-        }
-        let waker = self.waker.clone().ok_or("The window is not open yet.")?;
-        let home = self.home()?;
-        let kept = last_folder(&home);
-        let setup = Setup {
-            project: folder.to_path_buf(),
-            data: home.data,
-            trust: home.trust,
-            runtime: home.runtime,
-            wake: Arc::new(move || waker.wake()),
+        let (Some(folder), Some(trust), Some(data)) =
+            (self.folders.get(at), self.account.clone(), self.home.files.account_dir())
+        else {
+            return;
         };
-        // What runs for the other folder ends here.
-        self.close_folder();
-        self.programs = Some(Programs::open(setup));
-        fs::create_dir_all(kept.parent().unwrap_or(&kept))
-            .and_then(|()| fs::write(&kept, folder.to_string_lossy().as_bytes()))
-            .map_err(|error| format!("The folder is open, but will not be known the next time: {error}"))
+        let Some(waker) = self.waker.clone() else { return };
+        self.programs = Some(Programs::open(Setup {
+            project: folder.clone(),
+            data,
+            trust,
+            files: self.home.files.clone(),
+            runtime: self.home.runtime.clone(),
+            wake: Arc::new(move || waker.wake()),
+        }));
     }
 
     /// Without a folder the page says itself what is missing.
@@ -173,7 +176,7 @@ impl State {
         }
         if self.file().is_none_or(|shown| !same_file(shown, &file)) {
             let waker = self.waker.clone().ok_or("The window is not open yet.")?;
-            self.shown = Some(Shown::of_file(file, &self.home()?.runtime, waker));
+            self.shown = Some(Shown::of_file(file, self.home.files.clone(), &self.home.runtime, waker));
         }
         self.line = line;
         Ok(())
@@ -209,9 +212,8 @@ impl State {
             return;
         }
         // Only the debugger has this one, such as the inside of a library.
-        let waker = self.waker.clone().filter(|_| source.source_reference.unwrap_or(0) != 0);
-        if let (Some(waker), Some(home)) = (waker, &self.home) {
-            self.shown = Some(Shown::of_debugger(source.clone(), session.clone(), &home.runtime, waker));
+        if let Some(waker) = self.waker.clone().filter(|_| source.source_reference.unwrap_or(0) != 0) {
+            self.shown = Some(Shown::of_debugger(source.clone(), session.clone(), &self.home.runtime, waker));
             self.line = line;
         }
     }
@@ -223,6 +225,17 @@ impl State {
             let frame = state.focused_frame().filter(|_| state.is_stopped())?;
             shown.is(frame.source.as_ref()?).then_some(frame.line)?
         })
+    }
+
+    /// The file and the line of the cursor in the editor.
+    pub fn place_in_editor(&self) -> Option<(PathBuf, usize)> {
+        let files = &self.home.files;
+        let id = files.front()?;
+        let cursor = *files.cursors(id).first()?;
+        let (text, _) = files.text(id)?.text();
+        let text = text.to_string();
+        let before = text.get(..cursor)?;
+        Some((files.file(id)?.path?, before.matches('\n').count()))
     }
 
     pub fn toggle_breakpoint(&mut self, line: usize) -> Result<(), String> {
@@ -260,24 +273,24 @@ impl State {
         Ok(())
     }
 
-    pub fn start(&mut self, debug: bool) -> Result<(), String> {
+    pub fn start(&mut self, debug: bool, by: Actor) -> Result<(), String> {
         let what = self.what()?;
         self.results = match (&what, debug) {
             (What::File(_), false) => Results::Tasks,
             _ => Results::Console,
         };
         self.run = None;
-        self.programs()?.start(what, debug);
+        self.programs()?.start(what, debug, by);
         Ok(())
     }
 
-    pub fn build(&mut self) -> Result<(), String> {
+    pub fn build(&mut self, by: Actor) -> Result<(), String> {
         let build = self.programs()?.offer().build.ok_or("No task is marked as the one that builds.")?;
-        self.run_task(build)
+        self.run_task(build, by)
     }
 
-    pub fn run_task(&mut self, label: String) -> Result<(), String> {
-        self.programs()?.start(What::Task(label), false);
+    pub fn run_task(&mut self, label: String, by: Actor) -> Result<(), String> {
+        self.programs()?.start(What::Task(label), false, by);
         (self.results, self.run) = (Results::Tasks, None);
         Ok(())
     }

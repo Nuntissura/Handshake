@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use handshake_code_documents::Actor;
 use handshake_code_editor_debug_adapter::{adapters_for, find, prepare, Session, StartRequest, ADAPTERS};
 use handshake_code_editor_run_tasks::{
     build_file, debug_file, fill, project_python, questions, run_file, Answers, CargoBuild, Configuration, Input,
@@ -15,15 +16,16 @@ use crate::programs::{default_build, places, Inner, What};
 /// An empty error: the person said no, which needs no message.
 const NOT_WANTED: String = String::new();
 
-pub(crate) async fn start(inner: &Arc<Inner>, what: What, debug: bool) -> Result<(), String> {
-    let done = started(inner, what, debug).await;
+pub(crate) async fn start(inner: &Arc<Inner>, what: What, debug: bool, by: Actor) -> Result<(), String> {
+    let done = started(inner, what, debug, by).await;
     done.or_else(|why| if why == NOT_WANTED { Ok(()) } else { Err(why) })
 }
 
-async fn started(inner: &Arc<Inner>, what: What, debug: bool) -> Result<(), String> {
+async fn started(inner: &Arc<Inner>, what: What, debug: bool, by: Actor) -> Result<(), String> {
     if !inner.ask_trust().await {
         return Err(NOT_WANTED);
     }
+    inner.save_all(by).await?;
     let (mut tasks, launch) = inner.read_files().await;
     let builds = inner.data.join("builds");
     match what {

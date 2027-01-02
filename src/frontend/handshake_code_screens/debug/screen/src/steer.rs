@@ -14,7 +14,7 @@ use crate::state::{phase, State};
 use crate::values::{number, ValueRows};
 
 pub(crate) const WHAT: &str = "debug.start.what";
-const FOLDER: &str = "debug.folder.path";
+const FOLDER: &str = "debug.folder.which";
 const FILE: &str = "debug.file.path";
 const TASK: &str = "debug.start.task";
 const VALUES: &str = "debug.values.list";
@@ -105,22 +105,27 @@ impl Page for SteerPage {
     }
 
     fn update(&mut self) {
-        self.state.borrow_mut().follow_account();
+        self.state.borrow_mut().follow_window();
     }
 
     fn blocks(&self) -> Vec<Block> {
         let state = self.state.borrow();
         let mut drawn = self.drawn.borrow_mut();
         let mut blocks = vec![heading("Run and debug")];
-        if state.home.is_none() {
+        if !state.is_signed_in() {
             blocks.push(text("Sign in to run and debug programs.", Look::Normal));
             return blocks;
         }
         let Some(programs) = &state.programs else {
-            blocks.push(text("Open the folder of a project: write its path, or drop it here.", Look::Normal));
-            blocks.extend(folder(&state));
+            blocks.push(text("Open the folder of a project to run and debug its programs.", Look::Normal));
             return blocks;
         };
+        if state.folders.len() > 1 {
+            let options = state.folders.iter().map(|folder| folder.display().to_string()).collect();
+            let chosen = state.folders.iter().position(|folder| folder == programs.project()).unwrap_or(0);
+            let name = "Folder to run and debug".to_owned();
+            blocks.push(Block::Choice(Choice { id: FOLDER.to_owned(), name, options, chosen }));
+        }
         for why in programs.told() {
             blocks.push(Block::Message { id: format!("debug.told.m{}", number(&why)), words: Words::new(why, Look::Bad) });
         }
@@ -133,9 +138,6 @@ impl Page for SteerPage {
         blocks.extend(sessions(&state, programs));
         blocks.extend(values(&state, programs, &mut drawn));
         blocks.extend(points(&state, programs, &mut drawn));
-        blocks.push(heading("Folder"));
-        blocks.push(text(programs.project().display().to_string(), Look::Small));
-        blocks.extend(folder(&state));
         blocks
     }
 
@@ -150,6 +152,11 @@ impl Page for SteerPage {
                     Ok(())
                 }
             },
+            Act::Choose(id, _) if id == FOLDER && by != Actor::Person => Err(ONLY_A_PERSON.to_owned()),
+            Act::Choose(id, option) if id == FOLDER => {
+                state.open_folder(option);
+                Ok(())
+            }
             Act::Choose(id, option) => {
                 state.chosen.insert(id, option);
                 Ok(())
@@ -167,13 +174,6 @@ impl Page for SteerPage {
             _ => Ok(()),
         }
     }
-}
-
-fn folder(state: &State) -> Vec<Block> {
-    vec![
-        field(state, FOLDER, "Path of a folder", "The whole path of a folder"),
-        Block::Buttons(vec![button("debug.folder.open", "Open this folder")]),
-    ]
 }
 
 fn question(state: &State, waiting: &Waiting) -> Block {
@@ -503,7 +503,6 @@ fn change(state: &State, drawn: &Drawn, wanted: &str, value: String) -> Result<(
 fn entered(state: &mut State, id: &str, by: Actor) -> Result<(), String> {
     let typed = state.text(id).trim().to_owned();
     match id {
-        FOLDER => press(state, "debug.folder.open", by),
         FILE => state.show_file(Path::new(&typed), 0),
         NEW_WATCH if !typed.is_empty() => {
             state.programs()?.debugger().add_watch(&typed);
@@ -590,19 +589,15 @@ fn press(state: &mut State, id: &str, by: Actor) -> Result<(), String> {
         return press_numbered(state, name, number, by);
     }
     match id {
-        "debug.folder.open" => {
-            let folder = state.text(FOLDER).trim().trim_matches('"').to_owned();
-            state.open_folder(Path::new(&folder))
-        }
         "debug.told.clear" => {
             state.programs()?.clear_told();
             Ok(())
         }
-        "debug.start.debug" => state.start(true),
-        "debug.start.run" => state.start(false),
+        "debug.start.debug" => state.start(true, by),
+        "debug.start.run" => state.start(false, by),
         "debug.file.run" => {
             let what = state.this_file()?;
-            state.programs()?.start(what, false);
+            state.programs()?.start(what, false, by);
             (state.results, state.run) = (crate::state::Results::Tasks, None);
             Ok(())
         }
@@ -610,9 +605,9 @@ fn press(state: &mut State, id: &str, by: Actor) -> Result<(), String> {
             let tasks = state.programs()?.offer().tasks;
             let at = state.choice(TASK).min(tasks.len().saturating_sub(1));
             let (label, _) = tasks.into_iter().nth(at).ok_or("This folder has no tasks.")?;
-            state.run_task(label)
+            state.run_task(label, by)
         }
-        "debug.start.build" => state.build(),
+        "debug.start.build" => state.build(by),
         "debug.start.read" => {
             state.programs()?.read_again();
             Ok(())

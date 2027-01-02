@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use handshake_code_programs::debug::{same_file, LineBreakpoint, Mark, Session, Source};
+use handshake_code_programs::{open_text, OpenFiles};
 use handshake_page_view::{Act, Actor, Block, List, Look, Page, Row, Words};
 use handshake_shell_part::PartWaker;
 use tokio::runtime::Handle;
@@ -20,6 +21,7 @@ use crate::values::cut;
 const LINES: &str = "debug.source.lines";
 const RUN_TO: &str = "debug.source.run-to";
 const TOGGLE: &str = "debug.source.toggle";
+const LOOK_EVERY: Duration = Duration::from_millis(250);
 
 enum From {
     File(PathBuf),
@@ -44,12 +46,26 @@ impl Shown {
         Self { from, lines, reading }
     }
 
-    pub fn of_file(file: PathBuf, runtime: &Handle, waker: PartWaker) -> Self {
+    /// As it is in the editor, when it is open there.
+    pub fn of_file(file: PathBuf, files: OpenFiles, runtime: &Handle, waker: PartWaker) -> Self {
         let path = file.clone();
         Self::new(From::File(file), runtime, move |lines| {
             Box::pin(async move {
                 let mut known = None;
+                let mut in_editor = None;
                 loop {
+                    if let Some(document) = open_text(&files, &path) {
+                        known = None;
+                        if in_editor != Some(document.revision()) {
+                            let (text, revision) = document.text();
+                            in_editor = Some(revision);
+                            put(&lines, Ok(split(&text.to_string())));
+                            waker.wake();
+                        }
+                        tokio::time::sleep(LOOK_EVERY).await;
+                        continue;
+                    }
+                    in_editor = None;
                     let changed = tokio::fs::metadata(&path).await.and_then(|about| about.modified()).ok();
                     if known != Some(changed) {
                         known = Some(changed);
@@ -58,7 +74,7 @@ impl Shown {
                         put(&lines, read.map_err(|error| format!("This file cannot be read: {error}")));
                         waker.wake();
                     }
-                    tokio::time::sleep(Duration::from_secs(1)).await;
+                    tokio::time::sleep(LOOK_EVERY).await;
                 }
             })
         })

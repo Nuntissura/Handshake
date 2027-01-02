@@ -6,6 +6,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use handshake_app_state_language_host::TrustedFolders;
+use handshake_code_documents::{Actor, OpenFiles};
 use handshake_code_editor_debug_adapter::{Debugger, FolderTrust, Places, SavedDebug};
 use handshake_code_editor_files::atomic_save;
 use handshake_code_editor_run_tasks::{detect_tasks, detect_tool_tasks, LaunchFile, Shell, TaskRunner, TasksFile};
@@ -24,6 +25,8 @@ pub struct Setup {
     pub data: PathBuf,
     /// The decisions that hold in the whole app.
     pub trust: Arc<TrustedFolders>,
+    /// The open files of the window.
+    pub files: OpenFiles,
     pub runtime: Handle,
     /// Asks for a new drawing, from any thread.
     pub wake: Arc<dyn Fn() + Send + Sync>,
@@ -55,6 +58,7 @@ pub(crate) struct Inner {
     pub project: PathBuf,
     pub data: PathBuf,
     pub trust: Arc<TrustedFolders>,
+    pub files: OpenFiles,
     pub asks: Arc<Asks>,
     pub debugger: Debugger,
     pub tasks: TaskRunner,
@@ -77,7 +81,7 @@ pub(crate) fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 impl Programs {
     pub fn open(setup: Setup) -> Self {
-        let Setup { project, data, trust, runtime, wake } = setup;
+        let Setup { project, data, trust, files, runtime, wake } = setup;
         let asks = Arc::new(Asks::new(Arc::clone(&wake)));
         let mut hasher = DefaultHasher::new();
         project.hash(&mut hasher);
@@ -96,6 +100,7 @@ impl Programs {
             project,
             data,
             trust,
+            files,
             asks,
             runtime: runtime.clone(),
             offer: Mutex::default(),
@@ -140,10 +145,10 @@ impl Programs {
     }
 
     /// Runs or debugs this. What goes wrong is in [`told`](Self::told) or in the state of the session or task.
-    pub fn start(&self, what: What, debug: bool) {
+    pub fn start(&self, what: What, debug: bool, by: Actor) {
         let inner = self.inner.clone();
         self.begin(async move {
-            if let Err(why) = launch::start(&inner, what, debug).await {
+            if let Err(why) = launch::start(&inner, what, debug, by).await {
                 inner.asks.tell(why);
             }
         });
@@ -226,6 +231,26 @@ impl Inner {
     pub async fn ask_trust(&self) -> bool {
         self.trust.is_trusted(&self.project)
             || self.asks.ask(Ask::Trust(self.project.clone())).await == Answer::Yes
+    }
+
+    /// Writes every open file, so that what starts is what the person sees.
+    pub async fn save_all(&self, by: Actor) -> Result<(), String> {
+        /// For a slow drive.
+        const LONGEST: u32 = 200;
+        self.files.save_all(by);
+        for _ in 0..LONGEST {
+            let files = self.files.files();
+            let mut open = files.iter().filter(|file| file.path.is_some() && file.unsaved);
+            let Some(file) = open.next() else { return Ok(()) };
+            if let Some(why) = &file.problem {
+                return Err(format!("{} could not be saved: {why}", file.name));
+            }
+            if file.outside.is_some() {
+                return Err(format!("{} was also changed by another program. Decide first which text stays.", file.name));
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        Err("The open files are not saved yet. Nothing was started.".to_owned())
     }
 
     pub async fn read_files(&self) -> (TasksFile, LaunchFile) {

@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use handshake_code_programs::debug::EntryKind;
 use handshake_code_programs::tasks::{Problem, Severity, TaskEnd, TaskPhase, TaskRun};
-use handshake_page_view::{Act, Actor, Block, Button, Field, List, Look, Page, Row, Words};
+use handshake_page_view::{Act, Actor, Block, Button, Field, List, Look, OpenTarget, Page, Row, Wish, Words};
 
 use crate::state::{Results, State};
 use crate::steer::{button, disabled, toggle};
@@ -33,11 +33,12 @@ pub(crate) struct ResultsPage {
     drawn: RefCell<Drawn>,
     /// The row that the person went to in the console and in the output. Without one the newest line stays in view.
     at: [Option<usize>; 2],
+    wishes: Vec<Wish>,
 }
 
 impl ResultsPage {
     pub fn new(state: Rc<RefCell<State>>) -> Self {
-        Self { state, drawn: RefCell::default(), at: [None, None] }
+        Self { state, drawn: RefCell::default(), at: [None, None], wishes: Vec::new() }
     }
 }
 
@@ -94,6 +95,10 @@ impl Page for ResultsPage {
         blocks
     }
 
+    fn wishes(&mut self) -> Vec<Wish> {
+        std::mem::take(&mut self.wishes)
+    }
+
     fn act(&mut self, act: Act, _by: Actor) -> Result<(), String> {
         let mut state = self.state.borrow_mut();
         let drawn = self.drawn.borrow();
@@ -130,9 +135,11 @@ impl Page for ResultsPage {
                 }
             }
             Act::Pick(id, row) if id == PROBLEMS => {
-                if let Some(problem) = drawn.problems.get(row) {
-                    state.show_file(&problem.file, problem.line)?;
-                }
+                self.wishes.extend(drawn.problems.get(row).map(|problem| {
+                    let from_one = |number: usize| u32::try_from(number + 1).ok();
+                    let (line, column) = (from_one(problem.line), from_one(problem.column));
+                    Wish::Open(OpenTarget::File { path: problem.file.clone(), line, column })
+                }));
             }
             Act::Pick(id, row) | Act::Move(id, row) if id == OUTPUT => self.at[1] = Some(row),
             Act::Move(id, row) if id == CONSOLE => self.at[0] = Some(row),

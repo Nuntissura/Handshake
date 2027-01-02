@@ -7,6 +7,7 @@ description = "Running and debugging the programs of a project folder, without a
 
 [dependencies]
 handshake_app_state_language_host = { path = "../../../handshake_app_state/language_host" }
+handshake_code_documents = { path = "../../editor/documents" }
 handshake_code_editor_debug_adapter = { path = "../../../handshake_code_editor/debug_adapter" }
 handshake_code_editor_files = { path = "../../../handshake_code_editor/files" }
 handshake_code_editor_run_tasks = { path = "../../../handshake_code_editor/run_tasks" }
