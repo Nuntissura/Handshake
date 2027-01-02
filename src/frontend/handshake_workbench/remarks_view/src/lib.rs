@@ -33,6 +33,8 @@ pub struct Given {
     /// The open workspace, when the backend confirmed it.
     pub workspace: Box<dyn Fn() -> Option<String>>,
     pub choices: Box<dyn Fn() -> Choices>,
+    /// The files and folders that got another name here since it was asked last. Their remarks go along.
+    pub moved: Box<dyn Fn() -> Vec<(PathBuf, PathBuf)>>,
 }
 
 /// An open thread, to draw under a line.
@@ -67,12 +69,6 @@ impl Remarks {
             (on.clone(), text.open_line(document), held.choices().limited_height)
         };
         Some(line.map(|line| Inset { line, part: thread::part_of(Rc::clone(&self.0), on, rows) }))
-    }
-
-    /// Files or folders got another name here. Their remarks go along.
-    pub fn moved(&self, moved: &[(PathBuf, PathBuf)]) {
-        let names = moved.iter().filter_map(|(from, to)| Some((from.to_str()?, to.to_str()?)));
-        names.for_each(|(from, to)| self.0.borrow_mut().moved(from, to));
     }
 
     pub fn list(&self) -> Box<dyn Part> {

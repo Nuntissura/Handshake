@@ -265,6 +265,11 @@ impl Held {
             self.moves.clear();
             (self.moving, self.move_problem) = (None, None);
         }
+        let moved = (self.given.moved)();
+        if self.owner.is_some() {
+            let names = moved.iter().filter_map(|(from, to)| Some((from.to_str()?.to_owned(), to.to_str()?.to_owned())));
+            self.moves.extend(names);
+        }
         self.send_moves();
         self.texts.retain(|_, text| text.document.as_ptr().is_null() || text.document.strong_count() > 0);
     }
@@ -312,15 +317,6 @@ impl Held {
         }
         if self.all_running.is_none() && self.all_read.is_none_or(|read| read.elapsed() > AGAIN) {
             self.all_running = Some(Self::send(&self.given, all(workspace)));
-        }
-    }
-
-    /// A file or folder has another name.
-    pub fn moved(&mut self, from: &str, to: &str) {
-        self.follow_owner();
-        if self.owner.is_some() {
-            self.moves.push_back((from.to_owned(), to.to_owned()));
-            self.send_moves();
         }
     }
 

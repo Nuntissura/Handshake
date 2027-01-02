@@ -90,6 +90,8 @@ struct Inner {
     asked: Vec<Asked>,
     next: u64,
     revision: u64,
+    /// Every new name since the start, for who asks with `moves_since`.
+    moves: Vec<(PathBuf, PathBuf)>,
     problem: Option<String>,
 }
 
@@ -172,6 +174,7 @@ impl OpenFiles {
             asked: Vec::new(),
             next: 1,
             revision: 1,
+            moves: Vec::new(),
             problem: None,
         };
         let shared = Arc::new(Shared { inner: Mutex::new(inner), wakes: Mutex::default() });
@@ -386,6 +389,14 @@ impl OpenFiles {
         self.change_folders(by, |inner| inner.folders.retain(|open| !is_same(open, folder)))
     }
 
+    /// The files and folders that got another place since `seen`, which begins at 0: from and to, in their order.
+    pub fn moves_since(&self, seen: &mut usize) -> Vec<(PathBuf, PathBuf)> {
+        let inner = self.inner();
+        let new = inner.moves.get(*seen..).unwrap_or_default().to_vec();
+        *seen = inner.moves.len();
+        new
+    }
+
     /// Files or folders got another place, or were deleted (without a new place). Call it after it was done.
     pub fn moved(&self, moved: &[(PathBuf, Option<PathBuf>)]) {
         {
@@ -393,6 +404,7 @@ impl OpenFiles {
             let inner = &mut *inner;
             for (from, to) in moved {
                 let Some(to) = to else { continue };
+                inner.moves.push((from.clone(), to.clone()));
                 for file in &mut inner.files {
                     let Some(path) = &file.path else { continue };
                     let Some(new) = place_after(path, from, to) else { continue };
