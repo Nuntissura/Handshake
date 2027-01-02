@@ -1,4 +1,4 @@
-//! Text on the clipboard.
+//! Text and files on the clipboard.
 //!
 //! # KEEP_PLAIN_TEXT_OR_NOTHING (MT-214 E3-F2)
 //!
@@ -28,6 +28,8 @@
 //! A withdrawal empties the clipboard only while it holds this process's own last write: not after a refused write
 //! put the old text back, which made this process the owner of the Operator's text again (E3-F3).
 
+use std::path::PathBuf;
+
 /// The most text one clipboard read or write carries, in bytes of UTF-8.
 pub const MAX_CLIPBOARD_BYTES: usize = 16 * 1024 * 1024;
 
@@ -43,7 +45,7 @@ pub enum ClipboardError {
     /// a read or for what a write keeps, and until it did or gave up every read and write is busy (MT-214 E4-F3, R4-D3).
     /// Try again later; nothing here waits for it longer.
     Busy,
-    /// More than [`MAX_CLIPBOARD_BYTES`].
+    /// More than [`MAX_CLIPBOARD_BYTES`], or more files than [`crate::MAX_DROPPED_FILES`].
     TooLarge,
     /// Only the Operator replaces the clipboard.
     NeedsOperator,
@@ -72,6 +74,15 @@ impl ClipboardError {
     }
 }
 
+/// Files and folders on the clipboard, as Windows Explorer puts them there and takes them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ClipboardFiles {
+    /// Files and folders, with their whole paths.
+    pub paths: Vec<PathBuf>,
+    /// They go to the place where they are pasted, instead of being copied.
+    pub cut: bool,
+}
+
 /// Where clipboard text is kept. The default is the operating system's clipboard; tests give their own.
 pub trait TextClipboard {
     /// The text, if there is any. A program that promised text and did not give it yet is asked for it; the operating
@@ -91,6 +102,20 @@ pub trait TextClipboard {
     ///
     /// [`ClipboardError`].
     fn write(&mut self, text: &str) -> Result<(), ClipboardError>;
+
+    /// The files, if there are any. Waits as [`read`](Self::read) does.
+    ///
+    /// # Errors
+    ///
+    /// [`ClipboardError`].
+    fn read_files(&mut self) -> Result<Option<ClipboardFiles>, ClipboardError>;
+
+    /// Replace the clipboard with files, as [`write`](Self::write) does with text.
+    ///
+    /// # Errors
+    ///
+    /// [`ClipboardError`].
+    fn write_files(&mut self, files: &ClipboardFiles) -> Result<(), ClipboardError>;
 
     /// Take back what this process last wrote, if it is still there. Returns whether it was.
     ///

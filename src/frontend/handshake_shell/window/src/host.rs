@@ -3,7 +3,7 @@
 use std::rc::Rc;
 use std::time::Duration;
 
-use crate::clipboard::{ClipboardError, TextClipboard};
+use crate::clipboard::{ClipboardError, ClipboardFiles, TextClipboard};
 use crate::command::{Refusal, WindowCommand, WindowSpec, WindowState};
 use crate::event::{Event, WindowKey};
 use crate::frame::{FrameOutcome, FrameProgress, FrameTicket};
@@ -235,6 +235,28 @@ impl Control {
         text: &str,
     ) -> Result<(), ClipboardError> {
         self.core.write_clipboard(source, text)
+    }
+
+    /// The files on the clipboard. Waits as [`read_clipboard`](Self::read_clipboard) does.
+    ///
+    /// # Errors
+    ///
+    /// [`ClipboardError`].
+    pub fn read_clipboard_files(&self) -> Result<Option<ClipboardFiles>, ClipboardError> {
+        self.core.read_clipboard_files()
+    }
+
+    /// Put files on the clipboard, for this program and for Windows Explorer. Only the Operator's authority does.
+    ///
+    /// # Errors
+    ///
+    /// [`ClipboardError`].
+    pub fn write_clipboard_files(
+        &self,
+        source: &CommandSource,
+        files: &ClipboardFiles,
+    ) -> Result<(), ClipboardError> {
+        self.core.write_clipboard_files(source, files)
     }
 
     /// Take back what this process last put on the clipboard, if it is still there; for example when an account logs

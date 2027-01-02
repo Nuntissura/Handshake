@@ -45,10 +45,7 @@ pub(super) fn take(wparam: WPARAM) -> (Dropped, Option<PhysicalPosition>) {
     let drop = wparam as HDROP;
     // SAFETY: the message's own drop, released once, below. Every pointer outlives its call.
     unsafe {
-        let count = DragQueryFileW(drop, COUNT, ptr::null_mut(), 0);
-        let paths = (0..count.min(MAX_DROPPED_FILES))
-            .filter_map(|at| path(drop, at))
-            .collect::<Vec<_>>();
+        let (paths, count) = paths(drop);
         let mut point = POINT { x: 0, y: 0 };
         let in_client = DragQueryPoint(drop, &mut point) != 0;
         DragFinish(drop);
@@ -62,6 +59,21 @@ pub(super) fn take(wparam: WPARAM) -> (Dropped, Option<PhysicalPosition>) {
             in_client.then(|| PhysicalPosition::new(point.x, point.y)),
         )
     }
+}
+
+/// The paths, at most [`MAX_DROPPED_FILES`], and how many there are.
+///
+/// # Safety
+///
+/// `drop` is a drop that was not released.
+pub(super) unsafe fn paths(drop: HDROP) -> (Vec<PathBuf>, u32) {
+    // SAFETY: asks for the number only.
+    let count = unsafe { DragQueryFileW(drop, COUNT, ptr::null_mut(), 0) };
+    let paths = (0..count.min(MAX_DROPPED_FILES))
+        // SAFETY: the caller's.
+        .filter_map(|at| unsafe { path(drop, at) })
+        .collect();
+    (paths, count)
 }
 
 /// # Safety

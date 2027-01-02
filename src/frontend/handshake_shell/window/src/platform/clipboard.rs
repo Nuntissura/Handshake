@@ -1,4 +1,4 @@
-//! The operating system's clipboard, as text: KEEP_PLAIN_TEXT_OR_NOTHING (`crate::clipboard`, MT-214 E3-F2, E3-F3).
+//! The operating system's clipboard, as text and as files: KEEP_PLAIN_TEXT_OR_NOTHING (`crate::clipboard`, MT-214 E3-F2, E3-F3).
 //!
 //! A write has to empty the clipboard before it puts its text there: `EmptyClipboard` "assigns clipboard ownership to
 //! the window that has the clipboard open", and only then may that window put data on it (Clipboard Operations, "Cut
@@ -20,6 +20,8 @@
 //! since a refused one put the Operator's text back as this window's.
 
 use std::marker::PhantomData;
+use std::os::windows::ffi::OsStrExt;
+use std::path::PathBuf;
 use std::ptr;
 use std::slice;
 use std::sync::mpsc::{sync_channel, RecvTimeoutError};
@@ -29,19 +31,28 @@ use std::time::Duration;
 use windows_sys::Win32::Foundation::{GlobalFree, HGLOBAL, HWND};
 use windows_sys::Win32::System::DataExchange::{
     CloseClipboard, EmptyClipboard, EnumClipboardFormats, GetClipboardData, GetClipboardOwner,
-    GetClipboardSequenceNumber, IsClipboardFormatAvailable, OpenClipboard, SetClipboardData,
+    GetClipboardSequenceNumber, IsClipboardFormatAvailable, OpenClipboard,
+    RegisterClipboardFormatW, SetClipboardData,
 };
 use windows_sys::Win32::System::Memory::{
     GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock, GMEM_MOVEABLE,
 };
-use windows_sys::Win32::System::Ole::{CF_LOCALE, CF_OEMTEXT, CF_TEXT, CF_UNICODETEXT};
+use windows_sys::Win32::System::Ole::{
+    CF_HDROP, CF_LOCALE, CF_OEMTEXT, CF_TEXT, CF_UNICODETEXT, DROPEFFECT_COPY, DROPEFFECT_MOVE,
+};
 use windows_sys::Win32::System::StationsAndDesktops::{GetThreadDesktop, SetThreadDesktop};
 use windows_sys::Win32::System::Threading::GetCurrentThreadId;
+use windows_sys::Win32::UI::Shell::{CFSTR_PREFERREDDROPEFFECT, DROPFILES, HDROP};
 
-use super::last_error;
-use crate::clipboard::{ClipboardError, TextClipboard, KEEP_MAX_BYTES, MAX_CLIPBOARD_BYTES};
+use super::{drops, last_error};
+use crate::clipboard::{
+    ClipboardError, ClipboardFiles, TextClipboard, KEEP_MAX_BYTES, MAX_CLIPBOARD_BYTES,
+};
+use crate::input::MAX_DROPPED_FILES;
 
 const FORMAT: u32 = CF_UNICODETEXT as u32;
+
+const FILES: u32 = CF_HDROP as u32;
 
 /// One UTF-16 unit is at most three bytes of UTF-8, and at least one.
 const MAX_UNITS: usize = MAX_CLIPBOARD_BYTES;
@@ -156,6 +167,24 @@ impl SystemClipboard {
         }
     }
 
+    /// Put this on the clipboard in place of what is there.
+    fn place(&mut self, data: Vec<(u32, Held)>) -> Result<(), ClipboardError> {
+        let keeping = self.on_keeper(copy_to_keep)?;
+        let opened = self.open()?;
+        // The copy is of what is there only if nothing changed the clipboard since it was made.
+        // SAFETY: no arguments.
+        let unchanged = unsafe { GetClipboardSequenceNumber() } == keeping.sequence;
+        let kept = if unchanged {
+            keeping.kept
+        } else {
+            Err(Skipped::Changed)
+        };
+        let written = replace(&mut SystemBoard::of(&opened), data, UNKEPT, kept);
+        drop(opened);
+        self.last.wrote(&written);
+        written
+    }
+
     fn owns(&self) -> bool {
         // SAFETY: no arguments.
         unsafe { GetClipboardOwner() == self.owner }
@@ -228,21 +257,25 @@ impl TextClipboard for SystemClipboard {
         }
         let units: Vec<u16> = text.encode_utf16().chain(Some(0)).collect();
         // Before the clipboard is opened, so it is open for the swap only.
-        let data = text_memory(&units)?;
-        let keeping = self.on_keeper(copy_to_keep)?;
-        let opened = self.open()?;
-        // The copy is of what is there only if nothing changed the clipboard since it was made.
-        // SAFETY: no arguments.
-        let unchanged = unsafe { GetClipboardSequenceNumber() } == keeping.sequence;
-        let kept = if unchanged {
-            keeping.kept
-        } else {
-            Err(Skipped::Changed)
-        };
-        let written = replace(&mut SystemBoard::of(&opened), FORMAT, data, UNKEPT, kept);
-        drop(opened);
-        self.last.wrote(&written);
-        written
+        let data = memory_with(&units)?;
+        self.place(vec![(FORMAT, data)])
+    }
+
+    fn read_files(&mut self) -> Result<Option<ClipboardFiles>, ClipboardError> {
+        self.on_keeper(read_files)?
+    }
+
+    fn write_files(&mut self, files: &ClipboardFiles) -> Result<(), ClipboardError> {
+        if files.paths.len() > MAX_DROPPED_FILES as usize {
+            return Err(ClipboardError::TooLarge);
+        }
+        let effect = if files.cut { DROPEFFECT_MOVE } else { DROPEFFECT_COPY };
+        // Before the files: when it is refused, nothing says that files which were cut may be copied.
+        let data = vec![
+            (effect_format()?, memory_with(&[effect])?),
+            (FILES, memory_with(&drop_files(&files.paths))?),
+        ];
+        self.place(data)
     }
 
     fn withdraw(&mut self) -> Result<bool, ClipboardError> {
@@ -263,7 +296,32 @@ impl TextClipboard for SystemClipboard {
     }
 }
 
-fn text_memory(units: &[u16]) -> Result<Held, ClipboardError> {
+/// The format that says whether files are to be copied or moved.
+fn effect_format() -> Result<u32, ClipboardError> {
+    // SAFETY: a constant name.
+    match unsafe { RegisterClipboardFormatW(CFSTR_PREFERREDDROPEFFECT) } {
+        0 => Err(ClipboardError::System(last_error())),
+        format => Ok(format),
+    }
+}
+
+/// `DROPFILES`, and after it each path with an ending 0 and one more 0 after the last.
+fn drop_files(paths: &[PathBuf]) -> Vec<u16> {
+    let head = size_of::<DROPFILES>();
+    let mut units = vec![0u16; head / size_of::<u16>()];
+    // Where the paths begin, and in its last field that they are UTF-16.
+    units[0] = head as u16;
+    let wide = std::mem::offset_of!(DROPFILES, fWide) / size_of::<u16>();
+    units[wide] = 1;
+    for path in paths {
+        units.extend(path.as_os_str().encode_wide());
+        units.push(0);
+    }
+    units.push(0);
+    units
+}
+
+fn memory_with<T: Copy>(units: &[T]) -> Result<Held, ClipboardError> {
     let size = std::mem::size_of_val(units);
     // SAFETY: plain values.
     let memory = unsafe { GlobalAlloc(GMEM_MOVEABLE, size) };
@@ -318,11 +376,10 @@ trait Board {
     fn put(&mut self, format: u32, data: Self::Data) -> Result<(), (Self::Data, u32)>;
 }
 
-/// Put `data` on the board in place of what is there, of which `kept` is what [`keep`] copied.
+/// Put all of `data` on the board in place of what is there, of which `kept` is what [`keep`] copied.
 fn replace<B: Board>(
     board: &mut B,
-    format: u32,
-    data: B::Data,
+    data: Vec<(u32, B::Data)>,
     unkept: Unkept,
     kept: Result<Vec<(u32, B::Data)>, Skipped>,
 ) -> Result<(), ClipboardError> {
@@ -330,10 +387,14 @@ fn replace<B: Board>(
         return Err(ClipboardError::CannotKeep);
     }
     board.empty().map_err(ClipboardError::System)?;
-    let Err((refused, error)) = board.put(format, data) else {
+    let put = data
+        .into_iter()
+        .try_for_each(|(format, data)| board.put(format, data).map_err(|(_, error)| error));
+    let Err(error) = put else {
         return Ok(());
     };
-    drop(refused);
+    // What was taken before the refusal goes too; the clipboard is still this window's.
+    let _ = board.empty();
     let Ok(kept) = kept else {
         return Err(ClipboardError::NotRestored(error));
     };
@@ -400,6 +461,47 @@ fn read_text(bound: Result<(), u32>) -> Option<Reading> {
     }
     let opened = OpenedClipboard;
     Some(text_on(&opened))
+}
+
+/// The files, an errand of the keeper thread as [`read_text`] is.
+fn read_files(bound: Result<(), u32>) -> Option<Result<Option<ClipboardFiles>, ClipboardError>> {
+    if let Err(error) = bound {
+        return Some(Err(ClipboardError::System(error)));
+    }
+    // SAFETY: a plain value, read only.
+    if unsafe { IsClipboardFormatAvailable(FILES) } == 0 {
+        return Some(Ok(None));
+    }
+    // SAFETY: no window: the clipboard is read here, never emptied or written. Fails at once while it is open.
+    if unsafe { OpenClipboard(0) } == 0 {
+        return None;
+    }
+    let opened = OpenedClipboard;
+    Some(files_on(&opened))
+}
+
+/// The files on the open clipboard.
+fn files_on(_: &OpenedClipboard) -> Result<Option<ClipboardFiles>, ClipboardError> {
+    // SAFETY: the clipboard is open. The memory stays the clipboard's, and valid until it is closed.
+    let drop = unsafe { GetClipboardData(FILES) };
+    if drop == 0 {
+        return Ok(None);
+    }
+    // SAFETY: a drop of the open clipboard, which nobody releases while it is open.
+    let (paths, count) = unsafe { drops::paths(drop as HDROP) };
+    if count > MAX_DROPPED_FILES {
+        return Err(ClipboardError::TooLarge);
+    }
+    // SAFETY: as above; 0 when the program that wrote the files did not say it.
+    let effect = unsafe { GetClipboardData(effect_format()?) } as HGLOBAL;
+    let mut cut = false;
+    // SAFETY: a plain value; 0 for a handle that is no global memory.
+    if !effect.is_null() && unsafe { GlobalSize(effect) } >= size_of::<u32>() {
+        let locked = lock(effect)?;
+        // SAFETY: at least four bytes are readable while the memory is locked.
+        cut = unsafe { locked.start.cast::<u32>().read_unaligned() } & DROPEFFECT_MOVE != 0;
+    }
+    Ok(Some(ClipboardFiles { paths, cut }))
 }
 
 /// The text on the open clipboard.

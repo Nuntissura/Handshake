@@ -109,7 +109,7 @@ mod token;
 #[cfg(windows)]
 mod wake;
 
-pub use clipboard::{ClipboardError, TextClipboard, KEEP_MAX_BYTES, MAX_CLIPBOARD_BYTES};
+pub use clipboard::{ClipboardError, ClipboardFiles, TextClipboard, KEEP_MAX_BYTES, MAX_CLIPBOARD_BYTES};
 pub use command::{
     CreateFailure, Placement, Refusal, WindowClass, WindowCommand, WindowSpec, WindowState,
 };

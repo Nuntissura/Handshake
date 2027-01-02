@@ -21,7 +21,7 @@ use winit::event_loop::EventLoopProxy;
 use super::lanes::{Lanes, EVENT_LANE};
 use super::window::Window;
 use super::{clipboard, commands, guard, place};
-use crate::clipboard::{ClipboardError, TextClipboard};
+use crate::clipboard::{ClipboardError, ClipboardFiles, TextClipboard};
 use crate::command::{CreateFailure, Refusal, WindowClass, WindowSpec, WindowState};
 use crate::event::{Event, WindowEvent, WindowKey};
 use crate::host::{Control, LoopConfig, LoopError, RunReport, ShellHost};
@@ -524,6 +524,19 @@ impl Core {
     ) -> Result<(), ClipboardError> {
         commands::may_write_clipboard(self, source)?;
         self.with_clipboard(|clipboard| clipboard.write(text))
+    }
+
+    pub(crate) fn read_clipboard_files(&self) -> Result<Option<ClipboardFiles>, ClipboardError> {
+        self.with_clipboard(|clipboard| clipboard.read_files())
+    }
+
+    pub(crate) fn write_clipboard_files(
+        &self,
+        source: &CommandSource,
+        files: &ClipboardFiles,
+    ) -> Result<(), ClipboardError> {
+        commands::may_write_clipboard(self, source)?;
+        self.with_clipboard(|clipboard| clipboard.write_files(files))
     }
 
     pub(crate) fn withdraw_clipboard(&self) -> Result<bool, ClipboardError> {
