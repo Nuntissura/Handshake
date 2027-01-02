@@ -312,5 +312,17 @@
     "finding": "A Loom board works through the API but cannot be opened on screen: search says it is not a note, and View > Open Canvas shows CastKit.",
     "evidence": "Handshake_Artifacts/WP-KERNEL-012/MT-230/live/final1/new/canvas-board.png",
     "solve_here": "A chosen board opens on screen."
+  },
+  "carry_over_from_old_code_20270102": {
+    "recorded_at_utc": "2027-01-02T00:49:37Z",
+    "source": "Report of the MT-218 agent on files deleted in product commit 74e22c9b7; old code readable at 74e22c9b7^ under src/frontend/handshake_native/src",
+    "functions": [
+      "wiki: compile, bootstrap, drift, fan-out, delete, mark stale",
+      "graph: traverse, breadcrumbs, knowledge bridge",
+      "general Markdown import",
+      "set a pin or favourite (only removing exists now)",
+      "graph node menu: rename, open to the side, copy id",
+      "canvas: edit the text of a card, bring to front or back, remove all edges at once, copy id"
+    ]
   }
 }

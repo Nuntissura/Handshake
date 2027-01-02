@@ -310,5 +310,12 @@
     "change": "Check with 10,000 notes and with one note of 1 MB.",
     "basis": "packet.json#/operator_direction_stock_parity_20270101",
     "applies": "After the trial and the approval of the Master Spec text"
+  },
+  "carry_over_from_old_code_20270102": {
+    "recorded_at_utc": "2027-01-02T00:49:37Z",
+    "source": "Report of the MT-218 agent on files deleted in product commit 74e22c9b7; old code readable at 74e22c9b7^ under src/frontend/handshake_native/src",
+    "functions": [
+      "ready-made sequences of click, set value and focus for a model (mcp_navigation.rs); the separate tools exist"
+    ]
   }
 }

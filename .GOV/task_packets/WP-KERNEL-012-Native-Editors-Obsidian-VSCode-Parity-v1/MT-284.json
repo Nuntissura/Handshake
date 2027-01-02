@@ -235,5 +235,12 @@
       "network between people",
       "kill during a rename on a busy disk"
     ]
+  },
+  "carry_over_from_old_code_20270102": {
+    "recorded_at_utc": "2027-01-02T00:49:37Z",
+    "source": "Report of the MT-218 agent on files deleted in product commit 74e22c9b7; old code readable at 74e22c9b7^ under src/frontend/handshake_native/src",
+    "functions": [
+      "push, pull and conflict state of shared text: no client in the frontend; decide whether the existing backend routes stay or go (backend/knowledge_crdt.rs)"
+    ]
   }
 }

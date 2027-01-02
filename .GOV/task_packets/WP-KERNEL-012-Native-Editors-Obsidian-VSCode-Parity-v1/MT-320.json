@@ -174,5 +174,12 @@
     "non_goals": [
       "Putting code files in the database"
     ]
+  },
+  "carry_over_from_old_code_20270102": {
+    "recorded_at_utc": "2027-01-02T00:49:37Z",
+    "source": "Report of the MT-218 agent on files deleted in product commit 74e22c9b7; old code readable at 74e22c9b7^ under src/frontend/handshake_native/src",
+    "functions": [
+      "tests and spans of a code symbol (backend/knowledge_code_nav.rs)"
+    ]
   }
 }
