@@ -103,10 +103,11 @@ impl DebugPart {
 
     /// Shows the line that a command is for: the one in the editor when the person is there.
     fn to_line(&self, state: &mut State) -> Result<(), String> {
-        match state.place_in_editor().filter(|_| !self.focused) {
-            Some((file, line)) => state.show_file(&file, line),
-            None => Ok(()),
+        if self.focused {
+            return Ok(());
         }
+        let (file, line) = state.place_in_editor().ok_or("Put the cursor in the line first.")?;
+        state.show_file(&file, line)
     }
 }
 
