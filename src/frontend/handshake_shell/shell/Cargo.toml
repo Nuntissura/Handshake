@@ -27,6 +27,15 @@ handshake_shell_parts = { path = "../parts" }
 handshake_shell_app = { path = "../app" }
 handshake_shortcuts = { path = "../../handshake_shortcuts" }
 # The parts of the product window that src/mounted.rs puts into it.
+handshake_code_editor_files = { path = "../../handshake_code_editor/files" }
+handshake_explorer_screen = { path = "../../handshake_code_screens/explorer" }
+handshake_backend_loom = { path = "../../handshake_backend/loom" }
+handshake_git = { path = "../../../backend/handshake_git", default-features = false }
+handshake_source_control_host = { path = "../../handshake_code_screens/source_control/host" }
+handshake_source_control_screen = { path = "../../handshake_code_screens/source_control/screen" }
+handshake_terminal_part = { path = "../../handshake_code_screens/terminal/part" }
+handshake_text_view_session = { path = "../../handshake_text_view/session" }
+handshake_text_part = { path = "../../handshake_text_view/part" }
 handshake_settings_registry = { path = "../../handshake_settings/registry" }
 handshake_settings_view = { path = "../../handshake_settings_view" }
 ui_heartbeat = { path = "../../handshake_host_ports/ui_heartbeat" }

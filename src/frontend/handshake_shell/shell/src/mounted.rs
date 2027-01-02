@@ -3,17 +3,73 @@
 //! this crate's Cargo.toml.
 
 use std::rc::Rc;
+use std::sync::Arc;
 
+use handshake_backend_loom::LoomBackend;
+use handshake_explorer_screen::Signs;
+use handshake_git::PullHow;
 use handshake_settings_registry::Place;
 use handshake_settings_view::{DependenciesPage, Entry};
 use handshake_shell_app::{Act, App};
 use handshake_shell_backend::{Backend, Event};
 use handshake_shell_part::Part;
+use handshake_source_control_host::{Access, BackendHost, Given};
+use handshake_source_control_screen::Choices;
+use handshake_terminal_part::Door;
+use handshake_text_part::OpenFiles;
+use handshake_text_view_session::Assist;
 
-/// The runtime of `backend` does the work of the parts that is not done on the window's thread.
-pub(crate) fn parts(backend: &Backend) -> Vec<Box<dyn Part>> {
-    let dependencies = DependenciesPage::new(backend.runtime().clone(), Vec::new(), Box::new(|| {}));
-    vec![handshake_settings_view::part(vec![Entry::of(Place::Dependencies, Box::new(dependencies))])]
+use crate::following::SharedOwner;
+
+/// Typing without completion, snippets and spelling: every function of [`Assist`] may be left out.
+struct PlainTyping;
+
+impl Assist for PlainTyping {}
+
+/// The runtime of `backend` does the work of the parts that is not done on the window's thread. `files` are the open
+/// files and folders of the whole window, and `owner` whose they are.
+pub(crate) fn parts(
+    backend: &Rc<Backend>,
+    app: &Rc<App>,
+    files: &OpenFiles,
+    terminals: &Door,
+    owner: &SharedOwner,
+) -> Vec<Box<dyn Part>> {
+    let runtime = backend.runtime();
+    let dependencies = DependenciesPage::new(runtime.clone(), Vec::new(), Box::new(|| {}));
+    let source_control = BackendHost::new(source_control(backend, app, files, owner), runtime.clone());
+    let (source_control, _margin) = handshake_source_control_screen::part(Box::new(source_control));
+    vec![
+        handshake_explorer_screen::part(files.clone(), Signs::default()),
+        handshake_text_part::part(files.clone(), Box::new(|| Box::new(PlainTyping))),
+        handshake_terminal_part::part(runtime.clone(), handshake_terminal_part::Settings::default(), terminals),
+        source_control,
+        handshake_settings_view::part(vec![Entry::of(Place::Dependencies, Box::new(dependencies))]),
+    ]
+}
+
+fn source_control(backend: &Rc<Backend>, app: &Rc<App>, files: &OpenFiles, owner: &SharedOwner) -> Given {
+    let (client, state) = (Rc::clone(backend), Rc::clone(app));
+    let access = move || -> Option<Access> {
+        let account = client.account()?;
+        let workspace = state.seen().workspace.clone()?;
+        Some((Arc::new(LoomBackend::new(client.address(), Some(account))), workspace))
+    };
+    let (client, state, owner, opened) = (Rc::clone(backend), Rc::clone(app), Rc::clone(owner), files.clone());
+    let unsaved = files.clone();
+    Given {
+        access: Box::new(access),
+        opened: Box::new(move || {
+            // Only the folders that belong to this account and workspace.
+            let now = (client.account()?.account_id.clone(), state.seen().workspace.clone()?);
+            let same = owner.borrow().as_ref().and_then(Option::as_ref) == Some(&now);
+            same.then(|| opened.folders())
+        }),
+        unsaved: Box::new(move || {
+            unsaved.files().into_iter().filter(|file| file.unsaved).filter_map(|file| file.path).collect()
+        }),
+        choices: Box::new(|| Choices { fetch_every: None, pull: PullHow::Merge }),
+    }
 }
 
 /// The workspaces, settings and layout follow who is signed in, and are stored before the session ends.

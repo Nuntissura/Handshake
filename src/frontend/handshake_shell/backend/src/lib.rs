@@ -227,7 +227,7 @@ impl Backend {
         match (answers, signed_in) {
             (true, true) => "Signed in.".to_owned(),
             (true, false) => "Nobody is signed in. Folders and files on this computer work.".to_owned(),
-            (false, _) => format!("No backend: folders and files on this computer work. {}", self.line().0),
+            (false, _) => "No backend: nobody can sign in now. Folders and files on this computer work.".to_owned(),
         }
     }
 

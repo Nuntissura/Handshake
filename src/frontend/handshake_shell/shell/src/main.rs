@@ -21,6 +21,8 @@ use std::process::ExitCode;
 use handshake_shell::ExitKind;
 
 #[cfg(windows)]
+mod following;
+#[cfg(windows)]
 mod keeper;
 #[cfg(windows)]
 mod mounted;
@@ -61,6 +63,10 @@ fn run() -> ExitCode {
             .map_err(|_| "Windows gave no thread for the state of the app; close other programs and start again")?;
         let app = std::rc::Rc::new(app);
         mounted::connect(&backend, &app);
+        let files = handshake_text_part::open_files()
+            .map_err(|_| "Windows gave no thread for the open files; close other programs and start again")?;
+        let terminals = handshake_terminal_part::Door::default();
+        let owner = following::SharedOwner::default();
         // The Palmistry session: the lease, the version 2 ring, the signed launch and its handshake marker. A refusal at any
         // step is a degrade (no watcher), never a failed start.
         let started = palmistry::start(ring_path);
@@ -73,8 +79,17 @@ fn run() -> ExitCode {
         } = started;
         let outcome = run_program(
             ProgramConfig {
-                parts: mounted::parts(&backend),
-                keeper: Box::new(keeper::Keeper::new(std::rc::Rc::clone(&app))),
+                parts: mounted::parts(&backend, &app, &files, &terminals, &owner),
+                title: "Handshake".to_owned(),
+                keeper: Box::new(following::Following {
+                    keeper: Box::new(keeper::Keeper::new(std::rc::Rc::clone(&app))),
+                    backend: std::rc::Rc::clone(&backend),
+                    app,
+                    files,
+                    terminals,
+                    owner,
+                    project: None,
+                }),
                 backend: Some(backend),
                 ..ProgramConfig::operator_root(ring)
             },
