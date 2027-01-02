@@ -1,0 +1,17 @@
+# WP-KERNEL-012 MT-287: the earlier versions of a note, out of its history.
+[workspace]
+
+[package]
+name = "handshake_note_versions"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Which earlier versions of a note a person sees, their text, and putting one back."
+
+[dependencies]
+handshake_note_interface = { path = "../../../backend/handshake_note/interface" }
+similar = "2"
+
+[profile.dev]
+debug = "line-tables-only"
+incremental = false
