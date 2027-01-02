@@ -1,0 +1,11 @@
+# How a text looks, as plain data (WP-KERNEL-012 MT-285): the settings make it, ../pane and ../drawing follow it.
+[workspace]
+
+[package]
+name = "handshake_text_look"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "What a person can choose about the look of the text editor, as plain data."
+
+[dependencies]

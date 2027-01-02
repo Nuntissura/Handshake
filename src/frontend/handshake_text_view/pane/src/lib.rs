@@ -9,5 +9,5 @@ mod popup;
 mod rows;
 
 pub use bars::Bar;
-pub use handshake_text_drawing::{Blanks, CaretShape, Look, Numbers};
+pub use handshake_text_look::Options;
 pub use pane::{actor, TextPane};

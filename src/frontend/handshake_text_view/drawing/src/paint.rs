@@ -1,30 +1,38 @@
 //! Draws the rows that are laid out.
 
+use handshake_text_look::{CaretShape, CurrentLine, Numbers};
 use kumihimo_ui::design::Design;
-use kumihimo_ui::display::{DisplayList, Prim};
+use kumihimo_ui::display::{Border, DisplayList, Prim};
 use kumihimo_ui::geom::{Point, Rect, Rgba8};
 use kumihimo_ui::paragraph::ParagraphRequest;
 use kumihimo_ui::text::Text;
 use kumihimo_ui::tokens::ColorToken;
 
 use crate::row::Sign;
-use crate::surface::{CaretShape, Numbers, Placed, Shot, Surface, GAP, LANE};
-
-const BAR: f32 = 2.0;
+use crate::surface::{Placed, Shot, Surface, GAP, LANE};
 
 impl Surface {
     /// Draws what was laid out. `carets`: how they look, `None` while they are not shown (without the keyboard, or
     /// between two blinks).
     pub fn draw(&self, design: &Design, text: &mut Text, shot: &Shot<'_>, carets: Option<CaretShape>, list: &mut DisplayList) {
         list.push(Prim::PushScissor(self.area));
-        let current = self.current_lines(shot);
-        let ground = design.color(ColorToken::SurfaceRowHover);
-        for placed in self.placed.iter().filter(|placed| shot.look.current_line && current.contains(&placed.row().line)) {
-            let rect = Rect::xywh(self.area.x0, placed.top, self.area.w(), placed.height);
-            list.push(Prim::Rect { rect, color: ground });
+        let edge = self.area.x0 + self.margin - GAP / 2.0;
+        let ground = match shot.look.current_line {
+            CurrentLine::None => None,
+            CurrentLine::Margin => Some((self.area.x0, edge)),
+            CurrentLine::Text => Some((edge, self.area.x1)),
+            CurrentLine::All => Some((self.area.x0, self.area.x1)),
+        };
+        if let Some((x0, x1)) = ground {
+            let lines = self.current_lines(shot);
+            let color = design.color(ColorToken::SurfaceRowHover);
+            for placed in self.placed.iter().filter(|placed| lines.contains(&placed.row().line)) {
+                let rect = Rect::new(x0, placed.top, x1, placed.top + placed.height);
+                list.push(Prim::Rect { rect, color });
+            }
         }
         self.draw_margin(design, text, shot, list);
-        let words = Rect::new(self.area.x0 + self.margin - GAP / 2.0, self.area.y0, self.area.x1, self.area.y1);
+        let words = Rect::new(edge, self.area.y0, self.area.x1, self.area.y1);
         list.push(Prim::PushScissor(words));
         for column in &shot.look.rulers {
             let x = self.area.x0 + self.margin + *column as f32 * self.glyph - self.scroll_x;
@@ -79,6 +87,7 @@ impl Surface {
             let number = match (look.numbers, lines.last()) {
                 (Numbers::Off, _) => continue,
                 (Numbers::Relative, Some(caret)) if *caret != line => caret.abs_diff(line),
+                (Numbers::Tenth, _) if (line + 1) % 10 != 0 && !lines.contains(&line) => continue,
                 _ => line + 1,
             };
             let words = number.to_string();
@@ -107,12 +116,13 @@ impl Surface {
 
     fn draw_carets(&self, design: &Design, shot: &Shot<'_>, shape: CaretShape, list: &mut DisplayList) {
         let color = design.color(ColorToken::TextPrimary);
+        let bar = |place: Rect, width: f32| Rect::xywh(place.x0 - width / 2.0, place.y0, width, place.h());
         for (index, caret) in shot.carets.iter().enumerate() {
             // The input method says where it types, or that no caret is shown.
             if let Some(placed) = self.composing().filter(|_| index + 1 == shot.carets.len()) {
                 if let Some(place) = placed.laid.composing_caret() {
-                    let place = self.in_part(placed, place);
-                    list.push(Prim::Rect { rect: Rect::xywh(place.x0 - BAR / 2.0, place.y0, BAR, place.h()), color });
+                    let rect = bar(self.in_part(placed, place), shot.look.caret_width);
+                    list.push(Prim::Rect { rect, color });
                 }
                 continue;
             }
@@ -121,9 +131,16 @@ impl Surface {
             let letter = placed.and_then(|placed| Some(self.in_part(placed, placed.laid.letter(caret.at - placed.row().start)?)));
             let letter = letter.unwrap_or(Rect { x1: place.x0 + self.glyph, ..place });
             let (rect, color) = match shape {
-                CaretShape::Bar => (Rect::xywh(place.x0 - BAR / 2.0, place.y0, BAR, place.h()), color),
+                CaretShape::Bar => (bar(place, shot.look.caret_width), color),
+                CaretShape::ThinBar => (bar(place, 1.0), color),
                 CaretShape::Block => (letter, Rgba8 { a: 110, ..color }),
                 CaretShape::Under => (Rect { y0: letter.y1 - 2.0, ..letter }, color),
+                CaretShape::ThinUnder => (Rect { y0: letter.y1 - 1.0, ..letter }, color),
+                CaretShape::Frame => {
+                    let border = Some(Border { width: 1.0, color });
+                    list.push(Prim::RRect { rect: letter, radius: 0.0, fill: Rgba8::TRANSPARENT, border });
+                    continue;
+                }
             };
             list.push(Prim::Rect { rect, color });
         }

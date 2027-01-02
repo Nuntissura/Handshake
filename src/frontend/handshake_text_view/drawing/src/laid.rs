@@ -3,6 +3,7 @@
 use std::ops::Range;
 use std::sync::Arc;
 
+use handshake_text_look::Blanks;
 use kumihimo_ui::composition::{CompositionState, Overlay};
 use kumihimo_ui::design::Design;
 use kumihimo_ui::display::{Border, DisplayList, Prim};
@@ -12,18 +13,6 @@ use kumihimo_ui::text::Text;
 use kumihimo_ui::tokens::ColorToken;
 
 use crate::row::{MarkLook, Row, Shown};
-
-/// Which blanks are visible.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Blanks {
-    None,
-    /// All but a single space between two words.
-    Boundary,
-    #[default]
-    Selection,
-    Trailing,
-    All,
-}
 
 /// How a row is laid out.
 #[derive(Clone, Copy, Debug, PartialEq)]

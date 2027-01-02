@@ -1,18 +1,34 @@
 //! The rows of a view with their colours and marks, as they are drawn.
 
 use std::ops::Range;
+use std::sync::Arc;
 
 use handshake_text_drawing::{Instead, Mark, MarkLook, Row};
-use handshake_text_view_session::{Row as Given, TextDocument};
+use handshake_text_look::{Options, Pairs};
+use handshake_text_view_session::{Row as Given, TextView};
 use kumihimo_ui::design::Design;
+use kumihimo_ui::geom::Rgba8;
+use kumihimo_ui::tokens::ColorToken;
 
 use crate::colors;
 
-/// Also says whether more colours come soon.
-pub(crate) fn drawn(given: Vec<Given>, document: &TextDocument, tab: usize, design: &Design) -> (Vec<Row>, bool) {
+/// The rows of `view` that are in sight. Also says whether more colours come soon.
+pub(crate) fn drawn(view: &mut TextView, options: &Options, tab: usize, design: &Design) -> (Vec<Row>, bool) {
+    let document = Arc::clone(view.document());
     let length = document.text().0.len_bytes();
-    let mut rows: Vec<Row> = given.into_iter().map(|row| plain(row, length)).collect();
-    guides(&mut rows, tab.max(1));
+    let mut rows: Vec<Row> = view.rows().0.into_iter().map(|row| plain(row, length)).collect();
+    if options.guides {
+        guides(&mut rows, tab.max(1));
+    }
+    if options.active_guide {
+        active_guide(&mut rows, view.caret());
+    }
+    let pair = match options.pairs {
+        Pairs::Never => None,
+        Pairs::Near => view.bracket_pair(false),
+        Pairs::Always => view.bracket_pair(true),
+    };
+    let quiet = design.color(ColorToken::TextTertiary);
     let mut more = false;
     let mut at = 0;
     while at < rows.len() {
@@ -22,23 +38,58 @@ pub(crate) fn drawn(given: Vec<Given>, document: &TextDocument, tab: usize, desi
             last += 1;
         }
         let range = rows[at].start..end(&rows[last]);
+        let rows = &mut rows[at..=last];
         let (spans, coming) = document.colours(range.clone());
         more |= coming;
         for span in spans {
             let color = colors::of_scope(design, span.scope);
-            each(&mut rows[at..=last], &span.byte_range, |row, own| {
+            each(rows, &span.byte_range, |row, own| {
                 if !own.is_empty() {
                     row.colors.push((own, color));
                 }
             });
         }
+        if options.bracket_colors {
+            for bracket in view.brackets(range.clone()) {
+                let color = colors::of_bracket(design, bracket.depth, bracket.partner.is_some());
+                each(rows, &(bracket.at..bracket.at + 1), |row, own| recolor(&mut row.colors, own, color));
+            }
+        }
+        if options.same_words {
+            let look = MarkLook::Fill(Rgba8 { a: 60, ..quiet });
+            for place in view.same_words(range.clone()) {
+                each(rows, &place, |row, own| row.marks.push(Mark { range: own, look }));
+            }
+        }
+        for bracket in pair.into_iter().flatten().filter(|at| range.contains(at)) {
+            let look = MarkLook::Frame(quiet);
+            each(rows, &(bracket..bracket + 1), |row, own| row.marks.push(Mark { range: own, look }));
+        }
         for mark in document.marks(range) {
             let look = MarkLook::Wave(colors::of_mark(design, mark.kind));
-            each(&mut rows[at..=last], &mark.range, |row, own| row.marks.push(Mark { range: own, look }));
+            each(rows, &mark.range, |row, own| row.marks.push(Mark { range: own, look }));
         }
         at = last + 1;
     }
     (rows, more)
+}
+
+/// Gives these bytes this colour, also where they have another one. The colours stay in order.
+fn recolor(colors: &mut Vec<(Range<usize>, Rgba8)>, range: Range<usize>, color: Rgba8) {
+    if range.is_empty() {
+        return;
+    }
+    let first = colors.partition_point(|(own, _)| own.end <= range.start);
+    let last = first + colors[first..].partition_point(|(own, _)| own.start < range.end);
+    let mut new = Vec::with_capacity(3);
+    if let Some((own, old)) = colors[first..last].first().filter(|(own, _)| own.start < range.start) {
+        new.push((own.start..range.start, *old));
+    }
+    new.push((range.clone(), color));
+    if let Some((own, old)) = colors[first..last].last().filter(|(own, _)| own.end > range.end) {
+        new.push((range.end..own.end, *old));
+    }
+    colors.splice(first..last, new);
 }
 
 fn end(row: &Row) -> usize {
@@ -86,4 +137,14 @@ fn guides(rows: &mut [Row], tab: usize) {
         }
         row.guides = below;
     }
+}
+
+/// The guide around the line of the caret, as far as it goes.
+fn active_guide(rows: &mut [Row], caret: usize) {
+    let Some(at) = rows.partition_point(|row| row.start <= caret).checked_sub(1) else { return };
+    let Some(level) = rows[at].guides.checked_sub(1) else { return };
+    let (above, below) = rows.split_at_mut(at);
+    let inside = |row: &&mut Row| row.guides > level || !row.first;
+    let around = above.iter_mut().rev().take_while(inside).chain(below.iter_mut().take_while(inside));
+    around.filter(|row| row.first).for_each(|row| row.guide = Some(level));
 }

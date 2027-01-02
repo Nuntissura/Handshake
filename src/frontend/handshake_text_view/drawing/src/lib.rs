@@ -12,7 +12,8 @@ mod paint;
 mod row;
 mod surface;
 
+pub use handshake_text_look::{Blanks, CaretShape, CurrentLine, Numbers};
 pub use heights::{Heights, Special};
-pub use laid::{Blanks, LaidRow, RowLook};
+pub use laid::{LaidRow, RowLook};
 pub use row::{Instead, Mark, MarkLook, Row, Sign};
-pub use surface::{Caret, CaretShape, Hit, Look, Numbers, Shot, Surface, Zone};
+pub use surface::{Caret, Hit, Look, Shot, Surface, Zone};

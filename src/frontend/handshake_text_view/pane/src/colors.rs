@@ -16,8 +16,22 @@ pub(crate) fn of_scope(design: &Design, scope: HighlightScope) -> Rgba8 {
         HighlightScope::Operator => return design.color(ColorToken::TextSecondary),
         HighlightScope::Other => return design.color(ColorToken::TextPrimary),
     };
+    either(design, dark, light)
+}
+
+fn either(design: &Design, dark: u32, light: u32) -> Rgba8 {
     let [_, r, g, b] = u32::to_be_bytes(if design.base() == Theme::Dark { dark } else { light });
     Rgba8 { r, g, b, a: 255 }
+}
+
+/// `depth` is counted from 0. A bracket without its other half stands out.
+pub(crate) fn of_bracket(design: &Design, depth: usize, has_partner: bool) -> Rgba8 {
+    const DEPTHS: [(u32, u32); 3] = [(0xff_d7_00, 0x04_31_fa), (0xda_70_d6, 0x31_93_31), (0x17_9f_ff, 0x7b_38_14)];
+    if !has_partner {
+        return design.color(ColorToken::StatusError);
+    }
+    let (dark, light) = DEPTHS[depth % DEPTHS.len()];
+    either(design, dark, light)
 }
 
 pub(crate) fn of_mark(design: &Design, kind: MarkKind) -> Rgba8 {

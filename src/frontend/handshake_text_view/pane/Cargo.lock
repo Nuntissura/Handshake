@@ -830,8 +830,13 @@ dependencies = [
 name = "handshake_text_drawing"
 version = "0.1.0"
 dependencies = [
+ "handshake_text_look",
  "kumihimo-ui",
 ]
+
+[[package]]
+name = "handshake_text_look"
+version = "0.1.0"
 
 [[package]]
 name = "handshake_text_mechanics"
@@ -851,6 +856,7 @@ dependencies = [
  "handshake_shell_part",
  "handshake_shell_window",
  "handshake_text_drawing",
+ "handshake_text_look",
  "handshake_text_view_session",
  "kumihimo-ui",
 ]

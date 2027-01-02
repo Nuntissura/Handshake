@@ -8,12 +8,15 @@ use handshake_shell_part::{
     node_key, CaretPlace, CursorShape, LogicalRect, MotionPreference, PartContext, PartFrame, PartInput, PartText,
 };
 use handshake_shell_window::{Origin, PointerButton};
-use handshake_text_drawing::{Blanks, Caret, CaretShape, Heights, Look, Numbers, Shot, Surface, Zone};
-use handshake_text_view_session::{Actor, Assist, Composition, Cursor, ListEntry, TextDocument, TextView};
+use handshake_text_drawing::{Caret, Heights, Hit, Look, Shot, Surface, Zone};
+use handshake_text_look::{Options, Wrap, SIZES};
+use handshake_text_view_session::{Actor, Assist, Composition, Cursor, ListEntry, TextDocument, TextView, Wrap as Wrapping};
 use kumihimo_ui::composition::{CompositionEvent, CompositionState};
 use kumihimo_ui::controls::Key;
+use kumihimo_ui::display::Prim;
 use kumihimo_ui::geom::{Point, Rect};
 use kumihimo_ui::paragraph::RunStyle;
+use kumihimo_ui::tokens::ColorToken;
 use kumihimo_ui::tree::Axis;
 
 use crate::bars::Bar;
@@ -29,6 +32,23 @@ const LANE: f32 = 12.0;
 const BESIDE: f32 = 4.0;
 /// Of every menu, under what the assist adds.
 const USUAL: [(&str, &str); 4] = [("cut", "Cut"), ("copy", "Copy"), ("paste", "Paste"), ("select_all", "Select All")];
+
+/// What the pointer does while its button is down.
+struct Drag {
+    at: Point,
+    what: Dragged,
+}
+
+enum Dragged {
+    Selecting,
+    /// A block, with columns also behind the ends of the lines.
+    Box,
+    /// Selected text, from where it was pressed to where it would go: `None` until the pointer moved.
+    Moving { pressed: Caret, to: Option<Caret> },
+}
+
+/// How far the pointer moves before selected text goes along, in logical pixels.
+const PULL: f32 = 4.0;
 
 /// The menu of the right button.
 pub(crate) struct Menu {
@@ -48,6 +68,9 @@ pub struct TextPane {
     /// The revision and the cursors that the assist knows.
     told: u64,
     told_cursors: Vec<Cursor>,
+    options: Options,
+    /// What the person added to the size of the letters here, in logical pixels.
+    zoom: f32,
     look: Look,
     pub(crate) surface: Surface,
     composed: CompositionState,
@@ -56,8 +79,7 @@ pub struct TextPane {
     scroll_x: f32,
     down: Bar,
     across: Bar,
-    /// The pointer, while it selects.
-    selecting: Option<Point>,
+    drag: Option<Drag>,
     /// Since when the caret stands still.
     still: Instant,
     pub(crate) popup: Popup,
@@ -68,17 +90,7 @@ impl TextPane {
     /// `id` is that of the field for assistive tools: it begins with the id of the part and a dot. `name` is what a screen
     /// reader says, for example the name of the file.
     pub fn new(id: &str, name: &str, document: Arc<TextDocument>) -> Self {
-        let look = Look {
-            style: RunStyle { size: 14.0, weight: 400, mono: true, tnum: false },
-            line_height: 20.0,
-            tab: 4,
-            numbers: Numbers::On,
-            folds: true,
-            rulers: Vec::new(),
-            blanks: Blanks::Selection,
-            current_line: true,
-            wraps: false,
-        };
+        let options = Options::default();
         Self {
             id: id.to_owned(),
             name: name.to_owned(),
@@ -86,7 +98,9 @@ impl TextPane {
             told_cursors: Vec::new(),
             view: TextView::new(document),
             assist: None,
-            look,
+            look: look_of(&options, 0.0),
+            options,
+            zoom: 0.0,
             surface: Surface::default(),
             composed: CompositionState::default(),
             area: Rect::default(),
@@ -94,7 +108,7 @@ impl TextPane {
             scroll_x: 0.0,
             down: Bar::new(Axis::Column),
             across: Bar::new(Axis::Row),
-            selecting: None,
+            drag: None,
             still: Instant::now(),
             popup: Popup::default(),
             menu: None,
@@ -105,9 +119,26 @@ impl TextPane {
         &mut self.view
     }
 
-    /// Letters, line numbers, rulers and visible blanks. The width of a tab and the wrapping come from the text.
-    pub fn look(&mut self) -> &mut Look {
-        &mut self.look
+    /// What the person chose about the look. What was changed here with a command stays until the choice changes.
+    pub fn set_options(&mut self, options: &Options) {
+        if *options == self.options {
+            return;
+        }
+        self.view.set_wrap(match options.wrap {
+            Wrap::Off => Wrapping::Off,
+            Wrap::Window => Wrapping::Window,
+            Wrap::Column(column) => Wrapping::Column(column),
+            Wrap::Bounded(column) => Wrapping::Bounded(column),
+        });
+        self.view.set_scroll_beyond(options.beyond_last);
+        self.options = options.clone();
+        self.look = look_of(&self.options, self.zoom);
+    }
+
+    /// Makes the letters larger or smaller than chosen; 0 takes that back.
+    pub fn set_zoom(&mut self, zoom: f32) {
+        self.zoom = zoom.clamp(SIZES.start() - self.options.size, SIZES.end() - self.options.size);
+        self.look = look_of(&self.options, self.zoom);
     }
 
     /// Takes part in the typing from now on.
@@ -164,7 +195,8 @@ impl TextPane {
         let document = Arc::clone(self.view.document());
         document.take_incoming();
         self.look.tab = document.indent().width;
-        self.look.wraps = self.view.wraps();
+        // Lines that go on behind a column can be wider than the view.
+        self.look.wraps = self.view.wraps() && !matches!(self.options.wrap, Wrap::Column(_));
         let words = Rect::new(area.x0, area.y0, (area.x1 - LANE).max(area.x0), area.y1);
         let lines = document.text().0.len_lines();
         let (glyph, room) = self.surface.measure(frame.text, &self.look, words, lines);
@@ -173,12 +205,11 @@ impl TextPane {
         self.tell();
         self.with_assist(|assist, view| assist.frame(view));
         self.tell();
-        if self.select_beside() {
+        if self.drag_beside() {
             frame.again = Some(SOON);
         }
-        let (given, _) = self.view.rows();
         let (scrolled, furthest) = self.view.scrolled();
-        let (rows, more) = rows::drawn(given, &document, self.look.tab, frame.design);
+        let (rows, more) = rows::drawn(&mut self.view, &self.options, self.look.tab, frame.design);
         if more || self.view.is_waiting() {
             frame.again = Some(SOON);
         }
@@ -208,9 +239,15 @@ impl TextPane {
         self.scroll_x = if self.look.wraps { 0.0 } else { self.scroll_x.clamp(0.0, (widest - room).max(0.0)) };
         self.surface.scroll_to_x(self.scroll_x);
 
-        let shape = if self.view.overtypes() { CaretShape::Block } else { CaretShape::Bar };
+        let shape = if self.view.overtypes() { self.options.overtype_caret } else { self.options.caret };
         let carets = self.blink(frame).then_some(shape);
         self.surface.draw(frame.design, frame.text, &shot, carets, frame.list);
+        if let Some(Drag { what: Dragged::Moving { to: Some(to), .. }, .. }) = &self.drag {
+            if let Some(place) = self.surface.caret(*to).filter(|place| words.contains(Point::new(place.x0, place.y0))) {
+                let rect = Rect { x1: place.x0 + 2.0, ..place };
+                frame.list.push(Prim::Rect { rect, color: frame.design.color(ColorToken::AccentBase) });
+            }
+        }
 
         let lane = Rect::new(words.x1, area.y0, area.x1, area.y1);
         self.down.place(lane, f64::from(furthest + area.h()), area.h(), line);
@@ -238,7 +275,7 @@ impl TextPane {
 
     /// Whether the caret is seen now. Asks for the frame in which that changes.
     fn blink(&self, frame: &mut PartFrame<'_>) -> bool {
-        if !frame.focused || frame.motion != MotionPreference::Normal {
+        if !frame.focused || !self.options.blinks || frame.motion != MotionPreference::Normal {
             return frame.focused;
         }
         let since = self.still.elapsed().as_millis();
@@ -247,9 +284,9 @@ impl TextPane {
         since / BLINK.as_millis() % 2 == 0
     }
 
-    /// The pointer is held above or under the text: scrolls, and selects up to there.
-    fn select_beside(&mut self) -> bool {
-        let Some(at) = self.selecting else { return false };
+    /// The pointer is held above or under the text: scrolls, and drags on up to there.
+    fn drag_beside(&mut self) -> bool {
+        let Some(at) = self.drag.as_ref().map(|drag| drag.at) else { return false };
         let beyond = (at.y - self.area.y0).min(0.0) + (at.y - self.area.y1).max(0.0);
         if beyond == 0.0 {
             return false;
@@ -261,9 +298,19 @@ impl TextPane {
     }
 
     fn drag_to(&mut self, at: Point) {
-        if let Some(hit) = self.surface.hit(at) {
-            self.view.drag(hit.caret.at);
+        let (Some(drag), Some(hit)) = (&mut self.drag, self.surface.hit(at)) else { return };
+        let moved = (at.x - drag.at.x).abs().max((at.y - drag.at.y).abs());
+        match &mut drag.what {
+            Dragged::Selecting => _ = self.view.drag(hit.caret.at),
+            Dragged::Box => _ = self.view.drag_box(hit.line, seen_column(&self.view, &hit)),
+            Dragged::Moving { to, .. } => {
+                if to.is_none() && moved < PULL {
+                    return;
+                }
+                *to = Some(hit.caret);
+            }
         }
+        drag.at = at;
     }
 
     /// Where the person works here, for the conditions of shortcuts. With the menu open it is nowhere, so that the keys
@@ -333,13 +380,21 @@ impl TextPane {
                 self.still = Instant::now();
                 match button {
                     PointerButton::Primary => self.press(*at, *clicks, mods.shift, mods.alt, context),
+                    PointerButton::Middle => self.press_box(*at, false),
                     PointerButton::Secondary => self.open_menu(*at),
                     _ => return false,
                 }
             }
             PartInput::PointerMoved { at, .. } => return self.pointer_moved(*at, context),
-            PartInput::PointerUp { button: PointerButton::Primary, .. } => self.release(),
+            PartInput::PointerUp { button: PointerButton::Primary | PointerButton::Middle, mods, .. } => {
+                self.release(mods.command, by);
+            }
             PartInput::Wheel { at, x, y, mods } if self.contains(*at) => {
+                if mods.command && self.options.wheel_zoom {
+                    self.set_zoom(self.zoom - y.signum());
+                    return true;
+                }
+                let (x, y) = (&(x * self.options.wheel), &(y * self.options.wheel));
                 // Shift turns the wheel sideways. What is too far is taken back when it is drawn.
                 let (x, y) = if mods.shift && *x == 0.0 { (*y, 0.0) } else { (*x, *y) };
                 self.view.scroll(y);
@@ -353,7 +408,9 @@ impl TextPane {
                 self.still = Instant::now();
                 self.focused = *on;
                 if !on {
-                    self.release();
+                    // Nothing is dragged to another place without the keyboard.
+                    self.drag = self.drag.take().filter(|drag| !matches!(drag.what, Dragged::Moving { .. }));
+                    self.release(false, by);
                 }
                 self.assist_with(context, |assist, view| assist.moved(view, *on));
             }
@@ -413,10 +470,26 @@ impl TextPane {
                 if taken == Some(true) {
                     return;
                 }
+                if extend && add {
+                    return self.press_box(at, true);
+                }
+                let selected = self.view.selections().is_selected(hit.caret.at);
+                let bare = clicks == 1 && !extend && !add && !self.view.is_read_only();
+                if selected && bare && self.options.drag_text {
+                    self.drag = Some(Drag { at, what: Dragged::Moving { pressed: hit.caret, to: None } });
+                    return;
+                }
                 self.view.press(hit.caret.at, hit.caret.ends_row, clicks, extend, add);
             }
         }
-        self.selecting = Some(at);
+        self.drag = Some(Drag { at, what: Dragged::Selecting });
+    }
+
+    /// `from_caret`: the block begins at the caret, and not at the pointer.
+    fn press_box(&mut self, at: Point, from_caret: bool) {
+        let Some(hit) = self.surface.hit(at).filter(|_| !self.composed.composing()) else { return };
+        self.view.press_box(hit.line, seen_column(&self.view, &hit), from_caret);
+        self.drag = Some(Drag { at, what: Dragged::Box });
     }
 
     fn pointer_moved(&mut self, at: Point, context: &mut PartContext<'_>) -> bool {
@@ -427,8 +500,7 @@ impl TextPane {
         } else if let Some(to) = self.across.drag(context.design, at, self.scroll_x.into()) {
             self.scroll_x = to as f32;
             context.redraw();
-        } else if self.selecting.is_some() {
-            self.selecting = Some(at);
+        } else if self.drag.is_some() {
             self.drag_to(at);
             self.tell();
             context.cursor(CursorShape::Text);
@@ -447,9 +519,21 @@ impl TextPane {
         true
     }
 
-    fn release(&mut self) {
-        if self.selecting.take().is_some() {
-            self.view.release();
+    /// The button went up. `copy`: dragged text also stays where it was.
+    fn release(&mut self, copy: bool, by: Actor) {
+        match self.drag.take().map(|drag| drag.what) {
+            Some(Dragged::Moving { to: Some(to), .. }) => {
+                if !self.view.selections().is_selected(to.at) {
+                    self.view.move_selected(to.at, copy, by);
+                }
+            }
+            // It was only a click in the selected text.
+            Some(Dragged::Moving { pressed, to: None }) => {
+                self.view.press(pressed.at, pressed.ends_row, 1, false, false);
+                self.view.release();
+            }
+            Some(_) => self.view.release(),
+            None => {}
         }
         self.down.release();
         self.across.release();
@@ -546,6 +630,36 @@ impl TextPane {
         let (scroll_x, scroll_y) = (f64::from(self.area.x0), f64::from(self.area.y0));
         let caret = CaretPlace { viewport: rect(self.area), caret: rect(place), scroll_x, scroll_y };
         Some(PartText { field: node_key(&self.id), accepts_ime: !self.view.is_read_only(), caret })
+    }
+}
+
+/// The column of the pointer in its line, counted from 0, also behind the end of it.
+fn seen_column(view: &TextView, hit: &Hit) -> usize {
+    if hit.is_first {
+        return hit.column;
+    }
+    // A later row of a line that wraps.
+    let (text, _) = view.document().text();
+    let before = text.byte_slice_to_string(text.line_to_byte(hit.line).unwrap_or(hit.caret.at)..hit.caret.at);
+    let tab = view.document().indent().width.max(1);
+    before.chars().fold(0, |at, letter| if letter == '\t' { (at / tab + 1) * tab } else { at + 1 })
+}
+
+/// The look of a view that is zoomed by this many logical pixels. The width of a tab and the wrapping are those of the
+/// text when it is drawn.
+fn look_of(options: &Options, zoom: f32) -> Look {
+    let size = (options.size + zoom).clamp(*SIZES.start(), *SIZES.end());
+    Look {
+        style: RunStyle { size, weight: if options.bold { 700 } else { 400 }, mono: true, tnum: false },
+        line_height: options.line_height_of(size),
+        tab: 4,
+        numbers: options.numbers,
+        folds: options.folds,
+        rulers: options.rulers.clone(),
+        blanks: options.blanks,
+        current_line: options.current_line,
+        caret_width: if options.caret_width > 0.0 { options.caret_width } else { 2.0 },
+        wraps: false,
     }
 }
 

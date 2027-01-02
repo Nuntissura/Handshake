@@ -2,33 +2,15 @@
 
 use std::ops::Range;
 
+use handshake_text_look::{Blanks, CurrentLine, Numbers};
 use kumihimo_ui::composition::CompositionState;
 use kumihimo_ui::geom::{Point, Rect};
 use kumihimo_ui::paragraph::{ParagraphRequest, RunStyle, TextRunData};
 use kumihimo_ui::text::Text;
 
 use crate::heights::Heights;
-use crate::laid::{Blanks, LaidRow, RowLook};
+use crate::laid::{LaidRow, RowLook};
 use crate::row::Row;
-
-/// The numbers in the margin.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Numbers {
-    Off,
-    #[default]
-    On,
-    /// The distance to the line of the caret.
-    Relative,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum CaretShape {
-    #[default]
-    Bar,
-    /// Overtyping, and the command mode of Vim.
-    Block,
-    Under,
-}
 
 /// How a view shows its text.
 #[derive(Clone, Debug, PartialEq)]
@@ -43,8 +25,9 @@ pub struct Look {
     /// Vertical lines behind these columns.
     pub rulers: Vec<usize>,
     pub blanks: Blanks,
-    /// The line of the caret has a ground of its own.
-    pub current_line: bool,
+    pub current_line: CurrentLine,
+    /// The width of a caret that is a bar.
+    pub caret_width: f32,
     /// Lines go on in the next row: then nothing scrolls sideways, and lines from right to left stand at the right.
     pub wraps: bool,
 }
@@ -98,6 +81,8 @@ pub struct Hit {
     /// The number of the row, and its line.
     pub row: usize,
     pub line: usize,
+    /// It is the first row of its line.
+    pub is_first: bool,
     pub caret: Caret,
     /// The column of the pointer, also where the row has no text: for selecting columns.
     pub column: usize,
@@ -290,6 +275,7 @@ impl Surface {
             zone,
             row: placed.row().number,
             line: placed.row().line,
+            is_first: placed.row().first,
             caret: Caret { at: placed.row().start + inside, ends_row },
             column: ((point.x - margin + self.scroll_x) / self.glyph.max(1.0)).round().max(0.0) as usize,
         })

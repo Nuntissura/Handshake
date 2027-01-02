@@ -6,8 +6,13 @@ version = 4
 name = "handshake_text_drawing"
 version = "0.1.0"
 dependencies = [
+ "handshake_text_look",
  "kumihimo-ui",
 ]
+
+[[package]]
+name = "handshake_text_look"
+version = "0.1.0"
 
 [[package]]
 name = "kumihimo-ui"
