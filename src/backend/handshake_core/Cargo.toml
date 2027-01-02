@@ -105,6 +105,7 @@ handshake_workflow_lifecycle = { path = "../handshake_workflow_lifecycle" }
 handshake_model_lane_routing = { path = "../handshake_model_lane_routing" }
 handshake_resource_scope = { path = "../handshake_resource_scope" }
 handshake_document_surreal = { path = "../handshake_document_surreal" }
+handshake_editor_store = { path = "../handshake_editor_store" }
 handshake_companion = { path = "../handshake_companion" }
 handshake_capability_registry_document = { path = "../handshake_capability_registry_document" }
 handshake_contact_sheet = { path = "../handshake_contact_sheet" }

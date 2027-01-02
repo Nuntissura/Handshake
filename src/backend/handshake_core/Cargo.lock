@@ -3065,6 +3065,7 @@ dependencies = [
  "handshake_dexterity",
  "handshake_document",
  "handshake_document_surreal",
+ "handshake_editor_store",
  "handshake_git",
  "handshake_job_admission",
  "handshake_member_enrollment",
@@ -3178,6 +3179,23 @@ dependencies = [
  "serde_json",
  "surrealdb-types",
  "tracing",
+]
+
+[[package]]
+name = "handshake_editor_store"
+version = "0.1.0"
+dependencies = [
+ "async-trait",
+ "axum 0.7.9",
+ "base64 0.22.1",
+ "flate2",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "surrealdb-types",
+ "tokio",
+ "tracing",
+ "unicode-normalization",
 ]
 
 [[package]]

@@ -249,6 +249,7 @@ pub mod code_nav_index;
 pub mod console_stream;
 pub mod debug_adapter;
 pub mod diagnostics;
+pub mod editor_store;
 pub mod flight_recorder;
 pub mod governance_pack;
 pub mod jobs;
@@ -322,6 +323,7 @@ pub fn routes(state: AppState, terminals: terminal::OpenTerminals) -> Router {
         .merge(atelier_ckc_prompt_feedback::routes(state.clone()))
         .merge(atelier_ckc_ops::routes(state.clone()))
         .merge(atelier_ckc_sheets::routes(state.clone()));
+    let editor_store_routes = editor_store::routes(state.clone());
     let opened_folders_routes = opened_folders::routes(state.clone());
     let source_control_routes = source_control::routes(state.clone());
     let stage_routes = stage::routes(state.clone());
@@ -356,6 +358,7 @@ pub fn routes(state: AppState, terminals: terminal::OpenTerminals) -> Router {
         .merge(memory_routes)
         .merge(user_manual_routes)
         .merge(atelier_routes)
+        .merge(editor_store_routes)
         .merge(opened_folders_routes)
         .merge(source_control_routes)
         .merge(stage_routes)
