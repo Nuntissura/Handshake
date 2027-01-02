@@ -156,12 +156,12 @@
     "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
   },
   "lifecycle": {
-    "status": "PENDING",
+    "status": "IN_PROGRESS",
     "depends_on": [
       "MT-214"
     ],
     "blocks": [],
-    "active": false,
+    "active": true,
     "validator_verdict": "PENDING",
     "claimed_by": null,
     "completed_by": null,
@@ -209,5 +209,15 @@
       "old key tables in handshake_native go with MT-220",
       "independent check"
     ]
+  },
+  "progress_20270102": {
+    "recorded_at_utc": "2027-01-02T03:31:12Z",
+    "commits": [
+      "78e542874",
+      "f8f7fbe1f",
+      "c4435d3a8"
+    ],
+    "done": "Logic done.",
+    "open": "Use in the new window; independent check."
   }
 }

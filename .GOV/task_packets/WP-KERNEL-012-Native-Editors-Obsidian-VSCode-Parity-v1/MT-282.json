@@ -165,5 +165,17 @@
     "non_goals": [
       "Extension stores and third-party extensions"
     ]
+  },
+  "progress_20270102": {
+    "recorded_at_utc": "2027-01-02T03:31:12Z",
+    "commits": [
+      "db1f322f3",
+      "7df0aeaf4",
+      "257134fa5",
+      "1e047ab90",
+      "929f86a01"
+    ],
+    "done": "Debuggers, test explorer, coverage and the list of programs left running work as logic.",
+    "open": "The screens in the new window."
   }
 }

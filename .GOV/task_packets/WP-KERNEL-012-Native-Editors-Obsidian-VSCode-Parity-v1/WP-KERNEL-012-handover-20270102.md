@@ -1,7 +1,7 @@
 ---
 file_id: WP-KERNEL-012-handover-20270102
 file_kind: handover
-updated_at: 2027-01-02T02:45:00+01:00
+updated_at: 2027-01-02T04:31:00+01:00
 ---
 
 <topic id="start-here" status="current" wp="WP-KERNEL-012">
@@ -12,7 +12,7 @@ The Operator has no technical knowledge. Talk plain language, conclusion first, 
 
 Places, all under `Handshake Worktrees/`:
 - Kernel (governance): `wt-gov-kernel`, branch `gov_kernel`.
-- Product: `wt-012-modules`, branch `feat/WP-KERNEL-012-modules`, base ead4413ec. `github` is the GitHub remote; `origin` is a local folder. `feat/WP-KERNEL-012` is still at ead4413ec, so it can be fast-forwarded. It is checked out in `app-next-1`, which must not be edited.
+- Product: `wt-012-modules`, branch `feat/WP-KERNEL-012-modules`, base ead4413ec. `github` is the GitHub remote; `origin` is a local folder. GitHub's `feat/WP-KERNEL-012` was fast-forwarded to 53cd821b1 (118 commits); push again after new commits. The branch is checked out in `app-next-1`, which must not be edited.
 - Artifacts: `Handshake_Artifacts/WP-KERNEL-012`. Build folders: `C:/.temp/WP-KERNEL-012/modules/`.
 - Build: `cargo +1.97.1-x86_64-pc-windows-msvc --locked`, `CARGO_INCREMENTAL=0`. Large builds one per disk through `Handshake_Artifacts/WP-KERNEL-012/teams/slot.sh`.
 
@@ -22,26 +22,23 @@ Places, all under `Handshake Worktrees/`:
 
 # Order of work
 
-1. Now: SurrealDB 3.3.5 with schema revision 182, then one joint backend check (MT-279, MT-120), one build, one live run of only the criteria that need the running app.
-2. Independent checks by a model that did not write the work: MT-120, 225, 229, 221, 216, 217, 218, then record them.
-3. MT-231 (after MT-225 and MT-229), MT-232, then connect MT-278; only then does the new window open.
-4. HSKernel MT-233 to 255, MT-256, Loom MT-257 to 265, CastKit MT-266 to 274, last MT-275, 276, 277. Notes MT-281 to 320 as in `WP-KERNEL-012-microtask-rewrite-20270101.json`.
-5. Merge to `feat/WP-KERNEL-012` without force, push, verify, remove the temporary branch and worktree.
+1. Now: release build of the backend and the joint check (MT-120, 279, 299) from one tree; app and palmistry from the newest commit that compiles.
+2. The owner opens three small projects and trusts their folders, then the one live run (`MT-225/modules/live-3/go.sh`), then the filter run of MT-225.
+3. Independent checks for MT-120, 214 (AC214-9), 216, 217, 218, 225; then record them. MT-229 passes as soon as a build contains 99e31a92d.
+4. Alongside, in the new window: MT-285 code editor, MT-295 terminal, MT-290 workbench, settings and dependencies (MT-299, 319).
+5. MT-231 after MT-225 and MT-229, MT-232, HSKernel MT-233 to 255, MT-256, Loom MT-257 to 265, CastKit MT-266 to 274, last MT-275, 276, 277. Notes MT-284 to 320 as in `WP-KERNEL-012-microtask-rewrite-20270101.json`.
 
 </topic>
 
 <topic id="state" status="current" wp="WP-KERNEL-012">
 
-# State on 2 January 2027, 02:45
+# State on 2 January 2027, 04:30
 
-- Passed: MT-185, 219, 222, 230. MT-214 passed with AC214-9 open again (repair d78e595f4 and 1e1a6243c, not proven).
-- Built, not seen in the running app: MT-216, 217, 218 (partly), 279, 280, 281, 282, 283, 299 (partly), 319.
-- MT-225: b1725d4bd, proof with 50,000 events running in `MT-225/modules/live-2`.
-- MT-120: cause of the 403 found (`FOR $x IN (SELECT ...)` with exactly one row hands over a bare row); repair is part of revision 182.
-- MT-229, 221: last stand-ins and a wrong comment being removed, then a recheck.
-- MT-213 and 297: in the reusable component Kumihimo, built, not released in the Portal Asset Library. Branches `codex/asset-1c692375fdd14c4bae66437320d88d0b` (effa8a85) and `codex/asset-9e665607e80f47708d0585b2c2f845c9`; remove them only after the code is merged here AND the release is read back from the Library.
-- Notes: form decided, Yrs, MT-284.json `lead_decision_note_form_20270102`; four measurements must be repeated on 3.3.5 before the approved spec text is applied.
-- The product opens no new window until MT-278 is connected.
+- Passed: MT-185, 219, 221, 222, 230. MT-214 passed with AC214-9 open again. MT-229 passes when a build contains 99e31a92d.
+- Each MT in work has `progress_20270102` in its file: commits, what is done, what is open.
+- The new window opens as the real product but is still empty (one frame drawn); nothing of the editors is in it yet, the work on that has just started.
+- SurrealDB stays at 3.2.0 for the release build, unless 3.3.5 is complete first. 3.3.5 refused one place in the schema, which is repaired; it has not started yet.
+- Kumihimo (the reusable drawing component) with MT-213 and MT-297 is built, not released in the Portal Asset Library. Branches `codex/asset-1c692375fdd14c4bae66437320d88d0b` (effa8a85) and `codex/asset-9e665607e80f47708d0585b2c2f845c9` (368a199c); remove them only after the code is merged here AND the release is read back from the Library.
 
 </topic>
 
@@ -52,6 +49,7 @@ Places, all under `Handshake Worktrees/`:
 - Only SurrealDB. Test code and SQL in the product may go; every other whole file needs their yes on the exact list first.
 - Studio is paused: its worktrees, branches and cargo folders are not touched.
 - Never commit: `hsk-studio-gui-gesture-gate-1.json`, `tools/lead/__pycache__/`, `refund-claim-20261021.md`.
+- Build what each microtask says and meet its criteria. The lead adds no rules, limits, checks or waiting of its own.
 - No new branches, stashes, force pushes or changes to main. Downloads, deletions, money, clear changes in daily use and the Master Spec need their yes.
 - Windows open only on the hidden desktop and never take the focus. Do not reduce the flight recorder.
 - Notes is stock Obsidian and stock VS Code in one, looks like VS Code, nested windows that later show other modules. Notes live in the database, export on demand; project paperwork is managed by Handshake. Everything in WP-KERNEL-012, no technical debt. No Ghidra clone.

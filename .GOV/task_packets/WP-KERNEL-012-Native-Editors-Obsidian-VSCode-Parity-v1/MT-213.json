@@ -820,7 +820,7 @@
   },
   "lifecycle": {
     "phase": "ready",
-    "status": "READY",
+    "status": "IN_PROGRESS",
     "blocked_on": null,
     "rounds_without_output": 0,
     "diagnosis_refs": [],
@@ -828,7 +828,7 @@
     "claim_ref": null,
     "last_submission_ref": null,
     "last_verdict_ref": null,
-    "updated_at_utc": "2026-11-25T19:06:54Z"
+    "updated_at_utc": "2027-01-02T03:31:12Z"
   },
   "submissions": [],
   "verdicts": [],
@@ -1925,5 +1925,13 @@
       "when": "Only when both are verified: the Handshake side is merged into feat/WP-KERNEL-012, and the released Kumihimo revision is in the Portal Asset Library and read back there",
       "what": "Exactly the branches and work copies listed in branches_made"
     }
+  },
+  "progress_20270102": {
+    "recorded_at_utc": "2027-01-02T03:31:12Z",
+    "commits": [
+      "8c7bcabc0"
+    ],
+    "done": "Kept frames and typed composition input built in Kumihimo (effa8a85).",
+    "open": "Staging, review and release in the Portal Asset Library, then the pin here."
   }
 }

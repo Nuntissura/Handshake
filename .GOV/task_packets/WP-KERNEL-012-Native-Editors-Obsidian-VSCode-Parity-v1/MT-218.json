@@ -782,7 +782,7 @@
   },
   "lifecycle": {
     "phase": "ready",
-    "status": "READY",
+    "status": "IN_PROGRESS",
     "blocked_on": null,
     "rounds_without_output": 0,
     "diagnosis_refs": [],
@@ -790,7 +790,7 @@
     "claim_ref": null,
     "last_submission_ref": null,
     "last_verdict_ref": null,
-    "updated_at_utc": "2026-11-25T19:06:54Z"
+    "updated_at_utc": "2027-01-02T03:31:12Z"
   },
   "submissions": [],
   "verdicts": [],
@@ -2942,5 +2942,40 @@
         "src/frontend/handshake_native/src/rich_editor/find_replace/scanner.rs"
       ]
     }
+  },
+  "progress_20270102": {
+    "recorded_at_utc": "2027-01-02T03:31:12Z",
+    "commits": [
+      "0c2fe9b0a",
+      "72eba1f67",
+      "59d4a6543",
+      "c8da68237",
+      "bf6c66cf7",
+      "0268f4c50",
+      "74e22c9b7",
+      "006ea8197",
+      "250eee96e",
+      "84cce69f8",
+      "182db2bb0",
+      "feaf637f5",
+      "d19a86d81",
+      "9594fff15",
+      "ffef7513f",
+      "c1f9c92b8",
+      "61ff5a678",
+      "1907eeb92",
+      "e2a7d730a",
+      "f42232f4d",
+      "140efbbaa",
+      "cd9ef2417",
+      "efee02c9e",
+      "9c616f2db",
+      "0d959d6cf",
+      "53cd821b1",
+      "f314b05c0",
+      "cf54433be"
+    ],
+    "done": "Most of app.rs split into state crates and adapters per feature.",
+    "open": "Last slices, live run, independent check."
   }
 }

@@ -775,7 +775,7 @@
   },
   "lifecycle": {
     "phase": "ready",
-    "status": "READY",
+    "status": "IN_PROGRESS",
     "blocked_on": null,
     "rounds_without_output": 0,
     "diagnosis_refs": [],
@@ -783,7 +783,7 @@
     "claim_ref": null,
     "last_submission_ref": null,
     "last_verdict_ref": null,
-    "updated_at_utc": "2026-11-25T19:06:54Z"
+    "updated_at_utc": "2027-01-02T03:31:12Z"
   },
   "submissions": [],
   "verdicts": [],
@@ -2359,5 +2359,23 @@
     "fault": "panel.rs pointer_to_byte counts visual rows as lines; with word wrap a click or drag below a wrapped line can land on another line. Found by reading, not yet seen in the app.",
     "decision": "host_lead_20261227_wrapped_hit_scope is released for this repair only. The host resolves the hit from the laid-out rows it draws; no change to the pinned asset, no second wrapping implementation.",
     "state_of_MT-216": "Panel connected in eeb8c720f and 7ccbef9ef; parity list and the checks of the eight protections are in Handshake_Artifacts/WP-KERNEL-012/handover/MT-216.md. AC216-2 waits for the live run, AC216-4 for the Kumihimo release."
+  },
+  "progress_20270102": {
+    "recorded_at_utc": "2027-01-02T03:31:12Z",
+    "commits": [
+      "91af1af31",
+      "6bab32a2f",
+      "770275447",
+      "8f659c36b",
+      "c105b0229",
+      "5db1da217",
+      "cf210bc68",
+      "eeb8c720f",
+      "7ccbef9ef",
+      "f13a97162",
+      "58cf046bf"
+    ],
+    "done": "State crates in use by the current app; typing, pairs, clicks and moving in wrapped text, Replace repaired.",
+    "open": "Live run (AC216-2); AC216-4 needs the Kumihimo release; independent check."
   }
 }

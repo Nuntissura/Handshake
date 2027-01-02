@@ -811,13 +811,13 @@
     "generator": null
   },
   "lifecycle": {
-    "status": "PENDING",
+    "status": "IN_PROGRESS",
     "depends_on": [
       "MT-172",
       "MT-120"
     ],
     "blocks": [],
-    "active": false,
+    "active": true,
     "validator_verdict": "PENDING",
     "claimed_by": "a2e4a9e42ba5dd143",
     "completed_by": null,
@@ -1754,5 +1754,20 @@
       "Account B"
     ],
     "next": "Repair, then repeat the open steps on the next release build"
+  },
+  "progress_20270102": {
+    "recorded_at_utc": "2027-01-02T03:31:12Z",
+    "commits": [
+      "816455a6c",
+      "53bd2a145",
+      "c63a91c3c",
+      "3591ded41",
+      "075cc0faf",
+      "e3923d403",
+      "b1725d4bd",
+      "ae8cbf465"
+    ],
+    "done": "50,000 events stored, none lost or twice; health, stop and restart passed.",
+    "open": "Filters must answer within 100 ms: event_type took 2,031 ms. Repair written, goes into the release build; then the filter run."
   }
 }

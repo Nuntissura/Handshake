@@ -174,5 +174,28 @@
       "Extension stores and third-party extensions"
     ]
   },
-  "operator_direction_ref_20270102": "packet.json#/operator_direction_notes_settings_dependencies_20270102"
+  "operator_direction_ref_20270102": "packet.json#/operator_direction_notes_settings_dependencies_20270102",
+  "progress_20270102": {
+    "recorded_at_utc": "2027-01-02T03:31:12Z",
+    "commits": [
+      "458abf17d",
+      "4f9ad33cb",
+      "8a9ca429c",
+      "34ea99094",
+      "4823dff34",
+      "27952e661",
+      "3b4786b5d",
+      "abd59c1e4",
+      "90b265e8c",
+      "1aa0b38c9",
+      "a05a473c8",
+      "c5ea70247",
+      "8687fc1e9",
+      "d40604136",
+      "e0a71e9cb",
+      "f55b9048b"
+    ],
+    "done": "One adapter, schema help, edits over several files; connected to the current app.",
+    "open": "Definition, rename and formatting in the running app; Java, C# and Go not downloaded."
+  }
 }

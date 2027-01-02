@@ -200,14 +200,14 @@
     "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
   },
   "lifecycle": {
-    "status": "PENDING",
+    "status": "IN_PROGRESS",
     "depends_on": [
       "MT-200",
       "MT-280",
       "MT-319"
     ],
     "blocks": [],
-    "active": false,
+    "active": true,
     "validator_verdict": "PENDING",
     "claimed_by": null,
     "completed_by": null,
@@ -255,5 +255,15 @@
     "models": "A model hands in a proposal, a person accepts it. The backend keeps the list of proposals after checking the login.",
     "limit": "A model that works through the person's own login counts as the person; the app must keep models on their own login.",
     "state_list": "Handshake_Artifacts/WP-KERNEL-012/MT-299/settings_state.json"
+  },
+  "progress_20270102": {
+    "recorded_at_utc": "2027-01-02T03:31:12Z",
+    "commits": [
+      "9f730ea53",
+      "cadd69706",
+      "1341e2c76"
+    ],
+    "done": "59 settings registered, host layer committed.",
+    "open": "Backend part in the joint check; the settings screen."
   }
 }

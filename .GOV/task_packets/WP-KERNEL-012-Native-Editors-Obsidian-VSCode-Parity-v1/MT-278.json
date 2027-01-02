@@ -144,12 +144,12 @@
     "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
   },
   "lifecycle": {
-    "status": "PENDING",
+    "status": "IN_PROGRESS",
     "depends_on": [
       "MT-232"
     ],
     "blocks": [],
-    "active": false,
+    "active": true,
     "validator_verdict": "PENDING",
     "claimed_by": null,
     "completed_by": null,
@@ -312,5 +312,14 @@
     ],
     "numbers": "The figures are the judgement of the lead and the research agent; the Master Spec names none.",
     "master_spec": "v02.235 adds GPU-QUOTA-017 (start allowance of at most 1 GiB for the window) and GPU-QUOTA-018 (proven end of a process settles its claim). Approved by the Operator on 2027-01-01 (\"Approve package\"); the exact text was written by the lead. The independent check of this microtask also checks both clauses."
+  },
+  "progress_20270102": {
+    "recorded_at_utc": "2027-01-02T03:31:12Z",
+    "commits": [
+      "9017b3ee1",
+      "0b4f0ffb1"
+    ],
+    "done": "Limit, ledger and start allowance committed; the product window opens.",
+    "open": "Ledger has not run; backend connection, the owner's setting, manual."
   }
 }

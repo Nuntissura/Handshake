@@ -228,7 +228,7 @@
       "large rename in the background with progress",
       "INSERT for new rows and UPDATE for existing ones"
     ],
-    "gate": "The approved Master Spec text and the start of this MT wait for a second round on SurrealDB 3.3.5 in which the four failed points pass and parts 2, 4 and 5 are repeated.",
+    "gate": "The approved Master Spec text and the start of this MT wait until the four failed points of the note trial pass.",
     "not_proven": [
       "power failure",
       "equality with real Obsidian",

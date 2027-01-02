@@ -19507,5 +19507,15 @@
     "operator_words": "everything finished asap under its criteria and the mt validated pass. no extra tests or proofs or checks, only fix what is broken, only satisfy the mt or pt criteria",
     "rule": "A test, proof, check or measurement is done only when a criterion of the microtask names it. Features, accessibility and connections between parts may be added. No pictures or demonstrations for the Operator are needed. One independent check per microtask stays.",
     "operator_words_2": "if you want to add features that is ok, if you want to add accessability that is ok, if you want to add interconnectivity that is ok. but adding tests, proofs, checks is not."
+  },
+  "operator_direction_no_own_rules_20270102": {
+    "recorded_at_utc": "2027-01-02T03:31:12Z",
+    "operator_words": [
+      "do what the microtasks tells you to do",
+      "stop inventing shit",
+      "update paperwork, make sure everything works withçout running extra test and checks",
+      "you are not doing what i ask you, stop making your own rules"
+    ],
+    "meaning": "Build what each microtask says and meet its criteria. The lead adds no rules, limits, checks or waiting of its own."
   }
 }

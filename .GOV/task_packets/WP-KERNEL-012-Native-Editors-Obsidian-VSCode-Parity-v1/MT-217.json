@@ -770,7 +770,7 @@
   },
   "lifecycle": {
     "phase": "ready",
-    "status": "READY",
+    "status": "IN_PROGRESS",
     "blocked_on": null,
     "rounds_without_output": 0,
     "diagnosis_refs": [],
@@ -778,7 +778,7 @@
     "claim_ref": null,
     "last_submission_ref": null,
     "last_verdict_ref": null,
-    "updated_at_utc": "2026-11-25T19:06:54Z"
+    "updated_at_utc": "2027-01-02T03:31:12Z"
   },
   "submissions": [],
   "verdicts": [],
@@ -1446,5 +1446,13 @@
       "Return of never-saved text (the script had already saved it)"
     ],
     "next": "Repair, then repeat the open steps on the next release build"
+  },
+  "progress_20270102": {
+    "recorded_at_utc": "2027-01-02T03:31:12Z",
+    "commits": [
+      "bd3d31c18"
+    ],
+    "done": "Logic of the note editor in crates without a screen.",
+    "open": "Live run, independent check."
   }
 }

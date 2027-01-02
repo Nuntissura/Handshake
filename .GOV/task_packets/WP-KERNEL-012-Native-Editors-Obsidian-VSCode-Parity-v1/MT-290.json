@@ -190,14 +190,14 @@
     "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
   },
   "lifecycle": {
-    "status": "PENDING",
+    "status": "IN_PROGRESS",
     "depends_on": [
       "MT-285",
       "MT-281",
       "MT-283"
     ],
     "blocks": [],
-    "active": false,
+    "active": true,
     "validator_verdict": "PENDING",
     "claimed_by": null,
     "completed_by": null,
@@ -227,5 +227,11 @@
     "non_goals": [
       "Extension stores and third-party extensions"
     ]
+  },
+  "progress_20270102": {
+    "recorded_at_utc": "2027-01-02T03:31:12Z",
+    "commits": [],
+    "done": "Started 2027-01-02.",
+    "open": "All criteria."
   }
 }

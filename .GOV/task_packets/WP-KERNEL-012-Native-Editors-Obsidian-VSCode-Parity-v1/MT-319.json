@@ -137,7 +137,7 @@
       "MT-281"
     ],
     "blocks": [],
-    "active": false,
+    "active": true,
     "validator_verdict": "PENDING",
     "claimed_by": null,
     "completed_by": null,
@@ -185,5 +185,11 @@
       "One agreement per helper instead of one for the list",
       "Running a file has no case for C and C++"
     ]
+  },
+  "progress_20270102": {
+    "recorded_at_utc": "2027-01-02T03:31:12Z",
+    "commits": [],
+    "done": "All 20 programs of the first install work; the Dependencies page exists as a model.",
+    "open": "Its screen, a real installation, the Kubernetes schema has no checksum of its maker."
   }
 }
