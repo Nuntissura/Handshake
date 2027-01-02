@@ -5,7 +5,7 @@
   "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
   "mt_id": "MT-321",
   "created_at_utc": "2027-01-02T05:43:42Z",
-  "updated_at_utc": "2027-01-02T05:49:10Z",
+  "updated_at_utc": "2027-01-02T06:00:47Z",
   "identity": {
     "mt_id": "MT-321",
     "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
@@ -45,7 +45,8 @@
       "AC321-6",
       "AC321-7",
       "AC321-8",
-      "AC321-9"
+      "AC321-9",
+      "AC321-10"
     ],
     "materialized_acceptance": [
       {
@@ -83,6 +84,10 @@
       {
         "id": "AC321-9",
         "text": "What is typed in a quick note is kept in the database at once, without a button. The Save button gives it a name and a place among the notes of the workspace; the small menu beside it saves a copy as a Markdown file in a folder that the person chooses. The card shows which of the two has happened."
+      },
+      {
+        "id": "AC321-10",
+        "text": "An x in the bar closes the card. When the quick note has text it is kept and pinned: a pin icon for it stands above the bar, and a press on that icon opens that quick note again. Without text nothing stays."
       }
     ]
   },
@@ -139,7 +144,8 @@
           "AC321-6",
           "AC321-7",
           "AC321-8",
-          "AC321-9"
+          "AC321-9",
+          "AC321-10"
         ],
         "command_or_method": "Show each criterion once in the running app, on the named commit.",
         "expected": "Each criterion is seen as written.",
@@ -193,7 +199,8 @@
       "AC321-6: Files and folders can be added to a quick note, by dragging and by choosing.",
       "AC321-7: Logic and screen code of Handpick live in separate crates; the logic needs no window. A module of Handshake adds its own sources and actions through one small interface.",
       "AC321-8: Behaviour matches the version in Handshake Portal, except where the Operator said otherwise; each difference is written down.",
-      "AC321-9: What is typed in a quick note is kept in the database at once, without a button. The Save button gives it a name and a place among the notes of the workspace; the small menu beside it saves a copy as a Markdown file in a folder that the person chooses. The card shows which of the two has happened."
+      "AC321-9: What is typed in a quick note is kept in the database at once, without a button. The Save button gives it a name and a place among the notes of the workspace; the small menu beside it saves a copy as a Markdown file in a folder that the person chooses. The card shows which of the two has happened.",
+      "AC321-10: An x in the bar closes the card. When the quick note has text it is kept and pinned: a pin icon for it stands above the bar, and a press on that icon opens that quick note again. Without text nothing stays."
     ],
     "non_goals": [
       "Payment or a link with Handshake Portal.",
@@ -211,7 +218,8 @@
       "you can if you want create a new mt inside wp kernel 012 for this handpick update/refactor. and make sure to also hand it over to gpt codex. this is a core feature i want to persist in handshake and all its modules in the future and i really want it usable in wp kernel 012.",
       "the version on handshake portal work pretty much how i want it to behave. search first, notes if no search result is found. this expands in a beautuful motion a card that or shows the search results or the note editor with editor tools at the top (under the searchbar, typing inside the searchbar when the quicknote is showing, make it possible to add files and folders to a note).",
       "the quicknote editor is just the notes editor (more specifically, like obsidian, so linking, tags for loom can be added)",
-      "ohyeah it also needs a save button otherwise it just a db entry and has no file, not sure what to do here to be honest. because it easy on handshake portal website, everything is in the db"
+      "ohyeah it also needs a save button otherwise it just a db entry and has no file, not sure what to do here to be honest. because it easy on handshake portal website, everything is in the db",
+      "also an \"x\" inside the searchbar to collapse the card, if text is inside the quicknote it collapses and gets pinned above the searchbar by a pin icon. clicking it opens the corresponding quicknote. (this is why i want pinning, so we can collapse the quicknote."
     ],
     "earlier": [
       "packet.json#/operator_vulkan_gui_refactor_20261125 Q7",
@@ -234,8 +242,8 @@
     "decisions": [
       "When it becomes a note: as in the Portal. Zero results after a complete search, or a long text (160 characters, a second line or wrapping), also when there are results.",
       "Pins: a press opens the quick note, a press on the open one closes it (the words of the Operator). The Portal only swaps drafts there; the Handpick core already has open and close.",
-      "A quick note without a name carries its first line as its name and stands in a list \"Quick notes\" in Notes. It is never removed by itself; an empty one is not kept. Deleting goes the same way as with every note and can be taken back.",
-      "Files and folders are added as a link to their place on disk. A copy into Handshake is a second choice, for pictures too.",
+      "A quick note without a name carries its first line as its name and stands in a list \"Quick notes\" in Notes. It is never removed by itself; an empty one is not kept. Deleting goes the same way as with every note and can be taken back. The list is the folder Quick notes at the top of the tree (MT-322).",
+      "A file added to a quick note is copied into Notes Media, as in MT-322 (this replaces the link to its place on disk decided earlier today). A folder is added as a link to its place.",
       "When the backend cannot be reached, the text stays in the card, which says that it is not kept yet. The window does not close without asking, and keeping goes on by itself afterwards.",
       "The logic stays in the Handpick asset; the card is drawn by a separate crate in the product on Kumihimo. The interface for sources and actions depends on no screen crate; the present Source of 8e544d93b does and has to be split.",
       "Motion: the one reveal of the Portal, 200 ms, calm end; none when the person wants less motion."

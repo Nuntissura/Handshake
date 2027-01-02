@@ -1,0 +1,239 @@
+{
+  "schema_id": "hsk.microtask_contract@1",
+  "schema_version": "microtask_contract_v1",
+  "contract_authority": "PRIMARY_MACHINE_READABLE",
+  "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+  "mt_id": "MT-322",
+  "created_at_utc": "2027-01-02T06:00:47Z",
+  "updated_at_utc": "2027-01-02T06:00:47Z",
+  "identity": {
+    "mt_id": "MT-322",
+    "wp_id": "WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1",
+    "title": "Cabinet: the tree works in place, with Quick notes and Notes Media",
+    "group": "Core feature",
+    "version": 1,
+    "contract_revision": 1
+  },
+  "governance_basis": {
+    "pin_rule_ref": "packet.json#/governance_pin",
+    "build_rules_version_at_authoring": "2.0.0 (.GOV/roles_shared/records/HANDSHAKE_BUILD_RULES.json)",
+    "opened_by": "Operator, 2 January 2027",
+    "decision_ref": "MT-322.json#/operator_direction_20270102"
+  },
+  "context_capsule": {
+    "specification_anchor_refs": [
+      ".GOV/spec/SPEC_CURRENT.md (v02.235)"
+    ],
+    "read_context": [
+      "MT-322.json#/operator_direction_20270102",
+      "MT-321.json",
+      "Handshake_Artifacts/WP-KERNEL-012/handover/MT-291.md (Cabinet under the tree and the eight things it lacks)",
+      "MT-287.json (notes in the tree)",
+      "MT-213.json (how an asset change is made, reviewed and published)"
+    ],
+    "module_maintenance_refs": [
+      "MT-322.json#/execution/module_change_stage"
+    ]
+  },
+  "closure_unit": {
+    "outcome": "The tree works like Windows Explorer or Finder: make, name, move and remove in place, with quick notes at the top and one Notes Media folder for all files in notes.",
+    "acceptance_refs": [
+      "AC322-1",
+      "AC322-2",
+      "AC322-3",
+      "AC322-4",
+      "AC322-5",
+      "AC322-6",
+      "AC322-7",
+      "AC322-8",
+      "AC322-9"
+    ],
+    "materialized_acceptance": [
+      {
+        "id": "AC322-1",
+        "text": "A folder Quick notes stands at the top of the tree and holds the quick notes of MT-321."
+      },
+      {
+        "id": "AC322-2",
+        "text": "A new folder or file appears at once in the chosen parent folder in the tree, with its name ready to type, as in Windows Explorer and Finder. Enter keeps the name, Escape takes the new item away. No name field or message stands anywhere else."
+      },
+      {
+        "id": "AC322-3",
+        "text": "Folders and files are renamed in their place, moved by dragging into a folder, out of a folder and between folders, also several at once, and removed. Each of these can be undone, and links to moved or renamed items keep working."
+      },
+      {
+        "id": "AC322-4",
+        "text": "The tree says nothing when something succeeds. A short message comes only for a fault, or a question before something is removed for good."
+      },
+      {
+        "id": "AC322-5",
+        "text": "A file from Windows is dragged straight into a note or onto a folder in the tree. There is no separate import screen."
+      },
+      {
+        "id": "AC322-6",
+        "text": "A file dragged into a note is copied into the folder Notes Media and shown in the note; the original stays where it was. The same file is kept once and can be used in many notes, and Loom shows which notes use it."
+      },
+      {
+        "id": "AC322-7",
+        "text": "Removing a note, or the picture from a note, never removes the file from Notes Media. Removing a file there first names the notes that use it."
+      },
+      {
+        "id": "AC322-8",
+        "text": "The place of Notes Media is set in the settings of Handshake, on the tab Notes. Notes has no settings of its own beside them. Changing the place asks whether the files move along."
+      },
+      {
+        "id": "AC322-9",
+        "text": "These rules of the tree live in the Cabinet asset without screen code, so that every module of Handshake gets them; the drawing is a separate crate."
+      }
+    ]
+  },
+  "model_routing": {
+    "model_tier": "strong",
+    "tier_reason": "Split into picotasks at claim; small models take the picotasks.",
+    "sized_for_declared_tier": true,
+    "escalate_to_tier_on_blocker": "strong"
+  },
+  "attempt_budget": {
+    "max_attempts_per_failing_check": 2,
+    "written_diagnosis_required_before_further_attempts": true,
+    "exhausted_budget_outcome": "blocked_with_diagnosis"
+  },
+  "execution": {
+    "lane": "planned_implementation",
+    "module_change_stage": "asset_then_host_adaptation",
+    "depends_on": [
+      "MT-284",
+      "MT-287",
+      "MT-291",
+      "MT-299"
+    ],
+    "start_precondition": null,
+    "baseline_commit": "f72003651",
+    "baseline_role": "Read the current head again at claim.",
+    "work_area": [
+      "the Cabinet asset",
+      "src/frontend/handshake_code_editor/explorer",
+      "src/frontend/handshake_code_screens/explorer",
+      "src/frontend/handshake_note_client"
+    ],
+    "allowed_write_paths": [],
+    "allowed_write_paths_note": "The lead grants the exact files at claim, inside work_area, with one writer per file.",
+    "forbidden_write_paths": [
+      ".GOV/** from the product implementation lane",
+      "Any path that the lead has not granted"
+    ],
+    "reuse_first": "Move code that already works before writing new code. Old code that is touched follows HBR-CHANGE-002.",
+    "foreground_or_interactive_tools_forbidden": true,
+    "size": "large",
+    "can_run_beside": []
+  },
+  "proof": {
+    "rule": "The running app or module shows each criterion once. Keep at most a few automated checks: only for rights, privacy, saving, recovery or deletion. No test that only tests another test.",
+    "checks": [
+      {
+        "check_id": "MT322-RUN",
+        "executor_role": "KERNEL_BUILDER",
+        "claim_refs": [
+          "AC322-1",
+          "AC322-2",
+          "AC322-3",
+          "AC322-4",
+          "AC322-5",
+          "AC322-6",
+          "AC322-7",
+          "AC322-8",
+          "AC322-9"
+        ],
+        "command_or_method": "Show each criterion once in the running app, on the named commit.",
+        "expected": "Each criterion is seen as written.",
+        "evidence_required": [
+          "Commit",
+          "What was seen per criterion"
+        ]
+      }
+    ],
+    "independent_review_required": true,
+    "duplicate_parent_proof_forbidden": true
+  },
+  "authority_files": {
+    "microtask_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/MT-322.json",
+    "packet_contract": ".GOV/task_packets/WP-KERNEL-012-Native-Editors-Obsidian-VSCode-Parity-v1/packet.json",
+    "codex": ".GOV/codex/Handshake_Codex_v1.4.md",
+    "coder_protocol": ".GOV/roles/kernel_builder/KERNEL_BUILDER_PROTOCOL.md"
+  },
+  "lifecycle": {
+    "status": "PENDING",
+    "depends_on": [
+      "MT-284",
+      "MT-287",
+      "MT-291",
+      "MT-299"
+    ],
+    "blocks": [],
+    "active": false,
+    "validator_verdict": "PENDING",
+    "claimed_by": null,
+    "completed_by": null,
+    "next_actor": "Development Lead",
+    "needed_before": "End of WP-KERNEL-012"
+  },
+  "scope": {
+    "summary": "The tree works like Windows Explorer or Finder: make, name, move and remove in place, with quick notes at the top and one Notes Media folder for all files in notes.",
+    "allowed_paths": [
+      "the Cabinet asset through the Library workflow",
+      "src/frontend/handshake_code_editor/explorer",
+      "src/frontend/handshake_code_screens/explorer",
+      "src/frontend/handshake_note_client"
+    ],
+    "allowed_paths_status": "AREA_ONLY; exact files are granted at claim",
+    "forbidden_paths": [
+      ".GOV/** from the product implementation lane"
+    ],
+    "acceptance_criteria": [
+      "AC322-1: A folder Quick notes stands at the top of the tree and holds the quick notes of MT-321.",
+      "AC322-2: A new folder or file appears at once in the chosen parent folder in the tree, with its name ready to type, as in Windows Explorer and Finder. Enter keeps the name, Escape takes the new item away. No name field or message stands anywhere else.",
+      "AC322-3: Folders and files are renamed in their place, moved by dragging into a folder, out of a folder and between folders, also several at once, and removed. Each of these can be undone, and links to moved or renamed items keep working.",
+      "AC322-4: The tree says nothing when something succeeds. A short message comes only for a fault, or a question before something is removed for good.",
+      "AC322-5: A file from Windows is dragged straight into a note or onto a folder in the tree. There is no separate import screen.",
+      "AC322-6: A file dragged into a note is copied into the folder Notes Media and shown in the note; the original stays where it was. The same file is kept once and can be used in many notes, and Loom shows which notes use it.",
+      "AC322-7: Removing a note, or the picture from a note, never removes the file from Notes Media. Removing a file there first names the notes that use it.",
+      "AC322-8: The place of Notes Media is set in the settings of Handshake, on the tab Notes. Notes has no settings of its own beside them. Changing the place asks whether the files move along.",
+      "AC322-9: These rules of the tree live in the Cabinet asset without screen code, so that every module of Handshake gets them; the drawing is a separate crate."
+    ],
+    "non_goals": [
+      "Copying how Handshake Portal makes or moves folders.",
+      "Moving or changing the original file on disk.",
+      "Putting code files in the database."
+    ]
+  },
+  "operator_direction_20270102": {
+    "recorded_at_utc": "2027-01-02T06:00:47Z",
+    "words": [
+      "also an \"x\" inside the searchbar to collapse the card, if text is inside the quicknote it collapses and gets pinned above the searchbar by a pin icon. clicking it opens the corresponding quicknote. (this is why i want pinning, so we can collapse the quicknote.",
+      "inside the filetree on the left there should be a quicknotes folders at the top (make sure folders can drag and drop, rename, remove. folder move inside folder. folder outside folder move, file moving and renaming.",
+      "do not copy the current handshake portal and i think its in the cabinet logic. how it creates folders and files or moves them. it is clunky and needs less verbosity. it shows the create folder name at the bottom for some reason.",
+      "just add the folder in the filtree in the parant folder. with the folder rename function active (like creating new folders in windows explorer or finder) this is also an asset update of cabinet i think.",
+      "(for some reason on handshake portal importing images, or files goes through file tree i think, this is not behaviour i want for handshake. i like it to be more intuitive. just drag a file into a note or inside the filree to the correct parrent folder. not sure what it should do with the actual file on disk. i tend to make a copy of the file in other apps i created. perhaps for handshake too and move it next to the note. but then again if the note is in the db... perhaps we should create a Notes Media folder so its easier to link a single media file to different notes through loom.",
+      "setting the media folder is something that needs setting in handshake (make sure Notes setting is the same settings handshake uses but under a subtab)",
+      "create a mt for wp kernel 012 is this is needed and also make sure to hand it off to codex with everything else."
+    ],
+    "earlier": [
+      "packet.json#/operator_vulkan_gui_refactor_20261125 Q6",
+      "MT-291.json#/operator_direction_cabinet_handpick_20270102"
+    ]
+  },
+  "lead_decisions_20270102": {
+    "recorded_at_utc": "2027-01-02T06:00:47Z",
+    "operator_may_change_them": true,
+    "decisions": [
+      "Copy, never move: the Operator left open what happens to the file on disk and named a copy as the habit. The copy goes to Notes Media and not beside the note, because a note lives in the database.",
+      "A file dropped on a folder of notes is copied to Notes Media and shown in that folder; a file dropped on an ordinary folder on disk is copied into that folder, as Windows Explorer does between disks.",
+      "Notes Media starts inside the data folder of Handshake, until the person chooses another place.",
+      "A change of Cabinet starts with its gap 1 in handover/MT-291.md: typed names for files and for renaming, which survive a change on disk."
+    ]
+  },
+  "open_points": [
+    "Temporary branches for a change of the Cabinet asset (as with Kumihimo, MT-213): not yet named and approved by the Operator.",
+    "Loom (MT-257 and later) has to know media as items before \"which notes use it\" can be shown."
+  ]
+}

@@ -72,6 +72,7 @@ Places, all under `Handshake Worktrees/`:
 - Ready to do: the note trial of MT-284 has succeeded, renaming included (15,000 links in 5,000 notes: 14 s). The Operator approved the text of WP-KERNEL-012-spec-changes-draft-20270101.md for that moment; it can go into the Master Spec now.
 - Without an owner: the overview of models in the window (AC280-2).
 - MT-321, a core feature for the Operator ("i really want it usable in wp kernel 012"): Handpick as the one search bar that turns into a quick note when nothing is found, as in Handshake Portal. The Operator's words and the criteria are in MT-321.json, the inspection of the Portal and the asset in handover/MT-321.md. It comes after the sign-in and the notes. To ask when the first change of the asset is due: temporary branches for Handpick and Cabinet, as with Kumihimo ("these are assets, use just like kumihimo").
+- MT-322 belongs to MT-321 and is just as important to the Operator: Cabinet as Windows Explorer or Finder (new folder in place with its name ready to type, drag, rename, remove, little text), Quick notes at the top of the tree, and one Notes Media folder that is set on the tab Notes of the settings of Handshake. Do not copy the way Handshake Portal does this.
 - MT-120: the backend of 2 January (06:3x, in MT-218/release/joint) has revision 182; the branch gets it from the agent of MT-284, as the first commit of the next backend source. AC-120-2 has no proof yet: run only_the_account_that_saved_claims_the_receipt once, together with that next build.
 
 </topic>
