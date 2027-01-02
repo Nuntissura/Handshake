@@ -1933,5 +1933,20 @@
     ],
     "done": "Kept frames and typed composition input built in Kumihimo (effa8a85).",
     "open": "Staging, review and release in the Portal Asset Library, then the pin here."
+  },
+  "release_20270102": {
+    "recorded_at_utc": "2027-01-02T05:33:21Z",
+    "asset": "KUMIHIMO-ASSET-001",
+    "version": "0.6.0",
+    "library_revision": 18,
+    "source_commit": "4704a2ef516face00640423bf5ca45f6c518fc26",
+    "reported_by": "release agent: independent review approved, published and read back from the Library",
+    "not_met": [
+      "AC213-3: 2 of 3600 frames took 8.84 and 9.07 ms against 8.33 ms, measured before the last repair"
+    ],
+    "open": [
+      "Adoption in Handshake",
+      "Temporary branches and clones are removed after the merge into feat/WP-KERNEL-012"
+    ]
   }
 }
