@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use handpick::{parse_query, DeliveryStatus, QueryPurpose, ResultCategory};
 use handshake_code_editor_quick_open::{Lists, HELP};
-use handshake_page_view::{Act, Actor, Block, Button, Command, Field, List as Rows, Look, Page, PartWaker, Row, Wish, Words};
+use handshake_page_view::{Act, Actor, Block, Button, Command, Context, Field, List as Rows, Look, Page, PartWaker, Row, Wish, Words};
 use serde_json::Value;
 use unicode_normalization::UnicodeNormalization;
 
@@ -18,6 +18,7 @@ const LIST: &str = "search-bar.results";
 const BUTTON: &str = "search-bar.button-";
 const FILES: &str = "files";
 const COMMANDS: &str = "commands";
+const BESIDE: &str = "explorer_open_to_side";
 
 /// Where to look for what is typed.
 struct Wanted {
@@ -74,7 +75,7 @@ impl SearchBar {
     /// A mistake in the code of Handshake, not of the person.
     pub fn new(sources: Vec<Box<dyn Source>>) -> Result<Self, String> {
         let lists = Lists::standard(|id| sources.iter().any(|source| source.lists().contains(&id)));
-        let runs = sources.iter().flat_map(|source| source.commands()).map(|(command, _)| *command).collect();
+        let runs = sources.iter().flat_map(|source| source.commands()).map(|(command, _)| *command).chain([BESIDE]).collect();
         let wanted = Wanted { list: FILES.to_owned(), text: String::new(), settings_only: false };
         let say = Words::new("", Look::Quiet);
         Ok(Self { sources, lists, runs, results: Results::new()?, wanted, chosen: None, say, wishes: Vec::new() })
@@ -143,7 +144,9 @@ impl SearchBar {
         let taken = self.results.take(name, found, keep_choice);
         self.chosen = self.results.chosen();
         self.say = if !self.results.rows.is_empty() && look != Look::Bad {
-            let many = if self.results.are_cut { "There are more. Type more of the name to see them." } else { "" };
+            let many = if self.results.are_cut { "There are more. Type more of the name to see them. " } else { "" };
+            let goes_beside = self.source(&list).is_some_and(|source| source.goes_beside(&list));
+            let many = format!("{many}{}", if goes_beside { "Ctrl+Enter opens to the side." } else { "" });
             Words::new(many, Look::Quiet)
         } else {
             Words::new(say, look)
@@ -169,7 +172,7 @@ impl SearchBar {
         self.find(false)
     }
 
-    fn pick(&mut self, row: usize, by: Actor) -> Result<(), String> {
+    fn pick(&mut self, row: usize, beside: bool, by: Actor) -> Result<(), String> {
         let Some(key) = self.results.key(row).map(str::to_owned) else { return Ok(()) };
         if self.wanted.list == HELP {
             self.results.complete(&key)?;
@@ -180,7 +183,10 @@ impl SearchBar {
         let wanted = Wanted { list: self.wanted.list.clone(), text: self.wanted.text.clone(), ..self.wanted };
         // What is chosen belongs where the person was before the bar.
         let mut wishes = vec![Wish::Hide];
-        let done = self.source(&wanted.list).map_or(Ok(()), |source| source.pick(&key, wanted.query(), by, &mut wishes));
+        let done = self.source(&wanted.list).map_or(Ok(()), |source| match beside {
+            true => source.pick_beside(&key, wanted.query(), by, &mut wishes),
+            false => source.pick(&key, wanted.query(), by, &mut wishes),
+        });
         self.wishes.append(&mut wishes);
         done
     }
@@ -230,7 +236,7 @@ impl Page for SearchBar {
                 self.chosen = self.results.chosen();
                 done
             }
-            Act::Pick(id, row) if id == LIST => self.pick(row, by),
+            Act::Pick(id, row) if id == LIST => self.pick(row, false, by),
             Act::Press(id) => {
                 let row = id.strip_prefix(BUTTON).and_then(|row| row.parse().ok());
                 let Some(key) = row.and_then(|row| self.results.key(row)).map(str::to_owned) else { return Ok(()) };
@@ -265,7 +271,22 @@ impl Page for SearchBar {
         &self.runs
     }
 
-    fn run(&mut self, command: &'static Command, _args: Option<&Value>, _by: Actor) -> bool {
+    fn key_context(&self) -> Context {
+        let mut context = Context::default();
+        context.set("searchBarFocus", handshake_shell_part::shortcuts::Value::Yes);
+        context
+    }
+
+    fn run(&mut self, command: &'static Command, _args: Option<&Value>, by: Actor) -> bool {
+        if command.name == BESIDE {
+            let list = self.wanted.list.clone();
+            let goes = self.source(&list).is_some_and(|source| source.goes_beside(&list));
+            let Some(row) = self.chosen.filter(|_| goes) else { return false };
+            if let Err(why) = self.pick(row, true, by) {
+                self.say = Words::new(why, Look::Bad);
+            }
+            return true;
+        }
         let list = self.sources.iter().flat_map(|source| source.commands()).find(|(name, _)| *name == command.name);
         let Some((_, list)) = list.copied() else { return false };
         if let Err(why) = self.open_at(list) {

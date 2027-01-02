@@ -78,6 +78,7 @@ pub const NAMES: &[(&str, &str)] = &[
     ("disassemblyViewFocus", "the keyboard is in the disassembly of a program"),
     ("debugState", "what the debugged program does: inactive, running or stopped"),
     ("inQuickOpen", "a list to choose from is open"),
+    ("searchBarFocus", "the keyboard is in the search bar"),
     ("inZenMode", "only the text is shown"),
     ("resourceExtname", "the extension of the open file, with its dot"),
     ("resourceFilename", "the name of the open file"),

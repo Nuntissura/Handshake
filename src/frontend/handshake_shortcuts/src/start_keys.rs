@@ -4,7 +4,7 @@
 use crate::{commands, rule::Rule, Keys, Source, When};
 
 pub(crate) fn start_keys() -> Vec<Rule> {
-    [EVERYWHERE, WORKBENCH, TEXT, CODE, FIELDS, TERMINAL, NOTES, EXPLORER, ESCAPE]
+    [EVERYWHERE, WORKBENCH, TEXT, CODE, FIELDS, TERMINAL, NOTES, EXPLORER, SEARCH_BAR, ESCAPE]
         .into_iter()
         .flat_map(|(when, keys)| keys.iter().map(move |row| (when, row)))
         .map(|(when, (keys, command, more))| {
@@ -412,6 +412,8 @@ const EXPLORER: Table = ("listFocus && filesExplorerFocus && !inputFocus", &[
     ("ctrl+left", "explorer_collapse_all", ""),
     ("ctrl+a", "explorer_select_all", ""),
 ]);
+
+const SEARCH_BAR: Table = ("searchBarFocus", &[("ctrl+enter", "explorer_open_to_side", "")]);
 
 /// Escape closes what lies on top first.
 const ESCAPE: Table = ("", &[

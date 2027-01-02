@@ -74,6 +74,20 @@ pub trait Source {
     /// What the person has to know. The wishes that were added before are carried out all the same.
     fn pick(&mut self, key: &str, query: Query<'_>, by: Actor, wishes: &mut Vec<Wish>) -> Result<(), String>;
 
+    /// Whether the results of this list also open to the side, with Ctrl+Enter.
+    fn goes_beside(&self, _list: &str) -> bool {
+        false
+    }
+
+    /// As [`Source::pick`], in the side next to the one where the person works.
+    ///
+    /// # Errors
+    ///
+    /// What the person has to know.
+    fn pick_beside(&mut self, _key: &str, _query: Query<'_>, _by: Actor, _wishes: &mut Vec<Wish>) -> Result<(), String> {
+        Ok(())
+    }
+
     /// The button of this result was pressed. The bar stays.
     ///
     /// # Errors

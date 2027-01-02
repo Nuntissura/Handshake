@@ -262,6 +262,20 @@ impl Source for FindFiles {
         Ok(())
     }
 
+    fn goes_beside(&self, list: &str) -> bool {
+        list == "files"
+    }
+
+    fn pick_beside(&mut self, key: &str, query: Query<'_>, _by: Actor, wishes: &mut Vec<Wish>) -> Result<(), String> {
+        let id = self.files.open_beside(Path::new(key));
+        if let Some((line, column)) = split_place(query.text).1 {
+            let number = |number: usize| u32::try_from(number).ok();
+            self.files.go_to(id, number(line), number(column));
+        }
+        wishes.push(Wish::Show(TEXT));
+        Ok(())
+    }
+
     fn press(&mut self, key: &str, _by: Actor) -> Result<(), String> {
         self.files.read_in(Path::new(key));
         Ok(())
