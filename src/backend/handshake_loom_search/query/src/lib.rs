@@ -15,6 +15,7 @@ pub mod wire;
 pub use excluded::Excluded;
 pub use explain::Line;
 pub use find::Found;
+pub use handshake_note_parse::Derived;
 pub use note::Note;
 
 use term::Term;

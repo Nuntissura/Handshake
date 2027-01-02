@@ -1,18 +1,19 @@
+use std::cell::OnceCell;
 use std::ops::Range;
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 use handshake_note_parse::{Derived, Node, Seg, I, K};
 use serde_json::Value as Json;
 
-/// A note as the search needs it. Clones share the text.
-#[derive(Clone)]
-pub struct Note {
+/// A note as one search needs it.
+pub struct Note<'a> {
     /// `folder/title.md`.
-    path: Arc<str>,
+    path: String,
     title_at: usize,
-    text: Arc<str>,
+    text: &'a str,
+    derived: &'a dyn Fn() -> Arc<Derived>,
     /// Made when a query first asks for it; most ask only for words.
-    structure: Arc<OnceLock<Structure>>,
+    structure: OnceCell<Structure>,
 }
 
 #[derive(Default)]
@@ -27,20 +28,19 @@ pub(crate) struct Structure {
     pub tasks: Vec<(Range<usize>, bool)>,
 }
 
-impl Note {
-    pub fn new(folder: &str, title: &str, text: impl Into<Arc<str>>) -> Self {
-        let (path, title_at) = path(folder, title);
-        Self { path, title_at, text: text.into(), structure: Arc::default() }
-    }
-
-    /// The same text under another name.
-    pub fn renamed(&self, folder: &str, title: &str) -> Self {
-        let (path, title_at) = path(folder, title);
-        Self { path, title_at, ..self.clone() }
+impl<'a> Note<'a> {
+    /// `derived` gives what `handshake_note_parse` finds in the text. Only some searches ask for it.
+    pub fn new(folder: &str, title: &str, text: &'a str, derived: &'a dyn Fn() -> Arc<Derived>) -> Self {
+        let folder = folder.trim_matches('/');
+        let (path, title_at) = match folder {
+            "" => (format!("{title}.md"), 0),
+            _ => (format!("{folder}/{title}.md"), folder.len() + 1),
+        };
+        Self { path, title_at, text, derived, structure: OnceCell::new() }
     }
 
     pub fn text(&self) -> &str {
-        &self.text
+        self.text
     }
 
     /// `folder/title.md`.
@@ -54,24 +54,15 @@ impl Note {
     }
 
     pub(crate) fn structure(&self) -> &Structure {
-        self.structure.get_or_init(|| Structure::of(&self.text))
-    }
-}
-
-fn path(folder: &str, title: &str) -> (Arc<str>, usize) {
-    let folder = folder.trim_matches('/');
-    if folder.is_empty() {
-        (format!("{title}.md").into(), 0)
-    } else {
-        (format!("{folder}/{title}.md").into(), folder.len() + 1)
+        self.structure.get_or_init(|| Structure::of(self.text, &(self.derived)()))
     }
 }
 
 impl Structure {
-    fn of(text: &str) -> Self {
+    fn of(text: &str, derived: &Derived) -> Self {
         let mut all = Self::default();
         let (mut at, mut section) = (0, 0);
-        for segment in &Derived::full(text).segs {
+        for segment in &derived.segs {
             let end = at + segment.len as usize;
             let first = segment.nodes.first().map(|node| node.k);
             if matches!(first, Some(K::Heading(_))) && at > section {

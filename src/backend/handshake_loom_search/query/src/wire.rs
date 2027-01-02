@@ -1,4 +1,4 @@
-//! What goes over the route `POST /workspaces/:workspace/notes/search`.
+//! What goes over the route `POST /workspaces/:workspace/loom/notes/search`.
 
 use std::ops::Range;
 
