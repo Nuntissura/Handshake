@@ -816,7 +816,8 @@ fn without_values(text: &str) -> String {
                 '\'' if plain.ends_with(char::is_alphanumeric) => plain.push(c),
                 '\'' | '"' | '`' => { open = Some(c); plain.push('*'); }
                 '\u{27e8}' => { open = Some('\u{27e9}'); plain.push('*'); }
-                '{' => { open = Some('}'); plain.push('*'); }
+                // A stored row: it can be nested, so nothing after it is kept.
+                '{' => { plain.push('*'); break; }
                 _ => plain.push(c),
             },
         }
