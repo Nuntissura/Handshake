@@ -17,7 +17,7 @@ mod search;
 mod settings;
 mod transfer;
 
-pub use account::{Account, Change, Profile, Target, FIRST_PROFILE};
+pub use account::{Account, Change, Profile, Target, FIRST_PROFILE, IN_ALL_PROFILES};
 pub use complete::{complete, Completion};
 pub use marks::{marks, Mark, Weight};
 pub use proposal::{Proposal, Wanted};

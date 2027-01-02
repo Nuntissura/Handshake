@@ -3,8 +3,11 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
+use handshake_app_state_settings_host::Shared;
 use handshake_page_view::{Act, Actor, Block, Field, List, Look, Page, Row, Words};
-use handshake_settings_registry::Level;
+use handshake_settings_registry::{Level, Place};
+
+use crate::found::{found, place_of};
 
 const SEARCH: &str = "settings.search";
 const ONLY_CHANGED: &str = "settings.only-changed";
@@ -13,6 +16,8 @@ const ONLY_CHANGED: &str = "settings.only-changed";
 pub(crate) struct Places {
     /// Of each place the name and how far it is moved to the right.
     pub names: Rc<Vec<(&'static str, u8)>>,
+    /// The places of the registry; they are the first of the names.
+    pub places: Vec<Place>,
     pub chosen: usize,
     /// What is searched for.
     pub typed: String,
@@ -35,11 +40,32 @@ impl Places {
     }
 }
 
-pub(crate) struct PlacesPage(pub Rc<RefCell<Places>>);
+pub(crate) struct PlacesPage {
+    pub host: Shared,
+    pub places: Rc<RefCell<Places>>,
+}
+
+impl PlacesPage {
+    /// The numbers of the names that the list shows: all, and during a search those where something was found.
+    fn shown(&self) -> Vec<usize> {
+        let places = self.places.borrow();
+        if !places.searches() {
+            return (0..places.names.len()).collect();
+        }
+        let host = self.host.borrow();
+        if host.options().settings_screen.hides_places {
+            return Vec::new();
+        }
+        let hits = found(&host, &places);
+        let has = |place: &Place| hits.iter().any(|hit| place_of(hit) == *place);
+        places.places.iter().enumerate().filter(|(_, place)| has(place)).map(|(at, _)| at).collect()
+    }
+}
 
 impl Page for PlacesPage {
     fn blocks(&self) -> Vec<Block> {
-        let places = self.0.borrow();
+        let shown = self.shown();
+        let places = self.places.borrow();
         let names = places.names.clone();
         vec![
             Block::Field(Field {
@@ -53,12 +79,12 @@ impl Page for PlacesPage {
             Block::List(List {
                 id: "settings.places".to_owned(),
                 name: "Places in the settings".to_owned(),
-                rows: names.len(),
+                rows: shown.len(),
                 selected: (!places.searches()).then_some(places.chosen),
                 shown: 0,
                 field: None,
                 row: Rc::new(move |at| {
-                    let (name, level) = names[at];
+                    let Some((name, level)) = shown.get(at).map(|at| names[*at]) else { return Row::default() };
                     Row { words: vec![Words::new(name, Look::Normal)], level, ..Row::default() }
                 }),
             }),
@@ -66,9 +92,14 @@ impl Page for PlacesPage {
     }
 
     fn act(&mut self, act: Act, _: Actor) -> Result<(), String> {
-        let mut places = self.0.borrow_mut();
+        let shown = self.shown();
+        let mut places = self.places.borrow_mut();
         match act {
-            Act::Pick(_, at) | Act::Move(_, at) => places.go(at),
+            Act::Pick(_, at) | Act::Move(_, at) => {
+                if let Some(at) = shown.get(at) {
+                    places.go(*at);
+                }
+            }
             Act::Type(_, text) => places.typed = text,
             Act::Switch(_, on) => places.only_changed = on,
             _ => {}

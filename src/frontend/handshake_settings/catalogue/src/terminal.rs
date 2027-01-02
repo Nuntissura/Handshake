@@ -145,7 +145,8 @@ pub fn settings() -> Vec<Setting> {
             short(looks.minimum_contrast),
             "Least contrast in the terminal",
             "Text gets at least this contrast with its background. 1 leaves the colours as they are, 21 is black and white.",
-        ),
+        )
+        .advanced(),
         new(
             "terminal.integrated.scrollback",
             Kind::Whole { least: 0, most: 1_000_000 },

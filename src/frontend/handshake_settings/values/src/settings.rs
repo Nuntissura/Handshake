@@ -8,7 +8,7 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use crate::layer::{self, Layer};
-use crate::{Account, Change, Target};
+use crate::{Account, Change, Target, FIRST_PROFILE};
 
 /// The `.vscode/settings.json` of the folder that the person works in.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -87,7 +87,11 @@ impl Settings {
     fn read_again(&mut self) {
         // A text that cannot be read is never kept with the account.
         let read = |target: Option<Target>| target.map_or_else(Layer::default, |target| Layer::read(self.account.text(&target)).unwrap_or_default());
-        let (person, workspace) = (read(self.target(Level::Person)), read(self.target(Level::Workspace)));
+        let (mut person, workspace) = (read(self.target(Level::Person)), read(self.target(Level::Workspace)));
+        if self.account.profile_in(self.workspace.as_deref()) != FIRST_PROFILE {
+            let first = read(Some(Target::Profile(FIRST_PROFILE.to_owned())));
+            person.take_over(&first, &self.account.in_all_profiles());
+        }
         let folder = Layer::read(self.folder.as_ref().map_or("", |folder| &folder.text));
         (self.person_layer, self.workspace_layer) = (person, workspace);
         self.folder_problem = folder.as_ref().err().cloned();

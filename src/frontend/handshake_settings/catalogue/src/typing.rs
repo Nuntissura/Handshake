@@ -101,6 +101,7 @@ pub fn settings() -> Vec<Setting> {
              count over those of the language.",
             "handshake_code_editor_typing: TypingSettings::chosen",
         )
+        .advanced()
         .other_words("glob pattern tab size indent override"),
         Setting::new(
             "files.associations",

@@ -57,6 +57,7 @@ pub fn settings() -> Vec<Setting> {
             "Files in Unicode are recognised by themselves. This is for older text files.",
             "handshake_code_editor_text_encoding: decode",
         )
+        .advanced()
         .other_words("code page latin ansi"),
         new(
             "files.exclude",
@@ -78,6 +79,24 @@ pub fn settings() -> Vec<Setting> {
             "handshake_code_editor_explorer_rules: Hidden",
         )
         .other_words("exclude ignore"),
+        new(
+            "explorer.excludeGitIgnore",
+            Kind::OnOff,
+            json!(false),
+            "Hide what Git leaves out",
+            "The explorer does not show the files and folders that a .gitignore file names.",
+            "handshake_code_editor_explorer: View::hide_ignored",
+        )
+        .other_words("gitignore exclude"),
+        new(
+            "explorer.compactFolders",
+            Kind::OnOff,
+            json!(true),
+            "Short paths of folders",
+            "Folders that hold nothing but one folder stand on one line in the explorer, such as src/main/java.",
+            "handshake_code_editor_explorer: View::compact",
+        )
+        .other_words("compact folders"),
         Setting::new(
             "search.exclude",
             Place::Search,
@@ -168,6 +187,16 @@ pub fn hidden(settings: &Settings) -> Result<Hidden, String> {
         Hide::Always(true) => Some((pattern.as_str(), None)),
         Hide::Beside { when } => Some((pattern.as_str(), Some(when.as_str()))),
     }))
+}
+
+/// Whether folders with only one folder in them stand on one line.
+pub fn compact_folders(settings: &Settings) -> Result<bool, String> {
+    settings.get("explorer.compactFolders", None)
+}
+
+/// Whether the explorer hides what Git leaves out.
+pub fn hide_ignored(settings: &Settings) -> Result<bool, String> {
+    settings.get("explorer.excludeGitIgnore", None)
 }
 
 /// What a search passes by, for `Scope::hidden`. A file that is hidden only beside another one is searched.

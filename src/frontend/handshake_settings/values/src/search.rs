@@ -43,6 +43,19 @@ fn fit(wanted: &[String], texts: &[&str]) -> Option<usize> {
     Some(points)
 }
 
+/// Words of a question that say nothing about a setting.
+const SMALL: [&str; 44] = [
+    "a", "an", "and", "are", "as", "at", "be", "can", "change", "could", "do", "does", "for", "how", "i", "if", "in", "is", "it",
+    "its", "make", "me", "my", "not", "of", "on", "or", "set", "should", "so", "stop", "that", "the", "them", "there", "this", "to",
+    "want", "what", "when", "where", "which", "with", "you",
+];
+
+/// Without the ending that a word gets in a sentence: `saving`, `saved` and `saves` all begin as `save` does.
+fn stem(word: &str) -> String {
+    let without = ["ing", "ed", "es", "s", "e"].into_iter().find_map(|ending| word.strip_suffix(ending));
+    without.filter(|stem| stem.chars().count() >= 3).unwrap_or(word).to_owned()
+}
+
 impl Settings {
     /// The pages, settings and items in which every typed word starts a word, the best first. A whole key finds that
     /// setting alone. Without words everything comes in the order of the screen. With `changed_at` only settings that
@@ -82,5 +95,25 @@ impl Settings {
         // Equal ones stay in the order in which they were registered.
         found.sort_by_key(|(points, place, _)| (*points, *place));
         found.into_iter().map(|(.., hit)| hit).collect()
+    }
+
+    /// The settings for a question in plain words, such as "how do I make the letters bigger", the best first. They have
+    /// at least half of the words that say something.
+    pub fn search_sentence(&self, typed: &str, changed_at: Option<Level>) -> Vec<Hit<'_>> {
+        let mut wanted = words(typed);
+        wanted.retain(|word| !SMALL.contains(&word.as_str()));
+        let wanted: Vec<[String; 1]> = wanted.iter().map(|word| [stem(word)]).collect();
+        let all = changed_at.map_or_else(|| self.registry().all().collect(), |level| self.changed(level));
+        let mut found: Vec<(Reverse<(usize, usize)>, &Setting)> = Vec::new();
+        for setting in all {
+            let choices = setting.kind.words();
+            let texts = [setting.name, setting.key, setting.other_words, setting.explanation, setting.place.title(), &choices];
+            let points: Vec<usize> = wanted.iter().filter_map(|word| fit(word, &texts)).collect();
+            if !points.is_empty() && 2 * points.len() >= wanted.len() {
+                found.push((Reverse((points.len(), points.iter().sum())), setting));
+            }
+        }
+        found.sort_by_key(|(points, _)| *points);
+        found.into_iter().map(|(_, setting)| Hit::Setting(setting)).collect()
     }
 }

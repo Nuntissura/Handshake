@@ -16,6 +16,7 @@ use handshake_settings_registry::{Kind, Level, Place, Setting};
 use handshake_settings_values::{Change, Hit, Settings};
 use serde_json::Value;
 
+use crate::found::{found, level, levels};
 use crate::part::KIND;
 use crate::places::Places;
 use crate::value::{fault_words, in_words, Editing};
@@ -113,23 +114,8 @@ impl ValuesPage {
         Self { host, places, place, under, editing: BTreeMap::new(), wishes: Vec::new() }
     }
 
-    /// The levels at which something can be chosen now.
-    fn levels(&self) -> Vec<Level> {
-        let host = self.host.borrow();
-        let mut levels = vec![Level::Person];
-        if host.settings().target(Level::Workspace).is_some() {
-            levels.push(Level::Workspace);
-        }
-        if host.folder_text().is_some() {
-            levels.push(Level::Folder);
-        }
-        levels
-    }
-
-    /// For whom the person chooses now.
     fn level(&self) -> Level {
-        let wanted = self.places.borrow().level;
-        self.levels().into_iter().find(|level| *level == wanted).unwrap_or(Level::Person)
+        level(&self.host.borrow(), &self.places.borrow())
     }
 
     fn language(&self) -> Option<String> {
@@ -156,7 +142,7 @@ impl ValuesPage {
                 blocks.push(text(format!("The settings of this folder are not used: {problem}"), Look::Bad));
             }
         }
-        let (levels, level) = (self.levels(), self.level());
+        let (levels, level) = (levels(&self.host.borrow()), self.level());
         if levels.len() > 1 {
             blocks.push(text("Where your choices count", Look::Small));
             blocks.push(Block::Choice(Choice {
@@ -245,12 +231,19 @@ impl ValuesPage {
         let host = self.host.borrow();
         let settings = host.settings();
         let places = self.places.borrow();
+        let mut hidden = 0;
         let hits: Vec<Hit<'_>> = match self.place {
             Some(place) => {
                 let here = settings.registry().all().filter(|setting| setting.place == place && setting.key != SHORTCUTS);
-                here.map(Hit::Setting).collect()
+                let all: Vec<_> = here.collect();
+                let screen = host.options().settings_screen;
+                let is_changed = |key| settings.found(key, None).is_some_and(|found| found.from.is_some());
+                let shown = all.iter().filter(|setting| screen.advanced || !setting.advanced || is_changed(setting.key));
+                let shown: Vec<_> = shown.map(|setting| Hit::Setting(setting)).collect();
+                hidden = all.len() - shown.len();
+                shown
             }
-            None => settings.search(&places.typed, places.only_changed.then_some(level)),
+            None => found(&host, &places),
         };
         let per_language = hits.iter().any(|hit| matches!(hit, Hit::Setting(setting) if setting.per_language));
         if per_language || (language.is_some() && !hits.is_empty()) {
@@ -272,6 +265,10 @@ impl ValuesPage {
                 Hit::Page(place) => link(place.id(), &path(*place), ""),
                 Hit::Item(item) => link(&format!("{}.{}", item.place.id(), item.id), &item.name, &item.explanation),
             });
+        }
+        if hidden > 0 {
+            let words = format!("{hidden} for special cases are not shown. Search for @tag:advanced to see them.");
+            blocks.push(text(words, Look::Quiet));
         }
         if shown.len() > MOST {
             blocks.push(text(format!("{} more. Type more words to find them.", shown.len() - MOST), Look::Quiet));
@@ -369,7 +366,8 @@ impl Page for ValuesPage {
         }
         match (id, &act) {
             (LEVEL, Act::Choose(_, at)) => {
-                if let Some(level) = self.levels().get(*at) {
+                let levels = levels(&self.host.borrow());
+                if let Some(level) = levels.get(*at) {
                     self.places.borrow_mut().level = *level;
                 }
             }

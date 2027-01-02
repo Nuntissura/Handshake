@@ -5,9 +5,10 @@ use std::time::Instant;
 
 use handshake_app_state_settings_host::{SettingsHost, Shared};
 use handshake_code_editor_files::plain;
-use handshake_page_view::{Act, Actor, Area, Ask, Block, Choice, Look, Mark, Page, Words};
-use handshake_settings_registry::Level;
+use handshake_page_view::{Act, Actor, Area, Ask, Block, Choice, Command, Look, Mark, Page, Words};
+use handshake_settings_registry::{Level, Registry};
 use handshake_settings_values::{complete, marks, Change, Completion, Target, Weight};
+use serde_json::Value;
 
 use crate::parts::{by, button, not_loaded, text};
 
@@ -17,6 +18,8 @@ const WHERE: &str = "settings.json.where";
 const TEXT: &str = "settings.json.text";
 const SAVE: &str = "settings.json.save";
 const BACK: &str = "settings.json.back";
+const STARTS: &str = "settings.json.starts";
+const SHOW_STARTS: &str = "settings.json.show-starts";
 /// How many marks are explained below the text.
 const MISTAKES: usize = 5;
 /// Lines in view.
@@ -57,6 +60,10 @@ pub struct JsonPage {
     offers: bool,
     /// The caret moves once because of the last typed text.
     typed: bool,
+    /// The start values stand under the text.
+    starts: bool,
+    /// All settings with their start values, as JSON.
+    start_text: String,
 }
 
 fn title(level: Level) -> &'static str {
@@ -91,9 +98,21 @@ fn letter(text: &str, at: usize) -> usize {
     (0..=at.min(text.len())).rev().find(|at| text.is_char_boundary(*at)).unwrap_or(0)
 }
 
+fn start_values(registry: &Registry) -> String {
+    let settings = registry.all().map(|setting| {
+        let value = serde_json::to_string_pretty(&setting.start).unwrap_or_default().replace('\n', "\n  ");
+        format!("  // {}. {}\n  \"{}\": {value}", setting.name, setting.explanation, setting.key)
+    });
+    format!("{{\n{}\n}}\n", settings.collect::<Vec<_>>().join(",\n\n"))
+}
+
 impl JsonPage {
     pub fn new(host: Shared) -> Self {
-        Self { host, level: Level::Person, draft: None, caret: 0, offers: false, typed: false }
+        let (start_text, starts) = {
+            let host = host.borrow();
+            (start_values(host.settings().registry()), host.options().settings_screen.starts_open)
+        };
+        Self { host, level: Level::Person, draft: None, caret: 0, offers: false, typed: false, starts, start_text }
     }
 
     /// Shows the text of this level, unless something else is not saved yet.
@@ -218,10 +237,31 @@ impl Page for JsonPage {
                 button(BACK.to_owned(), "Take back", "Take back what was typed".to_owned(), Some(Ask::Yes(question))),
             ]));
         }
+        let always = host.options().settings_screen.starts_always;
+        if !always {
+            let label = if self.starts { "Hide the start values" } else { "Show the start values" };
+            blocks.push(Block::Buttons(vec![button(SHOW_STARTS.to_owned(), label, label.to_owned(), None)]));
+        }
+        if self.starts || always {
+            let words = "All settings with their start values. Copy from here what you want to change; this text itself stays as it is.";
+            blocks.push(text(words, Look::Small));
+            blocks.push(Block::Area(Area {
+                id: STARTS.to_owned(),
+                name: "Start values".to_owned(),
+                value: self.start_text.clone(),
+                shown: SHOWN,
+                mono: true,
+                ..Area::default()
+            }));
+        }
         blocks
     }
 
     fn act(&mut self, act: Act, actor: Actor) -> Result<(), String> {
+        if matches!(&act, Act::Press(id) if id == SHOW_STARTS) {
+            self.starts = !self.starts;
+            return Ok(());
+        }
         if actor == Actor::Model {
             return Err("Only a person changes settings. A model can propose a change.".to_owned());
         }
@@ -256,5 +296,14 @@ impl Page for JsonPage {
             }
             _ => Ok(()),
         }
+    }
+
+    /// The settings were opened.
+    fn run(&mut self, command: &'static Command, _: Option<&Value>, _: Actor) -> bool {
+        let opens = command.name == "open_settings";
+        if opens {
+            self.starts = self.host.borrow().options().settings_screen.starts_open;
+        }
+        opens
     }
 }

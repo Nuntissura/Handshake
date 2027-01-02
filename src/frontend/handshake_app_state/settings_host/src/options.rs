@@ -22,6 +22,8 @@ pub struct Options {
     pub start_page: StartPage,
     pub commands: Choices,
     pub menu_bar: Bar,
+    /// How the settings themselves are shown.
+    pub settings_screen: workbench::Screen,
     /// For `Messages::in_view`.
     pub quiet: Quiet,
     /// The output stays where the person is, and follows at its end.
@@ -34,6 +36,9 @@ pub struct Options {
     pub hidden: Hidden,
     pub hidden_from_search: Vec<String>,
     pub nesting: Nesting,
+    /// For the `View` of the explorer.
+    pub compact_folders: bool,
+    pub hide_ignored: bool,
     /// `None` when no versions of files are kept.
     pub history: Option<Rules>,
     pub emmet: Emmet,
@@ -62,6 +67,7 @@ impl Options {
             start_page: app::start_page(settings)?,
             commands: workbench::commands(settings)?,
             menu_bar: workbench::menu_bar(settings)?,
+            settings_screen: workbench::screen(settings)?,
             quiet: workbench::quiet(settings)?,
             output_stays: workbench::smart_scroll(settings)?,
             shortcuts: app::shortcuts(settings)?,
@@ -70,6 +76,8 @@ impl Options {
             hidden: files::hidden(settings)?,
             hidden_from_search: files::hidden_from_search(settings)?,
             nesting: files::nesting(settings)?,
+            compact_folders: files::compact_folders(settings)?,
+            hide_ignored: files::hide_ignored(settings)?,
             history: history::rules(settings)?,
             emmet: emmet::emmet(settings)?,
             note_view,

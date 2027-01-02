@@ -31,6 +31,8 @@ pub struct Setting {
     pub per_language: bool,
     /// What it starts or opens. Only a folder that the person trusts can set it, and importing it is asked first.
     pub danger: Option<&'static str>,
+    /// Only few persons need it. The screen can leave it out until it is searched for.
+    pub advanced: bool,
     /// Other words that a person may search for.
     pub other_words: &'static str,
 }
@@ -56,6 +58,7 @@ impl Setting {
             up_to: Level::Folder,
             per_language: false,
             danger: None,
+            advanced: false,
             other_words: "",
         }
     }
@@ -71,6 +74,10 @@ impl Setting {
     /// `danger` is a full sentence, such as "It starts a program."
     pub fn danger(self, danger: &'static str) -> Self {
         Self { danger: Some(danger), ..self }
+    }
+
+    pub fn advanced(self) -> Self {
+        Self { advanced: true, ..self }
     }
 
     pub fn other_words(self, other_words: &'static str) -> Self {

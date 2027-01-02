@@ -39,14 +39,16 @@ pub fn settings() -> Vec<Setting> {
             json!(start.file_bytes / KB),
             "Largest file with earlier versions",
             "In KB. A larger file keeps no earlier versions.",
-        ),
+        )
+        .advanced(),
         new(
             "workbench.localHistory.mergeWindow",
             Kind::Whole { least: 0, most: 86_400 },
             json!(start.together_seconds),
             "Saves that become one version",
             "In seconds. Saves this soon after each other are kept as one.",
-        ),
+        )
+        .advanced(),
         new(
             "workbench.localHistory.exclude",
             Kind::table_of(is_pattern, Kind::OnOff),
@@ -67,7 +69,8 @@ pub fn settings() -> Vec<Setting> {
             json!(start.all_bytes / MB),
             "Space for all versions",
             "In MB. The oldest versions go when they need more.",
-        ),
+        )
+        .advanced(),
     ]
 }
 

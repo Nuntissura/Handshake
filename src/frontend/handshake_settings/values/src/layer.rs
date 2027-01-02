@@ -62,6 +62,21 @@ impl Layer {
         Ok(layer)
     }
 
+    /// Has for these keys what `other` has, also when that is nothing.
+    pub fn take_over(&mut self, other: &Self, keys: &[String]) {
+        let is_theirs = |key: &String| keys.contains(key);
+        self.everywhere.retain(|key, _| !is_theirs(key));
+        for (_, values) in &mut self.languages {
+            values.retain(|key, _| !is_theirs(key));
+        }
+        let of = |values: &Map<String, Value>| -> Map<String, Value> {
+            values.iter().filter(|(key, _)| is_theirs(key)).map(|(key, value)| (key.clone(), value.clone())).collect()
+        };
+        self.everywhere.extend(of(&other.everywhere));
+        let languages = other.languages.iter().map(|(names, values)| (names.clone(), of(values)));
+        self.languages.extend(languages.filter(|(_, values)| !values.is_empty()));
+    }
+
     pub fn get(&self, key: &str, language: Option<&str>) -> Option<&Value> {
         let Some(language) = language else { return self.everywhere.get(key) };
         let blocks = self.languages.iter().rev();

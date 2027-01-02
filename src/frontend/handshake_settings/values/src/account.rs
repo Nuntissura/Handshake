@@ -10,6 +10,8 @@ use crate::layer::{self, Layer};
 const SCHEMA: &str = "hsk.account_settings@1";
 /// It is always there and keeps its name.
 pub const FIRST_PROFILE: &str = "Default";
+/// The setting with the keys of the settings that are the same in every profile. Like those, it is kept in the first one.
+pub const IN_ALL_PROFILES: &str = "workbench.settings.applyToAllProfiles";
 const LONGEST_NAME: usize = 60;
 
 /// A set of choices with a name.
@@ -118,6 +120,24 @@ impl Account {
         }
     }
 
+    /// The settings that are the same in every profile.
+    pub(crate) fn in_all_profiles(&self) -> Vec<String> {
+        let first = Layer::read(self.text(&Target::Profile(FIRST_PROFILE.to_owned()))).unwrap_or_default();
+        let named = first.get(IN_ALL_PROFILES, None).and_then(Value::as_array);
+        let named = named.into_iter().flatten().filter_map(Value::as_str).map(str::to_owned);
+        named.chain([IN_ALL_PROFILES.to_owned()]).collect()
+    }
+
+    /// Where a choice for this target is kept.
+    fn keeper(&self, target: &Target, key: &str) -> Target {
+        match target {
+            Target::Profile(name) if name != FIRST_PROFILE && self.in_all_profiles().iter().any(|one| one == key) => {
+                Target::Profile(FIRST_PROFILE.to_owned())
+            }
+            _ => target.clone(),
+        }
+    }
+
     fn text_mut(&mut self, target: &Target) -> Result<&mut String, String> {
         match target {
             Target::Profile(name) => {
@@ -133,11 +153,11 @@ impl Account {
     pub fn apply(&mut self, change: &Change) -> Result<(), String> {
         match change {
             Change::Set { target, key, language, value } => {
-                let text = self.text_mut(target)?;
+                let text = self.text_mut(&self.keeper(target, key))?;
                 *text = layer::set(text, key, language.as_deref(), value)?;
             }
             Change::Reset { target, key, language } => {
-                let text = self.text_mut(target)?;
+                let text = self.text_mut(&self.keeper(target, key))?;
                 *text = layer::reset(text, key, language.as_deref())?;
             }
             Change::Text { target, before, after } => {

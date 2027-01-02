@@ -23,6 +23,9 @@ use crate::values::{ValuesPage, VALUE};
 /// The kind of [`OpenTarget::Record`] that this part opens.
 pub const KIND: &str = "settings";
 
+/// The id of the [`Entry`] with the settings as JSON.
+const JSON: &str = "settings.json";
+
 /// The command that shows the settings.
 const OPEN: &str = "open_settings";
 
@@ -51,13 +54,14 @@ pub fn part(host: Shared, own: Vec<(Place, Box<dyn Page>)>, more: Vec<Entry>, br
     let names = all.iter().map(|place| (place.title(), level(place))).chain(more.iter().map(|entry| (entry.title, entry.level)));
     let places = Rc::new(RefCell::new(Places {
         names: Rc::new(names.collect()),
+        places: all.clone(),
         chosen: 0,
         typed: String::new(),
         only_changed: false,
         level: Level::Person,
         language: None,
     }));
-    let list = PageView::new("settings.list-view", "Places", Box::new(PlacesPage(places.clone()))).beside_another();
+    let list = PageView::new("settings.list-view", "Places", Box::new(PlacesPage { host: host.clone(), places: places.clone() })).beside_another();
     // The id of the view stays apart from the ids on the page.
     let view = |id: &str, title: &str, page| PageView::new(&format!("{id}.view"), title, page).beside_another();
     let values = |place, under| Box::new(ValuesPage::new(host.clone(), places.clone(), place, under));
@@ -157,6 +161,13 @@ impl Part for SettingsPart {
     fn run(&mut self, command: &'static Command, args: Option<&Value>, context: &mut PartContext<'_>) -> bool {
         if command.name == OPEN {
             context.show(self.id());
+            let as_json = self.host.borrow().options().settings_screen.json;
+            if let Some(at) = self.pages.iter().position(|(id, _)| as_json && *id == JSON) {
+                self.places.borrow_mut().go(at);
+            }
+            for (_, page) in &mut self.pages {
+                page.run(command, args, context);
+            }
             return true;
         }
         let in_page = self.in_page;

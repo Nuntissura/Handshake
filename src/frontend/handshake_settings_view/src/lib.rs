@@ -7,6 +7,7 @@
 //! `settings.notes.dependencies.git`, or `settings.value.` and the key of a setting.
 
 mod dependencies;
+mod found;
 mod part;
 mod places;
 mod value;

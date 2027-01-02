@@ -41,7 +41,8 @@ pub fn settings() -> Vec<Setting> {
             "Emmet variables",
             "What ${name} stands for in an abbreviation.",
             SETTINGS,
-        ),
+        )
+        .advanced(),
         new(
             "emmet.preferences",
             Kind::Record(vec![
@@ -121,7 +122,8 @@ pub fn settings() -> Vec<Setting> {
             "Emmet preferences",
             "How the code that Emmet makes looks.",
             SETTINGS,
-        ),
+        )
+        .advanced(),
         new(
             "handshake.emmet.units",
             Kind::table(Kind::Text),
@@ -174,7 +176,8 @@ pub fn settings() -> Vec<Setting> {
             "Emmet profiles",
             "What is different in one language, such as \"html\": {\"attr_quotes\": \"single\"}.",
             PROFILE,
-        ),
+        )
+        .advanced(),
     ]
 }
 
