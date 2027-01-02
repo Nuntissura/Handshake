@@ -7,6 +7,13 @@ use handshake_git::{
     Read, Repository, Risk, Side,
 };
 
+/// As for a folder that the person trusts.
+fn trusted() -> Control {
+    let mut control = Control::default();
+    control.trusted = true;
+    control
+}
+
 struct Place {
     folder: tempfile::TempDir,
 }
@@ -29,7 +36,7 @@ impl Place {
         fs::write(root.join("file.txt"), text).unwrap();
         git(&root, &["add", "."]);
         git(&root, &["commit", "-q", "-m", "first"]);
-        Repository::open(&root, Control::default()).unwrap()
+        Repository::open(&root, trusted()).unwrap()
     }
 }
 
@@ -146,7 +153,7 @@ fn nothing_overwrites_or_rewrites_what_others_have() {
         assert_eq!(mine.change(&change).unwrap_err().kind, ErrorKind::Refused);
     }
 
-    let other = clone_repository(there.to_str().unwrap(), place.folder.path(), "other", false, &Control::default()).unwrap();
+    let other = clone_repository(there.to_str().unwrap(), place.folder.path(), "other", false, &trusted()).unwrap();
     set_person(&other);
     commit(&other, "theirs\n", "theirs");
     git(&other, &["push", "-q"]);

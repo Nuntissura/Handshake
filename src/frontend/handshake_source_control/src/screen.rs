@@ -10,19 +10,21 @@ use handshake_git::{
     PullHow, Read, Remote, Risk, Side, Stash, State, Submodule, Tag, Worktree,
 };
 
-use crate::{BlameView, Changes, Drafts, Graph, Group, Merge, Message, Recall, Row, Selection, Status, WholeSideOnly};
+use crate::{BlameView, Changes, Drafts, Graph, Group, Merge, Message, Recall, Row, Selection, WholeSideOnly};
 
 /// How many commits of the graph are read at once.
 const PAGE: usize = 200;
 
-/// What the host sends to the server. The report of MT-279 names the route of each.
+/// What the host sends to `/workspaces/<id>/source-control/…` with `{"root": …}`:
+/// - `Read`: `read` `{"read": …}`, answered by [`Reply::Answer`]
+/// - `Change`: `change` `{"change": …}` and `Network`: `network` `{"network": …}`, answered by [`Reply::Done`]
+/// - `Prepare`: `risk/prepare` `{"risk": …}`, answered by [`Reply::Loss`]
+/// - `Perform`: `risk/perform` `{"risk": …, "seen": …}`, answered by [`Reply::Done`]
+///
+/// A refusal has the body of [`Error`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Ask {
-    Status,
     Read(Read),
-    Stage(Vec<String>),
-    Unstage(Vec<String>),
-    Commit(String),
     Change(Change),
     Network(Network),
     Prepare(Risk),
@@ -41,13 +43,10 @@ pub struct Request {
 /// The answer of the server.
 #[derive(Debug)]
 pub enum Reply {
-    Status(Status),
     Answer(Answer),
     Loss(Loss),
     /// Of a change, network action or confirmed action.
     Done(Done),
-    /// Of staging, unstaging and committing whole files.
-    Written,
 }
 
 /// What is running. Buttons that change something wait for it.
@@ -103,6 +102,8 @@ pub struct RepositoryView {
     pub busy: Option<Busy>,
     /// What went wrong last; the person closes it.
     pub trouble: Option<String>,
+    /// Nothing can be changed until the person trusts the folder.
+    pub needs_trust: bool,
     /// What was done last, for the status bar.
     pub told: Option<String>,
     /// Automatic fetching does not work. It is shown beside the branch, and not as a message each time.
@@ -168,16 +169,14 @@ impl SourceControl {
     /// Read everything again that is on the screen.
     pub fn refresh(&mut self, at: usize) -> Vec<Request> {
         let Some(view) = self.repositories.get(at) else { return Vec::new() };
-        let mut reads = vec![Read::State, Read::Branches, Read::Remotes, Read::Stashes];
+        let mut reads = vec![Read::Status, Read::State, Read::Branches, Read::Remotes, Read::Stashes];
         if view.graph.is_read() {
             // As much as was there, so that the place in the list stays.
             let limit = view.graph.commits.len().max(PAGE);
             reads.push(Read::Graph { skip: 0, limit, seen: None, only: view.graph.only.clone() });
         }
         reads.extend(view.file_changes.keys().map(|(path, side)| Read::FileChange { path: path.clone(), side: *side }));
-        let mut requests = vec![self.send(at, Ask::Status)];
-        requests.extend(reads.into_iter().map(|read| self.send(at, Ask::Read(read))));
-        requests
+        reads.into_iter().map(|read| self.send(at, Ask::Read(read))).collect()
     }
 
     /// Ask something that changes nothing. An older question of the same kind is dropped.
@@ -233,7 +232,7 @@ impl SourceControl {
             can_stop: matches!(ask, Ask::Network(_)),
             progress: String::new(),
             message: match &ask {
-                Ask::Commit(message) => Some(message.clone()),
+                Ask::Change(Change::Commit { message }) => Some(message.clone()),
                 Ask::Change(Change::Amend { message }) => message.clone(),
                 _ => None,
             },
@@ -276,11 +275,11 @@ impl SourceControl {
             text.push(format!("{name} is a repository of its own. Git would take only a link to it, no files."));
         }
         text.extend(unsaved_text(changes.unsaved_among(rows.iter().map(|row| row.path.as_str()), unsaved)));
-        self.start_or_ask(at, text, "Stage", vec![Ask::Stage(RepositoryView::paths(rows))])
+        self.start_or_ask(at, text, "Stage", vec![Ask::Change(Change::Stage { paths: RepositoryView::paths(rows) })])
     }
 
     pub fn unstage(&mut self, at: usize, rows: &[&Row]) -> Vec<Request> {
-        self.start(at, vec![Ask::Unstage(RepositoryView::paths(rows))])
+        self.start(at, vec![Ask::Change(Change::Unstage { paths: RepositoryView::paths(rows) })])
     }
 
     /// Commit what is staged with the message of this repository, or everything when nothing is staged.
@@ -306,11 +305,11 @@ impl SourceControl {
         } else {
             let count = plural(all.len(), "file", "files");
             text.push(format!("Nothing is staged. Stage and commit everything that changed: {count}?"));
-            asks.push(Ask::Stage(RepositoryView::paths(&all)));
+            asks.push(Ask::Change(Change::Stage { paths: RepositoryView::paths(&all) }));
             &all
         };
         text.extend(unsaved_text(changes.unsaved_among(taken.iter().map(|row| row.path.as_str()), unsaved)));
-        asks.push(Ask::Commit(message));
+        asks.push(Ask::Change(Change::Commit { message }));
         self.start_or_ask(at, text, "Commit", asks)
     }
 
@@ -419,12 +418,6 @@ impl SourceControl {
         let Some(ask) = view.waiting.remove(&ticket) else { return Vec::new() };
         let busy = view.busy.take_if(|busy| busy.ticket == ticket);
         match reply {
-            Ok(Reply::Status(status)) => {
-                let changes = Changes::new(status);
-                view.selection.keep(&changes.rows);
-                view.changes = Some(changes);
-                Vec::new()
-            }
             Ok(Reply::Answer(answer)) => {
                 self.take(at, ask, answer);
                 Vec::new()
@@ -434,13 +427,13 @@ impl SourceControl {
                 Vec::new()
             }
             Ok(Reply::Done(done)) => self.finish_write(at, ask, busy, done),
-            Ok(Reply::Written) => self.finish_write(at, ask, busy, Done::default()),
             Err(error) => self.fail(at, ask, busy.is_some(), error),
         }
     }
 
     fn finish_write(&mut self, at: usize, ask: Ask, busy: Option<Busy>, done: Done) -> Vec<Request> {
         let view = &mut self.repositories[at];
+        view.needs_trust = false;
         let Some(busy) = busy else {
             // Fetching by itself.
             view.fetch_trouble = None;
@@ -468,6 +461,7 @@ impl SourceControl {
 
     fn fail(&mut self, at: usize, ask: Ask, was_busy: bool, error: Error) -> Vec<Request> {
         let view = &mut self.repositories[at];
+        view.needs_trust |= error.kind == ErrorKind::NotTrusted;
         let quiet = matches!(ask, Ask::Network(Network::Fetch { unattended: true, .. }));
         if quiet {
             view.fetch_trouble = Some(error.reason);
@@ -493,6 +487,13 @@ impl SourceControl {
     fn take(&mut self, at: usize, ask: Ask, answer: Answer) {
         let view = &mut self.repositories[at];
         match answer {
+            Answer::Status(status) => {
+                let changes = Changes::new(view.root.clone(), status);
+                view.selection.keep(&changes.rows);
+                view.changes = Some(changes);
+            }
+            // The comparison with the editor asks for it itself.
+            Answer::File(_) => {}
             Answer::State(state) => view.state = Some(state),
             Answer::Branches(branches) => view.branches = branches,
             Answer::Tags(tags) => view.tags = tags,
@@ -538,7 +539,6 @@ impl SourceControl {
 /// Whether the answer to `new` makes the one to `old` useless.
 fn replaces(new: &Ask, old: &Ask) -> bool {
     match (new, old) {
-        (Ask::Status, Ask::Status) => true,
         (Ask::Read(Read::FileChange { path, side }), Ask::Read(Read::FileChange { path: other, side: there })) => {
             path == other && side == there
         }
@@ -552,10 +552,10 @@ fn replaces(new: &Ask, old: &Ask) -> bool {
 
 fn saying(ask: &Ask) -> &'static str {
     match ask {
-        Ask::Status | Ask::Read(_) => "Reading…",
-        Ask::Stage(_) => "Staging…",
-        Ask::Unstage(_) => "Unstaging…",
-        Ask::Commit(_) => "Committing…",
+        Ask::Read(_) => "Reading…",
+        Ask::Change(Change::Stage { .. }) => "Staging…",
+        Ask::Change(Change::Unstage { .. }) => "Unstaging…",
+        Ask::Change(Change::Commit { .. }) => "Committing…",
         Ask::Network(Network::Fetch { .. }) => "Fetching…",
         Ask::Network(Network::Pull { .. }) => "Pulling…",
         Ask::Network(_) => "Pushing…",

@@ -5,39 +5,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use serde::Deserialize;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Code {
-    Added,
-    Modified,
-    Deleted,
-    Renamed,
-    Copied,
-    Untracked,
-    Ignored,
-    Unmerged,
-    #[serde(other)]
-    Unknown,
-}
-
-/// The answer of `GET /source-control/status`.
-#[derive(Debug, Clone, Deserialize)]
-pub struct Status {
-    pub repo_root: PathBuf,
-    pub branch: Option<String>,
-    pub entries: Vec<Entry>,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-pub struct Entry {
-    pub path: String,
-    #[serde(default)]
-    pub old_path: Option<String>,
-    pub index: Option<Code>,
-    pub worktree: Option<Code>,
-}
+use handshake_git::{Code, Status};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Group {
@@ -136,7 +104,7 @@ pub struct Changes {
 }
 
 impl Changes {
-    pub fn new(status: Status) -> Self {
+    pub fn new(root: PathBuf, status: Status) -> Self {
         let mut rows = Vec::new();
         for entry in status.entries {
             let mut add = |group, code| {
@@ -168,7 +136,7 @@ impl Changes {
                 marks.insert(row.path.clone(), place);
             }
         }
-        Self { root: status.repo_root, branch: status.branch, rows, marks }
+        Self { root, branch: status.branch, rows, marks }
     }
 
     pub fn group(&self, group: Group) -> impl Iterator<Item = &Row> {

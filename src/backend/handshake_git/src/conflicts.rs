@@ -23,6 +23,15 @@ fn version(text: Vec<u8>) -> Version {
     String::from_utf8(text).map_or(nothing(TextState::Binary), |text| Version { state: TextState::Text, text })
 }
 
+/// The real size of a file that Git LFS keeps elsewhere.
+fn lfs_size(stored: &[u8]) -> Option<u64> {
+    let note = std::str::from_utf8(stored).ok()?;
+    if !note.starts_with("version https://git-lfs.github.com/spec/") {
+        return None;
+    }
+    note.lines().find_map(|line| line.strip_prefix("size ")).and_then(|size| size.trim().parse().ok())
+}
+
 impl Repository {
     pub(crate) fn check_in_conflict(&self, path: &str) -> Result<String, Error> {
         let path = names::inside(path)?;
@@ -57,12 +66,22 @@ impl Repository {
         if !self.has_side(path, stage)? {
             return Ok(Version { state: TextState::Absent, text: String::new() });
         }
-        let name = format!(":{stage}:{path}");
-        let size = self.ask_line(&["cat-file", "-s", &name])?.and_then(|size| size.parse().ok());
-        if size.unwrap_or(usize::MAX) > MAX_TEXT {
-            return Ok(Version { state: TextState::TooLarge, text: String::new() });
+        self.text_of(&format!(":{stage}:{path}"))
+    }
+
+    /// `object` names a file in the history or in what is staged.
+    pub(crate) fn text_of(&self, object: &str) -> Result<Version, Error> {
+        let too_large = Version { state: TextState::TooLarge, text: String::new() };
+        let size = self.ask_line(&["cat-file", "-s", object])?.and_then(|size| size.parse().ok());
+        let size: usize = size.unwrap_or(usize::MAX);
+        if size > MAX_TEXT {
+            return Ok(too_large);
         }
-        Ok(version(self.ask(&["cat-file", "--filters", &name])?))
+        // A note of Git LFS is short; the file it stands for may be very large.
+        if size < 1024 && lfs_size(&self.ask(&["cat-file", "blob", object])?).is_some_and(|size| size > MAX_TEXT as u64) {
+            return Ok(too_large);
+        }
+        Ok(version(self.ask(&["cat-file", "--filters", object])?))
     }
 
     pub(crate) fn conflict(&self, path: &str) -> Result<Conflict, Error> {

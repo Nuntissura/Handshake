@@ -32,6 +32,7 @@ fn checked(output: Output) -> Result<(), Error> {
 impl Repository {
     /// Ends when the stop of its [`Control`] is set.
     pub fn network(&self, action: &Network) -> Result<Done, Error> {
+        self.needs_trust()?;
         match action {
             Network::Fetch { remote, prune, unattended } => self.fetch(remote.as_deref(), *prune, *unattended),
             Network::Pull { how } => self.pull(*how),
@@ -153,7 +154,9 @@ pub fn clone_repository(url: &str, parent: &Path, name: &str, submodules: bool, 
         args.push("--recurse-submodules");
     }
     args.extend(["--", url, &name]);
-    let result = run(parent, control, TALKING, &args).and_then(checked);
+    // Nothing of the new repository runs yet; the filters and helpers are those of the person.
+    let control = Control { trusted: true, ..control.clone() };
+    let result = run(parent, &control, TALKING, &args).and_then(checked);
     if let Err(mut error) = result {
         if let Err(left) = std::fs::remove_dir_all(&folder) {
             error.reason.push_str(&format!("\nAn unfinished copy is still in {}: {left}", folder.display()));

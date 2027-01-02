@@ -22,6 +22,11 @@ pub struct Control {
     pub progress: Option<Arc<dyn Fn(&str) + Send + Sync>>,
     /// Gets every command after it ended, for the Git output that a person can open.
     pub log: Option<Arc<dyn Fn(&LogLine) + Send + Sync>>,
+    /// The person trusts the folder. Only then may Git start the programs that the repository names: hooks, filters,
+    /// a file watcher, helpers for signing and for the network.
+    pub trusted: bool,
+    /// Filters to switch off, because the folder is not trusted.
+    pub(crate) filters: Vec<String>,
 }
 
 /// One command, without sign-in details and without the text of messages.
@@ -41,6 +46,10 @@ pub(crate) struct Output {
 }
 
 impl Output {
+    pub fn code(&self) -> Option<i32> {
+        self.status.code()
+    }
+
     pub fn worked(&self) -> bool {
         self.status.success()
     }
@@ -92,6 +101,9 @@ pub(crate) fn run<S: AsRef<str>>(folder: &Path, control: &Control, how: How, arg
     let started = Instant::now();
     let mut command = Command::new("git");
     command.args(["-c", "core.longpaths=true", "-c", "core.quotepath=false", "-c", "log.showSignature=false"]);
+    if !control.trusted {
+        start_nothing(&mut command, &control.filters);
+    }
     if args.first().is_some_and(|first| WITH_PATHS.contains(&first.as_ref())) {
         command.arg("--literal-pathspecs");
     }
@@ -99,9 +111,19 @@ pub(crate) fn run<S: AsRef<str>>(folder: &Path, control: &Control, how: How, arg
         // Reading must not leave a lock behind when it is ended.
         command.arg("--no-optional-locks");
     }
-    command.arg("-C").arg(folder).args(args.iter().map(AsRef::as_ref));
+    command.arg("-C").arg(folder);
+    for (place, word) in args.iter().map(AsRef::as_ref).enumerate() {
+        command.arg(word);
+        if place == 0 {
+            command.args(quiet_options(word, control.trusted));
+        }
+        // `stash show` has its options after the second word.
+        if place == 1 && word == "show" {
+            command.args(quiet_options("show", control.trusted));
+        }
+    }
     // A server that was itself started by Git must not hand on that other repository.
-    for name in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_PREFIX"] {
+    for name in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_PREFIX", "GIT_EXTERNAL_DIFF"] {
         command.env_remove(name);
     }
     // Nobody sits at a terminal, and prepared messages are taken as they are.
@@ -147,6 +169,33 @@ pub(crate) fn run<S: AsRef<str>>(folder: &Path, control: &Control, how: How, arg
         });
     }
     output.ok_or_else(halted)
+}
+
+/// Options so that a comparison shows the lines themselves and not what another program makes of them.
+fn quiet_options(command: &str, trusted: bool) -> &'static [&'static str] {
+    match command {
+        "blame" => &["--no-textconv"],
+        "log" | "show" => &["--no-ext-diff", "--no-textconv"],
+        // Git looks into a submodule with the settings of that submodule, which are not switched off here.
+        "diff" if !trusted => &["--no-ext-diff", "--no-textconv", "--ignore-submodules=dirty"],
+        "diff" => &["--no-ext-diff", "--no-textconv"],
+        "status" if !trusted => &["--ignore-submodules=dirty"],
+        _ => &[],
+    }
+}
+
+/// Switch off every program that the settings of a repository can name and that reading would start.
+fn start_nothing(command: &mut Command, filters: &[String]) {
+    for setting in ["core.fsmonitor=false", "core.hooksPath=/dev/null", "core.sshCommand=false", "safe.bareRepository=explicit"] {
+        command.args(["-c", setting]);
+    }
+    for filter in filters {
+        for off in ["clean=", "smudge=", "process=", "required=false"] {
+            command.args(["-c", &format!("filter.{filter}.{off}")]);
+        }
+    }
+    // A repository can be incomplete and fetch what is missing while it is read.
+    command.env("GIT_NO_LAZY_FETCH", "1");
 }
 
 /// `None` when it was ended because `stopped` became true.
@@ -227,7 +276,7 @@ fn read_to_end(pipe: Option<impl Read>, progress: Option<&(dyn Fn(&str) + Send +
 
 /// Take the user name, password and query out of every web address in a text. The user name of `ssh` stays: it is
 /// the same for everybody.
-pub(crate) fn without_sign_in(text: &str) -> String {
+pub fn without_sign_in(text: &str) -> String {
     let mut clean = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(at) = rest.find("://") {

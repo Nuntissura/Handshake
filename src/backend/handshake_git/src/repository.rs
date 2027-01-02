@@ -9,7 +9,7 @@ use std::{
 use crate::{
     names,
     run::{run, Control, How, Output, READING, WRITING},
-    Answer, Change, Done, Error, ErrorKind, Operation, Read, State,
+    Answer, Change, Code, Done, Error, ErrorKind, Held, Operation, Read, State, Status, StatusEntry, TextState, Version,
 };
 
 /// At most this much of a file is compared or returned as text.
@@ -29,6 +29,7 @@ pub(crate) struct Changed {
     pub index: char,
     pub folder: char,
     pub path: String,
+    pub old_path: Option<String>,
 }
 
 impl Changed {
@@ -43,7 +44,11 @@ impl Changed {
 
 impl Repository {
     /// The repository that holds `folder`.
-    pub fn open(folder: &Path, control: Control) -> Result<Self, Error> {
+    ///
+    /// While [`Control::trusted`] is not set, only [`Repository::read`] works, and Git starts none of the programs
+    /// that the repository names.
+    pub fn open(folder: &Path, mut control: Control) -> Result<Self, Error> {
+        control.filters.clear();
         let output = run(
             folder,
             &control,
@@ -58,7 +63,12 @@ impl Repository {
         let text = String::from_utf8_lossy(&output.stdout);
         let mut lines = text.lines().map(PathBuf::from);
         match (lines.next(), lines.next(), lines.next()) {
-            (Some(root), Some(git_dir), Some(common_dir)) => Ok(Self { root, git_dir, common_dir, control }),
+            (Some(root), Some(git_dir), Some(common_dir)) => {
+                if !control.trusted {
+                    control.filters = filters(folder, &control)?;
+                }
+                Ok(Self { root, git_dir, common_dir, control })
+            }
             _ => Err(Error::new(ErrorKind::Failed, "Git did not say where the repository is.")),
         }
     }
@@ -67,8 +77,44 @@ impl Repository {
         &self.root
     }
 
+    /// Every folder that Git reads for this repository: its files, its history, and the other repositories whose
+    /// history it borrows. A small text file or a link in a folder can name any other folder on the computer, so
+    /// whoever limits what can be reached has to check all of them.
+    pub fn places(&self) -> Result<Vec<PathBuf>, Error> {
+        let mut places = vec![self.root.clone(), self.git_dir.clone(), self.common_dir.clone()];
+        places.push(self.common_dir.join("refs"));
+        let mut stores = vec![self.common_dir.join("objects")];
+        while let Some(store) = stores.pop() {
+            if places.contains(&store) {
+                continue;
+            }
+            let list = match std::fs::read(store.join("info").join("alternates")) {
+                Ok(list) => list,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+                Err(error) => return Err(crate::file_changes::disk(&store.to_string_lossy(), &error)),
+            };
+            for line in String::from_utf8_lossy(&list).lines().filter(|line| !line.is_empty() && !line.starts_with('#')) {
+                if line.starts_with('"') {
+                    return Err(Error::new(ErrorKind::Refused, "This repository borrows from a folder with a name that is not supported."));
+                }
+                stores.push(store.join(line));
+            }
+            places.push(store);
+        }
+        Ok(places)
+    }
+
+    /// Changing something starts the hooks, filters and helpers that the repository names.
+    pub(crate) fn needs_trust(&self) -> Result<(), Error> {
+        if self.control.trusted {
+            return Ok(());
+        }
+        Err(Error::new(ErrorKind::NotTrusted, "Trust this folder first. Git could start programs that the folder names."))
+    }
+
     pub fn read(&self, ask: &Read) -> Result<Answer, Error> {
         Ok(match ask {
+            Read::Status => Answer::Status(self.status()?),
             Read::State => Answer::State(self.state()?),
             Read::Branches => Answer::Branches(self.branches()?),
             Read::Tags => Answer::Tags(self.tags()?),
@@ -77,6 +123,7 @@ impl Repository {
             Read::Worktrees => Answer::Worktrees(self.worktrees()?),
             Read::Submodules => Answer::Submodules(self.submodules()?),
             Read::FileChange { path, side } => Answer::FileChange(self.file_change(path, *side)?),
+            Read::File { path, at } => Answer::File(self.file_at(path, at)?),
             Read::Graph { skip, limit, seen, only } => Answer::Graph(self.graph(*skip, *limit, seen.as_deref(), only)?),
             Read::Commit { id } => Answer::Commit(self.commit_details(id)?),
             Read::Compare { from, to } => Answer::Compare(self.compare(from, to)?),
@@ -92,9 +139,13 @@ impl Repository {
     }
 
     pub fn change(&self, change: &Change) -> Result<Done, Error> {
+        self.needs_trust()?;
         let turn = self.turn();
         let _turn = turn.lock().unwrap_or_else(PoisonError::into_inner);
         match change {
+            Change::Stage { paths } => self.stage(paths),
+            Change::Unstage { paths } => self.unstage(paths),
+            Change::Commit { message } => self.commit(message),
             Change::StageLines { path, base, new, lines } => self.stage_lines(path, base, new, lines),
             Change::UnstageLines { path, base, new, lines } => self.unstage_lines(path, base, new, lines),
             Change::CreateBranch { name, from, switch } => self.create_branch(name, from.as_deref(), *switch),
@@ -212,6 +263,75 @@ impl Repository {
         }
     }
 
+    fn status(&self) -> Result<Status, Error> {
+        let code = |letter: char| match letter {
+            'A' => Some(Code::Added),
+            'D' => Some(Code::Deleted),
+            'R' => Some(Code::Renamed),
+            'C' => Some(Code::Copied),
+            '?' => Some(Code::Untracked),
+            '!' => Some(Code::Ignored),
+            'U' => Some(Code::Unmerged),
+            ' ' => None,
+            _ => Some(Code::Modified),
+        };
+        let entries = self.changed(false)?.into_iter().map(|file| StatusEntry {
+            index: code(file.index),
+            worktree: code(file.folder),
+            path: file.path,
+            old_path: file.old_path,
+        });
+        Ok(Status { branch: self.current_branch()?, entries: entries.collect() })
+    }
+
+    /// With the line ends that the file has in the folder.
+    fn file_at(&self, path: &str, at: &Held) -> Result<Version, Error> {
+        let path = names::inside(path)?;
+        let object = match at {
+            Held::LastCommit => format!("HEAD:{path}"),
+            Held::Staged => format!(":0:{path}"),
+            Held::Commit(id) => format!("{}:{path}", names::id(id)?),
+            Held::Before(id) => format!("{}^:{path}", names::id(id)?),
+        };
+        if self.ask_line(&["rev-parse", "--verify", "--quiet", "--end-of-options", &object])?.is_none() {
+            return Ok(Version { state: TextState::Absent, text: String::new() });
+        }
+        self.text_of(&object)
+    }
+
+    fn stage(&self, paths: &[String]) -> Result<Done, Error> {
+        let paths = names::all_inside(paths)?;
+        if paths.is_empty() {
+            return Err(Error::new(ErrorKind::Invalid, "Name the files to stage."));
+        }
+        self.write_paths(&["add"], &paths)?;
+        Ok(Done::default())
+    }
+
+    fn unstage(&self, paths: &[String]) -> Result<Done, Error> {
+        let paths = names::all_inside(paths)?;
+        if paths.is_empty() {
+            return Err(Error::new(ErrorKind::Invalid, "Name the files to unstage."));
+        }
+        if self.head()?.is_some() {
+            self.write_paths(&["restore", "--staged"], &paths)?;
+        } else {
+            // Before the first commit there is nothing to go back to: the files only leave the list.
+            self.write_paths(&["rm", "--cached", "-r", "--force", "--quiet"], &paths)?;
+        }
+        Ok(Done::default())
+    }
+
+    /// With the hooks and the signing that the person set up.
+    fn commit(&self, message: &str) -> Result<Done, Error> {
+        let message = message.trim();
+        if message.is_empty() {
+            return Err(Error::new(ErrorKind::Invalid, "The message is empty."));
+        }
+        self.write_with(Some(message.as_bytes()), &["commit", "-F", "-"])?;
+        Ok(Done::default())
+    }
+
     fn state(&self) -> Result<State, Error> {
         let branch = self.current_branch()?;
         let commit = self.head()?;
@@ -280,11 +400,48 @@ pub(crate) fn changed_in(folder: &Path, control: &Control, ignored: bool) -> Res
     while let Some(record) = records.next() {
         let [index, folder, b' ', path @ ..] = record else { continue };
         let (index, folder) = (*index as char, *folder as char);
-        if matches!(index, 'R' | 'C') || matches!(folder, 'R' | 'C') {
-            // The old name.
-            records.next();
-        }
-        files.push(Changed { index, folder, path: String::from_utf8_lossy(path).into_owned() });
+        let text = |path: &[u8]| String::from_utf8_lossy(path).into_owned();
+        let renamed = matches!(index, 'R' | 'C') || matches!(folder, 'R' | 'C');
+        let old_path = if renamed { records.next().map(text) } else { None };
+        files.push(Changed { index, folder, path: text(path), old_path });
     }
     Ok(files)
+}
+
+/// Turn a new folder into a repository.
+pub fn start_repository(folder: &Path, control: &Control) -> Result<(), Error> {
+    match Repository::open(folder, control.clone()) {
+        Ok(known) => Err(Error::new(ErrorKind::Refused, format!("Git already keeps the history of {}.", known.root.display()))),
+        Err(error) if error.kind == ErrorKind::NotARepository => {
+            let output = run(folder, control, WRITING, &["init", "--quiet"])?;
+            if output.worked() { Ok(()) } else { Err(output.failure()) }
+        }
+        Err(error) => Err(error),
+    }
+}
+
+/// The names of all filters that the settings know. A filter is a program that changes files between folder and history.
+fn filters(folder: &Path, control: &Control) -> Result<Vec<String>, Error> {
+    let output = run(folder, control, READING, &["config", "--null", "--name-only", "--get-regexp", r"^filter\."])?;
+    // Nothing found.
+    if output.code() == Some(1) {
+        return Ok(Vec::new());
+    }
+    if !output.worked() {
+        return Err(output.failure());
+    }
+    let text = String::from_utf8(output.stdout)
+        .map_err(|_| Error::new(ErrorKind::NotTrusted, "The settings of this repository cannot be read safely. Trust the folder first."))?;
+    let mut names: Vec<String> = text
+        .split('\0')
+        .filter_map(|key| key.strip_prefix("filter.")?.rsplit_once('.'))
+        .map(|(name, _)| name.to_owned())
+        .collect();
+    names.sort();
+    names.dedup();
+    // Git splits the setting that switches a filter off at the first `=`, so such a filter would stay on.
+    if names.iter().any(|name| name.contains(['=', '\n'])) {
+        return Err(Error::new(ErrorKind::NotTrusted, "A filter of this repository cannot be switched off. Trust the folder first."));
+    }
+    Ok(names)
 }

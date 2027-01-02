@@ -15,7 +15,7 @@ mod screen;
 mod selection;
 
 pub use blame::{ago, BlameView};
-pub use changes::{same_file_key, Changes, Code, Entry, Group, Row, Status, TreeLine};
+pub use changes::{same_file_key, Changes, Group, Row, TreeLine};
 pub use graph::{Graph, GraphRow, Lanes, Segment, Travel};
 pub use markers::{Marker, MarkerKind, Markers, TextEdit};
 pub use merge::{Choice, Merge, Region, RegionKind, WholeSideOnly};

@@ -91,6 +91,7 @@ struct ToDiscard {
 impl Repository {
     /// What `risk` would lose now. Nothing changes.
     pub fn prepare(&self, risk: &Risk) -> Result<Loss, Error> {
+        self.needs_trust()?;
         let found = self.examine(risk)?;
         let mut all = Sha256::new();
         for part in [&self.root.to_string_lossy(), format!("{risk:?}").as_str(), &found.facts] {
@@ -115,6 +116,7 @@ impl Repository {
 
     /// Do it, if it still loses exactly what the person saw.
     pub fn perform(&self, risk: &Risk, confirmed: &Confirmed) -> Result<Done, Error> {
+        self.needs_trust()?;
         if confirmed.person.trim().is_empty() || confirmed.seen.is_empty() {
             return Err(refused("A person has to confirm this."));
         }

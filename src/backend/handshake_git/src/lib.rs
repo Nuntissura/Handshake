@@ -6,6 +6,9 @@
 //! - [`Risk`] can lose work. [`Repository::prepare`] says what would be lost; [`Repository::perform`] does it only
 //!   with the [`Confirmed`] of a person who saw exactly that.
 //!
+//! A repository can name programs that Git then starts, even while it only looks. In a folder that the person does not
+//! trust, all of them are switched off and only reading works; see [`Control::trusted`].
+//!
 //! Sign-in details stay with Git's credential helper. This crate never asks for them, and removes them from every
 //! address and message that it returns or logs.
 
@@ -43,7 +46,7 @@ pub use types::*;
 pub use {
     find::find_repositories,
     network::clone_repository,
-    repository::Repository,
+    repository::{start_repository, Repository},
     risk::Confirmed,
-    run::{Control, LogLine},
+    run::{without_sign_in, Control, LogLine},
 };

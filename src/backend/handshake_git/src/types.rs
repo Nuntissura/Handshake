@@ -10,6 +10,8 @@ use crate::lines::Selection;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "ask", rename_all = "snake_case")]
 pub enum Read {
+    /// The changed files.
+    Status,
     /// Branch, distance to the remote and what is in progress.
     State,
     Branches,
@@ -20,6 +22,8 @@ pub enum Read {
     Submodules,
     /// The changed lines of one file.
     FileChange { path: String, side: Side },
+    /// The whole text of a file as Git holds it, to compare with.
+    File { path: String, at: Held },
     /// Commits of all branches, or only of `only`, newest first. `seen` is the value of the first page.
     Graph {
         #[serde(default)]
@@ -58,6 +62,7 @@ pub enum Read {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "answer", content = "data", rename_all = "snake_case")]
 pub enum Answer {
+    Status(Status),
     State(State),
     Branches(Vec<Branch>),
     Tags(Vec<Tag>),
@@ -66,6 +71,7 @@ pub enum Answer {
     Worktrees(Vec<Worktree>),
     Submodules(Vec<Submodule>),
     FileChange(FileChange),
+    File(Version),
     Graph(GraphPage),
     Commit(CommitDetails),
     Compare(Vec<ChangedFile>),
@@ -81,6 +87,11 @@ pub enum Answer {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "change", rename_all = "snake_case")]
 pub enum Change {
+    /// Whole files. A deleted file is staged as deleted.
+    Stage { paths: Vec<String> },
+    Unstage { paths: Vec<String> },
+    /// Commit what is staged.
+    Commit { message: String },
     /// `base` and `new` are the ids of the [`FileChange`] that the lines were chosen in.
     StageLines { path: String, base: String, new: String, lines: Selection },
     UnstageLines { path: String, base: String, new: String, lines: Selection },
@@ -275,6 +286,50 @@ pub struct Done {
     /// The id under which Git still finds what was deleted, until it cleans up.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub still_at: Option<String>,
+}
+
+/// Where Git holds a file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "at", content = "commit", rename_all = "snake_case")]
+pub enum Held {
+    LastCommit,
+    Staged,
+    Commit(String),
+    /// The first parent of this commit.
+    Before(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Status {
+    /// Absent when a commit is looked at without a branch.
+    pub branch: Option<String>,
+    pub entries: Vec<StatusEntry>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StatusEntry {
+    /// A repository of its own inside the folder ends with a slash.
+    pub path: String,
+    /// The name before a rename or copy.
+    #[serde(default)]
+    pub old_path: Option<String>,
+    /// What is staged.
+    pub index: Option<Code>,
+    /// What is not staged.
+    pub worktree: Option<Code>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Code {
+    Added,
+    Modified,
+    Deleted,
+    Renamed,
+    Copied,
+    Untracked,
+    Ignored,
+    Unmerged,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -581,6 +636,8 @@ pub enum ErrorKind {
     Changed,
     /// It would lose work or rewrite what others have. Nothing was done.
     Refused,
+    /// Git could start programs that the folder names, and the person does not trust the folder. Nothing was done.
+    NotTrusted,
     /// The request was ended by the one who asked.
     Stopped,
     /// Git or the disk said no.

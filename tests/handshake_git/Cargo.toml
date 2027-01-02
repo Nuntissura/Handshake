@@ -11,6 +11,10 @@ publish = false
 name = "no_loss"
 path = "tests/no_loss.rs"
 
+[[test]]
+name = "no_trust"
+path = "tests/no_trust.rs"
+
 [dependencies]
 handshake_git = { path = "../../src/backend/handshake_git" }
 tempfile = "3"
