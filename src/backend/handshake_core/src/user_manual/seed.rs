@@ -2423,6 +2423,25 @@ fn page_notes_loom_surface() -> NewUserManualPage {
             ),
             section(
                 "workflows",
+                "Recover a Notes Media rename or undo outcome",
+                "An authenticated Notes integration keeps a separate `Idempotency-Key` for each rename and undo. \
+                 Use 32 lowercase hexadecimal characters. Send the key with `FilesMoved` to \
+                 `POST /workspaces/:workspace/notes/arrange`, or with the original action ID to \
+                 `POST /workspaces/:workspace/notes/actions/:action/take-back`. Keep the key and exact request \
+                 until the outcome is known.\n\n\
+                 If the response is lost, check `GET /workspaces/:workspace/notes/actions/requests/:request` \
+                 with the same actor, workspace, and Update permission. A `200` returns the saved action result. \
+                 An empty action ID means there is no undo ID. Read `left` for work the action could not complete. \
+                 A `404` leaves the outcome unknown. Keep the pending state and do not roll back the file move \
+                 from that response alone. A repeat with the same key and exact intent can recover the same \
+                 outcome. Reusing the key for a different intent returns `409`. Use a new key for undo.\n\n\
+                 If the live response says the note changes were saved but the index could not be refreshed, \
+                 keep the original action ID and use `POST /workspaces/:workspace/notes/rebuild` to refresh \
+                 derived indexes. The readback reports the committed note action, including skipped work. \
+                 The live index warning is separate from the durable receipt.",
+            ),
+            section(
+                "workflows",
                 "Block Collection Views — table, Kanban, and calendar",
                 "Open the mounted Block Collections pane with `menu.view.open-block-collections` \
                  / command `view.block-collections`, or open a Loom search result whose \

@@ -13,7 +13,7 @@ use handshake_note_sync::place::{self, both, Piece};
 use handshake_note_sync::wire::NewNote;
 use handshake_note_sync::Splice;
 
-use crate::action::{act, changed, Plan, Work};
+use crate::action::{act, changed, stored_receipt, ActionRequest, Plan, Work, REQUEST_PREFIX};
 use crate::house::{add_new, fresh_note, House};
 use crate::log::{self, Record};
 use crate::order::{below, check_folder, joined, left, place, split, wrong_title, Order, Place, Placed, Shelf};
@@ -224,8 +224,14 @@ impl House {
         draft.relink(self, what, login).await
     }
 
-    pub(crate) async fn arrange(&self, workspace: &str, what: Arrange, login: &Actor) -> Result<Acted, NoteError> {
-        let _one = self.arranging.lock().await;
+    /// The caller holds the arranging lock through request lookup and commit.
+    pub(crate) async fn arrange(
+        &self,
+        workspace: &str,
+        what: Arrange,
+        login: &Actor,
+        request: Option<&ActionRequest>,
+    ) -> Result<Acted, NoteError> {
         let mut draft = Draft::new(self, workspace).await?;
         match what {
             Arrange::New { folder, title, text } => {
@@ -334,7 +340,7 @@ impl House {
             Arrange::TakeOut { note, at, text, folder, title, leave } => {
                 self.take_out(draft, &note.0, (at, &text), (&folder, &title), leave, login).await
             }
-            Arrange::FilesMoved { moved } => self.files_moved(draft, moved, login).await,
+            Arrange::FilesMoved { moved } => self.files_moved(draft, moved, login, request).await,
         }
     }
 
@@ -344,6 +350,7 @@ impl House {
         draft: Draft,
         moved: Vec<(String, String)>,
         login: &Actor,
+        request: Option<&ActionRequest>,
     ) -> Result<Acted, NoteError> {
         let (addresses, names): (Vec<_>, Vec<_>) = moved.iter().map(|(from, _)| from).partition(|from| is_address(from));
         let key = |name: &&String| {
@@ -361,14 +368,14 @@ impl House {
             notes.extend(self.store.with_words(&draft.workspace, SpotKind::Block, &words, false).await?);
         }
         notes.retain(|note| draft.before.head(note).is_some());
-        if notes.is_empty() {
+        if notes.is_empty() && request.is_none() {
             return Ok(Acted { action: String::new(), notes: 0, places: 0, left: Vec::new(), made: Vec::new() });
         }
         let what = match &moved[..] {
             [_] => "The links follow a file that was moved or renamed".to_owned(),
             many => format!("The links follow {} files that were moved or renamed", many.len()),
         };
-        let plan = Plan::new(&draft.workspace, login, what, Order::default(), None);
+        let plan = Plan::new(&draft.workspace, login, what, Order::default(), None).with_request(request);
         let links = FilesMoved { names: draft.before.names(), moved };
         let worker = move |its: &Head, text: &str, derived: &Derived, _: &[Record]| {
             let Relink { edits, left: elsewhere } = links.relink(&its.note, text, derived);
@@ -565,11 +572,21 @@ impl House {
         act(self, notes, plan, Arc::new(worker)).await
     }
 
-    /// Takes back an action as one. Only what still is as the action left it changes; the rest is named.
-    pub(crate) async fn take_back(&self, workspace: &str, action: &str, login: &Actor) -> Result<Acted, NoteError> {
-        let _one = self.arranging.lock().await;
+    /// Takes back an action as one. The caller holds the arranging lock through lookup and commit.
+    pub(crate) async fn take_back(
+        &self,
+        workspace: &str,
+        action: &str,
+        login: &Actor,
+        request: Option<&ActionRequest>,
+    ) -> Result<Acted, NoteError> {
         let done = self.store.action(action).await?;
         if done.workspace != workspace {
+            return Err(NoteError::NotFound);
+        }
+        if action.starts_with(REQUEST_PREFIX)
+            && stored_receipt(&done)?.is_none_or(|receipt| receipt.outcome.action != action)
+        {
             return Err(NoteError::NotFound);
         }
         if self.store.is_taken_back(workspace, action).await? {
@@ -615,7 +632,10 @@ impl House {
             own.insert(record.note.clone(), record.splices().map_err(NoteError::Unavailable)?);
         }
         let what = format!("Taken back: {}", done.what);
-        let mut plan = Plan::new(workspace, login, what, draft.order, Some(action));
+        let mut plan = Plan::new(workspace, login, what, draft.order, Some(action)).with_request(request);
+        if request.is_some() {
+            plan.left = std::mem::take(&mut draft.left);
+        }
         plan.since = records.iter().map(|record| (record.note.clone(), record.number)).collect();
         let worker =
             move |its: &Head, text: &str, _: &Derived, later: &[Record]| taking_back(its, text, &own[&its.note], later);

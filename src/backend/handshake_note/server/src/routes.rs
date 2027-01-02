@@ -6,20 +6,26 @@
 //! - `POST .../notes/arrange`: one action on notes and folders;
 //! - `POST .../notes/rebuild`: search, links, tags and properties again from the texts;
 //! - `POST .../notes/actions/:action/take-back`;
+//!   These mutation routes accept `Idempotency-Key` for `FilesMoved` and take-back.
+//! - `GET .../notes/actions/requests/:request`: durable outcome for the same workspace and actor.
+//!   A 404 means the outcome is unknown. The receipt follows the action's retention.
 //! - `POST .../notes/:note/rename`, `/history`, `/check`, and `GET .../notes/:note/text` (as it is now) and
 //!   `/text/:entry`;
 //! - `POST .../notes/:note/windows` and `.../windows/:window/send`, `/wait` and `/close`.
 
+use std::future::Future;
+
 use axum::extract::{DefaultBodyLimit, Path, State};
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use handshake_note_interface::{Actor, Arrange, NoteError};
+use handshake_note_interface::{Acted, Actor, Arrange, NoteError};
 use handshake_note_sync::wire::{may_say, Made, Make, Open, Page, Rename, Send as Requests, Sent, Wait};
 use serde::Serialize;
 use serde_json::json;
 
+use crate::action::{read_receipt, request_id, ActionRequest, Intent, Receipt};
 use crate::house::House;
 use crate::note::No;
 
@@ -46,6 +52,7 @@ pub fn routes<H: Host>(host: H) -> Router {
         .route("/workspaces/:workspace/notes/arrange", post(arrange::<H>))
         .route("/workspaces/:workspace/notes/rebuild", post(rebuild::<H>))
         .route("/workspaces/:workspace/notes/actions/:action/take-back", post(take_back::<H>))
+        .route("/workspaces/:workspace/notes/actions/requests/:request", get(action_request::<H>))
         .route("/workspaces/:workspace/notes/:note/rename", post(rename::<H>))
         .route("/workspaces/:workspace/notes/:note/history", post(history::<H>))
         .route("/workspaces/:workspace/notes/:note/check", post(check::<H>))
@@ -79,6 +86,61 @@ fn failed(error: NoteError) -> Response {
 
 pub(crate) fn answer(value: Result<impl Serialize, NoteError>) -> Answer {
     value.map(|value| Json(value).into_response()).map_err(failed)
+}
+
+fn valid_key(key: &str) -> bool {
+    key.len() == 32 && key.bytes().all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+}
+
+fn invalid_key() -> Response {
+    refused(
+        StatusCode::BAD_REQUEST,
+        "invalid_note_request_key",
+        "Use 32 lowercase hexadecimal characters for the request key.",
+    )
+}
+
+fn request_key(headers: &HeaderMap) -> Result<Option<&str>, Response> {
+    const HEADER: &str = "idempotency-key";
+    let Some(key) = headers.get(HEADER) else { return Ok(None) };
+    match key.to_str() {
+        Ok(key) if valid_key(key) && headers.get_all(HEADER).iter().nth(1).is_none() => Ok(Some(key)),
+        _ => Err(invalid_key()),
+    }
+}
+
+fn replay(request: &ActionRequest, receipt: Receipt) -> Answer {
+    if request.matches(&receipt) {
+        Ok(Json(receipt.outcome).into_response())
+    } else {
+        Err(refused(
+            StatusCode::CONFLICT,
+            "note_request_conflict",
+            "This request key is already used for a different action.",
+        ))
+    }
+}
+
+async fn requested(
+    house: &House,
+    workspace: &str,
+    login: &Actor,
+    request: &ActionRequest,
+    apply: impl Future<Output = Result<Acted, NoteError>>,
+) -> Answer {
+    if let Some(receipt) = request.find(house, workspace, login).await.map_err(failed)? {
+        return replay(request, receipt);
+    }
+    match apply.await {
+        Ok(outcome) => Ok(Json(outcome).into_response()),
+        Err(error) => {
+            // A write may have committed even if the answer from the database was lost.
+            if let Some(receipt) = request.find(house, workspace, login).await.map_err(failed)? {
+                return replay(request, receipt);
+            }
+            Err(failed(error))
+        }
+    }
 }
 
 async fn list<H: Host>(State(host): State<H>, Path(workspace): Path<String>, headers: HeaderMap) -> Answer {
@@ -122,7 +184,26 @@ async fn arrange<H: Host>(
     Json(what): Json<Arrange>,
 ) -> Answer {
     let login = host.login(&headers, &workspace, true).await?;
-    answer(host.house().await?.arrange(&workspace, what, &login).await)
+    let request = match (request_key(&headers)?, &what) {
+        (None, _) => None,
+        (Some(key), Arrange::FilesMoved { moved }) => {
+            Some(ActionRequest::new(&workspace, &login, key, Intent::FilesMoved(moved)))
+        }
+        (Some(_), _) => {
+            return Err(refused(
+                StatusCode::BAD_REQUEST,
+                "unsupported_note_request_key",
+                "Only moved files accept a request key on this route.",
+            ));
+        }
+    };
+    let house = host.house().await?;
+    let _one = house.arranging.lock().await;
+    let apply = house.arrange(&workspace, what, &login, request.as_ref());
+    match &request {
+        Some(request) => requested(&house, &workspace, &login, request, apply).await,
+        None => answer(apply.await),
+    }
 }
 
 async fn rebuild<H: Host>(State(host): State<H>, Path(workspace): Path<String>, headers: HeaderMap) -> Answer {
@@ -136,7 +217,42 @@ async fn take_back<H: Host>(
     headers: HeaderMap,
 ) -> Answer {
     let login = host.login(&headers, &workspace, true).await?;
-    answer(host.house().await?.take_back(&workspace, &action, &login).await)
+    let request = request_key(&headers)?
+        .map(|key| ActionRequest::new(&workspace, &login, key, Intent::TakeBack(&action)));
+    let house = host.house().await?;
+    let _one = house.arranging.lock().await;
+    let apply = house.take_back(&workspace, &action, &login, request.as_ref());
+    match &request {
+        Some(request) => requested(&house, &workspace, &login, request, apply).await,
+        None => answer(apply.await),
+    }
+}
+
+async fn action_request<H: Host>(
+    State(host): State<H>,
+    Path((workspace, key)): Path<(String, String)>,
+    headers: HeaderMap,
+) -> Answer {
+    let login = host.login(&headers, &workspace, true).await?;
+    if !valid_key(&key) {
+        return Err(invalid_key());
+    }
+    let house = host.house().await?;
+    let id = request_id(&workspace, &login, &key);
+    let response = match read_receipt(&house, &workspace, &login, &id).await.map_err(failed)? {
+        Some(receipt) => Ok(Json(receipt.outcome).into_response()),
+        None => Err(refused(
+            StatusCode::NOT_FOUND,
+            "note_request_unknown",
+            "No outcome is known for this request yet.",
+        )),
+    };
+    response.map(no_store).map_err(no_store)
+}
+
+fn no_store(mut response: Response) -> Response {
+    response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    response
 }
 
 /// The notes, after the login and that the note is in the workspace.
