@@ -30,8 +30,12 @@ use crate::slot::{Capture, Slot};
 use crate::target::ShellWindowTarget;
 use crate::watch::PresentWatch;
 
+mod away;
 mod ending;
 mod loss;
+
+use away::Away;
+use loss::{FirstSwapchain, Replaced};
 
 /// The window crate's host that presents. Run it with `handshake_shell_window::run(config, host)`.
 pub struct PresentHost {
@@ -118,7 +122,17 @@ impl PresentHost {
 }
 
 pub(crate) struct Core {
-    owner: GpuOwner,
+    /// A lost device being replaced.
+    replacement: RefCell<Option<Away<Replaced>>>,
+    /// The first swapchain on a replaced device being made, with the surface taken out of its window's slot.
+    first_swapchain: RefCell<Option<Away<FirstSwapchain>>>,
+    /// The device was replaced and has made no swapchain yet.
+    cold: Cell<bool>,
+    /// Wakes the loop when one of them is over; the other lane's timer is withdrawn and moved.
+    away_lane: RefCell<Option<WakeLane>>,
+    /// The shutdown began during one of them and goes on after it.
+    tear_down_waits: Cell<bool>,
+    owner: Arc<GpuOwner>,
     /// Asked for the permission of new graphics work, and nothing else.
     app: Rc<dyn ShellApp>,
     config: PresentConfig,
@@ -157,7 +171,12 @@ impl Core {
             .extensions
             .contains(&"VK_EXT_swapchain_maintenance1");
         Self {
-            owner,
+            replacement: RefCell::new(None),
+            first_swapchain: RefCell::new(None),
+            cold: Cell::new(false),
+            away_lane: RefCell::new(None),
+            tear_down_waits: Cell::new(false),
+            owner: Arc::new(owner),
             app,
             config,
             present_fences,
@@ -227,13 +246,15 @@ impl Core {
         if let Ok(lane) = control.open_wake_lane() {
             *self.lane.borrow_mut() = Some(lane);
         }
+        if let Ok(lane) = control.open_wake_lane() {
+            *self.away_lane.borrow_mut() = Some(lane);
+        }
     }
 
     fn is_own(&self, wake: &DispatchedWake<'_>) -> bool {
-        self.lane
-            .borrow()
-            .as_ref()
-            .is_some_and(|lane| lane.id() == wake.lane())
+        [&self.lane, &self.away_lane]
+            .iter()
+            .any(|own| own.borrow().as_ref().is_some_and(|lane| lane.id() == wake.lane()))
     }
 
     pub(crate) fn expect_window(&self, key: WindowKey) {
@@ -373,6 +394,11 @@ impl Core {
             let _ = control.frame_done(key, ticket, FrameOutcome::Unchanged);
             return;
         }
+        if slot.swap != Swap::Ready && self.cold.get() && self.begin_first_swapchain(control, &mut slot) {
+            // Asked for again when it is made.
+            let _ = control.frame_done(key, ticket, FrameOutcome::Unchanged);
+            return;
+        }
         let tried = if slot.swap == Swap::Ready {
             slot.draw(&self.config.frame)
         } else {
@@ -495,9 +521,11 @@ impl Core {
                     self.look(control);
                 }
                 Need::Finish => self.try_finish(control),
-                Need::Rebind => self.rebind_step(control),
+                Need::Rebind => self.rebind_step(),
             }
         }
+        self.replacement_step(control);
+        self.first_swapchain_step(control);
         for key in self.slots.borrow().keys() {
             self.publish(control, *key);
         }

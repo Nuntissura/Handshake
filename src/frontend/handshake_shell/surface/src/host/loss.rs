@@ -1,5 +1,5 @@
 //! A lost device and its recovery (MT-214 AC214-9): every window's surface is released at once, then, on the presenter's
-//! own timer, the owner replaces the device, each window's claim moves onto it, a surface and swapchain are made on it
+//! own timer, the owner replaces the device on a thread of its own (`away.rs`), each window's claim moves onto it, a surface and swapchain are made on it
 //! and each window is asked for a frame. Nothing waits for the device, a refusal that can pass is looked at again a
 //! bounded number of times (`recovery.rs`), and when no device comes back nothing else renders: the application is told
 //! ([`DeviceEvent::GaveUp`]) and ends with a typed outcome.
@@ -12,17 +12,29 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use handshake_shell_window::Control;
+use handshake_shell_window::{Control, PhysicalSize, WakeLane, WindowKey};
 use handshake_vulkan_renderer::{
-    AuthorizeRefusal, ChargeRefusal, DeviceFault, DeviceRebindRefusal, RebindRefusal, ResourceRefusal,
+    AuthorizeRefusal, ChargeRefusal, DeviceFault, DeviceRebindRefusal, OwnerSurface, PresentRefusal,
+    RebindRefusal, ResourceRefusal, SwapchainStatus,
 };
 
-use super::Core;
-use crate::decide::Need;
+use super::{Away, Core};
+use crate::decide::{Need, Swap};
 use crate::error::PresentError;
 use crate::recovery::{DeviceEvent, DeviceState, GaveUp, Loss, Next, Recovery};
-use crate::slot::{Capture, Slot};
+use crate::slot::{swapchain_request, Capture, Slot};
 use crate::target::ShellWindowTarget;
+
+/// The number of the new device.
+pub(super) type Replaced = Result<u64, DeviceRebindRefusal>;
+
+/// What came back from the thread that made the first swapchain on a new device.
+pub(super) struct FirstSwapchain {
+    window: WindowKey,
+    surface: OwnerSurface,
+    inner: PhysicalSize,
+    made: Result<SwapchainStatus, PresentRefusal>,
+}
 
 /// How one window's move onto the new device ended.
 enum Moved {
@@ -134,9 +146,9 @@ impl Core {
         }
     }
 
-    /// One try to replace the device and move the windows onto it.
-    pub(super) fn rebind_step(&self, control: &Control) {
-        if self.device_state() != DeviceState::Recovering {
+    /// Begin one try to replace the device; [`Self::replacement_step`] goes on when it is over.
+    pub(super) fn rebind_step(&self) {
+        if self.device_state() != DeviceState::Recovering || self.replacement.borrow().is_some() {
             return;
         }
         // The owner marks a generation lost only from what it observes itself: let it look first.
@@ -156,14 +168,51 @@ impl Core {
             return self.retry("content_retirement");
         }
         // A new device is new graphics work: a permission that ended opens none.
-        if let Err(reason) = self.app.may_claim() {
-            let why = GaveUp::Rebind(reason);
-            self.recover(|recovery| recovery.give_up(why));
-            return self.gave_up(why);
+        if !self.still_permitted() {
+            return;
         }
-        let generation = match self.owner.rebind_device() {
+        // Its surface, lost with the device, must be back first; the step after it comes here again.
+        if self.first_swapchain.borrow().is_some() {
+            return;
+        }
+        let waker = self.away_lane.borrow().as_ref().map(WakeLane::waker);
+        let owner = Arc::clone(&self.owner);
+        let begun = waker.and_then(|waker| Away::start(waker, move || owner.rebind_device()).ok());
+        if begun.is_none() {
+            return self.retry("replacement_thread");
+        }
+        *self.replacement.borrow_mut() = begun;
+    }
+
+    /// Whether the permission for new graphics work still holds; the recovery ends here when not.
+    fn still_permitted(&self) -> bool {
+        let Err(reason) = self.app.may_claim() else {
+            return true;
+        };
+        let why = GaveUp::Rebind(reason);
+        self.recover(|recovery| recovery.give_up(why));
+        self.gave_up(why);
+        false
+    }
+
+    /// When the replacement is over: move the windows onto the new device, or go on with the shutdown that waited.
+    pub(super) fn replacement_step(&self, control: &Control) {
+        let answer = self.replacement.borrow_mut().as_mut().and_then(Away::answer);
+        let Some(answer) = answer else {
+            return;
+        };
+        *self.replacement.borrow_mut() = None;
+        if self.tear_down_waits.get() {
+            return self.tear_down(control);
+        }
+        // It may have ended meanwhile: then the new device gets no work and ends with the owner.
+        if !self.still_permitted() {
+            return;
+        }
+        let generation = match answer {
             Ok(generation) => {
                 self.count(|report| report.device_rebinds += 1);
+                self.cold.set(true);
                 generation
             }
             // Replaced already, or never lost for the owner: its bound generation is the one to move to.
@@ -181,6 +230,84 @@ impl Core {
         };
         self.recover(|recovery| recovery.device_replaced(generation));
         self.move_windows(control, generation);
+    }
+
+    /// Make the swapchain of `slot`, the first one on a new device, away from the loop. Whether the window's frame has to
+    /// wait: for this one, or for another window's that is being made.
+    pub(super) fn begin_first_swapchain(&self, control: &Control, slot: &mut Slot) -> bool {
+        if self.first_swapchain.borrow().is_some() {
+            return true;
+        }
+        let window = slot.key;
+        let inner = control.window_state(window).map(|state| state.inner).unwrap_or_default();
+        let waker = self.away_lane.borrow().as_ref().map(WakeLane::waker);
+        let (Some(waker), Some(surface)) = (waker, slot.take_surface()) else {
+            return false;
+        };
+        let request = swapchain_request(inner, &self.config);
+        let begun = Away::start(waker, move || {
+            let made = surface.configure(&request);
+            FirstSwapchain { window, surface, inner, made }
+        });
+        match begun {
+            Ok(begun) => {
+                self.count(|report| report.configures += 1);
+                *self.first_swapchain.borrow_mut() = Some(begun);
+            }
+            // No thread, and the surface went with the call: the window starts over with a new one.
+            Err(_) => {
+                self.cold.set(false);
+                self.remake(control, slot);
+                let _ = control.request_frame(window);
+            }
+        }
+        true
+    }
+
+    /// When the first swapchain is over: give the window its surface back and let every window draw, or go on with the
+    /// shutdown or the recovery that waited.
+    pub(super) fn first_swapchain_step(&self, control: &Control) {
+        let back = self.first_swapchain.borrow_mut().as_mut().and_then(Away::answer);
+        let Some(FirstSwapchain { window, surface, inner, made }) = back else {
+            return;
+        };
+        *self.first_swapchain.borrow_mut() = None;
+        // A window that waits for its size made none.
+        self.cold.set(matches!(made, Ok(SwapchainStatus::Suspended)));
+        let slot = self.slot(window);
+        let wanted = slot.as_ref().is_some_and(|slot| {
+            let slot = slot.borrow();
+            !slot.closing && !slot.lost && !self.tear_down_waits.get()
+        });
+        match slot {
+            Some(slot) if wanted => {
+                let mut slot = slot.borrow_mut();
+                slot.give_surface(surface);
+                // A refusal comes again with the next frame, which treats it as every refusal.
+                let _ = slot.configured(made);
+                let now = control.window_state(window).map(|state| state.inner);
+                if slot.swap == Swap::Ready && now != Some(inner) {
+                    slot.swap = Swap::Stale;
+                }
+            }
+            _ => {
+                drop(surface);
+                self.count(|report| report.surfaces_released += 1);
+                self.want_looks();
+            }
+        }
+        if self.tear_down_waits.get() {
+            return self.tear_down(control);
+        }
+        if self.device_state() == DeviceState::Recovering {
+            self.schedule.borrow_mut().arm(Need::Rebind, Instant::now());
+        }
+        for slot in self.all_slots() {
+            let slot = slot.borrow();
+            if slot.has_surface() && slot.swap != Swap::Suspended {
+                let _ = control.request_frame(slot.key);
+            }
+        }
     }
 
     fn move_windows(&self, control: &Control, generation: u64) {

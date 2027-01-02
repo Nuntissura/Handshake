@@ -88,7 +88,7 @@ pub fn keep_drawing(until: impl Fn() -> bool) {
     let root = window(ROOT);
     let start = Instant::now();
     for turn in 0.. {
-        if until() || start.elapsed() > Duration::from_secs(40) {
+        if until() || window(ROOT).is_null() || start.elapsed() > Duration::from_secs(300) {
             return;
         }
         resize(root, 400 + turn % 2 * 20, 300);
@@ -312,9 +312,10 @@ fn configure(run: &str, config: &mut ProgramConfig, revoker: Revoker) -> Option<
         "model" => return Some(model::configure(config)),
         _ => {
             config.plan = two;
-            config.end_after = EndAfter { time: Some(Duration::from_secs(30)), frames_presented: Some(120) };
+            // What happened ends these runs; the time only ends one that hangs.
+            config.end_after = EndAfter { time: Some(Duration::from_secs(300)), frames_presented: Some(120) };
             return Some(std::thread::spawn(|| {
-                if wait("a window", Duration::from_secs(10), || !window(ROOT).is_null()) {
+                if wait("a window", Duration::from_secs(120), || !window(ROOT).is_null()) {
                     keep_drawing(|| window(ROOT).is_null());
                 }
             }));

@@ -51,17 +51,25 @@ fn a_revoked_permission_stops_new_graphics_work() {
 /// AC214-9; PROT-047: one lost device is replaced in every window. Devices that are all lost end the program, bounded.
 #[test]
 fn lost_and_missing_devices_recover_or_end_readably() {
-    let once = Host::start("lose", &[("HSK_LOSE_AT", "20"), ("HSK_LOSSES", "1")]).finish(60);
+    let once = Host::start("lose", &[("HSK_LOSE_AT", "20"), ("HSK_LOSSES", "1")]).finish(330);
     let mut wrong = once.problems(0);
     for fact in ["device_losses: 1,", "device_rebinds: 1,", "windows_rebound: 2,", "windows_unrecovered: 0,", "settled: true"] {
         if !once.output.contains(fact) {
             wrong.push(format!("one loss: no {fact} in {}", once.output));
         }
     }
-    let always = Host::start("lose", &[("HSK_LOSE_AT", "1"), ("HSK_LOSSES", "1000")]).finish(60);
+    // The calls that can take long are not the window thread's, so the window answers meanwhile.
+    let recovery = once.output.split("vkCreateInstance").nth(2);
+    for call in ["vkCreateDevice", "vkCreateSwapchainKHR"] {
+        let first = recovery.and_then(|after| after.lines().find(|line| line.contains(call)));
+        if first.is_none_or(|line| line.contains("thread=ThreadId(1) ")) {
+            wrong.push(format!("recovery: {call} on the window's thread, or not at all: {first:?}"));
+        }
+    }
+    let always = Host::start("lose", &[("HSK_LOSE_AT", "1"), ("HSK_LOSSES", "1000")]).finish(330);
     wrong.extend(always.problems(4));
     let nowhere = always.dir.join("no-driver.json").display().to_string();
-    let missing = Host::start("lose", &[("VK_DRIVER_FILES", &nowhere), ("VK_ICD_FILENAMES", &nowhere)]).finish(60);
+    let missing = Host::start("lose", &[("VK_DRIVER_FILES", &nowhere), ("VK_ICD_FILENAMES", &nowhere)]).finish(330);
     wrong.extend(missing.problems(4).into_iter().filter(|problem| !problem.contains("timed out: a window")));
     for (run, reason) in [(&always, "device.repeated_loss"), (&missing, "HSK_SHELL_UNAVAILABLE")] {
         if !run.output.contains(reason) || !run.output.contains("fallback_renderer=none") {

@@ -244,10 +244,19 @@ impl Core {
     /// ended, release every surface, settle the claims, close the owner and end the loop, now or once the owner let go
     /// of the last window target.
     pub(super) fn tear_down(&self, control: &Control) {
-        if self.torn_down.replace(true) {
+        if self.torn_down.get() {
             return;
         }
         let slots = self.all_slots();
+        if self.replacement.borrow().is_some() || self.first_swapchain.borrow().is_some() {
+            // A close would come before the new device or the surface is back. The windows go at once.
+            self.tear_down_waits.set(true);
+            for slot in &slots {
+                self.hide(control, &mut slot.borrow_mut());
+            }
+            return;
+        }
+        self.torn_down.set(true);
         self.prove_before_release(control, &slots);
         for slot in &slots {
             let mut slot = slot.borrow_mut();

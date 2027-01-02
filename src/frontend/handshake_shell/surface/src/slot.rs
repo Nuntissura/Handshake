@@ -73,6 +73,17 @@ pub(crate) struct Slot {
     pub(crate) hidden: Option<Result<(), Refusal>>,
 }
 
+pub(crate) fn swapchain_request(inner: PhysicalSize, config: &PresentConfig) -> SwapchainRequest {
+    SwapchainRequest {
+        extent: Extent {
+            width: inner.width,
+            height: inner.height,
+        },
+        format: config.format,
+        mode: config.mode,
+    }
+}
+
 impl Slot {
     /// A client handle, a Display claim and a surface for the window `target` names.
     pub(crate) fn open(
@@ -122,6 +133,15 @@ impl Slot {
         self.surface.as_ref().and_then(OwnerSurface::swapchain)
     }
 
+    /// Lend the surface to a call on another thread; until [`Self::give_surface`] the window has none.
+    pub(crate) fn take_surface(&mut self) -> Option<OwnerSurface> {
+        self.surface.take()
+    }
+
+    pub(crate) fn give_surface(&mut self, surface: OwnerSurface) {
+        self.surface = Some(surface);
+    }
+
     pub(crate) fn has_surface(&self) -> bool {
         self.surface.is_some()
     }
@@ -163,16 +183,17 @@ impl Slot {
         config: &PresentConfig,
     ) -> Result<bool, PresentRefusal> {
         let surface = self.surface.as_ref().ok_or(PresentRefusal::Released)?;
-        let request = SwapchainRequest {
-            extent: Extent {
-                width: inner.width,
-                height: inner.height,
-            },
-            format: config.format,
-            mode: config.mode,
-        };
+        let made = surface.configure(&swapchain_request(inner, config));
+        self.configured(made)
+    }
+
+    /// Take in what a configuration of this window's surface answered; the same answer as [`Self::configure`].
+    pub(crate) fn configured(
+        &mut self,
+        made: Result<SwapchainStatus, PresentRefusal>,
+    ) -> Result<bool, PresentRefusal> {
         let before = self.info.map(|info| info.swapchain);
-        match surface.configure(&request) {
+        match made {
             Ok(SwapchainStatus::Ready(info)) => {
                 self.swap = Swap::Ready;
                 self.info = Some(info);

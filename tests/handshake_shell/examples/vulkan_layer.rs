@@ -4,6 +4,10 @@
 //!
 //! `HSK_LOSE_AT`: the submission of a device that loses it. `HSK_LOSSES`: how many devices are still to be lost; kept
 //! in the environment, because this library is loaded anew for each new device.
+//!
+//! It prints how long the calls took that open, end and show things, with the clock and the thread (`STEP`); calls of a
+//! frame only when they were slow. Between `vkDestroyInstance` and the next `vkCreateInstance` lies the loading of the
+//! driver.
 #![allow(clippy::missing_safety_doc)]
 
 use std::collections::HashMap;
@@ -11,6 +15,7 @@ use std::ffi::{c_char, c_void, CStr};
 use std::mem::transmute;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::SeqCst};
 use std::sync::{Arc, LazyLock, Mutex};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use ash::vk::{self, Handle};
 
@@ -70,6 +75,20 @@ fn setting(name: &str) -> u64 {
     std::env::var(name).ok().and_then(|value| value.parse().ok()).unwrap_or(0)
 }
 
+/// Run `call`, and print what it took when it took at least `least`.
+fn timed<T>(name: &str, least: Duration, call: impl FnOnce() -> T) -> T {
+    let (from, start) = (SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default(), Instant::now());
+    let result = call();
+    let took = start.elapsed();
+    if took >= least {
+        let thread = std::thread::current().id();
+        println!("STEP from={} thread={thread:?} {name} ms={}", from.as_millis(), took.as_millis());
+    }
+    result
+}
+
+const SLOW_FRAME: Duration = Duration::from_millis(100);
+
 /// The loader's table pointer: one for an instance and its physical devices, one for a device and its queues.
 unsafe fn key(raw: u64) -> usize {
     *(raw as *const usize)
@@ -112,7 +131,7 @@ unsafe extern "system" fn create_instance(
     let proc = (*(*chain).link).instance_proc;
     (*chain).link = (*(*chain).link).next;
     let create: vk::PFN_vkCreateInstance = transmute(proc(vk::Instance::null(), c"vkCreateInstance".as_ptr()));
-    let result = create(info, allocator, out);
+    let result = timed("vkCreateInstance", Duration::ZERO, || create(info, allocator, out));
     if result == vk::Result::SUCCESS {
         INSTANCES.lock().unwrap().insert(key((*out).as_raw()), Instance(*out, proc));
     }
@@ -130,7 +149,7 @@ unsafe extern "system" fn create_device(
     (*chain).link = (*(*chain).link).next;
     let instance = INSTANCES.lock().unwrap()[&key(physical.as_raw())].0;
     let create: vk::PFN_vkCreateDevice = transmute(instance_proc(instance, c"vkCreateDevice".as_ptr()));
-    let result = create(physical, info, allocator, out);
+    let result = timed("vkCreateDevice", Duration::ZERO, || create(physical, info, allocator, out));
     if result == vk::Result::SUCCESS {
         let made = Device {
             proc: transmute::<*const c_void, vk::PFN_vkGetDeviceProcAddr>(device_proc),
@@ -158,11 +177,79 @@ unsafe extern "system" fn queue_submit(
     let losses = setting("HSK_LOSSES");
     if at != 0 && nth >= at && losses > 0 {
         std::env::set_var("HSK_LOSSES", (losses - 1).to_string());
-        let _ = device.next::<vk::PFN_vkQueueWaitIdle>(c"vkQueueWaitIdle")(queue);
+        let wait: vk::PFN_vkQueueWaitIdle = device.next(c"vkQueueWaitIdle");
+        let _ = timed("the check's own wait before it loses the device", Duration::ZERO, || wait(queue));
         device.lost.store(true, SeqCst);
         return vk::Result::ERROR_DEVICE_LOST;
     }
-    device.next::<vk::PFN_vkQueueSubmit>(c"vkQueueSubmit")(queue, count, submits, fence)
+    let submit: vk::PFN_vkQueueSubmit = device.next(c"vkQueueSubmit");
+    timed("vkQueueSubmit", SLOW_FRAME, || submit(queue, count, submits, fence))
+}
+
+unsafe extern "system" fn destroy_device(raw: vk::Device, allocator: *const vk::AllocationCallbacks<'_>) {
+    if raw == vk::Device::null() {
+        return;
+    }
+    let known = device(raw.as_raw());
+    let table = key(raw.as_raw());
+    let destroy: vk::PFN_vkDestroyDevice = known.next(c"vkDestroyDevice");
+    DEVICES.lock().unwrap().remove(&table);
+    timed("vkDestroyDevice", Duration::ZERO, || destroy(raw, allocator));
+}
+
+/// The next function of an instance's chain, as type `F`.
+unsafe fn next_of<F: Copy>(instance: vk::Instance, name: &CStr) -> F {
+    let proc = INSTANCES.lock().unwrap()[&key(instance.as_raw())].1;
+    let found = proc(instance, name.as_ptr());
+    assert!(found.is_some() && size_of::<F>() == size_of::<Void>());
+    *(&found as *const Void).cast::<F>()
+}
+
+unsafe extern "system" fn destroy_instance(instance: vk::Instance, allocator: *const vk::AllocationCallbacks<'_>) {
+    if instance == vk::Instance::null() {
+        return;
+    }
+    let destroy: vk::PFN_vkDestroyInstance = next_of(instance, c"vkDestroyInstance");
+    INSTANCES.lock().unwrap().remove(&key(instance.as_raw()));
+    timed("vkDestroyInstance", Duration::ZERO, || destroy(instance, allocator));
+}
+
+unsafe extern "system" fn create_surface(
+    instance: vk::Instance,
+    info: *const vk::Win32SurfaceCreateInfoKHR<'_>,
+    allocator: *const vk::AllocationCallbacks<'_>,
+    out: *mut vk::SurfaceKHR,
+) -> vk::Result {
+    let create: vk::PFN_vkCreateWin32SurfaceKHR = next_of(instance, c"vkCreateWin32SurfaceKHR");
+    timed("vkCreateWin32SurfaceKHR", Duration::ZERO, || create(instance, info, allocator, out))
+}
+
+unsafe extern "system" fn destroy_surface(
+    instance: vk::Instance,
+    surface: vk::SurfaceKHR,
+    allocator: *const vk::AllocationCallbacks<'_>,
+) {
+    let destroy: vk::PFN_vkDestroySurfaceKHR = next_of(instance, c"vkDestroySurfaceKHR");
+    timed("vkDestroySurfaceKHR", Duration::ZERO, || destroy(instance, surface, allocator));
+}
+
+unsafe extern "system" fn create_swapchain(
+    raw: vk::Device,
+    info: *const vk::SwapchainCreateInfoKHR<'_>,
+    allocator: *const vk::AllocationCallbacks<'_>,
+    out: *mut vk::SwapchainKHR,
+) -> vk::Result {
+    let create: vk::PFN_vkCreateSwapchainKHR = device(raw.as_raw()).next(c"vkCreateSwapchainKHR");
+    timed("vkCreateSwapchainKHR", Duration::ZERO, || create(raw, info, allocator, out))
+}
+
+unsafe extern "system" fn destroy_swapchain(
+    raw: vk::Device,
+    chain: vk::SwapchainKHR,
+    allocator: *const vk::AllocationCallbacks<'_>,
+) {
+    let destroy: vk::PFN_vkDestroySwapchainKHR = device(raw.as_raw()).next(c"vkDestroySwapchainKHR");
+    timed("vkDestroySwapchainKHR", Duration::ZERO, || destroy(raw, chain, allocator));
 }
 
 unsafe extern "system" fn device_wait_idle(raw: vk::Device) -> vk::Result {
@@ -180,7 +267,8 @@ macro_rules! lost_after {
             if device.is_lost() {
                 return vk::Result::ERROR_DEVICE_LOST;
             }
-            device.next::<$kind>($vulkan)($first $(, $argument)*)
+            let call = device.next::<$kind>($vulkan);
+            timed(stringify!($name), SLOW_FRAME, || call($first $(, $argument)*))
         })*
     };
 }
@@ -201,6 +289,9 @@ fn own(name: &CStr) -> Void {
         b"vkGetDeviceProcAddr" => device_proc as *const c_void,
         b"vkCreateInstance" => create_instance as *const c_void,
         b"vkCreateDevice" => create_device as *const c_void,
+        b"vkDestroyInstance" => destroy_instance as *const c_void,
+        b"vkCreateWin32SurfaceKHR" => create_surface as *const c_void,
+        b"vkDestroySurfaceKHR" => destroy_surface as *const c_void,
         _ => return own_device(name),
     };
     // SAFETY: a function of this file, called by Vulkan under its own name only.
@@ -212,6 +303,9 @@ fn own_device(name: &CStr) -> Void {
         b"vkGetDeviceProcAddr" => device_proc as *const c_void,
         b"vkQueueSubmit" => queue_submit as *const c_void,
         b"vkDeviceWaitIdle" => device_wait_idle as *const c_void,
+        b"vkDestroyDevice" => destroy_device as *const c_void,
+        b"vkCreateSwapchainKHR" => create_swapchain as *const c_void,
+        b"vkDestroySwapchainKHR" => destroy_swapchain as *const c_void,
         b"vkGetFenceStatus" => fence_status as *const c_void,
         b"vkWaitForFences" => wait_fences as *const c_void,
         b"vkAcquireNextImageKHR" => acquire as *const c_void,
